@@ -10,9 +10,9 @@ export function mountJointShadowSourceReview(host,{api,context,isCurrent}){
   const status=el('p','Declare every frozen case in the source cohort above, including missing documents.');
   status.setAttribute('role','status');status.setAttribute('aria-live','polite');
   const result=el('div'),controls=[plan,trace,assignments,planPin,tracePin];
-  let generation=0,busy=false,report=null,basis=null;
-  function refresh(){controls.forEach(n=>n.disabled=busy);run.disabled=busy;save.disabled=busy||!report;}
-  function invalidate(){generation++;report=null;basis=null;result.replaceChildren();status.textContent='Review changed inputs before using a joint report.';refresh();}
+  let generation=0,busy=false,report=null,basis=null,reviewInput=null,pilotPanel=null;
+  function refresh(){controls.forEach(n=>n.disabled=busy);run.disabled=busy;save.disabled=busy||!report;pilotPanel?.refresh();}
+  function invalidate(){generation++;report=null;basis=null;reviewInput=null;pilotPanel?.invalidate();result.replaceChildren();status.textContent='Review changed inputs before using a joint report.';refresh();}
   for(const n of controls)n.addEventListener(n.type==='file'?'change':'input',invalidate);
   async function original(node,limit){
     const f=node.files?.[0];
@@ -50,7 +50,7 @@ export function mountJointShadowSourceReview(host,{api,context,isCurrent}){
       }
       result.append(el('p',value.case_count+' exact declared cases · '+value.unassigned_returned_execution_count+' unassigned returned executions.'),table,
         el('p',(value.response_run_limit_reached?'Response run limit reached. ':'')+'No business outcome, skill invocation, case association or authorization verified.'));
-      report=value;basis=c;status.textContent='Joint review complete. Evidence dimensions remain separate; this is not an outcome grade.';
+      report=value;basis=c;reviewInput=data;status.textContent='Joint review complete. Evidence dimensions remain separate; this is not an outcome grade.';
     }catch(e){if(ticket===generation&&isCurrent(c))status.textContent=e.message;}finally{busy=false;refresh();}
   };
   save.onclick=()=>{
@@ -64,6 +64,20 @@ export function mountJointShadowSourceReview(host,{api,context,isCurrent}){
     field('Original frozen shadow roster JSON (max 256 KiB)',plan),field('Frozen roster SHA-256',planPin),
     field('Original native trace JSON (max 8 MiB)',trace),field('Native trace SHA-256',tracePin),
     field('Original completed assignment worklist JSON (max 256 KiB)',assignments),run,status,result,save);
+  const pilotHost=el('div');details.append(pilotHost);
   host.append(details);refresh();
+  import('/ai-native-pilot-decision.js').then(module=>{
+    pilotPanel=module.mountPilotDecision(pilotHost,{
+      api,
+      getPlan:()=>{
+        const pp=planPin.value.trim(),ticket=generation;
+        if(busy||!plan.files?.[0]||!/^[a-f0-9]{64}$/.test(pp))return null;
+        return {read:async()=>({plan_json:await original(plan,256*1024),plan_sha256:pp}),
+          current:()=>ticket===generation&&!busy};
+      },
+      getJoint:()=>report&&basis&&reviewInput&&!busy&&isCurrent(basis)?{project:basis.project,report,data:reviewInput,context:basis}:null,
+      isCurrent:x=>x.report===report&&x.context===basis&&isCurrent(x.context)
+    });
+  }).catch(()=>{pilotHost.textContent='Pilot decision review unavailable; joint review remains usable.';});
   return invalidate;
 }

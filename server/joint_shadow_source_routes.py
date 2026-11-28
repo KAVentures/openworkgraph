@@ -46,6 +46,17 @@ def original(value, limit):
     return decode(value)
 
 
+def joint_payload(data):
+    if not isinstance(data, dict) or set(data) != {
+            'plan_json', 'plan_sha256', 'trace_json', 'trace_sha256', 'assignments_json', 'source_cohort'}:
+        raise ValueError('Original documents required')
+    if len(json.dumps(data['source_cohort'], ensure_ascii=False, allow_nan=False).encode()) > MAX_SOURCE_BYTES:
+        raise ValueError('Source cohort exceeds byte budget')
+    return {'plan': original(data['plan_json'], MAX_SMALL_BYTES), 'plan_sha256': data['plan_sha256'],
+            'trace': original(data['trace_json'], MAX_TRACE_BYTES), 'trace_sha256': data['trace_sha256'],
+            'assignments': original(data['assignments_json'], MAX_SMALL_BYTES), 'source_cohort': data['source_cohort']}
+
+
 @router.get('/joint-shadow-source-review.js')
 def script():
     return FileResponse(SCRIPT, media_type='application/javascript')
@@ -64,14 +75,7 @@ async def review(request: Request, idea_id: str, project_id: str):
     require_dashboard(request)
     try:
         data = decode(raw.decode('utf-8'))
-        if not isinstance(data, dict) or set(data) != {
-                'plan_json', 'plan_sha256', 'trace_json', 'trace_sha256', 'assignments_json', 'source_cohort'}:
-            raise ValueError('Original documents required')
-        if len(json.dumps(data['source_cohort'], ensure_ascii=False, allow_nan=False).encode()) > MAX_SOURCE_BYTES:
-            raise ValueError('Source cohort exceeds byte budget')
-        payload = {'plan': original(data['plan_json'], MAX_SMALL_BYTES), 'plan_sha256': data['plan_sha256'],
-                   'trace': original(data['trace_json'], MAX_TRACE_BYTES), 'trace_sha256': data['trace_sha256'],
-                   'assignments': original(data['assignments_json'], MAX_SMALL_BYTES), 'source_cohort': data['source_cohort']}
+        payload = joint_payload(data)
         result = await run_in_threadpool(joint.review, idea_id, project_id, payload,
                                          options=checks.options, reconcile=checks.review_export)
     except pipeline.PipelineError:
