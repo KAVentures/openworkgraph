@@ -5,6 +5,7 @@
  */
 import * as F from './implementation_delivery_skill_fleet.js';
 import * as B from './implementation_delivery_skill_bundle.js';
+import {mountFleetRemediation} from './implementation_delivery_ui_skill_remediation.js';
 import {requireValue as need,integer,pin} from './implementation_delivery_study.js';
 import {node,section,box,button,field,select,input,check,status,table,pinnedFile,downloadJson,integerText,utcLabel} from './implementation_delivery_ui_common.js';
 
@@ -218,6 +219,12 @@ export function mountSkillFleet(host,{getLibrary,download}){
             rows.map(x=>[x.project_id,x.skill_name+' / '+x.version_label,STATE_LABELS[x.review_state],clean(x.declared_age_minutes),ACTION_LABELS[x.recommended_review_action]])));
       }
       filter.onchange=project.onchange=drawRows;reportHost.append(field('Filter frozen assignments',filter),field('Filter by project',project),results);drawRows();
+      if(isExactLibrary()){
+        const basis=getLibrary();
+        mountFleetRemediation(reportHost,{inputs:{library:basis,libraryPin:basis.library_sha256,scope:s,scopePin:s.scope_sha256,
+          ledger:l,ledgerPin:l.ledger_sha256,report:r,reportPin:r.report_sha256},download,
+          isCurrent:()=>valid()&&report===r&&isExactLibrary()&&getLibrary()===basis});
+      }else reportHost.append(node('p','Restore the exact original current private library and scope before preparing reviewed remediation decisions.'));
       if(prior){
         const priorBasis=prior,compare=button('Compare earlier exact declared checkpoint with current review'),compareHost=node('div'),compareSave=button('Download fleet change review');
         let change=null;compareSave.disabled=true;

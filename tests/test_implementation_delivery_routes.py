@@ -65,3 +65,8 @@ def test_missing_only_batch_review_modules_have_no_write_route(client, name):
 @pytest.mark.parametrize("name", ["skill_fleet", "ui_skill_fleet"])
 def test_fleet_review_modules_have_no_write_route(client, name):
     assert client.post("/implementation_delivery_" + name + ".js", json={}).status_code == 405
+
+
+@pytest.mark.parametrize("name", ["skill_remediation", "ui_skill_remediation"])
+def test_remediation_preview_modules_have_no_write_route(client, name):
+    assert client.post("/implementation_delivery_" + name + ".js", json={}).status_code == 405

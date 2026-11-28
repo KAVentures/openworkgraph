@@ -231,6 +231,67 @@ async function exerciseNativeSkillLibrary(page){
     assert.equal(changed.change_counts.declared_review_state_changed,1);assert.equal(changed.causal_improvement_verified,false);
     const stale=await computeFleet('2026-01-01T12:00');
     assert.equal(stale.review_state_counts.declared_receipt_stale,1);assert.equal(stale.declared_current_exact_file_count,0);
+    // A newer operator-declared audit reports the selected file missing.
+    // The coordinator may prepare a private preview order, not install it.
+    const missingCapture=await page.evaluate(async({capture,audit})=>{
+      const s=await import('/implementation_delivery_study.js');
+      const body=Object.fromEntries(Object.entries(audit).filter(([k])=>k!=='format'&&k!=='audit_sha256'));
+      const a=await s.seal(audit.format,{...body,rows:[{...audit.rows[0],state:'missing_skill',
+        current_skill_sha256:null,current_skill_bytes:null}],state_counts:{...audit.state_counts,
+        exact_desired_skill_bytes_present:0,missing_skill:1}},'audit_sha256');
+      const base=Object.fromEntries(Object.entries(capture).filter(([k])=>k!=='format'&&k!=='capture_sha256'));
+      return s.seal(capture.format,{...base,run_id:'2'.repeat(32),declared_capture_minute:Date.parse('2026-01-01T12:05Z')/60000,
+        audit:a,audit_sha256:a.audit_sha256},'capture_sha256');
+    },{capture,audit});
+    await loadPinned(returns,missingCapture,missingCapture.capture_sha256,'Original selected fleet audit capture');
+    await returns.getByLabel('Declared coordinator receipt (UTC)',{exact:true}).fill('2026-01-01T12:10');
+    await returns.getByLabel('I explicitly retain this operator-declared capture and supersede the indicated prior return, if any.',{exact:true}).check();
+    await returns.getByRole('button',{name:'Retain exact returned capture',exact:true}).click();
+    await fleet.getByText(/2 retained audit captures\./).waitFor();
+    const missingReview=await computeFleet('2026-01-01T12:15');
+    assert.equal(missingReview.review_state_counts.missing_skill,1);
+    const remediation=fleet.locator('#owgNativeSkillFleetRemediation');await open(remediation);
+    await remediation.getByLabel('I explicitly inspect the exact current fleet review for candidate next actions.',{exact:true}).check();
+    await remediation.getByRole('button',{name:'Prepare exact fleet remediation candidates',exact:true}).click();
+    const candidate=remediation.getByRole('group',{name:'project_a / invoice-review / v1',exact:true});
+    await candidate.getByLabel('Explicit next action',{exact:true}).selectOption('preview_missing_install');
+    await candidate.getByLabel('Retained independent decision review SHA-256',{exact:true}).fill(fixture.p8);
+    await remediation.getByLabel('Opaque overall plan reviewer ID',{exact:true}).fill('reviewer_a');
+    await remediation.getByLabel('Retained independent overall plan review SHA-256',{exact:true}).fill(fixture.p9);
+    await remediation.getByLabel('I explicitly retain these reviewed next actions; previews and decisions do not authorize deployment or execution.',{exact:true}).check();
+    await remediation.getByRole('button',{name:'Retain reviewed fleet remediation plan',exact:true}).click();
+    const plan=await download(page,remediation.getByRole('button',{name:'Download minimized fleet remediation plan',exact:true}));
+    assert.equal(plan.preview_operation_count,1);assert.equal(plan.execution_authorized,false);
+    const orderBox=remediation.getByRole('group',{name:'Prepare one purpose-limited PRIVATE project preview order',exact:true});
+    await orderBox.getByLabel('I explicitly retain this selected project’s PRIVATE desired and reviewed predecessor instruction material for preview only.',{exact:true}).check();
+    await orderBox.getByRole('button',{name:'Prepare selected PRIVATE remediation order',exact:true}).click();
+    const order=await download(page,orderBox.getByRole('button',{name:'Download selected PRIVATE remediation order',exact:true}));
+    assert.equal(order.operations.length,1);assert.equal(order.operations[0].action,'preview_missing_install');
+    assert.equal(order.previous_packages.length,0);assert.equal(order.plan_sha256,plan.plan_sha256);
+    assert.equal(order.expected_audit_sha256,missingCapture.audit_sha256);assert.equal(order.preparation_only,true);
+    assert.equal(order.project_change_performed,false);
+    const prepared=await page.evaluate(async(order)=>{
+      const s=await import('/implementation_delivery_study.js'),r=await import('/implementation_delivery_skill_remediation.js');
+      const o=order.operations[0],p=order.original_project_bundle.handoff.packages[0],pin='a'.repeat(64);
+      const e=await s.seal('openworkgraph.native-skill-archive-extraction.v1',{inspection_sha256:p.inspection_sha256,
+        archive_file_sha256:p.archive_file_sha256,package_sha256:p.package_sha256,name:p.skill_name,exact_extracted_members_verified:true,
+        installation_performed:false,source_authenticity_verified:false,client_permissions_verified:false,deployment_verified:false,
+        execution_authorized:false},'extraction_sha256');
+      return s.seal(r.PREPARATION,{order_sha256:order.order_sha256,plan_sha256:order.plan_sha256,bundle_sha256:order.bundle_sha256,
+        expected_audit_sha256:order.expected_audit_sha256,project_id:order.project_id,selected_operation_count:1,
+        original_bundle_filename:'original-project-bundle.json',stages:[{skill_name:p.skill_name,package_sha256:p.package_sha256,
+          archive_file_sha256:p.archive_file_sha256,inspection_sha256:p.inspection_sha256,extraction_sha256:e.extraction_sha256,
+          exact_staged_package_verified:true}],missing_batch_plan_sha256:pin,upgrade_preview_count:0,
+        operations:[{skill_name:o.skill_name,action:o.action,desired_package_sha256:o.desired_package_sha256,previous_package_sha256:null,
+          following_package_directory:'packages/'+o.desired_package_sha256+'/package',previous_package_directory:null,
+          preview_filename:'missing-batch-plan.json',preview_sha256:pin,operation_id:'1'.repeat(32)}],
+        exact_current_selected_file_preflight_checked:true,exact_private_stages_checked:true,coordinator_full_private_plan_reconstructed:false,
+        existing_preview_functions_used:true,project_change_performed:false,project_identity_verified:false,actual_installed_version_verified:false,
+        previous_package_identity_verified:false,client_permissions_verified:false,client_discovery_verified:false,skill_invocation_verified:false,
+        business_outcome_verified:false,deployment_verified:false,execution_authorized:false,external_sharing_authorized:false},'preparation_sha256');
+    },order);
+    await loadPinned(orderBox,prepared,prepared.preparation_sha256,'Original operator-declared remediation preparation receipt');
+    await orderBox.getByRole('heading',{name:'Exact declared prepared preview inventory',exact:true}).waitFor();
     assert.equal(requests.length,0);
     await receiver.getByRole('button',{name:'Clear local project bundle',exact:true}).click();
     assert.equal(await receiver.getByRole('heading',{name:'Exact selected project bundle',exact:true}).count(),0);
