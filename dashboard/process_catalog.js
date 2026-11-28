@@ -720,9 +720,9 @@
         const review=await call(false);
         if(!current()||serial!==turn)return;
         message.textContent='Fresh proposal ready. No source metadata or process revisions have been saved.';
-        const changed=review.original_model_sha256!==review.current_model_sha256;
+        const modelChanged=review.original_model_sha256!==review.current_model_sha256;
         const pin=review.original_effective_input;
-        out.append(el('p',changed?'Generated model differs from the original generated model.':'Generated model digest matches the original generated model.'),
+        out.append(el('p',modelChanged?'Generated model differs from the original generated model.':'Generated model digest matches the original generated model.'),
           el('p',pin?(pin.sha256===review.current_effective_input.sha256?'Effective input matches the original.':'Effective input has changed.'):'Original effective input was not fingerprinted.'),
           el('p','Original selected cases: '+review.original_quality.cases_total+' · current: '+review.current_quality.cases_total+
             '. Current draft replay: '+review.current_quality.fitting_cases+' of '+review.current_quality.checked_cases+' checked cases.'),
