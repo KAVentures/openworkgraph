@@ -1,6 +1,7 @@
 name: Workspace numeric case filter acceptance
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - 'dashboard/event_log_workspace.js'
       - 'server/event_log_cohorts.py'
@@ -17,6 +18,7 @@ concurrency:
 
 jobs:
   workspace-numeric-filter-acceptance:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:

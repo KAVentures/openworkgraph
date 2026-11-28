@@ -2,6 +2,7 @@ name: domain-pack-exact-labels
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - "server/event_log_domain_packs.py"
       - "dashboard/event_log_workspace.js"
@@ -28,6 +29,7 @@ concurrency:
 
 jobs:
   exact-label-acceptance:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:

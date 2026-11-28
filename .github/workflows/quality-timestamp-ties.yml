@@ -1,6 +1,7 @@
 name: quality-timestamp-ties
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - 'server/event_log_quality_ties.py'
       - 'server/event_log_routes.py'
@@ -27,6 +28,7 @@ concurrency:
 
 jobs:
   timestamp-ties:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:

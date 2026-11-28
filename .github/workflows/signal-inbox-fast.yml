@@ -2,6 +2,7 @@ name: signal-inbox-fast
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - 'server/event_log_signal_inbox.py'
       - 'server/event_log_signals.py'
@@ -24,6 +25,7 @@ concurrency:
 
 jobs:
   signal-inbox:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:

@@ -2,6 +2,7 @@ name: domain-pack-report-export
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - "dashboard/event_log_workspace.js"
       - "docs/DOMAIN_PACK_REPORT_EXPORT.md"
@@ -24,6 +25,7 @@ concurrency:
 
 jobs:
   report-export-acceptance:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:

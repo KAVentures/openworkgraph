@@ -2,6 +2,7 @@ name: quarantine-decision-scope
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - "server/event_log_quarantine.py"
       - "server/event_log_routes.py"
@@ -38,6 +39,7 @@ concurrency:
 
 jobs:
   quarantine-decision-scope-acceptance:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:

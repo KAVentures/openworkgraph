@@ -1,6 +1,7 @@
 name: jira-schedule-controls
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - 'dashboard/event_log_workspace.js'
       - 'dashboard/basic_mode.js'
@@ -27,6 +28,7 @@ concurrency:
 
 jobs:
   jira-schedule-controls:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:

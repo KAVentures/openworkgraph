@@ -2,6 +2,7 @@ name: expense-reimbursement-domain-pack
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - "server/event_log_domain_packs.py"
       - "tests/test_event_log_domain_pack_expenses.py"
@@ -24,6 +25,7 @@ concurrency:
 
 jobs:
   expense-pack-acceptance:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:
