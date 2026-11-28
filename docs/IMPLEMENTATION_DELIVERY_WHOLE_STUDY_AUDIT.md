@@ -63,3 +63,73 @@ Focused Node regression:
     node --test tests/js/implementation_delivery_audit.test.mjs
 
 The suite constructs the existing frozen study and real original packet/return/ledger lineage through the production pure helpers, then exercises missing evidence, ambiguity, contradictory grades, exact source reuse, native and source custody, privacy, bulk import and remediation. External client/source observations in tests are synthetic. The existing production browser regression also checks loading a previously exported coordinator checkpoint, full-denominator audit with no reviewed attempts, private/minimized export, clearing, checkpoint restore and bulk empty inventory. Live customer/provider acceptance and the mandatory CI remain separate.
+
+## Local CLI for existing enterprise tooling
+
+The same audit contract can be used without opening the dashboard. Use Node.js 22 (the version used by OWG's JavaScript CI) and an authorized local checkout or packaged source distribution containing these modules. The CLI has no network access path or agent runtime. It reads only explicitly selected local files and writes a new output file. Use a canonical private directory (no symlink ancestors), retain independent pins separately, and keep original artifacts out of shared workspaces. Directory mode accepts a dedicated directory containing only listed JSON files; it rejects subdirectories, symlinks, extra files and duplicate file identities. For other layouts pass repeated --artifact options instead.
+
+Create a private review archive from original artifacts:
+
+    node scripts/owg_implementation_delivery_audit.mjs archive \
+      --packet original-packet.json --packet-pin PACKET_PIN \
+      --key original-private-key.json --key-pin KEY_PIN \
+      --returned original-return.json --return-pin RETURN_PIN \
+      --output private-archive.json --confirm-private-retention
+
+If the original grade return is unavailable, omit its two options and explicitly add --confirm-no-return. The archive is private. The returned status prints the canonical archive pin and exact output file-byte pin, which are different.
+
+Prepare the original retained-pin inventory using the existing dashboard export, or use a private JSON specification with archives and custody arrays. The inventory specification's rows have the exact shapes:
+
+    {"archives":[{"packet_pin":"PACKET_PIN","key_pin":"KEY_PIN",
+      "return_pin":"RETURN_PIN","archive_pin":null}],"custody":[]}
+
+For a portable archive, set key_pin and return_pin to null, and use its independently retained archive_pin. Each optional custody row includes packet_pin, blind_id, native_receipt_pin, native_binding_pin and source_receipt_pin, with absent pairs null. The native receipt and binding must be supplied together. Hash the exact inventory specification bytes independently and create the pinned document:
+
+    node scripts/owg_implementation_delivery_audit.mjs inventory \
+      --spec private-inventory-spec.json --spec-file-pin SPEC_BYTES_PIN \
+      --output private-inventory.json --confirm-private-retention
+
+Check file coverage and assemble the private audit checkpoint:
+
+    node scripts/owg_implementation_delivery_audit.mjs coverage \
+      --inventory private-inventory.json --inventory-pin INVENTORY_PIN \
+      --artifact-dir /private/originals --confirm-local-review
+
+    node scripts/owg_implementation_delivery_audit.mjs assemble \
+      --study private-study-checkpoint.json --study-pin STUDY_PIN \
+      --inventory private-inventory.json --inventory-pin INVENTORY_PIN \
+      --artifact-dir /private/originals --output private-audit-checkpoint.json \
+      --confirm-private-retention
+
+The coverage command may report missing listed files without writing anything. Assembly refuses a missing or unlisted document. An explicitly empty archive collection remains allowed and exposes the frozen ledger's missing coverage. The complete declared study population is always derived from the exact frozen study checkpoint.
+
+Produce a private report, management brief or remediation handoff:
+
+    node scripts/owg_implementation_delivery_audit.mjs report \
+      --checkpoint private-audit-checkpoint.json --checkpoint-pin AUDIT_CHECKPOINT_PIN \
+      --output private-audit.json --confirm-private-retention
+
+    node scripts/owg_implementation_delivery_audit.mjs brief \
+      --checkpoint private-audit-checkpoint.json --checkpoint-pin AUDIT_CHECKPOINT_PIN \
+      --output management-brief.json --confirm-minimized-retention
+
+    node scripts/owg_implementation_delivery_audit.mjs remediation \
+      --checkpoint private-audit-checkpoint.json --checkpoint-pin AUDIT_CHECKPOINT_PIN \
+      --output private-remediation.json --confirm-unassigned-dispositions \
+      --confirm-private-retention
+
+To retain existing declared follow-up dispositions, supply --dispositions original-dispositions.json and --dispositions-file-pin DISPOSITIONS_BYTES_PIN instead of --confirm-unassigned-dispositions. The file is a JSON object with the complete dispositions array from the current audit. A declared review disposition does not verify resolution.
+
+Recompute a previously retained report, brief or remediation handoff:
+
+    node scripts/owg_implementation_delivery_audit.mjs verify \
+      --checkpoint private-audit-checkpoint.json --checkpoint-pin AUDIT_CHECKPOINT_PIN \
+      --document private-audit.json --document-pin AUDIT_PIN --confirm-local-review
+
+The CLI prints minimized status and hashes, not original contents or paths. It refuses to overwrite an existing output, rejects ambiguous JSON, and publishes completed output through an exclusive same-directory private temporary file and non-replacing hard link. The local filesystem must support hard links; there is no weaker fallback or guarantee of crash durability. Private directory access control remains the user's responsibility.
+
+CLI and IO regression:
+
+    node --test tests/js/implementation_delivery_audit_cli.test.mjs
+
+This suite exercises actual local filesystem and subprocess paths. It does not execute a real provider, agent or customer workflow.
