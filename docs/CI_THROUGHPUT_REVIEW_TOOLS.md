@@ -114,3 +114,82 @@ based on this report alone.
 Validation: 20 focused tests, including actual isolated pytest subprocess
 collection/execution on a temporary Git repository, passed. Full repository
 sharding and hosted timing trial have not run.
+
+## Selected integration batch: bounded supersession dry-run
+
+This companion has **no cancellation implementation or write API**. It is
+intentionally more conservative than the separate closed-PR cleanup candidate.
+A draft candidate, stale main, uncertain review or incomplete workflow
+inventory yields no manual-review candidates. Do not select active worker
+sources without the owners' explicit exact-head release declarations.
+
+Create a private spec with the following fields:
+
+```json
+{
+  "repository": "KAVentures/openworkgraph",
+  "lane": "analytics",
+  "main_sha": "EXACT_MAIN_SHA",
+  "candidate_pr": 1711,
+  "candidate_head": "EXACT_CANDIDATE_SHA",
+  "audit_sha256": "RETAINED_TREE_AUDIT_SHA256",
+  "candidate_review_ref": "RETAINED_REVIEW_CLEAR_RECORD_SHA256",
+  "candidate_acceptance_ref": "RETAINED_FULL_ACCEPTANCE_RECORD_SHA256",
+  "sources": [
+    {"pr": 1456, "head": "EXACT_SOURCE_SHA",
+     "owner_release_ref": "RETAINED_OWNER_RELEASE_SHA256",
+     "review_clear_ref": "RETAINED_SOURCE_REVIEW_CLEAR_SHA256"}
+  ],
+  "specialized_workflows": [],
+  "max_runs": 20
+}
+```
+
+The example is illustrative, not a selection or approval of #1711 or #1456.
+Include every source and applicable specialized workflow, derived from the
+actual candidate and source deltas. The declaration digests do not verify
+owner identity, review-thread resolution or functional acceptance. Review
+original records independently and keep the selection digest separately.
+
+```sh
+python -m scripts.ci_batch_supersession freeze --spec selected-spec.json --output selection.json
+python -m scripts.ci_batch_supersession scan --selection selection.json \
+  --selection-sha256 SELECTION_PIN --output snapshot.json
+python -m scripts.ci_batch_supersession plan --selection selection.json \
+  --selection-sha256 SELECTION_PIN --audit audit.json --snapshot snapshot.json \
+  --snapshot-sha256 SNAPSHOT_PIN --output dry-run.json
+```
+
+The diagnostic rechecks exact same-repository PR associations, current main,
+source release/review declarations, actual requested reviews and changes
+requested, author blockers, independently opted-in source branches, branch
+reuse, full source ancestry and exact source tree preservation. Extra
+candidate changes are conservatively blocked. The candidate must be ready,
+cleanly mergeable, opted in at its exact head, and have successful current
+mandatory workflows, declared specialized workflows and seven native jobs.
+The existing merge coordinator remains authoritative; this script never
+changes its policy. Every potential source run must have an unambiguous exact
+PR/head association and a successful same-ID workflow on the candidate. Main,
+selected candidate, foreign, ambiguous, unrelated and protected workflow runs
+are not candidates. Every source blocker prevents the entire plan. Limit the
+oldest manual-review candidates; list deferred IDs separately.
+
+To re-evaluate a previous plan with fresh API reads:
+
+```sh
+python -m scripts.ci_batch_supersession recheck --old-plan dry-run.json \
+  --old-plan-sha256 DRY_RUN_PIN --selection selection.json \
+  --selection-sha256 SELECTION_PIN --audit audit.json --output recheck.json
+```
+
+This obtains a fresh snapshot, recomputes the plan, re-reads each selected run
+and then checks PR/review, branch and main state again. Changed attempts,
+associations, heads or coverage require new review; newly discovered runs are
+not included in the old selection. No API read sequence is atomic. Even an
+unchanged report does not authorize or perform cancellation. A future trusted
+maintenance integration must independently verify original approval records,
+GraphQL review threads and latest acceptance before any approved write.
+
+Validation: 22 focused tests passed for gate inheritance, exact workflow and
+run identity, bounded candidates and immediate stale-state refusal. Hosted
+candidate acceptance and actual supersession are not established.
