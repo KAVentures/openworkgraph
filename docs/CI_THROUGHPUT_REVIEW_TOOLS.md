@@ -193,3 +193,54 @@ GraphQL review threads and latest acceptance before any approved write.
 Validation: 22 focused tests passed for gate inheritance, exact workflow and
 run identity, bounded candidates and immediate stale-state refusal. Hosted
 candidate acceptance and actual supersession are not established.
+
+## Local integration reservation registry
+
+Use one private registry from a trusted operator environment (not from PR
+code). The SQLite transaction and expected revision protect against competing
+local writers using the same database. This is not a distributed lock across
+GitHub, multiple machines or independent registries. It never marks a PR ready,
+dispatches CI, cancels workflows, edits branch rules, or merges code.
+
+```sh
+python -m scripts.ci_integration_queue --db /private/queue.db init \
+  --repo KAVentures/openworkgraph --slots 2 --output /private/init.json
+python -m scripts.ci_integration_queue --db /private/queue.db register \
+  --selection selection.json --selection-sha256 SELECTION_PIN --audit audit.json \
+  --expected-revision 0 --output /private/registered.json
+python -m scripts.ci_integration_queue --db /private/queue.db reserve \
+  --selection-sha256 SELECTION_PIN --expected-revision 1 --output /private/reserved.json
+```
+
+Register only independently approved immutable selections with exact source
+preservation. One active batch per lane; the same source/candidate PR or head
+cannot be active in another lane. At most two validation slots may be held.
+Reservation obtains fresh read-only GitHub evidence and requires the candidate
+to remain draft, current main and every selected head to match, no inherited
+review blockers, no source opt-in, and complete stable open branch inventory.
+Only after reservation may a separate human review consider marking the draft
+ready. The registry does not enforce that every GitHub actor uses it.
+
+After the existing CI matrix completes, use the validation or failure command
+with the selection pin, current expected registry revision and a new output
+path. Validation recomputes the supersession diagnostic and remains in
+validated_review_required, retaining the slot until a human releases it.
+Failure requires an exact-head completed failure/timeout and releases capacity;
+no retry or partial merge is automatic. Use stale when selected heads or PR
+state moved; refresh-main re-reads main and invalidates every active selection
+based on the previous tree. Retire requires an independently retained operator
+record SHA-256 and releases only the local reservation. All changes are recorded
+in a digest-linked local event journal. The journal detects accidental drift,
+not a malicious owner able to rewrite the whole database.
+
+Use status to inspect the latest revision, slot availability, source pins and
+history. All state changes use the expected revision; conflicts refuse rather
+than overwriting. Output paths must be fresh. If writing an output receipt
+fails after a transaction, inspect status before retrying. Keep the registry
+and evidence files private and outside the product checkout. There is no
+remote authorization or proof of reviewer identity in this tool.
+
+Validation: nine focused SQLite tests passed, including a concurrent CAS
+reservation test, source/lane conflict detection, stale-main invalidation,
+validation/failure transitions and journal drift refusal. Hosted operation
+and cross-operator coordination have not been validated.
