@@ -276,3 +276,15 @@ python -m scripts.ci_throughput_comparison compare --before-cohort baseline.json
 ```
 
 This GET-only measurement retains observed historical attempts and failed jobs; it rejects changed PR/run identities and withholds comparative deltas for incomplete, moving or dissimilar cohorts. Elapsed job seconds are not billed runner minutes; summed job queue seconds are not wall-clock wait. The time-to-merge is from PR creation, including non-CI delays. Protected administrative workflows are excluded. It measures only the selected final heads, not discarded heads, and therefore does not measure total repository CI consumption. Keep separate queue-inventory snapshots and review changes in job labels, commands, conditions and test inventory. Hosted runner pricing and causal improvement are not established by this report.
+
+## Workflow contract and coverage-sensitive changes
+
+Audit exact Git trees in a trusted clone with PyYAML available (included by the project's uvicorn standard dependency). No checkout, workflow execution or YAML object construction beyond the restricted safe scalar/list/mapping subset occurs.
+
+```sh
+python -m scripts.ci_workflow_contract --repo . --before BASE_SHA --after CANDIDATE_SHA --output workflow-contract.json
+```
+
+The report compares full workflow configuration, including ordered steps, conditions, job matrices, permissions and event filters; lists explicit local script/action dependencies and changed Git configuration; checks the native three-OS full suite, Linux repeat and subsequent database absence assertions; and identifies missing/duplicate required workflow names. Only narrow ready-for-review/merge-group trigger extensions, explicit draft gates, pip setup caching and concurrency changes are categorized separately for review. These changes still require independent review of event/permission/scheduling behavior. Dynamic paths, imports, remote action internals, GitHub expression evaluation and branch protection are not proved by this static audit. A merge_group event is not evidence that merge-queue migration is safe or ready.
+
+Run the full required checks and compare test-ID inventories independently. No coverage reduction is authorized. Do not copy or modify another worker's scheduling optimization branch solely to use this tool.
