@@ -279,7 +279,7 @@ export function mountStudyCoordinator(host,{download}){
     retained.append(field('Saved local ledger draft JSON',file),field('Validate this exact draft instead of the current unsaved editor values.',confirm),load);
     draftControls();stage.append(retained);
     const dirtyMessage=status(ledgerDirty?'Unsaved draft edits are not part of the retained report.':'The editor is local; freeze to calculate a new report.');
-    ledger.mountStudyLedger(stage,{plan:state.plan,protocol:state.protocol,review:derived.discovery_review,draft:ledgerDraft,
+    ledger.mountStudyLedger(stage,{plan:state.plan,protocol:state.protocol,review:derived.discovery_review,basis:derived.basis,draft:ledgerDraft,
       existing:!!state.ledger,download,onChanged:()=>{
         ledgerDirty=true;dirtyMessage.textContent='Unsaved draft edits are not part of the retained report or coordinator checkpoint.';
       },

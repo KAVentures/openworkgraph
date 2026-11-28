@@ -5,6 +5,7 @@ import {node,button,field,select,input,check,status,box,digestField,utcLabel,clo
   from './implementation_delivery_ui_common.js';
 import {parseUtcMinute} from './implementation_delivery_ui_enrollment.js';
 import {readJsonFile} from './implementation_delivery_operator.js';
+import {mountAcceptanceCoordinator} from './implementation_delivery_ui_acceptance.js';
 
 const NONSTARTED=['not_started','withdrawn','source_unavailable'];
 const ATTEMPT_STATUS=['started','failed','timeout','review_pending','reviewed'];
@@ -127,7 +128,7 @@ function replaceRow(draft,row,next){
   study.requireValue(i>=0,'Delivery draft changed.');draft.delivery[i]=next;return next;
 }
 
-export function mountStudyLedger(host,{plan,protocol,review,draft,onFreeze,onChanged,download,existing=false}){
+export function mountStudyLedger(host,{plan,protocol,review,basis,draft,onFreeze,onChanged,download,existing=false}){
   let cellIndex=0,truthIndex=0,attemptIndex=0,busy=false,generation=0;
   const cells=plan.units.flatMap(u=>study.ARMS.map(arm=>({u,arm,key:cellKey(u.unit_id,arm)})));
   const selector=select(cells.map((r,i)=>[i,r.u.unit_id+' / '+r.arm]),0),opportunityHost=node('div'),
@@ -321,6 +322,14 @@ export function mountStudyLedger(host,{plan,protocol,review,draft,onFreeze,onCha
     ...(existing?[field('Replace the previous frozen ledger with this reviewed draft.',replace)]:[]),freeze,saveDraft,
     field('Discard the local draft and reset to unknown values.',discardConfirm),discard,message);
   draw();
+  if(basis){
+    const acceptanceHost=node('div');host.append(acceptanceHost);
+    mountAcceptanceCoordinator(acceptanceHost,{basis,reviewPin:review.review_sha256,protocol,
+      getDraft:()=>cleanDeliveryDraft(draft),applyDraft:next=>{
+        for(const k of KEYS)draft[k]=next[k];
+        mark();draw();
+      },download});
+  }
 }
 export function renderDeliveryReport(host,report){
   host.replaceChildren();

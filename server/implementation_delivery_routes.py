@@ -22,6 +22,8 @@ MODULES = frozenset({
     "ui_ledger",
     "ui_coordinator",
     "workbench",
+    "acceptance",
+    "ui_acceptance",
 })
 
 

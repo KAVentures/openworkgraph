@@ -2,6 +2,7 @@
 import {mountStudyCoordinator} from './implementation_delivery_ui_coordinator.js';
 import {mountStudyOperator} from './implementation_delivery_ui_operator.js';
 import {mountStudyReviewer} from './implementation_delivery_ui_reviewer.js';
+import {mountDeliveryReviewer} from './implementation_delivery_ui_acceptance.js';
 import {node,section,field,select,button,check,status} from './implementation_delivery_ui_common.js';
 
 export function mountImplementationDeliveryStudy(host,{download}){
@@ -13,10 +14,10 @@ export function mountImplementationDeliveryStudy(host,{download}){
   }
   panel.append(node('p','Use different authorized browser sessions for the coordinator, assigned operators and independent reviewers. Selecting a role here is not an account permission check. Export your authorized artifacts before switching roles; switching clears the mounted role state.'));
   const choose=select([['','Select a role'],['coordinator','Private study coordinator'],['operator','Assigned discovery operator'],
-    ['reviewer','Independent blinded reviewer']],'');
+    ['reviewer','Independent blinded discovery reviewer'],['delivery_reviewer','Independent blinded delivery reviewer']],'');
   const confirm=check(),apply=button('Open selected role'),content=node('div'),message=status('No participant role is open.');
   let current=null,currentRole='';
-  const mounts={coordinator:mountStudyCoordinator,operator:mountStudyOperator,reviewer:mountStudyReviewer};
+  const mounts={coordinator:mountStudyCoordinator,operator:mountStudyOperator,reviewer:mountStudyReviewer,delivery_reviewer:mountDeliveryReviewer};
   function refresh(){
     apply.disabled=!mounts[choose.value]||choose.value===currentRole||(!!currentRole&&!confirm.checked);
     confirm.disabled=!currentRole;
@@ -31,7 +32,7 @@ export function mountImplementationDeliveryStudy(host,{download}){
     const selected=choose.value;
     current?.clear();current=null;content.replaceChildren();
     currentRole=selected;current=mounts[selected](content,{download});confirm.checked=false;
-    content.querySelector('details').open=true;message.textContent='Opened '+selected+' workspace.';refresh();
+    const details=content.querySelector('details');if(details)details.open=true;message.textContent='Opened '+selected+' workspace.';refresh();
   };
   panel.append(field('Participant role',choose),field('I exported any needed artifacts and intend to clear the existing role before switching.',confirm),
     apply,message,content);host.append(panel);refresh();return {clear};
