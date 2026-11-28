@@ -147,3 +147,17 @@ eight helper cases passed. Node/browser integration and the production
 API regressions are not run locally; a full checkout is unavailable.
 Require the existing full application CI and real provider/enterprise
 acceptance before claiming operational readiness.
+
+## Guided declaration editor
+
+Open the guided editor within pilot decision review to populate case-specific
+quality and cost declarations without editing JSON directly. Each planned case
+and arm is retained. The editor displays missing values rather than inventing
+zero costs or reviewed outcomes. A fixed cost is a single shared value per arm.
+Billed and allocated costs require a source digest. Review requires an explicit
+output digest, rubric binding, reviewer ID and both outcome grades. Edits are
+held in a local draft until Apply; if the underlying JSON or criteria changes,
+reload before applying. This does not save to the portfolio or authorize work.
+The server remains authoritative for the final review. Seven pure JavaScript
+helper cases passed in an isolated JavaScript execution environment; actual
+browser and full application integration remain unverified.

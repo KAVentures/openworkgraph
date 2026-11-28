@@ -113,3 +113,8 @@ def usage_script():
 @router.post('/v1/ai-native-pilot/usage-reconcile')
 async def usage_reconciliation(request:Request):
     return await respond(request,reconcile_usage,await body(request,MAX_REQUEST_BYTES))
+
+
+@router.get('/ai-native-pilot-editor.js')
+def editor_script():
+    return FileResponse(SCRIPT.with_name('ai_native_pilot_editor.js'),media_type='application/javascript')

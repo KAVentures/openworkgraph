@@ -144,7 +144,7 @@ export function mountPilotDecision(host,{api,getPlan,getJoint,isCurrent}) {
   const saveDeclarations=button('Download declarations JSON'),run=button('Compare pilot to human baseline'),saveReport=button('Download pilot decision report');
   const status=el('p','Freeze or load criteria, then complete every planned case.');status.setAttribute('role','status');status.setAttribute('aria-live','polite');
   const result=el('div'),selection=el('p');
-  let frozen=null,report=null,reportBasis=null,busy=false,generation=0,usagePanel=null;
+  let frozen=null,report=null,reportBasis=null,busy=false,generation=0,usagePanel=null,declarationEditor=null;
   const controls=[scope,currency,success,wrong,cap,minimum,policy,confirm,criteriaFile,criteriaPin,declarationFile,raw];
   function refresh(){
     controls.forEach(n=>n.disabled=busy);
@@ -156,7 +156,7 @@ export function mountPilotDecision(host,{api,getPlan,getJoint,isCurrent}) {
     saveDeclarations.disabled=busy||!frozen||!raw.value.trim();
     run.disabled=busy||!frozen||!raw.value.trim()||!getJoint();
     saveReport.disabled=busy||!report||!reportBasis||!isCurrent(reportBasis);
-    selection.textContent=frozen?frozen.case_ids.length+' frozen cases; criteria SHA-256: '+frozen.criteria_sha256:'No criteria selected.';usagePanel?.refresh();
+    selection.textContent=frozen?frozen.case_ids.length+' frozen cases; criteria SHA-256: '+frozen.criteria_sha256:'No criteria selected.';usagePanel?.refresh();declarationEditor?.refresh();
   }
   function invalidate(){
     generation++;
@@ -276,8 +276,14 @@ export function mountPilotDecision(host,{api,getPlan,getJoint,isCurrent}) {
     field('Quality and cost declarations JSON',raw),saveDeclarations,
     el('p','For reviewed rows supply output_sha256, review_policy_sha256, reviewer_id, task_success, consequential_wrong_action and human_minutes (null if unknown). Cost components are null or objects with minor_units, basis and source_sha256. Fixed cost rows also include currency. Billed/allocated costs require a source digest reference.'),
     run,status,result,saveReport);
-  const usageHost=el('div');details.append(usageHost);
+  const editorHost=el('div'),usageHost=el('div');details.append(editorHost,usageHost);
   host.append(details);refresh();
+  import('/ai-native-pilot-editor.js').then(module=>{
+    declarationEditor=module.mountPilotDeclarationEditor(editorHost,{
+      getState:()=>({busy,frozen,raw:raw.value}),
+      writeDeclarations:value=>{raw.value=JSON.stringify(value,null,2);invalidate();}
+    });
+  }).catch(()=>{editorHost.textContent='Guided editor unavailable; manual declaration JSON remains editable.';});
   import('/ai-native-pilot-usage.js').then(module=>{
     usagePanel=module.mountPilotUsage(usageHost,{
       api,getFrozen:()=>busy?null:frozen,getPlan,
