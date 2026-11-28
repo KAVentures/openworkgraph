@@ -34,36 +34,13 @@ function minute(v,label){return integer(v,0,MAX_MINUTE,label);}
 function checkFalse(v){need(FLAGS.every(k=>v[k]===false),'Unexpected fleet authority assertion.');}
 function keysFor(rows){return rows.map(r=>r.project_id);}
 function assignmentKey(r){return r.project_id+'|'+r.skill_name;}
-function packageRow(p){return {skill_name:p.row.skill_name,package_sha256:p.row.package_sha256,
-  archive_file_sha256:p.row.archive_file_sha256,inspection_sha256:p.row.inspection_sha256,
-  assignment_review_sha256:p.row.assignment_review_sha256,version_label:p.row.version_label,
-  desired_skill_sha256:p.checked.manifest.files['claude/'+p.row.skill_name+'/SKILL.md'].sha256,
-  desired_skill_bytes:p.checked.manifest.files['claude/'+p.row.skill_name+'/SKILL.md'].bytes};}
-function selectIds(projectIds,library){
-  need(Array.isArray(projectIds)&&projectIds.length>0&&projectIds.length<=MAX_PROJECTS,'Select a bounded nonempty project population.');
-  const known=new Set(library.projects.map(p=>p.project_id));
-  for(const id of projectIds){ident(id,'declared project');need(known.has(id),'Unknown declared project.');}
-  need(new Set(projectIds).size===projectIds.length,'Duplicate declared project.');
-  return projectIds.slice().sort();
-}
-async function expectedProject(library,libraryPin,id){
-  const project=library.projects.find(p=>p.project_id===id);
-  need(project,'Unknown declared project.');
-  const count=library.assignments.filter(a=>a.project_id===id).length;
-  if(count===0)return {project_id:id,client:project.client,bundle_sha256:null,handoff_sha256:null,intake_sha256:null,packages:[]};
-  const bundle=await B.makeProjectBundle(library,libraryPin,id,true);
-  const checked=await B.inspectProjectBundle(bundle,bundle.bundle_sha256,bundle.handoff_sha256);
-  return {project_id:id,client:project.client,bundle_sha256:bundle.bundle_sha256,handoff_sha256:bundle.handoff_sha256,
-    intake_sha256:checked.inspection.intake_sha256,packages:checked.verified.map(packageRow)};
-}
 export async function freezeFleetScope(library,libraryPin,spec,confirmed){
   need(confirmed===true,'Explicit frozen fleet scope selection required.');
   exact(spec,['scope_id','project_ids','opened_minute','maximum_return_age_minutes','scope_review_sha256'],'fleet scope declaration');
   ident(spec.scope_id,'fleet scope ID');pin(spec.scope_review_sha256,'retained scope review');
   minute(spec.opened_minute,'declared scope opening minute');
   integer(spec.maximum_return_age_minutes,1,525600,'declared maximum return age');
-  const verified=await L.inspectLibrary(library,libraryPin),ids=selectIds(spec.project_ids,verified);
-  const projects=[];for(const id of ids)projects.push(await expectedProject(verified,libraryPin,id));
+  const projects=await B.makeProjectBundleInventory(library,libraryPin,spec.project_ids,true);
   const assignments=projects.reduce((n,p)=>n+p.packages.length,0);
   need(assignments<=MAX_ASSIGNMENTS,'Fleet selection exceeds assignment budget.');
   const result=await seal(SCOPE,{scope_id:spec.scope_id,library_sha256:libraryPin,scope_review_sha256:spec.scope_review_sha256,

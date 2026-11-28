@@ -151,6 +151,31 @@ or assignment review records from audit-state changes and new captures with
 the same state. Counts do not establish causal improvement, adoption, or ROI.
 An exact byte match is not a successful skill invocation or deployment.
 
+## Bounded inventory verification
+
+Freezing a fleet scope validates an immutable snapshot of the exact retained
+library in one pass. Each distinct package archive is independently verified;
+its selected archive and skill-file facts are reused across the explicitly
+selected projects. Every populated project still receives the exact original
+bundle, handoff and intake pins. Empty projects remain explicit. No durable
+verification cache is created, and no authority or permission is inferred.
+
+The inventory regression compares the optimized result byte-for-byte against
+independently constructed individual project bundles and intakes, tests the
+50-project/300-assignment limit, and exercises tampered input and asynchronous
+caller mutation. An instrumented synthetic run with 12 projects and four
+retained packages counted 66 digest calls on the optimized path versus 756
+for separate individual bundle builds and intakes. This is a digest-operation
+count, not an actual runtime, customer performance or deployment benchmark.
+
+~~~sh
+node --test tests/js/implementation_delivery_skill_inventory.test.mjs
+~~~
+
+The optional digest-count assertion is exercised when the contract harness
+supplies instrumentation; normal Node tests exercise the equivalence and
+validation cases without measuring digest calls.
+
 ## Limits and regression
 
 The first local workspace supports up to 50 projects, 300 selected assignments

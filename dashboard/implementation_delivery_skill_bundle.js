@@ -52,11 +52,8 @@ function bundleBody(handoff,handoffPin,materials){
     contains_private_reviewed_instructions:true,other_project_material_included:false,
     full_library_included:false,approval_transferred:false,installation_performed:false,...safety()};
 }
-export async function makeProjectBundle(library,libraryPin,projectId,confirmed){
-  need(confirmed===true,'Explicit purpose-limited PRIVATE project material handoff required.');
-  const verified=await L.inspectLibrary(library,libraryPin);
-  const handoff=await L.makeProjectHandoff(verified,libraryPin,projectId,true),materials=[];
-  const by=index(verified.packages,p=>p.package_sha256,'verified package');
+async function buildProjectBundle(handoff,by){
+  const materials=[];
   for(const row of handoff.packages){
     const entry=by.get(row.package_sha256);need(entry,'Exact selected package missing.');
     materials.push({package_sha256:row.package_sha256,material:clone(entry.material)});
@@ -64,8 +61,54 @@ export async function makeProjectBundle(library,libraryPin,projectId,confirmed){
   const body=bundleBody(handoff,handoff.handoff_sha256,materials);docBudget(body);
   const bundle=await seal(BUNDLE,body,'bundle_sha256');docBudget(bundle);return bundle;
 }
+export async function makeProjectBundle(library,libraryPin,projectId,confirmed){
+  need(confirmed===true,'Explicit purpose-limited PRIVATE project material handoff required.');
+  const population=await L.inspectProjectHandoffPopulation(library,libraryPin,[projectId],true),
+    handoff=population.projects[0].handoff;
+  need(handoff,'Select exact reviewed package versions for the declared project first.');
+  return buildProjectBundle(handoff,index(population.library.packages,p=>p.package_sha256,'verified package'));
+}
+function intakeRow(row,archiveBytes){
+  integer(archiveBytes,1,Z.MAX_ARCHIVE_BYTES,'original archive bytes');
+  return {skill_name:row.skill_name,package_sha256:row.package_sha256,archive_file_sha256:row.archive_file_sha256,
+    inspection_sha256:row.inspection_sha256,archive_filename:row.archive_filename,
+    archive_bytes:archiveBytes,exact_original_archive_verified:true};
+}
+async function intakeDocument(handoff,expected,handoffPin,rows){
+  return seal(INTAKE,{bundle_sha256:expected,handoff_sha256:handoffPin,project_id:handoff.project_id,client:handoff.client,
+    selected_package_count:rows.length,packages:rows,
+    exact_selected_population_verified:true,sender_full_library_verified:false,project_identity_verified:false,
+    actual_installed_version_verified:false,installation_performed:false,...safety()},'intake_sha256');
+}
+/* Build the exact minimized fleet inventory in one library-validation pass.
+ * Each populated project still gets its own byte-identical bundle hash and
+ * intake hash; private bundle text is discarded before the next project.
+ * Archive facts are derived in the same exact verified snapshot, never
+ * accepted from callers or a global cache.
+ */
+export async function makeProjectBundleInventory(library,libraryPin,projectIds,confirmed){
+  need(confirmed===true,'Explicit selected project inventory required.');
+  const population=await L.inspectProjectHandoffPopulation(library,libraryPin,projectIds,true),
+    by=index(population.library.packages,p=>p.package_sha256,'verified package'),out=[];
+  for(const project of population.projects){
+    const {project_id,client,handoff}=project;
+    if(!handoff){out.push({project_id,client,bundle_sha256:null,handoff_sha256:null,intake_sha256:null,packages:[]});continue;}
+    const bundle=await buildProjectBundle(handoff,by),facts=population.archiveFacts,rows=[],packages=[];
+    for(const row of handoff.packages){
+      const f=facts.get(row.package_sha256);need(f,'Exact verified archive facts missing.');
+      rows.push(intakeRow(row,f.archive_bytes));
+      packages.push({skill_name:row.skill_name,package_sha256:row.package_sha256,archive_file_sha256:row.archive_file_sha256,
+        inspection_sha256:row.inspection_sha256,assignment_review_sha256:row.assignment_review_sha256,version_label:row.version_label,
+        desired_skill_sha256:f.desired_skill_sha256,desired_skill_bytes:f.desired_skill_bytes});
+    }
+    const intake=await intakeDocument(handoff,bundle.bundle_sha256,handoff.handoff_sha256,rows);
+    out.push({project_id,client,bundle_sha256:bundle.bundle_sha256,handoff_sha256:handoff.handoff_sha256,
+      intake_sha256:intake.intake_sha256,packages});
+  }
+  return out;
+}
 export async function inspectProjectBundle(bundle,expected,handoffPin){
-  docBudget(bundle);await verify(bundle,expected,BUNDLE,'bundle_sha256');
+  docBudget(bundle);bundle=clone(bundle);await verify(bundle,expected,BUNDLE,'bundle_sha256');
   exact(bundle,['format','handoff','handoff_sha256','materials','contains_private_reviewed_instructions',
     'other_project_material_included','full_library_included','approval_transferred','installation_performed',
     ...Object.keys(safety()),'bundle_sha256'],'purpose-limited project skill bundle');
@@ -83,13 +126,7 @@ export async function inspectProjectBundle(bundle,expected,handoffPin){
       'Exact selected archive inspection differs.');
     verified.push({row:clone(row),checked:restored});
   }
-  const inspection=await seal(INTAKE,{bundle_sha256:expected,handoff_sha256:handoffPin,project_id:handoff.project_id,client:handoff.client,
-    selected_package_count:verified.length,packages:verified.map(({row,checked})=>({
-      skill_name:row.skill_name,package_sha256:row.package_sha256,archive_file_sha256:row.archive_file_sha256,
-      inspection_sha256:row.inspection_sha256,archive_filename:row.archive_filename,
-      archive_bytes:checked.bytes.length,exact_original_archive_verified:true})),
-    exact_selected_population_verified:true,sender_full_library_verified:false,project_identity_verified:false,
-    actual_installed_version_verified:false,installation_performed:false,...safety()},'intake_sha256');
+  const inspection=await intakeDocument(handoff,expected,handoffPin,verified.map(({row,checked})=>intakeRow(row,checked.bytes.length)));
   return {inspection,verified};
 }
 export async function exportBundlePackage(bundle,expected,handoffPin,packagePin,confirmed){

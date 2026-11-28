@@ -134,38 +134,54 @@ function normalizeAssignments(assignments,packages,projects){
   });
   return sorted(out,a=>a.project_id+'|'+a.package_sha256);
 }
-async function normalize(inputs){
+async function normalize(inputs,archiveFacts=null){
   exact(inputs,['packages','version_edges','projects','assignments'],'native skill library contents');
   validDocSize(inputs);packageInventory(inputs.packages);
   // Sequential checks avoid multiplying peak memory for large archives.
-  for(const entry of inputs.packages)await inspectEntry(entry);
+  for(const entry of inputs.packages){
+    const checked=await inspectEntry(entry);
+    if(archiveFacts){
+      const member=checked.manifest.files['claude/'+entry.skill_name+'/SKILL.md'];
+      archiveFacts.set(entry.package_sha256,{archive_bytes:checked.bytes.length,
+        desired_skill_sha256:member.sha256,desired_skill_bytes:member.bytes});
+    }
+  }
   const packages=sorted(inputs.packages,p=>p.package_sha256).map(clone),projects=normalizeProjects(inputs.projects);
   const version_edges=normalizeEdges(inputs.version_edges,packages),assignments=normalizeAssignments(inputs.assignments,packages,projects);
   return {packages,version_edges,projects,assignments};
 }
-export async function makeLibrary(inputs,confirmed){
-  need(confirmed===true,'Explicit private library retention required.');
-  const body=await normalize(inputs);
+async function buildLibrary(inputs,archiveFacts=null){
+  const body=await normalize(inputs,archiveFacts);
   const result=await seal(LIBRARY,{...body,contains_private_reviewed_instructions:true,
     version_relationships_are_declared:true,assignments_are_declared:true,approval_restored:false,
     source_authenticity_verified:false,semantic_correctness_verified:false,...auth()},'library_sha256');
   validDocSize(result);return result;
 }
+export async function makeLibrary(inputs,confirmed){
+  need(confirmed===true,'Explicit private library retention required.');
+  validDocSize(inputs);return buildLibrary(clone(inputs));
+}
 export async function emptyLibrary(){return makeLibrary({packages:[],version_edges:[],projects:[],assignments:[]},true);}
-export async function inspectLibrary(library,expected){
+async function inspectSnapshot(library,expected,archiveFacts=null){
   validDocSize(library);
-  await verify(library,expected,LIBRARY,'library_sha256');
-  const rebuilt=await makeLibrary(contents(library),true);
-  need(equal(rebuilt,library),'Private library differs from exact retained archive and declared selections.');
+  // Snapshot before the first asynchronous digest: a caller cannot change
+  // the retained object during archive verification and substitute a new pin.
+  const snapshot=clone(library);
+  await verify(snapshot,expected,LIBRARY,'library_sha256');
+  const rebuilt=await buildLibrary(contents(snapshot),archiveFacts);
+  need(rebuilt.library_sha256===expected&&equal(rebuilt,snapshot),'Private library differs from exact retained archive and declared selections.');
   return rebuilt;
+}
+export async function inspectLibrary(library,expected){
+  return inspectSnapshot(library,expected);
 }
 function contents(library){
   return clone({packages:library.packages,version_edges:library.version_edges,projects:library.projects,assignments:library.assignments});
 }
 async function modify(library,expected,confirmed,change){
   need(confirmed===true,'Explicit private library modification required.');
-  await inspectLibrary(library,expected);
-  const next=contents(library);await change(next);
+  const verified=await inspectLibrary(library,expected);
+  const next=contents(verified);await change(next);
   return makeLibrary(next,true);
 }
 export async function addPackage(library,expected,raw,archivePin,packagePin,meta,confirmed){
@@ -238,7 +254,7 @@ export async function unselectPackage(library,expected,projectId,packagePin,conf
 }
 export async function exportPackage(library,expected,packagePin,confirmed){
   need(confirmed===true,'Explicit export of selected private package required.');
-  await inspectLibrary(library,expected);return inspectEntry(getPackage(library,packagePin));
+  const verified=await inspectLibrary(library,expected);return inspectEntry(getPackage(verified,packagePin));
 }
 function lines(raw){
   // Keep the terminating newline on each line. Removing a final newline is
@@ -281,7 +297,7 @@ function summary(diff){
   const {changes,...rest}=diff;return {...rest,hunk_count:changes.length};
 }
 export async function compareVersions(library,expected,previousPin,followingPin){
-  await inspectLibrary(library,expected);
+  library=await inspectLibrary(library,expected);
   const a=getPackage(library,previousPin),b=getPackage(library,followingPin);
   need(a.package_sha256!==b.package_sha256&&a.metadata.family_id===b.metadata.family_id&&a.skill_name===b.skill_name,
     'Compare two distinct versions in the same declared family.');
@@ -306,7 +322,7 @@ export async function verifyComparison(report,expected,library,libraryPin){
   need(equal(report,rebuilt.report),'Exact version comparison differs.');return rebuilt;
 }
 export async function libraryOverview(library,expected){
-  await inspectLibrary(library,expected);
+  library=await inspectLibrary(library,expected);
   const groups=new Map();
   for(const p of library.packages){
     if(!groups.has(p.metadata.family_id))groups.set(p.metadata.family_id,[]);
@@ -331,9 +347,8 @@ export async function libraryOverview(library,expected){
   return {library_sha256:expected,package_count:library.packages.length,project_count:projects.length,
     assignment_count:library.assignments.length,families,projects,actual_installation_inventory_verified:false,...auth()};
 }
-export async function makeProjectHandoff(library,expected,projectId,confirmed){
-  need(confirmed===true,'Explicit selected isolated project handoff required.');
-  await inspectLibrary(library,expected);const project=getProject(library,projectId);
+async function buildProjectHandoff(library,expected,projectId){
+  const project=getProject(library,projectId);
   const assignments=library.assignments.filter(a=>a.project_id===projectId);
   need(assignments.length>0,'Select exact reviewed package versions for the declared project first.');
   const packages=sorted(assignments.map(a=>{
@@ -347,6 +362,30 @@ export async function makeProjectHandoff(library,expected,projectId,confirmed){
     project_identity_verified:false,actual_installed_version_verified:false,
     package_selection_only:true,...auth()},'handoff_sha256');
   return handoff;
+}
+/* Internal browser-workspace interface: verify the exact immutable library
+ * once and derive bounded selected project handoffs and minimal archive
+ * facts. Do not serialize the returned private library into a report.
+ * No global cache survives a call or bypasses exact archive validation.
+ */
+export async function inspectProjectHandoffPopulation(library,expected,projectIds,confirmed){
+  need(confirmed===true,'Explicit selected isolated project population required.');
+  need(Array.isArray(projectIds)&&projectIds.length>0&&projectIds.length<=MAX_PROJECTS,'Select a bounded nonempty project population.');
+  const ids=projectIds.slice();for(const id of ids)ident(id,'declared project');
+  need(new Set(ids).size===ids.length,'Duplicate declared project.');
+  const archiveFacts=new Map(),verified=await inspectSnapshot(library,expected,archiveFacts);
+  const projects=[];
+  for(const id of ids.sort()){
+    const project=getProject(verified,id),hasSelections=verified.assignments.some(a=>a.project_id===id);
+    projects.push({project_id:id,client:project.client,handoff:hasSelections?await buildProjectHandoff(verified,expected,id):null});
+  }
+  return {library:verified,archiveFacts,projects};
+}
+export async function makeProjectHandoff(library,expected,projectId,confirmed){
+  need(confirmed===true,'Explicit selected isolated project handoff required.');
+  const population=await inspectProjectHandoffPopulation(library,expected,[projectId],true);
+  const handoff=population.projects[0].handoff;
+  need(handoff,'Select exact reviewed package versions for the declared project first.');return handoff;
 }
 export async function verifyHandoff(handoff,expected,library,libraryPin){
   await verify(handoff,expected,HANDOFF,'handoff_sha256');
