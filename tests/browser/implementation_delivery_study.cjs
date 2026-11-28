@@ -272,6 +272,64 @@ async function exerciseSourceCustodian(page,root){
   }finally{page.off('request',spy);}
 }
 
+
+/* Private whole-study auditor, exercised through the production dashboard.
+ * The fixture uses the actual previously exported coordinator checkpoint,
+ * rather than an invented ledger or mocked audit server. */
+async function exerciseWholeStudyAudit(page,root,studyCheckpoint){
+  await switchRole(root,'delivery_auditor',true);
+  const panel=root.locator('#owgImplementationDeliveryAudit');
+  await panel.waitFor();
+  await load(panel,studyCheckpoint,studyCheckpoint.checkpoint_sha256,'Original PRIVATE frozen study checkpoint');
+  await panel.getByText('Exact frozen study checkpoint loaded. Add original review archives or audit the missing coverage.',{exact:true}).waitFor();
+  const confirm=panel.getByLabel('Recompute the complete declared study population and exact retained evidence lineage without changing any grade.',{exact:true});
+  await confirm.check();
+  await panel.getByRole('button',{name:'Recompute whole-study evidence audit',exact:true}).click();
+  await panel.getByRole('heading',{name:'No reviewed attempts in the frozen ledger',exact:true}).waitFor();
+  const privateConfirm=panel.getByLabel('I explicitly authorize retention of the selected PRIVATE audit export.',{exact:true});
+  await privateConfirm.check();
+  const report=await download(page,panel.getByRole('button',{name:'Download PRIVATE whole-study audit',exact:true}));
+  assert.equal(report.audit_status,'no_reviewed_attempts');
+  assert.equal(report.totals.attempts.reviewed_attempt_count,0);
+  assert.equal(report.totals.opportunities.planned_opportunity_count,2);
+  assert.equal(report.totals.opportunities.no_retained_attempt_count,2);
+  assert.equal(report.original_delivery_report_modified,false);
+  assert.equal(report.deployment_authorized,false);
+  await panel.getByLabel('I explicitly authorize retention of the minimized management brief.',{exact:true}).check();
+  const brief=await download(page,panel.getByRole('button',{name:'Download minimized management brief',exact:true}));
+  assert.equal(brief.audit_sha256,report.audit_sha256);
+  assert.equal(brief.private_identifiers_included,false);
+  assert.equal(brief.private_truth_included,false);
+  assert.equal(brief.deployment_authorized,false);
+  await privateConfirm.check();
+  const inventory=await download(page,panel.getByRole('button',{name:'Download PRIVATE retained-pin inventory',exact:true}));
+  assert.equal(inventory.archives.length,0);
+  await privateConfirm.check();
+  const cp=await download(page,panel.getByRole('button',{name:'Download PRIVATE resumable audit checkpoint',exact:true}));
+  assert.equal(cp.audit_sha256,report.audit_sha256);
+  assert.equal(cp.approval_restored,false);
+  // Clearing the role invalidates all derived outputs, and restoring an
+  // independently pinned checkpoint requires explicit replacement consent.
+  await panel.getByRole('button',{name:'Clear private audit workspace',exact:true}).click();
+  assert.equal(await panel.getByRole('button',{name:'Download PRIVATE whole-study audit',exact:true}).isEnabled(),false);
+  await panel.getByLabel('I intend to replace the current private audit workspace with the exact selected audit checkpoint.',{exact:true}).check();
+  await load(panel,cp,cp.checkpoint_sha256,'Original PRIVATE audit checkpoint');
+  await panel.getByText('Exact private audit checkpoint restored and fully recomputed. No approval restored.',{exact:true}).waitFor();
+  await privateConfirm.check();
+  const restored=await download(page,panel.getByRole('button',{name:'Download PRIVATE whole-study audit',exact:true}));
+  assert.equal(restored.audit_sha256,report.audit_sha256);
+  // A bulk empty inventory is explicit and valid; it is not evidence that
+  // the actual study population is empty or complete.
+  await load(panel,inventory,inventory.inventory_sha256,'Original PRIVATE audit pin inventory');
+  await panel.getByRole('button',{name:'Inspect retained file coverage',exact:true}).click();
+  await panel.getByText('0 / 0 retained documents matched. 0 missing.',{exact:true}).waitFor();
+  await panel.getByLabel('I intend to replace the current private archive and custody collection with this exact independently retained file inventory.',{exact:true}).check();
+  await panel.getByRole('button',{name:'Replace private audit collection from exact inventory',exact:true}).click();
+  assert.equal(await panel.getByRole('button',{name:'Download PRIVATE whole-study audit',exact:true}).isEnabled(),false);
+  await switchRole(root,'coordinator',true);
+  assert.equal(await panel.count(),0);
+}
+
 async function exercise(page){
   const root=page.locator('#owgImplementationDeliveryStudy');
   await root.waitFor({state:'attached'});await open(root);
@@ -374,11 +432,13 @@ async function exercise(page){
     assert.equal(report.gates.discovery_review_coverage,'unresolved');
     assert.equal(report.gates.delivery_inventory_coverage,'unresolved');
     assert.equal(requests.length,0);
+    const completedStudyCheckpoint=await checkpoint(page,coordinator);
     await coordinator.getByLabel('I intend to clear the private state in this tab, including unsaved edits.',{exact:true}).check();
     await coordinator.getByRole('button',{name:'Clear coordinator from browser memory',exact:true}).click();
     await coordinator.getByText('Private coordinator state cleared from browser memory.',{exact:false}).waitFor();
     await exerciseNativeCustodian(page,root);
     await exerciseSourceCustodian(page,root);
+    await exerciseWholeStudyAudit(page,root,completedStudyCheckpoint);
     await root.locator(':scope > summary').click();
   }finally{page.off('request',observe);}
 }

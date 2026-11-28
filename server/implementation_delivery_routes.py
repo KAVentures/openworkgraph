@@ -28,6 +28,12 @@ MODULES = frozenset({
     "ui_native_inspection",
     "source_inspection",
     "ui_source_inspection",
+    "audit",
+    "audit_intake",
+    "remediation",
+    "ui_audit",
+    "ui_audit_intake",
+    "ui_audit_report",
 })
 
 
