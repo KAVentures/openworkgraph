@@ -60,3 +60,8 @@ def test_private_skill_library_modules_have_no_write_route(client, name):
 @pytest.mark.parametrize("name", ["skill_batch", "ui_skill_batch"])
 def test_missing_only_batch_review_modules_have_no_write_route(client, name):
     assert client.post("/implementation_delivery_" + name + ".js", json={}).status_code == 405
+
+
+@pytest.mark.parametrize("name", ["skill_fleet", "ui_skill_fleet"])
+def test_fleet_review_modules_have_no_write_route(client, name):
+    assert client.post("/implementation_delivery_" + name + ".js", json={}).status_code == 405

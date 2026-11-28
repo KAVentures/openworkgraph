@@ -4,6 +4,7 @@
 import * as L from './implementation_delivery_skill_library.js';
 import * as Z from './implementation_delivery_skill_zip.js';
 import * as B from './implementation_delivery_skill_bundle.js';
+import {mountSkillFleet} from './implementation_delivery_ui_skill_fleet.js';
 import {canonical,requireValue as need} from './implementation_delivery_study.js';
 import {readJsonFile} from './implementation_delivery_operator.js';
 import {node,section,box,button,field,select,input,area,fileInput,check,status,table,pinnedFile,downloadJson} from './implementation_delivery_ui_common.js';
@@ -45,7 +46,7 @@ export function mountSkillLibrary(host,{acceptManual,download=localDownload}={})
     host.append(root);return {acceptDownloaded:async()=>{throw Error('Secure context required.');}};
   }
   const msg=status('Starting empty local library.'),overview=node('div'),selectionHost=node('div'),comparisonHost=node('div'),
-    versionHost=node('div'),projectHost=node('div'),restoreHost=node('div');
+    versionHost=node('div'),projectHost=node('div'),restoreHost=node('div'),fleetHost=node('div');
   let library=null,busy=false,generation=0,disposed=false,candidate=null,comparison=null,projectHandoff=null,selectedVersion='',selectedProject='';
   const importBox=box('Import exact original reviewed OWG archive'),archive=fileInput('.zip,application/zip'),
     archivePin=controlPin('Retained original archive-file SHA-256'),packagePin=controlPin('Retained reviewed package SHA-256'),
@@ -54,6 +55,7 @@ export function mountSkillLibrary(host,{acceptManual,download=localDownload}={})
     replaceConsent=privateConfirm('Replace the current workspace with this exact private library checkpoint.'),
     clearConsent=privateConfirm('I retained needed artifacts and explicitly clear this private workspace.'),clear=button('Clear private skill library');
   let importFields=null,importConsent=null,retainButton=null;
+  const fleet=mountSkillFleet(fleetHost,{getLibrary:()=>library,download});
   function refresh(){
     if(disposed)return;
     const available=!!library&&!busy;
@@ -127,7 +129,7 @@ export function mountSkillLibrary(host,{acceptManual,download=localDownload}={})
   };
   importBox.append(field('Original OWG native skill ZIP',archive),archivePin.host,packagePin.host,inspect,importMsg,candidateHost);
   save.onclick=()=>{if(!save.disabled)downloadJson(download,'owg-PRIVATE-native-skill-library.json',library);};
-  clear.onclick=()=>{if(!clear.disabled)run(()=>L.emptyLibrary(),'Private skill workspace cleared.',()=>{selectedVersion='';selectedProject='';invalidateCandidate();restored.clear();});};
+  clear.onclick=()=>{if(!clear.disabled)run(()=>L.emptyLibrary(),'Private skill workspace cleared.',()=>{selectedVersion='';selectedProject='';invalidateCandidate();restored.clear();fleet.reset();});};
   const restored=pinnedFile('Restore exact PRIVATE native skill library checkpoint',{
     verify:async(v,h)=>{need(replaceConsent.control.checked&&!busy,'Explicit workspace replacement required.');await L.inspectLibrary(v,h);},
     onLoad:async(v,h)=>{
@@ -137,7 +139,7 @@ export function mountSkillLibrary(host,{acceptManual,download=localDownload}={})
   });
   restoreHost.append(replaceConsent.host,restored.host);
   root.append(importBox,msg,overview,selectionHost,comparisonHost,versionHost,projectHost,saveConsent.host,save,
-    restoreHost,clearConsent.host,clear);host.append(root);
+    restoreHost,clearConsent.host,clear,fleetHost);host.append(root);
   function editBox(title){
     const group=box(title);group.dataset.libraryEdit='';return group;
   }
@@ -356,7 +358,7 @@ export function mountSkillLibrary(host,{acceptManual,download=localDownload}={})
     choose.onchange=drawProject;group.append(field('Selected declared isolated project',choose),projectFields,assignmentHost,handoffHost);
     projectHost.append(group);drawProject();
   }
-  function draw(){drawOverview();drawSelected();drawComparison();drawEdges();drawProjects();refresh();}
+  function draw(){drawOverview();drawSelected();drawComparison();drawEdges();drawProjects();fleet.updateLibrary(library);refresh();}
   L.emptyLibrary().then(value=>{
     if(disposed)return;library=value;msg.textContent='Empty local library ready. Retain private checkpoint before leaving.';draw();
   }).catch(()=>{msg.textContent='Local skill library could not initialize.';});
@@ -370,5 +372,5 @@ export function mountSkillLibrary(host,{acceptManual,download=localDownload}={})
       archive.value='';archivePin.control.value=archiveHash;packagePin.control.value=pkgHash;root.open=true;
       showCandidate(checked,raw,archiveHash,pkgHash,'Exact reviewed download transferred locally for inspection.');
     }finally{if(!disposed){busy=false;refresh();}}
-  },clear(){disposed=true;generation++;library=null;candidate=null;comparison=null;projectHandoff=null;root.replaceChildren();}};
+  },clear(){disposed=true;generation++;library=null;candidate=null;comparison=null;projectHandoff=null;fleet.clear();root.replaceChildren();}};
 }

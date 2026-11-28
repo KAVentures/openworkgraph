@@ -179,6 +179,59 @@ async function exerciseNativeSkillLibrary(page){
     assert.equal(batchReport.original_current_audit_artifact_matched,true);
     assert.equal(batchReport.original_completion_artifact_set_verified,false);
     assert.equal(batchReport.deployment_verified,false);assert.equal(requests.length,0);
+    // Real production coordinator UI with synthetic independently returned
+    // audit capture; no external model or local project write in the browser.
+    const fleet=root.locator('#owgNativeSkillFleet');await open(fleet);
+    const scopeBox=fleet.getByRole('group',{name:'Freeze a new declared fleet scope',exact:true});
+    await scopeBox.getByLabel('Opaque fleet program ID',{exact:true}).fill('program_a');
+    await scopeBox.getByLabel('Declared scope opening (UTC)',{exact:true}).fill('2026-01-01T10:00');
+    await scopeBox.getByLabel('Declared maximum audit age (minutes)',{exact:true}).fill('60');
+    await scopeBox.getByLabel('Retained scope-review SHA-256',{exact:true}).fill(fixture.p8);
+    await scopeBox.getByRole('button',{name:'Select all declared projects',exact:true}).click();
+    await scopeBox.getByLabel('I explicitly freeze this selected population, replacing the current fleet workspace if present. I retained any needed checkpoint.',{exact:true}).check();
+    await scopeBox.getByRole('button',{name:'Freeze selected project scope',exact:true}).click();
+    await fleet.getByText(/^Exact frozen scope retained\. Scope SHA-256:/).waitFor();
+    const requestBox=fleet.getByRole('group',{name:'Send one exact selected project audit request',exact:true});
+    await requestBox.getByLabel('I explicitly prepare the selected read-only audit request.',{exact:true}).check();
+    await requestBox.getByRole('button',{name:'Prepare one selected project audit request',exact:true}).click();
+    const request=await download(page,requestBox.getByRole('button',{name:'Download selected audit request',exact:true}));
+    assert.equal(request.bundle_sha256,bundle.bundle_sha256);assert.equal(request.selected_package_count,1);
+    assert(!JSON.stringify(request).includes('PRIVATE'));assert.equal(request.other_projects_included,false);
+    const reviewBox=fleet.getByRole('group',{name:'Review complete frozen fleet population',exact:true});
+    async function computeFleet(time){
+      await reviewBox.getByLabel('Declared review time (UTC)',{exact:true}).fill(time);
+      await reviewBox.getByLabel('I explicitly calculate this declared-time review of the complete frozen denominator.',{exact:true}).check();
+      await reviewBox.getByRole('button',{name:'Calculate fleet review',exact:true}).click();
+      return download(page,reviewBox.getByRole('button',{name:'Download minimized fleet review',exact:true}));
+    }
+    const emptyReport=await computeFleet('2026-01-01T10:30');
+    assert.equal(emptyReport.assignment_count,1);assert.equal(emptyReport.review_state_counts.no_return,1);
+    await reviewBox.getByLabel('I explicitly retain the complete sensitive fleet scope, audit ledger and review checkpoint.',{exact:true}).check();
+    const oldCheckpoint=await download(page,reviewBox.getByRole('button',{name:'Download exact fleet review checkpoint',exact:true}));
+    const capture=await page.evaluate(async({request,audit})=>{
+      const s=await import('/implementation_delivery_study.js'),f=await import('/implementation_delivery_skill_fleet.js');
+      return s.seal(f.CAPTURE,{scope_sha256:request.scope_sha256,request_sha256:request.request_sha256,project_id:request.project_id,
+        operator_id:'operator_a',run_id:'1'.repeat(32),declared_capture_minute:Date.parse('2026-01-01T10:05Z')/60000,
+        audit,audit_sha256:audit.audit_sha256,fresh_local_read_declared:true,local_clock_independently_verified:false,includes_private_instruction_text:false,
+        project_identity_verified:false,operator_identity_verified:false,actual_installed_version_verified:false,client_discovery_verified:false,
+        skill_invocation_verified:false,client_permissions_verified:false,deployment_verified:false,business_outcome_verified:false,
+        source_authenticity_verified:false,execution_authorized:false,external_sharing_authorized:false},'capture_sha256');
+    },{request,audit});
+    const returns=fleet.getByRole('group',{name:'Retain a returned original project audit capture',exact:true});
+    await loadPinned(returns,capture,capture.capture_sha256,'Original selected fleet audit capture');
+    await returns.getByLabel('Declared coordinator receipt (UTC)',{exact:true}).fill('2026-01-01T10:10');
+    await returns.getByLabel('I explicitly retain this operator-declared capture and supersede the indicated prior return, if any.',{exact:true}).check();
+    await returns.getByRole('button',{name:'Retain exact returned capture',exact:true}).click();
+    await fleet.getByText(/^Exact returned capture retained for project_a/).waitFor();
+    const current=await computeFleet('2026-01-01T10:30');
+    assert.equal(current.declared_current_exact_file_count,1);assert.equal(current.deployment_verified,false);
+    await loadPinned(fleet,oldCheckpoint,oldCheckpoint.checkpoint_sha256,'Import earlier exact declared fleet checkpoint for comparison');
+    await reviewBox.getByRole('button',{name:'Compare earlier exact declared checkpoint with current review',exact:true}).click();
+    const changed=await download(page,reviewBox.getByRole('button',{name:'Download fleet change review',exact:true}));
+    assert.equal(changed.change_counts.declared_review_state_changed,1);assert.equal(changed.causal_improvement_verified,false);
+    const stale=await computeFleet('2026-01-01T12:00');
+    assert.equal(stale.review_state_counts.declared_receipt_stale,1);assert.equal(stale.declared_current_exact_file_count,0);
+    assert.equal(requests.length,0);
     await receiver.getByRole('button',{name:'Clear local project bundle',exact:true}).click();
     assert.equal(await receiver.getByRole('heading',{name:'Exact selected project bundle',exact:true}).count(),0);
     await receiver.locator(':scope > summary').click();await root.locator(':scope > summary').click();
