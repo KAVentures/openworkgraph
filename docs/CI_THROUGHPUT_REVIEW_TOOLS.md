@@ -244,3 +244,21 @@ Validation: nine focused SQLite tests passed, including a concurrent CAS
 reservation test, source/lane conflict detection, stale-main invalidation,
 validation/failure transitions and journal drift refusal. Hosted operation
 and cross-operator coordination have not been validated.
+
+## Failed-batch isolation
+
+Use the same trusted clone and frozen selection/audit/snapshot to create a diagnostic partition:
+
+```sh
+python -m scripts.ci_failure_isolation plan --repo . --selection selection.json --selection-sha256 SELECTION_SHA --audit audit.json --snapshot snapshot.json --snapshot-sha256 SNAPSHOT_SHA --dependencies dependencies.json --groups 2 --output failure-plan.json
+```
+
+Dependencies is an array of records with before, after and evidence_sha256, or an empty array when none have been declared. Shared paths, source ancestry and declared dependencies remain together; the planner cannot guarantee all dependencies are known. It will refuse to split a single indivisible component. The original source-tree audit is recomputed from the local Git objects.
+
+A maintainer may separately prepare diagnostic subset candidates under the existing reservation policy. No branch, PR or CI run is created by this command. Submit the exact subset selection, audit and hosted snapshot as records with group_id, selection, audit and snapshot in subset-results.json, then review:
+
+```sh
+python -m scripts.ci_failure_isolation review --selection selection.json --audit audit.json --snapshot snapshot.json --plan failure-plan.json --plan-sha256 PLAN_SHA --results subset-results.json --output isolation-review.json
+```
+
+Each subset must preserve the corresponding source delta and source pins, use the same main, and match the original failed workflow identity and failed native job names. Failed workflow reproduction is diagnostic evidence, not proof of a culpable source. No merges, cancellations or authorization are issued.
