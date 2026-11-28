@@ -363,7 +363,7 @@ const path=require('node:path');
      await transferred.getByText('Evidence and proposal transferred.',{exact:false}).waitFor();
      assert(await transferredDownload.isDisabled());assert.equal(await transferredConfirm.isChecked(),false);
      assert.equal(JSON.parse(await transferredDraft.inputValue()).instructions,'');
-     await transferred.locator('summary').click();
+     await transferred.locator(':scope > summary').click();
      // The existing manual import path remains available, and clears approval.
    }finally{await new Promise(resolve=>modelServer.close(resolve));}
    // External model chat output can be pasted directly, then passes the same structural review.
@@ -406,11 +406,18 @@ const path=require('node:path');
    const portable=spawnSync(python,['-c',"import json;from tests.test_native_skill_download_routes import inputs;print(json.dumps(inputs()))"],{encoding:'utf8'});
    assert.equal(portable.status,0,portable.stderr);
    const fixture=JSON.parse(portable.stdout),skills=page.locator('#owgNativeSkillDownload');
-   await skills.locator('summary').click();
+   await skills.locator(':scope > summary').click();
    await skills.getByLabel('Original skill evidence JSON files',{exact:true}).setInputFiles({name:'evidence.json',mimeType:'application/json',buffer:Buffer.from(fixture.sources[0])});
    await skills.getByLabel('Original external AI skill proposal JSON',{exact:true}).setInputFiles({name:'proposal.json',mimeType:'application/json',buffer:Buffer.from(fixture.proposal)});
    const draft=skills.getByLabel('Editable human-reviewed skill draft JSON',{exact:true});
-   await draft.fill(fixture.draft);
+   const editor=skills.locator('#owgGuidedSkillDraft'),spec=JSON.parse(fixture.draft);
+   await editor.locator(':scope > summary').click();
+   await editor.getByRole('button',{name:'Open guided skill editor',exact:true}).click();
+   for(const [key,label] of [['name','Skill name'],['description','Short description'],['instructions','Reviewed procedure'],['source_verification','Independent source verification'],['test_plan','Held-out shadow tests'],['escalation','Escalation and exceptions'],['rollback','Rollback plan'],['review_note','Human review note']])
+     await editor.getByLabel(label,{exact:true}).fill(spec[key]);
+   assert.deepEqual(JSON.parse(await draft.inputValue()),spec);
+   const [draftDownload]=await Promise.all([page.waitForEvent('download'),skills.getByRole('button',{name:'Download editable skill draft JSON',exact:true}).click()]);
+   assert.deepEqual(JSON.parse(await fs.readFile(await draftDownload.path(),'utf8')),spec);
    const preview=skills.getByRole('button',{name:'Preview reviewed shadow skill',exact:true});
    const downloadSkill=skills.getByRole('button',{name:'Download exact shadow skill ZIP',exact:true});
    await preview.click();
@@ -418,8 +425,10 @@ const path=require('node:path');
    assert(await downloadSkill.isDisabled());
    await skills.getByLabel('I inspected both rendered files and confirm download for isolated shadow testing only',{exact:true}).check();
    assert(await downloadSkill.isEnabled());
-   await draft.fill(fixture.draft+' ');
+   await editor.getByLabel('Human review note',{exact:true}).fill(spec.review_note+' Rechecked.');
    assert(await downloadSkill.isDisabled());
+   await draft.fill(fixture.draft+' ');
+   assert(await editor.getByLabel('Skill name',{exact:true}).count()===0);
    await preview.click();
    await skills.getByText('Inspect both complete rendered files.',{exact:false}).waitFor();
    await skills.getByLabel('I inspected both rendered files and confirm download for isolated shadow testing only',{exact:true}).check();
@@ -430,7 +439,7 @@ const path=require('node:path');
    const skillPath=path.join(scratch,'reviewed-skill.zip');await fs.writeFile(skillPath,skillBytes);
    const checked=spawnSync(python,['-c',"import sys,tempfile;from zipfile import ZipFile;from shared.ai_skill_stage import verify;d=tempfile.mkdtemp();ZipFile(sys.argv[1]).extractall(d);assert verify(d,sys.argv[2])['exact_staged_files_verified']",skillPath,skillResponse.headers()['x-owg-package-sha256']],{encoding:'utf8'});
    assert.equal(checked.status,0,checked.stderr);
-   await skills.locator('summary').click();
+   await skills.locator(':scope > summary').click();
    }
 
    // Exact budget frontier uses real local revisions and is read-only.

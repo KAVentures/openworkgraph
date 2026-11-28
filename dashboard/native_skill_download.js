@@ -9,14 +9,14 @@ export function mountNativeSkillDownload(host,api){
   const emptyDraft=()=>JSON.stringify({name:'',description:'',option_index:0,instructions:'',tool_mappings:{},
     source_verification:'',test_plan:'',escalation:'',rollback:'',review_note:''},null,2);
   draft.value=emptyDraft();
-  const draftFile=file(),loadDraft=button('Load editable draft JSON');
+  const draftFile=file(),loadDraft=button('Load editable draft JSON'),saveDraft=button('Download editable skill draft JSON');
   const preview=button('Preview reviewed shadow skill'),download=button('Download exact shadow skill ZIP');
   const confirmation=el('input');confirmation.type='checkbox';
   const status=el('p','Select the original evidence and external AI proposal. Complete the human-reviewed draft.');
   status.setAttribute('role','status');status.setAttribute('aria-live','polite');
   const selection=el('p');selection.setAttribute('role','status');
-  const order=el('ol'),rendered=el('div'),controls=[sources,proposal,draft,draftFile,loadDraft];
-  let files=[],basis=null,busy=false,transferredProposal=null;
+  const order=el('ol'),rendered=el('div'),guidedHost=el('div'),controls=[sources,proposal,draft,draftFile,loadDraft,saveDraft];
+  let files=[],basis=null,busy=false,transferredProposal=null,guided=null;
   function refresh(){
     controls.forEach(n=>n.disabled=busy);preview.disabled=busy;
     confirmation.disabled=busy||!basis;download.disabled=busy||!basis||!confirmation.checked;
@@ -30,16 +30,29 @@ export function mountNativeSkillDownload(host,api){
       const move=delta=>{if(busy)return;[files[i],files[i+delta]]=[files[i+delta],files[i]];invalidate();refresh();};
       up.onclick=()=>move(-1);down.onclick=()=>move(1);row.append(up,down);order.append(row);
     });
+    guided?.refresh();
   }
   function invalidate(){basis=null;confirmation.checked=false;rendered.replaceChildren();status.textContent='Inputs changed. Preview the exact package again.';refresh();}
-  sources.onchange=()=>{files=Array.from(sources.files||[]);if(transferredProposal){transferredProposal=null;proposal.value='';}invalidate();};
-  proposal.onchange=()=>{transferredProposal=null;invalidate();};draft.oninput=invalidate;draftFile.onchange=invalidate;confirmation.onchange=refresh;
+  sources.onchange=()=>{files=Array.from(sources.files||[]);if(transferredProposal){transferredProposal=null;proposal.value='';}guided?.reset();invalidate();};
+  proposal.onchange=()=>{transferredProposal=null;guided?.reset();invalidate();};draft.oninput=()=>{guided?.reset();invalidate();};draftFile.onchange=invalidate;confirmation.onchange=refresh;
   async function read(f){return new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(await f.arrayBuffer());}
   loadDraft.onclick=async()=>{
     if(busy)return;const f=draftFile.files?.[0];
     if(!f||!f.size||f.size>256*1024){status.textContent='Choose a reviewed draft JSON file of at most 256 KiB.';return;}
     busy=true;refresh();
-    try{draft.value=await read(f);invalidate();}catch(e){status.textContent=e.message;}finally{busy=false;refresh();}
+    try{draft.value=await read(f);guided?.reset();invalidate();}catch(e){status.textContent=e.message;}finally{busy=false;refresh();}
+  };
+  saveDraft.onclick=()=>{
+    if(busy)return;
+    try{
+      const raw=draft.value,size=new TextEncoder().encode(raw).length;
+      if(!size||size>256*1024)throw Error('Editable draft exceeds 256 KiB.');
+      JSON.parse(raw);
+      const url=URL.createObjectURL(new Blob([raw],{type:'application/json'})),a=el('a');
+      a.href=url;a.download='owg-editable-skill-draft.json';document.body.append(a);
+      try{a.click();}finally{a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);}
+      status.textContent='Editable draft saved locally. No preview, confirmation or deployment state is saved.';
+    }catch(e){status.textContent=e.message;}
   };
   preview.onclick=async()=>{
     if(busy)return;
@@ -85,10 +98,22 @@ export function mountNativeSkillDownload(host,api){
   details.append(el('summary','Prepare reviewed native AI shadow skills'),
     el('p','Use the same original evidence in the same order as the portable packet. Supply a human-reviewed draft with the exact option index and all required tool mappings. Blank fields must be completed; no permissions are granted.'),
     field('Original skill evidence JSON files',sources),order,field('Original external AI skill proposal JSON',proposal),selection,
-    field('Optional reviewed draft JSON file',draftFile),loadDraft,field('Editable human-reviewed skill draft JSON',draft),
+    field('Optional reviewed draft JSON file',draftFile),loadDraft,guidedHost,field('Editable human-reviewed skill draft JSON',draft),saveDraft,
     preview,status,rendered,field('I inspected both rendered files and confirm download for isolated shadow testing only',confirmation),download,
     el('p','Extract and verify the archive using its retained package digest before manual setup in a separately restricted test client. Removing a staged skill does not undo external side effects.'));
   host.append(details);refresh();
+  import('/native-skill-guided-draft.js').then(module=>{
+    guided=module.mountGuidedSkillDraft(guidedHost,{
+      getState:()=>({busy,hasProposal:!!(transferredProposal||proposal.files?.[0]),rawDraft:draft.value}),
+      readProposal:async()=>{
+        const p=transferredProposal||proposal.files?.[0];
+        if(!p||!p.size||p.size>8*1024*1024)throw Error('Choose a bounded original proposal.');
+        return read(p);
+      },
+      onDraftChange:raw=>{draft.value=raw;invalidate();},
+      onBusy:value=>{busy=value;refresh();}
+    });
+  }).catch(()=>{guidedHost.textContent='Guided editor unavailable; the existing editable draft JSON remains available.';});
   function acceptReviewedProposal(data){
     if(busy)throw Error('Skill preparation is busy; finish that operation first.');
     if(!data||Object.keys(data).sort().join(',')!=='proposal,sources'||!Array.isArray(data.sources)||
@@ -102,7 +127,7 @@ export function mountNativeSkillDownload(host,api){
     const nextFiles=data.sources.map((s,i)=>new File([s],'reviewed-evidence-'+(i+1)+'.json',{type:'application/json'}));
     const nextProposal=new File([data.proposal],'reviewed-proposal.json',{type:'application/json'});
     sources.value='';proposal.value='';draftFile.value='';
-    files=nextFiles;transferredProposal=nextProposal;draft.value=emptyDraft();invalidate();
+    files=nextFiles;transferredProposal=nextProposal;draft.value=emptyDraft();guided?.reset();invalidate();
     details.open=true;details.querySelector('summary').focus();
     status.textContent='Evidence and proposal transferred. Complete a new human-reviewed draft; no approval was transferred.';
   }

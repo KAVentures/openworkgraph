@@ -68,6 +68,11 @@ def script():
     return FileResponse(SCRIPT, media_type='application/javascript')
 
 
+@router.get('/native-skill-guided-draft.js')
+def guided_draft_script():
+    return FileResponse(SCRIPT.with_name('native_skill_guided_draft.js'), media_type='application/javascript')
+
+
 @router.post('/v1/native-skill-download/preview')
 async def preview(request: Request):
     payload = await body(request)
