@@ -330,6 +330,32 @@ async function exerciseWholeStudyAudit(page,root,studyCheckpoint){
   assert.equal(await panel.count(),0);
 }
 
+/* Independent measurement custody uses the actual frozen coordinator
+ * checkpoint. Empty evidence is explicit; it must not imply completeness. */
+async function exerciseMeasurementInspection(page,root,studyCheckpoint){
+  await switchRole(root,'measurement_custodian',true);
+  const panel=root.locator('#owgImplementationMeasurementInspection');
+  await panel.waitFor();
+  await load(panel,studyCheckpoint,studyCheckpoint.checkpoint_sha256,'Original PRIVATE frozen study checkpoint');
+  await panel.getByText('Exact frozen study checkpoint loaded.',{exact:true}).waitFor();
+  await panel.getByLabel('I am authorized to inspect the exact retained local measurement artifacts without changing grades or financial declarations.',{exact:true}).check();
+  await panel.getByRole('button',{name:'Inspect exact frozen measurement evidence',exact:true}).click();
+  await panel.getByRole('heading',{name:'Exact retained measurement inventory inspection',exact:true}).waitFor();
+  const consent=panel.getByLabel('I explicitly authorize retaining this PRIVATE measurement inspection.',{exact:true});
+  await consent.check();
+  const save=panel.getByRole('button',{name:'Download PRIVATE measurement inspection',exact:true});
+  const result=await download(page,save);
+  assert.equal(result.scopes.length,8);
+  assert.equal(result.total.inventory.status_counts.not_declared_complete,8);
+  assert.equal(result.source_rows.length,0);
+  assert.equal(result.total.sources.labor.declared_minutes,0);
+  await panel.getByRole('button',{name:'Clear local measurement inspection',exact:true}).click();
+  assert.equal(await save.isEnabled(),false);
+  assert.equal(await panel.getByRole('heading',{name:'Exact retained measurement inventory inspection',exact:true}).count(),0);
+  await switchRole(root,'coordinator',true);
+  assert.equal(await panel.count(),0);
+}
+
 async function exercise(page){
   const root=page.locator('#owgImplementationDeliveryStudy');
   await root.waitFor({state:'attached'});await open(root);
@@ -439,6 +465,8 @@ async function exercise(page){
     await exerciseNativeCustodian(page,root);
     await exerciseSourceCustodian(page,root);
     await exerciseWholeStudyAudit(page,root,completedStudyCheckpoint);
+    await exerciseMeasurementInspection(page,root,completedStudyCheckpoint);
+    assert.equal(requests.length,0);
     await root.locator(':scope > summary').click();
   }finally{page.off('request',observe);}
 }

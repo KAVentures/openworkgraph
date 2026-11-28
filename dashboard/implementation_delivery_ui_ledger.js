@@ -6,6 +6,7 @@ import {node,button,field,select,input,check,status,box,digestField,utcLabel,clo
 import {parseUtcMinute} from './implementation_delivery_ui_enrollment.js';
 import {readJsonFile} from './implementation_delivery_operator.js';
 import {mountAcceptanceCoordinator} from './implementation_delivery_ui_acceptance.js';
+import {mountMeasurementInventoryExport} from './implementation_delivery_ui_measurement.js';
 
 const NONSTARTED=['not_started','withdrawn','source_unavailable'];
 const ATTEMPT_STATUS=['started','failed','timeout','review_pending','reviewed'];
@@ -323,6 +324,12 @@ export function mountStudyLedger(host,{plan,protocol,review,basis,draft,onFreeze
     field('Discard the local draft and reset to unknown values.',discardConfirm),discard,message);
   draw();
   if(basis){
+    const measurementHost=node('div');host.append(measurementHost);
+    mountMeasurementInventoryExport(measurementHost,{basis,reviewPin:review.review_sha256,protocol,
+      getDraft:()=>cleanDeliveryDraft(draft),applyDraft:next=>{
+        for(const k of KEYS)draft[k]=next[k];
+        mark();draw();
+      },download});
     const acceptanceHost=node('div');host.append(acceptanceHost);
     mountAcceptanceCoordinator(acceptanceHost,{basis,reviewPin:review.review_sha256,protocol,
       getDraft:()=>cleanDeliveryDraft(draft),applyDraft:next=>{
