@@ -43,3 +43,9 @@ def test_exact_shared_native_modules_served(client, name, filename):
 def test_native_static_aliases_do_not_expose_general_shared_files(client):
     assert client.get("/implementation_delivery_native_config.js").status_code == 404
     assert client.get("/implementation_delivery_native_client_observation_bundle.mjs").status_code == 404
+
+
+@pytest.mark.parametrize("name", ["manual_client", "manual_exchange", "manual_workbench",
+    "ui_manual_coordinator", "ui_manual_roles"])
+def test_manual_exercise_modules_have_no_write_route(client, name):
+    assert client.post("/implementation_delivery_" + name + ".js", json={}).status_code == 405

@@ -36,6 +36,11 @@ MODULES = frozenset({
     "ui_audit_report",
     "measurement",
     "ui_measurement",
+    "manual_client",
+    "manual_exchange",
+    "ui_manual_coordinator",
+    "ui_manual_roles",
+    "manual_workbench",
 })
 
 

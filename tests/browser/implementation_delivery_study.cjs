@@ -1,6 +1,7 @@
 /* Production dashboard path: separate study roles and exact local artifact handoff. */
 const assert=require('node:assert/strict');
 const fs=require('node:fs/promises');
+const {exerciseManualClient}=require('./native_manual_client_exercise.cjs');
 
 async function download(page,control){
   const [event]=await Promise.all([page.waitForEvent('download'),control.click()]);
@@ -466,6 +467,7 @@ async function exercise(page){
     await exerciseSourceCustodian(page,root);
     await exerciseWholeStudyAudit(page,root,completedStudyCheckpoint);
     await exerciseMeasurementInspection(page,root,completedStudyCheckpoint);
+    await exerciseManualClient(page);
     assert.equal(requests.length,0);
     await root.locator(':scope > summary').click();
   }finally{page.off('request',observe);}

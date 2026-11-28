@@ -16,10 +16,12 @@ export function mountNativeSkillDownload(host,api){
   status.setAttribute('role','status');status.setAttribute('aria-live','polite');
   const selection=el('p');selection.setAttribute('role','status');
   const order=el('ol'),rendered=el('div'),guidedHost=el('div'),controls=[sources,proposal,draft,draftFile,loadDraft,saveDraft];
-  let files=[],basis=null,busy=false,transferredProposal=null,guided=null;
+  let files=[],basis=null,busy=false,transferredProposal=null,guided=null,manualExercise=null;
+  const manualHost=el('div'),manualTransfer=button('Use exact reviewed package in manual client exercise');
   function refresh(){
     controls.forEach(n=>n.disabled=busy);preview.disabled=busy;
     confirmation.disabled=busy||!basis;download.disabled=busy||!basis||!confirmation.checked;
+    manualTransfer.disabled=busy||!basis||!manualExercise;
     selection.textContent=transferredProposal?'Using the transferred proposal and selected evidence. Choose a proposal file to replace it.':'Choose an original proposal file.';
     order.replaceChildren();
     files.forEach((f,i)=>{
@@ -75,7 +77,7 @@ export function mountNativeSkillDownload(host,api){
       }
       const pin=el('p','Package SHA-256: '+m.package_sha256);pin.style.overflowWrap='anywhere';
       rendered.append(pin,el('p','Selected proposed environment: '+m.selected_environment+' · No installation or permissions verified.'));
-      basis={request,pin:m.package_sha256};
+      basis={request,pin:m.package_sha256,preview:value};
       status.textContent='Inspect both complete rendered files. Confirm only for isolated shadow use.';
     }catch(e){status.textContent=e.message;}finally{busy=false;refresh();}
   };
@@ -99,9 +101,18 @@ export function mountNativeSkillDownload(host,api){
     el('p','Use the same original evidence in the same order as the portable packet. Supply a human-reviewed draft with the exact option index and all required tool mappings. Blank fields must be completed; no permissions are granted.'),
     field('Original skill evidence JSON files',sources),order,field('Original external AI skill proposal JSON',proposal),selection,
     field('Optional reviewed draft JSON file',draftFile),loadDraft,guidedHost,field('Editable human-reviewed skill draft JSON',draft),saveDraft,
-    preview,status,rendered,field('I inspected both rendered files and confirm download for isolated shadow testing only',confirmation),download,
+    preview,status,rendered,field('I inspected both rendered files and confirm download for isolated shadow testing only',confirmation),download,manualTransfer,
     el('p','Extract and verify the archive using its retained package digest before manual setup in a separately restricted test client. Removing a staged skill does not undo external side effects.'));
-  host.append(details);refresh();
+  host.append(details,manualHost);refresh();
+  import('/implementation_delivery_manual_workbench.js').then(module=>{
+    manualExercise=module.mountManualClientExercise(manualHost);refresh();
+  }).catch(()=>{manualHost.textContent='Manual client exercise workspace unavailable; existing reviewed package export remains available.';});
+  manualTransfer.onclick=async()=>{
+    if(manualTransfer.disabled)return;
+    const selected=basis;busy=true;refresh();
+    try{await manualExercise.acceptPreview(selected.preview);status.textContent='Exact reviewed package selected for manual client exercise. No execution or permission transferred.';}
+    catch(_){status.textContent='Manual exercise package transfer refused.';}finally{busy=false;refresh();}
+  };
   import('/native-skill-guided-draft.js').then(module=>{
     guided=module.mountGuidedSkillDraft(guidedHost,{
       getState:()=>({busy,hasProposal:!!(transferredProposal||proposal.files?.[0]),rawDraft:draft.value}),
