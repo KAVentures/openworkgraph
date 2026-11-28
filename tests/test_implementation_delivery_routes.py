@@ -1,0 +1,27 @@
+"""Static module allowlist regression; no new API or write capability."""
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+import pytest
+
+from server import implementation_delivery_routes as routes
+
+
+@pytest.fixture
+def client():
+    app = FastAPI()
+    app.include_router(routes.router)
+    return TestClient(app)
+
+
+@pytest.mark.parametrize("name", sorted(routes.MODULES))
+def test_exact_static_module_served(client, name):
+    response = client.get("/implementation_delivery_" + name + ".js")
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("application/javascript")
+    assert response.headers["cache-control"] == "no-store"
+    assert response.content == (routes.DASHBOARD / ("implementation_delivery_" + name + ".js")).read_bytes()
+
+
+def test_unknown_module_and_write_refused(client):
+    assert client.get("/implementation_delivery_unlisted.js").status_code == 404
+    assert client.post("/implementation_delivery_study.js", json={}).status_code == 405

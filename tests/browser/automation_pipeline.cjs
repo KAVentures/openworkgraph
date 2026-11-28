@@ -35,6 +35,7 @@ const path=require('node:path');
    assert.equal(portable.status,0,portable.stderr);
    const fixture=JSON.parse(portable.stdout),handoff=page.locator('#owgAiOpportunityHandoff');
    await handoff.locator(':scope > summary').click();
+   await require('./implementation_delivery_study.cjs').exercise(page);
    const firstWorkflow=handoff.locator('#owgFirstWorkflowGuide');
    await firstWorkflow.getByText('1. Select work to understand',{exact:true}).waitFor();
    const firstPicker=handoff.locator('#owgImplementationEvidencePicker');
