@@ -103,10 +103,10 @@ function validateTruth(row){
 function validateUnit(row){
   exact(row,['unit_id','team_id','workflow_family','source_state_sha256','documentation_sha256',
     'connector_scope_sha256','task_sha256','model_id','model_settings_sha256','review_rubric_sha256',
-    'consent_record_sha256','operators','truth'],'study unit');
+    'consent_record_sha256','owg_evidence_artifact_sha256','operators','truth'],'study unit');
   for(const k of ['unit_id','team_id','workflow_family','model_id'])ident(row[k],k);
   for(const k of ['source_state_sha256','documentation_sha256','connector_scope_sha256','task_sha256',
-    'model_settings_sha256','review_rubric_sha256','consent_record_sha256'])pin(row[k],k);
+    'model_settings_sha256','review_rubric_sha256','consent_record_sha256','owg_evidence_artifact_sha256'])pin(row[k],k);
   exact(row.operators,ARMS,'operator assignment');
   for(const a of ARMS)ident(row.operators[a],'operator ID');
   // Separate operator identities reduce obvious paired-arm leakage, but do
@@ -156,11 +156,15 @@ function validateDiscoveryRow(row,plan){
     return {...row};
   }
   exact(row,[...fields,'source_state_sha256','documentation_sha256','connector_scope_sha256','task_sha256',
-    'model_id','model_settings_sha256','operator_id','request_sha256','output_sha256','candidates'],'completed discovery');
+    'model_id','model_settings_sha256','operator_id','request_sha256','output_sha256','candidates',
+    'owg_evidence_artifact_sha256','assigned_context_only_declared'],'completed discovery');
   for(const k of ['source_state_sha256','documentation_sha256','connector_scope_sha256','task_sha256','model_id','model_settings_sha256']){
     requireValue(row[k]===u[k],'Completed discovery differs from frozen '+k+'.');
   }
   requireValue(row.operator_id===u.operators[row.arm],'Operator differs from frozen assignment.');
+  requireValue(row.owg_evidence_artifact_sha256===(row.arm==='owg'?u.owg_evidence_artifact_sha256:null),
+    'Discovery context differs from assigned treatment.');
+  requireValue(row.assigned_context_only_declared===true,'Declare that only the assigned context was used.');
   pin(row.request_sha256,'request artifact');pin(row.output_sha256,'complete output artifact');
   const candidates=array(row.candidates,MAX_CANDIDATES,'returned candidates').map(candidate);
   index(candidates,c=>c.candidate_id,'candidate ID');

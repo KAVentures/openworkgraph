@@ -5,7 +5,7 @@ import {node,button,field,select,input,area,fileInput,check,status,section,box,l
   downloadJson,pinnedFile,digestField,utcLabel} from './implementation_delivery_ui_common.js';
 
 const SCOPE_LABELS={source_state_sha256:'Frozen source state',documentation_sha256:'Company documentation',
-  connector_scope_sha256:'Authorized connector scope',task_sha256:'Exact task instructions',model_settings_sha256:'Model settings'};
+  connector_scope_sha256:'Authorized connector scope',task_sha256:'Exact task instructions',model_settings_sha256:'Model settings',owg_evidence_artifact_sha256:'Exact OWG treatment evidence'};
 const ARMLABEL={native:'Native AI without OWG evidence',owg:'Same AI with OWG evidence'};
 export function mountStudyOperator(host,{download}){
   const panel=section('owgStudyOperator','Study participant: return discovery candidates',
@@ -45,7 +45,8 @@ export function mountStudyOperator(host,{download}){
     if(draft.status==='completed'){
       const scope=box('Check the original frozen scope files');
       scope.append(node('p','Select each original file used for this arm. The browser hashes exact bytes and compares the work-order pin; it does not retain or transmit the file content.'));
-      for(const [key,label] of Object.entries(SCOPE_LABELS)){
+      for(const key of op.assignedArtifactFields(order)){
+        const label=SCOPE_LABELS[key];
         const item=box(label),f=fileInput(),verify=button('Check exact file'),msg=status(checked.get(key)===true?'Exact bytes match the order.':'Not checked.');
         item.append(node('p','Expected SHA-256: '+order[key]),f,verify,msg);
         f.onchange=()=>{
@@ -96,7 +97,7 @@ export function mountStudyOperator(host,{download}){
         draft.candidates.push({candidate_id:'candidate_'+n,description:'',output_sha256:''});changed();drawCandidates();
       };
       candidates.append(candidateRows,add);drawCandidates();form.append(candidates);
-      form.append(field('I retained every returned candidate, checked the exact common scope, and did not add answers after seeing independent grades.',confirmation));
+      form.append(field('I retained every returned candidate, checked the exact assigned artifacts, used only the assigned context, and did not add answers after seeing independent grades.',confirmation));
     }else{
       form.append(node('p','This disposition retains the planned arm in the denominator. It cannot be returned as a successful completed discovery.'),
         field('I confirm this incomplete disposition.',confirmation));
@@ -104,7 +105,7 @@ export function mountStudyOperator(host,{download}){
     finish.onclick=async()=>{
       if(busy||!confirmation.checked)return;
       const selected=order,pin=orderPin,ticket=++generation;
-      const spec=draft.status==='completed'?clone(draft):{status:draft.status};
+      const spec=draft.status==='completed'?{...clone(draft),assigned_context_only_declared:confirmation.checked}:{status:draft.status};
       busy=true;result=null;refresh();finish.disabled=true;
       try{
         const value=await op.makeWorkReturn(selected,pin,spec,true);

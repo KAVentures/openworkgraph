@@ -4,7 +4,7 @@ import * as s from '../../dashboard/implementation_delivery_study.js';
 const p=n=>String(n).repeat(64);
 const unit=(id='u1')=>({unit_id:id,team_id:'team',workflow_family:'invoice',source_state_sha256:p(1),
  documentation_sha256:p(2),connector_scope_sha256:p(3),task_sha256:p(4),model_id:'model',
- model_settings_sha256:p(5),review_rubric_sha256:p(6),consent_record_sha256:p(7),
+ model_settings_sha256:p(5),review_rubric_sha256:p(6),consent_record_sha256:p(7),owg_evidence_artifact_sha256:p(8),
  operators:{native:'operator_a',owg:'operator_b'},truth:[
  {truth_id:'t1',importance:'critical',evidence_sha256:p(8),description:'Reference A'},
  {truth_id:'t2',importance:'standard',evidence_sha256:p(9),description:'Reference B'}]});
@@ -12,6 +12,7 @@ const spec=()=>({study_id:'pilot',currency:'SEK',protocol_sha256:p(1),enrollment
 const completed=(u,arm,ids)=>({unit_id:u.unit_id,arm,status:'completed',source_state_sha256:u.source_state_sha256,
  documentation_sha256:u.documentation_sha256,connector_scope_sha256:u.connector_scope_sha256,task_sha256:u.task_sha256,
  model_id:u.model_id,model_settings_sha256:u.model_settings_sha256,operator_id:u.operators[arm],
+ owg_evidence_artifact_sha256:arm==='owg'?u.owg_evidence_artifact_sha256:null,assigned_context_only_declared:true,
  request_sha256:p(1),output_sha256:p(2),candidates:ids.map(id=>({candidate_id:id,description:'Candidate '+id,output_sha256:p(3)}))});
 async function fixture(){
  const plan=await s.freezeStudy(spec(),true);

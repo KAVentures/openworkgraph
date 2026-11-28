@@ -8,7 +8,8 @@ const UNIT_IDS={unit_id:'Opaque paired unit ID',team_id:'Opaque consenting team 
   model_id:'Exact model/version ID'};
 const UNIT_PINS={source_state_sha256:'Frozen source-state artifact',documentation_sha256:'Company documentation',
   connector_scope_sha256:'Authorized connector scope',task_sha256:'Exact task instructions',
-  model_settings_sha256:'Model settings',review_rubric_sha256:'Independent discovery rubric',consent_record_sha256:'Consent/enrollment record'};
+  model_settings_sha256:'Model settings',review_rubric_sha256:'Independent discovery rubric',consent_record_sha256:'Consent/enrollment record',
+  owg_evidence_artifact_sha256:'Exact OWG evidence export or context package (treatment arm only)'};
 const THRESHOLD_LABELS={minimum_owg_recall_bps:'Minimum OWG opportunity recall (basis points)',
  maximum_recall_loss_bps:'Maximum OWG recall loss vs native (basis points)',
  minimum_owg_usable_skill_bps:'Minimum OWG usable skill rate (basis points)',
@@ -81,7 +82,8 @@ export function mountStudyEnrollment(host,{draft,onFreeze,existing=false}){
   }
   function renderUnit(){
     unitEditor.replaceChildren();const u=draft.units[active];
-    const fields=box('Common scope for the two AI arms');
+    const fields=box('Common scope and frozen OWG treatment');
+    fields.append(node('p','Hash the actual authorized OWG evidence export intended for the augmented arm. The native arm will not receive its digest or contents.'));
     for(const [k,label] of Object.entries(UNIT_IDS)){
       const n=input(u[k],label);
       n.oninput=()=>{u[k]=n.value;mark();refreshChooser();};fields.append(field(label,n));

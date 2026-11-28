@@ -17,7 +17,7 @@ const COMMON=Object.freeze(['source_state_sha256','documentation_sha256','connec
 const ARTIFACT_PINS=Object.freeze(['source_state_sha256','documentation_sha256','connector_scope_sha256',
   'task_sha256','model_settings_sha256']);
 const ORDER_FIELDS=Object.freeze(['format','plan_sha256','protocol_sha256','unit_id','arm','operator_id',
-  ...COMMON,'start_minute','end_minute','execution_authorized','external_sharing_authorized','truth_inventory_included','order_sha256']);
+  ...COMMON,'owg_evidence_artifact_sha256','start_minute','end_minute','execution_authorized','external_sharing_authorized','truth_inventory_included','order_sha256']);
 export async function fileDigest(file,max=MAX_FILE){
   requireValue(file&&Number.isSafeInteger(file.size)&&file.size>0&&file.size<=max&&typeof file.arrayBuffer==='function',
     'Choose a nonempty local file within the byte budget.');
@@ -99,7 +99,7 @@ async function buildWorkOrder(plan,planPin,protocol,protocolPin,unitId,arm){
   const w=protocol.windows.find(r=>r.unit_id===unitId&&r.arm===arm);
   requireValue(w,'Missing frozen work window.');
   return seal(ORDER,{plan_sha256:planPin,protocol_sha256:protocolPin,unit_id:unitId,arm,operator_id:u.operators[arm],
-    ...common(u),start_minute:w.start_minute,end_minute:w.end_minute,
+    ...common(u),owg_evidence_artifact_sha256:arm==='owg'?u.owg_evidence_artifact_sha256:null,start_minute:w.start_minute,end_minute:w.end_minute,
     execution_authorized:false,external_sharing_authorized:false,truth_inventory_included:false},'order_sha256');
 }
 export async function inspectOrder(order,expected){
@@ -107,14 +107,19 @@ export async function inspectOrder(order,expected){
   for(const k of ['plan_sha256','protocol_sha256',...ARTIFACT_PINS])pin(order[k],k);
   for(const k of ['unit_id','operator_id','model_id'])ident(order[k],k);
   requireValue(ARMS.includes(order.arm),'Unknown work order arm.');
+  if(order.arm==='owg')pin(order.owg_evidence_artifact_sha256,'OWG evidence artifact');
+  else requireValue(order.owg_evidence_artifact_sha256===null,'Native work order cannot include OWG evidence.');
   integer(order.start_minute,0,1000000000,'window start');integer(order.end_minute,0,1000000000,'window end');
   requireValue(order.end_minute>order.start_minute&&order.end_minute-order.start_minute<=90*24*60,'Invalid observation window.');
   requireValue(order.execution_authorized===false&&order.external_sharing_authorized===false&&order.truth_inventory_included===false,
     'Unexpected work order authority flags.');
   return order;
 }
+export function assignedArtifactFields(order){
+  return order.arm==='owg'?[...ARTIFACT_PINS,'owg_evidence_artifact_sha256']:[...ARTIFACT_PINS];
+}
 export async function compareOrderArtifact(order,orderPin,field,file){
-  await inspectOrder(order,orderPin);requireValue(ARTIFACT_PINS.includes(field),'Not a work-order artifact pin.');
+  await inspectOrder(order,orderPin);requireValue(assignedArtifactFields(order).includes(field),'Not a work-order artifact pin.');
   const actual=await fileDigest(file);
   return {field,actual_sha256:actual,expected_sha256:order[field],matches:actual===order[field],
     file_bytes:file.size,semantic_equivalence_verified:false};
@@ -124,11 +129,13 @@ function returnSpec(order,spec){
   if(spec.status!=='completed'){
     exact(spec,['status'],'incomplete work return');return {unit_id:order.unit_id,arm:order.arm,status:spec.status};
   }
-  exact(spec,['status','request_sha256','output_sha256','candidates','scope_artifacts_matched_declared'],
+  exact(spec,['status','request_sha256','output_sha256','candidates','scope_artifacts_matched_declared','assigned_context_only_declared'],
     'completed work return');
   pin(spec.request_sha256,'exact request digest');pin(spec.output_sha256,'exact output digest');
-  exact(spec.scope_artifacts_matched_declared,ARTIFACT_PINS,'scope artifact checks');
-  for(const key of ARTIFACT_PINS)requireValue(spec.scope_artifacts_matched_declared[key]===true,'Confirm each frozen scope artifact before returning a completed observation.');
+  const fields=assignedArtifactFields(order);
+  exact(spec.scope_artifacts_matched_declared,fields,'scope artifact checks');
+  requireValue(spec.assigned_context_only_declared===true,'Confirm only the assigned context was used.');
+  for(const key of fields)requireValue(spec.scope_artifacts_matched_declared[key]===true,'Confirm each frozen scope artifact before returning a completed observation.');
   const candidates=array(spec.candidates,MAX_CANDIDATES,'returned candidates').map(c=>{
     exact(c,['candidate_id','description','output_sha256'],'returned candidate');
     ident(c.candidate_id,'candidate ID');textValue(c.description,4000,'candidate description');pin(c.output_sha256,'candidate artifact');
@@ -136,11 +143,12 @@ function returnSpec(order,spec){
   });
   index(candidates,c=>c.candidate_id,'candidate ID');
   return {unit_id:order.unit_id,arm:order.arm,status:spec.status,...common(order),operator_id:order.operator_id,
-    request_sha256:spec.request_sha256,output_sha256:spec.output_sha256,candidates};
+    request_sha256:spec.request_sha256,output_sha256:spec.output_sha256,candidates,
+    owg_evidence_artifact_sha256:order.owg_evidence_artifact_sha256,assigned_context_only_declared:true};
 }
 export function workReturnTemplate(order){
   return {status:'completed',request_sha256:'',output_sha256:'',candidates:[],
-    scope_artifacts_matched_declared:Object.fromEntries(ARTIFACT_PINS.map(k=>[k,false]))};
+    assigned_context_only_declared:false,scope_artifacts_matched_declared:Object.fromEntries(assignedArtifactFields(order).map(k=>[k,false]))};
 }
 export async function makeWorkReturn(order,orderPin,spec,confirmed){
   requireValue(confirmed===true,'Explicitly retain this complete returned discovery population.');
@@ -155,7 +163,7 @@ export async function verifyWorkReturn(order,orderPin,value,expected){
   await inspectOrder(order,orderPin);await verify(value,expected,RETURN,'return_sha256');
   const o=value.observation;
   const spec=o.status==='completed'?{status:o.status,request_sha256:o.request_sha256,output_sha256:o.output_sha256,
-    candidates:o.candidates,scope_artifacts_matched_declared:value.scope_artifacts_matched_declared}:{status:o.status};
+    candidates:o.candidates,assigned_context_only_declared:o.assigned_context_only_declared,scope_artifacts_matched_declared:value.scope_artifacts_matched_declared}:{status:o.status};
   requireValue(equal(value,await makeWorkReturn(order,orderPin,spec,true)),'Work return differs from frozen arm scope.');
   return o;
 }

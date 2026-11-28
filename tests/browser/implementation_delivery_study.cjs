@@ -36,7 +36,7 @@ async function exercise(page){
     const s=await import('/implementation_delivery_study.js');
     const d=await import('/implementation_delivery_execution.js');
     const files={source_state_sha256:'synthetic source',documentation_sha256:'synthetic documentation',
-      connector_scope_sha256:'synthetic connector scope',task_sha256:'synthetic task',model_settings_sha256:'synthetic model settings'};
+      connector_scope_sha256:'synthetic connector scope',task_sha256:'synthetic task',model_settings_sha256:'synthetic model settings',owg_evidence_artifact_sha256:'synthetic OWG evidence'};
     const pins={};
     for(const [key,value] of Object.entries(files)){
       const raw=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(value));
@@ -74,7 +74,7 @@ async function exercise(page){
     await load(operator,order,order.order_sha256,'Assigned arm work order');
     await operator.getByText('Same AI with OWG evidence',{exact:true}).waitFor();
     const scopeLabels={source_state_sha256:'Frozen source state',documentation_sha256:'Company documentation',
-      connector_scope_sha256:'Authorized connector scope',task_sha256:'Exact task instructions',model_settings_sha256:'Model settings'};
+      connector_scope_sha256:'Authorized connector scope',task_sha256:'Exact task instructions',model_settings_sha256:'Model settings',owg_evidence_artifact_sha256:'Exact OWG treatment evidence'};
     for(const [key,label] of Object.entries(scopeLabels)){
       const group=operator.getByRole('group',{name:label,exact:true});
       await group.locator('input[type=file]').setInputFiles({name:'scope.txt',mimeType:'text/plain',buffer:Buffer.from(data.files[key])});
@@ -87,7 +87,7 @@ async function exercise(page){
     await operator.getByRole('button',{name:'Add returned candidate',exact:true}).click();
     await operator.getByLabel('Candidate description',{exact:true}).fill('Synthetic candidate from external model');
     await operator.getByRole('group',{name:'Candidate artifact digest',exact:true}).getByLabel('Digest',{exact:true}).fill(data.p);
-    await operator.getByLabel('I retained every returned candidate, checked the exact common scope, and did not add answers after seeing independent grades.',{exact:true}).check();
+    await operator.getByLabel('I retained every returned candidate, checked the exact assigned artifacts, used only the assigned context, and did not add answers after seeing independent grades.',{exact:true}).check();
     await operator.getByRole('button',{name:'Validate complete arm return',exact:true}).click();
     const returned=await download(page,operator.getByRole('button',{name:'Download arm return bundle',exact:true}));
     assert.equal(returned.work_return.observation.candidates.length,1);

@@ -9,7 +9,7 @@ async function fixture(){
  const plan=await s.freezeStudy({study_id:'pilot',currency:'SEK',protocol_sha256:p(1),enrollment_sha256:p(2),units:[
  {unit_id:'u1',team_id:'team',workflow_family:'invoice',source_state_sha256:p(1),documentation_sha256:p(2),
  connector_scope_sha256:p(3),task_sha256:p(4),model_id:'model',model_settings_sha256:p(5),review_rubric_sha256:p(6),
- consent_record_sha256:p(7),operators:{native:'op1',owg:'op2'},truth:[
+ consent_record_sha256:p(7),owg_evidence_artifact_sha256:p(8),operators:{native:'op1',owg:'op2'},truth:[
  {truth_id:'t1',importance:'critical',evidence_sha256:p(8),description:'Private reference truth'}]}]},true);
  const spec=d.protocolTemplate(plan,100,100);Object.assign(spec,{acceptance_rubric_sha256:p(9),labor_policy_sha256:p(10),cost_policy_sha256:p(11)});
  const protocol=await d.freezeProtocol(plan,plan.plan_sha256,spec,true);
@@ -17,6 +17,7 @@ async function fixture(){
  state=await c.setProtocol(state,protocol,protocol.protocol_sha256);
  const order=await o.makeWorkOrder(plan,plan.plan_sha256,protocol,protocol.protocol_sha256,'u1','owg',true);
  const ret=o.workReturnTemplate(order);ret.request_sha256=p(12);ret.output_sha256=p(13);
+ ret.assigned_context_only_declared=true;
  ret.scope_artifacts_matched_declared=Object.fromEntries(Object.keys(ret.scope_artifacts_matched_declared).map(k=>[k,true]));
  ret.candidates=[{candidate_id:'c1',description:'Proposed candidate',output_sha256:p(14)}];
  const returned=await o.makeWorkReturn(order,order.order_sha256,ret,true);
