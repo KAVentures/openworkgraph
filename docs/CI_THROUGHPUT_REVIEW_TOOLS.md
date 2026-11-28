@@ -288,3 +288,31 @@ python -m scripts.ci_workflow_contract --repo . --before BASE_SHA --after CANDID
 The report compares full workflow configuration, including ordered steps, conditions, job matrices, permissions and event filters; lists explicit local script/action dependencies and changed Git configuration; checks the native three-OS full suite, Linux repeat and subsequent database absence assertions; and identifies missing/duplicate required workflow names. Only narrow ready-for-review/merge-group trigger extensions, explicit draft gates, pip setup caching and concurrency changes are categorized separately for review. These changes still require independent review of event/permission/scheduling behavior. Dynamic paths, imports, remote action internals, GitHub expression evaluation and branch protection are not proved by this static audit. A merge_group event is not evidence that merge-queue migration is safe or ready.
 
 Run the full required checks and compare test-ID inventories independently. No coverage reduction is authorized. Do not copy or modify another worker's scheduling optimization branch solely to use this tool.
+
+## Matched queue-pressure windows
+
+Freeze a sampling protocol before collecting baseline and pilot observations. The spec contains repository, repository_id, before_start, after_start, interval_seconds, sample_count, tolerance_seconds and protocol_sha256. Retain the protocol independently, including identical inventory page budgets and collection method. Times are offset-aware; windows must not overlap and are matched by UTC weekday and time of day.
+
+```sh
+python -m scripts.ci_queue_pressure freeze --spec sampling-spec.json --output sampling-plan.json
+python -m scripts.ci_queue_inventory --repo KAVentures/openworkgraph --active-pages 5 --completed-pages 1 --job-runs 0 --output queue-sample.json
+python -m scripts.ci_queue_pressure compare --plan sampling-plan.json --plan-sha256 PLAN_SHA --samples samples.json --output queue-comparison.json
+```
+
+Run the inventory command at each declared sampling time, using distinct output names. Each sample record contains side (before or after), slot (one-based), inventory (the original report), and inventory_sha256. Missing, stale, unstable or reused samples cannot silently shrink the comparison denominator. Reported queue totals can remain usable when the individual run enumeration is capped, but only under the explicit stability checks. No atomic cross-state total, queue causation, or runner bill is inferred.
+
+### Operating sequence and capacity decision
+
+1. Keep the existing worker PRs intact; the selected integration candidate and its source-head manifest are separate from routine worker commits.
+2. Recompute the exact Git tree audit, check inherited review blockers and inspect any workflow-contract changes. Preserve all acceptance steps and specialized workflows.
+3. Use a single private local registry to reserve at most two validation slots. An independent operator decides whether to move a candidate to ready; the registry itself never dispatches CI.
+4. Review the exact successful hosted check evidence before any proposed supersession. The dry-run and immediate recheck never cancel anything. Do not treat them as authority to close or merge source PRs.
+5. If validation fails, use dependency-preserving failure partitioning; a subset is diagnostic, not permission to launch another wave of PRs.
+6. Run the file-sharding pilot only in trusted isolated checkouts. The exact ID union, outcome comparison and database checks supplement rather than replace the required unsharded runs.
+7. Collect comparable PR timing cohorts and matched queue-pressure windows. Track all final-head retries, queue wait, observed runner-job duration and merge lead time. Report discarded-head spend separately if needed; the cohort tool does not capture it.
+8. Review actual account concurrency limits, runner availability, operating cost, security isolation and billing independently before paying for more capacity. A long queue with high job wait and short execution may suggest capacity constraints, but API snapshots alone cannot establish that diagnosis. Larger runners do not inherently increase the account's concurrency allowance.
+9. Keep full-suite acceptance mandatory even if an isolated pilot demonstrates a faster makespan. Do not migrate required checks or use untrusted PR code on privileged persistent runners.
+
+### Local regression scope
+
+The new review tools have focused tests using synthetic API responses, SQLite transactions, real temporary Git repositories and subprocess pytest. The end-to-end CLI regression runs a complete fixture suite twice in one checkout, then executes two shards in separate clones and checks the exact test-ID/outcome union; it also exercises missing shard evidence, append-only report output, dirty checkout refusal and actual synthetic repository database writes. These fixtures do not establish that the full OWG suite is safely shardable or that hosted CI throughput has improved. Full exact-head hosted validation and independent acceptance are still required.
