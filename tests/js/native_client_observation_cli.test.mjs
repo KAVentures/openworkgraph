@@ -275,3 +275,63 @@ test('stale lock refuses further capture, never discards observations',t=>{
   assert.equal(f.events().length,1);
   assert(fs.existsSync(path.join(f.capture,'.observation-lock')));
 });
+
+function exportBundle(f,plan,result,target,overrides={}){
+  const args=['export-bundle','--capture',f.capture,'--plan-pin',plan.plan_sha256,
+    '--review-pin',overrides.reviewPin||result.review_sha256,
+    '--review-file-pin',overrides.reviewFilePin||result.invocation_artifact_file_sha256,
+    '--bundle',target];
+  if(overrides.confirmed!==false)args.push('--confirm-minimized-export');
+  return f.call(args);
+}
+
+test('portable minimized export preserves exact invocation receipt and full event inventory',async t=>{
+  const f=fixture(t),plan=f.load();
+  await complete(f,plan);
+  const result=f.finalize(plan),target=path.join(f.dir,'portable.json');
+  const exported=exportBundle(f,plan,result,target);
+  const raw=fs.readFileSync(target),bundle=JSON.parse(raw);
+  assert.equal(exported.bundle_file_sha256,sha(raw));
+  assert.equal(bundle.bundle_sha256,exported.bundle_sha256);
+  assert.equal(bundle.bundle_sha256,c.digest(Object.fromEntries(Object.entries(bundle).filter(([k])=>k!=='bundle_sha256'))));
+  assert.equal(bundle.review_json,fs.readFileSync(path.join(f.capture,'review.json'),'utf8'));
+  assert.equal(bundle.review_file_sha256,result.invocation_artifact_file_sha256);
+  assert.equal(bundle.events.length,7);
+  assert.equal(bundle.events.length,f.events().length);
+  assert.equal(bundle.event_inventory_sha256,f.read('review.json').event_inventory_sha256);
+  assert.equal(bundle.raw_hook_payloads_included,false);
+  assert.equal(bundle.private_configuration_included,false);
+  assert.equal(bundle.original_business_artifacts_included,false);
+  for(const secret of [f.project,'private-session','private-call','private expanded prompt','private result','synthetic result','synthetic input'])assert(!raw.toString('utf8').includes(secret));
+  assert.throws(()=>exportBundle(f,plan,result,target));
+  assert.deepEqual(fs.readFileSync(target),raw);
+});
+
+test('export requires explicit local confirmation, independent pins and separate destination',t=>{
+  const f=fixture(t),plan=f.load(),result=f.finalize(plan,false);
+  const target=path.join(f.dir,'portable.json');
+  for(const overrides of [{confirmed:false},{reviewPin:p(0)},{reviewFilePin:p(0)}]){
+    assert.throws(()=>exportBundle(f,plan,result,target,overrides));
+    assert.equal(fs.existsSync(target),false);
+  }
+  for(const unsafe of [path.join(f.capture,'bundle.json'),path.join(f.project,'bundle.json')]){
+    assert.throws(()=>exportBundle(f,plan,result,unsafe));
+    assert.equal(fs.existsSync(unsafe),false);
+  }
+  assert.equal(exportBundle(f,plan,result,target).event_count,0);
+});
+
+test('export refuses modified review bytes or incomplete retained inventory',async t=>{
+  const f=fixture(t),plan=f.load();
+  await complete(f,plan);
+  const result=f.finalize(plan),target=path.join(f.dir,'portable.json');
+  const reviewPath=path.join(f.capture,'review.json'),raw=fs.readFileSync(reviewPath);
+  fs.writeFileSync(reviewPath,JSON.stringify(JSON.parse(raw),null,2));
+  assert.throws(()=>exportBundle(f,plan,result,target));
+  const newFilePin=sha(fs.readFileSync(reviewPath));
+  assert.throws(()=>exportBundle(f,plan,result,target,{reviewFilePin:newFilePin}));
+  fs.writeFileSync(reviewPath,raw);
+  fs.unlinkSync(f.events()[0]);
+  assert.throws(()=>exportBundle(f,plan,result,target));
+  assert.equal(fs.existsSync(target),false);
+});

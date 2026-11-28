@@ -7,6 +7,7 @@ import path from 'node:path';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {createHash,randomUUID} from 'node:crypto';
 import {createObserver} from '../shared/native_client_observation.mjs';
+import {bundleBody,MAX_BUNDLE_BYTES} from '../shared/native_client_observation_bundle.mjs';
 
 const sha=raw=>createHash('sha256').update(raw).digest('hex');
 const c=createObserver(sha);
@@ -317,6 +318,36 @@ function verify(a){
       live_client_verified:false,execution_authorized:false};
   });
 }
+function exportBundle(a){
+  // This is an explicit, local copy. No settings, raw payloads, private
+  // project paths, or original task/source/output files are packaged.
+  need(a['confirm-minimized-export']===true,'Explicit minimized export confirmation required.');
+  return locked(a.capture,root=>{
+    const cap=loadCapture(root,a['plan-pin'],{requireProject:false});
+    const raw=boundedFile(path.join(root,'review.json'),MAX_FILE);
+    const saved=strictJson(raw),events=inventory(cap.events);
+    c.pin(a['review-pin']);c.pin(a['review-file-pin']);
+    need(saved.review_sha256===a['review-pin']&&sha(raw)===a['review-file-pin'],'Original review pin or exact review bytes differ.');
+    const recomputed=c.review(cap.plan,a['plan-pin'],events,saved.final);
+    need(c.canonical(saved)===c.canonical(recomputed),'Observation inventory or final review changed.');
+    const body=bundleBody(c.canonical,{
+      plan:cap.plan,events,review:recomputed,reviewJson:decode(raw),reviewFileSha:sha(raw)
+    });
+    const bundle={...body,bundle_sha256:c.digest(body)};
+    const target=path.resolve(a.bundle);
+    // Keep the output outside the original capture and project directories.
+    // The exported artifact is not part of the original event inventory.
+    realDirectory(path.dirname(target));
+    need(!contains(root,target)&&!contains(cap.project,target),'Choose a separate minimized export destination.');
+    const serialized=Buffer.from(c.canonical(bundle)+'\n','utf8');
+    need(serialized.length<=MAX_BUNDLE_BYTES,'Minimized export exceeds the bundle byte budget.');
+    const filePin=writeExclusive(target,bundle);
+    return {bundle_sha256:bundle.bundle_sha256,bundle_file_sha256:filePin,
+      plan_sha256:bundle.plan_sha256,review_sha256:bundle.review_sha256,
+      review_file_sha256:bundle.review_file_sha256,event_count:bundle.event_count,
+      original_artifacts_included:false,execution_authorized:false,external_sharing_authorized:false};
+  });
+}
 export function main(argv,{stdin=readStdin,stdout=x=>process.stdout.write(x+'\n')}={}){
   const [mode,...args]=argv;
   let result;
@@ -328,12 +359,15 @@ export function main(argv,{stdin=readStdin,stdout=x=>process.stdout.write(x+'\n'
     observe(parseArgs(args,required,required),stdin());
     // An empty successful hook response is observational, not an approval.
     return 0;
+  }else if(mode==='export-bundle'){
+    const required=['capture','plan-pin','review-pin','review-file-pin','bundle','confirm-minimized-export'];
+    result=exportBundle(parseArgs(args,required,required,['confirm-minimized-export']));
   }else if(mode==='finalize'||mode==='verify'){
     const required=['capture','plan-pin','setup','task','policy',mode==='finalize'?'confirm-session-closed':'review-pin'];
     const parsed=parseArgs(args,[...required,'output'],required,['confirm-session-closed']);
     result=mode==='finalize'?finalize(parsed):verify(parsed);
   }else{
-    throw new Error('Use prepare, observe, finalize or verify.');
+    throw new Error('Use prepare, observe, finalize, verify or export-bundle.');
   }
   stdout(JSON.stringify(result,null,2));
   return 0;

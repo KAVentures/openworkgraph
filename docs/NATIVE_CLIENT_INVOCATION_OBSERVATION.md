@@ -66,3 +66,41 @@ For the existing implementation delivery workbench, choose the original setup JS
 ## Verification
 
 Run `node --test tests/js/native_client_observation.test.mjs tests/js/native_client_observation_cli.test.mjs`. The contract suite exercises exact observed command/stop linkage, negative cases, no raw content in retained records, changed pins and full inventory reconciliation. The file integration suite exercises actual local subprocess capture, concurrency, refusal cases, finalization and recomputation. Both use synthetic events; real client hook availability, OS-specific setup, lifecycle timing and actual independent source outcome remain acceptance tests to perform with an authorized customer. The code does not invoke models or call an API.
+
+## Independent evidence-custodian handoff
+
+The prospective enterprise implementation pilot now includes a separate **Native invocation evidence custodian (unblinded)** role in the dashboard. This role is intentionally separate from the independent blinded delivery grader. Client identity, skill identity, event metadata and original files may reveal treatment. Opening a local UI role does not establish identity, independence, authorization or blinding. Use separate authorized sessions and approved sharing boundaries.
+
+An operator may export the closed minimized capture as one portable JSON document after finalization:
+
+```sh
+node scripts/owg_native_invocation_capture.mjs export-bundle \
+  --capture /private/attempt-01 \
+  --plan-pin INDEPENDENT_PLAN_SHA256 \
+  --review-pin INDEPENDENT_CANONICAL_REVIEW_SHA256 \
+  --review-file-pin INDEPENDENT_INVOCATION_FILE_SHA256 \
+  --bundle /private/authorized-handoff/attempt-01.json \
+  --confirm-minimized-export
+```
+
+The parent directory must exist; the destination must be new and outside the project and original capture directories. Export checks the independently retained plan, canonical review and exact review-file byte pins, recomputes every retained event and preserves the exact canonical review JSON bytes used by the existing acceptance ledger. The bundle contains the minimized plan, canonical event documents and original review JSON. It does **not** contain the private configuration, hook fragment, raw payloads, original task, output, policy or skill files. It does include sensitive metadata and hashes that are not anonymous; the command does not approve any sharing. Retain the bundle pin and the original review and plan pins independently. If the inventory is inconsistent or the export exceeds its bounded size, export refuses rather than omitting events.
+
+In the existing dashboard workbench:
+
+1. Select the native invocation evidence custodian role. Choose individual observation files (original plan, review and all retained UUID-named events), or the portable envelope. Enter the independently retained plan, canonical review and exact review-file byte pins; for the envelope, also enter its separate bundle pin.
+2. Select authorized original setup receipt, reviewed SKILL.md, exact command file, reviewed permission artifact and final output file where available. Unavailable originals remain explicitly missing. A supplied mismatch refuses inspection. A final output pin that matches the captured Stop digest does not mean the independent reviewer actually checked the original output file.
+3. Explicitly confirm and recompute. The browser uses WebCrypto for SHA-256, strict duplicate-key-rejecting JSON parsing, the same native observation contract as the collector and bounded local file reads. No original file is uploaded to an OWG route, external AI or source provider. The result shows event counts, command and tool lifecycle observations, coverage gaps, deviations and original artifact byte coverage; it is not permission compliance, a complete audit, deployment approval or a passed business case.
+4. Download the minimized inspection receipt if authorized. It is not a new original invocation artifact; keep the exact original review.json pin in the existing delivery ledger. A receipt pin proves only that the retained document has not changed relative to that pin. It does not independently establish that a real collector or reviewer produced the document.
+5. Optionally load the existing blinded delivery reviewer packet (never its private mapping), select the exact opaque blind item and check the item binding. Invocation-file, setup, skill and output pins must all match the existing item. Missing supplied originals are still indicated as incomplete; if no retained output pin exists, an unrelated output cannot be substituted. Export the minimized binding only to authorized participants and according to the predeclared study protocol. This does not auto-grade or modify the acceptance ledger. Independent source checks and rubric grading still occur through the existing review workflow.
+
+The portable envelope is an optional convenience, not a stronger attestation than the original capture. The collector does not establish client hook origin, tool completeness, semantic truth, permissions, source-system outcomes, or business causation. The custodian likewise cannot establish those facts from structural recomputation. Do not mix the unblinded evidence-custodian role and the blinded independent grader in a real trial. Clearing inputs or changing roles clears the mounted inspection state; exported files remain under the user's control.
+
+### Focused verification
+
+Run the native observation and inspection Node suites and the existing dashboard study browser acceptance regression:
+
+```sh
+node --test tests/js/native_client_observation.test.mjs tests/js/native_client_observation_cli.test.mjs tests/js/native_client_observation_inspection.test.mjs
+```
+
+The static route tests verify exact allowlisted shared source and deny writes. The production dashboard browser regression exercises both input modes, independent pins, original byte mismatch, receipt and binding export, and state clearing when switching to the blinded reviewer role. A real Claude Code run and an independent business source outcome review are still separate mandatory pilot acceptance steps.

@@ -24,11 +24,24 @@ MODULES = frozenset({
     "workbench",
     "acceptance",
     "ui_acceptance",
+    "native_inspection",
+    "ui_native_inspection",
 })
 
 
 @router.get("/implementation_delivery_{name}.js", include_in_schema=False)
 def implementation_study_module(name: str):
+    if name in {"native_contract", "native_bundle"}:
+        # Serve only the pinned shared pure observation contract. No directory
+        # traversal or general shared-module exposure is supported.
+        return FileResponse(
+            DASHBOARD.parent / "shared" / (
+                "native_client_observation.mjs" if name == "native_contract"
+                else "native_client_observation_bundle.mjs"
+            ),
+            media_type="application/javascript",
+            headers={"Cache-Control": "no-store"},
+        )
     if name not in MODULES:
         raise HTTPException(404, "Unknown implementation study module")
     return FileResponse(

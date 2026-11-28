@@ -25,3 +25,21 @@ def test_exact_static_module_served(client, name):
 def test_unknown_module_and_write_refused(client):
     assert client.get("/implementation_delivery_unlisted.js").status_code == 404
     assert client.post("/implementation_delivery_study.js", json={}).status_code == 405
+
+
+@pytest.mark.parametrize(("name", "filename"), [
+    ("native_contract", "native_client_observation.mjs"),
+    ("native_bundle", "native_client_observation_bundle.mjs"),
+])
+def test_exact_shared_native_modules_served(client, name, filename):
+    response = client.get("/implementation_delivery_" + name + ".js")
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("application/javascript")
+    assert response.headers["cache-control"] == "no-store"
+    assert response.content == (routes.DASHBOARD.parent / "shared" / filename).read_bytes()
+    assert client.post("/implementation_delivery_" + name + ".js", json={}).status_code == 405
+
+
+def test_native_static_aliases_do_not_expose_general_shared_files(client):
+    assert client.get("/implementation_delivery_native_config.js").status_code == 404
+    assert client.get("/implementation_delivery_native_client_observation_bundle.mjs").status_code == 404
