@@ -262,3 +262,17 @@ python -m scripts.ci_failure_isolation review --selection selection.json --audit
 ```
 
 Each subset must preserve the corresponding source delta and source pins, use the same main, and match the original failed workflow identity and failed native job names. Failed workflow reproduction is diagnostic evidence, not proof of a culpable source. No merges, cancellations or authorization are issued.
+
+## Comparable before/after timing cohorts
+
+Freeze two independently chosen cohorts of exact merged PR heads. Each spec declares repository, label, work_unit, coverage_review_sha256 and members; each member has pr, head, units and expected_workflows (id and name). Do not choose cohorts retrospectively just because they performed well. Record coverage-review evidence separately; a digest alone is not proof of equivalent tests. All selected PRs must use the same declared unit and comparable successful job signatures for comparison.
+
+```sh
+python -m scripts.ci_throughput_comparison freeze --spec baseline-spec.json --output baseline.json
+python -m scripts.ci_throughput_comparison scan --cohort baseline.json --cohort-sha256 BASELINE_SHA --output baseline-observed.json
+python -m scripts.ci_throughput_comparison freeze --spec pilot-spec.json --output pilot.json
+python -m scripts.ci_throughput_comparison scan --cohort pilot.json --cohort-sha256 PILOT_SHA --output pilot-observed.json
+python -m scripts.ci_throughput_comparison compare --before-cohort baseline.json --before-cohort-sha256 BASELINE_SHA --before-observation baseline-observed.json --before-observation-sha256 BASELINE_OBS_SHA --after-cohort pilot.json --after-cohort-sha256 PILOT_SHA --after-observation pilot-observed.json --after-observation-sha256 PILOT_OBS_SHA --output comparison.json
+```
+
+This GET-only measurement retains observed historical attempts and failed jobs; it rejects changed PR/run identities and withholds comparative deltas for incomplete, moving or dissimilar cohorts. Elapsed job seconds are not billed runner minutes; summed job queue seconds are not wall-clock wait. The time-to-merge is from PR creation, including non-CI delays. Protected administrative workflows are excluded. It measures only the selected final heads, not discarded heads, and therefore does not measure total repository CI consumption. Keep separate queue-inventory snapshots and review changes in job labels, commands, conditions and test inventory. Hosted runner pricing and causal improvement are not established by this report.
