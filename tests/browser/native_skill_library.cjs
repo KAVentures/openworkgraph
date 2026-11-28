@@ -137,6 +137,48 @@ async function exerciseNativeSkillLibrary(page){
     const review=await download(page,receiver.getByRole('button',{name:'Download declared project audit review',exact:true}));
     assert.equal(review.exact_declared_current_match_count,1);assert.equal(review.original_installed_files_independently_rechecked,false);
     assert.equal(review.deployment_verified,false);assert.equal(requests.length,0);
+    // Inspect a real production batch preview/receipt workspace using
+    // synthetic returned operator artifacts, not live project writes.
+    const batch=receiver.locator('#owgNativeBatchInstallReview');await open(batch);
+    const returned=await page.evaluate(async({receipt,bundle,audit})=>{
+      const s=await import('/implementation_delivery_study.js'),c=await import('/implementation_delivery_skill_batch.js');
+      const flags={project_isolation_verified:false,client_stopped_verified:false,client_permissions_verified:false,client_discovery_verified:false,
+        skill_invocation_verified:false,actual_installed_version_verified:false,business_outcome_verified:false,deployment_verified:false,
+        execution_authorized:false,external_sharing_authorized:false};
+      const rawAudit=Object.fromEntries(Object.entries(audit).filter(([k])=>k!=='audit_sha256'&&k!=='format'));
+      const original=audit.rows[0],pre=await s.seal(audit.format,{...rawAudit,
+        rows:[{...original,state:'missing_skill',current_skill_sha256:null,current_skill_bytes:null}],
+        state_counts:{...audit.state_counts,exact_desired_skill_bytes_present:0,missing_skill:1}},'audit_sha256');
+      const p=bundle.handoff.packages[0],op='1'.repeat(32);
+      const plan=await s.seal(c.PLAN,{bundle_sha256:bundle.bundle_sha256,handoff_sha256:bundle.handoff_sha256,intake_sha256:receipt.intake_sha256,
+        project_id:receipt.project_id,client:receipt.client,operation_id:op,project_binding_sha256:audit.project_binding_sha256,preflight_audit:pre,
+        candidate_package_sha256s:[p.package_sha256],selection_mode:'all_missing',selected_package_sha256s:[p.package_sha256],
+        operations:[{skill_name:p.skill_name,package_sha256:p.package_sha256,archive_file_sha256:p.archive_file_sha256,inspection_sha256:p.inspection_sha256,
+          skill_relative_path:'.claude/skills/'+p.skill_name+'/SKILL.md',desired_skill_sha256:original.desired_skill_sha256,desired_skill_bytes:original.desired_skill_bytes,
+          action:'install_missing_only'}],other_selected_package_count:0,project_change_performed:false,...flags},'plan_sha256');
+      const journal=await s.seal(c.INSPECTION,{plan_sha256:plan.plan_sha256,bundle_sha256:bundle.bundle_sha256,handoff_sha256:bundle.handoff_sha256,
+        intake_sha256:receipt.intake_sha256,project_id:receipt.project_id,operation_id:op,project_binding_sha256:audit.project_binding_sha256,
+        current_audit_sha256:audit.audit_sha256,planned_install_count:1,journal_plan_status:'exact',staged_inventory_status:'exact',
+        batch_receipt_status:'missing',batch_receipt_sha256:null,
+        rows:[{skill_name:p.skill_name,package_sha256:p.package_sha256,stage_status:'exact',individual_receipt_status:'missing',individual_receipt_sha256:null,
+          current_file_state:original.state,current_skill_sha256:original.current_skill_sha256,desired_skill_sha256:original.desired_skill_sha256}],
+        exact_retained_stage_count:1,exact_retained_individual_receipt_count:0,current_exact_desired_file_count:1,
+        automatic_recovery_performed:false,project_change_performed:false,...flags},'inspection_sha256');
+      return {plan,journal};
+    },{receipt,bundle,audit});
+    await loadPinned(batch,returned.plan,returned.plan.plan_sha256,'Original operator-declared missing-only installation preview');
+    await batch.getByRole('heading',{name:'Exact declared missing-only installation preview',exact:true}).waitFor();
+    await loadPinned(batch,returned.journal,returned.journal.inspection_sha256,'Original operator-declared batch journal inspection');
+    await batch.getByLabel('Also independently match the original returned current audit artifact.',{exact:true}).check();
+    await loadPinned(batch,audit,audit.audit_sha256,'Optional original current project file audit');
+    await batch.getByLabel('I explicitly reconcile the exact operator-returned batch artifacts without approving execution.',{exact:true}).check();
+    await batch.getByRole('button',{name:'Reconcile exact returned batch journal',exact:true}).click();
+    const batchReport=await download(page,batch.getByRole('button',{name:'Download declared batch installation review',exact:true}));
+    assert.equal(batchReport.current_declared_exact_file_count,1);
+    assert.equal(batchReport.exact_declared_individual_receipt_count,0);
+    assert.equal(batchReport.original_current_audit_artifact_matched,true);
+    assert.equal(batchReport.original_completion_artifact_set_verified,false);
+    assert.equal(batchReport.deployment_verified,false);assert.equal(requests.length,0);
     await receiver.getByRole('button',{name:'Clear local project bundle',exact:true}).click();
     assert.equal(await receiver.getByRole('heading',{name:'Exact selected project bundle',exact:true}).count(),0);
     await receiver.locator(':scope > summary').click();await root.locator(':scope > summary').click();

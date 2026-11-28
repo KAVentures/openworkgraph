@@ -2,6 +2,7 @@
  * No sender library needed, and no new server requests or persistent storage.
  */
 import * as B from './implementation_delivery_skill_bundle.js';
+import {mountBatchInstallReview} from './implementation_delivery_ui_skill_batch.js';
 import {canonical,requireValue as need} from './implementation_delivery_study.js';
 import {readJsonFile} from './implementation_delivery_operator.js';
 import {node,section,box,button,field,select,input,fileInput,check,status,table,pinnedFile,downloadJson} from './implementation_delivery_ui_common.js';
@@ -30,7 +31,7 @@ export function mountSkillBundleIntake(host,{acceptManual,download=localDownload
     handoffPin=fieldPin('Retained exact selected project handoff SHA-256'),load=button('Verify selected project bundle'),
     message=status('Choose the exact original private bundle and independently retained bundle and handoff pins.'),
     result=node('div'),clear=button('Clear local project bundle');
-  let retained=null,verified=null,generation=0,busy=false,disposed=false,auditInput=null;
+  let retained=null,verified=null,generation=0,busy=false,disposed=false,auditInput=null,batchReview=null;
   function refresh(){
     if(disposed)return;
     for(const n of [original,bundlePin.control,handoffPin.control])n.disabled=busy;
@@ -38,7 +39,7 @@ export function mountSkillBundleIntake(host,{acceptManual,download=localDownload
     clear.disabled=busy;
   }
   function invalidate(){
-    generation++;retained=null;verified=null;auditInput?.clear();auditInput=null;
+    generation++;retained=null;verified=null;auditInput?.clear();auditInput=null;batchReview?.clear();batchReview=null;
     result.replaceChildren();message.textContent='Selection changed. Reverify the exact original project bundle.';refresh();
   }
   original.onchange=bundlePin.control.oninput=handoffPin.control.oninput=invalidate;
@@ -134,6 +135,7 @@ export function mountSkillBundleIntake(host,{acceptManual,download=localDownload
     save.onclick=()=>{if(!save.disabled&&retained===snapshot&&review)downloadJson(download,'owg-project-declared-file-audit-review.json',review);};
     audit.append(auditMessage,auditInput.host,field('I explicitly reconcile the exact operator-declared project audit.',confirm),
       reconcile,reportHost,save);result.append(audit);toggleAudit();
+    if(inspection.client==='claude_code')batchReview=mountBatchInstallReview(result,{bundle:snapshot.data,bundlePin:snapshot.bp,handoffPin:snapshot.hp,download,isCurrent:()=>!disposed&&retained===snapshot});
   }
   root.append(field('Original PRIVATE selected project skill bundle',original),bundlePin.host,handoffPin.host,load,clear,message,result);
   host.append(root);refresh();return {clear(){disposed=true;invalidate();root.replaceChildren();}};

@@ -46,6 +46,8 @@ MODULES = frozenset({
     "ui_skill_library",
     "skill_bundle",
     "ui_skill_bundle",
+    "skill_batch",
+    "ui_skill_batch",
 })
 
 
