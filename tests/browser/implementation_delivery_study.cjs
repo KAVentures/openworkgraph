@@ -148,6 +148,130 @@ async function exerciseNativeCustodian(page,root){
   }finally{page.off('request',requestSpy);}
 }
 
+
+/* Exact local source-export handoff: consume the same public document shape
+ * as the existing project source checker and cohort UI. Synthetic provider
+ * state only: the browser must not make any source read or grade mutation. */
+async function exerciseSourceCustodian(page,root){
+  const {createHash}=require('node:crypto');
+  const sha=x=>createHash('sha256').update(x,'utf8').digest('hex');
+  function canonical(value){
+    function normalize(v){
+      if(v===null||typeof v!=='object')return v;
+      if(Array.isArray(v))return v.map(normalize);
+      return Object.fromEntries(Object.keys(v).sort().map(k=>[k,normalize(v[k])]));
+    }
+    return JSON.stringify(normalize(value));
+  }
+  function pinned(body,key){return {...body,[key]:sha(canonical(body))};}
+  const pin=n=>String(n).repeat(64),ref='owg:r:'+'a'.repeat(32);
+  const receipt={format:'openworkgraph.source-operation-receipt.v1',resource_ref:ref,expected_operation:'stripe_invoice_paid',
+    availability:'source_reported',provider:'stripe',provider_record_kind:'invoice',provider_reported_state:'paid',
+    verified_at:'2026-11-28T12:00:00.123456+00:00',operation_verified:true,
+    verification_scope:'authenticated_source_provider_operational_state',business_objective_verified:false,
+    customer_outcome_verified:false,agent_caused_operation_verified:false,agent_execution_authorized:false,
+    no_customer_identity_or_native_record_id_included:true,read_only:true};
+  const source={format:'openworkgraph.project-source-check-export.v1',project_id:'project_fixture',idea_id:'idea_fixture',
+    idea_revision_at_check:2,process_reference:{workflow_id:'wf_fixture',revision:1,content_sha256:pin(1)},spec_sha256:pin(2),
+    terminal_activity_id:'terminal_1',checked_at:'2026-11-28T12:01:00+00:00',association_basis:'user_selected_project_expectation_and_exact_observed_record',
+    receipt,receipt_body_persisted:false,agent_caused_operation_verified:false,business_objective_verified:false,
+    reported_run_case_identity_verified:false,artifact_execution_verified:false,execution_authorized:false};
+  const sourceJson=JSON.stringify(source,null,2)+'\n',sourcePin=sha(sourceJson);
+  const declaration={expected_idea_revision:2,cases:[
+    {case_id:'case_exact',terminal_activity_id:'terminal_1',expected_operation:'stripe_invoice_paid',resource_ref:ref,document_sha256:sourcePin},
+    {case_id:'case_missing',terminal_activity_id:'terminal_1',expected_operation:'stripe_invoice_paid',resource_ref:null,document_sha256:null}]};
+  const report=pinned({format:'openworkgraph.project-source-cohort-review.v1',idea_id:'idea_fixture',project_id:'project_fixture',
+    idea_revision:2,spec_sha256:pin(2),declaration_sha256:sha(canonical(declaration.cases)),case_count:2,
+    historical_operation_reported_verified_count:1,historical_operation_not_established_count:0,missing_document_count:1,
+    local_reference_needs_review_count:0,cases:[{case_id:'case_exact',document_sha256:sourcePin,
+      status:'historical_operation_reported_verified',historical_operation_reported_verified:true,local_reference_needs_review:false,
+      run_attribution_status:'no_run_selected_at_export'},{case_id:'case_missing',document_sha256:null,status:'missing_document',
+      historical_operation_reported_verified:null,local_reference_needs_review:null}],
+    source_read_performed:false,review_persisted:false,snapshot_is_atomic_across_stores:false,case_association_verified:false,
+    current_source_state_verified:false,business_outcomes_verified:false,execution_authorized:false},'review_sha256');
+  const baseline={format:'openworkgraph.source-state-receipt.v1',resource_ref:ref,source_type:'stripe_invoice',
+    source_state_verified:true,verified_at:'2026-11-28T11:00:00.123456+00:00',reason:'source_state_reported',read_only:true,
+    verification_scope:'authenticated_provider_current_record_state',source_status_refresh_requested:true,
+    case_association_verified:false,historical_case_facts_verified:false,business_policy_compliance_verified:false,business_outcomes_verified:false,
+    agent_execution_authorized:false,provider:'stripe',provider_record_kind:'invoice',provider_reported_state:'open'};
+  const baselineJson=JSON.stringify(baseline,null,2)+'\n',baselinePin=sha(baselineJson);
+  const artifactPins={reviewed_spec_sha256:pin(1),skill_sha256:pin(3),client_setup_sha256:pin(4),invocation_sha256:pin(5),output_sha256:pin(6),
+    source_check_sha256:sourcePin,source_state_sha256:baselinePin,acceptance_rubric_sha256:pin(7)};
+  const packet=pinned({format:'openworkgraph.implementation-delivery-review-packet.v1',
+    items:[{blind_id:'blind_item_1',reference_description:'Synthetic opportunity',importance:'critical',artifact_pins:artifactPins},
+      {blind_id:'blind_item_2',reference_description:'Synthetic separate opportunity',importance:'standard',artifact_pins:{...artifactPins,
+        invocation_sha256:pin(8),source_check_sha256:pin(9)}}],arm_labels_removed:true,private_mapping_included:false,
+    blinding_verified:false,execution_authorized:false,external_sharing_authorized:false},'packet_sha256');
+  function file(name,value){return {name,mimeType:'application/json',buffer:Buffer.from(value,'utf8')};}
+  const requests=[];
+  const spy=req=>{
+    const data=req.postData()||'';
+    if((req.method()!=='GET'&&req.url().includes('implementation_delivery_'))||
+      [sourcePin,baselinePin,report.review_sha256,ref,'project_fixture'].some(marker=>data.includes(marker)))
+      requests.push({method:req.method(),url:req.url()});
+  };
+  page.on('request',spy);
+  try{
+    await switchRole(root,'source_custodian',true);
+    const custodian=root.locator('#owgSourceOutcomeInspection');
+    await custodian.waitFor();
+    assert.equal(await root.locator('#owgNativeInvocationInspection').count(),0);
+    await load(custodian,packet,packet.packet_sha256,'Original blinded delivery reviewer packet');
+    const item=custodian.getByLabel('Exact blind item ID',{exact:true});
+    await item.selectOption('blind_item_1');
+    await custodian.getByText('Expected original source-check file SHA-256: '+sourcePin,{exact:true}).waitFor();
+    const confirmation=custodian.getByLabel('I am authorized to inspect the exact local source artifacts and understand this does not establish a business outcome.',{exact:true});
+    const run=custodian.getByRole('button',{name:'Inspect exact source evidence',exact:true});
+    const save=custodian.getByRole('button',{name:'Download minimized source inspection receipt',exact:true});
+    const fill=async()=>{
+      await custodian.getByLabel('Declared source cohort case ID',{exact:true}).fill('case_exact');
+      await custodian.getByLabel('Original project source-check export',{exact:true}).setInputFiles(file('source.json',sourceJson));
+      await custodian.getByLabel('Original private source cohort declaration',{exact:true}).setInputFiles(file('declaration.json',JSON.stringify(declaration)));
+      await custodian.getByLabel('Original source cohort review report',{exact:true}).setInputFiles(file('report.json',JSON.stringify(report)));
+      await custodian.getByLabel('Independently retained cohort review pin',{exact:true}).fill(report.review_sha256);
+      await custodian.getByLabel('Original frozen source-state receipt (optional)',{exact:true}).setInputFiles(file('baseline.json',baselineJson));
+      await confirmation.check();
+    };
+    await fill();await run.click();
+    await custodian.getByRole('heading',{name:'Expected provider operation reported in the retained source check',exact:true}).waitFor();
+    await custodian.getByText('Earlier reported baseline was in a different state',{exact:true}).waitFor();
+    const inspected=await download(page,save);
+    assert.equal(inspected.blind_id,'blind_item_1');
+    assert.equal(inspected.source_check_file_sha256,sourcePin);
+    assert.equal(inspected.frozen_source_state_file_sha256,baselinePin);
+    assert.equal(inspected.cohort_missing_document_count,1);
+    assert.equal(inspected.baseline_comparison,'distinct_earlier_nonexpected_state');
+    assert.equal(inspected.agent_causation_verified,false);
+    assert.equal(inspected.business_outcome_verified,false);
+    assert.equal(inspected.automatic_grade_performed,false);
+    assert(!JSON.stringify(inspected).includes(ref));
+    // Switching the selected acceptance item invalidates the previous result
+    // and clears all private file controls. Reusing an unrelated source
+    // artifact cannot satisfy the new item even with the same cohort.
+    await item.selectOption('blind_item_2');
+    assert.equal(await save.isEnabled(),false);
+    assert.equal(await custodian.getByLabel('Declared source cohort case ID',{exact:true}).inputValue(),'');
+    await fill();await run.click();
+    await custodian.getByText('Source evidence inspection refused. Check the original files, exact case selection, packet pins and independently retained cohort review pin.',{exact:true}).waitFor();
+    assert.equal(await save.isEnabled(),false);
+    // Restoring the correct item but omitting the optional baseline does not
+    // mutate the frozen source pin or silently claim that it was reviewed.
+    await item.selectOption('blind_item_1');await fill();
+    await custodian.getByLabel('Original frozen source-state receipt (optional)',{exact:true}).setInputFiles([]);
+    await confirmation.check();await run.click();
+    await custodian.getByText('Frozen baseline not supplied',{exact:true}).waitFor();
+    const without=await download(page,save);
+    assert.equal(without.baseline_original_checked,false);
+    assert.equal(without.frozen_source_state_file_sha256,baselinePin);
+    await custodian.getByRole('button',{name:'Clear source evidence selection',exact:true}).click();
+    assert.equal(await save.isEnabled(),false);
+    assert.equal(await custodian.getByText('Expected original source-check file SHA-256: '+sourcePin,{exact:true}).count(),0);
+    await switchRole(root,'delivery_reviewer',true);
+    assert.equal(await custodian.count(),0);
+    assert.equal(requests.length,0,JSON.stringify(requests));
+  }finally{page.off('request',spy);}
+}
+
 async function exercise(page){
   const root=page.locator('#owgImplementationDeliveryStudy');
   await root.waitFor({state:'attached'});await open(root);
@@ -254,6 +378,7 @@ async function exercise(page){
     await coordinator.getByRole('button',{name:'Clear coordinator from browser memory',exact:true}).click();
     await coordinator.getByText('Private coordinator state cleared from browser memory.',{exact:false}).waitFor();
     await exerciseNativeCustodian(page,root);
+    await exerciseSourceCustodian(page,root);
     await root.locator(':scope > summary').click();
   }finally{page.off('request',observe);}
 }

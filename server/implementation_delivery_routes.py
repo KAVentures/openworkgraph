@@ -26,6 +26,8 @@ MODULES = frozenset({
     "ui_acceptance",
     "native_inspection",
     "ui_native_inspection",
+    "source_inspection",
+    "ui_source_inspection",
 })
 
 
