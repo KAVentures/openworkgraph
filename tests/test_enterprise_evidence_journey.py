@@ -115,19 +115,33 @@ def test_complete_quality_linkage_triage_and_local_import(linked):
     assert importer.inventory()["logs"]==[]
 
 
-def test_specific_delete_routes_precede_generic_publication_delete():
-    # Match the actual Starlette route table without invoking storage or
-    # accidentally testing only the generic handler's error response.
-    from fastapi import FastAPI
-    from starlette.routing import Match
+def test_specific_delete_routes_precede_generic_publication_delete(monkeypatch):
     from types import SimpleNamespace
-    from gateway.connector_event_routes import install
-    app=FastAPI()
-    install(app,SimpleNamespace(db=None),lambda *args:None)
-    base="/v1/admin/connector-events/customer"
-    for suffix,expected in (("/saved-reviews/plan/delete","delete_review"),
-                            ("/exception-queues/queue/delete","delete_exception_queue"),
-                            ("/cj_job/cep_grant/delete","delete")):
-        scope={"type":"http","method":"POST","path":base+suffix,"root_path":""}
-        matches=[route.name for route in app.routes if route.matches(scope)[0]==Match.FULL]
-        assert matches and matches[0]==expected
+
+    from fastapi import FastAPI
+    from fastapi.responses import JSONResponse
+    from fastapi.testclient import TestClient
+
+    from gateway import connector_event_routes as routes
+
+    async def parse_fixture(request, model):
+        return None
+
+    async def identify_handler(fn, *args):
+        return JSONResponse({"store": type(fn.__self__).__name__, "method": fn.__name__})
+
+    monkeypatch.setattr(routes, "current_admin", lambda: SimpleNamespace(is_owner=lambda: True))
+    monkeypatch.setattr(routes, "parse", parse_fixture)
+    monkeypatch.setattr(routes, "reply", identify_handler)
+    app = FastAPI()
+    routes.install(app, SimpleNamespace(db=None), lambda *args: "owner")
+    client = TestClient(app)
+    base = "/v1/admin/connector-events/customer"
+    for suffix, store, method in (
+        ("/saved-reviews/plan/delete", "SavedPlans", "delete"),
+        ("/exception-queues/queue/delete", "Queues", "delete"),
+        ("/cj_job/cep_grant/delete", "Publications", "remove"),
+    ):
+        response = client.post(base + suffix, json={})
+        assert response.status_code == 200
+        assert response.json() == {"store": store, "method": method}
