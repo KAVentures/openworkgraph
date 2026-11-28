@@ -7,13 +7,11 @@ from .connector_job_routes import bearer, parse, reply
 from .connector_event_publications import Publications, Approve, Upload, Remove, Bundle, bundle_csv
 from shared.connector_event_snapshot import MAX_BYTES
 from .analysis_publication_routes import retention_hooks
-from shared.lifespan import extend_lifespan
 
 
-def install(app,jobs,admin):
+def connector_event_router(app, jobs, admin):
     store=Publications(jobs)
     start,stop=retention_hooks(store)
-    extend_lifespan(app,startup=start,shutdown=stop)
     app.state.connector_event_publications=store
     router=APIRouter()
     base="/v1/admin/connector-events"
@@ -113,7 +111,6 @@ def install(app,jobs,admin):
     from .connector_review_plans import SavedPlans, Save, Delete
     saved=SavedPlans(reviewed)
     saved_start,saved_stop=retention_hooks(saved)
-    extend_lifespan(app,startup=saved_start,shutdown=saved_stop)
     app.state.connector_review_plans=saved
 
     @router.post(base+"/{organization_id}/crosswalk-proposals")
@@ -146,4 +143,4 @@ def install(app,jobs,admin):
         from .html_pages import render_page
         return render_page("connector_crosswalks.html")
 
-    app.include_router(router)
+    return router, ((start, stop), (saved_start, saved_stop))
