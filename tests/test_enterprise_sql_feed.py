@@ -1,4 +1,5 @@
 """Native SQL ingestion acceptance with real SQLite and optional TLS PostgreSQL."""
+from contextlib import closing
 from datetime import timedelta
 import json
 import os
@@ -40,7 +41,7 @@ def install(monkeypatch,source,alias="source"):
 @pytest.fixture
 def local_source(tmp_path,monkeypatch):
     path=(tmp_path/"source.sqlite").resolve()
-    with sqlite3.connect(path) as c:
+    with closing(sqlite3.connect(path)) as c, c:
         c.execute(TABLE)
     source={"engine":"sqlite","path":str(path),"relation":"events","mapping":MAPPING}
     install(monkeypatch,source)

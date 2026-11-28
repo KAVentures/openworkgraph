@@ -17,6 +17,8 @@ from test_enterprise_rest_feed import config, event, page, provider, URL, ENV, T
 
 @pytest.fixture
 def deployed(tmp_path,monkeypatch):
+    if os.name != "posix":
+        pytest.skip("connector worker outbox requires a POSIX host")
     data=tmp_path/"local"
     data.mkdir()
     monkeypatch.setattr(workspace,"DATA_DIR",data)

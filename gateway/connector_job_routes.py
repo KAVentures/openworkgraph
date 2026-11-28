@@ -7,8 +7,7 @@ import json
 
 from . import admin_accounts
 from .auth import env_token_matches
-from .connector_jobs import Jobs, JobError, Create, Change, Claim, Receipt, Strict
-from shared.lifespan import extend_lifespan
+from .connector_jobs import JobError, Create, Change, Claim, Receipt, Strict
 
 
 class Rotate(Strict):
@@ -49,10 +48,7 @@ async def reply(fn,*args):
     return JSONResponse(result,headers={"Cache-Control":"no-store"})
 
 
-def install_connector_jobs(app,db,settings):
-    jobs=Jobs(db)
-    extend_lifespan(app,startup=jobs.initialize)
-    app.state.connector_jobs=jobs
+def connector_job_router(jobs, settings):
     router=APIRouter()
     def admin(raw,writing=False):
         if not env_token_matches(bearer(raw),settings.admin_token):
@@ -105,4 +101,4 @@ def install_connector_jobs(app,db,settings):
         from .html_pages import render_page
         return render_page("connector_jobs.html")
 
-    app.include_router(router)
+    return router
