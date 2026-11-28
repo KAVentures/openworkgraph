@@ -67,8 +67,9 @@ def wd_source(monkeypatch, **overrides):
 
 
 def wd_profile():
+    source = next(row for row in wd.catalog_public()["sources"] if row["source_alias"] == "private_source")
     return wd.create({"name": "Private Workday profile", "source_alias": "private_source",
-                      "source_sha256": wd.catalog_public()["sources"][0]["source_sha256"],
+                      "source_sha256": source["source_sha256"],
                       "initial_since": rest._iso(rest._now()-timedelta(days=3)),
                       "confirm_configuration": True, "confirm_source_read": True,
                       "confirm_metadata_retention": True})
