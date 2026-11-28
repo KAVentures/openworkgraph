@@ -49,3 +49,9 @@ def test_native_static_aliases_do_not_expose_general_shared_files(client):
     "ui_manual_coordinator", "ui_manual_roles"])
 def test_manual_exercise_modules_have_no_write_route(client, name):
     assert client.post("/implementation_delivery_" + name + ".js", json={}).status_code == 405
+
+
+@pytest.mark.parametrize("name", ["skill_zip", "skill_library", "ui_skill_library",
+    "skill_bundle", "ui_skill_bundle"])
+def test_private_skill_library_modules_have_no_write_route(client, name):
+    assert client.post("/implementation_delivery_" + name + ".js", json={}).status_code == 405

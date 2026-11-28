@@ -16,12 +16,14 @@ export function mountNativeSkillDownload(host,api){
   status.setAttribute('role','status');status.setAttribute('aria-live','polite');
   const selection=el('p');selection.setAttribute('role','status');
   const order=el('ol'),rendered=el('div'),guidedHost=el('div'),controls=[sources,proposal,draft,draftFile,loadDraft,saveDraft];
-  let files=[],basis=null,busy=false,transferredProposal=null,guided=null,manualExercise=null;
+  let files=[],basis=null,busy=false,transferredProposal=null,guided=null,manualExercise=null,library=null,lastDownload=null;
   const manualHost=el('div'),manualTransfer=button('Use exact reviewed package in manual client exercise');
+  const libraryHost=el('div'),bundleHost=el('div'),libraryTransfer=button('Inspect downloaded package in private skill library');
   function refresh(){
     controls.forEach(n=>n.disabled=busy);preview.disabled=busy;
     confirmation.disabled=busy||!basis;download.disabled=busy||!basis||!confirmation.checked;
     manualTransfer.disabled=busy||!basis||!manualExercise;
+    libraryTransfer.disabled=busy||!basis||!library||!lastDownload;
     selection.textContent=transferredProposal?'Using the transferred proposal and selected evidence. Choose a proposal file to replace it.':'Choose an original proposal file.';
     order.replaceChildren();
     files.forEach((f,i)=>{
@@ -34,7 +36,7 @@ export function mountNativeSkillDownload(host,api){
     });
     guided?.refresh();
   }
-  function invalidate(){basis=null;confirmation.checked=false;rendered.replaceChildren();status.textContent='Inputs changed. Preview the exact package again.';refresh();}
+  function invalidate(){basis=null;lastDownload=null;confirmation.checked=false;rendered.replaceChildren();status.textContent='Inputs changed. Preview the exact package again.';refresh();}
   sources.onchange=()=>{files=Array.from(sources.files||[]);if(transferredProposal){transferredProposal=null;proposal.value='';}guided?.reset();invalidate();};
   proposal.onchange=()=>{transferredProposal=null;guided?.reset();invalidate();};draft.oninput=()=>{guided?.reset();invalidate();};draftFile.onchange=invalidate;confirmation.onchange=refresh;
   async function read(f){return new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(await f.arrayBuffer());}
@@ -83,7 +85,7 @@ export function mountNativeSkillDownload(host,api){
   };
   download.onclick=async()=>{
     if(busy||!basis||!confirmation.checked)return;
-    const selected=basis;busy=true;refresh();confirmation.checked=false;
+    const selected=basis;lastDownload=null;busy=true;refresh();confirmation.checked=false;
     try{
       const response=await api('/v1/native-skill-download/archive',{method:'POST',headers:{'Content-Type':'application/json'},
         body:JSON.stringify({draft_request:selected.request,expected_package_sha256:selected.pin,confirm_shadow_download:true})});
@@ -93,6 +95,7 @@ export function mountNativeSkillDownload(host,api){
       if(pin!==response.headers.get('x-owg-archive-sha256'))throw Error('Archive byte digest mismatch.');
       const url=URL.createObjectURL(new Blob([bytes],{type:'application/zip'})),a=el('a');
       a.href=url;a.download='owg-shadow-skill.zip';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+      lastDownload={bytes:new Uint8Array(bytes),archivePin:pin,packagePin:selected.pin};
       status.textContent='Exact shadow archive downloaded. Archive SHA-256: '+pin+'. No installation or invocation performed.';
     }catch(e){status.textContent=e.message;}finally{busy=false;refresh();}
   };
@@ -101,9 +104,29 @@ export function mountNativeSkillDownload(host,api){
     el('p','Use the same original evidence in the same order as the portable packet. Supply a human-reviewed draft with the exact option index and all required tool mappings. Blank fields must be completed; no permissions are granted.'),
     field('Original skill evidence JSON files',sources),order,field('Original external AI skill proposal JSON',proposal),selection,
     field('Optional reviewed draft JSON file',draftFile),loadDraft,guidedHost,field('Editable human-reviewed skill draft JSON',draft),saveDraft,
-    preview,status,rendered,field('I inspected both rendered files and confirm download for isolated shadow testing only',confirmation),download,manualTransfer,
+    preview,status,rendered,field('I inspected both rendered files and confirm download for isolated shadow testing only',confirmation),download,manualTransfer,libraryTransfer,
     el('p','Extract and verify the archive using its retained package digest before manual setup in a separately restricted test client. Removing a staged skill does not undo external side effects.'));
-  host.append(details,manualHost);refresh();
+  host.append(details,manualHost,libraryHost,bundleHost);refresh();
+  import('/implementation_delivery_ui_skill_bundle.js').then(module=>{
+    module.mountSkillBundleIntake(bundleHost,{acceptManual:async value=>{
+      if(!manualExercise)throw Error('Manual exercise workspace is unavailable.');
+      return manualExercise.acceptPreview(value);
+    }});
+  }).catch(()=>{bundleHost.textContent='Selected project bundle intake unavailable; existing archive and manual exercise paths remain available.';});
+  import('/implementation_delivery_ui_skill_library.js').then(module=>{
+    library=module.mountSkillLibrary(libraryHost,{acceptManual:async value=>{
+      if(!manualExercise)throw Error('Manual exercise workspace is unavailable.');
+      return manualExercise.acceptPreview(value);
+    }});refresh();
+  }).catch(()=>{libraryHost.textContent='Private skill library unavailable; original package export remains available.';});
+  libraryTransfer.onclick=async()=>{
+    if(libraryTransfer.disabled)return;
+    const selected=lastDownload;busy=true;refresh();
+    try{await library.acceptDownloaded(selected.bytes,selected.archivePin,selected.packagePin);
+      status.textContent='Exact downloaded archive selected for local library inspection. Confirm private retention separately.';}
+    catch(_){status.textContent='Private library archive transfer refused; original download remains available.';}
+    finally{busy=false;refresh();}
+  };
   import('/implementation_delivery_manual_workbench.js').then(module=>{
     manualExercise=module.mountManualClientExercise(manualHost);refresh();
   }).catch(()=>{manualHost.textContent='Manual client exercise workspace unavailable; existing reviewed package export remains available.';});

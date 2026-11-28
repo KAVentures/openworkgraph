@@ -41,6 +41,11 @@ MODULES = frozenset({
     "ui_manual_coordinator",
     "ui_manual_roles",
     "manual_workbench",
+    "skill_zip",
+    "skill_library",
+    "ui_skill_library",
+    "skill_bundle",
+    "ui_skill_bundle",
 })
 
 
