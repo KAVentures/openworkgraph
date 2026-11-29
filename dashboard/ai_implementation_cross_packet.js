@@ -295,7 +295,7 @@ async function fileText(f,max){
  need(bytes(s)===f.size,'Original UTF-8 bytes could not be preserved.');return s;
 }
 function fmt(v){return v===null?'Unknown':v.low+' to '+v.high;}
-export function mountCrossPacketPortfolio(host,{getState,post,lock,download,onApply,onRegistered}){
+export function mountCrossPacketPortfolio(host,{getState,post,lock,download,onApply,onRegistered,onOpenSaved,onStageSaved}){
  const root=el('details');root.id='owgImplementationCrossPacket';root.append(el('summary','Compare opportunities from different reviewed work samples'));
  const msg=el('p','Collect reviewed ordinary workflow checkpoints; nothing is imported into the saved portfolio automatically.');
  msg.setAttribute('role','status');msg.setAttribute('aria-live','polite');
@@ -313,8 +313,8 @@ export function mountCrossPacketPortfolio(host,{getState,post,lock,download,onAp
   selectConsent=check(),selectButton=button('Review exact cross-packet editor selection'),
   chosenHost=el('div'),saveSelection=button('Download cross-packet editor selection receipt'),
   applyConsent=check(),applyButton=button('Use selected cross-packet proposal in ordinary editor');
- let items=[],inv=null,work=null,drafts=[],current='',comparison=null,comparisonPlan=null,reconciliation=null,selected=null,epoch=0,busy=false,disposed=false,planningPanel=null,workspacePanel=null,advicePanel=null,registrationPanel=null,batchPlanningPanel=null;
- const planningHost=el('div'),workspaceHost=el('div'),adviceHost=el('div'),registrationHost=el('div'),batchPlanningHost=el('div');
+ let items=[],inv=null,work=null,drafts=[],current='',comparison=null,comparisonPlan=null,reconciliation=null,selected=null,epoch=0,busy=false,disposed=false,planningPanel=null,workspacePanel=null,advicePanel=null,registrationPanel=null,batchPlanningPanel=null,continuationPanel=null;
+ const planningHost=el('div'),workspaceHost=el('div'),adviceHost=el('div'),registrationHost=el('div'),batchPlanningHost=el('div'),continuationHost=el('div');
  const alive=()=>!disposed&&root.isConnected,ready=()=>alive()&&!busy&&!getState().busy;
  const save=(name,x)=>download(name,'application/json',x.raw);
  function invalidateSelection(){selected=null;selectConsent.checked=applyConsent.checked=false;chosenHost.replaceChildren();}
@@ -356,7 +356,7 @@ export function mountCrossPacketPortfolio(host,{getState,post,lock,download,onAp
   reconcileConsent.disabled=!ok||!inv;reconcileButton.disabled=reconcileConsent.disabled||!reconcileConsent.checked;saveReconcile.disabled=!ok||!reconciliation;
   choose.disabled=selectConsent.disabled=!ok||!inv;selectButton.disabled=selectConsent.disabled||!choose.value||!selectConsent.checked;
   saveSelection.disabled=!ok||!selected;applyConsent.disabled=!ok||!selected;
-  applyButton.disabled=applyConsent.disabled||!applyConsent.checked||typeof onApply!=='function';planningPanel?.refresh();workspacePanel?.refresh();advicePanel?.refresh();registrationPanel?.refresh();batchPlanningPanel?.refresh();
+  applyButton.disabled=applyConsent.disabled||!applyConsent.checked||typeof onApply!=='function';planningPanel?.refresh();workspacePanel?.refresh();advicePanel?.refresh();registrationPanel?.refresh();batchPlanningPanel?.refresh();continuationPanel?.refresh();
  }
  function add(raw){
   const next=[...items,{candidate_id:candidateId.value.trim(),department_label:department.value,checkpoint_json:raw}];validateItems(next);
@@ -560,7 +560,7 @@ export function mountCrossPacketPortfolio(host,{getState,post,lock,download,onAp
   adviceHost,field('Exact reviewed cross-packet assumption JSON',planFile),importPlan,
   field('I reviewed all declared scenario assumptions and uncertainties.',planConsent),compareButton,compareHost,savePlan,saveCompare,
   el('h4','Reconcile current saved ideas'),field('I explicitly inspect the current saved portfolio for matching lineage.',reconcileConsent),reconcileButton,reconcileHost,saveReconcile,
-  registrationHost,planningHost,batchPlanningHost,el('h4','Continue one exact opportunity'),field('Distinct cross-packet candidate',choose),
+  registrationHost,planningHost,batchPlanningHost,continuationHost,el('h4','Continue one exact opportunity'),field('Distinct cross-packet candidate',choose),
   field('I explicitly select this candidate for ordinary editor review.',selectConsent),selectButton,chosenHost,saveSelection,
   field('I explicitly replace the ordinary evidence and proposal inputs; no approval transfers.',applyConsent),applyButton,workspaceHost,msg);
  host.append(root);refresh();
@@ -584,6 +584,14 @@ export function mountCrossPacketPortfolio(host,{getState,post,lock,download,onAp
    onStale:()=>{reconciliation=null;reconcileHost.replaceChildren();refresh();}
   });refresh();
  }).catch(()=>{batchPlanningHost.textContent='Atomic planning unavailable; single-idea planning remains available.';});
+ import('/ai-implementation-cross-packet-continue.js').then(module=>{
+  if(!alive())return;
+  continuationPanel=module.mountCrossPacketContinuation(continuationHost,{
+   core:{inspectSelection},getBasis:()=>inv&&reconciliation?{items:items.slice(),inventory:inv.value,reconciliation:reconciliation.value}:null,
+   getBusy:()=>busy||getState().busy,post,lock,download,onOpenSaved,onStageSaved,
+   onStale:()=>{reconciliation=null;reconcileHost.replaceChildren();refresh();}
+  });refresh();
+ }).catch(()=>{continuationHost.textContent='Saved opportunity continuation unavailable; ordinary portfolio and shadow controls remain available.';});
  const core={RANGES,parseReviewedCheckpoint,validateItems,inspectInventory,inspectComparison,planBasis};
  import('/ai-implementation-cross-packet-workspace.js').then(module=>{
   if(!alive())return;
@@ -604,5 +612,5 @@ export function mountCrossPacketPortfolio(host,{getState,post,lock,download,onAp
    onStale:()=>{reconciliation=null;reconcileHost.replaceChildren();refresh();}
   });refresh();
  }).catch(()=>{registrationHost.textContent='Atomic registration unavailable; existing individual proposal creation remains available.';});
- return {refresh,clear(){disposed=true;epoch++;items=[];drafts=[];planningPanel?.clear();workspacePanel?.clear();advicePanel?.clear();registrationPanel?.clear();batchPlanningPanel?.clear();root.replaceChildren();}};
+ return {refresh,clear(){disposed=true;epoch++;items=[];drafts=[];planningPanel?.clear();workspacePanel?.clear();advicePanel?.clear();registrationPanel?.clear();batchPlanningPanel?.clear();continuationPanel?.clear();root.replaceChildren();}};
 }
