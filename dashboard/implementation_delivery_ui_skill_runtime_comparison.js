@@ -140,6 +140,76 @@ export function mountRuntimeComparison(host,{current,download,isCurrent=()=>true
       table(['Duplicate reported deployment references','Earlier target','Later target','Repeated run IDs','Repeated digests'],
         v.cross_window_duplicate_deployments.map(x=>[x.deployment_id,x.earlier_request_sha256,x.later_request_sha256,x.duplicate_run_id_count,x.duplicate_run_digest_count])),
       field('Filter comparison state',filter),prev,next,list,field('Inspect compared target metrics',selected),details);draw();
+    mountImprovementContext(resultHost,v);
+  }
+  function mountImprovementContext(host,v){
+    const group=box('Prepare selected findings for external AI improvement review'),
+      pick=select([['','Select exact target finding'],...v.rows.map(r=>[r.request_sha256,r.project_id+' / '+r.skill_name+' / '+r.target_id+' · '+words(r.state)])]),
+      focus=select(C.REVIEW_FOCUS.map(k=>[k,words(k)])),rowPin=input('','Independent finding selection review SHA-256',64),
+      rowConsent=check(),add=button('Retain selected improvement finding'),removePick=select([]),remove=button('Remove selected improvement finding'),
+      selectedHost=node('div'),reviewer=input('','Opaque improvement reviewer label',96),reviewPin=input('','Independent improvement context review SHA-256',64),
+      at=node('input'),confirm=check(),create=button('Freeze selected runtime improvement context'),
+      save=button('Download selected external AI improvement context'),msg=status('Select only findings relevant to the next independent review.');
+    at.type='datetime-local';at.step='60';setMinute(at,v.declared_review_minute);
+    const chosen=new Map();let value=null,version=0,working=false;
+    const validHere=()=>valid()&&result===v&&group.isConnected&&!currentLate().busy;
+    function sync(){
+      const ready=validHere()&&!working;
+      add.disabled=!ready||!pick.value||chosen.has(pick.value)||chosen.size>=C.MAX_FEEDBACK_TARGETS||!hex(rowPin.value.trim())||!rowConsent.checked;
+      remove.disabled=!ready||!chosen.has(removePick.value);
+      create.disabled=!ready||chosen.size===0||!reviewer.value.trim()||!hex(reviewPin.value.trim())||!at.value||!confirm.checked;
+      save.disabled=!ready||!value;
+    }
+    function edit(){version++;value=null;confirm.checked=false;sync();}
+    function drawSelection(){
+      options(removePick,[['','Select finding to remove'],...[...chosen.values()].map(s=>[s.request_sha256,s.request_sha256])]);
+      selectedHost.replaceChildren(node('p',chosen.size+' / '+v.selected_target_count+' targets selected; all unselected results omitted.'),
+        table(['Selected exact target','Review focus','Selection review pin'],[...chosen.values()].map(s=>[
+          v.rows.find(r=>r.request_sha256===s.request_sha256).target_id,words(s.focus),s.selection_review_sha256])));
+      sync();
+    }
+    pick.onchange=focus.onchange=rowPin.oninput=()=>{rowConsent.checked=false;sync();};
+    rowConsent.onchange=removePick.onchange=confirm.onchange=sync;
+    reviewer.oninput=reviewPin.oninput=at.oninput=edit;
+    add.onclick=()=>{
+      if(add.disabled)return;
+      chosen.set(pick.value,{request_sha256:pick.value,focus:focus.value,selection_review_sha256:rowPin.value.trim()});
+      rowConsent.checked=false;edit();drawSelection();
+    };
+    remove.onclick=()=>{if(!remove.disabled){chosen.delete(removePick.value);edit();drawSelection();}};
+    function originals(){
+      const c=currentLate();return {early:earlier,earlyPin:earlierPin,earlySnapshots:[...snapshots.values()],
+        late:c.mapping,latePin:c.mapping.mapping_sha256,lateSnapshots:c.retained};
+    }
+    create.onclick=async()=>{
+      if(create.disabled)return;
+      const t=version,original=originals();working=true;value=null;sync();
+      try{
+        const out=await C.makeRuntimeImprovementContext(original,v,v.comparison_sha256,
+          {reviewer_id:reviewer.value.trim(),review_record_sha256:reviewPin.value.trim(),declared_review_minute:minute(at.value),
+            selections:[...chosen.values()]},true);
+        if(!validHere()||version!==t||!confirm.checked)return;
+        value=out;msg.textContent='Selected improvement context SHA-256: '+out.feedback_sha256+'. Keep its independent pin and inspect before authorized sharing.';
+      }catch(_){if(validHere()&&version===t)msg.textContent='Improvement context refused; recheck exact comparison, selected findings and review records.';}
+      finally{working=false;confirm.checked=false;sync();}
+    };
+    save.onclick=()=>{if(!save.disabled&&validHere())downloadJson(download,'owg-company-runtime-improvement-context.json',value);};
+    const restore=pinnedFile('Revalidate selected external AI improvement context',{
+      verify:async(out,h)=>{
+        need(validHere(),'Original comparison changed.');const t=version;
+        await C.verifyRuntimeImprovementContext(out,h,originals(),v,v.comparison_sha256);
+        need(validHere()&&t===version,'Selected comparison changed.');
+      },
+      onLoad:out=>{if(validHere())msg.textContent='Original selected improvement context matches: '+out.feedback_sha256;},
+      onInvalidate:()=>{}
+    });
+    group.append(node('p','Keep the original human-work evidence and reviewed proposal separately. This minimized context is not new event evidence or an instruction to deploy.'),
+      field('Select exact improvement target',pick),field('Reviewed investigation focus',focus),field('Independent finding selection review SHA-256',rowPin),
+      field('I explicitly select this finding for external AI interpretation.',rowConsent),add,selectedHost,
+      field('Selected finding to remove',removePick),remove,field('Opaque improvement reviewer label',reviewer),
+      field('Independent improvement context review SHA-256',reviewPin),field('Declared improvement review UTC minute',at),
+      field('I explicitly prepare this minimized context; sharing and workflow changes are separate.',confirm),create,msg,save,restore.host);
+    host.append(group);drawSelection();
   }
   compute.onclick=async()=>{
     if(compute.disabled)return;

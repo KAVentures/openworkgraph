@@ -137,6 +137,38 @@ export function comparisonCases({S,L,C,assert}){
       await assert.rejects(()=>compare(g,[g.sa],[g.sb],{...spec,declared_review_minute:174}));
       await assert.rejects(()=>compare(g,[g.sa],[g.sb],{...spec,reviewer_id:'bad reviewer'}));
     }],
+    ['selected external AI context omits unselected results and deployment identifiers',async()=>{
+      const g=await setup(),v=await compare(g),b={early:g.a,earlyPin:g.a.mapping_sha256,earlySnapshots:[g.sa],
+        late:g.b,latePin:g.b.mapping_sha256,lateSnapshots:[g.sb]};
+      const declaration={reviewer_id:'improvement_reviewer',review_record_sha256:p('f'),declared_review_minute:181,
+        selections:[{request_sha256:row.request_sha256,focus:'reported_status_distribution',selection_review_sha256:p('e')}]};
+      const out=await C.makeRuntimeImprovementContext(b,v,v.comparison_sha256,declaration,true);
+      assert.equal(out.selected_feedback_target_count,1);assert.equal(out.omitted_target_count,1);
+      assert.equal(out.rows[0].state,'compared_retained_reports');assert.equal(out.original_evidence_and_reviewed_proposal_required,true);
+      assert.equal(out.observed_event_citations_included,false);assert.equal(out.external_ai_invoked,false);
+      assert.equal(out.execution_authorized,false);assert.equal(out.business_outcome_verified,false);
+      assert(!S.canonical(out).includes('target_b'));assert(!S.canonical(out).includes(dep));assert(!S.canonical(out).includes('earlier_a'));
+      await C.verifyRuntimeImprovementContext(out,out.feedback_sha256,b,v,v.comparison_sha256);
+      const missing=await C.makeRuntimeImprovementContext(b,v,v.comparison_sha256,{...declaration,selections:[
+        {request_sha256:second.request_sha256,focus:'reporting_coverage',selection_review_sha256:p('e')}]},true);
+      assert.equal(missing.rows[0].state,'both_not_collected');assert.equal(missing.rows[0].earlier,null);
+    }],
+    ['external AI context requires explicit exact selection and original comparison',async()=>{
+      const g=await setup(),v=await compare(g),b={early:g.a,earlyPin:g.a.mapping_sha256,earlySnapshots:[g.sa],
+        late:g.b,latePin:g.b.mapping_sha256,lateSnapshots:[g.sb]};
+      const rowSpec={request_sha256:row.request_sha256,focus:'source_outcome_evidence',selection_review_sha256:p('e')};
+      const declaration={reviewer_id:'improvement_reviewer',review_record_sha256:p('f'),declared_review_minute:181,selections:[rowSpec]};
+      const make=(spec=declaration,confirm=true,basis=b)=>C.makeRuntimeImprovementContext(basis,v,v.comparison_sha256,spec,confirm);
+      for(const changes of [{selections:[]},{selections:[rowSpec,rowSpec]},{selections:[{...rowSpec,request_sha256:p('0')}]},
+        {selections:[{...rowSpec,focus:'automatic_approve'}]},{declared_review_minute:179}]){
+        await assert.rejects(()=>make({...declaration,...changes}));
+      }
+      await assert.rejects(()=>make(declaration,false));await assert.rejects(()=>make(declaration,true,{...b,earlySnapshots:[]}));
+      const out=await make(),body={...out,company_approval_granted:true};delete body.feedback_sha256;
+      const fake={...body,feedback_sha256:await S.digest(body)};
+      await assert.rejects(()=>C.verifyRuntimeImprovementContext(fake,fake.feedback_sha256,b,v,v.comparison_sha256));
+      await assert.rejects(()=>C.verifyRuntimeImprovementContext(out,out.feedback_sha256,{...b,lateSnapshots:[]},v,v.comparison_sha256));
+    }],
     ['exact original inventory cannot be replaced by resealed report',async()=>{
       const g=await setup(),v=await compare(g);
       for(const changes of [{business_outcome_verified:true},{state_counts:{...v.state_counts,both_not_collected:0}},

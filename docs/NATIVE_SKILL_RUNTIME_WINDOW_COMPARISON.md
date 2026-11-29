@@ -61,3 +61,32 @@ compares it with the 101-run later window, checks the unmapped target
 and unknown earlier share, revalidates the artifact, and confirms that
 removing the earlier snapshot invalidates the displayed comparison.
 The observations are synthetic and do not establish actual deployment.
+
+## External AI improvement companion
+
+After comparing the windows, open **Prepare selected findings for
+external AI improvement review**. Select up to ten exact target
+findings, including missing and noncomparable populations if useful.
+For each, choose a reviewed investigation focus and independently
+retained selection review pin. Declare the overall reviewer label,
+review record and minute. Explicitly freeze the minimized companion.
+The original comparison and both original snapshot inventories are
+revalidated; all unselected target results and deployment IDs are
+omitted, including unselected sides of duplicate-report collisions.
+
+The companion includes selected exact assignment/version lineage,
+retained report counts, denominator-aware metrics, gaps and comparison
+limitations. It does not contain original run identifiers, step
+contents, source records or the original private proposal. It is not
+a new proposal contract or observed-event evidence. Keep the original
+prepared human-work evidence and reviewed implementation proposal
+separately. An authorized external AI may use the companion to
+investigate possible alternatives and return an existing complete
+evidence-linked implementation proposal for the existing structural
+and human review flow. The company must independently review any
+material changes, source outcomes, policy, permissions and held-out
+cases. No external AI is called or automatically given this context.
+
+Retain the companion digest independently. Revalidation requires the
+exact original comparison and snapshot population. Changing the
+comparison or selected findings invalidates a prepared download.
