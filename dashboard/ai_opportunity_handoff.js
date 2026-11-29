@@ -482,6 +482,7 @@ export function mountAiOpportunityHandoff(host, post, onCreated, onStage){
   import('/ai-implementation-cross-packet.js').then(module=>{
     crossPacket=module.mountCrossPacketPortfolio(crossPacketHost,{
       getState:()=>({busy,packet:preparedPacket,reviewed:basis}),post,lock,download:downloadLocal,
+      onRegistered:async rows=>{if(rows.length&&typeof onCreated==='function')await onCreated(rows[0].idea_id);},
       onApply:({checkpoint:c,packet,receipt})=>{
         if(busy||receipt.packet_sha256!==c.packet_sha256||receipt.ordinary_review_required_again!==true||receipt.approval_restored!==false)throw Error('Exact candidate editor replacement unavailable.');
         const replacement=c.sources.map((raw,i)=>new File([raw],'cross-packet-original-'+(i+1)+'.json',{type:'application/json'}));
