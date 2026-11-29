@@ -204,3 +204,58 @@ Path('optional-selection.json').write_text(json.dumps({'operations':[{'path':PAT
     catalog=json.loads((project/'optional-approved.json').read_text())
     assert catalog['reviewed'] is True and catalog['allow_writes'] is False
     assert catalog['operations'][0]['query']=={}
+
+
+def test_exported_openapi_cli_requires_separate_optional_inclusion_and_omission_review(project):
+    build = r'''
+import json
+from pathlib import Path
+from test_import_openapi import fixture, PATH
+source=fixture();get=source['paths'][PATH]['get']
+get['parameters'][0]['required']=False
+get['parameters'].append({'name':'page','in':'query','required':False,'schema':{'type':'integer'}})
+Path('optional-select-api.json').write_text(json.dumps(source))
+Path('optional-select.json').write_text(json.dumps({'operations':[{'path':PATH,'method':'get','omit_optional':True,
+    'optional_fields':[{'location':'query','name':'verbose'}]}]}))
+'''
+    prepared=subprocess.run([sys.executable,'-c',build],cwd=project,text=True,capture_output=True,timeout=20)
+    assert prepared.returncode==0,prepared.stderr
+    proposed=command(project,'import_openapi.py','propose','--openapi','optional-select-api.json',
+        '--origin','https://customer.example','--spec','spec.json','--selection','optional-select.json',
+        '--out','optional-select-proposal.json')
+    assert proposed.returncode==0,proposed.stderr
+    packet=json.loads((project/'optional-select-proposal.json').read_text())
+    assert packet['optional_inclusions'][0]['fields']==[{'location':'query','name':'verbose'}]
+    assert packet['optional_omissions'][0]['fields']==[{'location':'query','name':'page'}]
+    approval=['approve','--openapi','optional-select-api.json','--spec','spec.json',
+        '--proposal','optional-select-proposal.json','--proposal-sha256',packet['proposal_sha256'],
+        '--review-operation','read_case','--confirm-provider-contracts','--out','optional-select-approved.json']
+    for flags in ([],['--confirm-optional-inclusions'],['--confirm-optional-omissions']):
+        refused=command(project,'import_openapi.py',*approval,*flags)
+        assert refused.returncode!=0 and not (project/'optional-select-approved.json').exists()
+    approved=command(project,'import_openapi.py',*approval,'--confirm-optional-inclusions','--confirm-optional-omissions')
+    assert approved.returncode==0,approved.stderr
+    operation=json.loads((project/'optional-select-approved.json').read_text())['operations'][0]
+    assert operation['query']=={'query_verbose':'verbose'}
+    assert operation['fields']=={'case_id':'string','query_verbose':'boolean'}
+    suite=json.loads((project/'cases.json').read_text());suite['cases'][0]['input']['verbose']=True
+    (project/'cases-with-optional.json').write_text(json.dumps(suite))
+    (project/'optional-field-selection.json').write_text(json.dumps({'assignments':{'readback':'read_case'}}))
+    review=command(project,'suggest_http_fields.py','--spec','spec.json','--cases','cases-with-optional.json',
+        '--operations','optional-select-approved.json','--operations-sha256',approved.stdout.strip(),
+        '--selection','optional-field-selection.json','--output','optional-field-review.json','--confirm-local-field-review')
+    assert review.returncode==0,review.stderr
+    fields=json.loads((project/'optional-field-review.json').read_text())
+    arguments={row['argument']:row for row in fields['selected_activities'][0]['arguments']}
+    assert '/verbose' in arguments['query_verbose']['full_support_paths']
+    choices={'argument_choices':{'readback':{'case_id':'/issue','query_verbose':'/verbose'}}}
+    (project/'optional-choices.json').write_text(json.dumps(choices))
+    proposed=command(project,'propose_http_bindings.py','--spec','spec.json','--cases','cases-with-optional.json',
+        '--operations','optional-select-approved.json','--operations-sha256',approved.stdout.strip(),
+        '--selection','optional-field-selection.json','--field-review','optional-field-review.json',
+        '--field-review-sha256',fields['review_sha256'],'--choices','optional-choices.json',
+        '--output','optional-binding.json','--confirm-disabled-proposal')
+    assert proposed.returncode==0,proposed.stderr
+    binding=json.loads((project/'optional-binding.json').read_text())
+    assert binding['enabled'] is False and binding['bindings'][0]['argument_map']['query_verbose']=='/verbose'
+    assert binding['proposal_metadata']['business_tools_called'] is False

@@ -45,12 +45,23 @@ python import_openapi.py propose --openapi api.json \
 
 To explicitly propose an operation **without any of its optional inputs**, add
 `"omit_optional": true` to that operation's selection. This opts in to omitting
-all effective optional query parameters and body properties for that operation; it does not select or map them individually.
-The proposal records every omitted location and name and remains disabled.
-Inspect the original provider contract and the omission list, including any
-cross-field behavior that the description cannot establish. Omitted fields
-cannot later be supplied through that generated catalog. The strict default
-continues to reject operations with optional inputs.
+all effective optional query parameters and body properties for that operation.
+The strict default continues to reject operations with optional inputs.
+
+Alternatively, explicitly include selected optional query or body fields:
+
+```json
+{"operations":[{"path":"/cases/{case_id}","method":"get",
+  "omit_optional":true,
+  "optional_fields":[{"location":"query","name":"verbose"}]}]}
+```
+
+Every included optional field becomes a **required runtime argument** for this
+catalog; the direct adapter does not support omitting it per request. Only
+supported scalar schemas and serialization are accepted. All other optional
+fields are omitted. The proposal records both lists and remains disabled.
+Inspect the original provider contract, both lists and cross-field behavior;
+omitted fields cannot later be supplied through that generated catalog.
 
 The proposal binds the complete canonical description digest, exact
 workflow specification and selected path/method pairs. Order-independent
@@ -80,8 +91,10 @@ python import_openapi.py approve --openapi api.json \
 
 Omit --confirm-write-contracts for read-only proposals. If the proposal
 contains optional omissions, independently review them and also pass
-`--confirm-optional-omissions`; without it approval refuses the proposal.
-Retain the original description and proposal with the resulting catalog if
+`--confirm-optional-omissions`. If it contains selected optional inputs, also
+pass `--confirm-optional-inclusions` after reviewing their mandatory runtime
+mapping. If both lists are present, both confirmations are required. Retain the
+original description and proposal with the resulting catalog if
 an audit needs the omission list. Approval
 recomputes the entire proposal and checks both pins and exact selected
 operation names. The output is validated by the actual direct adapter
@@ -141,9 +154,9 @@ pretending to support every OpenAPI feature:
   steps, no external references, reference siblings, custom dialects,
   callbacks, composition, nested required request objects, defaults, enums,
   patterns, nullable or other unsupported required request constraints.
-  Optional inputs can only be explicitly omitted as described above; they are
-  not mapped or validated as runtime arguments. No automatic mapping of unknown
-  semantics.
+  Optional query and body inputs must be explicitly omitted or selected as
+  required scalar runtime arguments as described above. No automatic mapping
+  of unknown semantics.
 
 Maximum 2 MiB input/output, 300 path items, 40 selected operations,
 30 arguments per operation. Some valid OpenAPI files are intentionally

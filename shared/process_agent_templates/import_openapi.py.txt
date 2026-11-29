@@ -170,14 +170,31 @@ def parameters(doc,rows,*,omit_optional=False):
             require(loc!="path" and omit_optional,"optional_parameter_unsupported")
             # Even unused references must be local, bounded and structurally valid.
             resolve(doc,p.get("schema"),"schemas")
-            result[key]=None
+            result[key]=(p,)
             continue
-        style="form" if loc=="query" else "simple"
-        require(p.get("style",style)==style and p.get("explode",loc=="query") is (loc=="query")
-                and p.get("allowReserved",False) is False and p.get("allowEmptyValue",False) is False,
-                "parameter_serialization_unsupported")
-        result[key]=scalar(doc,p.get("schema"))
+        result[key]=parameter_kind(doc,p,loc)
     return result
+
+
+def parameter_kind(doc,param,location):
+    style="form" if location=="query" else "simple"
+    require(param.get("style",style)==style and param.get("explode",location=="query") is (location=="query")
+            and param.get("allowReserved",False) is False and param.get("allowEmptyValue",False) is False,
+            "parameter_serialization_unsupported")
+    return scalar(doc,param.get("schema"))
+
+
+def optional_field_selection(value):
+    require(isinstance(value,list) and 1<=len(value)<=MAX_FIELDS*2,"invalid_optional_field_selection")
+    selected=set()
+    for item in value:
+        require(isinstance(item,dict) and set(item)=={"location","name"} and
+                item["location"] in ("query","body") and isinstance(item["name"],str) and
+                NAME.fullmatch(item["name"]),"invalid_optional_field_selection")
+        key=(item["location"],item["name"])
+        require(key not in selected,"duplicate_optional_field_selection")
+        selected.add(key)
+    return selected
 
 
 def success_response(doc,op):
@@ -196,7 +213,7 @@ def success_response(doc,op):
                 "success_object_required")
 
 
-def body_fields(doc,op,*,omit_optional=False,omissions=None):
+def body_fields(doc,op,*,omit_optional=False,omissions=None,include_optional=None,inclusions=None,used=None):
     require("requestBody" in op,"explicit_json_write_body_required")
     raw=resolve(doc,op["requestBody"],"requestBodies")
     allowed(raw,{"content","required","description"},"request_body_semantics_unsupported")
@@ -217,13 +234,20 @@ def body_fields(doc,op,*,omit_optional=False,omissions=None):
     require(all(isinstance(k,str) and NAME.fullmatch(k) for k in props),"unsupported_body_field_name")
     optional=set(props)-set(required)
     if omissions is None:omissions=[]
+    if inclusions is None:inclusions=[]
+    if include_optional is None:include_optional=set()
+    if used is None:used=set()
+    selected=set(required)
     for key in sorted(optional):
         resolve(doc,props[key],"schemas")
-        omissions.append({"location":"body","name":key})
-    return {k:scalar(doc,props[k]) for k in props if k in required}
+        if ("body",key) in include_optional:
+            selected.add(key);used.add(("body",key));inclusions.append({"location":"body","name":key})
+        else:
+            omissions.append({"location":"body","name":key})
+    return {k:scalar(doc,props[k]) for k in props if k in selected}
 
 
-def compile_operation(doc,chosen,path,method,*,omit_optional=False,omissions=None):
+def compile_operation(doc,chosen,path,method,*,omit_optional=False,omissions=None,include_optional=None,inclusions=None):
     names=path_names(path)
     require(method in METHODS,"unsupported_http_method")
     item=object_value(doc["paths"].get(path))
@@ -243,11 +267,19 @@ def compile_operation(doc,chosen,path,method,*,omit_optional=False,omissions=Non
     path_params=parameters(doc,item.get("parameters",[]),omit_optional=True)
     op_params=parameters(doc,op.get("parameters",[]),omit_optional=True)
     params={**path_params,**op_params}
-    omitted=[{"location":loc,"name":key} for (loc,key),kind in sorted(params.items()) if kind is None]
-    require(omit_optional or not omitted,"optional_parameter_unsupported")
-    params={key:kind for key,kind in params.items() if kind is not None}
+    optional={key:value for key,value in params.items() if isinstance(value,tuple)}
+    require(omit_optional or not optional,"optional_parameter_unsupported")
     if omissions is None:omissions=[]
-    omissions.extend(omitted)
+    if inclusions is None:inclusions=[]
+    if include_optional is None:include_optional=set()
+    require(omit_optional or not include_optional,"explicit_optional_review_required")
+    used=set()
+    for (loc,key),value in sorted(optional.items()):
+        if (loc,key) in include_optional:
+            params[(loc,key)]=parameter_kind(doc,value[0],loc)
+            used.add((loc,key));inclusions.append({"location":loc,"name":key})
+        else:
+            omissions.append({"location":loc,"name":key});del params[(loc,key)]
     fields={};query={};body={}
     def add(arg,kind):
         require(NAME.fullmatch(arg) and arg not in fields,"argument_name_collision_or_length")
@@ -268,8 +300,9 @@ def compile_operation(doc,chosen,path,method,*,omit_optional=False,omissions=Non
         require(headers=={"if-match":"string","idempotency-key":"string"},"required_write_headers_missing")
         version="owg_expected_version";key="owg_idempotency_key"
         add(version,"string");add(key,"string")
-        for n,kind in sorted(body_fields(doc,op,omit_optional=omit_optional,omissions=omissions).items()):
+        for n,kind in sorted(body_fields(doc,op,omit_optional=omit_optional,omissions=omissions,include_optional=include_optional,inclusions=inclusions,used=used).items()):
             arg="body_"+n;add(arg,kind);body[arg]=n
+    require(used==include_optional,"unknown_or_nonoptional_field_selection")
     require(len(fields)<=MAX_FIELDS,"argument_budget")
     success_response(doc,op)
     return {"name":name,"method":method.upper(),"path":path,"fields":fields,"query":query,"body":body,
@@ -336,9 +369,10 @@ def propose(spec,doc,chosen,selection):
     require(isinstance(selection,list) and 1<=len(selection)<=MAX_OPERATIONS,"selection_budget")
     report=inventory(doc,chosen)
     lookup={(r["path"],r["method"]):r for r in report["operations"]}
-    seen=set();operations=[];normalized=[];optional_omissions=[]
+    seen=set();operations=[];normalized=[];optional_omissions=[];optional_inclusions=[]
     for row in selection:
-        require(isinstance(row,dict) and set(row) in ({"path","method"},{"path","method","omit_optional"}) and
+        require(isinstance(row,dict) and set(row) in ({"path","method"},{"path","method","omit_optional"},
+                             {"path","method","omit_optional","optional_fields"}) and
                 isinstance(row["path"],str) and isinstance(row["method"],str) and
                 ("omit_optional" not in row or row["omit_optional"] is True),"exact_path_method_selection_required")
         k=(row["path"],row["method"])
@@ -347,9 +381,17 @@ def propose(spec,doc,chosen,selection):
         if row.get("omit_optional") is True:
             alternative=entry.get("optional_omission_candidate")
             require(isinstance(alternative,dict) and bool(alternative["omissions"]),"optional_omission_not_available")
-            operations.append(alternative["operation"])
-            optional_omissions.append({"path":k[0],"method":k[1],"fields":alternative["omissions"]})
-            normalized.append({"path":k[0],"method":k[1],"omit_optional":True})
+            include=optional_field_selection(row["optional_fields"]) if "optional_fields" in row else set()
+            omitted=[];included=[]
+            operation=compile_operation(doc,chosen,k[0],k[1],omit_optional=True,omissions=omitted,
+                                        include_optional=include,inclusions=included)
+            operations.append(operation)
+            if omitted:optional_omissions.append({"path":k[0],"method":k[1],"fields":omitted})
+            if included:optional_inclusions.append({"path":k[0],"method":k[1],"fields":included})
+            normalized_row={"path":k[0],"method":k[1],"omit_optional":True}
+            if include:
+                normalized_row["optional_fields"]=[{"location":loc,"name":name} for loc,name in sorted(include)]
+            normalized.append(normalized_row)
         else:
             require(entry["status"]=="candidate","unsupported_duplicate_or_unknown_selection")
             operations.append(entry["operation"])
@@ -363,10 +405,12 @@ def propose(spec,doc,chosen,selection):
          "provider_contract_verified":False,"execution_authorized":False}
     if optional_omissions:
         out["optional_omissions"]=sorted(optional_omissions,key=lambda row:(row["path"],row["method"]))
+    if optional_inclusions:
+        out["optional_inclusions"]=sorted(optional_inclusions,key=lambda row:(row["path"],row["method"]))
     return {**out,"proposal_sha256":digest(out)}
 
 
-def approve(spec,doc,proposal,expected,reviewed_names,*,confirm_contracts,confirm_writes,confirm_optional_omissions=False):
+def approve(spec,doc,proposal,expected,reviewed_names,*,confirm_contracts,confirm_writes,confirm_optional_omissions=False,confirm_optional_inclusions=False):
     require(confirm_contracts is True,"explicit_provider_contract_review_required")
     require(isinstance(proposal,dict) and isinstance(proposal.get("operations"),dict),"invalid_proposal")
     candidate=propose(spec,doc,proposal["operations"].get("origin"),proposal.get("selection"))
@@ -374,6 +418,9 @@ def approve(spec,doc,proposal,expected,reviewed_names,*,confirm_contracts,confir
     require(type(confirm_optional_omissions) is bool and
             (not candidate.get("optional_omissions") or confirm_optional_omissions is True),
             "explicit_optional_omission_review_required")
+    require(type(confirm_optional_inclusions) is bool and
+            (not candidate.get("optional_inclusions") or confirm_optional_inclusions is True),
+            "explicit_optional_inclusion_review_required")
     result=deepcopy(candidate["operations"]);names=[r["name"] for r in result["operations"]]
     require(isinstance(reviewed_names,list) and all(isinstance(n,str) for n in reviewed_names)
             and len(reviewed_names)==len(names) and set(reviewed_names)==set(names),"explicit_exact_operation_review_required")
@@ -451,6 +498,7 @@ def main(argv=None):
     ap.add_argument("--confirm-provider-contracts",action="store_true",required=True)
     ap.add_argument("--confirm-write-contracts",action="store_true")
     ap.add_argument("--confirm-optional-omissions",action="store_true")
+    ap.add_argument("--confirm-optional-inclusions",action="store_true")
     args=p.parse_args(argv)
     try:
         doc=load_document(args.openapi)
@@ -466,7 +514,8 @@ def main(argv=None):
             spec=load_object(args.spec,MAX_BYTES)
             result=approve(spec,doc,load_object(args.proposal,MAX_BYTES),args.proposal_sha256,args.review_operation,
                            confirm_contracts=args.confirm_provider_contracts,confirm_writes=args.confirm_write_contracts,
-                           confirm_optional_omissions=args.confirm_optional_omissions)
+                           confirm_optional_omissions=args.confirm_optional_omissions,
+                           confirm_optional_inclusions=args.confirm_optional_inclusions)
         write_new(args.out,result)
         print(digest(result) if args.command=="approve" else result.get("comparison_sha256") or result.get("proposal_sha256") or result["openapi_sha256"])
     except (ImplementationError,OSError,ValueError,TypeError,KeyError,RecursionError,OverflowError,ImportError):
