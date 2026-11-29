@@ -62,3 +62,18 @@ neither is a live-provider acceptance test.
 This addition is stacked on #1632 (and its #1618 prerequisite). Keep the
 parent heads unchanged while their checks run; integrate and validate the
 combined current-main tree before merging this child.
+
+## Preparation worklist
+
+A blocked route includes an allowlisted list of structural requirement codes
+and, where applicable, the reviewed activity ID. `requirement_route_counts`
+counts each code once per route. These fields identify missing bindings,
+result predicates, write controls and source mappings without returning case
+values. Unrecognized requirement strings collapse into a generic code rather
+than being echoed. Route and activity identifiers can still be sensitive.
+
+A deliberately empty source-record pointer is reported as a missing source
+mapping instead of aborting the entire offline preparation. It remains a hard
+execution requirement: even an otherwise confirmed intent cannot call a tool
+until the mapping is configured and reviewed. A clean offline rehearsal does
+not approve execution or verify provider behavior.

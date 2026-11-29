@@ -150,6 +150,16 @@ def test_exported_cli_compares_verified_reviews_and_detects_candidate_drift(proj
     assert proposal['enabled'] is False and [b['activity_id'] for b in proposal['bindings']]==['readback']
     assert proposal['proposal_metadata']['field_review_reconciliation']['execution_authorized'] is False
     assert 'SYNTHETIC_PRIVATE_RECORD' not in json.dumps(proposal)
+    rehearsal=command(project,'rehearse_http.py','--spec','spec.json','--cases','cases-after.json',
+        '--bindings','reconciled.json','--operations','operations.json','--operations-sha256',operation_pin,
+        '--output','rehearsal.json','--confirm-local-case-review')
+    assert rehearsal.returncode==1,rehearsal.stderr
+    blocked=json.loads((project/'rehearsal.json').read_text())
+    assert blocked['execution_authorized'] is False and blocked['business_tools_called'] is False
+    assert blocked['requirement_route_counts']['customer_bindings_disabled']==1
+    assert blocked['requirement_route_counts']['missing_authorized_tool_binding']==1
+    assert blocked['requirement_route_counts']['missing_unique_source_record_mapping']==1
+    assert 'SYNTHETIC_PRIVATE_RECORD' not in json.dumps(blocked)
     bad_decisions={'activities':{'resolve':{'action':'carry'},'readback':{'action':'carry'}}}
     (project/'decisions.json').write_text(json.dumps(bad_decisions))
     reconcile_args[reconcile_args.index('--output')+1]='refused-reconciliation.json'

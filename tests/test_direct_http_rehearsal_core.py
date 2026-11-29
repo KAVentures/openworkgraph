@@ -66,3 +66,28 @@ def test_requirements_stop_contract_check():
         pytest.fail('check must not be called for blocked preparation')
     r = review_cases(SPEC, [case(1, ['prepare','require'])], {}, prepare=prepare, check_prepared=never)
     assert r['counts']['blocked_routes'] == 2
+
+
+def test_requirements_are_allowlisted_and_aggregated_by_route_without_case_values():
+    model={'revision':1,'content_sha256':'a'*64,
+           'process_model':{'activities':[{'id':'a'},{'id':'b'}]}}
+    cases=[case(1,['a','b']),case(2,['a'])]
+    def incomplete(spec,plan,data,bindings):
+        base=prepare(spec,{'activity_ids':['require']},data,bindings)
+        base['requirements']=['customer_bindings_disabled','missing_authorized_tool_binding:a',
+                              'missing_authorized_tool_binding:b','missing_authorized_tool_binding:PRIVATE',
+                              'PRIVATE']
+        return base
+    report=review_cases(model,cases,{},prepare=incomplete,check_prepared=lambda *args:pytest.fail('must not check'))
+    first=report['cases'][0]['routes'][0]['requirements']
+    assert first==[{'code':'customer_bindings_disabled','activity_id':None},
+                   {'code':'missing_authorized_tool_binding','activity_id':'a'},
+                   {'code':'unrecognized_preparation_requirement','activity_id':None}]
+    assert report['requirement_route_counts']=={'customer_bindings_disabled':3,
+        'missing_authorized_tool_binding':3,'unrecognized_preparation_requirement':3}
+    assert 'PRIVATE' not in json.dumps(report)
+    multi=case(3,['a']);multi['expected']['accepted_routes']=[['a','b']]
+    grouped=review_cases(model,[multi],{},prepare=incomplete,check_prepared=lambda *args:pytest.fail('must not check'))
+    assert grouped['requirement_route_counts']['missing_authorized_tool_binding']==1
+    assert [x['activity_id'] for x in grouped['cases'][0]['routes'][0]['requirements']
+            if x['code']=='missing_authorized_tool_binding']==['a','b']

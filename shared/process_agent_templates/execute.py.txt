@@ -308,6 +308,9 @@ def prepare(spec, plan_document, case, bindings):
         if len(matched) != 1:
             requirements.append('missing_unique_source_record_mapping')
             continue
+        if matched[0].get('resource_ref_pointer') is None:
+            requirements.append('missing_unique_source_record_mapping')
+            continue
         ref = pointer(case, matched[0].get('resource_ref_pointer'))
         if not isinstance(ref, str) or not re.fullmatch(r'owg:r:[0-9a-f]{32}', ref):
             raise ImplementationError('Source checks require an exact observed OWG record reference')
