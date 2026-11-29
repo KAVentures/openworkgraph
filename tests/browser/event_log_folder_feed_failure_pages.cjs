@@ -59,7 +59,7 @@ const path=require('node:path');
        page.locator('#owgFolderFeedList').getByRole('button',{name:'Run feed for '+exports,exact:true}).click()]);
      assert.equal(await page.locator('#owgFolderFeedList').getByRole('button',{name:'Review failures for '+exports,exact:true}).isDisabled(),true);
      assert.match(await page.locator('#owgFolderFeedResult').textContent(),/Reading the folder/);
-   }finally{releaseFeedList();await page.unroute(feedListUrl);}
+   }finally{releaseFeedList();await page.unrouteAll({behavior:'wait'});}
    await page.locator('#owgFolderFeedResult').filter({hasText:'1 previously failed (use Retry failed files)'}).waitFor();
    await fs.unlink(path.join(scratch,'fail-append'));
    await fs.writeFile(path.join(exports,'orders-2.csv'),'case,activity,time\nc5,Receive,2024-03-06T08:00:00Z\nc5,Pay,2024-03-06T09:00:00Z\n');await fs.utimes(path.join(exports,'orders-2.csv'),old,old);
