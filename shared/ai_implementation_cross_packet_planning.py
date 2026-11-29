@@ -61,6 +61,15 @@ def preview(items, inventory_pin, spec, comparison_pin, reconciliation_pin, cand
     cross.require(comparison["comparison_sha256"] == comparison_pin, "Original reviewed scenario comparison changed")
     reconciliation = cross.reconcile(items, inventory_pin, ideas, True)
     cross.require(reconciliation["reconciliation_sha256"] == reconciliation_pin, "Current saved portfolio snapshot changed")
+    return preview_from_replayed(comparison, reconciliation, key, budget_estimate, ideas)
+
+
+def preview_from_replayed(comparison, reconciliation, key, budget_estimate, ideas):
+    """Internal use only, after the exact comparison and reconciliation replay."""
+    inventory_pin = comparison["inventory_sha256"]
+    comparison_pin = comparison["comparison_sha256"]
+    reconciliation_pin = reconciliation["reconciliation_sha256"]
+    cross.require(reconciliation["inventory_sha256"] == inventory_pin, "Replayed inventory lineage differs")
     compared = by_id(comparison["candidate_rows"], "candidate_id")
     matched = by_id(reconciliation["candidate_rows"], "candidate_id")
     row, mapping = compared.get(key), matched.get(key)

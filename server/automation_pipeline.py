@@ -324,29 +324,34 @@ def plan(idea_id: str, payload: Any) -> dict[str, Any]:
     """
     planning = _validate(Planning, payload)
     with _LOCK, closing(_connect()) as conn, conn:
-        row = _get(conn, idea_id)
-        _check_revision(row, planning.expected_revision)
-        depends = list(dict.fromkeys(planning.depends_on))
-        if idea_id in depends:
-            raise PipelineError("an idea cannot depend on itself")
-        graph = _dependency_graph(conn)
-        missing = [d for d in depends if d not in graph]
-        if missing:
-            raise PipelineError("unknown dependency: " + ", ".join(missing))
-        cycle = [d for d in depends if _reaches(graph, d, idea_id)]
-        if cycle:
-            raise PipelineError("dependency would create a cycle through " + ", ".join(cycle))
-        data = planning.model_dump(exclude={"expected_revision"})
-        data["owner"], data["team"], data["depends_on"] = data["owner"].strip(), data["team"].strip(), depends
-        body = json.loads(row[5])
-        previous = body.get("planning")
-        body["planning"] = data
-        now = _now()
-        history = json.loads(row[7]) + [{"action": "planning_saved", "state": row[4], "at": now,
-                                         "revision": row[3] + 1, "planning": data, "previous_planning": previous}]
-        conn.execute("UPDATE ideas SET body = ?, history = ?, revision = revision + 1, updated_at = ? WHERE idea_id = ?",
-                     [json.dumps(body), json.dumps(history[-100:]), now, row[0]])
-        return _public(_get(conn, idea_id))
+        return _save_planning(conn, idea_id, planning)
+
+
+def _save_planning(conn, idea_id: str, planning: Planning) -> dict[str, Any]:
+    """Ordinary revision and graph validation within caller-owned transaction."""
+    row = _get(conn, idea_id)
+    _check_revision(row, planning.expected_revision)
+    depends = list(dict.fromkeys(planning.depends_on))
+    if idea_id in depends:
+        raise PipelineError("an idea cannot depend on itself")
+    graph = _dependency_graph(conn)
+    missing = [d for d in depends if d not in graph]
+    if missing:
+        raise PipelineError("unknown dependency: " + ", ".join(missing))
+    cycle = [d for d in depends if _reaches(graph, d, idea_id)]
+    if cycle:
+        raise PipelineError("dependency would create a cycle through " + ", ".join(cycle))
+    data = planning.model_dump(exclude={"expected_revision"})
+    data["owner"], data["team"], data["depends_on"] = data["owner"].strip(), data["team"].strip(), depends
+    body = json.loads(row[5])
+    previous = body.get("planning")
+    body["planning"] = data
+    now = _now()
+    history = json.loads(row[7]) + [{"action": "planning_saved", "state": row[4], "at": now,
+                                     "revision": row[3] + 1, "planning": data, "previous_planning": previous}]
+    conn.execute("UPDATE ideas SET body = ?, history = ?, revision = revision + 1, updated_at = ? WHERE idea_id = ?",
+                 [json.dumps(body), json.dumps(history[-100:]), now, row[0]])
+    return _public(_get(conn, idea_id))
 
 
 def _unfinished_dependencies(conn, body: dict[str, Any]) -> list[dict[str, str]]:
