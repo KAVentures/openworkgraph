@@ -216,5 +216,5 @@ export function mountCrossPacketAdvice(host,{core,getBasis,getBusy,post,lock,dow
   field('I explicitly prepare this exact proposal disclosure scope; sharing is separate.',prepareConsent),prepare,handoffHost,saveHandoff,saveTemplate,
   field('Returned cross-packet advice JSON',file),field('I explicitly structurally review this returned hypothetical advice.',reviewConsent),reviewButton,reviewHost,saveReview,saveDraft,
   field('I explicitly replace the scenario draft with unconfirmed model suggestions; no review transfers.',applyConsent),apply,msg);
- host.append(root);refresh();return {refresh,clear(){disposed=true;epoch++;handoff=review=null;root.replaceChildren();}};
+ host.append(root);refresh();return {refresh,invalidate(){snapshot=null;clearHandoff();renderScope(null);},clear(){disposed=true;epoch++;handoff=review=null;root.replaceChildren();}};
 }
