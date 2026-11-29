@@ -93,6 +93,17 @@ const {tmpdir}=require('node:os'),path=require('node:path');
   await panel.locator('#owgCatalogClarifyAddDocument').click();
   assert.equal(await texts.count(),5);
   assert.equal(await panel.locator('#owgCatalogClarifyAddDocument').isDisabled(),true);
+  await panel.getByText('Compare previous and current policy source bundles',{exact:true}).click();
+  await panel.getByLabel('Previous policy source bundle JSON',{exact:true}).fill(JSON.stringify([
+    {title:'Previous approval policy',text:'A refund amount above 1000 EUR requires manager approval.'}]));
+  await panel.getByRole('button',{name:'Compare exact source bundles',exact:true}).click();
+  const provenance=panel.locator('#owgSourceTitleProvenance');
+  await provenance.waitFor({state:'attached'});
+  await provenance.locator('summary').click();
+  await provenance.getByText('0 maximum same-title retained occurrences · 1 minimum cross-title retained occurrences.',{exact:true}).waitFor();
+  assert.match(await provenance.textContent(),/Previous approval policy/);
+  assert.match(await provenance.textContent(),/SOP 2026/);
+  await panel.getByText('Compare previous and current policy source bundles',{exact:true}).click();
   // Effective dates are a separate temporary review. The previous ordinary
   // clarification decision remains unchanged and is not imported.
   const effective=panel.locator('#owgEffectivePolicyPanel');
@@ -116,6 +127,15 @@ const {tmpdir}=require('node:os'),path=require('node:path');
   await effective.getByRole('button',{name:'Prepare effective policy timeline',exact:true}).click();
   const timeline=effective.locator('#owgEffectivePolicyTimeline');
   await timeline.getByText('31 days · 31 resolved · 0 incomplete · 0 ambiguous.',{exact:true}).waitFor();
+  const whole=timeline.locator('#owgPolicyWindowReview');await whole.locator('summary').click();
+  const [wholeResponse]=await Promise.all([page.waitForResponse(r=>r.url().includes('/effective-window-review')),whole.locator('#owgPolicyWindowRun').click()]);
+  assert.equal(wholeResponse.status(),200,await wholeResponse.text());
+  const wholeReport=await wholeResponse.json();assert.equal(wholeReport.distinct_bundle_count,2);assert.equal(wholeReport.resolved_days,31);
+  assert.equal(wholeReport.unresolved_days,0);assert.ok(wholeReport.transitions[0].changed_evidence.length);
+  assert.equal(wholeReport.prior_decisions_imported,false);
+  await whole.getByRole('heading',{name:'Whole-window clarification review'}).waitFor();
+  await whole.getByRole('table',{name:'Adjacent source evidence changes'}).getByRole('button',{name:'Inspect 2024-01-15'}).click();
+  await effective.locator('#owgEffectivePolicyDateReview').getByText('Policy review for 2024-01-15',{exact:true}).waitFor();
   await effective.getByLabel('Policy review date',{exact:true}).fill('2024-01-15');
   await effective.getByLabel('Optional previous review date',{exact:true}).fill('2024-01-14');
   await effective.getByRole('button',{name:'Review effective policies on date',exact:true}).click();
@@ -128,6 +148,7 @@ const {tmpdir}=require('node:os'),path=require('node:path');
   // Edit an interval and verify stale date-review results disappear.
   await effective.getByLabel('Version effective from',{exact:true}).nth(1).fill('2024-01-14');
   assert.equal(await dated.textContent(),'');
+  assert.equal(await timeline.locator('#owgPolicyWindowReview').count(),0);
   await effective.getByRole('button',{name:'Prepare effective policy timeline',exact:true}).click();
   await timeline.getByText('31 days · 30 resolved · 0 incomplete · 1 ambiguous.',{exact:true}).waitFor();
   await effective.getByLabel('Policy review date',{exact:true}).fill('2024-01-14');
