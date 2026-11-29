@@ -81,9 +81,13 @@ else: raise AssertionError('tampered model accepted')
 '''
     run=subprocess.run([sys.executable,'-c',code],cwd=tmp_path,capture_output=True,text=True,timeout=20)
     assert run.returncode==0,run.stderr
-    run=subprocess.run([sys.executable,'-m','unittest','-v','test_execution','test_evaluation','test_run_queue','test_binding_rehearsal','test_execute_http'],cwd=tmp_path,
-                       capture_output=True,text=True,timeout=30)
-    assert run.returncode==0,run.stdout+run.stderr
+    # Keep a bounded timeout for each suite instead of sharing one deadline
+    # across five independent suites on slower hosted runners. The offline
+    # discovery above still exercises the entire suite in one process.
+    for module in ('test_execution','test_evaluation','test_run_queue','test_binding_rehearsal','test_execute_http'):
+        run=subprocess.run([sys.executable,'-m','unittest','-v',module],cwd=tmp_path,
+                           capture_output=True,text=True,timeout=30)
+        assert run.returncode==0,module+'\n'+run.stdout+run.stderr
 
 
 def test_synthetic_route_coverage_is_bounded_and_reports_its_limits():
