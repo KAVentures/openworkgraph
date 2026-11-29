@@ -23,16 +23,6 @@ def require_dashboard(request):
         raise HTTPException(403, 'Local dashboard session required')
 
 
-def window(since, until):
-    try:
-        start, end = [datetime.fromisoformat(x.replace('Z', '+00:00')) for x in (since, until)]
-        if start.utcoffset() is None or end.utcoffset() is None or not timedelta(0) < end-start <= timedelta(days=7):
-            raise ValueError()
-        return tuple(x.astimezone(timezone.utc).isoformat().replace('+00:00', 'Z') for x in (start, end))
-    except (ValueError, TypeError, AttributeError, OverflowError):
-        raise HTTPException(422, 'Select an explicit offset-aware window of at most seven days') from None
-
-
 def read_trace(request, since, until, include_disconnected):
     from .agent_execution_trace_routes import get_agent_execution_traces
     return get_agent_execution_traces(request, since=since, until=until, limit=100,
@@ -56,6 +46,16 @@ def decode(text):
 @router.get('/native-shadow-review.js')
 def script():
     return FileResponse(SCRIPT, media_type='application/javascript')
+
+
+def window(since, until):
+    try:
+        start, end = [datetime.fromisoformat(x.replace('Z', '+00:00')) for x in (since, until)]
+        if start.utcoffset() is None or end.utcoffset() is None or not timedelta(0) < end-start <= timedelta(days=7):
+            raise ValueError()
+        return tuple(x.astimezone(timezone.utc).isoformat().replace('+00:00', 'Z') for x in (start, end))
+    except (ValueError, TypeError, AttributeError, OverflowError):
+        raise HTTPException(422, 'Select an explicit offset-aware window of at most seven days') from None
 
 
 @router.get('/v1/native-shadow-review/snapshot')
