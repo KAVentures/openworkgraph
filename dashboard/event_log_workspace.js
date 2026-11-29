@@ -1331,7 +1331,7 @@
     const collapse=input('owgActivityMappingCollapse','checkbox');
     const addGroup=button('Add group','secondary');addGroup.id='owgActivityGroupAdd';
     const save=button('Save mapping','secondary');save.id='owgActivityMappingSave';
-    const cancel=button('Cancel editing','secondary');cancel.id='owgActivityMappingCancel';cancel.hidden=true;
+    const cancel=button('Cancel editing','secondary');cancel.id='owgActivityMappingCancel';show(cancel,false);
     let editing=null;
     const msg=el('div',null,'muted');msg.id='owgActivityMappingStatus';msg.setAttribute('role','status');msg.setAttribute('aria-live','polite');
     const generation=state.generation;
@@ -1358,7 +1358,7 @@
         edit.onclick=()=>{
           if(groups.length&&!window.confirm('Replace the current mapping draft?'))return;
           editing={id:m.mapping_id,revision:m.definition_sha256};groups.splice(0,groups.length,...m.groups.map(g=>({label:g.label,activities:[...g.activities]})));
-          name.value=m.name;collapse.checked=m.collapse_repeats;drawDraft();save.textContent='Save changes';cancel.hidden=false;
+          name.value=m.name;collapse.checked=m.collapse_repeats;drawDraft();save.textContent='Save changes';show(cancel,true);
           msg.textContent='Editing “'+m.name+'”. Changes are saved only when you choose Save changes.';
         };
         li.append(toggle,del,edit,exportMapping);list.appendChild(li);
@@ -1374,11 +1374,11 @@
       if(!groups.length){msg.textContent='Add at least one group.';return;}
       try{const definition={name:name.value.trim()||'Activity mapping',groups,collapse_repeats:collapse.checked};
         const m=editing?await post(base()+'/'+encodeURIComponent(editing.id)+'/update',{expected_sha256:editing.revision,mapping:definition}):await post(base(),definition);
-        editing=null;save.textContent='Save mapping';cancel.hidden=true;groups.length=0;drawDraft();msg.textContent='Saved “'+m.name+'”. Apply it to see it in every analysis.'+(m.activities_not_in_log.length?' Not in this log: '+m.activities_not_in_log.join(', ')+'.':'');
+        editing=null;save.textContent='Save mapping';show(cancel,false);groups.length=0;drawDraft();msg.textContent='Saved “'+m.name+'”. Apply it to see it in every analysis.'+(m.activities_not_in_log.length?' Not in this log: '+m.activities_not_in_log.join(', ')+'.':'');
         render(await (await api(base())).json());}
       catch(e){msg.textContent=e.message;}
     };
-    cancel.onclick=()=>{editing=null;groups.length=0;drawDraft();name.value='';collapse.checked=false;save.textContent='Save mapping';cancel.hidden=true;msg.textContent='Editing cancelled.';};
+    cancel.onclick=()=>{editing=null;groups.length=0;drawDraft();name.value='';collapse.checked=false;save.textContent='Save mapping';show(cancel,false);msg.textContent='Editing cancelled.';};
     const searchRow=el('div',null,'row');searchRow.style.alignItems='end';searchRow.append(field('Find original activity labels',search),find,more);
     let lookupTurn=0,lookupQuery='',nextAfter=null;
     const searchPage=async(after)=>{
@@ -1463,7 +1463,7 @@
     apply.onclick=()=>{
       if(!preview)return;
       if(groups.length&&!window.confirm('Replace the current mapping draft?'))return;
-      editing=null;save.textContent='Save mapping';cancel.hidden=true;
+      editing=null;save.textContent='Save mapping';show(cancel,false);
       name.value=preview.name;collapse.checked=preview.collapse_repeats;
       groups.splice(0,groups.length,...preview.groups);drawDraft();
       preview=null;apply.disabled=true;file.value='';inspect.disabled=true;
