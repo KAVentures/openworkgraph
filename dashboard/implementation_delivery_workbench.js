@@ -9,6 +9,7 @@ import {mountDeliveryAudit} from './implementation_delivery_ui_audit.js';
 import {mountMeasurementInspection} from './implementation_delivery_ui_measurement.js';
 import {mountImplementationPortfolio} from './implementation_delivery_ui_skill_portfolio.js';
 import {mountPortfolioOwner} from './implementation_delivery_ui_skill_portfolio_owner.js';
+import {mountCompanyReleaseReviewer} from './implementation_delivery_ui_skill_release_review.js';
 import {node,section,field,select,button,check,status} from './implementation_delivery_ui_common.js';
 
 export function mountImplementationDeliveryStudy(host,{download}){
@@ -20,10 +21,10 @@ export function mountImplementationDeliveryStudy(host,{download}){
   }
   panel.append(node('p','Use different authorized browser sessions for the coordinator, assigned operators and independent reviewers. Selecting a role here is not an account permission check. Export your authorized artifacts before switching roles; switching clears the mounted role state.'));
   const choose=select([['','Select a role'],['coordinator','Private study coordinator'],['operator','Assigned discovery operator'],
-    ['reviewer','Independent blinded discovery reviewer'],['delivery_reviewer','Independent blinded delivery reviewer'],['native_custodian','Native invocation evidence custodian (unblinded)'],['source_custodian','Source outcome evidence custodian (unblinded)'],['delivery_auditor','Private whole-study delivery evidence auditor'],['measurement_custodian','Private retained measurement evidence custodian'],['implementation_portfolio','Company implementation portfolio coordinator'],['implementation_owner','Assigned implementation review owner']],'');
+    ['reviewer','Independent blinded discovery reviewer'],['delivery_reviewer','Independent blinded delivery reviewer'],['native_custodian','Native invocation evidence custodian (unblinded)'],['source_custodian','Source outcome evidence custodian (unblinded)'],['delivery_auditor','Private whole-study delivery evidence auditor'],['measurement_custodian','Private retained measurement evidence custodian'],['implementation_portfolio','Company implementation portfolio coordinator'],['implementation_owner','Assigned implementation review owner'],['company_release_reviewer','Independent company release reviewer']],'');
   const confirm=check(),apply=button('Open selected role'),content=node('div'),message=status('No participant role is open.');
   let current=null,currentRole='';
-  const mounts={coordinator:mountStudyCoordinator,operator:mountStudyOperator,reviewer:mountStudyReviewer,delivery_reviewer:mountDeliveryReviewer,native_custodian:mountNativeInspection,source_custodian:mountSourceInspection,delivery_auditor:mountDeliveryAudit,measurement_custodian:mountMeasurementInspection,implementation_portfolio:mountImplementationPortfolio,implementation_owner:mountPortfolioOwner};
+  const mounts={coordinator:mountStudyCoordinator,operator:mountStudyOperator,reviewer:mountStudyReviewer,delivery_reviewer:mountDeliveryReviewer,native_custodian:mountNativeInspection,source_custodian:mountSourceInspection,delivery_auditor:mountDeliveryAudit,measurement_custodian:mountMeasurementInspection,implementation_portfolio:mountImplementationPortfolio,implementation_owner:mountPortfolioOwner,company_release_reviewer:mountCompanyReleaseReviewer};
   function refresh(){
     apply.disabled=!mounts[choose.value]||choose.value===currentRole||(!!currentRole&&!confirm.checked);
     confirm.disabled=!currentRole;

@@ -1,0 +1,145 @@
+/* Synthetic company release decision fixture through actual workbench roles.
+ * Project review declarations are deliberately synthetic; this exercise
+ * tests browser interaction and independent artifact lineage, not source truth.
+ */
+const assert=require('node:assert/strict');
+const fs=require('node:fs/promises');
+const {webcrypto}=require('node:crypto');
+async function download(page,control){
+  const [event]=await Promise.all([page.waitForEvent('download'),control.click()]);
+  return JSON.parse(await fs.readFile(await event.path(),'utf8'));
+}
+async function load(panel,value,pin,group){
+  const box=panel.getByRole('group',{name:group,exact:true});
+  await box.getByLabel('Local JSON file',{exact:true}).setInputFiles({
+    name:'synthetic-company-release.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(value))});
+  await box.getByLabel('Retained document pin',{exact:true}).fill(pin);
+  await box.getByRole('button',{name:'Validate and load',exact:true}).click();
+  await box.getByText('Validated local document: '+pin,{exact:true}).waitFor();
+}
+async function open(detail){if(!await detail.evaluate(n=>n.open))await detail.locator(':scope > summary').click();}
+async function role(root,name){
+  await root.getByLabel('Participant role',{exact:true}).selectOption(name);
+  const c=root.getByLabel('I exported any needed artifacts and intend to clear the existing role before switching.',{exact:true});
+  if(await c.isEnabled())await c.check();
+  await root.getByRole('button',{name:'Open selected role',exact:true}).click();
+}
+const utc=m=>new Date(m*60000).toISOString().slice(0,16);
+async function exerciseCompanyRelease(page,root){
+  if(!globalThis.crypto?.subtle)Object.defineProperty(globalThis,'crypto',{value:webcrypto,configurable:true});
+  const S=await import('../../dashboard/implementation_delivery_study.js'),
+    D=await import('../../dashboard/implementation_delivery_skill_shadow_decision.js'),
+    P=await import('../../dashboard/implementation_delivery_skill_portfolio.js'),
+    R=await import('../../dashboard/implementation_delivery_skill_release_review.js'),
+    {portfolioFixtures}=await import('../js/fixtures/implementation_delivery_skill_portfolio.mjs');
+  const {p,state,scope,project}=portfolioFixtures({S,D,P});
+  const s=await scope(),v=await project(s,{assigned:true,statuses:{'draft-invoice':state[3]}});
+  const requests=[],spy=req=>{if(req.method()!=='GET'&&req.url().includes('implementation_delivery_'))requests.push(req.url());};
+  page.on('request',spy);
+  try{
+    await role(root,'implementation_portfolio');
+    let panel=root.locator('#owgImplementationPortfolio');await open(panel);
+    await load(panel,s,s.scope_sha256,'Original minimized complete fleet portfolio scope');
+    await panel.getByLabel('I explicitly initialize a new empty history for this original frozen scope.',{exact:true}).check();
+    await panel.getByRole('button',{name:'Initialize empty company portfolio history',exact:true}).click();
+    await download(page,panel.getByRole('button',{name:'Download private company portfolio history',exact:true}));
+    await load(panel,v,v.project_return_sha256,'Original minimized project implementation portfolio return');
+    await panel.getByLabel('Declared coordinator received UTC minute',{exact:true}).fill(utc(115));
+    await panel.getByLabel('I explicitly retain this exact project return and supersede the listed prior assignment returns.',{exact:true}).check();
+    await panel.getByRole('button',{name:'Retain exact project portfolio return',exact:true}).click();
+    await panel.getByText(/^1 filtered of 1 retained project returns;/).waitFor();
+    const portfolioLedger=await download(page,panel.getByRole('button',{name:'Download private company portfolio history',exact:true}));
+    async function computePortfolio(at){
+      await panel.getByLabel('Declared portfolio review UTC minute',{exact:true}).fill(utc(at));
+      await panel.getByLabel('I explicitly reconcile the complete frozen fleet assignment population.',{exact:true}).check();
+      await panel.getByRole('button',{name:'Recompute complete company implementation portfolio',exact:true}).click();
+      return download(page,panel.getByRole('button',{name:'Download minimized company portfolio report',exact:true}));
+    }
+    await computePortfolio(130);
+    let release=panel.locator('#owgCompanyReleaseCoordinator');await open(release);
+    const editor=release.getByRole('group',{name:'Declare an independently reviewed company release policy',exact:true});
+    await editor.getByLabel('Opaque policy ID',{exact:true}).fill('policy_v1');
+    await editor.getByLabel('Original company policy SHA-256',{exact:true}).fill(p('1'));
+    await editor.getByLabel('Opaque policy reviewer ID',{exact:true}).fill('policy_reviewer');
+    await editor.getByLabel('Independent policy review SHA-256',{exact:true}).fill(p('2'));
+    await editor.getByLabel('Minimum declared exception cases',{exact:true}).fill('1');
+    await editor.getByLabel('Maximum declared release validity minutes',{exact:true}).fill('30');
+    await editor.getByLabel('Maximum control review age at decision minutes',{exact:true}).fill('10');
+    await editor.getByLabel('I explicitly retain these reviewed company requirements.',{exact:true}).check();
+    await editor.getByRole('button',{name:'Freeze declared company release policy',exact:true}).click();
+    const policy=await download(page,editor.getByRole('button',{name:'Download declared company release policy',exact:true}));
+    await editor.getByRole('button',{name:'Select this exact policy for portfolio review',exact:true}).click();
+    await release.getByLabel('I explicitly initialize a new empty company decision history.',{exact:true}).check();
+    await release.getByRole('button',{name:'Initialize empty company decision history',exact:true}).click();
+    const history=await download(page,release.getByRole('button',{name:'Download private company decision history',exact:true}));
+    const issue=release.getByRole('group',{name:'Prepare one selected company release dossier',exact:true});
+    await issue.getByLabel('Opaque separate release coordinator ID',{exact:true}).fill('coordinator');
+    await issue.getByLabel('Independent dossier review SHA-256',{exact:true}).fill(p('3'));
+    await issue.getByLabel('Declared dossier issue UTC minute',{exact:true}).fill(utc(131));
+    await issue.getByLabel('I explicitly retain this exact company review dossier only.',{exact:true}).check();
+    await issue.getByRole('button',{name:'Freeze selected company release dossier',exact:true}).click();
+    const dossier=await download(page,issue.getByRole('button',{name:'Download selected company release dossier',exact:true}));
+    assert.equal(dossier.case_count,2);assert.equal(dossier.coverage_deficits.length,0);
+    await role(root,'company_release_reviewer');
+    const review=root.locator('#owgCompanyReleaseReviewer');await open(review);
+    await load(review,dossier,dossier.dossier_sha256,'Original selected company release dossier');
+    const controls=review.getByRole('group',{name:'Retain one independent control review',exact:true});
+    const decision=review.getByRole('group',{name:'Reconcile independent controls and record external company decision',exact:true});
+    for(const [i,domain] of R.DOMAINS.entries()){
+      await controls.getByLabel('Selected control review domain',{exact:true}).selectOption(domain);
+      await controls.getByLabel('Opaque independent control reviewer ID',{exact:true}).fill('reviewer_'+(i%2));
+      await controls.getByLabel('Independent control review record SHA-256',{exact:true}).fill(p('4'));
+      await controls.getByLabel('Declared control review status',{exact:true}).selectOption('satisfied_declared');
+      await controls.getByLabel('Declared control review UTC minute',{exact:true}).fill(utc(132));
+      await controls.getByLabel('Independently retained evidence SHA-256 references',{exact:true}).fill(p('5'));
+      if(domain==='historical_risk_disposition')await controls.getByLabel('I explicitly reviewed every exact historical risk return in this dossier.',{exact:true}).check();
+      await controls.getByLabel('I explicitly retain this independent control review declaration only.',{exact:true}).check();
+      await controls.getByRole('button',{name:'Freeze independent control review',exact:true}).click();
+      const c=await download(page,controls.getByRole('button',{name:'Download independent control review',exact:true}));
+      await load(decision,c,c.control_sha256,'Original independently pinned control review');
+      await decision.getByLabel('I explicitly retain this independently pinned control for the selected dossier.',{exact:true}).check();
+      await decision.getByRole('button',{name:'Retain selected independent control',exact:true}).click();
+    }
+    await decision.getByLabel('Declared external company decision',{exact:true}).selectOption('release_recorded');
+    await decision.getByLabel('Opaque separate decision maker ID',{exact:true}).fill('company_decision_maker');
+    await decision.getByLabel('External company decision record SHA-256',{exact:true}).fill(p('6'));
+    await decision.getByLabel('Declared decision UTC minute',{exact:true}).fill(utc(133));
+    await decision.getByLabel('Declared valid until UTC (release only)',{exact:true}).fill(utc(150));
+    await decision.getByLabel('I explicitly record this external company decision; OWG does not grant production permissions.',{exact:true}).check();
+    await decision.getByRole('button',{name:'Freeze external company decision return',exact:true}).click();
+    const returned=await download(page,decision.getByRole('button',{name:'Download external company decision return',exact:true}));
+    assert.equal(returned.decision.declared_external_release_decision,true);
+    assert.equal(returned.decision.production_approval_granted,false);
+    await role(root,'implementation_portfolio');panel=root.locator('#owgImplementationPortfolio');await open(panel);
+    await load(panel,s,s.scope_sha256,'Original minimized complete fleet portfolio scope');
+    await load(panel,portfolioLedger,portfolioLedger.ledger_sha256,'Original private company portfolio history');
+    await panel.getByLabel('I explicitly restore exact original history without shortening or rewriting current history.',{exact:true}).check();
+    await panel.getByRole('button',{name:'Restore exact company portfolio history',exact:true}).click();
+    await download(page,panel.getByRole('button',{name:'Download private company portfolio history',exact:true}));
+    await computePortfolio(140);
+    release=panel.locator('#owgCompanyReleaseCoordinator');await open(release);
+    await load(release,policy,policy.policy_sha256,'Original independently pinned company release policy');
+    await load(release,history,history.history_sha256,'Original private company decision history');
+    await release.getByLabel('I explicitly restore exact decision and policy history without shortening or rewriting it.',{exact:true}).check();
+    await release.getByRole('button',{name:'Restore exact company decision history',exact:true}).click();
+    await download(page,release.getByRole('button',{name:'Download private company decision history',exact:true}));
+    await load(release,returned,returned.return_sha256,'Original independently pinned company decision return');
+    await release.getByLabel('Declared decision received UTC minute',{exact:true}).fill(utc(134));
+    await release.getByLabel('I explicitly retain the external decision and its exact supersession.',{exact:true}).check();
+    await release.getByRole('button',{name:'Retain external company decision return',exact:true}).click();
+    await release.getByText(/^1 retained company decisions;/).waitFor();
+    const current=await download(page,release.getByRole('button',{name:'Download private company decision history',exact:true}));
+    assert.equal(current.retained_decision_count,1);
+    async function computeRelease(){
+      await release.getByLabel('I explicitly reconcile the complete company release status.',{exact:true}).check();
+      await release.getByRole('button',{name:'Recompute complete company release status',exact:true}).click();
+      return download(page,release.getByRole('button',{name:'Download minimized company release status',exact:true}));
+    }
+    const result=await computeRelease();
+    assert.equal(result.release_state_counts.declared_release_current,1);assert.equal(result.execution_authorized,false);
+    await computePortfolio(150);const expired=await computeRelease();
+    assert.equal(expired.release_state_counts.declared_release_expired,1);
+    assert.equal(requests.length,0);
+  }finally{page.off('request',spy);}
+}
+module.exports={exerciseCompanyRelease};
