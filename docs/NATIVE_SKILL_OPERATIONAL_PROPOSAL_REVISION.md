@@ -51,3 +51,11 @@ associations, unchanged or foreign proposals, fabricated citations,
 preview digest mismatch, and duplicate-question textual removal counts.
 The static module aliases serve only the two existing read-only dashboard
 helpers used by relative ES-module imports.
+
+The production dashboard browser regression now takes the synthetic minimized
+joint context into the ordinary proposal handoff, prepares the original
+human-work packet using the real local API, structurally reviews the original
+proposal, exports the operational revision handoff, structurally reviews a
+synthetic returned revision and checks removed questions and approvals. It
+explicitly selects the candidate for fresh ordinary review and verifies that
+idea creation remains disabled. No model or source provider is called.

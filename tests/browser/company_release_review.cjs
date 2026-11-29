@@ -419,6 +419,67 @@ async function exerciseCompanyRelease(page,root){
       assert(!JSON.stringify(jointContext).includes('synthetic_source_project'));assert(!JSON.stringify(jointContext).includes('case_fixture_missing'));
       assert(!JSON.stringify(jointContext).includes('owg:r:'));assert(!JSON.stringify(jointContext).includes(deploymentId));
       assert.equal(jointContext.business_outcome_verified,false);assert.equal(jointContext.external_ai_invoked,false);
+      // Cross-workbench operational revision using the ordinary, real local
+      // evidence preparation and structural preview routes. No idea commit
+      // or model call is made; the proposal is a synthetic returned draft.
+      const handoffPanel=page.locator('#owgAiOpportunityHandoff');await open(handoffPanel);
+      const eid='execution:'+'a'.repeat(16),event='event:'+'b'.repeat(16);
+      const originalSource={format:'openworkgraph.workflow-evidence.v1',canonical_evidence_included:true,
+        provenance:{source_limit_reached:false,requested_window:{since:null,until:null}},
+        executions:[{execution_id:eid,actor_kind:'human',outcome_status:'unknown'}],
+        canonical_evidence:[{execution_id:eid,observed_event_count:1,returned_event_count:1,events_truncated:false,
+          event_membership_verified:false,trace_lookup:{tool:'get_workflow_trace'},events:[{
+            event_ref:event,event_type:'focus',window_title:'Synthetic observed invoice review'}]}]};
+      await handoffPanel.getByLabel('Original workflow evidence JSON files (ordered as in the portable packet)',{exact:true}).setInputFiles({
+        name:'synthetic-operational-original.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(originalSource))});
+      await handoffPanel.getByRole('button',{name:'Prepare evidence packet',exact:true}).click();
+      const originalPacket=await download(page,handoffPanel.getByRole('button',{name:'Download evidence packet',exact:true}));
+      const eventRef=originalPacket.bundles[0].runs[0].events[0].ref,
+        claim={text:'Review invoice',basis:'observed',evidence_refs:[eventRef]};
+      const originalProposal={format:'openworkgraph.ai-implementation-proposal.v1',packet_sha256:originalPacket.packet_sha256,
+        author_model:'synthetic_fixture',title:'Invoice review',outcome:{text:'Resolve invoice',basis:'proposed',evidence_refs:[]},
+        steps:[claim],exceptions:[],questions:['Which source outcome is missing?','Who approves exceptions?'],
+        approval_requirements:['Review by owner','Separate source review'],execution_options:[{environment:'human',description:'Candidate only',
+          required_tools:[],evaluation:'Compare held-out cases',evidence_refs:[eventRef]}]};
+      const originalProposalRaw=JSON.stringify(originalProposal,null,2);
+      await handoffPanel.getByLabel('External AI proposal JSON',{exact:true}).setInputFiles({
+        name:'synthetic-original-proposal.json',mimeType:'application/json',buffer:Buffer.from(originalProposalRaw)});
+      await handoffPanel.getByLabel('Human-reviewed opportunity title',{exact:true}).fill('Synthetic operational revision original');
+      await handoffPanel.getByRole('button',{name:'Review exact proposal',exact:true}).click();
+      await handoffPanel.getByText(/^Structural review passed. Review the original proposal and evidence yourself/).waitFor();
+      const revisionPanel=handoffPanel.locator('#owgJointProposalRevision');await open(revisionPanel);
+      await load(revisionPanel,jointContext,jointContext.joint_sha256,'Original independently pinned minimized joint operational context');
+      await revisionPanel.getByLabel('Exact associated target',{exact:true}).selectOption(targetRequest.request_sha256);
+      await revisionPanel.getByLabel('Independent target association review SHA-256',{exact:true}).fill(p('e'));
+      await revisionPanel.getByLabel('I explicitly reviewed this proposal-to-target association; attribution is not independently verified.',{exact:true}).check();
+      await revisionPanel.getByRole('button',{name:'Retain reviewed proposal-to-target association',exact:true}).click();
+      await revisionPanel.getByLabel('Opaque association reviewer label',{exact:true}).fill('association_reviewer');
+      await revisionPanel.getByLabel('Independent revision handoff review SHA-256',{exact:true}).fill(p('f'));
+      await revisionPanel.getByLabel('Declared association UTC minute',{exact:true}).fill(utc(153));
+      await revisionPanel.getByLabel('I explicitly prepare the original proposal and selected context for revision; sharing and execution remain separate.',{exact:true}).check();
+      await revisionPanel.getByRole('button',{name:'Freeze original proposal revision handoff',exact:true}).click();
+      const revisionHandoff=await download(page,revisionPanel.getByRole('button',{name:'Download single-file operational revision handoff',exact:true}));
+      assert.equal(revisionHandoff.original_proposal_json,originalProposalRaw);
+      assert.equal(JSON.parse(revisionHandoff.original_evidence_json).packet_sha256,originalPacket.packet_sha256);
+      assert.equal(revisionHandoff.operational_context.associated_target_count,1);
+      assert.equal(revisionHandoff.original_private_checkpoints_replayed_here,false);
+      assert.equal(revisionHandoff.proposal_to_runtime_association_independently_verified,false);
+      const revised={...originalProposal,steps:[{text:'Review and reconcile invoice source state',basis:'proposed',evidence_refs:[eventRef]}],
+        questions:['Which source outcome is missing?'],approval_requirements:['Separate source review']};
+      await revisionPanel.getByLabel('Returned complete revision proposal JSON',{exact:true}).setInputFiles({
+        name:'synthetic-revised-proposal.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(revised))});
+      await revisionPanel.getByLabel('I explicitly request structural review using the original selected evidence.',{exact:true}).check();
+      await revisionPanel.getByRole('button',{name:'Structurally review returned revision against original evidence',exact:true}).click();
+      const revisionReview=await download(page,revisionPanel.getByRole('button',{name:'Download structural revision comparison',exact:true}));
+      assert.equal(revisionReview.removed_question_count,1);assert.equal(revisionReview.removed_approval_requirement_count,1);
+      assert.deepEqual(revisionReview.removed_questions,['Who approves exceptions?']);
+      assert.deepEqual(revisionReview.removed_approval_requirements,['Review by owner']);
+      assert.equal(revisionReview.execution_authorized,false);assert.equal(revisionReview.policy_preservation_verified,false);
+      await revisionPanel.getByLabel('I retained the revision review and explicitly select this candidate for ordinary proposal review; no approval is transferred.',{exact:true}).check();
+      await revisionPanel.getByRole('button',{name:'Use returned revision for ordinary proposal review',exact:true}).click();
+      await handoffPanel.getByText(/^Returned revision selected. Enter human-reviewed opportunity details/).waitFor();
+      assert.equal(await handoffPanel.getByLabel('Human-reviewed opportunity title',{exact:true}).inputValue(),'');
+      assert.equal(await handoffPanel.getByRole('button',{name:'Create unassessed idea',exact:true}).isEnabled(),false);
       await load(joint,jointContext,jointContext.joint_sha256,'Revalidate exact minimized joint improvement context');
       await joint.getByText('Original joint improvement context matches: '+jointContext.joint_sha256,{exact:true}).waitFor();
       await joint.getByLabel('Selected private checkpoint to remove',{exact:true}).selectOption(privateCheckpoint.checkpoint_sha256);
