@@ -40,6 +40,8 @@ from .ai_implementation_evidence_collection_routes import router as _evidence_co
 router.include_router(_evidence_collection_router)
 from .ai_implementation_collection_checkpoint_routes import router as _collection_checkpoint_router
 router.include_router(_collection_checkpoint_router)
+from .ai_implementation_cross_packet_routes import router as _cross_packet_router
+router.include_router(_cross_packet_router)
 from .ai_implementation_evidence_refresh_routes import router as _evidence_refresh_router
 router.include_router(_evidence_refresh_router)
 from .ai_implementation_evidence_refresh_checkpoint_routes import router as _evidence_refresh_checkpoint_router
