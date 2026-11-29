@@ -1223,6 +1223,32 @@ async def decision_domain_coverage(request: Request, workflow_id: str = Query(pa
     return JSONResponse(result, headers={'Cache-Control': 'no-store'})
 
 
+@app.post('/v1/process-catalog/decision-domain/compare')
+async def compare_decision_domains(request: Request, workflow_id: str = Query(pattern=_PROCESS_ID),
+        before_revision: int = Query(ge=1), after_revision: int = Query(ge=1),
+        before_sha256: str = Query(pattern=r'^[a-f0-9]{64}$'),
+        after_sha256: str = Query(pattern=r'^[a-f0-9]{64}$')) -> Response:
+    from .local_source_routes import _require_dashboard
+    from shared.process_decision_differential import compare
+    from starlette.concurrency import run_in_threadpool
+    _require_dashboard(request)
+    payload = await _process_json(request, maximum=65536)
+    before = _domain_assurance_packet(workflow_id,before_revision,before_sha256)
+    after = _domain_assurance_packet(workflow_id,after_revision,after_sha256)
+    try:
+        result = await run_in_threadpool(compare,before,after,payload)
+    except ValueError as exc:
+        # Never relay Pydantic error values or supplied synthetic input.
+        message = str(exc) if type(exc) is ValueError and len(str(exc))<200 else 'Invalid bounded differential decision review'
+        if message.startswith('review inputs changed'):
+            raise HTTPException(409,message) from None
+        raise HTTPException(422,'Invalid bounded differential decision review; check dates, dimensions, limits and saved references') from None
+    _domain_assurance_packet(workflow_id,before_revision,before_sha256)
+    _domain_assurance_packet(workflow_id,after_revision,after_sha256)
+    _require_dashboard(request)
+    return JSONResponse(result,headers={'Cache-Control':'no-store'})
+
+
 @app.get('/v1/process-catalog/revision')
 def get_process_catalog_revision(workflow_id: str = Query(pattern=_PROCESS_ID), revision: int | None = Query(default=None, ge=1)) -> Response:
     return JSONResponse(_catalog_record(workflow_id, revision), headers={'Cache-Control': 'no-store'})
@@ -1398,6 +1424,50 @@ async def clarify_process_design(request: Request, workflow_id: str = Query(patt
     record = _catalog_record(workflow_id, revision)
     result = clarify(record, body, ledger.decisions(workflow_id, revision, record['content_sha256'],
                                                    documents_sha256(body.documents)))
+    return JSONResponse(result, headers={'Cache-Control': 'no-store'})
+
+
+from .process_policy_window_routes import router as policy_window_router
+app.include_router(policy_window_router)
+
+
+@app.post('/v1/process-catalog/clarify/effective-timeline')
+async def review_effective_policy_timeline(request: Request, workflow_id: str = Query(pattern=_PROCESS_ID),
+                                           revision: int = Query(ge=1)) -> Response:
+    from shared.process_effective_policy import Timeline, timeline
+    from .local_source_routes import _require_dashboard
+    from starlette.concurrency import run_in_threadpool
+    _require_dashboard(request)
+    try:
+        body = Timeline.model_validate(await _process_json(request, maximum=1536 * 1024))
+    except (ValidationError, ValueError):
+        raise HTTPException(422, 'invalid bounded effective policy timeline') from None
+    record = _catalog_record(workflow_id, revision)
+    try:
+        result = await run_in_threadpool(timeline, record, body)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from None
+    _require_dashboard(request)
+    return JSONResponse(result, headers={'Cache-Control': 'no-store'})
+
+
+@app.post('/v1/process-catalog/clarify/effective-date-review')
+async def review_effective_policy_date(request: Request, workflow_id: str = Query(pattern=_PROCESS_ID),
+                                       revision: int = Query(ge=1)) -> Response:
+    from shared.process_effective_policy import Review, review
+    from .local_source_routes import _require_dashboard
+    from starlette.concurrency import run_in_threadpool
+    _require_dashboard(request)
+    try:
+        body = Review.model_validate(await _process_json(request, maximum=1536 * 1024))
+    except (ValidationError, ValueError):
+        raise HTTPException(422, 'invalid bounded effective policy date review') from None
+    record = _catalog_record(workflow_id, revision)
+    try:
+        result = await run_in_threadpool(review, record, body)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from None
+    _require_dashboard(request)
     return JSONResponse(result, headers={'Cache-Control': 'no-store'})
 
 

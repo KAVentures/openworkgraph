@@ -67,6 +67,8 @@ from .db import DATA_DIR
 from .local_auth import dashboard_session_valid
 
 router = APIRouter()
+from .capacity_transition_routes import router as capacity_transition_router
+router.include_router(capacity_transition_router)
 XLSX_MAX_BYTES = 64 * 1024 * 1024
 SQLITE_MAX_BYTES = 256 * 1024 * 1024
 _SCRIPT = Path(__file__).resolve().parents[1] / "dashboard" / "event_log_workspace.js"
@@ -273,6 +275,11 @@ async def compare_event_logs(request: Request):
     return JSONResponse(result, headers={"Cache-Control": "no-store"})
 
 
+@router.get("/prediction-triage-policy.js")
+def prediction_triage_policy_script() -> FileResponse:
+    return FileResponse(_SCRIPT.parent / "prediction_triage_policy.js", media_type="application/javascript")
+
+
 @router.get("/event-log-workspace.js")
 def event_log_workspace_script() -> FileResponse:
     """Static dashboard client; it only calls the authenticated routes below."""
@@ -315,6 +322,10 @@ def event_log_signal_timeline(
     """Read-only cross-log transition journal; local dashboard session only."""
     _require_dashboard(request)
     return _respond(signal_timeline.timeline, transition=transition, limit=limit, before=before)
+
+
+from .event_log_signal_rule_history_routes import router as signal_rule_history_router
+router.include_router(signal_rule_history_router)
 
 
 @router.get("/v1/event-logs/signal-episode-review")
@@ -610,6 +621,23 @@ async def event_log_petri_language_comparison(request: Request):
         raise HTTPException(422, "both models must be nonempty")
     try:
         result = await run_in_threadpool(language.compare, bytes(data[4:4+size]), bytes(data[4+size:]))
+    except workspace.EventLogWorkspaceError as exc:
+        raise HTTPException(422, str(exc)) from None
+    return JSONResponse(result, headers={"Cache-Control": "no-store"})
+
+
+@router.post("/v1/event-logs/bpmn-to-pnml")
+async def convert_bpmn_replay_model(request: Request):
+    """Convert supported BPMN control flow to an ordinary PNML net. Nothing is stored."""
+    from . import event_log_bpmn_replay_import as importer
+    _require_dashboard(request)
+    data = bytearray()
+    async for chunk in request.stream():
+        if len(data) + len(chunk) > importer.MAX_BYTES:
+            raise HTTPException(413, "the BPMN file is larger than 2 MB")
+        data.extend(chunk)
+    try:
+        result = await run_in_threadpool(importer.to_pnml, bytes(data))
     except workspace.EventLogWorkspaceError as exc:
         raise HTTPException(422, str(exc)) from None
     return JSONResponse(result, headers={"Cache-Control": "no-store"})
@@ -1284,6 +1312,21 @@ async def event_log_add_case_note(request: Request, log_id: str, compact: bool =
         result = await run_in_threadpool(case_notes.add, log_id, spec, compact=compact)
     except workspace.EventLogWorkspaceError as exc:
         raise HTTPException(422, str(exc)) from None
+    return JSONResponse(result, headers={"Cache-Control": "no-store"})
+
+
+@router.post("/v1/event-logs/{log_id}/case-notes/{note_id}/update")
+async def event_log_update_case_note(request: Request, log_id: str, note_id: str):
+    from . import event_log_case_notes as case_notes
+    _require_dashboard(request)
+    spec = await _json_body(request, "case note update", strict=True, limit=16384)
+    try:
+        result = await run_in_threadpool(case_notes.update, log_id, note_id, spec)
+    except case_notes.NoteConflict as exc:
+        raise HTTPException(409, str(exc)) from None
+    except workspace.EventLogWorkspaceError as exc:
+        raise HTTPException(422, str(exc)) from None
+    _require_dashboard(request)
     return JSONResponse(result, headers={"Cache-Control": "no-store"})
 
 
@@ -2204,12 +2247,12 @@ def event_log_variants(request: Request, log_id: str, case_type: str | None = Qu
 
 @router.get("/v1/event-logs/{log_id}/variants.csv")
 def event_log_variants_csv(request: Request, log_id: str, case_type: str | None = Query(default=None, max_length=200),
-                           cohort: dict[str, Any] = Depends(_case_filter)):
+                           exact_paths: bool = Query(default=False), cohort: dict[str, Any] = Depends(_case_filter)):
     """Every variant as spreadsheet-safe CSV: path, cases, share, running share, durations. Not stored."""
     from . import event_log_variant_export as export
     _require_dashboard(request)
     try:
-        text, meta = export.variants_csv(log_id, case_type, cohort=cohort)
+        text, meta = export.variants_csv(log_id, case_type, cohort=cohort, exact_paths=exact_paths)
     except workspace.EventLogWorkspaceError as exc:
         raise HTTPException(422, str(exc)) from None
     return Response(text, media_type="text/csv; charset=utf-8", headers={
@@ -2720,6 +2763,36 @@ async def event_log_object_constraint_violations(request: Request, log_id: str):
     return await run_in_threadpool(_respond, object_constraints.violations, log_id, spec)
 
 
+@router.post("/v1/event-logs/{log_id}/object-constraints/violations/export")
+async def export_event_log_object_constraint_violations(request: Request, log_id: str):
+    _require_dashboard(request)
+    spec = await _json_body(request, "object rule evidence export", strict=True)
+
+    def prepare():
+        handle = tempfile.NamedTemporaryFile("w", encoding="utf-8", newline="", suffix=".review.csv",
+                                             dir=str(DATA_DIR), delete=False)
+        try:
+            with handle:
+                meta = object_constraints.export_violations(log_id, spec, handle)
+        except BaseException:
+            os.unlink(handle.name)
+            raise
+        return handle.name, meta
+
+    try:
+        filename, meta = await run_in_threadpool(prepare)
+    except workspace.EventLogWorkspaceError as exc:
+        raise HTTPException(422, str(exc)) from None
+    try:
+        _require_dashboard(request)
+    except BaseException:
+        os.unlink(filename)
+        raise
+    return FileResponse(filename, media_type="text/csv", filename=f"{log_id}-object-rule-violations.review.csv",
+                        headers={"Cache-Control": "no-store", "X-OWG-Rows": str(meta["violations"])},
+                        background=BackgroundTask(os.unlink, filename))
+
+
 @router.post("/v1/event-logs/{log_id}/object-process-model/discovery")
 async def event_log_object_process_model_discovery(request: Request, log_id: str):
     _require_dashboard(request)
@@ -2777,6 +2850,31 @@ async def event_log_impact(request: Request, log_id: str):
     except workspace.EventLogWorkspaceError as exc:
         raise HTTPException(422, str(exc)) from None
     return JSONResponse(result, headers={"Cache-Control": "no-store"})
+
+
+@router.get("/event-log-case-mix.js")
+def event_log_case_mix_script():
+    return FileResponse(Path(__file__).resolve().parents[1]/"dashboard"/"event_log_case_mix.js",media_type="application/javascript")
+
+
+@router.post("/v1/event-logs/{log_id}/impact/case-mix")
+async def event_log_case_mix(request: Request, log_id: str):
+    from . import event_log_case_mix as mix
+    _require_dashboard(request)
+    spec=await _json_body(request,"intervention case mix",strict=True,limit=32768)
+    result=await run_in_threadpool(_respond,mix.review,log_id,spec)
+    _require_dashboard(request)
+    return result
+
+
+@router.post("/v1/event-logs/{log_id}/impact/case-mix/evidence")
+async def event_log_case_mix_evidence(request: Request, log_id: str):
+    from . import event_log_case_mix as mix
+    _require_dashboard(request)
+    spec=await _json_body(request,"intervention case mix evidence",strict=True,limit=32768)
+    result=await run_in_threadpool(_respond,mix.evidence,log_id,spec)
+    _require_dashboard(request)
+    return result
 
 
 @router.post("/v1/event-logs/{log_id}/impact/cases")
@@ -3109,6 +3207,89 @@ async def event_log_evaluate_prediction_snapshot(request: Request, log_id: str, 
     except workspace.EventLogWorkspaceError as exc:
         raise HTTPException(404 if "unknown" in str(exc) else 422, str(exc)) from None
     return JSONResponse(result, headers={"Cache-Control": "no-store"})
+
+
+@router.get("/prediction-calibration.js")
+def prediction_calibration_script():
+    return FileResponse(Path(__file__).resolve().parents[1]/"dashboard"/"prediction_calibration.js",media_type="application/javascript")
+
+
+@router.post("/v1/event-logs/{log_id}/prediction-snapshots/{snapshot_id}/calibration")
+async def event_log_prediction_calibration(request: Request,log_id: str,snapshot_id: str):
+    from . import event_log_prediction_calibration as calibration
+    _require_dashboard(request)
+    spec=await _json_body(request,"prospective calibration",strict=True,limit=16384)
+    result=await run_in_threadpool(_respond,calibration.review,log_id,snapshot_id,spec)
+    _require_dashboard(request)
+    return result
+
+
+@router.post("/v1/event-logs/{log_id}/prediction-snapshots/{snapshot_id}/calibration/evidence")
+async def event_log_prediction_calibration_evidence(request: Request,log_id: str,snapshot_id: str):
+    from . import event_log_prediction_calibration as calibration
+    _require_dashboard(request)
+    spec=await _json_body(request,"prospective calibration evidence",strict=True,limit=16384)
+    result=await run_in_threadpool(_respond,calibration.evidence,log_id,snapshot_id,spec)
+    _require_dashboard(request)
+    return result
+
+
+@router.get("/v1/event-logs/{log_id}/prediction-snapshots/{snapshot_id}/triage-policies")
+async def prediction_triage_policies(request: Request, log_id: str, snapshot_id: str):
+    from . import event_log_prediction_triage as triage
+    _require_dashboard(request)
+    response = await run_in_threadpool(_respond, triage.listing, log_id, snapshot_id)
+    _require_dashboard(request)
+    return response
+
+
+@router.post("/v1/event-logs/{log_id}/prediction-snapshots/{snapshot_id}/triage-policies/preview")
+async def prediction_triage_preview(request: Request, log_id: str, snapshot_id: str):
+    from . import event_log_prediction_triage as triage
+    _require_dashboard(request)
+    spec = await _json_body(request, "triage policy settings", strict=True, limit=8192)
+    _require_dashboard(request)
+    response = await run_in_threadpool(_respond, triage.preview, log_id, snapshot_id, spec)
+    _require_dashboard(request)
+    return response
+
+
+@router.post("/v1/event-logs/{log_id}/prediction-snapshots/{snapshot_id}/triage-policies")
+async def prediction_triage_freeze(request: Request, log_id: str, snapshot_id: str):
+    from . import event_log_prediction_triage as triage
+    _require_dashboard(request)
+    spec = await _json_body(request, "triage policy freeze", strict=True, limit=8192)
+    _require_dashboard(request)
+    return await run_in_threadpool(_respond, triage.freeze, log_id, snapshot_id, spec)
+
+
+@router.get("/v1/event-logs/{log_id}/prediction-snapshots/{snapshot_id}/triage-policies/{policy_id}/evaluation")
+async def prediction_triage_evaluate(request: Request, log_id: str, snapshot_id: str, policy_id: str):
+    from . import event_log_prediction_triage as triage
+    _require_dashboard(request)
+    response = await run_in_threadpool(_respond, triage.evaluate, log_id, snapshot_id, policy_id)
+    _require_dashboard(request)
+    return response
+
+
+@router.post("/v1/event-logs/{log_id}/prediction-snapshots/{snapshot_id}/triage-policies/{policy_id}/evidence")
+async def prediction_triage_evidence(request: Request, log_id: str, snapshot_id: str, policy_id: str):
+    from . import event_log_prediction_triage as triage
+    _require_dashboard(request)
+    spec = await _json_body(request, "triage policy evidence", strict=True, limit=8192)
+    _require_dashboard(request)
+    response = await run_in_threadpool(_respond, triage.evidence, log_id, snapshot_id, policy_id, spec)
+    _require_dashboard(request)
+    return response
+
+
+@router.post("/v1/event-logs/{log_id}/prediction-snapshots/{snapshot_id}/triage-policies/{policy_id}/delete")
+async def prediction_triage_delete(request: Request, log_id: str, snapshot_id: str, policy_id: str):
+    from . import event_log_prediction_triage as triage
+    _require_dashboard(request)
+    spec = await _json_body(request, "triage policy deletion", strict=True, limit=8192)
+    _require_dashboard(request)
+    return await run_in_threadpool(_respond, triage.delete, log_id, snapshot_id, policy_id, spec)
 
 
 @router.post("/v1/event-logs/{log_id}/prediction-snapshots/{snapshot_id}/delete")

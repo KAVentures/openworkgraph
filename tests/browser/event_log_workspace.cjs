@@ -517,7 +517,7 @@ const path=require('node:path');
    assert.match(kpi,/33\.3%/,'rework and SLA breach both cover the 20 slow cases');
    await page.locator('#owgEventLogKpiCohortResource').fill('ann');
    await page.locator('#owgEventLogKpiRun').click();
-   await page.waitForFunction(()=>/\b20\b/.test(document.querySelector('#owgEventLogKpiRun').parentElement.parentElement.querySelector('table tbody tr td').textContent));
+   await page.waitForFunction(()=>/\b20\b/.test(document.querySelector('#owgEventLogKpiRun').parentElement.parentElement.querySelector('table tbody tr td')?.textContent||''));
    const [kpiCsv]=await Promise.all([page.waitForEvent('download'),page.locator('#owgEventLogKpiCsv').click()]);
    const kpiText=await fs.readFile(await kpiCsv.path(),'utf8');
    assert.match(kpiText,/^metric,value\r\ncases,20\r\n/);assert.match(kpiText,/rework_rate,1\r\n/);
@@ -561,6 +561,33 @@ const path=require('node:path');
 
    await page.locator('#owgEventLogSimLoad').click();
    await page.locator('#owgEventLogSimRun').waitFor();
+   // Multi-SLA review uses the same bounded original runs for all deadlines.
+   const servicePanel=page.locator('#owgServiceLevelReview');
+   await servicePanel.locator('summary').first().click();
+   await page.locator('#owgServiceReviewLoad').click();
+   await page.waitForFunction(()=>document.querySelector('#owgServiceReviewLog').options.length>1);
+   await page.locator('#owgServiceReviewLog').selectOption({index:1});
+   await page.locator('#owgServiceReviewGrid').fill(JSON.stringify({
+     format:'openworkgraph.simulation-capacity-grid.v1',baseline:{cases:100,seed:17,distribution:'fixed'},
+     designs:[{label:'Two reviewers',activities:{Check:{resources:2}}}],arrival_rates_per_hour:[.01,.02],
+     replications:2,target:{cycle_time_minutes:240,minimum_completion_share:.9}}));
+   await page.locator('#owgServiceReviewPrepare').click();
+   assert.equal(JSON.parse(await page.locator('#owgServiceReviewPrepared').inputValue()).body.service_review.targets.length,2);
+   await page.locator('#owgServiceReviewShares').fill('50,80,95');
+   assert(await page.locator('#owgServiceReviewRun').isDisabled());
+   await page.locator('#owgServiceReviewPrepare').click();
+   const [serviceResponse]=await Promise.all([page.waitForResponse(r=>r.url().includes('/simulation/capacity-grid')&&r.request().method()==='POST'),
+     page.locator('#owgServiceReviewRun').click()]);
+   assert.equal(serviceResponse.status(),200,await serviceResponse.text());
+   const serviceReport=await serviceResponse.json();
+   assert.equal(serviceReport.simulated_cases,800);
+   assert.equal(serviceReport.service_review.cells.length,4);
+   await page.locator('#owgServiceReviewOutput').getByRole('heading',{name:'Inverse deadline review (all arrivals)'}).waitFor();
+   const [serviceDownload]=await Promise.all([page.waitForEvent('download'),page.locator('#owgServiceReviewJson').click()]);
+   assert.deepEqual(JSON.parse(await fs.readFile(await serviceDownload.path(),'utf8')),serviceReport);
+   const [serviceCsv]=await Promise.all([page.waitForEvent('download'),page.locator('#owgServiceReviewCsv').click()]);
+   assert.match(await fs.readFile(await serviceCsv.path(),'utf8'),/required_count,lower_share,upper_share,status/);
+   await servicePanel.locator('summary').first().click();
    // R14 shared-calibration portfolio: several staffing levels are tested
    // against one static local calibration, not independently refitted logs.
    await page.locator('#owgEventLogSimPortfolio').waitFor();
@@ -1232,13 +1259,15 @@ const path=require('node:path');
    await page.addScriptTag({content:axeSource});
    const arithmeticAxe=await page.evaluate(()=>axe.run(document.querySelector('#owgEventLogAnalysis'),{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21aa']}}));
    assert.deepEqual(arithmeticAxe.violations,[]);
-   await page.locator('#owgPredictEnds').fill('Close');await page.locator('#owgPredictOutcome').selectOption('duration_over');
+   await page.locator('#owgPredictEnds').fill('Close');await page.locator('#owgPredictAddEnd').click();await page.locator('#owgPredictOutcome').selectOption('duration_over');
    await page.locator('#owgPredictHours').fill('5');await page.locator('#owgPredictRun').click();
    await page.locator('#owgPredictResults').getByText('open cases;').waitFor();
    const predictText=await page.locator('#owgPredictResults').textContent();
    assert.match(predictText,/0 open cases/);assert.match(predictText,/Backtest on \d+ later steps/);assert.match(predictText,/Brier score/);
-   const predictSpec=await page.evaluate(()=>{try{window.__owgEventLogModel.predictionSpec({ends:' , ',outcome:''});return 'accepted';}catch(e){return e.message;}});
+   const predictSpec=await page.evaluate(()=>{try{window.__owgEventLogModel.predictionSpec({ends:[],outcome:''});return 'accepted';}catch(e){return e.message;}});
    assert.equal(predictSpec,'List the activities that end a case.');
+   assert.equal(await page.evaluate(()=>{try{window.__owgEventLogModel.predictionSpec({ends:'Close',outcome:''});return 'accepted';}catch(e){return e.message;}}),'List the activities that end a case.');
+   assert.deepEqual(await page.evaluate(()=>window.__owgEventLogModel.predictionSpec({ends:['Close, archived','  Close  '],outcome:''}).end_activities),['Close, archived','  Close  ']);
    // Censoring-aware estimates: still-open cases are learned from, and the backtest replays the log as of a cutoff.
    await page.locator('#owgPredictOutcome').selectOption('');await page.locator('#owgPredictEstimator').selectOption('survival');
    const [survivalResponse]=await Promise.all([page.waitForResponse(r=>r.url().includes('/predictions')),page.locator('#owgPredictRun').click()]);
@@ -1246,7 +1275,7 @@ const path=require('node:path');
    assert.equal(survivalResponse.status(),200);assert.equal(survivalResult.estimator,'survival');assert.equal(survivalResult.backtest.design,'as_of_replay');
    await page.locator('#owgPredictResults').getByText(/As-of backtest at \d{4}-\d{2}-\d{2}: \d+ cases were in progress/).waitFor();
    if(survivalResult.predictions.length)assert.match(await page.locator('#owgPredictResults').textContent(),/from now|withheld/);
-   assert.equal(await page.evaluate(()=>{try{window.__owgEventLogModel.predictionSpec({ends:'Close',estimator:'magic'});return 'accepted';}catch(e){return e.message;}}),'Choose what to learn from.');
+   assert.equal(await page.evaluate(()=>{try{window.__owgEventLogModel.predictionSpec({ends:['Close'],estimator:'magic'});return 'accepted';}catch(e){return e.message;}}),'Choose what to learn from.');
    await page.locator('#owgPredictEstimator').selectOption('completed_cases');
 
    await page.locator('#owgComplianceTemplate').selectOption('response');
@@ -1477,7 +1506,7 @@ const path=require('node:path');
    await page.locator('#owgObjectRuleResults').getByText('1 of 2 object rules have violations.',{exact:true}).waitFor();
    const ruleText=await page.locator('#owgObjectRuleResults').textContent();
    assert.match(ruleText,/every Ship event of order objects comes after Pick item of each related item1 event–object pairs0/);
-   assert.match(ruleText,/p \(2 linked\)/);
+   assert.match(ruleText,/event "p" \(2 linked\)/);
    // Object process model: discover per-type lifecycles and arcs, expect one item per Place order, and check.
    const [modelFound]=await Promise.all([page.waitForResponse(r=>r.url().endsWith('/object-process-model/discovery')),page.locator('#owgObjectModelDiscover').click()]);
    assert.equal(modelFound.status(),200,await modelFound.text());
@@ -1580,7 +1609,7 @@ const path=require('node:path');
    await page.locator('#owgEventLogAnalyze').click();
    await page.locator('#owgSignalName').fill('Open age, not idle time');
    await page.locator('#owgSignalCondition').selectOption('open_longer_than');
-   await page.locator('#owgSignalHours').fill('48');await page.locator('#owgSignalEnds').fill('Close');
+   await page.locator('#owgSignalHours').fill('48');await page.locator('#owgSignalEnds').fill('Close');await page.locator('#owgSignalAddEnd').click();
    await page.locator('#owgSignalAdd').click();
    await page.locator('#owgSignalStatus').filter({hasText:'Signal saved.'}).waitFor();
    const firstAgeResponse=page.waitForResponse(r=>new URL(r.url()).pathname.endsWith('/signals/evaluate'));
