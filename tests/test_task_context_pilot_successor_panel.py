@@ -53,7 +53,7 @@ def next_inputs(approved, tmp_path, *, collision=None, common=False, mutate=None
         raw_source = ('new source record ' + cid).encode()
         if collision == 'source' and old == 'invoice1':
             raw_source = (source_root / 'claim2' / 'source.bin').read_bytes()
-        if collision == 'within-source' and old in ('invoice1', 'dev1'):
+        if collision == 'within-source' and old in ('invoice1', 'claim2'):
             raw_source = b'new common source state'
         if collision == 'cross-role-source' and old == 'invoice1':
             raw_source = (original_root / 'claim2' / 'obs.txt').read_bytes()

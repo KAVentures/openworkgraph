@@ -158,7 +158,8 @@ def _screen(previous, successor, allowed, previous_sources, successor_sources):
         if roles != {'common_baseline'}:
             add(cid, prefix + 'nonbaseline_artifact', pin, matches)
         elif pin not in allowed:
-            add(cid, prefix + 'unapproved_shared_baseline', pin, matches)
+            add(cid, 'unapproved_shared_baseline' if prefix == 'prior_' else
+                'successor_unapproved_shared_baseline', pin, matches)
         else:
             used.add(pin)
 
