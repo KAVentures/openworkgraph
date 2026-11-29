@@ -2,6 +2,7 @@
  * sent only to the existing local review endpoint after explicit consent.
  */
 import * as C from './implementation_delivery_skill_run_source.js';
+import {makeSourceCheckpoint} from './implementation_delivery_skill_joint_improvement.js';
 import {requireValue as need,integer,ident} from './implementation_delivery_study.js';
 import {node,section,box,button,field,select,input,check,status,table,pinnedFile,downloadJson,fileInput,integerText} from './implementation_delivery_ui_common.js';
 const hex=v=>/^[a-f0-9]{64}$/.test(v);
@@ -157,14 +158,16 @@ export function mountRunSource(host,{current,download,reviewLocal,readRun,isCurr
    reviewPin=input('','Independent source improvement review SHA-256',64),at=node('input'),
    focus=select(C.IMPROVEMENT_FOCUS.map(k=>[k,words(k)])),confirm=check(),
    make=button('Freeze minimized source improvement context'),save=button('Download source improvement context'),
+   checkpointConsent=check(),checkpointButton=button('Freeze private source review checkpoint'),checkpointSave=button('Download private source review checkpoint'),
    note=status('Keep the original source evidence private and use the existing reviewed proposal workflow.');
   at.type='datetime-local';at.step='60';at.value=new Date(mapping.declared_review_minute*60000).toISOString().slice(0,16);
-  let context=null,generation=0,working=false;
+  let context=null,generation=0,working=false,checkpoint=null;
   const valid=()=>alive()&&report===v&&group.isConnected&&!current().busy&&!busy;
   function sync(){
    const ready=valid()&&!working;
    make.disabled=!ready||!reviewer.value.trim()||!hex(reviewPin.value.trim())||!at.value||!confirm.checked;
    save.disabled=!ready||!context;
+   checkpointButton.disabled=!ready||!checkpointConsent.checked;checkpointSave.disabled=!ready||!checkpoint;
   }
   function edit(){generation++;context=null;confirm.checked=false;sync();}
   function declaredMinute(){
@@ -174,7 +177,16 @@ export function mountRunSource(host,{current,download,reviewLocal,readRun,isCurr
   }
   function originalArgs(){return [mapping,mapping.mapping_sha256,active.snapshot,active.snapshot_sha256,cohort,cohort.cohort_sha256,
    [...evidence.values()].map(e=>({evidence:e,evidence_sha256:e.evidence_sha256})),v,v.report_sha256];}
-  reviewer.oninput=reviewPin.oninput=at.oninput=focus.onchange=edit;confirm.onchange=sync;
+  reviewer.oninput=reviewPin.oninput=at.oninput=focus.onchange=edit;confirm.onchange=checkpointConsent.onchange=sync;
+  checkpointButton.onclick=async()=>{
+   if(checkpointButton.disabled)return;const rev=revision;working=true;checkpoint=null;sync();
+   try{const out=await makeSourceCheckpoint(...originalArgs(),true);
+    if(!valid()||revision!==rev||!checkpointConsent.checked)return;
+    checkpoint=out;note.textContent='Private source checkpoint SHA-256: '+out.checkpoint_sha256+'. Contains original private source evidence; retain locally.';
+   }catch(_){if(valid()&&revision===rev)note.textContent='Private source checkpoint refused; verify original case evidence and size budget.';}
+   finally{working=false;checkpointConsent.checked=false;sync();}
+  };
+  checkpointSave.onclick=()=>{if(!checkpointSave.disabled&&valid())downloadJson(download,'owg-PRIVATE-source-review-checkpoint.json',checkpoint);};
   make.onclick=async()=>{
    if(make.disabled)return;
    const t=generation,rev=revision;working=true;context=null;sync();
@@ -196,7 +208,8 @@ export function mountRunSource(host,{current,download,reviewLocal,readRun,isCurr
   group.append(node('p','This companion keeps the full selected denominator, source-state partitions and reported status/outcome distinctions. It omits original case, record and deployment identifiers.'),
    field('Reviewed source investigation focus',focus),field('Opaque source improvement reviewer label',reviewer),
    field('Independent source improvement review SHA-256',reviewPin),field('Declared source improvement UTC minute',at),
-   field('I explicitly prepare minimized source context only; sharing and workflow changes are separate.',confirm),make,note,save,restore.host);
+   field('I explicitly prepare minimized source context only; sharing and workflow changes are separate.',confirm),make,note,save,restore.host,
+   field('I explicitly retain a private checkpoint containing original source evidence for exact local reuse.',checkpointConsent),checkpointButton,checkpointSave);
   host.append(group);contextRefresh=sync;sync();
  }
  compute.onclick=async()=>{

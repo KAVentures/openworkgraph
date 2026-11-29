@@ -1,5 +1,6 @@
 /* Local two-window comparison of original retained snapshots. No new read endpoint. */
 import * as C from './implementation_delivery_skill_runtime_comparison.js';
+import {mountJointImprovement} from './implementation_delivery_ui_skill_joint_improvement.js';
 import * as L from './implementation_delivery_skill_runtime_link.js';
 import {requireValue as need} from './implementation_delivery_study.js';
 import {node,section,box,button,field,select,input,check,status,table,pinnedFile,downloadJson,utcLabel} from './implementation_delivery_ui_common.js';
@@ -151,7 +152,7 @@ export function mountRuntimeComparison(host,{current,download,isCurrent=()=>true
       at=node('input'),confirm=check(),create=button('Freeze selected runtime improvement context'),
       save=button('Download selected external AI improvement context'),msg=status('Select only findings relevant to the next independent review.');
     at.type='datetime-local';at.step='60';setMinute(at,v.declared_review_minute);
-    const chosen=new Map();let value=null,version=0,working=false;
+    const chosen=new Map();let value=null,version=0,working=false,joint=null;
     const validHere=()=>valid()&&result===v&&group.isConnected&&!currentLate().busy;
     function sync(){
       const ready=validHere()&&!working;
@@ -160,7 +161,7 @@ export function mountRuntimeComparison(host,{current,download,isCurrent=()=>true
       create.disabled=!ready||chosen.size===0||!reviewer.value.trim()||!hex(reviewPin.value.trim())||!at.value||!confirm.checked;
       save.disabled=!ready||!value;
     }
-    function edit(){version++;value=null;confirm.checked=false;sync();}
+    function edit(){version++;value=null;joint?.clear();joint=null;confirm.checked=false;sync();}
     function drawSelection(){
       options(removePick,[['','Select finding to remove'],...[...chosen.values()].map(s=>[s.request_sha256,s.request_sha256])]);
       selectedHost.replaceChildren(node('p',chosen.size+' / '+v.selected_target_count+' targets selected; all unselected results omitted.'),
@@ -183,13 +184,14 @@ export function mountRuntimeComparison(host,{current,download,isCurrent=()=>true
     }
     create.onclick=async()=>{
       if(create.disabled)return;
-      const t=version,original=originals();working=true;value=null;sync();
+      const t=version,original=originals();working=true;value=null;joint?.clear();joint=null;sync();
       try{
         const out=await C.makeRuntimeImprovementContext(original,v,v.comparison_sha256,
           {reviewer_id:reviewer.value.trim(),review_record_sha256:reviewPin.value.trim(),declared_review_minute:minute(at.value),
             selections:[...chosen.values()]},true);
         if(!validHere()||version!==t||!confirm.checked)return;
         value=out;msg.textContent='Selected improvement context SHA-256: '+out.feedback_sha256+'. Keep its independent pin and inspect before authorized sharing.';
+        joint=mountJointImprovement(group,{basis:original,comparison:v,runtime:out,download,isCurrent:()=>validHere()&&value===out});
       }catch(_){if(validHere()&&version===t)msg.textContent='Improvement context refused; recheck exact comparison, selected findings and review records.';}
       finally{working=false;confirm.checked=false;sync();}
     };

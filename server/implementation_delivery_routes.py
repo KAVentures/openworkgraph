@@ -84,6 +84,8 @@ MODULES = frozenset({
     "ui_skill_runtime_link",
     "skill_runtime_comparison",
     "ui_skill_runtime_comparison",
+    "skill_joint_improvement",
+    "ui_skill_joint_improvement",
     "skill_run_source",
     "ui_skill_run_source",
 })
