@@ -1,6 +1,7 @@
 /* Company target fleet coordination. Local artifact exchange only. */
 import * as F from './implementation_delivery_skill_target_fleet.js';
 import * as T from './implementation_delivery_skill_target_inspection.js';
+import {mountRuntimeLink} from './implementation_delivery_ui_skill_runtime_link.js';
 import {equal,requireValue as need} from './implementation_delivery_study.js';
 import {node,section,box,button,field,select,input,check,status,table,pinnedFile,downloadJson,utcLabel} from './implementation_delivery_ui_common.js';
 const hex=v=>/^[a-f0-9]{64}$/.test(v);
@@ -23,7 +24,7 @@ export function mountTargetFleet(host,{snapshot,download,isCurrent=()=>true}){
     'Freeze a reviewed population of selected company-managed target requests. Reconcile all retained read-only target checkpoints across that inventory, including absent returns, stale observations and changed release decisions. No live deployment is inferred.');
   let disposed=false,busy=false,revision=0,parent=null,parentScope=null,lastReleasePin=null,requests=new Map(),exclusions=new Map(),
     scope=null,history=null,report=null,incomingRequest=null,incomingRequestPin=null,incomingScope=null,incomingScopePin=null,
-    incomingCheckpoint=null,incomingCheckpointPin=null,incomingHistory=null,incomingHistoryPin=null;
+    incomingCheckpoint=null,incomingCheckpointPin=null,incomingHistory=null,incomingHistoryPin=null,runtimePanel=null;
   const alive=()=>!disposed&&root.isConnected&&isCurrent(),basis=()=>snapshot().basis??null;
   const msg=status('Compute a company release status to freeze selected target requests or restore a historical fleet.'),
     draftHost=node('div'),scopeHost=node('div'),historyHost=node('div'),incomingHost=node('div'),reportHost=node('div'),
@@ -145,7 +146,7 @@ export function mountTargetFleet(host,{snapshot,download,isCurrent=()=>true}){
     restoreHistory.disabled=!current||!scope||!incomingHistory||!restoreHistoryConsent.checked;
     append.disabled=!current||!scope||!history||!incomingCheckpoint||!received.value||!appendConsent.checked;
     compute.disabled=!current||!scope||!history||!computeConsent.checked;
-    saveReport.disabled=!current||!report;
+    saveReport.disabled=!current||!report;runtimePanel?.refresh();
   }
   for(const c of [confirm,requestConsent,removeRequestConsent,excludeConsent,removeExcludeConsent,restoreScopeConsent,resetConsent,
     initConsent,restoreHistoryConsent,appendConsent,computeConsent])c.onchange=refresh;
@@ -266,9 +267,11 @@ export function mountTargetFleet(host,{snapshot,download,isCurrent=()=>true}){
   retained.append(scopeFile.host,field('I explicitly retain this original target fleet scope.',restoreScopeConsent),restoreScope,scopeHost,saveScope,
     field('I explicitly initialize a new empty target fleet history.',initConsent),init,historyFile.host,
     field('I explicitly restore exact target fleet history without shortening or rewriting it.',restoreHistoryConsent),restoreHistory,saveHistory,historyHost);
-  root.append(draft,retained,checkpointFile.host,incomingHost,field('Declared target checkpoint received UTC minute',received),
+  const runtimeHost=node('div');root.append(draft,retained,checkpointFile.host,incomingHost,field('Declared target checkpoint received UTC minute',received),
     field('I explicitly retain this checkpoint and supersede the exact prior target checkpoint.',appendConsent),append,
     field('I explicitly reconcile every frozen assignment and selected target.',computeConsent),compute,msg,reportHost,saveReport,
-    field('I exported any needed artifacts and explicitly clear this fleet and draft.',resetConsent),reset);
-  host.append(root);refresh();drawDraft();return {refresh,clear(){disposed=true;revision++;scope=null;history=null;report=null;requests.clear();exclusions.clear();root.replaceChildren();}};
+    field('I exported any needed artifacts and explicitly clear this fleet and draft.',resetConsent),reset,runtimeHost);
+  host.append(root);
+  runtimePanel=mountRuntimeLink(runtimeHost,{snapshot:()=>({basis:basis(),scope,history,report,busy:busy||snapshot().busy}),download,isCurrent:alive});
+  refresh();drawDraft();return {refresh,clear(){runtimePanel?.clear();runtimePanel=null;disposed=true;revision++;scope=null;history=null;report=null;requests.clear();exclusions.clear();root.replaceChildren();}};
 }

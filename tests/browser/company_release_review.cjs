@@ -236,6 +236,80 @@ async function exerciseCompanyRelease(page,root){
     const expiredFleet=await computeFleet();
     assert.equal(expiredFleet.target_state_counts.release_record_no_longer_current,2);
     assert.equal(expiredFleet.retained_capture_count,1);assert.equal(expiredFleet.deployment_verified,false);
+    // Exercise the real isolated browser test server's existing monitoring
+    // store with >100 retained reports; no runtime or source provider calls.
+    const monitoringReport={format:'openworkgraph.automation-run-report.v1',
+      deployment:{name:'Synthetic company target runtime bridge',runtime:'other',workflow_spec_sha256:p('a')},
+      runs:Array.from({length:101},(_,i)=>({run_id:'fixture_run_'+String(i).padStart(3,'0'),
+        started_at:new Date(141*60000).toISOString(),finished_at:new Date(142*60000).toISOString(),
+        status:i%2?'failed':'succeeded',steps:[{step_id:'fixture_step',activity:'Synthetic runtime step',
+          status:i%2?'failed':'completed',at:new Date(141*60000).toISOString()}]}))};
+    const created=await page.evaluate(async doc=>{
+      await window.__owgAuthReady;
+      const response=await fetch('/v1/automation-monitoring/reports',{method:'POST',
+        headers:{'Content-Type':'application/json','X-OWG-Local-Storage-Confirmed':'true'},body:JSON.stringify(doc)});
+      if(!response.ok)throw Error('Synthetic local monitoring import refused: '+response.status);
+      return response.json();
+    },monitoringReport);
+    const deploymentId=created.deployment.deployment_id;
+    try{
+      const runtime=fleet.locator('#owgNativeTargetRuntimeLink');await open(runtime);
+      await runtime.getByLabel('I explicitly read the existing local monitoring deployment inventory.',{exact:true}).check();
+      await runtime.getByRole('button',{name:'Read existing local deployment inventory',exact:true}).click();
+      await runtime.getByText(/^Loaded \d+ existing local monitoring deployment references/).waitFor();
+      await runtime.getByLabel('Selected target assignment for mapping',{exact:true}).selectOption(targetRequest.request_sha256);
+      await runtime.getByLabel('Mapping disposition',{exact:true}).selectOption('mapped');
+      await runtime.getByLabel('Existing local deployment reference',{exact:true}).selectOption(deploymentId);
+      await runtime.getByRole('button',{name:'Use selected reported specification as proposed digest',exact:true}).click();
+      await runtime.getByLabel('Independent target/runtime mapping review SHA-256',{exact:true}).fill(p('1'));
+      await runtime.getByLabel('I explicitly retain this selected target mapping or unmapped declaration.',{exact:true}).check();
+      await runtime.getByRole('button',{name:'Retain selected target runtime mapping',exact:true}).click();
+      await runtime.getByLabel('Selected target assignment for mapping',{exact:true}).selectOption(second.request_sha256);
+      await runtime.getByLabel('Mapping disposition',{exact:true}).selectOption('unmapped');
+      await runtime.getByLabel('Reviewed unmapped reason',{exact:true}).selectOption('mapping_not_yet_reviewed');
+      await runtime.getByLabel('Independent target/runtime mapping review SHA-256',{exact:true}).fill(p('2'));
+      await runtime.getByLabel('I explicitly retain this selected target mapping or unmapped declaration.',{exact:true}).check();
+      await runtime.getByLabel('Opaque runtime mapping reviewer ID',{exact:true}).fill('runtime_reviewer');
+      await runtime.getByLabel('Independent mapping population review SHA-256',{exact:true}).fill(p('f'));
+      await runtime.getByLabel('Reported run start from UTC minute (inclusive)',{exact:true}).fill(utc(140));
+      await runtime.getByLabel('Reported run start before UTC minute (exclusive)',{exact:true}).fill(utc(150));
+      await runtime.getByLabel('Declared runtime mapping review UTC minute',{exact:true}).fill(utc(150));
+      await runtime.getByLabel('I explicitly freeze the complete reviewed target runtime mapping.',{exact:true}).check();
+      await runtime.getByRole('button',{name:'Freeze complete target runtime mapping',exact:true}).click();
+      const mapping=await download(page,runtime.getByRole('button',{name:'Download reviewed target runtime mapping',exact:true}));
+      assert.equal(mapping.mapped_target_assignment_count,1);assert.equal(mapping.unmapped_target_assignment_count,1);
+      const searched=[];
+      const searchSpy=req=>{if(req.url().includes('/deployments/'+deploymentId+'/runs/search'))searched.push(req.postDataJSON());};
+      page.on('request',searchSpy);
+      let snapshot;
+      try{
+        await runtime.getByLabel('Selected mapped target to collect',{exact:true}).selectOption(targetRequest.request_sha256);
+        await runtime.getByLabel('I explicitly read complete retained run evidence for this mapped target and window.',{exact:true}).check();
+        await runtime.getByRole('button',{name:'Read complete selected local run evidence',exact:true}).click();
+        snapshot=await download(page,runtime.getByRole('button',{name:'Download private selected runtime snapshot',exact:true}));
+      }finally{page.off('request',searchSpy);}
+      assert.equal(snapshot.retained_run_count,101);assert.equal(snapshot.page_count,2);assert.equal(searched.length,2);
+      assert.equal(searched[0].expected_population_sha256,null);assert.equal(searched[1].expected_population_sha256,snapshot.population_sha256);
+      assert.equal(snapshot.reported_spec_counts.declared_expected_spec,101);
+      assert.equal(snapshot.business_outcome_verified,false);
+      await runtime.getByRole('button',{name:'Inspect runs in selected retained snapshot',exact:true}).click();
+      await runtime.getByLabel('I explicitly read the exact selected retained run detail from the local monitoring store.',{exact:true}).check();
+      await runtime.getByRole('button',{name:'Read exact retained run detail from local store',exact:true}).click();
+      await runtime.getByText('Synthetic runtime step',{exact:true}).waitFor();
+      await runtime.getByLabel('I explicitly reconcile complete selected target runtime coverage.',{exact:true}).check();
+      await runtime.getByRole('button',{name:'Recompute complete target runtime coverage',exact:true}).click();
+      const runtimeReport=await download(page,runtime.getByRole('button',{name:'Download minimized target runtime coverage',exact:true}));
+      assert.equal(runtimeReport.known_retained_run_count,101);assert.equal(runtimeReport.coverage_counts.not_mapped,1);
+      assert.equal(runtimeReport.coverage_counts.collected_reported_runs,1);
+      assert.equal(runtimeReport.rows.find(r=>r.target_id==='target_a').target_state,'release_record_no_longer_current');
+      assert.equal(runtimeReport.execution_authorized,false);assert.equal(runtimeReport.includes_original_run_identifiers,false);
+    }finally{
+      await page.evaluate(async id=>{
+        const response=await fetch('/v1/automation-monitoring/deployments/'+id+'/delete',{method:'POST'});
+        if(!response.ok)throw Error('Synthetic local monitoring cleanup refused: '+response.status);
+      },deploymentId);
+    }
+
     assert.equal(requests.length,0);
   }finally{page.off('request',spy);}
 }

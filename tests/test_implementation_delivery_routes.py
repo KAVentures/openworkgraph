@@ -130,3 +130,8 @@ def test_company_target_modules_have_no_write_route(client, name):
 @pytest.mark.parametrize("name", ["skill_target_fleet", "ui_skill_target_fleet"])
 def test_company_target_fleet_modules_have_no_write_route(client, name):
     assert client.post("/implementation_delivery_" + name + ".js", json={}).status_code == 405
+
+
+@pytest.mark.parametrize("name", ["skill_runtime_link", "ui_skill_runtime_link"])
+def test_native_runtime_link_modules_have_no_write_route(client, name):
+    assert client.post("/implementation_delivery_" + name + ".js", json={}).status_code == 405

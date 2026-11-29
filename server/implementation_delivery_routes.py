@@ -78,6 +78,8 @@ MODULES = frozenset({
     "ui_skill_target_inspection",
     "skill_target_fleet",
     "ui_skill_target_fleet",
+    "skill_runtime_link",
+    "ui_skill_runtime_link",
 })
 
 
