@@ -6,6 +6,7 @@
 import * as F from './implementation_delivery_skill_fleet.js';
 import * as B from './implementation_delivery_skill_bundle.js';
 import {mountFleetRemediation} from './implementation_delivery_ui_skill_remediation.js';
+import {mountSkillFollowup} from './implementation_delivery_ui_skill_followup.js';
 import {requireValue as need,integer,pin} from './implementation_delivery_study.js';
 import {node,section,box,button,field,select,input,check,status,table,pinnedFile,downloadJson,integerText,utcLabel} from './implementation_delivery_ui_common.js';
 
@@ -222,6 +223,9 @@ export function mountSkillFleet(host,{getLibrary,download}){
       if(isExactLibrary()){
         const basis=getLibrary();
         mountFleetRemediation(reportHost,{inputs:{library:basis,libraryPin:basis.library_sha256,scope:s,scopePin:s.scope_sha256,
+          ledger:l,ledgerPin:l.ledger_sha256,report:r,reportPin:r.report_sha256},download,
+          isCurrent:()=>valid()&&report===r&&isExactLibrary()&&getLibrary()===basis});
+        mountSkillFollowup(reportHost,{inputs:{library:basis,libraryPin:basis.library_sha256,scope:s,scopePin:s.scope_sha256,
           ledger:l,ledgerPin:l.ledger_sha256,report:r,reportPin:r.report_sha256},download,
           isCurrent:()=>valid()&&report===r&&isExactLibrary()&&getLibrary()===basis});
       }else reportHost.append(node('p','Restore the exact original current private library and scope before preparing reviewed remediation decisions.'));

@@ -3,6 +3,8 @@
  * declared by the local operator; original preview files are separate.
  */
 import * as R from './implementation_delivery_skill_remediation.js';
+import * as F from './implementation_delivery_skill_fleet.js';
+import * as C from './implementation_delivery_skill_followup.js';
 import {requireValue as need} from './implementation_delivery_study.js';
 import {node,section,box,button,field,select,input,check,status,table,pinnedFile,downloadJson} from './implementation_delivery_ui_common.js';
 
@@ -116,6 +118,24 @@ export function mountFleetRemediation(host,{inputs,download,isCurrent=()=>true})
     function drawPlan(p){
       planHost.replaceChildren(table(['Selected decision','Assignments'],Object.entries(p.action_counts).map(([a,n])=>[ACTION[a]||a,n])),
         node('p',p.selected_decision_count+' selected reviewed decisions · '+p.preview_operation_count+' explicit preview operations. No actual project change or execution is authorized.'));
+      const checkpointConsent=check(),saveBaseline=button('Download exact reviewed remediation follow-up baseline'),baselineMsg=status('');
+      let checkpointBusy=false;
+      function baselineRefresh(){saveBaseline.disabled=checkpointBusy||!valid()||plan!==p||!checkpointConsent.checked;}
+      checkpointConsent.onchange=baselineRefresh;
+      saveBaseline.onclick=async()=>{
+        if(saveBaseline.disabled)return;
+        checkpointBusy=true;baselineRefresh();
+        try{
+          const checkpoint=await F.makeFleetCheckpoint(inputs.scope,inputs.scopePin,inputs.ledger,inputs.ledgerPin,inputs.report,inputs.reportPin,true);
+          const baseline=await C.makeFollowupBaseline(inputs.library,inputs.libraryPin,checkpoint,checkpoint.checkpoint_sha256,p,p.plan_sha256,true);
+          if(!valid()||plan!==p||!checkpointConsent.checked)return;
+          downloadJson(download,'owg-reviewed-remediation-followup-baseline.json',baseline);
+          baselineMsg.textContent='Baseline SHA-256: '+baseline.baseline_sha256+'. Retain independently for the same frozen fleet scope. Contains sensitive project labels and hashes, not original private instruction text.';
+        }catch(_){if(valid())baselineMsg.textContent='Reviewed baseline export refused. Check exact original plan and fleet scope.';}
+        finally{checkpointBusy=false;checkpointConsent.checked=false;baselineRefresh();}
+      };
+      planHost.append(field('I explicitly retain the sensitive exact reviewed plan and its original frozen fleet checkpoint for later follow-up.',checkpointConsent),saveBaseline,baselineMsg);
+      baselineRefresh();
       const projects=[...new Set(p.rows.filter(r=>r.action.startsWith('preview_')).map(r=>r.project_id))].sort();
       if(!projects.length)return;
       const group=box('Prepare one purpose-limited PRIVATE project preview order'),

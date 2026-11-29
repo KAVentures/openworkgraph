@@ -292,6 +292,44 @@ async function exerciseNativeSkillLibrary(page){
     },order);
     await loadPinned(orderBox,prepared,prepared.preparation_sha256,'Original operator-declared remediation preparation receipt');
     await orderBox.getByRole('heading',{name:'Exact declared prepared preview inventory',exact:true}).waitFor();
+    await remediation.getByLabel('I explicitly retain the sensitive exact reviewed plan and its original frozen fleet checkpoint for later follow-up.',{exact:true}).check();
+    const baseline=await download(page,remediation.getByRole('button',{name:'Download exact reviewed remediation follow-up baseline',exact:true}));
+    assert.equal(baseline.plan_sha256,plan.plan_sha256);assert.equal(baseline.original_private_library_included,false);
+    assert(!JSON.stringify(baseline).includes('PRIVATE unrelated project instructions'));
+    // A genuinely new declared audit is appended after the reviewed
+    // baseline. This is a synthetic returned file observation only.
+    const laterCapture=await page.evaluate(async({capture,audit})=>{
+      const s=await import('/implementation_delivery_study.js');
+      const body=Object.fromEntries(Object.entries(capture).filter(([k])=>k!=='format'&&k!=='capture_sha256'));
+      return s.seal(capture.format,{...body,run_id:'3'.repeat(32),
+        declared_capture_minute:Date.parse('2026-01-01T12:20Z')/60000,audit,audit_sha256:audit.audit_sha256},'capture_sha256');
+    },{capture,audit});
+    await loadPinned(returns,laterCapture,laterCapture.capture_sha256,'Original selected fleet audit capture');
+    await returns.getByLabel('Declared coordinator receipt (UTC)',{exact:true}).fill('2026-01-01T12:25');
+    await returns.getByLabel('I explicitly retain this operator-declared capture and supersede the indicated prior return, if any.',{exact:true}).check();
+    await returns.getByRole('button',{name:'Retain exact returned capture',exact:true}).click();
+    await fleet.getByText(/3 retained audit captures\./).waitFor();
+    const after=await computeFleet('2026-01-01T12:30');
+    assert.equal(after.declared_current_exact_file_count,1);
+    const followup=fleet.locator('#owgNativeSkillFollowup');await open(followup);
+    await loadPinned(followup,baseline,baseline.baseline_sha256,'Original reviewed remediation follow-up baseline');
+    await loadPinned(followup,prepared,prepared.preparation_sha256,'Original preparation receipt / project_a');
+    await followup.getByLabel('I explicitly compare the same frozen reviewed assignment population against the current exact returned audit history.',{exact:true}).check();
+    await followup.getByRole('button',{name:'Reconcile exact remediation follow-up',exact:true}).click();
+    const report=await download(page,followup.getByRole('button',{name:'Download minimized remediation follow-up report',exact:true}));
+    assert.equal(report.preview_with_new_exact_file_count,1);assert.equal(report.preview_with_returned_preparation_count,1);
+    assert.equal(report.remediation_execution_verified,false);assert.equal(report.deployment_verified,false);
+    const disposition=followup.getByRole('group',{name:'Independently reviewed administrative dispositions',exact:true});
+    await disposition.getByLabel('Administrative disposition',{exact:true}).selectOption('close_review_task_only');
+    await disposition.getByLabel('Independent decision review SHA-256',{exact:true}).fill(fixture.p8);
+    await disposition.getByRole('button',{name:'Retain selected review task disposition',exact:true}).click();
+    await disposition.getByLabel('Opaque reviewer ID',{exact:true}).fill('reviewer_a');
+    await disposition.getByLabel('Independent overall review SHA-256',{exact:true}).fill(fixture.p9);
+    await disposition.getByLabel('I explicitly retain these administrative review dispositions only, without certifying any action or outcome.',{exact:true}).check();
+    await disposition.getByRole('button',{name:'Finalize administrative review dispositions',exact:true}).click();
+    const closed=await download(page,disposition.getByRole('button',{name:'Download administrative review dispositions',exact:true}));
+    assert.equal(closed.disposition_counts.close_review_task_only,1);
+    assert.equal(closed.remediation_execution_verified,false);assert.equal(closed.business_outcome_verified,false);
     assert.equal(requests.length,0);
     await receiver.getByRole('button',{name:'Clear local project bundle',exact:true}).click();
     assert.equal(await receiver.getByRole('heading',{name:'Exact selected project bundle',exact:true}).count(),0);
