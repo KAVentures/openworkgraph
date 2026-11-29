@@ -110,3 +110,8 @@ def test_preserved_source_modules_have_no_write_route(client, name):
 @pytest.mark.parametrize("name", ["skill_portfolio", "ui_skill_portfolio"])
 def test_company_portfolio_modules_have_no_write_route(client, name):
     assert client.post("/implementation_delivery_" + name + ".js", json={}).status_code == 405
+
+
+@pytest.mark.parametrize("name", ["skill_portfolio_owner", "ui_skill_portfolio_owner"])
+def test_company_portfolio_owner_modules_have_no_write_route(client, name):
+    assert client.post("/implementation_delivery_" + name + ".js", json={}).status_code == 405

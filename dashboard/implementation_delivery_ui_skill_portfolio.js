@@ -2,6 +2,7 @@
  * independent pin retention, no live assignment or production write path.
  */
 import * as P from './implementation_delivery_skill_portfolio.js';
+import {mountPortfolioOwnerCoordinator} from './implementation_delivery_ui_skill_portfolio_owner.js';
 import {canonical,equal,requireValue as need} from './implementation_delivery_study.js';
 import {node,section,box,button,field,select,input,check,status,table,pinnedFile,downloadJson,utcLabel} from './implementation_delivery_ui_common.js';
 
@@ -86,7 +87,7 @@ export function mountProjectPortfolioExport(host,{inputs,entries,report,reportPi
 export function mountImplementationPortfolio(host,{download}){
   const root=section('owgImplementationPortfolio','Company implementation portfolio',
     'Track implementation evidence across the complete frozen fleet scope. Only independently retained minimized project summaries are loaded. Central validation checks their exact pins, assignment scope, counts and supersession, not the original private observations or actual outcomes.');
-  let disposed=false,busy=false,revision=0,ledger=null,report=null,incoming=null,incomingPin=null,restoreValue=null;
+  let disposed=false,busy=false,revision=0,ledger=null,report=null,incoming=null,incomingPin=null,restoreValue=null,ownerPanel=null;
   const alive=()=>!disposed&&root.isConnected;
   const msg=status('Load a minimized complete fleet scope and its independently retained pin.'),
     initConsent=check(),init=button('Initialize empty company portfolio history'),
@@ -120,7 +121,7 @@ export function mountImplementationPortfolio(host,{download}){
     restore.disabled=!current||!restoreValue||!restoreConsent.checked;
     append.disabled=!current||!ledger||!incoming||!received.value||!appendConsent.checked;
     compute.disabled=!current||!ledger||!reviewMinute.value||!reviewConsent.checked;
-    saveReport.disabled=!current||!report;
+    saveReport.disabled=!current||!report;ownerPanel?.refresh();
   }
   initConsent.onchange=appendConsent.onchange=restoreConsent.onchange=reviewConsent.onchange=refresh;
   received.oninput=()=>{revision++;appendConsent.checked=false;refresh();};
@@ -242,7 +243,9 @@ export function mountImplementationPortfolio(host,{download}){
   const returns=box('Retain project implementation findings');
   returns.append(incomingFile.host,incomingHost,field('Declared coordinator received UTC minute',received),
     field('I explicitly retain this exact project return and supersede the listed prior assignment returns.',appendConsent),append);
-  root.append(scope.host,history,returns,field('Declared portfolio review UTC minute',reviewMinute),
-    field('I explicitly reconcile the complete frozen fleet assignment population.',reviewConsent),compute,msg,reportHost,saveReport);
-  host.append(root);refresh();return {clear(){disposed=true;revision++;ledger=null;report=null;incoming=null;restoreValue=null;root.replaceChildren();}};
+  const ownerHost=node('div');root.append(scope.host,history,returns,field('Declared portfolio review UTC minute',reviewMinute),
+    field('I explicitly reconcile the complete frozen fleet assignment population.',reviewConsent),compute,msg,reportHost,saveReport,ownerHost);
+  host.append(root);
+  ownerPanel=mountPortfolioOwnerCoordinator(ownerHost,{snapshot:()=>({scope:scope.value,scopePin:scope.pin,ledger,report,revision,busy}),download,isCurrent:alive});
+  refresh();return {clear(){ownerPanel?.clear();ownerPanel=null;disposed=true;revision++;ledger=null;report=null;incoming=null;restoreValue=null;root.replaceChildren();}};
 }
