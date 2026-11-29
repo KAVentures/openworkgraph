@@ -6,6 +6,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from starlette.concurrency import run_in_threadpool
 
 from shared import ai_implementation_evidence_collection as collection
+from shared import ai_implementation_collection_authoring as authoring
 from shared import ai_implementation_review as contract
 from . import ai_implementation_batch_routes as batch
 
@@ -15,6 +16,8 @@ FIELDS = {
     "freeze": {"spec", "confirmed"},
     "inspect": {"plan_json", "expected_plan_sha256", "reads", "confirmed"},
     "prepare": {"plan_json", "expected_plan_sha256", "reads", "expected_report_sha256", "selection", "confirmed"},
+    "author": {"plan_json", "expected_plan_sha256", "reads", "expected_report_sha256", "selection",
+               "expected_selection_sha256", "authoring_options", "confirmed"},
 }
 
 
@@ -35,13 +38,19 @@ def documents(payload, operation):
         if operation == "inspect":
             value = collection.report(plan, expected, payload["reads"])
             field = "report_sha256"
-        else:
+        elif operation == "prepare":
             value, preview = collection.prepare(plan, expected, payload["reads"], payload["expected_report_sha256"], payload["selection"], True)
             field = "selection_sha256"
+        else:
+            value = authoring.prepare(plan, expected, payload["reads"], payload["expected_report_sha256"],
+                                      payload["selection"], payload["expected_selection_sha256"],
+                                      payload["authoring_options"], confirmed=True)
+            field = "authoring_sha256"
     result = {
         "format": "openworkgraph.implementation-evidence-collection-response.v1",
         "operation": operation, "artifact_sha256": value[field], "artifact_json": contract._json(value).decode("utf-8"),
-        "plan_sha256": value["plan_sha256"], "execution_authorized": False, "external_sharing_authorized": False,
+        "plan_sha256": value.get("plan_sha256", value.get("original_collection_plan_sha256")),
+        "execution_authorized": False, "external_sharing_authorized": False,
         "portfolio_written": False, "external_model_invoked": False,
     }
     if preview is not None:
@@ -72,6 +81,11 @@ async def inspect(request: Request):
 @router.post("/v1/ai-opportunity-handoff/evidence-collection-prepare")
 async def prepare(request: Request):
     return await respond(request, "prepare")
+
+
+@router.post("/v1/ai-opportunity-handoff/evidence-collection-author")
+async def author(request: Request):
+    return await respond(request, "author")
 
 
 @router.get("/ai-implementation-evidence-collection.js", include_in_schema=False)
