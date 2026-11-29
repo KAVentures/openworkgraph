@@ -36,6 +36,8 @@ from .ai_implementation_knowledge_publication_routes import router as _knowledge
 router.include_router(_knowledge_publication_router)
 from .ai_implementation_claim_review_routes import router as _claim_review_router
 router.include_router(_claim_review_router)
+from .ai_implementation_evidence_collection_routes import router as _evidence_collection_router
+router.include_router(_evidence_collection_router)
 from .ai_implementation_evidence_refresh_routes import router as _evidence_refresh_router
 router.include_router(_evidence_refresh_router)
 from .ai_implementation_evidence_refresh_checkpoint_routes import router as _evidence_refresh_checkpoint_router
