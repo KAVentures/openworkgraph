@@ -192,6 +192,14 @@ def _summarize(plan, plan_pin, materials, criteria, criteria_pin, frozen, strata
     decision = gate.assess(plan, plan_pin, materials, criteria, criteria_pin, original['economics'])
     require(decision == original['decision'] and all(decision[k] is False for k in REQUIRED_FLAGS),
             'Original pilot decision does not reproduce')
+    return _project_decision(plan_pin, criteria, criteria_pin, frozen, strata_pin,
+                             original['review_sha256'], decision)
+
+
+def _project_decision(plan_pin, criteria, criteria_pin, frozen, strata_pin, original_pin, decision):
+    """Internal common projection; caller must reverify original evidence and frozen strata."""
+    require(ab.pin(original_pin) and all(decision[k] is False for k in REQUIRED_FLAGS),
+            'Expected non-authorizing recomputed pilot decision')
     rows = {r['case_id']: r for r in decision['case_rows']}
     require(len(rows) == len(decision['case_rows'])
             and set(rows) == set(criteria['holdout_case_ids']), 'Unexpected holdout population')
@@ -205,7 +213,7 @@ def _summarize(plan, plan_pin, materials, criteria, criteria_pin, frozen, strata
                            [v for group in groups for v in group['gates'].values()])
     body = {
         'format': FORMAT, 'plan_sha256': plan_pin, 'criteria_sha256': criteria_pin,
-        'strata_sha256': strata_pin, 'pilot_review_sha256': original['review_sha256'],
+        'strata_sha256': strata_pin, 'pilot_review_sha256': original_pin,
         'pilot_decision_sha256': decision['decision_sha256'],
         'primary_arm': criteria['thresholds']['primary_arm'],
         'overall_decision': decision['decision'], 'groups': groups, 'decision': combined,
