@@ -2,7 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as C from '../../dashboard/ai_implementation_evidence_collection.js';
 
-export function collectionCases(C,assert){
+import * as CP from '../../dashboard/ai_implementation_collection_checkpoint.js';
+
+export function collectionCases(C,assert,CP){
  const p=x=>x.repeat(64),eid='execution:'+'a'.repeat(16),other='execution:'+'b'.repeat(16),event='event:'+'c'.repeat(16);
  const w={window_id:'routine',since:'2026-11-20T10:00:00.000Z',until:'2026-11-20T12:00:00.000Z',purpose:'routine_examples',
   expected_actor:'human',execution_ids:[eid],selection_note:'Explicit sample'};
@@ -93,6 +95,17 @@ export function collectionCases(C,assert){
   selected_original_payloads_may_contain_sensitive_data:true,context_does_not_authenticate_selected_source:true,token_savings_verified:false,
   model_quality_equivalence_verified:false,human_review_required:true};
  const opts={representation:'original',include_declared_notes:false};
+ const cpInputs={plan_json:JSON.stringify(plan),plan_sha256:plan.plan_sha256,reads:[read,missing],report_sha256:report.report_sha256,
+  selection:{spec:selection,selection_sha256:result.selection_sha256,packet_sha256:packet.packet_sha256}};
+ const cpFlags={contains_private_original_evidence:true,contains_private_declared_notes:true,original_raw_source_texts_preserved:true,
+  failure_dispositions_preserved:true,local_private_retention_required:true,credential_fields_added:false,credentials_scanned_or_redacted:false,
+  external_sharing_authorized:false,execution_authorized:false,external_model_invoked:false,approval_restored:false,final_editor_selection_restored:false,
+  portfolio_written:false,knowledge_written:false,source_authenticity_verified:false,representative_sample_verified:false,fresh_live_read_performed:false};
+ const cp={...cpFlags,format:'openworkgraph.implementation-evidence-collection-private-checkpoint.v1',checkpoint_sha256:p('a'),inputs:cpInputs,retained_stage:'selected_packet'};
+ const cpRaw=JSON.stringify(cp),cpResponse={format:'openworkgraph.implementation-evidence-collection-checkpoint-response.v1',
+  checkpoint_sha256:cp.checkpoint_sha256,checkpoint_json:cpRaw,retained_stage:'selected_packet',external_sharing_authorized:false,execution_authorized:false,
+  portfolio_written:false,approval_restored:false,final_editor_selection_restored:false};
+ const replay={...cpResponse,plan_json:JSON.stringify(plan),report_json:JSON.stringify(report),receipt_json:JSON.stringify(result),packet_preview:packet};
  const clone=v=>JSON.parse(JSON.stringify(v));
  const outer=(v,op,pin)=>({format:'openworkgraph.implementation-evidence-collection-response.v1',operation:op,artifact_sha256:pin,
   plan_sha256:v.plan_sha256,artifact_json:JSON.stringify(v),execution_authorized:false,external_sharing_authorized:false,external_model_invoked:false,portfolio_written:false});
@@ -164,10 +177,32 @@ export function collectionCases(C,assert){
     const v=clone(authored);patch(v);assert.throws(()=>C.inspectAuthoring(v,plan,report,result,packet,opts));}
    assert.throws(()=>C.inspectAuthoring(authored,plan,report,result,packet,{representation:'original',include_declared_notes:true}));
   }],
+  ['private checkpoint preserves exact original raw source and retained stage',()=>{
+   assert.equal(CP.checkpointRequest(cpInputs,C).inputs.reads[0].source_json,raw);
+   assert.equal(CP.inspectCheckpoint(cpRaw,cp.checkpoint_sha256,C).retained_stage,'selected_packet');
+   assert.equal(CP.inspectCreated(cpResponse,cpInputs,C).raw,cpRaw);
+   assert.throws(()=>CP.inspectCheckpoint(cpRaw,p('0'),C));
+   assert.throws(()=>CP.checkpointRequest({...cpInputs,report_sha256:null},C));
+   assert.throws(()=>CP.inspectCreated({...cpResponse,approval_restored:true},cpInputs,C));
+  }],
+  ['private restore revalidates exact selected receipt and never restores final selection',()=>{
+   const v=CP.inspectRestored(replay,cpRaw,cp.checkpoint_sha256,C);
+   assert.equal(v.reads[0].source_json,raw);assert.equal(v.reads[1].state,'request_refused');
+   assert.equal(v.receipt.packet.packet_sha256,packet.packet_sha256);
+   assert.equal(v.checkpoint.final_editor_selection_restored,false);
+   assert.throws(()=>CP.inspectRestored({...replay,receipt_json:null},cpRaw,cp.checkpoint_sha256,C));
+   assert.throws(()=>CP.inspectRestored({...replay,packet_preview:{...packet,event_count:2}},cpRaw,cp.checkpoint_sha256,C));
+  }],
+  ['checkpoint rejects authority, missing frozen dispositions and changed exact input strings',()=>{
+   for(const patch of [{approval_restored:true},{final_editor_selection_restored:true},{fresh_live_read_performed:true}])
+    assert.throws(()=>CP.inspectCheckpoint(JSON.stringify({...cp,...patch}),cp.checkpoint_sha256,C));
+   assert.throws(()=>CP.checkpointRequest({...cpInputs,reads:[read]},C));
+   assert.throws(()=>CP.inspectCreated(cpResponse,{...cpInputs,reads:[{...read,source_json:raw.replace('1.0','1')},missing]},C));
+  }],
   ['oversized response never becomes partial evidence',async()=>{
    const v=await C.retrieveWindow(w,{fetcher:fetchResponse([new Uint8Array(2*1024*1024+1)]),ready:Promise.resolve()});
    assert.equal(v.state,'response_too_large');assert.equal(v.source_json,null);
   }]
  ];
 }
-for(const [name,fn] of collectionCases(C,assert))test(name,fn);
+for(const [name,fn] of collectionCases(C,assert,CP))test(name,fn);

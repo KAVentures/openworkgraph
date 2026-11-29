@@ -479,6 +479,21 @@ async function exerciseCompanyRelease(page,root){
       assert.equal(collectionAuthoring.collection_context.declared_notes,null);
       assert.equal(collectionAuthoring.external_model_invoked,false);
       assert(!JSON.stringify(collectionAuthoring.collection_context).includes('window-2'));
+      await collectPanel.getByLabel('I explicitly retain a private collection checkpoint.',{exact:true}).check();
+      const collectionCheckpoint=await download(page,collectPanel.getByRole('button',{name:'Download private collection checkpoint',exact:true}));
+      assert.equal(collectionCheckpoint.retained_stage,'selected_packet');
+      assert.equal(collectionCheckpoint.inputs.selection.packet_sha256,collectionReceipt.packet_sha256);
+      assert.equal(collectionCheckpoint.final_editor_selection_restored,false);
+      await collectPanel.getByLabel('Private collection checkpoint JSON',{exact:true}).setInputFiles({
+        name:'synthetic-private-collection-checkpoint.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(collectionCheckpoint))});
+      await collectPanel.getByLabel('Independent collection checkpoint SHA-256',{exact:true}).fill(collectionCheckpoint.checkpoint_sha256);
+      await collectPanel.getByLabel('I explicitly replace the current private collection with this exact checkpoint, without changing ordinary editor inputs.',{exact:true}).check();
+      await collectPanel.getByRole('button',{name:'Restore private collection checkpoint',exact:true}).click();
+      await collectPanel.getByText(/^Exact private collection checkpoint restored/).waitFor();
+      const replayedCollection=await download(page,collectPanel.getByRole('button',{name:'Download selected collection receipt',exact:true}));
+      assert.equal(replayedCollection.selection_sha256,collectionReceipt.selection_sha256);
+      assert.equal(await collectPanel.getByRole('button',{name:'Use exact selected collection in proposal editor',exact:true}).isEnabled(),false);
+
 
       await collectPanel.getByLabel('I explicitly replace the ordinary evidence and proposal inputs with this selected packet; no approval transfers.',{exact:true}).check();
       await collectPanel.getByRole('button',{name:'Use exact selected collection in proposal editor',exact:true}).click();
@@ -505,6 +520,17 @@ async function exerciseCompanyRelease(page,root){
       await handoffPanel.getByText(/^Structural review passed. Review the original proposal and evidence yourself/).waitFor();
       // Exercise the new actual claim review routes and guided declaration editor
       // before the independent operational revision fixture.
+      // A prepared collection can become fresh revision evidence while the
+      // exact ordinary original proposal and selected packet remain unchanged.
+      await collectPanel.getByLabel('I explicitly replace only the fresh revision evidence selection, not the reviewed original proposal or its evidence.',{exact:true}).check();
+      await collectPanel.getByRole('button',{name:'Use exact selected collection as fresh revision evidence',exact:true}).click();
+      const freshCollectionPanel=handoffPanel.locator('#owgImplementationEvidenceRefresh');await open(freshCollectionPanel);
+      await freshCollectionPanel.getByText(/^Selected collection loaded as fresh evidence/).waitFor();
+      const selectedFreshCollection=await download(page,freshCollectionPanel.getByRole('button',{name:'Download fresh evidence packet',exact:true}));
+      assert.equal(selectedFreshCollection.packet_sha256,collectionReceipt.packet_sha256);
+      const unchangedOriginal=await download(page,handoffPanel.getByRole('button',{name:'Download evidence packet',exact:true}));
+      assert.equal(unchangedOriginal.packet_sha256,originalPacket.packet_sha256);
+      assert.equal(await handoffPanel.getByLabel('Human-reviewed opportunity title',{exact:true}).inputValue(),'Synthetic operational revision original');
       const claimPanel=handoffPanel.locator('#owgImplementationClaimReview');await open(claimPanel);
       await claimPanel.getByRole('button',{name:'Load exact claim review inventory',exact:true}).click();
       const claimInventory=await download(page,claimPanel.getByRole('button',{name:'Download exact claim review inventory',exact:true}));

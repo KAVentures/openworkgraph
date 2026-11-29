@@ -77,3 +77,20 @@ comparison/authoring/candidate state is cleared. Compare and review again.
 The collection context can be downloaded separately (without another copy
 of the selected evidence) and supplied with the fresh revision handoff under
 appropriate sharing authorization. Neither path transfers approval.
+
+### Resume a private collection
+
+After freezing a plan, explicitly download a private collection checkpoint at
+any stage. It contains original raw source texts, all read dispositions and
+private failure notes, the exact frozen plan, and optional retained inspection
+and selected packet lineage. Keep the checkpoint locally and retain its digest
+independently. It is not suitable for external AI sharing; its captured and
+human-authored contents are not scanned for credentials. The bounded checkpoint
+and encoded restore request must fit the 6 MiB and 8 MiB limits respectively.
+Restoring replays every retained stage against the ordinary producers before
+replacing the private collection draft. The ordinary original editor remains
+unchanged. No live query, final editor selection, sharing or approval is
+restored. Prepare new authoring output explicitly or select the restored packet
+only after a new confirmation. The production dashboard acceptance fixture
+exercises the original collection, partial scope, authoring, private replay
+and fresh revision transfer using synthetic retained original responses.
