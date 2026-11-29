@@ -60,6 +60,8 @@ MODULES = frozenset({
     "ui_skill_mixed_fleet",
     "skill_shadow_roster",
     "ui_skill_shadow_roster",
+    "skill_shadow_return",
+    "ui_skill_shadow_return",
 })
 
 

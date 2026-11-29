@@ -1,5 +1,6 @@
 /* Reviewed case roster design; private case files are hashed locally only. */
 import * as C from './implementation_delivery_skill_shadow_roster.js';
+import {mountShadowCaseReturns} from './implementation_delivery_ui_skill_shadow_return.js';
 import {node,section,box,button,field,select,input,area,check,status,table,pinnedFile,digestField,downloadJson} from './implementation_delivery_ui_common.js';
 
 const hex=v=>/^[a-f0-9]{64}$/.test(v);
@@ -9,7 +10,7 @@ export function mountShadowCaseRoster(host,{inputs,ledger,ledgerPin,report,repor
   const root=section('owgNativeShadowCaseRoster','Freeze selected project shadow cases',
     'Design a bounded case population for the exact selected skill assignments. Case commands, policies, rubric and source-check documents are retained separately. The roster stores hashes and opaque identifiers only; it is not an approval to invoke a client.');
   const alive=()=>!disposed&&isCurrent()&&root.isConnected;
-  let disposed=false,revision=0,busy=false,caseBusy=false,roster=null,page=0;
+  let disposed=false,revision=0,busy=false,caseBusy=false,roster=null,page=0,returnPanel=null;
   const cases=new Map(),caseId=input('','Opaque case ID',96),skill=select(handoff.rows.map(r=>[r.skill_name,r.skill_name])),
     type=select(C.CASE_TYPES.map(k=>[k,LABEL[k]])),toolNames=area('','Exact reviewed tool names, one per line; leave empty for none',16384),
     caseConsent=check(),retain=button('Retain explicitly reviewed case'),remove=button('Remove selected retained case'),
@@ -38,7 +39,7 @@ export function mountShadowCaseRoster(host,{inputs,ledger,ledgerPin,report,repor
     make.disabled=!current||!cases.size||counts().some(x=>x[2]===0)||!reviewer.value.trim()||!hex(reviewPin.value.trim())||!rosterConsent.checked;
     save.disabled=!current||!roster;
   }
-  function invalidateRoster(){revision++;roster=null;rosterConsent.checked=false;summary.replaceChildren();refresh();}
+  function invalidateRoster(){returnPanel?.clear();returnPanel=null;revision++;roster=null;rosterConsent.checked=false;summary.replaceChildren();refresh();}
   function editedCase(){revision++;caseConsent.checked=false;refresh();}
   caseId.oninput=skill.onchange=type.onchange=toolNames.oninput=editedCase;caseConsent.onchange=refresh;
   reviewer.oninput=reviewPin.oninput=invalidateRoster;rosterConsent.onchange=refresh;
@@ -76,7 +77,7 @@ export function mountShadowCaseRoster(host,{inputs,ledger,ledgerPin,report,repor
   make.onclick=async()=>{
     if(make.disabled)return;
     const ticket=revision,spec={reviewer_id:reviewer.value.trim(),review_record_sha256:reviewPin.value.trim(),cases:[...cases.values()]};
-    busy=true;roster=null;summary.replaceChildren();refresh();
+    busy=true;returnPanel?.clear();returnPanel=null;roster=null;summary.replaceChildren();refresh();
     try{
       const value=await C.makeShadowCaseRoster(inputs,ledger,ledgerPin,report,reportPin,handoff,handoffPin,spec,true);
       if(!alive()||ticket!==revision||!rosterConsent.checked)return;
@@ -91,6 +92,7 @@ export function mountShadowCaseRoster(host,{inputs,ledger,ledgerPin,report,repor
       ['Latest declared project audit',r.following_audit_sha256],['Case roster',r.roster_sha256]]),
       table(['Declared case type','Cases'],Object.entries(r.declared_case_type_counts).map(([k,v])=>[LABEL[k],v])),
       node('p','Local operator: use python -m shared.native_skill_shadow_case_prepare --help with the exact original roster, handoff, original project bundle, existing isolated project, selected case, original command/policy/tool-name files and new private destination. It rechecks the complete selected audit and uses the existing native observation preparation without launching the client. The rubric and source-check specification may remain with independent reviewers.'));
+    returnPanel=mountShadowCaseReturns(summary,{roster:r,handoff,inputs,download,isCurrent:()=>alive()&&roster===r});
   }
   let restoreTicket=null;
   const restoreConsent=check(),restore=pinnedFile('Original reviewed shadow case roster',{
@@ -118,5 +120,5 @@ export function mountShadowCaseRoster(host,{inputs,ledger,ledgerPin,report,repor
     field('Opaque case roster reviewer ID',reviewer),field('Independent overall case roster review SHA-256',reviewPin),
     field('I explicitly freeze this reviewed case design only; no client invocation is authorized.',rosterConsent),make,msg,summary,save);
   host.append(root);drawCases();refresh();
-  return {clear(){disposed=true;revision++;cases.clear();roster=null;root.replaceChildren();}};
+  return {clear(){returnPanel?.clear();returnPanel=null;disposed=true;revision++;cases.clear();roster=null;root.replaceChildren();}};
 }
