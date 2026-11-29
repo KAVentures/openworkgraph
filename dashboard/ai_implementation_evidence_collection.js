@@ -361,7 +361,7 @@ async function fileText(f,max=MAX_SOURCE){
  const s=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(b);
  need(bytes(s)===f.size,'Selected bytes could not be preserved.');return s;
 }
-export function mountEvidenceCollection(host,{getBusy,lock,post,download,onApply,canApplyFresh,onApplyFresh,readOptions}){
+export function mountEvidenceCollection(host,{getBusy,lock,post,download,onApply,canApplyFresh,onApplyFresh,readOptions,checkpointModule}){
  const root=el('details');root.id='owgImplementationEvidenceCollection';root.append(el('summary','Collect selected work across multiple windows'));
  const msg=el('p','Declare your sample and select exact executions. No source read occurs until you request it.');
  msg.setAttribute('role','status');msg.setAttribute('aria-live','polite');
@@ -378,14 +378,18 @@ export function mountEvidenceCollection(host,{getBusy,lock,post,download,onApply
   authorNotes=check(),authorConsent=check(),author=button('Prepare collection-aware external AI authoring handoff'),authorHost=el('div'),
   saveAuthor=button('Download collection-aware external AI handoff'),saveContext=button('Download selected collection context only'),
   applyConsent=check(),apply=button('Use exact selected collection in proposal editor'),
-  freshConsent=check(),applyFresh=button('Use exact selected collection as fresh revision evidence');
+  freshConsent=check(),applyFresh=button('Use exact selected collection as fresh revision evidence'),
+  checkpointConsent=check(),saveCheckpoint=button('Download private collection checkpoint'),
+  checkpointFile=file(),checkpointPin=input(64,'Independent checkpoint SHA-256'),restoreConsent=check(),restoreCheckpoint=button('Restore private collection checkpoint');
  let drafts=[],counter=0,plan=null,reads=[],report=null,selected=new Set(),receipt=null,authored=null,busy=false,epoch=0,controller=null,disposed=false;
  const alive=()=>!disposed&&root.isConnected;
  const ready=()=>alive()&&!busy&&!getBusy();
  const save=(name,x)=>download(name,'application/json',x.raw);
+ const checkpointCore={STATES,inspectPlan,inspectOriginal,inspectReport,inspectSelection};
+ function invalidateCheckpointConsent(){checkpointConsent.checked=false;}
  function invalidateAuthoring(){authored=null;authorConsent.checked=false;authorHost.replaceChildren();}
  function invalidateSelection(){
-  receipt=null;prepareConsent.checked=applyConsent.checked=freshConsent.checked=false;selectionOutput.replaceChildren();
+  invalidateCheckpointConsent();receipt=null;prepareConsent.checked=applyConsent.checked=freshConsent.checked=false;selectionOutput.replaceChildren();
   authorRepresentation.value='original';authorNotes.checked=false;invalidateAuthoring();
  }
  function invalidateReport(){
@@ -431,6 +435,9 @@ export function mountEvidenceCollection(host,{getBusy,lock,post,download,onApply
   saveAuthor.disabled=saveContext.disabled=!ok||!authored;
   freshConsent.disabled=!ok||!receipt||typeof canApplyFresh!=='function'||!canApplyFresh(receipt.packet);
   applyFresh.disabled=freshConsent.disabled||!freshConsent.checked||typeof onApplyFresh!=='function';
+  checkpointConsent.disabled=!ok||!plan||!checkpointModule;saveCheckpoint.disabled=checkpointConsent.disabled||!checkpointConsent.checked;
+  checkpointFile.disabled=checkpointPin.disabled=restoreConsent.disabled=!ok||!checkpointModule;
+  restoreCheckpoint.disabled=restoreConsent.disabled||!checkpointFile.files?.[0]||!hex(checkpointPin.value.trim())||!restoreConsent.checked;
  }
  function selectionInfo(){
   if(!report)return {excluded:0,mismatch:0,repeated:false,duplicateSource:false};
@@ -485,7 +492,8 @@ export function mountEvidenceCollection(host,{getBusy,lock,post,download,onApply
  }
  scope.oninput=rationale.oninput=changed;
  add.onclick=()=>{if(!ready()||drafts.length>=8)return;drafts.push(blank());changed();drawWindows();refresh();};
- freezeConsent.onchange=planConsent.onchange=readAllConsent.onchange=inspectConsent.onchange=prepareConsent.onchange=applyConsent.onchange=resetConsent.onchange=authorConsent.onchange=freshConsent.onchange=refresh;
+ freezeConsent.onchange=planConsent.onchange=readAllConsent.onchange=inspectConsent.onchange=prepareConsent.onchange=applyConsent.onchange=resetConsent.onchange=authorConsent.onchange=freshConsent.onchange=checkpointConsent.onchange=restoreConsent.onchange=refresh;
+ checkpointFile.onchange=checkpointPin.oninput=()=>{restoreConsent.checked=false;refresh();};
  authorRepresentation.onchange=authorNotes.onchange=()=>{invalidateAuthoring();refresh();};
  resetPlan.onclick=()=>{
   if(resetPlan.disabled)return;invalidatePlan();resetConsent.checked=false;drawWindows();
@@ -620,17 +628,20 @@ export function mountEvidenceCollection(host,{getBusy,lock,post,download,onApply
    const x=await request('prepare',{...readPayload(),expected_report_sha256:r.value.report_sha256,selection:s});
    inspectSelection(x.value,x.packet,p.value,r.value,s);
    if(!alive()||epoch!==ticket||plan!==p||report!==r||!prepareConsent.checked||!equal(s,selectionSpec()))return;
-   invalidateAuthoring();receipt=x;selectionOutput.replaceChildren(el('p','Selected packet SHA-256: '+x.value.packet_sha256+' · receipt '+x.value.selection_sha256),
-    el('p',x.packet.event_count+' selected event occurrences; '+x.packet.coverage_gap_count+' coverage gaps; '+x.packet.packet_bytes+' packet bytes.'),
-    el('p',x.value.excluded_window_rows.length+' planned windows excluded. No selected canonical event silently dropped.'));
+   invalidateAuthoring();invalidateCheckpointConsent();receipt={...x,spec:s};drawReceipt(receipt);
    msg.textContent='Ordinary evidence packet prepared locally. Explicitly select it for the proposal editor.';
   }catch(e){if(alive()&&epoch===ticket)msg.textContent=e.message||'Packet preparation refused; existing proposal inputs remain unchanged.';}
   finally{busy=false;prepareConsent.checked=false;lock(false);refresh();}
  };
+ function drawReceipt(x){
+  selectionOutput.replaceChildren(el('p','Selected packet SHA-256: '+x.value.packet_sha256+' · receipt '+x.value.selection_sha256),
+    el('p',x.packet.event_count+' selected event occurrences; '+x.packet.coverage_gap_count+' coverage gaps; '+x.packet.packet_bytes+' packet bytes.'),
+    el('p',x.value.excluded_window_rows.length+' planned windows excluded. No selected canonical event silently dropped.'));
+ }
  saveReceipt.onclick=()=>{if(!saveReceipt.disabled)save('owg-selected-evidence-collection-receipt.json',receipt);};
  author.onclick=async()=>{
   if(author.disabled)return;
-  const p=plan,r=report,selectedReceipt=receipt,s=selectionSpec(),ticket=++epoch,
+  const p=plan,r=report,selectedReceipt=receipt,s=receipt.spec,ticket=++epoch,
    options={representation:authorRepresentation.value,include_declared_notes:authorNotes.checked};
   busy=true;lock(true);authored=null;authorHost.replaceChildren();refresh();
   try{
@@ -668,6 +679,48 @@ export function mountEvidenceCollection(host,{getBusy,lock,post,download,onApply
    msg.textContent='Exact selected original files and packet installed in ordinary proposal editor. Previous proposal review was cleared.';
   }catch(e){msg.textContent=e.message||'Editor replacement refused.';}refresh();
  };
+ function checkpointInputs(){
+  return {plan_json:plan.raw,plan_sha256:plan.value.plan_sha256,reads:reads.map(r=>({...r})),
+   report_sha256:report?.value.report_sha256??null,
+   selection:receipt?{spec:receipt.spec,selection_sha256:receipt.value.selection_sha256,packet_sha256:receipt.packet.packet_sha256}:null};
+ }
+ saveCheckpoint.onclick=async()=>{
+  if(saveCheckpoint.disabled)return;const ticket=epoch,p=plan,x=checkpointInputs();busy=true;lock(true);refresh();
+  try{
+   const req=checkpointModule.checkpointRequest(x,checkpointCore);
+   const v=checkpointModule.inspectCreated(await post('/v1/ai-opportunity-handoff/evidence-collection-checkpoint',req),x,checkpointCore);
+   if(!alive()||epoch!==ticket||plan!==p||!checkpointConsent.checked)return;
+   save('owg-PRIVATE-collection-checkpoint.json',v);
+   msg.textContent='Private collection checkpoint SHA-256: '+v.value.checkpoint_sha256+'. Retain independently and locally; do not send this file to external AI.';
+  }catch(e){if(alive()&&epoch===ticket)msg.textContent=e.message||'Private collection checkpoint refused.';}
+  finally{busy=false;checkpointConsent.checked=false;lock(false);refresh();}
+ };
+ restoreCheckpoint.onclick=async()=>{
+  if(restoreCheckpoint.disabled)return;
+  const f=checkpointFile.files[0],h=checkpointPin.value.trim(),ticket=++epoch;busy=true;lock(true);refresh();
+  try{
+   const {raw,payload}=await checkpointModule.restoreRequest(f,h,checkpointCore);
+   const v=checkpointModule.inspectRestored(await post('/v1/ai-opportunity-handoff/evidence-collection-restore',payload),raw,h,checkpointCore);
+   if(!alive()||epoch!==ticket||!restoreConsent.checked||checkpointFile.files[0]!==f||checkpointPin.value.trim()!==h)return;
+   // All original bytes and stage digests replayed before replacing private
+   // draft state. The ordinary editor is not touched. No checkbox restored.
+   invalidateReport();installPlan(v.plan);
+   const byWindow=by(v.reads,'window_id');reads=plan.value.windows.map(w=>byWindow.get(w.window_id));drawReadRows();
+   if(v.report){
+    report=v.report;selected=new Set(v.receipt?v.receipt.value.included_window_ids:v.report.value.window_rows.filter(r=>r.state==='retrieved').map(r=>r.window_id));
+    drawReport(v.report.value);
+   }
+   if(v.receipt){
+    receipt=v.receipt;omission.value=receipt.spec.omission_note;budget.value=String(receipt.spec.max_packet_bytes);drawReceipt(receipt);
+   }
+   freezeConsent.checked=resetConsent.checked=planConsent.checked=readAllConsent.checked=inspectConsent.checked=
+    omissionConsent.checked=actorConsent.checked=repeatConsent.checked=prepareConsent.checked=authorConsent.checked=
+    applyConsent.checked=freshConsent.checked=checkpointConsent.checked=false;
+   checkpointFile.value='';checkpointPin.value='';
+   msg.textContent='Exact private collection checkpoint restored. No ordinary editor selection, live read, sharing or final confirmation restored.';
+  }catch(e){if(alive()&&epoch===ticket)msg.textContent=e.message||'Private collection checkpoint restore refused; existing collection remains unchanged.';}
+  finally{busy=false;restoreConsent.checked=false;lock(false);refresh();}
+ };
  drafts.push(blank());drawWindows();
  root.append(el('p','Freeze explicit work periods and examples before retrieving them. Review all failures, gaps and overlap. The original source responses stay separate; no inferred workflow or representative company sample is asserted.'),
   field('Collection scope label',scope),field('Declared collection selection rationale',rationale),windowsHost,add,
@@ -688,6 +741,11 @@ export function mountEvidenceCollection(host,{getBusy,lock,post,download,onApply
   field('I explicitly prepare this exact collection-aware external authoring handoff; sharing is separate.',authorConsent),author,authorHost,saveAuthor,saveContext,
   field('I explicitly replace the ordinary evidence and proposal inputs with this selected packet; no approval transfers.',applyConsent),apply,
   el('p','Alternatively, keep a structurally reviewed original proposal and use this different packet as fresh revision evidence. Export the collection context separately with fresh revision feedback when appropriate.'),
-  field('I explicitly replace only the fresh revision evidence selection, not the reviewed original proposal or its evidence.',freshConsent),applyFresh,msg);
+  field('I explicitly replace only the fresh revision evidence selection, not the reviewed original proposal or its evidence.',freshConsent),applyFresh,
+  el('h4','Pause or resume private collection work'),
+  el('p','The private checkpoint retains every original read, failure declaration and any exact inspected/selected stage. Keep it locally, not in external AI.'),
+  field('I explicitly retain a private collection checkpoint.',checkpointConsent),saveCheckpoint,
+  field('Private collection checkpoint JSON',checkpointFile),field('Independent collection checkpoint SHA-256',checkpointPin),
+  field('I explicitly replace the current private collection with this exact checkpoint, without changing ordinary editor inputs.',restoreConsent),restoreCheckpoint,msg);
  host.append(root);refresh();return {refresh,clear(){disposed=true;epoch++;controller?.abort();reads=[];drafts=[];root.replaceChildren();}};
 }

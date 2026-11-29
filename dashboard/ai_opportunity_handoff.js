@@ -354,9 +354,9 @@ export function mountAiOpportunityHandoff(host, post, onCreated, onStage){
       }
     });
   }).catch(()=>{evidencePickerHost.textContent='Direct local evidence selection unavailable; original file import remains available.';});
-  import('/ai-implementation-evidence-collection.js').then(module=>{
+  Promise.all([import('/ai-implementation-evidence-collection.js'),import('/ai-implementation-collection-checkpoint.js').catch(()=>null)]).then(([module,checkpointModule])=>{
     evidenceCollection=module.mountEvidenceCollection(evidenceCollectionHost,{
-      getBusy:()=>busy,lock,post,download:downloadLocal,
+      getBusy:()=>busy,lock,post,download:downloadLocal,checkpointModule,
       canApplyFresh:packet=>!!evidenceRefresh?.canAcceptCollection(packet),
       onApplyFresh:value=>{
         if(!evidenceRefresh?.canAcceptCollection(value.packet))throw Error('Fresh revision editor is not ready.');
