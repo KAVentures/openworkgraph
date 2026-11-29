@@ -88,6 +88,8 @@ MODULES = frozenset({
     "ui_skill_joint_improvement",
     "joint_revision",
     "ui_joint_revision",
+    "revision_diff",
+    "ui_revision_diff",
     "skill_run_source",
     "ui_skill_run_source",
 })

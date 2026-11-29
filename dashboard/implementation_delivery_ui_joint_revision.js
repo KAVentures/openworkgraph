@@ -2,6 +2,8 @@
  * the existing local preview route. No new endpoint, writes or model call.
  */
 import * as R from './implementation_delivery_joint_revision.js';
+import * as D from './implementation_delivery_revision_diff.js';
+import {mountRevisionDiff} from './implementation_delivery_ui_revision_diff.js';
 import {requireValue as need} from './implementation_delivery_study.js';
 import {node,section,box,button,field,select,input,check,status,table,pinnedFile,downloadJson,fileInput,utcLabel} from './implementation_delivery_ui_common.js';
 const hex=v=>/^[a-f0-9]{64}$/.test(v);
@@ -18,7 +20,7 @@ function options(n,items){
 export function mountJointRevision(host,{getState,post,download,onSelect}){
  const root=section('owgJointProposalRevision','Revise the original proposal with retained operational evidence',
   'Prepare the exact original evidence and structurally reviewed proposal with selected minimized operational findings. Link targets explicitly; a matching digest does not establish that the original proposal produced those outcomes.');
- let disposed=false,busy=false,revision=0,packet=null,basis=null,context=null,contextPin=null,info=null,handoff=null,delta=null,returnedRaw=null;
+ let disposed=false,busy=false,revision=0,packet=null,basis=null,context=null,contextPin=null,info=null,handoff=null,delta=null,returnedRaw=null,disposition=null,diffPanel=null;
  const chosen=new Map();
  const msg=status('Prepare the original evidence packet and structurally review the original proposal first.'),
   targetHost=node('div'),selectionHost=node('div'),resultHost=node('div'),deltaHost=node('div'),
@@ -33,7 +35,7 @@ export function mountJointRevision(host,{getState,post,download,onSelect}){
  const alive=()=>!disposed&&root.isConnected;
  const current=()=>getState();
  const valid=()=>alive()&&current().packet===packet&&current().reviewed===basis&&!current().busy;
- function invalidateDelta(){delta=null;returnedRaw=null;reviewConsent.checked=useConsent.checked=false;deltaHost.replaceChildren();}
+ function invalidateDelta(){delta=null;returnedRaw=null;disposition=null;diffPanel?.clear();diffPanel=null;reviewConsent.checked=useConsent.checked=false;deltaHost.replaceChildren();}
  function invalidateHandoff(){revision++;handoff=null;confirm.checked=false;resultHost.replaceChildren();invalidateDelta();}
  function resetContext(){context=null;contextPin=null;info=null;chosen.clear();invalidateHandoff();returned.value='';draw();}
  const original=pinnedFile('Original independently pinned minimized joint operational context',{
@@ -75,7 +77,8 @@ export function mountJointRevision(host,{getState,post,download,onSelect}){
   save.disabled=!ready||!handoff;returned.disabled=!ready||!handoff;
   review.disabled=!ready||!handoff||!returned.files?.[0]||!reviewConsent.checked;
   saveReview.disabled=!ready||!delta;
-  use.disabled=!ready||!delta||!returnedRaw||!useConsent.checked||typeof onSelect!=='function';
+  use.disabled=!ready||!delta||!returnedRaw||!disposition?.reviewed_for_ordinary_review_only||!useConsent.checked||typeof onSelect!=='function';
+  diffPanel?.refresh();
  }
  pick.onchange=associationPin.oninput=()=>{rowConsent.checked=false;refresh();};
  rowConsent.onchange=removePick.onchange=confirm.onchange=reviewConsent.onchange=useConsent.onchange=refresh;
@@ -107,7 +110,7 @@ export function mountJointRevision(host,{getState,post,download,onSelect}){
  review.onclick=async()=>{
   if(review.disabled)return;
   const b=basis,p=packet,c=context,h=contextPin,original=handoff,f=returned.files[0],t=revision;
-  busy=true;delta=null;returnedRaw=null;deltaHost.replaceChildren();refresh();
+  busy=true;delta=null;returnedRaw=null;disposition=null;diffPanel?.clear();diffPanel=null;deltaHost.replaceChildren();refresh();
   try{
    need(f.size>0&&f.size<=1024*1024,'Choose bounded proposal JSON.');
    const raw=await f.text(),candidate=await R.inspectRevisionCandidate(raw,b,p);
@@ -117,6 +120,8 @@ export function mountJointRevision(host,{getState,post,download,onSelect}){
    const response=await post('/v1/ai-opportunity-handoff/preview',{
     sources:b.draft.sources.slice(),proposal:raw,title:'Returned operational revision',description:'Returned operational revision for structural review only'});
    const v=await R.makeJointRevisionDelta(b,p,c,h,original,original.handoff_sha256,raw,response,true);
+   const diffArgs=[b,p,c,h,original,original.handoff_sha256,raw,response,v,v.revision_review_sha256];
+   const diff=await D.makeDetailedRevisionDiff(...diffArgs,true);
    if(!valid()||revision!==t||!reviewConsent.checked||returned.files[0]!==f)return;
    delta=v;returnedRaw=raw;
    deltaHost.replaceChildren(node('p','Structural revision review SHA-256: '+v.revision_review_sha256+'. No semantic or policy verification.'),
@@ -126,7 +131,9 @@ export function mountJointRevision(host,{getState,post,download,onSelect}){
     ...v.removed_questions.map(x=>node('p','Removed question: '+x)),
     ...v.removed_approval_requirements.map(x=>node('p','Removed approval requirement: '+x)),
     node('p','Explicitly review every removed question or approval requirement before using the candidate. A textual difference is not a semantic review.'));
-   msg.textContent='Existing local structural review passed for the exact returned proposal. Human review remains required.';
+   diffPanel=mountRevisionDiff(deltaHost,{args:diffArgs,diff,download,isCurrent:()=>valid()&&delta===v,
+    onDisposition:decision=>{disposition=decision;useConsent.checked=false;refresh();}});
+   msg.textContent='Existing local structural review passed. Review exact changed areas and removed occurrences before selecting the candidate.';
   }catch(_){if(valid()&&revision===t)msg.textContent='Returned proposal refused. Check original evidence packet, citations, changed substantive fields and review scope.';}
   finally{busy=false;reviewConsent.checked=false;refresh();}
  };

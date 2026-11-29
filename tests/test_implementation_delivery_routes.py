@@ -169,3 +169,8 @@ def test_revision_dependencies_are_exact_static_read_only_files(client, filename
     assert response.content == (routes.DASHBOARD / filename).read_bytes()
     assert response.headers["cache-control"] == "no-store"
     assert client.post("/" + filename, json={}).status_code == 405
+
+
+@pytest.mark.parametrize("name", ["revision_diff", "ui_revision_diff"])
+def test_revision_diff_modules_have_no_write_route(client, name):
+    assert client.post("/implementation_delivery_" + name + ".js", json={}).status_code == 405
