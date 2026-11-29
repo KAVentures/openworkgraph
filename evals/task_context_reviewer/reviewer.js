@@ -97,7 +97,7 @@
 
   const $ = id => document.getElementById(id);
   let index = null, dual = false, pin = "", assigned = "", rows = new Map();
-  let selected = null, page = 0, dirty = false, exported = true, epoch = 0;
+  let selected = null, page = 0, dirty = false, exported = true, epoch = 0, revision = 0;
   const msg = (id, value) => { $(id).textContent = value; };
   const error = (id, err) => msg(id, err instanceof Error ? err.message : "Review operation refused.");
   const answer = value => value === true ? "yes" : value === false ? "no" : "";
@@ -134,7 +134,7 @@
   }
   function selectEntry(key, force = false) {
     if (!force && !permit()) return;
-    selected = key;
+    selected = key; revision++;
     resetFields(); msg("grade-status", "");
     $("entry").hidden = !key;
     if (!key) { renderList(); return; }
@@ -163,15 +163,17 @@
       .map(x => x.toString(16).padStart(2, "0")).join("");
   }
   $("packet-file").addEventListener("change", async () => {
-    const version = ++epoch;
-    if (!permitAll()) { $("packet-file").value = ""; return; }
+    const file = $("packet-file").files[0]; $("packet-file").value = "";
+    const version = ++epoch, originalRevision = revision;
+    if (!permitAll()) return;
     try {
       const id = reviewer($("reviewer").value), expected = $("file-pin").value.trim();
       requireValue(!expected || /^[a-f0-9]{64}$/.test(expected), "Invalid independent file digest.");
-      const {raw, value} = await read($("packet-file").files[0]);
+      const {raw, value} = await read(file);
       const digest = await sha(raw), parsed = packetIndex(value);
       requireValue(!expected || expected === digest, "Packet file differs from independent digest.");
       if (version !== epoch) return;
+      requireValue(revision === originalRevision, "Review changed during packet import; select the file again.");
       index = parsed.index; dual = parsed.dual; pin = digest; assigned = id;
       rows = new Map(); exported = true; page = 0;
       $("reviewer").readOnly = true; $("file-pin").readOnly = true;
@@ -180,11 +182,21 @@
         (expected ? " · matches supplied pin." : " · no independent file pin supplied."));
       selectEntry(index.keys().next().value || null, true);
     } catch (err) { if (version === epoch) error("status", err); }
-    finally { $("packet-file").value = ""; }
   });
   for (const field of ["success","wrong","assumptions","reason"]) {
-    $(field).addEventListener("input", () => { dirty = true; renderList(); });
+    $(field).addEventListener("input", () => { revision++; dirty = true; renderList(); });
   }
+  for (const field of ["reviewer","file-pin"]) $(field).addEventListener("input", () => { revision++; });
+  $("close").addEventListener("click", () => {
+    if (!permitAll()) return;
+    epoch++; revision++; index = null; dual = false; pin = ""; assigned = ""; rows = new Map();
+    selected = null; page = 0; exported = true; resetFields();
+    $("reviewer").readOnly = false; $("file-pin").readOnly = false;
+    $("reviewer").value = ""; $("file-pin").value = "";
+    $("workspace").hidden = true; $("entry").hidden = true; $("entries").replaceChildren();
+    for (const field of ["task","rubric","output","prior","entry-title","grade-status","progress"]) msg(field,"");
+    msg("status","Packet closed. No judgments retained by this interface.");
+  });
   function save() {
     requireValue(selected, "Select a review entry.");
     const text = $("assumptions").value;
@@ -193,7 +205,7 @@
       task_success:parseAnswer($("success").value), consequential_wrong_action:parseAnswer($("wrong").value),
       wrong_assumptions:Number(text), ...(dual ? {reason:$("reason").value} : {})};
     validateRows([row], index, dual, assigned, false);
-    rows.set(selected,row); dirty = false; exported = false;
+    rows.set(selected,row); revision++; dirty = false; exported = false;
     msg("grade-status", "Saved in this browser session; export to retain it."); renderList();
   }
   $("save").addEventListener("click", () => { try { save(); } catch (e) { error("grade-status", e); } });
@@ -205,7 +217,7 @@
   });
   $("clear").addEventListener("click", () => {
     if (!selected || !window.confirm("Clear this judgment?")) return;
-    rows.delete(selected); exported=false; resetFields(); renderList(); msg("grade-status","Judgment cleared.");
+    rows.delete(selected); revision++; exported=false; resetFields(); renderList(); msg("grade-status","Judgment cleared.");
   });
   $("previous-page").addEventListener("click", () => { page--; renderList(); });
   $("next-page").addEventListener("click", () => { page++; renderList(); });
@@ -227,16 +239,17 @@
     catch(e) { error("status",e); }
   });
   $("draft-file").addEventListener("change", async () => {
-    const version = epoch;
-    if (!permitAll()) { $("draft-file").value=""; return; }
+    const file = $("draft-file").files[0]; $("draft-file").value = "";
+    const version = ++epoch, originalRevision = revision;
+    if (!permitAll()) return;
     try {
-      const {value} = await read($("draft-file").files[0]);
+      const {value} = await read(file);
       if (version !== epoch) return;
+      requireValue(revision === originalRevision, "Review changed during draft import; select the file again.");
       rows=resumeDraft(value,pin,assigned,index,dual); exported=true;
       selectEntry([...index.keys()].find(k=>!rows.has(k)) || index.keys().next().value || null,true);
       msg("status","Private draft restored from the same exact packet file.");
     } catch(e) { if(version===epoch) error("status",e); }
-    finally { $("draft-file").value=""; }
   });
   window.addEventListener("beforeunload", e => {
     if (dirty || !exported) { e.preventDefault(); e.returnValue=""; }
