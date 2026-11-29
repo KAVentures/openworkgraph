@@ -1,0 +1,52 @@
+# Guided multi-window implementation evidence collection
+
+Use **Collect selected work across multiple windows** in the external proposal
+editor to assemble a deliberate selection of original observed-work examples.
+This is not a representative-sampling algorithm. Specify a scope and selection
+rationale, one to eight work windows, one to twelve exact execution IDs per
+window, a declared purpose (routine, exception, handoff, different actor,
+reference, uncertain or other), and an expected reported actor class.
+Each window covers at most seven days. The local navigation query can show
+bounded candidate families and execution IDs; grouping is a navigation hint
+and never determines business meaning or actual cross-actor handoffs.
+
+Freeze the exact plan before collection. Overlapping periods and repeated
+requested IDs are reported, not silently deduplicated. Identical retrieval
+requests are refused. Retain the plan and its independent SHA-256 if work is
+interrupted. Reopening a frozen plan never performs source queries automatically.
+
+Explicitly retrieve each window or the outstanding planned windows, through
+the existing authorized local workflow-evidence route. Reads run sequentially,
+not as an atomic store snapshot. Cancel outstanding reads if needed. Each
+frozen window retains a declared state, including not attempted, refused,
+interrupted, oversized or invalid response. Failed reads are not zero work.
+A returned original must match the exact frozen explicit execution IDs and
+requested timestamps. The original UTF-8 bytes are retained separately.
+Download individual original responses or explicitly import previously
+retained originals; their authenticity is not established by structural
+validation. Individual responses are limited to 2 MiB; aggregate originals and
+the encoded request are bounded to 8 MiB.
+
+Inspect all frozen read dispositions before preparing a packet. The server
+replays the existing canonical packet producer against every retained original.
+It exposes observed/returned counts, source limits, truncation, membership
+flags, empty executions, reported actor counts, actor expectation mismatches,
+and repeated run/event reference occurrences (same or different selected
+payload digest). Counts are bundle-scoped and not unique business cases.
+Raw observed strings are not copied into the report.
+
+Select the retrieved windows explicitly. All excluded windows remain in the
+receipt and require an omission explanation and confirmation. Review selected
+actor mismatches and repeated references explicitly. The existing ordinary
+packet producer refuses a too-small byte budget or duplicate canonical source;
+it never silently drops selected events. Packet bundle order is the frozen
+plan order, independent of response or import order. Inspect and download the
+receipt, then explicitly replace the proposal editor's original files and
+packet. Prior proposal inputs and confirmations are cleared. Request an AI
+proposal from the new packet using your existing authorized AI environment.
+
+No external sharing or AI request is performed by collection. Neither
+selection purposes nor reported actor classes verify actual employee identity,
+consent coverage, company representativeness, business process identity,
+permissions, source truth or deployment. Existing local evidence-access and
+retention rules remain in force.
