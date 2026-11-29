@@ -155,3 +155,8 @@ def test_runtime_comparison_modules_have_no_write_route(client, name):
 @pytest.mark.parametrize("name", ["skill_joint_improvement", "ui_skill_joint_improvement"])
 def test_joint_improvement_modules_have_no_write_route(client, name):
     assert client.post("/implementation_delivery_" + name + ".js", json={}).status_code == 405
+
+
+@pytest.mark.parametrize("name", ["joint_revision", "ui_joint_revision"])
+def test_joint_revision_modules_have_no_write_route(client, name):
+    assert client.post("/implementation_delivery_" + name + ".js", json={}).status_code == 405
