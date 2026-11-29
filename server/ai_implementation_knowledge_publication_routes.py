@@ -80,7 +80,7 @@ def commit_document(payload, request):
     # This avoids holding the local database writer lock during ordinary
     # incorrect submissions; the authoritative exact check is repeated below.
     current = read_current(store, owner, draft["workflow_id"])
-    publication.confirm(original, payload["expected_preview_sha256"], payload["expected_inventory_sha256"], draft, current,
+    req, preview = publication.confirm(original, payload["expected_preview_sha256"], payload["expected_inventory_sha256"], draft, current,
         payload["expected_publication_preview_sha256"], confirm_publish=payload["confirm_publish"],
         confirm_omissions_reviewed=payload["confirm_omissions_reviewed"])
     batch.require_dashboard(request)
@@ -99,9 +99,6 @@ def commit_document(payload, request):
         publication.require(publication.target_summary(draft["workflow_id"], exact_current) ==
                             publication.target_summary(draft["workflow_id"], current),
                             "Current reviewed knowledge changed; review again")
-        req, preview = publication.confirm(original, payload["expected_preview_sha256"], payload["expected_inventory_sha256"],
-            draft, exact_current, payload["expected_publication_preview_sha256"], confirm_publish=payload["confirm_publish"],
-            confirm_omissions_reviewed=payload["confirm_omissions_reviewed"])
         batch.require_dashboard(request)
         saved = store.save_in_transaction(conn, owner, req)
         result = publication.saved_result(saved, preview)

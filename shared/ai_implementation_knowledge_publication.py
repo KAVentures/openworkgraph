@@ -219,8 +219,8 @@ def list_delta(before, after):
     """Exact multiset differences; not a semantic comparison or rule resolution."""
     a, b = Counter(before), Counter(after)
     return {
-        "removed": [x for x in before if b[x] <= 0 or not _consume(b, x)],
-        "added": [x for x in after if a[x] <= 0 or not _consume(a, x)],
+        "removed": [x for x in before if not _consume(b, x)],
+        "added": [x for x in after if not _consume(a, x)],
     }
 
 

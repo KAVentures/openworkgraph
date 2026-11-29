@@ -93,7 +93,7 @@ export function inspectPublicationResult(v,preview){
   v.review_basis==='client_declared_user_confirmation'&&r?.content_sha256===v.content_sha256&&r.revision===v.revision&&
   r.workflow_id===c.workflow_id&&r.title===c.title&&r.procedure===c.procedure&&r.source_client===c.source_client&&
   ['user_explanations','decision_rules','unresolved_questions','evidence_refs'].every(k=>sameArray(r[k],c[k]))&&
-  r.observed_evidence===false&&r.organization_policy===false&&r.execution_authorization===false&&!r.process_model&&!r.execution_grouping,
+  r.format==='openworkgraph.workflow-knowledge.v1'&&r.data_layer==='user_reviewed_knowledge'&&r.review_basis==='client_declared_user_confirmation'&&r.observed_evidence===false&&r.organization_policy===false&&r.execution_authorization===false&&!r.process_model&&!r.execution_grouping,
   'Unexpected saved knowledge result; inspect the catalog before retrying.');
  return v;
 }
@@ -183,7 +183,7 @@ export function mountKnowledgePublication(host,{getState,post,download,onSaved=(
  }
  function save(name,v){download(name,'application/json',JSON.stringify(v,null,2)+'\n');}
  load.onclick=async()=>{
-  if(load.disabled)return;const b=basis,rev=++epoch;busy=true;inv=null;selected.clear();invalidateTarget();const ticket=epoch;refresh();
+  if(load.disabled)return;const b=basis;busy=true;inv=null;selected.clear();invalidateTarget();const ticket=epoch;refresh();
   try{
    const v=inspectPublicationInventory(await request('inventory',inventoryRequest(b)),b);
    if(!valid()||epoch!==ticket)return;
