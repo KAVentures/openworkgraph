@@ -168,3 +168,23 @@ back the earlier updates. A separate local save receipt reports exact
 updated revisions. The user must reconcile again after a save or uncertain
 response. No assessments, approvals, skills, deployment, execution authority
 or combined economic claims change.
+
+### Continue the existing saved opportunity
+
+After a current exact saved portfolio reconciliation, open a matched existing
+idea directly rather than create another one. The action replays the original
+checkpoint inventory and current saved lineage; it returns no original
+private evidence for navigation. A saved idea whose original preview differs
+can still be inspected, but is not eligible for the exact shadow transfer.
+
+Alternatively, explicitly replace any unfinished native shadow skill draft
+with the original ordered source strings and proposal. The saved ordinary
+preview must match the retained checkpoint and the idea must not be rejected.
+The local server rechecks the exact current snapshot for every action and
+returns the existing ordinary editor selection receipt only when needed.
+The dashboard invokes the existing shadow skill editor, requiring its own
+human-reviewed instructions, tool mappings, tests and confirmation. No saved
+assessment, planning, approval, execution grant or package-to-idea
+association is transferred. The selected saved idea reference is navigation
+context, not an authenticated deployment link. Actual client invocation and
+independent outcome verification remain separate steps.

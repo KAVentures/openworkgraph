@@ -57,7 +57,9 @@ export function inspectContinuation(r,b,key,purpose,core){
   need(v.shadow_selection===null&&r.checkpoint_json===null&&r.packet_preview===null,'Navigation must not return original private evidence.');
   return {receipt:v,raw:r.receipt_json,ideaId:saved.idea_id,transfer:null};
  }
- need(v.shadow_selection&&typeof r.checkpoint_json==='string','Missing original selected shadow inputs.');
+ need(v.shadow_selection?.format==='openworkgraph.implementation-cross-packet-selection.v1'&&hex(v.shadow_selection.selection_sha256)&&
+  FLAGS.every(k=>v.shadow_selection[k]===false)&&v.shadow_selection.human_review_required===true&&typeof r.checkpoint_json==='string',
+  'Missing exact original selected shadow inputs or unexpected selection authority.');
  const x=core.inspectSelection({value:v.shadow_selection,checkpointRaw:r.checkpoint_json,packet:r.packet_preview},b.inventory,b.items,key);
  need(x.checkpoint.packet_sha256===row.packet_sha256&&x.checkpoint.draft.preview_sha256===row.ordinary_preview_sha256,
   'Original shadow inputs differ from the retained candidate.');
