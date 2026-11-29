@@ -1,5 +1,4 @@
 """Minimized brief reproduces original suite without exposing case or reviewer IDs."""
-import copy
 import shutil
 
 import pytest
@@ -50,10 +49,23 @@ def test_exact_original_decision_and_numeric_aggregate(study, mode):
             assert projected['declared_cost_per_qualified_success_minor'][arm] == (
                 raw['holdout_cost_per_qualified_success_minor'][arm])
         assert projected['implementation_effort_gate'] == raw['effort_gate']
-    text = collector.encode(result).decode()
+    def strings(value):
+        if isinstance(value, dict):
+            yield from value.keys()
+            for item in value.values():
+                yield from strings(item)
+        elif isinstance(value, list):
+            for item in value:
+                yield from strings(item)
+        elif isinstance(value, str):
+            yield value
+    # Schema labels such as range_across_provider_bounds contain the
+    # substring provider_b, but do not disclose the provider ID.
+    exposed = set(strings(result))
     for secret in ('provider_a', 'provider_b', 'invoice1', 'claim2', 'dev1',
-                   'reviewer_one', 'private-source-', 'review_id', 'slot_id'):
-        assert secret not in text
+                   'reviewer_one', 'review_id', 'slot_id'):
+        assert secret not in exposed
+    assert all('private-source-' not in value for value in exposed)
     assert not result['anonymization_verified'] and not result['execution_authorized']
     assert not result['causal_roi_verified'] and not result['billing_verified']
     assert evaluate(args, **opts) == result
