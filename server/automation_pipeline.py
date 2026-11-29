@@ -215,16 +215,24 @@ def _create(idea: NewIdea, process_reference: dict[str, Any] | None = None,
                     raise PipelineError("AI proposal already recorded in the pipeline")
         if conn.execute("SELECT count(*) FROM ideas").fetchone()[0] >= MAX_IDEAS:
             raise PipelineError(f"the pipeline holds at most {MAX_IDEAS} ideas; delete some first")
-        idea_id, now = "idea_" + secrets.token_hex(8), _now()
-        history = [{"state": "idea", "at": now, "note": "created"}]
-        body = idea.model_dump()
-        if process_reference is not None:
-            body["process_reference"] = process_reference
-        if ai_proposal_handoff is not None:
-            body["ai_proposal_handoff"] = ai_proposal_handoff
-        conn.execute("INSERT INTO ideas VALUES (?, ?, ?, 1, 'idea', ?, NULL, ?)",
-                     [idea_id, now, now, json.dumps(body), json.dumps(history)])
-        return _public(_get(conn, idea_id))
+        return _insert_idea(conn, idea, process_reference, ai_proposal_handoff=ai_proposal_handoff)
+
+
+def _insert_idea(conn, idea: NewIdea, process_reference: dict[str, Any] | None = None,
+                 *, ai_proposal_handoff: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Ordinary row insertion. Caller owns transaction, capacity and duplicate checks."""
+    if not idea.title.strip():
+        raise PipelineError("title must not be blank")
+    idea_id, now = "idea_" + secrets.token_hex(8), _now()
+    history = [{"state": "idea", "at": now, "note": "created"}]
+    body = idea.model_dump()
+    if process_reference is not None:
+        body["process_reference"] = process_reference
+    if ai_proposal_handoff is not None:
+        body["ai_proposal_handoff"] = ai_proposal_handoff
+    conn.execute("INSERT INTO ideas VALUES (?, ?, ?, 1, 'idea', ?, NULL, ?)",
+                 [idea_id, now, now, json.dumps(body), json.dumps(history)])
+    return _public(_get(conn, idea_id))
 
 
 def process_status(idea_id: str) -> dict[str, Any]:
