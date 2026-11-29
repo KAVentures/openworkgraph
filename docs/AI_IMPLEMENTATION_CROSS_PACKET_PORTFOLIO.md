@@ -120,3 +120,24 @@ the private cross-packet workspace. The ordinary original editor stays
 unchanged. Current saved portfolio snapshots, write previews, advice drafts,
 unreviewed assumption edits, final selections and confirmations are not saved
 or restored. Reconcile current saved ideas before any new planning action.
+
+### Register multiple selected original opportunities atomically
+
+Reconcile the current local saved portfolio, then explicitly select distinct
+unrecorded candidates. Review each exact original ordinary title, description
+and structural review lineage before previewing and separately confirming the
+selected set. The preview binds the current reconciliation, the selected
+candidate order, the exact ordinary review pins and current portfolio capacity.
+Existing, ambiguous, conflicting and exact-duplicate lineages are refused.
+
+The local registration endpoint starts one SQLite writer transaction, reads
+current idea lineage within that transaction, replays all selected ordinary
+review inputs, checks the exact preview and validates every row before inserting.
+The ordinary single-idea insertion helper supplies the row format. Any failed
+insertion, stale snapshot, invalid result or session revocation before commit
+rolls back the entire set. A concurrent ordinary creation or another registration
+cannot bypass the writer transaction. The new ideas have revision 1, state idea,
+no assessment or planning, and no execution authority. No original private
+checkpoint or source payload is persisted. Reconcile again after registration
+or an uncertain response; the minimized receipt records the new IDs and exact
+original proposal lineage. This does not deploy or approve a workflow.

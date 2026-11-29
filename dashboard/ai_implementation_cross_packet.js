@@ -320,7 +320,7 @@ export function mountCrossPacketPortfolio(host,{getState,post,lock,download,onAp
  function invalidateSelection(){selected=null;selectConsent.checked=applyConsent.checked=false;chosenHost.replaceChildren();}
  function invalidateComparison(){comparison=null;comparisonPlan=null;planConsent.checked=false;compareHost.replaceChildren();}
  function invalidateWork(){work=null;drafts=[];current='';planHost.replaceChildren();invalidateComparison();}
- function invalidateInventory(){epoch++;inv=null;advicePanel?.invalidate();inventoryConsent.checked=reconcileConsent.checked=false;inventoryHost.replaceChildren();reconciliation=null;reconcileHost.replaceChildren();
+ function invalidateInventory(){epoch++;inv=null;advicePanel?.invalidate();registrationPanel?.invalidate();inventoryConsent.checked=reconcileConsent.checked=false;inventoryHost.replaceChildren();reconciliation=null;reconcileHost.replaceChildren();
   choose.replaceChildren(el('option','Select distinct candidate'));choose.firstChild.value='';invalidateSelection();invalidateWork();}
  let cachedBasis=null,cachedPacket=null,cachedRaw=null;
  function currentRaw(){

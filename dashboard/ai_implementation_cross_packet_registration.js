@@ -116,7 +116,8 @@ export function mountCrossPacketRegistration(host,{core,getBasis,getBusy,post,lo
  selectionConsent.onchange=confirm.onchange=refresh;
  prepare.onclick=async()=>{
   if(prepare.disabled)return;
-  const b=getBasis(),selected=keys(),req=registrationRequest(b,selected),ticket=++epoch;
+  const b=getBasis(),selected=keys(),ticket=++epoch;
+  let req;try{req=registrationRequest(b,selected);}catch(e){msg.textContent=e.message;return;}
   pinned=null;confirm.checked=false;previewHost.replaceChildren();busy=true;lock(true);refresh();
   try{
    const v=inspectPreview(await post('/v1/ai-opportunity-handoff/cross-packet-registration-preview',req),b,selected,core);
@@ -152,5 +153,5 @@ export function mountCrossPacketRegistration(host,{core,getBasis,getBusy,post,lo
  root.append(el('p','Each selected candidate must still be absent from the current saved portfolio and exactly match its original ordinary reviewed checkpoint. Existing ideas, ambiguous lineage and exact duplicates cannot be selected. The entire selected set is saved in one local transaction, or none is saved. No assumption, budget, assessment, approval or skill deployment transfers.'),
   choicesHost,field('I explicitly reviewed these exact original opportunity drafts.',selectionConsent),prepare,previewHost,savePreview,
   field('I inspected and confirm atomic creation of only these selected unassessed ideas.',confirm),commit,resultHost,saveResult,msg);
- host.append(root);refresh();return {refresh,clear(){disposed=true;epoch++;pinned=result=null;root.replaceChildren();}};
+ host.append(root);refresh();return {refresh,invalidate(){snapshot='';clearPreview();result=null;resultHost.replaceChildren();renderChoices(null);},clear(){disposed=true;epoch++;pinned=result=null;root.replaceChildren();}};
 }

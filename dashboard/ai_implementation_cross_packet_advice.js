@@ -167,7 +167,8 @@ export function mountCrossPacketAdvice(host,{core,getBasis,getBusy,post,lock,dow
  prepareConsent.onchange=reviewConsent.onchange=applyConsent.onchange=refresh;
  async function request(op,req){return post('/v1/ai-opportunity-handoff/cross-packet-'+op,req);}
  prepare.onclick=async()=>{
-  if(prepare.disabled)return;const b=getBasis(),s=scope(),req=adviceRequest(b.items,b.inventory,s,core),ticket=++epoch;
+  if(prepare.disabled)return;const b=getBasis(),ticket=++epoch;let s,req;
+  try{s=scope();req=adviceRequest(b.items,b.inventory,s,core);}catch(e){msg.textContent=e.message;return;}
   busy=true;lock(true);refresh();
   try{
    const v=inspectHandoff(await request('advice-prepare',req),b.items,b.inventory,s,core);
