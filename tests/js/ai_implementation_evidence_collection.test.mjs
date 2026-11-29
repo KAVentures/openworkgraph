@@ -55,6 +55,44 @@ export function collectionCases(C,assert){
   all_planned_windows_included:false,excluded_window_rows:[{window_id:x.window_id,state:missing.state,purpose:x.purpose,requested_execution_occurrence_count:1}],
   included_source_lineage:[{window_id:w.window_id,packet_bundle_ref:'b1',original_source_raw_sha256:p('2'),original_source_canonical_sha256:p('3')}],
   selected_counts:{retained_event_occurrence_count:1}};
+ // Extend the same retained fixture with the exact selected denominator.
+ Object.assign(result.selected_counts,{requested_execution_occurrence_count:1,retained_execution_occurrence_count:1,
+  reported_actor_counts:retained.reported_actor_counts,actor_mismatch_occurrence_count:0,coverage_gap_counts:retained.coverage_gap_counts,
+  declared_purpose_counts:Object.fromEntries(C.PURPOSES.map(k=>[k,Number(k===w.purpose)]))});
+ result.selected_overlap=overlap;
+ packet.instructions='Ordinary exact instructions';
+ const omission={omitted_planned_window_count:1,omitted_requested_execution_occurrence_count:1,omitted_retrieved_window_count:0,
+  omitted_unretained_window_count:1,omitted_retrieved_execution_occurrence_count:0,omitted_retrieved_event_occurrence_count:0,
+  omitted_window_state_counts:Object.fromEntries(C.STATES.map(k=>[k,Number(k===missing.state)])),
+  omitted_declared_purpose_counts:Object.fromEntries(C.PURPOSES.map(k=>[k,Number(k===x.purpose)])),
+  omitted_purpose_state_cells:[{declared_purpose:x.purpose,read_state:missing.state,window_count:1}],missing_or_omitted_windows_not_absent_work:true};
+ const context={...flags,format:'openworkgraph.implementation-evidence-collection-context.v1',context_sha256:p('8'),
+  original_collection_plan_sha256:plan.plan_sha256,original_collection_report_sha256:report.report_sha256,
+  original_collection_selection_sha256:result.selection_sha256,packet_sha256:packet.packet_sha256,planned_window_count:2,
+  planned_requested_execution_occurrence_count:2,retained_window_count_before_selection:1,selected_window_count:1,
+  selected_requested_execution_occurrence_count:1,selected_retained_execution_occurrence_count:1,selected_retained_event_occurrence_count:1,
+  selected_reported_actor_counts:retained.reported_actor_counts,selected_reported_actor_mismatch_occurrence_count:0,
+  selected_coverage_gap_counts:retained.coverage_gap_counts,selected_declared_purpose_counts:result.selected_counts.declared_purpose_counts,
+  selected_bundle_context:[{packet_bundle_ref:'b1',declared_purpose:w.purpose,expected_reported_actor:w.expected_actor,
+   requested_execution_occurrence_count:1,retained_execution_occurrence_count:1,retained_event_occurrence_count:1,
+   reported_actor_counts:retained.reported_actor_counts,reported_actor_mismatch_occurrence_count:0,coverage_gap_counts:retained.coverage_gap_counts,
+   producer_reported_source_limit_reached:false}],omitted_scope_summary:omission,
+  selected_repeated_reference_summary:{distinct_reported_execution_ids:1,distinct_reported_run_event_reference_pairs:1,
+   repeated_reported_execution_reference_group_count:0,repeated_reported_run_event_reference_group_count:0,same_selected_payload_reference_group_count:0,
+   different_selected_payload_reference_group_count:0,repeated_reported_execution_occurrence_count:0,repeated_reported_event_occurrence_count:0,
+   repeated_reference_does_not_establish_same_business_case:true,occurrences_not_deduplicated:true},
+  declared_notes:null,declared_notes_included_by_explicit_selection:false,original_private_plan_and_report_not_attached:true,
+  excluded_window_identifiers_not_included_in_structured_fields:true,excluded_execution_identifiers_not_included_in_structured_fields:true,
+  excluded_original_payloads_not_attached:true,raw_failure_notes_not_attached:true,selection_note_redaction_verified:false,
+  selected_bundle_purpose_is_declaration_only:true,coverage_context_not_citable_observed_evidence:true,human_review_required:true};
+ const authored={...flags,format:'openworkgraph.implementation-evidence-collection-authoring.v1',authoring_sha256:p('9'),
+  original_collection_plan_sha256:plan.plan_sha256,original_collection_report_sha256:report.report_sha256,original_collection_selection_sha256:result.selection_sha256,
+  packet_sha256:packet.packet_sha256,representation:'original',representation_sha256:packet.packet_sha256,packet_json:packet.packet_json,
+  packet_utf8_bytes:packet.packet_bytes,instructions:packet.instructions+'\nAdditional context',collection_context:context,collection_context_sha256:context.context_sha256,
+  original_evidence_occurrence_count:1,original_evidence_coverage_gap_count:2,original_packet_citations_required:true,no_silent_sampling_performed:true,
+  selected_original_payloads_may_contain_sensitive_data:true,context_does_not_authenticate_selected_source:true,token_savings_verified:false,
+  model_quality_equivalence_verified:false,human_review_required:true};
+ const opts={representation:'original',include_declared_notes:false};
  const clone=v=>JSON.parse(JSON.stringify(v));
  const outer=(v,op,pin)=>({format:'openworkgraph.implementation-evidence-collection-response.v1',operation:op,artifact_sha256:pin,
   plan_sha256:v.plan_sha256,artifact_json:JSON.stringify(v),execution_authorized:false,external_sharing_authorized:false,external_model_invoked:false,portfolio_written:false});
@@ -117,6 +155,14 @@ export function collectionCases(C,assert){
    assert.equal((await C.retrieveWindow(w,{fetcher:fetchResponse([enc.encode('{}')]),ready:Promise.resolve()})).state,'invalid_response');
    const v=await C.retrieveWindow(w,{fetcher:async()=>{throw Error('private error token');},ready:Promise.resolve()});assert.equal(v.state,'network_error');
    assert.equal(v.failure_note.includes('private error token'),false);
+  }],
+  ['authoring carries exact selected packet and omitted scope without private note attachment',()=>{
+   assert.equal(C.inspectAuthoring(authored,plan,report,result,packet,opts),authored);
+   for(const patch of [v=>v.collection_context.omitted_scope_summary.omitted_unretained_window_count=0,v=>v.collection_context.declared_notes={private:'unexpected'},
+    v=>v.collection_context.excluded_window_id='private',v=>v.packet_json='{}',v=>v.collection_context.coverage_context_not_citable_observed_evidence=false,
+    v=>v.collection_context.selected_bundle_context[0].packet_bundle_ref='b2']){
+    const v=clone(authored);patch(v);assert.throws(()=>C.inspectAuthoring(v,plan,report,result,packet,opts));}
+   assert.throws(()=>C.inspectAuthoring(authored,plan,report,result,packet,{representation:'original',include_declared_notes:true}));
   }],
   ['oversized response never becomes partial evidence',async()=>{
    const v=await C.retrieveWindow(w,{fetcher:fetchResponse([new Uint8Array(2*1024*1024+1)]),ready:Promise.resolve()});

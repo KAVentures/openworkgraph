@@ -471,6 +471,15 @@ async function exerciseCompanyRelease(page,root){
       const collectionReceipt=await download(page,collectPanel.getByRole('button',{name:'Download selected collection receipt',exact:true}));
       assert.equal(collectionReceipt.all_planned_windows_included,false);
       assert.equal(collectionReceipt.excluded_window_rows[0].window_id,'window-2');
+      await collectPanel.getByLabel('I explicitly prepare this exact collection-aware external authoring handoff; sharing is separate.',{exact:true}).check();
+      await collectPanel.getByRole('button',{name:'Prepare collection-aware external AI authoring handoff',exact:true}).click();
+      const collectionAuthoring=await download(page,collectPanel.getByRole('button',{name:'Download collection-aware external AI handoff',exact:true}));
+      assert.equal(collectionAuthoring.packet_sha256,collectionReceipt.packet_sha256);
+      assert.equal(collectionAuthoring.collection_context.omitted_scope_summary.omitted_unretained_window_count,1);
+      assert.equal(collectionAuthoring.collection_context.declared_notes,null);
+      assert.equal(collectionAuthoring.external_model_invoked,false);
+      assert(!JSON.stringify(collectionAuthoring.collection_context).includes('window-2'));
+
       await collectPanel.getByLabel('I explicitly replace the ordinary evidence and proposal inputs with this selected packet; no approval transfers.',{exact:true}).check();
       await collectPanel.getByRole('button',{name:'Use exact selected collection in proposal editor',exact:true}).click();
       await handoffPanel.getByText(/^Selected collection installed. Request an external proposal/).waitFor();

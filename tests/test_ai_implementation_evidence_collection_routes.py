@@ -58,9 +58,18 @@ def test_exact_plan_report_and_partial_ordinary_packet(client):
     assert '"duration_seconds":1.0' in packet["packet_json"]
     assert receipt["excluded_window_rows"][0]["window_id"] == "missing"
     assert receipt["representative_sample_verified"] is False
+    auth, authored = send(client, "author", {**req, "expected_report_sha256": inspected["artifact_sha256"],
+        "selection": select, "expected_selection_sha256": prepared["artifact_sha256"],
+        "authoring_options": {"representation": "original", "include_declared_notes": False}})
+    assert auth["plan_sha256"] == frozen["artifact_sha256"]
+    assert authored["packet_json"] == packet["packet_json"]
+    assert authored["collection_context"]["omitted_scope_summary"]["omitted_unretained_window_count"] == 1
+    assert authored["collection_context"]["declared_notes"] is None
+    assert "packet_preview" not in auth
 
 
-@pytest.mark.parametrize("op", ["freeze", "inspect", "prepare"])
+
+@pytest.mark.parametrize("op", ["freeze", "inspect", "prepare", "author"])
 def test_authentication_and_media_type(client, op):
     assert client.post(PREFIX+op, json={}).status_code == 403
     assert client.post(PREFIX+op, json={}, headers={"Authorization": "OWG-Session wrong"}).status_code == 403
