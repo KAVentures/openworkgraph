@@ -64,3 +64,23 @@ The local server endpoints authenticate the dashboard before and after each
 bounded operation. They are read-only and use the existing ordinary packet,
 proposal, scenario and portfolio contracts. Browser comparison independently
 checks exact rational interval calculations and declared dependency closure.
+
+### Apply one reviewed planning update
+
+After comparing scenarios and reconciling the current local saved portfolio,
+select one exact matched editable idea. The separate planning bridge requires
+plausible declared feasibility and every declared direct and transitive
+prerequisite matched to its exact saved ordinary preview, not rejected.
+It preserves unrelated links, existing owner/team/quarter, and any existing
+budget. Only direct prerequisite links are added. A new estimate can fill
+a missing budget within the exact reviewed implementation cost range, using
+the common scenario currency. No assessment, approval or new idea is created.
+
+Inspect the exact previous/proposed planning, saved prerequisite revisions
+and preview pin. The separate save confirmation replays original scenarios
+and current lineage under the ordinary pipeline lock; the existing plan()
+transaction checks revision and graph cycles. The preview also checks for
+cycles against the complete current saved dependency graph, including
+unrelated ideas. Stale or ambiguous snapshots fail closed. Reconcile again
+after each write or uncertain response. These planning writes are not
+execution permission, skill deployment or measured economic benefit.

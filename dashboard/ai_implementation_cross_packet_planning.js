@@ -21,7 +21,7 @@ const equal=(a,b)=>canonical(a)===canonical(b);
 const by=(a,k)=>new Map(a.map(x=>[x[k],x]));
 function decimal(s){
  need(typeof s==='string'&&DECIMAL.test(s),'Use exact nonnegative decimal estimate.');
- const [a,b='']=s.split('.');return BigInt(a+b.padEnd(6,'0'));
+ const sign=s.startsWith('-')?-1n:1n,[a,b='']=s.replace(/^-/,'').split('.'),n=sign*BigInt(a+b.padEnd(6,'0'));need(n>=0n,'Use exact nonnegative decimal estimate.');return n;
 }
 function within(value,range){
  if(!Array.isArray(range)||range.length!==2)return false;
