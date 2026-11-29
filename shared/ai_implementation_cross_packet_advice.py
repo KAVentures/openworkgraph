@@ -38,7 +38,11 @@ Do not invent observed statistics or present proposed assumptions as measured.
 A direct prerequisite is not a competing substitute. Avoid dependency cycles.
 Use the declared common currency; do not convert currencies.
 Return one exact JSON object of the advertised advice format; no prose outside
-the JSON. Every distinct candidate appears exactly once, in the supplied order.
+the JSON. Use the matching blank return template. Its exact top-level keys are
+format, handoff_sha256, inventory_sha256, currency, author_model, candidate_rows.
+Copy the handoff and inventory pins verbatim. Each candidate row has exactly
+candidate_id, proposal_sha256, assessment, hypotheses, missing_information.
+Every distinct candidate appears exactly once, in the supplied order.
 Each assessment has ranges (all six named keys, each two exact decimal
 strings or null), feasibility, risk, depends_on_candidate_ids and basis_note.
 Every non-null assessment needs at least one specific missing-information

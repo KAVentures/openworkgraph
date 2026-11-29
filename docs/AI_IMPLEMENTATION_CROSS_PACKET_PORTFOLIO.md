@@ -84,3 +84,39 @@ cycles against the complete current saved dependency graph, including
 unrelated ideas. Stale or ambiguous snapshots fail closed. Reconcile again
 after each write or uncertain response. These planning writes are not
 execution permission, skill deployment or measured economic benefit.
+
+### Ask an authorized external AI for portfolio planning hypotheses
+
+After the exact candidate inventory is reviewed, prepare a common-currency
+external advice handoff. Every distinct candidate has an explicit disclosure
+disposition: summary only (default) or exact original proposal text. Exact
+duplicates stay visible but are not independently authored or assessed. The
+handoff contains the selected structural inventory, coverage and collision
+counts, and optionally the original proposal strings. It never includes raw
+captured payloads, private checkpoints or saved portfolio data. Human labels,
+entered titles, focus notes and proposal content can still be sensitive;
+inspect locally and use the company's authorized AI sharing process separately.
+
+Download the handoff and matching blank return template. The external AI
+may hypothesize feasibility, risk, prerequisites, and hypothetical scenario
+ranges or leave them unknown. Every non-null assessment requires at least one
+specific missing-information note. The local review replays the original
+handoff, exact candidate lineage, range/dependency contract and population.
+It does not verify semantics, model identity, actual workload or economics.
+The returned draft explicitly has confirm_human_reviewed_assumptions=false.
+A separate editor-selection confirmation imports it as an unconfirmed draft;
+the ordinary reviewer must inspect, amend and confirm assumptions again.
+No external model is invoked and no planning write or approval is automatic.
+
+### Pause or resume cross-packet discovery privately
+
+After reviewing the inventory, download one private workspace checkpoint
+containing the exact original workflow-checkpoint strings and optionally the
+exact reviewed scenario comparison inputs and digest. The local server replays
+every retained stage before creation or restoration. Keep the 6 MiB bounded
+private document and independent digest locally; it may contain sensitive
+captured data and is not scanned for credentials. Restoration replaces only
+the private cross-packet workspace. The ordinary original editor stays
+unchanged. Current saved portfolio snapshots, write previews, advice drafts,
+unreviewed assumption edits, final selections and confirmations are not saved
+or restored. Reconcile current saved ideas before any new planning action.

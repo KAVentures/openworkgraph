@@ -313,8 +313,8 @@ export function mountCrossPacketPortfolio(host,{getState,post,lock,download,onAp
   selectConsent=check(),selectButton=button('Review exact cross-packet editor selection'),
   chosenHost=el('div'),saveSelection=button('Download cross-packet editor selection receipt'),
   applyConsent=check(),applyButton=button('Use selected cross-packet proposal in ordinary editor');
- let items=[],inv=null,work=null,drafts=[],current='',comparison=null,comparisonPlan=null,reconciliation=null,selected=null,epoch=0,busy=false,disposed=false,planningPanel=null;
- const planningHost=el('div');
+ let items=[],inv=null,work=null,drafts=[],current='',comparison=null,comparisonPlan=null,reconciliation=null,selected=null,epoch=0,busy=false,disposed=false,planningPanel=null,workspacePanel=null,advicePanel=null;
+ const planningHost=el('div'),workspaceHost=el('div'),adviceHost=el('div');
  const alive=()=>!disposed&&root.isConnected,ready=()=>alive()&&!busy&&!getState().busy;
  const save=(name,x)=>download(name,'application/json',x.raw);
  function invalidateSelection(){selected=null;selectConsent.checked=applyConsent.checked=false;chosenHost.replaceChildren();}
@@ -356,7 +356,7 @@ export function mountCrossPacketPortfolio(host,{getState,post,lock,download,onAp
   reconcileConsent.disabled=!ok||!inv;reconcileButton.disabled=reconcileConsent.disabled||!reconcileConsent.checked;saveReconcile.disabled=!ok||!reconciliation;
   choose.disabled=selectConsent.disabled=!ok||!inv;selectButton.disabled=selectConsent.disabled||!choose.value||!selectConsent.checked;
   saveSelection.disabled=!ok||!selected;applyConsent.disabled=!ok||!selected;
-  applyButton.disabled=applyConsent.disabled||!applyConsent.checked||typeof onApply!=='function';planningPanel?.refresh();
+  applyButton.disabled=applyConsent.disabled||!applyConsent.checked||typeof onApply!=='function';planningPanel?.refresh();workspacePanel?.refresh();advicePanel?.refresh();
  }
  function add(raw){
   const next=[...items,{candidate_id:candidateId.value.trim(),department_label:department.value,checkpoint_json:raw}];validateItems(next);
@@ -420,6 +420,42 @@ export function mountCrossPacketPortfolio(host,{getState,post,lock,download,onAp
  function blank(r){
   return {...r,enabled:false,ranges:Object.fromEntries(RANGES.map(([k])=>[k,['','']])),feasibility:'unknown',risk:'unknown',deps:'',note:''};
  }
+ function draftsFrom(spec){
+  return spec.candidates.map(r=>{const x=blank(r),a=r.assessment;if(a){x.enabled=true;x.feasibility=a.feasibility;x.risk=a.risk;x.deps=a.depends_on_candidate_ids.join('\n');x.note=a.basis_note;
+   for(const [k] of RANGES)x.ranges[k]=a.ranges[k]??['',''];}return x;});
+ }
+ function installUnconfirmedDraft(spec){
+  need(inv&&spec?.confirm_human_reviewed_assumptions===false,'Select exact unconfirmed model assumptions for this inventory.');
+  const normalized=planBasis({...spec,confirm_human_reviewed_assumptions:true},inv.value).normalized;
+  const blankWork={...spec,candidates:normalized.candidates.map(r=>({...r,assessment:null}))};
+  inspectWorklist(blankWork,inv.value,spec.currency);
+  epoch++;invalidateWork();currency.value=spec.currency;work={value:blankWork,raw:JSON.stringify(blankWork,null,2)};
+  drafts=draftsFrom(normalized);current=drafts[0]?.candidate_id??'';drawPlan();planConsent.checked=false;
+  msg.textContent='Unconfirmed external AI assumptions installed. Review each assumption before confirming ordinary scenario comparison.';refresh();
+ }
+ function restoreWorkspace(v){
+  need(v?.workspace?.current_portfolio_snapshot_restored===false&&v.workspace.final_confirmation_restored===false&&v.workspace.editor_selection_restored===false,
+   'Exact private workspace replay required.');
+  validateItems(v.items);inspectInventory(v.inventory.value,v.items);
+  let normalized=null,blankWork=null;
+  if(v.comparison){
+   inspectComparison(v.comparison.value,v.inventory.value,v.comparisonPlan);
+   normalized=planBasis(v.comparisonPlan,v.inventory.value).normalized;
+   blankWork={...normalized,confirm_human_reviewed_assumptions:false,candidates:normalized.candidates.map(r=>({...r,assessment:null}))};
+   inspectWorklist(blankWork,v.inventory.value,normalized.currency);
+  }
+  // Validate all retained original inputs before replacing local workspace.
+  // Never touch the ordinary editor, or install a saved portfolio snapshot.
+  invalidateInventory();items=v.items.map(r=>({...r}));drawItems();inv=v.inventory;drawInventory(inv.value);
+  currency.value='';candidateId.value='';department.value='';checkpointFile.value='';planFile.value='';
+  if(normalized){
+   currency.value=normalized.currency;work={value:blankWork,raw:JSON.stringify(blankWork,null,2)};
+   drafts=draftsFrom(normalized);current=drafts[0]?.candidate_id??'';drawPlan();
+   comparison=v.comparison;comparisonPlan=normalized;drawComparison(comparison.value);
+  }
+  inventoryConsent.checked=planConsent.checked=reconcileConsent.checked=selectConsent.checked=applyConsent.checked=false;
+  msg.textContent='Private cross-packet workspace restored. Reconcile current saved ideas again; ordinary editor unchanged.';refresh();
+ }
  function edit(){epoch++;invalidateComparison();refresh();}
  function drawPlan(){
   planHost.replaceChildren();if(!work)return;
@@ -462,8 +498,7 @@ export function mountCrossPacketPortfolio(host,{getState,post,lock,download,onAp
    const raw=await fileText(f,MAX_PLAN),spec=JSON.parse(raw);need(spec.currency===w.value.currency,'Imported assumptions use a different currency.');
    const v=planBasis(spec,i.value).normalized;
    if(!alive()||epoch!==ticket||work!==w||inv!==i)return;
-   drafts=v.candidates.map(r=>{const x=blank(r),a=r.assessment;if(a){x.enabled=true;x.feasibility=a.feasibility;x.risk=a.risk;x.deps=a.depends_on_candidate_ids.join('\n');x.note=a.basis_note;
-    for(const [k] of RANGES)x.ranges[k]=a.ranges[k]??['',''];}return x;});
+   drafts=draftsFrom(v);
    current=drafts[0]?.candidate_id??'';edit();drawPlan();msg.textContent='Exact assumptions imported; review and confirm again before scenario comparison.';
   }catch(e){if(alive()&&epoch===ticket)msg.textContent=e.message||'Cross-packet assumptions refused.';}
   finally{busy=false;lock(false);refresh();}
@@ -522,12 +557,12 @@ export function mountCrossPacketPortfolio(host,{getState,post,lock,download,onAp
   field('Cross-packet candidate ID',candidateId),field('Declared candidate department label',department),field('Reviewed ordinary workflow checkpoint JSON',checkpointFile),
   addFile,addCurrent,itemsHost,field('I explicitly review every retained cross-packet checkpoint locally.',inventoryConsent),inventoryButton,inventoryHost,saveInventory,
   el('h4','Compare declared scenarios'),field('Cross-packet scenario currency',currency),workButton,saveWork,planHost,
-  field('Exact reviewed cross-packet assumption JSON',planFile),importPlan,
+  adviceHost,field('Exact reviewed cross-packet assumption JSON',planFile),importPlan,
   field('I reviewed all declared scenario assumptions and uncertainties.',planConsent),compareButton,compareHost,savePlan,saveCompare,
   el('h4','Reconcile current saved ideas'),field('I explicitly inspect the current saved portfolio for matching lineage.',reconcileConsent),reconcileButton,reconcileHost,saveReconcile,
   planningHost,el('h4','Continue one exact opportunity'),field('Distinct cross-packet candidate',choose),
   field('I explicitly select this candidate for ordinary editor review.',selectConsent),selectButton,chosenHost,saveSelection,
-  field('I explicitly replace the ordinary evidence and proposal inputs; no approval transfers.',applyConsent),applyButton,msg);
+  field('I explicitly replace the ordinary evidence and proposal inputs; no approval transfers.',applyConsent),applyButton,workspaceHost,msg);
  host.append(root);refresh();
  import('/ai-implementation-cross-packet-planning.js').then(module=>{
   if(!alive())return;
@@ -539,5 +574,16 @@ export function mountCrossPacketPortfolio(host,{getState,post,lock,download,onAp
    onStale:()=>{reconciliation=null;reconcileHost.replaceChildren();refresh();}
   });refresh();
  }).catch(()=>{planningHost.textContent='Cross-packet planning write unavailable; the ordinary portfolio planning controls remain available.';});
- return {refresh,clear(){disposed=true;epoch++;items=[];drafts=[];planningPanel?.clear();root.replaceChildren();}};
+ const core={RANGES,parseReviewedCheckpoint,validateItems,inspectInventory,inspectComparison,planBasis};
+ import('/ai-implementation-cross-packet-workspace.js').then(module=>{
+  if(!alive())return;
+  workspacePanel=module.mountCrossPacketWorkspace(workspaceHost,{core,getState:()=>({items:items.slice(),inventory:inv?.value??null,
+   comparison:comparison?.value??null,comparisonPlan}),getBusy:()=>busy||getState().busy,post,lock,download,onRestore:restoreWorkspace});refresh();
+ }).catch(()=>{workspaceHost.textContent='Private workspace unavailable; retain the individual original checkpoints.';});
+ import('/ai-implementation-cross-packet-advice.js').then(module=>{
+  if(!alive())return;
+  advicePanel=module.mountCrossPacketAdvice(adviceHost,{core,getBasis:()=>inv?{items:items.slice(),inventory:inv.value}:null,
+   getBusy:()=>busy||getState().busy,post,lock,download,onApply:installUnconfirmedDraft});refresh();
+ }).catch(()=>{adviceHost.textContent='External advice handoff unavailable; ordinary scenario editing remains available.';});
+ return {refresh,clear(){disposed=true;epoch++;items=[];drafts=[];planningPanel?.clear();workspacePanel?.clear();advicePanel?.clear();root.replaceChildren();}};
 }
