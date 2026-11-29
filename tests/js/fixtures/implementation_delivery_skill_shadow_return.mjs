@@ -58,7 +58,7 @@ export function shadowReturnFixtures({S,Z,L,B,F,R,C,M,Q,J,H,V,A,createObserver,b
       specs.push({preparation,preparationPin:preparation.preparation_sha256,observation,observationPin:observation.bundle_sha256,
         reviewPin:review.review_sha256,reviewFilePin,acceptance:null,reviewerId:'custodian',reviewRecordPin:p('3')});
     }
-    fixture={basis,specs,names};return fixture;
+    fixture={basis,specs,names,fleetInputs:inputs,fleetLedger:ledger,fleetReport:r};return fixture;
   }
   async function withAcceptance(spec){
     const c=spec.preparation,a={reviewed_spec_sha256:p('0'),skill_sha256:c.skill_sha256,client_setup_sha256:c.setup_file_sha256,

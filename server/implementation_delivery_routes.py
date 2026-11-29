@@ -68,6 +68,8 @@ MODULES = frozenset({
     "ui_skill_shadow_checkpoint",
     "skill_shadow_preserved_source",
     "ui_skill_shadow_preserved_source",
+    "skill_portfolio",
+    "ui_skill_portfolio",
 })
 
 

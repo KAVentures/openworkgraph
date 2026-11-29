@@ -1,6 +1,7 @@
 /* Review deterministic shadow-case worklists without granting deployment authority. */
 import * as D from './implementation_delivery_skill_shadow_decision.js';
 import {mountPreservedSourceEvidence} from './implementation_delivery_ui_skill_shadow_preserved_source.js';
+import {mountProjectPortfolioExport} from './implementation_delivery_ui_skill_portfolio.js';
 import {node,section,box,field,button,input,check,select,status,table,downloadJson,utcLabel} from './implementation_delivery_ui_common.js';
 
 const hex=v=>/^[a-f0-9]{64}$/.test(v);
@@ -25,7 +26,7 @@ function utcMinute(value){
 export function mountImplementationDecision(host,{inputs,entries,report,reportPin,download,isCurrent=()=>true}){
   const root=section('owgNativeShadowImplementationReview','Review implementation actions from returned cases',
     'Recompute the original case report and retained evidence. Separate reported adverse events, declared quality findings, missing evidence and candidates for further company review. No state in this worklist authorizes execution or deployment.');
-  let disposed=false,busy=false,revision=0,review=null,handoff=null,page=0,sourceEvidence=[],sourcePanel=null;
+  let disposed=false,busy=false,revision=0,review=null,handoff=null,page=0,sourceEvidence=[],sourcePanel=null,portfolioPanel=null;
   const alive=()=>!disposed&&root.isConnected&&isCurrent();
   const consent=check(),compute=button('Recompute complete implementation review'),save=button('Download minimized implementation review'),
     msg=status('Use the exact original retained case evidence.'),result=node('div');
@@ -36,7 +37,7 @@ export function mountImplementationDecision(host,{inputs,entries,report,reportPi
   consent.onchange=refresh;
   compute.onclick=async()=>{
     if(compute.disabled)return;
-    const ticket=++revision,sourceSnapshot=sourceEvidence.slice();busy=true;review=null;handoff=null;result.replaceChildren();refresh();
+    const ticket=++revision,sourceSnapshot=sourceEvidence.slice();busy=true;portfolioPanel?.clear();portfolioPanel=null;review=null;handoff=null;result.replaceChildren();refresh();
     try{
       const r=await D.makeImplementationReview(inputs,entries,report,reportPin,true,sourceSnapshot);
       if(!alive()||ticket!==revision||!consent.checked)return;
@@ -70,6 +71,8 @@ export function mountImplementationDecision(host,{inputs,entries,report,reportPi
       node('p','Selected-state comparisons can support negative-control review of a specific record. Neither a positive-operation nor a matching-state receipt establishes the absence of side effects.'),
       field('Filter implementation case skill',filter),field('Filter implementation case state',state),prev,next,cases);
     drawCases();drawActionHandoff(r,valid);
+    portfolioPanel=mountProjectPortfolioExport(result,{inputs,entries,report,reportPin,review:r,reviewPin:r.review_sha256,sourceEvidence:sourceEvidence.slice(),
+      getAction:()=>handoff,download,isCurrent:valid});
   }
   function drawActionHandoff(r,valid){
     const group=box('Assign selected implementation review actions'),
@@ -84,6 +87,7 @@ export function mountImplementationDecision(host,{inputs,entries,report,reportPi
         !reviewer.value.trim()||!hex(reviewPin.value.trim())||!confirm.checked;
       exportButton.disabled=!valid()||working||!handoff;
       for(const x of controls.values())x.owner.disabled=x.pin.disabled=x.due.disabled=x.action.disabled=!x.chosen.checked;
+      portfolioPanel?.refresh();
     }
     function edit(){ticket++;handoff=null;confirm.checked=false;preview.replaceChildren();refreshAction();}
     for(const s of r.skills){
@@ -124,8 +128,8 @@ export function mountImplementationDecision(host,{inputs,entries,report,reportPi
   const sourceHost=node('div');root.append(sourceHost,field('I explicitly review the complete frozen case evidence for implementation follow-up.',consent),compute,msg,result,save);
   host.append(root);
   sourcePanel=mountPreservedSourceEvidence(sourceHost,{inputs,entries,download,isCurrent:alive,onChange:next=>{
-    sourceEvidence=next;revision++;review=null;handoff=null;consent.checked=false;result.replaceChildren();
+    sourceEvidence=next;revision++;portfolioPanel?.clear();portfolioPanel=null;review=null;handoff=null;consent.checked=false;result.replaceChildren();
     msg.textContent='Source evidence changed; recompute the full implementation review.';refresh();
   }});refresh();
-  return {clear(){sourcePanel?.clear();sourcePanel=null;sourceEvidence=[];disposed=true;revision++;review=null;handoff=null;root.replaceChildren();}};
+  return {clear(){portfolioPanel?.clear();portfolioPanel=null;sourcePanel?.clear();sourcePanel=null;sourceEvidence=[];disposed=true;revision++;review=null;handoff=null;root.replaceChildren();}};
 }

@@ -4,6 +4,7 @@
 import * as M from './implementation_delivery_skill_mixed_fleet.js';
 import * as J from './implementation_delivery_skill_mixed_review.js';
 import {mountShadowCaseRoster} from './implementation_delivery_ui_skill_shadow_roster.js';
+import {mountPortfolioScopeExport} from './implementation_delivery_ui_skill_portfolio.js';
 import {requireValue as need,verify,equal} from './implementation_delivery_study.js';
 import {node,section,box,button,field,select,input,check,status,table,pinnedFile,downloadJson,utcLabel} from './implementation_delivery_ui_common.js';
 
@@ -164,6 +165,7 @@ export function mountMixedFleetReview(host,{inputs,download,isCurrent=()=>true})
       node('p','The latest returned journal and the following fleet audit may describe different times. Different hashes are not proof of contradiction; the original documents require review.'),
       field('Filter mixed review project',filter),field('Filter mixed review assignment population',only),prev,next,rowsHost);
     drawRows();
+    mountPortfolioScopeExport(reportHost,{inputs,ledger:snapshot,ledgerPin:snapshot.ledger_sha256,report:r,reportPin:r.report_sha256,download,isCurrent:valid});
     drawHandoff(r,snapshot,valid);
   }
   function drawHandoff(r,snapshot,valid){

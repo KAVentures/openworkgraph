@@ -70,7 +70,8 @@ const BASELINE_REASONS={
   baseline_not_earlier:'source_baseline_not_earlier',
   baseline_already_expected:'source_baseline_already_expected'
 };
-function reason(code){const t=REASONS[code];need(t,'Unknown case review reason.');return {code,severity:t[0],suggested_action:t[1]};}
+export function implementationReviewReason(code){need(Object.hasOwn(REASONS,code),'Unknown case review reason.');const t=REASONS[code];return {code,severity:t[0],suggested_action:t[1]};}
+const reason=implementationReviewReason;
 function gradeSummary(spec){
   const a=spec.acceptance;
   if(!a?.returned)return null;
