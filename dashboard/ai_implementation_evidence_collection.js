@@ -361,7 +361,7 @@ async function fileText(f,max=MAX_SOURCE){
  const s=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(b);
  need(bytes(s)===f.size,'Selected bytes could not be preserved.');return s;
 }
-export function mountEvidenceCollection(host,{getBusy,lock,post,download,onApply,readOptions}){
+export function mountEvidenceCollection(host,{getBusy,lock,post,download,onApply,canApplyFresh,onApplyFresh,readOptions}){
  const root=el('details');root.id='owgImplementationEvidenceCollection';root.append(el('summary','Collect selected work across multiple windows'));
  const msg=el('p','Declare your sample and select exact executions. No source read occurs until you request it.');
  msg.setAttribute('role','status');msg.setAttribute('aria-live','polite');
@@ -376,15 +376,16 @@ export function mountEvidenceCollection(host,{getBusy,lock,post,download,onApply
   prepareConsent=check(),prepare=button('Prepare ordinary packet from selected collection'),selectionOutput=el('div'),saveReceipt=button('Download selected collection receipt'),
   authorRepresentation=select([['original','Original evidence'],['compact','Exact reversible compact evidence']],'original'),
   authorNotes=check(),authorConsent=check(),author=button('Prepare collection-aware external AI authoring handoff'),authorHost=el('div'),
-  saveAuthor=button('Download collection-aware external AI handoff'),
-  applyConsent=check(),apply=button('Use exact selected collection in proposal editor');
+  saveAuthor=button('Download collection-aware external AI handoff'),saveContext=button('Download selected collection context only'),
+  applyConsent=check(),apply=button('Use exact selected collection in proposal editor'),
+  freshConsent=check(),applyFresh=button('Use exact selected collection as fresh revision evidence');
  let drafts=[],counter=0,plan=null,reads=[],report=null,selected=new Set(),receipt=null,authored=null,busy=false,epoch=0,controller=null,disposed=false;
  const alive=()=>!disposed&&root.isConnected;
  const ready=()=>alive()&&!busy&&!getBusy();
  const save=(name,x)=>download(name,'application/json',x.raw);
  function invalidateAuthoring(){authored=null;authorConsent.checked=false;authorHost.replaceChildren();}
  function invalidateSelection(){
-  receipt=null;prepareConsent.checked=applyConsent.checked=false;selectionOutput.replaceChildren();
+  receipt=null;prepareConsent.checked=applyConsent.checked=freshConsent.checked=false;selectionOutput.replaceChildren();
   authorRepresentation.value='original';authorNotes.checked=false;invalidateAuthoring();
  }
  function invalidateReport(){
@@ -427,7 +428,9 @@ export function mountEvidenceCollection(host,{getBusy,lock,post,download,onApply
   authorRepresentation.disabled=authorNotes.disabled=authorConsent.disabled=!ok||!receipt;
   const compact=authorRepresentation.querySelector('option[value="compact"]');compact.disabled=!receipt?.packet?.compact_download;
   author.disabled=!ok||!receipt||!authorConsent.checked||(authorRepresentation.value==='compact'&&!receipt.packet.compact_download);
-  saveAuthor.disabled=!ok||!authored;
+  saveAuthor.disabled=saveContext.disabled=!ok||!authored;
+  freshConsent.disabled=!ok||!receipt||typeof canApplyFresh!=='function'||!canApplyFresh(receipt.packet);
+  applyFresh.disabled=freshConsent.disabled||!freshConsent.checked||typeof onApplyFresh!=='function';
  }
  function selectionInfo(){
   if(!report)return {excluded:0,mismatch:0,repeated:false,duplicateSource:false};
@@ -482,7 +485,7 @@ export function mountEvidenceCollection(host,{getBusy,lock,post,download,onApply
  }
  scope.oninput=rationale.oninput=changed;
  add.onclick=()=>{if(!ready()||drafts.length>=8)return;drafts.push(blank());changed();drawWindows();refresh();};
- freezeConsent.onchange=planConsent.onchange=readAllConsent.onchange=inspectConsent.onchange=prepareConsent.onchange=applyConsent.onchange=resetConsent.onchange=authorConsent.onchange=refresh;
+ freezeConsent.onchange=planConsent.onchange=readAllConsent.onchange=inspectConsent.onchange=prepareConsent.onchange=applyConsent.onchange=resetConsent.onchange=authorConsent.onchange=freshConsent.onchange=refresh;
  authorRepresentation.onchange=authorNotes.onchange=()=>{invalidateAuthoring();refresh();};
  resetPlan.onclick=()=>{
   if(resetPlan.disabled)return;invalidatePlan();resetConsent.checked=false;drawWindows();
@@ -646,11 +649,22 @@ export function mountEvidenceCollection(host,{getBusy,lock,post,download,onApply
   finally{busy=false;authorConsent.checked=false;lock(false);refresh();}
  };
  saveAuthor.onclick=()=>{if(!saveAuthor.disabled)save('owg-collection-aware-authoring-handoff.json',authored);};
+ saveContext.onclick=()=>{if(!saveContext.disabled)download('owg-selected-collection-context.json','application/json',JSON.stringify(authored.value.collection_context,null,2)+'\n');};
+ function selectedPayload(){
+  const ids=receipt.value.included_window_ids,m=by(reads,'window_id'),originals=ids.map(k=>({window_id:k,raw:m.get(k).source_json}));
+  return {originals,packet:receipt.packet,receipt:receipt.value};
+ }
+ applyFresh.onclick=()=>{
+  if(applyFresh.disabled)return;
+  try{
+   onApplyFresh(selectedPayload());freshConsent.checked=false;
+   msg.textContent='Selected collection installed as fresh revision evidence. The ordinary original proposal and packet remain unchanged. Review scope limitations separately.';
+  }catch(e){msg.textContent=e.message||'Fresh revision selection refused.';}refresh();
+ };
  apply.onclick=()=>{
   if(apply.disabled)return;
   try{
-   const ids=receipt.value.included_window_ids,m=by(reads,'window_id'),originals=ids.map(k=>({window_id:k,raw:m.get(k).source_json}));
-   onApply({originals,packet:receipt.packet,receipt:receipt.value});applyConsent.checked=false;
+   onApply(selectedPayload());applyConsent.checked=false;
    msg.textContent='Exact selected original files and packet installed in ordinary proposal editor. Previous proposal review was cleared.';
   }catch(e){msg.textContent=e.message||'Editor replacement refused.';}refresh();
  };
@@ -671,7 +685,9 @@ export function mountEvidenceCollection(host,{getBusy,lock,post,download,onApply
   el('h4','Supply scope limitations to your external AI'),el('p','The external handoff includes selected evidence and an aggregate omitted-window context. The private collection plan and report are not attached.'),
   field('Collection authoring evidence representation',authorRepresentation),
   field('Include declared collection scope, rationale and omission notes (optional; may contain private information)',authorNotes),
-  field('I explicitly prepare this exact collection-aware external authoring handoff; sharing is separate.',authorConsent),author,authorHost,saveAuthor,
-  field('I explicitly replace the ordinary evidence and proposal inputs with this selected packet; no approval transfers.',applyConsent),apply,msg);
+  field('I explicitly prepare this exact collection-aware external authoring handoff; sharing is separate.',authorConsent),author,authorHost,saveAuthor,saveContext,
+  field('I explicitly replace the ordinary evidence and proposal inputs with this selected packet; no approval transfers.',applyConsent),apply,
+  el('p','Alternatively, keep a structurally reviewed original proposal and use this different packet as fresh revision evidence. Export the collection context separately with fresh revision feedback when appropriate.'),
+  field('I explicitly replace only the fresh revision evidence selection, not the reviewed original proposal or its evidence.',freshConsent),applyFresh,msg);
  host.append(root);refresh();return {refresh,clear(){disposed=true;epoch++;controller?.abort();reads=[];drafts=[];root.replaceChildren();}};
 }

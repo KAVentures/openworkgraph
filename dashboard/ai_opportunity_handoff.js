@@ -356,7 +356,13 @@ export function mountAiOpportunityHandoff(host, post, onCreated, onStage){
   }).catch(()=>{evidencePickerHost.textContent='Direct local evidence selection unavailable; original file import remains available.';});
   import('/ai-implementation-evidence-collection.js').then(module=>{
     evidenceCollection=module.mountEvidenceCollection(evidenceCollectionHost,{
-      getBusy:()=>busy,lock,post,download:downloadLocal,onApply:({originals,packet,receipt})=>{
+      getBusy:()=>busy,lock,post,download:downloadLocal,
+      canApplyFresh:packet=>!!evidenceRefresh?.canAcceptCollection(packet),
+      onApplyFresh:value=>{
+        if(!evidenceRefresh?.canAcceptCollection(value.packet))throw Error('Fresh revision editor is not ready.');
+        evidenceRefresh.acceptCollection(value);
+      },
+      onApply:({originals,packet,receipt})=>{
         if(busy||!Array.isArray(originals)||receipt.packet_sha256!==packet.packet_sha256||
            receipt.included_window_ids.length!==originals.length||
            !originals.every((o,i)=>o.window_id===receipt.included_window_ids[i]&&typeof o.raw==='string'))throw Error('Selected collection unavailable.');
@@ -453,7 +459,7 @@ export function mountAiOpportunityHandoff(host, post, onCreated, onStage){
         invalidate();invalidatePacket();acceptPrepared(packet);renderOrder();
         status.textContent='Fresh evidence and returned proposal selected. Enter human-reviewed details and review exact proposal. No approval was transferred.';
       }
-    });
+    });evidenceCollection?.refresh();
   }).catch(()=>{evidenceRefreshHost.textContent='Fresh evidence revision unavailable; ordinary evidence and proposal import remain available.';});
   import('/ai-implementation-knowledge-publication.js').then(module=>{
     knowledgePublication=module.mountKnowledgePublication(knowledgePublicationHost,{

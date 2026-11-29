@@ -370,5 +370,35 @@ export function mountEvidenceRefresh(host,{getState,post,download,onSelect,onRes
   field('I explicitly retain a private fresh revision checkpoint.',checkpointConsent),saveCheckpoint,
   field('Private fresh revision checkpoint JSON',checkpointFile),field('Independent fresh revision checkpoint SHA-256',checkpointPin),
   field('I explicitly replace the current ordinary editor and fresh revision inputs with this private checkpoint.',restoreConsent),restoreCheckpoint,msg);
- host.append(root);refresh();return {refresh,clear(){disposed=true;epoch++;files=[];freshTexts=null;revisionRaw=null;root.replaceChildren();}};
+ function canAcceptCollection(candidate){
+  const s=getState();
+  return alive()&&!busy&&!s.busy&&!!s.packet&&!!s.reviewed&&s.packet.packet_sha256===s.reviewed.packetPin&&
+   HEX.test(s.reviewed.proposalPin)&&HEX.test(candidate?.packet_sha256)&&candidate.packet_sha256!==s.reviewed.packetPin;
+ }
+ function acceptCollection({originals,packet:prepared,receipt}){
+  need(canAcceptCollection(prepared),'Review an exact ordinary original proposal and choose a different fresh packet first.');
+  need(receipt?.format==='openworkgraph.implementation-evidence-collection-result.v1'&&receipt.packet_sha256===prepared.packet_sha256&&
+   HEX.test(receipt.selection_sha256)&&receipt.execution_authorized===false&&receipt.external_sharing_authorized===false&&
+   receipt.all_selected_canonical_event_occurrences_preserved===true&&receipt.no_silent_sampling_performed===true&&
+   Array.isArray(originals)&&originals.length>=1&&originals.length<=8&&
+   Array.isArray(receipt.included_window_ids)&&receipt.included_window_ids.length===originals.length&&
+   originals.every((o,i)=>o.window_id===receipt.included_window_ids[i]&&typeof o.raw==='string'),
+   'Exact selected collection lineage required.');
+  const texts=originals.map(o=>o.raw),replacement=originals.map(o=>new File([o.raw],'owg-fresh-'+o.window_id+'.json',{type:'application/json'}));
+  need(replacement.reduce((n,f)=>n+f.size,0)<=MAX_REQUEST,'Selected fresh originals exceed local budget.');
+  const p=checkPacketPreview(prepared,replacement.length,prepared.max_packet_bytes);
+  need(p.event_count===receipt.selected_counts.retained_event_occurrence_count&&
+   p.coverage_gap_count===Object.values(receipt.selected_counts.coverage_gap_counts).reduce((a,b)=>a+b,0),
+   'Selected fresh collection denominator differs.');
+  // Original ordinary basis remains untouched; all prior fresh downstream
+  // review state is invalidated before installing the already prepared packet.
+  invalidateFresh();source.value='';files=replacement;freshTexts=texts;fresh=p;budget.value=String(p.max_packet_bytes);
+  includeOld.checked=false;drawOrder();
+  preparedHost.replaceChildren(el('p',p.event_count+' fresh selected event occurrences; '+p.coverage_gap_count+' coverage gaps; packet SHA-256 '+p.packet_sha256+'.'),
+   el('p','Selected collection receipt '+receipt.selection_sha256+' · '+receipt.excluded_window_rows.length+' planned windows excluded.'),
+   el('p','The ordinary original packet and proposal review remain unchanged. Retain the collection scope limitations and provide its context separately to your authorized AI.'));
+  msg.textContent='Selected collection loaded as fresh evidence. Compare against the exact original proposal before revising.';
+  root.open=true;refresh();
+ }
+ host.append(root);refresh();return {refresh,canAcceptCollection,acceptCollection,clear(){disposed=true;epoch++;files=[];freshTexts=null;revisionRaw=null;root.replaceChildren();}};
 }

@@ -67,3 +67,13 @@ The overall scope/rationale/omission notes are omitted by default; include them
 only after inspecting their sensitivity. This is not a redaction guarantee.
 AI proposals must cite original packet-local events, not the collection context.
 No external model call, sharing or action occurs.
+
+If an ordinary original proposal has already been structurally reviewed,
+use the collection as fresh revision evidence instead of replacing that
+original editor. The existing fresh-revision panel receives the exact
+selected source texts and prepared different packet; the original proposal,
+original evidence and structural preview remain unchanged. Previous fresh
+comparison/authoring/candidate state is cleared. Compare and review again.
+The collection context can be downloaded separately (without another copy
+of the selected evidence) and supplied with the fresh revision handoff under
+appropriate sharing authorization. Neither path transfers approval.
