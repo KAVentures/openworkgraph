@@ -141,6 +141,15 @@ primary-arm stable success, consequential wrong-action rate, and the
 within-window candidate-minus-control stable success uplift against
 both the baseline and the previous recorded window.
 
+When the baseline has frozen strata, these quality and safety drift gates
+are also evaluated separately for every declared family, department,
+intersection and critical-case group, against baseline and previous
+recorded windows. Empty groups remain unresolved; the original stratum
+sample-count gate also remains in force. Critical groups allow no increase
+in consequential wrong actions, regardless of the pooled drift allowance.
+Subgroup failures contribute to the overall disposition, and no subgroup
+cost allocations are inferred. Pooled-only suites do not invent strata.
+
 Binary case-level changes use exact rational finite-cohort bounds.
 Unknown dispositions remain unknown; they are not imputed as success,
 safety, or failure. Paired uplift-change bounds account for both windows'

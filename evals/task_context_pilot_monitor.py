@@ -5,7 +5,6 @@ production monitoring. It recomputes every supplied suite from original
 artifacts and does not infer generalization, causality or deployment authority.
 """
 import argparse
-from datetime import timedelta
 from fractions import Fraction
 from pathlib import Path
 
@@ -16,6 +15,7 @@ from . import task_context_pilot_handoff as handoff
 from . import task_context_pilot_provider_suite as suite
 from . import task_context_pilot_review_assembly as assembly
 from . import task_context_pilot_source_cohort as source
+from . import task_context_pilot_strata as strata
 from . import task_context_pilot_workspace as ws
 from . import task_context_pilot_workspace_review as output
 
@@ -173,6 +173,21 @@ def _validate_windows(baseline, plan, windows, as_of):
     return found
 
 
+def _source_inventory(window):
+    """Check original exact assigned document bytes without reading providers."""
+    if window['source_data'] is None:
+        return None
+    result = {}
+    for mid, data in window['source_data'].items():
+        mapping, documents = source._document_inventory(data['source_plan'], data['assignments'],
+                                                         data['documents_dir'])
+        require(ab.digest(data['assignments']) == data['assignments_sha256'],
+                'Source assignment digest changed')
+        result[mid] = {'assignment_sha256': data['assignments_sha256'],
+                       'document_inventory': sorted(documents), 'mapping_sha256': ab.digest(mapping)}
+    return result
+
+
 def _review_window(window, *, options, reconcile):
     report = suite.review(window['roots'], window['frozen_suite'], window['suite_sha256'],
                           window['inputs'], source_data=window['source_data'],
@@ -234,26 +249,65 @@ def _cost_change(old, new, primary):
             'relative_increase': gate.rational(relative)}, relative
 
 
-def _compare(previous, current, primary, policy):
-    a, b = previous['holdout_case_metrics'], current['holdout_case_metrics']
+def _quality_compare(a, b, primary, policy, *, critical=False):
     success, success_counts = _paired_change(a, b, primary, 'stable_success')
     wrong, wrong_counts = _paired_change(a, b, primary, 'any_wrong')
     uplift = _uplift_change(a, b, primary)
-    cost, relative = _cost_change(previous, current, primary)
     limit = lambda key: Fraction(policy[key], 10000)
     gates = {
         'primary_success_loss': gate.threshold(success, -limit(METRICS[0]), True),
-        'primary_wrong_increase': gate.threshold(wrong, limit(METRICS[1]), False),
+        'primary_wrong_increase': gate.threshold(wrong, Fraction(0) if critical else limit(METRICS[1]), False),
         'paired_uplift_loss': gate.threshold(uplift, -limit(METRICS[2]), True),
-        'relative_cost_increase': ('unresolved' if relative is None else
-                                   'met' if relative <= limit(METRICS[3]) else 'not_met'),
     }
     return {
         'primary_stable_success_change': {**gate.describe(success), 'case_changes': success_counts},
         'primary_any_wrong_change': {**gate.describe(wrong), 'case_changes': wrong_counts},
         'stable_success_uplift_change': gate.describe(uplift),
-        'declared_cost_change': cost, 'gates': gates,
+        'gates': gates,
     }
+
+
+def _compare(previous, current, primary, policy):
+    a, b = previous['holdout_case_metrics'], current['holdout_case_metrics']
+    result = _quality_compare(a, b, primary, policy)
+    cost, relative = _cost_change(previous, current, primary)
+    result['declared_cost_change'] = cost
+    result['gates']['relative_cost_increase'] = (
+        'unresolved' if relative is None else
+        'met' if relative <= Fraction(policy[METRICS[3]], 10000) else 'not_met')
+    return result
+
+
+def _stratum_inventory(window):
+    """Reuse the exact frozen strata, including declared empty groups."""
+    member = window['frozen_suite']['members'][0]
+    _, artifacts, _ = ws.open_workspace(window['roots'][member['member_id']],
+                                        member['workspace_sha256'])
+    if 'strata' not in artifacts:
+        return None
+    return strata.group_inventory(artifacts['strata']['specification'])
+
+
+def _stratified_compare(previous, current, primary, policy, groups):
+    if groups is None:
+        return None
+    result = []
+    a = {r['case_id']: r for r in previous['holdout_case_metrics']}
+    b = {r['case_id']: r for r in current['holdout_case_metrics']}
+    require(set(a) == set(b), 'Monitoring stratum population changed')
+    for kind, identity, ids in groups:
+        require(len(set(ids)) == len(ids) and all(cid in a for cid in ids),
+                'Unknown or duplicate monitoring stratum case')
+        if not ids:
+            comparison = {'primary_stable_success_change': None, 'primary_any_wrong_change': None,
+                          'stable_success_uplift_change': None,
+                          'gates': dict.fromkeys(('primary_success_loss', 'primary_wrong_increase',
+                                                  'paired_uplift_loss'), 'unresolved')}
+        else:
+            comparison = _quality_compare([a[cid] for cid in ids], [b[cid] for cid in ids],
+                                          primary, policy, critical=kind == 'critical')
+        result.append({'kind': kind, 'identity': identity, 'case_count': len(ids), **comparison})
+    return result
 
 
 def _status(original, gates, duplicate):
@@ -266,7 +320,7 @@ def _status(original, gates, duplicate):
     return 'independent_monitoring_review_required'
 
 
-def _projection(plan, found, reports, configurations, as_of):
+def _projection(plan, found, reports, configurations, groups, as_of):
     policy = plan['specification']
     schedule = policy['windows']
     baseline_id = schedule[0]['window_id']
@@ -299,18 +353,22 @@ def _projection(plan, found, reports, configurations, as_of):
             inv = original['retained_inventory_sha256']
             prior = seen_inventories.get((mid, inv))
             seen_inventories.setdefault((mid, inv), wid)
-            baseline_cmp = previous_cmp = None
+            baseline_cmp = previous_cmp = baseline_groups = previous_groups = None
             gates = {}
             if wid != baseline_id:
                 base_member = next(x for x in base_report['members'] if x['member_id'] == mid)
                 previous = next(x for x in reports[previous_id]['members'] if x['member_id'] == mid)
                 baseline_cmp = _compare(base_member, original, primary, policy)
                 previous_cmp = _compare(previous, original, primary, policy)
+                baseline_groups = _stratified_compare(base_member, original, primary, policy, groups)
+                previous_groups = _stratified_compare(previous, original, primary, policy, groups)
                 gates = {**{'baseline_' + k: v for k, v in baseline_cmp['gates'].items()},
                          **{'previous_' + k: v for k, v in previous_cmp['gates'].items()}}
                 if policy['require_unchanged_configuration']:
                     gates['configuration_unchanged'] = 'not_met' if changed else 'met'
-            disposition = _status(original['decision'], list(gates.values()), prior is not None)
+            group_gates = [v for group in (baseline_groups or []) + (previous_groups or [])
+                           for v in group['gates'].values()]
+            disposition = _status(original['decision'], list(gates.values()) + group_gates, prior is not None)
             members.append({
                 'member_id': mid, 'provider': original['provider'],
                 'original_member_decision': original['decision'],
@@ -322,6 +380,8 @@ def _projection(plan, found, reports, configurations, as_of):
                 'exact_inventory_matches_prior_window': prior,
                 'baseline_comparison': baseline_cmp,
                 'previous_recorded_comparison': previous_cmp,
+                'baseline_stratum_comparisons': baseline_groups,
+                'previous_recorded_stratum_comparisons': previous_groups,
                 'monitoring_gates': gates, 'monitoring_disposition': disposition,
             })
         dispositions = [m['monitoring_disposition'] for m in members]
@@ -355,18 +415,23 @@ def review(baseline, baseline_pin, plan, plan_pin, windows, as_of, *,
     first = found[plan['specification']['windows'][0]['window_id']]
     verify(first['roots'], baseline, baseline_pin, plan, plan_pin,
            source_inputs=_source_inputs(baseline, first['source_data']), options=options)
-    reports, configs = {}, {}
+    reports, configs, source_inventories = {}, {}, {}
     for wid, window in found.items():
+        source_inventories[wid] = _source_inventory(window)
         reports[wid] = _review_window(window, options=options, reconcile=reconcile)
         configs[wid] = {m['member_id']: _configuration(window, m)
                         for m in window['frozen_suite']['members']}
-    rows, overall = _projection(plan, found, reports, configs, as_of)
+    groups = _stratum_inventory(first)
+    rows, overall = _projection(plan, found, reports, configs, groups, as_of)
     # Check the immutable plans and inventories again before emitting.
     _validate_windows(baseline, plan, windows, as_of)
     for wid, window in found.items():
         frozen = window['frozen_suite']
         suite.verify(window['roots'], frozen, window['suite_sha256'],
                      source_inputs=_source_inputs(frozen, window['source_data']), options=options)
+        require(_stratum_inventory(window) == groups, 'Monitoring strata changed')
+        require(_source_inventory(window) == source_inventories[wid],
+                'Monitoring source document inventory changed')
         for m, original in zip(frozen['members'], reports[wid]['members']):
             require(ws.status(window['roots'][m['member_id']], m['workspace_sha256'])
                     ['external_inventory_sha256'] == original['retained_inventory_sha256']
@@ -378,6 +443,8 @@ def review(baseline, baseline_pin, plan, plan_pin, windows, as_of, *,
         'format': FORMAT, 'monitor_sha256': plan_pin, 'baseline_suite_sha256': baseline_pin,
         'declared_as_of_date': as_of, 'planned_window_count': len(rows),
         'recorded_window_count': len(reports),
+        'preregistered_stratum_count': None if groups is None else len(groups),
+        'subgroup_costs_inferred': False,
         'unique_holdout_cases': len(plan['fixed_panel_basis']['holdout_case_ids']),
         'windows': rows, 'monitoring_disposition': overall,
         'calendar_dates_attested': False, 'production_monitoring_performed': False,

@@ -234,7 +234,7 @@ def test_freeze_rejects_bad_member_declaration(study, bad):
         suite.freeze(roots, spec, confirmed=True)
 
 
-def joint_setup(study, tmp_path, *, reuse=False):
+def joint_setup(study, tmp_path, *, reuse=False, resource_offset=0):
     roots, pins, spec = study
     checks = Checks()
     sources = {}
@@ -249,7 +249,7 @@ def joint_setup(study, tmp_path, *, reuse=False):
         targets = [{'slot_id': s['slot_id'], 'idea_id': 'idea_a', 'project_id': 'project_a',
                     'idea_revision': 3, 'terminal_activity_id': 'review',
                     'expected_operation': 'github_pr_merged',
-                    'resource_ref': 'owg:r:' + f'{j + (0 if reuse else i * 100):032x}'}
+                    'resource_ref': 'owg:r:' + f'{resource_offset + j + (0 if reuse else i * 100):032x}'}
                    for j, s in enumerate(plan['slots']) if s['case_id'] == 'claim2']
         sp = source.freeze(root, pin, {'format': source.SPEC, 'case_scope': scope, 'targets': targets},
                            options=checks.options, confirmed=True)

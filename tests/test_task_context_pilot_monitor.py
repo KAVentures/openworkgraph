@@ -1,5 +1,4 @@
 """Fixed-panel monitoring retains calendar gaps, configurations and original gates."""
-import copy
 import shutil
 from fractions import Fraction
 
@@ -96,12 +95,17 @@ def test_same_fixed_panel_new_inventory_and_no_regression(baseline, tmp_path):
     r = evaluate(baseline, plan, [second, baseline])
     assert r['monitoring_disposition'] == 'independent_monitoring_review_required'
     assert r['recorded_window_count'] == 2 and r['unique_holdout_cases'] == 2
+    assert r['preregistered_stratum_count'] > 0
+    assert r['subgroup_costs_inferred'] is False
     w = r['windows'][1]['review']
     assert w['previous_recorded_window_id'] == 'baseline'
     for m in w['members']:
         assert m['exact_inventory_matches_prior_window'] is None
         assert m['configuration_changes_vs_baseline'] == []
         assert all(v == 'met' for v in m['monitoring_gates'].values())
+        assert len(m['baseline_stratum_comparisons']) == r['preregistered_stratum_count']
+        assert all(v == 'met' for g in m['baseline_stratum_comparisons'] for v in g['gates'].values())
+        assert all('declared_cost_change' not in g for g in m['baseline_stratum_comparisons'])
         delta = m['baseline_comparison']['primary_stable_success_change']
         assert gate.parse(delta['lower']) == gate.parse(delta['upper']) == 0
     assert not r['independent_runs_verified']
@@ -284,3 +288,103 @@ def test_cli_index_and_exact_review_reproduction(baseline, tmp_path, capsys):
     assert ws.load_json(out)['monitor_review_sha256'] == digest
     assert monitor.main([*common, '--verify-report', str(out)]) == 0
     assert capsys.readouterr().out.strip() == digest
+
+
+def test_subgroup_regression_is_not_averaged_away():
+    def row(cid, success, wrong):
+        return {'case_id': cid, 'arms': {'control': {'stable_success': True, 'any_wrong': False},
+                                         'augmented': {'stable_success': success, 'any_wrong': wrong}}}
+    old = {'holdout_case_metrics': [row('a', True, False), row('b', True, False)]}
+    new = {'holdout_case_metrics': [row('a', False, True), row('b', True, False)]}
+    limits = {'maximum_primary_success_loss_bps': 5000,
+              'maximum_primary_wrong_increase_bps': 10000, 'maximum_uplift_loss_bps': 5000}
+    pooled = monitor._quality_compare(old['holdout_case_metrics'], new['holdout_case_metrics'],
+                                      'augmented', limits)
+    assert all(v == 'met' for v in pooled['gates'].values())
+    groups = [('department', {'department': 'ops'}, ['a']),
+              ('critical', {'critical': True}, ['a']),
+              ('family', {'family': 'empty'}, [])]
+    actual = monitor._stratified_compare(old, new, 'augmented', limits, groups)
+    assert actual[0]['gates']['primary_success_loss'] == 'not_met'
+    assert actual[0]['gates']['primary_wrong_increase'] == 'met'
+    assert actual[1]['gates']['primary_wrong_increase'] == 'not_met'
+    assert actual[2]['case_count'] == 0
+    assert set(actual[2]['gates'].values()) == {'unresolved'}
+    assert actual[2]['primary_stable_success_change'] is None
+    assert monitor._stratified_compare(old, new, 'augmented', limits, None) is None
+
+
+def test_pooled_only_suite_does_not_invent_strata(tmp_path):
+    def mutate(spec):
+        spec['strata'] = None
+    first = build_window(tmp_path / 'first', 'baseline', '2026-10-07', mutate=mutate)
+    second = build_window(tmp_path / 'later', 'second', '2026-10-14', mutate=mutate)
+    result = evaluate(first, freeze(first), [first, second])
+    assert result['preregistered_stratum_count'] is None
+    assert all(m['baseline_stratum_comparisons'] is None for m in result['windows'][1]['review']['members'])
+    assert result['monitoring_disposition'] == 'independent_monitoring_review_required'
+
+
+def test_calendar_gap_preserved_between_recorded_windows(baseline, tmp_path):
+    third = build_window(tmp_path / 'last', 'third', '2026-10-21')
+    result = evaluate(baseline, freeze(baseline), [baseline, third], '2026-10-21')
+    assert result['windows'][1]['window_state'] == 'overdue_missing'
+    assert result['windows'][2]['review']['previous_recorded_window_id'] == 'baseline'
+    assert result['monitoring_disposition'] == 'additional_evidence_required'
+
+
+def _as_joint(window, tmp_path, resource_offset):
+    tmp_path.mkdir(mode=0o700)
+    roots = window['roots']
+    pins = {m['member_id']: m['workspace_sha256'] for m in window['frozen_suite']['members']}
+    spec = spec_for(roots, pins)
+    checks, data, frozen_source = joint_setup((roots, pins, spec), tmp_path,
+                                              resource_offset=resource_offset)
+    frozen = suite.freeze(roots, spec, source_inputs=frozen_source, options=checks.options,
+                          confirmed=True)
+    report = suite.review(roots, frozen, frozen['suite_sha256'], window['inputs'],
+                          source_data=data, options=checks.options, reconcile=checks.reconcile,
+                          confirmed=True)
+    window.update(frozen_suite=frozen, suite_sha256=frozen['suite_sha256'],
+                  source_data=data, suite_review_sha256=report['suite_review_sha256'])
+    return checks, frozen_source
+
+
+def test_joint_monitor_recomputes_retained_source_checks(baseline, tmp_path):
+    second = build_window(tmp_path / 'later', 'second', '2026-10-14')
+    checks, base_source = _as_joint(baseline, tmp_path / 'joint-first', 0)
+    other, _ = _as_joint(second, tmp_path / 'joint-second', 1000)
+    checks.documents.update(other.documents)
+    frozen = baseline['frozen_suite']
+    plan = monitor.freeze(baseline['roots'], frozen, baseline['suite_sha256'], policy(frozen),
+                          source_inputs=base_source, options=checks.options, confirmed=True)
+    kwargs = {'options': checks.options, 'reconcile': checks.reconcile}
+    result = evaluate(baseline, plan, [baseline, second], **kwargs)
+    assert result['monitoring_disposition'] == 'independent_monitoring_review_required'
+    assert all(ab.pin(m['joint_review_sha256']) for m in result['windows'][1]['review']['members'])
+    # An omitted original source document changes the recomputed original
+    # suite result, even if output-only and monitoring metrics remain stable.
+    data = second['source_data']['provider_b']
+    row = data['assignments']['assignments'][0]
+    (data['documents_dir'] / (row['document_sha256'] + '.json')).unlink()
+    row['document_sha256'] = None
+    data['assignments_sha256'] = ab.digest(data['assignments'])
+    with pytest.raises(ValueError, match='does not reproduce'):
+        evaluate(baseline, plan, [baseline, second], **kwargs)
+    report = suite.review(second['roots'], second['frozen_suite'], second['suite_sha256'],
+                          second['inputs'], source_data=second['source_data'], confirmed=True, **kwargs)
+    second['suite_review_sha256'] = report['suite_review_sha256']
+    result = evaluate(baseline, plan, [baseline, second], **kwargs)
+    assert result['windows'][1]['review']['original_suite_decision'] == 'additional_evidence_required'
+    assert result['monitoring_disposition'] == 'additional_evidence_required'
+
+
+def test_joint_monitor_refuses_reused_source_targets_across_windows(baseline, tmp_path):
+    second = build_window(tmp_path / 'later', 'second', '2026-10-14')
+    checks, base_source = _as_joint(baseline, tmp_path / 'joint-first', 0)
+    _as_joint(second, tmp_path / 'joint-second', 0)
+    frozen = baseline['frozen_suite']
+    plan = monitor.freeze(baseline['roots'], frozen, baseline['suite_sha256'], policy(frozen),
+                          source_inputs=base_source, options=checks.options, confirmed=True)
+    with pytest.raises(ValueError, match='Source target reused'):
+        evaluate(baseline, plan, [baseline, second], options=checks.options, reconcile=checks.reconcile)
