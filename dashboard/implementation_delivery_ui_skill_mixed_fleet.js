@@ -3,6 +3,7 @@
  */
 import * as M from './implementation_delivery_skill_mixed_fleet.js';
 import * as J from './implementation_delivery_skill_mixed_review.js';
+import {mountShadowCaseRoster} from './implementation_delivery_ui_skill_shadow_roster.js';
 import {requireValue as need,verify,equal} from './implementation_delivery_study.js';
 import {node,section,box,button,field,select,input,check,status,table,pinnedFile,downloadJson,utcLabel} from './implementation_delivery_ui_common.js';
 
@@ -170,7 +171,7 @@ export function mountMixedFleetReview(host,{inputs,download,isCurrent=()=>true})
     if(!candidateProjects.length){reportHost.append(node('p','No file preview assignment meets the conservative separate-shadow-design evidence checklist.'));return;}
     const holder=box('Prepare one selected project shadow-design handoff'),project=select(candidateProjects.map(p=>[p,p])),
       reviewer=input('','Opaque handoff reviewer ID',96),reviewPin=input('','Independent handoff review SHA-256',64),
-      selectedHost=node('div'),confirmation=check(),make=button('Download selected shadow-design handoff'),local=status('');
+      selectedHost=node('div'),confirmation=check(),make=button('Download selected shadow-design handoff'),local=status(''),rosterHost=node('div');
     let working=false,token=0;const controls=new Map();
     function selection(){return [...controls.values()].filter(x=>x.checked.checked).map(x=>({skill_name:x.row.skill_name,
       desired_package_sha256:x.row.desired_package_sha256,case_selection_review_sha256:x.pin.value.trim()}));}
@@ -178,7 +179,7 @@ export function mountMixedFleetReview(host,{inputs,download,isCurrent=()=>true})
       const chosen=selection();make.disabled=working||!valid()||!chosen.length||chosen.some(x=>!hex(x.case_selection_review_sha256))||
         !reviewer.value.trim()||!hex(reviewPin.value.trim())||!confirmation.checked;
     }
-    function edit(){token++;confirmation.checked=false;refreshHandoff();}
+    function edit(){token++;confirmation.checked=false;rosterHost.replaceChildren();refreshHandoff();}
     function draw(){
       controls.clear();selectedHost.replaceChildren();
       for(const row of r.rows.filter(x=>x.project_id===project.value&&x.shadow_design_state==='candidate_for_separate_shadow_design')){
@@ -199,12 +200,14 @@ export function mountMixedFleetReview(host,{inputs,download,isCurrent=()=>true})
         if(!valid()||t!==token||!confirmation.checked)return;
         downloadJson(download,'owg-selected-shadow-design-handoff.json',handoff);
         local.textContent='Handoff SHA-256: '+handoff.handoff_sha256+'. Fresh local setup, case/policy review, isolated invocation observation and independent output/source outcome review remain separate requirements.';
+        rosterHost.replaceChildren();mountShadowCaseRoster(rosterHost,{inputs,ledger:snapshot,ledgerPin:snapshot.ledger_sha256,
+          report:r,reportPin:r.report_sha256,handoff,handoffPin:handoff.handoff_sha256,download,isCurrent:()=>valid()&&t===token});
       }catch(_){if(valid())local.textContent='Selected shadow design handoff refused. Check the reviewed candidate assignments and independent pins.';}
       finally{working=false;confirmation.checked=false;refreshHandoff();}
     };
     holder.append(node('p','This handoff includes selected opaque assignment references only, not a task, instruction text, project access or execution permission.'),
       field('Selected project for shadow design',project),selectedHost,field('Opaque handoff reviewer ID',reviewer),
-      field('Independent handoff review SHA-256',reviewPin),field('I explicitly retain a separate shadow DESIGN handoff only.',confirmation),make,local);
+      field('Independent handoff review SHA-256',reviewPin),field('I explicitly retain a separate shadow DESIGN handoff only.',confirmation),make,local,rosterHost);
     reportHost.append(holder);draw();
   }
   if(!projects.length){

@@ -85,3 +85,8 @@ def test_mixed_remediation_review_modules_have_no_write_route(client, name):
 @pytest.mark.parametrize("name", ["skill_mixed_fleet", "ui_skill_mixed_fleet"])
 def test_mixed_fleet_modules_have_no_write_route(client, name):
     assert client.post("/implementation_delivery_" + name + ".js", json={}).status_code == 405
+
+
+@pytest.mark.parametrize("name", ["skill_shadow_roster", "ui_skill_shadow_roster"])
+def test_shadow_roster_modules_have_no_write_route(client, name):
+    assert client.post("/implementation_delivery_" + name + ".js", json={}).status_code == 405

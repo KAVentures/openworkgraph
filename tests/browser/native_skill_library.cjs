@@ -427,6 +427,26 @@ async function exerciseNativeSkillLibrary(page){
     const handoff=await download(page,shadow.getByRole('button',{name:'Download selected shadow-design handoff',exact:true}));
     assert.equal(handoff.selected_skill_count,1);assert.equal(handoff.actual_shadow_test_authorized,false);
     assert.equal(handoff.other_project_material_included,false);
+    const rosterView=shadow.locator('#owgNativeShadowCaseRoster');await open(rosterView);
+    const caseEntry=rosterView.getByRole('group',{name:'Retain one reviewed case',exact:true});
+    await caseEntry.getByLabel('Opaque case ID',{exact:true}).fill('case_a');
+    await caseEntry.getByLabel('Declared case type',{exact:true}).selectOption('representative');
+    for(const [name,pin] of [['Exact one-line manual slash command file',fixture.p8],['Exact company policy/tool-scope review file',fixture.p9],
+      ['Independent output review rubric file',fixture.p8],['Independent source-check specification file',fixture.p9],['Independent case selection review file',fixture.p8]]){
+      await caseEntry.getByRole('group',{name,exact:true}).getByLabel('Digest',{exact:true}).fill(pin);
+    }
+    await caseEntry.getByLabel('Exact reviewed tool names (one per line)',{exact:true}).fill('Read\nmcp__source__lookup');
+    await caseEntry.getByLabel('I explicitly retain these independently reviewed case references only.',{exact:true}).check();
+    await caseEntry.getByRole('button',{name:'Retain explicitly reviewed case',exact:true}).click();
+    await rosterView.getByText(/^Retained exact reviewed case case_a\./).waitFor();
+    await rosterView.getByLabel('Opaque case roster reviewer ID',{exact:true}).fill('reviewer_a');
+    await rosterView.getByLabel('Independent overall case roster review SHA-256',{exact:true}).fill(fixture.p9);
+    await rosterView.getByLabel('I explicitly freeze this reviewed case design only; no client invocation is authorized.',{exact:true}).check();
+    await rosterView.getByRole('button',{name:'Freeze exact selected shadow case roster',exact:true}).click();
+    const roster=await download(page,rosterView.getByRole('button',{name:'Download selected shadow case roster',exact:true}));
+    assert.equal(roster.selected_skill_count,1);assert.equal(roster.case_count,1);assert.equal(roster.cases[0].reviewed_tool_count,2);
+    assert.equal(roster.shadow_design_handoff_sha256,handoff.handoff_sha256);assert.equal(roster.actual_shadow_test_authorized,false);
+    assert(!JSON.stringify(roster).includes('mcp__source__lookup'));
     await mixedFleet.getByLabel('I explicitly restore the exact sensitive ledger without shortening or rewriting current retained history.',{exact:true}).check();
     await loadPinned(mixedFleet,currentMixed,currentMixed.ledger_sha256,'Original sensitive mixed fleet return ledger');
     const restored=await mixedReview();assert.equal(restored.report_sha256,fleetReview.report_sha256);
