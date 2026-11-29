@@ -29,6 +29,9 @@ def _terminal(manager, owner):
 def inventory(manager, owner):
     with manager._condition:
         manager._purge()
+        # Purging expired jobs may remove the final item while the worker is
+        # sleeping until its previous expiry. Wake it to recalculate or exit.
+        manager._condition.notify_all()
         now=time.monotonic()
         owned=[j for j in manager._jobs.values() if j["owner"]==owner]
         rows=[]
@@ -57,6 +60,9 @@ def clear_terminal(manager,owner,payload):
         raise engine.JobError("Confirm the exact reviewed terminal job population",422)
     with manager._condition:
         manager._purge()
+        # Purging expired jobs may remove the final item while the worker is
+        # sleeping until its previous expiry. Wake it to recalculate or exit.
+        manager._condition.notify_all()
         terminal=_terminal(manager,owner)
         if _digest(terminal)!=payload["expected_terminal_review_sha256"]:
             raise engine.JobError("Terminal job population changed; refresh the review",409)
@@ -67,6 +73,8 @@ def clear_terminal(manager,owner,payload):
             job["control"].stop()
             del manager._jobs[job_id]
         manager._purge()
+        # Purging expired jobs may remove the final item while the worker is
+        # sleeping until its previous expiry. Wake it to recalculate or exit.
         manager._condition.notify_all()
         return {"format":FORMAT,"removed_terminal_jobs":len(terminal),
                 "active_jobs_cancelled":0,"other_sessions_changed":False,
