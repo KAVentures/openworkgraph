@@ -43,3 +43,9 @@ project review. No external task, source, model or runtime is contacted.
 node --test tests/js/implementation_delivery_skill_owner_evidence.test.mjs
 python -m pytest -q tests/test_implementation_delivery_routes.py
 ```
+
+The existing native skill library browser regression now exercises the
+actual coordinator intake with a matching three-byte synthetic original,
+one unavailable reference, a minimized artifact round trip, and download
+invalidation after an edited reference. This is a synthetic regression,
+not a real owner review or customer result.

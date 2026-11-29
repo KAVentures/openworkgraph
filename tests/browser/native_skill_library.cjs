@@ -546,7 +546,8 @@ async function exerciseNativeSkillLibrary(page){
       await statusBox.getByLabel('Declared action status',{exact:true}).selectOption('review_submitted');
       await statusBox.getByLabel('Declared action status UTC minute',{exact:true}).fill('2026-01-01T12:57');
       await statusBox.getByLabel('Independent action status review SHA-256',{exact:true}).fill(fixture.p8);
-      await statusBox.getByLabel('Exact independently retained evidence SHA-256 references',{exact:true}).fill(fixture.p9);
+      const rawEvidencePin='ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad';
+      await statusBox.getByLabel('Exact independently retained evidence SHA-256 references',{exact:true}).fill(fixture.p9+'\n'+rawEvidencePin);
       await ownerRole.getByLabel('Independent owner return review SHA-256',{exact:true}).fill(fixture.p9);
       await ownerRole.getByLabel('Declared owner return UTC minute',{exact:true}).fill('2026-01-01T12:58');
       await ownerRole.getByLabel('I explicitly retain these owner status declarations only; no work completion or approval is verified.',{exact:true}).check();
@@ -575,6 +576,34 @@ async function exerciseNativeSkillLibrary(page){
       assert.equal(follow.rows.find(r=>r.action_sha256===packet.rows[0].action_sha256).fresh_project_review_required,true);
       assert.equal(follow.rows.find(r=>r.action_sha256===packet.rows[0].action_sha256).implementation_stage,'complete_missing_evidence');
       assert.equal(follow.implementation_review_changed,false);
+      const intake=ownerCoordinator.locator('#owgOwnerEvidenceIntake');await open(intake);
+      await intake.getByLabel('Current submitted action',{exact:true}).selectOption(packet.rows[0].action_sha256);
+      await intake.getByRole('button',{name:'Load exact submitted reference inventory',exact:true}).click();
+      await intake.getByText('Exact current submitted references loaded.',{exact:true}).waitFor();
+      const rawRef=intake.getByRole('group',{name:rawEvidencePin,exact:true});
+      await rawRef.getByLabel('Reference disposition',{exact:true}).selectOption('compared_raw_sha256');
+      await rawRef.getByLabel('Original file (raw-byte SHA-256 only)',{exact:true}).setInputFiles({
+        name:'original-local-synthetic.txt',mimeType:'text/plain',buffer:Buffer.from('abc')});
+      await rawRef.getByRole('button',{name:'Compare exact selected file bytes',exact:true}).click();
+      await rawRef.getByText('Raw digest matches. 3 bytes; no contents retained.',{exact:true}).waitFor();
+      await rawRef.getByLabel('Independent reference review record SHA-256',{exact:true}).fill(fixture.p8);
+      const missingRef=intake.getByRole('group',{name:fixture.p9,exact:true});
+      await missingRef.getByLabel('Reference disposition',{exact:true}).selectOption('original_unavailable');
+      await missingRef.getByLabel('Independent reference review record SHA-256',{exact:true}).fill(fixture.p8);
+      await intake.getByLabel('Declared separate reviewer label',{exact:true}).fill('independent_intake_reviewer');
+      await intake.getByLabel('Independent overall review SHA-256',{exact:true}).fill(fixture.p9);
+      await intake.getByLabel('Declared review UTC minute',{exact:true}).fill('2026-01-01T13:01');
+      await intake.getByLabel('I explicitly retain these reference comparisons only, not project approval.',{exact:true}).check();
+      await intake.getByRole('button',{name:'Freeze complete owner evidence intake',exact:true}).click();
+      const intakeResult=await download(page,intake.getByRole('button',{name:'Download minimized evidence intake',exact:true}));
+      assert.equal(intakeResult.reference_count,2);assert.equal(intakeResult.result_counts.raw_digest_matches,1);
+      assert.equal(intakeResult.result_counts.original_unavailable,1);assert.equal(intakeResult.fresh_separate_project_review_required,true);
+      assert.equal(intakeResult.production_approval_granted,false);assert.equal(intakeResult.original_file_bytes_included,false);
+      assert(!JSON.stringify(intakeResult).includes('original-local-synthetic.txt'));
+      await loadPinned(intake,intakeResult,intakeResult.intake_sha256,'Revalidate earlier minimized intake against current history');
+      await intake.getByText('Prior intake matches this exact current basis. SHA-256: '+intakeResult.intake_sha256,{exact:true}).waitFor();
+      await rawRef.getByLabel('Reference disposition',{exact:true}).selectOption('not_examined');
+      assert.equal(await intake.getByRole('button',{name:'Download minimized evidence intake',exact:true}).isEnabled(),false);
       await page.locator('#owgBrowserOwnerFixture').evaluate(n=>n.remove());
       await page.locator('#owgBrowserPortfolioFixture').evaluate(n=>n.remove());
     }

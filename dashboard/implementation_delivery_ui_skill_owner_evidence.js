@@ -16,7 +16,7 @@ export function mountOwnerEvidence(host,{basis,download,isCurrent=()=>true}){
   let revision=0,busy=false,result=null,selected=null;
   const alive=()=>root.isConnected&&isCurrent();
   function invalidate(){revision++;result=null;selected=null;work.replaceChildren();resultHost.replaceChildren();refresh();}
-  function refresh(){open.disabled=!alive()||busy||!choose.value;}
+  function refresh(){choose.disabled=busy;open.disabled=!alive()||busy||!choose.value;}
   choose.onchange=invalidate;
   function showResult(v){
     resultHost.replaceChildren(node('p','Intake SHA-256: '+v.intake_sha256+'. Retain independently.'),
@@ -32,7 +32,8 @@ export function mountOwnerEvidence(host,{basis,download,isCurrent=()=>true}){
     let hashes=0;
     function sync(){
       for(const x of controls){
-        x.file.disabled=x.hash.disabled=x.mode.value!=='compared_raw_sha256'||x.busy;
+        x.file.disabled=x.mode.value!=='compared_raw_sha256'||x.busy||busy;
+        x.hash.disabled=x.file.disabled||!x.file.files?.[0];
         x.pin.disabled=x.mode.value==='not_examined';
       }
       make.disabled=!valid()||busy||hashes>0||!confirm.checked||!reviewer.value.trim()||!hex(pin.value.trim())||!at.value||
@@ -67,7 +68,7 @@ export function mountOwnerEvidence(host,{basis,download,isCurrent=()=>true}){
     reviewer.oninput=pin.oninput=at.oninput=edit;confirm.onchange=sync;
     make.onclick=async()=>{
       if(make.disabled)return;
-      const t=revision;busy=true;result=null;resultHost.replaceChildren();sync();
+      const t=revision;busy=true;result=null;resultHost.replaceChildren();refresh();sync();
       try{
         const ms=Date.parse(at.value+'Z');need(Number.isFinite(ms)&&new Date(ms).toISOString().slice(0,16)===at.value,'Invalid declared UTC minute.');
         const value=await E.makeIntake(b,{action_sha256:v.action_sha256,reviewer_id:reviewer.value.trim(),review_record_sha256:pin.value.trim(),
@@ -79,7 +80,7 @@ export function mountOwnerEvidence(host,{basis,download,isCurrent=()=>true}){
         if(!valid()||t!==revision||!confirm.checked)return;
         result=value;showResult(value);msg.textContent='Complete selected reference intake prepared.';
       }catch(_){if(valid()&&t===revision)msg.textContent='Intake refused. Check exact current submission, reviewer labels, declared times and reference dispositions.';}
-      finally{busy=false;confirm.checked=false;if(valid())sync();}
+      finally{busy=false;confirm.checked=false;refresh();if(valid())sync();}
     };
     save.onclick=()=>{if(!save.disabled&&valid())downloadJson(download,'owg-company-owner-evidence-intake.json',result);};
     group.append(field('Declared separate reviewer label',reviewer),field('Independent overall review SHA-256',pin),
@@ -91,7 +92,7 @@ export function mountOwnerEvidence(host,{basis,download,isCurrent=()=>true}){
     const action=choose.value,t=++revision;busy=true;selected=null;result=null;work.replaceChildren();resultHost.replaceChildren();refresh();
     try{
       const v=await E.inspectSubmission(b,action);
-      if(alive()&&t===revision&&choose.value===action){selected=v;draw(v);msg.textContent='Exact current submitted references loaded.';}
+      if(alive()&&t===revision&&choose.value===action){selected=v;msg.textContent='Exact current submitted references loaded.';}
     }catch(_){if(alive()&&t===revision)msg.textContent='Original current submission could not be reconciled.';}
     finally{busy=false;refresh();if(alive()&&t===revision&&selected)draw(selected);}
   };
