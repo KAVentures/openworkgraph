@@ -59,3 +59,15 @@ Focused regression cases exercise checkpoint reconstruction and deterministic or
 missing case evidence, exact window/snapshot binding, duplicate source and run
 reference warnings, empty or unavailable source reviews, complete selection,
 and tamper rejection. These are synthetic inputs, not customer observations.
+
+To resume a source review itself, select the exact original retained runtime
+snapshot, clear any existing source draft after exporting it, and restore the
+private checkpoint. This restores the frozen cohort and case evidence without
+refreshing current source associations. Recompute the full report explicitly;
+the exact unchanged inputs reproduce its original report digest.
+
+The existing production browser regression now authors an intentionally
+missing-evidence source cohort from the real isolated local runtime snapshot,
+exports/restores the private checkpoint, recomputes the original digest,
+then combines it with the selected runtime feedback and revalidates the joint
+artifact. This fixture performs no source-provider read and claims no outcome.

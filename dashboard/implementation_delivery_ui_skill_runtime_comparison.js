@@ -30,12 +30,12 @@ export function mountRuntimeComparison(host,{current,download,isCurrent=()=>true
     at=node('input'),confirm=check(),compute=button('Compare exact retained reporting windows'),
     save=button('Download minimized runtime window comparison'),clearConsent=check(),clear=button('Clear earlier comparison evidence');
   at.type='datetime-local';at.step='60';
-  let disposed=false,busy=false,revision=0,late=null,lateInventory='',earlier=null,earlierPin=null,incoming=null,incomingPin=null,result=null;
+  let disposed=false,busy=false,revision=0,late=null,lateInventory='',earlier=null,earlierPin=null,incoming=null,incomingPin=null,result=null,feedbackRefresh=null;
   const snapshots=new Map();
   const alive=()=>!disposed&&root.isConnected&&isCurrent();
   const currentLate=()=>current();
   const valid=()=>alive()&&currentLate().mapping===late;
-  function invalidate(){revision++;result=null;confirm.checked=false;resultHost.replaceChildren();}
+  function invalidate(){revision++;result=null;feedbackRefresh=null;confirm.checked=false;resultHost.replaceChildren();}
   function edit(){invalidate();refresh();}
   function resetEarlier(){
     earlier=null;earlierPin=null;incoming=null;incomingPin=null;snapshots.clear();
@@ -86,7 +86,7 @@ export function mountRuntimeComparison(host,{current,download,isCurrent=()=>true
     remove.disabled=!ready||!removeConsent.checked||!snapshots.has(removePick.value);
     compute.disabled=!ready||!confirm.checked||!reviewer.value.trim()||!hex(reviewPin.value.trim())||!at.value;
     save.disabled=!ready||!result;
-    clear.disabled=busy||!clearConsent.checked||!earlier;
+    clear.disabled=busy||!clearConsent.checked||!earlier;feedbackRefresh?.();
   }
   function drawLater(c){
     laterHost.replaceChildren();
@@ -159,7 +159,7 @@ export function mountRuntimeComparison(host,{current,download,isCurrent=()=>true
       add.disabled=!ready||!pick.value||chosen.has(pick.value)||chosen.size>=C.MAX_FEEDBACK_TARGETS||!hex(rowPin.value.trim())||!rowConsent.checked;
       remove.disabled=!ready||!chosen.has(removePick.value);
       create.disabled=!ready||chosen.size===0||!reviewer.value.trim()||!hex(reviewPin.value.trim())||!at.value||!confirm.checked;
-      save.disabled=!ready||!value;
+      save.disabled=!ready||!value;joint?.refresh();
     }
     function edit(){version++;value=null;joint?.clear();joint=null;confirm.checked=false;sync();}
     function drawSelection(){
@@ -211,11 +211,11 @@ export function mountRuntimeComparison(host,{current,download,isCurrent=()=>true
       field('Selected finding to remove',removePick),remove,field('Opaque improvement reviewer label',reviewer),
       field('Independent improvement context review SHA-256',reviewPin),field('Declared improvement review UTC minute',at),
       field('I explicitly prepare this minimized context; sharing and workflow changes are separate.',confirm),create,msg,save,restore.host);
-    host.append(group);drawSelection();
+    host.append(group);feedbackRefresh=sync;drawSelection();
   }
   compute.onclick=async()=>{
     if(compute.disabled)return;
-    const c=currentLate(),a=earlier,h=earlierPin,t=revision;busy=true;result=null;resultHost.replaceChildren();refresh();
+    const c=currentLate(),a=earlier,h=earlierPin,t=revision;busy=true;result=null;feedbackRefresh=null;resultHost.replaceChildren();refresh();
     try{
       const v=await C.makeRuntimeComparison(a,h,[...snapshots.values()],c.mapping,c.mapping.mapping_sha256,c.retained,
         {reviewer_id:reviewer.value.trim(),review_record_sha256:reviewPin.value.trim(),declared_review_minute:minute(at.value)},true);

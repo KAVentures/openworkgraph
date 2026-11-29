@@ -2,7 +2,7 @@
  * sent only to the existing local review endpoint after explicit consent.
  */
 import * as C from './implementation_delivery_skill_run_source.js';
-import {makeSourceCheckpoint} from './implementation_delivery_skill_joint_improvement.js';
+import {makeSourceCheckpoint,verifySourceCheckpoint} from './implementation_delivery_skill_joint_improvement.js';
 import {requireValue as need,integer,ident} from './implementation_delivery_study.js';
 import {node,section,box,button,field,select,input,check,status,table,pinnedFile,downloadJson,fileInput,integerText} from './implementation_delivery_ui_common.js';
 const hex=v=>/^[a-f0-9]{64}$/.test(v);
@@ -15,7 +15,7 @@ function choices(n,rows){
 export function mountRunSource(host,{current,download,reviewLocal,readRun,isCurrent}){
  const root=section('owgNativeTargetRunSource','Review source evidence for explicitly selected reported runs',
   'Select a bounded, nonrepresentative set of exact retained runs. Reconcile original source-check exports and optional earlier baseline receipts against the existing local store. A reported state transition is not evidence that the agent caused it.');
- let disposed=false,busy=false,revision=0,controller=null,mapping=null,active=null,cohort=null,incomingCohort=null,incomingEvidence=null,report=null,contextRefresh=null;
+ let disposed=false,busy=false,revision=0,controller=null,mapping=null,active=null,cohort=null,incomingCohort=null,incomingEvidence=null,incomingCheckpoint=null,report=null,contextRefresh=null;
  const draft=new Map(),evidence=new Map();
  const alive=()=>!disposed&&root.isConnected&&isCurrent();
  const msg=status('Retain a complete runtime snapshot first.'),snapshotPick=select([]),runPick=select([]),
@@ -28,6 +28,7 @@ export function mountRunSource(host,{current,download,reviewLocal,readRun,isCurr
   removePick=select([]),remove=button('Remove draft case'),draftHost=node('div'),
   freezeConsent=check(),freeze=button('Freeze selected run/source cohort'),cohortHost=node('div'),
   saveCohort=button('Download private selected source cohort'),restoreConsent=check(),restore=button('Restore original selected source cohort'),
+  restoreCheckpointConsent=check(),restoreCheckpoint=button('Restore exact private source review checkpoint'),
   evidencePick=select([]),source=fileInput('.json,application/json'),sourcePin=input('','Independent original source export SHA-256',64),
   baseline=fileInput('.json,application/json'),baselinePin=input('','Independent original baseline SHA-256',64),
   localConsent=check(),collect=button('Review exact retained run and original source export locally'),
@@ -41,11 +42,11 @@ export function mountRunSource(host,{current,download,reviewLocal,readRun,isCurr
  function invalidate(){revision++;report=null;contextRefresh=null;reportHost.replaceChildren();computeConsent.checked=false;}
  function clearFiles(){source.value='';sourcePin.value='';baseline.value='';baselinePin.value='';localConsent.checked=false;}
  function reset(){
-  stop();invalidate();draft.clear();evidence.clear();cohort=null;incomingCohort=null;incomingEvidence=null;
-  rowConsent.checked=freezeConsent.checked=restoreConsent.checked=importConsent.checked=deleteConsent.checked=false;
+  stop();invalidate();draft.clear();evidence.clear();cohort=null;incomingCohort=null;incomingEvidence=null;incomingCheckpoint=null;
+  rowConsent.checked=freezeConsent.checked=restoreConsent.checked=restoreCheckpointConsent.checked=importConsent.checked=deleteConsent.checked=false;
   for(const n of [reviewer,reviewPin,project,idea,processPin,caseId,record,activity])n.value='';
   ideaRevision.value='1';baselineAge.value='1440';postDelay.value='60';
-  clearFiles();cohortFile.clear();evidenceFile.clear();draw();
+  clearFiles();cohortFile.clear();evidenceFile.clear();checkpointFile.clear();draw();
  }
  function draw(){
   if(!alive())return;
@@ -80,6 +81,7 @@ export function mountRunSource(host,{current,download,reviewLocal,readRun,isCurr
   freeze.disabled=!drafting||!draft.size||!reviewer.value.trim()||!hex(reviewPin.value.trim())||!project.value.trim()||
    !idea.value.trim()||!hex(processPin.value.trim())||!freezeConsent.checked;
   restore.disabled=!drafting||!incomingCohort||!restoreConsent.checked;
+  restoreCheckpoint.disabled=!drafting||draft.size>0||!incomingCheckpoint||!restoreCheckpointConsent.checked;
   saveCohort.disabled=!ready;
   for(const n of [source,sourcePin,baseline,baselinePin,evidencePick])n.disabled=!ready;
   collect.disabled=!ready||!evidencePick.value||!source.files?.[0]||!hex(sourcePin.value.trim())||
@@ -95,7 +97,7 @@ export function mountRunSource(host,{current,download,reviewLocal,readRun,isCurr
  for(const n of [runPick,operation])n.onchange=changed;
  for(const n of [source,baseline,evidencePick])n.onchange=()=>{revision++;localConsent.checked=false;refresh();};
  for(const n of [sourcePin,baselinePin])n.oninput=()=>{revision++;localConsent.checked=false;refresh();};
- for(const n of [rowConsent,freezeConsent,restoreConsent,localConsent,importConsent,deleteConsent,computeConsent,clearConsent,removePick,savePick])n.onchange=refresh;
+ for(const n of [rowConsent,freezeConsent,restoreConsent,restoreCheckpointConsent,localConsent,importConsent,deleteConsent,computeConsent,clearConsent,removePick,savePick])n.onchange=refresh;
  snapshotPick.onchange=refresh;
  const cohortFile=pinnedFile('Original private selected source cohort',{verify:async(v,h)=>{
   need(mapping&&active,'Select the original retained runtime snapshot first.');
@@ -109,6 +111,22 @@ export function mountRunSource(host,{current,download,reviewLocal,readRun,isCurr
   need(mapping===m&&active===a&&cohort===c,'Selected source review changed.');
  },onLoad:v=>{incomingEvidence=v;importConsent.checked=false;refresh();},
  onInvalidate:()=>{incomingEvidence=null;importConsent.checked=false;refresh();}});
+ const checkpointFile=pinnedFile('Original independently pinned private source review checkpoint',{verify:async(v,h)=>{
+  need(mapping&&active&&!cohort&&!draft.size,'Clear the existing selected source draft before restoring.');
+  const m=mapping,a=active,t=revision;await verifySourceCheckpoint(m,m.mapping_sha256,a.snapshot,a.snapshot_sha256,v,h);
+  need(mapping===m&&active===a&&revision===t&&!cohort&&!draft.size,'Selected source review changed.');
+ },onLoad:v=>{incomingCheckpoint=v;restoreCheckpointConsent.checked=false;refresh();},
+ onInvalidate:()=>{incomingCheckpoint=null;restoreCheckpointConsent.checked=false;refresh();}});
+ restoreCheckpoint.onclick=()=>{
+  if(restoreCheckpoint.disabled)return;
+  const v=incomingCheckpoint;
+  // Validation already replayed the exact checkpoint with the current
+  // mapping and active snapshot. Never overwrite an existing cohort/draft.
+  cohort=v.cohort;evidence.clear();
+  for(const item of v.case_evidence)evidence.set(item.evidence.case_id,item.evidence);
+  invalidate();checkpointFile.clear();cohortFile.clear();evidenceFile.clear();clearFiles();draw();refresh();
+  msg.textContent='Original private source review checkpoint restored. Recompute the exact report before exporting. Current local associations were not refreshed.';
+ };
  add.onclick=()=>{
   if(add.disabled)return;
   try{
@@ -240,7 +258,8 @@ export function mountRunSource(host,{current,download,reviewLocal,readRun,isCurr
   field('I explicitly associate this reported run and distinct source record for review.',rowConsent),add,field('Draft case to remove',removePick),remove,draftHost,
   field('I explicitly freeze the selected nonrepresentative source cohort and timing policy.',freezeConsent),freeze);
  root.append(field('Original retained runtime snapshot for source review',snapshotPick),draftBox,cohortFile.host,
-  field('I explicitly retain the original independently pinned selected cohort.',restoreConsent),restore,cohortHost,saveCohort,
+  field('I explicitly retain the original independently pinned selected cohort.',restoreConsent),restore,checkpointFile.host,
+  field('I explicitly restore this private original checkpoint without refreshing current source associations.',restoreCheckpointConsent),restoreCheckpoint,cohortHost,saveCohort,
   field('Frozen case to review',evidencePick),field('Original source-check export JSON (private)',source),field('Independent original source-check file SHA-256',sourcePin),
   field('Optional original earlier source-state receipt JSON (private)',baseline),field('Independent original earlier receipt SHA-256',baselinePin),
   field('I explicitly send the exact source-check export bytes only to the existing same-origin local retained-export review endpoint and read the exact retained run. No provider read or business write.',localConsent),collect,
