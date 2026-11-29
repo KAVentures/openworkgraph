@@ -17,6 +17,8 @@ from . import opportunity_journey
 from .local_auth import dashboard_session_valid
 
 router = APIRouter()
+from .automation_investment_stress_routes import router as investment_stress_router
+router.include_router(investment_stress_router)
 _SCRIPT = Path(__file__).resolve().parents[1] / "dashboard" / "automation_pipeline.js"
 
 
@@ -99,6 +101,10 @@ async def portfolio_budget_scenario(request: Request):
     spec = await _json_body(request, "portfolio budget scenario", strict=True, limit=16384)
     _require_dashboard(request)
     return await run_in_threadpool(_respond, scenario.solve, spec)
+
+
+from .deadline_schedule_routes import router as deadline_schedule_router
+router.include_router(deadline_schedule_router)
 
 
 @router.get("/v1/automation-pipeline/resource-schedule/inventory")
