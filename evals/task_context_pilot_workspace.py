@@ -90,6 +90,35 @@ def validate_spec(spec):
     json_bytes(spec)
 
 
+def validate_inputs(spec, data):
+    """Validate exact in-memory prepared input bytes with the original constraints."""
+    validate_spec(spec)
+    require(isinstance(data, dict) and set(data) == {c['case_id'] for c in spec['cases']},
+            'Invalid prepared case input population')
+    total = 0
+    settings_pin = ab.digest(spec['settings'])
+    for case in spec['cases']:
+        files = data[case['case_id']]
+        require(isinstance(files, dict) and set(files) == set(INPUT_FILES),
+                'Unexpected or missing prepared input file')
+        for name in INPUT_FILES:
+            raw = files[name]
+            limit = MAX_SOURCE if name == 'source.bin' else collector.MAX_REQUEST
+            require(isinstance(raw, bytes) and 0 < len(raw) <= limit,
+                    'Invalid exact prepared input bytes')
+            total += len(raw)
+            require(total <= MAX_INPUT_TOTAL, 'Total retained input budget exceeded')
+            if name != 'source.bin':
+                if spec['request_encoding'] == 'openai_chat_json':
+                    require(collector.request_settings(raw, spec['model_id']) == settings_pin,
+                            'JSON request differs from the declared shared settings')
+                else:
+                    value = raw.decode('utf-8')
+                    require(bool(value.strip()) and '\x00' not in value, 'Invalid exact text request')
+        require(len({collector.sha(files[a + '.request']) for a in ab.ARMS}) == len(ab.ARMS),
+                'Every arm needs distinct exact prepared request bytes')
+
+
 def read_inputs(spec, root):
     """Read only fixed filenames under validated private case directories."""
     validate_spec(spec)
@@ -97,7 +126,6 @@ def read_inputs(spec, root):
     exact_names(root, [c['case_id'] for c in spec['cases']])
     data = {}
     total = 0
-    settings_pin = ab.digest(spec['settings'])
     for case in spec['cases']:
         cid = case['case_id']
         folder = private_dir(root / cid)
@@ -108,17 +136,9 @@ def read_inputs(spec, root):
             raw = collector.load(folder / name, limit)
             total += len(raw)
             require(total <= MAX_INPUT_TOTAL, 'Total retained input budget exceeded')
-            if name != 'source.bin':
-                if spec['request_encoding'] == 'openai_chat_json':
-                    require(collector.request_settings(raw, spec['model_id']) == settings_pin,
-                            'JSON request differs from the declared shared settings')
-                else:
-                    value = raw.decode('utf-8')
-                    require(bool(value.strip()) and '\x00' not in value, 'Invalid exact text request')
             files[name] = raw
-        require(len({collector.sha(files[a + '.request']) for a in ab.ARMS}) == len(ab.ARMS),
-                'Every arm needs distinct exact prepared request bytes')
         data[cid] = files
+    validate_inputs(spec, data)
     return data
 
 
@@ -187,6 +207,15 @@ def prepare(spec, source_root, destination, *, confirmed=False):
     require(confirmed is True, 'Inspect all source and prepared request files before copying')
     dest = ensure_new_directory(source_root, destination)
     inputs = read_inputs(spec, source_root)
+    return _write_prepared(spec, inputs, dest)
+
+
+def _write_prepared(spec, inputs, dest):
+    """Write previously validated in-memory inputs into an exclusive workspace."""
+    validate_inputs(spec, inputs)
+    dest = Path(dest)
+    require(not dest.exists() and not dest.is_symlink() and dest.parent.is_dir(),
+            'Use a new exclusive workspace directory')
     manifest, _, artifacts = derive(spec, inputs)
     # No partial directory cleanup on error: preserve custody, use a new
     # destination if interrupted. This is not a transactional filesystem.
