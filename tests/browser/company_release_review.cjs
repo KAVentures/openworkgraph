@@ -430,6 +430,53 @@ async function exerciseCompanyRelease(page,root){
         canonical_evidence:[{execution_id:eid,observed_event_count:1,returned_event_count:1,events_truncated:false,
           event_membership_verified:false,trace_lookup:{tool:'get_workflow_trace'},events:[{
             event_ref:event,event_type:'focus',window_title:'Synthetic observed invoice review'}]}]};
+      // Exact retained collection reads use the production plan, inspection
+      // and ordinary packet routes. Synthetic originals do not establish that
+      // the actual capture store contained these fixture executions.
+      const collectPanel=handoffPanel.locator('#owgImplementationEvidenceCollection');await open(collectPanel);
+      await collectPanel.getByLabel('Collection scope label',{exact:true}).fill('Synthetic selected department');
+      await collectPanel.getByLabel('Declared collection selection rationale',{exact:true}).fill('Routine and unavailable exception examples');
+      await collectPanel.getByLabel('Window 1 start (ISO 8601)',{exact:true}).fill('2026-11-20T10:00:00.000Z');
+      await collectPanel.getByLabel('Window 1 end (ISO 8601)',{exact:true}).fill('2026-11-20T12:00:00.000Z');
+      await collectPanel.getByLabel('Window 1 exact execution IDs',{exact:true}).fill(eid);
+      await collectPanel.getByLabel('Window 1 selection note',{exact:true}).fill('Synthetic routine sample');
+      await collectPanel.getByRole('button',{name:'Add planned work window',exact:true}).click();
+      await collectPanel.getByLabel('Window 2 start (ISO 8601)',{exact:true}).fill('2026-11-21T10:00:00.000Z');
+      await collectPanel.getByLabel('Window 2 end (ISO 8601)',{exact:true}).fill('2026-11-21T12:00:00.000Z');
+      await collectPanel.getByLabel('Window 2 exact execution IDs',{exact:true}).fill('execution:'+'c'.repeat(16));
+      await collectPanel.getByLabel('Window 2 selection note',{exact:true}).fill('Unavailable synthetic exception sample');
+      await collectPanel.getByLabel('Window 2 declared example purpose',{exact:true}).selectOption('exception_examples');
+      await collectPanel.getByLabel('I explicitly freeze this selected work sample before retrieval.',{exact:true}).check();
+      await collectPanel.getByRole('button',{name:'Freeze exact multi-window collection plan',exact:true}).click();
+      const collectPlan=await download(page,collectPanel.getByRole('button',{name:'Download frozen collection plan',exact:true}));
+      assert.equal(collectPlan.window_count,2);assert.equal(collectPlan.representative_sample_verified,false);
+      assert.equal(await collectPanel.getByLabel('Window 1 exact execution IDs',{exact:true}).isEnabled(),false);
+      const collectionOriginal={...originalSource,selector:{selection_mode:'explicit_executions',family_selection_is_ground_truth:false,
+        execution_ids:[eid],selected_execution_count:1},provenance:{...originalSource.provenance,source:'canonical_local_event_store',
+        requested_window:{since:collectPlan.windows[0].since,until:collectPlan.windows[0].until},selected_execution_ids:[eid]}};
+      await collectPanel.getByLabel('Retained original window-1 JSON',{exact:true}).setInputFiles({
+        name:'synthetic-collection-original.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(collectionOriginal))});
+      await collectPanel.getByRole('button',{name:'Use retained original window-1 response',exact:true}).click();
+      await collectPanel.getByText(/^Retained original response matched exact frozen selection/).waitFor();
+      await collectPanel.getByLabel('I explicitly inspect all planned read dispositions and retained sources.',{exact:true}).check();
+      await collectPanel.getByRole('button',{name:'Inspect all planned read dispositions',exact:true}).click();
+      const collectionReport=await download(page,collectPanel.getByRole('button',{name:'Download exact collection inspection',exact:true}));
+      assert.equal(collectionReport.counts.state_counts.not_attempted,1);
+      assert.equal(collectionReport.counts.retained_event_occurrence_count,1);
+      assert.equal(await collectPanel.getByRole('button',{name:'Prepare ordinary packet from selected collection',exact:true}).isEnabled(),false);
+      await collectPanel.getByLabel('Explain every excluded or unsuccessful planned window',{exact:true}).fill('Exception example not retained; sample not representative.');
+      await collectPanel.getByLabel('I reviewed the omitted or unsuccessful planned windows and their limitations.',{exact:true}).check();
+      await collectPanel.getByLabel('I explicitly prepare the ordinary packet from this exact selected collection.',{exact:true}).check();
+      await collectPanel.getByRole('button',{name:'Prepare ordinary packet from selected collection',exact:true}).click();
+      const collectionReceipt=await download(page,collectPanel.getByRole('button',{name:'Download selected collection receipt',exact:true}));
+      assert.equal(collectionReceipt.all_planned_windows_included,false);
+      assert.equal(collectionReceipt.excluded_window_rows[0].window_id,'window-2');
+      await collectPanel.getByLabel('I explicitly replace the ordinary evidence and proposal inputs with this selected packet; no approval transfers.',{exact:true}).check();
+      await collectPanel.getByRole('button',{name:'Use exact selected collection in proposal editor',exact:true}).click();
+      await handoffPanel.getByText(/^Selected collection installed. Request an external proposal/).waitFor();
+      const collectionPacket=await download(page,handoffPanel.getByRole('button',{name:'Download evidence packet',exact:true}));
+      assert.equal(collectionPacket.packet_sha256,collectionReceipt.packet_sha256);
+      assert.equal(await handoffPanel.getByRole('button',{name:'Create unassessed idea',exact:true}).isEnabled(),false);
       await handoffPanel.getByLabel('Original workflow evidence JSON files (ordered as in the portable packet)',{exact:true}).setInputFiles({
         name:'synthetic-operational-original.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(originalSource))});
       await handoffPanel.getByRole('button',{name:'Prepare evidence packet',exact:true}).click();

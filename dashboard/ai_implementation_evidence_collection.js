@@ -39,8 +39,18 @@ function validText(v,max,required=true){
 }
 export function normalizeWindow(since,until){
  need(typeof since==='string'&&typeof until==='string'&&ISO.test(since)&&ISO.test(until),'Use ISO timestamps with explicit offsets.');
- const a=Date.parse(since),b=Date.parse(until);
- need(Number.isFinite(a)&&Number.isFinite(b)&&b>a&&b-a<=7*86400000,'Choose a positive window of at most seven days.');
+ function parseExact(raw){
+  const m=raw.match(/^(\d{4})-(\d\d)-(\d\d)T(\d\d):(\d\d)(?::(\d\d)(?:\.(\d{1,3}))?)?(Z|[+-]\d\d:\d\d)$/);
+  need(m,'Invalid ISO timestamp.');const [,year,month,day,hour,minute,second='0',fraction='0',zone]=m;
+  const y=Number(year),mo=Number(month),d=Number(day),h=Number(hour),mi=Number(minute),s=Number(second),ms=Number(fraction.padEnd(3,'0'));
+  need(y>=1&&mo>=1&&mo<=12&&d>=1&&d<=31&&h<=23&&mi<=59&&s<=59,'Invalid calendar timestamp.');
+  const local=new Date(0);local.setUTCFullYear(y,mo-1,d);local.setUTCHours(h,mi,s,ms);
+  need(local.getUTCFullYear()===y&&local.getUTCMonth()===mo-1&&local.getUTCDate()===d&&local.getUTCHours()===h,'Invalid calendar timestamp.');
+  if(zone!=='Z')need(Number(zone.slice(1,3))<=23&&Number(zone.slice(4,6))<=59,'Invalid UTC offset.');
+  const v=Date.parse(raw);need(Number.isFinite(v)&&new Date(v).getUTCFullYear()>=1&&new Date(v).getUTCFullYear()<=9999,'Invalid UTC timestamp.');return v;
+ }
+ const a=parseExact(since),b=parseExact(until);
+ need(b>a&&b-a<=7*86400000,'Choose a positive window of at most seven days.');
  return {since:new Date(a).toISOString(),until:new Date(b).toISOString()};
 }
 export function parseExecutionIds(raw){
@@ -236,8 +246,9 @@ export async function retrieveWindow(w,options={}){
   try{inspectOriginal(raw,w);}catch{throw new ReadError('invalid_response','Returned evidence does not match exact frozen execution selection.');}
   return {window_id:w.window_id,state:'retrieved',source_json:raw,failure_note:null};
  }catch(e){
-  return {window_id:w.window_id,state:STATES.includes(e.state)&&e.state!=='retrieved'?e.state:'network_error',source_json:null,
-   failure_note:String(e.message||'Local read did not return exact selected evidence.').slice(0,1000)};
+  const known=e instanceof ReadError&&STATES.includes(e.state)&&e.state!=='retrieved';
+  return {window_id:w.window_id,state:known?e.state:'network_error',source_json:null,
+   failure_note:known?String(e.message).slice(0,1000):'Local read did not return exact selected evidence.'};
  }
 }
 export function inspectCandidates(raw,w){
@@ -286,6 +297,7 @@ export function mountEvidenceCollection(host,{getBusy,lock,post,download,onApply
  const scope=input(240,'Team or workflow scope label'),rationale=area(2000,'Why these examples, including missing coverage'),
   windowsHost=el('div'),add=button('Add planned work window'),freezeConsent=check(),freeze=button('Freeze exact multi-window collection plan'),
   savePlan=button('Download frozen collection plan'),planFile=file(),planPin=input(64,'Independent plan SHA-256'),planConsent=check(),restorePlan=button('Restore exact collection plan'),
+  resetConsent=check(),resetPlan=button('Discard retained reads and edit collection plan'),
   planHost=el('div'),readHost=el('div'),readAllConsent=check(),readAll=button('Retrieve outstanding planned windows'),cancel=button('Cancel outstanding retrieval'),
   inspectConsent=check(),inspect=button('Inspect all planned read dispositions'),reportHost=el('div'),saveReport=button('Download exact collection inspection'),
   selectionHost=el('div'),omission=area(2000,'Explain all omitted or unsuccessful windows'),omissionConsent=check(),actorConsent=check(),repeatConsent=check(),
@@ -308,7 +320,8 @@ export function mountEvidenceCollection(host,{getBusy,lock,post,download,onApply
  }
  function changed(){invalidatePlan();refresh();}
  function blank(){
-  return {window_id:'window-'+(++counter),since:'',until:'',purpose:'routine_examples',expected_actor:'any',execution_ids:'',selection_note:''};
+  let key;do{key='window-'+(++counter);}while(drafts.some(w=>w.window_id===key));
+  return {window_id:key,since:'',until:'',purpose:'routine_examples',expected_actor:'any',execution_ids:'',selection_note:''};
  }
  function spec(){
   return normalizeSpec({scope_label:scope.value,selection_note:rationale.value,
@@ -316,10 +329,11 @@ export function mountEvidenceCollection(host,{getBusy,lock,post,download,onApply
  }
  function refresh(){
   if(!alive())return;
-  const ok=ready();scope.disabled=rationale.disabled=!ok;add.disabled=!ok||drafts.length>=8;
-  for(const n of windowsHost.querySelectorAll('input,textarea,select,button'))n.disabled=!ok||n.dataset.disabled==='true';
+  const ok=ready(),editable=ok&&!plan;scope.disabled=rationale.disabled=!editable;add.disabled=!editable||drafts.length>=8;
+  for(const n of windowsHost.querySelectorAll('input,textarea,select,button'))n.disabled=!editable||n.dataset.disabled==='true';
   let valid=false;try{spec();valid=true;}catch{}
-  freezeConsent.disabled=!ok||!valid;freeze.disabled=freezeConsent.disabled||!freezeConsent.checked;savePlan.disabled=!ok||!plan;
+  freezeConsent.disabled=!editable||!valid;freeze.disabled=freezeConsent.disabled||!freezeConsent.checked;savePlan.disabled=!ok||!plan;
+  resetConsent.disabled=!ok||!plan;resetPlan.disabled=resetConsent.disabled||!resetConsent.checked;
   planFile.disabled=planPin.disabled=planConsent.disabled=!ok;restorePlan.disabled=!ok||!planFile.files?.[0]||!hex(planPin.value.trim())||!planConsent.checked;
   readAllConsent.disabled=!ok||!plan||!reads.some(r=>r.state!=='retrieved');
   readAll.disabled=readAllConsent.disabled||!readAllConsent.checked;cancel.disabled=!busy||!controller;
@@ -388,7 +402,11 @@ export function mountEvidenceCollection(host,{getBusy,lock,post,download,onApply
  }
  scope.oninput=rationale.oninput=changed;
  add.onclick=()=>{if(!ready()||drafts.length>=8)return;drafts.push(blank());changed();drawWindows();refresh();};
- freezeConsent.onchange=planConsent.onchange=readAllConsent.onchange=inspectConsent.onchange=prepareConsent.onchange=applyConsent.onchange=refresh;
+ freezeConsent.onchange=planConsent.onchange=readAllConsent.onchange=inspectConsent.onchange=prepareConsent.onchange=applyConsent.onchange=resetConsent.onchange=refresh;
+ resetPlan.onclick=()=>{
+  if(resetPlan.disabled)return;invalidatePlan();resetConsent.checked=false;drawWindows();
+  msg.textContent='Previous private collection reads cleared. Edit and freeze a new plan; existing ordinary editor evidence was not changed.';refresh();
+ };
  planFile.onchange=planPin.oninput=()=>{planConsent.checked=false;refresh();};
  for(const n of [omissionConsent,actorConsent,repeatConsent,budget])n.onchange=()=>{invalidateSelection();refresh();};
  omission.oninput=()=>{invalidateSelection();refresh();};
@@ -397,7 +415,7 @@ export function mountEvidenceCollection(host,{getBusy,lock,post,download,onApply
   return inspectResponse(await post('/v1/ai-opportunity-handoff/evidence-collection-'+op,payload),op);
  }
  function installPlan(x){
-  plan=x;const v=x.value;scope.value=v.scope_label;rationale.value=v.selection_note;
+  plan=x;resetConsent.checked=false;const v=x.value;scope.value=v.scope_label;rationale.value=v.selection_note;
   drafts=v.windows.map(w=>({...w,execution_ids:w.execution_ids.join('\n')}));counter=Math.max(counter,drafts.length);
   reads=readTemplate(v);drawWindows();drawReadRows();
   planHost.replaceChildren(el('p',v.window_count+' planned windows · '+v.requested_execution_occurrence_count+' requested execution occurrences · '+v.distinct_requested_execution_id_count+' distinct reported execution IDs.'),
@@ -437,13 +455,13 @@ export function mountEvidenceCollection(host,{getBusy,lock,post,download,onApply
     try{const x=inspectOriginal(d.source_json,w);box.append(el('p',x.rows.length+' execution occurrences · '+x.events+' event occurrences · '+x.rawBytes+' original bytes.'));}
     catch{box.append(el('p','Retained original response cannot be inspected. Retrieve again.'));}
    }
-   saveSource.dataset.disabled=String(d.state!=='retrieved');clear.dataset.disabled=String(d.state==='not_attempted');
+   load.dataset.disabled=String(d.state==='retrieved');saveSource.dataset.disabled=String(d.state!=='retrieved');clear.dataset.disabled=String(d.state==='not_attempted');
    load.onclick=()=>collect([i]);
    saveSource.onclick=()=>{if(ready()&&reads[i].state==='retrieved')download('owg-original-'+w.window_id+'.json','application/json',reads[i].source_json);};
    clear.onclick=()=>{if(!ready())return;reads[i]=readTemplate(plan.value)[i];epoch++;invalidateReport();drawReadRows();refresh();};
-   importButton.dataset.disabled='true';importSource.onchange=()=>{importButton.dataset.disabled=String(!importSource.files?.[0]);refresh();};
+   importSource.dataset.disabled=String(d.state==='retrieved');importButton.dataset.disabled='true';importSource.onchange=()=>{importButton.dataset.disabled=String(d.state==='retrieved'||!importSource.files?.[0]);refresh();};
    importButton.onclick=async()=>{
-    if(!ready()||!importSource.files?.[0])return;const f=importSource.files[0],p=plan,ticket=++epoch;busy=true;lock(true);refresh();
+    if(!ready()||reads[i].state==='retrieved'||!importSource.files?.[0])return;const f=importSource.files[0],p=plan,ticket=++epoch;busy=true;lock(true);refresh();
     try{
      const raw=await fileText(f);inspectOriginal(raw,w);
      if(!alive()||epoch!==ticket||plan!==p)return;
@@ -463,6 +481,7 @@ export function mountEvidenceCollection(host,{getBusy,lock,post,download,onApply
   try{
    for(const i of indexes){
     if(controller.signal.aborted||!alive()||epoch!==ticket||plan!==p)break;
+    if(reads[i].state==='retrieved')continue;
     const w=p.value.windows[i];msg.textContent='Retrieving exact '+w.window_id+' from the local evidence store.';
     const result=await retrieveWindow(w,{...readOptions,signal:controller.signal});
     if(!alive()||epoch!==ticket||plan!==p)break;
@@ -538,7 +557,8 @@ export function mountEvidenceCollection(host,{getBusy,lock,post,download,onApply
   field('Collection scope label',scope),field('Declared collection selection rationale',rationale),windowsHost,add,
   field('I explicitly freeze this selected work sample before retrieval.',freezeConsent),freeze,savePlan,planHost,
   field('Original frozen collection plan JSON',planFile),field('Independent collection plan SHA-256',planPin),
-  field('I explicitly restore this exact plan without retained reads.',planConsent),restorePlan,readHost,
+  field('I explicitly restore this exact plan without retained reads.',planConsent),restorePlan,
+  field('I retained any needed original files and explicitly discard the current collection reads to edit the plan.',resetConsent),resetPlan,readHost,
   field('I explicitly retrieve the outstanding frozen windows locally.',readAllConsent),readAll,cancel,
   field('I explicitly inspect all planned read dispositions and retained sources.',inspectConsent),inspect,reportHost,saveReport,selectionHost,
   field('Explain every excluded or unsuccessful planned window',omission),
