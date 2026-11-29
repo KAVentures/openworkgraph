@@ -50,3 +50,10 @@ The authenticated endpoints use the existing dashboard session checks before
 and after computation. They are read-only and do not persist evidence or
 proposals. Canonical observed numeric representations are preserved server-side;
 no browser reserialization is used to recompute the evidence digest.
+
+Focused regression coverage includes unique changed payloads, exact numeric
+representations, repeated-reference ambiguity, all selected occurrences,
+empty execution and coverage gaps, reordered source bundles, stale pins,
+optional original evidence, unchanged-design fresh revisions, removed duplicate
+requirements and session revocation after computation. The synthetic fixtures
+are not customer observations.

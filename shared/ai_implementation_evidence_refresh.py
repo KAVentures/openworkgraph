@@ -11,7 +11,6 @@ from collections import Counter, defaultdict
 from typing import Any, Iterable
 
 from . import ai_implementation_review as contract
-from . import ai_implementation_packet as packet_handoff
 from . import ai_opportunity_handoff as handoff
 
 COMPARISON = "openworkgraph.ai-implementation-evidence-refresh-comparison.v1"
@@ -309,6 +308,7 @@ def compare(original_sources, original_proposal, fresh_sources, *, original_pack
     original, fresh = original_and_fresh(original_sources, fresh_sources, original_packet_sha256, fresh_packet_sha256, fresh_max_bytes)
     review = contract.review(original_sources, original_proposal)
     require(review["proposal_sha256"] == original_proposal_sha256, "Original proposal changed after structural review")
+    require(len(contract._json(original_proposal)) <= MAX_PROPOSAL_BYTES, "Original proposal exceeds local budget")
     old, new = inventory(original), inventory(fresh)
     event_rows, run_rows, bundles = event_comparison(old, new), run_comparison(old, new), bundle_comparison(old, new)
     prior = prior_citations(original_proposal, event_rows)

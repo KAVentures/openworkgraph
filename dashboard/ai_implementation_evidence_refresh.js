@@ -142,6 +142,7 @@ export function mountEvidenceRefresh(host,{getState,post,download,onSelect}){
    up.setAttribute('aria-label','Move fresh evidence file '+(i+1)+' earlier');down.setAttribute('aria-label','Move fresh evidence file '+(i+1)+' later');
    remove.setAttribute('aria-label','Remove fresh evidence file '+(i+1));
    up.disabled=busy||i===0;down.disabled=busy||i===files.length-1;remove.disabled=busy;
+   up.dataset.move='earlier';down.dataset.move='later';remove.dataset.move='remove';
    const move=d=>{if(busy)return;[files[i],files[i+d]]=[files[i+d],files[i]];invalidateFresh();drawOrder();refresh();};
    up.onclick=()=>move(-1);down.onclick=()=>move(1);remove.onclick=()=>{if(busy)return;files=files.filter((_,j)=>j!==i);source.value='';invalidateFresh();drawOrder();refresh();};
    row.append(up,down,remove);order.append(row);
@@ -165,7 +166,9 @@ export function mountEvidenceRefresh(host,{getState,post,download,onSelect}){
   use.disabled=!ready||!revision||!revisionRaw||!revisionPacket||!useConsent.checked||
    ((revision.value.removed_questions.length>0||revision.value.removed_approval_requirements.length>0)&&!removedConsent.checked)||
    typeof onSelect!=='function';
-  for(const b of order.querySelectorAll('button'))if(!ready)b.disabled=true;
+  for(const [i,row] of [...order.children].entries())for(const b of row.querySelectorAll('button')){
+   b.disabled=!ready||(b.dataset.move==='earlier'&&i===0)||(b.dataset.move==='later'&&i===files.length-1);
+  }
  }
  source.onchange=()=>{if(busy)return;files=Array.from(source.files??[]);invalidateFresh();drawOrder();refresh();};
  budget.onchange=()=>{invalidateFresh();refresh();};
@@ -225,7 +228,7 @@ export function mountEvidenceRefresh(host,{getState,post,download,onSelect}){
   c.append(el('summary','Inspect original proposal citation comparison hints'),citations);
   comparisonHost.replaceChildren(el('p','Comparison SHA-256: '+v.comparison_sha256+'. Retain independently.'),
    summary,table(['Reference group disposition','Execution groups','Event groups'],
-    Object.keys(v.run_state_counts).map((k,i)=>[words(k),v.run_state_counts[k],v.event_state_counts[states[i]]])),
+    states.map((k,i)=>[words(k.replace('_observed_payload','')),v.run_state_counts[i<3?k:i===3?'unique_reference_same_selected_run':'unique_reference_changed_selected_run'],v.event_state_counts[k]])),
    e,c,el('p','Repeated references are comparison hints only; no event or business identity is authenticated. Missing selected evidence is not evidence that work stopped.'));
  }
  compare.onclick=async()=>{
