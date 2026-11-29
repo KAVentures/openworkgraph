@@ -50,3 +50,20 @@ selection purposes nor reported actor classes verify actual employee identity,
 consent coverage, company representativeness, business process identity,
 permissions, source truth or deployment. Existing local evidence-access and
 retention rules remain in force.
+
+### Collection-aware external AI handoff
+
+After preparing the selected ordinary packet, explicitly prepare a
+collection-aware authoring handoff. The local server replays the original
+plan, every retained read and the exact selected packet receipt. Choose the
+original or, if available, the existing reversible compact representation.
+The handoff keeps the exact packet text and matching ordinary AI instructions,
+augmented with selected-bundle purpose and reported actor counts, source coverage
+flags, aggregate repeated-reference counts, and omitted planned window counts
+by declared purpose and read state. Omitted windows are explicitly not absence
+of work. The private plan and report, excluded raw sources, excluded reference
+identifiers in structured context fields and raw failure notes are not attached.
+The overall scope/rationale/omission notes are omitted by default; include them
+only after inspecting their sensitivity. This is not a redaction guarantee.
+AI proposals must cite original packet-local events, not the collection context.
+No external model call, sharing or action occurs.

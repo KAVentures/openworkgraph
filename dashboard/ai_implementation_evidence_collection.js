@@ -18,7 +18,8 @@ const FLAGS=['source_authenticity_verified','actual_business_case_identity_verif
 const formats={
  freeze:['openworkgraph.implementation-evidence-collection-plan.v1','plan_sha256'],
  inspect:['openworkgraph.implementation-evidence-collection-report.v1','report_sha256'],
- prepare:['openworkgraph.implementation-evidence-collection-result.v1','selection_sha256']
+ prepare:['openworkgraph.implementation-evidence-collection-result.v1','selection_sha256'],
+ author:['openworkgraph.implementation-evidence-collection-authoring.v1','authoring_sha256']
 };
 const need=(v,m)=>{if(!v)throw Error(m);};
 const hex=v=>typeof v==='string'&&HEX.test(v);
@@ -80,10 +81,10 @@ export function inspectResponse(response,op){
  const [format,pin]=formats[op]??[];
  need(format&&response?.format==='openworkgraph.implementation-evidence-collection-response.v1'&&response.operation===op&&
   response.execution_authorized===false&&response.external_sharing_authorized===false&&response.external_model_invoked===false&&response.portfolio_written===false&&
-  hex(response.artifact_sha256)&&hex(response.plan_sha256)&&typeof response.artifact_json==='string'&&bytes(response.artifact_json)<=MAX_REPORT,
+  hex(response.artifact_sha256)&&hex(response.plan_sha256)&&typeof response.artifact_json==='string'&&bytes(response.artifact_json)<=(op==='author'?12*1024*1024:MAX_REPORT),
   'Unexpected local evidence collection response.');
  const v=JSON.parse(response.artifact_json);
- need(v?.format===format&&v[pin]===response.artifact_sha256&&v.plan_sha256===response.plan_sha256&&FLAGS.every(k=>v[k]===false),
+ need(v?.format===format&&v[pin]===response.artifact_sha256&&(op==='author'?v.original_collection_plan_sha256:v.plan_sha256)===response.plan_sha256&&FLAGS.every(k=>v[k]===false),
   'Unexpected collection artifact or authority declaration.');
  return {value:v,raw:response.artifact_json,packet:response.packet_preview??null};
 }
@@ -218,6 +219,76 @@ export function inspectSelection(v,packet,plan,report,spec){
  }
  return v;
 }
+export function inspectAuthoring(v,plan,report,receipt,packet,options){
+ const repr=options.representation,include=options.include_declared_notes;
+ need(['original','compact'].includes(repr)&&typeof include==='boolean'&&v.original_collection_plan_sha256===plan.plan_sha256&&
+  v.original_collection_report_sha256===report.report_sha256&&v.original_collection_selection_sha256===receipt.selection_sha256&&
+  v.packet_sha256===packet.packet_sha256&&v.representation===repr&&v.original_evidence_occurrence_count===packet.event_count&&
+  v.original_evidence_coverage_gap_count===packet.coverage_gap_count&&v.original_packet_citations_required===true&&v.no_silent_sampling_performed===true&&
+  v.selected_original_payloads_may_contain_sensitive_data===true&&v.context_does_not_authenticate_selected_source===true&&
+  v.token_savings_verified===false&&v.model_quality_equivalence_verified===false&&v.human_review_required===true,'Collection authoring lineage differs.');
+ const expected=repr==='original'?packet:packet.compact_download,representationPin=repr==='original'?packet.packet_sha256:packet.compaction?.compact_sha256;
+ need(expected&&v.representation_sha256===representationPin&&v.packet_json===expected.packet_json&&bytes(v.packet_json)===v.packet_utf8_bytes&&
+  typeof v.instructions==='string'&&v.instructions.startsWith(expected.instructions+'\n')&&v.instructions.length<=24000,
+  'Exact original or compact authoring representation differs.');
+ const c=v.collection_context,counts=receipt.selected_counts,all=report.counts,selected=report.window_rows.filter(r=>receipt.included_window_ids.includes(r.window_id)),
+  excluded=report.window_rows.filter(r=>!receipt.included_window_ids.includes(r.window_id));
+ need(c?.format==='openworkgraph.implementation-evidence-collection-context.v1'&&hex(c.context_sha256)&&v.collection_context_sha256===c.context_sha256&&
+  FLAGS.every(k=>c[k]===false)&&c.original_collection_plan_sha256===plan.plan_sha256&&c.original_collection_report_sha256===report.report_sha256&&
+  c.original_collection_selection_sha256===receipt.selection_sha256&&c.packet_sha256===packet.packet_sha256&&
+  c.planned_window_count===plan.window_count&&c.planned_requested_execution_occurrence_count===plan.requested_execution_occurrence_count&&
+  c.retained_window_count_before_selection===all.state_counts.retrieved&&c.selected_window_count===selected.length&&
+  c.selected_requested_execution_occurrence_count===counts.requested_execution_occurrence_count&&
+  c.selected_retained_execution_occurrence_count===counts.retained_execution_occurrence_count&&c.selected_retained_event_occurrence_count===packet.event_count&&
+  equal(c.selected_reported_actor_counts,counts.reported_actor_counts)&&c.selected_reported_actor_mismatch_occurrence_count===counts.actor_mismatch_occurrence_count&&
+  equal(c.selected_coverage_gap_counts,counts.coverage_gap_counts)&&equal(c.selected_declared_purpose_counts,counts.declared_purpose_counts),
+  'Selected collection context denominator differs.');
+ const summaries=selected.map((r,i)=>{
+  const s=r.retained_source;return {packet_bundle_ref:'b'+(i+1),declared_purpose:r.purpose,expected_reported_actor:r.expected_actor,
+   requested_execution_occurrence_count:r.requested_execution_occurrence_count,retained_execution_occurrence_count:s.selected_execution_occurrence_count,
+   retained_event_occurrence_count:s.selected_event_occurrence_count,reported_actor_counts:s.reported_actor_counts,
+   reported_actor_mismatch_occurrence_count:s.actor_mismatch_occurrence_count,coverage_gap_counts:s.coverage_gap_counts,
+   producer_reported_source_limit_reached:s.source_limit_reached};
+ });
+ need(equal(c.selected_bundle_context,summaries),'Selected bundle scope differs.');
+ const retrieved=excluded.filter(r=>r.state==='retrieved'),stateCounts=Object.fromEntries(STATES.map(k=>[k,excluded.filter(r=>r.state===k).length])),
+  purposeCounts=Object.fromEntries(PURPOSES.map(k=>[k,excluded.filter(r=>r.purpose===k).length]));
+ const cells=[];
+ for(const purpose of PURPOSES)for(const state of STATES){
+  const count=excluded.filter(r=>r.purpose===purpose&&r.state===state).length;
+  if(count)cells.push({declared_purpose:purpose,read_state:state,window_count:count});
+ }
+ const omission={omitted_planned_window_count:excluded.length,omitted_requested_execution_occurrence_count:excluded.reduce((n,r)=>n+r.requested_execution_occurrence_count,0),
+  omitted_retrieved_window_count:retrieved.length,omitted_unretained_window_count:excluded.length-retrieved.length,
+  omitted_retrieved_execution_occurrence_count:retrieved.reduce((n,r)=>n+r.retained_source.selected_execution_occurrence_count,0),
+  omitted_retrieved_event_occurrence_count:retrieved.reduce((n,r)=>n+r.retained_source.selected_event_occurrence_count,0),
+  omitted_window_state_counts:stateCounts,omitted_declared_purpose_counts:purposeCounts,omitted_purpose_state_cells:cells,missing_or_omitted_windows_not_absent_work:true};
+ need(equal(c.omitted_scope_summary,omission),'Omitted scope denominator differs.');
+ const o=receipt.selected_overlap,runs=o.repeated_execution_reference_groups,events=o.repeated_run_event_reference_groups;
+ const overlap={distinct_reported_execution_ids:o.distinct_reported_execution_ids,distinct_reported_run_event_reference_pairs:o.distinct_reported_run_event_reference_pairs,
+  repeated_reported_execution_reference_group_count:runs.length,repeated_reported_run_event_reference_group_count:events.length,
+  same_selected_payload_reference_group_count:events.filter(r=>r.reported_payload_state==='same_selected_payload').length,
+  different_selected_payload_reference_group_count:events.filter(r=>r.reported_payload_state==='different_selected_payload').length,
+  repeated_reported_execution_occurrence_count:runs.reduce((n,r)=>n+r.occurrences.length,0),
+  repeated_reported_event_occurrence_count:events.reduce((n,r)=>n+r.occurrences.length,0),repeated_reference_does_not_establish_same_business_case:true,
+  occurrences_not_deduplicated:true};
+ need(equal(c.selected_repeated_reference_summary,overlap),'Repeated reference context differs.');
+ const notes=include?{declared_collection_scope_label:plan.scope_label,declared_selection_rationale:plan.selection_note,declared_omission_explanation:receipt.omission_note}:null;
+ need(c.declared_notes_included_by_explicit_selection===include&&equal(c.declared_notes,notes)&&
+  c.original_private_plan_and_report_not_attached===true&&c.excluded_window_identifiers_not_included_in_structured_fields===true&&
+  c.excluded_execution_identifiers_not_included_in_structured_fields===true&&c.excluded_original_payloads_not_attached===true&&
+  c.raw_failure_notes_not_attached===true&&c.selection_note_redaction_verified===false&&c.selected_bundle_purpose_is_declaration_only===true&&
+  c.coverage_context_not_citable_observed_evidence===true&&c.human_review_required===true,'Collection authoring note or private data scope differs.');
+ const keys=['format','context_sha256','original_collection_plan_sha256','original_collection_report_sha256','original_collection_selection_sha256','packet_sha256',
+  'planned_window_count','planned_requested_execution_occurrence_count','retained_window_count_before_selection','selected_window_count','selected_requested_execution_occurrence_count',
+  'selected_retained_execution_occurrence_count','selected_retained_event_occurrence_count','selected_reported_actor_counts','selected_reported_actor_mismatch_occurrence_count',
+  'selected_coverage_gap_counts','selected_declared_purpose_counts','selected_bundle_context','omitted_scope_summary','selected_repeated_reference_summary','declared_notes',
+  'declared_notes_included_by_explicit_selection','original_private_plan_and_report_not_attached','excluded_window_identifiers_not_included_in_structured_fields',
+  'excluded_execution_identifiers_not_included_in_structured_fields','excluded_original_payloads_not_attached','raw_failure_notes_not_attached',
+  'selection_note_redaction_verified','selected_bundle_purpose_is_declaration_only','coverage_context_not_citable_observed_evidence','human_review_required',...FLAGS];
+ need(exact(c,keys),'Unexpected private fields in collection authoring context.');
+ return v;
+}
 class ReadError extends Error{constructor(state,message){super(message);this.state=state;}}
 export async function boundedRead(path,query,{fetcher=fetch,ready=window.__owgAuthReady,signal}={}){
  await ready;
@@ -303,13 +374,18 @@ export function mountEvidenceCollection(host,{getBusy,lock,post,download,onApply
   selectionHost=el('div'),omission=area(2000,'Explain all omitted or unsuccessful windows'),omissionConsent=check(),actorConsent=check(),repeatConsent=check(),
   budget=select(budgets.map((n,i)=>[String(n),['128 KiB','512 KiB','2 MiB','8 MiB'][i]]),'524288'),
   prepareConsent=check(),prepare=button('Prepare ordinary packet from selected collection'),selectionOutput=el('div'),saveReceipt=button('Download selected collection receipt'),
+  authorRepresentation=select([['original','Original evidence'],['compact','Exact reversible compact evidence']],'original'),
+  authorNotes=check(),authorConsent=check(),author=button('Prepare collection-aware external AI authoring handoff'),authorHost=el('div'),
+  saveAuthor=button('Download collection-aware external AI handoff'),
   applyConsent=check(),apply=button('Use exact selected collection in proposal editor');
- let drafts=[],counter=0,plan=null,reads=[],report=null,selected=new Set(),receipt=null,busy=false,epoch=0,controller=null,disposed=false;
+ let drafts=[],counter=0,plan=null,reads=[],report=null,selected=new Set(),receipt=null,authored=null,busy=false,epoch=0,controller=null,disposed=false;
  const alive=()=>!disposed&&root.isConnected;
  const ready=()=>alive()&&!busy&&!getBusy();
  const save=(name,x)=>download(name,'application/json',x.raw);
+ function invalidateAuthoring(){authored=null;authorConsent.checked=false;authorHost.replaceChildren();}
  function invalidateSelection(){
   receipt=null;prepareConsent.checked=applyConsent.checked=false;selectionOutput.replaceChildren();
+  authorRepresentation.value='original';authorNotes.checked=false;invalidateAuthoring();
  }
  function invalidateReport(){
   report=null;selected.clear();inspectConsent.checked=omissionConsent.checked=actorConsent.checked=repeatConsent.checked=false;
@@ -348,6 +424,10 @@ export function mountEvidenceCollection(host,{getBusy,lock,post,download,onApply
    (info.mismatch>0&&!actorConsent.checked)||(info.repeated&&!repeatConsent.checked)||info.duplicateSource;
   prepare.disabled=prepareConsent.disabled||!prepareConsent.checked;
   saveReceipt.disabled=!ok||!receipt;applyConsent.disabled=!ok||!receipt;apply.disabled=applyConsent.disabled||!applyConsent.checked||typeof onApply!=='function';
+  authorRepresentation.disabled=authorNotes.disabled=authorConsent.disabled=!ok||!receipt;
+  const compact=authorRepresentation.querySelector('option[value="compact"]');compact.disabled=!receipt?.packet?.compact_download;
+  author.disabled=!ok||!receipt||!authorConsent.checked||(authorRepresentation.value==='compact'&&!receipt.packet.compact_download);
+  saveAuthor.disabled=!ok||!authored;
  }
  function selectionInfo(){
   if(!report)return {excluded:0,mismatch:0,repeated:false,duplicateSource:false};
@@ -402,7 +482,8 @@ export function mountEvidenceCollection(host,{getBusy,lock,post,download,onApply
  }
  scope.oninput=rationale.oninput=changed;
  add.onclick=()=>{if(!ready()||drafts.length>=8)return;drafts.push(blank());changed();drawWindows();refresh();};
- freezeConsent.onchange=planConsent.onchange=readAllConsent.onchange=inspectConsent.onchange=prepareConsent.onchange=applyConsent.onchange=resetConsent.onchange=refresh;
+ freezeConsent.onchange=planConsent.onchange=readAllConsent.onchange=inspectConsent.onchange=prepareConsent.onchange=applyConsent.onchange=resetConsent.onchange=authorConsent.onchange=refresh;
+ authorRepresentation.onchange=authorNotes.onchange=()=>{invalidateAuthoring();refresh();};
  resetPlan.onclick=()=>{
   if(resetPlan.disabled)return;invalidatePlan();resetConsent.checked=false;drawWindows();
   msg.textContent='Previous private collection reads cleared. Edit and freeze a new plan; existing ordinary editor evidence was not changed.';refresh();
@@ -536,7 +617,7 @@ export function mountEvidenceCollection(host,{getBusy,lock,post,download,onApply
    const x=await request('prepare',{...readPayload(),expected_report_sha256:r.value.report_sha256,selection:s});
    inspectSelection(x.value,x.packet,p.value,r.value,s);
    if(!alive()||epoch!==ticket||plan!==p||report!==r||!prepareConsent.checked||!equal(s,selectionSpec()))return;
-   receipt=x;selectionOutput.replaceChildren(el('p','Selected packet SHA-256: '+x.value.packet_sha256+' · receipt '+x.value.selection_sha256),
+   invalidateAuthoring();receipt=x;selectionOutput.replaceChildren(el('p','Selected packet SHA-256: '+x.value.packet_sha256+' · receipt '+x.value.selection_sha256),
     el('p',x.packet.event_count+' selected event occurrences; '+x.packet.coverage_gap_count+' coverage gaps; '+x.packet.packet_bytes+' packet bytes.'),
     el('p',x.value.excluded_window_rows.length+' planned windows excluded. No selected canonical event silently dropped.'));
    msg.textContent='Ordinary evidence packet prepared locally. Explicitly select it for the proposal editor.';
@@ -544,6 +625,27 @@ export function mountEvidenceCollection(host,{getBusy,lock,post,download,onApply
   finally{busy=false;prepareConsent.checked=false;lock(false);refresh();}
  };
  saveReceipt.onclick=()=>{if(!saveReceipt.disabled)save('owg-selected-evidence-collection-receipt.json',receipt);};
+ author.onclick=async()=>{
+  if(author.disabled)return;
+  const p=plan,r=report,selectedReceipt=receipt,s=selectionSpec(),ticket=++epoch,
+   options={representation:authorRepresentation.value,include_declared_notes:authorNotes.checked};
+  busy=true;lock(true);authored=null;authorHost.replaceChildren();refresh();
+  try{
+   const x=await request('author',{...readPayload(),expected_report_sha256:r.value.report_sha256,selection:s,
+    expected_selection_sha256:selectedReceipt.value.selection_sha256,authoring_options:options});
+   inspectAuthoring(x.value,p.value,r.value,selectedReceipt.value,selectedReceipt.packet,options);
+   if(!alive()||epoch!==ticket||plan!==p||report!==r||receipt!==selectedReceipt||!authorConsent.checked||
+    authorRepresentation.value!==options.representation||authorNotes.checked!==options.include_declared_notes)return;
+   authored=x;const c=x.value.collection_context;
+   authorHost.replaceChildren(el('p','Collection-aware authoring SHA-256: '+x.value.authoring_sha256),
+    el('p',c.selected_window_count+' selected windows of '+c.planned_window_count+' planned; '+c.omitted_scope_summary.omitted_unretained_window_count+' unretained omitted.'),
+    el('p','Private plan, raw failure notes and excluded source payloads are not attached. Selected evidence and any explicitly included notes may contain sensitive data.'),
+    details('Inspect exact collection context supplied to AI',pre(c)));
+   msg.textContent='Collection-aware external authoring handoff prepared locally. No upload or inference occurred.';
+  }catch(e){if(alive()&&epoch===ticket)msg.textContent=e.message||'Collection authoring preparation refused.';}
+  finally{busy=false;authorConsent.checked=false;lock(false);refresh();}
+ };
+ saveAuthor.onclick=()=>{if(!saveAuthor.disabled)save('owg-collection-aware-authoring-handoff.json',authored);};
  apply.onclick=()=>{
   if(apply.disabled)return;
   try{
@@ -566,6 +668,10 @@ export function mountEvidenceCollection(host,{getBusy,lock,post,download,onApply
   field('I reviewed the selected reported actor mismatches.',actorConsent),
   field('I reviewed repeated selected execution and event references; no deduplication is implied.',repeatConsent),
   field('Selected ordinary packet byte budget',budget),field('I explicitly prepare the ordinary packet from this exact selected collection.',prepareConsent),prepare,selectionOutput,saveReceipt,
+  el('h4','Supply scope limitations to your external AI'),el('p','The external handoff includes selected evidence and an aggregate omitted-window context. The private collection plan and report are not attached.'),
+  field('Collection authoring evidence representation',authorRepresentation),
+  field('Include declared collection scope, rationale and omission notes (optional; may contain private information)',authorNotes),
+  field('I explicitly prepare this exact collection-aware external authoring handoff; sharing is separate.',authorConsent),author,authorHost,saveAuthor,
   field('I explicitly replace the ordinary evidence and proposal inputs with this selected packet; no approval transfers.',applyConsent),apply,msg);
  host.append(root);refresh();return {refresh,clear(){disposed=true;epoch++;controller?.abort();reads=[];drafts=[];root.replaceChildren();}};
 }
