@@ -36,3 +36,11 @@ The endpoints are authenticated and read-only; no database, source,
 provider, external AI, skill or portfolio action is taken. Restoring
 a checkpoint is not a statement of current policy, source authenticity,
 semantic correctness, access authorization or deployment readiness.
+
+Regression coverage exercises comparison-only, authoring and reviewed candidate
+stages, exact original source strings and numeric representation, changed
+source/proposal/preview/authoring pins, resealed unsupported authority,
+checkpoint/restore request budgets and session revocation. The production
+browser fixture restores a complete synthetic checkpoint, requires exact
+ordinary original review again and checks that final candidate selection
+is still disabled until explicit confirmation.

@@ -541,6 +541,23 @@ async function exerciseCompanyRelease(page,root){
       assert.equal(freshReview.fresh_packet_sha256,freshPacket.packet_sha256);
       assert.equal(freshReview.same_exact_design_fields_with_fresh_citations,true);
       assert.equal(freshReview.execution_authorized,false);
+      await refresh.getByLabel('I explicitly retain a private fresh revision checkpoint.',{exact:true}).check();
+      const refreshCheckpoint=await download(page,refresh.getByRole('button',{name:'Download private fresh revision checkpoint',exact:true}));
+      assert.equal(refreshCheckpoint.retained_stage,'reviewed_revision');
+      assert.equal(refreshCheckpoint.inputs.revision.revision_sha256,freshReview.revision_sha256);
+      assert.equal(refreshCheckpoint.approval_restored,false);
+      await refresh.getByLabel('Private fresh revision checkpoint JSON',{exact:true}).setInputFiles({
+        name:'synthetic-fresh-revision-checkpoint.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(refreshCheckpoint))});
+      await refresh.getByLabel('Independent fresh revision checkpoint SHA-256',{exact:true}).fill(refreshCheckpoint.checkpoint_sha256);
+      await refresh.getByLabel('I explicitly replace the current ordinary editor and fresh revision inputs with this private checkpoint.',{exact:true}).check();
+      await refresh.getByRole('button',{name:'Restore private fresh revision checkpoint',exact:true}).click();
+      await handoffPanel.getByText(/^Private revision original inputs restored. Review the exact original proposal again/).waitFor();
+      assert.equal(await refresh.getByRole('button',{name:'Use fresh evidence and returned proposal for ordinary review',exact:true}).isEnabled(),false);
+      await handoffPanel.getByRole('button',{name:'Review exact proposal',exact:true}).click();
+      await refresh.getByText(/^Exact fresh revision stages restored after ordinary original review/).waitFor();
+      const replayedFresh=await download(page,refresh.getByRole('button',{name:'Download fresh proposal structural comparison',exact:true}));
+      assert.equal(replayedFresh.revision_sha256,freshReview.revision_sha256);
+      assert.equal(await refresh.getByRole('button',{name:'Use fresh evidence and returned proposal for ordinary review',exact:true}).isEnabled(),false);
       await refresh.getByLabel('I explicitly replace the editor inputs with the fresh evidence and returned proposal for ordinary review only.',{exact:true}).check();
       await refresh.getByRole('button',{name:'Use fresh evidence and returned proposal for ordinary review',exact:true}).click();
       await handoffPanel.getByText(/^Fresh evidence and returned proposal selected. Enter human-reviewed details/).waitFor();

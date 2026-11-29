@@ -128,7 +128,7 @@ export function mountEvidenceRefresh(host,{getState,post,download,onSelect,onRes
  const alive=()=>!disposed&&root.isConnected;
  const valid=()=>alive()&&getState().packet===packet&&getState().reviewed===basis&&!getState().busy;
  function invalidateReview(){
-  revision=null;revisionRaw=null;revisionPacket=null;reviewConsent.checked=removedConsent.checked=useConsent.checked=false;reviewHost.replaceChildren();
+  revision=null;revisionRaw=null;revisionPacket=null;reviewConsent.checked=removedConsent.checked=useConsent.checked=checkpointConsent.checked=false;reviewHost.replaceChildren();
  }
  function invalidateAuthor(){
   authored=null;authorConsent.checked=false;authorHost.replaceChildren();returned.value='';invalidateReview();

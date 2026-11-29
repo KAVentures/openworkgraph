@@ -27,7 +27,6 @@ PRIVATE_FLAGS = {
     "contains_original_private_evidence": True,
     "contains_fresh_private_evidence": True,
     "contains_original_proposal": True,
-    "contains_credentials": False,  # This is not a credential field inventory; see guidance.
     "credentials_scanned_or_redacted": False,
     "external_sharing_authorized": False,
     "external_model_invoked": False,
@@ -158,7 +157,7 @@ def create(value, *, confirmed):
         "retained_stage": "reviewed_revision" if result["revision"] is not None else "authoring" if result["authoring"] is not None else "comparison",
         # No credentials are requested or structurally added. Captured raw
         # evidence and proposal text could still contain sensitive strings.
-        **{k: v for k, v in PRIVATE_FLAGS.items() if k != "contains_credentials"},
+        **PRIVATE_FLAGS,
         "credential_fields_added": False,
         "contains_returned_proposal": result["revision"] is not None,
         "original_raw_source_texts_preserved": True,
