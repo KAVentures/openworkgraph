@@ -608,6 +608,11 @@ async function exerciseCompanyRelease(page,root){
       await crossPanel.getByRole('button',{name:'Reconcile current saved portfolio across packets',exact:true}).click();
       const crossSaved=await download(page,crossPanel.getByRole('button',{name:'Download cross-packet portfolio reconciliation',exact:true}));
       assert.equal(crossSaved.matched_count,0);assert.equal(crossSaved.portfolio_written,false);
+      const atomicPlanPanel=crossPanel.locator('#owgCrossPacketBatchPlanning');await open(atomicPlanPanel);
+      await atomicPlanPanel.getByText('No eligible selected planning changes are currently available.',{exact:true}).waitFor();
+      assert.equal(await atomicPlanPanel.getByRole('button',{name:'Preview selected atomic planning updates',exact:true}).isEnabled(),false);
+      assert.equal(await atomicPlanPanel.getByRole('button',{name:'Save all selected planning updates atomically',exact:true}).isEnabled(),false);
+
       // The browser exercises the real registration preview without altering
       // the shared acceptance fixture's portfolio. SQLite persistence tests
       // separately exercise the atomic commit and forced rollback.

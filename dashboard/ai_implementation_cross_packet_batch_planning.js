@@ -22,19 +22,19 @@ function bounded(v){
  need(enc.encode(JSON.stringify(v)).length<=MAX_REQUEST,'Selected atomic planning request exceeds local encoded budget.');
  return v;
 }
-export function batchRequest(b,selected,single){
+export function validateChoices(b,selected,single){
  need(Array.isArray(selected)&&selected.length>=1&&selected.length<=16&&new Set(selected.map(x=>x?.candidate_id)).size===selected.length,
   'Select one to sixteen distinct reviewed planning updates.');
- const choices=selected.map(x=>{
+ const eligible=single.eligibleRows(b);
+ for(const x of selected){
   need(exact(x,['candidate_id','budget_estimate'])&&(x.budget_estimate===null||typeof x.budget_estimate==='string'),'Invalid selected update.');
-  return single.planningRequest(b,x.candidate_id,x.budget_estimate);
- });
- const {candidate_id,budget_estimate,...basis}=choices[0];
- for(const row of choices){
-  need(row.expected_inventory_sha256===basis.expected_inventory_sha256&&row.expected_comparison_sha256===basis.expected_comparison_sha256&&
-   row.expected_reconciliation_sha256===basis.expected_reconciliation_sha256&&row.worklist_json===basis.worklist_json,
-   'Selected updates do not share the exact same reviewed basis.');
+  single.validatePlanningSelection(b,x.candidate_id,x.budget_estimate,eligible);
  }
+ return selected;
+}
+export function batchRequest(b,selected,single){
+ validateChoices(b,selected,single);
+ const {candidate_id,budget_estimate,...basis}=single.planningRequest(b,selected[0].candidate_id,selected[0].budget_estimate);
  return bounded({...basis,selected_updates:selected.map(x=>({...x}))});
 }
 export function expectedLinkReview(b,previews){
@@ -145,7 +145,7 @@ export function mountBatchPlanning(host,{single,getBasis,getBusy,post,lock,downl
   for(const r of rows){r.choose.disabled=!ok;r.estimate.disabled=!ok||!r.choose.checked||!r.canEstimate;}
   let valid=false;
   try{
-   const choices=selected();batchRequest(b,choices,single);
+   const choices=selected();validateChoices(b,choices,single);
    valid=rows.filter(r=>r.choose.checked).every(r=>r.missing.length||r.estimate.value.trim());
   }catch{}
   previewConsent.disabled=!ok||!valid;preview.disabled=previewConsent.disabled||!previewConsent.checked;

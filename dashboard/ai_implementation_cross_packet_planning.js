@@ -41,13 +41,17 @@ export function eligibleRows(b){
  return c.candidate_rows.filter(row=>matchedPlausible(row.candidate_id,true)&&row.declared_transitive_dependency_candidate_ids.every(k=>matchedPlausible(k)))
   .map(row=>({row,mapping:mapped.get(row.candidate_id)}));
 }
-export function planningRequest(b,key,estimate){
- const candidate=eligibleRows(b).find(x=>x.row.candidate_id===key);
+export function validatePlanningSelection(b,key,estimate,eligible=eligibleRows(b)){
+ const candidate=eligible.find(x=>x.row.candidate_id===key);
  need(candidate&&b.items?.length&&hex(b.inventorySha256)&&b.comparison.inventory_sha256===b.inventorySha256&&
   b.reconciliation.inventory_sha256===b.inventorySha256&&hex(b.comparison.comparison_sha256)&&hex(b.reconciliation.reconciliation_sha256)&&
   typeof b.worklistJson==='string','Reconcile exact current eligible candidate and reviewed scenario first.');
  if(estimate!==null)need(candidate.mapping.saved_idea.budget===null&&within(estimate,candidate.row.assessment.declared_assessment.ranges.one_time_implementation_cost),
   'An estimate can fill only a missing budget and must be within the reviewed range.');
+ return candidate;
+}
+export function planningRequest(b,key,estimate){
+ validatePlanningSelection(b,key,estimate);
  const request={items:b.items.map(x=>({...x})),expected_inventory_sha256:b.inventorySha256,worklist_json:b.worklistJson,
   expected_comparison_sha256:b.comparison.comparison_sha256,expected_reconciliation_sha256:b.reconciliation.reconciliation_sha256,
   candidate_id:key,budget_estimate:estimate,confirmed:true};
