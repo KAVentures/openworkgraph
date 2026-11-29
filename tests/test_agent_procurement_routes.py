@@ -444,6 +444,7 @@ with TestClient(app) as client:
     env={**os.environ,"WORKFLOW_OBSERVER_DATA":str(tmp_path/"data"),
          "WORKFLOW_OBSERVER_AUTH_DIR":str(tmp_path/"auth"),
          "WORKFLOW_OBSERVER_CONFIG":str(tmp_path/"config.json")}
-    run=subprocess.run([sys.executable,"-c","import sys;sys.path.insert(0,'tests');"+code,str(tmp_path)],
+    run=subprocess.run([sys.executable,"-",str(tmp_path)],
+                       input="import sys;sys.path.insert(0,'tests');\n"+code,
                        cwd=Path(__file__).resolve().parents[1],env=env,capture_output=True,text=True,timeout=120)
     assert run.returncode==0,run.stdout+run.stderr
