@@ -324,6 +324,7 @@ def plan(idea_id: str, payload: Any) -> dict[str, Any]:
     """
     planning = _validate(Planning, payload)
     with _LOCK, closing(_connect()) as conn, conn:
+        conn.execute("BEGIN IMMEDIATE")
         return _save_planning(conn, idea_id, planning)
 
 

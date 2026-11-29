@@ -116,3 +116,47 @@ def test_authentication_and_revocation_before_write(client, monkeypatch):
     monkeypatch.setattr(routes.planning, "preview", revoked)
     assert client.post(PREFIX+"confirm", json=confirm, headers=HEADER).status_code == 403
     assert pipe.get(target["idea_id"]) == before
+
+
+def test_single_preview_and_write_share_cross_process_sqlite_boundary(client, monkeypatch):
+    import sqlite3
+    from contextlib import closing
+    items, inv, plan, target, dep, transitive, external = setup()
+    req = request(items, inv, plan)
+    preview = client.post(PREFIX+"preview", json=req, headers=HEADER).json()
+    original = routes.planning.preview
+    blocked = []
+    def competing_writer(*a, **k):
+        value = original(*a, **k)
+        # Separate SQLite connection represents a competing local process.
+        # The writer lock must already be held when current preview returns.
+        with closing(sqlite3.connect(str(pipe.DATA_DIR/"automation_pipeline.sqlite3"), timeout=0)) as conn:
+            with pytest.raises(sqlite3.OperationalError, match="locked"):
+                conn.execute("BEGIN IMMEDIATE")
+            blocked.append(True)
+        return value
+    monkeypatch.setattr(routes.planning, "preview", competing_writer)
+    r = client.post(PREFIX+"confirm", json={**req, "expected_preview_sha256": preview["preview_sha256"],
+                                         "confirm_save_planning": True}, headers=HEADER)
+    assert r.status_code == 200, r.text
+    assert blocked == [True]
+    assert pipe.get(dep["idea_id"])["revision"] == dep["revision"]
+
+
+def test_single_revocation_after_update_rolls_back(client, monkeypatch):
+    items, inv, plan, target, dep, transitive, external = setup()
+    req = request(items, inv, plan)
+    preview = client.post(PREFIX+"preview", json=req, headers=HEADER).json()
+    before = pipe.get(target["idea_id"])
+    original = pipe._save_planning
+    state = {"valid": True}
+    monkeypatch.setattr(batch, "dashboard_session_valid", lambda _: state["valid"])
+    def revoked(*a, **k):
+        result = original(*a, **k)
+        state["valid"] = False
+        return result
+    monkeypatch.setattr(pipe, "_save_planning", revoked)
+    r = client.post(PREFIX+"confirm", json={**req, "expected_preview_sha256": preview["preview_sha256"],
+                                         "confirm_save_planning": True}, headers=HEADER)
+    assert r.status_code == 403
+    assert pipe.get(target["idea_id"]) == before
