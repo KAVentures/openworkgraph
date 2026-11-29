@@ -1,16 +1,13 @@
 """Joint review requires both exact source evidence and original output quality."""
-import copy
-from fractions import Fraction
-
 import pytest
 
 from evals import task_context_ablation as ab
-from evals import task_context_collector as collector
 from evals import task_context_external_adjudication as adj
 from evals import task_context_pilot_joint_evidence as joint
 from evals import task_context_pilot_source_cohort as src
 from evals import task_context_pilot_workspace as ws
 from evals import task_context_pilot_workspace_review as output
+from test_task_context_pilot_workspace import setup
 from test_task_context_pilot_source_cohort import study, freeze as freeze_source
 from test_task_context_pilot_workspace_review import costs, fill, grade, session, ROSTER
 
