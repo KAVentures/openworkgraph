@@ -475,6 +475,32 @@ async function exerciseCompanyRelease(page,root){
       assert.deepEqual(revisionReview.removed_questions,['Who approves exceptions?']);
       assert.deepEqual(revisionReview.removed_approval_requirements,['Review by owner']);
       assert.equal(revisionReview.execution_authorized,false);assert.equal(revisionReview.policy_preservation_verified,false);
+      const detail=revisionPanel.getByRole('group',{name:'Detailed exact revision changes and human disposition',exact:true});
+      const detailedDiff=await download(page,detail.getByRole('button',{name:'Download detailed exact revision diff',exact:true}));
+      assert.equal(detailedDiff.removed_requirement_count,2);
+      assert.equal(detailedDiff.sections.find(x=>x.section==='steps').counts.removed,1);
+      assert.equal(detailedDiff.sections.find(x=>x.section==='steps').counts.added,1);
+      assert.equal(await revisionPanel.getByRole('button',{name:'Use returned revision for ordinary proposal review',exact:true}).isEnabled(),false);
+      for(const row of detailedDiff.area_rows.filter(r=>r.requires_review)){
+        const area=detail.getByRole('group',{name:row.area.replaceAll('_',' '),exact:true});
+        await area.getByLabel('Reviewed change area disposition',{exact:true}).selectOption('reviewed_for_ordinary_review');
+        await area.getByLabel('Independent change area review SHA-256',{exact:true}).fill(p('e'));
+      }
+      for(const section of detailedDiff.sections)for(const row of section.rows.filter(r=>r.requires_removed_requirement_disposition)){
+        const group=detail.getByRole('group',{name:'Removed '+row.section.replaceAll('_',' ')+' occurrence '+(row.before_index+1),exact:true});
+        await group.getByLabel('Reviewed removed requirement disposition',{exact:true}).selectOption('addressed_in_candidate');
+        await group.getByLabel('Exact candidate row reviewed as addressing removal',{exact:true}).selectOption('steps|0');
+        await group.getByLabel('Independent removed requirement review SHA-256',{exact:true}).fill(p('f'));
+      }
+      await detail.getByLabel('Opaque revision disposition reviewer label',{exact:true}).fill('fixture_human_reviewer');
+      await detail.getByLabel('Independent overall disposition SHA-256',{exact:true}).fill(p('f'));
+      await detail.getByLabel('Declared revision disposition UTC minute',{exact:true}).fill(utc(154));
+      await detail.getByLabel('I explicitly reviewed these exact changed areas and removed occurrences; ordinary review is not approval.',{exact:true}).check();
+      await detail.getByRole('button',{name:'Record explicit human revision disposition',exact:true}).click();
+      const disposition=await download(page,detail.getByRole('button',{name:'Download human revision disposition',exact:true}));
+      assert.equal(disposition.reviewed_for_ordinary_review_only,true);assert.equal(disposition.company_approval_granted,false);
+      await load(detail,disposition,disposition.disposition_sha256,'Revalidate exact detailed revision disposition');
+      await detail.getByText('Exact original disposition revalidated: '+disposition.disposition_sha256,{exact:true}).waitFor();
       await revisionPanel.getByLabel('I retained the revision review and explicitly select this candidate for ordinary proposal review; no approval is transferred.',{exact:true}).check();
       await revisionPanel.getByRole('button',{name:'Use returned revision for ordinary proposal review',exact:true}).click();
       await handoffPanel.getByText(/^Returned revision selected. Enter human-reviewed opportunity details/).waitFor();

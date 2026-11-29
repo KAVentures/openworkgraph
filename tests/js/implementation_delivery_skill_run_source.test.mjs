@@ -7,9 +7,10 @@ import * as C from '../../dashboard/implementation_delivery_skill_run_source.js'
 import * as W from '../../dashboard/implementation_delivery_skill_runtime_comparison.js';
 import * as J from '../../dashboard/implementation_delivery_skill_joint_improvement.js';
 import * as R from '../../dashboard/implementation_delivery_joint_revision.js';
+import * as D from '../../dashboard/implementation_delivery_revision_diff.js';
 if(!globalThis.crypto?.subtle)Object.defineProperty(globalThis,'crypto',{value:webcrypto,configurable:true});
 
-export function runSourceCases({S,L,C,W,J,R,assert,rawHash}){
+export function runSourceCases({S,L,C,W,J,R,D,assert,rawHash}){
  const p=x=>x.repeat(64),utc=m=>new Date(m*60000).toISOString(),dep='dep_'+'1'.repeat(16);
  const flags=Object.fromEntries(['execution_authorized','deployment_verified','production_approval_granted','actual_runtime_identity_verified',
   'actual_executed_skill_verified','actual_reported_spec_verified','business_outcome_verified','source_authenticity_verified',
@@ -147,7 +148,112 @@ export function runSourceCases({S,L,C,W,J,R,assert,rawHash}){
   }
   return {g,context,basis,packet,original,revised,spec,args,handoff,responseFor};
  }
+ async function detailedSetup(change=x=>x){
+  const g=await revisionSetup(),revised=change(g.revised),raw=JSON.stringify(revised),response=await g.responseFor(revised);
+  const delta=await R.makeJointRevisionDelta(...g.args,g.handoff,g.handoff.handoff_sha256,raw,response,true);
+  const args=[...g.args,g.handoff,g.handoff.handoff_sha256,raw,response,delta,delta.revision_review_sha256];
+  const diff=await D.makeDetailedRevisionDiff(...args,true);
+  const inv=D.reviewInventory(diff),candidate=D.candidateRowInventory(diff);
+  const spec={reviewer_id:'human_review',review_record_sha256:p('f'),declared_review_minute:170,
+   area_dispositions:inv.areas.map(area=>({area,disposition:'reviewed_for_ordinary_review',review_record_sha256:p('e')})),
+   removal_dispositions:inv.removals.map(x=>({finding_sha256:x.finding_sha256,disposition:'addressed_in_candidate',
+    review_record_sha256:p('e'),candidate_section:'steps',candidate_row_index:0}))};
+  return {g,revised,raw,response,delta,args,diff,inv,candidate,spec};
+ }
+ function sequences(max=4){
+  const all=[[]];let previous=[[]];
+  for(let n=1;n<=max;n++){previous=previous.flatMap(a=>['a','b'].map(x=>[...a,x]));all.push(...previous);}
+  return all;
+ }
+ function independentLcs(a,b){
+  const memo=new Map();
+  function f(i,j){
+   if(i===a.length||j===b.length)return 0;
+   const k=i+'|'+j;if(memo.has(k))return memo.get(k);
+   const v=a[i]===b[j]?1+f(i+1,j+1):Math.max(f(i+1,j),f(i,j+1));memo.set(k,v);return v;
+  }
+  return f(0,0);
+ }
  return [
+ ['exact occurrence alignment exhaustively preserves duplicate populations and optimal ordered anchors',async()=>{
+  for(const a of sequences())for(const b of sequences()){
+   const rows=D.exactOccurrenceAlignment(a,b),same=rows.filter(x=>x.kind==='unchanged'),moved=rows.filter(x=>x.kind==='moved');
+   assert.equal(same.length,independentLcs(a,b));
+   assert.deepEqual(rows.filter(x=>x.before_index!==null).map(x=>x.before_index).sort((a,b)=>a-b),a.map((_,i)=>i));
+   assert.deepEqual(rows.filter(x=>x.after_index!==null).map(x=>x.after_index).sort((a,b)=>a-b),b.map((_,i)=>i));
+   assert(same.every((x,i)=>i===0||x.after_index>same[i-1].after_index));
+   for(const x of [...same,...moved])assert.equal(a[x.before_index],b[x.after_index]);
+   for(const k of ['a','b'])assert.equal(rows.filter(x=>['unchanged','moved'].includes(x.kind)&&a[x.before_index]===k).length,
+    Math.min(a.filter(x=>x===k).length,b.filter(x=>x===k).length));
+   assert.deepEqual(rows,D.exactOccurrenceAlignment(a,b));
+  }
+ }],
+ ['exact alignment distinguishes insertions from moves and retains exact duplicate occurrence indexes',async()=>{
+  assert.deepEqual(D.exactOccurrenceAlignment(['a','b'],['x','a','b']).map(x=>x.kind),['unchanged','unchanged','added']);
+  const reordered=D.exactOccurrenceAlignment(['a','b','a'],['b','a','a']);
+  assert.equal(reordered.filter(x=>x.kind==='moved').length,1);
+  assert.equal(reordered.filter(x=>x.kind==='removed').length,0);
+  assert.equal(D.exactOccurrenceAlignment([{text:'a'}],[{text:'A'}]).length,2);
+  assert.deepEqual(D.exactOccurrenceAlignment([{b:1,a:2}],[{a:2,b:1}]).map(x=>x.kind),['unchanged']);
+ }],
+ ['detailed revision retains exact steps, duplicate removed requirements, tool and citation counts',async()=>{
+  const x=await detailedSetup(q=>({...q,execution_options:[{...q.execution_options[0],required_tools:['read_invoice','read_invoice','review']}]}));
+  const d=x.diff,step=d.sections.find(s=>s.section==='steps');
+  assert.equal(step.counts.removed,1);assert.equal(step.counts.added,1);
+  assert.equal(step.rows.find(r=>r.kind==='removed').after,null);assert.equal(step.rows.find(r=>r.kind==='added').before,null);
+  assert.equal(d.removed_requirement_count,3);assert.equal(x.inv.removals.length,3);
+  assert.equal(new Set(x.inv.removals.map(r=>r.finding_sha256)).size,3);
+  assert.equal(d.tool_rows.find(r=>r.tool==='read_invoice').after_count,2);
+  assert.equal(d.tool_rows.find(r=>r.tool==='read_invoice').state,'newly_requested');
+  assert.equal(d.citation_rows[0].before_occurrence_count,2);assert.equal(d.citation_rows[0].after_occurrence_count,2);
+  assert.equal(d.original_observed_event_data_included,false);assert.equal(d.tool_availability_or_permission_verified,false);
+  assert(!S.canonical(d).includes('Synthetic observed work'));assert.equal(d.execution_authorized,false);
+  await D.verifyDetailedRevisionDiff(d,d.diff_sha256,x.args);
+ }],
+ ['citation removal and movement are explicit and exact source rows remain separate',async()=>{
+  const x=await detailedSetup(q=>({...q,steps:[{...q.steps[0],evidence_refs:[]}]}));
+  const d=x.diff,r=d.citation_rows[0];
+  assert.equal(r.before_occurrence_count,2);assert.equal(r.after_occurrence_count,1);assert.equal(r.changed_occurrence_count,-1);
+  assert.equal(d.area_rows.find(x=>x.area==='evidence_citations').requires_review,true);
+  assert.equal(d.no_longer_cited_event_count,0);
+  assert.equal(d.sections.find(x=>x.section==='steps').rows.find(x=>x.kind==='removed').citation_counts[0].after_count,0);
+ }],
+ ['human disposition requires exact changed areas and each removed duplicate occurrence',async()=>{
+  const x=await detailedSetup(),d=x.diff,spec=x.spec;
+  const v=await D.makeRevisionDisposition(d,d.diff_sha256,x.args,spec,true);
+  assert.equal(v.reviewed_for_ordinary_review_only,true);assert.equal(v.ordinary_review_selection_blocked,false);
+  assert.equal(v.required_removed_requirement_count,3);assert.equal(v.company_approval_granted,false);
+  assert(v.removal_dispositions.every(r=>r.candidate_row_sha256===x.candidate.find(c=>c.section==='steps').row_sha256));
+  assert(v.removal_dispositions.every(r=>r.semantic_resolution_verified===false));
+  await D.verifyRevisionDisposition(v,v.disposition_sha256,d,d.diff_sha256,x.args);
+  const blocked={...spec,area_dispositions:spec.area_dispositions.map((r,i)=>i? r:{...r,disposition:'needs_policy_review'})};
+  const b=await D.makeRevisionDisposition(d,d.diff_sha256,x.args,blocked,true);
+  assert.equal(b.ordinary_review_selection_blocked,true);assert.equal(b.reviewed_for_ordinary_review_only,false);
+  const rejected={...spec,removal_dispositions:spec.removal_dispositions.map((r,i)=>i?r:{...r,disposition:'reject_candidate',candidate_section:null,candidate_row_index:null})};
+  assert.equal((await D.makeRevisionDisposition(d,d.diff_sha256,x.args,rejected,true)).ordinary_review_selection_blocked,true);
+ }],
+ ['disposition refuses incomplete or duplicate occurrence coverage and nonexistent candidate rows',async()=>{
+  const x=await detailedSetup(),d=x.diff,spec=x.spec;
+  const make=s=>D.makeRevisionDisposition(d,d.diff_sha256,x.args,s,true);
+  for(const changes of [{area_dispositions:[]},{removal_dispositions:[]},{declared_review_minute:167},
+   {area_dispositions:spec.area_dispositions.map((r,i)=>i?spec.area_dispositions[0]:r)},
+   {removal_dispositions:spec.removal_dispositions.map((r,i)=>i?spec.removal_dispositions[0]:r)},
+   {removal_dispositions:spec.removal_dispositions.map((r,i)=>i?r:{...r,candidate_row_index:99})},
+   {removal_dispositions:spec.removal_dispositions.map((r,i)=>i?r:{...r,disposition:'requires_independent_review'})}]){
+   await assert.rejects(()=>make({...spec,...changes}));
+  }
+  await assert.rejects(()=>D.makeRevisionDisposition(d,d.diff_sha256,x.args,spec,false));
+ }],
+ ['exact detailed diff and dispositions reject resealed tampering and stale structural basis',async()=>{
+  const x=await detailedSetup(),d=x.diff,v=await D.makeRevisionDisposition(d,d.diff_sha256,x.args,x.spec,true);
+  const {format,diff_sha256,...body}=d,bad=await S.seal(format,{...body,removed_requirement_count:0},'diff_sha256');
+  await assert.rejects(()=>D.verifyDetailedRevisionDiff(bad,bad.diff_sha256,x.args));
+  const {format:df,disposition_sha256,...db}=v,forged=await S.seal(df,{...db,execution_authorized:true},'disposition_sha256');
+  await assert.rejects(()=>D.verifyRevisionDisposition(forged,forged.disposition_sha256,d,d.diff_sha256,x.args));
+  await assert.rejects(()=>D.verifyRevisionDisposition(v,v.disposition_sha256,d,p('0'),x.args));
+  await assert.rejects(()=>D.makeDetailedRevisionDiff(...x.args.slice(0,-1),p('0'),true));
+  await assert.rejects(()=>D.makeDetailedRevisionDiff(...x.args,false));
+ }],
  ['operational revision preserves exact original packet and proposal bytes and selects only reviewed context',async()=>{
   const g=await revisionSetup(),v=g.handoff,info=await R.inspectJointRevisionContext(g.context,g.context.joint_sha256);
   assert.equal(info.selected_target_count,1);assert.equal(v.original_evidence_json,g.packet.packet_json);
@@ -395,4 +501,4 @@ export function runSourceCases({S,L,C,W,J,R,assert,rawHash}){
  }]
  ];
 }
-for(const [name,run] of runSourceCases({S,L,C,W,J,R,assert,rawHash:v=>createHash('sha256').update(v,'utf8').digest('hex')}))test(name,run);
+for(const [name,run] of runSourceCases({S,L,C,W,J,R,D,assert,rawHash:v=>createHash('sha256').update(v,'utf8').digest('hex')}))test(name,run);

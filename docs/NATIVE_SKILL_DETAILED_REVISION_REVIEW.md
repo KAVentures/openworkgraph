@@ -41,3 +41,9 @@ The existing ordinary proposal review remains available for explicitly selected
 original inputs; the new disposition gate is specific to selecting a candidate
 through the operational revision panel. It is not a company-wide authorization
 or account-permission engine.
+
+Regression coverage includes exhaustive pairs of binary sequences of length
+zero through four (961 alignment cases), exact duplicate occurrence handling,
+relative ordering, tool multiplicity, citation coverage, invalid or incomplete
+human dispositions and resealed tampering. The production dashboard browser
+fixture additionally tests the disposition gate and local revalidation.
