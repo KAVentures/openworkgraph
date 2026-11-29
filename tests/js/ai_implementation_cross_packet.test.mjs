@@ -2,7 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as C from '../../dashboard/ai_implementation_cross_packet.js';
 
-export function crossPacketCases(C,assert){
+import * as W from '../../dashboard/ai_implementation_cross_packet_workspace.js';
+import * as A from '../../dashboard/ai_implementation_cross_packet_advice.js';
+
+export function crossPacketCases(C,assert,W,A){
  const p=x=>x.repeat(64),enc=new TextEncoder(),size=s=>enc.encode(s).length;
  const flags=Object.fromEntries(['semantic_correctness_verified','source_authenticity_verified','representative_coverage_verified','actual_business_case_identity_verified',
   'actual_workload_independence_verified','actual_cost_verified','realized_savings_verified','feasibility_verified','risk_verified',
@@ -88,7 +91,120 @@ export function crossPacketCases(C,assert){
  const outer=(v,op,pin)=>({format:'openworkgraph.implementation-cross-packet-response.v1',operation:op,artifact_sha256:pin,
   inventory_sha256:inv.inventory_sha256,artifact_json:JSON.stringify(v),execution_authorized:false,external_sharing_authorized:false,
   portfolio_written:false,external_model_invoked:false});
+ const workspaceFlags={...flags,contains_private_original_checkpoints:true,original_checkpoint_texts_preserved:true,retained_inventory_replayed:true,
+  local_private_retention_required:true,current_portfolio_snapshot_retained:false,current_portfolio_snapshot_restored:false,
+  current_saved_idea_revisions_verified:false,editor_selection_restored:false,planning_write_preview_restored:false,final_confirmation_restored:false,
+  credentials_scanned_or_redacted:false};
+ const workspaceInputs={items,inventory_sha256:inv.inventory_sha256,worklist_json:JSON.stringify(spec),comparison_sha256:comparison.comparison_sha256};
+ const workspace={...workspaceFlags,format:'openworkgraph.implementation-cross-packet-private-workspace.v1',inputs:workspaceInputs,
+  retained_stage:'reviewed_comparison',retained_comparison_replayed:true,workspace_sha256:p('a')};
+ const workspaceRaw=JSON.stringify(workspace);
+ const workspaceResponse={format:'openworkgraph.implementation-cross-packet-workspace-response.v1',operation:'workspace-create',
+  workspace_sha256:workspace.workspace_sha256,workspace_json:workspaceRaw,retained_stage:workspace.retained_stage,
+  execution_authorized:false,portfolio_written:false,external_model_invoked:false,external_sharing_authorized:false,
+  current_portfolio_snapshot_restored:false,editor_selection_restored:false,final_confirmation_restored:false};
+ const workspaceReplay={...workspaceResponse,operation:'workspace-restore',inventory_json:JSON.stringify(inv),comparison_json:JSON.stringify(comparison)};
+ const scope={currency:'SEK',review_focus:'Review hypothetical cross-department opportunities',candidate_dispositions:rows.slice(0,3).map((r,i)=>({
+  candidate_id:r.candidate_id,proposal_disposition:i===0?'include_original_proposal':'summary_only'}))};
+ const contextFields=['candidate_id','department_label','packet_sha256','proposal_sha256','structural_review_sha256',
+  'human_entered_title','status','duplicate_of_candidate_id','source_count','selected_event_occurrence_count','distinct_scoped_cited_event_count',
+  'selected_run_occurrence_count','uncited_run_occurrence_count','coverage_gap_counts','declared_execution_environments','unresolved_question_count','approval_requirement_count'];
+ const adviceHandoff={...flags,format:'openworkgraph.implementation-cross-packet-advice-handoff.v1',handoff_sha256:p('b'),
+  inventory_sha256:inv.inventory_sha256,scope,candidate_count:4,distinct_candidate_count:3,
+  candidate_rows:rows.map((r,i)=>({...Object.fromEntries(contextFields.map(k=>[k,r[k]])),
+   proposal_disposition:i===0?'include_original_proposal':i===3?'exact_duplicate_not_included':'summary_only',
+   original_proposal_json:i===0?a.draft.proposal:null})),pairwise_reference_overlap:pairs,original_proposal_count:1,
+  original_capture_payloads_included:false,original_private_checkpoint_texts_included:false,saved_portfolio_details_included:false,
+  credentials_scanned_or_redacted:false,human_titles_labels_and_proposals_may_be_sensitive:true,human_review_required:true,
+  candidate_assumptions_are_hypothetical_until_reviewed:true,combined_portfolio_savings_permitted:false,
+  output_format:'openworkgraph.implementation-cross-packet-advice.v1',required_range_keys:C.RANGES.map(r=>r[0]),
+  allowed_feasibility:['plausible','needs_review','blocked','unknown'],allowed_risk:['low','medium','high','unknown'],guidance:'Return only the exact hypothetical draft.'};
+ const adviceOuter=(v,op,pin)=>({...outer(v,op,pin),format:'openworkgraph.implementation-cross-packet-workspace-response.v1'});
+ const adviceResponse=adviceOuter(adviceHandoff,'advice-prepare',adviceHandoff.handoff_sha256);
+ const returnedAdvice={format:adviceHandoff.output_format,handoff_sha256:adviceHandoff.handoff_sha256,inventory_sha256:inv.inventory_sha256,
+  currency:'SEK',author_model:'unknown',candidate_rows:rows.slice(0,3).map((r,i)=>({candidate_id:r.candidate_id,proposal_sha256:r.proposal_sha256,
+   assessment:i===0?assessment(null,'low',['exception']):null,hypotheses:i===0?['Potential dependency']:[],
+   missing_information:i===0?['What is the actual case volume?']:[]}))};
+ const adviceRaw=JSON.stringify(returnedAdvice);
+ const draft={...work,candidates:returnedAdvice.candidate_rows.map(r=>({candidate_id:r.candidate_id,proposal_sha256:r.proposal_sha256,assessment:r.assessment}))};
+ const adviceReview={...flags,format:'openworkgraph.implementation-cross-packet-advice-review.v1',advice_review_sha256:p('d'),
+  inventory_sha256:inv.inventory_sha256,handoff_sha256:adviceHandoff.handoff_sha256,advice_sha256:p('e'),
+  declared_author_model:'unknown',currency:'SEK',candidate_count:3,assessment_suggested_count:1,hypothetical_range_count:5,missing_information_count:1,
+  candidate_rows:returnedAdvice.candidate_rows.map((r,i)=>({candidate_id:r.candidate_id,proposal_sha256:r.proposal_sha256,
+   assessment_suggested:i===0,hypotheses:r.hypotheses,missing_information:r.missing_information,hypothesis_count:r.hypotheses.length,
+   missing_information_count:r.missing_information.length,human_assumption_review_required:true,hypothetical_range_count:i===0?5:0,unknown_range_count:i===0?1:6})),
+  draft_worklist:draft,draft_worklist_sha256:p('f'),structural_review_only:true,advice_is_untrusted_hypothesis:true,
+  human_reviewed_assumptions:false,ordinary_comparison_performed:false,original_advice_not_installed_automatically:true,human_review_required:true};
  return [
+  ['private workspace exact source strings and optional historical comparison replay',()=>{
+   assert.deepEqual(W.workspaceInputs({items,inventory:inv,comparison,comparisonPlan:spec},C),workspaceInputs);
+   assert.equal(W.createRequest(workspaceInputs,C).confirmed,true);
+   assert.equal(W.inspectCreated(workspaceResponse,workspaceInputs,C).value.workspace_sha256,workspace.workspace_sha256);
+   const v=W.inspectRestored(workspaceReplay,workspaceRaw,workspace.workspace_sha256,C);
+   assert.deepEqual(v.items,items);assert.equal(v.inventory.value.inventory_sha256,inv.inventory_sha256);
+   assert.equal(v.comparison.value.comparison_sha256,comparison.comparison_sha256);assert.deepEqual(v.comparisonPlan,spec);
+   assert.equal(v.workspace.current_portfolio_snapshot_restored,false);
+  }],
+  ['private workspace inventory-only replay retains no comparison or write preview',()=>{
+   const inputs={...workspaceInputs,worklist_json:null,comparison_sha256:null};
+   const v={...workspace,inputs,retained_stage:'reviewed_inventory',retained_comparison_replayed:false};
+   const raw=JSON.stringify(v),response={...workspaceReplay,workspace_json:raw,retained_stage:v.retained_stage,comparison_json:null};
+   const replay=W.inspectRestored(response,raw,v.workspace_sha256,C);
+   assert.equal(replay.comparison,null);assert.equal(replay.comparisonPlan,null);
+   assert.equal(replay.workspace.planning_write_preview_restored,false);
+   assert.throws(()=>W.inspectRestored({...response,comparison_json:JSON.stringify(comparison)},raw,v.workspace_sha256,C));
+  }],
+  ['private restore refuses changed authority, incomplete stages and stale exact pins',()=>{
+   assert.throws(()=>W.inspectWorkspace(workspaceRaw,p('0'),C));
+   for(const flag of ['current_portfolio_snapshot_restored','planning_write_preview_restored','editor_selection_restored','final_confirmation_restored','execution_authorized']){
+    const v={...workspace,[flag]:true};assert.throws(()=>W.inspectWorkspace(JSON.stringify(v),v.workspace_sha256,C));
+   }
+   assert.throws(()=>W.createRequest({...workspaceInputs,worklist_json:null},C));
+   assert.throws(()=>W.inspectRestored({...workspaceReplay,comparison_json:null},workspaceRaw,workspace.workspace_sha256,C));
+   const changed=clone(workspace);changed.inputs.items[0].checkpoint_json+=' ';
+   assert.throws(()=>W.inspectRestored({...workspaceReplay,workspace_json:JSON.stringify(changed)},workspaceRaw,workspace.workspace_sha256,C));
+  }],
+  ['exact disclosure handoff includes selected proposal text and not source or checkpoint strings',()=>{
+   const x=A.inspectHandoff(adviceResponse,items,inv,scope,C);
+   assert.equal(x.value.original_proposal_count,1);
+   assert.equal(x.value.candidate_rows[0].original_proposal_json,a.draft.proposal);
+   assert.equal(x.value.candidate_rows[1].original_proposal_json,null);
+   assert.equal(x.value.candidate_rows[3].proposal_disposition,'exact_duplicate_not_included');
+   assert.equal(x.raw.includes('checkpoint_json'),false);
+   assert.equal(x.raw.includes('original_private_checkpoint_texts_included'),true);
+   assert.equal(A.adviceRequest(items,inv,scope,C).confirmed,true);
+  }],
+  ['scope and disclosure changes fail closed, including extra hidden raw data',()=>{
+   for(const patch of [v=>v.original_capture_payloads_included=true,v=>v.candidate_rows[1].original_proposal_json=a.draft.proposal,
+    v=>v.candidate_rows[3].proposal_disposition='summary_only',v=>v.candidate_rows[0].checkpoint_json=items[0].checkpoint_json,
+    v=>v.pairwise_reference_overlap.pop(),v=>v.original_proposal_count=2]){
+    const v=clone(adviceHandoff);patch(v);assert.throws(()=>A.inspectHandoff(adviceOuter(v,'advice-prepare',v.handoff_sha256),items,inv,scope,C));
+   }
+   assert.throws(()=>A.validateScope({...scope,candidate_dispositions:scope.candidate_dispositions.slice(1)},inv));
+   assert.throws(()=>A.validateScope({...scope,currency:'sek'},inv));
+  }],
+  ['blank returned template retains exact distinct candidates without inferred assumptions',()=>{
+   const t=A.returnTemplate(adviceHandoff);
+   assert.equal(t.handoff_sha256,adviceHandoff.handoff_sha256);assert.equal(t.candidate_rows.length,3);
+   assert.equal(t.candidate_rows.every(r=>r.assessment===null&&r.hypotheses.length===0),true);
+   assert.equal(A.inspectAdviceInput(JSON.stringify(t),adviceHandoff,inv,C).draft.confirm_human_reviewed_assumptions,false);
+  }],
+  ['returned advice retains hypothetical ranges and unknowns, no human review transferred',()=>{
+   const v=A.inspectAdviceReview(adviceOuter(adviceReview,'advice-review',adviceReview.advice_review_sha256),adviceRaw,adviceHandoff,inv,C);
+   assert.equal(v.value.draft_worklist.confirm_human_reviewed_assumptions,false);assert.equal(v.value.hypothetical_range_count,5);
+   assert.equal(v.value.draft_worklist.candidates[0].assessment.ranges.cases_per_month,null);
+   assert.equal(v.value.candidate_rows[1].unknown_range_count,6);
+   assert.throws(()=>C.planBasis(v.value.draft_worklist,inv));
+   const req=A.reviewRequest(items,inv,scope,adviceHandoff,adviceRaw,C);assert.equal(req.advice_json,adviceRaw);
+  }],
+  ['returned advice rejects extra authority, missing information and cycles',()=>{
+   for(const patch of [v=>v.confirm_human_reviewed_assumptions=true,v=>v.candidate_rows.pop(),v=>v.candidate_rows[0].missing_information=[],
+    v=>v.candidate_rows[0].assessment.depends_on_candidate_ids=['duplicate'],v=>{v.candidate_rows[1].assessment=assessment(['1','2'],'low',['routine']);v.candidate_rows[1].missing_information=['Need review'];}]){
+    const v=clone(returnedAdvice);patch(v);assert.throws(()=>A.inspectAdviceInput(JSON.stringify(v),adviceHandoff,inv,C));
+   }
+   const v=clone(adviceReview);v.draft_worklist.confirm_human_reviewed_assumptions=true;
+   assert.throws(()=>A.inspectAdviceReview(adviceOuter(v,'advice-review',v.advice_review_sha256),adviceRaw,adviceHandoff,inv,C));
+  }],
   ['exact checkpoint source text and current reviewed basis preserved',()=>{
    assert.equal(C.parseReviewedCheckpoint(items[0].checkpoint_json).sources[0],a.sources[0]);
    const raw=C.fromCurrent({packet:{packet_sha256:a.packet_sha256,max_packet_bytes:a.max_bytes},reviewed:{packetPin:a.packet_sha256,
@@ -159,4 +275,4 @@ export function crossPacketCases(C,assert){
   }]
  ];
 }
-for(const [name,fn] of crossPacketCases(C,assert))test(name,fn);
+for(const [name,fn] of crossPacketCases(C,assert,W,A))test(name,fn);
