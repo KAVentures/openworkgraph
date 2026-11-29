@@ -313,7 +313,8 @@ export function mountCrossPacketPortfolio(host,{getState,post,lock,download,onAp
   selectConsent=check(),selectButton=button('Review exact cross-packet editor selection'),
   chosenHost=el('div'),saveSelection=button('Download cross-packet editor selection receipt'),
   applyConsent=check(),applyButton=button('Use selected cross-packet proposal in ordinary editor');
- let items=[],inv=null,work=null,drafts=[],current='',comparison=null,comparisonPlan=null,reconciliation=null,selected=null,epoch=0,busy=false,disposed=false;
+ let items=[],inv=null,work=null,drafts=[],current='',comparison=null,comparisonPlan=null,reconciliation=null,selected=null,epoch=0,busy=false,disposed=false,planningPanel=null;
+ const planningHost=el('div');
  const alive=()=>!disposed&&root.isConnected,ready=()=>alive()&&!busy&&!getState().busy;
  const save=(name,x)=>download(name,'application/json',x.raw);
  function invalidateSelection(){selected=null;selectConsent.checked=applyConsent.checked=false;chosenHost.replaceChildren();}
@@ -347,7 +348,7 @@ export function mountCrossPacketPortfolio(host,{getState,post,lock,download,onAp
   reconcileConsent.disabled=!ok||!inv;reconcileButton.disabled=reconcileConsent.disabled||!reconcileConsent.checked;saveReconcile.disabled=!ok||!reconciliation;
   choose.disabled=selectConsent.disabled=!ok||!inv;selectButton.disabled=selectConsent.disabled||!choose.value||!selectConsent.checked;
   saveSelection.disabled=!ok||!selected;applyConsent.disabled=!ok||!selected;
-  applyButton.disabled=applyConsent.disabled||!applyConsent.checked||typeof onApply!=='function';
+  applyButton.disabled=applyConsent.disabled||!applyConsent.checked||typeof onApply!=='function';planningPanel?.refresh();
  }
  function add(raw){
   const next=[...items,{candidate_id:candidateId.value.trim(),department_label:department.value,checkpoint_json:raw}];validateItems(next);
@@ -516,8 +517,19 @@ export function mountCrossPacketPortfolio(host,{getState,post,lock,download,onAp
   field('Exact reviewed cross-packet assumption JSON',planFile),importPlan,
   field('I reviewed all declared scenario assumptions and uncertainties.',planConsent),compareButton,compareHost,savePlan,saveCompare,
   el('h4','Reconcile current saved ideas'),field('I explicitly inspect the current saved portfolio for matching lineage.',reconcileConsent),reconcileButton,reconcileHost,saveReconcile,
-  el('h4','Continue one exact opportunity'),field('Distinct cross-packet candidate',choose),
+  planningHost,el('h4','Continue one exact opportunity'),field('Distinct cross-packet candidate',choose),
   field('I explicitly select this candidate for ordinary editor review.',selectConsent),selectButton,chosenHost,saveSelection,
   field('I explicitly replace the ordinary evidence and proposal inputs; no approval transfers.',applyConsent),applyButton,msg);
- host.append(root);refresh();return {refresh,clear(){disposed=true;epoch++;items=[];drafts=[];root.replaceChildren();}};
+ host.append(root);refresh();
+ import('/ai-implementation-cross-packet-planning.js').then(module=>{
+  if(!alive())return;
+  planningPanel=module.mountCrossPacketPlanning(planningHost,{
+   getBasis:()=>inv&&comparison&&comparisonPlan&&reconciliation?{items:items.slice(),inventorySha256:inv.value.inventory_sha256,
+    comparison:comparison.value,reconciliation:reconciliation.value,worklistJson:JSON.stringify(comparisonPlan)}:null,
+   getBusy:()=>busy||getState().busy,post,lock,download,
+   onSaved:()=>{reconciliation=null;reconcileHost.replaceChildren();msg.textContent='Existing idea planning saved. Reconcile the current saved portfolio again.';refresh();},
+   onStale:()=>{reconciliation=null;reconcileHost.replaceChildren();refresh();}
+  });refresh();
+ }).catch(()=>{planningHost.textContent='Cross-packet planning write unavailable; the ordinary portfolio planning controls remain available.';});
+ return {refresh,clear(){disposed=true;epoch++;items=[];drafts=[];planningPanel?.clear();root.replaceChildren();}};
 }
