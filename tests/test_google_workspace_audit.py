@@ -18,6 +18,10 @@ CUSTOMER="C012abc34"
 TOKEN="private-google-token"
 
 
+REAL_BEARER_FOR = oauth.bearer_for
+REAL_OAUTH_STATUS = oauth.status
+
+
 @pytest.fixture(autouse=True)
 def setup(tmp_path,monkeypatch):
     monkeypatch.setattr(workspace,"DATA_DIR",tmp_path)
@@ -230,6 +234,10 @@ def test_recurring_google_profile_uses_shared_scheduler_and_stale_grant_pause(se
 
 
 def test_google_pkce_offline_scope_and_renewal(tmp_path,monkeypatch):
+    # This integration test must exercise the real refresh implementation,
+    # not the passive synthetic-provider grant used by the other tests.
+    monkeypatch.setattr(oauth,"bearer_for",REAL_BEARER_FOR)
+    monkeypatch.setattr(oauth,"status",REAL_OAUTH_STATUS)
     monkeypatch.setattr(oauth,"auth_dir",lambda:tmp_path/"oauth")
     monkeypatch.setattr(oauth,"_read_or_create_secret",lambda _: "local-fixture")
     oauth._pending.clear();oauth._access.clear()

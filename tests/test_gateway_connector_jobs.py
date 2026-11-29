@@ -108,7 +108,13 @@ def test_completion_is_idempotent_exact_digest_only(store):
     assert second["replayed"] and first["job"]==second["job"]
     with pytest.raises(JobError,match="conflicting_completion_replay"):
         jobs.complete(token,receipt(c,clock,events_added=999))
-    assert len([h for h in jobs.history("acme",j["job_id"])["history"] if h["outcome"]=="completed"])==1
+    completed=[h for h in jobs.history("acme",j["job_id"])["history"] if h["outcome"]=="completed"]
+    assert len(completed)==1
+    assert completed[0]["receipt_outcome"]=="succeeded"
+    assert completed[0]["events_added"]==2
+    assert first["job"]["last_receipt"]["outcome"]=="succeeded"
+    assert first["job"]["last_receipt"]["sequence"]==completed[0]["sequence"]
+    assert first["job"]["last_receipt"]["at"]==completed[0]["at"]
 
 
 def test_expired_lease_pauses_and_requires_reconciled_resume(store):

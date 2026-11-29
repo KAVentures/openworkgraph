@@ -126,16 +126,32 @@ def test_complete_quality_linkage_triage_and_local_import(linked):
 def test_specific_delete_routes_precede_generic_publication_delete():
     # Match the actual Starlette route table without invoking storage or
     # accidentally testing only the generic handler's error response.
-    from fastapi import FastAPI
-    from starlette.routing import Match
+    from fastapi import FastAPI, HTTPException, Request
+    from fastapi.testclient import TestClient
     from types import SimpleNamespace
     from gateway.connector_event_routes import install
     app=FastAPI()
-    install(app,SimpleNamespace(db=None),lambda *args:None)
+
+    def reject_admin(*args):
+        raise HTTPException(403,"Fixture stops before storage")
+
+    install(app,SimpleNamespace(db=None),reject_admin)
+
+    @app.middleware("http")
+    async def record_route(request: Request, call_next):
+        response=await call_next(request)
+        endpoint=request.scope.get("endpoint")
+        if endpoint is not None:
+            response.headers["X-Test-Matched-Endpoint"]=endpoint.__name__
+        return response
+
+    # Exercise actual dispatch rather than FastAPI's version-dependent
+    # included-router representation. The fixture denies before storage.
+    client=TestClient(app)
     base="/v1/admin/connector-events/customer"
     for suffix,expected in (("/saved-reviews/plan/delete","delete_review"),
                             ("/exception-queues/queue/delete","delete_exception_queue"),
                             ("/cj_job/cep_grant/delete","delete")):
-        scope={"type":"http","method":"POST","path":base+suffix,"root_path":""}
-        matches=[route.name for route in app.routes if route.matches(scope)[0]==Match.FULL]
-        assert matches and matches[0]==expected
+        response=client.post(base+suffix,json={})
+        assert response.status_code==403
+        assert response.headers["X-Test-Matched-Endpoint"]==expected
