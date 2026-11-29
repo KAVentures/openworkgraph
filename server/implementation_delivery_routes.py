@@ -62,6 +62,10 @@ MODULES = frozenset({
     "ui_skill_shadow_roster",
     "skill_shadow_return",
     "ui_skill_shadow_return",
+    "skill_shadow_decision",
+    "ui_skill_shadow_decision",
+    "skill_shadow_checkpoint",
+    "ui_skill_shadow_checkpoint",
 })
 
 

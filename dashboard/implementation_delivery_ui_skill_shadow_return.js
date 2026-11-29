@@ -1,5 +1,7 @@
 /* Local coordinator review of exact returned native case evidence. */
 import * as C from './implementation_delivery_skill_shadow_return.js';
+import {mountImplementationDecision} from './implementation_delivery_ui_skill_shadow_decision.js';
+import {mountCaseEvidenceCheckpoint} from './implementation_delivery_ui_skill_shadow_checkpoint.js';
 import * as A from './implementation_delivery_acceptance.js';
 import {inspectSourceInspection} from './implementation_delivery_source_inspection.js';
 import {verify,requireValue as need,canonical} from './implementation_delivery_study.js';
@@ -12,7 +14,7 @@ const LABEL={not_returned:'Not returned',consistent_retained_observations:'Consi
 export function mountShadowCaseReturns(host,{roster,handoff,inputs,download,isCurrent=()=>true}){
   const root=section('owgNativeShadowCaseReturns','Reconcile returned native shadow cases',
     'Recompute exact original observation inventories and associate separate independent reviews. No observed command, matching output or returned grade constitutes authorization or verified business success.');
-  let disposed=false,busy=false,revision=0,report=null;
+  let disposed=false,busy=false,revision=0,report=null,decisionPanel=null,checkpointPanel=null;
   const entries=new Map();
   const alive=()=>!disposed&&root.isConnected&&isCurrent();
   const project=inputs.following.scope.projects.find(p=>p.project_id===roster.project_id);
@@ -25,10 +27,10 @@ export function mountShadowCaseReturns(host,{roster,handoff,inputs,download,isCu
     consent=check(),retain=button('Retain exact recomputed case return'),remove=button('Remove selected retained return'),
     saveCase=button('Download selected minimized return'),make=button('Recompute frozen case report'),reportConsent=check(),
     saveReport=button('Download minimized case report'),msg=status('Select the original project bundle and case evidence.'),
-    listHost=node('div'),detail=node('div');
+    listHost=node('div'),detail=node('div'),checkpointHost=node('div'),replaceConsent=check(),removeConsent=check();
   const basis=()=>({roster,rosterPin:roster.roster_sha256,handoff,handoffPin:handoff.handoff_sha256,bundle:bundle.value,
     bundlePin:project.bundle_sha256,collectionPin:project.handoff_sha256,audit,auditPin:roster.following_audit_sha256});
-  const invalidate=()=>{revision++;report=null;consent.checked=false;reportConsent.checked=false;detail.replaceChildren();refresh();};
+  const invalidate=()=>{decisionPanel?.clear();decisionPanel=null;revision++;report=null;consent.checked=false;reportConsent.checked=false;replaceConsent.checked=false;removeConsent.checked=false;detail.replaceChildren();refresh();};
   const bundle=pinnedFile('Original selected private project bundle',{verify:async(v,h)=>{
     need(h===project.bundle_sha256,'Original project bundle pin differs.');
     await C.inspectCaseBasis({...basis(),bundle:v});
@@ -54,9 +56,10 @@ export function mountShadowCaseReturns(host,{roster,handoff,inputs,download,isCu
     const current=alive()&&!busy;
     retain.disabled=!current||!bundle.value||!prep.value||prep.value.case_id!==selected.value||!observation.value||
       !hex(nativeReviewPin.value.trim())||!hex(nativeFilePin.value.trim())||!reviewer.value.trim()||!hex(reviewPin.value.trim())||
-      !consent.checked||(associate.checked&&(!packet.value||!blindId.value.trim()||!hex(associationPin.value.trim())));
-    remove.disabled=!current||!entries.has(selected.value);saveCase.disabled=!current||!entries.has(selected.value);
+      !consent.checked||(entries.has(selected.value)&&!replaceConsent.checked)||(associate.checked&&(!packet.value||!blindId.value.trim()||!hex(associationPin.value.trim())));
+    remove.disabled=!current||!entries.has(selected.value)||!removeConsent.checked;saveCase.disabled=!current||!entries.has(selected.value);
     make.disabled=!current||!bundle.value||!reportConsent.checked;saveReport.disabled=!current||!report;
+    checkpointPanel?.refresh();
   }
   function draw(){
     listHost.replaceChildren(table(['Frozen case','Native observation','Independent grade','Source inspection'],
@@ -66,7 +69,7 @@ export function mountShadowCaseReturns(host,{roster,handoff,inputs,download,isCu
   }
   selected.onchange=()=>{prep.clear();observation.clear();packet.clear();grade.clear();source.clear();invalidate();};
   for(const control of [reviewer,reviewPin,nativeReviewPin,nativeFilePin,blindId,associationPin])control.oninput=invalidate;
-  associate.onchange=invalidate;consent.onchange=reportConsent.onchange=refresh;
+  associate.onchange=invalidate;consent.onchange=reportConsent.onchange=replaceConsent.onchange=removeConsent.onchange=refresh;
   retain.onclick=async()=>{
     if(retain.disabled)return;
     const ticket=revision,id=selected.value,b=basis(),spec={preparation:prep.value,preparationPin:prep.pin,
@@ -84,7 +87,7 @@ export function mountShadowCaseReturns(host,{roster,handoff,inputs,download,isCu
       // Recompute the full denominator before replacing an earlier selection;
       // rejects a duplicate capture or blind item without changing existing entries.
       await C.makeCaseReport(b,[...next.values()],true);
-      if(!alive()||ticket!==revision||!consent.checked)return;
+      if(!alive()||ticket!==revision||!consent.checked||(entries.has(id)&&!replaceConsent.checked))return;
       entries.set(id,next.get(id));invalidate();draw();
       msg.textContent='Exact returned case retained: '+returned.return_sha256;
     }catch(_){if(alive())msg.textContent='Case return refused. Check original independently retained pins, exact case lineage, and evidence uniqueness.';}
@@ -95,7 +98,7 @@ export function mountShadowCaseReturns(host,{roster,handoff,inputs,download,isCu
   make.onclick=async()=>{
     if(make.disabled)return;
     const ticket=revision,b=basis(),all=[...entries.values()];
-    busy=true;refresh();
+    busy=true;decisionPanel?.clear();decisionPanel=null;report=null;detail.replaceChildren();refresh();
     try{
       const r=await C.makeCaseReport(b,all,true);
       if(!alive()||ticket!==revision||!reportConsent.checked)return;
@@ -103,6 +106,7 @@ export function mountShadowCaseReturns(host,{roster,handoff,inputs,download,isCu
         ['Returned cases',r.returned_case_count],['Missing cases',r.missing_case_count],
         ['Independent reviewed grades',r.independent_reviewed_case_count],['Source inspections',r.source_inspection_case_count]]),
         node('p','Exact report SHA-256: '+r.report_sha256+'. No verified business success or execution permission asserted.'));
+      decisionPanel=mountImplementationDecision(detail,{inputs:b,entries:all,report:r,reportPin:r.report_sha256,download,isCurrent:()=>alive()&&report===r});
     }catch(_){if(alive())msg.textContent='Case report refused. Check exact retained original evidence and population.';}
     finally{busy=false;reportConsent.checked=false;refresh();}
   };
@@ -112,8 +116,17 @@ export function mountShadowCaseReturns(host,{roster,handoff,inputs,download,isCu
     field('Explicitly associate this case with a separate blind acceptance item',associate),packet.host,
     field('Selected blind item ID',blindId),field('Independent case association review pin',associationPin),grade.host,source.host,
     field('Evidence custodian ID',reviewer),field('Independent case reconciliation review pin',reviewPin),
-    field('I explicitly reconcile exact retained evidence only; no automatic grade or authorization.',consent),retain,remove,saveCase,msg,
-    listHost,field('I explicitly recompute the full frozen population, including missing cases.',reportConsent),make,detail,saveReport);
-  host.append(root);draw();refresh();
-  return {clear(){disposed=true;revision++;entries.clear();report=null;root.replaceChildren();}};
+    field('I explicitly reconcile exact retained evidence only; no automatic grade or authorization.',consent),
+    field('If replacing a different current case, I have separately retained its original private evidence.',replaceConsent),retain,
+    field('I explicitly remove the selected return from this draft population; preserve its original evidence separately.',removeConsent),remove,saveCase,msg,
+    listHost,field('I explicitly recompute the full frozen population, including missing cases.',reportConsent),make,detail,saveReport,checkpointHost);
+  host.append(root);
+  checkpointPanel=mountCaseEvidenceCheckpoint(checkpointHost,{snapshot:()=>({inputs:bundle.value?basis():null,entries:[...entries.values()],report,revision,busy}),
+    applyEntries:(next,expected)=>{
+      if(!alive()||busy||expected!==revision||!bundle.value)return false;
+      entries.clear();for(const e of next)entries.set(e.returned.case_id,e);
+      invalidate();draw();return true;
+    },download,isCurrent:alive});
+  draw();refresh();
+  return {clear(){checkpointPanel?.clear();checkpointPanel=null;decisionPanel?.clear();decisionPanel=null;disposed=true;revision++;entries.clear();report=null;root.replaceChildren();}};
 }
