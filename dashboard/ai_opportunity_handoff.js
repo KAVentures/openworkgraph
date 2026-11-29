@@ -15,7 +15,7 @@ export function mountAiOpportunityHandoff(host, post, onCreated, onStage){
   const summary=el('pre');summary.style.whiteSpace='pre-wrap';summary.style.overflowWrap='anywhere';
   const controls=[sources,proposal,title,description],order=el('ol');
   let generation=0,basis=null,busy=false,orderedSources=[];
-  let packetGeneration=0,preparedPacket=null,firstWorkflow=null,createdIdea=null,sourceInventory=null,knowledgePanel=null,proposalInspector=null,jointRevision=null,evidenceRefresh=null,knowledgePublication=null,claimReview=null,evidenceCollection=null;
+  let packetGeneration=0,preparedPacket=null,firstWorkflow=null,createdIdea=null,sourceInventory=null,knowledgePanel=null,proposalInspector=null,jointRevision=null,evidenceRefresh=null,knowledgePublication=null,claimReview=null,evidenceCollection=null,crossPacket=null;
   let generatedResult=null,selectedGenerated=false,trialPanel=null,evidencePicker=null,batchPanel=null,batchProposal=null,compatPanel=null,compatProposal=null,checkpointPanel=null;
   const budget=el('select');
   for(const [value,label] of [[131072,'128 KiB'],[524288,'512 KiB'],[2097152,'2 MiB'],[8388608,'8 MiB']]){
@@ -31,7 +31,7 @@ export function mountAiOpportunityHandoff(host, post, onCreated, onStage){
   function invalidatePacket(){
     packetGeneration++;preparedPacket=null;knowledgePanel?.invalidate();downloadPacket.disabled=downloadGuide.disabled=downloadCompact.disabled=downloadCompactGuide.disabled=true;
     contextMode.value='original';clearLocal();trialPanel?.invalidate();batchPanel?.invalidate();compatPanel?.invalidate();
-    packetStatus.textContent='Evidence selection or budget changed. Prepare a new packet.';firstWorkflow?.refresh();proposalInspector?.refresh();jointRevision?.refresh();evidenceRefresh?.refresh();knowledgePublication?.refresh();claimReview?.refresh();evidenceCollection?.refresh();
+    packetStatus.textContent='Evidence selection or budget changed. Prepare a new packet.';firstWorkflow?.refresh();proposalInspector?.refresh();jointRevision?.refresh();evidenceRefresh?.refresh();knowledgePublication?.refresh();claimReview?.refresh();evidenceCollection?.refresh();crossPacket?.refresh();
   }
   budget.addEventListener('change',invalidatePacket);
   function downloadLocal(name,mime,contents){
@@ -96,7 +96,7 @@ export function mountAiOpportunityHandoff(host, post, onCreated, onStage){
   }
   function acceptPrepared(response){
     const compact=response.compaction,compactDownload=response.compact_download;
-      preparedPacket=response;firstWorkflow?.refresh();knowledgePanel?.refresh();proposalInspector?.refresh();jointRevision?.refresh();evidenceRefresh?.refresh();knowledgePublication?.refresh();claimReview?.refresh();evidenceCollection?.refresh();
+      preparedPacket=response;firstWorkflow?.refresh();knowledgePanel?.refresh();proposalInspector?.refresh();jointRevision?.refresh();evidenceRefresh?.refresh();knowledgePublication?.refresh();claimReview?.refresh();evidenceCollection?.refresh();crossPacket?.refresh();
       packetStatus.textContent='Packet ready: '+response.event_count+' events, '+response.coverage_gap_count+' coverage gaps, '+response.packet_bytes+' bytes. SHA-256: '+response.packet_sha256+'. Review before sharing with your chosen AI. No upload or inference occurred.'+(compact?(compact.available?' Optional compact representation saves '+compact.bytes_saved+' evidence bytes; token savings unmeasured.':' Compaction does not reduce evidence bytes.'):'')+(compactDownload?' Compact external handoff saves '+compactDownload.total_bytes_saved+' combined evidence/instruction bytes. Use the matching compact instructions; token savings and model quality remain unverified.':'');
   }
   prepare.onclick=async()=>{
@@ -223,7 +223,7 @@ export function mountAiOpportunityHandoff(host, post, onCreated, onStage){
   }
   function invalidate(){
     generation++;basis=null;createdIdea=null;confirmation.checked=false;confirmation.disabled=true;commit.disabled=true;stage.disabled=true;
-    summary.textContent='';status.textContent='Inputs changed. Review the exact proposal again.';firstWorkflow?.refresh();proposalInspector?.refresh();jointRevision?.refresh();evidenceRefresh?.refresh();knowledgePublication?.refresh();claimReview?.refresh();evidenceCollection?.refresh();
+    summary.textContent='';status.textContent='Inputs changed. Review the exact proposal again.';firstWorkflow?.refresh();proposalInspector?.refresh();jointRevision?.refresh();evidenceRefresh?.refresh();knowledgePublication?.refresh();claimReview?.refresh();evidenceCollection?.refresh();crossPacket?.refresh();
   }
   sources.addEventListener('change',()=>{orderedSources=Array.from(sources.files||[]);invalidate();invalidatePacket();renderOrder();});
   proposal.addEventListener('input',()=>{selectedGenerated=false;batchProposal=null;compatProposal=null;invalidate();});
@@ -233,7 +233,7 @@ export function mountAiOpportunityHandoff(host, post, onCreated, onStage){
     busy=value;for(const n of controls)n.disabled=value;preview.disabled=value;
     budget.disabled=prepare.disabled=value;downloadPacket.disabled=downloadGuide.disabled=value||!preparedPacket;
     downloadCompact.disabled=downloadCompactGuide.disabled=value||!preparedPacket?.compact_download;
-    confirmation.disabled=value||!basis;commit.disabled=value||!basis||!confirmation.checked;stage.disabled=value||!basis||typeof onStage!=='function';renderOrder();refreshLocal();evidencePicker?.refresh();batchPanel?.refresh();compatPanel?.refresh();checkpointPanel?.refresh();firstWorkflow?.refresh();knowledgePanel?.refresh();proposalInspector?.refresh();jointRevision?.refresh();evidenceRefresh?.refresh();knowledgePublication?.refresh();claimReview?.refresh();evidenceCollection?.refresh();
+    confirmation.disabled=value||!basis;commit.disabled=value||!basis||!confirmation.checked;stage.disabled=value||!basis||typeof onStage!=='function';renderOrder();refreshLocal();evidencePicker?.refresh();batchPanel?.refresh();compatPanel?.refresh();checkpointPanel?.refresh();firstWorkflow?.refresh();knowledgePanel?.refresh();proposalInspector?.refresh();jointRevision?.refresh();evidenceRefresh?.refresh();knowledgePublication?.refresh();claimReview?.refresh();evidenceCollection?.refresh();crossPacket?.refresh();
   }
   preview.onclick=async()=>{
     if(busy)return;
@@ -288,7 +288,7 @@ export function mountAiOpportunityHandoff(host, post, onCreated, onStage){
     generate,localStatus,field('Generated proposal (unverified interpretation)',generatedText),useGenerated,saveProposal,saveReceipt,trialHost);
   refreshLocal();
   const evidencePickerHost=el('div'),batchHost=el('div'),compatHost=el('div'),checkpointHost=el('div'),firstWorkflowHost=el('div'),inventoryHost=el('div'),knowledgeHost=el('div'),inspectorHost=el('div');
-  const deliveryStudyHost=el('div'),jointRevisionHost=el('div'),evidenceRefreshHost=el('div'),knowledgePublicationHost=el('div'),claimReviewHost=el('div'),evidenceCollectionHost=el('div');
+  const deliveryStudyHost=el('div'),jointRevisionHost=el('div'),evidenceRefreshHost=el('div'),knowledgePublicationHost=el('div'),claimReviewHost=el('div'),evidenceCollectionHost=el('div'),crossPacketHost=el('div');
   const details=el('details');details.id='owgAiOpportunityHandoff';
   details.append(el('summary','Add an external AI proposal to the implementation portfolio'),
     el('p','Preparation and review stay on the local OWG server. The optional local model request sends selected evidence only when explicitly confirmed. Only your entered idea and structural lineage are retained by the pipeline. Nothing is approved or executed.'),
@@ -299,7 +299,7 @@ export function mountAiOpportunityHandoff(host, post, onCreated, onStage){
     field('External AI proposal JSON',proposal),field('Human-reviewed opportunity title',title),
     field('Human-reviewed opportunity details',description),preview,status,summary,inspectorHost,claimReviewHost,jointRevisionHost,evidenceRefreshHost,knowledgePublicationHost,
     ...(typeof onStage==='function'?[el('p','Starting a new shadow skill draft replaces any unfinished skill draft. The skill still requires its own human review and confirmation.'),stage]:[]),
-    field('I reviewed the original proposal and want to create an unassessed idea only',confirmation),commit,deliveryStudyHost);
+    field('I reviewed the original proposal and want to create an unassessed idea only',confirmation),commit,crossPacketHost,deliveryStudyHost);
   host.append(details);
   function focusControl(control){control.scrollIntoView({block:'nearest'});control.focus();}
   function openPanel(panelHost,fallback){
@@ -459,7 +459,7 @@ export function mountAiOpportunityHandoff(host, post, onCreated, onStage){
         invalidate();invalidatePacket();acceptPrepared(packet);renderOrder();
         status.textContent='Fresh evidence and returned proposal selected. Enter human-reviewed details and review exact proposal. No approval was transferred.';
       }
-    });evidenceCollection?.refresh();
+    });evidenceCollection?.refresh();crossPacket?.refresh();
   }).catch(()=>{evidenceRefreshHost.textContent='Fresh evidence revision unavailable; ordinary evidence and proposal import remain available.';});
   import('/ai-implementation-knowledge-publication.js').then(module=>{
     knowledgePublication=module.mountKnowledgePublication(knowledgePublicationHost,{
@@ -479,6 +479,23 @@ export function mountAiOpportunityHandoff(host, post, onCreated, onStage){
       }
     });
   }).catch(()=>{claimReviewHost.textContent='Claim-level review unavailable; ordinary structural proposal review remains available.';});
+  import('/ai-implementation-cross-packet.js').then(module=>{
+    crossPacket=module.mountCrossPacketPortfolio(crossPacketHost,{
+      getState:()=>({busy,packet:preparedPacket,reviewed:basis}),post,lock,download:downloadLocal,
+      onApply:({checkpoint:c,packet,receipt})=>{
+        if(busy||receipt.packet_sha256!==c.packet_sha256||receipt.ordinary_review_required_again!==true||receipt.approval_restored!==false)throw Error('Exact candidate editor replacement unavailable.');
+        const replacement=c.sources.map((raw,i)=>new File([raw],'cross-packet-original-'+(i+1)+'.json',{type:'application/json'}));
+        validatePrepared(packet,replacement,c.max_bytes);
+        const transfer=new DataTransfer();transfer.items.add(new File([c.draft.proposal],'cross-packet-proposal.json',{type:'application/json'}));
+        sources.value='';orderedSources=replacement;proposal.files=transfer.files;
+        selectedGenerated=false;batchProposal=compatProposal=null;title.value=c.draft.title;description.value=c.draft.description;
+        budget.value=String(c.max_bytes);invalidate();invalidatePacket();acceptPrepared(packet);renderOrder();
+        downloadPacket.disabled=downloadGuide.disabled=false;
+        downloadCompact.disabled=downloadCompactGuide.disabled=!packet.compact_download;
+        status.textContent='Cross-packet candidate installed. Review exact original proposal again; no confirmation restored.';
+      }
+    });
+  }).catch(()=>{crossPacketHost.textContent='Cross-packet portfolio intake unavailable; ordinary proposal review remains available.';});
   import('/implementation_delivery_workbench.js').then(module=>{
     module.mountImplementationDeliveryStudy(deliveryStudyHost,{download:downloadLocal});
   }).catch(()=>{deliveryStudyHost.textContent='Prospective implementation study unavailable; existing handoff and review controls remain available.';});
