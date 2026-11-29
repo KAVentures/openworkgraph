@@ -5,6 +5,7 @@
 import * as C from './implementation_delivery_skill_followup.js';
 import * as F from './implementation_delivery_skill_fleet.js';
 import * as R from './implementation_delivery_skill_remediation.js';
+import {mountMixedRemediationReview} from './implementation_delivery_ui_skill_mixed_review.js';
 import {requireValue as need} from './implementation_delivery_study.js';
 import {node,section,box,button,field,select,input,check,status,table,pinnedFile,downloadJson,utcLabel} from './implementation_delivery_ui_common.js';
 
@@ -70,17 +71,22 @@ export function mountSkillFollowup(host,{inputs,download,isCurrent=()=>true}){
       scope:before.scope,scopePin:before.scope_sha256,ledger:before.ledger,ledgerPin:before.ledger_sha256,
       report:before.report,reportPin:before.report_sha256};
     for(const id of baselineProjectIds){
+      const mixedHost=node('div');let selectedOrder=null;
       const entry=pinnedFile('Original preparation receipt / '+id,{
         verify:async(v,h)=>{
           need(valid(),'Original reviewed baseline changed.');
           const candidates=await R.makeRemediationCandidates(originalInputs,true);
           const order=await R.makeProjectRemediationOrder(originalInputs,candidates,candidates.candidates_sha256,plan,b.plan_sha256,id,true);
           await R.inspectPreparationReceipt(v,h,order,order.order_sha256,b.plan_sha256,order.bundle_sha256,order.expected_audit_sha256);
+          selectedOrder=order;
         },
-        onLoad:(v,h)=>{if(valid()){preparations.set(id,{project_id:id,receipt:v,receiptPin:h});changed();}},
-        onInvalidate:()=>{if(valid()){preparations.delete(id);changed();}}
+        onLoad:(v,h)=>{if(valid()&&selectedOrder){preparations.set(id,{project_id:id,receipt:v,receiptPin:h});changed();mixedHost.replaceChildren();
+          const order=selectedOrder;
+          mountMixedRemediationReview(mixedHost,{inputs:{order,orderPin:order.order_sha256,coordinatorPlanPin:b.plan_sha256,bundlePin:order.bundle_sha256,
+            auditPin:order.expected_audit_sha256,preparation:v,preparationPin:h},download,isCurrent:()=>valid()&&preparations.get(id)?.receipt===v});}},
+        onInvalidate:()=>{selectedOrder=null;mixedHost.replaceChildren();if(valid()){preparations.delete(id);changed();}}
       });
-      receiptHost.append(entry.host);
+      receiptHost.append(entry.host,mixedHost);
     }
     if(!baselineProjectIds.length)receiptHost.append(node('p','The reviewed baseline contains no file preparation operations.'));
     const getReviewInputs=()=>({library:inputs.library,libraryPin:inputs.libraryPin,baseline:b,baselinePin:bp,

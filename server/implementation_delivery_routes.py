@@ -54,6 +54,8 @@ MODULES = frozenset({
     "ui_skill_remediation",
     "skill_followup",
     "ui_skill_followup",
+    "skill_mixed_review",
+    "ui_skill_mixed_review",
 })
 
 

@@ -192,3 +192,78 @@ of other files, independent pins, stale preflight and tampered artifacts,
 interrupted staging/application/receipt paths and historical completion
 versus later drift. It is not evidence that an actual company AI client
 invoked a skill, enforced permissions, or achieved a business outcome.
+
+## 6. Return only the minimized original artifacts
+
+The private journal can contain original and replacement instructions. Keep
+it on the operator's machine. After confirming that the selected project
+and journal are stable, export a bounded JSON document instead:
+
+~~~sh
+python -m shared.native_skill_remediation_review \
+  --order selected-remediation-order.json \
+  --order-sha256 "$ORDER_SHA256" \
+  --coordinator-plan-sha256 "$COORDINATOR_PLAN_SHA256" \
+  --bundle-sha256 "$BUNDLE_SHA256" \
+  --audit-sha256 "$AUDIT_SHA256" \
+  --project ./existing-isolated-test-project \
+  --directory ./private-preparation \
+  --preparation-sha256 "$PREPARATION_SHA256" \
+  --plan mixed-remediation-plan.json \
+  --plan-sha256 "$MIXED_PLAN_SHA256" \
+  --journal ./new-private-mixed-journal \
+  --receipt-sha256 "$MIXED_RECEIPT_SHA256" \
+  --confirm-sensitive-review-export > mixed-review-bundle.json
+~~~
+
+Omit the final receipt pin for incomplete work or when that independent pin
+was not retained. The export independently repeats journal inspection and
+checks the collected original documents for changes. It never writes to the
+project or journal. A non-cooperating concurrent writer is outside these
+snapshot checks; stop all writers before exporting.
+
+The minimized bundle contains the original preparation receipt, exact plan,
+journal inspection, and one entry for every planned step. A step retains its
+original preview even if not attempted. Its before/after audits, nested
+receipt artifacts and outer step receipt are included only when exact;
+missing or invalid artifacts remain explicit nulls. The final audit and
+completion receipt are similarly conditional. There are no raw instruction
+files, private journal backups or original private project orders in the
+bundle. The JSON still includes sensitive package identifiers, audit
+observations and receipt hashes: review it before authorized transfer.
+
+### Coordinator verification
+
+In the fleet remediation or historical follow-up view, retain the original
+project order and import its exact preparation receipt first. The ordered
+mixed remediation review then accepts the original local plan and its
+independently retained hash. It reconstructs the missing-first sequence
+and complete expected selected audit chain. Import the minimized review
+bundle with its separately retained hash, optionally supply the independent
+final receipt hash, and explicitly request review.
+
+The verifier checks every original nested batch staging/installation receipt,
+original version preview metadata and version receipt, outer step receipt,
+and final receipt against the frozen order. It retains partial work rather
+than manufacturing a complete receipt. Historical receipt completeness and
+the returned current selected file observation are separate results. If a
+later edit changes the current audit, the earlier exact receipt can remain
+valid as an artifact without establishing a current desired file state.
+
+The browser does not independently read the project files or backup bytes,
+recompute the Python version diff, prove when any change took place, enforce
+client permissions or certify actual remediation execution. Recomputing a
+receipt and matching an independently supplied receipt hash are distinct
+claims. Review and retain the generated minimized review hash separately.
+
+### Additional contract regression
+
+~~~sh
+python -m pytest -q tests/test_native_skill_remediation_review.py
+node --test tests/js/implementation_delivery_skill_mixed_review.test.mjs
+~~~
+
+These cases cover complete returns, interruption, a nested completion without
+its outer receipt, subsequent drift, mismatched independent pins, reordered
+documents, missing individual receipts, altered previews, forbidden extra
+material, forged authority and resealed incorrect counts.

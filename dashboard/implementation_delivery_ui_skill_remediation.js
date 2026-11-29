@@ -5,6 +5,7 @@
 import * as R from './implementation_delivery_skill_remediation.js';
 import * as F from './implementation_delivery_skill_fleet.js';
 import * as C from './implementation_delivery_skill_followup.js';
+import {mountMixedRemediationReview} from './implementation_delivery_ui_skill_mixed_review.js';
 import {requireValue as need} from './implementation_delivery_study.js';
 import {node,section,box,button,field,select,input,check,status,table,pinnedFile,downloadJson} from './implementation_delivery_ui_common.js';
 
@@ -170,6 +171,8 @@ export function mountFleetRemediation(host,{inputs,download,isCurrent=()=>true})
                 o.skill_name,o.preview_filename,o.preview_sha256])),
                 node('p','Preparation receipt SHA-256: '+h),
                 node('p','Original preview files and actual project files were not independently recomputed in this browser. Review and apply only via the separate exact existing installer/version workflows.'));
+              mountMixedRemediationReview(returned,{inputs:{order:value,orderPin:value.order_sha256,coordinatorPlanPin:p.plan_sha256,bundlePin:value.bundle_sha256,
+                auditPin:value.expected_audit_sha256,preparation:v,preparationPin:h},download,isCurrent:()=>valid()&&plan===p&&order===value&&receiptInput?.value===v});
             },onInvalidate:()=>returned.replaceChildren()
           });
           result.append(receiptInput.host,returned);
