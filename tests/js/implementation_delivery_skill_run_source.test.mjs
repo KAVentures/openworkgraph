@@ -6,9 +6,10 @@ import * as L from '../../dashboard/implementation_delivery_skill_runtime_link.j
 import * as C from '../../dashboard/implementation_delivery_skill_run_source.js';
 import * as W from '../../dashboard/implementation_delivery_skill_runtime_comparison.js';
 import * as J from '../../dashboard/implementation_delivery_skill_joint_improvement.js';
+import * as R from '../../dashboard/implementation_delivery_joint_revision.js';
 if(!globalThis.crypto?.subtle)Object.defineProperty(globalThis,'crypto',{value:webcrypto,configurable:true});
 
-export function runSourceCases({S,L,C,W,J,assert,rawHash}){
+export function runSourceCases({S,L,C,W,J,R,assert,rawHash}){
  const p=x=>x.repeat(64),utc=m=>new Date(m*60000).toISOString(),dep='dep_'+'1'.repeat(16);
  const flags=Object.fromEntries(['execution_authorized','deployment_verified','production_approval_granted','actual_runtime_identity_verified',
   'actual_executed_skill_verified','actual_reported_spec_verified','business_outcome_verified','source_authenticity_verified',
@@ -114,7 +115,101 @@ export function runSourceCases({S,L,C,W,J,assert,rawHash}){
   return {g,b,cmp,runtime,jargs,spec,oldCheckpoint,lateCheckpoint,item,include,omit,evidence,
    items:earlierSnapshot?[item(oldCheckpoint),item(lateCheckpoint)]:[item(lateCheckpoint)]};
  }
+ async function revisionSetup(){
+  const g=await jointSetup(),context=await J.makeJointImprovement(...g.jargs,g.items,g.spec,true);
+  const event='b1/execution:1111111111111111/event:2222222222222222';
+  const original={format:'openworkgraph.ai-implementation-proposal.v1',packet_sha256:p('a'),author_model:'fixture',
+   title:'Invoice workflow',outcome:{text:'Resolve the invoice',basis:'proposed',evidence_refs:[]},
+   steps:[{text:'Review invoice',basis:'observed',evidence_refs:[event]}],exceptions:[],
+   questions:['Who approves?','Who approves?','Missing evidence?'],approval_requirements:['Review by owner','Separate source review'],
+   execution_options:[{environment:'human',description:'Review',required_tools:[],evaluation:'Held out',evidence_refs:[event]}]};
+  const q={format:'openworkgraph.ai-implementation-evidence.v1',packet_sha256:p('a'),event_count:1,
+   coverage_gaps:[{kind:'source_limit_reached'}],bundles:[{runs:[{events:[{ref:event,untrusted_observed_data:{window_title:'Synthetic observed work'}}]}]}],
+   execution_authorized:false};
+  const packet={packet_sha256:p('a'),execution_authorized:false,external_model_invoked:false,external_sharing_authorized:false,
+   packet_json:JSON.stringify(q,null,2),instructions:'Original untrusted guide is not copied.'};
+  packet.packet_bytes=new TextEncoder().encode(packet.packet_json).length;
+  const basis={draft:{sources:['{}'],proposal:JSON.stringify(original,null,2)},pin:p('b'),packetPin:p('a'),proposalPin:await S.digest(original)};
+  const spec={reviewer_id:'association_reviewer',review_record_sha256:p('e'),declared_review_minute:168,
+   target_associations:[{request_sha256:row.request_sha256,association_review_sha256:p('f')}]};
+  const args=[basis,packet,context,context.joint_sha256],handoff=await R.makeJointRevisionHandoff(...args,spec,true);
+  const revised={...original,steps:[{text:'Review invoice and independently reconcile source',basis:'proposed',evidence_refs:[event]}],
+   questions:['Who approves?','What is the updated source state?'],approval_requirements:['Separate source review','Escalate exceptions']};
+  async function responseFor(candidate,changes={}){
+   const proposal_sha256=await S.digest(candidate),review={format:'openworkgraph.ai-implementation-review.v1',status:'structural_review_only',
+    packet_sha256:basis.packetPin,proposal_sha256,cited_event_count:1,selected_event_count:1,
+    unresolved_question_count:candidate.questions.length,coverage_gaps:q.coverage_gaps,human_review_required:true,
+    semantic_correctness_verified:false,source_authenticity_verified:false,deployment_verified:false,execution_authorized:false,spending_authorized:false};
+   return S.seal('openworkgraph.ai-opportunity-handoff.v1',{
+    lineage:{packet_sha256:basis.packetPin,proposal_sha256},review,state_on_create:'idea',assessment_on_create:null,
+    execution_authorized:false,...changes
+   },'preview_sha256');
+  }
+  return {g,context,basis,packet,original,revised,spec,args,handoff,responseFor};
+ }
  return [
+ ['operational revision preserves exact original packet and proposal bytes and selects only reviewed context',async()=>{
+  const g=await revisionSetup(),v=g.handoff,info=await R.inspectJointRevisionContext(g.context,g.context.joint_sha256);
+  assert.equal(info.selected_target_count,1);assert.equal(v.original_evidence_json,g.packet.packet_json);
+  assert.equal(v.original_proposal_json,g.basis.draft.proposal);
+  assert.equal(v.original_proposal_sha256,g.basis.proposalPin);assert.equal(v.operational_context.associated_target_count,1);
+  assert.equal(v.proposal_to_runtime_association_independently_verified,false);
+  assert.equal(v.original_private_checkpoints_replayed_here,false);assert.equal(v.external_ai_invoked,false);
+  assert.equal(v.operational_context.rows[0].source_windows[1].source.selected_source_summary.reported_transition_count,1);
+  assert(!S.canonical(v).includes('Original untrusted guide is not copied.'));
+  for(const secret of ['owg:r:','source_json','source_project','earlier_run','run_0','case_1',dep])assert(!S.canonical(v.operational_context).includes(secret));
+  await R.verifyJointRevisionHandoff(v,v.handoff_sha256,...g.args);
+ }],
+ ['operational revision rejects wrong original proposal pin, packet, missing association and explicit consent',async()=>{
+  const g=await revisionSetup(),make=(b=g.basis,packet=g.packet,spec=g.spec,confirmed=true)=>R.makeJointRevisionHandoff(b,packet,g.context,g.context.joint_sha256,spec,confirmed);
+  await assert.rejects(()=>make({...g.basis,proposalPin:p('0')}));
+  await assert.rejects(()=>make({...g.basis,packetPin:p('0')}));
+  await assert.rejects(()=>make(g.basis,{...g.packet,packet_bytes:1}));
+  await assert.rejects(()=>make(g.basis,g.packet,{...g.spec,target_associations:[]}));
+  await assert.rejects(()=>make(g.basis,g.packet,{...g.spec,target_associations:[{request_sha256:p('0'),association_review_sha256:p('f')}]}));
+  await assert.rejects(()=>make(g.basis,g.packet,{...g.spec,target_associations:[...g.spec.target_associations,...g.spec.target_associations]}));
+  await assert.rejects(()=>make(g.basis,g.packet,{...g.spec,declared_review_minute:166}));
+  await assert.rejects(()=>make(g.basis,g.packet,g.spec,false));
+ }],
+ ['operational context projection refuses altered source and runtime denominators even if resealed',async()=>{
+  const g=await revisionSetup();
+  for(const mutate of [
+   x=>{x.rows[0].windows[1].source.selected_source_summary.evidence_count=99;},
+   x=>{x.runtime.rows[0].later.reported_spec_counts.declared_expected_spec=99;},
+   x=>{x.rows[0].windows[1].source.operations[0].state_counts.missing_evidence=99;},
+   x=>{x.rows[0].windows[1].source.snapshot_sha256=p('0');},
+   x=>{x.runtime.rows[0].state='compared_retained_reports';x.runtime.rows[0].duplicate_run_id_count=1;},
+   x=>{x.execution_authorized=true;}
+  ]){
+   const x=JSON.parse(S.canonical(g.context));mutate(x);delete x.joint_sha256;
+   const bad={...x,joint_sha256:await S.digest(x)};
+   await assert.rejects(()=>R.inspectJointRevisionContext(bad,bad.joint_sha256));
+  }
+ }],
+ ['returned revision comparison retains exact multiplicity of removed questions and approvals',async()=>{
+  const g=await revisionSetup(),raw=JSON.stringify(g.revised),response=await g.responseFor(g.revised);
+  const candidate=await R.inspectRevisionCandidate(raw,g.basis,g.packet);
+  assert.equal(candidate.proposal_sha256,response.lineage.proposal_sha256);
+  const delta=await R.makeJointRevisionDelta(...g.args,g.handoff,g.handoff.handoff_sha256,raw,response,true);
+  assert.deepEqual(delta.changed_fields,['steps','questions','approval_requirements']);
+  assert.deepEqual(delta.removed_questions,['Who approves?','Missing evidence?']);
+  assert.deepEqual(delta.removed_approval_requirements,['Review by owner']);
+  assert.deepEqual(delta.added_questions,['What is the updated source state?']);
+  assert.deepEqual(delta.added_approval_requirements,['Escalate exceptions']);
+  assert.equal(delta.explicit_removed_requirements_require_human_review,true);assert.equal(delta.policy_preservation_verified,false);
+  assert.equal(delta.actual_context_use_by_ai_verified,false);assert.equal(delta.execution_authorized,false);
+ }],
+ ['returned revision refuses unchanged, foreign packet, fabricated citations and altered preview',async()=>{
+  const g=await revisionSetup(),raw=JSON.stringify(g.revised),response=await g.responseFor(g.revised);
+  const delta=(text,preview,confirmed=true)=>R.makeJointRevisionDelta(...g.args,g.handoff,g.handoff.handoff_sha256,text,preview,confirmed);
+  await assert.rejects(()=>R.inspectRevisionCandidate(g.basis.draft.proposal,g.basis,g.packet));
+  await assert.rejects(()=>R.inspectRevisionCandidate(JSON.stringify({...g.revised,packet_sha256:p('0')}),g.basis,g.packet));
+  await assert.rejects(()=>R.inspectRevisionCandidate(JSON.stringify({...g.revised,steps:[{...g.revised.steps[0],evidence_refs:['fabricated']}]}),g.basis,g.packet));
+  await assert.rejects(()=>delta(raw,{...response,preview_sha256:p('0')}));
+  await assert.rejects(()=>delta(raw,{...response,review:{...response.review,cited_event_count:2}}));
+  const unauthorized=await g.responseFor(g.revised,{execution_authorized:true});await assert.rejects(()=>delta(raw,unauthorized));
+  await assert.rejects(()=>delta(raw,response,false));
+ }],
  ['private checkpoint retains exact original evidence and full missing case denominator',async()=>{
   const g=await setup(),e=await collect(g),v=await checkpoint(g,[e]);
   assert.equal(v.contains_original_source_documents,true);assert.equal(v.selected_case_count,2);assert.equal(v.retained_case_evidence_count,1);
@@ -300,4 +395,4 @@ export function runSourceCases({S,L,C,W,J,assert,rawHash}){
  }]
  ];
 }
-for(const [name,run] of runSourceCases({S,L,C,W,J,assert,rawHash:v=>createHash('sha256').update(v,'utf8').digest('hex')}))test(name,run);
+for(const [name,run] of runSourceCases({S,L,C,W,J,R,assert,rawHash:v=>createHash('sha256').update(v,'utf8').digest('hex')}))test(name,run);

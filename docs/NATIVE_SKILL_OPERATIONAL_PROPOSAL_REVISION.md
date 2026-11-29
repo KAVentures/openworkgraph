@@ -44,3 +44,10 @@ a fresh ordinary review are required. No idea is created, skill replaced,
 company approval granted, permission assigned or business write made
 by the revision panel. The original proposal and evidence remain
 unchanged until you explicitly select the next ordinary review inputs.
+
+Focused regression coverage uses the exact original joint checkpoint
+fixture, retained proposal and packet, tampered denominators, missing
+associations, unchanged or foreign proposals, fabricated citations,
+preview digest mismatch, and duplicate-question textual removal counts.
+The static module aliases serve only the two existing read-only dashboard
+helpers used by relative ES-module imports.

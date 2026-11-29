@@ -113,3 +113,18 @@ def implementation_study_module(name: str):
         media_type="application/javascript",
         headers={"Cache-Control": "no-store"},
     )
+
+
+# Exact aliases for two existing pure dashboard helper dependencies used by
+# the operational revision module's relative ES module imports. These are
+# the same static files as the existing dashboard authoring/inspector routes.
+@router.get("/ai_implementation_first_workflow.js", include_in_schema=False)
+def implementation_first_workflow_dependency():
+    return FileResponse(DASHBOARD / "ai_implementation_first_workflow.js",
+                        media_type="application/javascript", headers={"Cache-Control": "no-store"})
+
+
+@router.get("/ai_implementation_proposal_inspector.js", include_in_schema=False)
+def implementation_proposal_inspector_dependency():
+    return FileResponse(DASHBOARD / "ai_implementation_proposal_inspector.js",
+                        media_type="application/javascript", headers={"Cache-Control": "no-store"})

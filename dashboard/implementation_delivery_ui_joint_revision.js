@@ -115,7 +115,7 @@ export function mountJointRevision(host,{getState,post,download,onSelect}){
    // Existing endpoint recomputes exact original evidence and validates
    // event membership. A preview never creates an idea or executes work.
    const response=await post('/v1/ai-opportunity-handoff/preview',{
-    sources:b.draft.sources.slice(),proposal:raw,title:candidate.title,description:'Returned operational revision for structural review only'});
+    sources:b.draft.sources.slice(),proposal:raw,title:'Returned operational revision',description:'Returned operational revision for structural review only'});
    const v=await R.makeJointRevisionDelta(b,p,c,h,original,original.handoff_sha256,raw,response,true);
    if(!valid()||revision!==t||!reviewConsent.checked||returned.files[0]!==f)return;
    delta=v;returnedRaw=raw;

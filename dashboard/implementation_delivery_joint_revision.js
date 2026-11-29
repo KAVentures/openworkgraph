@@ -174,7 +174,14 @@ async function inspectContext(v,expected){
    need(reason===null||L.UNMAPPED.includes(reason),'Unknown reviewed unmapped reason.');
   }
   need(w.attached_design_changed===(earlier&&later?earlier.attached_design_sha256!==later.attached_design_sha256:null),'Attached design comparison differs.');
+  if(w.state==='compared_retained_reports'||w.state==='duplicate_run_identity')need(earlier&&later,'Both snapshots required for a compared target.');
+  if(w.state==='earlier_not_collected')need(!earlier&&later,'Earlier missing snapshot disposition differs.');
+  if(w.state==='later_not_collected')need(earlier&&!later,'Later missing snapshot disposition differs.');
+  if(['both_unmapped','both_not_collected'].includes(w.state))need(!earlier&&!later,'Missing snapshot disposition differs.');
+  if(w.state==='both_unmapped')need(w.earlier_expected_reported_spec_sha256===null&&w.later_expected_reported_spec_sha256===null,'Unmapped target cannot have an expected spec.');
   safeCount(w.duplicate_run_id_count,L.MAX_RUNS,'repeated run IDs');safeCount(w.duplicate_run_digest_count,L.MAX_RUNS,'repeated run digests');
+  if(w.state==='compared_retained_reports')need(!w.duplicate_run_id_count&&!w.duplicate_run_digest_count,'Comparable target contains repeated run identities.');
+  if(w.state==='duplicate_run_identity')need(w.duplicate_run_id_count>0||w.duplicate_run_digest_count>0,'Duplicate disposition lacks repeated run identities.');
   need(Array.isArray(r.windows)&&r.windows.length===2&&r.windows.every((x,i)=>x.side===J.SIDES[i]),'Both exact target windows required.');
   const sourceWindows=r.windows.map(x=>{
    need(J.STATES.includes(x.state),'Unknown source disposition.');
@@ -283,21 +290,31 @@ export async function inspectRevisionCandidate(raw,b,packet){
  inspectProposal(candidate,packet);
  return {proposal_sha256,title:p.title,original:original.p,proposed:p};
 }
-function structuralResult(response,b,expected){
+async function structuralResult(response,b,expected){
  need(response?.format===OP_FORMAT&&response.execution_authorized===false&&response.state_on_create==='idea'&&response.assessment_on_create===null&&
   response.lineage?.packet_sha256===b.packetPin&&response.lineage?.proposal_sha256===expected&&response.review?.packet_sha256===b.packetPin&&
   response.review?.proposal_sha256===expected&&response.review?.status==='structural_review_only'&&response.review?.semantic_correctness_verified===false&&
   response.review?.execution_authorized===false,'Existing local proposal structural review differs.');
  pin(response.preview_sha256,'candidate local preview digest');
+ await verify(response,response.preview_sha256,OP_FORMAT,'preview_sha256');
+ need(response.review.human_review_required===true&&response.review.source_authenticity_verified===false&&response.review.deployment_verified===false&&
+  response.review.spending_authorized===false,'Unexpected local structural review authority.');
+ integer(response.review.selected_event_count,1,4000,'original event denominator');
+ integer(response.review.cited_event_count,1,response.review.selected_event_count,'cited events');
+ integer(response.review.unresolved_question_count,0,100,'unresolved question count');
+ need(Array.isArray(response.review.coverage_gaps)&&response.review.coverage_gaps.length<=4000,'Invalid original coverage gaps.');
 }
 export async function makeJointRevisionDelta(b,packet,context,contextPin,handoff,handoffPin,raw,response,confirmed){
  need(confirmed===true,'Explicit returned revision structural review required.');
  await verifyJointRevisionHandoff(handoff,handoffPin,b,packet,context,contextPin);
- const c=await inspectRevisionCandidate(raw,b,packet);structuralResult(response,b,c.proposal_sha256);
+ const c=await inspectRevisionCandidate(raw,b,packet);await structuralResult(response,b,c.proposal_sha256);
  const fields=['outcome','steps','exceptions','questions','execution_options','approval_requirements'];
  const changed=fields.filter(k=>!equal(c.original[k],c.proposed[k]));
  need(changed.length>0,'No substantive implementation proposal fields changed.');
- const difference=(a,z)=>a.filter(x=>!z.some(y=>equal(x,y)));
+ const difference=(a,z)=>{
+  const counts=new Map();for(const x of z){const k=canonical(x);counts.set(k,(counts.get(k)??0)+1);}
+  return a.filter(x=>{const k=canonical(x),n=counts.get(k)??0;if(!n)return true;counts.set(k,n-1);return false;});
+ };
  const removedQuestions=difference(c.original.questions,c.proposed.questions),removedApprovals=difference(c.original.approval_requirements,c.proposed.approval_requirements);
  const addedQuestions=difference(c.proposed.questions,c.original.questions),addedApprovals=difference(c.proposed.approval_requirements,c.original.approval_requirements);
  const result=await seal(DELTA,{

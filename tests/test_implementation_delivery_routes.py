@@ -160,3 +160,12 @@ def test_joint_improvement_modules_have_no_write_route(client, name):
 @pytest.mark.parametrize("name", ["joint_revision", "ui_joint_revision"])
 def test_joint_revision_modules_have_no_write_route(client, name):
     assert client.post("/implementation_delivery_" + name + ".js", json={}).status_code == 405
+
+
+@pytest.mark.parametrize("filename", ["ai_implementation_first_workflow.js", "ai_implementation_proposal_inspector.js"])
+def test_revision_dependencies_are_exact_static_read_only_files(client, filename):
+    response = client.get("/" + filename)
+    assert response.status_code == 200
+    assert response.content == (routes.DASHBOARD / filename).read_bytes()
+    assert response.headers["cache-control"] == "no-store"
+    assert client.post("/" + filename, json={}).status_code == 405
