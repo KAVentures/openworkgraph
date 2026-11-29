@@ -90,3 +90,6 @@ cases. No external AI is called or automatically given this context.
 Retain the companion digest independently. Revalidation requires the
 exact original comparison and snapshot population. Changing the
 comparison or selected findings invalidates a prepared download.
+
+The production browser fixture also exercises selected feedback export,
+exact revalidation and removal invalidation without invoking an external AI.
