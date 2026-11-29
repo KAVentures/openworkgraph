@@ -447,6 +447,50 @@ async function exerciseCompanyRelease(page,root){
       await handoffPanel.getByLabel('Human-reviewed opportunity title',{exact:true}).fill('Synthetic operational revision original');
       await handoffPanel.getByRole('button',{name:'Review exact proposal',exact:true}).click();
       await handoffPanel.getByText(/^Structural review passed. Review the original proposal and evidence yourself/).waitFor();
+      // Exercise the new actual claim review routes and guided declaration editor
+      // before the independent operational revision fixture.
+      const claimPanel=handoffPanel.locator('#owgImplementationClaimReview');await open(claimPanel);
+      await claimPanel.getByRole('button',{name:'Load exact claim review inventory',exact:true}).click();
+      const claimInventory=await download(page,claimPanel.getByRole('button',{name:'Download exact claim review inventory',exact:true}));
+      assert.equal(claimInventory.proposal_row_count,7);
+      assert.equal(claimInventory.citation_occurrence_count,2);
+      assert.equal(claimInventory.distinct_cited_event_count,1);
+      await claimPanel.getByLabel('Primary opaque reviewer label',{exact:true}).fill('fixture_claim_reviewer');
+      await claimPanel.getByLabel('Independent review policy SHA-256',{exact:true}).fill(p('e'));
+      await claimPanel.getByLabel('Declared claim review scope',{exact:true}).fill('Review exact selected synthetic examples');
+      await claimPanel.getByLabel('I explicitly freeze this exact claim review population and review policy reference.',{exact:true}).check();
+      await claimPanel.getByRole('button',{name:'Freeze exact claim review plan',exact:true}).click();
+      const claimPlan=await download(page,claimPanel.getByRole('button',{name:'Download frozen claim review plan',exact:true}));
+      const claimDeclaration={reviewer_id:claimPlan.reviewer_id,review_record_sha256:p('a'),review_policy_sha256:claimPlan.review_policy_sha256,
+        row_dispositions:claimInventory.proposal_rows.map(r=>({row_sha256:r.row_sha256,
+          disposition:r.allowed_dispositions.includes('insufficient_evidence')?'insufficient_evidence':r.allowed_dispositions[0],
+          review_record_sha256:p('b'),note:'Synthetic independent review'})),
+        citation_dispositions:claimInventory.citation_rows.map(r=>({citation_sha256:r.citation_sha256,disposition:'insufficient_context',
+          review_record_sha256:p('c'),note:'Synthetic evidence review'})),
+        gap_dispositions:claimInventory.coverage_gap_rows.map(r=>({gap_sha256:r.gap_sha256,disposition:'requires_more_evidence',
+          review_record_sha256:p('d'),note:'Synthetic coverage review'})),additional_findings:[],followup:'request_revised_proposal'};
+      await claimPanel.getByLabel('Complete exact reviewer declaration JSON',{exact:true}).setInputFiles({
+        name:'synthetic-reviewer-declaration.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(claimDeclaration))});
+      await claimPanel.getByRole('button',{name:'Import complete reviewer declaration',exact:true}).click();
+      await claimPanel.getByText(/^Complete exact reviewer declaration imported/).waitFor();
+      await claimPanel.getByLabel('I explicitly record all separate complete reviewer declarations.',{exact:true}).check();
+      await claimPanel.getByRole('button',{name:'Record complete claim review',exact:true}).click();
+      const claimReview=await download(page,claimPanel.getByRole('button',{name:'Download complete claim review',exact:true}));
+      assert.equal(claimReview.reviewer_count,1);assert.equal(claimReview.semantic_correctness_verified,false);
+      assert.equal(claimReview.all_frozen_occurrences_declared,true);
+      await claimPanel.getByLabel('I explicitly prepare this exact review feedback; sharing is separate.',{exact:true}).check();
+      await claimPanel.getByRole('button',{name:'Prepare exact claim review feedback for external AI',exact:true}).click();
+      const claimFeedback=await download(page,claimPanel.getByRole('button',{name:'Download claim review revision feedback',exact:true}));
+      assert.equal(claimFeedback.original_evidence_json,null);assert.equal(claimFeedback.review_sha256,claimReview.review_sha256);
+      const claimCandidate={...originalProposal,steps:[{...claim,text:'Inspect independent source before review'}]};
+      await claimPanel.getByLabel('Returned feedback candidate proposal JSON',{exact:true}).setInputFiles({
+        name:'synthetic-claim-candidate.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(claimCandidate))});
+      await claimPanel.getByLabel('I explicitly structurally review this returned candidate.',{exact:true}).check();
+      await claimPanel.getByRole('button',{name:'Structurally review returned feedback candidate',exact:true}).click();
+      const claimCandidateReview=await download(page,claimPanel.getByRole('button',{name:'Download returned candidate structural comparison',exact:true}));
+      assert.equal(claimCandidateReview.previous_grades_not_transferred,true);
+      assert.equal(claimCandidateReview.candidate_human_review_required,true);
+      assert.equal(await claimPanel.getByRole('button',{name:'Use returned feedback candidate for ordinary proposal review',exact:true}).isEnabled(),false);
       const revisionPanel=handoffPanel.locator('#owgJointProposalRevision');await open(revisionPanel);
       await load(revisionPanel,jointContext,jointContext.joint_sha256,'Original independently pinned minimized joint operational context');
       await revisionPanel.getByLabel('Exact associated target',{exact:true}).selectOption(targetRequest.request_sha256);
