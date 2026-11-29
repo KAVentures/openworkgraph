@@ -32,6 +32,7 @@ async function exerciseCompanyRelease(page,root){
     P=await import('../../dashboard/implementation_delivery_skill_portfolio.js'),
     R=await import('../../dashboard/implementation_delivery_skill_release_review.js'),
     T=await import('../../dashboard/implementation_delivery_skill_target_inspection.js'),
+    L=await import('../../dashboard/implementation_delivery_skill_runtime_link.js'),
     {portfolioFixtures}=await import('../js/fixtures/implementation_delivery_skill_portfolio.mjs');
   const {p,state,scope,project}=portfolioFixtures({S,D,P});
   const s=await scope(),v=await project(s,{assigned:true,statuses:{'draft-invoice':state[3]}});
@@ -226,7 +227,7 @@ async function exerciseCompanyRelease(page,root){
     await fleet.getByLabel('I explicitly restore exact target fleet history without shortening or rewriting it.',{exact:true}).check();
     await fleet.getByRole('button',{name:'Restore exact target fleet history',exact:true}).click();
     await fleet.getByText(/^Fleet history SHA-256:/).waitFor();
-    await computePortfolio(150);const expired=await computeRelease();
+    const laterPortfolio=await computePortfolio(150);const expired=await computeRelease();
     assert.equal(expired.release_state_counts.declared_release_expired,1);
     await target.getByLabel('I explicitly reconcile the selected target observations against the current exact release history.',{exact:true}).check();
     await target.getByRole('button',{name:'Recompute selected target inspection review',exact:true}).click();
@@ -271,7 +272,7 @@ async function exerciseCompanyRelease(page,root){
       await runtime.getByLabel('I explicitly retain this selected target mapping or unmapped declaration.',{exact:true}).check();
       await runtime.getByLabel('Opaque runtime mapping reviewer ID',{exact:true}).fill('runtime_reviewer');
       await runtime.getByLabel('Independent mapping population review SHA-256',{exact:true}).fill(p('f'));
-      await runtime.getByLabel('Reported run start from UTC minute (inclusive)',{exact:true}).fill(utc(140));
+      await runtime.getByLabel('Reported run start from UTC minute (inclusive)',{exact:true}).fill(utc(141));
       await runtime.getByLabel('Reported run start before UTC minute (exclusive)',{exact:true}).fill(utc(150));
       await runtime.getByLabel('Declared runtime mapping review UTC minute',{exact:true}).fill(utc(150));
       await runtime.getByLabel('I explicitly freeze the complete reviewed target runtime mapping.',{exact:true}).check();
@@ -303,6 +304,48 @@ async function exerciseCompanyRelease(page,root){
       assert.equal(runtimeReport.coverage_counts.collected_reported_runs,1);
       assert.equal(runtimeReport.rows.find(r=>r.target_id==='target_a').target_state,'release_record_no_longer_current');
       assert.equal(runtimeReport.execution_authorized,false);assert.equal(runtimeReport.includes_original_run_identifiers,false);
+      // Earlier adjacent half-open window collected through the same actual
+      // authenticated local read endpoint. Its empty population is evidence,
+      // not a missing artifact. The original selected fleet remains exact.
+      const earlierBasis={...targetBasis,report:laterPortfolio,reportPin:laterPortfolio.report_sha256,
+        release:expired,releasePin:expired.report_sha256};
+      const earlierMapping=await L.makeRuntimeMapping(earlierBasis,fleetScope,fleetScope.fleet_scope_sha256,{
+        reviewer_id:'earlier_runtime_reviewer',review_record_sha256:p('f'),declared_review_minute:141,
+        window_from_minute:140,window_before_minute:141,selections:mapping.rows.map(r=>Object.fromEntries(
+          ['request_sha256','deployment_id','expected_reported_spec_sha256','mapping_review_sha256','unmapped_reason'].map(k=>[k,r[k]])))
+      },true);
+      const earlierSnapshot=await L.collectRuntimeSnapshot(earlierMapping,earlierMapping.mapping_sha256,targetRequest.request_sha256,
+        (deployment,filters)=>page.evaluate(async({deployment,filters})=>{
+          await window.__owgAuthReady;
+          const response=await fetch('/v1/automation-monitoring/deployments/'+deployment+'/runs/search',{
+            method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(filters)});
+          if(!response.ok)throw Error('Earlier synthetic local read refused: '+response.status);
+          return response.json();
+        },{deployment,filters}),true);
+      assert.equal(earlierSnapshot.retained_run_count,0);
+      const compare=runtime.locator('#owgNativeTargetRuntimeComparison');await open(compare);
+      await load(compare,earlierMapping,earlierMapping.mapping_sha256,'Original earlier reviewed runtime mapping');
+      await load(compare,earlierSnapshot,earlierSnapshot.snapshot_sha256,'Original independently pinned earlier runtime snapshot');
+      await compare.getByLabel('I explicitly retain this original earlier runtime snapshot.',{exact:true}).check();
+      await compare.getByRole('button',{name:'Retain selected earlier snapshot',exact:true}).click();
+      await compare.getByText(/^1 \/ 1 earlier mapped targets collected/).waitFor();
+      await compare.getByLabel('Opaque comparison reviewer label',{exact:true}).fill('comparison_reviewer');
+      await compare.getByLabel('Independent comparison review SHA-256',{exact:true}).fill(p('e'));
+      await compare.getByLabel('Declared comparison UTC minute',{exact:true}).fill(utc(150));
+      await compare.getByLabel('I explicitly compare the complete selected target denominator, not verified business outcomes.',{exact:true}).check();
+      await compare.getByRole('button',{name:'Compare exact retained reporting windows',exact:true}).click();
+      const comparison=await download(page,compare.getByRole('button',{name:'Download minimized runtime window comparison',exact:true}));
+      assert.equal(comparison.state_counts.compared_retained_reports,1);assert.equal(comparison.state_counts.both_unmapped,1);
+      const row=comparison.rows.find(r=>r.target_id==='target_a');
+      assert.equal(row.earlier.retained_run_count,0);assert.equal(row.later.retained_run_count,101);
+      assert.equal(row.all_reported_metrics.find(x=>x.metric==='status_succeeded').earlier_share,null);
+      assert.equal(comparison.gap_minutes,0);assert.equal(comparison.business_outcome_verified,false);
+      await load(compare,comparison,comparison.comparison_sha256,'Revalidate earlier minimized runtime window comparison');
+      await compare.getByText('Original comparison matches exact selected populations: '+comparison.comparison_sha256,{exact:true}).waitFor();
+      await compare.getByLabel('Selected earlier snapshot to remove',{exact:true}).selectOption(targetRequest.request_sha256);
+      await compare.getByLabel('I explicitly remove this draft snapshot and retain the original separately.',{exact:true}).check();
+      await compare.getByRole('button',{name:'Remove selected earlier snapshot',exact:true}).click();
+      assert.equal(await compare.getByRole('button',{name:'Download minimized runtime window comparison',exact:true}).isEnabled(),false);
     }finally{
       await page.evaluate(async id=>{
         const response=await fetch('/v1/automation-monitoring/deployments/'+id+'/delete',{method:'POST'});

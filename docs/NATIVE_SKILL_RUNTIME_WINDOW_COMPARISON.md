@@ -54,3 +54,10 @@ deployment operation and cannot grant approval.
 node --test tests/js/implementation_delivery_skill_runtime_comparison.test.mjs
 python -m pytest -q tests/test_implementation_delivery_routes.py
 ```
+
+The company release browser regression additionally collects an empty
+adjacent earlier window from the actual isolated local monitoring store,
+compares it with the 101-run later window, checks the unmapped target
+and unknown earlier share, revalidates the artifact, and confirms that
+removing the earlier snapshot invalidates the displayed comparison.
+The observations are synthetic and do not establish actual deployment.
