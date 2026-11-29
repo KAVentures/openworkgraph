@@ -64,6 +64,9 @@ class FieldReviewComparison(unittest.TestCase):
         self.assertEqual(field['after_status'],'no_full_support')
         self.assertNotIn('resolve',result['complete_activity_choice_hints'])
         self.assertEqual(result['complete_activity_choice_hints']['readback'],{'issue':'/issue'})
+        worklist={row['activity_id']:row for row in result['activity_choice_worklist']}
+        self.assertEqual(worklist['resolve']['status'],'previous_choice_not_full_support')
+        self.assertEqual(worklist['resolve']['arguments_without_retained_choice'],['expected_version'])
 
     def test_multiset_overlap_counts_duplicate_inputs_without_case_identifiers(self):
         extra=deepcopy(self.after['suite']['cases'][0]);extra['id']='case_2'
@@ -84,6 +87,23 @@ class FieldReviewComparison(unittest.TestCase):
         self.assertFalse(result['same_specification'])
         self.assertEqual({row['status'] for row in result['choices']},{'specification_changed'})
         self.assertEqual(result['complete_activity_choice_hints'],{})
+
+    def test_partial_previous_choices_produce_explicit_worklist(self):
+        partial={'argument_choices':{'resolve':{'issue':'/issue'}}}
+        result=compare(self.before,self.after,partial)
+        self.assertEqual(result['complete_activity_choice_hints'],{})
+        self.assertEqual(result['activity_choice_worklist'],[{'activity_id':'resolve',
+            'status':'explicit_choices_incomplete_or_changed',
+            'arguments_without_retained_choice':['expected_version','request_id']}])
+
+    def test_changed_operation_catalog_is_explicit_and_does_not_grant_authority(self):
+        self.after['catalog']['origin']='https://other.example'
+        refresh(self.after)
+        result=compare(self.before,self.after,self.choices)
+        self.assertFalse(result['same_operation_catalog'])
+        self.assertTrue(result['same_specification'])
+        self.assertFalse(result['execution_authorized'])
+        self.assertFalse(result['combined_request_validated'])
 
     def test_selection_change_does_not_adopt_equally_compatible_operation(self):
         self.after['selection']['assignments']['resolve']='read_case'
@@ -115,6 +135,11 @@ class FieldReviewComparison(unittest.TestCase):
         self.assertEqual(result['complete_activity_choice_hints'],{'readback':{}})
         self.assertEqual(result['choices'],[])
         self.assertEqual(compare(before,deepcopy(before),{'argument_choices':{}})['complete_activity_choice_hints'],{})
+        untested=deepcopy(before)
+        untested['suite']['cases'][0]['expected'].update(status='needs_clarification',accepted_routes=[])
+        refresh(untested)
+        with self.assertRaises(ImplementationError):
+            compare(untested,before,empty)
 
 
 if __name__=='__main__':

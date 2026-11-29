@@ -29,7 +29,9 @@ python compare_http_field_reviews.py \
 The report compares per-argument candidate paths, types, wire roles and case
 counts, and identifies each prior choice that remains individually supported,
 loses support, loses its activity or argument, changes operation, has no
-reviewed route, or belongs to a changed specification. Complete-activity
+reviewed route, or belongs to a changed specification. It also explicitly
+reports whether the complete operation catalog changed. An activity worklist
+identifies missing or no-longer-supported choices. Complete-activity
 choices are unreviewed hints only. They must be explicitly reviewed and
 submitted to the normal proposal and full-request rehearsal; comparison does
 not validate combined requests or create enabled bindings.

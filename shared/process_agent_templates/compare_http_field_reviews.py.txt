@@ -33,6 +33,8 @@ def _explicit_choices(review, choices):
     for activity, arguments in selected.items():
         if activity not in rows or not isinstance(arguments, dict):
             raise ImplementationError('Previous choices must name reviewed activities')
+        if rows[activity]['relevant_cases'] == 0:
+            raise ImplementationError('Previous choices require a reviewed case for the activity')
         fields = {arg['argument']: arg for arg in rows[activity]['arguments']}
         if not set(arguments) <= set(fields):
             raise ImplementationError('Previous choices must name reviewed arguments')
@@ -113,24 +115,39 @@ def compare(before, after, choices):
                 retained.setdefault(activity, {})[argument] = path
             changes.append({'activity_id':activity, 'argument':argument, 'selected_path':path, 'status':status})
     # Incomplete activities are not silently promoted to usable proposals.
-    complete = {}
-    for activity, previous_choices in selected.items():
+    complete, worklist = {}, []
+    for activity, previous_choices in sorted(selected.items()):
         current = new_rows.get(activity)
-        if (not same_spec or current is None or current['relevant_cases'] == 0 or
-                current['operation_name'] != old_rows[activity]['operation_name']):
-            continue
-        arguments = retained.get(activity, {})
-        if set(arguments) == {row['argument'] for row in current['arguments']} and set(previous_choices) == set(arguments):
-            complete[activity] = dict(sorted(arguments.items()))
+        required = {row['argument'] for row in current['arguments']} if current else set()
+        retained_arguments = retained.get(activity, {})
+        missing = sorted(required - set(retained_arguments))
+        if not same_spec:
+            status = 'specification_changed'
+        elif current is None:
+            status = 'activity_not_selected'
+        elif current['operation_name'] != old_rows[activity]['operation_name']:
+            status = 'operation_changed'
+        elif current['relevant_cases'] == 0:
+            status = 'no_reviewed_route'
+        elif set(previous_choices) != required:
+            status = 'explicit_choices_incomplete_or_changed'
+        elif missing:
+            status = 'previous_choice_not_full_support'
+        else:
+            status = 'complete_unreviewed_hint'
+            complete[activity] = dict(sorted(retained_arguments.items()))
+        worklist.append({'activity_id':activity, 'status':status, 'arguments_without_retained_choice':missing})
     body = {'format':FORMAT, 'before_review_sha256':old['review_sha256'], 'after_review_sha256':new['review_sha256'],
             'before_spec_sha256':digest(before['spec']), 'after_spec_sha256':digest(after['spec']),
             'before_suite_sha256':digest(before['suite']), 'after_suite_sha256':digest(after['suite']),
             'before_operations_sha256':before['catalog_pin'], 'after_operations_sha256':after['catalog_pin'],
             'previous_choices_sha256':digest(choices), 'same_specification':same_spec,
+            'same_operation_catalog':before['catalog_pin']==after['catalog_pin'],
             'case_population':{'before':len(old_cases), 'after':len(new_cases),
                                'exact_input_multiset_overlap':overlap,
                                'identity_or_semantic_equivalence_verified':False},
-            'activity_changes':activity_changes, 'choices':changes, 'complete_activity_choice_hints':complete,
+            'activity_changes':activity_changes, 'choices':changes, 'activity_choice_worklist':worklist,
+            'complete_activity_choice_hints':complete,
             'combined_request_validated':False, 'mapping_semantics_verified':False,
             'business_tools_called':False, 'execution_authorized':False,
             'interpretation':'Exact input overlap is a multiset count, not identity or semantic equivalence. '
