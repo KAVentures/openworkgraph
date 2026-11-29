@@ -57,3 +57,8 @@ empty execution and coverage gaps, reordered source bundles, stale pins,
 optional original evidence, unchanged-design fresh revisions, removed duplicate
 requirements and session revocation after computation. The synthetic fixtures
 are not customer observations.
+
+The production dashboard fixture now prepares and compares a newly selected
+synthetic observed event, exports the fresh-only authoring handoff, structurally
+reviews a complete returned proposal pinned to the fresh packet, and verifies
+ordinary editor selection without transferring an idea or authorization.

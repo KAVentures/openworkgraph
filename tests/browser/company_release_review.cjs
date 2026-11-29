@@ -506,6 +506,48 @@ async function exerciseCompanyRelease(page,root){
       await handoffPanel.getByText(/^Returned revision selected. Enter human-reviewed opportunity details/).waitFor();
       assert.equal(await handoffPanel.getByLabel('Human-reviewed opportunity title',{exact:true}).inputValue(),'');
       assert.equal(await handoffPanel.getByRole('button',{name:'Create unassessed idea',exact:true}).isEnabled(),false);
+      // Fresh observed evidence is a different packet, not an automatic
+      // migration of the old proposal's packet-local citations.
+      await handoffPanel.getByLabel('Human-reviewed opportunity title',{exact:true}).fill('Synthetic reviewed candidate');
+      await handoffPanel.getByRole('button',{name:'Review exact proposal',exact:true}).click();
+      await handoffPanel.getByText(/^Structural review passed. Review the original proposal and evidence yourself/).waitFor();
+      const refresh=handoffPanel.locator('#owgImplementationEvidenceRefresh');await open(refresh);
+      const freshSource=JSON.parse(JSON.stringify(originalSource));
+      freshSource.canonical_evidence[0].events[0].window_title='Synthetic observed exception review';
+      freshSource.provenance.requested_window={since:'2026-11-29T00:00:00Z',until:'2026-11-29T01:00:00Z'};
+      await refresh.getByLabel('Fresh original human-work evidence JSON files',{exact:true}).setInputFiles({
+        name:'synthetic-fresh-evidence.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(freshSource))});
+      await refresh.getByLabel('I explicitly prepare this ordered fresh evidence selection locally.',{exact:true}).check();
+      await refresh.getByRole('button',{name:'Prepare fresh evidence packet locally',exact:true}).click();
+      const freshPacket=await download(page,refresh.getByRole('button',{name:'Download fresh evidence packet',exact:true}));
+      assert.notEqual(freshPacket.packet_sha256,originalPacket.packet_sha256);
+      await refresh.getByLabel('I explicitly compare the exact original and fresh selected evidence and reviewed prior proposal.',{exact:true}).check();
+      await refresh.getByRole('button',{name:'Compare exact original and fresh selected evidence',exact:true}).click();
+      const evidenceComparison=await download(page,refresh.getByRole('button',{name:'Download exact evidence comparison',exact:true}));
+      assert.equal(evidenceComparison.event_state_counts.unique_reference_changed_observed_payload,1);
+      assert.deepEqual(evidenceComparison.event_rows[0].unique_payload_field_changes.changed_value_fields,['window_title']);
+      assert.equal(evidenceComparison.actual_cross_bundle_identity_verified,false);
+      await refresh.getByLabel('I explicitly prepare a fresh revision handoff; sharing is separate.',{exact:true}).check();
+      await refresh.getByRole('button',{name:'Prepare fresh evidence revision authoring handoff',exact:true}).click();
+      const freshAuthoring=await download(page,refresh.getByRole('button',{name:'Download fresh evidence revision handoff',exact:true}));
+      assert.equal(freshAuthoring.original_evidence_json,null);assert.equal(freshAuthoring.fresh_evidence_is_only_observed_event_citation_source,true);
+      assert.equal(JSON.parse(freshAuthoring.fresh_evidence_json).packet_sha256,freshPacket.packet_sha256);
+      const freshRevision={...revised,packet_sha256:freshPacket.packet_sha256};
+      await refresh.getByLabel('Returned fresh evidence implementation proposal JSON',{exact:true}).setInputFiles({
+        name:'synthetic-fresh-revised-proposal.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(freshRevision))});
+      await refresh.getByLabel('I explicitly request structural review against the exact fresh evidence.',{exact:true}).check();
+      await refresh.getByRole('button',{name:'Structurally review returned fresh evidence proposal',exact:true}).click();
+      const freshReview=await download(page,refresh.getByRole('button',{name:'Download fresh proposal structural comparison',exact:true}));
+      assert.equal(freshReview.fresh_packet_sha256,freshPacket.packet_sha256);
+      assert.equal(freshReview.same_exact_design_fields_with_fresh_citations,true);
+      assert.equal(freshReview.execution_authorized,false);
+      await refresh.getByLabel('I explicitly replace the editor inputs with the fresh evidence and returned proposal for ordinary review only.',{exact:true}).check();
+      await refresh.getByRole('button',{name:'Use fresh evidence and returned proposal for ordinary review',exact:true}).click();
+      await handoffPanel.getByText(/^Fresh evidence and returned proposal selected. Enter human-reviewed details/).waitFor();
+      assert.equal(await handoffPanel.getByLabel('Human-reviewed opportunity title',{exact:true}).inputValue(),'');
+      assert.equal(await handoffPanel.getByRole('button',{name:'Create unassessed idea',exact:true}).isEnabled(),false);
+      const selectedFresh=await download(page,handoffPanel.getByRole('button',{name:'Download evidence packet',exact:true}));
+      assert.equal(selectedFresh.packet_sha256,freshPacket.packet_sha256);
       await load(joint,jointContext,jointContext.joint_sha256,'Revalidate exact minimized joint improvement context');
       await joint.getByText('Original joint improvement context matches: '+jointContext.joint_sha256,{exact:true}).waitFor();
       await joint.getByLabel('Selected private checkpoint to remove',{exact:true}).selectOption(privateCheckpoint.checkpoint_sha256);
