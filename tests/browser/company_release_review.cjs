@@ -612,6 +612,11 @@ async function exerciseCompanyRelease(page,root){
       await atomicPlanPanel.getByText('No eligible selected planning changes are currently available.',{exact:true}).waitFor();
       assert.equal(await atomicPlanPanel.getByRole('button',{name:'Preview selected atomic planning updates',exact:true}).isEnabled(),false);
       assert.equal(await atomicPlanPanel.getByRole('button',{name:'Save all selected planning updates atomically',exact:true}).isEnabled(),false);
+      const continuationPanel=crossPanel.locator('#owgCrossPacketContinuation');await open(continuationPanel);
+      assert.equal(await continuationPanel.getByLabel('Matched saved opportunity to continue',{exact:true}).locator('option').count(),1);
+      assert.equal(await continuationPanel.getByRole('button',{name:'Open exact matched saved opportunity',exact:true}).isEnabled(),false);
+      assert.equal(await continuationPanel.getByRole('button',{name:'Transfer exact matched proposal to new shadow skill draft',exact:true}).isEnabled(),false);
+
 
       // The browser exercises the real registration preview without altering
       // the shared acceptance fixture's portfolio. SQLite persistence tests
