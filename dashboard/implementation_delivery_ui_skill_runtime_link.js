@@ -3,6 +3,7 @@
  */
 import * as L from './implementation_delivery_skill_runtime_link.js';
 import {mountRunSource} from './implementation_delivery_ui_skill_run_source.js';
+import {mountRuntimeComparison} from './implementation_delivery_ui_skill_runtime_comparison.js';
 import {canonical,equal,requireValue as need} from './implementation_delivery_study.js';
 import {parseStrictJson} from './implementation_delivery_operator.js';
 import {node,section,box,button,field,select,input,check,status,table,pinnedFile,downloadJson,utcLabel} from './implementation_delivery_ui_common.js';
@@ -82,7 +83,7 @@ export function mountRuntimeLink(host,{snapshot,download,isCurrent=()=>true}){
     'Explicitly map selected target requests to existing local monitoring deployments, then collect complete retained run reports for one reviewed window. This uses the existing local monitoring database only, never contacts an AI client or source provider, and does not infer a production deployment.');
   let disposed=false,busy=false,revision=0,parent=null,parentScopePin=null,selected=new Map(),deployments=[],mapping=null,
     retained=new Map(),report=null,incomingMap=null,incomingMapPin=null,incomingSnapshot=null,incomingSnapshotPin=null,
-    abort=null,detail=null,detailRow=null,detailBusy=false,sourceReview=null;
+    abort=null,detail=null,detailRow=null,detailBusy=false,sourceReview=null,comparisonReview=null;
   const alive=()=>!disposed&&root.isConnected&&isCurrent();
   const current=()=>snapshot(),basis=()=>current().basis??null;
   const msg=status('Freeze or restore a target fleet inventory and recompute its report first.'),
@@ -174,7 +175,7 @@ export function mountRuntimeLink(host,{snapshot,download,isCurrent=()=>true}){
     compute.disabled=!ready||!s.history||!s.report||!computeConsent.checked;
     saveReport.disabled=!ready||!report;
     clear.disabled=!available||!clearConsent.checked;
-    sourceReview?.refresh();
+    sourceReview?.refresh();comparisonReview?.refresh();
   }
   function edited(){revision++;freezeConsent.checked=false;rowConsent.checked=false;refresh();}
   for(const n of [reviewer,reviewPin,from,before,at,expectedSpec,mappingReview,deploymentId])n.oninput=edited;
@@ -342,6 +343,7 @@ export function mountRuntimeLink(host,{snapshot,download,isCurrent=()=>true}){
       const path='/v1/automation-pipeline/'+encodeURIComponent(idea)+'/projects/'+encodeURIComponent(project)+'/source-check-review';
       return boundedResponse(await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:original,cache:'no-store',credentials:'same-origin',redirect:'error',signal}));
     }});
+  comparisonReview=mountRuntimeComparison(root,{current:()=>({mapping,retained:[...retained.values()],busy:busy||detailBusy||current().busy}),download,isCurrent:alive});
   refresh();drawDraft();
-  return {refresh,clear(){disposed=true;revision++;stopRead();sourceReview?.clear();mapping=null;retained.clear();selected.clear();detail=null;detailRow=null;root.replaceChildren();}};
+  return {refresh,clear(){disposed=true;revision++;stopRead();sourceReview?.clear();comparisonReview?.clear();mapping=null;retained.clear();selected.clear();detail=null;detailRow=null;root.replaceChildren();}};
 }
