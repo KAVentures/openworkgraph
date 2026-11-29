@@ -1,0 +1,121 @@
+"""Synthetic comparison tests for the exported HTTP mapping review workflow."""
+from copy import deepcopy
+import json
+import unittest
+from unittest.mock import patch
+
+from execute import ImplementationError, digest
+from suggest_http_fields import review
+from compare_http_field_reviews import compare
+from test_execute_http import documents, HTTP_AVAILABLE
+
+
+def inputs():
+    spec,plan,case,bindings,_,catalog,_=documents()
+    suite={'format':'openworkgraph.reviewed-shadow-cases.v1',
+           'process_reference':bindings['process_reference'],'spec_sha256':digest(spec),
+           'reviewed_by_customer':True,'case_inputs_authorized':True,
+           'cases':[{'id':'case_1','category':'normal','input':deepcopy(case),
+                     'expected':{'status':'proposal','accepted_routes':[plan['activity_ids']], 'review_confirmed':True}}]}
+    selection={'assignments':{'resolve':'resolve_case','readback':'read_case'}}
+    selected={'argument_choices':{'resolve':{'issue':'/issue','expected_version':'/version','request_id':'/request_id'},
+                                  'readback':{'issue':'/issue'}}}
+    pin=digest(catalog);record=review(spec,suite,catalog,pin,selection)
+    return {'spec':spec,'suite':suite,'catalog':catalog,'catalog_pin':pin,'selection':selection,
+            'review':record,'review_pin':record['review_sha256']},selected
+
+
+def refresh(value):
+    value['catalog_pin']=digest(value['catalog'])
+    value['review']=review(value['spec'],value['suite'],value['catalog'],value['catalog_pin'],value['selection'])
+    value['review_pin']=value['review']['review_sha256']
+    return value
+
+
+@unittest.skipUnless(HTTP_AVAILABLE,"Install requirements.txt for direct HTTP field review tests")
+class FieldReviewComparison(unittest.TestCase):
+    def setUp(self):
+        self.before,self.choices=inputs()
+        self.after=deepcopy(self.before)
+
+    def test_unchanged_review_is_deterministic_offline_and_not_authority(self):
+        with patch('execute_http.DirectClient',side_effect=AssertionError('Unexpected transport')):
+            result=compare(self.before,self.after,self.choices)
+        self.assertEqual(result,compare(self.before,self.after,self.choices))
+        self.assertEqual(result['case_population']['exact_input_multiset_overlap'],1)
+        self.assertEqual(result['complete_activity_choice_hints'],self.choices['argument_choices'])
+        self.assertTrue(all(row['status']=='still_full_support' for row in result['choices']))
+        for flag in ('combined_request_validated','mapping_semantics_verified','business_tools_called','execution_authorized'):
+            self.assertIs(result[flag],False)
+        self.assertEqual(result['comparison_sha256'],digest({k:v for k,v in result.items() if k!='comparison_sha256'}))
+        for private in ('SYNTHETIC_PRIVATE_RECORD','synthetic-idempotency-key',self.before['suite']['cases'][0]['input']['record_ref']):
+            self.assertNotIn(private,json.dumps(result))
+
+    def test_changed_input_removes_unsupported_field_without_losing_other_hints(self):
+        self.after['suite']['cases'][0]['input']['version']=-1
+        refresh(self.after)
+        result=compare(self.before,self.after,self.choices)
+        self.assertEqual(result['case_population']['exact_input_multiset_overlap'],0)
+        status={(r['activity_id'],r['argument']):r['status'] for r in result['choices']}
+        self.assertEqual(status[('resolve','expected_version')],'path_no_longer_full_support')
+        activity=next(row for row in result['activity_changes'] if row['activity_id']=='resolve')
+        field=next(row for row in activity['arguments'] if row['argument']=='expected_version')
+        self.assertIn('/version',field['removed_full_support_paths'])
+        self.assertEqual(field['after_status'],'no_full_support')
+        self.assertNotIn('resolve',result['complete_activity_choice_hints'])
+        self.assertEqual(result['complete_activity_choice_hints']['readback'],{'issue':'/issue'})
+
+    def test_multiset_overlap_counts_duplicate_inputs_without_case_identifiers(self):
+        extra=deepcopy(self.after['suite']['cases'][0]);extra['id']='case_2'
+        self.after['suite']['cases'].append(extra)
+        refresh(self.after)
+        result=compare(self.before,self.after,self.choices)
+        self.assertEqual(result['case_population']['before'],1)
+        self.assertEqual(result['case_population']['after'],2)
+        self.assertEqual(result['case_population']['exact_input_multiset_overlap'],1)
+        self.assertNotIn('case_2',json.dumps(result))
+
+    def test_changed_specification_never_carries_previous_choices(self):
+        self.after['spec']['local_revision_marker']='independent-spec'
+        self.after['suite']['spec_sha256']=digest(self.after['spec'])
+        self.after['catalog']['spec_sha256']=digest(self.after['spec'])
+        refresh(self.after)
+        result=compare(self.before,self.after,self.choices)
+        self.assertFalse(result['same_specification'])
+        self.assertEqual({row['status'] for row in result['choices']},{'specification_changed'})
+        self.assertEqual(result['complete_activity_choice_hints'],{})
+
+    def test_selection_change_does_not_adopt_equally_compatible_operation(self):
+        self.after['selection']['assignments']['resolve']='read_case'
+        refresh(self.after)
+        result=compare(self.before,self.after,self.choices)
+        self.assertEqual({r['status'] for r in result['choices'] if r['activity_id']=='resolve'}, {'operation_changed'})
+        self.assertNotIn('resolve',result['complete_activity_choice_hints'])
+
+    def test_tampering_stale_pins_and_invalid_choices_refuse(self):
+        for change in ('review','pin','suite','catalog'):
+            changed=deepcopy(self.after)
+            if change=='review':changed['review']['clarification_cases']=99
+            elif change=='pin':changed['review_pin']='f'*64
+            elif change=='suite':changed['suite']['cases'][0]['input']['issue']='modified'
+            else:changed['catalog']['origin']='https://other.invalid'
+            with self.assertRaises(ImplementationError):compare(self.before,changed,self.choices)
+        for invalid in ({}, {'argument_choices':{'unknown':{}}},
+                        {'argument_choices':{'resolve':{'issue':'/not-supported'}}}):
+            with self.assertRaises(ImplementationError):compare(self.before,self.after,invalid)
+
+    def test_zero_argument_operation_requires_explicit_choice_and_reviewed_case(self):
+        before=deepcopy(self.before)
+        read=next(row for row in before['catalog']['operations'] if row['name']=='read_case')
+        read.update(path='/records',fields={},query={},body={})
+        before['selection']={'assignments':{'readback':'read_case'}}
+        refresh(before)
+        empty={'argument_choices':{'readback':{}}}
+        result=compare(before,deepcopy(before),empty)
+        self.assertEqual(result['complete_activity_choice_hints'],{'readback':{}})
+        self.assertEqual(result['choices'],[])
+        self.assertEqual(compare(before,deepcopy(before),{'argument_choices':{}})['complete_activity_choice_hints'],{})
+
+
+if __name__=='__main__':
+    unittest.main()

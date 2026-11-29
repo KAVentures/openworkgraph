@@ -1,0 +1,174 @@
+"""Compare two exact offline HTTP field reviews without retaining case values.
+
+This tool recomputes both reviews from their original authorized inputs. It
+only carries explicit, previously selected paths forward as unreviewed hints;
+combined requests, provider semantics and authorization remain separate.
+"""
+from collections import Counter
+import argparse
+import json
+from pathlib import Path
+
+MAX_INPUT = 262144
+FORMAT = 'openworkgraph.direct-http-field-review-comparison.v1'
+
+
+def _verified(spec, suite, catalog, catalog_pin, selection, recorded, recorded_pin):
+    from execute import ImplementationError, digest
+    from suggest_http_fields import review
+    current = review(spec, suite, catalog, catalog_pin, selection)
+    if current['review_sha256'] != recorded_pin or digest(current) != digest(recorded):
+        raise ImplementationError('A field review changed; recompute it before comparison')
+    return current
+
+
+def _explicit_choices(review, choices):
+    from execute import ImplementationError
+    if not isinstance(choices, dict) or set(choices) != {'argument_choices'}:
+        raise ImplementationError('Provide explicit previous argument choices')
+    selected = choices['argument_choices']
+    if not isinstance(selected, dict) or len(selected) > 40:
+        raise ImplementationError('Previous choices exceed their bounds')
+    rows = {row['activity_id']: row for row in review['selected_activities']}
+    for activity, arguments in selected.items():
+        if activity not in rows or not isinstance(arguments, dict):
+            raise ImplementationError('Previous choices must name reviewed activities')
+        fields = {arg['argument']: arg for arg in rows[activity]['arguments']}
+        if not set(arguments) <= set(fields):
+            raise ImplementationError('Previous choices must name reviewed arguments')
+        for argument, path in arguments.items():
+            if not isinstance(path, str) or path not in fields[argument]['full_support_paths']:
+                raise ImplementationError('Previous choices must use full-support reviewed paths')
+    return selected
+
+
+def compare(before, after, choices):
+    """Compare verified review inputs; no external calls or case values in output.
+
+    Each input is a mapping with spec, suite, catalog, catalog_pin, selection,
+    review and review_pin. Reviews are independently recomputed on every call.
+    """
+    from execute import ImplementationError, digest
+    from evaluate import validate_suite
+    required = {'spec', 'suite', 'catalog', 'catalog_pin', 'selection', 'review', 'review_pin'}
+    if not isinstance(before, dict) or set(before) != required or not isinstance(after, dict) or set(after) != required:
+        raise ImplementationError('Both comparisons require exact reviewed inputs')
+    old = _verified(before['spec'], before['suite'], before['catalog'], before['catalog_pin'],
+                    before['selection'], before['review'], before['review_pin'])
+    new = _verified(after['spec'], after['suite'], after['catalog'], after['catalog_pin'],
+                    after['selection'], after['review'], after['review_pin'])
+    selected = _explicit_choices(old, choices)
+    old_cases = validate_suite(before['spec'], before['suite'], allow_current_source_rules=True)
+    new_cases = validate_suite(after['spec'], after['suite'], allow_current_source_rules=True)
+    old_inputs = Counter(digest(case['input']) for case in old_cases)
+    new_inputs = Counter(digest(case['input']) for case in new_cases)
+    overlap = sum((old_inputs & new_inputs).values())
+    old_rows = {row['activity_id']: row for row in old['selected_activities']}
+    new_rows = {row['activity_id']: row for row in new['selected_activities']}
+    same_spec = digest(before['spec']) == digest(after['spec'])
+    activity_changes = []
+    for activity in sorted(set(old_rows) | set(new_rows)):
+        previous, current = old_rows.get(activity), new_rows.get(activity)
+        old_fields = {row['argument']:row for row in previous['arguments']} if previous else {}
+        new_fields = {row['argument']:row for row in current['arguments']} if current else {}
+        fields = []
+        for argument in sorted(set(old_fields) | set(new_fields)):
+            old_field, new_field = old_fields.get(argument), new_fields.get(argument)
+            old_paths = set(old_field['full_support_paths']) if old_field else set()
+            new_paths = set(new_field['full_support_paths']) if new_field else set()
+            fields.append({'argument':argument,
+                'before_status':old_field['status'] if old_field else None,
+                'after_status':new_field['status'] if new_field else None,
+                'before_kind':old_field['kind'] if old_field else None,
+                'after_kind':new_field['kind'] if new_field else None,
+                'before_wire_role':old_field['wire_role'] if old_field else None,
+                'after_wire_role':new_field['wire_role'] if new_field else None,
+                'added_full_support_paths':sorted(new_paths-old_paths),
+                'removed_full_support_paths':sorted(old_paths-new_paths)})
+        activity_changes.append({'activity_id':activity,
+            'before_operation':previous['operation_name'] if previous else None,
+            'after_operation':current['operation_name'] if current else None,
+            'before_relevant_cases':previous['relevant_cases'] if previous else None,
+            'after_relevant_cases':current['relevant_cases'] if current else None,
+            'arguments':fields})
+    changes, retained = [], {}
+    for activity, arguments in sorted(selected.items()):
+        previous, current = old_rows[activity], new_rows.get(activity)
+        current_fields = {row['argument']: row for row in current['arguments']} if current else {}
+        for argument, path in sorted(arguments.items()):
+            if not same_spec:
+                status = 'specification_changed'
+            elif current is None:
+                status = 'activity_not_selected'
+            elif current['operation_name'] != previous['operation_name']:
+                status = 'operation_changed'
+            elif current['relevant_cases'] == 0:
+                status = 'no_reviewed_route'
+            elif argument not in current_fields:
+                status = 'argument_removed'
+            elif path not in current_fields[argument]['full_support_paths']:
+                status = 'path_no_longer_full_support'
+            else:
+                status = 'still_full_support'
+                retained.setdefault(activity, {})[argument] = path
+            changes.append({'activity_id':activity, 'argument':argument, 'selected_path':path, 'status':status})
+    # Incomplete activities are not silently promoted to usable proposals.
+    complete = {}
+    for activity, previous_choices in selected.items():
+        current = new_rows.get(activity)
+        if (not same_spec or current is None or current['relevant_cases'] == 0 or
+                current['operation_name'] != old_rows[activity]['operation_name']):
+            continue
+        arguments = retained.get(activity, {})
+        if set(arguments) == {row['argument'] for row in current['arguments']} and set(previous_choices) == set(arguments):
+            complete[activity] = dict(sorted(arguments.items()))
+    body = {'format':FORMAT, 'before_review_sha256':old['review_sha256'], 'after_review_sha256':new['review_sha256'],
+            'before_spec_sha256':digest(before['spec']), 'after_spec_sha256':digest(after['spec']),
+            'before_suite_sha256':digest(before['suite']), 'after_suite_sha256':digest(after['suite']),
+            'before_operations_sha256':before['catalog_pin'], 'after_operations_sha256':after['catalog_pin'],
+            'previous_choices_sha256':digest(choices), 'same_specification':same_spec,
+            'case_population':{'before':len(old_cases), 'after':len(new_cases),
+                               'exact_input_multiset_overlap':overlap,
+                               'identity_or_semantic_equivalence_verified':False},
+            'activity_changes':activity_changes, 'choices':changes, 'complete_activity_choice_hints':complete,
+            'combined_request_validated':False, 'mapping_semantics_verified':False,
+            'business_tools_called':False, 'execution_authorized':False,
+            'interpretation':'Exact input overlap is a multiset count, not identity or semantic equivalence. '
+                'Full support checks individual fields only. All retained choices are unreviewed hints; '
+                'repeat complete request validation and human review before any use.'}
+    return {**body, 'comparison_sha256':digest(body)}
+
+
+def main(argv=None):
+    from execute import load_object
+    from configure import write_new
+    from suggest_http_fields import MAX_REPORT
+    parser=argparse.ArgumentParser(description=__doc__)
+    for side in ('before', 'after'):
+        for field in ('spec','cases','operations','operations-sha256','selection','field-review','field-review-sha256'):
+            parser.add_argument('--'+side+'-'+field, required=True)
+    parser.add_argument('--choices',required=True)
+    parser.add_argument('--output',required=True)
+    parser.add_argument('--confirm-local-comparison',action='store_true',required=True)
+    args=parser.parse_args(argv)
+    def read(side):
+        def value(name):return getattr(args, side+'_'+name)
+        return {'spec':load_object(Path(value('spec')),MAX_INPUT),
+                'suite':load_object(Path(value('cases')),MAX_INPUT),
+                'catalog':load_object(Path(value('operations')),MAX_INPUT),
+                'catalog_pin':value('operations_sha256'),
+                'selection':load_object(Path(value('selection')),MAX_INPUT),
+                'review':load_object(Path(value('field_review')),MAX_REPORT),
+                'review_pin':value('field_review_sha256')}
+    try:
+        result=compare(read('before'),read('after'),load_object(Path(args.choices),MAX_INPUT))
+        write_new(Path(args.output),result,limit=MAX_REPORT)
+    except (ValueError,OSError,TypeError,KeyError,IndexError,RecursionError,OverflowError,ImportError):
+        parser.exit(2,'HTTP field comparison refused; check both exact reviews, inputs and output file.\n')
+    print(json.dumps({'comparison_sha256':result['comparison_sha256'],'selected_choices':len(result['choices']),
+                      'execution_authorized':False}))
+    return 0
+
+
+if __name__=='__main__':
+    raise SystemExit(main())

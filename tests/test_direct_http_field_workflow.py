@@ -108,3 +108,43 @@ def test_cli_requires_confirmation_and_rejects_ambiguous_json(project):
     (project/'selection.json').write_text('{"assignments":{},"assignments":{}}')
     denied=command(project,'suggest_http_fields.py',*args)
     assert denied.returncode!=0 and not (project/'review.json').exists()
+
+
+def test_exported_cli_compares_verified_reviews_and_detects_candidate_drift(project):
+    first=command(project,'suggest_http_fields.py',*field_args(project))
+    assert first.returncode==0,first.stderr
+    first_pin=json.loads((project/'review.json').read_text())['review_sha256']
+    changed=json.loads((project/'cases.json').read_text())
+    changed['cases'][0]['input']['version']=-1
+    (project/'cases-after.json').write_text(json.dumps(changed))
+    after_args=list(field_args(project,output='review-after.json'))
+    after_args[after_args.index('--cases')+1]='cases-after.json'
+    second=command(project,'suggest_http_fields.py',*after_args)
+    assert second.returncode==0,second.stderr
+    second_pin=json.loads((project/'review-after.json').read_text())['review_sha256']
+    operation_pin=(project/'pin.txt').read_text()
+    args=[]
+    for side,cases,report,pin in (('before','cases.json','review.json',first_pin),
+                                  ('after','cases-after.json','review-after.json',second_pin)):
+        args.extend(['--'+side+'-spec','spec.json','--'+side+'-cases',cases,
+                     '--'+side+'-operations','operations.json','--'+side+'-operations-sha256',operation_pin,
+                     '--'+side+'-selection','selection.json','--'+side+'-field-review',report,
+                     '--'+side+'-field-review-sha256',pin])
+    args+=['--choices','choices.json','--output','comparison.json','--confirm-local-comparison']
+    compared=command(project,'compare_http_field_reviews.py',*args)
+    assert compared.returncode==0,compared.stderr
+    result=json.loads((project/'comparison.json').read_text())
+    assert result['case_population']['exact_input_multiset_overlap']==0
+    status={(row['activity_id'],row['argument']):row['status'] for row in result['choices']}
+    assert status[('resolve','expected_version')]=='path_no_longer_full_support'
+    assert result['execution_authorized'] is False and result['business_tools_called'] is False
+    assert 'SYNTHETIC_PRIVATE_RECORD' not in json.dumps(result)
+    original=(project/'comparison.json').read_bytes()
+    assert command(project,'compare_http_field_reviews.py',*args).returncode!=0
+    assert (project/'comparison.json').read_bytes()==original
+    args[args.index('--output')+1]='stale.json'
+    changed['cases'][0]['input']['issue']='changed-after-review'
+    (project/'cases-after.json').write_text(json.dumps(changed))
+    refused=command(project,'compare_http_field_reviews.py',*args)
+    assert refused.returncode!=0 and not (project/'stale.json').exists()
+    assert 'changed-after-review' not in refused.stderr+refused.stdout
