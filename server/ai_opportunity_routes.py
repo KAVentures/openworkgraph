@@ -34,6 +34,8 @@ from .ai_implementation_knowledge_routes import router as _knowledge_router
 router.include_router(_knowledge_router)
 from .ai_implementation_evidence_refresh_routes import router as _evidence_refresh_router
 router.include_router(_evidence_refresh_router)
+from .ai_implementation_evidence_refresh_checkpoint_routes import router as _evidence_refresh_checkpoint_router
+router.include_router(_evidence_refresh_checkpoint_router)
 from .implementation_delivery_routes import router as _implementation_delivery_router
 router.include_router(_implementation_delivery_router)
 MAX_BYTES = 8 * 1024 * 1024
@@ -245,3 +247,13 @@ async def commit(request: Request):
         status = 409 if "already recorded" in str(exc) else 422
         raise HTTPException(status, str(exc)) from None
     return JSONResponse(result, headers={"Cache-Control": "no-store"})
+
+
+@router.get("/ai_implementation_evidence_refresh.js", include_in_schema=False)
+def evidence_refresh_dependency():
+    return FileResponse(SCRIPT.with_name("ai_implementation_evidence_refresh.js"), media_type="application/javascript", headers={"Cache-Control": "no-store"})
+
+
+@router.get("/ai-implementation-evidence-refresh-checkpoint.js", include_in_schema=False)
+def evidence_refresh_checkpoint_script():
+    return FileResponse(SCRIPT.with_name("ai_implementation_evidence_refresh_checkpoint.js"), media_type="application/javascript", headers={"Cache-Control": "no-store"})

@@ -407,9 +407,20 @@ export function mountAiOpportunityHandoff(host, post, onCreated, onStage){
       }
     });
   }).catch(()=>{jointRevisionHost.textContent='Operational revision handoff unavailable; ordinary proposal import and review remain available.';});
-  import('/ai-implementation-evidence-refresh.js').then(module=>{
+  Promise.all([import('/ai-implementation-evidence-refresh.js'),import('/ai-implementation-evidence-refresh-checkpoint.js').catch(()=>null)]).then(([module,checkpointModule])=>{
     evidenceRefresh=module.mountEvidenceRefresh(evidenceRefreshHost,{
-      getState:()=>({busy,packet:preparedPacket,reviewed:basis}),post,download:downloadLocal,
+      getState:()=>({busy,packet:preparedPacket,reviewed:basis}),post,download:downloadLocal,checkpointModule,
+      onRestoreOriginal:v=>{
+        if(busy)throw Error('Original editor busy.');
+        const x=v.checkpoint.inputs,packet=v.originalPacket;
+        const replacement=x.original_sources.map((raw,i)=>new File([raw],'restored-original-evidence-'+(i+1)+'.json',{type:'application/json'}));
+        validatePrepared(packet,replacement,x.original_max_bytes);
+        const transfer=new DataTransfer();transfer.items.add(new File([x.original_proposal_json],'restored-original-proposal.json',{type:'application/json'}));
+        sources.value='';orderedSources=replacement;proposal.files=transfer.files;
+        selectedGenerated=false;batchProposal=compatProposal=null;title.value=x.original_title;description.value=x.original_description;
+        budget.value=String(x.original_max_bytes);invalidate();invalidatePacket();acceptPrepared(packet);renderOrder();
+        status.textContent='Private revision original inputs restored. Review the exact original proposal again; no confirmation restored.';
+      },
       onSelect:({files,texts,packet,proposalRaw,expectedProposalSha256})=>{
         if(busy||!Array.isArray(files)||files.length!==texts.length||!/^[a-f0-9]{64}$/.test(expectedProposalSha256))throw Error('Fresh selection unavailable.');
         const replacement=texts.map((raw,i)=>new File([raw],'fresh-evidence-'+(i+1)+'.json',{type:'application/json'}));

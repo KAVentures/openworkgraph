@@ -109,7 +109,7 @@ function pageTable(host,items,headers,project){
  previous.onclick=()=>{page--;draw();};next.onclick=()=>{page++;draw();};host.append(count,previous,next,content);draw();
  return v=>{rows=v;page=0;draw();};
 }
-export function mountEvidenceRefresh(host,{getState,post,download,onSelect}){
+export function mountEvidenceRefresh(host,{getState,post,download,onSelect,onRestoreOriginal,checkpointModule}){
  const root=el('details');root.id='owgImplementationEvidenceRefresh';root.append(el('summary','Revise with newly observed human-work evidence'));
  const source=file(true),budget=select([['131072','128 KiB'],['524288','512 KiB'],['2097152','2 MiB'],['8388608','8 MiB']],'524288'),
   order=el('ol'),prepareConsent=check(),prepare=button('Prepare fresh evidence packet locally'),saveFresh=button('Download fresh evidence packet'),
@@ -118,10 +118,13 @@ export function mountEvidenceRefresh(host,{getState,post,download,onSelect}){
   returned=file(false),reviewConsent=check(),review=button('Structurally review returned fresh evidence proposal'),saveReview=button('Download fresh proposal structural comparison'),
   removedConsent=check(),useConsent=check(),use=button('Use fresh evidence and returned proposal for ordinary review'),
   msg=el('p','Prepare and structurally review the exact original proposal first.'),
+  checkpointConsent=check(),saveCheckpoint=button('Download private fresh revision checkpoint'),checkpointFile=file(false),
+  checkpointPin=el('input'),restoreConsent=check(),restoreCheckpoint=button('Restore private fresh revision checkpoint'),
   preparedHost=el('div'),comparisonHost=el('div'),authorHost=el('div'),reviewHost=el('div');
  msg.setAttribute('role','status');msg.setAttribute('aria-live','polite');
+ checkpointPin.maxLength=64;checkpointPin.placeholder='Independent checkpoint SHA-256';
  let packet=null,basis=null,files=[],fresh=null,freshTexts=null,comparison=null,authored=null,revision=null,revisionRaw=null,
-  revisionPacket=null,epoch=0,busy=false,disposed=false;
+  revisionPacket=null,epoch=0,busy=false,disposed=false,pending=null;
  const alive=()=>!disposed&&root.isConnected;
  const valid=()=>alive()&&getState().packet===packet&&getState().reviewed===basis&&!getState().busy;
  function invalidateReview(){
@@ -151,7 +154,16 @@ export function mountEvidenceRefresh(host,{getState,post,download,onSelect}){
  function refresh(){
   if(!alive())return;
   const s=getState();
-  if(packet!==s.packet||basis!==s.reviewed){packet=s.packet;basis=s.reviewed;reset();msg.textContent='Original evidence or proposal changed. Select fresh evidence again.';}
+  if(packet!==s.packet||basis!==s.reviewed){
+   packet=s.packet;basis=s.reviewed;reset();
+   if(pending&&packet===pending.originalPacket){
+    const x=pending.checkpoint.inputs;
+    if(basis&&basis.pin===x.original_preview_sha256&&basis.packetPin===x.original_packet_sha256&&basis.proposalPin===x.original_proposal_sha256){
+     const v=pending;pending=null;restoreFresh(v);
+    }else if(basis){pending=null;msg.textContent='Original review differs. Private fresh revision restore cancelled.';}
+    else msg.textContent='Original inputs restored. Review the exact original proposal again to resume the fresh revision.';
+   }else{pending=null;msg.textContent='Original evidence or proposal changed. Select fresh evidence again.';}
+  }
   const ready=valid()&&!busy&&!!packet&&!!basis&&packet.packet_sha256===basis.packetPin&&HEX.test(basis.proposalPin);
   source.disabled=budget.disabled=!ready;prepareConsent.disabled=!ready;
   prepare.disabled=!ready||!prepareConsent.checked||!files.length||files.length>8||files.reduce((n,f)=>n+f.size,0)>MAX_REQUEST;
@@ -166,6 +178,10 @@ export function mountEvidenceRefresh(host,{getState,post,download,onSelect}){
   use.disabled=!ready||!revision||!revisionRaw||!revisionPacket||!useConsent.checked||
    ((revision.value.removed_questions.length>0||revision.value.removed_approval_requirements.length>0)&&!removedConsent.checked)||
    typeof onSelect!=='function';
+  checkpointConsent.disabled=!ready||!comparison||!checkpointModule;
+  saveCheckpoint.disabled=checkpointConsent.disabled||!checkpointConsent.checked;
+  checkpointFile.disabled=checkpointPin.disabled=restoreConsent.disabled=busy||s.busy||!checkpointModule||typeof onRestoreOriginal!=='function';
+  restoreCheckpoint.disabled=restoreConsent.disabled||!checkpointFile.files?.[0]||!HEX.test(checkpointPin.value.trim())||!restoreConsent.checked;
   for(const [i,row] of [...order.children].entries())for(const b of row.querySelectorAll('button')){
    b.disabled=!ready||(b.dataset.move==='earlier'&&i===0)||(b.dataset.move==='later'&&i===files.length-1);
   }
@@ -175,6 +191,8 @@ export function mountEvidenceRefresh(host,{getState,post,download,onSelect}){
  prepareConsent.onchange=compareConsent.onchange=authorConsent.onchange=reviewConsent.onchange=removedConsent.onchange=useConsent.onchange=refresh;
  includeOld.onchange=()=>{epoch++;invalidateAuthor();refresh();};
  returned.onchange=()=>{epoch++;invalidateReview();refresh();};
+ checkpointConsent.onchange=restoreConsent.onchange=refresh;
+ checkpointFile.onchange=checkpointPin.oninput=()=>{restoreConsent.checked=false;refresh();};
  function baseRequest(){
   const b=basis;
   need(b?.draft&&Array.isArray(b.draft.sources)&&b.draft.sources.length>=1&&b.draft.sources.length<=8&&
@@ -266,23 +284,78 @@ export function mountEvidenceRefresh(host,{getState,post,download,onSelect}){
    const response=await request('evidence-refresh-review',payload),v=inspectRefreshResult(response,'review',payload);
    if(!valid()||epoch!==rev||!reviewConsent.checked||returned.files[0]!==f)return;
    revision={value:v,raw:response.artifact_json};revisionRaw=raw;revisionPacket=response.fresh_packet_preview;
-   reviewHost.replaceChildren(el('p','Fresh structural comparison SHA-256: '+v.revision_sha256),
+   drawRevision(v);
+   msg.textContent='Returned proposal structurally reviewed against the fresh evidence. Review all changes and policy before any later action.';
+  }catch(_){if(valid()&&epoch===rev)msg.textContent='Returned fresh proposal refused. Check exact fresh packet, scoped citations, authoring digest and byte budget.';}
+  finally{busy=false;reviewConsent.checked=false;drawOrder();refresh();}
+ };
+ function drawRevision(v){
+  reviewHost.replaceChildren(el('p','Fresh structural comparison SHA-256: '+v.revision_sha256),
     el('p','Changed non-citation design fields: '+(v.changed_non_citation_design_fields.join(', ')||'None; fresh citations still require review.')),
     table(['Textual requirement change','Count'],[['Removed questions',v.removed_questions.length],['Removed approval requirements',v.removed_approval_requirements.length],
      ['Added questions',v.added_questions.length],['Added approval requirements',v.added_approval_requirements.length]]),
     ...v.removed_questions.map(x=>el('p','Removed question: '+x)),
     ...v.removed_approval_requirements.map(x=>el('p','Removed approval requirement: '+x)),
     el('p',v.fresh_cited_event_count+' / '+v.fresh_selected_event_count+' fresh selected events cited. Structural review only.'));
-   msg.textContent='Returned proposal structurally reviewed against the fresh evidence. Review all changes and policy before any later action.';
-  }catch(_){if(valid()&&epoch===rev)msg.textContent='Returned fresh proposal refused. Check exact fresh packet, scoped citations, authoring digest and byte budget.';}
-  finally{busy=false;reviewConsent.checked=false;drawOrder();refresh();}
- };
+ }
  saveReview.onclick=()=>{if(!saveReview.disabled)save('owg-fresh-evidence-revision-review.json',revision.raw);};
  use.onclick=()=>{
   if(use.disabled||!valid())return;
   const selected={files:files.slice(),texts:freshTexts.slice(),packet:revisionPacket,proposalRaw:revisionRaw,
    expectedProposalSha256:revision.value.fresh_proposal_sha256};
   try{onSelect(selected);}catch(_){msg.textContent='Candidate selection refused. Retain the fresh evidence and returned proposal and import manually.';}
+ };
+ function restoreFresh(v){
+  const x=v.checkpoint.inputs;
+  files=x.fresh_sources.map((raw,i)=>new File([raw],'restored-fresh-evidence-'+(i+1)+'.json',{type:'application/json'}));
+  freshTexts=x.fresh_sources.slice();fresh=v.freshPacket;budget.value=String(x.fresh_max_bytes);
+  comparison=v.comparison;authored=v.authoring;revision=v.revision;
+  revisionRaw=x.revision?.revised_proposal_json??null;revisionPacket=revision?fresh:null;
+  includeOld.checked=authored?.includeOld===true;
+  preparedHost.replaceChildren(el('p',fresh.event_count+' fresh selected event occurrences; '+fresh.coverage_gap_count+' coverage gaps; packet SHA-256 '+fresh.packet_sha256+'.'));
+  drawComparison(comparison.value);
+  if(authored)authorHost.replaceChildren(el('p','Restored authoring SHA-256: '+authored.value.authoring_sha256+'. Inspect locally before sharing.'));
+  if(revision)drawRevision(revision.value);
+  prepareConsent.checked=compareConsent.checked=authorConsent.checked=reviewConsent.checked=removedConsent.checked=useConsent.checked=false;
+  checkpointConsent.checked=false;drawOrder();
+  msg.textContent='Exact fresh revision stages restored after ordinary original review. No approval or final selection confirmation was restored.';
+ }
+ function checkpointInputs(){
+  const b=baseRequest();
+  return {original_sources:b.original_sources,original_max_bytes:packet.max_packet_bytes,original_packet_sha256:b.original_packet_sha256,
+   original_proposal_json:b.original_proposal_json,original_title:basis.draft.title,original_description:basis.draft.description,
+   original_preview_sha256:basis.pin,original_proposal_sha256:b.original_proposal_sha256,fresh_sources:b.fresh_sources,
+   fresh_max_bytes:b.fresh_max_bytes,fresh_packet_sha256:b.fresh_packet_sha256,comparison_sha256:comparison.value.comparison_sha256,
+   authoring:authored?{include_original_evidence:authored.includeOld,authoring_sha256:authored.value.authoring_sha256}:null,
+   revision:revision?{revised_proposal_json:revisionRaw,revision_sha256:revision.value.revision_sha256,fresh_proposal_sha256:revision.value.fresh_proposal_sha256,
+    fresh_structural_preview_sha256:revision.value.fresh_structural_preview_sha256}:null};
+ }
+ saveCheckpoint.onclick=async()=>{
+  if(saveCheckpoint.disabled)return;const rev=epoch;busy=true;refresh();
+  try{
+   const inputs=checkpointInputs(),payload=checkpointModule.checkpointRequest(inputs),response=await request('evidence-refresh-checkpoint',payload);
+   const v=checkpointModule.inspectCreatedCheckpoint(response,inputs);
+   if(!valid()||epoch!==rev||!checkpointConsent.checked)return;
+   save('owg-PRIVATE-fresh-evidence-revision-checkpoint.json',v.raw);
+   msg.textContent='Private checkpoint SHA-256: '+v.value.checkpoint_sha256+'. Retain locally and independently; do not send this file to external AI.';
+  }catch(_){if(valid()&&epoch===rev)msg.textContent='Private checkpoint refused. Check exact retained original/fresh stages and local byte budget.';}
+  finally{busy=false;checkpointConsent.checked=false;drawOrder();refresh();}
+ };
+ restoreCheckpoint.onclick=async()=>{
+  if(restoreCheckpoint.disabled)return;const rev=epoch,f=checkpointFile.files[0],h=checkpointPin.value.trim(),start=getState();busy=true;refresh();
+  try{
+   const {raw,payload}=await checkpointModule.restoreRequest(f,h),response=await request('evidence-refresh-restore',payload);
+   const v=checkpointModule.inspectRestoredCheckpoint(response,raw,h);
+   const now=getState();
+   if(!alive()||epoch!==rev||now.busy||now.packet!==start.packet||now.reviewed!==start.reviewed||!restoreConsent.checked||checkpointFile.files[0]!==f||checkpointPin.value.trim()!==h)return;
+   // The ordinary editor is replaced only after the server has replayed all
+   // retained stages; the original structural review must be requested again.
+   onRestoreOriginal(v);
+   pending=v;packet=getState().packet;basis=getState().reviewed;
+   checkpointFile.value='';checkpointPin.value='';
+   msg.textContent='Original inputs restored. Review the exact original proposal again to resume the fresh revision.';
+  }catch(_){if(alive())msg.textContent='Private checkpoint restore refused. Existing inputs remain unless explicitly replaced after successful replay.';}
+  finally{busy=false;restoreConsent.checked=false;drawOrder();refresh();}
  };
  root.append(el('p','Keep the original reviewed proposal and evidence in the ordinary editor. Choose newly observed evidence from authorized sources. Preparation, comparison and structural review are local; no model, provider or business action is called.'),
   field('Fresh original human-work evidence JSON files',source),order,field('Fresh context byte budget',budget),
@@ -292,6 +365,10 @@ export function mountEvidenceRefresh(host,{getState,post,download,onSelect}){
   field('I explicitly prepare a fresh revision handoff; sharing is separate.',authorConsent),author,authorHost,saveAuthor,
   field('Returned fresh evidence implementation proposal JSON',returned),field('I explicitly request structural review against the exact fresh evidence.',reviewConsent),
   review,reviewHost,saveReview,field('I reviewed removed questions and approval requirements and retained necessary independent review records.',removedConsent),
-  field('I explicitly replace the editor inputs with the fresh evidence and returned proposal for ordinary review only.',useConsent),use,msg);
+  field('I explicitly replace the editor inputs with the fresh evidence and returned proposal for ordinary review only.',useConsent),use,
+  el('h4','Pause or resume private revision work'),el('p','This private checkpoint contains both original and fresh selected raw files and proposals. Keep it locally, not in an external AI chat.'),
+  field('I explicitly retain a private fresh revision checkpoint.',checkpointConsent),saveCheckpoint,
+  field('Private fresh revision checkpoint JSON',checkpointFile),field('Independent fresh revision checkpoint SHA-256',checkpointPin),
+  field('I explicitly replace the current ordinary editor and fresh revision inputs with this private checkpoint.',restoreConsent),restoreCheckpoint,msg);
  host.append(root);refresh();return {refresh,clear(){disposed=true;epoch++;files=[];freshTexts=null;revisionRaw=null;root.replaceChildren();}};
 }
