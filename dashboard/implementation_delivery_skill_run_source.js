@@ -204,3 +204,82 @@ export async function verifyRunSourceReport(m,mPin,s,sPin,c,cPin,evidence,v,expe
  await verify(v,expected,REPORT,'report_sha256');
  need(equal(v,await makeRunSourceReport(m,mPin,s,sPin,c,cPin,evidence,true)),'Selected source report differs from original evidence.');return v;
 }
+
+/* Minimized companion for the existing external-AI proposal revision path.
+ * Preserve the full selected denominator; never supply original record or
+ * run identities, original bytes, or a new proposal/evidence schema. */
+export const IMPROVEMENT='openworkgraph.native-target-run-source-improvement-context.v1';
+export const IMPROVEMENT_FOCUS=Object.freeze(['missing_source_evidence','local_association_review',
+ 'source_expectation_and_baseline','reported_transition_and_outcome','held_out_case_design','other_reviewed_question']);
+const MAX_CONTEXT_BYTES=256*1024;
+const OUTCOME_FLAGS=['reported_true','reported_false','not_reported'];
+const REPORTED_OPERATION=['reported_true','reported_false','not_reported'];
+const guidance=Object.freeze([
+ 'Use the original reviewed implementation proposal and prepared human-work evidence in the existing evidence-linked proposal contract. This companion is not observed-event evidence.',
+ 'Distinguish reported run status, reported outcome flag, historical reported source operation, reported before/after transition, actual agent causation and actual business success.',
+ 'The selected runs were chosen explicitly, not sampled for population estimation. Do not extrapolate their results to all retained runs, all skill executions or all business cases.',
+ 'Investigate missing baselines, stale associations, incompatible expectations, delayed observations, repeated or unrelated human actions and alternative explanations. Request new independent evidence rather than inventing missing facts.',
+ 'If revising the proposal, preserve exact original packet references, policy constraints, unresolved questions and authorization requirements. Propose separate held-out source checks, escalation, rollback and independent grading for material changes.',
+ 'Do not change a workflow, source system or runtime. No reported transition establishes authorization, actual deployment, causal improvement or savings.'
+]);
+const outcomeFlag=x=>x===null?'not_reported':x?'reported_true':'reported_false';
+const partition=(rows,keys,fn)=>Object.fromEntries(keys.map(k=>[k,rows.filter(x=>fn(x)===k).length]));
+function contextCounts(rows){
+ const state_counts=partition(rows,STATES,x=>x.state);
+ const status_keys=['succeeded','failed','handed_to_human','cancelled','running'];
+ const reported_status_counts=partition(rows,status_keys,x=>x.reported_run_status);
+ const outcome_flag_counts=partition(rows,OUTCOME_FLAGS,x=>outcomeFlag(x.reported_run_outcome_flag));
+ const historical_operation_counts=partition(rows,REPORTED_OPERATION,x=>outcomeFlag(x.historical_expected_operation_reported));
+ const status_by_source_state=Object.fromEntries(status_keys.map(k=>[k,partition(rows.filter(r=>r.reported_run_status===k),STATES,x=>x.state)]));
+ const outcome_flag_by_source_state=Object.fromEntries(OUTCOME_FLAGS.map(k=>[k,partition(rows.filter(r=>outcomeFlag(r.reported_run_outcome_flag)===k),STATES,x=>x.state)]));
+ return {selected_case_count:rows.length,evidence_count:rows.length-state_counts.missing_evidence,
+  reported_transition_count:state_counts.reported_transition_brackets_run,state_counts,reported_status_counts,outcome_flag_counts,
+  historical_operation_counts,status_by_source_state,outcome_flag_by_source_state};
+}
+function contextBudget(v){need(enc.encode(canonical(v)).byteLength<=MAX_CONTEXT_BYTES,'Selected source improvement companion exceeds local byte budget.');}
+export async function makeRunSourceImprovement(m,mPin,s,sPin,c,cPin,evidence,report,reportPin,spec,confirmed){
+ need(confirmed===true,'Explicit selected source improvement context preparation required.');
+ await verifyRunSourceReport(m,mPin,s,sPin,c,cPin,evidence,report,reportPin);
+ exact(spec,['reviewer_id','review_record_sha256','declared_review_minute','focus'],'source improvement context review');
+ ident(spec.reviewer_id,'opaque improvement reviewer label');pin(spec.review_record_sha256);
+ integer(spec.declared_review_minute,m.declared_review_minute,1000000000,'declared context review minute');
+ need(IMPROVEMENT_FOCUS.includes(spec.focus),'Unknown explicit source improvement focus.');
+ const cases=index(c.cases,x=>x.case_id,'original selected source case');
+ const rows=report.rows.map(r=>({...r,expected_operation:cases.get(r.case_id).expected_operation}));
+ const operations=OPERATIONS.filter(k=>rows.some(r=>r.expected_operation===k)).map(k=>({
+  expected_operation:k,...contextCounts(rows.filter(r=>r.expected_operation===k))
+ }));
+ const target=m.rows.find(r=>r.request_sha256===s.request_sha256);
+ need(target,'Exact source review target not retained.');
+ const result=await seal(IMPROVEMENT,{
+  mapping_sha256:mPin,snapshot_sha256:sPin,population_sha256:s.population_sha256,cohort_sha256:cPin,source_review_sha256:reportPin,
+  scope_sha256:m.scope_sha256,fleet_scope_sha256:m.fleet_scope_sha256,request_sha256:s.request_sha256,
+  desired_package_sha256:target.desired_package_sha256,desired_skill_sha256:target.desired_skill_sha256,
+  expected_reported_spec_sha256:target.expected_reported_spec_sha256,
+  original_process_reference_sha256:c.process_reference_sha256,original_idea_revision:c.idea_revision,
+  reviewer_id:spec.reviewer_id,review_record_sha256:spec.review_record_sha256,declared_review_minute:spec.declared_review_minute,focus:spec.focus,
+  window_from_minute:m.window_from_minute,window_before_minute:m.window_before_minute,
+  maximum_baseline_age_minutes:c.maximum_baseline_age_minutes,maximum_post_delay_minutes:c.maximum_post_delay_minutes,
+  retained_run_count:report.retained_run_count,eligible_run_count:report.eligible_run_count,
+  unselected_eligible_run_count:report.unselected_eligible_run_count,other_or_unknown_spec_run_count:report.other_or_unknown_spec_run_count,
+  selected_source_summary:contextCounts(rows),operations,
+  selected_cases_not_population_estimate:true,full_selected_case_denominator_retained:true,
+  source_evidence_population_complete:report.source_evidence_population_complete,
+  original_case_ids_included:false,original_run_identifiers_included:false,deployment_identifiers_included:false,
+  original_source_references_included:false,original_source_documents_included:false,raw_timestamps_included:false,
+  original_private_proposal_included:false,observed_event_citations_included:false,
+  original_human_work_evidence_and_reviewed_proposal_required:true,existing_proposal_contract_required:true,
+  current_source_state_verified:false,independent_source_outcome_review_required:true,human_review_required:true,
+  actual_skill_execution_verified:false,automatic_recommendation_performed:false,external_ai_invoked:false,
+  company_approval_granted:false,workflow_replaced:false,savings_verified:false,declared_time_only:true,
+  ...flags(),instructions:guidance.slice()
+ },'feedback_sha256');
+ contextBudget(result);return result;
+}
+export async function verifyRunSourceImprovement(m,mPin,s,sPin,c,cPin,evidence,report,reportPin,v,expected){
+ contextBudget(v);await verify(v,expected,IMPROVEMENT,'feedback_sha256');
+ const spec=Object.fromEntries(['reviewer_id','review_record_sha256','declared_review_minute','focus'].map(k=>[k,v[k]]));
+ need(equal(v,await makeRunSourceImprovement(m,mPin,s,sPin,c,cPin,evidence,report,reportPin,spec,true)),
+  'Selected source improvement context differs from original frozen case and evidence population.');
+ return v;
+}

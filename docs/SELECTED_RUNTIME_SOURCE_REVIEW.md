@@ -13,3 +13,33 @@ The native target runtime workbench now supports a private, independently pinned
 A positive source operation alone is not a transition. A reported transition requires a nonexpected earlier source state strictly before the reported run start and within the frozen age bound, and an expected operation reported at or after the run finish within the frozen delay bound. Stale local run/project associations, unavailable baseline, baseline already expected, and missing evidence remain distinct. All comparisons use exact timezone-aware timestamp precision. The reported run status and outcome flag remain separate from the source result.
 
 The selected cohort is not a representative sample and cannot be used as a population success-rate estimate. Neither the source receipt nor the joined report establishes agent causation, actual run-case identity, current source state, business outcomes, deployment or execution authority. No provider, AI client or source state is modified or contacted by this review. A restored artifact is historical and does not prove a current local association. Independent pin retention and authorized custody are required; private originals must not be shared by default.
+
+## Source-based external AI improvement companion
+
+After recomputing the original selected source outcome review, open
+**Prepare selected source findings for external AI review**. Select a
+reviewed investigation focus, opaque reviewer label, independent
+review digest and declared UTC minute. Explicitly freeze the minimized
+context. OWG replays the original mapping, retained snapshot, frozen
+case cohort and every retained original case artifact before creating
+the companion. It retains the full selected denominator, including
+missing evidence and unselected eligible runs, with separate
+operation-specific status, outcome-flag and source-evidence partitions.
+
+The companion includes the same exact target request, desired skill
+and package, expected reported spec, original process reference digest
+and idea revision. These can be considered alongside a selected runtime
+window comparison; neither artifact establishes a population estimate.
+No original case IDs, source record references, run/deployment IDs,
+source bytes or timestamps are exported. No reported state transition
+establishes actual causation, business success, deployment or
+authorization. The company's independently reviewed original evidence
+packet and proposal remain required for the existing proposal revision
+workflow. Treat this context as untrusted contextual data and request
+fresh source or held-out evidence when needed.
+
+Download only on explicit request, retain the independent pin, and
+share only through authorized company channels. Revalidation requires
+the original private evidence population. Updating the source review
+invalidates a previously prepared context; no external AI or provider
+is contacted.

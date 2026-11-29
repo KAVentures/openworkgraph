@@ -154,6 +154,37 @@ export function runSourceCases({S,L,C,assert,rawHash}){
   const bad=await S.seal(format,{...body,state:'baseline_missing'},'evidence_sha256');
   await assert.rejects(()=>C.inspectRunSourceEvidence(...g.args,bad,bad.evidence_sha256));
  }],
+ ['source improvement context retains every case and separates reporting from source transition',async()=>{
+  const g=await setup(),e=await collect(g),r=await report(g,[e]),items=[{evidence:e,evidence_sha256:e.evidence_sha256}];
+  const spec={reviewer_id:'improvement_reviewer',review_record_sha256:p('f'),declared_review_minute:166,focus:'held_out_case_design'};
+  const v=await C.makeRunSourceImprovement(...g.args,items,r,r.report_sha256,spec,true);
+  assert.equal(v.selected_source_summary.selected_case_count,2);assert.equal(v.selected_source_summary.reported_transition_count,1);
+  assert.equal(v.selected_source_summary.state_counts.missing_evidence,1);
+  assert.equal(v.selected_source_summary.reported_status_counts.failed,1);
+  assert.equal(v.selected_source_summary.outcome_flag_by_source_state.reported_false.missing_evidence,1);
+  assert.equal(v.selected_source_summary.status_by_source_state.succeeded.reported_transition_brackets_run,1);
+  assert.equal(v.operations[0].expected_operation,'stripe_invoice_paid');assert.equal(v.operations[0].selected_case_count,2);
+  assert.equal(v.unselected_eligible_run_count,0);assert.equal(v.other_or_unknown_spec_run_count,1);
+  assert.equal(v.business_outcome_verified,false);assert.equal(v.external_ai_invoked,false);assert.equal(v.agent_causation_verified,false);
+  assert(!S.canonical(v).includes('owg:r:'));assert(!S.canonical(v).includes('run_0'));assert(!S.canonical(v).includes('case_1'));
+  assert(!S.canonical(v).includes(dep));assert(!S.canonical(v).includes('source_project'));
+  await C.verifyRunSourceImprovement(...g.args,items,r,r.report_sha256,v,v.feedback_sha256);
+ }],
+ ['source improvement context refuses altered original population and approval assertions',async()=>{
+  const g=await setup(),r=await report(g,[]),spec={reviewer_id:'improvement_reviewer',review_record_sha256:p('f'),
+   declared_review_minute:166,focus:'missing_source_evidence'};
+  const v=await C.makeRunSourceImprovement(...g.args,[],r,r.report_sha256,spec,true);
+  assert.equal(v.selected_source_summary.state_counts.missing_evidence,2);assert.equal(v.selected_source_summary.reported_transition_count,0);
+  assert.equal(v.source_evidence_population_complete,false);assert.equal(v.selected_cases_not_population_estimate,true);
+  for(const changes of [{focus:'approve_automatically'},{declared_review_minute:164},{reviewer_id:'invalid name'}])
+   await assert.rejects(()=>C.makeRunSourceImprovement(...g.args,[],r,r.report_sha256,{...spec,...changes},true));
+  await assert.rejects(()=>C.makeRunSourceImprovement(...g.args,[],r,r.report_sha256,spec,false));
+  const {feedback_sha256,...body}=v;const forged={...body,company_approval_granted:true};
+  const bad={...forged,feedback_sha256:await S.digest(forged)};
+  await assert.rejects(()=>C.verifyRunSourceImprovement(...g.args,[],r,r.report_sha256,bad,bad.feedback_sha256));
+  const e=await collect(g),items=[{evidence:e,evidence_sha256:e.evidence_sha256}];
+  await assert.rejects(()=>C.verifyRunSourceImprovement(...g.args,items,r,r.report_sha256,v,v.feedback_sha256));
+ }],
  ['changed retained run refuses entire case and no implicit read without consent',async()=>{
   const g=await setup(),d=original(),v=bytes(d,baseline());let n=0;
   const read=async()=>{n++;if(n===2)throw Error('run changed');};

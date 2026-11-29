@@ -14,7 +14,7 @@ function choices(n,rows){
 export function mountRunSource(host,{current,download,reviewLocal,readRun,isCurrent}){
  const root=section('owgNativeTargetRunSource','Review source evidence for explicitly selected reported runs',
   'Select a bounded, nonrepresentative set of exact retained runs. Reconcile original source-check exports and optional earlier baseline receipts against the existing local store. A reported state transition is not evidence that the agent caused it.');
- let disposed=false,busy=false,revision=0,controller=null,mapping=null,active=null,cohort=null,incomingCohort=null,incomingEvidence=null,report=null;
+ let disposed=false,busy=false,revision=0,controller=null,mapping=null,active=null,cohort=null,incomingCohort=null,incomingEvidence=null,report=null,contextRefresh=null;
  const draft=new Map(),evidence=new Map();
  const alive=()=>!disposed&&root.isConnected&&isCurrent();
  const msg=status('Retain a complete runtime snapshot first.'),snapshotPick=select([]),runPick=select([]),
@@ -37,7 +37,7 @@ export function mountRunSource(host,{current,download,reviewLocal,readRun,isCurr
   reportHost=node('div'),saveReport=button('Download minimized selected source outcome review'),
   clearConsent=check(),clear=button('Clear selected source review from this tab');
  function stop(){controller?.abort();controller=null;}
- function invalidate(){revision++;report=null;reportHost.replaceChildren();computeConsent.checked=false;}
+ function invalidate(){revision++;report=null;contextRefresh=null;reportHost.replaceChildren();computeConsent.checked=false;}
  function clearFiles(){source.value='';sourcePin.value='';baseline.value='';baselinePin.value='';localConsent.checked=false;}
  function reset(){
   stop();invalidate();draft.clear();evidence.clear();cohort=null;incomingCohort=null;incomingEvidence=null;
@@ -87,7 +87,7 @@ export function mountRunSource(host,{current,download,reviewLocal,readRun,isCurr
   saveEvidence.disabled=!ready||!evidence.has(savePick.value);
   deleteEvidence.disabled=!ready||!evidence.has(savePick.value)||!deleteConsent.checked;
   compute.disabled=!ready||!computeConsent.checked;saveReport.disabled=!ready||!report;
-  clear.disabled=busy||!clearConsent.checked;
+  clear.disabled=busy||!clearConsent.checked;contextRefresh?.();
  }
  function changed(){revision++;freezeConsent.checked=rowConsent.checked=false;refresh();}
  for(const n of [reviewer,reviewPin,project,idea,ideaRevision,processPin,baselineAge,postDelay,caseId,record,activity])n.oninput=changed;
@@ -152,6 +152,53 @@ export function mountRunSource(host,{current,download,reviewLocal,readRun,isCurr
  importEvidence.onclick=()=>{if(!importEvidence.disabled){retain(incomingEvidence);evidenceFile.clear();msg.textContent='Original case evidence restored offline; current local association was not refreshed.';}};
  saveEvidence.onclick=()=>{if(!saveEvidence.disabled)downloadJson(download,'owg-PRIVATE-run-source-case.json',evidence.get(savePick.value));};
  deleteEvidence.onclick=()=>{if(!deleteEvidence.disabled){evidence.delete(savePick.value);invalidate();deleteConsent.checked=false;draw();refresh();}};
+ function mountSourceImprovement(host,v){
+  const group=box('Prepare selected source findings for external AI review'),reviewer=input('','Opaque source improvement reviewer label',96),
+   reviewPin=input('','Independent source improvement review SHA-256',64),at=node('input'),
+   focus=select(C.IMPROVEMENT_FOCUS.map(k=>[k,words(k)])),confirm=check(),
+   make=button('Freeze minimized source improvement context'),save=button('Download source improvement context'),
+   note=status('Keep the original source evidence private and use the existing reviewed proposal workflow.');
+  at.type='datetime-local';at.step='60';at.value=new Date(mapping.declared_review_minute*60000).toISOString().slice(0,16);
+  let context=null,generation=0,working=false;
+  const valid=()=>alive()&&report===v&&group.isConnected&&!current().busy&&!busy;
+  function sync(){
+   const ready=valid()&&!working;
+   make.disabled=!ready||!reviewer.value.trim()||!hex(reviewPin.value.trim())||!at.value||!confirm.checked;
+   save.disabled=!ready||!context;
+  }
+  function edit(){generation++;context=null;confirm.checked=false;sync();}
+  function declaredMinute(){
+   need(/^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(at.value),'Exact UTC minute required.');
+   const ms=Date.parse(at.value+'Z');need(Number.isFinite(ms)&&new Date(ms).toISOString().slice(0,16)===at.value,'Invalid declared UTC minute.');
+   return ms/60000;
+  }
+  function originalArgs(){return [mapping,mapping.mapping_sha256,active.snapshot,active.snapshot_sha256,cohort,cohort.cohort_sha256,
+   [...evidence.values()].map(e=>({evidence:e,evidence_sha256:e.evidence_sha256})),v,v.report_sha256];}
+  reviewer.oninput=reviewPin.oninput=at.oninput=focus.onchange=edit;confirm.onchange=sync;
+  make.onclick=async()=>{
+   if(make.disabled)return;
+   const t=generation,rev=revision;working=true;context=null;sync();
+   try{
+    const out=await C.makeRunSourceImprovement(...originalArgs(),{reviewer_id:reviewer.value.trim(),review_record_sha256:reviewPin.value.trim(),
+     declared_review_minute:declaredMinute(),focus:focus.value},true);
+    if(!valid()||generation!==t||revision!==rev||!confirm.checked)return;
+    context=out;note.textContent='Selected source context SHA-256: '+out.feedback_sha256+'. Inspect locally and retain the independent pin.';
+   }catch(_){if(valid()&&generation===t)note.textContent='Source improvement context refused; check exact retained case evidence and review declaration.';}
+   finally{working=false;confirm.checked=false;sync();}
+  };
+  save.onclick=()=>{if(!save.disabled&&valid())downloadJson(download,'owg-selected-run-source-improvement-context.json',context);};
+  const restore=pinnedFile('Revalidate selected source improvement context',{
+   verify:async(out,h)=>{need(valid(),'Source review changed.');const rev=revision;await C.verifyRunSourceImprovement(...originalArgs(),out,h);
+    need(valid()&&rev===revision,'Source evidence changed.');},
+   onLoad:out=>{if(valid())note.textContent='Original source improvement context matches: '+out.feedback_sha256;},
+   onInvalidate:()=>{}
+  });
+  group.append(node('p','This companion keeps the full selected denominator, source-state partitions and reported status/outcome distinctions. It omits original case, record and deployment identifiers.'),
+   field('Reviewed source investigation focus',focus),field('Opaque source improvement reviewer label',reviewer),
+   field('Independent source improvement review SHA-256',reviewPin),field('Declared source improvement UTC minute',at),
+   field('I explicitly prepare minimized source context only; sharing and workflow changes are separate.',confirm),make,note,save,restore.host);
+  host.append(group);contextRefresh=sync;sync();
+ }
  compute.onclick=async()=>{
   if(compute.disabled)return;const m=mapping,a=active,c=cohort,ticket=revision;
   busy=true;refresh();
@@ -164,6 +211,7 @@ export function mountRunSource(host,{current,download,reviewLocal,readRun,isCurr
     table(['Source evidence state','Selected cases'],Object.entries(v.state_counts).map(([k,n])=>[words(k),n])),
     table(['Case','Reported run status','Reported outcome flag','Source evidence state'],v.rows.map(r=>[r.case_id,words(r.reported_run_status),words(r.reported_run_outcome_flag),words(r.state)])),
     node('p','No population estimate or causal attribution. Reported run success and source evidence remain separate.'));
+   mountSourceImprovement(reportHost,v);
    msg.textContent='Selected source outcome review SHA-256: '+v.report_sha256;
   }catch(_){if(alive())msg.textContent='Source report refused. Check exact original cohort and retained evidence.';}
   finally{busy=false;computeConsent.checked=false;refresh();}
