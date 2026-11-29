@@ -33,11 +33,6 @@ def connector_event_router(app, jobs, admin):
         principal=owner(authorization,True)
         return await reply(store.approve,organization_id,job_id,await parse(request,Approve),principal)
 
-    @router.post(base+"/{organization_id}/{job_id}/{grant_id}/delete")
-    async def delete(organization_id:str,job_id:str,grant_id:str,request:Request,authorization:str|None=Header(default=None)):
-        principal=owner(authorization,True)
-        return await reply(store.remove,organization_id,job_id,await parse(request,Remove),principal,grant_id)
-
     @router.post(base+"/{organization_id}/export")
     async def export(organization_id:str,request:Request,authorization:str|None=Header(default=None)):
         principal=owner(authorization,True)
@@ -137,6 +132,13 @@ def connector_event_router(app, jobs, admin):
     async def delete_review(organization_id:str,plan_id:str,request:Request,authorization:str|None=Header(default=None)):
         principal=owner(authorization,True)
         return await reply(saved.delete,organization_id,plan_id,await parse(request,Delete),principal)
+
+    # Register the literal saved-reviews deletion route before the generic
+    # publication deletion path, which otherwise captures the same URL.
+    @router.post(base+"/{organization_id}/{job_id}/{grant_id}/delete")
+    async def delete(organization_id:str,job_id:str,grant_id:str,request:Request,authorization:str|None=Header(default=None)):
+        principal=owner(authorization,True)
+        return await reply(store.remove,organization_id,job_id,await parse(request,Remove),principal,grant_id)
 
     @router.get("/admin/connector-crosswalks",include_in_schema=False)
     def crosswalk_page():
