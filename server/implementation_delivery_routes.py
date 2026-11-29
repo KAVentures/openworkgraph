@@ -76,6 +76,8 @@ MODULES = frozenset({
     "ui_skill_release_review",
     "skill_target_inspection",
     "ui_skill_target_inspection",
+    "skill_target_fleet",
+    "ui_skill_target_fleet",
 })
 
 

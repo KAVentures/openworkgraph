@@ -182,6 +182,50 @@ async function exerciseCompanyRelease(page,root){
     await target.getByLabel('I explicitly restore exact target history without shortening or rewriting it.',{exact:true}).check();
     await target.getByRole('button',{name:'Restore exact selected target checkpoint',exact:true}).click();
     await target.getByText('Exact selected target checkpoint restored.',{exact:true}).waitFor();
+    const fleet=release.locator('#owgNativeTargetFleet');await open(fleet);
+    await load(fleet,targetRequest,targetRequest.request_sha256,'Original independently pinned selected target request');
+    await fleet.getByLabel('I explicitly retain this exact selected target request.',{exact:true}).check();
+    await fleet.getByRole('button',{name:'Retain selected target request in draft',exact:true}).click();
+    // A second target shares the released skill but not its private binding.
+    const portfolioReport=await download(page,panel.getByRole('button',{name:'Download minimized company portfolio report',exact:true}));
+    const targetBasis={scope:s,scopePin:s.scope_sha256,ledger:portfolioLedger,ledgerPin:portfolioLedger.ledger_sha256,
+      report:portfolioReport,reportPin:portfolioReport.report_sha256,policy,policyPin:policy.policy_sha256,history:current,
+      historyPin:current.history_sha256,release:result,releasePin:result.report_sha256};
+    const secondSpec=Object.fromEntries(['project_id','skill_name','target_id','target_binding_sha256','target_mapping_review_sha256',
+      'configuration_review_sha256','coordinator_id','declared_issued_minute','maximum_capture_age_minutes','configuration_expectations'].map(k=>[k,targetRequest[k]]));
+    const second=await T.makeTargetRequest(targetBasis,{...secondSpec,target_id:'target_b',target_binding_sha256:p('e')},true);
+    await load(fleet,second,second.request_sha256,'Original independently pinned selected target request');
+    await fleet.getByLabel('I explicitly retain this exact selected target request.',{exact:true}).check();
+    await fleet.getByRole('button',{name:'Retain selected target request in draft',exact:true}).click();
+    await fleet.getByLabel('Opaque target inventory coordinator ID',{exact:true}).fill('fleet_coordinator');
+    await fleet.getByLabel('Independent target inventory review SHA-256',{exact:true}).fill(p('f'));
+    await fleet.getByLabel('Declared fleet inventory frozen UTC minute',{exact:true}).fill(utc(140));
+    await fleet.getByLabel('I explicitly freeze the complete original assignment population and selected target requests.',{exact:true}).check();
+    await fleet.getByRole('button',{name:'Freeze complete target fleet inventory',exact:true}).click();
+    const fleetScope=await download(page,fleet.getByRole('button',{name:'Download selected target fleet scope',exact:true}));
+    assert.equal(fleetScope.assignment_count,5);assert.equal(fleetScope.selected_target_assignment_count,2);
+    await fleet.getByLabel('I explicitly initialize a new empty target fleet history.',{exact:true}).check();
+    await fleet.getByRole('button',{name:'Initialize empty target fleet return history',exact:true}).click();
+    await download(page,fleet.getByRole('button',{name:'Download private target fleet history',exact:true}));
+    await load(fleet,targetCheckpoint,targetCheckpoint.checkpoint_sha256,'Original independently pinned target checkpoint');
+    await fleet.getByLabel('Declared target checkpoint received UTC minute',{exact:true}).fill(utc(140));
+    await fleet.getByLabel('I explicitly retain this checkpoint and supersede the exact prior target checkpoint.',{exact:true}).check();
+    await fleet.getByRole('button',{name:'Retain target checkpoint return',exact:true}).click();
+    await fleet.getByText(/^1 retained target returns;/).waitFor();
+    const fleetHistory=await download(page,fleet.getByRole('button',{name:'Download private target fleet history',exact:true}));
+    assert.equal(fleetHistory.returned_target_assignment_count,1);
+    async function computeFleet(){
+      await fleet.getByLabel('I explicitly reconcile every frozen assignment and selected target.',{exact:true}).check();
+      await fleet.getByRole('button',{name:'Recompute complete target fleet review',exact:true}).click();
+      return download(page,fleet.getByRole('button',{name:'Download minimized target fleet review',exact:true}));
+    }
+    const incompleteFleet=await computeFleet();
+    assert.equal(incompleteFleet.target_state_counts.awaiting_target_observation,1);
+    assert.equal(incompleteFleet.target_state_counts.selected_files_match_current_declared_expectation,1);
+    await load(fleet,fleetHistory,fleetHistory.fleet_history_sha256,'Original private target fleet history');
+    await fleet.getByLabel('I explicitly restore exact target fleet history without shortening or rewriting it.',{exact:true}).check();
+    await fleet.getByRole('button',{name:'Restore exact target fleet history',exact:true}).click();
+    await fleet.getByText(/^Fleet history SHA-256:/).waitFor();
     await computePortfolio(150);const expired=await computeRelease();
     assert.equal(expired.release_state_counts.declared_release_expired,1);
     await target.getByLabel('I explicitly reconcile the selected target observations against the current exact release history.',{exact:true}).check();
@@ -189,6 +233,9 @@ async function exerciseCompanyRelease(page,root){
     const staleTarget=await download(page,target.getByRole('button',{name:'Download minimized target inspection review',exact:true}));
     assert.equal(staleTarget.target_review_state,'release_record_no_longer_current');
     assert.equal(staleTarget.latest_selected_files_match,true);
+    const expiredFleet=await computeFleet();
+    assert.equal(expiredFleet.target_state_counts.release_record_no_longer_current,2);
+    assert.equal(expiredFleet.retained_capture_count,1);assert.equal(expiredFleet.deployment_verified,false);
     assert.equal(requests.length,0);
   }finally{page.off('request',spy);}
 }

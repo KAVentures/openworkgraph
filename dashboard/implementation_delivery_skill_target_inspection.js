@@ -83,6 +83,23 @@ export async function makeTargetRequest(basis,spec,confirmed){
   await R.verifyReleaseStatus(release,releasePin,scope,scopePin,ledger,ledgerPin,report,reportPin,policy,policyPin,history,historyPin);
   return requestFromVerified(scopePin,ledger,ledgerPin,report,reportPin,policyPin,history,historyPin,release,releasePin,spec);
 }
+/* Reconstruct a bounded batch of target requests against one exact release
+ * basis. The individual request contract remains the sole projection.
+ */
+export async function verifyTargetRequestsAtBasis(basis,entries){
+  const {scope,scopePin,ledger,ledgerPin,report,reportPin,policy,policyPin,history,historyPin,release,releasePin}=basis;
+  await R.verifyReleaseStatus(release,releasePin,scope,scopePin,ledger,ledgerPin,report,reportPin,policy,policyPin,history,historyPin);
+  need(Array.isArray(entries)&&entries.length<=100,'Invalid bounded target request population.');
+  for(const e of entries){
+    exact(e,['request','request_sha256'],'original independently pinned target request');
+    const v=e.request;await inspectTargetRequest(v,e.request_sha256);
+    const spec=Object.fromEntries(['project_id','skill_name','target_id','target_binding_sha256','target_mapping_review_sha256','configuration_review_sha256',
+      'coordinator_id','declared_issued_minute','maximum_capture_age_minutes','configuration_expectations'].map(k=>[k,v[k]]));
+    const rebuilt=await requestFromVerified(scopePin,ledger,ledgerPin,report,reportPin,policyPin,history,historyPin,release,releasePin,spec);
+    need(equal(v,rebuilt),'Target request differs from the original frozen release basis.');
+  }
+  return entries;
+}
 export async function inspectTargetRequest(v,expected){
   budget(v);await verify(v,expected,REQUEST,'request_sha256');checkFlags(v);
   exact(v,['format','scope_sha256','portfolio_ledger_sha256','portfolio_ledger_event_count','portfolio_report_sha256','release_history_sha256',

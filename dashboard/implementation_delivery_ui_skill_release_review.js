@@ -1,6 +1,7 @@
 /* Local company review workspace; no source access or permission writes. */
 import * as R from './implementation_delivery_skill_release_review.js';
 import {mountTargetInspection} from './implementation_delivery_ui_skill_target_inspection.js';
+import {mountTargetFleet} from './implementation_delivery_ui_skill_target_fleet.js';
 import {canonical,equal,requireValue as need} from './implementation_delivery_study.js';
 import {node,section,box,button,field,select,input,area,check,status,table,pinnedFile,downloadJson,utcLabel} from './implementation_delivery_ui_common.js';
 
@@ -65,7 +66,7 @@ export function mountCompanyReleaseCoordinator(host,{snapshot,download,isCurrent
   const root=section('owgCompanyReleaseCoordinator','Company release decision coordination',
     'Prepare exact dossiers for selected company-review candidates, retain external decision returns and review expiration, suspension, revocation or stale evidence. OWG does not grant production permissions.');
   let disposed=false,busy=false,revision=0,parentRevision=null,parentReport=null,scopePin=null,selectedPolicy=null,selectedPin=null,
-    activePolicy=null,activePin=null,history=null,restoreValue=null,incoming=null,incomingPin=null,result=null,dossier=null,issueRefresh=null,targetPanel=null,targetBasis=null;
+    activePolicy=null,activePin=null,history=null,restoreValue=null,incoming=null,incomingPin=null,result=null,dossier=null,issueRefresh=null,targetPanel=null,targetBasis=null,fleetPanel=null;
   const alive=()=>!disposed&&root.isConnected&&isCurrent();
   const msg=status('Load a complete portfolio and independently reviewed company release policy.'),
     policyHost=node('div'),policyState=node('div'),issueHost=node('div'),historyHost=node('div'),incomingHost=node('div'),reportHost=node('div'),
@@ -113,7 +114,7 @@ export function mountCompanyReleaseCoordinator(host,{snapshot,download,isCurrent
     append.disabled=!current||!history||!incoming||!received.value||!appendConsent.checked||selectedPin!==activePin;
     compute.disabled=!current||!history||!s.report||selectedPin!==activePin||!computeConsent.checked;
     saveReport.disabled=!current||!result;
-    editor.refresh();issueRefresh?.();targetPanel?.refresh();
+    editor.refresh();issueRefresh?.();targetPanel?.refresh();fleetPanel?.refresh();
   }
   function retainHistory(v,p,pin){
     history=v;activePolicy=p;activePin=pin;invalidate();drawPolicy();drawHistory();drawIncoming();drawIssue(snapshot());refresh();
@@ -249,11 +250,12 @@ export function mountCompanyReleaseCoordinator(host,{snapshot,download,isCurrent
   historyBox.append(field('I explicitly initialize a new empty company decision history.',initConsent),init,
     field('I explicitly retain this new exact reviewed policy version.',rebindConsent),rebind,restoreFile.host,
     field('I explicitly restore exact decision and policy history without shortening or rewriting it.',restoreConsent),restore,saveHistory,historyHost);
-  const targetHost=node('div');root.append(policyHost,policyFile.host,policyState,historyBox,issueHost,returnedFile.host,incomingHost,field('Declared decision received UTC minute',received),
+  const targetHost=node('div'),fleetHost=node('div');root.append(policyHost,policyFile.host,policyState,historyBox,issueHost,returnedFile.host,incomingHost,field('Declared decision received UTC minute',received),
     field('I explicitly retain the external decision and its exact supersession.',appendConsent),append,
-    field('I explicitly reconcile the complete company release status.',computeConsent),compute,msg,reportHost,saveReport,targetHost);
+    field('I explicitly reconcile the complete company release status.',computeConsent),compute,msg,reportHost,saveReport,targetHost,fleetHost);
   host.append(root);targetPanel=mountTargetInspection(targetHost,{snapshot:()=>({basis:targetBasis,busy:busy||snapshot().busy}),download,isCurrent:alive});
-  drawPolicy();refresh();return {refresh,clear(){targetPanel?.clear();targetPanel=null;targetBasis=null;disposed=true;revision++;editor.clear();history=null;result=null;dossier=null;root.replaceChildren();}};
+  fleetPanel=mountTargetFleet(fleetHost,{snapshot:()=>({basis:targetBasis,busy:busy||snapshot().busy}),download,isCurrent:alive});
+  drawPolicy();refresh();return {refresh,clear(){fleetPanel?.clear();fleetPanel=null;targetPanel?.clear();targetPanel=null;targetBasis=null;disposed=true;revision++;editor.clear();history=null;result=null;dossier=null;root.replaceChildren();}};
 }
 
 export function mountCompanyReleaseReviewer(host,{download}){
