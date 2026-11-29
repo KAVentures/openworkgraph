@@ -31,6 +31,7 @@ from . import event_log_predictions as predictions
 from . import event_log_workspace as workspace
 from .event_log_analytics import _wilson
 from .event_log_prediction_snapshot_bounds import coverage_bounds, paired_time_score, outcome_bounds
+from .event_log_prospective_scores import paired_error_bounds, proper_time_scores
 
 MAX_SNAPSHOT_CASES = 5000
 MAX_SNAPSHOTS_PER_LOG = 50
@@ -45,6 +46,12 @@ def _connect() -> sqlite3.Connection:
         snapshot_id TEXT PRIMARY KEY, log_id TEXT NOT NULL, created_at TEXT NOT NULL, as_of TEXT NOT NULL,
         settings TEXT NOT NULL, summary TEXT NOT NULL, cases TEXT NOT NULL)""")
     conn.execute("CREATE INDEX IF NOT EXISTS snapshots_by_log ON snapshots(log_id)")
+    conn.execute("""CREATE TABLE IF NOT EXISTS triage_policies (
+        policy_id TEXT PRIMARY KEY, log_id TEXT NOT NULL, snapshot_id TEXT NOT NULL,
+        created_at TEXT NOT NULL, snapshot_sha256 TEXT NOT NULL,
+        policy_sha256 TEXT NOT NULL, definition TEXT NOT NULL,
+        UNIQUE(log_id,snapshot_id,policy_sha256))""")
+    conn.execute("CREATE INDEX IF NOT EXISTS triage_policies_by_snapshot ON triage_policies(log_id,snapshot_id)")
     return conn
 
 
@@ -117,6 +124,7 @@ def listing(log_id: str) -> dict[str, Any]:
 def delete(log_id: str, snapshot_id: str) -> dict[str, Any]:
     _row(log_id, snapshot_id)
     with _LOCK, closing(_connect()) as db, db:
+        db.execute("DELETE FROM triage_policies WHERE log_id = ? AND snapshot_id = ?", [log_id, snapshot_id])
         db.execute("DELETE FROM snapshots WHERE log_id = ? AND snapshot_id = ?", [log_id, snapshot_id])
     return {"deleted": True, "snapshot_id": snapshot_id}
 
@@ -171,6 +179,8 @@ def evaluate(log_id: str, snapshot_id: str) -> dict[str, Any]:
         "frozen_population_bounds": coverage_bounds(finished, open_rows,
             missing + len(inconsistent_rows), since),
         "paired_remaining_time": paired_time_score(finished),
+        "paired_remaining_time_population": paired_error_bounds(finished, open_rows, missing_rows + inconsistent_rows, since),
+        "proper_remaining_time_scores": proper_time_scores(finished, open_rows, missing_rows + inconsistent_rows, since),
         "paired_outcome_bounds": outcome_bounds(finished, unresolved) if settings.outcome is not None else None,
         "open_share": round(len(open_rows) / len(frozen), 4) if frozen else None,
         "remaining_time": None, "outcome": None,
@@ -210,6 +220,7 @@ def evaluate(log_id: str, snapshot_id: str) -> dict[str, Any]:
 
 def erase_log(log_id: str) -> None:
     with _LOCK, closing(_connect()) as db, db:
+        db.execute("DELETE FROM triage_policies WHERE log_id = ?", [log_id])
         db.execute("DELETE FROM snapshots WHERE log_id = ?", [log_id])
 
 

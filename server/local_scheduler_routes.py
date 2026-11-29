@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 
 from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import JSONResponse
 
 from . import local_scheduler as scheduler
 from . import signal_notification_delivery as notification_delivery
@@ -81,6 +82,40 @@ async def _delivery_call(fn, *args, **kwargs):
         raise HTTPException(status_code=409, detail=str(exc)) from None
 
 
+# Register the static portfolio route before the log-ID parameter route.
+@router.get("/v1/schedules/signal-delivery-portfolio")
+async def signal_delivery_portfolio(request: Request):
+    _require_dashboard(request)
+    from . import signal_delivery_portfolio as portfolio
+    data = await _delivery_call(portfolio.overview)
+    _require_dashboard(request)
+    return JSONResponse(data, headers={"Cache-Control": "no-store"})
+
+
+@router.post("/v1/schedules/signal-delivery-portfolio/pause-all")
+async def pause_delivery_portfolio(request: Request):
+    _require_dashboard(request)
+    data = await _body(request)
+    if set(data) != {"expected_enabled_channels_sha256", "confirm_pause"} or data["confirm_pause"] is not True:
+        raise HTTPException(status_code=422, detail="explicit pause and enabled-channel digest required")
+    _require_dashboard(request)
+    from . import signal_delivery_portfolio as portfolio
+    result = await _delivery_call(portfolio.pause_all, **data)
+    return JSONResponse(result, headers={"Cache-Control": "no-store"})
+
+
+@router.post("/v1/schedules/signal-delivery-portfolio/dismiss-batch")
+async def dismiss_delivery_portfolio(request: Request):
+    _require_dashboard(request)
+    data = await _body(request, limit=16384)
+    if set(data) != {"selections", "confirm_dismiss"} or data["confirm_dismiss"] is not True:
+        raise HTTPException(status_code=422, detail="explicit exact group dismissal required")
+    _require_dashboard(request)
+    from . import signal_delivery_portfolio as portfolio
+    result = await _delivery_call(portfolio.dismiss_batch, **data)
+    return JSONResponse(result, headers={"Cache-Control": "no-store"})
+
+
 @router.get("/v1/schedules/signal-delivery/{log_id}")
 async def signal_delivery_status(request: Request, log_id: str):
     _require_dashboard(request)
@@ -103,10 +138,33 @@ async def create_signal_delivery(request: Request, log_id: str):
 async def resume_signal_delivery(request: Request, log_id: str):
     _require_dashboard(request)
     data = await _body(request)
-    if set(data) != {"confirm_external_delivery"}:
+    if set(data) not in ({"confirm_external_delivery"}, {"confirm_external_delivery", "expected_channel_id"}):
         raise HTTPException(status_code=422, detail="explicit resumed delivery confirmation required")
     return await _delivery_call(notification_delivery.resume, log_id,
-                                confirm_external_delivery=data["confirm_external_delivery"])
+                                confirm_external_delivery=data["confirm_external_delivery"],
+                                expected_channel_id=data.get("expected_channel_id"))
+
+
+@router.post("/v1/schedules/signal-delivery/{log_id}/pause")
+async def pause_signal_delivery(request: Request, log_id: str):
+    _require_dashboard(request)
+    data = await _body(request)
+    if set(data) != {"expected_channel_id"} or not isinstance(data["expected_channel_id"], str):
+        raise HTTPException(status_code=422, detail="expected channel identifier required")
+    return await _delivery_call(notification_delivery.pause, log_id,
+                                expected_channel_id=data["expected_channel_id"])
+
+
+@router.post("/v1/schedules/signal-delivery/{log_id}/dismiss")
+async def dismiss_signal_delivery(request: Request, log_id: str):
+    _require_dashboard(request)
+    data = await _body(request)
+    pins = {"expected_channel_id", "notification_id", "expected_queue_sha256"}
+    if set(data) != pins | {"confirm_dismiss"} or not all(isinstance(data[k], str) for k in pins):
+        raise HTTPException(status_code=422, detail="exact channel, notification and queue pins required")
+    if data["confirm_dismiss"] is not True:
+        raise HTTPException(status_code=403, detail="explicit pending-notification dismissal required")
+    return await _delivery_call(notification_delivery.dismiss, log_id, **data)
 
 
 @router.post("/v1/schedules/signal-delivery/{log_id}/remove")

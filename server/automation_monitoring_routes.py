@@ -67,6 +67,16 @@ async def get_deployment_portfolio(request: Request, recent_days: int = Query(de
     return await _respond(deployment_portfolio.portfolio, recent_days=recent_days)
 
 
+@router.post("/v1/automation-monitoring/rollout-review")
+async def rollout_review(request: Request):
+    from . import automation_rollout_review as rollout
+    from .event_log_routes import _json_body
+    _require_dashboard(request)
+    spec = await _json_body(request, "version rollout evidence review", strict=True, limit=16384)
+    _require_dashboard(request)
+    return await _respond(rollout.review, spec)
+
+
 @router.get("/v1/automation-monitoring/deployments")
 async def list_deployments(request: Request):
     _require_dashboard(request)
@@ -163,6 +173,42 @@ async def compare_run_evidence(request: Request):
     spec = await _json_body(request, "pinned run comparison", strict=True, limit=16384)
     _require_dashboard(request)
     return await _respond(evidence.compare, spec)
+
+
+from .automation_run_concurrency_routes import router as run_concurrency_router
+router.include_router(run_concurrency_router)
+
+
+@router.post("/v1/automation-monitoring/deployments/{deployment_id}/recovery-patterns")
+async def review_recovery_patterns(request: Request, deployment_id: str):
+    from . import automation_recovery_patterns as recovery
+    from .event_log_routes import _json_body
+    _require_dashboard(request)
+    spec=await _json_body(request,"retained recovery patterns",strict=True,limit=16384)
+    _require_dashboard(request)
+    result=await _respond(recovery.review,deployment_id,spec)
+    _require_dashboard(request)
+    return result
+
+
+@router.post("/v1/automation-monitoring/deployments/{deployment_id}/step-reliability")
+async def review_step_reliability(request: Request, deployment_id: str):
+    from . import automation_step_reliability as reliability
+    from .event_log_routes import _json_body
+    _require_dashboard(request)
+    spec=await _json_body(request,"step reliability review",strict=True,limit=16384)
+    _require_dashboard(request)
+    return await _respond(reliability.review,deployment_id,spec)
+
+
+@router.post("/v1/automation-monitoring/deployments/{deployment_id}/service-objectives")
+async def service_objective_review(request: Request, deployment_id: str):
+    from . import automation_service_objectives as objectives
+    from .event_log_routes import _json_body
+    _require_dashboard(request)
+    spec = await _json_body(request, "service objective settings", strict=True, limit=16384)
+    _require_dashboard(request)
+    return await _respond(objectives.analyze, deployment_id, spec)
 
 
 @router.get("/v1/automation-monitoring/deployments/{deployment_id}/monitor")
@@ -264,3 +310,21 @@ async def triage_automation_incident(request: Request, incident_id: str):
     _require_dashboard(request)
     payload = await _json(request, 4096)
     return await run_in_threadpool(_channel_call, incidents.triage, incident_id, payload)
+
+@router.post("/v1/automation-monitoring/incidents/{incident_id}/evidence")
+async def review_incident_run_evidence(request: Request, incident_id: str):
+    from . import automation_incident_evidence as evidence
+    from .event_log_routes import _json_body
+    _require_dashboard(request)
+    spec = await _json_body(request, "incident evidence selection", strict=True, limit=8192)
+    _require_dashboard(request)
+    return await _respond(evidence.review, incident_id, spec)
+
+@router.post("/v1/automation-monitoring/incidents/{incident_id}/evidence/triage")
+async def triage_reviewed_incident(request: Request, incident_id: str):
+    from . import automation_incident_evidence as evidence
+    from .event_log_routes import _json_body
+    _require_dashboard(request)
+    spec = await _json_body(request, "pinned incident evidence decision", strict=True, limit=8192)
+    _require_dashboard(request)
+    return await _respond(evidence.triage_reviewed, incident_id, spec)

@@ -15,6 +15,8 @@ from threading import BoundedSemaphore
 from typing import Any
 
 from . import event_log_simulation as sim
+from . import event_log_capacity_decision as decision
+from . import event_log_service_levels as service
 from .event_log_workspace import EventLogWorkspaceError
 
 FORMAT = "openworkgraph.simulation-capacity-grid.v1"
@@ -81,7 +83,7 @@ def _activities(value: Any) -> dict:
 
 
 def normalize(spec: Any) -> dict:
-    if not isinstance(spec, dict) or set(spec) != TOP_FIELDS or spec["format"] != FORMAT:
+    if not isinstance(spec, dict) or not TOP_FIELDS <= set(spec) or set(spec)-TOP_FIELDS-{"decision_review","service_review"} or spec["format"] != FORMAT:
         raise EventLogWorkspaceError("Provide a capacity grid format, baseline, designs, demand rates, replications and target")
     baseline = spec["baseline"]
     if not isinstance(baseline, dict) or set(baseline) - BASE_FIELDS:
@@ -121,10 +123,15 @@ def normalize(spec: Any) -> dict:
     target = spec["target"]
     if not isinstance(target, dict) or set(target) != {"cycle_time_minutes", "minimum_completion_share"}:
         raise EventLogWorkspaceError("Provide an elapsed cycle-time target and minimum completion share")
-    return {"format": FORMAT, "baseline": baseline, "designs": deepcopy(designs),
+    normalized = {"format": FORMAT, "baseline": baseline, "designs": deepcopy(designs),
             "arrival_rates_per_hour": rates, "replications": reps,
             "target": {"cycle_time_minutes": _number(target["cycle_time_minutes"], .001, 525600, "target minutes"),
                        "minimum_completion_share": _number(target["minimum_completion_share"], .01, 1, "target completion share")}}
+    if "decision_review" in spec:
+        normalized["decision_review"] = decision.normalize(spec["decision_review"],rates,normalized["target"]["minimum_completion_share"])
+    if "service_review" in spec:
+        normalized["service_review"] = service.normalize(spec["service_review"])
+    return normalized
 
 
 def _model_inputs(baseline: dict, design: dict, rate: float) -> dict:
@@ -299,12 +306,15 @@ def run_grid(log_id: str, spec: Any, case_type: str | None = None) -> dict:
         # One calibration object, even if the log is appended while we simulate.
         base = sim.calibrate(log_id, case_type)
         planned = _prepare(packet, base)
+        costs = decision.preflight(planned, packet["decision_review"]) if "decision_review" in packet else None
         seeds = list(range(packet["baseline"]["seed"],
                            packet["baseline"]["seed"] + packet["replications"]))
         target = packet["target"]
         cells = []
+        service_cells = []
         for label, rate, model in planned:
             runs = []
+            service_runs = []
             for seed in seeds:
                 samples: list[float] = []
                 try:
@@ -313,14 +323,15 @@ def run_grid(log_id: str, spec: Any, case_type: str | None = None) -> dict:
                     if isinstance(exc, ValueError) and "out of range" not in str(exc):
                         raise
                     raise EventLogWorkspaceError("A grid run exceeds the supported simulation time range") from None
-                runs.append(summarize_run(result, samples, target["cycle_time_minutes"] * 60, seed))
+                run=summarize_run(result, samples, target["cycle_time_minutes"] * 60, seed)
+                runs.append(run)
+                if "service_review" in packet:
+                    service_runs.append(service.summarize(run,samples,packet["service_review"]))
             cell=summarize_cell(label, rate, runs, target["minimum_completion_share"])
-            pool_of={a:name for name,pool in model["pools"].items() for a in pool["activities"]}
-            cell["effective_resource_basis"]={
-                "dedicated_activities":{a:cfg["resources"] for a,cfg in sorted(model["activities"].items()) if a not in pool_of},
-                "shared_pools":{name:{"resources":p["resources"],"activities":sorted(p["activities"])}
-                                for name,p in sorted(model["pools"].items())}}
+            cell["effective_resource_basis"]=decision.effective_basis(model)
             cells.append(cell)
+            if service_runs:
+                service_cells.append(service.cell(label,rate,service_runs,packet["service_review"]))
         calibration = {k: base[k] for k in ("arrivals_per_hour", "paths", "paths_cover_cases_share",
                        "activities", "observed_cases", "calibrated_cases", "excluded_case_reasons",
                        "limits", "arrival_rate_basis") if k in base}
@@ -328,7 +339,7 @@ def run_grid(log_id: str, spec: Any, case_type: str | None = None) -> dict:
                     "calibration": calibration, "inputs": packet}
         digest = sha256(json.dumps(identity, sort_keys=True, separators=(",", ":"),
                                   allow_nan=False, ensure_ascii=False).encode()).hexdigest()
-        return {"format": REPORT_FORMAT, **identity, "calibration_and_inputs_sha256": digest,
+        report = {"format": REPORT_FORMAT, **identity, "calibration_and_inputs_sha256": digest,
                 "seeds": seeds, "cells": cells, "tested_envelope": _envelope(cells),
                 "paired_comparisons": paired_comparisons(cells),
                 "simulated_cases": len(cells) * len(seeds) * packet["baseline"]["cases"],
@@ -336,5 +347,10 @@ def run_grid(log_id: str, spec: Any, case_type: str | None = None) -> dict:
                 "simulated_not_observed": True, "production_capacity_certified": False,
                 "execution_authorized": False, "auto_selected_design": False,
                 "assumptions": ASSUMPTIONS}
+        if costs is not None:
+            report["decision_review"] = decision.review(cells,costs,packet["decision_review"],target["minimum_completion_share"])
+        if service_cells:
+            report["service_review"] = service.compare(service_cells,packet["service_review"])
+        return report
     finally:
         _GUARD.release()
