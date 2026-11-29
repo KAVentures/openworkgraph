@@ -268,8 +268,8 @@ def _load(path):
     return collector.decode(batch._private_bytes(path, ws.MAX_JSON))
 
 
-def verify_export(roots, frozen, pin, directory, proposed_pin, export_pin, *,
-                  source_inputs=None, options=None, confirmed=False):
+def _verify_export(roots, frozen, pin, directory, proposed_pin, export_pin, *,
+                   member_verifier, source_inputs=None, options=None, confirmed=False):
     """Verify an existing exchange before import, including exact request files.
 
     Original suite batch rules allow only receipt imports from this batch
@@ -285,7 +285,8 @@ def verify_export(roots, frozen, pin, directory, proposed_pin, export_pin, *,
             == proposed_pin, 'Retained planner preview or independent digest changed')
     _validate(frozen, pin, proposed['specification'])
     pp = plan['suite_batch_sha256']
-    members = sb.verify(roots, frozen, pin, plan, pp, source_inputs=source_inputs, options=options)
+    members = sb._verify_plan(roots, frozen, pin, plan, pp, member_verifier=member_verifier,
+                    source_inputs=source_inputs, options=options)
     def keys(rows):
         return {(r['case_id'], r['arm'], r['replicate']) for r in rows}
     require(keys(plan['specification']['selection']) == keys(proposed['original_batch_specification']['selection'])
@@ -299,7 +300,7 @@ def verify_export(roots, frozen, pin, directory, proposed_pin, export_pin, *,
     receipts = []
     for mid, row in members.items():
         b = row['batch']
-        _, slots, raw, _ = batch._verify(roots[mid], row['workspace_sha256'], b, b['batch_sha256'])
+        _, slots, raw, _ = member_verifier(roots[mid], row['workspace_sha256'], b, b['batch_sha256'])
         batch._request_inventory(request_root / mid, raw)
         body = {'format': batch.RESULT, 'batch_sha256': b['batch_sha256'],
                 'request_count': len(slots), 'request_inventory_sha256': ab.digest(b['slots']),
@@ -315,8 +316,17 @@ def verify_export(roots, frozen, pin, directory, proposed_pin, export_pin, *,
             and result['planner_export_sha256'] == export_pin
             and ws.same_json(result, _load(directory / 'planner-export.json')),
             'Retained export artifacts or independent export digest changed')
-    sb.verify(roots, frozen, pin, plan, pp, source_inputs=source_inputs, options=options)
+    sb._verify_plan(roots, frozen, pin, plan, pp, member_verifier=member_verifier,
+                    source_inputs=source_inputs, options=options)
     return result
+
+
+
+def verify_export(roots, frozen, pin, directory, proposed_pin, export_pin, *,
+                  source_inputs=None, options=None, confirmed=False):
+    return _verify_export(roots, frozen, pin, directory, proposed_pin, export_pin,
+                          member_verifier=batch._verify, source_inputs=source_inputs,
+                          options=options, confirmed=confirmed)
 
 
 def main(argv=None):

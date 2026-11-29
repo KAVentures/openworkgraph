@@ -116,7 +116,7 @@ def _verify_baseline(baseline, plan, selected):
     require(not seen.intersection(selected), 'Batch selection overlaps baseline inventory')
 
 
-def _verify(root, workspace_pin, frozen, pin):
+def _verify_plan(root, workspace_pin, frozen, pin):
     require(isinstance(frozen, dict) and ab.pin(pin) and frozen.get('batch_sha256') == pin
             and ab.digest({k: v for k, v in frozen.items() if k != 'batch_sha256'}) == pin,
             'Batch plan or independently retained digest changed')
@@ -127,6 +127,12 @@ def _verify(root, workspace_pin, frozen, pin):
     body = _body(manifest, frozen['specification'], slots, raw, baseline)
     require(ws.same_json(frozen, {**body, 'batch_sha256': ab.digest(body)}),
             'Batch no longer reproduces from frozen workspace inputs')
+    return artifacts, slots, raw, current
+
+
+def _verify(root, workspace_pin, frozen, pin):
+    artifacts, slots, raw, current = _verify_plan(root, workspace_pin, frozen, pin)
+    baseline = frozen['baseline_inventory']
     old = {r['slot_id']: r['receipt_sha256'] for r in baseline['receipts']}
     now = {r['slot_id']: r['receipt_sha256'] for r in current['receipts']}
     require(all(now.get(sid) == receipt for sid, receipt in old.items())

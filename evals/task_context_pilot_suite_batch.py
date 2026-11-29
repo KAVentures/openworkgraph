@@ -135,7 +135,7 @@ def freeze(roots, frozen, pin, specification, *, source_inputs=None, options=Non
     return result
 
 
-def verify(roots, frozen, pin, plan, plan_pin, *, source_inputs=None, options=None):
+def _verify_plan(roots, frozen, pin, plan, plan_pin, *, member_verifier, source_inputs=None, options=None):
     suite.verify(roots, frozen, pin, source_inputs=source_inputs, options=options)
     require(isinstance(plan, dict) and ab.pin(plan_pin) and plan.get('suite_batch_sha256') == plan_pin
             and ab.digest({k: v for k, v in plan.items() if k != 'suite_batch_sha256'}) == plan_pin,
@@ -156,7 +156,7 @@ def verify(roots, frozen, pin, plan, plan_pin, *, source_inputs=None, options=No
         require(row['member_id'] == mid and row['workspace_sha256'] == members[mid]['workspace_sha256'],
                 'Member batch identity changed')
         b = row['batch']
-        _, slots, _, _ = batch._verify(roots[mid], row['workspace_sha256'], b, b['batch_sha256'])
+        _, slots, _, _ = member_verifier(roots[mid], row['workspace_sha256'], b, b['batch_sha256'])
         require({_key(s) for s in slots} == {_key(s) for s in selection},
                 'Member batch differs from matched tuple selection')
         indexed[mid] = row
@@ -166,6 +166,11 @@ def verify(roots, frozen, pin, plan, plan_pin, *, source_inputs=None, options=No
             and ws.same_json(plan, {**body, 'suite_batch_sha256': ab.digest(body)}),
             'Suite batch does not reproduce from original members')
     return indexed
+
+
+def verify(roots, frozen, pin, plan, plan_pin, *, source_inputs=None, options=None):
+    return _verify_plan(roots, frozen, pin, plan, plan_pin, member_verifier=batch._verify,
+                        source_inputs=source_inputs, options=options)
 
 
 def export_requests(roots, frozen, pin, plan, plan_pin, destination, *,
