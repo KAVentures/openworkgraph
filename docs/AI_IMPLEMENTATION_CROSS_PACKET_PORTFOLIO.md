@@ -141,3 +141,30 @@ no assessment or planning, and no execution authority. No original private
 checkpoint or source payload is persisted. Reconcile again after registration
 or an uncertain response; the minimized receipt records the new IDs and exact
 original proposal lineage. This does not deploy or approve a workflow.
+
+### Apply a reviewed group of planning updates
+
+Once the current saved ideas have been reconciled, select a group of up to
+sixteen eligible existing ideas in the atomic planning panel. Each selection
+uses the same ordinary planning preview as a single-idea update: existing
+budget, owner, team, quarter and unrelated links stay intact; only missing
+direct links and separately entered missing-budget estimates can change.
+
+The preview checks the entire current and proposed saved dependency graph,
+including unrelated ideas. Individually safe changes can form a cycle when
+combined; the complete proposed graph must be acyclic. Every declared direct
+link is reported, including those still missing because a target was not
+selected, or because lineage is unresolved. A matched prerequisite does not
+establish that its own prerequisite links have been saved. Unselected rows
+are never silently updated.
+
+The confirm operation uses one SQLite BEGIN IMMEDIATE transaction under the
+ordinary pipeline lock. It replays the original comparison, reconciliation,
+selected previews and whole-graph pins; invokes ordinary revision and graph
+validation for each row on the same connection; and checks every selected
+post-write record, ordinary audit history, final graph and unchanged
+unselected records before commit. Revoked sessions or any later failure roll
+back the earlier updates. A separate local save receipt reports exact
+updated revisions. The user must reconcile again after a save or uncertain
+response. No assessments, approvals, skills, deployment, execution authority
+or combined economic claims change.

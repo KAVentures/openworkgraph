@@ -54,6 +54,11 @@ def operation(request, payload, committing):
         for idea_id, planning in checked:
             batch.require_dashboard(request)
             saved.append(pipe._save_planning(conn, idea_id, planning))
+        final = {i["idea_id"]: i for i in (pipe._public(row) for row in conn.execute("SELECT * FROM ideas ORDER BY idea_id").fetchall())}
+        selected_ids = {k for k, _ in checked}
+        core.require(set(final) == set(by_id) and all(final[k] == old for k, old in by_id.items() if k not in selected_ids),
+                     "Unselected portfolio records changed")
+        core.require(all(final[i["idea_id"]] == i for i in saved), "Actual saved records differ from returned records")
         value = batch_plan.result(preview, saved, [by_id[k] for k, _ in checked], pipe._dependency_graph(conn))
         batch.require_dashboard(request)
         return value
