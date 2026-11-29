@@ -1,5 +1,6 @@
 /* Reviewed case roster design; private case files are hashed locally only. */
 import * as C from './implementation_delivery_skill_shadow_roster.js';
+import {mountPreservedSourceExpectation} from './implementation_delivery_ui_skill_shadow_preserved_source.js';
 import {mountShadowCaseReturns} from './implementation_delivery_ui_skill_shadow_return.js';
 import {node,section,box,button,field,select,input,area,check,status,table,pinnedFile,digestField,downloadJson} from './implementation_delivery_ui_common.js';
 
@@ -10,7 +11,7 @@ export function mountShadowCaseRoster(host,{inputs,ledger,ledgerPin,report,repor
   const root=section('owgNativeShadowCaseRoster','Freeze selected project shadow cases',
     'Design a bounded case population for the exact selected skill assignments. Case commands, policies, rubric and source-check documents are retained separately. The roster stores hashes and opaque identifiers only; it is not an approval to invoke a client.');
   const alive=()=>!disposed&&isCurrent()&&root.isConnected;
-  let disposed=false,revision=0,busy=false,caseBusy=false,roster=null,page=0,returnPanel=null;
+  let disposed=false,revision=0,busy=false,caseBusy=false,roster=null,page=0,returnPanel=null,expectationPanel=null;
   const cases=new Map(),caseId=input('','Opaque case ID',96),skill=select(handoff.rows.map(r=>[r.skill_name,r.skill_name])),
     type=select(C.CASE_TYPES.map(k=>[k,LABEL[k]])),toolNames=area('','Exact reviewed tool names, one per line; leave empty for none',16384),
     caseConsent=check(),retain=button('Retain explicitly reviewed case'),remove=button('Remove selected retained case'),
@@ -37,7 +38,7 @@ export function mountShadowCaseRoster(host,{inputs,ledger,ledgerPin,report,repor
     retain.disabled=!current||!caseId.value.trim()||!skill.value||Object.values(pinValues).some(v=>!hex(v))||!caseConsent.checked;
     remove.disabled=!current||!cases.has(selected.value);
     make.disabled=!current||!cases.size||counts().some(x=>x[2]===0)||!reviewer.value.trim()||!hex(reviewPin.value.trim())||!rosterConsent.checked;
-    save.disabled=!current||!roster;
+    save.disabled=!current||!roster;expectationPanel?.refresh();
   }
   function invalidateRoster(){returnPanel?.clear();returnPanel=null;revision++;roster=null;rosterConsent.checked=false;summary.replaceChildren();refresh();}
   function editedCase(){revision++;caseConsent.checked=false;refresh();}
@@ -109,9 +110,9 @@ export function mountShadowCaseRoster(host,{inputs,ledger,ledgerPin,report,repor
     },onInvalidate:()=>{restoreTicket=null;revision++;}
   });
   restoreConsent.onchange=()=>{revision++;};
-  const entry=box('Retain one reviewed case');
+  const entry=box('Retain one reviewed case'),expectationHost=node('div');
   entry.append(field('Opaque case ID',caseId),field('Selected exact skill',skill),field('Declared case type',type),
-    ...digests.map(([,control])=>control.host),field('Exact reviewed tool names (one per line)',toolNames),
+    ...digests.map(([,control])=>control.host),expectationHost,field('Exact reviewed tool names (one per line)',toolNames),
     node('p','Tool names are hashed as a sorted distinct JSON array. This list describes reviewed names, not an allowance. Do not enter credentials or tool arguments.'),
     field('I explicitly retain these independently reviewed case references only.',caseConsent),retain,caseMsg);
   root.append(node('p','Original handoff SHA-256: '+handoffPin),
@@ -119,6 +120,9 @@ export function mountShadowCaseRoster(host,{inputs,ledger,ledgerPin,report,repor
     entry,field('Retained case to remove',selected),remove,prev,next,listHost,
     field('Opaque case roster reviewer ID',reviewer),field('Independent overall case roster review SHA-256',reviewPin),
     field('I explicitly freeze this reviewed case design only; no client invocation is authorized.',rosterConsent),make,msg,summary,save);
-  host.append(root);drawCases();refresh();
-  return {clear(){returnPanel?.clear();returnPanel=null;disposed=true;revision++;cases.clear();roster=null;root.replaceChildren();}};
+  host.append(root);
+  expectationPanel=mountPreservedSourceExpectation(expectationHost,{getCase:()=>({case_id:caseId.value.trim(),skill_name:skill.value}),download,isCurrent:alive,
+    onPin:pin=>{const control=digests.find(([k])=>k==='source_check_spec_sha256')[1];control.clear();control.raw.value=pin;pinValues.source_check_spec_sha256=pin;editedCase();}});
+  drawCases();refresh();
+  return {clear(){expectationPanel?.clear();expectationPanel=null;returnPanel?.clear();returnPanel=null;disposed=true;revision++;cases.clear();roster=null;root.replaceChildren();}};
 }

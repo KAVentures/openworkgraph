@@ -1,5 +1,6 @@
 /* Review deterministic shadow-case worklists without granting deployment authority. */
 import * as D from './implementation_delivery_skill_shadow_decision.js';
+import {mountPreservedSourceEvidence} from './implementation_delivery_ui_skill_shadow_preserved_source.js';
 import {node,section,box,field,button,input,check,select,status,table,downloadJson,utcLabel} from './implementation_delivery_ui_common.js';
 
 const hex=v=>/^[a-f0-9]{64}$/.test(v);
@@ -24,7 +25,7 @@ function utcMinute(value){
 export function mountImplementationDecision(host,{inputs,entries,report,reportPin,download,isCurrent=()=>true}){
   const root=section('owgNativeShadowImplementationReview','Review implementation actions from returned cases',
     'Recompute the original case report and retained evidence. Separate reported adverse events, declared quality findings, missing evidence and candidates for further company review. No state in this worklist authorizes execution or deployment.');
-  let disposed=false,busy=false,revision=0,review=null,handoff=null,page=0;
+  let disposed=false,busy=false,revision=0,review=null,handoff=null,page=0,sourceEvidence=[],sourcePanel=null;
   const alive=()=>!disposed&&root.isConnected&&isCurrent();
   const consent=check(),compute=button('Recompute complete implementation review'),save=button('Download minimized implementation review'),
     msg=status('Use the exact original retained case evidence.'),result=node('div');
@@ -35,9 +36,9 @@ export function mountImplementationDecision(host,{inputs,entries,report,reportPi
   consent.onchange=refresh;
   compute.onclick=async()=>{
     if(compute.disabled)return;
-    const ticket=++revision;busy=true;review=null;handoff=null;result.replaceChildren();refresh();
+    const ticket=++revision,sourceSnapshot=sourceEvidence.slice();busy=true;review=null;handoff=null;result.replaceChildren();refresh();
     try{
-      const r=await D.makeImplementationReview(inputs,entries,report,reportPin,true);
+      const r=await D.makeImplementationReview(inputs,entries,report,reportPin,true,sourceSnapshot);
       if(!alive()||ticket!==revision||!consent.checked)return;
       review=r;draw(r);msg.textContent='Implementation review SHA-256: '+r.review_sha256+'. Retain independently.';
     }catch(_){if(alive())msg.textContent='Implementation review refused. Check the original frozen roster, case report and independently pinned evidence.';}
@@ -57,7 +58,7 @@ export function mountImplementationDecision(host,{inputs,entries,report,reportPi
       cases.replaceChildren(node('p','Page '+(page+1)+' / '+pages+' · '+rows.length+' of '+r.case_count+' frozen cases.'),
         table(['Skill / case','Review state','Declared grade','Source / baseline','Reasons'],rows.slice(page*PAGE,(page+1)*PAGE).map(c=>[
           c.skill_name+' / '+c.case_id+' ('+words(c.case_type)+')',STATES[c.review_state],words(c.grade_disposition),
-          words(c.source_evidence_status)+' / '+words(c.source_baseline_comparison),
+          c.preserved_source_status?words(c.preserved_source_status):words(c.source_evidence_status)+' / '+words(c.source_baseline_comparison),
           c.reasons.length?c.reasons.map(x=>words(x.code)).join('; '):'Separate company review remains required'
         ])));
     }
@@ -66,7 +67,7 @@ export function mountImplementationDecision(host,{inputs,entries,report,reportPi
       node('p','The case and skill denominators are separate. A skill inherits its highest-priority unresolved case state; counts are not business success rates.'),
       table(['Skill','Cases','Review state','Suggested review actions'],r.skills.map(s=>[s.skill_name,s.case_count,STATES[s.review_state],
         s.suggested_actions.map(a=>ACTIONS[a]).join('; ')])),
-      node('p','Negative controls remain unresolved for no-change verification. Positive-operation source receipts cannot establish the absence of side effects.'),
+      node('p','Selected-state comparisons can support negative-control review of a specific record. Neither a positive-operation nor a matching-state receipt establishes the absence of side effects.'),
       field('Filter implementation case skill',filter),field('Filter implementation case state',state),prev,next,cases);
     drawCases();drawActionHandoff(r,valid);
   }
@@ -106,7 +107,7 @@ export function mountImplementationDecision(host,{inputs,entries,report,reportPi
       working=true;handoff=null;preview.replaceChildren();refreshAction();
       try{
         const h=await D.makeImplementationActionHandoff(inputs,entries,report,reportPin,r,r.review_sha256,
-          {reviewer_id:reviewer.value.trim(),review_record_sha256:reviewPin.value.trim(),selected_actions},true);
+          {reviewer_id:reviewer.value.trim(),review_record_sha256:reviewPin.value.trim(),selected_actions},true,sourceEvidence.slice());
         if(!valid()||generation!==ticket||!confirm.checked)return;
         handoff=h;preview.replaceChildren(table(['Selected skill','Action','Owner','Declared due UTC'],h.rows.map(x=>[
           x.skill_name,ACTIONS[x.action],x.owner_id,x.declared_due_minute===null?'Not specified':utcLabel(x.declared_due_minute)
@@ -120,7 +121,11 @@ export function mountImplementationDecision(host,{inputs,entries,report,reportPi
       field('I explicitly retain these review actions only; no company approval or execution is granted.',confirm),make,message,preview,exportButton);
     result.append(group);refreshAction();
   }
-  root.append(field('I explicitly review the complete frozen case evidence for implementation follow-up.',consent),compute,msg,result,save);
-  host.append(root);refresh();
-  return {clear(){disposed=true;revision++;review=null;handoff=null;root.replaceChildren();}};
+  const sourceHost=node('div');root.append(sourceHost,field('I explicitly review the complete frozen case evidence for implementation follow-up.',consent),compute,msg,result,save);
+  host.append(root);
+  sourcePanel=mountPreservedSourceEvidence(sourceHost,{inputs,entries,download,isCurrent:alive,onChange:next=>{
+    sourceEvidence=next;revision++;review=null;handoff=null;consent.checked=false;result.replaceChildren();
+    msg.textContent='Source evidence changed; recompute the full implementation review.';refresh();
+  }});refresh();
+  return {clear(){sourcePanel?.clear();sourcePanel=null;sourceEvidence=[];disposed=true;revision++;review=null;handoff=null;root.replaceChildren();}};
 }

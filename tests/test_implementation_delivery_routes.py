@@ -100,3 +100,8 @@ def test_shadow_return_modules_have_no_write_route(client, name):
 @pytest.mark.parametrize("name", ["skill_shadow_decision", "ui_skill_shadow_decision", "skill_shadow_checkpoint", "ui_skill_shadow_checkpoint"])
 def test_shadow_implementation_review_modules_have_no_write_route(client, name):
     assert client.post("/implementation_delivery_" + name + ".js", json={}).status_code == 405
+
+
+@pytest.mark.parametrize("name", ["skill_shadow_preserved_source", "ui_skill_shadow_preserved_source"])
+def test_preserved_source_modules_have_no_write_route(client, name):
+    assert client.post("/implementation_delivery_" + name + ".js", json={}).status_code == 405

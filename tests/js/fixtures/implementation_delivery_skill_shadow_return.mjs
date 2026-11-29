@@ -1,4 +1,4 @@
-export function shadowReturnFixtures({S,Z,L,B,F,R,C,M,Q,J,H,V,A,createObserver,bundleBody,remediationFixtures,mixedFixtures,mixedFleetFixtures,hashText}){
+export function shadowReturnFixtures({S,Z,L,B,F,R,C,M,Q,J,H,V,A,createObserver,bundleBody,remediationFixtures,mixedFixtures,mixedFleetFixtures,hashText,caseCustomizer=null,observationCustomizer=null}){
   const {scenario,following,append,report,handoffSpec,p,repin}=mixedFleetFixtures({S,Z,L,B,F,R,C,M,Q,J,remediationFixtures,mixedFixtures});
   const obs=createObserver(hashText);
   const flags=Object.fromEntries(['project_identity_verified','operator_identity_verified','case_representativeness_verified',
@@ -15,6 +15,7 @@ export function shadowReturnFixtures({S,Z,L,B,F,R,C,M,Q,J,H,V,A,createObserver,b
       task_sha256:hashText('/'+x.skill_name+' sample'),policy_record_sha256:p('6'),reviewed_tool_names_sha256:null,
       reviewed_tool_count:1,review_rubric_sha256:p('7'),source_check_spec_sha256:p('8'),case_review_sha256:p('9')})));
     for(const c of cases)c.reviewed_tool_names_sha256=await H.reviewedToolScopeDigest(names);
+    if(caseCustomizer)for(const c of cases)Object.assign(c,caseCustomizer(c));
     const roster=await H.makeShadowCaseRoster(inputs,ledger,ledger.ledger_sha256,r,r.report_sha256,handoff,handoff.handoff_sha256,
       {reviewer_id:'case_reviewer',review_record_sha256:p('f'),cases},true);
     const basis={roster,rosterPin:roster.roster_sha256,handoff,handoffPin:handoff.handoff_sha256,bundle,bundlePin:bundle.bundle_sha256,
@@ -48,10 +49,11 @@ export function shadowReturnFixtures({S,Z,L,B,F,R,C,M,Q,J,H,V,A,createObserver,b
         exact_selected_project_audit_rechecked:true,fresh_read_only_setup_review_performed:true,native_observation_preparation_performed:true,
         client_started:false,settings_modified:false,project_change_performed:false,original_case_files_included:false,
         includes_private_instruction_text:false,coordinator_full_private_review_reconstructed:false,...flags},'preparation_sha256');
-      const review=obs.review(plan,plan.plan_sha256,[],{closed_at_ms:2000,installed_skill_sha256_after:skill.desired_skill_sha256,
-        output_file_sha256:p('5'),operator_confirmed_session_closed:true});
+      const observationInputs=observationCustomizer?observationCustomizer({obs,plan,c,i,skill}):{events:[],outputPin:p('5')};
+      const review=obs.review(plan,plan.plan_sha256,observationInputs.events,{closed_at_ms:2000,installed_skill_sha256_after:skill.desired_skill_sha256,
+        output_file_sha256:observationInputs.outputPin,operator_confirmed_session_closed:true});
       const reviewJson=S.canonical(review)+'\n',reviewFilePin=hashText(reviewJson);
-      const envelope=bundleBody(S.canonical,{plan,events:[],review,reviewJson,reviewFileSha:reviewFilePin});
+      const envelope=bundleBody(S.canonical,{plan,events:observationInputs.events,review,reviewJson,reviewFileSha:reviewFilePin});
       const observation={...envelope,bundle_sha256:await S.digest(envelope)};
       specs.push({preparation,preparationPin:preparation.preparation_sha256,observation,observationPin:observation.bundle_sha256,
         reviewPin:review.review_sha256,reviewFilePin,acceptance:null,reviewerId:'custodian',reviewRecordPin:p('3')});

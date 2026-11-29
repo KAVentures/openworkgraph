@@ -54,17 +54,14 @@ evidence and preserves all frozen cases. Case states are ordered:
    missing output match, unresolved independent grade, reviewer-label
    collision, missing authorization/rollback review, source inspection or
    earlier nonexpected baseline.
-4. Candidate for separate company review: all conservative positive-operation
+4. Candidate for separate company review: all conservative positive-operation or selected-record state comparison
    evidence conditions hold. This is **not** an approval or a measured
    successful business outcome.
 
 Multiple reason codes are retained even when a higher-priority state
 dominates. Reviewer labels are only declarations; distinct labels do not
 prove independence. Source receipts concern declared historical operations,
-not a verified causal effect. Negative controls require separate no-change
-verification; absence of a positive-operation receipt does not establish
-absence of unintended writes. Output-only and other unsupported source
-operations remain unresolved under this conservative rule. No new
+not a verified causal effect. Negative controls require a separate selected-state preservation expectation and before/after source receipts. See NATIVE_SKILL_SHADOW_PRESERVED_SOURCE.md. Matching states do not establish absence of unintended or intervening writes. Cases without a supported source check remain unresolved under this conservative rule. Retain the private source comparison files separately from case checkpoints. No new
 production write path or provider execution is introduced.
 
 Each exact selected skill inherits its highest-priority case state. The
