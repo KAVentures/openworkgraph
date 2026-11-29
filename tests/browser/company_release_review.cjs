@@ -608,6 +608,23 @@ async function exerciseCompanyRelease(page,root){
       await crossPanel.getByRole('button',{name:'Reconcile current saved portfolio across packets',exact:true}).click();
       const crossSaved=await download(page,crossPanel.getByRole('button',{name:'Download cross-packet portfolio reconciliation',exact:true}));
       assert.equal(crossSaved.matched_count,0);assert.equal(crossSaved.portfolio_written,false);
+      // The browser exercises the real registration preview without altering
+      // the shared acceptance fixture's portfolio. SQLite persistence tests
+      // separately exercise the atomic commit and forced rollback.
+      const registrationPanel=crossPanel.locator('#owgCrossPacketRegistration');await open(registrationPanel);
+      await registrationPanel.getByLabel(/^Select unrecorded candidate routine —/).check();
+      await registrationPanel.getByLabel(/^Select unrecorded candidate exception —/).check();
+      await registrationPanel.getByLabel('I explicitly reviewed these exact original opportunity drafts.',{exact:true}).check();
+      await registrationPanel.getByRole('button',{name:'Preview atomic registration of selected opportunities',exact:true}).click();
+      const registrationPreview=await download(page,registrationPanel.getByRole('button',{name:'Download exact atomic registration preview',exact:true}));
+      assert.equal(registrationPreview.selected_candidate_count,2);assert.equal(registrationPreview.portfolio_written,false);
+      assert.equal(registrationPreview.atomic_registration_required,true);
+      assert.deepEqual(registrationPreview.candidate_rows.map(r=>r.candidate_id),['routine','exception']);
+      assert(registrationPreview.candidate_rows.every(r=>r.state_on_create==='idea'&&r.assessment_on_create===null&&r.planning_on_create===null));
+      assert.equal(await registrationPanel.getByRole('button',{name:'Create selected unassessed ideas atomically',exact:true}).isEnabled(),false);
+      await registrationPanel.getByLabel(/^Select unrecorded candidate exception —/).uncheck();
+      assert.equal(await registrationPanel.getByRole('button',{name:'Download exact atomic registration preview',exact:true}).isEnabled(),false);
+
       await crossPanel.getByLabel('Distinct cross-packet candidate',{exact:true}).selectOption('routine');
       await crossPanel.getByLabel('I explicitly select this candidate for ordinary editor review.',{exact:true}).check();
       await crossPanel.getByRole('button',{name:'Review exact cross-packet editor selection',exact:true}).click();

@@ -5,7 +5,9 @@ import * as C from '../../dashboard/ai_implementation_cross_packet.js';
 import * as W from '../../dashboard/ai_implementation_cross_packet_workspace.js';
 import * as A from '../../dashboard/ai_implementation_cross_packet_advice.js';
 
-export function crossPacketCases(C,assert,W,A){
+import * as G from '../../dashboard/ai_implementation_cross_packet_registration.js';
+
+export function crossPacketCases(C,assert,W,A,G){
  const p=x=>x.repeat(64),enc=new TextEncoder(),size=s=>enc.encode(s).length;
  const flags=Object.fromEntries(['semantic_correctness_verified','source_authenticity_verified','representative_coverage_verified','actual_business_case_identity_verified',
   'actual_workload_independence_verified','actual_cost_verified','realized_savings_verified','feasibility_verified','risk_verified',
@@ -135,7 +137,53 @@ export function crossPacketCases(C,assert,W,A){
    missing_information_count:r.missing_information.length,human_assumption_review_required:true,hypothetical_range_count:i===0?5:0,unknown_range_count:i===0?1:6})),
   draft_worklist:draft,draft_worklist_sha256:p('f'),structural_review_only:true,advice_is_untrusted_hypothesis:true,
   human_reviewed_assumptions:false,ordinary_comparison_performed:false,original_advice_not_installed_automatically:true,human_review_required:true};
+ const unrecorded={...reconciliation,matched_count:0,mapping_status_counts:{not_recorded:3,exact_duplicate_not_matched_independently:1},
+  candidate_rows:reconciliation.candidate_rows.map((r,i)=>({...r,mapping_status:i===3?'exact_duplicate_not_matched_independently':'not_recorded',
+   saved_idea:null,matching_saved_lineage_count:0}))};
+ const registrationBasis={items,inventory:inv,reconciliation:unrecorded},selectedKeys=['routine','exception'];
+ const registrationPreview={...flags,format:'openworkgraph.implementation-cross-packet-registration-preview.v1',registration_preview_sha256:p('a'),
+  inventory_sha256:inv.inventory_sha256,reconciliation_sha256:unrecorded.reconciliation_sha256,selected_candidate_count:2,current_saved_idea_count:0,
+  portfolio_capacity:1000,remaining_capacity_after_create:998,
+  candidate_rows:rows.slice(0,2).map((r,i)=>({candidate_id:r.candidate_id,department_label:r.department_label,packet_sha256:r.packet_sha256,
+   proposal_sha256:r.proposal_sha256,structural_review_sha256:r.structural_review_sha256,ordinary_preview_sha256:r.ordinary_preview_sha256,
+   human_entered_title:r.human_entered_title,human_entered_description:JSON.parse(items[i].checkpoint_json).draft.description,
+   state_on_create:'idea',assessment_on_create:null,planning_on_create:null,execution_authorized:false})),
+  atomic_registration_required:true,ordinary_exact_preview_replayed:true,all_selected_lineages_not_recorded:true,unassessed_ideas_only:true,
+  original_private_checkpoint_payloads_not_persisted:true,human_review_required:true,planning_assumptions_transferred:false,assessment_transferred:false,approval_transferred:false};
+ const registrationResult={format:'openworkgraph.implementation-cross-packet-registration-result.v1',registration_result_sha256:p('b'),
+  inventory_sha256:inv.inventory_sha256,reconciliation_sha256:unrecorded.reconciliation_sha256,registration_preview_sha256:registrationPreview.registration_preview_sha256,
+  created_count:2,created_rows:registrationPreview.candidate_rows.map((r,i)=>({candidate_id:r.candidate_id,idea_id:'idea_'+String(i+1).repeat(16),
+   revision:1,state:'idea',packet_sha256:r.packet_sha256,proposal_sha256:r.proposal_sha256,ordinary_preview_sha256:r.ordinary_preview_sha256,
+   assessment:null,planning:null,execution_authorized:false})),all_created_unassessed:true,atomic_registration:true,portfolio_written:true,
+  assessment_changed:false,planning_changed:false,approval_changed:false,execution_authorized:false,external_model_invoked:false,
+  external_sharing_authorized:false,original_private_checkpoint_payloads_persisted:false};
  return [
+  ['atomic registration selects only explicit distinct unrecorded original lineages',()=>{
+   assert.deepEqual(G.eligibleRegistration(registrationBasis).map(r=>r.candidate_id),['routine','exception','other']);
+   assert.deepEqual(G.eligibleRegistration({items,inventory:inv,reconciliation}).map(r=>r.candidate_id),['exception']);
+   const r=G.registrationRequest(registrationBasis,selectedKeys);
+   assert.deepEqual(r.selected_candidates,rows.slice(0,2).map(x=>({candidate_id:x.candidate_id,ordinary_preview_sha256:x.ordinary_preview_sha256})));
+   assert.throws(()=>G.registrationRequest(registrationBasis,['duplicate']));
+   assert.throws(()=>G.registrationRequest(registrationBasis,['routine','routine']));
+   assert.throws(()=>G.registrationRequest({items,inventory:inv,reconciliation},['routine']));
+  }],
+  ['atomic registration preview preserves original titles details pins and capacity',()=>{
+   assert.equal(G.inspectPreview(registrationPreview,registrationBasis,selectedKeys,C),registrationPreview);
+   for(const patch of [v=>v.candidate_rows[0].human_entered_title='Substituted',v=>v.candidate_rows[1].human_entered_description='Changed',
+    v=>v.candidate_rows[0].ordinary_preview_sha256=p('0'),v=>v.candidate_rows[0].assessment_on_create={},
+    v=>v.candidate_rows[0].planning_on_create={},v=>v.approval_transferred=true,v=>v.remaining_capacity_after_create=999,
+    v=>v.candidate_rows.reverse(),v=>v.portfolio_written=true]){
+    const v=clone(registrationPreview);patch(v);assert.throws(()=>G.inspectPreview(v,registrationBasis,selectedKeys,C));
+   }
+  }],
+  ['atomic registration result validates entire population without assessment or execution',()=>{
+   assert.equal(G.inspectResult(registrationResult,registrationPreview),registrationResult);
+   for(const patch of [v=>v.created_rows.pop(),v=>v.created_rows[0].revision=2,v=>v.created_rows[0].state='approved',
+    v=>v.created_rows[0].idea_id=v.created_rows[1].idea_id,v=>v.created_rows[0].proposal_sha256=p('0'),
+    v=>v.created_rows[0].planning={},v=>v.atomic_registration=false,v=>v.original_private_checkpoint_payloads_persisted=true]){
+    const v=clone(registrationResult);patch(v);assert.throws(()=>G.inspectResult(v,registrationPreview));
+   }
+  }],
   ['private workspace exact source strings and optional historical comparison replay',()=>{
    assert.deepEqual(W.workspaceInputs({items,inventory:inv,comparison,comparisonPlan:spec},C),workspaceInputs);
    assert.equal(W.createRequest(workspaceInputs,C).confirmed,true);
@@ -275,4 +323,4 @@ export function crossPacketCases(C,assert,W,A){
   }]
  ];
 }
-for(const [name,fn] of crossPacketCases(C,assert,W,A))test(name,fn);
+for(const [name,fn] of crossPacketCases(C,assert,W,A,G))test(name,fn);
