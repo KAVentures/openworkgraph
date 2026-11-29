@@ -31,6 +31,7 @@ async function exerciseCompanyRelease(page,root){
     D=await import('../../dashboard/implementation_delivery_skill_shadow_decision.js'),
     P=await import('../../dashboard/implementation_delivery_skill_portfolio.js'),
     R=await import('../../dashboard/implementation_delivery_skill_release_review.js'),
+    T=await import('../../dashboard/implementation_delivery_skill_target_inspection.js'),
     {portfolioFixtures}=await import('../js/fixtures/implementation_delivery_skill_portfolio.mjs');
   const {p,state,scope,project}=portfolioFixtures({S,D,P});
   const s=await scope(),v=await project(s,{assigned:true,statuses:{'draft-invoice':state[3]}});
@@ -137,8 +138,57 @@ async function exerciseCompanyRelease(page,root){
     }
     const result=await computeRelease();
     assert.equal(result.release_state_counts.declared_release_current,1);assert.equal(result.execution_authorized,false);
+    const target=release.locator('#owgNativeTargetInspection');await open(target);
+    const targetIssue=target.getByRole('group',{name:'Prepare one reviewed target inspection request',exact:true});
+    await targetIssue.getByLabel('Opaque distinct target ID',{exact:true}).fill('target_a');
+    await targetIssue.getByLabel('Independent private target binding SHA-256',{exact:true}).fill(p('b'));
+    await targetIssue.getByLabel('Independent target mapping review SHA-256',{exact:true}).fill(p('c'));
+    await targetIssue.getByLabel('Independent configuration expectation review SHA-256',{exact:true}).fill(p('d'));
+    await targetIssue.getByLabel('Opaque target coordinator ID',{exact:true}).fill('target_coordinator');
+    await targetIssue.getByLabel('Declared target request issue UTC minute',{exact:true}).fill(utc(140));
+    for(const slot of T.CONFIG_SLOTS){
+      const f=targetIssue.getByRole('group',{name:slot.relative_path,exact:true});
+      await f.getByLabel('Reviewed file expectation',{exact:true}).selectOption(slot.slot==='project_settings'?'exact':'absent');
+      if(slot.slot==='project_settings'){
+        await f.getByLabel('Expected exact file SHA-256',{exact:true}).fill(p('a'));
+        await f.getByLabel('Expected exact file bytes',{exact:true}).fill('12');
+      }
+    }
+    await targetIssue.getByLabel('I explicitly inspect the exact reviewed shadow artifact and these project-local file expectations; I retained any previous target evidence.',{exact:true}).check();
+    await targetIssue.getByRole('button',{name:'Freeze selected target inspection request',exact:true}).click();
+    const targetRequest=await download(page,target.getByRole('button',{name:'Download retained target request',exact:true}));
+    assert.equal(targetRequest.original_shadow_artifact_only,true);
+    const observations=T.selectedTargetPaths(targetRequest).map(({slot})=>{
+      const e=targetRequest.configuration_expectations.find(x=>x.slot===slot),hash=slot==='skill'?targetRequest.desired_skill_sha256:e.expected_sha256;
+      return {slot,file_state:hash?'present':'absent',observed_sha256:hash,observed_bytes:hash?(slot==='skill'?100:e.expected_bytes):null};
+    });
+    const targetCapture=await T.makeTargetCapture(targetRequest,targetRequest.request_sha256,{
+      operator_id:'operator_a',run_id:'1'.repeat(32),declared_capture_started_minute:140,declared_capture_finished_minute:140,
+      skill_directory_state:'exact_only',observations
+    },true);
+    await load(target,targetCapture,targetCapture.capture_sha256,'Original independently pinned read-only target capture');
+    await target.getByLabel('I explicitly retain this exact read-only target capture.',{exact:true}).check();
+    await target.getByRole('button',{name:'Retain exact selected target capture',exact:true}).click();
+    await target.getByText(/^1 retained observations;/).waitFor();
+    await target.getByLabel('I explicitly reconcile the selected target observations against the current exact release history.',{exact:true}).check();
+    await target.getByRole('button',{name:'Recompute selected target inspection review',exact:true}).click();
+    const targetReview=await download(page,target.getByRole('button',{name:'Download minimized target inspection review',exact:true}));
+    assert.equal(targetReview.target_review_state,'selected_files_match_current_declared_expectation');
+    assert.equal(targetReview.effective_client_configuration_verified,false);
+    await target.getByLabel('I explicitly retain the selected original minimized request and capture history.',{exact:true}).check();
+    const targetCheckpoint=await download(page,target.getByRole('button',{name:'Download private selected target checkpoint',exact:true}));
+    assert.equal(targetCheckpoint.capture_count,1);assert.equal(targetCheckpoint.original_private_target_binding_included,false);
+    await load(target,targetCheckpoint,targetCheckpoint.checkpoint_sha256,'Original private selected target checkpoint');
+    await target.getByLabel('I explicitly restore exact target history without shortening or rewriting it.',{exact:true}).check();
+    await target.getByRole('button',{name:'Restore exact selected target checkpoint',exact:true}).click();
+    await target.getByText('Exact selected target checkpoint restored.',{exact:true}).waitFor();
     await computePortfolio(150);const expired=await computeRelease();
     assert.equal(expired.release_state_counts.declared_release_expired,1);
+    await target.getByLabel('I explicitly reconcile the selected target observations against the current exact release history.',{exact:true}).check();
+    await target.getByRole('button',{name:'Recompute selected target inspection review',exact:true}).click();
+    const staleTarget=await download(page,target.getByRole('button',{name:'Download minimized target inspection review',exact:true}));
+    assert.equal(staleTarget.target_review_state,'release_record_no_longer_current');
+    assert.equal(staleTarget.latest_selected_files_match,true);
     assert.equal(requests.length,0);
   }finally{page.off('request',spy);}
 }
