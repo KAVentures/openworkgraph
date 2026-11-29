@@ -1,5 +1,6 @@
 /* Local owner work packet / status return workflow. No external task write. */
 import * as O from './implementation_delivery_skill_portfolio_owner.js';
+import {mountOwnerEvidence} from './implementation_delivery_ui_skill_owner_evidence.js';
 import {canonical,equal,requireValue as need} from './implementation_delivery_study.js';
 import {node,section,box,button,field,select,input,area,check,status,table,pinnedFile,downloadJson,utcLabel} from './implementation_delivery_ui_common.js';
 const hex=v=>/^[a-f0-9]{64}$/.test(v);
@@ -255,6 +256,10 @@ export function mountPortfolioOwnerCoordinator(host,{snapshot,download,isCurrent
       table(['Historical noncurrent action','Last declared status','Exact historical return pin'],r.historical_noncurrent_actions.map(x=>[
         x.project_id+' / '+x.skill_name+' / '+x.owner_id,words(x.last_declared_status),x.latest_owner_return_sha256])),
       node('p','A submitted review requires a fresh project review. It does not resolve an implementation blocker, authorize work, or prove an outcome.'));draw();
+    const b=activeBasis(),l=ownerLedger,s=snapshot();
+    mountOwnerEvidence(followHost,{basis:{...b,report:s.report,reportPin:s.report.report_sha256,
+      ownerLedger:l,ownerLedgerPin:l.ledger_sha256,followup:r,followupPin:r.report_sha256},download,
+      isCurrent:()=>alive()&&followup===r&&ownerLedger===l&&snapshot().report===s.report&&!snapshot().busy});
   }
   compute.onclick=async()=>{
     if(compute.disabled)return;const b=activeBasis(),s=snapshot(),l=ownerLedger,ticket=revision;busy=true;followup=null;followHost.replaceChildren();refresh();

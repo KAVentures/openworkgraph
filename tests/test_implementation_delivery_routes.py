@@ -140,3 +140,8 @@ def test_native_runtime_link_modules_have_no_write_route(client, name):
 @pytest.mark.parametrize("name", ["skill_run_source", "ui_skill_run_source"])
 def test_native_run_source_modules_have_no_write_route(client, name):
     assert client.post("/implementation_delivery_" + name + ".js", json={}).status_code == 405
+
+
+@pytest.mark.parametrize("name", ["skill_owner_evidence", "ui_skill_owner_evidence"])
+def test_owner_evidence_modules_have_no_write_route(client, name):
+    assert client.post("/implementation_delivery_" + name + ".js", json={}).status_code == 405

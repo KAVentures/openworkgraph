@@ -72,6 +72,8 @@ MODULES = frozenset({
     "ui_skill_portfolio",
     "skill_portfolio_owner",
     "ui_skill_portfolio_owner",
+    "skill_owner_evidence",
+    "ui_skill_owner_evidence",
     "skill_release_review",
     "ui_skill_release_review",
     "skill_target_inspection",
