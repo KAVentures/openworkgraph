@@ -39,7 +39,8 @@ def labels(values):
 def criteria_check(plan, plan_pin, materials, criteria, criteria_pin):
     require(isinstance(criteria, dict) and ab.pin(criteria_pin)
             and criteria == gate.freeze(plan, plan_pin, materials, criteria['thresholds'])
-            and criteria['criteria_sha256'] == criteria_pin,
+            and criteria['criteria_sha256'] == criteria_pin
+            and ab.digest({k: v for k, v in criteria.items() if k != 'criteria_sha256'}) == criteria_pin,
             'Original frozen pilot criteria changed')
 
 
@@ -99,7 +100,9 @@ def verify_frozen(plan, plan_pin, materials, criteria, criteria_pin, frozen, str
     require(isinstance(frozen, dict) and ab.pin(strata_pin)
             and frozen == freeze(plan, plan_pin, materials, criteria, criteria_pin,
                                  frozen['specification'])
-            and frozen['strata_sha256'] == strata_pin, 'Frozen strata or independent pin changed')
+            and frozen['strata_sha256'] == strata_pin
+            and ab.digest({k: v for k, v in frozen.items() if k != 'strata_sha256'}) == strata_pin,
+            'Frozen strata or independent pin changed')
 
 
 def group_inventory(spec):
