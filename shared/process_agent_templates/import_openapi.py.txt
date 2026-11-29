@@ -144,7 +144,7 @@ def path_names(path):
     return names
 
 
-def parameters(doc,rows):
+def parameters(doc,rows,*,omit_optional=False):
     require(isinstance(rows,list) and len(rows)<=MAX_FIELDS,"parameter_budget")
     result={}
     for raw in rows:
@@ -154,17 +154,28 @@ def parameters(doc,rows):
         name,loc=p.get("name"),p.get("in")
         require(isinstance(name,str) and isinstance(loc,str) and loc in ("path","query","header"),
                 "unsupported_parameter_location")
+        required=p.get("required",False)
+        require(type(required) is bool,"invalid_parameter_required")
         if loc=="header":
             name=name.lower()
-            require(name in ("if-match","idempotency-key"),"unsupported_header")
+            require(re.fullmatch(r"[a-z][a-z0-9-]{0,63}",name),"unsupported_header")
+            if required:require(name in ("if-match","idempotency-key"),"unsupported_header")
         else:require(NAME.fullmatch(name),"unsupported_parameter_name")
-        require(p.get("required") is True,"optional_parameter_unsupported")
+        key=(loc,name)
+        require(key not in result,"duplicate_parameter")
+        if not required:
+            # The transport adds headers such as Authorization and Accept. It
+            # cannot promise an optional header will be absent on the wire.
+            require(loc!="header","optional_header_unsupported")
+            require(loc!="path" and omit_optional,"optional_parameter_unsupported")
+            # Even unused references must be local, bounded and structurally valid.
+            resolve(doc,p.get("schema"),"schemas")
+            result[key]=None
+            continue
         style="form" if loc=="query" else "simple"
         require(p.get("style",style)==style and p.get("explode",loc=="query") is (loc=="query")
                 and p.get("allowReserved",False) is False and p.get("allowEmptyValue",False) is False,
                 "parameter_serialization_unsupported")
-        key=(loc,name)
-        require(key not in result,"duplicate_parameter")
         result[key]=scalar(doc,p.get("schema"))
     return result
 
@@ -185,7 +196,7 @@ def success_response(doc,op):
                 "success_object_required")
 
 
-def body_fields(doc,op):
+def body_fields(doc,op,*,omit_optional=False,omissions=None):
     require("requestBody" in op,"explicit_json_write_body_required")
     raw=resolve(doc,op["requestBody"],"requestBodies")
     allowed(raw,{"content","required","description"},"request_body_semantics_unsupported")
@@ -197,16 +208,22 @@ def body_fields(doc,op):
     s=resolve(doc,media.get("schema"),"schemas")
     allowed(s,{"type","properties","required","additionalProperties",*ANNOTATIONS},"body_constraints_not_representable")
     props=object_value(s.get("properties"))
-    required=s.get("required")
+    required=s.get("required",[] if omit_optional else None)
     require(s.get("type")=="object" and s.get("additionalProperties") is False
             and isinstance(required,list) and all(isinstance(k,str) for k in required)
-            and len(required)==len(set(required)) and set(required)==set(props)
+            and len(required)==len(set(required)) and set(required)<=set(props)
+            and (omit_optional or set(required)==set(props))
             and len(props)<=MAX_FIELDS,"closed_required_scalar_body_required")
-    require(all(NAME.fullmatch(k) for k in props),"unsupported_body_field_name")
-    return {k:scalar(doc,v) for k,v in props.items()}
+    require(all(isinstance(k,str) and NAME.fullmatch(k) for k in props),"unsupported_body_field_name")
+    optional=set(props)-set(required)
+    if omissions is None:omissions=[]
+    for key in sorted(optional):
+        resolve(doc,props[key],"schemas")
+        omissions.append({"location":"body","name":key})
+    return {k:scalar(doc,props[k]) for k in props if k in required}
 
 
-def compile_operation(doc,chosen,path,method):
+def compile_operation(doc,chosen,path,method,*,omit_optional=False,omissions=None):
     names=path_names(path)
     require(method in METHODS,"unsupported_http_method")
     item=object_value(doc["paths"].get(path))
@@ -220,9 +237,17 @@ def compile_operation(doc,chosen,path,method):
     server_origin(doc,item,op,chosen);bearer(doc,op)
     # OAS operation-level parameters replace same (name,in) path-level
     # parameters. Refuse ambiguous duplicates within either declaration.
-    path_params=parameters(doc,item.get("parameters",[]))
-    op_params=parameters(doc,op.get("parameters",[]))
+    # Resolve operation-level overrides before deciding whether the effective
+    # operation has optional parameters. A required operation parameter may
+    # replace an optional path-level parameter (or vice versa).
+    path_params=parameters(doc,item.get("parameters",[]),omit_optional=True)
+    op_params=parameters(doc,op.get("parameters",[]),omit_optional=True)
     params={**path_params,**op_params}
+    omitted=[{"location":loc,"name":key} for (loc,key),kind in sorted(params.items()) if kind is None]
+    require(omit_optional or not omitted,"optional_parameter_unsupported")
+    params={key:kind for key,kind in params.items() if kind is not None}
+    if omissions is None:omissions=[]
+    omissions.extend(omitted)
     fields={};query={};body={}
     def add(arg,kind):
         require(NAME.fullmatch(arg) and arg not in fields,"argument_name_collision_or_length")
@@ -243,7 +268,7 @@ def compile_operation(doc,chosen,path,method):
         require(headers=={"if-match":"string","idempotency-key":"string"},"required_write_headers_missing")
         version="owg_expected_version";key="owg_idempotency_key"
         add(version,"string");add(key,"string")
-        for n,kind in sorted(body_fields(doc,op).items()):
+        for n,kind in sorted(body_fields(doc,op,omit_optional=omit_optional,omissions=omissions).items()):
             arg="body_"+n;add(arg,kind);body[arg]=n
     require(len(fields)<=MAX_FIELDS,"argument_budget")
     success_response(doc,op)
@@ -294,6 +319,14 @@ def inventory(doc,chosen):
             row.update(status="unsupported",reason="ambiguous_template_path",operation=None)
         if row["operation_id"] is not None and ids[row["operation_id"]]>1:
             row.update(status="unsupported",reason="duplicate_operation_id",operation=None)
+        if row["reason"] in ("optional_parameter_unsupported","closed_required_scalar_body_required"):
+            omitted_fields=[]
+            try:
+                alternative=compile_operation(doc,chosen,row["path"],row["method"],omit_optional=True,omissions=omitted_fields)
+                if omitted_fields:
+                    row["optional_omission_candidate"]={"operation":alternative,"omissions":omitted_fields}
+            except ImplementationError:
+                pass
     return {"format":"openworkgraph.openapi-inventory.v1","openapi_sha256":digest(doc),
             "origin":chosen,"operations":rows,"omitted_unsafe_path_operations":omitted,"candidate_count":sum(r["status"]=="candidate" for r in rows),
             "business_tool_calls":False,"provider_contract_verified":False,"execution_authorized":False}
@@ -303,27 +336,44 @@ def propose(spec,doc,chosen,selection):
     require(isinstance(selection,list) and 1<=len(selection)<=MAX_OPERATIONS,"selection_budget")
     report=inventory(doc,chosen)
     lookup={(r["path"],r["method"]):r for r in report["operations"]}
-    seen=set();operations=[]
+    seen=set();operations=[];normalized=[];optional_omissions=[]
     for row in selection:
-        require(isinstance(row,dict) and set(row)=={"path","method"} and
-                isinstance(row["path"],str) and isinstance(row["method"],str),"exact_path_method_selection_required")
+        require(isinstance(row,dict) and set(row) in ({"path","method"},{"path","method","omit_optional"}) and
+                isinstance(row["path"],str) and isinstance(row["method"],str) and
+                ("omit_optional" not in row or row["omit_optional"] is True),"exact_path_method_selection_required")
         k=(row["path"],row["method"])
-        require(k not in seen and k in lookup and lookup[k]["status"]=="candidate","unsupported_duplicate_or_unknown_selection")
-        seen.add(k);operations.append(lookup[k]["operation"])
+        require(k not in seen and k in lookup,"unsupported_duplicate_or_unknown_selection")
+        entry=lookup[k]
+        if row.get("omit_optional") is True:
+            alternative=entry.get("optional_omission_candidate")
+            require(isinstance(alternative,dict) and bool(alternative["omissions"]),"optional_omission_not_available")
+            operations.append(alternative["operation"])
+            optional_omissions.append({"path":k[0],"method":k[1],"fields":alternative["omissions"]})
+            normalized.append({"path":k[0],"method":k[1],"omit_optional":True})
+        else:
+            require(entry["status"]=="candidate","unsupported_duplicate_or_unknown_selection")
+            operations.append(entry["operation"])
+            normalized.append({"path":k[0],"method":k[1]})
+        seen.add(k)
     ops={"format":FORMAT,"process_reference":reference(spec),"spec_sha256":digest(spec),
          "origin":chosen,"reviewed":False,"allow_writes":False,"operations":sorted(operations,key=lambda r:r["name"])}
     out={"format":PROPOSAL,"openapi_sha256":report["openapi_sha256"],
-         "selection":[{"path":p,"method":m} for p,m in sorted(seen)],"operations":ops,
+         "selection":sorted(normalized,key=lambda row:(row["path"],row["method"])),"operations":ops,
          "write_candidates":sum(r["method"]!="GET" for r in operations),
          "provider_contract_verified":False,"execution_authorized":False}
+    if optional_omissions:
+        out["optional_omissions"]=sorted(optional_omissions,key=lambda row:(row["path"],row["method"]))
     return {**out,"proposal_sha256":digest(out)}
 
 
-def approve(spec,doc,proposal,expected,reviewed_names,*,confirm_contracts,confirm_writes):
+def approve(spec,doc,proposal,expected,reviewed_names,*,confirm_contracts,confirm_writes,confirm_optional_omissions=False):
     require(confirm_contracts is True,"explicit_provider_contract_review_required")
     require(isinstance(proposal,dict) and isinstance(proposal.get("operations"),dict),"invalid_proposal")
     candidate=propose(spec,doc,proposal["operations"].get("origin"),proposal.get("selection"))
     require(digest(candidate)==digest(proposal) and candidate["proposal_sha256"]==expected,"openapi_proposal_changed")
+    require(type(confirm_optional_omissions) is bool and
+            (not candidate.get("optional_omissions") or confirm_optional_omissions is True),
+            "explicit_optional_omission_review_required")
     result=deepcopy(candidate["operations"]);names=[r["name"] for r in result["operations"]]
     require(isinstance(reviewed_names,list) and all(isinstance(n,str) for n in reviewed_names)
             and len(reviewed_names)==len(names) and set(reviewed_names)==set(names),"explicit_exact_operation_review_required")
@@ -400,6 +450,7 @@ def main(argv=None):
     ap.add_argument("--review-operation",action="append",required=True)
     ap.add_argument("--confirm-provider-contracts",action="store_true",required=True)
     ap.add_argument("--confirm-write-contracts",action="store_true")
+    ap.add_argument("--confirm-optional-omissions",action="store_true")
     args=p.parse_args(argv)
     try:
         doc=load_document(args.openapi)
@@ -414,7 +465,8 @@ def main(argv=None):
         else:
             spec=load_object(args.spec,MAX_BYTES)
             result=approve(spec,doc,load_object(args.proposal,MAX_BYTES),args.proposal_sha256,args.review_operation,
-                           confirm_contracts=args.confirm_provider_contracts,confirm_writes=args.confirm_write_contracts)
+                           confirm_contracts=args.confirm_provider_contracts,confirm_writes=args.confirm_write_contracts,
+                           confirm_optional_omissions=args.confirm_optional_omissions)
         write_new(args.out,result)
         print(digest(result) if args.command=="approve" else result.get("comparison_sha256") or result.get("proposal_sha256") or result["openapi_sha256"])
     except (ImplementationError,OSError,ValueError,TypeError,KeyError,RecursionError,OverflowError,ImportError):

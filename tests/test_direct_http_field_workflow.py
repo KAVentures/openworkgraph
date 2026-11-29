@@ -174,3 +174,33 @@ def test_exported_cli_compares_verified_reviews_and_detects_candidate_drift(proj
     refused=command(project,'compare_http_field_reviews.py',*args)
     assert refused.returncode!=0 and not (project/'stale.json').exists()
     assert 'changed-after-review' not in refused.stderr+refused.stdout
+
+
+def test_exported_openapi_cli_requires_explicit_optional_omission_review(project):
+    build = r'''
+import json
+from pathlib import Path
+from test_import_openapi import fixture, PATH
+source=fixture()
+source['paths'][PATH]['get']['parameters'][0]['required']=False
+Path('optional-api.json').write_text(json.dumps(source))
+Path('optional-selection.json').write_text(json.dumps({'operations':[{'path':PATH,'method':'get','omit_optional':True}]}))
+'''
+    prepared=subprocess.run([sys.executable,'-c',build],cwd=project,text=True,capture_output=True,timeout=20)
+    assert prepared.returncode==0,prepared.stderr
+    proposal=command(project,'import_openapi.py','propose','--openapi','optional-api.json',
+        '--origin','https://customer.example','--spec','spec.json','--selection','optional-selection.json',
+        '--out','optional-proposal.json')
+    assert proposal.returncode==0,proposal.stderr
+    packet=json.loads((project/'optional-proposal.json').read_text())
+    assert packet['optional_omissions'][0]['fields']==[{'location':'query','name':'verbose'}]
+    approval=['approve','--openapi','optional-api.json','--spec','spec.json',
+        '--proposal','optional-proposal.json','--proposal-sha256',packet['proposal_sha256'],
+        '--review-operation','read_case','--confirm-provider-contracts','--out','optional-approved.json']
+    refused=command(project,'import_openapi.py',*approval)
+    assert refused.returncode!=0 and not (project/'optional-approved.json').exists()
+    approved=command(project,'import_openapi.py',*approval,'--confirm-optional-omissions')
+    assert approved.returncode==0,approved.stderr
+    catalog=json.loads((project/'optional-approved.json').read_text())
+    assert catalog['reviewed'] is True and catalog['allow_writes'] is False
+    assert catalog['operations'][0]['query']=={}

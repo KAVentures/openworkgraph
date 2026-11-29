@@ -113,6 +113,141 @@ class OpenAPIProposalTests(unittest.TestCase):
             doc=fixture();change(doc)
             with self.assertRaises(ImplementationError):propose(SPEC,doc,ORIGIN,selection("patch"))
 
+    @unittest.skipUnless(importlib.util.find_spec("httpx"),"httpx required for actual runtime parity")
+    def test_optional_inputs_require_explicit_omission_and_separate_review(self):
+        from execute_http import Operations
+        doc=fixture()
+        doc['paths'][PATH]['get']['parameters'][0]['required']=False
+        doc['components']['schemas']['Update']['required']=['status']
+        doc['components']['schemas']['Update']['properties']['priority']={'type':'object','properties':{'private':{'type':'string'}}}
+        with self.assertRaises(ImplementationError):propose(SPEC,doc,ORIGIN,selection('get'))
+        with self.assertRaises(ImplementationError):propose(SPEC,doc,ORIGIN,selection('patch'))
+        report=inventory(doc,ORIGIN)
+        rows={row['method']:row for row in report['operations']}
+        self.assertEqual(rows['get']['optional_omission_candidate']['omissions'],[{'location':'query','name':'verbose'}])
+        self.assertEqual(rows['patch']['optional_omission_candidate']['omissions'],[{'location':'body','name':'priority'}])
+        selected=[{'path':PATH,'method':'get','omit_optional':True}, {'path':PATH,'method':'patch','omit_optional':True}]
+        proposal=propose(SPEC,doc,ORIGIN,selected)
+        self.assertEqual(proposal,propose(SPEC,doc,ORIGIN,list(reversed(selected))))
+        self.assertFalse(proposal['operations']['reviewed'])
+        self.assertEqual(len(proposal['optional_omissions']),2)
+        self.assertNotIn('PRIVATE_SCHEMA_DESCRIPTION',json.dumps(proposal))
+        with self.assertRaises(ImplementationError):
+            approve(SPEC,doc,proposal,proposal['proposal_sha256'],['read_case','update_case'],
+                    confirm_contracts=True,confirm_writes=True)
+        catalog=approve(SPEC,doc,proposal,proposal['proposal_sha256'],['read_case','update_case'],
+                        confirm_contracts=True,confirm_writes=True,confirm_optional_omissions=True)
+        ops=Operations(SPEC,catalog,digest(catalog))
+        self.assertEqual(ops.request('read_case',{'case_id':'A'})[2],{})
+        self.assertEqual(ops.request('update_case',{'case_id':'A','body_status':'closed',
+            'owg_expected_version':'"3"','owg_idempotency_key':'key'})[3],{'status':'closed'})
+        with self.assertRaises(ImplementationError):ops.request('read_case',{'case_id':'A','query_verbose':True})
+        changed=deepcopy(proposal);changed['optional_omissions'][0]['fields']=[]
+        with self.assertRaises(ImplementationError):
+            approve(SPEC,doc,changed,digest({k:v for k,v in changed.items() if k!='proposal_sha256'}),
+                    ['read_case','update_case'],confirm_contracts=True,confirm_writes=True,confirm_optional_omissions=True)
+
+    def test_omission_candidates_preserve_unsafe_path_count(self):
+        doc=fixture();doc['paths'][PATH]['get']['parameters'][0]['required']=False
+        doc['paths']['/bad path']={'get':{'operationId':'bad','responses':response()}}
+        report=inventory(doc,ORIGIN)
+        self.assertEqual(report['omitted_unsafe_path_operations'],1)
+        self.assertIs(type(report['omitted_unsafe_path_operations']),int)
+        self.assertIn('optional_omission_candidate',next(row for row in report['operations'] if row['method']=='get'))
+
+    @unittest.skipUnless(importlib.util.find_spec("httpx"),"httpx required for actual runtime parity")
+    def test_upgrade_comparison_never_carries_optional_omission_consent(self):
+        original=fixture();prior=propose(SPEC,original,ORIGIN,selection('get'))
+        catalog=approve(SPEC,original,prior,prior['proposal_sha256'],['read_case'],
+                        confirm_contracts=True,confirm_writes=False)
+        changed=deepcopy(original);changed['paths'][PATH]['get']['parameters'][0]['required']=False
+        comparison=compare(SPEC,catalog,digest(catalog),changed)
+        self.assertFalse(comparison['all_previous_operations_representable'])
+        self.assertEqual(comparison['operations'][0]['status'],'unavailable')
+        self.assertIsNone(comparison['new_disabled_proposal'])
+        self.assertTrue(comparison['fresh_review_required'])
+
+    def test_optional_parameter_overrides_follow_effective_operation_scope(self):
+        doc=fixture();item=doc['paths'][PATH]
+        item['parameters'].append(param('region','query'))
+        item['get']['parameters'].append({'name':'region','in':'query','required':False,'schema':{'type':'string'}})
+        selected=[{'path':PATH,'method':'get','omit_optional':True}]
+        result=propose(SPEC,doc,ORIGIN,selected)
+        self.assertEqual(result['optional_omissions'][0]['fields'],[{'location':'query','name':'region'}])
+        self.assertNotIn('query_region',result['operations']['operations'][0]['fields'])
+        # The operation-level required declaration replaces an optional path-level declaration.
+        item['parameters'][-1]['required']=False
+        item['get']['parameters'][-1]['required']=True
+        result=propose(SPEC,doc,ORIGIN,selection('get'))
+        self.assertIn('query_region',result['operations']['operations'][0]['fields'])
+        self.assertNotIn('optional_omissions',result)
+        with self.assertRaises(ImplementationError):propose(SPEC,doc,ORIGIN,selected)
+
+    def test_optional_omission_does_not_relax_security_or_unsupported_semantics(self):
+        selected=[{'path':PATH,'method':'get','omit_optional':True}]
+        for change in (
+            lambda d:d['paths'][PATH]['get']['parameters'][0].update(required=False,schema={'$ref':'https://evil.invalid/schema'}),
+            lambda d:d['paths'][PATH]['get']['parameters'][0].update({'required':False,'in':'cookie'}),
+            lambda d:d['paths'][PATH]['get'].update(security=[]),
+            lambda d:d['paths'][PATH]['get'].update(callbacks={}),
+        ):
+            doc=fixture();change(doc)
+            with self.assertRaises(ImplementationError):propose(SPEC,doc,ORIGIN,selected)
+        doc=fixture();doc['paths'][PATH]['get']['parameters'][0]['required']=False
+        doc['paths']['/cases/me']={'get':{'operationId':'other','responses':response()}}
+        with self.assertRaises(ImplementationError):propose(SPEC,doc,ORIGIN,selected)
+        for value in (False,1,'yes'):
+            with self.assertRaises(ImplementationError):propose(SPEC,fixture(),ORIGIN,[{'path':PATH,'method':'get','omit_optional':value}])
+
+    @unittest.skipUnless(importlib.util.find_spec("httpx"),"httpx required for actual runtime parity")
+    def test_generated_optional_omission_mapping_oracle(self):
+        from random import Random
+        from execute_http import Operations
+        rng=Random(1660);kinds={'string':'sample','integer':17,'number':2.5,'boolean':True}
+        for _ in range(100):
+            doc=fixture();item=doc['paths'][PATH]
+            query={f'q_{i}':rng.choice(tuple(kinds)) for i in range(rng.randrange(2,8))}
+            body={f'b_{i}':rng.choice(tuple(kinds)) for i in range(rng.randrange(2,8))}
+            optional_query=set(rng.sample(list(query),rng.randrange(1,len(query)+1)))
+            optional_body=set(rng.sample(list(body),rng.randrange(1,len(body)+1)))
+            item['get']['parameters']=[{**param(k,'query',v),'required':k not in optional_query} for k,v in query.items()]
+            schema=doc['components']['schemas']['Update']
+            schema['properties']={k:{'type':v} for k,v in body.items()};schema['required']=[k for k in body if k not in optional_body]
+            chosen=[{'path':PATH,'method':'get','omit_optional':True},{'path':PATH,'method':'patch','omit_optional':True}]
+            proposal=propose(SPEC,doc,ORIGIN,chosen)
+            catalog=approve(SPEC,doc,proposal,proposal['proposal_sha256'],['read_case','update_case'],
+                            confirm_contracts=True,confirm_writes=True,confirm_optional_omissions=True)
+            ops=Operations(SPEC,catalog,digest(catalog))
+            read_args={'case_id':'abc',**{'query_'+k:kinds[v] for k,v in query.items() if k not in optional_query}}
+            write_args={'case_id':'abc','owg_expected_version':'"17"','owg_idempotency_key':'synthetic',
+                        **{'body_'+k:kinds[v] for k,v in body.items() if k not in optional_body}}
+            self.assertEqual(ops.request('read_case',read_args)[2],{k:kinds[v] for k,v in query.items() if k not in optional_query})
+            self.assertEqual(ops.request('update_case',write_args)[3],{k:kinds[v] for k,v in body.items() if k not in optional_body})
+            omissions={(row['method'],f['location'],f['name']) for row in proposal['optional_omissions'] for f in row['fields']}
+            self.assertEqual(omissions,{('get','query',k) for k in optional_query}|{('patch','body',k) for k in optional_body})
+
+    def test_optional_headers_are_not_claimed_omitted_when_transport_sets_headers(self):
+        for header in ('Authorization','Accept','Content-Type','X-Optional'):
+            doc=fixture()
+            doc['paths'][PATH]['get']['parameters'].append(
+                {'name':header,'in':'header','required':False,'schema':{'type':'string'}})
+            row=next(row for row in inventory(doc,ORIGIN)['operations'] if row['method']=='get')
+            self.assertEqual(row['reason'],'optional_header_unsupported')
+            self.assertNotIn('optional_omission_candidate',row)
+            with self.assertRaises(ImplementationError):
+                propose(SPEC,doc,ORIGIN,[{'path':PATH,'method':'get','omit_optional':True}])
+
+    def test_optional_write_headers_never_replace_required_write_controls(self):
+        doc=fixture();headers=doc['paths'][PATH]['patch']['parameters']
+        for index in (0,1):
+            changed=deepcopy(doc);changed['paths'][PATH]['patch']['parameters'][index]['required']=False
+            with self.assertRaises(ImplementationError):
+                propose(SPEC,changed,ORIGIN,[{'path':PATH,'method':'patch','omit_optional':True}])
+        changed=deepcopy(doc);changed['components']['schemas']['Update']['required']=['status']
+        changed['components']['schemas']['Update']['additionalProperties']=True
+        with self.assertRaises(ImplementationError):
+            propose(SPEC,changed,ORIGIN,[{'path':PATH,'method':'patch','omit_optional':True}])
+
     def test_duplicate_operation_and_ambiguous_template(self):
         doc=fixture();doc["paths"]["/other"]={"get":{"operationId":"read_case","responses":response()}}
         with self.assertRaises(ImplementationError):propose(SPEC,doc,ORIGIN,selection("get"))

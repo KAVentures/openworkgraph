@@ -22,6 +22,13 @@ diagnostic reason codes, and proposed mappings without copying descriptions,
 examples or default values. Unsafe path strings are omitted and counted.
 The inventory includes selected API metadata, so review before disclosure.
 
+When an operation is otherwise supported but has optional query parameters or
+request-body properties, the inventory may include an
+`optional_omission_candidate` with the exact fields that would be left out.
+It remains unsupported under the default strict selection. Optional path parameters and headers, unsupported security and required
+semantics are never omitted. The transport supplies its own headers, so it
+cannot guarantee an optional header is absent on the wire.
+
 ## 2. Select operations and build a disabled proposal
 
 For example, selection.json:
@@ -35,6 +42,15 @@ python import_openapi.py propose --openapi api.json \
   --origin https://customer.example --selection selection.json \
   --out proposal.json
 ```
+
+To explicitly propose an operation **without any of its optional inputs**, add
+`"omit_optional": true` to that operation's selection. This opts in to omitting
+all effective optional query parameters and body properties for that operation; it does not select or map them individually.
+The proposal records every omitted location and name and remains disabled.
+Inspect the original provider contract and the omission list, including any
+cross-field behavior that the description cannot establish. Omitted fields
+cannot later be supplied through that generated catalog. The strict default
+continues to reject operations with optional inputs.
 
 The proposal binds the complete canonical description digest, exact
 workflow specification and selected path/method pairs. Order-independent
@@ -62,7 +78,11 @@ python import_openapi.py approve --openapi api.json \
   --out operations.json
 ```
 
-Omit --confirm-write-contracts for read-only proposals. Approval
+Omit --confirm-write-contracts for read-only proposals. If the proposal
+contains optional omissions, independently review them and also pass
+`--confirm-optional-omissions`; without it approval refuses the proposal.
+Retain the original description and proposal with the resulting catalog if
+an audit needs the omission list. Approval
 recomputes the entire proposal and checks both pins and exact selected
 operation names. The output is validated by the actual direct adapter
 and the command prints the canonical operation catalog digest. This
@@ -90,8 +110,9 @@ arguments, types, renamed or unavailable operations. It never silently
 substitutes an endpoint or carries forward approval. When every prior
 operation is representable, new_disabled_proposal can be saved as a
 separate proposal file for fresh review. Otherwise inspect the new
-inventory and explicitly select a new scope. Even identical representable
-contracts require new review; response semantics and provider behavior
+inventory and explicitly select a new scope. The comparison does not infer or
+carry forward permission to omit optional fields; reselect and review those
+operations explicitly. Even identical representable contracts require new review; response semantics and provider behavior
 may have changed without changing the request mapping. Existing old
 catalogs are not remotely revoked by this offline utility.
 
@@ -118,9 +139,11 @@ pretending to support every OpenAPI feature:
   checks; independently review those and actual response semantics.
 - Bounded local components references only, maximum eight reference
   steps, no external references, reference siblings, custom dialects,
-  callbacks, composition, nested request objects, optional arguments,
-  defaults, enums, patterns, nullable or other unsupported request
-  constraints. No automatic mapping of unknown semantics.
+  callbacks, composition, nested required request objects, defaults, enums,
+  patterns, nullable or other unsupported required request constraints.
+  Optional inputs can only be explicitly omitted as described above; they are
+  not mapped or validated as runtime arguments. No automatic mapping of unknown
+  semantics.
 
 Maximum 2 MiB input/output, 300 path items, 40 selected operations,
 30 arguments per operation. Some valid OpenAPI files are intentionally
