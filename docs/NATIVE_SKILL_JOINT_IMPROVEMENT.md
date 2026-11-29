@@ -54,3 +54,8 @@ original comparison, selected runtime context and private checkpoints.
 node --test tests/js/implementation_delivery_skill_run_source.test.mjs tests/js/implementation_delivery_skill_runtime_comparison.test.mjs
 python -m pytest -q tests/test_implementation_delivery_routes.py
 ```
+
+Focused regression cases exercise checkpoint reconstruction and deterministic ordering,
+missing case evidence, exact window/snapshot binding, duplicate source and run
+reference warnings, empty or unavailable source reviews, complete selection,
+and tamper rejection. These are synthetic inputs, not customer observations.

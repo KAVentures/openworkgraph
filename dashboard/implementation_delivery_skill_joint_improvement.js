@@ -17,7 +17,7 @@ export const MISSING_REASONS=Object.freeze(['source_review_not_prepared','origin
 export const STATES=Object.freeze(['runtime_snapshot_unavailable','source_review_not_included','selected_source_review_included']);
 export const MAX_CHECKPOINTS=2*C.MAX_FEEDBACK_TARGETS;
 const PRIVATE_BYTES=8*1024*1024-1,CONTEXT_BYTES=1024*1024,enc=new TextEncoder();
-const privateFlags=()=>({contains_original_source_documents:true,contains_sensitive_source_record_references:true,
+const privateFlags=hasEvidence=>({contains_original_source_documents:hasEvidence,contains_sensitive_source_record_references:true,
  contains_sensitive_reported_run_digests:true,external_sharing_authorized:false,current_local_association_refreshed:false,
  source_authenticity_verified:false,business_outcome_verified:false,agent_causation_verified:false,execution_authorized:false});
 const contextFlags=()=>({original_source_documents_included:false,original_case_ids_included:false,
@@ -38,7 +38,6 @@ const guidance=Object.freeze([
  'Use original scoped human examples and independent current source checks to resolve uncertainty. Propose held-out representative and exception cases, independent grading, monitoring, rollback and escalation before material change.',
  'Return a complete proposal in the existing evidence-linked proposal contract if revision is warranted; preserve approval requirements and unresolved questions. Do not execute, deploy or write business systems.'
 ]);
-const copy=x=>JSON.parse(canonical(x));
 const project=(x,fields)=>Object.fromEntries(fields.map(k=>[k,x[k]]));
 function budget(v,max,label){need(enc.encode(canonical(v)).byteLength<=max,label+' exceeds local document budget.');}
 function orderedEvidence(items){
@@ -63,7 +62,7 @@ export async function makeSourceCheckpoint(m,mPin,s,sPin,c,cPin,evidence,report,
   mapping_sha256:mPin,snapshot_sha256:sPin,population_sha256:s.population_sha256,request_sha256:s.request_sha256,
   cohort:c,cohort_sha256:cPin,case_evidence:sorted,report,report_sha256:reportPin,
   selected_case_count:c.selected_case_count,retained_case_evidence_count:sorted.length,
-  original_mapping_and_snapshot_required:true,missing_case_evidence_retained_in_report:true,...privateFlags()
+  original_mapping_and_snapshot_required:true,missing_case_evidence_retained_in_report:true,...privateFlags(sorted.length>0)
  },'checkpoint_sha256');
  budget(result,PRIVATE_BYTES,'Private source checkpoint');return result;
 }

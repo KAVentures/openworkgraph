@@ -4,9 +4,11 @@ import {webcrypto,createHash} from 'node:crypto';
 import * as S from '../../dashboard/implementation_delivery_study.js';
 import * as L from '../../dashboard/implementation_delivery_skill_runtime_link.js';
 import * as C from '../../dashboard/implementation_delivery_skill_run_source.js';
+import * as W from '../../dashboard/implementation_delivery_skill_runtime_comparison.js';
+import * as J from '../../dashboard/implementation_delivery_skill_joint_improvement.js';
 if(!globalThis.crypto?.subtle)Object.defineProperty(globalThis,'crypto',{value:webcrypto,configurable:true});
 
-export function runSourceCases({S,L,C,assert,rawHash}){
+export function runSourceCases({S,L,C,W,J,assert,rawHash}){
  const p=x=>x.repeat(64),utc=m=>new Date(m*60000).toISOString(),dep='dep_'+'1'.repeat(16);
  const flags=Object.fromEntries(['execution_authorized','deployment_verified','production_approval_granted','actual_runtime_identity_verified',
   'actual_executed_skill_verified','actual_reported_spec_verified','business_outcome_verified','source_authenticity_verified',
@@ -22,9 +24,9 @@ export function runSourceCases({S,L,C,assert,rawHash}){
   status:i===1?'failed':'succeeded',reported_spec_sha256:i===2?null:p('a'),outcome_reported_verified:i===0,step_count:0}));
  const cases=[{case_id:'case_1',run_sha256:p('1'),resource_ref:'owg:r:'+'a'.repeat(32),terminal_activity_id:'terminal_1',expected_operation:'stripe_invoice_paid'},
   {case_id:'case_2',run_sha256:p('2'),resource_ref:'owg:r:'+'b'.repeat(32),terminal_activity_id:'terminal_1',expected_operation:'stripe_invoice_paid'}];
- async function setup(changes={}){
+ async function setup(changes={},from=140){
   const m=await S.seal(L.MAP,{scope_sha256:p('8'),fleet_scope_sha256:p('9'),reviewer_id:'mapping_reviewer',review_record_sha256:p('f'),
-   declared_review_minute:165,window_from_minute:140,window_before_minute:165,selected_target_assignment_count:1,mapped_target_assignment_count:1,
+   declared_review_minute:165,window_from_minute:from,window_before_minute:165,selected_target_assignment_count:1,mapped_target_assignment_count:1,
    unmapped_target_assignment_count:0,rows:[row],window_basis:'reported_run_start_half_open_utc',expected_spec_is_reviewed_mapping_declaration:true,
    original_file_contents_included:false,raw_run_contents_included:false,declared_time_only:true,...flags},'mapping_sha256');
   const s=await L.collectRuntimeSnapshot(m,m.mapping_sha256,row.request_sha256,async()=>({
@@ -75,7 +77,111 @@ export function runSourceCases({S,L,C,assert,rawHash}){
   return C.collectRunSourceEvidence(...g.args,spec,async()=>local(d,spec.source_sha256,changes),read,true);
  }
  async function report(g,es){return C.makeRunSourceReport(...g.args,es.map(e=>({evidence:e,evidence_sha256:e.evidence_sha256})),true);}
+ async function checkpoint(g,es){
+  const v=await report(g,es),items=es.map(e=>({evidence:e,evidence_sha256:e.evidence_sha256}));
+  return J.makeSourceCheckpoint(...g.args,items,v,v.report_sha256,true);
+ }
+ async function jointSetup({earlierSnapshot=true,sharedRun=false}={}){
+  const g=await setup({},150),{format,mapping_sha256,...body}=g.m;
+  const early=await S.seal(format,{...body,declared_review_minute:150,window_from_minute:140,window_before_minute:150},'mapping_sha256');
+  const prior={...runs[0],reference:{...runs[0].reference,run_id:'earlier_run',run_sha256:sharedRun?p('1'):p('e')},
+   run_id:'earlier_run',started_at:utc(145),finished_at:utc(146)};
+  const snap=await L.collectRuntimeSnapshot(early,early.mapping_sha256,row.request_sha256,async()=>({
+   format:'openworkgraph.retained-run-evidence.v1',deployment_id:dep,attached_design_sha256:p('a'),population_sha256:p('e'),
+   filters:L.runtimeFilters(early),matching_runs:1,matching_steps:0,status_counts:Object.fromEntries(L.RUN_STATES.map(k=>[k,k==='succeeded'?1:0])),
+   rows:[prior],offset:0,next_offset:null,reported_by_the_automation_not_verified_by_owg:true,execution_authorized:false,causal_claims:false,
+   business_outcomes_verified:false,source_state_verified:false,runtime_contacted:false}),true);
+  const oldCohort=await C.freezeRunSourceCohort(early,early.mapping_sha256,snap,snap.snapshot_sha256,
+   {...g.spec,cases:[{...cases[0],run_sha256:prior.reference.run_sha256}]},true);
+  const oldArgs=[early,early.mapping_sha256,snap,snap.snapshot_sha256,oldCohort,oldCohort.cohort_sha256];
+  const oldReport=await C.makeRunSourceReport(...oldArgs,[],true);
+  const oldCheckpoint=await J.makeSourceCheckpoint(...oldArgs,[],oldReport,oldReport.report_sha256,true);
+  const evidence=await collect(g),lateCheckpoint=await checkpoint(g,[evidence]);
+  const b={early,earlyPin:early.mapping_sha256,earlySnapshots:earlierSnapshot?[{snapshot:snap,snapshot_sha256:snap.snapshot_sha256}]:[],
+   late:g.m,latePin:g.m.mapping_sha256,lateSnapshots:[{snapshot:g.s,snapshot_sha256:g.s.snapshot_sha256}]};
+  const cmp=await W.makeRuntimeComparison(b.early,b.earlyPin,b.earlySnapshots,b.late,b.latePin,b.lateSnapshots,
+   {reviewer_id:'comparison',review_record_sha256:p('f'),declared_review_minute:165},true);
+  const runtime=await W.makeRuntimeImprovementContext(b,cmp,cmp.comparison_sha256,{
+   reviewer_id:'runtime_reviewer',review_record_sha256:p('f'),declared_review_minute:166,
+   selections:[{request_sha256:row.request_sha256,focus:'source_outcome_evidence',selection_review_sha256:p('f')}]},true);
+  const jargs=[b,cmp,cmp.comparison_sha256,runtime,runtime.feedback_sha256];
+  const item=v=>({checkpoint:v,checkpoint_sha256:v.checkpoint_sha256});
+  const include=(side,v)=>({side,request_sha256:row.request_sha256,checkpoint_sha256:v.checkpoint_sha256,
+   missing_reason:null,source_focus:'reported_transition_and_outcome'});
+  const omit=side=>({side,request_sha256:row.request_sha256,checkpoint_sha256:null,missing_reason:'source_review_not_prepared',source_focus:null});
+  const spec={reviewer_id:'joint_reviewer',review_record_sha256:p('f'),declared_review_minute:167,
+   source_dispositions:[earlierSnapshot?include('earlier',oldCheckpoint):omit('earlier'),include('later',lateCheckpoint)]};
+  return {g,b,cmp,runtime,jargs,spec,oldCheckpoint,lateCheckpoint,item,include,omit,evidence,
+   items:earlierSnapshot?[item(oldCheckpoint),item(lateCheckpoint)]:[item(lateCheckpoint)]};
+ }
  return [
+ ['private checkpoint retains exact original evidence and full missing case denominator',async()=>{
+  const g=await setup(),e=await collect(g),v=await checkpoint(g,[e]);
+  assert.equal(v.contains_original_source_documents,true);assert.equal(v.selected_case_count,2);assert.equal(v.retained_case_evidence_count,1);
+  assert.equal(v.report.state_counts.missing_evidence,1);assert.equal(v.external_sharing_authorized,false);
+  assert(S.canonical(v).includes('owg:r:'));assert(S.canonical(v).includes('source_json'));
+  await J.verifySourceCheckpoint(g.m,g.m.mapping_sha256,g.s,g.s.snapshot_sha256,v,v.checkpoint_sha256);
+  const empty=await checkpoint(g,[]);assert.equal(empty.contains_original_source_documents,false);
+  assert.equal(empty.selected_case_count,2);assert.equal(empty.report.state_counts.missing_evidence,2);
+  const e2=await collect(g,original(1),baseline(1),1),a=await checkpoint(g,[e,e2]),b=await checkpoint(g,[e2,e]);
+  assert.equal(a.checkpoint_sha256,b.checkpoint_sha256);
+ }],
+ ['private checkpoint refuses altered report, wrong evidence and independent pin',async()=>{
+  const g=await setup(),e=await collect(g),v=await checkpoint(g,[e]),r=await report(g,[e]);
+  await assert.rejects(()=>J.makeSourceCheckpoint(...g.args,[{evidence:e,evidence_sha256:e.evidence_sha256}],r,r.report_sha256,false));
+  await assert.rejects(()=>J.makeSourceCheckpoint(...g.args,[],r,r.report_sha256,true));
+  await assert.rejects(()=>J.verifySourceCheckpoint(g.m,g.m.mapping_sha256,g.s,g.s.snapshot_sha256,v,p('0')));
+  const {format,checkpoint_sha256,...body}=v,forged=await S.seal(format,{...body,external_sharing_authorized:true},'checkpoint_sha256');
+  await assert.rejects(()=>J.verifySourceCheckpoint(g.m,g.m.mapping_sha256,g.s,g.s.snapshot_sha256,forged,forged.checkpoint_sha256));
+ }],
+ ['joint context reconstructs exact two source cohorts and flags reused source records without pooling',async()=>{
+  const g=await jointSetup(),v=await J.makeJointImprovement(...g.jargs,g.items,g.spec,true);
+  assert.equal(v.selected_target_count,1);assert.equal(v.source_window_count,2);
+  assert.equal(v.source_window_state_counts.selected_source_review_included,2);assert.equal(v.source_checkpoints_included,2);
+  const [a,b]=v.rows[0].windows;
+  assert.equal(a.source.selected_source_summary.selected_case_count,1);
+  assert.equal(a.source.selected_source_summary.state_counts.missing_evidence,1);
+  assert.equal(b.source.selected_source_summary.selected_case_count,2);
+  assert.equal(b.source.selected_source_summary.reported_transition_count,1);
+  assert.equal(a.shared_source_record_count,1);assert.equal(b.shared_source_record_count,1);
+  assert.equal(a.shared_run_digest_count,0);assert.equal(b.shared_run_digest_count,0);
+  assert.equal(v.rows[0].source_transition_rate_difference,null);assert.equal(v.no_pooled_source_rate_or_cross_window_source_rate_change,true);
+  assert.equal(v.business_outcome_verified,false);assert.equal(v.agent_causation_verified,false);assert.equal(v.external_ai_invoked,false);
+  for(const secret of ['owg:r:','source_json','source_project','earlier_run','run_0','case_1',dep])assert(!S.canonical(v).includes(secret));
+  await J.verifyJointImprovement(v,v.joint_sha256,...g.jargs,g.items);
+ }],
+ ['missing runtime snapshot and retained snapshot without review are different',async()=>{
+  const g=await jointSetup({earlierSnapshot:false}),v=await J.makeJointImprovement(...g.jargs,g.items,g.spec,true);
+  assert.equal(v.rows[0].windows[0].state,'runtime_snapshot_unavailable');
+  assert.equal(v.rows[0].windows[0].source,null);assert.equal(v.rows[0].windows[0].shared_source_record_count,null);
+  const h=await jointSetup(),spec={...h.spec,source_dispositions:[h.omit('earlier'),h.omit('later')]};
+  const w=await J.makeJointImprovement(...h.jargs,[],spec,true);
+  assert.equal(w.source_window_state_counts.source_review_not_included,2);
+  assert.equal(w.source_checkpoints_included,0);assert.equal(w.missing_source_review_is_not_negative_outcome,true);
+ }],
+ ['joint context refuses unselected checkpoints, cross-window substitution and absent originals',async()=>{
+  const g=await jointSetup();
+  const fail=(items,dispositions)=>J.makeJointImprovement(...g.jargs,items,{...g.spec,source_dispositions:dispositions},true);
+  await assert.rejects(()=>fail(g.items,[g.omit('earlier'),g.include('later',g.lateCheckpoint)]));
+  await assert.rejects(()=>fail(g.items,[g.include('earlier',g.lateCheckpoint),g.include('later',g.oldCheckpoint)]));
+  await assert.rejects(()=>fail([g.item(g.oldCheckpoint)],g.spec.source_dispositions));
+  await assert.rejects(()=>fail([g.item(g.oldCheckpoint),g.item(g.oldCheckpoint)],g.spec.source_dispositions));
+  await assert.rejects(()=>fail(g.items,[g.spec.source_dispositions[0]]));
+  await assert.rejects(()=>fail(g.items,[g.spec.source_dispositions[0],g.spec.source_dispositions[0]]));
+  const h=await jointSetup({earlierSnapshot:false});
+  await assert.rejects(()=>J.inspectCheckpointForComparison(h.b,h.runtime,h.oldCheckpoint,h.oldCheckpoint.checkpoint_sha256));
+ }],
+ ['joint context preserves duplicate retained run warnings and refuses forged authority',async()=>{
+  const g=await jointSetup({sharedRun:true}),v=await J.makeJointImprovement(...g.jargs,g.items,g.spec,true);
+  assert.equal(v.rows[0].windows[0].shared_run_digest_count,1);
+  assert.equal(v.rows[0].windows[1].shared_run_digest_count,1);
+  assert.equal(v.runtime.rows[0].state,'duplicate_run_identity');
+  const {format,joint_sha256,...body}=v,forged=await S.seal(format,{...body,company_approval_granted:true},'joint_sha256');
+  await assert.rejects(()=>J.verifyJointImprovement(forged,forged.joint_sha256,...g.jargs,g.items));
+  await assert.rejects(()=>J.verifyJointImprovement(v,v.joint_sha256,...g.jargs,[]));
+  await assert.rejects(()=>J.makeJointImprovement(...g.jargs,g.items,g.spec,false));
+  await assert.rejects(()=>J.makeJointImprovement(...g.jargs,g.items,{...g.spec,declared_review_minute:165},true));
+ }],
  ['complete selected denominator excludes other and unknown specifications',async()=>{
   const g=await setup({cases:[cases[0]]});assert.equal(g.c.retained_run_count,3);assert.equal(g.c.eligible_run_count,2);
   assert.equal(g.c.selected_case_count,1);assert.equal(g.c.unselected_eligible_run_count,1);assert.equal(g.c.other_or_unknown_spec_run_count,1);
@@ -194,4 +300,4 @@ export function runSourceCases({S,L,C,assert,rawHash}){
  }]
  ];
 }
-for(const [name,run] of runSourceCases({S,L,C,assert,rawHash:v=>createHash('sha256').update(v,'utf8').digest('hex')}))test(name,run);
+for(const [name,run] of runSourceCases({S,L,C,W,J,assert,rawHash:v=>createHash('sha256').update(v,'utf8').digest('hex')}))test(name,run);
