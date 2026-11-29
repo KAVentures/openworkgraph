@@ -518,6 +518,61 @@ async function exerciseCompanyRelease(page,root){
       await handoffPanel.getByLabel('Human-reviewed opportunity title',{exact:true}).fill('Synthetic operational revision original');
       await handoffPanel.getByRole('button',{name:'Review exact proposal',exact:true}).click();
       await handoffPanel.getByText(/^Structural review passed. Review the original proposal and evidence yourself/).waitFor();
+      // Cross-packet intake uses two actual prepared local packet/review
+      // routes. The original source and collection original are independently
+      // selected examples, not proof of two different actual business cases.
+      const crossPanel=handoffPanel.locator('#owgImplementationCrossPacket');await open(crossPanel);
+      await crossPanel.getByLabel('Cross-packet candidate ID',{exact:true}).fill('routine');
+      await crossPanel.getByLabel('Declared candidate department label',{exact:true}).fill('Synthetic operations');
+      await crossPanel.getByRole('button',{name:'Add current reviewed ordinary proposal',exact:true}).click();
+      await collectPanel.getByLabel('I explicitly replace the ordinary evidence and proposal inputs with this selected packet; no approval transfers.',{exact:true}).check();
+      await collectPanel.getByRole('button',{name:'Use exact selected collection in proposal editor',exact:true}).click();
+      const differentPacketProposal={...originalProposal,packet_sha256:collectionReceipt.packet_sha256,title:'Synthetic exception candidate'};
+      await handoffPanel.getByLabel('External AI proposal JSON',{exact:true}).setInputFiles({
+        name:'synthetic-cross-packet-proposal.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(differentPacketProposal))});
+      await handoffPanel.getByLabel('Human-reviewed opportunity title',{exact:true}).fill('Synthetic exception candidate');
+      await handoffPanel.getByRole('button',{name:'Review exact proposal',exact:true}).click();
+      await handoffPanel.getByText(/^Structural review passed. Review the original proposal and evidence yourself/).waitFor();
+      await crossPanel.getByLabel('Cross-packet candidate ID',{exact:true}).fill('exception');
+      await crossPanel.getByLabel('Declared candidate department label',{exact:true}).fill('Synthetic finance');
+      await crossPanel.getByRole('button',{name:'Add current reviewed ordinary proposal',exact:true}).click();
+      await crossPanel.getByLabel('I explicitly review every retained cross-packet checkpoint locally.',{exact:true}).check();
+      await crossPanel.getByRole('button',{name:'Review exact cross-packet candidate inventory',exact:true}).click();
+      const crossInventory=await download(page,crossPanel.getByRole('button',{name:'Download cross-packet candidate inventory',exact:true}));
+      assert.equal(crossInventory.distinct_candidate_count,2);assert.equal(crossInventory.distinct_packet_count,2);
+      assert.equal(crossInventory.pairwise_reference_overlap[0].shared_reported_event_reference_pair_count,1);
+      await crossPanel.getByLabel('Cross-packet scenario currency',{exact:true}).fill('SEK');
+      await crossPanel.getByRole('button',{name:'Prepare cross-packet scenario worklist',exact:true}).click();
+      const crossWork=await download(page,crossPanel.getByRole('button',{name:'Download blank cross-packet worklist',exact:true}));
+      const assumption=(cases,risk)=>({ranges:{cases_per_month:[cases,cases],eligible_share:['1','1'],
+        net_human_minutes_saved_per_eligible_case:['60','60'],human_capacity_value_per_hour:['100','100'],
+        incremental_operating_cost_per_month:['100','100'],one_time_implementation_cost:['1000','1000']},feasibility:'plausible',
+        risk,depends_on_candidate_ids:[],basis_note:'Synthetic declared scenario, not measured outcomes'});
+      const crossAssumptions={...crossWork,confirm_human_reviewed_assumptions:true,
+        candidates:crossWork.candidates.map((r,i)=>({...r,assessment:assumption(i?'10':'100',i?'medium':'low')}))};
+      await crossPanel.getByLabel('Exact reviewed cross-packet assumption JSON',{exact:true}).setInputFiles({
+        name:'synthetic-cross-packet-assumptions.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(crossAssumptions))});
+      await crossPanel.getByRole('button',{name:'Import exact reviewed cross-packet assumptions',exact:true}).click();
+      await crossPanel.getByText(/^Exact assumptions imported/).waitFor();
+      await crossPanel.getByLabel('I reviewed all declared scenario assumptions and uncertainties.',{exact:true}).check();
+      await crossPanel.getByRole('button',{name:'Compare exact cross-packet scenarios',exact:true}).click();
+      const crossComparison=await download(page,crossPanel.getByRole('button',{name:'Download cross-packet scenario comparison',exact:true}));
+      assert.deepEqual(crossComparison.nondominated_candidate_ids,['routine']);
+      assert.equal(crossComparison.combined_portfolio_capacity_or_savings,null);
+      await crossPanel.getByLabel('I explicitly inspect the current saved portfolio for matching lineage.',{exact:true}).check();
+      await crossPanel.getByRole('button',{name:'Reconcile current saved portfolio across packets',exact:true}).click();
+      const crossSaved=await download(page,crossPanel.getByRole('button',{name:'Download cross-packet portfolio reconciliation',exact:true}));
+      assert.equal(crossSaved.matched_count,0);assert.equal(crossSaved.portfolio_written,false);
+      await crossPanel.getByLabel('Distinct cross-packet candidate',{exact:true}).selectOption('routine');
+      await crossPanel.getByLabel('I explicitly select this candidate for ordinary editor review.',{exact:true}).check();
+      await crossPanel.getByRole('button',{name:'Review exact cross-packet editor selection',exact:true}).click();
+      const crossSelection=await download(page,crossPanel.getByRole('button',{name:'Download cross-packet editor selection receipt',exact:true}));
+      assert.equal(crossSelection.packet_sha256,originalPacket.packet_sha256);assert.equal(crossSelection.approval_restored,false);
+      await crossPanel.getByLabel('I explicitly replace the ordinary evidence and proposal inputs; no approval transfers.',{exact:true}).check();
+      await crossPanel.getByRole('button',{name:'Use selected cross-packet proposal in ordinary editor',exact:true}).click();
+      assert.equal(await handoffPanel.getByRole('button',{name:'Create unassessed idea',exact:true}).isEnabled(),false);
+      await handoffPanel.getByRole('button',{name:'Review exact proposal',exact:true}).click();
+      await handoffPanel.getByText(/^Structural review passed. Review the original proposal and evidence yourself/).waitFor();
       // Exercise the new actual claim review routes and guided declaration editor
       // before the independent operational revision fixture.
       // A prepared collection can become fresh revision evidence while the
