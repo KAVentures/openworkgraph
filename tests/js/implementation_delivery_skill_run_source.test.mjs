@@ -1,0 +1,166 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {webcrypto,createHash} from 'node:crypto';
+import * as S from '../../dashboard/implementation_delivery_study.js';
+import * as L from '../../dashboard/implementation_delivery_skill_runtime_link.js';
+import * as C from '../../dashboard/implementation_delivery_skill_run_source.js';
+if(!globalThis.crypto?.subtle)Object.defineProperty(globalThis,'crypto',{value:webcrypto,configurable:true});
+
+export function runSourceCases({S,L,C,assert,rawHash}){
+ const p=x=>x.repeat(64),utc=m=>new Date(m*60000).toISOString(),dep='dep_'+'1'.repeat(16);
+ const flags=Object.fromEntries(['execution_authorized','deployment_verified','production_approval_granted','actual_runtime_identity_verified',
+  'actual_executed_skill_verified','actual_reported_spec_verified','business_outcome_verified','source_authenticity_verified',
+  'complete_runtime_population_verified','causal_effect_verified','external_sharing_authorized','actual_chronology_verified',
+  'provider_contacted','runtime_contacted','new_runtime_store_created'].map(k=>[k,false]));
+ const process={process_id:'process_1',process_revision:1};
+ const row={project_id:'project_a',skill_name:'skill_a',target_id:'target_a',target_binding_sha256:p('1'),assignment_sha256:p('2'),
+  decision_sha256:p('3'),desired_package_sha256:p('4'),desired_skill_sha256:p('5'),original_request_issued_minute:140,
+  original_declared_release_valid_until_minute:160,request_sha256:p('6'),deployment_id:dep,expected_reported_spec_sha256:p('a'),
+  mapping_review_sha256:p('7'),unmapped_reason:null};
+ const runs=Array.from({length:3},(_,i)=>({reference:{deployment_id:dep,run_id:'run_'+i,run_sha256:String(i+1).repeat(64)},
+  run_id:'run_'+i,attribution:i===2?'unknown':'attached_design',started_at:utc(151),finished_at:utc(152),
+  status:i===1?'failed':'succeeded',reported_spec_sha256:i===2?null:p('a'),outcome_reported_verified:i===0,step_count:0}));
+ const cases=[{case_id:'case_1',run_sha256:p('1'),resource_ref:'owg:r:'+'a'.repeat(32),terminal_activity_id:'terminal_1',expected_operation:'stripe_invoice_paid'},
+  {case_id:'case_2',run_sha256:p('2'),resource_ref:'owg:r:'+'b'.repeat(32),terminal_activity_id:'terminal_1',expected_operation:'stripe_invoice_paid'}];
+ async function setup(changes={}){
+  const m=await S.seal(L.MAP,{scope_sha256:p('8'),fleet_scope_sha256:p('9'),reviewer_id:'mapping_reviewer',review_record_sha256:p('f'),
+   declared_review_minute:165,window_from_minute:140,window_before_minute:165,selected_target_assignment_count:1,mapped_target_assignment_count:1,
+   unmapped_target_assignment_count:0,rows:[row],window_basis:'reported_run_start_half_open_utc',expected_spec_is_reviewed_mapping_declaration:true,
+   original_file_contents_included:false,raw_run_contents_included:false,declared_time_only:true,...flags},'mapping_sha256');
+  const s=await L.collectRuntimeSnapshot(m,m.mapping_sha256,row.request_sha256,async()=>({
+   format:'openworkgraph.retained-run-evidence.v1',deployment_id:dep,attached_design_sha256:p('a'),population_sha256:p('d'),
+   filters:L.runtimeFilters(m),matching_runs:3,matching_steps:0,status_counts:Object.fromEntries(L.RUN_STATES.map(k=>[k,runs.filter(r=>r.status===k).length])),
+   rows:runs,offset:0,next_offset:null,reported_by_the_automation_not_verified_by_owg:true,execution_authorized:false,causal_claims:false,
+   business_outcomes_verified:false,source_state_verified:false,runtime_contacted:false}),true);
+  const spec={reviewer_id:'reviewer',review_record_sha256:p('f'),source_project_id:'source_project',idea_id:'idea_1',idea_revision:2,
+   process_reference_sha256:await S.digest(process),maximum_baseline_age_minutes:10,maximum_post_delay_minutes:10,cases,...changes};
+  const c=await C.freezeRunSourceCohort(m,m.mapping_sha256,s,s.snapshot_sha256,spec,true);
+  return {m,s,c,spec,args:[m,m.mapping_sha256,s,s.snapshot_sha256,c,c.cohort_sha256]};
+ }
+ function original(i=0){
+  const r=runs[i],x=cases[i];
+  return {format:'openworkgraph.project-source-check-export.v1',project_id:'source_project',idea_id:'idea_1',idea_revision_at_check:2,
+   process_reference:process,spec_sha256:p('a'),terminal_activity_id:x.terminal_activity_id,checked_at:utc(154),
+   association_basis:'user_selected_project_run_expectation_and_exact_observed_record',run_reference:{deployment_id:dep,run_id:r.run_id,
+    run_status:r.status,run_started_at:r.started_at,run_finished_at:r.finished_at,run_reported_spec_sha256:p('a'),attribution:'run_report_declared_exact_project_specification'},
+   receipt:{format:'openworkgraph.source-operation-receipt.v1',resource_ref:x.resource_ref,expected_operation:x.expected_operation,availability:'source_reported',
+    operation_verified:true,business_objective_verified:false,customer_outcome_verified:false,agent_caused_operation_verified:false,agent_execution_authorized:false,
+    read_only:true,provider:'stripe',provider_record_kind:'invoice',provider_reported_state:'paid',verified_at:utc(153),
+    verification_scope:'authenticated_source_provider_operational_state',no_customer_identity_or_native_record_id_included:true},
+   receipt_body_persisted:false,agent_caused_operation_verified:false,business_objective_verified:false,reported_run_case_identity_verified:false,
+   artifact_execution_verified:false,execution_authorized:false};
+ }
+ function baseline(i=0){
+  return {format:'openworkgraph.source-state-receipt.v1',resource_ref:cases[i].resource_ref,source_type:'stripe_invoice',source_state_verified:true,
+   verified_at:utc(150),reason:'source_state_reported',read_only:true,verification_scope:'authenticated_provider_current_record_state',
+   source_status_refresh_requested:true,case_association_verified:false,historical_case_facts_verified:false,business_policy_compliance_verified:false,
+   business_outcomes_verified:false,agent_execution_authorized:false,provider:'stripe',provider_record_kind:'invoice',provider_reported_state:'open'};
+ }
+ function local(d,h,changes={}){
+  return {format:'openworkgraph.project-source-check-review.v1',project_id:d.project_id,export_id:'source_export_'+h,document_sha256:h,
+   exported_at:d.checked_at,idea_revision_at_export:d.idea_revision_at_check,current_idea_revision:d.idea_revision_at_check,idea_revision_matches_export:true,
+   exact_retained_export_bytes_match:true,process_expectation_status:'retained_expectation_matches',run_attribution_status:'retained_run_snapshot_matches',
+   current_process_reference_status:'current',process_reference_is_current:true,latest_process_revision:1,
+   historical_source_operation_reported_verified:d.receipt.operation_verified,historical_source_availability:d.receipt.availability,
+   historical_source_checked_at:d.receipt.verified_at??null,source_read_performed:false,current_source_state_verified:false,receipt_body_persisted:false,
+   receipt_body_returned:false,review_persisted:false,agent_caused_operation_verified:false,business_objective_verified:false,
+   reported_run_case_identity_verified:false,artifact_execution_verified:false,execution_authorized:false,...changes};
+ }
+ function bytes(d,b,i=0){
+  const source_json=JSON.stringify(d,null,2)+'\n',baseline_json=b===null?null:JSON.stringify(b)+'\n';
+  return {case_id:cases[i].case_id,source_json,source_sha256:rawHash(source_json),baseline_json,baseline_sha256:baseline_json===null?null:rawHash(baseline_json)};
+ }
+ async function collect(g,d=original(),b=baseline(),i=0,changes={},read=async()=>{}){
+  const spec=bytes(d,b,i);
+  return C.collectRunSourceEvidence(...g.args,spec,async()=>local(d,spec.source_sha256,changes),read,true);
+ }
+ async function report(g,es){return C.makeRunSourceReport(...g.args,es.map(e=>({evidence:e,evidence_sha256:e.evidence_sha256})),true);}
+ return [
+ ['complete selected denominator excludes other and unknown specifications',async()=>{
+  const g=await setup({cases:[cases[0]]});assert.equal(g.c.retained_run_count,3);assert.equal(g.c.eligible_run_count,2);
+  assert.equal(g.c.selected_case_count,1);assert.equal(g.c.unselected_eligible_run_count,1);assert.equal(g.c.other_or_unknown_spec_run_count,1);
+  await C.inspectRunSourceCohort(...g.args);assert.equal(g.c.representativeness_verified,false);
+ }],
+ ['duplicate run, case, source record and out of cohort selections refused',async()=>{
+  for(const rows of [[cases[0],cases[0]],[cases[0],{...cases[1],run_sha256:cases[0].run_sha256}],
+   [cases[0],{...cases[1],resource_ref:cases[0].resource_ref}],[{...cases[0],run_sha256:p('3')}],[]])
+   await assert.rejects(()=>setup({cases:rows}));
+ }],
+ ['reported source transition brackets reported run without claiming causation',async()=>{
+  const g=await setup(),order=[],d=original(),spec=bytes(d,baseline());
+  const e=await C.collectRunSourceEvidence(...g.args,spec,async(a,b,raw)=>{order.push('source');assert.equal(a,'idea_1');assert.equal(b,'source_project');assert.equal(raw,spec.source_json);return local(d,spec.source_sha256);},
+   async run=>{order.push('run');assert.equal(run.reference.run_sha256,p('1'));},true);
+  assert.deepEqual(order,['run','source','run']);assert.equal(e.state,'reported_transition_brackets_run');assert.equal(e.agent_causation_verified,false);
+  await C.inspectRunSourceEvidence(...g.args,e,e.evidence_sha256);
+ }],
+ ['missing, unavailable, old and already expected baselines stay distinct',async()=>{
+  const g=await setup(),b=baseline(),unavailable={...b,source_state_verified:false,verified_at:null,reason:'unknown'};
+  delete unavailable.provider;delete unavailable.provider_record_kind;delete unavailable.provider_reported_state;
+  for(const [x,state] of [[null,'baseline_missing'],[unavailable,'baseline_unavailable'],[{...b,verified_at:utc(140)},'baseline_too_old'],
+   [{...b,verified_at:utc(151)},'baseline_not_before_run'],[{...b,provider_reported_state:'paid'},'baseline_already_expected']])
+   assert.equal((await collect(g,original(),x)).state,state);
+ }],
+ ['nanosecond timing and post-finish delay boundary are exact',async()=>{
+  const g=await setup(),d=original(),b=baseline();
+  d.receipt.verified_at='1970-01-01T02:32:00.000000000Z';b.verified_at='1970-01-01T02:30:59.999999999Z';
+  assert.equal((await collect(g,d,b)).state,'reported_transition_brackets_run');
+  d.receipt.verified_at='1970-01-01T02:31:59.999999999Z';assert.equal((await collect(g,d,b)).state,'post_state_outside_review_window');
+  d.checked_at=utc(164);d.receipt.verified_at='1970-01-01T02:42:00.000000001Z';assert.equal((await collect(g,d,b)).state,'post_state_outside_review_window');
+ }],
+ ['wrong original project, process, run metadata, operation or source identity refuses before local reads',async()=>{
+  const g=await setup();let calls=0;
+  for(const change of [d=>d.project_id='other',d=>d.process_reference={process_id:'other'},d=>d.run_reference.run_id='other',
+   d=>d.run_reference.run_status='failed',d=>d.receipt.resource_ref='owg:r:'+'c'.repeat(32)]){
+   const d=original();change(d);const spec=bytes(d,baseline());await assert.rejects(()=>C.collectRunSourceEvidence(...g.args,spec,async()=>{calls++;},async()=>{calls++;},true));
+  }
+  assert.equal(calls,0);
+ }],
+ ['bad original pin, duplicate JSON and wrong baseline refused before read',async()=>{
+  const g=await setup(),d=original(),v=bytes(d,baseline()),read=async()=>{throw Error('must not read');};
+  await assert.rejects(()=>C.collectRunSourceEvidence(...g.args,{...v,source_sha256:p('0')},read,read,true),/bytes differ/);
+  const duplicate=v.source_json.replace('"project_id": "source_project",','"project_id": "source_project","project_id":"source_project",');
+  await assert.rejects(()=>C.collectRunSourceEvidence(...g.args,{...v,source_json:duplicate,source_sha256:rawHash(duplicate)},read,read,true),/Duplicate/);
+  await assert.rejects(()=>collect(g,d,baseline(1),0,{},read),/identity differs/);
+ }],
+ ['stale local reference or changed idea remains unresolved',async()=>{
+  const g=await setup();
+  for(const change of [{run_attribution_status:'retained_run_snapshot_changed'},{current_idea_revision:3,idea_revision_matches_export:false},
+   {process_reference_is_current:false},{process_expectation_status:'retained_expectation_unavailable_or_changed'}])
+   assert.equal((await collect(g,original(),baseline(),0,change)).state,'local_reference_needs_review');
+ }],
+ ['unestablished operation is not a negative business outcome',async()=>{
+  const g=await setup(),d=original(),r=d.receipt;
+  for(const k of ['provider','provider_record_kind','provider_reported_state','verified_at','verification_scope','no_customer_identity_or_native_record_id_included'])delete r[k];
+  r.operation_verified=false;r.availability='unknown';r.reason='not_established';
+  const e=await collect(g,d);assert.equal(e.state,'operation_not_established');assert.equal(e.business_outcome_verified,false);
+ }],
+ ['source local review cannot assert new source read or alter original receipt',async()=>{
+  const g=await setup();
+  for(const change of [{source_read_performed:true},{document_sha256:p('0')},{historical_source_operation_reported_verified:false},{reported_run_case_identity_verified:true}])
+   await assert.rejects(()=>collect(g,original(),baseline(),0,change));
+ }],
+ ['missing cases and reported false flag preserved, minimized report omits private source bytes',async()=>{
+  const g=await setup(),e=await collect(g),r=await report(g,[e]);assert.equal(r.selected_case_count,2);assert.equal(r.state_counts.missing_evidence,1);
+  assert.equal(r.rows[1].reported_run_outcome_flag,false);assert.equal(r.rows[1].historical_expected_operation_reported,null);
+  assert.equal(r.source_evidence_population_complete,false);assert.equal(r.reported_transition_count,1);
+  assert(!S.canonical(r).includes('owg:r:'));assert(!S.canonical(r).includes('source_project'));assert(!S.canonical(r).includes('run_0'));
+  await C.verifyRunSourceReport(...g.args,[{evidence:e,evidence_sha256:e.evidence_sha256}],r,r.report_sha256);
+  const e2=await collect(g,original(1),baseline(1),1),r2=await report(g,[e,e2]);assert.equal(r2.source_evidence_population_complete,true);
+  assert.equal(r2.rows[1].reported_run_status,'failed');assert.equal(r2.rows[1].state,'reported_transition_brackets_run');
+ }],
+ ['duplicate evidence and re-sealed fabricated verdict refused',async()=>{
+  const g=await setup(),e=await collect(g);await assert.rejects(()=>report(g,[e,e]));
+  const {format,evidence_sha256,...body}=e;
+  const bad=await S.seal(format,{...body,state:'baseline_missing'},'evidence_sha256');
+  await assert.rejects(()=>C.inspectRunSourceEvidence(...g.args,bad,bad.evidence_sha256));
+ }],
+ ['changed retained run refuses entire case and no implicit read without consent',async()=>{
+  const g=await setup(),d=original(),v=bytes(d,baseline());let n=0;
+  const read=async()=>{n++;if(n===2)throw Error('run changed');};
+  await assert.rejects(()=>C.collectRunSourceEvidence(...g.args,v,async()=>local(d,v.source_sha256),read,true),/run changed/);
+  assert.equal(n,2);
+  await assert.rejects(()=>C.collectRunSourceEvidence(...g.args,v,async()=>{},read,false),/Explicit/);assert.equal(n,2);
+ }]
+ ];
+}
+for(const [name,run] of runSourceCases({S,L,C,assert,rawHash:v=>createHash('sha256').update(v,'utf8').digest('hex')}))test(name,run);
