@@ -1,0 +1,95 @@
+"""Synthetic offline tests for explicit HTTP field-review reconciliation."""
+from copy import deepcopy
+import json
+import unittest
+from unittest.mock import patch
+
+from execute import ImplementationError, digest
+from compare_http_field_reviews import compare
+from reconcile_http_field_reviews import reconcile
+from test_execute_http import HTTP_AVAILABLE
+from test_http_field_review_diff import inputs, refresh
+
+
+@unittest.skipUnless(HTTP_AVAILABLE,'Install requirements.txt for direct HTTP reconciliation tests')
+class FieldReconciliation(unittest.TestCase):
+    def setUp(self):
+        self.before,self.previous=inputs()
+        self.after=deepcopy(self.before)
+        self.comparison=compare(self.before,self.after,self.previous)
+        self.pin=self.comparison['comparison_sha256']
+
+    def run_reconciliation(self, decisions, comparison=None, pin=None):
+        with patch('execute_http.DirectClient',side_effect=AssertionError('Unexpected transport')):
+            return reconcile(self.before,self.after,self.previous,
+                             self.comparison if comparison is None else comparison,
+                             self.pin if pin is None else pin,decisions)
+
+    def test_explicit_carry_revalidates_complete_requests_without_authority(self):
+        decisions={'activities':{'resolve':{'action':'carry'},'readback':{'action':'carry'}}}
+        result=self.run_reconciliation(decisions)
+        self.assertFalse(result['enabled'])
+        self.assertTrue(all(row['operation_kind']=='unmapped' and row['authorized'] is False for row in result['bindings']))
+        meta=result['proposal_metadata'];self.assertFalse(meta['execution_authorized'])
+        self.assertEqual(meta['field_review_reconciliation']['comparison_sha256'],self.pin)
+        self.assertEqual(meta['field_review_reconciliation']['decisions_sha256'],digest(decisions))
+        self.assertEqual([r['combined_request_checks_passed'] for r in meta['combined_request_checks']],[1,1])
+        for private in ('SYNTHETIC_PRIVATE_RECORD','synthetic-idempotency-key',self.before['suite']['cases'][0]['input']['record_ref']):
+            self.assertNotIn(private,json.dumps(result))
+
+    def test_changed_case_requires_new_explicit_choices_and_checks_them(self):
+        case=self.after['suite']['cases'][0]['input'];case['version']=-1;case['new_version']=7
+        refresh(self.after);self.comparison=compare(self.before,self.after,self.previous);self.pin=self.comparison['comparison_sha256']
+        with self.assertRaises(ImplementationError):
+            self.run_reconciliation({'activities':{'resolve':{'action':'carry'},'readback':{'action':'carry'}}})
+        decisions={'activities':{'resolve':{'action':'replace','arguments':{'issue':'/issue',
+                       'expected_version':'/new_version','request_id':'/request_id'}},'readback':{'action':'carry'}}}
+        result=self.run_reconciliation(decisions)
+        self.assertEqual(next(row for row in result['bindings'] if row['activity_id']=='resolve')['argument_map']['expected_version'],'/new_version')
+        bad=deepcopy(decisions);bad['activities']['resolve']['arguments']['expected_version']='/version'
+        with self.assertRaises(ValueError):self.run_reconciliation(bad)
+
+    def test_defer_does_not_silently_fill_or_enable(self):
+        decisions={'activities':{'resolve':{'action':'defer'},'readback':{'action':'carry'}}}
+        result=self.run_reconciliation(decisions)
+        self.assertEqual([r['activity_id'] for r in result['bindings']],['readback'])
+        self.assertIn('resolve',result['proposal_metadata']['unmapped_activity_ids'])
+        self.assertEqual(result['proposal_metadata']['field_review_reconciliation']['activity_decisions'],[
+            {'activity_id':'readback','decision':'carry'},{'activity_id':'resolve','decision':'defer'}])
+        self.assertFalse(result['proposal_metadata']['field_review_reconciliation']['execution_authorized'])
+
+    def test_combined_request_budget_refuses_individually_compatible_fields(self):
+        case=self.after['suite']['cases'][0]['input'];case['large']='\U0001f600'*1024
+        read=next(row for row in self.after['catalog']['operations'] if row['name']=='read_case')
+        names=['q%02d'%n for n in range(30)]
+        read.update(path='/records',fields={name:'string' for name in names},
+                    query={name:name for name in names},body={})
+        self.after['selection']={'assignments':{'readback':'read_case'}}
+        refresh(self.after);self.comparison=compare(self.before,self.after,self.previous);self.pin=self.comparison['comparison_sha256']
+        decisions={'activities':{'readback':{'action':'replace','arguments':{name:'/large' for name in names}}}}
+        with self.assertRaises(ValueError) as err:
+            self.run_reconciliation(decisions)
+        self.assertIn('Combined HTTP request rejected',str(err.exception))
+        self.assertNotIn(case['large'],str(err.exception))
+
+    def test_incomplete_invalid_or_extra_decisions_refuse(self):
+        for decisions in ({}, {'activities':{}}, {'activities':{'resolve':{'action':'carry'}}},
+                {'activities':{'resolve':{'action':'defer'},'readback':{'action':'defer'}}},
+                {'activities':{'resolve':{'action':'carry','arguments':{}},'readback':{'action':'carry'}}},
+                {'activities':{'resolve':{'action':'replace','arguments':{}},'readback':{'action':'carry'}}},
+                {'activities':{'resolve':{'action':'defer'},'readback':{'action':'unknown'}}},
+                {'activities':{'resolve':{'action':'carry'},'readback':{'action':'carry'},'other':{'action':'defer'}}}):
+            with self.assertRaises(ValueError):self.run_reconciliation(decisions)
+
+    def test_tampered_comparison_pins_and_inputs_refuse(self):
+        decisions={'activities':{'resolve':{'action':'carry'},'readback':{'action':'carry'}}}
+        bad=deepcopy(self.comparison);bad['same_specification']=False
+        with self.assertRaises(ImplementationError):self.run_reconciliation(decisions,comparison=bad)
+        with self.assertRaises(ImplementationError):self.run_reconciliation(decisions,pin='f'*64)
+        self.after['suite']['cases'][0]['input']['issue']='stale-private-value'
+        with self.assertRaises(ImplementationError) as err:self.run_reconciliation(decisions)
+        self.assertNotIn('stale-private-value',str(err.exception))
+
+
+if __name__=='__main__':
+    unittest.main()

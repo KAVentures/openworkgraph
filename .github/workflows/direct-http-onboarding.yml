@@ -9,6 +9,8 @@ on:
       - 'shared/process_agent_templates/propose_http_bindings.py.txt'
       - 'shared/process_agent_templates/compare_http_field_reviews.py.txt'
       - 'shared/process_agent_templates/test_http_field_review_diff.py.txt'
+      - 'shared/process_agent_templates/reconcile_http_field_reviews.py.txt'
+      - 'shared/process_agent_templates/test_http_reconciliation.py.txt'
       - 'tests/test_direct_http_field_workflow.py'
       - 'tests/test_http_binding_proposal_core.py'
       - 'tests/test_http_field_candidates.py'

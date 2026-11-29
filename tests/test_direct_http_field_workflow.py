@@ -139,6 +139,22 @@ def test_exported_cli_compares_verified_reviews_and_detects_candidate_drift(proj
     assert status[('resolve','expected_version')]=='path_no_longer_full_support'
     assert result['execution_authorized'] is False and result['business_tools_called'] is False
     assert 'SYNTHETIC_PRIVATE_RECORD' not in json.dumps(result)
+    decisions={'activities':{'resolve':{'action':'defer'},'readback':{'action':'carry'}}}
+    (project/'decisions.json').write_text(json.dumps(decisions))
+    reconcile_args=args[:args.index('--choices')]+['--previous-choices','choices.json',
+        '--comparison','comparison.json','--comparison-sha256',result['comparison_sha256'],
+        '--decisions','decisions.json','--output','reconciled.json','--confirm-disabled-reconciliation']
+    reconciled=command(project,'reconcile_http_field_reviews.py',*reconcile_args)
+    assert reconciled.returncode==0,reconciled.stderr
+    proposal=json.loads((project/'reconciled.json').read_text())
+    assert proposal['enabled'] is False and [b['activity_id'] for b in proposal['bindings']]==['readback']
+    assert proposal['proposal_metadata']['field_review_reconciliation']['execution_authorized'] is False
+    assert 'SYNTHETIC_PRIVATE_RECORD' not in json.dumps(proposal)
+    bad_decisions={'activities':{'resolve':{'action':'carry'},'readback':{'action':'carry'}}}
+    (project/'decisions.json').write_text(json.dumps(bad_decisions))
+    reconcile_args[reconcile_args.index('--output')+1]='refused-reconciliation.json'
+    refused=command(project,'reconcile_http_field_reviews.py',*reconcile_args)
+    assert refused.returncode!=0 and not (project/'refused-reconciliation.json').exists()
     original=(project/'comparison.json').read_bytes()
     assert command(project,'compare_http_field_reviews.py',*args).returncode!=0
     assert (project/'comparison.json').read_bytes()==original

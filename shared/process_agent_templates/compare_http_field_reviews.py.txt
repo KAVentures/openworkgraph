@@ -156,6 +156,21 @@ def compare(before, after, choices):
     return {**body, 'comparison_sha256':digest(body)}
 
 
+def load_comparison_inputs(args, side):
+    """Read one explicitly selected, bounded set of original review inputs."""
+    from execute import load_object
+    from suggest_http_fields import MAX_REPORT
+    def value(name):
+        return getattr(args, side+'_'+name)
+    return {'spec':load_object(Path(value('spec')),MAX_INPUT),
+            'suite':load_object(Path(value('cases')),MAX_INPUT),
+            'catalog':load_object(Path(value('operations')),MAX_INPUT),
+            'catalog_pin':value('operations_sha256'),
+            'selection':load_object(Path(value('selection')),MAX_INPUT),
+            'review':load_object(Path(value('field_review')),MAX_REPORT),
+            'review_pin':value('field_review_sha256')}
+
+
 def main(argv=None):
     from execute import load_object
     from configure import write_new
@@ -168,17 +183,9 @@ def main(argv=None):
     parser.add_argument('--output',required=True)
     parser.add_argument('--confirm-local-comparison',action='store_true',required=True)
     args=parser.parse_args(argv)
-    def read(side):
-        def value(name):return getattr(args, side+'_'+name)
-        return {'spec':load_object(Path(value('spec')),MAX_INPUT),
-                'suite':load_object(Path(value('cases')),MAX_INPUT),
-                'catalog':load_object(Path(value('operations')),MAX_INPUT),
-                'catalog_pin':value('operations_sha256'),
-                'selection':load_object(Path(value('selection')),MAX_INPUT),
-                'review':load_object(Path(value('field_review')),MAX_REPORT),
-                'review_pin':value('field_review_sha256')}
     try:
-        result=compare(read('before'),read('after'),load_object(Path(args.choices),MAX_INPUT))
+        result=compare(load_comparison_inputs(args,'before'),load_comparison_inputs(args,'after'),
+                       load_object(Path(args.choices),MAX_INPUT))
         write_new(Path(args.output),result,limit=MAX_REPORT)
     except (ValueError,OSError,TypeError,KeyError,IndexError,RecursionError,OverflowError,ImportError):
         parser.exit(2,'HTTP field comparison refused; check both exact reviews, inputs and output file.\n')

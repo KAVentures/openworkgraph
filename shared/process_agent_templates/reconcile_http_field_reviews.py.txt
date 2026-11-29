@@ -1,0 +1,92 @@
+"""Create a disabled HTTP binding proposal from an explicitly reviewed comparison.
+
+All original reviews and the comparison are recomputed, and each activity in
+the new review needs an explicit carry, replace or defer decision. This is an
+offline mapping aid, not execution approval or proof of business semantics.
+"""
+import argparse
+import json
+from pathlib import Path
+
+MAX_INPUT = 262144
+
+
+def reconcile(before, after, previous_choices, recorded_comparison, comparison_pin, decisions):
+    from execute import ImplementationError, digest
+    from compare_http_field_reviews import compare
+    from propose_http_bindings import propose
+
+    current=compare(before,after,previous_choices)
+    if current['comparison_sha256'] != comparison_pin or digest(current) != digest(recorded_comparison):
+        raise ImplementationError('Field comparison changed; recompute it before reconciliation')
+    if not isinstance(decisions,dict) or set(decisions) != {'activities'} or not isinstance(decisions['activities'],dict):
+        raise ImplementationError('Provide an explicit decision for every selected activity')
+    rows={row['activity_id']:row for row in after['review']['selected_activities']}
+    selected=decisions['activities']
+    if set(selected) != set(rows):
+        raise ImplementationError('Decisions must cover every activity selected in the new review')
+    choices, outcomes = {}, []
+    hints=current['complete_activity_choice_hints']
+    for activity, decision in sorted(selected.items()):
+        if not isinstance(decision,dict) or decision.get('action') not in ('carry','replace','defer'):
+            raise ImplementationError('Each activity needs a carry, replace or defer decision')
+        action=decision['action']
+        if action == 'replace':
+            if set(decision) != {'action','arguments'} or not isinstance(decision['arguments'],dict):
+                raise ImplementationError('Replacement requires explicit complete argument choices')
+            choices[activity]=decision['arguments']
+        elif action == 'carry':
+            if set(decision) != {'action'} or activity not in hints:
+                raise ImplementationError('Only a complete full-support hint can be explicitly carried')
+            choices[activity]=hints[activity]
+        else:
+            if set(decision) != {'action'}:
+                raise ImplementationError('Deferred activities cannot include argument choices')
+        outcomes.append({'activity_id':activity,'decision':action})
+    if not choices:
+        raise ImplementationError('At least one activity must have explicit choices for a disabled proposal')
+    proposal=propose(after['spec'],after['suite'],after['catalog'],after['catalog_pin'],after['selection'],
+                     after['review'],after['review_pin'],{'argument_choices':choices})
+    proposal['proposal_metadata']['field_review_reconciliation']={
+        'comparison_sha256':comparison_pin,
+        'before_review_sha256':before['review_pin'],
+        'after_review_sha256':after['review_pin'],
+        'previous_choices_sha256':digest(previous_choices),
+        'decisions_sha256':digest(decisions),
+        'activity_decisions':outcomes,
+        'unselected_nonhuman_activity_ids':after['review']['unselected_nonhuman_activity_ids'],
+        'same_operation_catalog':current['same_operation_catalog'],
+        'customer_mapping_semantics_verified':False,
+        'provider_contract_verified_by_reconciliation':False,
+        'execution_authorized':False}
+    return proposal
+
+
+def main(argv=None):
+    from execute import load_object, digest
+    from configure import write_new
+    from suggest_http_fields import MAX_REPORT
+    from compare_http_field_reviews import load_comparison_inputs
+    parser=argparse.ArgumentParser(description=__doc__)
+    for side in ('before','after'):
+        for field in ('spec','cases','operations','operations-sha256','selection','field-review','field-review-sha256'):
+            parser.add_argument('--'+side+'-'+field,required=True)
+    for field in ('previous-choices','comparison','comparison-sha256','decisions','output'):
+        parser.add_argument('--'+field,required=True)
+    parser.add_argument('--confirm-disabled-reconciliation',action='store_true',required=True)
+    args=parser.parse_args(argv)
+    try:
+        before=load_comparison_inputs(args,'before');after=load_comparison_inputs(args,'after')
+        proposal=reconcile(before,after,load_object(Path(args.previous_choices),MAX_INPUT),
+                           load_object(Path(args.comparison),MAX_REPORT),args.comparison_sha256,
+                           load_object(Path(args.decisions),MAX_INPUT))
+        write_new(Path(args.output),proposal,limit=MAX_INPUT)
+    except (ValueError,OSError,TypeError,KeyError,IndexError,RecursionError,OverflowError,ImportError):
+        parser.exit(2,'HTTP reconciliation refused; review exact inputs, decisions and output file.\n')
+    print(json.dumps({'proposal_sha256':digest(proposal),'bindings':len(proposal['bindings']),
+                      'enabled':False,'execution_authorized':False}))
+    return 0
+
+
+if __name__=='__main__':
+    raise SystemExit(main())
