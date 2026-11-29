@@ -6,6 +6,7 @@ import * as C from './implementation_delivery_skill_followup.js';
 import * as F from './implementation_delivery_skill_fleet.js';
 import * as R from './implementation_delivery_skill_remediation.js';
 import {mountMixedRemediationReview} from './implementation_delivery_ui_skill_mixed_review.js';
+import {mountMixedFleetReview} from './implementation_delivery_ui_skill_mixed_fleet.js';
 import {requireValue as need} from './implementation_delivery_study.js';
 import {node,section,box,button,field,select,input,check,status,table,pinnedFile,downloadJson,utcLabel} from './implementation_delivery_ui_common.js';
 
@@ -97,6 +98,7 @@ export function mountSkillFollowup(host,{inputs,download,isCurrent=()=>true}){
       ['Complete assignment denominator',plan.assignment_count]]),receiptHost,
       field('I explicitly compare the same frozen reviewed assignment population against the current exact returned audit history.',consent),
       compute,local,reportHost,save,dispositionHost);
+    mountMixedFleetReview(body,{inputs:{...getReviewInputs(),preparations:[]},download,isCurrent:valid});
     consent.onchange=refresh;
     compute.onclick=async()=>{
       if(compute.disabled)return;

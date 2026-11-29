@@ -270,9 +270,20 @@ async function exerciseNativeSkillLibrary(page){
     assert.equal(order.previous_packages.length,0);assert.equal(order.plan_sha256,plan.plan_sha256);
     assert.equal(order.expected_audit_sha256,missingCapture.audit_sha256);assert.equal(order.preparation_only,true);
     assert.equal(order.project_change_performed,false);
-    const prepared=await page.evaluate(async(order)=>{
+    const batchPreview=await page.evaluate(async(order)=>{
+      const s=await import('/implementation_delivery_study.js'),b=await import('/implementation_delivery_skill_batch.js');
+      const o=order.operations[0],p=order.original_project_bundle.handoff.packages[0],a=order.expected_project_audit;
+      const flags=Object.fromEntries('project_isolation_verified client_stopped_verified client_permissions_verified client_discovery_verified skill_invocation_verified actual_installed_version_verified business_outcome_verified deployment_verified execution_authorized external_sharing_authorized'.split(' ').map(k=>[k,false]));
+      return s.seal(b.PLAN,{bundle_sha256:order.bundle_sha256,handoff_sha256:order.handoff_sha256,intake_sha256:order.intake_sha256,
+        project_id:order.project_id,client:order.client,operation_id:'1'.repeat(32),project_binding_sha256:a.project_binding_sha256,
+        preflight_audit:a,candidate_package_sha256s:[p.package_sha256],selection_mode:'explicit',selected_package_sha256s:[p.package_sha256],
+        operations:[{skill_name:p.skill_name,package_sha256:p.package_sha256,archive_file_sha256:p.archive_file_sha256,inspection_sha256:p.inspection_sha256,
+          skill_relative_path:'.claude/skills/'+p.skill_name+'/SKILL.md',desired_skill_sha256:o.desired_skill_sha256,desired_skill_bytes:o.desired_skill_bytes,
+          action:'install_missing_only'}],other_selected_package_count:0,project_change_performed:false,...flags},'plan_sha256');
+    },order);
+    const prepared=await page.evaluate(async({order,batchPreview})=>{
       const s=await import('/implementation_delivery_study.js'),r=await import('/implementation_delivery_skill_remediation.js');
-      const o=order.operations[0],p=order.original_project_bundle.handoff.packages[0],pin='a'.repeat(64);
+      const o=order.operations[0],p=order.original_project_bundle.handoff.packages[0],pin=batchPreview.plan_sha256;
       const e=await s.seal('openworkgraph.native-skill-archive-extraction.v1',{inspection_sha256:p.inspection_sha256,
         archive_file_sha256:p.archive_file_sha256,package_sha256:p.package_sha256,name:p.skill_name,exact_extracted_members_verified:true,
         installation_performed:false,source_authenticity_verified:false,client_permissions_verified:false,deployment_verified:false,
@@ -289,7 +300,7 @@ async function exerciseNativeSkillLibrary(page){
         existing_preview_functions_used:true,project_change_performed:false,project_identity_verified:false,actual_installed_version_verified:false,
         previous_package_identity_verified:false,client_permissions_verified:false,client_discovery_verified:false,skill_invocation_verified:false,
         business_outcome_verified:false,deployment_verified:false,execution_authorized:false,external_sharing_authorized:false},'preparation_sha256');
-    },order);
+    },{order,batchPreview});
     await loadPinned(orderBox,prepared,prepared.preparation_sha256,'Original operator-declared remediation preparation receipt');
     await orderBox.getByRole('heading',{name:'Exact declared prepared preview inventory',exact:true}).waitFor();
     await remediation.getByLabel('I explicitly retain the sensitive exact reviewed plan and its original frozen fleet checkpoint for later follow-up.',{exact:true}).check();
@@ -330,6 +341,95 @@ async function exerciseNativeSkillLibrary(page){
     const closed=await download(page,disposition.getByRole('button',{name:'Download administrative review dispositions',exact:true}));
     assert.equal(closed.disposition_counts.close_review_task_only,1);
     assert.equal(closed.remediation_execution_verified,false);assert.equal(closed.business_outcome_verified,false);
+    const mixedFleet=followup.locator('#owgNativeMixedFleetReview');await open(mixedFleet);
+    await mixedFleet.getByLabel('I explicitly initialize a new empty mixed return history for this original baseline.',{exact:true}).check();
+    await mixedFleet.getByRole('button',{name:'Initialize empty mixed return ledger',exact:true}).click();
+    const emptyMixed=await download(page,mixedFleet.getByRole('button',{name:'Download sensitive mixed fleet return ledger',exact:true}));
+    assert.equal(emptyMixed.retained_return_count,0);
+    async function mixedReview(){
+      await mixedFleet.getByLabel('I explicitly recompute the complete frozen mixed fleet population at the declared following review minute.',{exact:true}).check();
+      await mixedFleet.getByRole('button',{name:'Recompute complete mixed fleet review',exact:true}).click();
+      return download(page,mixedFleet.getByRole('button',{name:'Download minimized mixed fleet review',exact:true}));
+    }
+    const emptyMixedReview=await mixedReview();
+    assert.equal(emptyMixedReview.assignment_count,1);assert.equal(emptyMixedReview.shadow_design_counts.requires_mixed_return,1);
+    // Construct an original single-step journal return with exact nested
+    // installation artifacts. These are synthetic browser fixtures, not a
+    // claim that any real project was changed.
+    const mixed=await page.evaluate(async({order,prepared,batchPreview,audit})=>{
+      const s=await import('/implementation_delivery_study.js'),b=await import('/implementation_delivery_skill_batch.js'),
+        m=await import('/implementation_delivery_skill_mixed_review.js');
+      const batchFlags=Object.fromEntries('project_isolation_verified client_stopped_verified client_permissions_verified client_discovery_verified skill_invocation_verified actual_installed_version_verified business_outcome_verified deployment_verified execution_authorized external_sharing_authorized'.split(' ').map(k=>[k,false]));
+      const flags={...batchFlags,project_identity_verified:false,previous_package_identity_verified:false,automatic_recovery_performed:false};
+      const o=order.operations[0],p=order.original_project_bundle.handoff.packages[0],before=order.expected_project_audit;
+      const step={ordinal:1,kind:'missing_batch',step_directory:'step-001',preview_filename:'missing-batch-plan.json',
+        preview_sha256:batchPreview.plan_sha256,preview_operation_id:batchPreview.operation_id,
+        operations:[{skill_name:o.skill_name,desired_package_sha256:o.desired_package_sha256,previous_package_sha256:null,
+          desired_skill_sha256:o.desired_skill_sha256,desired_skill_bytes:o.desired_skill_bytes}],
+        expected_before_audit_sha256:before.audit_sha256,expected_after_audit_sha256:audit.audit_sha256};
+      const plan=await s.seal(m.PLAN,{order_sha256:order.order_sha256,coordinator_plan_sha256:order.plan_sha256,
+        preparation_sha256:prepared.preparation_sha256,bundle_sha256:order.bundle_sha256,handoff_sha256:order.handoff_sha256,
+        intake_sha256:order.intake_sha256,project_id:order.project_id,client:order.client,operation_id:'2'.repeat(32),
+        project_binding_sha256:before.project_binding_sha256,initial_audit_sha256:before.audit_sha256,expected_final_audit_sha256:audit.audit_sha256,
+        step_count:1,selected_operation_count:1,other_selected_package_count:0,steps:[step],missing_batch_first:true,
+        complete_selected_population_recheck_required:true,project_change_performed:false,includes_private_instruction_text:false,...flags},'plan_sha256');
+      const staged=await s.seal(b.STAGED,{plan_sha256:batchPreview.plan_sha256,bundle_sha256:order.bundle_sha256,
+        operation_id:batchPreview.operation_id,rows:prepared.stages,staged_package_count:1,project_change_performed:false,...batchFlags},'staged_sha256');
+      const manifest=order.original_project_bundle.materials.find(x=>x.package_sha256===p.package_sha256).material.manifest;
+      const individual=await s.seal(b.INDIVIDUAL,{operation:'install',package_sha256:p.package_sha256,packet_sha256:manifest.packet_sha256,
+        proposal_sha256:manifest.proposal_sha256,skill_relative_path:batchPreview.operations[0].skill_relative_path,skill_sha256:o.desired_skill_sha256,
+        exact_installed_file_checked:true,skill_present_after_operation:true,project_isolation_verified:false,client_discovery_verified:false,
+        skill_invocation_verified:false,client_permissions_verified:false,deployment_verified:false,business_outcome_verified:false,execution_authorized:false},'receipt_sha256');
+      const inner=await s.seal(b.COMPLETE,{plan_sha256:batchPreview.plan_sha256,staged_sha256:staged.staged_sha256,bundle_sha256:order.bundle_sha256,
+        handoff_sha256:order.handoff_sha256,intake_sha256:order.intake_sha256,project_id:order.project_id,operation_id:batchPreview.operation_id,
+        project_binding_sha256:before.project_binding_sha256,post_audit_sha256:audit.audit_sha256,installed_missing_skill_count:1,
+        individual_receipts:[{package_sha256:individual.package_sha256,receipt_sha256:individual.receipt_sha256,skill_sha256:individual.skill_sha256,
+          skill_relative_path:individual.skill_relative_path}],exact_selected_files_checked:true,other_selected_file_states_unchanged:true,
+        existing_skill_overwrite_performed:false,existing_skill_removal_performed:false,project_change_performed:true,...batchFlags},'batch_receipt_sha256');
+      const outer=await m.expectedStepReceipt(plan,step,inner.batch_receipt_sha256),receipt=await m.expectedMixedReceipt(plan,[outer]);
+      const inspection=await s.seal(m.INSPECTION,{plan_sha256:plan.plan_sha256,order_sha256:order.order_sha256,preparation_sha256:prepared.preparation_sha256,
+        bundle_sha256:order.bundle_sha256,project_id:order.project_id,operation_id:plan.operation_id,project_binding_sha256:before.project_binding_sha256,
+        journal_plan_status:'exact',steps_directory_status:'present',planned_step_count:1,exact_retained_step_receipt_count:1,
+        exact_retained_operation_receipt_count:1,steps:[{ordinal:1,kind:'missing_batch',preview_sha256:step.preview_sha256,
+          before_audit_status:'exact',after_audit_status:'exact',operation_journal_status:'exact_retained_receipt',
+          operation_receipt_sha256:inner.batch_receipt_sha256,step_receipt_status:'exact',step_receipt_sha256:outer.step_receipt_sha256}],
+        final_audit_status:'exact',completion_receipt_status:'present_without_independent_pin',completion_receipt_sha256:receipt.receipt_sha256,
+        current_audit:audit,current_audit_sha256:audit.audit_sha256,current_exact_selected_operation_file_count:1,
+        selected_operation_count:1,current_complete_selected_state_matches_expected_final:true,project_change_performed:false,
+        includes_private_instruction_text:false,...flags},'inspection_sha256');
+      const value=await s.seal(m.BUNDLE,{order_sha256:order.order_sha256,coordinator_plan_sha256:order.plan_sha256,bundle_sha256:order.bundle_sha256,
+        expected_audit_sha256:order.expected_audit_sha256,preparation_sha256:prepared.preparation_sha256,plan_sha256:plan.plan_sha256,
+        inspection_sha256:inspection.inspection_sha256,project_id:order.project_id,preparation:prepared,plan,inspection,
+        steps:[{ordinal:1,preview:batchPreview,before_audit:before,after_audit:audit,nested_artifacts:{kind:'missing_batch',staged,
+          individual_receipts:[individual],post_audit:audit,receipt:inner},step_receipt:outer}],final_audit:audit,receipt,
+        contains_private_instruction_text:false,original_private_journal_included:false,original_private_order_included:false,
+        project_change_performed:false,...flags},'review_bundle_sha256');
+      return {plan,receipt,value};
+    },{order,prepared,batchPreview,audit});
+    await loadPinned(mixedFleet,mixed.value,mixed.value.review_bundle_sha256,'Original minimized mixed journal review bundle');
+    await mixedFleet.getByLabel('Independent mixed preview SHA-256',{exact:true}).fill(mixed.plan.plan_sha256);
+    await mixedFleet.getByLabel('Independent original preparation SHA-256',{exact:true}).fill(prepared.preparation_sha256);
+    await mixedFleet.getByLabel('Optional independently retained final receipt SHA-256',{exact:true}).fill(mixed.receipt.receipt_sha256);
+    await mixedFleet.getByLabel('Declared coordinator received UTC',{exact:true}).fill('2026-01-01T12:26');
+    await mixedFleet.getByLabel('I explicitly retain this original minimized project journal and supersede the latest return if present.',{exact:true}).check();
+    await mixedFleet.getByRole('button',{name:'Retain exact mixed return',exact:true}).click();
+    await mixedFleet.getByText(/^1 \/ 1 reviewed preview projects have a retained mixed return\./).waitFor();
+    const currentMixed=await download(page,mixedFleet.getByRole('button',{name:'Download sensitive mixed fleet return ledger',exact:true}));
+    assert.equal(currentMixed.retained_return_count,1);assert.equal(currentMixed.current_return_project_count,1);
+    const fleetReview=await mixedReview();assert.equal(fleetReview.candidate_for_separate_shadow_design_count,1);
+    assert.equal(fleetReview.actual_shadow_test_authorized,false);
+    const shadow=mixedFleet.getByRole('group',{name:'Prepare one selected project shadow-design handoff',exact:true});
+    await shadow.getByLabel('Select exact reviewed skill for separate shadow design',{exact:true}).check();
+    await shadow.getByLabel('Independent case selection review SHA-256',{exact:true}).fill(fixture.p8);
+    await shadow.getByLabel('Opaque handoff reviewer ID',{exact:true}).fill('reviewer_a');
+    await shadow.getByLabel('Independent handoff review SHA-256',{exact:true}).fill(fixture.p9);
+    await shadow.getByLabel('I explicitly retain a separate shadow DESIGN handoff only.',{exact:true}).check();
+    const handoff=await download(page,shadow.getByRole('button',{name:'Download selected shadow-design handoff',exact:true}));
+    assert.equal(handoff.selected_skill_count,1);assert.equal(handoff.actual_shadow_test_authorized,false);
+    assert.equal(handoff.other_project_material_included,false);
+    await mixedFleet.getByLabel('I explicitly restore the exact sensitive ledger without shortening or rewriting current retained history.',{exact:true}).check();
+    await loadPinned(mixedFleet,currentMixed,currentMixed.ledger_sha256,'Original sensitive mixed fleet return ledger');
+    const restored=await mixedReview();assert.equal(restored.report_sha256,fleetReview.report_sha256);
     assert.equal(requests.length,0);
     await receiver.getByRole('button',{name:'Clear local project bundle',exact:true}).click();
     assert.equal(await receiver.getByRole('heading',{name:'Exact selected project bundle',exact:true}).count(),0);
