@@ -322,7 +322,15 @@ export function mountCrossPacketPortfolio(host,{getState,post,lock,download,onAp
  function invalidateWork(){work=null;drafts=[];current='';planHost.replaceChildren();invalidateComparison();}
  function invalidateInventory(){epoch++;inv=null;inventoryConsent.checked=reconcileConsent.checked=false;inventoryHost.replaceChildren();reconciliation=null;reconcileHost.replaceChildren();
   choose.replaceChildren(el('option','Select distinct candidate'));choose.firstChild.value='';invalidateSelection();invalidateWork();}
- function currentRaw(){try{return fromCurrent(getState());}catch{return null;}}
+ let cachedBasis=null,cachedPacket=null,cachedRaw=null;
+ function currentRaw(){
+  const s=getState();
+  if(s.reviewed!==cachedBasis||s.packet!==cachedPacket){
+   cachedBasis=s.reviewed;cachedPacket=s.packet;
+   try{cachedRaw=fromCurrent(s);}catch{cachedRaw=null;}
+  }
+  return cachedRaw;
+ }
  function validNew(){return ID.test(candidateId.value.trim())&&text(department.value,120)&&!items.some(x=>x.candidate_id===candidateId.value.trim())&&items.length<16;}
  function draftSpec(){
   need(work,'Prepare exact scenario worklist.');

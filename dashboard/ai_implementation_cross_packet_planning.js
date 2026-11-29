@@ -3,7 +3,7 @@
  * grant. An exact current portfolio snapshot and separate confirmation are
  * required for every write.
  */
-const HEX=/^[a-f0-9]{64}$/,IDEA=/^idea_[a-f0-9]{16}$/,DECIMAL=/^(?:0|[1-9][0-9]{0,11})(?:\.[0-9]{1,6})?$/;
+const HEX=/^[a-f0-9]{64}$/,IDEA=/^idea_[a-f0-9]{16}$/,DECIMAL=/^-?(?:0|[1-9][0-9]{0,11})(?:\.[0-9]{1,6})?$/;
 const MAX_REQUEST=8*1024*1024,enc=new TextEncoder();
 const EDITABLE=['idea','assessing','on_hold'];
 const FLAGS=['semantic_correctness_verified','source_authenticity_verified','representative_coverage_verified','actual_business_case_identity_verified',
