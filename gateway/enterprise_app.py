@@ -63,8 +63,22 @@ def create_enterprise_app(
     install_organization_admin(app, db=db, settings=settings)
     install_identity(app, db=db, settings=settings)
     install_identity_security_hardening()
-    from .connector_job_routes import install_connector_jobs
-    install_connector_jobs(app,db,settings)
+    from .connector_jobs import Jobs
+    from .connector_job_routes import build_connector_jobs_router
+    from .connector_event_publications import Publications
+    from .connector_event_routes import build_connector_event_router
+    from .analysis_publication_routes import retention_hooks
+
+    jobs = Jobs(db)
+    extend_lifespan(app,startup=jobs.initialize)
+    app.state.connector_jobs = jobs
+    job_router, admin = build_connector_jobs_router(jobs,settings)
+    app.include_router(job_router)
+    publications = Publications(jobs)
+    start, stop = retention_hooks(publications)
+    extend_lifespan(app,startup=start,shutdown=stop)
+    app.state.connector_event_publications = publications
+    app.include_router(build_connector_event_router(publications,admin))
 
     core_health = _take_get_endpoint(app, "/health")
     core_capabilities = _take_get_endpoint(app, "/v1/capabilities")
