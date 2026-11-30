@@ -151,8 +151,44 @@ def _evidence_args(base, source):
             Path(source['artifact_index']), source['artifact_index_sha256'])
 
 
-def _read_pass(base, rows, target=None):
-    """Read each distinct exact evidence/acceptance source once in this pass."""
+def _registered(inventory, path, role, pin):
+    canonical_path = comparison._path(str(path))
+    require(inventory.get(canonical_path) == (role, pin),
+            'History source differs from independently checked path inventory')
+
+
+def _evidence_pass(plan, plan_pin, source, inventory):
+    declaration, declaration_pin = source['declaration'], source['declaration_sha256']
+    index, index_pin = source['artifact_index'], source['artifact_index_sha256']
+    _registered(inventory, declaration, 'evidence:declaration', declaration_pin)
+    _registered(inventory, index, 'evidence:artifact_index', index_pin)
+    _registered(inventory, source['report'], 'evidence:report', source['report_sha256'])
+    raw, value = operator._canonical_file(declaration, declaration_pin, intake.MAX_DECLARATION)
+    index_raw, index_value = operator._canonical_file(index, index_pin, operator.MAX_INDEX)
+    rows, paths = operator._index(index_value, plan_pin, declaration_pin)
+    slots = {(row['task_id'], slot['artifact_id']): slot
+             for row in value['tasks'] for slot in row['artifacts'] if slot['state'] == 'retained'}
+    for row, path in zip(rows, paths):
+        key = (row['task_id'], row['artifact_id'])
+        require(key in slots, 'History artifact slot differs from checked inventory')
+        _registered(inventory, path, ('artifact', *key), slots[key]['bytes_sha256'])
+    result = operator._evidence_from_verified_plan(
+        plan, plan_pin, declaration, declaration_pin, index, index_pin,
+        raw, value, index_raw, rows, paths)
+    return operator._report(source['report'], source['report_sha256'], result, intake.PIN)
+
+
+def _acceptance_pass(plan, plan_pin, evidence, evidence_pin, source, inventory):
+    declaration, declaration_pin = source['declaration'], source['declaration_sha256']
+    _registered(inventory, declaration, 'acceptance:declaration', declaration_pin)
+    _registered(inventory, source['report'], 'acceptance:report', source['report_sha256'])
+    result = operator._acceptance_from_verified_evidence(
+        plan, plan_pin, evidence, evidence_pin, declaration, declaration_pin)
+    return operator._report(source['report'], source['report_sha256'], result, acceptance.PIN)
+
+
+def _read_pass(plan, plan_pin, rows, inventory):
+    """Reuse one independently reproduced plan within an exact bounded read pass."""
     evidence_cache = {}
     decision_cache = {}
     snapshots = []
@@ -161,24 +197,16 @@ def _read_pass(base, rows, target=None):
         observed = decision = evidence_pin = decision_pin = None
         if source is not None:
             key = tuple(source[name] for name in EVIDENCE_FIELDS)
-            evidence_args = _evidence_args(base, source)
-            evidence_path, evidence_pin = Path(source['report']), source['report_sha256']
+            evidence_pin = source['report_sha256']
             if key not in evidence_cache:
-                evidence_cache[key] = operator._evidence_retained(
-                    evidence_args, evidence_path, evidence_pin, target=target)
+                evidence_cache[key] = _evidence_pass(plan, plan_pin, source, inventory)
             observed = evidence_cache[key]
         if decision_source is not None:
             decision_key = (key, tuple(decision_source[name] for name in ACCEPTANCE_FIELDS))
-            decision_path = Path(decision_source['report'])
             decision_pin = decision_source['report_sha256']
-            decision_args = (evidence_args, evidence_path, evidence_pin,
-                             Path(decision_source['declaration']), decision_source['declaration_sha256'])
             if decision_key not in decision_cache:
-                candidates = output.OutputTargets(decision_path,
-                                                  *((target,) if target is not None else ()))
-                result = operator._acceptance(*decision_args, target=candidates)
-                decision_cache[decision_key] = operator._report(decision_path, decision_pin,
-                                                                result, acceptance.PIN)
+                decision_cache[decision_key] = _acceptance_pass(
+                    plan, plan_pin, observed, evidence_pin, decision_source, inventory)
             decision = decision_cache[decision_key]
         snapshots.append(history.snapshot(row['snapshot_id'], row['declared_date'],
                                           observed, evidence_pin, decision, decision_pin))
@@ -205,13 +233,15 @@ def _values(base, value, index_path=None, target=None):
         candidates.append(target)
     candidate_set = output.OutputTargets(*candidates) if candidates else None
     plan = operator._plan_retained(*base, target=candidate_set)
-    snapshots = _read_pass(base, rows, target)
+    snapshots = _read_pass(plan, plan_pin, rows, inventory)
     result = history.project(plan, plan_pin, snapshots)
     require(len(canonical(result)) <= MAX_REPORT, 'Retained investigation history exceeds byte budget')
     _, check_inventory = _validate(plan_pin, value)
-    require(_artifact_inventory(rows, plan_pin, check_inventory) == inventory
-            and _read_pass(base, rows, target) == snapshots
-            and operator._plan_retained(*base, target=candidate_set) == plan,
+    require(_artifact_inventory(rows, plan_pin, check_inventory) == inventory,
+            'Original retained investigation history inventory changed during inspection')
+    checked_plan = operator._plan_retained(*base, target=candidate_set)
+    require(checked_plan == plan
+            and _read_pass(checked_plan, plan_pin, rows, check_inventory) == snapshots,
             'Original retained investigation history changed during inspection')
     return result
 

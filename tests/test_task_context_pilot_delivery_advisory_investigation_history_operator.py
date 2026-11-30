@@ -145,3 +145,37 @@ def test_all_cli_commands_parse_help():
         with pytest.raises(SystemExit) as exc:
             parser.parse_args([name, '--help'])
         assert exc.value.code == 0
+
+
+def test_history_reproduces_original_plan_once_per_independent_pass(indexed_history, monkeypatch):
+    base, path, pin, rows = indexed_history
+    original = operator._plan_retained
+    calls = []
+
+    def counted(*args, **kwargs):
+        calls.append(args[2])
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(operator, '_plan_retained', counted)
+    result = archive.preview(base, path, pin, confirmed=True)
+    assert result['snapshot_count'] == len(rows)
+    assert calls == [base[-1], base[-1]]
+
+
+def test_history_second_pass_detects_changed_artifact(indexed_history, monkeypatch):
+    base, path, pin, rows = indexed_history
+    original = archive._read_pass
+    calls = []
+
+    def changed(*args, **kwargs):
+        result = original(*args, **kwargs)
+        calls.append(True)
+        if len(calls) == 1:
+            source = rows[1]['evidence']
+            artifact = Path(json.loads(Path(source['artifact_index']).read_bytes())['artifacts'][0]['path'])
+            artifact.write_bytes(artifact.read_bytes() + b' ')
+        return result
+
+    monkeypatch.setattr(archive, '_read_pass', changed)
+    with pytest.raises(ValueError):
+        archive.preview(base, path, pin, confirmed=True)
