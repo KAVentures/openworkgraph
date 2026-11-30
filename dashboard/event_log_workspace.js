@@ -2746,7 +2746,11 @@
         update.disabled=!filterOn();
         update.onclick=async()=>{
           if(!window.confirm('Replace the saved filter “'+set.name+'” with the current active filter?'))return;
-          update.disabled=true;list.inert=true;preview.replaceChildren();
+          const actionsToHold=[use,showCases,exportButton,del];
+          const previousDisabled=actionsToHold.map(control=>control.disabled);
+          update.disabled=true;list.inert=true;
+          actionsToHold.forEach(control=>{control.disabled=true;});
+          preview.replaceChildren();
           message.textContent='Updating saved filter…';
           try{
             const body={name:set.name,cohort:globalCohort(),case_type:state.caseType||null,
@@ -2755,9 +2759,16 @@
               method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
             if(generation!==state.generation)return;
             await refresh();
-            if(generation===state.generation)message.textContent='Updated "'+set.name+'" from the active filter.';
-          }catch(error){if(generation===state.generation){message.textContent=error.message;await refresh();}}
-          finally{list.inert=false;if(generation===state.generation&&update.isConnected)update.disabled=!filterOn();}
+            if(generation!==state.generation)return;
+            message.textContent='Updated "'+set.name+'" from the active filter.';
+          }catch(error){if(generation===state.generation){
+            message.textContent=error.message;
+            try{await refresh();}catch(refreshError){message.textContent=error.message+'; refresh failed: '+refreshError.message;}
+          }}
+          finally{list.inert=false;if(generation===state.generation&&update.isConnected){
+            update.disabled=!filterOn();
+            actionsToHold.forEach((control,index)=>{control.disabled=previousDisabled[index];});
+          }}
         };
         const del=button('Delete','secondary');del.setAttribute('aria-label','Delete saved filter '+set.name);
         del.onclick=async()=>{try{await api(base()+'/'+encodeURIComponent(set.set_id)+'/delete',{method:'POST'});message.textContent='Saved filter deleted.';await refresh();}catch(error){message.textContent=error.message;}};
@@ -10447,7 +10458,7 @@
           const label=chosen.name+' (BPMN control flow)';
           await replay(converted.pnml,label);
           if(conversionEpoch!==epoch+1||sectionGeneration!==state.generation||lastNet?.body!==converted.pnml||lastNet?.label!==label)return;
-          bpmnConversion.append(el('h4','BPMN conversion evidence'),el('div',converted.nodes+' BPMN nodes · '+converted.sequence_flows+' sequence flows · '+Object.keys(converted.parallel_pairs).length+' paired parallel regions · '+(converted.subprocess_boundary_instances||[]).length+' embedded subprocesses · '+Object.keys(converted.call_boundaries||{}).length+' expanded calls. '+converted.caveat,'muted'));
+          bpmnConversion.append(el('h4','BPMN conversion evidence'),el('div',converted.nodes+' BPMN nodes · '+converted.sequence_flows+' sequence flows · '+Object.keys(converted.parallel_pairs).length+' paired parallel regions · '+(converted.subprocess_boundary_instances||[]).length+' embedded subprocesses · '+Object.keys(converted.call_boundaries||{}).length+' expanded calls · '+(converted.multi_instance_activities||[]).length+' multi-instance activities. '+converted.caveat,'muted'));
           const download=(name,data,mime)=>{
             const url=URL.createObjectURL(new Blob([data],{type:mime}));
             const link=document.createElement('a');link.href=url;link.download=name;document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
