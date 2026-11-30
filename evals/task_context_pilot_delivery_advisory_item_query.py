@@ -59,7 +59,7 @@ def _originals(common, receipt):
     return originals, paths
 
 
-def _comparison(original, paths, row, retained):
+def _comparison_report(paths, row, retained):
     expected = row['intake_bundle_sha256']
     require(expected == retained['intake_bundle_sha256'], 'Retained round identity differs')
     location = comparison._path(row['intake_bundle'])
@@ -88,8 +88,13 @@ def _comparison(original, paths, row, retained):
             and ws.json_bytes(report) == raw
             and report['index_bytes_sha256'] == receipt['comparison_index_bytes_sha256'],
             'Retained comparison report digest differs')
-    return projection.comparison_round(original, report, expected,
-                                       retained['comparison_bundle_sha256'])
+    return location, receipt, raw, report
+
+
+def _comparison(original, paths, row, retained):
+    _, receipt, _, report = _comparison_report(paths, row, retained)
+    return projection.comparison_round(original, report, receipt[intake.PIN],
+                                       receipt['comparison_bundle_sha256'])
 
 
 def _load(common, index, index_pin, bundle, bundle_pin, target=None):
@@ -183,28 +188,46 @@ def _cursor(raw):
     return value
 
 
+def _scope_flags(p):
+    p.add_argument('--descriptor', type=Path, action='append', required=True)
+    p.add_argument('--descriptor-sha256', action='append', required=True)
+    for flag in ('source', 'plan', 'batch', 'workbench', 'timeline-index', 'timeline-bundle'):
+        p.add_argument('--' + flag, type=Path, required=True)
+        p.add_argument('--' + flag + '-sha256', required=True)
+    p.add_argument('--kind', choices=projection.KINDS, required=True)
+    p.add_argument('--packet-number', action='append', type=int, default=[])
+    p.add_argument('--item', action='append', default=[], help='Exact PACKET:ITEM selector')
+    p.add_argument('--require-flag', choices=projection.FLAGS, action='append', default=[])
+    p.add_argument('--flag-match', choices=('all', 'any'), default='all')
+    p.add_argument('--comparison-state', choices=projection.FILTERS, default='all')
+    p.add_argument('--first-snapshot', type=int)
+    p.add_argument('--last-snapshot', type=int)
+    p.add_argument('--max-rows', type=int, default=20)
+    p.add_argument('--max-bytes', type=int, default=16384)
+    p.add_argument('--cursor-json')
+    p.add_argument('--confirm-local', action='store_true', required=True)
+
+
+def _args(a):
+    common = ((a.descriptor, a.descriptor_sha256, a.source, a.source_sha256,
+               a.plan, a.plan_sha256), a.batch, a.batch_sha256,
+              a.workbench, a.workbench_sha256)
+    args = (common, a.timeline_index, a.timeline_index_sha256,
+            a.timeline_bundle, a.timeline_bundle_sha256)
+    value = projection.query(
+        a.kind, packet_numbers=a.packet_number, item_selectors=[_selector(x) for x in a.item],
+        required_flags=a.require_flag, flag_match=a.flag_match,
+        comparison_state=a.comparison_state, first_snapshot=a.first_snapshot,
+        last_snapshot=a.last_snapshot, max_rows=a.max_rows, max_bytes=a.max_bytes)
+    return args, value, _cursor(a.cursor_json)
+
+
 def _parser():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest='command', required=True)
     for name in ('preview', 'export', 'verify'):
         p = commands.add_parser(name)
-        p.add_argument('--descriptor', type=Path, action='append', required=True)
-        p.add_argument('--descriptor-sha256', action='append', required=True)
-        for flag in ('source', 'plan', 'batch', 'workbench', 'timeline-index', 'timeline-bundle'):
-            p.add_argument('--' + flag, type=Path, required=True)
-            p.add_argument('--' + flag + '-sha256', required=True)
-        p.add_argument('--kind', choices=projection.KINDS, required=True)
-        p.add_argument('--packet-number', action='append', type=int, default=[])
-        p.add_argument('--item', action='append', default=[], help='Exact PACKET:ITEM selector')
-        p.add_argument('--require-flag', choices=projection.FLAGS, action='append', default=[])
-        p.add_argument('--flag-match', choices=('all', 'any'), default='all')
-        p.add_argument('--comparison-state', choices=projection.FILTERS, default='all')
-        p.add_argument('--first-snapshot', type=int)
-        p.add_argument('--last-snapshot', type=int)
-        p.add_argument('--max-rows', type=int, default=20)
-        p.add_argument('--max-bytes', type=int, default=16384)
-        p.add_argument('--cursor-json')
-        p.add_argument('--confirm-local', action='store_true', required=True)
+        _scope_flags(p)
         if name == 'preview':
             p.add_argument('--show-private-json', action='store_true')
         else:
@@ -216,18 +239,8 @@ def _parser():
 def main(argv=None):
     parser = _parser()
     a = parser.parse_args(argv)
-    common = ((a.descriptor, a.descriptor_sha256, a.source, a.source_sha256,
-               a.plan, a.plan_sha256), a.batch, a.batch_sha256,
-              a.workbench, a.workbench_sha256)
-    args = (common, a.timeline_index, a.timeline_index_sha256,
-            a.timeline_bundle, a.timeline_bundle_sha256)
     try:
-        value = projection.query(
-            a.kind, packet_numbers=a.packet_number, item_selectors=[_selector(x) for x in a.item],
-            required_flags=a.require_flag, flag_match=a.flag_match,
-            comparison_state=a.comparison_state, first_snapshot=a.first_snapshot,
-            last_snapshot=a.last_snapshot, max_rows=a.max_rows, max_bytes=a.max_bytes)
-        cursor = _cursor(a.cursor_json)
+        args, value, cursor = _args(a)
         if a.command == 'preview':
             result = read(*args, value, cursor, confirmed=True)
             if a.show_private_json:
