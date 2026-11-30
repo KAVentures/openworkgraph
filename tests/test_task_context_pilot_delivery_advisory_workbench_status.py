@@ -203,3 +203,11 @@ def test_cli_round_trip(declared, tmp_path, capsys):
     flags.extend(['--bundle', str(tmp_path / 'status'), '--bundle-sha256', receipt])
     assert status.main(['export', *flags]) == 0
     assert status.main(['verify', *flags]) == 0
+
+
+def test_retained_round_cannot_be_assigned_to_multiple_packets(rounds):
+    common, value, _ = rounds
+    value['packets'][1]['rounds'] = [dict(value['packets'][0]['rounds'][0])]
+    args = (*common[:-1], pin(common[-2], value))
+    with pytest.raises(ValueError, match='multiple workbench packets'):
+        status.preview(*args, confirmed=True)

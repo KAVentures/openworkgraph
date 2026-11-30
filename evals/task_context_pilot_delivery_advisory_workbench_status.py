@@ -69,6 +69,7 @@ def _index(path, pin, workbench_pin, receipt):
     rows = value['packets']
     require(isinstance(rows, list) and len(rows) == receipt['selected_packet_count'],
             'Every selected workbench packet requires an explicit intake declaration')
+    seen_round_paths, seen_round_pins = set(), set()
     for row, header in zip(rows, receipt['packets']):
         gate.exact(row, ('packet_number', 'rounds'), 'declared packet intake status')
         require(type(row['packet_number']) is int and row['packet_number'] == header['packet_number']
@@ -79,6 +80,13 @@ def _index(path, pin, workbench_pin, receipt):
                                     ('declaration_path', 'intake_bundle'),
                                     ('declaration_sha256', 'intake_bundle_sha256'),
                                     ('intake_bundle_sha256',))
+            for round_row in row['rounds']:
+                paths = {comparison._path(round_row[k]) for k in ('declaration_path', 'intake_bundle')}
+                digest = round_row['intake_bundle_sha256']
+                require(not paths.intersection(seen_round_paths) and digest not in seen_round_pins,
+                        'A retained round cannot be assigned to multiple workbench packets')
+                seen_round_paths.update(paths)
+                seen_round_pins.add(digest)
     return raw, rows
 
 
