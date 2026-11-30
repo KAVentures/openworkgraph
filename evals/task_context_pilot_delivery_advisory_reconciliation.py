@@ -46,6 +46,11 @@ def _index(path, pin, source_pin):
     require(collector.sha(raw) == pin, 'Reconciliation index bytes changed')
     value = collector.decode(raw)
     require(ws.json_bytes(value) == raw, 'Reconciliation index must be canonical')
+    return raw, _validate_index(value, source_pin)
+
+
+def _validate_index(value, source_pin):
+    require(ab.pin(source_pin), 'Independent registered continuity pin required')
     gate.exact(value, ('format', 'registered_continuity_bundle_sha256', 'packets'),
                'advisory reconciliation index')
     require(value['format'] == INDEX and value['registered_continuity_bundle_sha256'] == source_pin,
@@ -72,7 +77,7 @@ def _index(path, pin, source_pin):
         require(isinstance(selected, list) and 1 <= len(selected) <= advisory.MAX_SELECTED
                 and all(type(i) is int and i > 0 for i in selected)
                 and len(set(selected)) == len(selected), 'Explicit unique original ordinals required')
-    return raw, rows
+    return rows
 
 
 def _original(paths, pins, source, source_pin, target=None):
