@@ -78,7 +78,7 @@ const path=require('node:path');
      await local.getByRole('button',{name:'Use generated proposal for review',exact:true}).click();
      await handoff.getByLabel('Human-reviewed opportunity title',{exact:true}).fill('Local model draft');
      await handoff.getByRole('button',{name:'Review exact proposal',exact:true}).click();
-     await handoff.getByText('Structural review passed.',{exact:false}).waitFor();
+     await handoff.locator(':scope > [role="status"]').filter({hasText:'Structural review passed.'}).waitFor();
      assert(await handoff.getByRole('button',{name:'Create unassessed idea',exact:true}).isDisabled());
      // The existing manual import path remains available, and clears approval.
    }finally{await new Promise(resolve=>modelServer.close(resolve));}
@@ -88,14 +88,14 @@ const path=require('node:path');
    const reviewButton=handoff.getByRole('button',{name:'Review exact proposal',exact:true});
    const createButton=handoff.getByRole('button',{name:'Create unassessed idea',exact:true});
    await reviewButton.click();
-   await handoff.getByText('Structural review passed.',{exact:false}).waitFor();
+   await handoff.locator(':scope > [role="status"]').filter({hasText:'Structural review passed.'}).waitFor();
    assert(await createButton.isDisabled());
    await handoff.getByLabel('I reviewed the original proposal and want to create an unassessed idea only',{exact:true}).check();
    assert(await createButton.isEnabled());
    await handoff.getByLabel('Human-reviewed opportunity title',{exact:true}).fill('Reviewed AI opportunity changed');
    assert(await createButton.isDisabled());
    await reviewButton.click();
-   await handoff.getByText('Structural review passed.',{exact:false}).waitFor();
+   await handoff.locator(':scope > [role="status"]').filter({hasText:'Structural review passed.'}).waitFor();
    await handoff.getByLabel('I reviewed the original proposal and want to create an unassessed idea only',{exact:true}).check();
    await createButton.click();
    await handoff.getByText('Unassessed idea created:',{exact:false}).waitFor();
