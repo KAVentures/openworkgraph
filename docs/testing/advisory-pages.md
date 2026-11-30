@@ -12,7 +12,7 @@ a 64 KiB byte ceiling. If a page is too large, choose a smaller size. The
 plan itself is limited to 2 MiB. Nothing is silently truncated.
 
 An optional categorical filter can match coverage, declared disposition,
-source, continuity state, action type, original review step or retained
+action source (--action-source), continuity state, action type, original review step or retained
 advisory concern. Repeat a filter flag for alternatives within that category.
 Different categories are combined with AND. Every repeated require-flags
 value must be true. The plan includes complete, matching and omitted

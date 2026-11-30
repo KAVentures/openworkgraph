@@ -363,8 +363,8 @@ def main(argv=None):
         if name in ('preview', 'export-plan'):
             p.add_argument('--page-size', type=int, default=25)
             for key in FILTER_FIELDS:
-                p.add_argument('--' + key.replace('_', '-'), action='append', choices=FILTER_VALUES[key],
-                               default=[])
+                p.add_argument('--action-source' if key == 'source' else '--' + key.replace('_', '-'),
+                               dest='filter_' + key, action='append', choices=FILTER_VALUES[key], default=[])
             if name == 'export-plan':
                 p.add_argument('--plan-sha256', required=True)
                 p.add_argument('--output', type=Path, required=True)
@@ -377,7 +377,7 @@ def main(argv=None):
     common = (a.source, a.source_sha256)
     try:
         if a.command in ('preview', 'export-plan'):
-            spec = query(a.page_size, **{k: getattr(a, k) for k in FILTER_FIELDS})
+            spec = query(a.page_size, **{k: getattr(a, 'filter_' + k) for k in FILTER_FIELDS})
             if a.command == 'preview':
                 result = preview(*common, spec, confirmed=True)
             else:

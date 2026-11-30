@@ -173,7 +173,9 @@ def test_wrong_preview_and_overlap(snapshot, plan, tmp_path):
 def test_cli_round_trip(snapshot, tmp_path, capsys):
     source, pin = snapshot
     flags = ['--source', str(source), '--source-sha256', pin, '--confirm-local']
-    query = ['--page-size', '1', '--coverage', 'not_selected']
+    report = pages._read_bundle(source, pin)
+    unselected = next(r for r in report['actions'] if r['coverage_state'] == 'not_selected')
+    query = ['--page-size', '1', '--coverage', 'not_selected', '--action-source', unselected['source']]
     assert pages.main(['preview', *flags, *query]) == 0
     digest = capsys.readouterr().out.strip()
     plan = tmp_path / 'plan.json'
