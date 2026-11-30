@@ -34,7 +34,7 @@ const path=require('node:path');
    const portable=spawnSync(python,['-c',"import sys,json;sys.path.insert(0,'tests');from test_ai_implementation_review import source,proposal;s=[source(True)];print(json.dumps({'source':s[0],'proposal':proposal(s)}))"],{encoding:'utf8'});
    assert.equal(portable.status,0,portable.stderr);
    const fixture=JSON.parse(portable.stdout),handoff=page.locator('#owgAiOpportunityHandoff');
-   await handoff.locator('summary').click();
+   await handoff.locator(':scope > summary').click();
    await handoff.getByLabel('Original workflow evidence JSON files (ordered as in the portable packet)',{exact:true}).setInputFiles({name:'evidence.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(fixture.source))});
    const prepButton=handoff.getByRole('button',{name:'Prepare evidence packet',exact:true});
    const packetDownload=handoff.getByRole('button',{name:'Download evidence packet',exact:true});
@@ -104,7 +104,7 @@ const path=require('node:path');
    assert.equal(imported.length,1);assert.equal(imported[0].state,'idea');assert.equal(imported[0].assessment,null);
    assert.equal(imported[0].execution_authorized,false);assert.equal(imported[0].ai_proposal_handoff.structural_review_only,true);
    await page.evaluate(async id=>{const r=await fetch('/v1/automation-pipeline/'+id+'/delete',{method:'POST'});if(!r.ok)throw Error(await r.text());},imported[0].idea_id);
-   await handoff.locator('summary').click();
+   await handoff.locator(':scope > summary').click();
    await page.locator('#owgPipelineRefresh').click();
    await page.locator('#owgPipelineCounts').filter({hasText:'No ideas yet.'}).waitFor();
 
