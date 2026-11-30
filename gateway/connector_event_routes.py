@@ -4,17 +4,12 @@ from fastapi.responses import Response
 from starlette.concurrency import run_in_threadpool
 from .admin_accounts import current_admin
 from .connector_job_routes import bearer, parse, reply
-from .connector_event_publications import Publications, Approve, Upload, Remove, Bundle, bundle_csv
+from .connector_event_publications import Approve, Upload, Remove, Bundle, bundle_csv
 from shared.connector_event_snapshot import MAX_BYTES
-from .analysis_publication_routes import retention_hooks
-from shared.lifespan import extend_lifespan
 
 
-def install(app,jobs,admin):
-    store=Publications(jobs)
-    start,stop=retention_hooks(store)
-    extend_lifespan(app,startup=start,shutdown=stop)
-    app.state.connector_event_publications=store
+def build_connector_event_router(store,admin,reviewed,saved,queues):
+    """Construct the owner-only event router; application wiring stays in the factory."""
     router=APIRouter()
     base="/v1/admin/connector-events"
 
@@ -70,9 +65,7 @@ def install(app,jobs,admin):
         from .html_pages import render_page
         return render_page("connector_events.html")
 
-    from .connector_case_review import ReviewedCases, Catalog, Plan, Export, linked_csv, MAX_REQUEST
-    reviewed=ReviewedCases(store)
-    app.state.connector_case_review=reviewed
+    from .connector_case_review import Catalog, Plan, Export, linked_csv, MAX_REQUEST
 
     @router.post(base+"/{organization_id}/case-catalog")
     async def case_catalog(organization_id:str,request:Request,authorization:str|None=Header(default=None)):
@@ -114,11 +107,7 @@ def install(app,jobs,admin):
         return render_page("connector_case_review.html")
 
     from .connector_crosswalk_proposals import Propose, propose, MAX_REQUEST as CROSSWALK_MAX
-    from .connector_review_plans import SavedPlans, Save, Delete
-    saved=SavedPlans(reviewed)
-    saved_start,saved_stop=retention_hooks(saved)
-    extend_lifespan(app,startup=saved_start,shutdown=saved_stop)
-    app.state.connector_review_plans=saved
+    from .connector_review_plans import Save, Delete
 
     @router.post(base+"/{organization_id}/crosswalk-proposals")
     async def crosswalk_proposals(organization_id:str,request:Request,authorization:str|None=Header(default=None)):
@@ -213,11 +202,7 @@ def install(app,jobs,admin):
             "X-OWG-Conformance-SHA256":data["conformance_sha256"],
             "Content-Disposition":'attachment; filename="owg-linked-conformance-exceptions.csv"'})
 
-    from .connector_exception_triage import Queues, Save as QueueSave, Page as QueuePage, Change as QueueChange, Delete as QueueDelete
-    queues=Queues(reviewed)
-    queue_start,queue_stop=retention_hooks(queues)
-    extend_lifespan(app,startup=queue_start,shutdown=queue_stop)
-    app.state.connector_exception_queues=queues
+    from .connector_exception_triage import Save as QueueSave, Page as QueuePage, Change as QueueChange, Delete as QueueDelete
 
     @router.get(base+"/{organization_id}/exception-queues")
     async def exception_queues(organization_id:str,authorization:str|None=Header(default=None)):
@@ -335,4 +320,4 @@ def install(app,jobs,admin):
         return await reply(store.remove,organization_id,job_id,await parse(request,Remove),principal,grant_id)
 
 
-    app.include_router(router)
+    return router

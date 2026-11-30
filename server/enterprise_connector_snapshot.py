@@ -93,6 +93,8 @@ def prepare(profile_id,since,until,*,activity_mode="coded",confirm_labels=False)
 
 
 def write_private(path,snapshot):
+    if os.name != "posix":
+        raise ValueError("private snapshot files require POSIX permissions")
     path=Path(path)
     data=snapshot.model_dump_json().encode()
     if len(data)>MAX_BYTES:
@@ -108,6 +110,8 @@ def write_private(path,snapshot):
 
 
 def read_private(path):
+    if os.name != "posix":
+        raise ValueError("private snapshot files require POSIX permissions")
     path=Path(path)
     if path.is_symlink() or path.stat().st_mode & 0o077 or path.stat().st_size>MAX_BYTES:
         raise ValueError("snapshot must be a private bounded file")
