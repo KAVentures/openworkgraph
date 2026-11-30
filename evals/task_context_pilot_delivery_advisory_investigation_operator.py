@@ -207,8 +207,8 @@ def _artifact_bytes(value, rows, paths):
     return result
 
 
-def _evidence(plan_args, plan_path, plan_pin, declaration, declaration_pin, index, index_pin,
-              target=None):
+def _evidence_material(plan_args, plan_path, plan_pin, declaration, declaration_pin, index, index_pin,
+                       target=None):
     protected = [*_human_paths(plan_args[0], plan_args[1]), plan_args[3], plan_path, declaration, index]
     _separate(protected)
     if target is not None:
@@ -224,6 +224,14 @@ def _evidence(plan_args, plan_path, plan_pin, declaration, declaration_pin, inde
     candidates = output.OutputTargets(declaration, index, *paths,
                                       *((target,) if target is not None else ()))
     plan = _plan_retained(plan_args, plan_path, plan_pin, candidates)
+    result = _evidence_from_verified_plan(plan, plan_pin, declaration, declaration_pin,
+                                          index, index_pin, raw, value, index_raw, rows, paths)
+    return result, plan
+
+
+def _evidence_from_verified_plan(plan, plan_pin, declaration, declaration_pin,
+                                 index, index_pin, raw, value, index_raw, rows, paths):
+    """Only call after independent plan verification and complete path separation."""
     artifacts = _artifact_bytes(value, rows, paths)
     result = intake.project(plan, plan_pin, value, declaration_pin, artifacts)
     require(_canonical_file(declaration, declaration_pin, intake.MAX_DECLARATION)[0] == raw
@@ -234,7 +242,12 @@ def _evidence(plan_args, plan_path, plan_pin, declaration, declaration_pin, inde
     return result
 
 
-def _evidence_retained(args, path, expected, target=None):
+def _evidence(plan_args, plan_path, plan_pin, declaration, declaration_pin, index, index_pin, target=None):
+    return _evidence_material(plan_args, plan_path, plan_pin, declaration, declaration_pin,
+                              index, index_pin, target=target)[0]
+
+
+def _evidence_retained_material(args, path, expected, target=None):
     require(len(args) == 7, 'Original investigation evidence custody required')
     plan_args, plan_path, _, declaration, _, index, _ = args
     protected = [*_human_paths(plan_args[0], plan_args[1]), plan_args[3],
@@ -246,8 +259,12 @@ def _evidence_retained(args, path, expected, target=None):
     _, artifact_paths = _index(value, args[2], args[4])
     output.disjoint_outputs([path], artifact_paths)
     candidates = output.OutputTargets(path, *((target,) if target is not None else ()))
-    result = _evidence(*args, target=candidates)
-    return _report(path, expected, result, intake.PIN)
+    result, plan = _evidence_material(*args, target=candidates)
+    return _report(path, expected, result, intake.PIN), plan
+
+
+def _evidence_retained(args, path, expected, target=None):
+    return _evidence_retained_material(args, path, expected, target)[0]
 
 
 def _acceptance(evidence_args, evidence_path, evidence_pin, declaration, declaration_pin, target=None):
@@ -261,8 +278,13 @@ def _acceptance(evidence_args, evidence_path, evidence_pin, declaration, declara
     _, artifact_paths = _index(index_value, plan_pin, evidence_args[4])
     output.disjoint_outputs([declaration], artifact_paths)
     candidates = output.OutputTargets(declaration, *((target,) if target is not None else ()))
-    evidence = _evidence_retained(evidence_args, evidence_path, evidence_pin, candidates)
-    plan = _plan_retained(plan_args, plan_path, plan_pin, candidates)
+    evidence, plan = _evidence_retained_material(evidence_args, evidence_path, evidence_pin, candidates)
+    return _acceptance_from_verified_evidence(plan, plan_pin, evidence, evidence_pin,
+                                              declaration, declaration_pin)
+
+
+def _acceptance_from_verified_evidence(plan, plan_pin, evidence, evidence_pin, declaration, declaration_pin):
+    """Only call after independent plan/evidence verification and path separation."""
     raw, value = _canonical_file(declaration, declaration_pin, acceptance.MAX_DECLARATION)
     result = acceptance.project(plan, plan_pin, evidence, evidence_pin, value, declaration_pin)
     require(_canonical_file(declaration, declaration_pin, acceptance.MAX_DECLARATION)[0] == raw,
@@ -313,8 +335,7 @@ def _template(stage, args, target=None):
         require(stage == 'acceptance', 'Explicit investigation template stage required')
         evidence_args, evidence_path, evidence_pin = args
         plan_args, plan_path, plan_pin = evidence_args[:3]
-        evidence = _evidence_retained(evidence_args, evidence_path, evidence_pin, target)
-        plan = _plan_retained(plan_args, plan_path, plan_pin, target)
+        evidence, plan = _evidence_retained_material(evidence_args, evidence_path, evidence_pin, target)
         value = acceptance.declaration(plan, plan_pin, evidence, evidence_pin)
     raw = canonical(value)
     limit = {'plan': planning.MAX_PLAN_BYTES, 'evidence': intake.MAX_DECLARATION,
