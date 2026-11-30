@@ -455,12 +455,16 @@ def _path(value):
 
 
 def _load_index(path):
-    value = lineage._json(path)
+    return _load_index_value(lineage._json(path), protected=[path])
+
+
+def _load_index_value(value, *, protected=()):
+    """Resolve the same exact local index without requiring an intermediate file."""
     gate.exact(value, ('format', 'snapshots'), 'continuity local index')
     require(value['format'] == INDEX and isinstance(value['snapshots'], list)
             and 2 <= len(value['snapshots']) <= MAX_SNAPSHOTS,
             'Invalid original continuity index')
-    rows, protected = [], [path]
+    rows, protected = [], list(protected)
     for r in value['snapshots']:
         gate.exact(r, LOCAL_FIELDS, 'continuity local snapshot')
         require(all(ab.pin(r[k]) for k in PIN_FIELDS), 'Independent original digests required')
