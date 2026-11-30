@@ -129,10 +129,11 @@ def test_saved_index_tamper_refused(case, tmp_path):
         author.verify(mode, args, rows, target, digest, confirmed=True)
 
 
-def test_linked_indices_cannot_skip_previous_revision(revision_case, update_case):
-    for mode, args, rows, _, _ in (revision_case, update_case):
-        with pytest.raises(ValueError):
-            author.preview(mode, args, rows[1:], confirmed=True)
+@pytest.mark.parametrize('fixture', ['revision_case', 'update_case'])
+def test_linked_indices_cannot_skip_previous_revision(request, fixture):
+    mode, args, rows, _, _ = request.getfixturevalue(fixture)
+    with pytest.raises(ValueError):
+        author.preview(mode, args, rows[1:], confirmed=True)
 
 
 def test_round_order_is_explicit(round_case, tmp_path):
