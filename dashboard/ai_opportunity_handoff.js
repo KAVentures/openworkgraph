@@ -1,7 +1,7 @@
 /* Human-reviewed external AI handoff: only create an unassessed local idea. */
 export function mountAiOpportunityHandoff(host, post, onCreated, onStage){
   const el=(tag,text)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;return n;};
-  const field=(label,control)=>{const n=el('label',label+' ');n.append(control);return n;};
+  const field=(label,control)=>{const n=el('label',label+' ');if(control.tagName==='SELECT'&&!control.hasAttribute('aria-label'))control.setAttribute('aria-label',label);n.append(control);return n;};
   const file=()=>{const n=el('input');n.type='file';n.accept='.json,application/json';return n;};
   const sources=file();sources.multiple=true;
   const proposal=file(),title=el('input'),description=el('textarea');
