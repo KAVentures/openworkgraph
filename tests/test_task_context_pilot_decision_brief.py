@@ -1,190 +1,166 @@
-"""Minimized brief reproduces original suite without exposing case or reviewer IDs."""
-import shutil
+"""Decision brief retains original finite-cohort evidence and review gates."""
+from fractions import Fraction
 
 import pytest
 
 from evals import task_context_ablation as ab
-from evals import task_context_collector as collector
 from evals import task_context_pilot_decision_brief as brief
-from evals import task_context_pilot_provider_suite as suite
+from evals import task_context_pilot_gate as gate
 from evals import task_context_pilot_workspace as ws
-from test_task_context_pilot_provider_suite import (
-    study, all_inputs, make_workspace, spec_for, joint_setup,
-)
+from test_task_context_pilot_delivery_handoff import freeze, complete, review
+from test_task_context_pilot_input_lineage import chain, build
+from test_task_context_pilot_context_evidence import approved
+from test_task_context_pilot_enrollment import setup
 
 
-def prepare(study, *, minimum=2, failed=(), incomplete=(), mode='single',
-            source_data=None, source_inputs=None, options=None, reconcile=None):
-    roots, _, spec = study
-    spec['review_mode'] = mode
-    frozen = suite.freeze(roots, spec, source_inputs=source_inputs, options=options, confirmed=True)
-    inputs = all_inputs(study, mode, failed=failed, incomplete=incomplete)
-    kwargs = {'source_data': source_data, 'options': options, 'reconcile': reconcile}
-    original = suite.review(roots, frozen, frozen['suite_sha256'], inputs, confirmed=True, **kwargs)
-    policy = brief.specification(frozen['suite_sha256'], original['suite_review_sha256'], minimum)
-    return (roots, frozen, frozen['suite_sha256'], inputs, original['suite_review_sha256'],
-            policy, ab.digest(policy)), original, kwargs
+def original_case(cid, *, unknown=False):
+    return {'case_id': cid, 'arms': {
+        arm: {'stable_success': None if unknown and arm == 'augmented' else True,
+              'any_wrong': None if unknown and arm == 'augmented' else False,
+              'unrecorded_attempts': int(unknown and arm == 'augmented'),
+              'slot_ids': ['sensitive-slot']} for arm in ab.ARMS}}
 
 
-def evaluate(args, **kwargs):
-    return brief.build(*args, confirmed=True, **kwargs)
+def effort(*, unknown=False):
+    return {'known_person_minutes_subtotal': 10, 'complete_declared_person_minutes': None if unknown else 10,
+            'unknown_components': int(unknown), 'component_count': 2,
+            'basis_counts': {'estimated': 1 if unknown else 2}}
 
 
-@pytest.mark.parametrize('mode', ['single', 'dual'])
-def test_exact_original_decision_and_numeric_aggregate(study, mode):
-    args, original, opts = prepare(study, mode=mode)
-    result = evaluate(args, **opts)
-    assert result['original_suite_decision'] == original['decision']
-    assert result['suite_review_sha256'] == original['suite_review_sha256']
-    assert result['provider_count'] == 2 and result['unique_holdout_cases'] == 2
-    assert result['review_mode'] == mode
-    assert result['member_decision_counts']['declared_criteria_met_review_required'] == 2
-    assert [r['member_label'] for r in result['members']] == ['member_01', 'member_02']
-    for projected, raw in zip(result['members'], original['members']):
-        assert projected['decision'] == raw['decision']
-        assert projected['numeric_detail_suppressed'] is False
-        for arm in ab.ARMS:
-            m = projected['output_quality_and_safety']['arms'][arm]['stable_success']
-            assert m['known_true'] == 2 and m['known_false'] == m['unknown'] == 0
-            assert projected['declared_cost_per_qualified_success_minor'][arm] == (
-                raw['holdout_cost_per_qualified_success_minor'][arm])
-        assert projected['implementation_effort_gate'] == raw['effort_gate']
-    def strings(value):
-        if isinstance(value, dict):
-            yield from value.keys()
-            for item in value.values():
-                yield from strings(item)
-        elif isinstance(value, list):
-            for item in value:
-                yield from strings(item)
-        elif isinstance(value, str):
-            yield value
-    # Schema labels such as range_across_provider_bounds contain the
-    # substring provider_b, but do not disclose the provider ID.
-    exposed = set(strings(result))
-    for secret in ('provider_a', 'provider_b', 'invoice1', 'claim2', 'dev1',
-                   'reviewer_one', 'review_id', 'slot_id'):
-        assert secret not in exposed
-    assert all('private-source-' not in value for value in exposed)
-    assert not result['anonymization_verified'] and not result['execution_authorized']
-    assert not result['causal_roi_verified'] and not result['billing_verified']
-    assert evaluate(args, **opts) == result
-    assert result['decision_brief_sha256'] == ab.digest({
-        k: v for k, v in result.items() if k != 'decision_brief_sha256'})
-    rendered = brief.render_markdown(result).decode()
-    assert 'member_01' in rendered and 'Original suite decision:' in rendered
-    assert 'finite-panel bounds' in rendered and 'provider_a' not in rendered
+def example(scope='output_only'):
+    pin = 'a'*64
+    frozen = {'suite_sha256': pin, 'holdout_case_ids': ['sensitive-case-a', 'sensitive-case-b'],
+              'members': [{'member_id': 'secret-provider'}]}
+    counts = dict(planned=6, covered_terminal=5, uncovered_terminal=0, missing=1, interrupted=0)
+    actions = dict.fromkeys((*brief.handoff.ACTIONS, *brief.delivery.CUSTODY_ACTIONS.values(),
+                             brief.delivery.HISTORY_ACTION), 0)
+    actions['review_missing_required_attempt'] = 1
+    original = {
+        'suite_sha256': pin, 'suite_review_sha256': 'b'*64,
+        'delivery_handoff_review_sha256': 'c'*64,
+        'original_suite_decision': 'criteria_not_met',
+        'original_relevance_decision': 'additional_evidence_required',
+        'original_receipt_acceptance_decision': 'criteria_not_met',
+        'original_evidence_handoff_disposition': 'blocked',
+        'delivery_handoff_disposition': 'blocked',
+        'evidence_scope': scope, 'required_receipt_scope': 'holdout',
+        'required_receipt_counts': counts, 'all_planned_receipt_counts': counts,
+        'shared_review_actions': [], 'action_counts': actions,
+        'execution_authorized': False,
+        'members': [{'member_id': 'secret-provider', 'original_member_decision': 'criteria_not_met',
+                     'delivery_handoff_disposition': 'blocked', 'obligation_counts': {},
+                     'required_receipt_counts': counts, 'receipt_counts': counts,
+                     'operational_review_actions': [],
+                     'receipt_review_actions': [{'action': 'review_missing_required_attempt',
+                                                 'slot_id': 'sensitive-slot'}]}],
+    }
+    reviewed = {
+        'suite_sha256': pin, 'suite_review_sha256': 'b'*64, 'decision': 'criteria_not_met',
+        'evidence_scope': scope, 'primary_arm': 'augmented', 'currency': 'SEK',
+        'unique_holdout_cases': 2, 'execution_authorized': False,
+        'members': [{'member_id': 'secret-provider', 'provider': 'secret-company',
+                     'model_id': 'secret-model', 'decision': 'criteria_not_met',
+                     'output_only_decision': 'criteria_not_met', 'effort_gate': 'unresolved',
+                     'holdout_case_metrics': [original_case('sensitive-case-a'),
+                                              original_case('sensitive-case-b', unknown=True)],
+                     'effort': {'full_implementation': {'arms': {
+                         arm: effort(unknown=arm == 'augmented') for arm in ab.ARMS}}},
+                     'holdout_cost_per_qualified_success_minor': {
+                         'control': gate.rational(Fraction(3, 2)),
+                         'observed': gate.rational(Fraction(0)), 'augmented': None},
+                     'joint_evidence_summary': None if scope == 'output_only' else {
+                         'source_case_count': 1, 'joint_evidence_gates': {'source_case_count': 'met'},
+                         'document_coverage_gates': {'augmented': 'unresolved'}}}],
+    }
+    return frozen, original, reviewed, '2026-01-02'
 
 
-def test_small_panel_suppression_keeps_known_failure(study):
-    args, original, opts = prepare(study, minimum=3, failed=('provider_b',))
-    result = evaluate(args, **opts)
-    assert result['original_suite_decision'] == original['decision'] == 'criteria_not_met'
-    assert result['members'][1]['decision'] == 'criteria_not_met'
-    assert result['member_decision_counts']['criteria_not_met'] == 1
-    for member in result['members']:
-        assert member['numeric_detail_suppressed']
-        for arm in ab.ARMS:
-            assert set(member['output_quality_and_safety']['arms'][arm].values()) == {None}
-            assert member['declared_cost_per_qualified_success_minor'][arm] is None
-            assert member['declared_implementation_effort']['arms'][arm] is None
-        assert set(member['output_quality_and_safety']['primary_minus_control'].values()) == {None}
-    assert result['cross_provider_consistency']['numeric_detail_suppressed']
-    assert 'criteria_not_met' in brief.render_markdown(result).decode()
+@pytest.mark.parametrize('scope', ['output_only', 'joint_required'])
+def test_projection_keeps_unknown_and_known_failure(scope):
+    report = brief._project(*example(scope))
+    assert report['delivery_disposition'] == 'blocked'
+    assert report['original_suite_decision'] == 'criteria_not_met'
+    m = report['members'][0]
+    a = m['arms']['augmented']
+    assert a['stable_success']['unknown'] == 1
+    assert a['stable_success']['finite_cohort_bounds'] == gate.describe((Fraction(1, 2), Fraction(1)))
+    assert a['any_consequential_wrong_action']['unknown'] == 1
+    assert a['declared_cost_per_qualified_success_minor'] is None
+    assert a['implementation_effort']['complete_declared_person_minutes'] is None
+    assert m['arms']['observed']['declared_cost_per_qualified_success_minor'] == gate.rational(Fraction(0))
+    assert m['primary_arm_paired_contrasts']['stable_success']['finite_cohort_candidate_minus_control'] == gate.describe((Fraction(-1, 2), Fraction(0)))
+    assert m['review_action_counts']['review_missing_required_attempt'] == 1
+    assert not report['cash_savings_inferred'] and not report['provider_ranked']
+    assert not report['execution_authorized']
+    assert (m['joint_evidence'] is None) == (scope == 'output_only')
+    if scope == 'joint_required':
+        assert m['joint_evidence']['document_coverage_gates']['augmented'] == 'unresolved'
+    html = brief.render_html(report).decode()
+    for value in ('secret-provider', 'secret-company', 'secret-model', 'sensitive-case', 'sensitive-slot'):
+        assert value not in html and value not in str(report)
+    assert 'Unknown' in html and '3/2' in html and '<script' not in html
+    assert 'http://' not in html and 'https://' not in html
+    assert 'Provider 1' in html and 'blocked' in html
 
 
-def test_unknown_cases_remain_unknown(study):
-    args, _, opts = prepare(study, incomplete=('provider_b',))
-    result = evaluate(args, **opts)
-    m = result['members'][1]['output_quality_and_safety']['arms']['augmented']['stable_success']
-    assert m['unknown'] == 2 and m['known_true'] == m['known_false'] == 0
-    assert result['original_suite_decision'] == 'additional_evidence_required'
-    assert result['members'][1]['declared_cost_per_qualified_success_minor']['augmented'] is None
-
-
-def test_joint_scope_and_source_specific_suppression(study, tmp_path):
-    checks, data, frozen_source = joint_setup(study, tmp_path)
-    args, original, opts = prepare(study, source_data=data, source_inputs=frozen_source,
-                                   options=checks.options, reconcile=checks.reconcile)
-    result = evaluate(args, **opts)
-    assert result['evidence_scope'] == 'joint_required'
-    for m, raw in zip(result['members'], original['members']):
-        joint = m['joint_source_evidence']
-        assert joint['source_case_count'] == 1
-        assert joint['numeric_detail_suppressed']
-        assert joint['arms'] is None and joint['paired_candidate_minus_control'] is None
-        assert joint['joint_evidence_gates'] == raw['joint_evidence_summary']['joint_evidence_gates']
-        assert not joint['current_source_state_verified']
-    assert 'Joint historical-source gates' in brief.render_markdown(result).decode()
-    # Joint-required scope cannot be silently reduced to output-only.
-    with pytest.raises(ValueError):
-        evaluate(args)
-
-
-@pytest.mark.parametrize('bad', [
-    'policy-pin', 'review-pin', 'suite-pin', 'policy-review', 'policy-extra',
-    'policy-minimum', 'boolean-minimum', 'altered-input', 'missing-member',
-])
-def test_original_and_release_policy_independent_pins(study, bad):
-    args, original, opts = prepare(study)
-    args = list(args)
-    if bad == 'policy-pin':
-        args[6] = '0'*64
-    elif bad == 'review-pin':
-        args[4] = '0'*64
-        args[5]['suite_review_sha256'] = '0'*64
-    elif bad == 'suite-pin':
-        args[2] = '0'*64
-        args[5]['suite_sha256'] = '0'*64
-    elif bad == 'policy-review':
-        args[5]['suite_review_sha256'] = '0'*64
-    elif bad == 'policy-extra':
-        args[5]['extra'] = True
-    elif bad == 'policy-minimum':
-        args[5]['minimum_cases_for_numeric_detail'] = 0
-    elif bad == 'boolean-minimum':
-        args[5]['minimum_cases_for_numeric_detail'] = True
-    elif bad == 'altered-input':
-        args[3]['provider_a']['reviews'][0]['task_success'] = False
+@pytest.mark.parametrize('which', ['suite-pin', 'member', 'decision', 'authorization', 'counts',
+                                  'bad-grade', 'cost', 'effort', 'case-order', 'missing-joint'])
+def test_refuse_inconsistent_original_projection(which):
+    f, d, s, date = example()
+    m = s['members'][0]
+    if which == 'suite-pin':
+        d['suite_review_sha256'] = '0'*64
+    elif which == 'member':
+        m['member_id'] = 'other'
+    elif which == 'decision':
+        m['decision'] = 'declared_criteria_met_review_required'
+    elif which == 'authorization':
+        d['execution_authorized'] = True
+    elif which == 'counts':
+        d['action_counts']['review_missing_required_attempt'] = 0
+    elif which == 'bad-grade':
+        m['holdout_case_metrics'][0]['arms']['control']['stable_success'] = 1
+    elif which == 'cost':
+        m['holdout_cost_per_qualified_success_minor']['control'] = gate.rational(Fraction(-1))
+    elif which == 'effort':
+        m['effort']['full_implementation']['arms']['control']['unknown_components'] = 1
+    elif which == 'case-order':
+        m['holdout_case_metrics'].reverse()
     else:
-        args[3].pop('provider_b')
-    if bad != 'policy-pin':
-        args[6] = ab.digest(args[5])
+        d['evidence_scope'] = s['evidence_scope'] = 'joint_required'
     with pytest.raises(ValueError):
-        evaluate(args, **opts)
+        brief._project(f, d, s, date)
 
 
-def test_cli_build_and_exact_verify(tmp_path, capsys):
-    members = tmp_path / 'members'
-    members.mkdir(mode=0o700)
-    roots, pins = {}, {}
-    for mid in ('provider_a', 'provider_b'):
-        roots[mid], pins[mid] = make_workspace(members / mid, mid)
-        shutil.move(str(members / mid / 'inputs'), str(tmp_path / (mid + '-inputs')))
-    args, original, opts = prepare((roots, pins, spec_for(roots, pins)))
-    frozen = args[1]
-    def save(path, value):
-        collector.save(path, collector.encode(value))
-    for mid, root in roots.items():
-        save(root.parent / 'review.json', args[3][mid])
-    suite_path = tmp_path / 'suite.json'
-    save(suite_path, frozen)
-    common = ['--suite-sha256', args[2], '--suite-review-sha256', args[4], '--confirm-local']
-    policy_path = tmp_path / 'policy.json'
-    assert brief.main(['specification', *common, '--minimum-cases', '2',
-                       '--output', str(policy_path)]) == 0
-    pin = capsys.readouterr().out.strip()
-    assert pin == ab.digest(ws.load_json(policy_path))
-    tail = ['build', *common, '--members', str(members), '--suite', str(suite_path),
-            '--specification', str(policy_path), '--specification-sha256', pin]
-    report, md = tmp_path / 'brief.json', tmp_path / 'brief.md'
-    assert brief.main([*tail, '--output', str(report), '--markdown', str(md)]) == 0
-    digest = capsys.readouterr().out.strip()
-    assert digest == ws.load_json(report)['decision_brief_sha256']
-    assert md.read_bytes() == brief.render_markdown(ws.load_json(report))
-    assert brief.main([*tail, '--verify-report', str(report)]) == 0
-    assert capsys.readouterr().out.strip() == digest
-    report.write_bytes(report.read_bytes() + b'\n')
-    with pytest.raises(SystemExit) as exc:
-        brief.main([*tail, '--verify-report', str(report)])
-    assert exc.value.code == 2
+def test_real_review_export_and_exact_bundle(chain, tmp_path):
+    args, _, _ = complete(freeze(chain), tmp_path, development=False, blocks=1)
+    original = review(args)
+    combined = (*args, original['delivery_handoff_review_sha256'])
+    target = tmp_path / 'brief'
+    receipt = brief.export(*combined, destination=target, confirmed=True)
+    assert set(p.name for p in target.iterdir()) == set(brief.FILES)
+    saved = ws.load_json(target / 'decision-brief.json')
+    assert saved['delivery_disposition'] == original['delivery_handoff_disposition']
+    assert saved['required_receipt_counts'] == original['required_receipt_counts']
+    assert saved['review_action_counts'] == original['action_counts']
+    assert saved['provider_count'] == 2
+    assert brief.verify(*combined, destination=target,
+                        bundle_pin=receipt['decision_brief_bundle_sha256'], confirmed=True) == receipt
+    (target / 'decision-brief.html').write_bytes(b'changed')
+    with pytest.raises(ValueError):
+        brief.verify(*combined, destination=target,
+                     bundle_pin=receipt['decision_brief_bundle_sha256'], confirmed=True)
+
+
+def test_wrong_original_pin_refuses_export(chain, tmp_path):
+    args, _, _ = complete(freeze(chain), tmp_path, development=False, blocks=1)
+    target = tmp_path / 'brief'
+    with pytest.raises(ValueError, match='independently retained'):
+        brief.export(*args, '0'*64, destination=target, confirmed=True)
+    assert not target.exists()
+
+
+def test_no_overlapping_outputs(chain, tmp_path):
+    args, _, _ = complete(freeze(chain), tmp_path, development=False, blocks=1)
+    with pytest.raises(ValueError):
+        brief.export(*args, '0'*64, destination=args[9] / 'nested', confirmed=True)
