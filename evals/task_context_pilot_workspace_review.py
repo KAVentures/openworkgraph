@@ -15,6 +15,7 @@ from . import task_context_external_adjudication as adjudication
 from . import task_context_external_blinded as external
 from . import task_context_pilot_gate as gate
 from . import task_context_pilot_workspace as workspace
+from .task_context_pilot_path_boundaries import OutputTargets, disjoint_outputs, disjoint_population
 
 SESSION = 'openworkgraph.task-context-workspace-review-session.v1'
 RESULT = 'openworkgraph.task-context-workspace-review-result.v1'
@@ -179,44 +180,6 @@ def verify_saved_report(saved_path, report):
     raw = collector.load(Path(saved_path), econ.MAX_BYTES)
     require(raw == collector.encode(report), 'Saved workspace review differs from exact recomputation')
     return report['workspace_review_sha256']
-
-
-class OutputTargets:
-    """Explicit batch of candidate paths for read-only source boundary checks.
-
-    This is not a filesystem path or a write target. It permits callers that
-    traverse independently verified source custody to check several candidate
-    paths in one traversal without changing single-path behavior.
-    """
-    __slots__ = ('_paths',)
-
-    def __init__(self, *paths):
-        flat = []
-        for path in paths:
-            if isinstance(path, OutputTargets):
-                flat.extend(path.paths)
-            else:
-                require(path is not None, 'Explicit candidate path required')
-                flat.append(Path(path))
-        require(bool(flat), 'Explicit nonempty candidate path population required')
-        self._paths = tuple(dict.fromkeys(flat))
-
-    @property
-    def paths(self):
-        return self._paths
-
-
-def disjoint_outputs(paths, protected):
-    """Prevent accidentally nesting coordinator artifacts in reviewer custody."""
-    # Expand only the explicit candidate-path wrapper on the output side.
-    # An arbitrary iterable or a wrapper in protected custody is not accepted.
-    candidates = []
-    for path in paths:
-        candidates.extend(path.paths if isinstance(path, OutputTargets) else (path,))
-    resolved = [Path(p).resolve() for p in candidates]
-    private = [Path(p).resolve() for p in protected]
-    require(all(a != b and a not in b.parents and b not in a.parents
-                for a in resolved for b in private), 'Review outputs and protected directories must be disjoint')
 
 
 def save_report(path, root, public_dir, report):

@@ -31,8 +31,7 @@ canonical = planning.canonical
 
 
 def _separate(paths):
-    for index, path in enumerate(paths):
-        output.disjoint_outputs([path], paths[index + 1:])
+    output.disjoint_population(paths)
 
 
 def _canonical_file(path, expected, limit):
