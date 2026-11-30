@@ -95,7 +95,7 @@ const path=require('node:path');
      assert.equal(await page.locator('#owgFilterSetStatus').textContent(),'Updating saved filter…');
    }finally{releaseFilterList();}
    await page.locator('#owgFilterSetStatus').getByText('Updated "Finished in January" from the active filter.').waitFor();
-   await page.unroute(filterListUrl);
+   await page.unrouteAll({behavior:'wait'});
    await page.getByRole('button',{name:'Preview saved filter Finished in January'}).click();
    await page.locator('#owgFilterSetPreview').getByText('2 matching cases in case.',{exact:true}).waitFor();
    await page.locator('#owgFilterSetName').fill('February starts');
