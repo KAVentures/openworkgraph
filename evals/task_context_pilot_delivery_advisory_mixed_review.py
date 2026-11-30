@@ -32,7 +32,8 @@ def _values(args, source_bundle, source_pin, selectors, max_bytes, target=None):
     ws.private_dir(source)
     if target is not None:
         output.disjoint_outputs([target], [source, args[1], args[3], args[5]])
-    files, receipt, plan = context._values(*args, target=target if target is not None else source)
+    candidates = output.OutputTargets(source, *((target,) if target is not None else ()))
+    files, receipt, plan = context._values(*args, target=candidates)
     require(receipt[mixed.PIN] == source_pin, 'Original mixed context bundle digest differs')
     context._check(source, files)
     packet, custody = review.prepare(plan, files, receipt, selectors, max_bytes=max_bytes)
@@ -93,8 +94,9 @@ def _returned(args, source_bundle, source_pin, selectors, max_bytes, packet_dir,
     output.disjoint_outputs([response_path], protected)
     if target is not None:
         output.disjoint_outputs([target], [*protected, response_path])
-    raw, custody = _values(args, source_bundle, source_pin, selectors, max_bytes,
-                           target if target is not None else packet_dir)
+    candidates = output.OutputTargets(packet_dir, response_path,
+                                      *((target,) if target is not None else ()))
+    raw, custody = _values(args, source_bundle, source_pin, selectors, max_bytes, candidates)
     require(custody[review.PIN] == packet_pin, 'Original review custody digest differs')
     _check(packet_dir, raw)
     response_raw = batch._private_bytes(response_path, review.MAX_RETURN)

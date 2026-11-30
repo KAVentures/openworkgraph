@@ -32,8 +32,9 @@ def _values(common, index, index_pin, source_bundle, source_pin, plan, plan_pin,
     raw, value = _plan(plan, plan_pin)
     if target is not None:
         output.disjoint_outputs([target], [plan, index, source_bundle])
+    candidates = output.OutputTargets(plan, *((target,) if target is not None else ()))
     source, reports, originals, rounds, receipt = items._load(
-        common, index, index_pin, source_bundle, source_pin, target)
+        common, index, index_pin, source_bundle, source_pin, candidates)
     files, packed = mixed.build((source, reports, originals, rounds), receipt[timeline.PIN],
                                 receipt[timeline.REPORT_PIN], value)
     require(packed['plan_sha256'] == plan_pin and _plan(plan, plan_pin)[0] == raw,
@@ -85,7 +86,8 @@ def _resume(args, prior, prior_pin, max_pages, max_total_bytes, target=None):
     ws.private_dir(prior)
     if target is not None:
         output.disjoint_outputs([target], [prior, args[-2], args[1], args[3]])
-    files, receipt, value = _values(*args, target=target if target is not None else prior)
+    candidates = output.OutputTargets(prior, *((target,) if target is not None else ()))
+    files, receipt, value = _values(*args, target=candidates)
     require(receipt[mixed.PIN] == prior_pin, 'Original mixed context digest differs')
     _check(prior, files)
     resumed = mixed.resume(value, receipt, max_pages=max_pages, max_total_bytes=max_total_bytes)

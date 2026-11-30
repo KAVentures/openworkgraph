@@ -26,7 +26,8 @@ def _source(args, retained, expected, target=None):
     output.disjoint_outputs([retained], _protected(args))
     if target is not None:
         output.disjoint_outputs([target], [retained, *_protected(args)])
-    original = exchange._returned(*args, target=target if target is not None else retained)
+    candidates = output.OutputTargets(retained, *((target,) if target is not None else ()))
+    original = exchange._returned(*args, target=candidates)
     raw = human.canonical(original)
     require(original[review.RETURN_PIN] == expected
             and batch._private_bytes(retained, exchange.MAX_REPORT) == raw,
@@ -69,7 +70,8 @@ def _values(args, retained, expected, declaration, declaration_pin, target=None)
     output.disjoint_outputs([declaration], [retained, *_protected(args)])
     if target is not None:
         output.disjoint_outputs([target], [declaration])
-    report = _source(args, retained, expected, target if target is not None else declaration)
+    candidates = output.OutputTargets(declaration, *((target,) if target is not None else ()))
+    report = _source(args, retained, expected, candidates)
     raw = batch._private_bytes(declaration, human.MAX_DECLARATION)
     require(collector.sha(raw) == declaration_pin, 'Original human declaration bytes changed')
     value = collector.decode(raw)
@@ -77,7 +79,7 @@ def _values(args, retained, expected, declaration, declaration_pin, target=None)
     result = human.review(report, expected, value, declaration_pin)
     require(len(human.canonical(result)) <= MAX_REPORT, 'Human review report exceeds private byte budget')
     require(batch._private_bytes(declaration, human.MAX_DECLARATION) == raw
-            and _source(args, retained, expected, target if target is not None else declaration) == report,
+            and _source(args, retained, expected, candidates) == report,
             'Original advice or human declaration changed during inspection')
     return result
 

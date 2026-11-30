@@ -39,7 +39,8 @@ def _values(plan_args, plan_path, plan_pin, evidence_source, acceptance_source,
         output.disjoint_outputs([decision_path], artifact_paths)
         if target is not None:
             output.disjoint_outputs([target], [decision_path])
-        decision = operator._acceptance(*decision_args, target=target if target is not None else decision_path)
+        candidates = output.OutputTargets(decision_path, *((target,) if target is not None else ()))
+        decision = operator._acceptance(*decision_args, target=candidates)
         operator._report(decision_path, decision_pin, decision, operator.acceptance.PIN)
     result = status.page(plan, plan_pin, evidence, evidence_pin, decision, decision_pin, value, cursor)
     require(operator._plan_retained(plan_args, plan_path, plan_pin, target) == plan,
@@ -48,7 +49,7 @@ def _values(plan_args, plan_path, plan_pin, evidence_source, acceptance_source,
         require(operator._evidence_retained(*evidence_source, target=target) == evidence,
                 'Original evidence changed during status inspection')
     if acceptance_source is not None:
-        require(operator._acceptance(*decision_args, target=target if target is not None else decision_path) == decision,
+        require(operator._acceptance(*decision_args, target=candidates) == decision,
                 'Original acceptance changed during status inspection')
         operator._report(decision_path, decision_pin, decision, operator.acceptance.PIN)
     return result

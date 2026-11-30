@@ -28,8 +28,9 @@ def _open(common, index, index_pin, bundle, bundle_pin, target=None):
     ws.private_dir(source)
     if target is not None:
         output.disjoint_outputs([target], [source, index])
+    candidates = output.OutputTargets(source, *((target,) if target is not None else ()))
     values, receipt, report, reports = timeline._verified_values(
-        common, index, index_pin, target if target is not None else source)
+        common, index, index_pin, candidates)
     require(receipt[timeline.PIN] == bundle_pin, 'Original timeline preview changed')
     ws.exact_names(source, timeline.FILES)
     require(all(batch._private_bytes(source / name, ws.MAX_JSON) == raw

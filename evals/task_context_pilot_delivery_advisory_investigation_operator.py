@@ -71,7 +71,8 @@ def _human(params, retained, expected, target=None):
     _separate(protected)
     if target is not None:
         output.disjoint_outputs([target], protected)
-    value = human_operator._values(*params, target=target if target is not None else retained)
+    candidates = output.OutputTargets(retained, *((target,) if target is not None else ()))
+    value = human_operator._values(*params, target=candidates)
     require(value[human.PIN] == expected
             and batch._private_bytes(retained, human_operator.MAX_REPORT) == canonical(value),
             'Retained human review differs from exact recomputation')
@@ -83,7 +84,8 @@ def _plan(params, retained, expected, spec, spec_pin, target=None):
     output.disjoint_outputs([spec], protected)
     if target is not None:
         output.disjoint_outputs([target], [spec, *protected])
-    source = _human(params, retained, expected, target if target is not None else spec)
+    candidates = output.OutputTargets(spec, *((target,) if target is not None else ()))
+    source = _human(params, retained, expected, candidates)
     raw, value = _canonical_file(spec, spec_pin, planning.MAX_PLAN_BYTES)
     result = planning.project(source, expected, value, spec_pin)
     require(_canonical_file(spec, spec_pin, planning.MAX_PLAN_BYTES)[0] == raw,
@@ -98,7 +100,8 @@ def _plan_retained(args, path, expected, target=None):
     output.disjoint_outputs([path], protected)
     if target is not None:
         output.disjoint_outputs([target], [path, *protected])
-    value = _plan(*args, target=target if target is not None else path)
+    candidates = output.OutputTargets(path, *((target,) if target is not None else ()))
+    value = _plan(*args, target=candidates)
     return _report(path, expected, value, planning.PIN)
 
 
@@ -197,7 +200,8 @@ def _evidence_retained(args, path, expected, target=None):
     _, value = _canonical_file(index, args[-1], MAX_INDEX)
     _, artifact_paths = _index(value, args[2], args[4])
     output.disjoint_outputs([path], artifact_paths)
-    result = _evidence(*args, target=target if target is not None else path)
+    candidates = output.OutputTargets(path, *((target,) if target is not None else ()))
+    result = _evidence(*args, target=candidates)
     return _report(path, expected, result, intake.PIN)
 
 
@@ -211,10 +215,9 @@ def _acceptance(evidence_args, evidence_path, evidence_pin, declaration, declara
     _, index_value = _canonical_file(index, evidence_args[-1], MAX_INDEX)
     _, artifact_paths = _index(index_value, plan_pin, evidence_args[4])
     output.disjoint_outputs([declaration], artifact_paths)
-    evidence = _evidence_retained(evidence_args, evidence_path, evidence_pin,
-                                  target if target is not None else declaration)
-    plan = _plan_retained(plan_args, plan_path, plan_pin,
-                          target if target is not None else declaration)
+    candidates = output.OutputTargets(declaration, *((target,) if target is not None else ()))
+    evidence = _evidence_retained(evidence_args, evidence_path, evidence_pin, candidates)
+    plan = _plan_retained(plan_args, plan_path, plan_pin, candidates)
     raw, value = _canonical_file(declaration, declaration_pin, acceptance.MAX_DECLARATION)
     result = acceptance.project(plan, plan_pin, evidence, evidence_pin, value, declaration_pin)
     require(_canonical_file(declaration, declaration_pin, acceptance.MAX_DECLARATION)[0] == raw,

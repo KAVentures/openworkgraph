@@ -337,7 +337,8 @@ def _verified_values(common, index, index_pin, target=None):
     output.disjoint_outputs([index], _paths(rows))
     if target is not None:
         output.disjoint_outputs([target], [index])
-    reports = _validated(common, rows, target)
+    candidates = output.OutputTargets(index, *((target,) if target is not None else ()))
+    reports = _validated(common, rows, candidates)
     report = _projection(common, rows, reports, index_pin)
     report_raw, html = ws.json_bytes(report), _html(report)
     require(len(report_raw) <= ws.MAX_JSON and len(html) <= ws.MAX_JSON,
@@ -351,7 +352,7 @@ def _verified_values(common, index, index_pin, target=None):
         'execution_authorized': False,
     }, PIN)
     require(_index(index, index_pin, common[-1])[0] == raw
-            and _validated(common, rows, target) == reports,
+            and _validated(common, rows, candidates) == reports,
             'Original timeline inputs changed during inspection')
     return (report_raw, html, ws.json_bytes(receipt)), receipt, report, reports
 
