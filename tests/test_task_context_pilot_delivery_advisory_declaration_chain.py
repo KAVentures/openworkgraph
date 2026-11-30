@@ -177,15 +177,15 @@ def test_saved_chain_tamper_refused(retained_chain, tmp_path, name):
 
 def test_prior_note_cannot_be_reused_after_withdrawal(patch, tmp_path):
     common, value, _ = patch
-    first, receipt = retain_revision(common, tmp_path / 'first', 'first')
+    first, receipt = retain_revision(common, tmp_path / 'first-chain-revision', 'first')
     initial = common[:10]
     initial_note = Path(ws.load_json(initial[8])['items'][0]['note_path'])
-    second_base = (*initial[:8], tmp_path / 'first' / revision.FILES[0],
+    second_base = (*initial[:8], tmp_path / 'first-chain-revision' / revision.FILES[0],
                    receipt['revised_declaration_bytes_sha256'])
     # The current declaration has withdrawn the old note; standalone
     # revision can accept it, but a full retained chain must refuse reuse.
     args = second_revision(second_base, tmp_path, initial_note)
-    second, _ = retain_revision(args, tmp_path / 'second', 'second')
+    second, _ = retain_revision(args, tmp_path / 'second-chain-revision', 'second')
     index = tmp_path / 'chain-index.json'
     value = {'format': chain.INDEX, 'template_sha256': initial[7],
              'initial_declaration_bytes_sha256': initial[9], 'revisions': [first, second]}
@@ -257,15 +257,15 @@ def test_original_item_change_without_transition_refused(retained_chain):
 
 def test_copied_withdrawn_note_cannot_be_reused(patch, tmp_path):
     common, value, _ = patch
-    first, receipt = retain_revision(common, tmp_path / 'first', 'first')
+    first, receipt = retain_revision(common, tmp_path / 'first-chain-revision', 'first')
     initial = common[:10]
     initial_note = Path(ws.load_json(initial[8])['items'][0]['note_path'])
     copied = tmp_path / 'copied-old-note.txt'
     collector.save(copied, initial_note.read_bytes())
-    second_base = (*initial[:8], tmp_path / 'first' / revision.FILES[0],
+    second_base = (*initial[:8], tmp_path / 'first-chain-revision' / revision.FILES[0],
                    receipt['revised_declaration_bytes_sha256'])
     args = second_revision(second_base, tmp_path, copied)
-    second, _ = retain_revision(args, tmp_path / 'second', 'second')
+    second, _ = retain_revision(args, tmp_path / 'second-chain-revision', 'second')
     index = tmp_path / 'chain-index.json'
     collector.save(index, ws.json_bytes({
         'format': chain.INDEX, 'template_sha256': initial[7],
