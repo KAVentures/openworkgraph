@@ -1639,9 +1639,10 @@ async def event_log_object_relationship_trace(request: Request, log_id: str):
 
 
 @router.get("/v1/event-logs/{log_id}/object-flattening")
-def event_log_object_flattening(request: Request, log_id: str):
+def event_log_object_flattening(request: Request, log_id: str,
+                                object_type: str | None = Query(default=None, min_length=1, max_length=200)):
     _require_dashboard(request)
-    return _respond(object_diagnostics.flattening, log_id)
+    return _respond(object_diagnostics.flattening, log_id, object_type)
 
 
 @router.get("/v1/event-logs/{log_id}/object-attributes")
@@ -1650,6 +1651,62 @@ def event_log_object_attributes(request: Request, log_id: str,
                                 object_id: str | None = Query(default=None, max_length=200)):
     _require_dashboard(request)
     return _respond(object_attributes.attribute_changes, log_id, object_type, object_id)
+
+
+@router.get("/v1/event-logs/{log_id}/object-attribute-history")
+def event_log_object_attribute_history(request: Request, log_id: str,
+        object_type: str = Query(min_length=1, max_length=200),
+        object_id: str = Query(min_length=1, max_length=200),
+        offset: int = Query(default=0, ge=0, le=2_147_483_647),
+        limit: int = Query(default=50, ge=1, le=100),
+        revision: int | None = Query(default=None, ge=0, le=2_147_483_647),
+        attribute: str | None = Query(default=None, min_length=1, max_length=200)):
+    _require_dashboard(request)
+    return _respond(object_attributes.object_history, log_id, object_type, object_id, offset, limit, revision, attribute)
+
+
+@router.get("/v1/event-logs/{log_id}/object-browser")
+def event_log_object_browser(request: Request, log_id: str,
+        object_type: str = Query(min_length=1, max_length=200),
+        search: str = Query(default='', max_length=200),
+        after: str | None = Query(default=None, min_length=1, max_length=200),
+        limit: int = Query(default=25, ge=1, le=100),
+        revision: int | None = Query(default=None, ge=0, le=2_147_483_647)):
+    _require_dashboard(request)
+    return _respond(object_attributes.browse_objects, log_id, object_type, search, after, limit, revision)
+
+
+@router.get("/v1/event-logs/{log_id}/object-event-history")
+def event_log_object_event_history(request: Request, log_id: str,
+        object_type: str = Query(min_length=1, max_length=200),
+        object_id: str = Query(min_length=1, max_length=200),
+        offset: int = Query(default=0, ge=0, le=2_147_483_647),
+        limit: int = Query(default=50, ge=1, le=100),
+        revision: int | None = Query(default=None, ge=0, le=2_147_483_647)):
+    _require_dashboard(request)
+    return _respond(object_attributes.object_events, log_id, object_type, object_id, offset, limit, revision)
+
+
+@router.get("/v1/event-logs/{log_id}/object-event-participants")
+def event_log_object_event_participants(request: Request, log_id: str,
+        object_type: str = Query(min_length=1, max_length=200),
+        object_id: str = Query(min_length=1, max_length=200),
+        event_id: str = Query(min_length=1, max_length=200),
+        revision: int = Query(ge=0, le=2_147_483_647),
+        after: str | None = Query(default=None, min_length=1, max_length=200),
+        limit: int = Query(default=50, ge=1, le=100)):
+    _require_dashboard(request)
+    return _respond(object_attributes.event_objects, log_id, object_type, object_id, event_id, revision, after, limit)
+
+
+@router.get("/v1/event-logs/{log_id}/object-event-detail")
+def event_log_object_event_detail(request: Request, log_id: str,
+        object_type: str = Query(min_length=1, max_length=200),
+        object_id: str = Query(min_length=1, max_length=200),
+        event_id: str = Query(min_length=1, max_length=200),
+        revision: int = Query(ge=0, le=2_147_483_647)):
+    _require_dashboard(request)
+    return _respond(object_attributes.event_detail, log_id, object_type, object_id, event_id, revision)
 
 
 @router.post("/v1/event-logs/{log_id}/stuck-cases")

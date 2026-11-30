@@ -6067,11 +6067,179 @@
     const shared=el('div');
     const flatOut=el('div');flatOut.id='owgEventLogFlatteningBox';
     const attrOut=el('div');attrOut.id='owgEventLogObjectAttributesBox';
-    box.append(row,out,flatOut,attrOut,shared);
+    const history=el('div');history.id='owgObjectAttributeHistory';
+    const historyId=input('owgObjectAttributeHistoryId','text','Exact object ID');historyId.maxLength=400;
+    const historyAttribute=input('owgObjectAttributeHistoryName','text','All attributes');historyAttribute.maxLength=400;
+    const historyOpen=button('Review attribute history','secondary');
+    const eventOpen=button('Review recorded events','secondary');
+    historyOpen.disabled=eventOpen.disabled=true;
+    const historyStatus=el('div',null,'muted');historyStatus.setAttribute('role','status');
+    const historyRows=el('div'),historyPrevious=button('Previous attribute values','secondary'),historyNext=button('Next attribute values','secondary');
+    historyRows.id='owgObjectAttributeHistoryRows';
+    const historyControls=el('div',null,'row');historyControls.append(historyPrevious,historyNext);
+    const browser=document.createElement('details');browser.id='owgObjectBrowser';
+    const browserSearch=input('owgObjectBrowserSearch','search');browserSearch.maxLength=400;
+    const browserRun=button('Find objects','secondary'),browserPrevious=button('Previous objects','secondary'),browserNext=button('Next objects','secondary');
+    browserRun.disabled=true;
+    const browserStatus=el('div',null,'muted');browserStatus.setAttribute('role','status');
+    const browserRows=el('div'),browserNav=el('div',null,'row');browserNav.append(browserPrevious,browserNext);
+    browser.append(el('summary','Find an object'),el('p','Search literal object IDs in the selected type. Matching is case-sensitive; leave the search empty to browse all objects, including those with no events.','muted'),field('Object ID contains',browserSearch),browserRun,browserStatus,browserRows,browserNav);
+    history.append(el('h4','Object history'),el('p','Enter an exact object ID from the selected type. Values are recorded observations; 1970-01-01 denotes an initial value without a known time.','muted'),browser,field('Exact object ID',historyId),field('Exact attribute name (optional)',historyAttribute),historyOpen,eventOpen,historyStatus,historyRows,historyControls);
+    const eventPanel=el('div');eventPanel.id='owgObjectEventHistory';
+    const eventStatus=el('div',null,'muted');eventStatus.setAttribute('role','status');
+    const eventRows=el('div'),eventPrevious=button('Previous recorded events','secondary'),eventNext=button('Next recorded events','secondary');
+    const eventNav=el('div',null,'row');eventNav.append(eventPrevious,eventNext);
+    const eventDetail=el('div');eventDetail.id='owgObjectEventDetail';
+    const eventDetailTitle=el('h4'),eventDetailStatus=el('div',null,'muted'),eventDetailRows=el('div');eventDetailStatus.setAttribute('role','status');
+    eventDetail.append(eventDetailTitle,el('p','Object values use the latest retained timestamp at or before the event. Equal-time conflicting values are ambiguous; 1970-01-01 denotes an initial value without a known time. These observations do not verify business state.','muted'),eventDetailStatus,eventDetailRows);
+    const participants=el('div');participants.id='owgObjectEventParticipants';
+    const participantTitle=el('h4'),participantStatus=el('div',null,'muted'),participantRows=el('div');participantStatus.setAttribute('role','status');
+    const participantPrevious=button('Previous linked objects','secondary'),participantNext=button('Next linked objects','secondary'),participantNav=el('div',null,'row');participantNav.append(participantPrevious,participantNext);
+    participants.append(participantTitle,el('p','These objects share this recorded event; this does not establish a verified business relationship.','muted'),participantStatus,participantRows,participantNav);
+    eventPanel.append(el('h4','Recorded events for this object'),el('p','These are stored event labels before activity mappings or hidden-activity filters. Equal timestamps do not establish business order; the event ID breaks ties. Qualifiers are supplied link labels.','muted'),eventStatus,eventRows,eventNav,eventDetail,participants);
+    box.append(row,out,flatOut,attrOut,history,eventPanel,shared);
     let graph=null,flat=null,attrs=null,mapTurn=0;
+    const flatCache=new Map(),attrCache=new Map();
+    let historyTurn=0,historyRevision=null,historyOffset=0,historyFollowing=null;
+    let eventTurn=0,eventRevision=null,eventOffset=0,eventFollowing=null;
+    let eventDetailTurn=0;
+    const clearEventDetail=()=>{++eventDetailTurn;eventDetailStatus.textContent='';eventDetailRows.replaceChildren();show(eventDetail,false);};
+    let participantTurn=0,participantEvent='',participantRevision=null,participantIndex=0,participantFollowing=null,participantCursors=[null];
+    const clearParticipants=()=>{++participantTurn;participantEvent='';participantRevision=null;participantIndex=0;participantFollowing=null;participantCursors=[null];participantRows.replaceChildren();participantStatus.textContent='';participantPrevious.disabled=participantNext.disabled=true;show(participants,false);};
+    const clearObjectEvents=()=>{++eventTurn;eventRevision=null;eventOffset=0;eventFollowing=null;eventStatus.textContent='';eventRows.replaceChildren();eventPrevious.disabled=eventNext.disabled=true;clearParticipants();clearEventDetail();show(eventPanel,false);};
+    const clearAttributeHistory=()=>{++historyTurn;historyRevision=null;historyOffset=0;historyFollowing=null;historyStatus.textContent='';historyRows.replaceChildren();historyPrevious.disabled=historyNext.disabled=true;};
+    const clearObjectHistory=()=>{clearAttributeHistory();historyAttribute.value='';clearObjectEvents();};
+    clearObjectHistory();historyId.oninput=clearObjectHistory;
+    historyAttribute.oninput=clearAttributeHistory;
+    async function loadObjectHistory(offset){
+      const ticket=++historyTurn,selected=pick.value,object=historyId.value,attribute=historyAttribute.value;
+      const active=()=>current()&&ticket===historyTurn&&pick.value===selected&&historyId.value===object&&historyAttribute.value===attribute;
+      historyPrevious.disabled=historyNext.disabled=true;historyStatus.textContent='Loading attribute values…';historyRows.replaceChildren();
+      if(!object){historyStatus.textContent='Enter an exact object ID.';return;}
+      if(Array.from(attribute).length>200){historyStatus.textContent='Use at most 200 characters for the attribute name.';return;}
+      const query=new URLSearchParams({object_type:selected,object_id:object,offset:String(offset),limit:'50'});
+      if(attribute)query.set('attribute',attribute);
+      if(historyRevision!==null)query.set('revision',String(historyRevision));
+      try{
+        const result=await getJSON(logPath('object-attribute-history').replace(/\?.*$/,'')+'?'+query);
+        if(!active())return;
+        historyRevision=result.log_revision;historyOffset=offset;historyFollowing=result.next_offset;
+        historyStatus.textContent=result.total_values?'Showing '+(offset+1).toLocaleString()+'–'+(offset+result.values.length).toLocaleString()+' of '+Number(result.total_values).toLocaleString()+' retained attribute values.':attribute?'No retained timed values for this attribute.':'No retained timed values for this object.';
+        if(result.values.length)historyRows.replaceChildren(table(['Attribute','Recorded from (UTC)','Value'],result.values.map(v=>[v.name,v.valid_from,v.value])));
+        historyPrevious.disabled=offset===0;historyNext.disabled=historyFollowing===null;
+      }catch(error){if(active()){historyRevision=null;historyStatus.textContent=error.message;}}
+    }
+    historyOpen.onclick=()=>{historyRevision=null;loadObjectHistory(0);};
+    historyPrevious.onclick=()=>loadObjectHistory(Math.max(0,historyOffset-50));
+    historyNext.onclick=()=>loadObjectHistory(historyFollowing);
+    async function loadObjectEvents(offset){
+      const ticket=++eventTurn,selected=pick.value,object=historyId.value;
+      const active=()=>current()&&ticket===eventTurn&&pick.value===selected&&historyId.value===object;
+      clearParticipants();clearEventDetail();
+      show(eventPanel,true);
+      eventPrevious.disabled=eventNext.disabled=true;eventStatus.textContent='Loading recorded events…';eventRows.replaceChildren();
+      if(!object){eventStatus.textContent='Enter an exact object ID.';return;}
+      const query=new URLSearchParams({object_type:selected,object_id:object,offset:String(offset),limit:'50'});
+      if(eventRevision!==null)query.set('revision',String(eventRevision));
+      try{
+        const result=await getJSON(logPath('object-event-history').replace(/\?.*$/,'')+'?'+query);
+        if(!active())return;
+        eventRevision=result.log_revision;eventOffset=offset;eventFollowing=result.next_offset;
+        eventStatus.textContent=result.total_events?'Showing '+(offset+1).toLocaleString()+'–'+(offset+result.events.length).toLocaleString()+' of '+Number(result.total_events).toLocaleString()+' recorded events.':'No retained events are linked to this object.';
+        if(result.events.length)eventRows.replaceChildren(table(['Event ID','Activity','Timestamp (UTC)','Link qualifiers','Review'],result.events.map(e=>{
+          const inspect=button('Inspect linked objects','secondary');inspect.setAttribute('aria-label','Inspect objects linked to event '+JSON.stringify(e.event_id));
+          inspect.onclick=()=>{clearEventDetail();clearParticipants();participantEvent=e.event_id;participantRevision=result.log_revision;participantTitle.textContent='Objects linked to event '+e.event_id;show(participants,true);loadParticipants(0);};
+          const detail=button('Review event details','secondary');detail.setAttribute('aria-label','Review details for event '+JSON.stringify(e.event_id));
+          detail.onclick=()=>{clearParticipants();loadEventDetail(e.event_id,result.log_revision);};
+          const actions=el('div',null,'row');actions.append(detail,inspect);
+          return [e.event_id,e.activity,e.timestamp,JSON.stringify(e.qualifiers),actions];
+        })));
+        eventPrevious.disabled=offset===0;eventNext.disabled=eventFollowing===null;
+      }catch(error){if(active()){eventRevision=null;eventStatus.textContent=error.message;}}
+    }
+    eventOpen.onclick=()=>{eventRevision=null;loadObjectEvents(0);};
+    eventPrevious.onclick=()=>loadObjectEvents(Math.max(0,eventOffset-50));
+    eventNext.onclick=()=>loadObjectEvents(eventFollowing);
+    async function loadEventDetail(event,basis){
+      const ticket=++eventDetailTurn,selected=pick.value,object=historyId.value;
+      const active=()=>current()&&ticket===eventDetailTurn&&pick.value===selected&&historyId.value===object;
+      eventDetailTitle.textContent='Event details · '+event;eventDetailRows.replaceChildren();eventDetailStatus.textContent='Loading event details…';show(eventDetail,true);
+      const query=new URLSearchParams({object_type:selected,object_id:object,event_id:event,revision:String(basis)});
+      try{
+        const result=await getJSON(logPath('object-event-detail').replace(/\?.*$/,'')+'?'+query);
+        if(!active())return;
+        eventDetailStatus.textContent='Recorded event details for '+object+'.';
+        const labels={known:'Recorded',ambiguous:'Conflicting values',before_first_value:'Before first recorded value',missing_history:'No timed history'};
+        eventDetailRows.replaceChildren(el('p','Resource: '+(result.resource||'Not recorded'),'muted'),el('h4','Event attributes'),
+          result.event_attributes.length?table(['Attribute','Value'],result.event_attributes.map(a=>[a.name,a.value])):el('p','No retained event attributes.','muted'),
+          el('h4','Object attribute values at this event'),
+          result.object_attribute_states.length?table(['Attribute','Status','Recorded from (UTC)','Value or conflicting evidence','Next recorded (UTC)','History'],result.object_attribute_states.map(a=>{
+            const evidence=a.status==='ambiguous'?JSON.stringify(a.evidence_values)+(a.evidence_values_truncated?' (showing '+a.evidence_values.length+' of '+a.evidence_value_count+' values)':''):(a.value===null?'—':a.value);
+            const review=button('Review attribute history','secondary');review.setAttribute('aria-label','Review history for attribute '+JSON.stringify(a.name));
+            review.onclick=()=>{historyAttribute.value=a.name;clearAttributeHistory();historyRevision=basis;loadObjectHistory(0);historyStatus.tabIndex=-1;historyStatus.focus();};
+            return [a.name,labels[a.status]||a.status,a.valid_from||'—',evidence,a.next_recorded_at||'—',review];
+          })):el('p','No retained object attributes.','muted'));
+      }catch(error){if(active())eventDetailStatus.textContent=error.message;}
+    }
+    async function loadParticipants(index){
+      const ticket=++participantTurn,selected=pick.value,object=historyId.value,event=participantEvent,basis=participantRevision;
+      const active=()=>current()&&ticket===participantTurn&&pick.value===selected&&historyId.value===object&&participantEvent===event;
+      participantPrevious.disabled=participantNext.disabled=true;participantRows.replaceChildren();participantStatus.textContent='Loading linked objects…';
+      const query=new URLSearchParams({object_type:selected,object_id:object,event_id:event,revision:String(basis),limit:'50'});
+      if(participantCursors[index]!==null)query.set('after',participantCursors[index]);
+      try{
+        const result=await getJSON(logPath('object-event-participants').replace(/\?.*$/,'')+'?'+query);
+        if(!active())return;
+        participantIndex=index;participantFollowing=result.next_after;
+        const start=index*50;participantStatus.textContent='Showing '+(start+1).toLocaleString()+'–'+(start+result.objects.length).toLocaleString()+' of '+Number(result.total_objects).toLocaleString()+' linked objects.';
+        participantRows.replaceChildren(table(['Object ID','Object type','Link qualifiers','History'],result.objects.map(item=>{
+          const open=button('Review object events','secondary');open.setAttribute('aria-label','Review recorded events for '+JSON.stringify(item.object_id));
+          open.onclick=()=>{
+            if(![...pick.options].some(option=>option.value===item.object_type)){participantStatus.textContent='The linked object type is no longer available; reload the log.';return;}
+            if(pick.value!==item.object_type){pick.value=item.object_type;pick.dispatchEvent(new Event('change'));}else clearObjectHistory();
+            historyId.value=item.object_id;eventRevision=basis;loadObjectEvents(0);
+          };
+          return [item.object_id,item.object_type,JSON.stringify(item.qualifiers),open];
+        })));
+        participantPrevious.disabled=index===0;participantNext.disabled=participantFollowing===null;
+      }catch(error){if(active())participantStatus.textContent=error.message;}
+    }
+    participantPrevious.onclick=()=>loadParticipants(participantIndex-1);
+    participantNext.onclick=()=>{participantCursors[participantIndex+1]=participantFollowing;loadParticipants(participantIndex+1);};
+    let browserTurn=0,browserRevision=null,browserIndex=0,browserFollowing=null,browserCursors=[null];
+    const clearObjectBrowser=()=>{++browserTurn;browserRevision=null;browserIndex=0;browserFollowing=null;browserCursors=[null];browserStatus.textContent='';browserRows.replaceChildren();browserPrevious.disabled=browserNext.disabled=true;};
+    clearObjectBrowser();browserSearch.oninput=clearObjectBrowser;
+    async function loadObjects(index){
+      const ticket=++browserTurn,selected=pick.value,search=browserSearch.value;
+      const active=()=>current()&&ticket===browserTurn&&pick.value===selected&&browserSearch.value===search;
+      browserPrevious.disabled=browserNext.disabled=true;browserRows.replaceChildren();
+      if(Array.from(search).length>200){browserStatus.textContent='Use at most 200 characters for the object ID search.';return;}
+      browserStatus.textContent='Loading objects…';
+      const query=new URLSearchParams({object_type:selected,search,limit:'25'});
+      if(browserCursors[index]!==null)query.set('after',browserCursors[index]);
+      if(browserRevision!==null)query.set('revision',String(browserRevision));
+      try{
+        const result=await getJSON(logPath('object-browser').replace(/\?.*$/,'')+'?'+query);
+        if(!active())return;
+        browserRevision=result.log_revision;browserIndex=index;browserFollowing=result.next_after;
+        const start=index*25;browserStatus.textContent=result.total_objects?'Showing '+(start+1).toLocaleString()+'–'+(start+result.objects.length).toLocaleString()+' of '+Number(result.total_objects).toLocaleString()+' matching objects.':'No matching objects.';
+        if(result.objects.length)browserRows.replaceChildren(table(['Object ID','Linked events','Timed values','History'],result.objects.map(item=>{
+          const open=button('Review history','secondary');open.setAttribute('aria-label','Review attribute history for '+JSON.stringify(item.object_id));
+          open.onclick=()=>{historyId.value=item.object_id;clearObjectHistory();historyRevision=browserRevision;loadObjectHistory(0);};
+          const events=button('Review events','secondary');events.setAttribute('aria-label','Review recorded events for '+JSON.stringify(item.object_id));
+          events.onclick=()=>{historyId.value=item.object_id;clearObjectHistory();eventRevision=browserRevision;loadObjectEvents(0);};
+          const actions=el('div',null,'row');actions.append(open,events);
+          return [item.object_id,Number(item.linked_events).toLocaleString(),Number(item.timed_values).toLocaleString(),actions];
+        })));
+        browserPrevious.disabled=index===0;browserNext.disabled=browserFollowing===null;
+      }catch(error){if(active()){browserRevision=null;browserStatus.textContent=error.message;}}
+    }
+    browserRun.onclick=()=>{clearObjectBrowser();loadObjects(0);};
+    browserPrevious.onclick=()=>loadObjects(browserIndex-1);
+    browserNext.onclick=()=>{browserCursors[browserIndex+1]=browserFollowing;loadObjects(browserIndex+1);};
     const renderAttrs=()=>{
       const type=attrs&&(attrs.object_types||[]).find(t=>t.object_type===pick.value);
-      if(!type){attrOut.replaceChildren();return;}
+      if(!type){attrOut.replaceChildren(...(attrs?[el('p','No timed object attributes are recorded for this type.','muted')]:[]));return;}
       const list=el('ul');list.id='owgEventLogObjectAttributes';attributeChangeSummary(type).forEach(x=>list.appendChild(el('li',x)));
       attrOut.replaceChildren(el('h4','Attributes of '+type.object_type+' over time'),list,
         ...(attrs.stored_value_comparison_complete===false?[el('p','How many events see another value than the stored one is unknown within the analysis limits for this log.','muted')]:[]),
@@ -6139,18 +6307,39 @@
       const links=(graph.relations||[]).filter(r=>r.from_type===type.object_type);
       if(graph.relations_calculation_complete===false)parts.push(el('p','Inter-object link counts are unknown within the analysis limits for this log. Lifecycle maps and case evidence remain available.','muted'));
       if(links.length)parts.push(table(['Linked to','Share of observed '+type.object_type+' objects','Mean links per linked object','Most linked'],links.map(r=>[r.to_type,pct(r.share_of_from_objects),r.mean_linked_per_object,r.max_linked_per_object])));
-      renderFlat();renderAttrs();parts.push(inspection.node);out.replaceChildren(...parts);
+      parts.push(inspection.node);out.replaceChildren(...parts);
+    };
+    const loadDetails=(selected,ticket,type)=>{
+      const active=()=>current()&&ticket===mapTurn&&pick.value===selected;
+      const query='?'+new URLSearchParams({object_type:selected});
+      flat=flatCache.get(selected)||null;attrs=attrCache.get(selected)||null;
+      if(type&&Number(type.event_links)===0){flatOut.replaceChildren();}
+      else if(flat){renderFlat();}
+      else{
+        flatOut.replaceChildren(el('p','Loading flattening context…','muted'));
+        getJSON(logPath('object-flattening').replace(/\?.*$/,'')+query).then(result=>{
+          if(!active())return;flatCache.set(selected,result);flat=result;renderFlat();
+        }).catch(error=>{if(active())flatOut.replaceChildren(el('p',error.message,'muted'));});
+      }
+      if(attrs){renderAttrs();}
+      else{
+        attrOut.replaceChildren(el('p','Loading object attribute context…','muted'));
+        getJSON(logPath('object-attributes').replace(/\?.*$/,'')+query).then(result=>{
+          if(!active())return;attrCache.set(selected,result);attrs=result;renderAttrs();
+        }).catch(error=>{if(active())attrOut.replaceChildren(el('p',error.message,'muted'));});
+      }
     };
     const selectMap=async()=>{
       const ticket=++mapTurn,selected=pick.value;
       if(!graph||!current())return;
       const type=(state.objectTypes||[]).find(t=>t.object_type===selected);
+      loadDetails(selected,ticket,type);
       if(type&&Number(type.event_links)===0){
         out.replaceChildren(el('p','This object type has no retained events, so there is no lifecycle map.','muted'));
-        renderFlat();renderAttrs();return;
+        return;
       }
       if((graph.object_types||[]).some(t=>t.object_type===selected)){render();return;}
-      out.replaceChildren(el('p','Loading the selected object type map…','muted'));renderFlat();renderAttrs();
+      out.replaceChildren(el('p','Loading the selected object type map…','muted'));
       try{
         const query=new URLSearchParams({object_type:selected});
         const selectedGraph=await getJSON(logPath('object-map').replace(/\?.*$/,'')+'?'+query);
@@ -6158,7 +6347,7 @@
         graph=selectedGraph;render();
       }catch(error){if(current()&&ticket===mapTurn&&pick.value===selected)out.replaceChildren(el('div',error.message,'muted'));}
     };
-    showMap.onclick=selectMap;pick.onchange=selectMap;
+    showMap.onclick=selectMap;pick.onchange=()=>{clearObjectHistory();clearObjectBrowser();selectMap();};
     getJSON(logPath('object-map').replace(/\?.*$/,'')).then(async g=>{
       if(!current())return;
       if(!state.objectTypes.length){
@@ -6168,6 +6357,7 @@
       }
       graph=g;setOptions(pick,(state.objectTypes||[]).map(t=>[t.object_type,(t.object_type.trim()===t.object_type?t.object_type:JSON.stringify(t.object_type))+' ('+Number(t.objects).toLocaleString()+')']));
       if(state.caseType)pick.value=state.caseType;
+      browserRun.disabled=historyOpen.disabled=eventOpen.disabled=!pick.value;
       const touching=g.activities_touching_several_types||[];
       const sharedRows=el('div');sharedRows.id='owgObjectMapSharedActivities';
       const sharedStatus=el('div',null,'muted');sharedStatus.setAttribute('role','status');
@@ -6188,8 +6378,6 @@
         ...(g.log&&['ocel','ocelxml'].includes(g.log.source_format)?[objectStateCheckSection()]:[]));
       selectMap();
     }).catch(error=>{if(current())out.replaceChildren(el('div',error.message,'muted'));});
-    getJSON(logPath('object-flattening').replace(/\?.*$/,'')).then(f=>{if(current()){flat=f;renderFlat();}}).catch(()=>{});
-    getJSON(logPath('object-attributes').replace(/\?.*$/,'')).then(a=>{if(current()){attrs=a;renderAttrs();}}).catch(()=>{});
     return box;
   }
 
