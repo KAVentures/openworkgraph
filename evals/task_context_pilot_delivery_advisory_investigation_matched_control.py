@@ -140,10 +140,18 @@ def _source(spec, spec_pin, report, expected):
             continue
         require(all(pair.pin(row[key]) for key in (
             'outcome_report_sha256', 'baseline_history_sha256', 'extended_history_sha256',
+            'baseline_snapshot_sha256', 'followup_snapshot_sha256',
             'matched_comparison_sha256')),
             'Retained cohort case lacks exact source pins')
-        identity = (row['investigation_plan_sha256'], row['baseline_history_sha256'],
-                    row['extended_history_sha256'], row['task_id'], row['criterion_id'])
+        require(row['baseline_snapshot_sha256'] != row['followup_snapshot_sha256']
+                and all((row[name]['state'] == 'report_unobserved'
+                         and row[name + '_task_evidence_sha256'] is None)
+                        or (row[name]['state'] != 'report_unobserved'
+                            and pair.pin(row[name + '_task_evidence_sha256']))
+                        for name in ('baseline', 'followup')),
+                'Retained cohort task endpoint provenance differs')
+        identity = (row['investigation_plan_sha256'], row['baseline_snapshot_sha256'],
+                    row['followup_snapshot_sha256'], row['task_id'], row['criterion_id'])
         require(identity not in identities, 'Duplicate original retained endpoint pair')
         identities.add(identity)
         criterion = {**group, 'operator': original['operator'], 'threshold': original['threshold']}
@@ -175,6 +183,8 @@ def _arm(row):
         'case_id', 'group_id', 'investigation_plan_sha256', 'protocol_bytes_sha256',
         'task_id', 'task_sha256', 'criterion_id', 'outcome_report_sha256',
         'baseline_history_sha256', 'extended_history_sha256', 'matched_comparison_sha256',
+        'baseline_snapshot_sha256', 'followup_snapshot_sha256',
+        'baseline_task_evidence_sha256', 'followup_task_evidence_sha256',
         'baseline', 'followup', 'pair_comparable', 'directional_improvement', 'disposition')}
 
 

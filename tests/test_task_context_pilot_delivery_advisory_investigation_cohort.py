@@ -44,6 +44,8 @@ def outcome(original, group, left, right, *, before_missing=False, after_missing
         },
         **pair.compare(before, after, group['unit'], group['direction'],
                        group['minimum_improvement'], group['require_followup_threshold_met']),
+        'baseline_task_evidence_sha256': None if before_missing else sha(original['case_id'] + 'left-task'),
+        'followup_task_evidence_sha256': None if after_missing else sha(original['case_id'] + 'right-task'),
         'actual_task_execution_verified': False,
     }
     value = {
@@ -52,6 +54,16 @@ def outcome(original, group, left, right, *, before_missing=False, after_missing
         'protocol_bytes_sha256': original['protocol_bytes_sha256'],
         'baseline_history_sha256': sha(original['case_id'] + 'baseline'),
         'extended_history_sha256': sha(original['case_id'] + 'extended'),
+        'baseline_snapshot': {
+            'snapshot_number': 2, 'snapshot_id': 'before', 'declared_date': '2027-01-01',
+            'evidence_sha256': None if before_missing else sha(original['case_id'] + 'before-evidence'),
+            'acceptance_sha256': None,
+        },
+        'followup_snapshot': {
+            'snapshot_number': 3, 'snapshot_id': 'after', 'declared_date': '2027-01-02',
+            'evidence_sha256': None if after_missing else sha(original['case_id'] + 'after-evidence'),
+            'acceptance_sha256': None,
+        },
         'exact_original_baseline_prefix_preserved': True,
         'selected_criterion_count': 1, 'comparisons': [row],
         **dict.fromkeys(cohort.FALSE_FIELDS, False), 'resolved_original_action_count': 0,
@@ -257,6 +269,7 @@ def test_exact_same_endpoint_pair_cannot_be_relabelled_as_another_case():
     a, _ = outcome(original, group, 10, 5)
     b = deepcopy(a)
     b['protocol_bytes_sha256'] = second['protocol_bytes_sha256']
+    b['extended_history_sha256'] = sha('later enclosing history with same endpoint')
     value = cohort.specification([group], [original, second])
     with pytest.raises(ValueError):
         project(value, {'a': resign(a), 'b': resign(b)})
@@ -271,3 +284,23 @@ def test_exact_digest_and_no_input_mutation(roster):
     assert first[cohort.PIN] == cohort.digest({k: v for k, v in first.items() if k != cohort.PIN})
     with pytest.raises(ValueError):
         cohort.project(value, '0' * 64, sources)
+
+
+@pytest.mark.parametrize('fault', ['missing_snapshot_pin', 'backwards_snapshot_date',
+                                  'same_snapshot_id', 'wrong_task_evidence', 'unobserved_with_evidence'])
+def test_exact_endpoint_provenance_rejects_resigned_report(roster, fault):
+    value, sources = deepcopy(roster)
+    report, _ = sources['a']
+    if fault == 'missing_snapshot_pin':
+        report['baseline_snapshot']['evidence_sha256'] = None
+    elif fault == 'backwards_snapshot_date':
+        report['followup_snapshot']['declared_date'] = '2026-01-01'
+    elif fault == 'same_snapshot_id':
+        report['followup_snapshot']['snapshot_id'] = 'BEFORE'
+    elif fault == 'wrong_task_evidence':
+        report['comparisons'][0]['baseline_task_evidence_sha256'] = 'bad'
+    else:
+        report['comparisons'][0]['baseline']['state'] = 'report_unobserved'
+    sources['a'] = resign(report)
+    with pytest.raises(ValueError):
+        project(value, sources)

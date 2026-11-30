@@ -7,6 +7,7 @@ remains in the denominator. Descriptive summaries are not causal estimates.
 """
 from collections import Counter
 from copy import deepcopy
+from datetime import date
 from fractions import Fraction
 from hashlib import sha256
 import json
@@ -162,6 +163,33 @@ def _endpoint(value, original):
             'observation_artifact_bytes_sha256': value['observation_artifact_bytes_sha256']}
 
 
+def _snapshot(value):
+    exact(value, ('snapshot_number', 'snapshot_id', 'declared_date',
+                  'evidence_sha256', 'acceptance_sha256'))
+    pair.integer(value['snapshot_number'], 1, 12)
+    identifier(value['snapshot_id'])
+    require(isinstance(value['declared_date'], str) and len(value['declared_date']) == 10
+            and date.fromisoformat(value['declared_date']).isoformat() == value['declared_date'],
+            'Expected canonical declared snapshot date')
+    require(value['evidence_sha256'] is None or pair.pin(value['evidence_sha256']),
+            'Invalid retained snapshot evidence pin')
+    require(value['acceptance_sha256'] is None or (
+        value['evidence_sha256'] is not None and pair.pin(value['acceptance_sha256'])),
+        'Invalid retained snapshot acceptance pin')
+    return value
+
+
+def _endpoint_identity(header, row, name):
+    task_evidence = row[name + '_task_evidence_sha256']
+    state = row[name]['state']
+    require((header['evidence_sha256'] is None and task_evidence is None
+             and state == 'report_unobserved')
+            or (header['evidence_sha256'] is not None and pair.pin(task_evidence)
+                and state != 'report_unobserved'),
+            'Retained task endpoint does not bind declared snapshot evidence')
+    return digest(header), task_evidence
+
+
 def _report(report, expected, original, group):
     require(isinstance(report, dict) and pair.pin(expected)
             and report.get(OUTCOME_PIN) == expected
@@ -195,6 +223,14 @@ def _report(report, expected, original, group):
             and criterion['operator'] == original['operator'] and criterion['threshold'] == original['threshold']
             and row['actual_task_execution_verified'] is False,
             'Frozen cohort criterion definition differs from original matched outcome')
+    baseline = _snapshot(report['baseline_snapshot'])
+    followup = _snapshot(report['followup_snapshot'])
+    require(baseline['snapshot_number'] < followup['snapshot_number']
+            and baseline['snapshot_id'].casefold() != followup['snapshot_id'].casefold()
+            and baseline['declared_date'] <= followup['declared_date'],
+            'Matched outcome endpoint declarations differ')
+    baseline_pin, baseline_task_pin = _endpoint_identity(baseline, row, 'baseline')
+    followup_pin, followup_task_pin = _endpoint_identity(followup, row, 'followup')
     expected_pair = pair.compare(_endpoint(row['baseline'], criterion),
                                  _endpoint(row['followup'], criterion), group['unit'],
                                  group['direction'], group['minimum_improvement'],
@@ -205,6 +241,9 @@ def _report(report, expected, original, group):
         **deepcopy(original), 'outcome_report_sha256': expected,
         'baseline_history_sha256': report['baseline_history_sha256'],
         'extended_history_sha256': report['extended_history_sha256'],
+        'baseline_snapshot_sha256': baseline_pin, 'followup_snapshot_sha256': followup_pin,
+        'baseline_task_evidence_sha256': baseline_task_pin,
+        'followup_task_evidence_sha256': followup_task_pin,
         'matched_comparison_sha256': digest(row), **expected_pair,
     }
 
@@ -213,6 +252,8 @@ def _missing(original, group):
     return {
         **deepcopy(original), 'outcome_report_sha256': None,
         'baseline_history_sha256': None, 'extended_history_sha256': None,
+        'baseline_snapshot_sha256': None, 'followup_snapshot_sha256': None,
+        'baseline_task_evidence_sha256': None, 'followup_task_evidence_sha256': None,
         'matched_comparison_sha256': None, 'unit': group['unit'],
         'direction': group['direction'], 'minimum_improvement': group['minimum_improvement'],
         'require_followup_threshold_met': group['require_followup_threshold_met'],
@@ -304,8 +345,8 @@ def project(value, specification_pin, retained):
             require(isinstance(source, (tuple, list)) and len(source) == 2,
                     'Explicit verified outcome report and independent pin required')
             result = _report(*source, row, group)
-            identity = (result['investigation_plan_sha256'], result['baseline_history_sha256'],
-                        result['extended_history_sha256'], result['task_id'], result['criterion_id'])
+            identity = (result['investigation_plan_sha256'], result['baseline_snapshot_sha256'],
+                        result['followup_snapshot_sha256'], result['task_id'], result['criterion_id'])
             require(identity not in observed_identities,
                     'Same exact retained matched endpoint pair cannot be counted twice')
             observed_identities.add(identity)
