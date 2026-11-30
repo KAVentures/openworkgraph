@@ -144,12 +144,12 @@ def verify_resume(*args, confirmed=False):
 
 def _flags(p):
     inspect._flags(p)
-    p.add_argument('--context-plan', type=Path, required=True)
-    p.add_argument('--context-plan-sha256', required=True)
+    p.add_argument('--release-context-plan', type=Path, required=True)
+    p.add_argument('--release-context-plan-sha256', required=True)
 
 
 def _args(a):
-    return inspect._source_args(a), a.context_plan, a.context_plan_sha256
+    return inspect._source_args(a), a.release_context_plan, a.release_context_plan_sha256
 
 
 def _parser():

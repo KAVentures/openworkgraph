@@ -5,6 +5,7 @@ Artifact bytes are explicitly declared and pinned; no directory traversal,
 automatic execution, provider request or production approval occurs.
 """
 import argparse
+from contextvars import ContextVar
 from pathlib import Path
 
 from . import task_context_ablation as ab
@@ -26,6 +27,8 @@ MAX_INDEX = 512 * 1024
 MAX_REPORT = 2 * 1024 * 1024
 MAX_FILES = planning.MAX_TASKS * planning.MAX_ARTIFACTS
 STAGES = ('plan', 'evidence', 'acceptance')
+MAX_RELEASE_REVIEW_DEPTH = 3
+_RELEASE_DEPTH = ContextVar('investigation_release_review_depth', default=0)
 require = ab.require
 canonical = planning.canonical
 
@@ -96,7 +99,14 @@ def _human(params, retained, expected, target=None):
         if target is not None:
             output.disjoint_outputs([target], protected)
         candidates = output.OutputTargets(retained, *((target,) if target is not None else ()))
-        value = release._values(*args, target=candidates.paths[0], additional=candidates.paths[1:])
+        depth = _RELEASE_DEPTH.get()
+        require(depth < MAX_RELEASE_REVIEW_DEPTH,
+                'Nested release investigation source exceeds bounded verification depth')
+        token = _RELEASE_DEPTH.set(depth + 1)
+        try:
+            value = release._values(*args, target=candidates.paths[0], additional=candidates.paths[1:])
+        finally:
+            _RELEASE_DEPTH.reset(token)
         require(value[decision.PIN] == expected
                 and batch._private_bytes(retained, decision.MAX_REPORT_BYTES) == canonical(value),
                 'Retained release decision differs from exact recomputation')

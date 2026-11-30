@@ -34,3 +34,6 @@ Release-origin history CLI arguments are not introduced here.
 No source artifact is executed. No declared task, review label, numeric
 criterion or acceptance is authorization, authenticated reviewer identity,
 or proof of real-world implementation success.
+
+Nested release-review source verification is bounded to three release levels
+per call; the context-local depth counter is reset even on verification failure.
