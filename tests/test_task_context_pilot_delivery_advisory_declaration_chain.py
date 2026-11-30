@@ -253,3 +253,43 @@ def test_original_item_change_without_transition_refused(retained_chain):
     declarations[-1]['items'][1]['state'] = 'pending'
     with pytest.raises(ValueError):
         chain._project(template, declarations, receipts, snapshots, rows, common[-1], total, notes)
+
+
+def test_copied_withdrawn_note_cannot_be_reused(patch, tmp_path):
+    common, value, _ = patch
+    first, receipt = retain_revision(common, tmp_path / 'first', 'first')
+    initial = common[:10]
+    initial_note = Path(ws.load_json(initial[8])['items'][0]['note_path'])
+    copied = tmp_path / 'copied-old-note.txt'
+    collector.save(copied, initial_note.read_bytes())
+    second_base = (*initial[:8], tmp_path / 'first' / revision.FILES[0],
+                   receipt['revised_declaration_bytes_sha256'])
+    args = second_revision(second_base, tmp_path, copied)
+    second, _ = retain_revision(args, tmp_path / 'second', 'second')
+    index = tmp_path / 'chain-index.json'
+    collector.save(index, ws.json_bytes({
+        'format': chain.INDEX, 'template_sha256': initial[7],
+        'initial_declaration_bytes_sha256': initial[9], 'revisions': [first, second],
+    }))
+    with pytest.raises(ValueError):
+        chain.preview(*initial, index, collector.sha(index.read_bytes()), confirmed=True)
+
+
+def test_later_source_change_invalidates_retained_chain(retained_chain, tmp_path):
+    common, _ = retained_chain
+    digest = chain.preview(*common, confirmed=True)[chain.PIN]
+    target = tmp_path / 'chain'
+    chain.export(*common, target, digest, confirmed=True)
+    source = common[4] / 'history.json'
+    source.write_bytes(source.read_bytes() + b' ')
+    with pytest.raises(ValueError):
+        chain.verify(*common, target, digest, confirmed=True)
+
+
+def test_retained_index_cannot_be_output(retained_chain):
+    common, _ = retained_chain
+    digest = chain.preview(*common, confirmed=True)[chain.PIN]
+    original = common[-2].read_bytes()
+    with pytest.raises(ValueError):
+        chain.export(*common, common[-2], digest, confirmed=True)
+    assert common[-2].read_bytes() == original
