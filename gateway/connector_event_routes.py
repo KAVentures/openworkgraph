@@ -4,17 +4,12 @@ from fastapi.responses import Response
 from starlette.concurrency import run_in_threadpool
 from .admin_accounts import current_admin
 from .connector_job_routes import bearer, parse, reply
-from .connector_event_publications import Publications, Approve, Upload, Remove, Bundle, bundle_csv
+from .connector_event_publications import Approve, Upload, Remove, Bundle, bundle_csv
 from shared.connector_event_snapshot import MAX_BYTES
-from .analysis_publication_routes import retention_hooks
-from shared.lifespan import extend_lifespan
 
 
-def install(app,jobs,admin):
-    store=Publications(jobs)
-    start,stop=retention_hooks(store)
-    extend_lifespan(app,startup=start,shutdown=stop)
-    app.state.connector_event_publications=store
+def build_connector_event_router(store,admin,reviewed,saved):
+    """Construct the owner-only event router; application wiring stays in the factory."""
     router=APIRouter()
     base="/v1/admin/connector-events"
 
@@ -34,11 +29,6 @@ def install(app,jobs,admin):
     async def approve(organization_id:str,job_id:str,request:Request,authorization:str|None=Header(default=None)):
         principal=owner(authorization,True)
         return await reply(store.approve,organization_id,job_id,await parse(request,Approve),principal)
-
-    @router.post(base+"/{organization_id}/{job_id}/{grant_id}/delete")
-    async def delete(organization_id:str,job_id:str,grant_id:str,request:Request,authorization:str|None=Header(default=None)):
-        principal=owner(authorization,True)
-        return await reply(store.remove,organization_id,job_id,await parse(request,Remove),principal,grant_id)
 
     @router.post(base+"/{organization_id}/export")
     async def export(organization_id:str,request:Request,authorization:str|None=Header(default=None)):
@@ -105,9 +95,7 @@ def install(app,jobs,admin):
         from .html_pages import render_page
         return render_page("connector_events.html")
 
-    from .connector_case_review import ReviewedCases, Catalog, Plan, Export, linked_csv, MAX_REQUEST
-    reviewed=ReviewedCases(store)
-    app.state.connector_case_review=reviewed
+    from .connector_case_review import Catalog, Plan, Export, linked_csv, MAX_REQUEST
 
     @router.post(base+"/{organization_id}/case-catalog")
     async def case_catalog(organization_id:str,request:Request,authorization:str|None=Header(default=None)):
@@ -149,11 +137,7 @@ def install(app,jobs,admin):
         return render_page("connector_case_review.html")
 
     from .connector_crosswalk_proposals import Propose, propose, MAX_REQUEST as CROSSWALK_MAX
-    from .connector_review_plans import SavedPlans, Save, Delete
-    saved=SavedPlans(reviewed)
-    saved_start,saved_stop=retention_hooks(saved)
-    extend_lifespan(app,startup=saved_start,shutdown=saved_stop)
-    app.state.connector_review_plans=saved
+    from .connector_review_plans import Save, Delete
 
     @router.post(base+"/{organization_id}/crosswalk-proposals")
     async def crosswalk_proposals(organization_id:str,request:Request,authorization:str|None=Header(default=None)):
@@ -185,4 +169,10 @@ def install(app,jobs,admin):
         from .html_pages import render_page
         return render_page("connector_crosswalks.html")
 
-    app.include_router(router)
+    # Specific saved-review deletion must precede the generic grant path.
+    @router.post(base+"/{organization_id}/{job_id}/{grant_id}/delete")
+    async def delete(organization_id:str,job_id:str,grant_id:str,request:Request,authorization:str|None=Header(default=None)):
+        principal=owner(authorization,True)
+        return await reply(store.remove,organization_id,job_id,await parse(request,Remove),principal,grant_id)
+
+    return router
