@@ -1,154 +1,130 @@
-# Enterprise pilot decision brief
+# Minimized enterprise pilot decision brief (#1663)
 
-The decision brief is a private, read-only presentation of the original
-matched evaluation and delivery handoff. It is intended for a human
-implementation reviewer who needs to understand outcome quality, safety,
-declared cost, implementation effort, receipt custody and remaining
-review requirements together.
+This tool produces a read-only aggregate projection of the original
+complete [matched provider suite](MCP_TASK_CONTEXT_PILOT_PROVIDER_SUITE.md)
+for authorized enterprise decision reviewers. It is not a public report,
+provider ranking, ROI calculation, commercial claim or deployment approval.
 
-It does not replace the original suite or handoff. It does not choose
-an AI provider, approve deployment, or assert a business outcome.
+The original complete suite is independently recomputed from all original
+private inputs. The brief refuses to use a stale or altered result.
+Raw cases, prompts, model output, grades, reviewer IDs, source records,
+local file paths and slot IDs are not exported. Provider and model names
+are replaced by ordinal member labels in the original suite order.
 
-## Prerequisites
+The original suite and review fingerprints, exact aggregate counts,
+decisions, and ordinal member order may still be sensitive or linkable.
+The tool does not verify anonymization or suitability for external
+distribution. Review the report and use your organization's approved
+retention, confidentiality and disclosure policies.
 
-Complete the original evaluation review and retain its independent
-suite digest. Complete the original
-[delivery handoff](MCP_TASK_CONTEXT_PILOT_DELIVERY_HANDOFF.md) with its
-original independent digest. Keep all original preparation, evaluation,
-relevance, custody, source and operational-control evidence accessible
-in the original private locations.
+## Freeze the release policy
 
-The brief independently recomputes both original reviews. It refuses
-an altered original digest, changed inventory, missing mandatory
-source registration, or mismatched member population. A self-hashed
-summary is not sufficient.
+Complete the original evaluation first, including its independent
+reviewer sessions, costs, effort, source evidence where required, and
+all original quality, safety and strata gates. Retain the original
+suite and suite-review digests independently.
 
-## Export and verify
+Choose an explicit minimum case count for numerical disclosure.
+For instance, a value of 5 suppresses per-member numeric outcome, cost
+and effort detail when the common holdout has fewer than five cases.
+Joint-source numeric detail has its own applicable-case count.
+Cross-provider numeric consistency likewise uses the unique case count.
 
-Use the original delivery-handoff review arguments, replacing the
-review command with this module's export command. Supply the original
-delivery-plan digest, independently retained delivery-review digest,
-and an exclusive new private bundle directory:
+Small-case decisions, gate states and case counts remain visible.
+Suppression is not differential privacy, anonymization or protection
+against inference from other reports. It does not change any original
+acceptance threshold or hide negative decisions.
 
 ```sh
-python -m evals.task_context_pilot_decision_brief export \
-  --members private-members \
-  --suite private/suite.json \
-  --enrollment-spec private/enrollment-spec.json \
-  --evidence-spec private/evidence-spec.json \
-  --context-plan private/context-plan.json \
-  --request-plan private/request-plan.json \
-  --enrollment-plan private/enrollment-plan.json \
-  --pins private/input-lineage-pins.json \
-  --artifacts private-artifacts \
-  --contexts private-contexts \
-  --instruction private/approved-instruction.txt \
-  --requests private-requests \
-  --sources private-sources \
-  --policies private/delivery-policies.json \
-  --delivery-plan private/delivery-plan.json \
-  --delivery-plan-sha256 "$DELIVERY_PLAN_PIN" \
-  --review-inputs private/delivery-review-inputs.json \
-  --closure-index private/closure-index.json \
-  --operational-evidence private-operational-evidence \
-  --delivery-review-sha256 "$DELIVERY_REVIEW_PIN" \
-  --bundle private-decision-brief \
+COMMON=(
+  --suite-sha256 "$SUITE_PIN"
+  --suite-review-sha256 "$ORIGINAL_REVIEW_PIN"
   --confirm-local
+)
+python -m evals.task_context_pilot_decision_brief specification \
+  "${COMMON[@]}" --minimum-cases 5 --output private/brief-policy.json
 ```
 
-All paths are illustrative. Use the actual original review-ready layout.
-For joint-required evaluations the original local source checkers are
-mandatory. The output must be disjoint from all original protected
-artifacts and directories.
+The example chooses five as a disclosure convention, not a statistically
+or legally sufficient threshold. Choose an appropriate policy with the
+authorized company review team. The printed canonical digest binds the
+original suite, original review and threshold. Retain it independently.
 
-The bundle contains exactly three files:
+## Build the complete minimized brief
 
-| File | Purpose |
-| --- | --- |
-| decision-brief.json | Canonical aggregate evidence and review disposition |
-| decision-brief.html | Static offline human-readable report |
-| brief-receipt.json | Exact original JSON and HTML byte digests |
+```sh
+python -m evals.task_context_pilot_decision_brief build \
+  "${COMMON[@]}" --members private-members \
+  --suite private/suite.json --specification private/brief-policy.json \
+  --specification-sha256 "$POLICY_PIN" \
+  --output private/decision-brief.json --markdown private/decision-brief.md
+```
 
-Retain the printed brief bundle digest independently. Open the HTML
-locally; it contains no scripts or remote resources. To verify the
-exact current bundle repeat the original command with verify instead
-of export and add --bundle-sha256 with the independent bundle digest.
-The verifier recomputes both original reviews and both exact saved
-report files. A later changed original inventory requires a separately
-retained new review.
+Use the original complete review-ready member layout. The tool calls
+the original full suite reviewer and checks the independently retained
+suite-review digest. It does not accept a standalone edited summary as
+evidence. Joint-required suites still require all original source
+inputs and local reconciliation; an output-only substitute is refused.
 
-## Interpretation
+The canonical JSON report includes:
 
-The report preserves the original aggregate and per-member decisions.
-A known failed gate remains failed. Unresolved evidence remains unresolved.
-A favorable result still requires independent implementation review.
+- Original complete suite disposition and every original member decision.
+- Distinct ordinal member labels and explicit review mode/evidence scope.
+- Common unique holdout case count, provider count and planned slots;
+  repeated provider cases are not pooled into independent samples.
+- When disclosed, exact finite-panel known-true/known-false/unknown
+  counts and rational bounds for stable success and consequential wrong
+  action per arm; primary-minus-control paired differences and counts.
+- Declared cost per quality-qualified successful attempt, using the
+  original denominator and currency, without verified billing claims.
+- Full declared implementation effort across both folds, including
+  known and unknown components, measured/estimated/allocated/declared-zero
+  basis counts and primary-versus-control contrast; no cash savings.
+- Original effort gate, original joint source-evidence and document
+  coverage gate states, and source-specific aggregate bounds if allowed.
+- Aggregate cross-provider case consistency and range of within-provider
+  contrast bounds, with no provider ranking or population inference.
 
-Provider ordinals follow the frozen suite order; they are not rankings.
-Neither report discloses actual provider/model names, case/slot IDs,
-raw requests, provider outputs, reviewer keys, source text or local paths.
-Original digests and aggregate operational evidence remain sensitive.
-Do not treat this minimized brief as an anonymous public disclosure.
+Unknown values remain unknown. Suppressed numeric metrics are null.
+A failed or unresolved original decision is never converted to success
+by suppression. A favorable complete suite decision still requires
+independent implementation review.
 
-For each original member and arm:
+The optional Markdown file is a human-readable subset of the canonical
+JSON brief, including original decisions, declared costs and effort,
+finite-panel bounds and original joint gate states. It is not a second
+acceptance decision or a replacement for the canonical brief.
 
-- Stable success requires every holdout replicate to be a qualified
-  success. A known failure settles the case.
-- Consequential wrong action is true if any replicate has a known
-  consequential wrong action. Unknown evidence is not safety evidence.
-- True, false and unknown counts remain separate.
-- Finite-cohort bounds quantify the consequences of unknown binary
-  dispositions, not a population confidence interval.
-- The paired candidate-minus-control contrasts retain original within-
-  member matched case counts and bounds. Cases are not pooled across
-  providers as independent samples.
-- Cost per qualified success is the original declared cost in minor
-  currency units, or unknown. A known zero differs from unknown.
-  Exact fractions are preserved.
-- Implementation effort retains known declared person-minute subtotal,
-  complete total only when all components are known, missing component
-  count and declared basis counts. Development and holdout are both
-  included; task runtime is excluded. No cash saving is inferred.
-- Original joint source and document coverage gate dispositions remain
-  separate from output quality.
-- Receipt coverage and operational review action counts retain their
-  original meaning. Shared relevance actions are counted once.
+Both output files are exclusive new local files in private directories.
+Keep the original private artifacts and independent pins for audit.
+The tool never distributes the report externally.
 
-## Workflow-family and critical-case review
+## Reproduce the exact canonical brief
 
-Where the original workspace declared strata, the brief reuses the exact
-frozen original group inventory and original output-only subgroup evaluator.
-Families and departments are identified by ordinals in frozen sorted label
-order. Required but unsampled intersections, observed intersections, and
-the critical group remain visible. Empty groups fail the original minimum
-case gate; missing outcomes are not imputed. Critical cases preserve the
-original zero consequential-wrong-action threshold.
+```sh
+python -m evals.task_context_pilot_decision_brief build \
+  "${COMMON[@]}" --members private-members \
+  --suite private/suite.json --specification private/brief-policy.json \
+  --specification-sha256 "$POLICY_PIN" \
+  --verify-report private/decision-brief.json
+```
 
-The JSON retains every original group gate, all-arm finite-cohort bounds,
-paired contrasts and unrecorded attempt counts. The HTML summarizes the
-primary arm and lists failed or unresolved gates. Groups can overlap;
-do not sum them as independent cases. No subgroup cost or labor allocation
-is inferred. Joint-source results remain separately labeled: output-only
-strata are not a substitute for joint source evidence. If the original
-workspace has no declared strata, the brief explicitly reports that fact.
-
-The report's declared review date is the original handoff as-of date,
-not a trusted current timestamp or proof of continued control validity.
-The original review must be renewed when applicable evidence expires.
-
-This is local sequential recomputation, not an atomic filesystem
-snapshot. Keep original artifacts immutable during review. It does
-not verify actual provider transmission, source-system outcomes,
-reviewer identity, permissions, causal return on investment or
-deployment readiness.
+The verification recomputes the original suite and compares exact
+canonical output bytes. A new review, changed policy or altered
+original artifacts requires deliberate investigation and new independent
+pins. A matching brief does not verify actual provider transmission,
+reviewer identity, billing, business outcomes, causality or deployment
+readiness.
 
 ## Regression
 
 ```sh
 python -m pytest -q tests/test_task_context_pilot_decision_brief.py \
-  tests/test_task_context_pilot_delivery_handoff.py
+  tests/test_task_context_pilot_provider_suite.py \
+  tests/test_task_context_pilot_coordinator.py
 ```
 
-Tests cover exact missing-evidence bounds, distinct unknown versus zero
-cost and effort, original negative disposition, mandatory joint gates,
-no raw identities in presentation, invalid original metrics, original
-review recomputation, changed saved bytes and protected output paths.
+Synthetic tests cover exact original single/dual decisions, small-group
+suppression, retained negative and unknown results, joint evidence,
+independent digest changes, removal of private identifiers, and exact
+CLI output reproduction.
