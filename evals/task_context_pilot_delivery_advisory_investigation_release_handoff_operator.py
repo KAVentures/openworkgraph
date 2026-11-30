@@ -116,10 +116,12 @@ def verify(*args, confirmed=False):
     return _bundle(args[:-2], args[-2], args[-1], True, confirmed)
 
 
-def _returned(base, selectors, max_bytes, bundle, bundle_pin, response, response_pin, target=None):
+def _returned(base, selectors, max_bytes, bundle, bundle_pin, response, response_pin, target=None, *,
+              additional=()):
     require(ab.pin(bundle_pin) and ab.pin(response_pin),
             'Independent retained request and original response digests required')
-    paths = [Path(bundle), Path(response), *((Path(target),) if target is not None else ())]
+    paths = [Path(bundle), Path(response), *((Path(target),) if target is not None else ()),
+             *(Path(path) for path in additional)]
     operator._separate(paths)
     files, custody = _values(base, selectors, max_bytes, additional=paths)
     require(custody[handoff.PIN] == bundle_pin, 'Original retained release review custody digest differs')
