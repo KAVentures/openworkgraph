@@ -105,7 +105,7 @@ def test_retained_withdrawal_not_lost_when_current_pending(revised, tmp_path):
     initial = tmp_path / 'initial-index.json'
     collector.save(initial, ws.json_bytes(before))
     args = (*common[:6], initial, collector.sha(initial.read_bytes()))
-    _, row = retain_update(args, [current], tmp_path, 'withdrawal')
+    _, row = retain_update(args, [current], tmp_path, 'timeline-withdrawal')
     declared, _ = declaration(args, [row], tmp_path)
     result, _ = report(declared, tmp_path / 'timeline')
     action = result['actions'][1]
