@@ -7,13 +7,11 @@ from .connector_job_routes import bearer, parse, reply
 from .connector_event_publications import Publications, Approve, Upload, Remove, Bundle, bundle_csv
 from shared.connector_event_snapshot import MAX_BYTES
 from .analysis_publication_routes import retention_hooks
-from shared.lifespan import extend_lifespan
 
 
-def install(app,jobs,admin):
+def connector_event_router(app, jobs, admin):
     store=Publications(jobs)
     start,stop=retention_hooks(store)
-    extend_lifespan(app,startup=start,shutdown=stop)
     app.state.connector_event_publications=store
     router=APIRouter()
     base="/v1/admin/connector-events"
@@ -34,11 +32,6 @@ def install(app,jobs,admin):
     async def approve(organization_id:str,job_id:str,request:Request,authorization:str|None=Header(default=None)):
         principal=owner(authorization,True)
         return await reply(store.approve,organization_id,job_id,await parse(request,Approve),principal)
-
-    @router.post(base+"/{organization_id}/{job_id}/{grant_id}/delete")
-    async def delete(organization_id:str,job_id:str,grant_id:str,request:Request,authorization:str|None=Header(default=None)):
-        principal=owner(authorization,True)
-        return await reply(store.remove,organization_id,job_id,await parse(request,Remove),principal,grant_id)
 
     @router.post(base+"/{organization_id}/export")
     async def export(organization_id:str,request:Request,authorization:str|None=Header(default=None)):
@@ -113,7 +106,6 @@ def install(app,jobs,admin):
     from .connector_review_plans import SavedPlans, Save, Delete
     saved=SavedPlans(reviewed)
     saved_start,saved_stop=retention_hooks(saved)
-    extend_lifespan(app,startup=saved_start,shutdown=saved_stop)
     app.state.connector_review_plans=saved
 
     @router.post(base+"/{organization_id}/crosswalk-proposals")
@@ -141,9 +133,16 @@ def install(app,jobs,admin):
         principal=owner(authorization,True)
         return await reply(saved.delete,organization_id,plan_id,await parse(request,Delete),principal)
 
+    # Register the literal saved-reviews deletion route before the generic
+    # publication deletion path, which otherwise captures the same URL.
+    @router.post(base+"/{organization_id}/{job_id}/{grant_id}/delete")
+    async def delete(organization_id:str,job_id:str,grant_id:str,request:Request,authorization:str|None=Header(default=None)):
+        principal=owner(authorization,True)
+        return await reply(store.remove,organization_id,job_id,await parse(request,Remove),principal,grant_id)
+
     @router.get("/admin/connector-crosswalks",include_in_schema=False)
     def crosswalk_page():
         from .html_pages import render_page
         return render_page("connector_crosswalks.html")
 
-    app.include_router(router)
+    return router, ((start, stop), (saved_start, saved_stop))
