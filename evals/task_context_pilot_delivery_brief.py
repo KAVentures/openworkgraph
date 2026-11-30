@@ -465,40 +465,51 @@ def verify(*args, destination, bundle_pin, source_data=None, options=None, recon
     return values[-1]
 
 
+def add_review_arguments(parser):
+    """Common original review arguments for private delivery projections."""
+    for flag in ('members', 'suite', 'enrollment-spec', 'evidence-spec', 'context-plan',
+                 'request-plan', 'enrollment-plan', 'pins', *lineage.PATH_FIELDS,
+                 'policies', 'delivery-plan', 'review-inputs', 'closure-index',
+                 'operational-evidence'):
+        parser.add_argument('--' + flag, type=Path, required=True)
+    for flag in ('delivery-plan', 'delivery-review'):
+        parser.add_argument('--' + flag + '-sha256', required=True)
+    parser.add_argument('--confirm-local', action='store_true', required=True)
+
+
+def load_review_arguments(a):
+    """Resolve the same exact original local inputs for every delivery projection."""
+    frozen = lineage._json(a.suite)
+    roots, inputs, data = suite._load_members(frozen['specification'], a.members, reviewing=True)
+    options, reconcile = source._local_checkers() if data is not None else (None, None)
+    prep = acceptance._load_preparation(a)
+    ri = lineage._json(a.review_inputs)
+    entries, paths = history._load_entries(a.closure_index, ri['history_specification'])
+    protected = [a.members, a.suite, a.policies, a.delivery_plan, a.review_inputs,
+                 a.operational_evidence, *paths, *prep['paths'].values(),
+                 *(getattr(a, k) for k in acceptance.PREPARATION if k != 'paths')]
+    args = (roots, frozen, prep, lineage._json(a.policies), lineage._json(a.delivery_plan),
+            a.delivery_plan_sha256, ri, inputs, entries, a.operational_evidence,
+            a.delivery_review_sha256)
+    opts = {'source_data': data, 'options': options, 'reconcile': reconcile, 'confirmed': True}
+    return args, opts, protected
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest='command', required=True)
     for name in ('export', 'verify'):
         p = sub.add_parser(name)
-        for flag in ('members', 'suite', 'enrollment-spec', 'evidence-spec', 'context-plan',
-                     'request-plan', 'enrollment-plan', 'pins', *lineage.PATH_FIELDS,
-                     'policies', 'delivery-plan', 'review-inputs', 'closure-index',
-                     'operational-evidence', 'bundle'):
-            p.add_argument('--' + flag, type=Path, required=True)
-        for flag in ('delivery-plan', 'delivery-review'):
-            p.add_argument('--' + flag + '-sha256', required=True)
-        p.add_argument('--confirm-local', action='store_true', required=True)
+        add_review_arguments(p)
+        p.add_argument('--bundle', type=Path, required=True)
         if name == 'verify':
             p.add_argument('--bundle-sha256', required=True)
     a = parser.parse_args(argv)
     try:
-        frozen = lineage._json(a.suite)
-        roots, inputs, data = suite._load_members(frozen['specification'], a.members, reviewing=True)
-        options, reconcile = source._local_checkers() if data is not None else (None, None)
-        prep = acceptance._load_preparation(a)
-        ri = lineage._json(a.review_inputs)
-        entries, paths = history._load_entries(a.closure_index, ri['history_specification'])
-        protected = [a.members, a.suite, a.policies, a.delivery_plan, a.review_inputs,
-                     a.operational_evidence, *paths, *prep['paths'].values(),
-                     *(getattr(a, k) for k in acceptance.PREPARATION if k != 'paths')]
+        args, opts, protected = load_review_arguments(a)
         output.disjoint_outputs([a.bundle], protected)
-        args = (roots, frozen, prep, lineage._json(a.policies), lineage._json(a.delivery_plan),
-                a.delivery_plan_sha256, ri, inputs, entries, a.operational_evidence,
-                a.delivery_review_sha256)
-        opts = {'destination': a.bundle, 'source_data': data, 'options': options,
-                'reconcile': reconcile, 'confirmed': True}
-        result = export(*args, **opts) if a.command == 'export' else verify(
-            *args, bundle_pin=a.bundle_sha256, **opts)
+        result = export(*args, destination=a.bundle, **opts) if a.command == 'export' else verify(
+            *args, destination=a.bundle, bundle_pin=a.bundle_sha256, **opts)
         print(result['decision_brief_bundle_sha256'])
     except (ValueError, TypeError, KeyError, OSError, UnicodeError, RecursionError, OverflowError):
         parser.exit(2, 'Decision brief refused; inspect exact original reviews and independent pins.\n')
