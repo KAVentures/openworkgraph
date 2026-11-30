@@ -24,3 +24,20 @@ created. Selection, chronology, actual task execution, measurement truth,
 causal effect, business outcome and ROI all remain unverified. This
 offline categorical comparison is not a real matched-arm experiment or
 a deployment decision.
+
+Run the private file-facing workflow:
+
+    python -m evals.task_context_pilot_delivery_advisory_investigation_outcome_operator --help
+
+Provide original plan custody, baseline history index/report and pins.
+Use preview-protocol with repeated --criterion TASK CRITERION DIRECTION
+MINIMUM YES/NO (whether the follow-up threshold is required), plus
+--followup-id and optionally --followup-number. Export-protocol requires
+a new private file and the independently retained protocol byte digest.
+
+For comparison, supply the distinct extended history index and report
+and their independent pins, plus --protocol and --protocol-sha256.
+Both histories are reproduced against their original source declarations.
+The extended index must preserve the exact original baseline source
+roster, not just equivalent categorical results. Preview, export and
+verify use the same exact matched scope.
