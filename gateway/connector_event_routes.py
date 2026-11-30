@@ -4,17 +4,12 @@ from fastapi.responses import Response
 from starlette.concurrency import run_in_threadpool
 from .admin_accounts import current_admin
 from .connector_job_routes import bearer, parse, reply
-from .connector_event_publications import Publications, Approve, Upload, Remove, Bundle, bundle_csv
+from .connector_event_publications import Approve, Upload, Remove, Bundle, bundle_csv
 from shared.connector_event_snapshot import MAX_BYTES
-from .analysis_publication_routes import retention_hooks
-from shared.lifespan import extend_lifespan
 
 
-def install(app,jobs,admin):
-    store=Publications(jobs)
-    start,stop=retention_hooks(store)
-    extend_lifespan(app,startup=start,shutdown=stop)
-    app.state.connector_event_publications=store
+def build_connector_event_router(store,admin):
+    """Construct the owner-only event router; application wiring stays in the factory."""
     router=APIRouter()
     base="/v1/admin/connector-events"
 
@@ -74,4 +69,4 @@ def install(app,jobs,admin):
         from .html_pages import render_page
         return render_page("connector_events.html")
 
-    app.include_router(router)
+    return router
