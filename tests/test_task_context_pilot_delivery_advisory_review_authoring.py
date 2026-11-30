@@ -18,7 +18,7 @@ from test_task_context_pilot_delivery_registered_continuity import registered_pa
 
 @pytest.fixture
 def decisions(human, tmp_path):
-    common, value = human
+    common, _, _, value = human
     note = tmp_path / 'initial-review-note.txt'
     collector.save(note, b'Explicit local investigation decision.')
     row = author.decision(1, 'investigate_listed_step', 'reviewer-a', '2026-03-01',
@@ -46,7 +46,7 @@ def test_initial_declaration_directly_usable(decisions, tmp_path):
 
 
 def test_all_pending_is_explicit(human):
-    common, _ = human
+    common, _, _, _ = human
     value = author.spec([author.pending(1), author.pending(2)])
     assert len(author.preview(*common, value, confirmed=True)) == 64
 
