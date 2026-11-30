@@ -7,6 +7,7 @@ import httpx
 import pytest
 
 from server import connector_oauth as oauth
+from server.connector_oauth import bearer_for
 from server import enterprise_rest_feed as rest
 from server import enterprise_connector_operations as ops
 from server import google_workspace_audit as google
@@ -250,7 +251,7 @@ def test_google_pkce_offline_scope_and_renewal(tmp_path,monkeypatch):
     assert query["scope"]==[google.SCOPE] and query["code_challenge_method"]==["S256"]
     conn=oauth.complete(query["state"][0],"code")
     oauth._access.clear()
-    assert oauth.bearer_for(conn["connection_id"],"google")=="new-access"
+    assert bearer_for(conn["connection_id"],"google")=="new-access"
     assert oauth.disconnect(conn["connection_id"])["provider_revocation"]=="revoked"
     with pytest.raises(oauth.OAuthError):
         oauth.begin("google",client_id="desktop-client",scopes=["https://www.googleapis.com/auth/drive"])
