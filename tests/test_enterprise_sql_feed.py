@@ -40,8 +40,12 @@ def install(monkeypatch,source,alias="source"):
 @pytest.fixture
 def local_source(tmp_path,monkeypatch):
     path=(tmp_path/"source.sqlite").resolve()
-    with sqlite3.connect(path) as c:
-        c.execute(TABLE)
+    c=sqlite3.connect(path)
+    try:
+        with c:
+            c.execute(TABLE)
+    finally:
+        c.close()
     source={"engine":"sqlite","path":str(path),"relation":"events","mapping":MAPPING}
     install(monkeypatch,source)
     return path,source
