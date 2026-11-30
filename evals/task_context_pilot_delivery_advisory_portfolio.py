@@ -53,6 +53,10 @@ def _read_index(path, pin, plan):
     require(collector.sha(raw) == pin, 'Portfolio declaration bytes changed')
     value = collector.decode(raw)
     require(ws.json_bytes(value) == raw, 'Portfolio declaration must be canonical')
+    return raw, _validate_index(value, plan)
+
+
+def _validate_index(value, plan):
     gate.exact(value, ('format', 'plan_sha256', 'packets'), 'portfolio declaration')
     require(value['format'] == INDEX and value['plan_sha256'] == plan[planner.PIN],
             'Portfolio declaration refers to another plan')
@@ -92,7 +96,7 @@ def _read_index(path, pin, plan):
                     and all(ab.pin(declared_chain[k]) for k in CHAIN_FIELDS[1::2]),
                     'Distinct independently pinned revision chain required')
             chain_bundles.add(bundle)
-    return raw, rows
+    return rows
 
 
 def declaration(plan):
