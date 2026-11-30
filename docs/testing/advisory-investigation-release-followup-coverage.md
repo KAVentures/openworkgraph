@@ -21,3 +21,16 @@ categorical task state, but no raw source artifact bodies, private review
 notes or returned advice prose. It is still a private local report.
 Local acceptance is not action resolution, authorized execution, verified
 business outcome or causal impact.
+
+## Local operator
+
+Run:
+
+    python -m evals.task_context_pilot_delivery_advisory_investigation_release_followup_operator --help
+
+Select plan-, evidence-, or acceptance-preview/export/verify. Each command
+requires the appropriate original follow-up stage flags and an independently
+retained report for that stage. The latest retained stage reproduces its
+upstream sources; the operator reuses those verified source files rather
+than separately reproducing each upstream stage again. All source report
+bytes and original request bytes are rechecked after projection.
