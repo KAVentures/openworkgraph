@@ -178,11 +178,12 @@ def _text(value):
     return value
 
 
-def _review(packet, custody, response, response_pin):
+def validate_response(packet, packet_pin, response, response_pin):
+    """Shared structural response validation; no semantic or identity claims."""
     gate.exact(response, ('format', 'packet_sha256', 'items'), 'advisory response')
     require(ab.pin(response_pin) and ab.digest(response) == response_pin
             and response['format'] == RETURN
-            and response['packet_sha256'] == custody['packet_sha256'],
+            and ab.pin(packet_pin) and response['packet_sha256'] == packet_pin,
             'Independent advisory response and exact packet binding required')
     items = response['items']
     expected = packet['items']
@@ -207,6 +208,11 @@ def _review(packet, custody, response, response_pin):
         _text(row['uncertainty'])
         advice[item] = dict(row)
         orders.add(order)
+    return advice
+
+
+def _review(packet, custody, response, response_pin):
+    advice = validate_response(packet, custody['packet_sha256'], response, response_pin)
     rows = [{**entry, 'untrusted_advice': advice[entry['item']],
              'original_action_resolved': False, 'execution_authorized': False}
             for entry in custody['mapping']]
