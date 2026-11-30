@@ -42,12 +42,13 @@ def _sources(releases):
     return rows
 
 
-def _values(bases, spec_path, spec_pin, releases, policy, target=None):
+def _values(bases, spec_path, spec_pin, releases, policy, target=None, *, additional=()):
     rows = _sources(releases)
     sources = [row[2] for row in rows]
     protected = [Path(spec_path), *(path for source in sources for path in revisions._paths(source))]
     if target is not None:
         protected.append(Path(target))
+    protected.extend(Path(path) for path in additional)
     operator._separate(protected)
     require(policy in history.POLICIES, 'Unknown release history retention policy')
     spec_raw, spec = operator._canonical_file(spec_path, spec_pin, cohort.MAX_SPEC_BYTES)
@@ -98,17 +99,36 @@ def verify(*args, confirmed=False):
     return result
 
 
+def _source_flags(p):
+    archive._flags(p)
+    p.add_argument('--cohort-spec', type=Path, required=True)
+    p.add_argument('--cohort-spec-sha256', required=True)
+    p.add_argument('--release', nargs=6, action='append', required=True, metavar='FIELD',
+                   help='LABEL DATE INDEX INDEX_SHA REPORT REPORT_SHA')
+    p.add_argument('--policy', choices=history.POLICIES, required=True)
+
+
+def _source_args(a):
+    base = archive._base(a)
+    rows = _sources([release(*values) for values in a.release])
+    _, spec = operator._canonical_file(a.cohort_spec, a.cohort_spec_sha256, cohort.MAX_SPEC_BYTES)
+    indices = [revisions._load(spec, a.cohort_spec_sha256, source)[1]
+               for _, _, source in rows]
+    needed = {case['investigation_plan_sha256']
+              for index in indices for case, row in zip(spec['cases'], index['cases'])
+              if row['source'] is not None}
+    require(not needed or needed == {base[-1]},
+            'CLI supports a single original plan; use explicit multi-base Python API otherwise')
+    bases = {base[-1]: base} if needed else {}
+    return bases, a.cohort_spec, a.cohort_spec_sha256, rows, a.policy
+
+
 def _parser():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest='command', required=True)
     for name in ('preview', 'export', 'verify'):
         p = sub.add_parser(name)
-        archive._flags(p)
-        p.add_argument('--cohort-spec', type=Path, required=True)
-        p.add_argument('--cohort-spec-sha256', required=True)
-        p.add_argument('--release', nargs=6, action='append', required=True, metavar='FIELD',
-                       help='LABEL DATE INDEX INDEX_SHA REPORT REPORT_SHA')
-        p.add_argument('--policy', choices=history.POLICIES, required=True)
+        _source_flags(p)
         if name == 'preview':
             p.add_argument('--show-private-json', action='store_true')
         else:
@@ -121,18 +141,7 @@ def main(argv=None):
     parser = _parser()
     a = parser.parse_args(argv)
     try:
-        base = archive._base(a)
-        rows = _sources([release(*values) for values in a.release])
-        _, spec = operator._canonical_file(a.cohort_spec, a.cohort_spec_sha256, cohort.MAX_SPEC_BYTES)
-        indices = [revisions._load(spec, a.cohort_spec_sha256, source)[1]
-                   for _, _, source in rows]
-        needed = {case['investigation_plan_sha256']
-                  for index in indices for case, row in zip(spec['cases'], index['cases'])
-                  if row['source'] is not None}
-        require(not needed or needed == {base[-1]},
-                'CLI supports a single original plan; use explicit multi-base Python API otherwise')
-        bases = {base[-1]: base} if needed else {}
-        args = (bases, a.cohort_spec, a.cohort_spec_sha256, rows, a.policy)
+        args = _source_args(a)
         if a.command == 'preview':
             result = preview(*args, confirmed=True)
             if a.show_private_json:
