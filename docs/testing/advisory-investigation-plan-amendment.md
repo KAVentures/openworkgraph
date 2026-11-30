@@ -20,3 +20,16 @@ All current tasks require new plan-bound evidence declarations. Even an
 identical task contract does not automatically transfer prior evidence or
 acceptance, because the plan digest changes. Removed tasks remain visible
 in the amendment report. No deployment or execution is authorized.
+
+## Verified local operator
+
+Run:
+
+    python -m evals.task_context_pilot_delivery_advisory_investigation_plan_amendment_operator --help
+
+Select mixed- or release-prefixed commands according to the original human
+review source. Supply both original plan specification/report paths and
+independent digests. Both plans must be reproducible from the same exact
+original review. Use the template commands to prepare an explicit private
+amendment declaration, then preview, export or verify the amended report.
+No original retained source can be overwritten.
