@@ -135,10 +135,10 @@ def _cursor(source, query_pin, offset):
             'query_sha256': query_pin, 'offset': offset}
 
 
-def page(report, expected, value, cursor=None):
-    """Emit complete rows, with fixed original population and exact continuation."""
+def _prepare(report, scope, value):
+    """Prepare one exact query against a previously checked source scope."""
     validate(value)
-    n, groups, cases = _source(report, expected)
+    n, groups, cases = scope
     require(set(value['group_ids']) <= groups and set(value['case_ids']) <= cases,
             'Requested selector outside exact frozen release history')
     first = value['first_release'] if value['first_release'] is not None else 1
@@ -146,6 +146,12 @@ def page(report, expected, value, cursor=None):
     require(1 <= first <= last <= n, 'Requested range outside retained release history')
     population = list(_population(report, value['kind']))
     matches = [row for row in population if _match(row, value, first, last)]
+    return n, first, last, len(population), matches
+
+
+def _prepared_page(report, expected, value, prepared, cursor=None):
+    """Emit the same canonical page from a prepared source/query inventory."""
+    n, first, last, total, matches = prepared
     query_pin = digest(value)
     offset = 0
     if cursor is not None:
@@ -161,8 +167,8 @@ def page(report, expected, value, cursor=None):
             'cohort_specification_sha256': report['cohort_specification_sha256'],
             'query': deepcopy(value), 'query_sha256': query_pin, 'effective_release_range': [first, last],
             'coverage': {'frozen_case_count': report['frozen_case_count'], 'release_count': n,
-                         'total_rows_before_filters': len(population), 'matching_rows': len(matches),
-                         'excluded_by_filters': len(population) - len(matches),
+                         'total_rows_before_filters': total, 'matching_rows': len(matches),
+                         'excluded_by_filters': total - len(matches),
                          'rows_before_page': offset, 'returned_rows': len(rows),
                          'remaining_matching_rows': len(matches) - end,
                          'all_matching_rows_on_this_page': offset == 0 and end == len(matches)},
@@ -184,3 +190,10 @@ def page(report, expected, value, cursor=None):
         result = candidate
     require(result['rows'] or not matches[offset:], 'Next complete release row exceeds byte budget')
     return result
+
+
+def page(report, expected, value, cursor=None):
+    """Emit complete rows, with fixed original population and exact continuation."""
+    validate(value)
+    prepared = _prepare(report, _source(report, expected), value)
+    return _prepared_page(report, expected, value, prepared, cursor)
