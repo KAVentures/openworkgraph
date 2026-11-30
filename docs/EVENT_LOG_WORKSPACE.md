@@ -3983,6 +3983,10 @@ events. The workspace's Parquet import reads the file back to the same events.
 
 The local rework report shows the total number of repeated activities and recorded loop patterns, with an adjustable display limit of 20, 50 or 100. JSON and CSV downloads contain the displayed results and the JSON includes the selected cohort and analysis settings. The report offers explicit case-evidence links for repeated activities and exact closed activity loops. Selectors respect the active case cohort and retain literal event order; timestamp ties do not establish business order.
 
+### Exact completion labels in prediction
+
+Under **Next activity in open cases** and **Predict open cases**, add each activity that marks a completed case separately. Labels are matched exactly, so commas and leading or trailing spaces are part of the activity name. Remove a label to revise the selection; predictions and monitoring results are cleared until rerun. Prediction snapshots retain the selection they were created with.
+
 ### Keeping hidden-activity selections intact
 
 The hide-activities picker includes all currently hidden labels, even when they
@@ -3998,6 +4002,13 @@ When creating an **are open longer than** signal, add each completion activity
 separately. Labels match exactly, including commas and whitespace. The saved
 rule lists the completion labels used when checking whether a case is open.
 Changing the draft selection clears its preview; saving does not evaluate it.
+
+### Correcting case notes
+
+Use **Edit** beside a case note to correct its text, then save or cancel. The
+original creation time and case association stay the same. If another view has
+changed the note since editing began, saving is refused; reload the note to
+review the current text. Notes remain local and excluded from AI sharing.
 
 ### Editing saved activity groupings
 
@@ -4043,3 +4054,18 @@ Activity A and B accept an exact label in place of the suggested activity. Use
 The checked definition is also used for violation evidence and saved signals.
 Adding or removing a queued rule clears the previous check; run it again to
 review violations or save a signal.
+
+### Exact activity labels in due-date and breakdown reports
+
+Due-date checks, time patterns and the activity-share breakdown can use an exact activity label
+instead of a suggestion. Use **Find labels** to search the current case notion,
+then choose a match. The due-date report, evidence and saved signal use the same
+label; the breakdown report, case evidence and CSV use the same label. Time
+patterns and their case evidence use the selected exact label.
+
+### Association result freshness
+
+Changing an association outcome or its settings clears the previous results and
+case actions. Run the analysis again before inspecting, tagging, filtering or
+saving cases. A response to an earlier request is discarded if settings change
+while it is running.
