@@ -235,6 +235,15 @@ def _values(packet_path, packet_pin, index_path, index_pin, destination=None):
     if destination is not None:
         output.disjoint_outputs([destination], paths)
     inventory, returns = _members(packet, packet_pin, declarations)
+    values, receipt = _render_values(packet, packet_pin, index_pin, inventory, returns)
+    require(exchange.read_packet(packet_path, packet_pin)[0] == raw
+            and _load_index(index_path, index_pin, packet_pin)[0] == index_raw
+            and _members(packet, packet_pin, declarations) == (inventory, returns),
+            'Original comparison inputs changed while reviewing')
+    return values, receipt
+
+
+def _render_values(packet, packet_pin, index_pin, inventory, returns):
     report = _project(packet, packet_pin, index_pin, inventory, returns)
     json_raw, html = ws.json_bytes(report), _html(report)
     receipt = queue._digest({
@@ -243,10 +252,6 @@ def _values(packet_path, packet_pin, index_path, index_pin, destination=None):
         'files': {FILES[0]: collector.sha(json_raw), FILES[1]: collector.sha(html)},
         'execution_authorized': False,
     }, PIN)
-    require(exchange.read_packet(packet_path, packet_pin)[0] == raw
-            and _load_index(index_path, index_pin, packet_pin)[0] == index_raw
-            and _members(packet, packet_pin, declarations) == (inventory, returns),
-            'Original comparison inputs changed while reviewing')
     return (json_raw, html, ws.json_bytes(receipt)), receipt
 
 
