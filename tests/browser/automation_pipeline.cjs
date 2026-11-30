@@ -34,7 +34,7 @@ const path=require('node:path');
    const portable=spawnSync(python,['-c',"import sys,json;sys.path.insert(0,'tests');from test_ai_implementation_review import proposal;from test_ai_implementation_compact_inference import repetitive_sources;s=repetitive_sources();print(json.dumps({'source':s[0],'proposal':proposal(s)}))"],{encoding:'utf8'});
    assert.equal(portable.status,0,portable.stderr);
    const fixture=JSON.parse(portable.stdout),handoff=page.locator('#owgAiOpportunityHandoff');
-   await handoff.locator('summary').click();
+   await handoff.locator(':scope > summary').click();
    // Direct selection uses original observed-run evidence GET responses. Intercept
    // just those two reads with an exact contract fixture; preparation is real API.
    const picker=handoff.locator('#owgImplementationEvidencePicker');
@@ -285,7 +285,7 @@ const path=require('node:path');
    assert.equal(imported.length,1);assert.equal(imported[0].state,'idea');assert.equal(imported[0].assessment,null);
    assert.equal(imported[0].execution_authorized,false);assert.equal(imported[0].ai_proposal_handoff.structural_review_only,true);
    await page.evaluate(async id=>{const r=await fetch('/v1/automation-pipeline/'+id+'/delete',{method:'POST'});if(!r.ok)throw Error(await r.text());},imported[0].idea_id);
-   await handoff.locator('summary').click();
+   await handoff.locator(':scope > summary').click();
    await page.locator('#owgPipelineRefresh').click();
    await page.locator('#owgPipelineCounts').filter({hasText:'No ideas yet.'}).waitFor();
 
