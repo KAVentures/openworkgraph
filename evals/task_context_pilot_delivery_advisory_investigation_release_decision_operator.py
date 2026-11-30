@@ -65,8 +65,9 @@ def verify_template(*args, confirmed=False):
     return expected
 
 
-def _values(args, return_path, expected, declaration, declaration_pin, target=None):
-    paths = [Path(declaration), *((Path(target),) if target is not None else ())]
+def _values(args, return_path, expected, declaration, declaration_pin, target=None, *, additional=()):
+    paths = [Path(declaration), *((Path(target),) if target is not None else ()),
+             *(Path(path) for path in additional)]
     operator._separate(paths)
     original = _source(args, return_path, expected, additional=paths)
     raw, value = operator._canonical_file(declaration, declaration_pin,

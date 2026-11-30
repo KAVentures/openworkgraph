@@ -10,6 +10,8 @@ from copy import deepcopy
 from datetime import date
 
 from . import task_context_pilot_delivery_advisory_mixed_human_projection as human
+from . import task_context_pilot_delivery_advisory_investigation_release_decision as release_decision
+from . import task_context_pilot_delivery_advisory_investigation_release_plan_source as release_source
 
 SPEC = 'openworkgraph.delivery-advisory-investigation-plan-spec.v1'
 TEMPLATE = 'openworkgraph.delivery-advisory-investigation-plan-template.v1'
@@ -75,6 +77,8 @@ def _distinct(values, maximum, validator, message, minimum=0):
 
 
 def _source(report, expected):
+    if isinstance(report, dict) and report.get('format') == release_decision.FORMAT:
+        return release_source.source(report, expected)
     human._check_digest(report, human.PIN, expected)
     require(report['format'] == human.FORMAT
             and all(report.get(key) is False for key in
@@ -121,6 +125,8 @@ def template(report, expected):
         'task_limit': MAX_TASKS, 'allowed_modes': list(MODES),
         'execution_authorized': False, 'resolved_original_action_count': 0,
     }
+    if report['format'] == release_decision.FORMAT:
+        result['release_review_origin'] = release_source.origin(report, expected)
     result[TEMPLATE_PIN] = digest(result)
     return result
 
@@ -252,6 +258,8 @@ def project(report, expected, value, spec_pin):
     for row in tasks:
         _task(row)
     order = _order(tasks)
+    if report['format'] == release_decision.FORMAT:
+        release_source.check_due_dates(report['proposals'], tasks)
     eligible = {row['proposal_number']: row for row in original['proposals']
                 if row['eligible_for_investigation_planning']}
     proposal_tasks = {row['proposal_number']: [] for row in original['proposals']}
@@ -297,5 +305,7 @@ def project(report, expected, value, spec_pin):
                            'A complete plan, distinct labels or dependency order is not permission, '
                            'verified identity, actual execution or business outcome.'),
     }
+    if 'release_review_origin' in original:
+        result['release_review_origin'] = deepcopy(original['release_review_origin'])
     result[PIN] = digest(result)
     return result

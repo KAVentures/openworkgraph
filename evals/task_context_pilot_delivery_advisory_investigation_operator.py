@@ -60,12 +60,47 @@ def _report(path, expected, value, field):
     return value
 
 
+def release_review_source(*args):
+    """Tag an exact release decision source without changing the existing mixed API."""
+    require(len(args) == 5, 'Complete retained release decision source required')
+    return {'source_kind': 'release_review', 'decision_args': tuple(args)}
+
+
+def _release_args(params):
+    require(isinstance(params, dict) and set(params) == {'source_kind', 'decision_args'}
+            and params['source_kind'] == 'release_review'
+            and isinstance(params['decision_args'], (tuple, list))
+            and len(params['decision_args']) == 5,
+            'Explicit supported investigation human source required')
+    return params['decision_args']
+
+
 def _human_paths(params, retained):
+    if isinstance(params, dict):
+        _, returned, _, declaration, _ = _release_args(params)
+        return [returned, declaration, retained]
     exchange_args, returned, _, declaration, _ = params
     return [*human_operator._protected(exchange_args), returned, declaration, retained]
 
 
 def _human(params, retained, expected, target=None):
+    if isinstance(params, dict):
+        # Lazy import avoids the release operator's dependency on our
+        # shared canonical filesystem and path-boundary primitives.
+        from . import task_context_pilot_delivery_advisory_investigation_release_decision as decision
+        from . import task_context_pilot_delivery_advisory_investigation_release_decision_operator as release
+        args = _release_args(params)
+        require(ab.pin(expected), 'Independent retained release decision digest required')
+        protected = _human_paths(params, retained)
+        _separate(protected)
+        if target is not None:
+            output.disjoint_outputs([target], protected)
+        candidates = output.OutputTargets(retained, *((target,) if target is not None else ()))
+        value = release._values(*args, target=candidates.paths[0], additional=candidates.paths[1:])
+        require(value[decision.PIN] == expected
+                and batch._private_bytes(retained, decision.MAX_REPORT_BYTES) == canonical(value),
+                'Retained release decision differs from exact recomputation')
+        return value
     require(len(params) == 5 and ab.pin(expected), 'Exact original human review custody required')
     protected = _human_paths(params, retained)
     _separate(protected)
