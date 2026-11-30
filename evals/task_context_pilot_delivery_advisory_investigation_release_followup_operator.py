@@ -13,7 +13,6 @@ from . import task_context_pilot_delivery_advisory_investigation_release_handoff
 from . import task_context_pilot_delivery_advisory_investigation_release_decision as decision
 from . import task_context_pilot_delivery_advisory_investigation_release_plan_operator as cli
 from . import task_context_pilot_delivery_advisory_investigation_release_followup_coverage as coverage
-from . import task_context_pilot_workspace_review as output
 
 require = ab.require
 canonical = coverage.canonical
@@ -35,38 +34,15 @@ def _logical(path, expected, field, limit):
 
 
 def _scope(plan_source, evidence_source, acceptance_source, target):
-    plan_args, plan_path, plan_pin = _source(plan_source, 3, 'Complete retained follow-up plan required')
+    plan_args, _, _ = _source(plan_source, 3, 'Complete retained follow-up plan required')
     require(isinstance(plan_args, (tuple, list)) and len(plan_args) == 5,
             'Complete original follow-up plan custody required')
     operator._release_args(plan_args[0])
-    if evidence_source is not None:
-        evidence_args, evidence_path, evidence_pin = _source(
-            evidence_source, 3, 'Complete retained follow-up evidence required')
-        require(isinstance(evidence_args, (tuple, list)) and len(evidence_args) == 7
-                and tuple(evidence_args[:3]) == tuple(plan_source),
-                'Retained evidence must use exact original follow-up plan source')
-    if acceptance_source is not None:
-        require(evidence_source is not None, 'Retained follow-up acceptance requires retained evidence')
-        acceptance_args, acceptance_path, acceptance_pin = _source(
-            acceptance_source, 3, 'Complete retained follow-up acceptance required')
-        require(isinstance(acceptance_args, (tuple, list)) and len(acceptance_args) == 5
-                and tuple(acceptance_args[:3]) == tuple(evidence_source),
-                'Retained acceptance must use exact original follow-up evidence source')
-    # The latest available stage already independently reproduces all
-    # upstream stages. Do not separately re-run each nested verification.
-    if acceptance_source is not None:
-        args, path, pin = acceptance_source
-        candidates = output.OutputTargets(path, *((target,) if target is not None else ()))
-        original = operator._acceptance(*args, target=candidates)
-        operator._report(path, pin, original, acceptance.PIN)
-    elif evidence_source is not None:
-        operator._evidence_retained(evidence_source[0], evidence_source[1], evidence_source[2], target)
-    else:
-        operator._plan_retained(plan_args, plan_path, plan_pin, target)
+    return operator._retained_stages(plan_source, evidence_source, acceptance_source, target)
 
 
 def _material(plan_source, evidence_source, acceptance_source, target=None):
-    _scope(plan_source, evidence_source, acceptance_source, target)
+    verified_stages = _scope(plan_source, evidence_source, acceptance_source, target)
     plan_args, plan_path, plan_pin = plan_source
     params = operator._release_args(plan_args[0])
     returned_args, return_path, return_pin, _, _ = params
@@ -89,6 +65,8 @@ def _material(plan_source, evidence_source, acceptance_source, target=None):
     custody, returned, decisions, plan = values[:4]
     evidence = values[4] if evidence_source is not None else None
     review = values[5] if acceptance_source is not None else None
+    require((plan, evidence, review) == verified_stages,
+            'Retained follow-up stage bytes differ from independently reproduced sources')
     result = coverage.project(
         raw, custody, custody_pin, returned, return_pin, decisions, plan_args[2], plan, plan_pin,
         evidence, evidence_source[2] if evidence_source is not None else None,

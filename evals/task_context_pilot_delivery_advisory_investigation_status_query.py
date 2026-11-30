@@ -7,51 +7,23 @@ from . import task_context_collector as collector
 from . import task_context_pilot_batch as batch
 from . import task_context_pilot_delivery_advisory_investigation_operator as operator
 from . import task_context_pilot_delivery_advisory_investigation_status as status
-from . import task_context_pilot_workspace_review as output
 
 require = ab.require
 
 
 def _values(plan_args, plan_path, plan_pin, evidence_source, acceptance_source,
             value, cursor, target=None):
-    """Use optional complete stage custody tuples; never accept bare reports."""
+    """Reproduce the latest retained stage once per independent read pass."""
     status._query(value)
-    plan = operator._plan_retained(plan_args, plan_path, plan_pin, target)
-    evidence = decision = evidence_pin = decision_pin = None
-    if evidence_source is not None:
-        require(len(evidence_source) == 3, 'Exact retained evidence source tuple required')
-        evidence_args, evidence_path, evidence_pin = evidence_source
-        require(evidence_args[:3] == (plan_args, plan_path, plan_pin),
-                'Status evidence source refers to another plan')
-        evidence = operator._evidence_retained(evidence_args, evidence_path, evidence_pin, target)
-    if acceptance_source is not None:
-        require(evidence_source is not None and len(acceptance_source) == 3,
-                'Exact retained acceptance and evidence sources required')
-        decision_args, decision_path, decision_pin = acceptance_source
-        require(decision_args[:3] == evidence_source,
-                'Status acceptance source refers to another evidence report')
-        output.disjoint_outputs([decision_path], [
-            *operator._human_paths(plan_args[0], plan_args[1]),
-            plan_args[3], plan_path, evidence_args[3], evidence_args[5],
-            evidence_path, decision_args[3]])
-        _, index = operator._canonical_file(evidence_args[5], evidence_args[6], operator.MAX_INDEX)
-        _, artifact_paths = operator._index(index, plan_pin, evidence_args[4])
-        output.disjoint_outputs([decision_path], artifact_paths)
-        if target is not None:
-            output.disjoint_outputs([target], [decision_path])
-        candidates = output.OutputTargets(decision_path, *((target,) if target is not None else ()))
-        decision = operator._acceptance(*decision_args, target=candidates)
-        operator._report(decision_path, decision_pin, decision, operator.acceptance.PIN)
+    plan_source = (plan_args, plan_path, plan_pin)
+    plan, evidence, decision = operator._retained_stages(
+        plan_source, evidence_source, acceptance_source, target)
+    evidence_pin = evidence_source[2] if evidence_source is not None else None
+    decision_pin = acceptance_source[2] if acceptance_source is not None else None
     result = status.page(plan, plan_pin, evidence, evidence_pin, decision, decision_pin, value, cursor)
-    require(operator._plan_retained(plan_args, plan_path, plan_pin, target) == plan,
-            'Original plan changed during status inspection')
-    if evidence_source is not None:
-        require(operator._evidence_retained(*evidence_source, target=target) == evidence,
-                'Original evidence changed during status inspection')
-    if acceptance_source is not None:
-        require(operator._acceptance(*decision_args, target=candidates) == decision,
-                'Original acceptance changed during status inspection')
-        operator._report(decision_path, decision_pin, decision, operator.acceptance.PIN)
+    require(operator._retained_stages(plan_source, evidence_source, acceptance_source, target)
+            == (plan, evidence, decision),
+            'Original retained investigation stages changed during status inspection')
     return result
 
 

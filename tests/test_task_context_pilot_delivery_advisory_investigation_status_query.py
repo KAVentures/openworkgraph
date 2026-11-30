@@ -80,3 +80,29 @@ def test_all_cli_stage_parsers():
             with pytest.raises(SystemExit) as exc:
                 parser.parse_args([stage + '-' + operation, '--help'])
             assert exc.value.code == 0
+
+
+def test_accepted_status_reproduces_original_plan_once_per_pass(investigation_acceptance, tmp_path, monkeypatch):
+    original = investigation_acceptance
+    path, pin, _ = retain('acceptance', original, tmp_path / 'counted-acceptance.json')
+    args = (*original[0][:3], original[:3], (original, path, pin), status.query('task'), None)
+    verify_plan = query.operator._plan_retained
+    calls = []
+
+    def counted(*args, **kwargs):
+        calls.append(args[2])
+        return verify_plan(*args, **kwargs)
+
+    monkeypatch.setattr(query.operator, '_plan_retained', counted)
+    result = query.read(*args, confirmed=True)
+    assert result['rows'][0]['suggested_local_operation'] == 'retain_local_acceptance_declaration'
+    assert calls == [args[2], args[2]]
+
+
+def test_status_cannot_overwrite_retained_acceptance(investigation_acceptance, tmp_path):
+    original = investigation_acceptance
+    path, pin, _ = retain('acceptance', original, tmp_path / 'protected-acceptance.json')
+    args = (*original[0][:3], original[:3], (original, path, pin), status.query('task'), None)
+    page = query.read(*args, confirmed=True)
+    with pytest.raises(ValueError):
+        query.export(*args, path, page[status.PIN], confirmed=True)

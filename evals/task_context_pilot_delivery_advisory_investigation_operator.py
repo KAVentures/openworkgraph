@@ -267,7 +267,7 @@ def _evidence_retained(args, path, expected, target=None):
     return _evidence_retained_material(args, path, expected, target)[0]
 
 
-def _acceptance(evidence_args, evidence_path, evidence_pin, declaration, declaration_pin, target=None):
+def _acceptance_material(evidence_args, evidence_path, evidence_pin, declaration, declaration_pin, target=None):
     plan_args, plan_path, plan_pin, evidence_declaration, _, index, _ = evidence_args
     protected = [*_human_paths(plan_args[0], plan_args[1]), plan_args[3],
                  plan_path, evidence_declaration, index, evidence_path]
@@ -279,8 +279,14 @@ def _acceptance(evidence_args, evidence_path, evidence_pin, declaration, declara
     output.disjoint_outputs([declaration], artifact_paths)
     candidates = output.OutputTargets(declaration, *((target,) if target is not None else ()))
     evidence, plan = _evidence_retained_material(evidence_args, evidence_path, evidence_pin, candidates)
-    return _acceptance_from_verified_evidence(plan, plan_pin, evidence, evidence_pin,
-                                              declaration, declaration_pin)
+    result = _acceptance_from_verified_evidence(plan, plan_pin, evidence, evidence_pin,
+                                               declaration, declaration_pin)
+    return result, plan, evidence
+
+
+def _acceptance(evidence_args, evidence_path, evidence_pin, declaration, declaration_pin, target=None):
+    return _acceptance_material(evidence_args, evidence_path, evidence_pin,
+                                declaration, declaration_pin, target)[0]
 
 
 def _acceptance_from_verified_evidence(plan, plan_pin, evidence, evidence_pin, declaration, declaration_pin):
@@ -291,6 +297,45 @@ def _acceptance_from_verified_evidence(plan, plan_pin, evidence, evidence_pin, d
             'Original acceptance declaration changed during inspection')
     require(len(canonical(result)) <= MAX_REPORT, 'Investigation acceptance report exceeds byte budget')
     return result
+
+
+def _retained_stages(plan_source, evidence_source=None, acceptance_source=None, target=None):
+    """Reproduce the latest retained stage once and return exact upstream material.
+
+    All provided tuples must refer to the same original custody. The
+    latest stage protects every candidate path against nested sources.
+    This is an in-call optimization, not a persistent verification cache.
+    """
+    require(isinstance(plan_source, (tuple, list)) and len(plan_source) == 3,
+            'Complete retained investigation plan source required')
+    plan_args, plan_path, plan_pin = plan_source
+    require(isinstance(plan_args, (tuple, list)) and len(plan_args) == 5,
+            'Complete investigation plan declaration custody required')
+    if evidence_source is not None:
+        require(isinstance(evidence_source, (tuple, list)) and len(evidence_source) == 3,
+                'Complete retained investigation evidence source required')
+        evidence_args, evidence_path, evidence_pin = evidence_source
+        require(isinstance(evidence_args, (tuple, list)) and len(evidence_args) == 7
+                and tuple(evidence_args[:3]) == tuple(plan_source),
+                'Retained evidence refers to another original plan')
+    if acceptance_source is not None:
+        require(evidence_source is not None and isinstance(acceptance_source, (tuple, list))
+                and len(acceptance_source) == 3,
+                'Complete retained investigation acceptance and evidence sources required')
+        decision_args, decision_path, decision_pin = acceptance_source
+        require(isinstance(decision_args, (tuple, list)) and len(decision_args) == 5
+                and tuple(decision_args[:3]) == tuple(evidence_source),
+                'Retained acceptance refers to another original evidence source')
+        if target is not None:
+            output.disjoint_outputs([target], [decision_path])
+        candidates = output.OutputTargets(decision_path, *((target,) if target is not None else ()))
+        decision, plan, evidence = _acceptance_material(*decision_args, target=candidates)
+        _report(decision_path, decision_pin, decision, acceptance.PIN)
+        return plan, evidence, decision
+    if evidence_source is not None:
+        evidence, plan = _evidence_retained_material(*evidence_source, target=target)
+        return plan, evidence, None
+    return _plan_retained(*plan_source, target=target), None, None
 
 
 def _stage(stage, args, target=None):
