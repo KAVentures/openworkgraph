@@ -91,7 +91,11 @@ const path=require('node:path');
        page.getByRole('button',{name:'Update saved filter Finished in January from active filter'}).click()]);
      assert.equal(await page.getByRole('button',{name:'Preview saved filter Finished in January'}).isDisabled(),true);
      assert.equal(await page.locator('#owgFilterSetStatus').textContent(),'Updating saved filter…');
-   }finally{releaseFilterList();await page.unroute(filterListUrl);}
+   }finally{
+     // Release held requests and let their handlers settle before removing routing.
+     releaseFilterList();
+     await page.unrouteAll({behavior:'wait'});
+   }
    await page.locator('#owgFilterSetStatus').getByText('Updated "Finished in January" from the active filter.').waitFor();
    await page.getByRole('button',{name:'Preview saved filter Finished in January'}).click();
    await page.locator('#owgFilterSetPreview').getByText('2 matching cases in case.',{exact:true}).waitFor();
