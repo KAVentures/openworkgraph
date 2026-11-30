@@ -79,6 +79,8 @@ const path=require('node:path');
    assert.equal(s.body.cohort.started_before,'2024-03-01T00:00:00Z');
    // Hold the refreshed list after the server commits the update. Old actions
    // must not remain usable and success must not be announced prematurely.
+   const updateFilter=page.getByRole('button',{name:'Update saved filter Finished in January from active filter'});
+   await updateFilter.waitFor({state:'visible'});
    const filterListUrl=/\/filter-sets(?:\?.*)?$/;
    let releaseFilterList;const filterListHeld=new Promise(resolve=>{releaseFilterList=resolve;});
    await page.route(filterListUrl,async route=>{
@@ -88,7 +90,7 @@ const path=require('node:path');
    try{
      page.once('dialog',dialog=>dialog.accept());
      await Promise.all([page.waitForRequest(req=>req.method()==='GET'&&filterListUrl.test(req.url())),
-       page.getByRole('button',{name:'Update saved filter Finished in January from active filter'}).click()]);
+       updateFilter.click()]);
      assert.equal(await page.getByRole('button',{name:'Preview saved filter Finished in January'}).isDisabled(),true);
      assert.equal(await page.locator('#owgFilterSetStatus').textContent(),'Updating saved filter…');
    }finally{
