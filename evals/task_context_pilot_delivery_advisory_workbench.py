@@ -165,10 +165,11 @@ def _bundle(args, destination, expected, verify, confirmed):
     require(value[PIN] == expected, 'Original workbench preview changed')
     if not verify:
         target.mkdir(mode=0o700)
+        for directory in sorted(_expected_dirs(files), key=lambda p: (len(p.parts), str(p))):
+            if directory != Path('.'):
+                (target / directory).mkdir(mode=0o700)
         for name, raw in files.items():
-            path = target / name
-            path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-            collector.save(path, raw)
+            collector.save(target / name, raw)
     _check(target, files)
     return value
 
