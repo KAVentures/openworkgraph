@@ -406,22 +406,28 @@ def abandon_unwritten(roots, frozen, pin, store, head_pin, intent_pin, *,
         return _append(root, pin, head, pending, total, value)
 
 
+def _record_closure_locked(roots, frozen, pin, root, head_pin, raw_entry, closed_pin, *,
+                           source_inputs, options):
+    head, pending, total = _snapshot(root, pin, locked=True, expected=head_pin)
+    require(pending is None, 'Unfinished export intent requires independent recovery')
+    output.disjoint_outputs([root], _paths({'entry': raw_entry}))
+    declared, _, _ = ledger.record_closure(
+        roots, frozen, pin, head['ledger'], ab.digest(head['ledger']), _entries(head['index']),
+        ledger._entry(raw_entry), closed_pin, source_inputs=source_inputs,
+        options=options, confirmed=True)
+    eid = declared['exchanges'][-1]['exchange_id']
+    index = {**head['index'], eid: raw_entry}
+    value = _revision(pin, head['sequence'] + 1, head_pin, 'record_closure', declared, index)
+    return _append(root, pin, head, None, total, value)
+
+
 def record_closure(roots, frozen, pin, store, head_pin, raw_entry, closed_pin, *,
                    source_inputs=None, options=None, confirmed=False):
     require(confirmed is True and ab.pin(head_pin) and ab.pin(closed_pin),
             'Explicit independent closure and current head digests required')
     with _lock(store) as root:
-        head, pending, total = _snapshot(root, pin, locked=True, expected=head_pin)
-        require(pending is None, 'Unfinished export intent requires independent recovery')
-        output.disjoint_outputs([root], _paths({'entry': raw_entry}))
-        declared, _, _ = ledger.record_closure(
-            roots, frozen, pin, head['ledger'], ab.digest(head['ledger']), _entries(head['index']),
-            ledger._entry(raw_entry), closed_pin, source_inputs=source_inputs,
-            options=options, confirmed=True)
-        eid = declared['exchanges'][-1]['exchange_id']
-        index = {**head['index'], eid: raw_entry}
-        value = _revision(pin, head['sequence'] + 1, head_pin, 'record_closure', declared, index)
-        return _append(root, pin, head, None, total, value)
+        return _record_closure_locked(roots, frozen, pin, root, head_pin, raw_entry, closed_pin,
+                                      source_inputs=source_inputs, options=options)
 
 
 def main(argv=None):
