@@ -61,9 +61,10 @@ def export_protocol(base, source, selectors, followup_id, followup_number,
     return expected
 
 
-def _values(base, baseline, extended, protocol_path, protocol_pin, target=None):
+def _values(base, baseline, extended, protocol_path, protocol_pin, target=None, *, additional=()):
     before_paths, after_paths = _paths(baseline), _paths(extended)
-    other = [Path(protocol_path), *((Path(target),) if target is not None else ())]
+    other = [Path(protocol_path), *((Path(target),) if target is not None else ()),
+             *(Path(path) for path in additional)]
     operator._separate([*before_paths, *after_paths, *other])
     raw, value = operator._canonical_file(protocol_path, protocol_pin, outcome.MAX_PROTOCOL)
     before, before_index = _history(base, baseline, [*after_paths, *other])
