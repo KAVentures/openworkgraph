@@ -172,11 +172,11 @@ def _evidence(plan_args, plan_path, plan_pin, declaration, declaration_pin, inde
     output.disjoint_outputs(paths, protected)
     if target is not None:
         output.disjoint_outputs([target], paths)
-    plan = _plan_retained(plan_args, plan_path, plan_pin, target if target is not None else index)
-    # Verify each explicit artifact is outside every original source boundary.
-    # This is intentionally more expensive than reading arbitrary filesystem paths.
-    for path in paths:
-        _plan_retained(plan_args, plan_path, plan_pin, path)
+    # Verify all candidates against the same independently recomputed source.
+    # The wrapper is passed only through read-only disjoint-output checks.
+    candidates = output.OutputTargets(declaration, index, *paths,
+                                      *((target,) if target is not None else ()))
+    plan = _plan_retained(plan_args, plan_path, plan_pin, candidates)
     artifacts = _artifact_bytes(value, rows, paths)
     result = intake.project(plan, plan_pin, value, declaration_pin, artifacts)
     require(_canonical_file(declaration, declaration_pin, intake.MAX_DECLARATION)[0] == raw
