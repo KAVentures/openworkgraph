@@ -231,7 +231,7 @@
     const diverse=button('Review diverse training examples','secondary');diverse.id='owgCommsReviewDiverse';
     const previousReview=button('Previous review page','secondary'),nextReview=button('Next review page','secondary');
     previousReview.id='owgCommsReviewPrevious';nextReview.id='owgCommsReviewNext';
-    previousReview.disabled=nextReview.disabled=true;
+    prioritize.disabled=diverse.disabled=newest.disabled=previousReview.disabled=nextReview.disabled=true;
     const reviewOrder=el('div',null,'row');reviewOrder.append(prioritize,diverse,newest,previousReview,nextReview);
     let triageMode=false,triageOrder='priority',reviewOffset=0,reviewGeneration=0,queuePin=null;
     const facetControls=el('div',null,'row');facetControls.hidden=true;
@@ -414,10 +414,10 @@
         const st=await api('/v1/communications/review/settings');if(!current())return;
         ackVersion=st.acknowledgement_version;ackText.textContent=' '+st.acknowledgement;
         reviewOn.checked=st.enabled;retention.value=String(st.retention_days||30);
+        prioritize.disabled=diverse.disabled=newest.disabled=!st.enabled;
         reviewStatus.textContent=st.enabled?st.example_count+' examples kept ('+st.labelled_count+' labelled, '+st.holdout_count+' held out).':'Review examples are off.';
         const t=await api('/v1/communications/taxonomy');if(!current())return;
         intentNames=t.taxonomy.intents.map(i=>i.name);
-        prioritize.disabled=diverse.disabled=newest.disabled=!st.enabled;
         facetControls.hidden=!st.enabled||!triageMode;facetControls.style.display=facetControls.hidden?'none':'';
         if(!st.enabled){examples.replaceChildren();reviewOffset=0;queuePin=null;}
         const params=new URLSearchParams({limit:'20',offset:String(reviewOffset),order:triageOrder});
