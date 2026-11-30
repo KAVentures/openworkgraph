@@ -11,7 +11,7 @@ First use preview-catalog to obtain row selectors for an explicit stage
 number and page filename. Catalogs remain private. Export-catalog and
 verify-catalog retain exact catalogs if needed.
 
-Use preview, export and verify with repeated --select entries (stage,
+Use preview, export and verify with repeated --release-select entries (stage,
 page, row ordinal, row digest) and an explicit request byte budget.
 Export writes two files into a new private directory: the minimized
 release-review-request.json and private-custody.json. The latter must not
@@ -22,7 +22,7 @@ A separate authorized disclosure decision is required before using it
 outside the local environment. The operator never sends a request.
 
 For a returned response, use preview-return, export-return and
-verify-return with the exact request directory and custody digest,
-original response file and independent response byte digest. Original
+verify-return with the exact --release-review-bundle directory and custody digest,
+--release-response file and independent response byte digest. Original
 chain sources and retained request bytes are reproduced. The returned
 advice remains untrusted, with exact local references for human review.

@@ -21,15 +21,15 @@ def _flags(p, stage, template):
     decision._flags(p)
     names = ['release-declaration', 'release-decision-report']
     if stage != 'plan' or not template:
-        names.append('investigation-spec')
+        names.append('followup-investigation-spec')
     if stage != 'plan':
-        names.append('investigation-plan-report')
+        names.append('followup-investigation-plan-report')
     if stage == 'acceptance' or stage == 'evidence' and not template:
-        names.extend(('evidence-declaration', 'artifact-index'))
+        names.extend(('followup-evidence-declaration', 'followup-artifact-index'))
     if stage == 'acceptance':
-        names.append('investigation-evidence-report')
+        names.append('followup-investigation-evidence-report')
         if not template:
-            names.append('acceptance-declaration')
+            names.append('followup-acceptance-declaration')
     for flag in names:
         p.add_argument('--' + flag, type=Path, required=True)
         p.add_argument('--' + flag + '-sha256', required=True)
@@ -37,9 +37,9 @@ def _flags(p, stage, template):
 
 def _source(a):
     base = (*chain._args(a), a.chain_report, a.chain_report_sha256)
-    returned = (base, [handoff._select(row) for row in a.select], a.max_request_bytes,
-                a.review_bundle, a.review_bundle_sha256, a.response, a.response_sha256)
-    params = operator.release_review_source(returned, a.return_report, a.return_report_sha256,
+    returned = (base, [handoff._select(row) for row in a.release_select], a.max_request_bytes,
+                a.release_review_bundle, a.release_review_bundle_sha256, a.release_response, a.release_response_sha256)
+    params = operator.release_review_source(returned, a.release_return_report, a.release_return_report_sha256,
                                             a.release_declaration, a.release_declaration_sha256)
     return params, a.release_decision_report, a.release_decision_report_sha256
 
@@ -48,20 +48,20 @@ def _args(a, stage, template):
     base = _source(a)
     if stage == 'plan' and template:
         return base
-    plan_args = (*base, a.investigation_spec, a.investigation_spec_sha256)
+    plan_args = (*base, a.followup_investigation_spec, a.followup_investigation_spec_sha256)
     if stage == 'plan':
         return plan_args
-    base = (plan_args, a.investigation_plan_report, a.investigation_plan_report_sha256)
+    base = (plan_args, a.followup_investigation_plan_report, a.followup_investigation_plan_report_sha256)
     if stage == 'evidence' and template:
         return base
-    evidence_args = (*base, a.evidence_declaration, a.evidence_declaration_sha256,
-                     a.artifact_index, a.artifact_index_sha256)
+    evidence_args = (*base, a.followup_evidence_declaration, a.followup_evidence_declaration_sha256,
+                     a.followup_artifact_index, a.followup_artifact_index_sha256)
     if stage == 'evidence':
         return evidence_args
-    base = (evidence_args, a.investigation_evidence_report, a.investigation_evidence_report_sha256)
+    base = (evidence_args, a.followup_investigation_evidence_report, a.followup_investigation_evidence_report_sha256)
     if template:
         return base
-    return (*base, a.acceptance_declaration, a.acceptance_declaration_sha256)
+    return (*base, a.followup_acceptance_declaration, a.followup_acceptance_declaration_sha256)
 
 
 def _parser():

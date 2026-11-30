@@ -19,6 +19,11 @@ The commands accept original release chain, request, response and declaration
 custody and the retained release decision report. Plan, evidence and
 acceptance support preview-template, export-template, preview, export and
 verify. Use canonical human-authored declarations and independent digests.
+Original investigation flags identify the original release source. New
+release request flags use the --release-select, --release-review-bundle,
+--release-response and --release-return-report names; follow-up plan,
+evidence and acceptance flags use the --followup- prefix to keep the
+original and follow-up source identities distinct.
 
 The Python API uses investigation_operator.release_review_source with the
 original five decision source arguments. Pass the tagged source as the first

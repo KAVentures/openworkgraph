@@ -183,11 +183,11 @@ def _parser():
                 p.add_argument('--stage-number', type=int, required=True)
                 p.add_argument('--page-file', required=True)
             else:
-                p.add_argument('--select', nargs=4, action='append', required=True, metavar='FIELD',
+                p.add_argument('--release-select', nargs=4, action='append', required=True, metavar='FIELD',
                                help='STAGE PAGE ROW ROW_SHA')
                 p.add_argument('--max-request-bytes', type=int, default=handoff.MAX_REQUEST_BYTES)
             if suffix == '-return':
-                for flag in ('review-bundle', 'response'):
+                for flag in ('release-review-bundle', 'release-response'):
                     p.add_argument('--' + flag, type=Path, required=True)
                     p.add_argument('--' + flag + '-sha256', required=True)
             if prefix == 'preview':
@@ -202,9 +202,9 @@ def _args(a):
     base = (*retained._args(a), a.chain_report, a.chain_report_sha256)
     if a.command.endswith('-catalog'):
         return base, a.stage_number, a.page_file
-    args = (base, [_select(row) for row in a.select], a.max_request_bytes)
+    args = (base, [_select(row) for row in a.release_select], a.max_request_bytes)
     if a.command.endswith('-return'):
-        args = (*args, a.review_bundle, a.review_bundle_sha256, a.response, a.response_sha256)
+        args = (*args, a.release_review_bundle, a.release_review_bundle_sha256, a.release_response, a.release_response_sha256)
     return args
 
 

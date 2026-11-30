@@ -106,10 +106,10 @@ def verify(*args, confirmed=False):
 
 def _flags(p):
     retained._flags(p)
-    p.add_argument('--select', nargs=4, action='append', required=True, metavar='FIELD',
+    p.add_argument('--release-select', nargs=4, action='append', required=True, metavar='FIELD',
                    help='STAGE PAGE ROW ROW_SHA')
     p.add_argument('--max-request-bytes', type=int, default=handoff.MAX_REQUEST_BYTES)
-    for flag in ('review-bundle', 'response', 'return-report'):
+    for flag in ('release-review-bundle', 'release-response', 'release-return-report'):
         p.add_argument('--' + flag, type=Path, required=True)
         p.add_argument('--' + flag + '-sha256', required=True)
 
@@ -136,9 +136,9 @@ def _parser():
 
 def _args(a):
     base = (*chain._args(a), a.chain_report, a.chain_report_sha256)
-    args = (base, [retained._select(row) for row in a.select], a.max_request_bytes,
-            a.review_bundle, a.review_bundle_sha256, a.response, a.response_sha256)
-    params = (args, a.return_report, a.return_report_sha256)
+    args = (base, [retained._select(row) for row in a.release_select], a.max_request_bytes,
+            a.release_review_bundle, a.release_review_bundle_sha256, a.release_response, a.release_response_sha256)
+    params = (args, a.release_return_report, a.release_return_report_sha256)
     if a.command.endswith('-template'):
         return (*params, a.reviewer_label)
     return (*params, a.declaration, a.declaration_sha256)
