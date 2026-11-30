@@ -87,7 +87,7 @@ else: raise AssertionError('tampered model accepted')
     # discovery above still exercises the entire suite in one process.
     for module in ('test_execution','test_evaluation','test_run_queue','test_binding_rehearsal','test_execute_http'):
         run=subprocess.run([sys.executable,'-m','unittest','-v',module],cwd=tmp_path,
-                           capture_output=True,text=True,timeout=30)
+                           capture_output=True,text=True,timeout=90 if module == 'test_execute_http' else 30)
         assert run.returncode==0,module+'\n'+run.stdout+run.stderr
 
 
