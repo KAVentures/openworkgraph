@@ -4016,6 +4016,20 @@ original creation time and case association stay the same. If another view has
 changed the note since editing began, saving is refused; reload the note to
 review the current text. Notes remain local and excluded from AI sharing.
 
+### Editing saved activity groupings
+
+Use **Edit** on an inactive saved activity mapping to load its groups into a
+draft. Save changes to update that mapping, or cancel to discard the draft.
+Stop applying a mapping before editing it; saving never applies it. A change
+made elsewhere since the draft was loaded is refused, so reload before saving.
+The update endpoint accepts the reviewed `expected_sha256` and a `mapping`
+definition at `POST /v1/event-logs/{log_id}/activity-mappings/{id}/update`.
+
+The grouping editor initially lists up to 2,000 frequent original activities.
+Search original labels to add further choices, paging through up to 100 matches
+at a time. Search uses the stored event labels even when an activity mapping is
+applied; it does not change the current selection or apply any grouping.
+
 ### Reusing activity groupings across logs
 
 Under **Group activities**, download a saved mapping as JSON. In another log,
