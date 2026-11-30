@@ -103,6 +103,7 @@ const path=require('node:path');
   const changed=JSON.parse(JSON.stringify(payload));changed.objects[1].relationships=[{objectId:'item1',qualifier:'contains'}];
   await load(changed);await page.locator('#owgEventLogAppend').click();await status('Added 0 new events');
   await page.locator('#owgEventLogCaseType').selectOption('order');await page.locator('#owgEventLogAnalyze').click();await page.locator('#owgObjectRules').waitFor();
+  assert.equal(await page.locator('#owgObjectRuleType').inputValue(),'order','graph primary type remains the default after append');
   // Reanalysis may list every retained type, including zero-event types.
   // Explicitly construct the supplied order→item rule instead of assuming
   // the first option is still order or the previous template is selected.
