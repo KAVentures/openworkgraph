@@ -162,6 +162,12 @@ def _read_declaration(path, pin, template):
     require(collector.sha(raw) == pin, 'Human review declaration bytes changed')
     value = collector.decode(raw)
     require(ws.json_bytes(value) == raw, 'Human review declaration must be canonical')
+    reviewed, notes = _validate_declaration(value, template)
+    return raw, reviewed, notes
+
+
+def _validate_declaration(value, template):
+    """Validate complete declaration and note custody without writing a file."""
     gate.exact(value, ('format', 'template_sha256', 'items'), 'human review declaration')
     require(value['format'] == DECLARATION and value['template_sha256'] == template[TEMPLATE_PIN],
             'Human review declaration refers to another template')
@@ -209,7 +215,7 @@ def _read_declaration(path, pin, template):
             'review_date': row['review_date'], 'selected_step': row['selected_step'],
             'note_bytes_sha256': row['note_bytes_sha256'], 'note_bytes': size,
         })
-    return raw, reviewed, notes
+    return reviewed, notes
 
 
 def _report(template, declaration_pin, reviewed):
