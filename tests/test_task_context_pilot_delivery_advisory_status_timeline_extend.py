@@ -15,7 +15,7 @@ from test_task_context_pilot_delivery_advisory_workbench import kit
 from test_task_context_pilot_delivery_advisory_batch import exported
 from test_task_context_pilot_delivery_advisory_packet_plan import original, plan
 from test_task_context_pilot_delivery_registered_continuity import registered_pair
-from test_task_context_pilot_delivery_advisory_human_review import pin
+from test_task_context_pilot_delivery_advisory_status_continuity import pin
 
 REPORT = 'report_all_changes'
 STRICT = 'require_round_prefix'

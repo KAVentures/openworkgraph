@@ -114,6 +114,7 @@ def _check_sources(timeline, reports, timeline_pin, report_pin):
         _require(header['snapshot_number'] == ordinal
                  and _pin(header['status_bundle_sha256'])
                  and _pin(header['status_report_sha256'])
+                 and report['advisory_workbench_status_sha256'] == header['status_report_sha256']
                  and report['workbench_sha256'] == timeline['workbench_sha256']
                  and report['packet_plan_sha256'] == timeline['packet_plan_sha256']
                  and report['packet_count'] == timeline['packet_count']
@@ -191,6 +192,10 @@ def _transition(timeline, number, before, after, series):
         'after_snapshot_number': number,
         'before_status_bundle_sha256': previous['status_bundle_sha256'],
         'after_status_bundle_sha256': current['status_bundle_sha256'],
+        'before_status_report_sha256': previous['status_report_sha256'],
+        'after_status_report_sha256': current['status_report_sha256'],
+        'before_declared_human_review_count': before['declared_human_review_count'],
+        'after_declared_human_review_count': after['declared_human_review_count'],
         'continuity_sha256': transition['continuity_sha256'],
         'round_change': series['adjacent_round_changes'][index],
         'before_retained_round_count': before['retained_intake_round_count'],
@@ -242,16 +247,12 @@ def _matches(row, value, first, last, numbers):
     if mode == 'all':
         return True
     change = row['round_change']
-    if mode == 'changed':
-        return (change in ('appended', 'truncated', 'replaced')
-                or row['before_portfolio_state'] != row['after_portfolio_state']
-                or row['before_chain_state'] != row['after_chain_state']
-                or row['before_suggested_local_operation'] != row['after_suggested_local_operation'])
-    if mode == 'unchanged':
-        return (change in ('unchanged', 'not_selected')
-                and row['before_portfolio_state'] == row['after_portfolio_state']
-                and row['before_chain_state'] == row['after_chain_state']
-                and row['before_suggested_local_operation'] == row['after_suggested_local_operation'])
+    if mode in ('changed', 'unchanged'):
+        fields = ('portfolio_state', 'chain_state', 'suggested_local_operation',
+                  'declared_human_review_count', 'latest_member_counts')
+        changed = (change in ('appended', 'truncated', 'replaced')
+                   or any(row['before_' + field] != row['after_' + field] for field in fields))
+        return changed if mode == 'changed' else not changed
     return change == mode
 
 

@@ -10,7 +10,18 @@ from test_task_context_pilot_delivery_advisory_workbench import kit
 from test_task_context_pilot_delivery_advisory_batch import exported
 from test_task_context_pilot_delivery_advisory_packet_plan import original, plan
 from test_task_context_pilot_delivery_registered_continuity import registered_pair
-from test_task_context_pilot_delivery_advisory_human_review import pin
+from evals import task_context_collector as collector
+from evals import task_context_pilot_workspace as ws
+
+
+def pin(path, value):
+    """Create new fixture indexes privately; retain permissions for deliberate tampering."""
+    raw = ws.json_bytes(value)
+    if path.exists():
+        path.write_bytes(raw)
+    else:
+        collector.save(path, raw)
+    return collector.sha(raw)
 
 
 def make_snapshot(common, destination):

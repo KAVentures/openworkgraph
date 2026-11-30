@@ -331,7 +331,8 @@ def verify_index(common, rows, target, expected, *, confirmed=False):
     return expected
 
 
-def _values(common, index, index_pin, target=None):
+def _verified_values(common, index, index_pin, target=None):
+    """Return exact material and the source reports from the same recomputation."""
     raw, rows = _index(index, index_pin, common[-1])
     output.disjoint_outputs([index], _paths(rows))
     if target is not None:
@@ -352,7 +353,11 @@ def _values(common, index, index_pin, target=None):
     require(_index(index, index_pin, common[-1])[0] == raw
             and _validated(common, rows, target) == reports,
             'Original timeline inputs changed during inspection')
-    return (report_raw, html, ws.json_bytes(receipt)), receipt
+    return (report_raw, html, ws.json_bytes(receipt)), receipt, report, reports
+
+
+def _values(common, index, index_pin, target=None):
+    return _verified_values(common, index, index_pin, target)[:2]
 
 
 def preview(common, index, index_pin, *, confirmed=False):

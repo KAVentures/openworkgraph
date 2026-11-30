@@ -36,6 +36,8 @@ def source():
          'packet_count': 2, 'packets': [packet(1, rounds), packet(2, [], selected=False)]}
         for rounds in ([], ['1', '2'], ['2', '1'])
     ]
+    for number, report in enumerate(reports, 1):
+        report['advisory_workbench_status_sha256'] = str(number + 3) * 64
     timeline = {
         'workbench_sha256': 'c' * 64, 'packet_plan_sha256': 'd' * 64,
         'snapshot_count': 3, 'packet_count': 2, 'selected_packet_count': 1,
