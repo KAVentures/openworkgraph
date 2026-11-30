@@ -103,6 +103,7 @@ const path=require('node:path');
   const changed=JSON.parse(JSON.stringify(payload));changed.objects[1].relationships=[{objectId:'item1',qualifier:'contains'}];
   await load(changed);await page.locator('#owgEventLogAppend').click();await status('Added 0 new events');
   await page.locator('#owgEventLogCaseType').selectOption('order');await page.locator('#owgEventLogAnalyze').click();await page.locator('#owgObjectRules').waitFor();
+  assert.equal(await page.locator('#owgObjectRuleType').inputValue(),'order','graph primary type remains the default after append');
   // Reanalysis can expose additional retained types; construct the intended rule explicitly.
   await page.locator('#owgObjectRuleTemplate').selectOption('supplied_object_cardinality');
   await page.locator('#owgObjectRuleType').selectOption('order');

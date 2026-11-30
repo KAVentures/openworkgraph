@@ -46,7 +46,9 @@ _CHOICE_OPS = {"xor", "loop"}
 
 def discover(log_id: str, case_type: str | None = None, *, noise: float = 0.2, activities: float = 1.0,
              cohort: dict[str, Any] | None = None, _record_snapshot: bool = False,
-             _expected_model_sha256: str | None = None) -> dict[str, Any]:
+             _expected_model_sha256: str | None = None,
+             _pin_projection: bool = False,
+             _expected_projection_sha256: str | None = None) -> dict[str, Any]:
     if not 0 <= float(noise) < 1:
         raise workspace.EventLogWorkspaceError("noise must be a share from 0 up to (not including) 1")
     if not 0 < float(activities) <= 1:
@@ -115,9 +117,11 @@ def discover(log_id: str, case_type: str | None = None, *, noise: float = 0.2, a
                                "Infrequent behaviour below the noise filter is left out."),
         }
         result['process_model_sha256'] = provenance.model_digest(model)
+        if _pin_projection or _record_snapshot:
+            result["effective_input"] = provenance.projected_input(conn)
         if _record_snapshot:
             result['source_snapshot'] = provenance.retain(conn, log_id, workspace._case_type(conn, log_id, case_type),
-                                                         result, _expected_model_sha256)
+                                                         result, _expected_model_sha256, _expected_projection_sha256)
         return result
     return workspace._query(log_id, case_type, run)
 
@@ -340,7 +344,7 @@ def _parallel(children, parts, log, noise, notes, mark):
     ordered = {"op": "seq", "children": [children[i] for i in order], "simplified_from": "parallel"}
     names = ", ".join(_first_activity(children[i]) or "skipped work" for i in order)
     total = sum(n for _, n in log)
-    if sum(n for t, n in log if _accepts(ordered, t)) >= (1 - noise) * total:
+    if _fits_enough(ordered, log, (1 - noise) * total):
         notes.append(f"Concurrent behaviour of {names} is drawn in its most common observed order, because a "
                      "catalog parallel region cannot contain decisions or loops or more than 8 branches.")
         return ordered
@@ -348,6 +352,21 @@ def _parallel(children, parts, log, noise, notes, mark):
     return _flower(sorted({a for t, _ in log for a in t}), log, notes,
                    f"Concurrent behaviour of {names} has decisions or loops a catalog parallel region cannot hold "
                    "and no single order fits")
+
+
+def _fits_enough(tree, log, needed) -> bool:
+    """Whether cases the tree accepts weigh at least ``needed``: the same answer as summing every
+    accepted variant, but replay stops once the answer is settled (heaviest variants first)."""
+    fitting, remaining = 0, sum(n for _, n in log)
+    for trace, n in sorted(log, key=lambda item: -item[1]):
+        if fitting >= needed:
+            return True
+        if fitting + remaining < needed:
+            return False
+        remaining -= n
+        if _accepts(tree, trace):
+            fitting += n
+    return fitting >= needed
 
 
 def _fall_through(alphabet, log, noise, depth, notes):

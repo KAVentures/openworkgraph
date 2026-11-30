@@ -17,6 +17,8 @@ from . import opportunity_journey
 from .local_auth import dashboard_session_valid
 
 router = APIRouter()
+from .automation_investment_stress_routes import router as investment_stress_router
+router.include_router(investment_stress_router)
 _SCRIPT = Path(__file__).resolve().parents[1] / "dashboard" / "automation_pipeline.js"
 
 
@@ -72,6 +74,46 @@ def export_pipeline(request: Request, state: str | None = Query(default=None, ma
 def portfolio_rollup(request: Request):
     _require_dashboard(request)
     return _respond(pipeline.portfolio)
+
+
+@router.get("/v1/automation-pipeline/budget-scenario/inventory")
+async def portfolio_budget_inventory(request: Request):
+    from . import automation_budget_scenario as scenario
+    _require_dashboard(request)
+    return await run_in_threadpool(_respond, scenario.inventory)
+
+
+@router.post("/v1/automation-pipeline/budget-scenario")
+async def portfolio_budget_scenario(request: Request):
+    from . import automation_budget_scenario as scenario
+    from .event_log_routes import _json_body
+    _require_dashboard(request)
+    spec = await _json_body(request, "portfolio budget scenario", strict=True, limit=16384)
+    _require_dashboard(request)
+    return await run_in_threadpool(_respond, scenario.solve, spec)
+
+
+from .deadline_schedule_routes import router as deadline_schedule_router
+router.include_router(deadline_schedule_router)
+
+
+@router.get("/v1/automation-pipeline/resource-schedule/inventory")
+async def resource_schedule_inventory(request: Request):
+    from . import automation_resource_schedule as schedule
+    _require_dashboard(request)
+    return await run_in_threadpool(_respond, schedule.inventory)
+
+
+@router.post("/v1/automation-pipeline/resource-schedule")
+async def resource_schedule(request: Request):
+    from . import automation_resource_schedule as schedule
+    from .event_log_routes import _json_body
+    _require_dashboard(request)
+    spec = await _json_body(request, "portfolio resource schedule", strict=True, limit=32768)
+    _require_dashboard(request)
+    response = await run_in_threadpool(_respond, schedule.solve, spec)
+    _require_dashboard(request)
+    return response
 
 
 @router.get("/v1/automation-pipeline/benefit-overlap")
@@ -273,11 +315,62 @@ async def quality_benefit_scenario(request: Request, idea_id: str):
     return await run_in_threadpool(_benefit, quality.analyze, idea_id, spec)
 
 
+@router.get("/v1/automation-pipeline/{idea_id}/investment-case/inventory")
+async def investment_case_inventory(request: Request, idea_id: str):
+    from . import automation_investment_case as investment
+    _require_dashboard(request)
+    response = await run_in_threadpool(_benefit, investment.inventory, idea_id)
+    _require_dashboard(request)
+    return response
+
+
+@router.post("/v1/automation-pipeline/{idea_id}/investment-case")
+async def investment_case(request: Request, idea_id: str):
+    from . import automation_investment_case as investment
+    from .event_log_routes import _json_body
+    _require_dashboard(request)
+    spec = await _json_body(request, "phased investment business case", strict=True, limit=65536)
+    _require_dashboard(request)
+    response = await run_in_threadpool(_benefit, investment.evaluate, idea_id, spec)
+    _require_dashboard(request)
+    return response
+
+
 @router.get("/v1/automation-pipeline/{idea_id}/realized-value")
 def realized_value(request: Request, idea_id: str):
     from . import automation_benefits
     _require_dashboard(request)
     return _benefit(automation_benefits.report, idea_id)
+
+
+@router.post("/v1/automation-pipeline/{idea_id}/retained-effort/preview")
+async def preview_retained_effort(request: Request, idea_id: str):
+    from . import automation_retained_effort as effort
+    from .event_log_routes import _json_body
+    from .event_log_workspace import EventLogWorkspaceError
+    from starlette.concurrency import run_in_threadpool
+    _require_dashboard(request)
+    body = await _json_body(request, "retained effort measurement", strict=True, limit=16384)
+    _require_dashboard(request)
+    try:
+        return await run_in_threadpool(_benefit, effort.preview, idea_id, body)
+    except EventLogWorkspaceError:
+        raise HTTPException(422, "retained log or case notion unavailable") from None
+
+
+@router.post("/v1/automation-pipeline/{idea_id}/retained-effort/record")
+async def record_retained_effort(request: Request, idea_id: str):
+    from . import automation_retained_effort as effort
+    from .event_log_routes import _json_body
+    from .event_log_workspace import EventLogWorkspaceError
+    from starlette.concurrency import run_in_threadpool
+    _require_dashboard(request)
+    body = await _json_body(request, "retained effort measurement", strict=True, limit=16384)
+    _require_dashboard(request)
+    try:
+        return await run_in_threadpool(_benefit, effort.record, idea_id, body)
+    except EventLogWorkspaceError:
+        raise HTTPException(422, "retained log or case notion unavailable") from None
 
 
 @router.post("/v1/automation-pipeline/{idea_id}/measurements")
@@ -292,3 +385,6 @@ def delete_measurement(request: Request, idea_id: str, measurement_id: str):
     from . import automation_benefits
     _require_dashboard(request)
     return _benefit(automation_benefits.delete, idea_id, measurement_id)
+
+from .project_source_cohort_routes import router as _source_cohort_router
+router.include_router(_source_cohort_router)
