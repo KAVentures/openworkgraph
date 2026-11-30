@@ -137,9 +137,9 @@ def _expected_dirs(files):
     result = {}
     for key in files:
         p = Path(key)
-        for parent, child in zip(reversed(p.parents), reversed([*p.parents[:-1], p])):
-            # The root and each ancestor must have exactly the declared children.
-            result.setdefault(parent, set()).add(child.name)
+        while p != Path('.'):
+            result.setdefault(p.parent, set()).add(p.name)
+            p = p.parent
     return result
 
 
