@@ -38,7 +38,7 @@ def test_exact_population_pagination(report, kind, count):
         if cursor is None:
             break
     assert len(rows) == count
-    assert rows == page(report, query.query(kind))['rows']
+    assert rows == page(report, query.query(kind, max_bytes=query.MAX_BYTES))['rows']
     assert not result['historical_completeness_verified']
 
 

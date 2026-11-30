@@ -17,3 +17,13 @@ exact categorical before/after values and retained references.
 
 The projection is not a chronology or execution claim. A missing report
 remains unobserved, and a declaration of acceptance is not approval.
+
+Run the verified file-facing command:
+
+    python -m evals.task_context_pilot_delivery_advisory_investigation_history_inspect --help
+
+Provide original plan custody, history index and retained history report
+paths and their independent pins. Preview with --confirm-local, optionally
+--show-private-json. Export to a new private file using --expected-sha256
+from the preview; verify recomputes the original history and page bytes.
+Supply the exact next_cursor with unchanged query flags to continue.
