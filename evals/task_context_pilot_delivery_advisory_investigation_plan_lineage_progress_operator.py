@@ -66,7 +66,7 @@ def _stage_pass(plans, sources, inventory):
     return result
 
 
-def _material(human, plans, amendments, lineage_path, lineage_pin, stages, additional=()):
+def _verified_material(human, plans, amendments, lineage_path, lineage_pin, stages, additional=()):
     require(ab.pin(lineage_pin), 'Independent retained original lineage digest required')
     plans, amendments = retained._sources(plans, amendments)
     inventory = _inventory(plans, stages)
@@ -82,7 +82,11 @@ def _material(human, plans, amendments, lineage_path, lineage_pin, stages, addit
             and _stage_pass(plan_pairs, stages, inventory) == stage_values
             and batch._private_bytes(lineage_path, lineage.MAX_REPORT_BYTES) == canonical(original),
             'Original retained version-stage custody changed during inspection')
-    return result
+    return result, plan_pairs, stage_values
+
+
+def _material(human, plans, amendments, lineage_path, lineage_pin, stages, additional=()):
+    return _verified_material(human, plans, amendments, lineage_path, lineage_pin, stages, additional)[0]
 
 
 def _values(human, plans, amendments, lineage_path, lineage_pin, stages, target=None):
