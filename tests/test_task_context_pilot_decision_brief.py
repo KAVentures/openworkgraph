@@ -5,7 +5,7 @@ import pytest
 
 from evals import task_context_ablation as ab
 from evals import task_context_collector as collector
-from test_task_context_pilot_workspace import prepare as prepare_workspace
+from test_task_context_pilot_workspace import prepare as prepare_workspace, setup as workspace_setup
 from evals import task_context_pilot_decision_brief as brief
 from evals import task_context_pilot_gate as gate
 from evals import task_context_pilot_workspace as ws
@@ -172,11 +172,11 @@ def test_no_overlapping_outputs(chain, tmp_path):
         brief.export(*args, '0'*64, destination=args[9] / 'nested', confirmed=True)
 
 
-def test_empty_required_stratum_and_critical_failure_remain_visible(setup):
-    spec = setup[0]
+def test_empty_required_stratum_and_critical_failure_remain_visible(workspace_setup):
+    spec = workspace_setup[0]
     spec['strata']['families'].append('unsampled')
     spec['strata']['required_intersections'].append({'family': 'unsampled', 'department': 'ops'})
-    dest, pin, _ = prepare_workspace(setup)
+    dest, pin, _ = prepare_workspace(workspace_setup)
     _, artifact, _ = ws.open_workspace(dest, pin)
     frozen = {'primary_arm': 'augmented', 'holdout_case_ids': ['invoice1', 'claim2']}
     rows = [original_case('invoice1'), original_case('claim2')]
