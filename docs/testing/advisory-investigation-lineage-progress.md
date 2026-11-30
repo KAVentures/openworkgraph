@@ -15,3 +15,17 @@ never as current-version acceptance.
 The proposal population remains fixed and each version reconciles its
 explicit linked tasks. A report can establish local declared acceptance
 only; no measurement truth, execution or deployment authority is inferred.
+
+## Local operator
+
+Run:
+
+    python -m evals.task_context_pilot_delivery_advisory_investigation_plan_lineage_progress_operator --help
+
+Provide the exact retained original lineage and the version-specific
+--version-evidence and --version-acceptance entries with original version
+ordinal, declaration, index where applicable, report, and independent
+source digests. Explicitly confirm that unlisted versions have no retained
+stage. The operator reproduces original plan and amendment custody and
+checks each version's original artifact inventory and retained reports.
+No output may overwrite any retained source.
