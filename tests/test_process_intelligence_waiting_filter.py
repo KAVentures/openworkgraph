@@ -26,3 +26,5 @@ def test_waiting_times_within_one_group():
     assert review["processing"]["median_seconds"] == 3600
     with pytest.raises(workspace.EventLogWorkspaceError):
         sharing.waiting_times(log_id, case_filter={"case_ids": ["c0"]})
+    with pytest.raises(workspace.EventLogWorkspaceError, match="fewer than 5 cases"):
+        sharing.waiting_times(log_id, case_filter={"event_attribute": "region=UNKNOWN"})
