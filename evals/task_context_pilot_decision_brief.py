@@ -21,6 +21,7 @@ from . import task_context_pilot_history_acceptance as custody
 from . import task_context_pilot_input_lineage as lineage
 from . import task_context_pilot_provider_suite as suite
 from . import task_context_pilot_source_cohort as source
+from . import task_context_pilot_strata as strata
 from . import task_context_pilot_workspace as ws
 from . import task_context_pilot_workspace_review as output
 
@@ -108,6 +109,78 @@ def _joint(member, scope):
             'document_coverage_gates': _gates(value['document_coverage_gates'])}
 
 
+def _strata_groups(frozen, member, artifact):
+    """Reuse the original output-only subgroup evaluator; never allocate costs."""
+    if artifact is None:
+        return None
+    plan, materials, criteria = artifact['plan'], artifact['materials'], artifact['criteria']
+    original = artifact['strata']
+    strata.verify_frozen(plan, plan['plan_sha256'], materials, criteria,
+                         criteria['criteria_sha256'], original, original['strata_sha256'])
+    require(criteria['thresholds']['primary_arm'] == frozen['primary_arm']
+            and criteria['holdout_case_ids'] == frozen['holdout_case_ids'],
+            'Original strata criteria population changed')
+    spec = original['specification']
+    rows = {r['case_id']: r for r in member['holdout_case_metrics']}
+    require(len(rows) == len(member['holdout_case_metrics'])
+            and set(rows) == set(frozen['holdout_case_ids']), 'Original strata rows differ')
+    families = {label: i for i, label in enumerate(spec['families'], 1)}
+    departments = {label: i for i, label in enumerate(spec['departments'], 1)}
+    required = {(r['family'], r['department']) for r in spec['required_intersections']}
+    groups = []
+    for kind, identity, ids in strata.group_inventory(spec):
+        result = strata.assess_group(kind, identity, [rows[cid] for cid in ids],
+                                     spec['minimum_cases'][kind], criteria['thresholds'])
+        labels = {}
+        if 'family' in identity:
+            labels['family_ordinal'] = families[identity['family']]
+        if 'department' in identity:
+            labels['department_ordinal'] = departments[identity['department']]
+        if kind == 'critical':
+            labels['critical'] = True
+        groups.append({
+            'kind': kind, 'ordinal_identity': labels,
+            'explicitly_required_intersection': (identity['family'], identity['department']) in required
+                if kind == 'intersection' else None,
+            'case_count': result['case_count'], 'minimum_cases': result['minimum_cases'],
+            'arms': result['arms'],
+            'paired_candidate_minus_control': result['paired_candidate_minus_control'],
+            'unrecorded_attempts_by_arm': result['unrecorded_attempts_by_arm'],
+            'gates': result['gates'], 'decision': result['decision'],
+        })
+    require(bool(groups) and sum(g['case_count'] for g in groups if g['kind'] == 'family') == len(rows)
+            and sum(g['case_count'] for g in groups if g['kind'] == 'department') == len(rows),
+            'Original strata group coverage differs')
+    result = strata.disposition([v for g in groups for v in g['gates'].values()])
+    require(result != 'criteria_not_met' or member['output_only_decision'] == 'criteria_not_met',
+            'Original output decision does not preserve a known subgroup failure')
+    require(result != 'additional_evidence_required'
+            or member['output_only_decision'] != 'declared_criteria_met_review_required',
+            'Original output decision does not preserve unresolved subgroup evidence')
+    return {
+        'scope': 'original_output_only_strata', 'groups': groups,
+        'group_gates_decision': result, 'subgroup_cost_allocation_performed': False,
+        'sampling_representative_verified': False,
+    }
+
+
+def _strata_artifacts(roots, frozen):
+    artifacts = {}
+    for member in frozen['members']:
+        mid = member['member_id']
+        manifest, value, _ = ws.open_workspace(roots[mid], member['workspace_sha256'])
+        require(manifest['strata_sha256'] == member['strata_sha256'],
+                'Original workspace strata digest differs')
+        if member['strata_sha256'] is None:
+            require('strata' not in value, 'Unexpected strata artifact')
+            artifacts[mid] = None
+        else:
+            require(value['strata']['strata_sha256'] == member['strata_sha256'],
+                    'Original strata artifact digest differs')
+            artifacts[mid] = value
+    return artifacts
+
+
 def _actions(original):
     names = (*handoff.ACTIONS, *delivery.CUSTODY_ACTIONS.values(), delivery.HISTORY_ACTION)
     counts = dict.fromkeys(names, 0)
@@ -126,7 +199,7 @@ def _actions(original):
     return counts, members
 
 
-def _project(frozen, original, reviewed, as_of):
+def _project(frozen, original, reviewed, as_of, strata_artifacts=None):
     require(original['suite_sha256'] == reviewed['suite_sha256'] == frozen['suite_sha256']
             and reviewed['suite_review_sha256'] == original['suite_review_sha256']
             and reviewed['decision'] == original['original_suite_decision']
@@ -139,6 +212,8 @@ def _project(frozen, original, reviewed, as_of):
             and [m['member_id'] for m in original['members']] == ids,
             'Original delivery member population changed')
     counts, member_counts = _actions(original)
+    if strata_artifacts is not None:
+        require(set(strata_artifacts) == set(ids), 'Incomplete original strata artifact population')
     primary = reviewed['primary_arm']
     require(primary in ('observed', 'augmented'), 'Invalid original primary arm')
     members = []
@@ -159,6 +234,8 @@ def _project(frozen, original, reviewed, as_of):
             'declared_effort_gate': m['effort_gate'], 'arms': arms,
             'primary_arm_paired_contrasts': contrasts,
             'joint_evidence': _joint(m, reviewed['evidence_scope']),
+            'output_strata': None if strata_artifacts is None else _strata_groups(
+                frozen, m, strata_artifacts[m['member_id']]),
             'operational_obligation_counts': d['obligation_counts'],
             'required_receipt_counts': d['required_receipt_counts'],
             'all_receipt_counts': d['receipt_counts'],
@@ -208,7 +285,10 @@ def review(roots, frozen, preparation, policies, plan, plan_pin, review_inputs, 
                     for m in reviewed['members'])
             and custody._statuses(roots, frozen) == before,
             'Original suite review or retained attempt inventory changed')
-    return _project(frozen, original, reviewed, review_inputs['handoff_inputs']['as_of'])
+    artifacts = _strata_artifacts(roots, frozen)
+    result = _project(frozen, original, reviewed, review_inputs['handoff_inputs']['as_of'], artifacts)
+    require(custody._statuses(roots, frozen) == before, 'Original attempt inventory changed during brief projection')
+    return result
 
 
 def _label(value):
@@ -233,6 +313,38 @@ def _table(headers, rows):
 
 def _show_counts(value):
     return f"{value['true']} / {value['false']} / {value['unknown']}"
+
+
+def _group_label(group):
+    identity = group['ordinal_identity']
+    if group['kind'] == 'critical':
+        return 'Critical cases'
+    if group['kind'] == 'family':
+        return 'Family ' + str(identity['family_ordinal'])
+    if group['kind'] == 'department':
+        return 'Department ' + str(identity['department_ordinal'])
+    return ('Family ' + str(identity['family_ordinal']) + ' / Department '
+            + str(identity['department_ordinal']))
+
+
+def _strata_html(member, primary):
+    value = member['output_strata']
+    if value is None:
+        return '<p>No original output strata were declared.</p>'
+    rows = []
+    for group in value['groups']:
+        arms = group['arms']
+        bounds = ('No sampled cases', 'No sampled cases') if arms is None else (
+            _bound(arms[primary]['stable_success']), _bound(arms[primary]['any_wrong']))
+        unresolved = ', '.join(_label(k) + ': ' + _label(v)
+                               for k, v in group['gates'].items() if v != 'met')
+        rows.append((_group_label(group), group['case_count'], group['minimum_cases'],
+                     *bounds, _label(group['decision']), unresolved or 'None'))
+    return ('<h3>Original output strata</h3><p>Groups may overlap. No subgroup costs or '
+            'representative population estimates. Critical cases retain the original zero wrong-action gate.</p>'
+            '<div class="scroll">' + _table(('Group', 'Cases', 'Minimum', 'Primary stable success bounds',
+                                             'Primary wrong action bounds', 'Group decision', 'Unresolved or failed gates'),
+                                            rows) + '</div>')
 
 
 def render_html(report):
@@ -276,7 +388,7 @@ def render_html(report):
                             ('Arm', 'Stable success T/F/?', 'Wrong action T/F/?',
                              'Unrecorded attempts', 'Cost per success (minor units)',
                              'Implementation person-minutes', 'Unknown effort components'), rows)
-                        + '</div>' + contrasts + source_table + '</section>')
+                        + '</div>' + contrasts + source_table + _strata_html(m, report['primary_arm']) + '</section>')
     raw = ('<!doctype html><html lang="en"><head><meta charset="utf-8">'
            '<meta name="viewport" content="width=device-width, initial-scale=1">'
            '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'">'

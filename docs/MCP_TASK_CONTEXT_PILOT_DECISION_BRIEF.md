@@ -113,6 +113,24 @@ For each original member and arm:
 - Receipt coverage and operational review action counts retain their
   original meaning. Shared relevance actions are counted once.
 
+## Workflow-family and critical-case review
+
+Where the original workspace declared strata, the brief reuses the exact
+frozen original group inventory and original output-only subgroup evaluator.
+Families and departments are identified by ordinals in frozen sorted label
+order. Required but unsampled intersections, observed intersections, and
+the critical group remain visible. Empty groups fail the original minimum
+case gate; missing outcomes are not imputed. Critical cases preserve the
+original zero consequential-wrong-action threshold.
+
+The JSON retains every original group gate, all-arm finite-cohort bounds,
+paired contrasts and unrecorded attempt counts. The HTML summarizes the
+primary arm and lists failed or unresolved gates. Groups can overlap;
+do not sum them as independent cases. No subgroup cost or labor allocation
+is inferred. Joint-source results remain separately labeled: output-only
+strata are not a substitute for joint source evidence. If the original
+workspace has no declared strata, the brief explicitly reports that fact.
+
 The report's declared review date is the original handoff as-of date,
 not a trusted current timestamp or proof of continued control validity.
 The original review must be renewed when applicable evidence expires.

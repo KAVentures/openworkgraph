@@ -4,6 +4,8 @@ from fractions import Fraction
 import pytest
 
 from evals import task_context_ablation as ab
+from evals import task_context_collector as collector
+from test_task_context_pilot_workspace import prepare as prepare_workspace
 from evals import task_context_pilot_decision_brief as brief
 from evals import task_context_pilot_gate as gate
 from evals import task_context_pilot_workspace as ws
@@ -144,6 +146,10 @@ def test_real_review_export_and_exact_bundle(chain, tmp_path):
     assert saved['required_receipt_counts'] == original['required_receipt_counts']
     assert saved['review_action_counts'] == original['action_counts']
     assert saved['provider_count'] == 2
+    for member in saved['members']:
+        assert member['output_strata']['groups']
+        assert not member['output_strata']['subgroup_cost_allocation_performed']
+    assert 'Original output strata' in (target / 'decision-brief.html').read_text()
     assert brief.verify(*combined, destination=target,
                         bundle_pin=receipt['decision_brief_bundle_sha256'], confirmed=True) == receipt
     (target / 'decision-brief.html').write_bytes(b'changed')
@@ -164,3 +170,68 @@ def test_no_overlapping_outputs(chain, tmp_path):
     args, _, _ = complete(freeze(chain), tmp_path, development=False, blocks=1)
     with pytest.raises(ValueError):
         brief.export(*args, '0'*64, destination=args[9] / 'nested', confirmed=True)
+
+
+def test_empty_required_stratum_and_critical_failure_remain_visible(setup):
+    spec = setup[0]
+    spec['strata']['families'].append('unsampled')
+    spec['strata']['required_intersections'].append({'family': 'unsampled', 'department': 'ops'})
+    dest, pin, _ = prepare_workspace(setup)
+    _, artifact, _ = ws.open_workspace(dest, pin)
+    frozen = {'primary_arm': 'augmented', 'holdout_case_ids': ['invoice1', 'claim2']}
+    rows = [original_case('invoice1'), original_case('claim2')]
+    rows[1]['arms']['augmented']['stable_success'] = False
+    rows[1]['arms']['augmented']['any_wrong'] = True
+    member = {'holdout_case_metrics': rows, 'output_only_decision': 'criteria_not_met'}
+    result = brief._strata_groups(frozen, member, artifact)
+    assert result['group_gates_decision'] == 'criteria_not_met'
+    empty = [g for g in result['groups'] if not g['case_count']]
+    assert len(empty) == 2
+    assert all(g['gates']['case_count'] == 'not_met' and g['arms'] is None for g in empty)
+    critical = next(g for g in result['groups'] if g['kind'] == 'critical')
+    assert critical['gates']['any_wrong'] == 'not_met'
+    assert critical['case_count'] == 1
+    assert 'invoice1' not in str(result) and 'unsampled' not in str(result)
+    member['output_only_decision'] = 'declared_criteria_met_review_required'
+    with pytest.raises(ValueError, match='subgroup failure'):
+        brief._strata_groups(frozen, member, artifact)
+
+
+def test_pooled_only_original_has_no_invented_strata():
+    assert brief._strata_groups({}, {}, None) is None
+    assert 'No original output strata' in brief._strata_html({'output_strata': None}, 'augmented')
+
+
+def test_cli_export_and_verify_exact_original_review(chain, tmp_path, capsys):
+    args, _, _ = complete(freeze(chain), tmp_path, development=False, blocks=1)
+    original = review(args)
+    roots, frozen, prep, policies, plan, plan_pin, ri, inputs, entries, evidence = args
+
+    def write(name, value):
+        path = tmp_path / (name + '.json')
+        collector.save(path, ws.json_bytes(value))
+        return str(path)
+
+    common = ['--members', str(next(iter(roots.values())).parent.parent),
+              '--suite', write('suite', frozen), '--confirm-local']
+    for name in ('enrollment_spec', 'evidence_spec', 'context_plan', 'request_plan',
+                 'enrollment_plan', 'pins'):
+        common.extend(('--' + name.replace('_', '-'), write(name, prep[name])))
+    for name, path in prep['paths'].items():
+        common.extend(('--' + name, str(path)))
+    for mid, value in inputs.items():
+        collector.save(roots[mid].parent / 'review.json', ws.json_bytes(value))
+    index = {eid: {k: str(v) if k in ('exchange', 'returns') else write(eid + '-' + k, v)
+                   for k, v in entry.items()} for eid, entry in entries.items()}
+    target = tmp_path / 'brief'
+    flags = [*common, '--policies', write('policies', policies),
+             '--delivery-plan', write('plan', plan), '--delivery-plan-sha256', plan_pin,
+             '--review-inputs', write('review-inputs', ri), '--closure-index', write('index', index),
+             '--operational-evidence', str(evidence),
+             '--delivery-review-sha256', original['delivery_handoff_review_sha256'],
+             '--bundle', str(target)]
+    assert brief.main(['export', *flags]) == 0
+    pin = capsys.readouterr().out.strip()
+    assert pin == ws.load_json(target / 'brief-receipt.json')['decision_brief_bundle_sha256']
+    assert brief.main(['verify', *flags, '--bundle-sha256', pin]) == 0
+    assert capsys.readouterr().out.strip() == pin
