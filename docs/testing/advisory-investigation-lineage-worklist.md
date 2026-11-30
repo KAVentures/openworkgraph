@@ -16,3 +16,15 @@ No free-form task text, raw artifact bodies, private review notes or
 filesystem paths are included. Identifiers, digests and numeric facts
 remain sensitive local evidence. This report is not permission, task
 execution, verified measurement truth or deployment approval.
+
+## Local operator
+
+Run:
+
+    python -m evals.task_context_pilot_delivery_advisory_investigation_lineage_worklist_operator --help
+
+Select mixed- or release-prefixed preview/export/verify. Supply the
+original lineage and every version's stage custody, plus the retained
+progress report and its independent logical digest. The current version
+is always the final explicitly declared lineage version. Source reports
+are independently reproduced before the local worklist is returned.
