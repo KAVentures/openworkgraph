@@ -39,3 +39,21 @@ bindings. It does not open the original private sources or rerender HTML.
 The receipt's assertion of prior reproduction is not independently verified
 in this mode. It is not a safety certification of arbitrary HTML. Use
 pilot-package verify for fresh complete source and presentation reproduction.
+
+## Author and preflight a manifest
+
+Use pilot-manifest author/export with a declared manifest ID and explicit
+PATH SHA256 pair for each required role. Optional declarations can be omitted.
+The author operation reports the predicted canonical manifest byte digest;
+export requires that digest and a fresh private destination. No hashes are
+automatically promoted to independent custody evidence.
+
+Use pilot-manifest preflight to diagnose missing, invalid/unreadable and
+shallow-verified roles, including direct preparation receipt and packet
+bytes. It checks cross-bindings among the frozen roster, attempt index,
+trial report, selection, preparation, reviewer agreement, criteria and
+tariffs. A human disposition's exact brief binding requires full reproduction.
+The diagnostic does not echo private paths or exception text. It does not
+open all transitive evidence or prove original custody; use pilot-package
+preview/verify for that. A manifest can be retained even with missing
+prerequisites, solely for diagnostics, without implying readiness.
