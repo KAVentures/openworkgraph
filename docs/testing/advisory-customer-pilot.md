@@ -124,3 +124,31 @@ scripts, external resources, forms or raw evidence content. Missing full
 cost and effort are visibly not established. The review does not reproduce
 original source bytes, authenticate source truth or independently reproduce
 the optional matched cohort report. It is not approved for distribution.
+
+## Source-line cost allocations
+
+Use customer-pilot-cost-ledger template --kind ledger with the frozen
+specification pair and an explicit --ledger-id. Author the known source
+lines, invoice/seat/labor/overhead/estimate classification, exact source
+byte digest, line identity and declared allocation rows. Unknown pool totals
+are null and cannot be allocated. Known source lines cannot be overallocated
+or entered twice under different cost categories. A direct allocation binds
+the entire known source line to one occurrence. Reused allocations require
+an explicit allocated-declared basis. Unallocated known amounts and unknown
+pool totals are separately visible; no missing costs are imputed.
+
+Every occurrence/component has explicit coverage. Unreviewed and incomplete
+coverage never imply a zero total; even complete declared zero requires a
+source digest. Compare the allocated amounts to the original observation
+cost fields without replacing them. Mismatches and incomplete declarations
+remain visible. Full reconciled arm allocation is withheld when study-wide
+unallocated or unknown pools remain. This is not a cost-per-outcome estimate
+or proof that all underlying charges are distinct or complete.
+
+Use template --kind evidence-index with the frozen specification and ledger
+pairs to declare exact available source paths or explicit unavailable nulls.
+Preview/export/verify also require the original observations pair and may
+use the evidence index. Available byte hashes are checked twice. No source
+billing system is contacted, invoice authenticity established, or actual
+total cost verified. Distinct file/line identities do not prove underlying
+charges never overlap across different source documents.
