@@ -112,3 +112,92 @@ def test_transport_failure_has_no_automatic_retry():
     with pytest.raises(ValueError):
         invoke(material, transport, confirmed=True)
     assert len(calls) == 1
+
+
+@pytest.mark.parametrize('content', ['test-secret', 'prefix test-secret suffix'])
+def test_provider_echoed_credential_refused(content):
+    material = inputs()
+    packet = material[3]['packet_bytes_sha256']
+    raw = client.canonical({'packet_bytes_sha256': packet, 'rationale': content}).decode('ascii')
+    with pytest.raises(ValueError, match='Credential appears'):
+        invoke(material, lambda *_: response(packet, content=raw), confirmed=True)
+
+
+def test_escaped_credential_in_nested_content_refused():
+    raw, pin, body, request, approval = inputs()
+    key = 'escape"key'
+    content = client.canonical({'packet_bytes_sha256': request['packet_bytes_sha256'], 'nested': [{'text': key}]}).decode('ascii')
+    with pytest.raises(ValueError, match='Credential appears'):
+        client.send(raw, pin, request, request[client.PIN], approval, approval[client.APPROVAL_PIN], key,
+                    confirmed=True, transport=lambda *_: response(request['packet_bytes_sha256'], content=content))
+
+
+@pytest.mark.parametrize('key', [None, '', 'short', 'bad\nkey-value', 'bad key-value'])
+def test_invalid_credential_never_reaches_transport(key):
+    raw, pin, body, request, approval = inputs()
+    with pytest.raises(ValueError):
+        client.send(raw, pin, request, request[client.PIN], approval, approval[client.APPROVAL_PIN], key,
+                    confirmed=True, transport=lambda *_: pytest.fail('transmitted'))
+
+
+def test_request_content_containing_credential_is_never_transmitted():
+    raw, pin = source()
+    handoff = client.decode(raw, client.MAX_HANDOFF)
+    handoff['packet']['text'] = 'test-secret'
+    handoff['packet_bytes_sha256'] = client.digest(handoff['packet'])
+    raw = client.canonical(handoff)
+    pin = sha256(raw).hexdigest()
+    _, request = client.prepare(raw, pin, 'https://api.example.com/v1/chat/completions', 'test-model')
+    approval = client.approval(request, request[client.PIN], 'operator', '2027-01-01', confirmed=True)
+    with pytest.raises(ValueError, match='Credential appears'):
+        client.send(raw, pin, request, request[client.PIN], approval, approval[client.APPROVAL_PIN], 'test-secret',
+                    confirmed=True, transport=lambda *_: pytest.fail('transmitted'))
+
+
+def test_http_configuration_refuses_redirect_and_ambient_proxy(monkeypatch):
+    from email.message import Message
+    calls = []
+    headers = Message()
+    headers['Content-Type'] = 'application/json; charset=utf-8'
+
+    class Response:
+        status = 200
+        def __enter__(self): return self
+        def __exit__(self, *args): return False
+        def read(self, size):
+            assert size == client.MAX_RESPONSE + 1
+            return b'{}'
+
+    Response.headers = headers
+
+    class Opener:
+        def open(self, request, timeout):
+            calls.append((request, timeout))
+            return Response()
+
+    def build(*handlers):
+        assert handlers[0].proxies == {}
+        assert isinstance(handlers[1], client.HTTPSHandler)
+        assert handlers[2].redirect_request(None, None, 302, '', {}, 'https://other.example.com') is None
+        return Opener()
+
+    monkeypatch.setattr(client, 'build_opener', build)
+    assert client._http('https://api.example.com/v1/chat/completions', b'{}', 'test-secret', 12) == b'{}'
+    request, timeout = calls[0]
+    assert timeout == 12 and request.get_method() == 'POST'
+    assert request.get_header('Authorization') == 'Bearer test-secret'
+    assert request.data == b'{}'
+    assert len(calls) == 1
+
+
+def test_transport_error_does_not_echo_secret(monkeypatch):
+    from urllib.error import URLError
+
+    class Opener:
+        def open(self, *args, **kwargs):
+            raise URLError('test-secret')
+
+    monkeypatch.setattr(client, 'build_opener', lambda *_: Opener())
+    with pytest.raises(ValueError) as error:
+        client._http('https://api.example.com/v1/chat/completions', b'{}', 'test-secret', 12)
+    assert 'test-secret' not in str(error.value)

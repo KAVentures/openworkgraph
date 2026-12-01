@@ -206,6 +206,29 @@ def extract(raw, packet_pin):
     return content
 
 
+def credential(value):
+    require(isinstance(value, str) and 8 <= len(value) <= 4096 and value.isascii()
+            and all(33 <= ord(c) <= 126 for c in value), 'Explicit valid provider credential required')
+    return value
+
+
+def _contains_credential(value, key):
+    if isinstance(value, str):
+        return key in value
+    if isinstance(value, list):
+        return any(_contains_credential(item, key) for item in value)
+    if isinstance(value, dict):
+        return any(key in name or _contains_credential(item, key) for name, item in value.items())
+    return False
+
+
+def _reject_credential(raw, key, limit):
+    # Detect literal and JSON-escaped occurrences, not arbitrary transformed
+    # secrets. Never include a detected value or provider body in the error.
+    require(key.encode('ascii') not in raw and not _contains_credential(decode(raw, limit), key),
+            'Credential appears in exchange content; refusing retention or transmission')
+
+
 def send(raw, handoff_pin, request, request_pin, declared, approval_pin, api_key, *, timeout=60,
          confirmed=False, transport=None):
     """Explicitly send once. The result is untrusted until the original return validator runs.
@@ -220,11 +243,13 @@ def send(raw, handoff_pin, request, request_pin, declared, approval_pin, api_key
     require(request == expected, 'Original exact outbound request changed')
     validate_approval(request, request_pin, declared, approval_pin)
     integer(timeout, 1, 120)
-    require(isinstance(api_key, str) and 1 <= len(api_key) <= 4096 and api_key.isascii()
-            and all(33 <= ord(c) <= 126 for c in api_key), 'Explicit valid provider credential required')
+    credential(api_key)
+    _reject_credential(body, api_key, MAX_REQUEST)
+    _reject_credential(raw, api_key, MAX_HANDOFF)
     provider = _http if transport is None else transport
     provider_raw = provider(request['endpoint'], body, api_key, timeout)
     content = extract(provider_raw, request['packet_bytes_sha256'])
+    _reject_credential(content, api_key, MAX_CONTENT)
     receipt = _sign({'format': RESULT, 'request_sha256': request_pin, 'approval_sha256': approval_pin,
                      'packet_bytes_sha256': request['packet_bytes_sha256'],
                      'provider_response_bytes_sha256': sha256(provider_raw).hexdigest(),

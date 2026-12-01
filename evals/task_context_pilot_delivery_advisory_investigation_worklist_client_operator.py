@@ -176,10 +176,11 @@ def send(source, request_root, request_pin, max_handoff_bytes, approval_path, ap
     root = _root(root)
     material, approval = _approved(source, request_root, request_pin, max_handoff_bytes,
                                    approval_path, approval_pin, (root,))
-    raw, _, request = material
+    raw, body, request = material
     client.integer(timeout, 1, 120)
-    require(isinstance(api_key, str) and 1 <= len(api_key) <= 4096 and api_key.isascii()
-            and all(33 <= ord(c) <= 126 for c in api_key), 'Explicit valid provider credential required')
+    client.credential(api_key)
+    client._reject_credential(body, api_key, client.MAX_REQUEST)
+    client._reject_credential(raw, api_key, client.MAX_HANDOFF)
     attempt = _attempt(source, request_pin, approval_pin)
     root.mkdir(mode=0o700)
     # A marker is written before the network boundary. A failed operation
