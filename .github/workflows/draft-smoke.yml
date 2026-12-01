@@ -72,7 +72,9 @@ jobs:
             tests/test_task_context_pilot_delivery_advisory_trial_policy.py \
             tests/test_task_context_pilot_delivery_advisory_trial_economics.py \
             tests/test_task_context_pilot_delivery_advisory_trial_brief.py \
-            tests/test_task_context_pilot_delivery_advisory_trial_brief_render.py
+            tests/test_task_context_pilot_delivery_advisory_trial_brief_render.py \
+            tests/test_task_context_pilot_delivery_advisory_trial_brief_revision.py \
+            tests/test_task_context_pilot_delivery_advisory_investigation_worklist_trial_brief_revision_operator.py
       - name: Run retained trial and adjudication integration round trips
         run: |
           python -m pytest -q --maxfail=3 \

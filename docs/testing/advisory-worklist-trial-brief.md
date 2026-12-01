@@ -44,3 +44,20 @@ table headings and print styling. Exact fractions are preserved alongside
 decimal costs; missing estimates remain explicitly not established. The
 original private model/endpoint labels and source digests are retained,
 so the file is not anonymized or approved for distribution.
+
+## Compare retained snapshots without changing evaluation standards
+
+Use trial-brief-revision preview/export/verify with two distinct private
+retained brief paths and independent logical digests. Both must bind the
+same frozen study, criteria specification, tariff roster, currency and
+population. The command deliberately reads pinned briefs, not original
+attempt directories. Verify each brief separately before comparison when
+fresh custody is required.
+
+The report preserves exact criterion transitions and changes in possible
+fractions and missingness. Decreases in original adverse reviewer counts
+are flagged for investigation, not silently treated as improved safety.
+Cost changes remain descriptive; a full scenario cost difference requires
+complete scenario coverage in both snapshots. The same measured population,
+chronology, semantic improvement and causal effects are not independently
+verified. Do not infer deployment approval from snapshot changes.
