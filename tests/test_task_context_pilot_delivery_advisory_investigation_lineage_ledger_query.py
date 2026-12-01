@@ -110,3 +110,15 @@ def test_cursor_bound_to_source_and_query_and_no_mutation():
     with pytest.raises(ValueError):
         page(report, value, {**cursor, 'offset': True})
     assert (report, value) == before
+
+
+def test_repeated_progress_is_queryable_and_recurrence_is_reconciled():
+    from test_task_context_pilot_delivery_advisory_investigation_lineage_ledger import repeated_progress_chain
+    report = ledger.project(*repeated_progress_chain())
+    result = page(report, query.query(acceptance_filter='acceptance_gained'))
+    assert [row['transition_number'] for row in result['rows']] == [2, 4]
+    assert result['rows'][-1]['previous_occurrence_of_current_progress'] == 2
+    report['transitions'][-1]['previous_occurrence_of_current_progress'] = None
+    report, pin = signed(report, ledger.PIN)
+    with pytest.raises(ValueError):
+        query.page(report, pin, query.query())

@@ -78,19 +78,21 @@ def source(report, pin):
     rows = report['transitions']
     count = scope.facts.integer(report['transition_count'], 0, ledger.MAX_TRANSITIONS)
     require(isinstance(rows, list) and len(rows) == count, 'Original transition population differs')
-    seen_scopes, seen_progress, seen_receipts = {previous['scope_sha256']}, {previous['progress_sha256']}, set()
+    seen_scopes, seen_receipts = {previous['scope_sha256']}, set()
+    first_progress_occurrence = {previous['progress_sha256']: 0}
+    recurrence_count = 0
     kinds = dict.fromkeys(ledger.KINDS, 0)
     lost_total = gained_total = historical_total = 0
     for number, row in enumerate(rows, 1):
         exact(row, ('transition_number', 'kind', 'receipt_sha256', 'previous', 'current', 'local_acceptance_lost_count',
                     'local_acceptance_newly_declared_count', 'prior_version_local_acceptance_count_at_extension',
-                    'execution_authorized'))
+                    'previous_occurrence_of_current_progress', 'execution_authorized'))
         current = _snapshot(row['current'])
         kind = row['kind']
         require(type(row['transition_number']) is int and row['transition_number'] == number and kind in kinds
                 and row['previous'] == previous and row['execution_authorized'] is False
                 and scope.facts.pin(row['receipt_sha256']) and row['receipt_sha256'] not in seen_receipts
-                and current['scope_sha256'] not in seen_scopes and current['progress_sha256'] not in seen_progress
+                and current['scope_sha256'] not in seen_scopes
                 and current['original_proposal_count'] == previous['original_proposal_count'],
                 'Original ordered transition identities do not reconcile')
         lost = scope.facts.integer(row['local_acceptance_lost_count'], 0, previous['local_acceptance_count'])
@@ -118,15 +120,21 @@ def source(report, pin):
                         and current['acceptance_sha256'] is not None
                         and current['acceptance_sha256'] != previous['acceptance_sha256'],
                         'Acceptance revision must bind exact unchanged evidence')
+        recurring = first_progress_occurrence.get(current['progress_sha256'])
+        require(row['previous_occurrence_of_current_progress'] == recurring
+                and (recurring is None or type(row['previous_occurrence_of_current_progress']) is int),
+                'Original recurring progress occurrence differs')
+        recurrence_count += int(recurring is not None)
         kinds[kind] += 1
         lost_total += lost
         gained_total += gained
         historical_total += historical
         seen_scopes.add(current['scope_sha256'])
-        seen_progress.add(current['progress_sha256'])
+        first_progress_occurrence.setdefault(current['progress_sha256'], number)
         seen_receipts.add(row['receipt_sha256'])
         previous = current
     require(report['current'] == previous and report['transition_kind_counts'] == kinds
+            and report['recurring_progress_occurrence_count'] == recurrence_count
             and report['local_acceptance_loss_occurrences'] == lost_total
             and report['local_acceptance_gain_occurrences'] == gained_total
             and report['earlier_version_acceptance_occurrences_at_extension'] == historical_total,

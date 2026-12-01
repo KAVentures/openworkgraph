@@ -147,3 +147,43 @@ def test_adjacent_report_snapshots_do_not_share_mutable_references():
     current = deepcopy(report['current'])
     third['current']['task_progress_counts'].clear()
     assert report['current'] == current
+
+
+def repeated_progress_chain():
+    initial, steps = chain()
+    steps = steps[:2]
+    accepted = steps[-1]['current']['scope']
+    # A new retained review can be pending without becoming an absent
+    # review report. Re-acceptance can then reproduce the exact earlier
+    # logical progress digest while its private file custody is distinct.
+    old = accepted
+    for label, accepted_count in (('withdrawn', 0), ('reaccepted', 1)):
+        last = {**old['stages'][-1], 'acceptance': review(label)}
+        target = pair(label + '-progress')
+        if accepted_count:
+            target['sha256'] = accepted['progress_report']['sha256']
+            last['acceptance']['report_sha256'] = accepted['stages'][-1]['acceptance']['report_sha256']
+        new = scope.replace_progress(old, old[scope.PIN], 'acceptance_revision', target,
+                                     [*old['stages'][:-1], last])
+        current = snapshot(new, (0, 0, 0, 1 - accepted_count, accepted_count))
+        receipt = {**steps[-1]['receipt'], 'original_scope_sha256': old[scope.PIN],
+                   'updated_scope_sha256': new[scope.PIN],
+                   'previous_lineage_progress_sha256': old['progress_report']['sha256'],
+                   'current_lineage_progress_sha256': new['progress_report']['sha256'],
+                   'current_acceptance_sha256': last['acceptance']['report_sha256'],
+                   'local_acceptance_lost_count': 1 - accepted_count,
+                   'local_acceptance_newly_declared_count': accepted_count}
+        receipt, pin = signed(receipt, session.PIN)
+        steps.append(ledger.transition('acceptance_revision', receipt, pin, current))
+        old = new
+    return initial, steps
+
+
+def test_exact_progress_recurrence_with_distinct_scope_and_receipt_is_not_replay():
+    report = ledger.project(*repeated_progress_chain())
+    assert report['recurring_progress_occurrence_count'] == 1
+    assert report['transitions'][-1]['previous_occurrence_of_current_progress'] == 2
+    assert report['local_acceptance_gain_occurrences'] == 2
+    assert report['local_acceptance_loss_occurrences'] == 1
+    assert report['current']['local_acceptance_count'] == 1
+    assert report['transitions'][-1]['current']['scope_sha256'] != report['transitions'][1]['current']['scope_sha256']

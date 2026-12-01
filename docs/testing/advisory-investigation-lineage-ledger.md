@@ -32,3 +32,9 @@ does not withdraw historical acceptance, nor inherit it. Repeated gains
 or losses are occurrences, not distinct accepted tasks. The report
 does not prove chronological timestamps, historical completeness,
 identity, measurement truth, execution or deployment.
+
+An exact progress digest can recur after a legitimate withdrawal and
+re-acceptance. A distinct scope and receipt linked to the immediately
+preceding scope are still required. The report records the first earlier
+occurrence (zero denotes the baseline) rather than rejecting recurrence
+as a replay.

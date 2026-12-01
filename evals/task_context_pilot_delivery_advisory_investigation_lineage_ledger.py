@@ -148,7 +148,8 @@ def project(initial, transitions):
     require(isinstance(transitions, list) and len(transitions) <= MAX_TRANSITIONS,
             'Explicit bounded ordered transition population required')
     old = initial['scope']
-    seen_scopes, seen_receipts, seen_progress = {left['scope_sha256']}, set(), {left['progress_sha256']}
+    seen_scopes, seen_receipts = {left['scope_sha256']}, set()
+    first_progress_occurrence = {left['progress_sha256']: 0}
     rows = []
     for ordinal, item in enumerate(transitions, 1):
         exact(item, ('kind', 'receipt', 'receipt_sha256', 'current'))
@@ -157,7 +158,7 @@ def project(initial, transitions):
                 'Unsupported or repeated retained transition')
         right = _unpack(item['current'])
         current = item['current']['scope']
-        require(right['scope_sha256'] not in seen_scopes and right['progress_sha256'] not in seen_progress
+        require(right['scope_sha256'] not in seen_scopes
                 and receipt['original_scope_sha256'] == left['scope_sha256']
                 and receipt['updated_scope_sha256'] == right['scope_sha256']
                 and right['original_proposal_count'] == first['original_proposal_count']
@@ -170,19 +171,23 @@ def project(initial, transitions):
             lost, gained, historical = _extension(old, current, left, right, receipt, pin)
         else:
             lost, gained, historical = _revision(old, current, left, right, receipt, pin, kind)
+        recurring = first_progress_occurrence.get(right['progress_sha256'])
         rows.append({'transition_number': ordinal, 'kind': kind, 'receipt_sha256': pin,
                      'previous': deepcopy(left), 'current': deepcopy(right), 'local_acceptance_lost_count': lost,
                      'local_acceptance_newly_declared_count': gained,
                      'prior_version_local_acceptance_count_at_extension': historical,
+                     'previous_occurrence_of_current_progress': recurring,
                      'execution_authorized': False})
         seen_scopes.add(right['scope_sha256'])
-        seen_progress.add(right['progress_sha256'])
+        first_progress_occurrence.setdefault(right['progress_sha256'], ordinal)
         seen_receipts.add(pin)
         old, left = current, right
     counts = dict.fromkeys(KINDS, 0)
     counts.update(Counter(row['kind'] for row in rows))
     result = {'format': FORMAT, 'initial': first, 'current': left, 'transition_count': len(rows),
               'transition_kind_counts': counts, 'transitions': rows,
+              'recurring_progress_occurrence_count': sum(
+                  row['previous_occurrence_of_current_progress'] is not None for row in rows),
               'local_acceptance_loss_occurrences': sum(row['local_acceptance_lost_count'] for row in rows),
               'local_acceptance_gain_occurrences': sum(row['local_acceptance_newly_declared_count'] for row in rows),
               'earlier_version_acceptance_occurrences_at_extension': sum(
