@@ -69,7 +69,8 @@ jobs:
             tests/test_task_context_pilot_delivery_advisory_trial_adjudication.py \
             tests/test_task_context_pilot_delivery_advisory_trial_agreement.py \
             tests/test_task_context_pilot_delivery_advisory_trial_resolution.py \
-            tests/test_task_context_pilot_delivery_advisory_trial_policy.py
+            tests/test_task_context_pilot_delivery_advisory_trial_policy.py \
+            tests/test_task_context_pilot_delivery_advisory_trial_economics.py
       - name: Run retained trial and adjudication integration round trips
         run: |
           python -m pytest -q --maxfail=3 \
@@ -78,7 +79,8 @@ jobs:
             tests/test_task_context_pilot_delivery_advisory_investigation_worklist_trial_adjudication_operator.py::test_pinned_trial_human_review_round_trip \
             tests/test_task_context_pilot_delivery_advisory_investigation_worklist_trial_agreement_operator.py::test_separate_reviewers_reproduce_common_preparation \
             tests/test_task_context_pilot_delivery_advisory_investigation_worklist_trial_resolution_operator.py::test_explicit_resolution_retains_original_reviewer_declarations \
-            tests/test_task_context_pilot_delivery_advisory_investigation_worklist_trial_policy_operator.py::test_private_pilot_criteria_round_trip
+            tests/test_task_context_pilot_delivery_advisory_investigation_worklist_trial_policy_operator.py::test_private_pilot_criteria_round_trip \
+            tests/test_task_context_pilot_delivery_advisory_investigation_worklist_trial_economics_operator.py::test_private_economics_round_trip
       - name: Clarify scope
         run: |
           echo "Focused pilot checks use mocked responses only. No provider credentials are configured."
