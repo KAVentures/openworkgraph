@@ -107,8 +107,8 @@ def _artifact_sizes(index, protected):
 
 
 def _values(spec_path, spec_pin, observations_path, observations_pin,
-            declaration_path=None, declaration_pin=None, index_path=None, index_pin=None, target=None):
-    protected = [Path(p) for p in (spec_path, observations_path, declaration_path, index_path, target) if p is not None]
+            declaration_path=None, declaration_pin=None, index_path=None, index_pin=None, target=None, additional=()):
+    protected = [Path(p) for p in (spec_path, observations_path, declaration_path, index_path, target, *additional) if p is not None]
     operator._separate(protected)
     spec, observations, declaration, original = _material(spec_path, spec_pin, observations_path, observations_pin,
                                                            declaration_path, declaration_pin)
