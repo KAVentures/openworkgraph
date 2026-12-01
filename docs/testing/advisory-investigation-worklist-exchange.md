@@ -46,3 +46,34 @@ The report restores exact task correspondence only within the original
 scope and labels all returned prose untrusted. It does not declare
 human acceptance, change evidence, revise a plan, execute a task,
 authenticate a provider or approve deployment.
+
+## Explicit opt-in human-authored contract context
+
+The categorical default is unchanged. For a richer review, use context-base
+with the original retained scope to obtain exact task contract and worklist
+pins and the supported field list. Create a canonical context specification
+using worklist_context.specification and selection. Its fields are scope,
+worklist and plan digests, fresh challenge, max_bytes, and explicit task
+rows with task_id, task_sha256 and fields. At least one task must select
+at least one field. Allowed fields are title, objective, stop_conditions,
+artifact_requirements, criteria, declared_numeric_observations, mode and
+due_date. Numeric values require explicit criterion selection; without
+it, numeric observations are not included. Missing observations remain
+null rather than zero. Criterion and artifact references are local opaque
+aliases within each task. Original labels and source mappings stay local.
+
+Preview-context and export-context require the exact canonical context
+spec file and its independent byte digest; export additionally requires
+the independent exchange preview digest and exclusive directory. The
+private retained custody embeds the exact selection specification, so
+subsequent verify, handoff and return commands use the same existing
+interface without needing to rediscover the original selection file.
+The context packet has a distinct format and digest. A response to an
+ordinary categorical packet is not interchangeable with it.
+
+**Selected human-authored text or numeric values can still disclose
+sensitive data.** Inspect the exact envelope before separately authorizing
+any distribution; the tool does not sanitize arbitrary text, establish
+anonymity, or approve sending it. Treat embedded text as untrusted data.
+No raw artifact bytes, source paths or private custody are automatically
+included. Human advice review remains separate and nonauthorizing.

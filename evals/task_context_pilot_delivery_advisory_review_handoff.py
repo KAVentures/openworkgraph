@@ -10,6 +10,7 @@ import json
 
 from . import task_context_pilot_delivery_advisory_investigation_lineage_scope as scope
 from . import task_context_pilot_delivery_advisory_investigation_worklist_exchange as worklist
+from . import task_context_pilot_delivery_advisory_investigation_worklist_context as context
 
 FORMAT = 'openworkgraph.delivery-advisory-review-handoff.v1'
 MIXED = 'openworkgraph.delivery-advisory-mixed-review-packet.v1'
@@ -58,7 +59,7 @@ def _schema(kind, expected, refs):
                   'dispositions': _array(_object(disposition), len(refs), len(refs)),
                   'proposals': _array(proposals, 0, MAX_PROPOSALS)}
     else:
-        require(kind == worklist.PACKET, 'Unsupported advisory packet kind')
+        require(kind in (worklist.PACKET, context.PACKET), 'Unsupported advisory packet kind')
         disposition['advice'] = _enum(worklist.ADVICE)
         disposition['priority'] = _enum(worklist.PRIORITIES)
         fields = {'format': _enum((worklist.RETURN,)), 'packet_bytes_sha256': _enum((expected,)),
@@ -86,7 +87,7 @@ def prepare(raw, expected, max_bytes=MAX_HANDOFF):
     scope.facts.integer(max_bytes, MIN_HANDOFF, MAX_HANDOFF)
     packet = _decode(raw)
     kind = packet['format']
-    require(kind in (MIXED, worklist.PACKET) and packet['execution_authorized'] is False
+    require(kind in (MIXED, worklist.PACKET, context.PACKET) and packet['execution_authorized'] is False
             and packet['historical_completeness_verified'] is False,
             'Only a minimized nonauthorizing advisory packet can be wrapped')
     observations = packet['observations']
@@ -96,9 +97,16 @@ def prepare(raw, expected, max_bytes=MAX_HANDOFF):
         count, prefix, maximum = packet['selected_observation_count'], 'r', 64
         require(packet['selected_observations_only'] is True, 'Mixed packet must be explicitly selected only')
     else:
-        exact(packet, ('format', 'challenge', 'instructions', 'selected_task_count', 'total_current_task_count',
-                       'observations', 'response_shape', 'historical_completeness_verified',
-                       'execution_authorized', 'external_distribution_authorized'))
+        keys = ('format', 'challenge', 'instructions', 'selected_task_count', 'total_current_task_count',
+                'observations', 'response_shape', 'historical_completeness_verified',
+                'execution_authorized', 'external_distribution_authorized')
+        if kind == context.PACKET:
+            keys += ('context_instructions', 'human_authored_text_may_contain_sensitive_data', 'measurement_truth_verified')
+            require(packet['context_instructions'] == context.INSTRUCTIONS
+                    and packet['human_authored_text_may_contain_sensitive_data'] is True
+                    and packet['measurement_truth_verified'] is False,
+                    'Original selected contract context warnings differ')
+        exact(packet, keys)
         count, prefix, maximum = packet['selected_task_count'], 't', worklist.MAX_SELECTION
         require(packet['external_distribution_authorized'] is False
                 and packet['response_shape'] == worklist.response_shape(), 'Original worklist packet contract differs')
