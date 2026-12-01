@@ -201,3 +201,53 @@ def test_transport_error_does_not_echo_secret(monkeypatch):
     with pytest.raises(ValueError) as error:
         client._http('https://api.example.com/v1/chat/completions', b'{}', 'test-secret', 12)
     assert 'test-secret' not in str(error.value)
+
+
+@pytest.mark.parametrize('provided,state,counts', [
+    (None, 'not_reported', (None, None, None)),
+    ({'prompt_tokens': 100, 'completion_tokens': 30, 'total_tokens': 130, 'details': {}},
+     'reported_consistent', (100, 30, 130)),
+    ({'prompt_tokens': 0, 'completion_tokens': 0, 'total_tokens': 0}, 'reported_consistent', (0, 0, 0)),
+    ({'prompt_tokens': True, 'completion_tokens': 30, 'total_tokens': 31}, 'unsupported_or_inconsistent', (None, None, None)),
+    ({'prompt_tokens': 100, 'completion_tokens': 30, 'total_tokens': 129}, 'unsupported_or_inconsistent', (None, None, None)),
+    ({'input_tokens': 100, 'output_tokens': 30}, 'unsupported_or_inconsistent', (None, None, None)),
+    ({'prompt_tokens': -1, 'completion_tokens': 30, 'total_tokens': 29}, 'unsupported_or_inconsistent', (None, None, None)),
+])
+def test_provider_usage_is_optional_and_not_inferred(provided, state, counts):
+    value = client.usage(client.canonical({'usage': provided}))
+    assert value == dict(zip(('state', 'prompt_tokens', 'completion_tokens', 'total_tokens'), (state, *counts)))
+    assert client._usage(value) == value
+
+
+def test_receipt_records_local_transport_duration_and_declared_usage(monkeypatch):
+    material = inputs()
+    timestamps = iter((1000000, 124456789))
+    monkeypatch.setattr(client, 'monotonic_ns', lambda: next(timestamps))
+    envelope = client.decode(response(material[3]['packet_bytes_sha256']), client.MAX_RESPONSE)
+    envelope['usage'] = {'prompt_tokens': 100, 'completion_tokens': 30, 'total_tokens': 130}
+    content, receipt = invoke(material, lambda *_: client.canonical(envelope), confirmed=True)
+    assert receipt['local_transport_elapsed_ms'] == 123
+    assert receipt['provider_declared_usage']['total_tokens'] == 130
+    assert not receipt['local_elapsed_independently_verified']
+    assert not receipt['provider_usage_independently_verified']
+    request, approval = material[3:]
+    assert client.validate_transport_receipt(request, request[client.PIN], approval[client.APPROVAL_PIN],
+                                             receipt, receipt[client.RESULT_PIN], content) == receipt
+
+
+@pytest.mark.parametrize('which', ['elapsed', 'usage', 'usage_authority', 'elapsed_authority', 'count', 'response', 'extra'])
+def test_resigned_invalid_transport_receipt_refused(which):
+    material = inputs()
+    request, approval = material[3:]
+    content, receipt = invoke(material, lambda *_: response(request['packet_bytes_sha256']), confirmed=True)
+    if which == 'elapsed': receipt['local_transport_elapsed_ms'] = True
+    elif which == 'usage': receipt['provider_declared_usage']['total_tokens'] = 0
+    elif which == 'usage_authority': receipt['provider_usage_independently_verified'] = True
+    elif which == 'elapsed_authority': receipt['local_elapsed_independently_verified'] = True
+    elif which == 'count': receipt['response_byte_count'] += 1
+    elif which == 'response': receipt['response_bytes_sha256'] = '0' * 64
+    else: receipt['provider_billing_verified'] = True
+    receipt[client.RESULT_PIN] = client.digest({k: v for k, v in receipt.items() if k != client.RESULT_PIN})
+    with pytest.raises(ValueError):
+        client.validate_transport_receipt(request, request[client.PIN], approval[client.APPROVAL_PIN],
+                                          receipt, receipt[client.RESULT_PIN], content)

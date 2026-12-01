@@ -141,18 +141,8 @@ def _attempt(source, request_pin, approval_pin):
 def _transport_receipt(request, approval_pin, transport_receipt, response):
     """Check retained response correspondence, not provider delivery."""
     transport_pin = transport_receipt[client.RESULT_PIN]
-    client._pinned(transport_receipt, transport_pin, client.RESULT_PIN, client.RESULT)
-    require(transport_receipt['request_sha256'] == request[client.PIN]
-            and transport_receipt['approval_sha256'] == approval_pin
-            and transport_receipt['packet_bytes_sha256'] == request['packet_bytes_sha256']
-            and transport_receipt['response_bytes_sha256'] == sha256(response).hexdigest()
-            and transport_receipt['response_byte_count'] == len(response)
-            and client.pin(transport_receipt['provider_response_bytes_sha256'])
-            and transport_receipt['provider_request_attempted'] is True
-            and all(transport_receipt[key] is False for key in ('provider_identity_verified',
-                'provider_delivery_independently_verified', 'original_return_schema_verified',
-                'semantic_advice_verified', 'execution_authorized')),
-            'Retained transport receipt does not bind exact request and response')
+    client.validate_transport_receipt(request, request[client.PIN], approval_pin, transport_receipt,
+                                      transport_pin, response)
     return transport_pin
 
 

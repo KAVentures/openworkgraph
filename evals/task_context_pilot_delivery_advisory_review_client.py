@@ -9,6 +9,7 @@ from datetime import date
 from hashlib import sha256
 import json
 import re
+from time import monotonic_ns
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, HTTPSHandler, ProxyHandler, Request, build_opener
 from urllib.error import HTTPError, URLError
@@ -206,6 +207,72 @@ def extract(raw, packet_pin):
     return content
 
 
+def usage(raw):
+    """Retain only bounded, arithmetically consistent declared token counts.
+
+    Usage is optional and unverified. Missing or unsupported usage is never
+    replaced with zero; malformed usage does not invalidate otherwise usable
+    advice and is categorized separately.
+    """
+    value = decode(raw, MAX_RESPONSE)
+    require(isinstance(value, dict), 'Expected original provider response object')
+    fields = ('prompt_tokens', 'completion_tokens', 'total_tokens')
+    counts = dict.fromkeys(fields)
+    original = value.get('usage')
+    if original is None:
+        state = 'not_reported'
+    elif (isinstance(original, dict)
+            and all(type(original.get(key)) is int and 0 <= original[key] <= 1000000000 for key in fields)
+            and original['prompt_tokens'] + original['completion_tokens'] == original['total_tokens']):
+        state = 'reported_consistent'
+        counts = {key: original[key] for key in fields}
+    else:
+        state = 'unsupported_or_inconsistent'
+    return {'state': state, **counts}
+
+
+def _usage(value):
+    fields = ('prompt_tokens', 'completion_tokens', 'total_tokens')
+    exact(value, ('state', *fields))
+    require(value['state'] in ('not_reported', 'reported_consistent', 'unsupported_or_inconsistent'),
+            'Explicit declared provider usage state required')
+    if value['state'] == 'reported_consistent':
+        for key in fields:
+            integer(value[key], 0, 1000000000)
+        require(value['prompt_tokens'] + value['completion_tokens'] == value['total_tokens'],
+                'Declared token counts do not reconcile')
+    else:
+        require(all(value[key] is None for key in fields), 'Missing or invalid usage must remain null')
+    return value
+
+
+def validate_transport_receipt(request, request_pin, approval_pin, receipt, expected, response):
+    """Check local response correspondence, not provider identity, billing or timing truth."""
+    _pinned(request, request_pin, PIN, FORMAT)
+    _pinned(receipt, expected, RESULT_PIN, RESULT)
+    exact(receipt, ('format', 'request_sha256', 'approval_sha256', 'packet_bytes_sha256',
+                    'provider_response_bytes_sha256', 'response_bytes_sha256', 'response_byte_count',
+                    'local_transport_elapsed_ms', 'provider_declared_usage', 'provider_usage_independently_verified',
+                    'local_elapsed_independently_verified', 'provider_request_attempted', 'provider_identity_verified',
+                    'provider_delivery_independently_verified', 'original_return_schema_verified',
+                    'semantic_advice_verified', 'execution_authorized', RESULT_PIN))
+    require(pin(approval_pin) and receipt['request_sha256'] == request_pin
+            and receipt['approval_sha256'] == approval_pin
+            and receipt['packet_bytes_sha256'] == request['packet_bytes_sha256']
+            and isinstance(response, bytes) and receipt['response_bytes_sha256'] == sha256(response).hexdigest()
+            and integer(receipt['response_byte_count'], 1, MAX_CONTENT) == len(response)
+            and pin(receipt['provider_response_bytes_sha256'])
+            and receipt['provider_request_attempted'] is True
+            and all(receipt[key] is False for key in ('provider_usage_independently_verified',
+                    'local_elapsed_independently_verified', 'provider_identity_verified',
+                    'provider_delivery_independently_verified', 'original_return_schema_verified',
+                    'semantic_advice_verified', 'execution_authorized')),
+            'Retained transport receipt does not bind exact request and response')
+    integer(receipt['local_transport_elapsed_ms'], 0, 2 ** 53 - 1)
+    _usage(receipt['provider_declared_usage'])
+    return receipt
+
+
 def credential(value):
     require(isinstance(value, str) and 8 <= len(value) <= 4096 and value.isascii()
             and all(33 <= ord(c) <= 126 for c in value), 'Explicit valid provider credential required')
@@ -247,14 +314,19 @@ def send(raw, handoff_pin, request, request_pin, declared, approval_pin, api_key
     _reject_credential(body, api_key, MAX_REQUEST)
     _reject_credential(raw, api_key, MAX_HANDOFF)
     provider = _http if transport is None else transport
+    started = monotonic_ns()
     provider_raw = provider(request['endpoint'], body, api_key, timeout)
+    elapsed_ms = integer((monotonic_ns() - started) // 1000000, 0, 2 ** 53 - 1)
     content = extract(provider_raw, request['packet_bytes_sha256'])
     _reject_credential(content, api_key, MAX_CONTENT)
     receipt = _sign({'format': RESULT, 'request_sha256': request_pin, 'approval_sha256': approval_pin,
                      'packet_bytes_sha256': request['packet_bytes_sha256'],
                      'provider_response_bytes_sha256': sha256(provider_raw).hexdigest(),
                      'response_bytes_sha256': sha256(content).hexdigest(), 'response_byte_count': len(content),
+                     'local_transport_elapsed_ms': elapsed_ms, 'provider_declared_usage': usage(provider_raw),
+                     'provider_usage_independently_verified': False, 'local_elapsed_independently_verified': False,
                      'provider_request_attempted': True, 'provider_identity_verified': False,
                      'provider_delivery_independently_verified': False, 'original_return_schema_verified': False,
                      'semantic_advice_verified': False, 'execution_authorized': False}, RESULT_PIN)
+    validate_transport_receipt(request, request_pin, approval_pin, receipt, receipt[RESULT_PIN], content)
     return content, receipt

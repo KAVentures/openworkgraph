@@ -84,6 +84,7 @@ def project(sources):
     population = _source(first, sources[0]['return_report_sha256'])
     headers, indexes = [], []
     response_occurrences = {}
+    response_reports = {}
     for number, entry in enumerate(sources, 1):
         client.exact(entry, ('declared_source_label', 'return_report', 'return_report_sha256'))
         label = client._label(entry['declared_source_label'])
@@ -93,6 +94,9 @@ def project(sources):
                 'Comparison requires distinct labels and the exact same original selected exchange')
         labels.add(label.casefold())
         response_pin = report['response_bytes_sha256']
+        require(response_pin not in response_reports or response_reports[response_pin] == pin,
+                'Same exact response bytes cannot produce conflicting reconciled reports')
+        response_reports[response_pin] = pin
         headers.append({'source_number': number, 'declared_source_label': label, 'return_report_sha256': pin,
                         'response_bytes_sha256': response_pin,
                         'first_earlier_source_with_same_response_bytes': response_occurrences.get(response_pin),

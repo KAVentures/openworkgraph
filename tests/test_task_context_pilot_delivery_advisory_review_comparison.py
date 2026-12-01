@@ -87,3 +87,12 @@ def test_incompatible_or_malformed_sources_refused(which):
     if which == 'pin': entry['return_report_sha256'] = '0' * 64
     with pytest.raises(ValueError):
         compare.project(rows)
+
+
+
+def test_same_response_byte_digest_cannot_bind_conflicting_return_report():
+    rows = sources()
+    rows[-1]['return_report']['dispositions'][0]['untrusted_advice']['rationale'] = 'Different private rationale'
+    resign(rows[-1])
+    with pytest.raises(ValueError, match='conflicting reconciled reports'):
+        compare.project(rows)
