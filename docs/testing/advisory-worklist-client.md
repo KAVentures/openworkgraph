@@ -45,3 +45,14 @@ scope or mapping, but selected text can contain sensitive information.
 This is not a DLP or privacy policy enforcement engine. The socket
 timeout is not a guaranteed wall-clock deadline. No automatic replay,
 acceptance, execution, or deployment is enabled.
+
+Use inspect-attempt with the exact original scope, request and disclosure
+pins and the existing result root to inspect an incomplete attempt. It
+never contacts the provider and never resumes or repairs the attempt.
+A retained response is checked for its packet binding only until the
+local receipt and original return report have independently reproduced.
+Even a complete local result is independently pinned only when the
+operator separately supplies its final receipt digest. Missing files
+never establish nontransmission. Literal and JSON-escaped echoes of the
+active credential are rejected; transformed or unrelated secrets are
+not generally detectable by this check.

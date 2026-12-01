@@ -155,9 +155,64 @@ def test_selected_context_is_explicitly_part_of_exact_reviewed_bytes(selected_co
 
 def test_cli_has_separate_disclosure_and_transmission_confirmations():
     parser = clientop._parser()
-    for name in ('preview', 'export', 'verify-request', 'declare', 'send', 'verify'):
+    for name in ('preview', 'export', 'verify-request', 'declare', 'send', 'verify', 'inspect-attempt'):
         with pytest.raises(SystemExit) as exc:
             parser.parse_args([name, '--help'])
         assert exc.value.code == 0
     with pytest.raises(SystemExit):
         parser.parse_args(['send', '--confirm-local'])
+
+
+def test_inspect_partial_attempt_never_recontacts_provider(approved):
+    args, _, _, _ = approved
+    calls = []
+
+    def interrupted(*values):
+        calls.append(values)
+        raise ValueError('mock timeout')
+
+    with pytest.raises(ValueError):
+        clientop.send(*args, KEY, confirmed=True, transport=interrupted)
+    before = (args[-1] / clientop.ATTEMPT_FILE).read_bytes()
+    inspection = clientop.inspect_attempt(*args, confirmed=True)
+    assert inspection['outcome'] == 'incomplete_attempt'
+    assert inspection['stages'][0]['state'] == 'locally_reproduced'
+    assert all(row['state'] == 'absent' for row in inspection['stages'][1:])
+    assert inspection['request_may_have_been_transmitted']
+    assert not inspection['nontransmission_established']
+    assert not inspection['automatic_retry_authorized']
+    assert (args[-1] / clientop.ATTEMPT_FILE).read_bytes() == before
+    assert len(calls) == 1
+
+
+def test_inspect_completed_attempt_distinguishes_independent_receipt_pin(approved):
+    args, _, raw, _ = approved
+    calls = []
+    result = clientop.send(*args, KEY, confirmed=True, transport=provider(raw, calls))
+    inspection = clientop.inspect_attempt(*args, confirmed=True)
+    assert inspection['complete_local_receipt_reproduced']
+    assert not inspection['complete_receipt_independently_pinned']
+    assert inspection['complete_result_sha256'] == result[clientop.PIN]
+    assert inspection['stages'][1]['state'] == 'packet_binding_checked_only'
+    pinned = clientop.inspect_attempt(*args, expected=result[clientop.PIN], confirmed=True)
+    assert pinned['complete_receipt_independently_pinned']
+    wrong = clientop.inspect_attempt(*args, expected='0' * 64, confirmed=True)
+    assert wrong['outcome'] == 'invalid_retained_stage'
+    assert not wrong['complete_local_receipt_reproduced']
+    assert len(calls) == 1
+
+
+def test_inspect_unexpected_names_and_missing_predecessor(approved):
+    args, _, raw, _ = approved
+    calls = []
+    result = clientop.send(*args, KEY, confirmed=True, transport=provider(raw, calls))
+    (args[-1] / clientop.TRANSPORT_RECEIPT).unlink()
+    (args[-1] / 'private-unexpected-filename').write_text('private unexpected content')
+    inspection = clientop.inspect_attempt(*args, expected=result[clientop.PIN], confirmed=True)
+    assert inspection['outcome'] == 'unexpected_entries'
+    assert inspection['unexpected_entry_count'] == 1
+    assert inspection['stages'][2]['state'] == 'absent'
+    assert all(row['state'] == 'present_unverified_predecessor' for row in inspection['stages'][3:])
+    assert b'private-unexpected-filename' not in client.canonical(inspection)
+    assert not inspection['complete_local_receipt_reproduced']
+    assert len(calls) == 1

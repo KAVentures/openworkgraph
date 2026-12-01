@@ -21,6 +21,8 @@ from . import task_context_pilot_delivery_advisory_review_client as client
 
 FORMAT = 'openworkgraph.delivery-advisory-worklist-client-result.v1'
 ATTEMPT = 'openworkgraph.delivery-advisory-worklist-client-attempt.v1'
+INSPECTION = 'openworkgraph.delivery-advisory-worklist-client-attempt-inspection.v1'
+INSPECTION_PIN = 'advisory_worklist_client_attempt_inspection_sha256'
 PIN = 'advisory_worklist_client_result_sha256'
 REQUEST = 'request.json'
 REQUEST_RECEIPT = 'request-receipt.json'
@@ -136,7 +138,8 @@ def _attempt(source, request_pin, approval_pin):
                         'attempt_sha256')
 
 
-def _receipt(source, request, approval_pin, attempt, transport_receipt, response, report):
+def _transport_receipt(request, approval_pin, transport_receipt, response):
+    """Check retained response correspondence, not provider delivery."""
     transport_pin = transport_receipt[client.RESULT_PIN]
     client._pinned(transport_receipt, transport_pin, client.RESULT_PIN, client.RESULT)
     require(transport_receipt['request_sha256'] == request[client.PIN]
@@ -149,7 +152,14 @@ def _receipt(source, request, approval_pin, attempt, transport_receipt, response
             and all(transport_receipt[key] is False for key in ('provider_identity_verified',
                 'provider_delivery_independently_verified', 'original_return_schema_verified',
                 'semantic_advice_verified', 'execution_authorized'))
-            and report['packet_bytes_sha256'] == request['packet_bytes_sha256']
+,
+            'Retained transport receipt does not bind exact request and response')
+    return transport_pin
+
+
+def _receipt(source, request, approval_pin, attempt, transport_receipt, response, report):
+    transport_pin = _transport_receipt(request, approval_pin, transport_receipt, response)
+    require(report['packet_bytes_sha256'] == request['packet_bytes_sha256']
             and report['response_bytes_sha256'] == sha256(response).hexdigest()
             and report['scope_sha256'] == source[1] and report['retained_exchange_sha256'] == source[3],
             'Original returned advice does not bind retained client attempt')
@@ -231,6 +241,109 @@ def verify(source, request_root, request_pin, max_handoff_bytes, approval_path, 
     return result
 
 
+def inspect_attempt(source, request_root, request_pin, max_handoff_bytes, approval_path, approval_pin,
+                    root, *, expected=None, confirmed=False):
+    """Inspect an existing private attempt without sending or retrying.
+
+    Missing files do not establish non-transmission. A response alone is
+    unverified. A complete receipt is independently pinned only if the
+    caller separately supplies its exact digest. Unexpected file names
+    and raw provider/advice text are not returned.
+    """
+    require(confirmed is True and (expected is None or client.pin(expected)),
+            'Explicit private attempt inspection required')
+    root = _root(root, verify=True)
+    material, approval = _approved(source, request_root, request_pin, max_handoff_bytes,
+                                   approval_path, approval_pin, (root,))
+    _, _, request = material
+    names = set()
+    for path in root.iterdir():
+        names.add(path.name)
+        require(len(names) <= 10000, 'Attempt directory entry budget exceeded')
+    attempt = _attempt(source, request_pin, approval_pin)
+    stages = []
+    verified = {}
+    stopped = False
+    invalid = False
+    for name in RESULT_FILES:
+        row = {'name': name, 'state': 'absent', 'verified_bytes_sha256': None}
+        if name not in names:
+            stopped = True
+        elif stopped:
+            row['state'] = 'present_unverified_predecessor'
+        else:
+            try:
+                if name == ATTEMPT_FILE:
+                    raw, value = _json(root / name, MAX_RECEIPT)
+                    require(value == attempt, 'Retained attempt marker differs')
+                elif name == RESPONSE:
+                    raw = batch._private_bytes(root / name, client.MAX_CONTENT)
+                    value = client.decode(raw, client.MAX_CONTENT)
+                    require(isinstance(value, dict)
+                            and value.get('packet_bytes_sha256') == request['packet_bytes_sha256'],
+                            'Retained response does not bind exact packet')
+                    # The next stage must verify correspondence of these
+                    # bytes with the local transport receipt. Neither stage
+                    # independently proves where the response originated.
+                    verified['response'] = raw
+                elif name == TRANSPORT_RECEIPT:
+                    raw, value = _json(root / name, MAX_RECEIPT)
+                    _transport_receipt(request, approval_pin, value, verified['response'])
+                    verified['transport'] = value
+                elif name == RETURN_REPORT:
+                    raw = batch._private_bytes(root / name, retained.MAX_REPORT)
+                    value = _review(source, request_root, approval_path, root,
+                                    sha256(verified['response']).hexdigest())
+                    require(raw == canonical(value), 'Retained original return report differs')
+                    verified['report'] = value
+                else:
+                    raw, value = _json(root / name, MAX_RECEIPT)
+                    actual = _receipt(source, request, approval_pin, attempt, verified['transport'],
+                                      verified['response'], verified['report'])
+                    require(actual == value and (expected is None or actual[PIN] == expected),
+                            'Retained complete attempt receipt differs')
+                    verified['result'] = value
+                row['state'] = ('packet_binding_checked_only' if name == RESPONSE else 'locally_reproduced')
+                row['verified_bytes_sha256'] = sha256(raw).hexdigest()
+            except (ValueError, TypeError, KeyError, OSError, UnicodeError, RecursionError, OverflowError):
+                row['state'] = 'invalid'
+                stopped = invalid = True
+        stages.append(row)
+    unexpected = len(names - set(RESULT_FILES))
+    complete = 'result' in verified and unexpected == 0
+    if unexpected:
+        outcome = 'unexpected_entries'
+    elif invalid:
+        outcome = 'invalid_retained_stage'
+    elif complete:
+        outcome = 'complete_local_receipt_reproduced'
+    elif not names:
+        outcome = 'empty_attempt_directory'
+    else:
+        outcome = 'incomplete_attempt'
+    require({path.name for path in root.iterdir()} == names
+            and _approved(source, request_root, request_pin, max_handoff_bytes, approval_path,
+                          approval_pin, (root,)) == (material, approval),
+            'Retained attempt inputs changed during inspection')
+    # Recheck exact bytes of each observed stage, including the final receipt.
+    limits = {ATTEMPT_FILE: MAX_RECEIPT, RESPONSE: client.MAX_CONTENT,
+              TRANSPORT_RECEIPT: MAX_RECEIPT, RETURN_REPORT: retained.MAX_REPORT, RECEIPT: MAX_RECEIPT}
+    for row in stages:
+        if row['verified_bytes_sha256'] is not None:
+            require(sha256(batch._private_bytes(root / row['name'], limits[row['name']])).hexdigest()
+                    == row['verified_bytes_sha256'], 'Retained attempt stage changed during inspection')
+    result = {'format': INSPECTION, 'scope_sha256': source[1], 'retained_exchange_sha256': source[3],
+              'request_sha256': request_pin, 'approval_sha256': approval_pin, 'outcome': outcome,
+              'stages': stages, 'unexpected_entry_count': unexpected,
+              'complete_local_receipt_reproduced': complete,
+              'complete_receipt_independently_pinned': complete and expected is not None,
+              'complete_result_sha256': verified['result'][PIN] if complete else None,
+              'request_may_have_been_transmitted': True,
+              'provider_delivery_independently_verified': False, 'nontransmission_established': False,
+              'automatic_retry_authorized': False, 'files_changed': False, 'execution_authorized': False}
+    return client._sign(result, INSPECTION_PIN)
+
+
 def _pair(p, flag):
     p.add_argument('--' + flag, type=Path, required=True)
     p.add_argument('--' + flag + '-sha256', required=True)
@@ -239,7 +352,7 @@ def _pair(p, flag):
 def _parser():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     sub = parser.add_subparsers(dest='operation', required=True)
-    for operation in ('preview', 'export', 'verify-request', 'declare', 'send', 'verify'):
+    for operation in ('preview', 'export', 'verify-request', 'declare', 'send', 'verify', 'inspect-attempt'):
         p = sub.add_parser(operation, allow_abbrev=False)
         for flag in ('scope', 'exchange-root'):
             _pair(p, flag)
@@ -257,14 +370,14 @@ def _parser():
             p.add_argument('--declared-date', required=True)
             p.add_argument('--output', type=Path, required=True)
             p.add_argument('--confirm-exact-disclosure', action='store_true', required=True)
-        if operation in ('send', 'verify'):
+        if operation in ('send', 'verify', 'inspect-attempt'):
             _pair(p, 'disclosure-declaration')
             p.add_argument('--result-root', type=Path, required=True)
         if operation == 'send':
             p.add_argument('--confirm-external-transmission', action='store_true', required=True)
             p.add_argument('--timeout', type=int, default=60)
-        if operation == 'verify':
-            p.add_argument('--expected-sha256', required=True)
+        if operation in ('verify', 'inspect-attempt'):
+            p.add_argument('--expected-sha256', required=operation == 'verify')
     return parser
 
 
@@ -295,9 +408,11 @@ def main(argv=None):
                 if a.operation == 'send':
                     result = send(*args, os.environ.get(KEY_ENV), timeout=a.timeout,
                                   confirmed=a.confirm_external_transmission)
+                elif a.operation == 'inspect-attempt':
+                    result = inspect_attempt(*args, expected=a.expected_sha256, confirmed=True)
                 else:
                     result = verify(*args, a.expected_sha256, confirmed=True)
-                pin = result[PIN]
+                pin = result[INSPECTION_PIN if a.operation == 'inspect-attempt' else PIN]
         print(canonical(result).decode('ascii') if a.show_private_json else pin)
     except (ValueError, TypeError, KeyError, OSError, UnicodeError, RecursionError, OverflowError):
         parser.exit(2, 'Advisory client operation refused or incomplete; an attempt marker may indicate possible transmission. Do not retry automatically.\n')
