@@ -107,7 +107,8 @@ def _artifact_sizes(index, protected):
 
 
 def _values(spec_path, spec_pin, observations_path, observations_pin,
-            declaration_path=None, declaration_pin=None, index_path=None, index_pin=None, target=None, additional=()):
+            declaration_path=None, declaration_pin=None, index_path=None, index_pin=None, target=None, additional=(), *, artifact_reader=None):
+    reader = _artifact_sizes if artifact_reader is None else artifact_reader
     protected = [Path(p) for p in (spec_path, observations_path, declaration_path, index_path, target, *additional) if p is not None]
     operator._separate(protected)
     spec, observations, declaration, original = _material(spec_path, spec_pin, observations_path, observations_pin,
@@ -120,10 +121,10 @@ def _values(spec_path, spec_pin, observations_path, observations_pin,
     report = None
     if index is not None:
         custody.validate(spec, spec_pin, observations, observations_pin, index, index_pin, declaration, declaration_pin)
-        sizes = _artifact_sizes(index, protected)
+        sizes = reader(index, protected)
         report = custody.project(spec, spec_pin, observations, observations_pin, index, index_pin, sizes,
                                  declaration, declaration_pin)
-        require(_artifact_sizes(index, protected) == sizes, 'Original declared evidence inventory changed')
+        require(reader(index, protected) == sizes, 'Original declared evidence inventory changed')
     require(_material(spec_path, spec_pin, observations_path, observations_pin, declaration_path,
                       declaration_pin)[3] == original
             and _optional(index_path, index_pin, custody.MAX_INDEX_BYTES)[0] == index_raw,

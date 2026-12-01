@@ -205,3 +205,10 @@ customer-pilot-package-inspect inspect/export/verify with the exact logical
 receipt digest and package root. It checks canonical reports, exact artifact
 bytes and identity links and rerenders HTML from the retained review. It does
 not reopen original source files or recompute all original report arithmetic.
+
+Within one package operation, repeated references to the same exact evidence
+path/digest share one bounded read session. A fresh closing pass rereads
+all distinct paths before issuing the receipt. Each index retains its
+original byte budget; cross-index shared paths do not establish independent
+sources. No cache survives preview, export or verify. Exact pins and protected
+source/output boundaries are checked on each use.

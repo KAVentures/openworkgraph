@@ -22,7 +22,8 @@ digest = matrix.digest
 
 def _values(spec_path, spec_pin, observations_path, observations_pin, assessment_path, assessment_pin,
             ledger_path, ledger_pin, index_path=None, index_pin=None, ledger_index_path=None,
-            ledger_index_pin=None, target=None, *, additional=()):
+            ledger_index_pin=None, target=None, *, additional=(), artifact_reader=None):
+    reader = local._artifact_sizes if artifact_reader is None else artifact_reader
     protected = [Path(p) for p in (spec_path, observations_path, assessment_path, ledger_path,
                                  index_path, ledger_index_path, target, *additional) if p is not None]
     operator._separate(protected)
@@ -35,10 +36,10 @@ def _values(spec_path, spec_pin, observations_path, observations_pin, assessment
     sizes, cost_sizes = None, None
     if index is not None:
         custody.validate(spec, spec_pin, observations, observations_pin, index, index_pin, assessed, assessment_pin)
-        sizes = local._artifact_sizes(index, protected)
+        sizes = reader(index, protected)
     if ledger_index is not None:
         costop._index(spec, spec_pin, value, ledger_pin, ledger_index, ledger_index_pin)
-        cost_sizes = local._artifact_sizes(ledger_index, protected)
+        cost_sizes = reader(ledger_index, protected)
     result = joint.project(spec, spec_pin, observations, observations_pin, assessed, assessment_pin,
                            value, ledger_pin, evidence_index=index, evidence_index_pin=index_pin, verified_sizes=sizes)
     coverage = gate.project(spec, spec_pin, observations, observations_pin, assessed, assessment_pin,
@@ -50,8 +51,8 @@ def _values(spec_path, spec_pin, observations_path, observations_pin, assessment
             and operator._canonical_file(ledger_path, ledger_pin, ledger.MAX_BYTES)[0] == ledger_raw
             and local._optional(index_path, index_pin, custody.MAX_INDEX_BYTES)[0] == index_raw
             and local._optional(ledger_index_path, ledger_index_pin, custody.MAX_INDEX_BYTES)[0] == ledger_index_raw
-            and (index is None or local._artifact_sizes(index, protected) == sizes)
-            and (ledger_index is None or local._artifact_sizes(ledger_index, protected) == cost_sizes),
+            and (index is None or reader(index, protected) == sizes)
+            and (ledger_index is None or reader(ledger_index, protected) == cost_sizes),
             'Original joint evidence inventory changed during reproduction')
     report = {'format': FORMAT, 'joint_economics_sha256': result[joint.PIN], 'coverage': coverage,
               'observation_assessment_available_bytes_verified': sizes is not None,

@@ -84,3 +84,36 @@ def test_authoring_has_no_source_reproduction_claim(tmp_path):
     with pytest.raises(ValueError):
         package.export_manifest('another', sources, sources['criteria']['path'],
                                 result['manifest_bytes_sha256'], confirmed=True)
+
+
+def test_full_package_reads_shared_evidence_twice_not_per_report(tmp_path, monkeypatch):
+    from pathlib import Path
+    from test_task_context_pilot_delivery_advisory_investigation_customer_pilot_joint_evidence_operator import retain as evidence_sources
+    args, artifact = evidence_sources(tmp_path)
+    spec = package.local._material(*args[:2])[0]
+    criteria = acceptance.specification(spec, args[1], 'criteria', [
+        acceptance.arm_thresholds(arm['arm_id'], dict.fromkeys(acceptance.METRICS, 5000)) for arm in spec['arms']])
+    sources = dict.fromkeys(manifest.FIELDS)
+    for role, index in (('specification', 0), ('observations', 2), ('assessment', 4),
+                        ('cost_ledger', 6), ('evidence_index', 8), ('cost_ledger_evidence_index', 10)):
+        sources[role] = manifest.binding(role, *args[index:index + 2])
+    sources['criteria'] = manifest.binding('criteria', *save(tmp_path / 'criteria.json', criteria))
+    manifest_args = save(tmp_path / 'manifest.json', manifest.specification('pilot', sources))
+    calls = []
+    original = package.batch._private_bytes
+
+    def counted(path, limit):
+        if Path(path) == artifact:
+            calls.append(path)
+        return original(path, limit)
+
+    monkeypatch.setattr(package.batch, '_private_bytes', counted)
+    result = package.preview(*manifest_args, confirmed=True)
+    assert len(calls) == 2
+    assert result['original_observation_assessment_evidence_index_checked']
+    assert result['original_cost_ledger_evidence_index_checked']
+    root = tmp_path / 'package'
+    package.export(*manifest_args, root, result[package.PIN], confirmed=True)
+    assert len(calls) == 4
+    package.verify(*manifest_args, root, result[package.PIN], confirmed=True)
+    assert len(calls) == 6

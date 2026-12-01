@@ -17,6 +17,7 @@ from . import task_context_pilot_delivery_advisory_investigation_customer_pilot_
 from . import task_context_pilot_delivery_advisory_investigation_customer_pilot_cost_ledger_operator as costop
 from . import task_context_pilot_delivery_advisory_investigation_customer_pilot_joint_economics_operator as jointop
 from . import task_context_pilot_delivery_advisory_investigation_customer_pilot_joint_evidence_operator as evidenceop
+from . import task_context_pilot_delivery_advisory_investigation_customer_pilot_package_evidence as evidence_session
 from . import task_context_pilot_delivery_advisory_customer_pilot_package_manifest as manifest
 from . import task_context_pilot_delivery_advisory_customer_pilot as pilot
 from . import task_context_pilot_delivery_advisory_customer_pilot_review as review
@@ -57,13 +58,14 @@ def _values(manifest_path, manifest_pin, root=None, additional=()):
     manifest.validate(value, manifest_pin)
     protected = (manifest_path, *((Path(root),) if root is not None else ()), *(Path(p) for p in additional))
     operator._separate([*manifest.paths(value), *protected])
+    reader = evidence_session.EvidenceReadSession((*manifest.paths(value), *protected))
     source = manifest.arguments(value, manifest.MEASUREMENT)
     criteria = manifest.pair(value, 'criteria')
     matched = manifest.arguments(value, manifest.MATCHED) if value['sources']['cohort_report'] is not None else None
     acceptance_roles = (*manifest.MEASUREMENT, 'criteria', *manifest.MATCHED)
     measurement, acceptance = accepted._values(
         source, *criteria, matched,
-        additional=(*protected, *manifest.paths(value, exclude=acceptance_roles)), include_measurement=True)
+        additional=(*protected, *manifest.paths(value, exclude=acceptance_roles)), include_measurement=True, artifact_reader=reader)
     spec = local._material(*source[:2])[0]
     view = review.project(spec, source[1], measurement, measurement[local.PIN], acceptance, acceptance[accepted.PIN])
     reports = {MEASUREMENT: measurement, ACCEPTANCE: acceptance, REVIEW: view}
@@ -71,13 +73,15 @@ def _values(manifest_path, manifest_pin, root=None, additional=()):
     files[HTML] = html.render(view, view[review.PIN])
     if value['sources']['cost_ledger'] is not None:
         cost_source = manifest.arguments(value, manifest.LEDGER)
-        cost = costop._values(*cost_source, additional=(*protected, *manifest.paths(value, exclude=manifest.LEDGER)))
+        cost = costop._values(*cost_source, additional=(*protected, *manifest.paths(value, exclude=manifest.LEDGER)),
+                              artifact_reader=reader)
         reports[LEDGER] = cost
         files[LEDGER] = canonical(cost)
         if value['sources']['assessment'] is not None:
             joint_roles = ('specification', 'observations', 'assessment', 'cost_ledger', 'evidence_index')
             joined = jointop._values(*manifest.arguments(value, joint_roles),
-                                     additional=(*protected, *manifest.paths(value, exclude=joint_roles)))
+                                     additional=(*protected, *manifest.paths(value, exclude=joint_roles)),
+                                     artifact_reader=reader)
             nested = joined['joint_economics']
             require(nested['assessment_report_sha256'] == measurement['assessment'][
                     jointop.joint.assess.PIN]
@@ -89,11 +93,13 @@ def _values(manifest_path, manifest_pin, root=None, additional=()):
             files[JOINT] = canonical(joined)
             evidence_roles = (*joint_roles, 'cost_ledger_evidence_index')
             checked = evidenceop._values(*manifest.arguments(value, evidence_roles),
-                                         additional=(*protected, *manifest.paths(value, exclude=evidence_roles)))
+                                         additional=(*protected, *manifest.paths(value, exclude=evidence_roles)),
+                                         artifact_reader=reader)
             require(checked['joint_economics_sha256'] == nested[jointop.joint.PIN],
                     'Joint evidence differs from exact reproduced economics')
             reports[EVIDENCE] = checked
             files[EVIDENCE] = canonical(checked)
+    reader.close()
     require(tuple(files) == _roles(value), 'Private package output roster differs')
     pins = {MEASUREMENT: measurement[local.PIN], ACCEPTANCE: acceptance[accepted.PIN],
             REVIEW: view[review.PIN], HTML: None,

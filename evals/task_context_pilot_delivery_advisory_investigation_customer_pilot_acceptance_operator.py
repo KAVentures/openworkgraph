@@ -53,7 +53,7 @@ def export_template(path, pin, criteria_id, target, expected, *, confirmed=False
     return expected
 
 
-def _values(sources, criteria_path, criteria_pin, matched_sources=None, target=None, *, additional=(), include_measurement=False):
+def _values(sources, criteria_path, criteria_pin, matched_sources=None, target=None, *, additional=(), include_measurement=False, artifact_reader=None):
     require(isinstance(sources, (list, tuple)) and len(sources) == 8,
             'Exact customer pilot source tuple required')
     require(matched_sources is None or isinstance(matched_sources, (list, tuple)) and len(matched_sources) == 6
@@ -68,7 +68,7 @@ def _values(sources, criteria_path, criteria_pin, matched_sources=None, target=N
     protected = (Path(criteria_path), *((Path(target),) if target is not None else ()),
                  *(tuple(Path(p) for p in matched_sources[::2]) if matched_sources else ()),
                  *(Path(p) for p in additional))
-    result = local._values(*sources, additional=protected)
+    result = local._values(*sources, additional=protected, artifact_reader=artifact_reader)
     assessment, evidence = result['assessment'], result['evidence_custody']
     matched = None if matched_sources is None else outcome._values(*sources[:4], *matched_sources)
     value = acceptance.project(

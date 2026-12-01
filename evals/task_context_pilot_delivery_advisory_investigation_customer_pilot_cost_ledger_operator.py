@@ -80,7 +80,8 @@ def export_template(*args, target, expected, confirmed=False):
 
 
 def _values(spec_path, spec_pin, observations_path, observations_pin, ledger_path, ledger_pin,
-            index_path=None, index_pin=None, target=None, *, additional=()):
+            index_path=None, index_pin=None, target=None, *, additional=(), artifact_reader=None):
+    reader = local._artifact_sizes if artifact_reader is None else artifact_reader
     protected = [Path(p) for p in (spec_path, observations_path, ledger_path, index_path, target, *additional) if p is not None]
     operator._separate(protected)
     spec, observations, _, raw = local._material(spec_path, spec_pin, observations_path, observations_pin)
@@ -90,8 +91,8 @@ def _values(spec_path, spec_pin, observations_path, observations_pin, ledger_pat
     evidence = None
     if index is not None:
         rows = _index(spec, spec_pin, value, ledger_pin, index, index_pin)
-        sizes = local._artifact_sizes(index, protected)
-        require(local._artifact_sizes(index, protected) == sizes, 'Original ledger evidence inventory changed')
+        sizes = reader(index, protected)
+        require(reader(index, protected) == sizes, 'Original ledger evidence inventory changed')
         evidence = {'declared_distinct_source_count': len(rows), 'verified_byte_source_count': len(sizes),
                     'declared_unavailable_source_count': len(rows) - len(sizes),
                     'verified_byte_count': sum(sizes.values()),

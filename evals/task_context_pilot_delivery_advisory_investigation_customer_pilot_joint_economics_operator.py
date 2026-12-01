@@ -19,7 +19,8 @@ digest = matrix.digest
 
 
 def _values(spec_path, spec_pin, observations_path, observations_pin, assessment_path, assessment_pin,
-            ledger_path, ledger_pin, index_path=None, index_pin=None, target=None, *, additional=()):
+            ledger_path, ledger_pin, index_path=None, index_pin=None, target=None, *, additional=(), artifact_reader=None):
+    reader = local._artifact_sizes if artifact_reader is None else artifact_reader
     protected = [Path(p) for p in (spec_path, observations_path, assessment_path, ledger_path, index_path, target, *additional)
                  if p is not None]
     operator._separate(protected)
@@ -31,13 +32,13 @@ def _values(spec_path, spec_pin, observations_path, observations_pin, assessment
     sizes = None
     if index is not None:
         custody.validate(spec, spec_pin, observations, observations_pin, index, index_pin, assessment, assessment_pin)
-        sizes = local._artifact_sizes(index, protected)
+        sizes = reader(index, protected)
     result = joint.project(spec, spec_pin, observations, observations_pin, assessment, assessment_pin,
                            value, ledger_pin, evidence_index=index, evidence_index_pin=index_pin, verified_sizes=sizes)
     require(local._material(*source)[3] == raw
             and operator._canonical_file(ledger_path, ledger_pin, ledger.MAX_BYTES)[0] == ledger_raw
             and local._optional(index_path, index_pin, custody.MAX_INDEX_BYTES)[0] == index_raw
-            and (index is None or local._artifact_sizes(index, protected) == sizes),
+            and (index is None or reader(index, protected) == sizes),
             'Original joint economics sources changed during reproduction')
     report = {'format': FORMAT, 'joint_economics': result, 'joint_economics_sha256': result[joint.PIN],
               'original_declarations_reproduced': True,
