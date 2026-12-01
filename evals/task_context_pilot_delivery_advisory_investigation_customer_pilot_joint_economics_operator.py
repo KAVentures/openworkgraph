@@ -19,8 +19,8 @@ digest = matrix.digest
 
 
 def _values(spec_path, spec_pin, observations_path, observations_pin, assessment_path, assessment_pin,
-            ledger_path, ledger_pin, index_path=None, index_pin=None, target=None):
-    protected = [Path(p) for p in (spec_path, observations_path, assessment_path, ledger_path, index_path, target)
+            ledger_path, ledger_pin, index_path=None, index_pin=None, target=None, *, additional=()):
+    protected = [Path(p) for p in (spec_path, observations_path, assessment_path, ledger_path, index_path, target, *additional)
                  if p is not None]
     operator._separate(protected)
     source = (spec_path, spec_pin, observations_path, observations_pin, assessment_path, assessment_pin)

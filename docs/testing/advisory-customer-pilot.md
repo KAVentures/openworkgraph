@@ -165,3 +165,22 @@ reconciled occurrence components and no unknown or unallocated study pools.
 Best/worst possible denominator ratios are deterministic missingness bounds,
 not confidence intervals or actual cost per verified business outcome. Zero
 qualified outcomes never produces a division by zero or a zero-cost claim.
+
+## Manifest-driven customer pilot package
+
+Use customer-pilot-package author/export-manifest with --manifest-id and
+explicit PATH SHA256 pairs for specification, observations and criteria.
+Optional assessment, evidence-index, cost-ledger and cost-ledger-evidence-index
+pairs are supported. Cohort-specification, cohort-report and bridge-index
+must be provided together or all omitted. Only the cohort report uses a
+logical digest; the other source roles use canonical-byte digests. Source
+paths stay private. Authoring does not reproduce sources.
+
+Preview/export/verify use --manifest and --manifest-sha256, and export or
+verify additionally require --output-root and --expected-sha256. The package
+retains measurement.json, acceptance.json, review.json, offline review.html,
+optional cost-ledger.json and joint-economics.json, and a receipt written last.
+It reuses the established operators and cross-checks the exact original
+report identities. No raw evidence source files are copied. The output
+root is exclusive; partial packages are not repaired or overwritten. Full
+verification reproduces the declared inputs, not underlying business truth.

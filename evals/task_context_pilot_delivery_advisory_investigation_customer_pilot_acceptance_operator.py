@@ -53,20 +53,21 @@ def export_template(path, pin, criteria_id, target, expected, *, confirmed=False
     return expected
 
 
-def _values(sources, criteria_path, criteria_pin, matched_sources=None, target=None):
+def _values(sources, criteria_path, criteria_pin, matched_sources=None, target=None, *, additional=(), include_measurement=False):
     require(isinstance(sources, (list, tuple)) and len(sources) == 8,
             'Exact customer pilot source tuple required')
     require(matched_sources is None or isinstance(matched_sources, (list, tuple)) and len(matched_sources) == 6
             and all(value is not None for value in matched_sources), 'Complete optional matched outcome sources required')
     spec_path, spec_pin, observation_path, observation_pin = sources[:4]
     paths = [Path(p) for p in (*sources[::2], criteria_path, target,
-                              *(matched_sources[::2] if matched_sources else ())) if p is not None]
+                              *(matched_sources[::2] if matched_sources else ()), *additional) if p is not None]
     operator._separate(paths)
     spec, observations, _, source_raw = local._material(*sources[:6])
     raw, criteria = operator._canonical_file(criteria_path, criteria_pin, acceptance.MAX_BYTES)
     acceptance.validate(spec, spec_pin, criteria, criteria_pin)
     protected = (Path(criteria_path), *((Path(target),) if target is not None else ()),
-                 *(tuple(Path(p) for p in matched_sources[::2]) if matched_sources else ()))
+                 *(tuple(Path(p) for p in matched_sources[::2]) if matched_sources else ()),
+                 *(Path(p) for p in additional))
     result = local._values(*sources, additional=protected)
     assessment, evidence = result['assessment'], result['evidence_custody']
     matched = None if matched_sources is None else outcome._values(*sources[:4], *matched_sources)
@@ -90,7 +91,7 @@ def _values(sources, criteria_path, criteria_pin, matched_sources=None, target=N
               'execution_authorized': False, 'external_distribution_authorized': False}
     report[PIN] = digest(report)
     require(len(canonical(report)) <= MAX_BYTES, 'Private customer acceptance exceeds byte budget')
-    return report
+    return (result, report) if include_measurement else report
 
 
 def preview(*args, confirmed=False):

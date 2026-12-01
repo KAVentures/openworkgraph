@@ -80,8 +80,8 @@ def export_template(*args, target, expected, confirmed=False):
 
 
 def _values(spec_path, spec_pin, observations_path, observations_pin, ledger_path, ledger_pin,
-            index_path=None, index_pin=None, target=None):
-    protected = [Path(p) for p in (spec_path, observations_path, ledger_path, index_path, target) if p is not None]
+            index_path=None, index_pin=None, target=None, *, additional=()):
+    protected = [Path(p) for p in (spec_path, observations_path, ledger_path, index_path, target, *additional) if p is not None]
     operator._separate(protected)
     spec, observations, _, raw = local._material(spec_path, spec_pin, observations_path, observations_pin)
     ledger_raw, value = operator._canonical_file(ledger_path, ledger_pin, ledger.MAX_BYTES)
