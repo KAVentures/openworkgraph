@@ -20,6 +20,7 @@ from . import task_context_pilot_delivery_advisory_investigation_customer_pilot_
 from . import task_context_pilot_delivery_advisory_investigation_customer_pilot_cost_ledger_operator as costop
 from . import task_context_pilot_delivery_advisory_investigation_customer_pilot_joint_economics_operator as jointop
 from . import task_context_pilot_delivery_advisory_investigation_customer_pilot_joint_evidence_operator as evidenceop
+from . import task_context_pilot_delivery_advisory_investigation_customer_pilot_telemetry_binding_operator as telemetryop
 from . import task_context_pilot_delivery_advisory_customer_pilot_review as review
 from . import task_context_pilot_delivery_advisory_customer_pilot_review_html as html
 from . import task_context_pilot_delivery_advisory_trial_matrix as matrix
@@ -37,6 +38,7 @@ REPORTS = {
     package.LEDGER: (costop.PIN, costop.FORMAT),
     package.JOINT: (jointop.PIN, jointop.FORMAT),
     package.EVIDENCE: (evidenceop.PIN, evidenceop.FORMAT),
+    package.TELEMETRY: (telemetryop.PIN, telemetryop.FORMAT),
 }
 
 
@@ -67,14 +69,19 @@ def _receipt(value, expected):
                          'matched_cohort_original_sources_reproduced',
                          'original_observation_assessment_evidence_index_checked',
                          'original_cost_ledger_evidence_index_checked', *package.FALSE_FIELDS, package.PIN))
-    _pinned(value, expected, package.PIN, package.FORMAT)
+    version = value['format']
+    require(version in (package.FORMAT, package.FORMAT_V2), 'Unsupported retained package receipt format')
+    _pinned(value, expected, package.PIN, version)
     matrix.label(value['manifest_id'])
     require(matrix.pin(value['manifest_bytes_sha256']) and value['original_customer_declarations_reproduced'] is True
             and value['matched_cohort_original_sources_reproduced'] is False
             and all(value[key] is False for key in package.FALSE_FIELDS), 'Retained receipt authority claims differ')
     identities = value['source_identities']
-    matrix.exact(identities, manifest.FIELDS)
-    for name in manifest.FIELDS:
+    fields = manifest.FIELDS if version == package.FORMAT_V2 else manifest.FIELDS_V1
+    matrix.exact(identities, fields)
+    require(version != package.FORMAT_V2 or (identities['telemetry_binding'] is not None
+            and identities['evidence_index'] is not None), 'Retained telemetry binding requires original evidence index')
+    for name in fields:
         item = identities[name]
         if item is None:
             require(name in manifest.OPTIONAL, 'Required retained source identity absent')
@@ -177,6 +184,15 @@ def _links(receipt, reports, raw_html):
                 and coverage['observation_evidence_index_bytes_sha256'] == _source(ids, 'evidence_index')
                 and coverage['ledger_evidence_index_bytes_sha256'] == _source(ids, 'cost_ledger_evidence_index'),
                 'Retained strict evidence source links differ')
+    if package.TELEMETRY in reports:
+        imported = reports[package.TELEMETRY]
+        _common(imported, receipt)
+        require(imported['telemetry_binding_bytes_sha256'] == _source(ids, 'telemetry_binding')
+                and imported['customer_evidence_index_bytes_sha256'] == _source(ids, 'evidence_index')
+                and imported['original_normalized_sources_reproduced'] is True
+                and imported['original_imported_evidence_paths_preserved'] is True
+                and imported['source_truth_verified'] is False,
+                'Retained telemetry binding report differs from original package inputs')
 
 
 def _read(root, expected):

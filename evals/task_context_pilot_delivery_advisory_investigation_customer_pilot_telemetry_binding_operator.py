@@ -131,6 +131,9 @@ def _values(spec_path, spec_pin, binding_path, binding_pin, observations_path, o
             and evidence['frozen_specification_sha256'] == spec_pin
             and evidence['observations_bytes_sha256'] == observations_pin,
             'Customer evidence index does not bind original imported observations')
+    matrix.exact(evidence, ('format', 'frozen_specification_sha256', 'observations_bytes_sha256',
+                            'assessment_declaration_bytes_sha256', 'artifacts'))
+    require(evidence['format'] == custody.INDEX, 'Original customer evidence index format differs')
     entries = evidence['artifacts']
     require(isinstance(entries, list) and len({row['evidence_bytes_sha256'] for row in entries}) == len(entries),
             'Repeated customer evidence index digest')

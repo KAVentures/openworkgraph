@@ -12,10 +12,13 @@ from . import task_context_pilot_delivery_advisory_investigation_operator as ope
 from . import task_context_pilot_delivery_advisory_trial_matrix as matrix
 
 FORMAT = 'openworkgraph.delivery-advisory-customer-pilot-package-manifest.v1'
+FORMAT_V2 = 'openworkgraph.delivery-advisory-customer-pilot-package-manifest.v2'
 MAX_BYTES = 64 * 1024
 REQUIRED = ('specification', 'observations', 'criteria')
 OPTIONAL = ('assessment', 'evidence_index', 'cohort_specification', 'cohort_report',
             'bridge_index', 'cost_ledger', 'cost_ledger_evidence_index')
+FIELDS_V1 = (*REQUIRED, *OPTIONAL)
+OPTIONAL = (*OPTIONAL, 'telemetry_binding')
 FIELDS = (*REQUIRED, *OPTIONAL)
 MATCHED = ('cohort_specification', 'cohort_report', 'bridge_index')
 MEASUREMENT = ('specification', 'observations', 'assessment', 'evidence_index')
@@ -33,13 +36,16 @@ def binding(role, path, expected):
 
 def validate(value, expected):
     matrix.exact(value, ('format', 'manifest_id', 'sources'))
-    require(value['format'] == FORMAT and matrix.pin(expected) and digest(value) == expected
+    require(value['format'] in (FORMAT, FORMAT_V2) and matrix.pin(expected) and digest(value) == expected
             and len(canonical(value)) <= MAX_BYTES, 'Independent exact customer pilot manifest required')
     matrix.label(value['manifest_id'])
     sources = value['sources']
-    matrix.exact(sources, FIELDS)
+    fields = FIELDS if value['format'] == FORMAT_V2 else FIELDS_V1
+    matrix.exact(sources, fields)
+    require(value['format'] != FORMAT_V2 or (sources['telemetry_binding'] is not None
+            and sources['evidence_index'] is not None), 'Telemetry-bound package requires original evidence index')
     paths = []
-    for role in FIELDS:
+    for role in fields:
         item = sources[role]
         if item is None:
             require(role in OPTIONAL, 'Required private customer pilot source is absent')
@@ -60,12 +66,16 @@ def validate(value, expected):
 
 
 def specification(manifest_id, sources):
-    value = {'format': FORMAT, 'manifest_id': matrix.label(manifest_id), 'sources': deepcopy(sources)}
+    sources = deepcopy(sources)
+    version = FORMAT_V2 if sources.get('telemetry_binding') is not None else FORMAT
+    if version == FORMAT:
+        sources.pop('telemetry_binding', None)
+    value = {'format': version, 'manifest_id': matrix.label(manifest_id), 'sources': sources}
     return validate(value, digest(value))
 
 
 def pair(value, role):
-    item = value['sources'][role]
+    item = value['sources'].get(role)
     return (Path(item['path']), item['sha256']) if item is not None else (None, None)
 
 
@@ -75,7 +85,7 @@ def arguments(value, roles):
 
 def paths(value, exclude=()):
     return tuple(Path(value['sources'][name]['path']) for name in FIELDS
-                 if name not in exclude and value['sources'][name] is not None)
+                 if name not in exclude and value['sources'].get(name) is not None)
 
 
 def identities(value):

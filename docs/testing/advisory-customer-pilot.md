@@ -285,3 +285,11 @@ paths. The original observation and evidence index may be read directly
 from their expected filenames in the retained import directory. No other
 protected source or output may nest inside the original directory. Keep
 all original sources private; this verifies byte custody, not source truth.
+
+The customer-pilot-package author/export-manifest command accepts an optional
+--telemetry-binding PATH SHA256 pair together with the original evidence-index.
+This produces a version-two manifest/receipt, with telemetry-binding.json
+reproduced from the original import during full package verification. Version-one
+manifests and receipts retain their original format and file roster when no
+binding is supplied. The retained-package inspector checks the report identity
+links but does not reopen original telemetry files.

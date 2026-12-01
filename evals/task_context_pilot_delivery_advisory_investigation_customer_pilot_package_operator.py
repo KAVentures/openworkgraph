@@ -18,6 +18,7 @@ from . import task_context_pilot_delivery_advisory_investigation_customer_pilot_
 from . import task_context_pilot_delivery_advisory_investigation_customer_pilot_joint_economics_operator as jointop
 from . import task_context_pilot_delivery_advisory_investigation_customer_pilot_joint_evidence_operator as evidenceop
 from . import task_context_pilot_delivery_advisory_investigation_customer_pilot_package_evidence as evidence_session
+from . import task_context_pilot_delivery_advisory_investigation_customer_pilot_telemetry_binding_operator as telemetryop
 from . import task_context_pilot_delivery_advisory_customer_pilot_package_manifest as manifest
 from . import task_context_pilot_delivery_advisory_customer_pilot as pilot
 from . import task_context_pilot_delivery_advisory_customer_pilot_review as review
@@ -25,6 +26,7 @@ from . import task_context_pilot_delivery_advisory_customer_pilot_review_html as
 from . import task_context_pilot_delivery_advisory_trial_matrix as matrix
 
 FORMAT = 'openworkgraph.delivery-advisory-customer-pilot-package.v1'
+FORMAT_V2 = 'openworkgraph.delivery-advisory-customer-pilot-package.v2'
 PIN = 'advisory_customer_pilot_package_sha256'
 MEASUREMENT = 'measurement.json'
 ACCEPTANCE = 'acceptance.json'
@@ -33,11 +35,12 @@ HTML = 'review.html'
 LEDGER = 'cost-ledger.json'
 JOINT = 'joint-economics.json'
 EVIDENCE = 'joint-evidence.json'
+TELEMETRY = 'telemetry-binding.json'
 RECEIPT = 'package-receipt.json'
 BASE_FILES = (MEASUREMENT, ACCEPTANCE, REVIEW, HTML)
 LIMITS = {MEASUREMENT: local.MAX_REPORT_BYTES, ACCEPTANCE: accepted.MAX_BYTES,
           REVIEW: review.MAX_BYTES, HTML: html.MAX_HTML_BYTES,
-          LEDGER: costop.MAX_BYTES, JOINT: jointop.MAX_BYTES, EVIDENCE: evidenceop.MAX_BYTES, RECEIPT: 64 * 1024}
+          LEDGER: costop.MAX_BYTES, JOINT: jointop.MAX_BYTES, EVIDENCE: evidenceop.MAX_BYTES, TELEMETRY: telemetryop.MAX_BYTES, RECEIPT: 64 * 1024}
 FALSE_FIELDS = ('provider_contacted', 'source_system_outcomes_independently_verified',
                 'actual_total_billing_verified', 'commercial_readiness_established',
                 'roi_established', 'deployment_approved', 'execution_authorized', 'external_distribution_authorized')
@@ -49,7 +52,8 @@ digest = matrix.digest
 def _roles(value):
     present = value['sources']
     return (*BASE_FILES, *((LEDGER,) if present['cost_ledger'] is not None else ()),
-            *((JOINT, EVIDENCE) if present['cost_ledger'] is not None and present['assessment'] is not None else ()))
+            *((JOINT, EVIDENCE) if present['cost_ledger'] is not None and present['assessment'] is not None else ()),
+            *((TELEMETRY,) if present.get('telemetry_binding') is not None else ()))
 
 
 def _values(manifest_path, manifest_pin, root=None, additional=()):
@@ -99,14 +103,21 @@ def _values(manifest_path, manifest_pin, root=None, additional=()):
                     'Joint evidence differs from exact reproduced economics')
             reports[EVIDENCE] = checked
             files[EVIDENCE] = canonical(checked)
+    if value['sources'].get('telemetry_binding') is not None:
+        roles = ('specification', 'telemetry_binding', 'observations', 'evidence_index')
+        telemetry = telemetryop._values(*manifest.arguments(value, roles),
+                                         additional=(*protected, *manifest.paths(value, exclude=roles)))
+        reports[TELEMETRY] = telemetry
+        files[TELEMETRY] = canonical(telemetry)
     reader.close()
     require(tuple(files) == _roles(value), 'Private package output roster differs')
     pins = {MEASUREMENT: measurement[local.PIN], ACCEPTANCE: acceptance[accepted.PIN],
             REVIEW: view[review.PIN], HTML: None,
             LEDGER: reports[LEDGER][costop.PIN] if LEDGER in reports else None,
             JOINT: reports[JOINT][jointop.PIN] if JOINT in reports else None,
-            EVIDENCE: reports[EVIDENCE][evidenceop.PIN] if EVIDENCE in reports else None}
-    receipt = {'format': FORMAT, 'manifest_bytes_sha256': manifest_pin,
+            EVIDENCE: reports[EVIDENCE][evidenceop.PIN] if EVIDENCE in reports else None,
+            TELEMETRY: reports[TELEMETRY][telemetryop.PIN] if TELEMETRY in reports else None}
+    receipt = {'format': FORMAT_V2 if TELEMETRY in reports else FORMAT, 'manifest_bytes_sha256': manifest_pin,
                'manifest_id': value['manifest_id'], 'source_identities': manifest.identities(value),
                'frozen_specification_sha256': source[1], 'observations_bytes_sha256': source[3],
                'files': [{'name': name, 'byte_count': len(data), 'bytes_sha256': sha256(data).hexdigest(),
