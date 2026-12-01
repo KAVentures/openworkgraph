@@ -17,19 +17,23 @@ from . import task_context_pilot_delivery_advisory_investigation_lineage_scope a
 from . import task_context_pilot_delivery_advisory_customer_pilot as pilot
 from . import task_context_pilot_delivery_advisory_customer_pilot_custody as custody
 from . import task_context_pilot_delivery_advisory_customer_pilot_telemetry as telemetry
+from . import task_context_pilot_delivery_advisory_investigation_customer_pilot_telemetry_derivatives as derivatives
 from . import task_context_pilot_delivery_advisory_trial_matrix as matrix
 
 INDEX = 'openworkgraph.delivery-advisory-customer-pilot-telemetry-source-index.v1'
+INDEX_V2 = 'openworkgraph.delivery-advisory-customer-pilot-telemetry-source-index.v2'
 FORMAT = 'openworkgraph.delivery-advisory-customer-pilot-telemetry-package.v1'
+FORMAT_V2 = 'openworkgraph.delivery-advisory-customer-pilot-telemetry-package.v2'
 PIN = 'advisory_customer_pilot_telemetry_package_sha256'
 MAX_INDEX_BYTES = 64 * 1024
 OBSERVATIONS = 'observations.json'
 EVIDENCE_INDEX = 'evidence-index.json'
 CATALOG = 'telemetry-catalog.json'
 PROVENANCE = 'telemetry-provenance.json'
+DERIVATIONS = 'trial-usage-bindings.json'
 RECEIPT = 'package-receipt.json'
 LIMITS = {OBSERVATIONS: pilot.MAX_BYTES, EVIDENCE_INDEX: custody.MAX_INDEX_BYTES,
-          CATALOG: telemetry.MAX_BYTES, PROVENANCE: telemetry.MAX_BYTES, RECEIPT: 64 * 1024}
+          CATALOG: telemetry.MAX_BYTES, PROVENANCE: telemetry.MAX_BYTES, DERIVATIONS: derivatives.MAX_BYTES, RECEIPT: 64 * 1024}
 require = matrix.require
 canonical = matrix.canonical
 digest = matrix.digest
@@ -40,7 +44,12 @@ def binding(label, path, expected):
 
 
 def source_index(spec, spec_pin, rows):
-    value = {'format': INDEX, 'frozen_specification_sha256': spec_pin, 'sources': list(rows)}
+    rows = list(rows)
+    versioned = any(row.get('source_kind') is not None for row in rows)
+    if versioned:
+        rows = [derivatives.versioned_source(row) for row in rows]
+    value = {'format': INDEX_V2 if versioned else INDEX,
+             'frozen_specification_sha256': spec_pin, 'sources': rows}
     _index(spec, spec_pin, value, digest(value))
     return value
 
@@ -48,7 +57,7 @@ def source_index(spec, spec_pin, rows):
 def _index(spec, spec_pin, value, expected):
     pilot.validate(spec, spec_pin)
     matrix.exact(value, ('format', 'frozen_specification_sha256', 'sources'))
-    require(value['format'] == INDEX and value['frozen_specification_sha256'] == spec_pin
+    require(value['format'] in (INDEX, INDEX_V2) and value['frozen_specification_sha256'] == spec_pin
             and matrix.pin(expected) and digest(value) == expected
             and len(canonical(value)) <= MAX_INDEX_BYTES, 'Exact private normalized source index required')
     rows = value['sources']
@@ -58,7 +67,7 @@ def _index(spec, spec_pin, value, expected):
     seen = set()
     paths = []
     for row in rows:
-        matrix.exact(row, ('source_label', 'path', 'sha256'))
+        derivatives.validate_row(row, value['format'] == INDEX_V2)
         scope._pair({'path': row['path'], 'sha256': row['sha256']})
         require(row['sha256'] not in seen, 'Duplicate normalized source digest')
         seen.add(row['sha256'])
@@ -66,6 +75,10 @@ def _index(spec, spec_pin, value, expected):
         require(path.resolve() == path and not path.is_symlink(),
                 'Canonical nonsymlink normalized source file required')
         paths.append(path)
+    if value['format'] == INDEX_V2:
+        require(any(row['derivative_binding'] is not None for row in rows),
+                'Versioned normalized index requires a declared derivative')
+    paths.extend(derivatives.descriptor_paths(rows))
     operator._separate(paths)
     return rows, paths
 
@@ -92,11 +105,15 @@ def _material(spec_path, spec_pin, index_path, index_pin, additional=()):
     operator._separate([*protected, *paths])
     sources = _read_sources(rows)
     catalog = telemetry.catalog(spec, spec_pin, sources)
-    return spec_raw, spec, index_raw, value, sources, catalog
+    # The customer specification is already a source of each derivative.
+    # Exclude it from the additional protected list to avoid self-aliasing.
+    derived = (derivatives.reproduce(spec_path, spec_pin, rows, protected[1:])
+               if value['format'] == INDEX_V2 else None)
+    return spec_raw, spec, index_raw, value, sources, derived, catalog
 
 
 def _recheck(spec_path, spec_pin, index_path, index_pin, material):
-    spec_raw, spec, index_raw, value, sources, _ = material
+    spec_raw, spec, index_raw, value, sources, derived, _ = material
     require(operator._canonical_file(spec_path, spec_pin, pilot.MAX_BYTES)[0] == spec_raw
             and operator._canonical_file(index_path, index_pin, MAX_INDEX_BYTES)[0] == index_raw
             and _read_sources(value['sources']) == sources,
@@ -119,7 +136,9 @@ def export_index(spec_path, spec_pin, rows, target, expected, *, confirmed=False
     require(confirmed is True and matrix.pin(expected), 'Independent private source index preview required')
     result = author_index(spec_path, spec_pin, rows, confirmed=True)
     require(result['source_index_bytes_sha256'] == expected, 'Original normalized source index preview changed')
-    operator._separate([Path(spec_path), Path(target), *(Path(row['path']) for row in rows)])
+    _, paths = _index(operator._canonical_file(spec_path, spec_pin, pilot.MAX_BYTES)[1], spec_pin,
+                      result['source_index'], expected)
+    operator._separate([Path(spec_path), Path(target), *paths])
     operator._save(target, canonical(result['source_index']), MAX_INDEX_BYTES)
     return result
 
@@ -170,7 +189,10 @@ def _values(spec_path, spec_pin, index_path, index_pin, selection_path=None, sel
     custody.validate(spec, spec_pin, observations, observation_pin, evidence, evidence_pin)
     files = {OBSERVATIONS: canonical(observations), EVIDENCE_INDEX: canonical(evidence),
              CATALOG: canonical(catalog), PROVENANCE: canonical(provenance)}
-    receipt = {'format': FORMAT, 'frozen_specification_sha256': spec_pin,
+    derived = material[-2]
+    if derived is not None:
+        files[DERIVATIONS] = canonical(derived)
+    receipt = {'format': FORMAT_V2 if derived is not None else FORMAT, 'frozen_specification_sha256': spec_pin,
                'source_index_bytes_sha256': index_pin, 'selection_declaration_bytes_sha256': selection_pin,
                'telemetry_catalog_sha256': catalog[telemetry.CATALOG_PIN],
                'telemetry_import_sha256': provenance[telemetry.PIN],
@@ -181,6 +203,10 @@ def _values(spec_path, spec_pin, index_path, index_pin, selection_path=None, sel
                'source_system_identity_verified': False, 'source_truth_verified': False,
                'reviewer_identity_verified': False, 'provider_contacted': False,
                'deployment_approved': False, 'execution_authorized': False, 'external_distribution_authorized': False}
+    if derived is not None:
+        receipt['telemetry_derivations_sha256'] = derived[derivatives.PIN]
+        receipt['reproduced_trial_usage_derivative_count'] = derived['reproduced_trial_usage_derivative_count']
+        receipt['distinct_emitted_original_trial_result_count'] = derived['distinct_emitted_original_trial_result_count']
     receipt[PIN] = digest(receipt)
     files[RECEIPT] = canonical(receipt)
     require(all(0 < len(raw) <= LIMITS[name] for name, raw in files.items()), 'Telemetry package exceeds byte budget')
@@ -233,6 +259,8 @@ def main(argv=None):
         p.add_argument('--show-private-json', action='store_true')
         if operation.endswith('index'):
             p.add_argument('--source', nargs=3, action='append', metavar=('LABEL', 'PATH', 'SHA256'), default=[])
+            p.add_argument('--derived-source', nargs=5, action='append', default=[],
+                           metavar=('LABEL', 'CSV', 'CSV_SHA256', 'BINDING', 'BINDING_SHA256'))
         else:
             p.add_argument('--source-index', type=Path, required=True)
             p.add_argument('--source-index-sha256', required=True)
@@ -252,6 +280,7 @@ def main(argv=None):
         args = (a.specification, a.specification_sha256)
         if a.operation.endswith('index'):
             rows = [binding(*row) for row in a.source]
+            rows.extend(derivatives.derived_source(*row) for row in a.derived_source)
             if a.operation == 'author-index':
                 result = author_index(*args, rows, confirmed=True)
             else:

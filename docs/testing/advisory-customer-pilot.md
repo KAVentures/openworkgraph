@@ -301,3 +301,20 @@ all remaining slots. Every slot must appear exactly once; exact case and
 arm identities are derived from the two pinned specifications, not guessed.
 The focused suite exercises the complete actual dispatcher journey using
 synthetic retained files. This is not actual customer acceptance.
+
+## Explicit derivative provenance in normalized imports
+
+Use customer-pilot-trial-usage-binding author/export-binding with the original
+customer and trial specification, trial report, mapping and usage-package
+pairs. Then use customer-pilot-telemetry author-index/export-index with
+--derived-source LABEL CSV CSV_SHA256 BINDING BINDING_SHA256 instead of an
+ordinary --source for a retained usage derivative. A version-two normalized
+index retains this explicit classification. Every declared derivative is
+reproduced from its pinned original trial report and optional attempt
+sources; exact original result reuse across derivatives is refused.
+
+The imported package adds trial-usage-bindings.json and a version-two
+receipt. A later telemetry binding reproduces those originals again and
+retains the derivation report digest. Ordinary CSV sources remain declared
+rather than authenticated, and undisclosed copies in ordinary CSV cannot
+be ruled out. Version-one source indexes and receipts remain unchanged.

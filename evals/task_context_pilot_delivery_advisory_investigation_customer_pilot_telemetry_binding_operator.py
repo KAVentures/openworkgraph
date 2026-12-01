@@ -159,6 +159,12 @@ def _values(spec_path, spec_pin, binding_path, binding_pin, observations_path, o
               'source_system_identity_verified': False, 'source_truth_verified': False,
               'reviewer_identity_verified': False, 'deployment_approved': False,
               'execution_authorized': False, 'external_distribution_authorized': False}
+    if receipt['format'] == imported.FORMAT_V2:
+        result['telemetry_derivations_sha256'] = receipt['telemetry_derivations_sha256']
+        result['reproduced_trial_usage_derivative_count'] = receipt['reproduced_trial_usage_derivative_count']
+        result['distinct_emitted_original_trial_result_count'] = receipt['distinct_emitted_original_trial_result_count']
+        result['all_declared_derivative_packages_reproduced'] = True
+        result['undisclosed_copies_in_ordinary_csv_excluded'] = False
     result[PIN] = digest(result)
     require(len(canonical(result)) <= MAX_BYTES, 'Private telemetry binding report exceeds budget')
     return result
