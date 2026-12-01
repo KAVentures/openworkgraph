@@ -31,6 +31,7 @@ COMMANDS = (
     Command('comparison', 'worklist_comparison_operator', 'Compare categorical responses to one exact retained packet.', 'Advisory exchange'),
     Command('client', 'worklist_client_operator', 'Preview or explicitly approve a request; optionally transmit once.', 'Opt-in external client'),
     Command('trials', 'worklist_trial_operator', 'Freeze and inspect every declared pilot trial without sending requests.', 'Pilot evaluation'),
+    Command('customer-pilot-design', 'customer_pilot_design_operator', 'Freeze an explicit common comparison environment and isolated assistance configurations.', 'Pilot evaluation'),
     Command('customer-pilot-acceptance', 'customer_pilot_acceptance_operator', 'Apply explicit private customer pilot acceptance criteria.', 'Pilot evaluation'),
     Command('customer-pilot-outcomes', 'customer_pilot_outcome_bridge_operator', 'Compare pinned investigation outcomes against exact customer pilot occurrence contracts.', 'Pilot evaluation'),
     Command('customer-pilot', 'customer_pilot_operator', 'Reproduce private customer pilot outcome, effort, cost and evidence records.', 'Pilot evaluation'),

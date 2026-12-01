@@ -1,0 +1,115 @@
+# Local customer-pilot measurement and acceptance
+
+This workflow complements the advisory response pilot. It measures explicitly
+declared human implementation effort, costs, source-linked outcomes, quality
+and critical failures across a frozen native-AI / native-AI-plus-OWG
+comparison population. It does not execute customer work, query a provider,
+authenticate a reviewer, or certify customer outcome truth.
+
+## Freeze the declared comparison environment
+
+Use:
+
+    python -m evals.advisory_investigation customer-pilot-design template --confirm-local --show-private-json
+
+Export the incomplete template to a new private file using export-template,
+--output and its predicted --expected-sha256. Declare the same base client,
+model, source-access policy, company documentation, execution environment
+and review protocol identities in the common environment. Supply a separate
+assistance configuration digest for the OWG arm and optionally the raw
+evidence arm; the native baseline has no additional assistance. These are
+declared exact identities, not authentication of real client setup or
+proof of fair assignment. Explicitly declare the case population, workflow
+families, exact source scope and outcome-contract pins. Do not retain secrets
+in labels or source paths.
+
+Use preview --definition EDITED --definition-sha256 EDITED_BYTES_SHA to
+validate and freeze the design. Export/verify with the predicted frozen
+specification byte digest. The edited design may be pretty JSON; the retained
+specification is canonical JSON. The configuration digest for each arm binds
+the declared common environment and its distinct assistance configuration.
+
+## Collect observations without imputing missing data
+
+    python -m evals.advisory_investigation customer-pilot template --kind observations --specification SPEC --specification-sha256 SPEC_SHA --confirm-local --show-private-json
+
+Use export-template with the predicted template digest. Each frozen case
+has one occurrence per arm, and every occurrence retains its slot even
+when no telemetry is available. Fill in measurements using an integer
+value, a source_linked or human_declared basis, and an exact evidence-byte
+digest. Null means missing, not zero. A zero is an explicit observation.
+Costs are declared integer currency microunits. Cost components must be
+nonoverlapping; the tool cannot independently detect overlapping invoice
+and allocated-seat charges, or prove that an omitted cost category is zero.
+Record nonapplicable costs as zero only when explicitly justified. Effort
+categories likewise require nonoverlapping measurement or allocation.
+Reported success and safety judgments remain declarations, separate from
+actual task execution or verified source-system truth.
+
+## Separate assessment and byte custody
+
+Use customer-pilot template --kind assessment with the exact specification
+and observation path/digest pairs, and --collector-label / --assessor-label.
+The distinct labels do not establish reviewer identity or independence.
+Each assessment has an exact frozen occurrence, scope, outcome contract and
+observation digest. Complete assessed or deferred rows with an explicit date
+and reason; retain pending rows without invented judgments. Reported critical
+failures remain visible even if the assessor disagrees.
+
+Use customer-pilot template --kind evidence-index with the same exact
+specification and observations and optional assessment path/digest pair.
+The template has one entry for every distinct declared evidence byte digest.
+Supply a canonical absolute private file path or retain null for unavailable
+evidence. The operator reads only declared files, checks exact byte hashes
+and bounded sizes twice, and reports reused references separately from
+distinct artifact counts. It does not verify the logical scope identities
+or the meaning of arbitrary evidence bytes. Explicitly retained unavailable
+artifacts remain in reference coverage.
+
+Run customer-pilot preview/export/verify with the exact source pairs and
+optional assessment/evidence index. The preview returns a local report
+logical digest; export and verify require it and a separate output path.
+The report contains observed denominators, missingness, paired descriptive
+cost/effort changes, assessor qualification, evidence coverage and source
+identities. Full cost per assessor-qualified success requires complete
+declared costs and no unresolved qualifications. It is not actual billing
+or verified business value.
+
+## Optional existing matched-investigation outcomes
+
+The customer-pilot-outcomes command uses an independently pinned existing
+cohort specification/report and bridge index. Author the case contracts
+before freezing the customer specification with the outcome_bridge.contract()
+and binding() helpers. Each case contract binds the exact scope, cohort
+specification and one original cohort criterion per declared arm. All arms
+of the case must share identical metric, unit, threshold, direction and
+improvement semantics. No cohort case can be counted twice. The bridge
+validates retained cohort arithmetic and preserves missing/noncomparable
+rows and disagreements with reported outcomes. It does not rerun original
+cohort sources: use the existing cohort verifier separately when fresh
+source reproduction is required. A matched criterion is not business
+success and no cross-arm causal inference is performed.
+
+## Explicit acceptance criteria
+
+Use customer-pilot-acceptance template with the frozen specification and
+--criteria-id. Fill in every explicit basis-point threshold; the template
+contains no defaults. Freeze the criteria before collection when feasible,
+but no independent preregistration timestamp is established.
+
+Preview/export/verify require the specification, observations and criteria
+pairs, with optional assessment and evidence-index pairs. Optionally add
+all three cohort-specification, cohort-report and bridge-index pairs.
+The local acceptance operator freshly reproduces the customer declarations
+and available evidence bytes. The matched cohort component checks the
+pinned snapshot only. Deterministic missingness bounds keep unresolved
+qualification, safety and disagreement observations separate. A favorable
+assessor judgment does not erase original adverse evidence. A met gate
+does not approve deployment, establish ROI, validate actual billing, prove
+real source-system outcomes, or certify commercial readiness.
+
+All source artifacts, manifests and reports remain private. The CLI
+requires --confirm-local for every operation and does not transmit data.
+Real customer acceptance requires the actual authorized client setup,
+source-system reconciliation, representative consenting teams, verified
+held-out outcomes, fair comparison and company governance.
