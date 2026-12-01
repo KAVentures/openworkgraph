@@ -8,7 +8,6 @@ decisions remain visible as transitions without copying private reasons.
 """
 import argparse
 from pathlib import Path
-from hashlib import sha256
 
 from . import task_context_pilot_batch as batch
 from . import task_context_pilot_delivery_advisory_investigation_operator as operator
@@ -72,26 +71,7 @@ def validate(value, expected, spec_pin, index_pin):
     return paths
 
 
-def _receipt(spec_pin, index_pin, catalog_pin, previous_pin, patch_pin, revised, report):
-    files = {revop.SELECTION: canonical(revised), revop.REPORT: canonical(report)}
-    receipt = {'format': revop.FORMAT, 'frozen_specification_sha256': spec_pin,
-               'source_index_bytes_sha256': index_pin, 'telemetry_catalog_sha256': catalog_pin,
-               'previous_selection_bytes_sha256': previous_pin, 'patch_bytes_sha256': patch_pin,
-               'revised_selection_bytes_sha256': report['revised_selection_bytes_sha256'],
-               'selection_revision_sha256': report[revision.PIN],
-               'previous_observations_bytes_sha256': report['previous_observations_bytes_sha256'],
-               'revised_observations_bytes_sha256': report['revised_observations_bytes_sha256'],
-               'files': [{'name': name, 'byte_count': len(data), 'bytes_sha256': sha256(data).hexdigest()}
-                         for name, data in files.items()],
-               'original_normalized_sources_reproduced': True, 'previous_selection_overwritten': False,
-               'source_truth_verified': False, 'deployment_approved': False, 'execution_authorized': False,
-               'external_distribution_authorized': False}
-    receipt[revop.PIN] = digest(receipt)
-    files[revop.RECEIPT] = canonical(receipt)
-    return files, receipt
-
-
-def _reproduce(spec, spec_pin, index_pin, catalog, value, *, verify_files=True):
+def _reproduce(spec, spec_pin, index_pin, catalog, value):
     catalog_pin = catalog[telemetry.CATALOG_PIN]
     initial = value['initial_selection']
     initial_path = Path(initial['path'])
@@ -110,14 +90,13 @@ def _reproduce(spec, spec_pin, index_pin, catalog, value, *, verify_files=True):
         require(patch['revision_id'].casefold() not in seen_ids, 'Repeated declared revision identifier')
         seen_ids.add(patch['revision_id'].casefold())
         revised, report = revision.apply(spec, spec_pin, catalog, catalog_pin, previous, previous_pin, patch, patch_pin)
-        files, receipt = _receipt(spec_pin, index_pin, catalog_pin, previous_pin, patch_pin, revised, report)
+        files, receipt = revop.package_files(spec_pin, index_pin, catalog_pin, previous_pin, patch_pin, revised, report)
         root = clientop._root(Path(item['revision_package']['path']), verify=True)
         require(receipt[revop.PIN] == item['revision_package']['sha256'],
                 'Revision package receipt differs from exact original selection and patch')
         clientop.ws.exact_names(root, tuple(files))
-        if verify_files:
-            require(all(batch._private_bytes(root / name, revop.LIMITS[name]) == data
-                        for name, data in files.items()), 'Retained revision package differs from exact reproduction')
+        require(all(batch._private_bytes(root / name, revop.LIMITS[name]) == data
+                    for name, data in files.items()), 'Retained revision package differs from exact reproduction')
         retained.append((patch_path, raw, revision.MAX_BYTES))
         retained.extend((root / name, data, revop.LIMITS[name]) for name, data in files.items())
         new_pin = report['revised_selection_bytes_sha256']
@@ -147,12 +126,9 @@ def _reproduce(spec, spec_pin, index_pin, catalog, value, *, verify_files=True):
     return history, original, final, previous_pin
 
 
-def _values(spec_path, spec_pin, index_path, index_pin, history_path, history_pin, target=None):
-    raw, value = operator._canonical_file(history_path, history_pin, MAX_INDEX_BYTES)
-    paths = validate(value, history_pin, spec_pin, index_pin)
-    protected = (Path(history_path), *paths, *((Path(target),) if target is not None else ()))
-    material = imported._material(spec_path, spec_pin, index_path, index_pin, protected)
-    spec, catalog = material[1], material[-1]
+def project(spec, spec_pin, index_pin, catalog, value, history_pin):
+    """Project the exact declared history over a freshly reproduced catalog."""
+    validate(value, history_pin, spec_pin, index_pin)
     history, initial, final, final_pin = _reproduce(spec, spec_pin, index_pin, catalog, value)
     fields = {}
     for step in history:
@@ -184,6 +160,32 @@ def _values(spec_path, spec_pin, index_path, index_pin, history_path, history_pi
               'external_distribution_authorized': False}
     result[PIN] = digest(result)
     require(len(canonical(result)) <= MAX_BYTES, 'Selection revision history report exceeds byte budget')
+    return result
+
+
+def import_inventory(history_path, history_pin, spec_pin, index_pin, selection_path, selection_pin):
+    """Allow only the expected latest selection file inside its retained root."""
+    raw, value = operator._canonical_file(history_path, history_pin, MAX_INDEX_BYTES)
+    paths = validate(value, history_pin, spec_pin, index_pin)
+    require(selection_path is not None and matrix.pin(selection_pin),
+            'History-backed import requires an explicit latest selection')
+    path = Path(selection_path)
+    latest = Path(value['revisions'][-1]['revision_package']['path']) / revop.SELECTION
+    if path == latest:
+        protected = (Path(history_path), *paths)
+    else:
+        protected = (Path(history_path), *paths, path)
+    operator._separate(protected)
+    return raw, value, protected
+
+
+def _values(spec_path, spec_pin, index_path, index_pin, history_path, history_pin, target=None):
+    raw, value = operator._canonical_file(history_path, history_pin, MAX_INDEX_BYTES)
+    paths = validate(value, history_pin, spec_pin, index_pin)
+    protected = (Path(history_path), *paths, *((Path(target),) if target is not None else ()))
+    material = imported._material(spec_path, spec_pin, index_path, index_pin, protected)
+    spec, catalog = material[1], material[-1]
+    result = project(spec, spec_pin, index_pin, catalog, value, history_pin)
     imported._recheck(spec_path, spec_pin, index_path, index_pin, material)
     require(operator._canonical_file(history_path, history_pin, MAX_INDEX_BYTES)[0] == raw,
             'Original selection history inventory changed')

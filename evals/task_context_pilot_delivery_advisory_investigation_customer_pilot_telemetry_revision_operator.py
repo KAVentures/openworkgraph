@@ -27,18 +27,10 @@ digest = matrix.digest
 canonical = matrix.canonical
 
 
-def _values(spec_path, spec_pin, index_path, index_pin, previous_path, previous_pin,
-            patch_path, patch_pin, root=None):
-    protected = tuple(Path(p) for p in (previous_path, patch_path, root) if p is not None)
-    material = imported._material(spec_path, spec_pin, index_path, index_pin, protected)
-    spec, catalog = material[1], material[-1]
-    previous_raw, previous = operator._canonical_file(previous_path, previous_pin, telemetry.MAX_BYTES)
-    patch_raw, patch = operator._canonical_file(patch_path, patch_pin, revision.MAX_BYTES)
-    revised, report = revision.apply(spec, spec_pin, catalog, catalog[telemetry.CATALOG_PIN],
-                                     previous, previous_pin, patch, patch_pin)
+def package_files(spec_pin, index_pin, catalog_pin, previous_pin, patch_pin, revised, report):
     files = {SELECTION: canonical(revised), REPORT: canonical(report)}
     receipt = {'format': FORMAT, 'frozen_specification_sha256': spec_pin,
-               'source_index_bytes_sha256': index_pin, 'telemetry_catalog_sha256': catalog[telemetry.CATALOG_PIN],
+               'source_index_bytes_sha256': index_pin, 'telemetry_catalog_sha256': catalog_pin,
                'previous_selection_bytes_sha256': previous_pin, 'patch_bytes_sha256': patch_pin,
                'revised_selection_bytes_sha256': report['revised_selection_bytes_sha256'],
                'selection_revision_sha256': report[revision.PIN],
@@ -53,6 +45,19 @@ def _values(spec_path, spec_pin, index_path, index_pin, previous_path, previous_
     files[RECEIPT] = canonical(receipt)
     require(all(0 < len(data) <= LIMITS[name] for name, data in files.items()),
             'Private selection revision package exceeds byte budget')
+    return files, receipt
+
+
+def _values(spec_path, spec_pin, index_path, index_pin, previous_path, previous_pin,
+            patch_path, patch_pin, root=None):
+    protected = tuple(Path(p) for p in (previous_path, patch_path, root) if p is not None)
+    material = imported._material(spec_path, spec_pin, index_path, index_pin, protected)
+    spec, catalog = material[1], material[-1]
+    previous_raw, previous = operator._canonical_file(previous_path, previous_pin, telemetry.MAX_BYTES)
+    patch_raw, patch = operator._canonical_file(patch_path, patch_pin, revision.MAX_BYTES)
+    revised, report = revision.apply(spec, spec_pin, catalog, catalog[telemetry.CATALOG_PIN],
+                                     previous, previous_pin, patch, patch_pin)
+    files, receipt = package_files(spec_pin, index_pin, catalog[telemetry.CATALOG_PIN], previous_pin, patch_pin, revised, report)
     imported._recheck(spec_path, spec_pin, index_path, index_pin, material)
     require(operator._canonical_file(previous_path, previous_pin, telemetry.MAX_BYTES)[0] == previous_raw
             and operator._canonical_file(patch_path, patch_pin, revision.MAX_BYTES)[0] == patch_raw,

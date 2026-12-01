@@ -24,6 +24,7 @@ INDEX = 'openworkgraph.delivery-advisory-customer-pilot-telemetry-source-index.v
 INDEX_V2 = 'openworkgraph.delivery-advisory-customer-pilot-telemetry-source-index.v2'
 FORMAT = 'openworkgraph.delivery-advisory-customer-pilot-telemetry-package.v1'
 FORMAT_V2 = 'openworkgraph.delivery-advisory-customer-pilot-telemetry-package.v2'
+FORMAT_V3 = 'openworkgraph.delivery-advisory-customer-pilot-telemetry-package.v3'
 PIN = 'advisory_customer_pilot_telemetry_package_sha256'
 MAX_INDEX_BYTES = 64 * 1024
 OBSERVATIONS = 'observations.json'
@@ -31,9 +32,10 @@ EVIDENCE_INDEX = 'evidence-index.json'
 CATALOG = 'telemetry-catalog.json'
 PROVENANCE = 'telemetry-provenance.json'
 DERIVATIONS = 'trial-usage-bindings.json'
+HISTORY = 'selection-history.json'
 RECEIPT = 'package-receipt.json'
 LIMITS = {OBSERVATIONS: pilot.MAX_BYTES, EVIDENCE_INDEX: custody.MAX_INDEX_BYTES,
-          CATALOG: telemetry.MAX_BYTES, PROVENANCE: telemetry.MAX_BYTES, DERIVATIONS: derivatives.MAX_BYTES, RECEIPT: 64 * 1024}
+          CATALOG: telemetry.MAX_BYTES, PROVENANCE: telemetry.MAX_BYTES, DERIVATIONS: derivatives.MAX_BYTES, HISTORY: 8 * 1024 * 1024, RECEIPT: 64 * 1024}
 require = matrix.require
 canonical = matrix.canonical
 digest = matrix.digest
@@ -172,8 +174,17 @@ def export_template(*args, target, expected, confirmed=False):
     return expected
 
 
-def _values(spec_path, spec_pin, index_path, index_pin, selection_path=None, selection_pin=None, root=None, *, additional=()):
-    additional = tuple(Path(p) for p in (selection_path, root, *additional) if p is not None)
+def _values(spec_path, spec_pin, index_path, index_pin, selection_path=None, selection_pin=None, root=None, *, additional=(), history_path=None, history_pin=None):
+    from . import task_context_pilot_delivery_advisory_investigation_customer_pilot_telemetry_revision_history as historyop
+
+    require((history_path is None) == (history_pin is None), 'Complete optional selection history binding required')
+    history_raw, history_value = None, None
+    if history_path is not None:
+        history_raw, history_value, inventory = historyop.import_inventory(
+            history_path, history_pin, spec_pin, index_pin, selection_path, selection_pin)
+        additional = tuple(Path(p) for p in (root, *additional) if p is not None) + inventory
+    else:
+        additional = tuple(Path(p) for p in (selection_path, root, *additional) if p is not None)
     material = _material(spec_path, spec_pin, index_path, index_pin, additional)
     spec, index, catalog = material[1], material[3], material[-1]
     selection_raw, selected = local._optional(selection_path, selection_pin, telemetry.MAX_BYTES)
@@ -189,10 +200,17 @@ def _values(spec_path, spec_pin, index_path, index_pin, selection_path=None, sel
     custody.validate(spec, spec_pin, observations, observation_pin, evidence, evidence_pin)
     files = {OBSERVATIONS: canonical(observations), EVIDENCE_INDEX: canonical(evidence),
              CATALOG: canonical(catalog), PROVENANCE: canonical(provenance)}
+    history = None
+    if history_value is not None:
+        history = historyop.project(spec, spec_pin, index_pin, catalog, history_value, history_pin)
+        require(history['latest_selection_bytes_sha256'] == selection_pin
+                and history['latest_observations_bytes_sha256'] == observation_pin,
+                'Current imported selection differs from exact latest declared revision')
+        files[HISTORY] = canonical(history)
     derived = material[-2]
     if derived is not None:
         files[DERIVATIONS] = canonical(derived)
-    receipt = {'format': FORMAT_V2 if derived is not None else FORMAT, 'frozen_specification_sha256': spec_pin,
+    receipt = {'format': FORMAT_V3 if history is not None else FORMAT_V2 if derived is not None else FORMAT, 'frozen_specification_sha256': spec_pin,
                'source_index_bytes_sha256': index_pin, 'selection_declaration_bytes_sha256': selection_pin,
                'telemetry_catalog_sha256': catalog[telemetry.CATALOG_PIN],
                'telemetry_import_sha256': provenance[telemetry.PIN],
@@ -207,24 +225,30 @@ def _values(spec_path, spec_pin, index_path, index_pin, selection_path=None, sel
         receipt['telemetry_derivations_sha256'] = derived[derivatives.PIN]
         receipt['reproduced_trial_usage_derivative_count'] = derived['reproduced_trial_usage_derivative_count']
         receipt['distinct_emitted_original_trial_result_count'] = derived['distinct_emitted_original_trial_result_count']
+    if history is not None:
+        receipt['selection_history_index_bytes_sha256'] = history_pin
+        receipt['selection_history_sha256'] = history[historyop.PIN]
+        receipt['reproduced_selection_revision_count'] = history['revision_count']
+        receipt['declared_history_complete_in_actual_business_verified'] = False
     receipt[PIN] = digest(receipt)
     files[RECEIPT] = canonical(receipt)
     require(all(0 < len(raw) <= LIMITS[name] for name, raw in files.items()), 'Telemetry package exceeds byte budget')
     _recheck(spec_path, spec_pin, index_path, index_pin, material)
-    require(local._optional(selection_path, selection_pin, telemetry.MAX_BYTES)[0] == selection_raw,
+    require((history_path is None or operator._canonical_file(history_path, history_pin, historyop.MAX_INDEX_BYTES)[0] == history_raw)
+            and local._optional(selection_path, selection_pin, telemetry.MAX_BYTES)[0] == selection_raw,
             'Original telemetry selection declaration changed')
     return files, receipt
 
 
-def preview(*args, confirmed=False):
+def preview(*args, confirmed=False, history_path=None, history_pin=None):
     require(confirmed is True, 'Explicit private telemetry package preview required')
-    return _values(*args)[1]
+    return _values(*args, history_path=history_path, history_pin=history_pin)[1]
 
 
-def export(*args, root, expected, confirmed=False):
+def export(*args, root, expected, confirmed=False, history_path=None, history_pin=None):
     require(confirmed is True and matrix.pin(expected), 'Independent private telemetry package preview required')
     root = clientop._root(root)
-    files, receipt = _values(*args, root=root)
+    files, receipt = _values(*args, root=root, history_path=history_path, history_pin=history_pin)
     require(receipt[PIN] == expected, 'Original telemetry package preview changed')
     root.mkdir(mode=0o700)
     for name, raw in files.items():
@@ -235,10 +259,10 @@ def export(*args, root, expected, confirmed=False):
     return receipt
 
 
-def verify(*args, root, expected, confirmed=False):
+def verify(*args, root, expected, confirmed=False, history_path=None, history_pin=None):
     require(confirmed is True and matrix.pin(expected), 'Independent retained telemetry package digest required')
     root = clientop._root(root, verify=True)
-    files, receipt = _values(*args, root=root)
+    files, receipt = _values(*args, root=root, history_path=history_path, history_pin=history_pin)
     require(receipt[PIN] == expected, 'Retained telemetry package identity differs')
     clientop.ws.exact_names(root, tuple(files))
     require(all(batch._private_bytes(root / name, LIMITS[name]) == raw for name, raw in files.items()),
@@ -269,6 +293,8 @@ def main(argv=None):
         if operation in ('preview', 'export', 'verify'):
             p.add_argument('--selection', type=Path)
             p.add_argument('--selection-sha256')
+            p.add_argument('--selection-history', type=Path)
+            p.add_argument('--selection-history-sha256')
         if operation in ('export-index', 'export-template'):
             p.add_argument('--output', type=Path, required=True)
             p.add_argument('--expected-sha256', required=True)
@@ -300,11 +326,12 @@ def main(argv=None):
                 result = {'template_bytes_sha256': pin}
             else:
                 args = (*args, a.selection, a.selection_sha256)
+                history_args = {'history_path': a.selection_history, 'history_pin': a.selection_history_sha256}
                 if a.operation == 'preview':
-                    result = preview(*args, confirmed=True)
+                    result = preview(*args, confirmed=True, **history_args)
                 else:
                     action = export if a.operation == 'export' else verify
-                    result = action(*args, root=a.output_root, expected=a.expected_sha256, confirmed=True)
+                    result = action(*args, root=a.output_root, expected=a.expected_sha256, confirmed=True, **history_args)
                 pin = result[PIN]
         print(canonical(result).decode('ascii') if a.show_private_json else pin)
     except (ValueError, KeyError, TypeError, OSError, UnicodeError, RecursionError, OverflowError):

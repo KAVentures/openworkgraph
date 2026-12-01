@@ -370,3 +370,12 @@ recorded rather than hidden. Preview/export/verify with the exact history
 index pair expose ordered transitions and per-field histories without
 private reasons. This verifies the declared history, not that every past
 review was disclosed or that the reviewer identity is authenticated.
+
+A normalized import can optionally use --selection-history PATH and
+--selection-history-sha256 with the exact current --selection pair.
+Version-three import receipts retain selection-history.json and require
+all declared original patches and retained revision packages to reproduce.
+The current selection must match the latest declared revision exactly.
+Version-one/two imports remain unchanged without history. A matching
+initial selection digest may legitimately reappear after reopening;
+original history is still retained in the version-three report.
