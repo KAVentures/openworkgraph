@@ -3,7 +3,7 @@ import json
 
 import pytest
 
-from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_telemetry_revision_history as history
+from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_telemetry_revision_history_operator as history
 from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_telemetry_revision_operator as revop
 from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_telemetry_operator as imported
 from test_task_context_pilot_delivery_advisory_investigation_customer_pilot_telemetry_revision_history import retain
@@ -67,3 +67,59 @@ def test_history_requires_exact_selection_and_complete_optional_pair(tmp_path):
         imported.preview(*args[:4], history_path=path, history_pin=pin, confirmed=True)
     with pytest.raises(ValueError):
         imported.preview(*args, history_path=path, confirmed=True)
+
+
+
+def test_history_binding_reproduces_original_import_and_customer_package(tmp_path):
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_telemetry_binding_operator as binding
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_package_manifest as manifest
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_package_operator as package
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_package_inspect_operator as inspector
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_acceptance as acceptance
+    args, path, pin, report, _, first, _ = material(tmp_path)
+    options = {'history_path': path, 'history_pin': pin}
+    receipt = imported.preview(*args, confirmed=True, **options)
+    root = tmp_path / 'history-import'
+    imported.export(*args, root=root, expected=receipt[imported.PIN], confirmed=True, **options)
+    authored = binding.author(*args[:4], root, receipt[imported.PIN], *args[4:6], confirmed=True, **options)
+    assert authored['binding']['format'] == binding.BINDING_V2
+    descriptor = save(tmp_path / 'binding.json', authored['binding'])
+    observation = (root / imported.OBSERVATIONS, receipt['observations_bytes_sha256'])
+    evidence = (root / imported.EVIDENCE_INDEX, receipt['evidence_index_bytes_sha256'])
+    bound = binding.preview(*args[:2], *descriptor, *observation, *evidence, confirmed=True)
+    assert bound['selection_history_sha256'] == report[history.PIN]
+    assert bound['all_declared_revision_packages_reproduced']
+    assert not bound['historical_completeness_verified']
+    spec = json.loads(args[0].read_bytes())
+    criteria = acceptance.specification(spec, args[1], 'criteria', [
+        acceptance.arm_thresholds(arm['arm_id'], dict.fromkeys(acceptance.METRICS, 5000)) for arm in spec['arms']])
+    sources = dict.fromkeys(manifest.FIELDS)
+    for role, pair in (('specification', args[:2]), ('observations', observation),
+                       ('evidence_index', evidence), ('telemetry_binding', descriptor),
+                       ('criteria', save(tmp_path / 'criteria.json', criteria))):
+        sources[role] = manifest.binding(role, *pair)
+    manifest_args = save(tmp_path / 'manifest.json', manifest.specification('customer', sources))
+    result = package.preview(*manifest_args, confirmed=True)
+    destination = tmp_path / 'customer'
+    package.export(*manifest_args, destination, result[package.PIN], confirmed=True)
+    assert package.verify(*manifest_args, destination, result[package.PIN], confirmed=True) == result
+    assert json.loads((destination / package.TELEMETRY).read_bytes()) == bound
+    inspected = inspector.inspect(destination, result[package.PIN], confirmed=True)
+    assert inspected['verified_file_count'] == 5
+    # Corrupt original revision without changing current observations.
+    artifact = first / revop.REPORT
+    artifact.write_bytes(artifact.read_bytes() + b' ')
+    with pytest.raises(ValueError):
+        package.verify(*manifest_args, destination, result[package.PIN], confirmed=True)
+    assert inspector.inspect(destination, result[package.PIN], confirmed=True) == inspected
+
+
+def test_history_backed_binding_cannot_omit_history_source(tmp_path):
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_telemetry_binding_operator as binding
+    args, path, pin, _, _, _, _ = material(tmp_path)
+    options = {'history_path': path, 'history_pin': pin}
+    receipt = imported.preview(*args, confirmed=True, **options)
+    root = tmp_path / 'history-import'
+    imported.export(*args, root=root, expected=receipt[imported.PIN], confirmed=True, **options)
+    with pytest.raises(ValueError):
+        binding.author(*args[:4], root, receipt[imported.PIN], *args[4:6], confirmed=True)

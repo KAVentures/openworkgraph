@@ -175,7 +175,7 @@ def export_template(*args, target, expected, confirmed=False):
 
 
 def _values(spec_path, spec_pin, index_path, index_pin, selection_path=None, selection_pin=None, root=None, *, additional=(), history_path=None, history_pin=None):
-    from . import task_context_pilot_delivery_advisory_investigation_customer_pilot_telemetry_revision_history as historyop
+    from . import task_context_pilot_delivery_advisory_investigation_customer_pilot_telemetry_revision_history_operator as historyop
 
     require((history_path is None) == (history_pin is None), 'Complete optional selection history binding required')
     history_raw, history_value = None, None

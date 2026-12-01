@@ -379,3 +379,10 @@ The current selection must match the latest declared revision exactly.
 Version-one/two imports remain unchanged without history. A matching
 initial selection digest may legitimately reappear after reopening;
 original history is still retained in the version-three report.
+
+For a history-backed import, include the same --selection-history pair
+when authoring customer-pilot-telemetry-binding. The version-two binding
+descriptor retains the exact history source; full customer package
+verification reproduces the original history again. A retained customer
+package inspection remains a byte/identity check only. No declared history
+is assumed complete in the actual business.

@@ -34,7 +34,7 @@ COMMANDS = (
     Command('customer-pilot-trial-usage-binding', 'customer_pilot_trial_usage_binding_operator', 'Verify original trial-usage derivative provenance.', 'Pilot evaluation'),
     Command('customer-pilot-trial-usage', 'customer_pilot_trial_usage_operator', 'Bridge complete pinned advisory trial token usage into normalized customer telemetry.', 'Pilot evaluation'),
     Command('customer-pilot-telemetry-binding', 'customer_pilot_telemetry_binding_operator', 'Reproduce original telemetry imports and preserve their evidence paths in later customer pilots.', 'Pilot evaluation'),
-    Command('customer-pilot-telemetry-revision-history', 'customer_pilot_telemetry_revision_history', 'Reproduce ordered immutable normalized selection history.', 'Pilot evaluation'),
+    Command('customer-pilot-telemetry-revision-history', 'customer_pilot_telemetry_revision_history_operator', 'Reproduce ordered immutable normalized selection history.', 'Pilot evaluation'),
     Command('customer-pilot-telemetry-revision', 'customer_pilot_telemetry_revision_operator', 'Apply explicit immutable normalized selection revisions.', 'Pilot evaluation'),
     Command('customer-pilot-telemetry-query', 'customer_pilot_telemetry_query_operator', 'Inspect bounded exact normalized fields and candidate pages.', 'Pilot evaluation'),
     Command('customer-pilot-telemetry', 'customer_pilot_telemetry_operator', 'Normalize exact private CSV records into frozen pilot observations.', 'Pilot evaluation'),

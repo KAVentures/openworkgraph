@@ -18,6 +18,7 @@ from . import task_context_pilot_delivery_advisory_review_client as client
 from . import task_context_pilot_delivery_advisory_trial_matrix as matrix
 
 BINDING = 'openworkgraph.delivery-advisory-customer-pilot-telemetry-binding.v1'
+BINDING_V2 = 'openworkgraph.delivery-advisory-customer-pilot-telemetry-binding.v2'
 FORMAT = 'openworkgraph.delivery-advisory-customer-pilot-telemetry-binding-report.v1'
 PIN = 'advisory_customer_pilot_telemetry_binding_sha256'
 MAX_BYTES = 64 * 1024
@@ -34,14 +35,16 @@ def _pair(path, pin, optional=False):
 
 
 def _paths(value):
-    rows = (value['source_index'], value['selection'], value['import_package'])
+    rows = (value['source_index'], value['selection'], value['import_package'], value.get('selection_history'))
     return [Path(row['path']) for row in rows if row is not None]
 
 
 def validate(value, expected, spec_pin):
-    matrix.exact(value, ('format', 'frozen_specification_sha256', 'source_index', 'selection',
-                         'import_package', 'observations_bytes_sha256', 'original_evidence_index_bytes_sha256'))
-    require(value['format'] == BINDING and matrix.pin(expected) and digest(value) == expected
+    fields = ('format', 'frozen_specification_sha256', 'source_index', 'selection',
+              'import_package', 'observations_bytes_sha256', 'original_evidence_index_bytes_sha256')
+    version = value.get('format')
+    matrix.exact(value, (*fields, 'selection_history') if version == BINDING_V2 else fields)
+    require(version in (BINDING, BINDING_V2) and matrix.pin(expected) and digest(value) == expected
             and len(canonical(value)) <= MAX_BYTES and value['frozen_specification_sha256'] == spec_pin
             and matrix.pin(spec_pin) and matrix.pin(value['observations_bytes_sha256'])
             and matrix.pin(value['original_evidence_index_bytes_sha256']),
@@ -50,6 +53,9 @@ def validate(value, expected, spec_pin):
     scope._pair(value['import_package'])
     if value['selection'] is not None:
         scope._pair(value['selection'])
+    if version == BINDING_V2:
+        require(value['selection'] is not None, 'History-backed telemetry binding requires a current selection')
+        scope._pair(value['selection_history'])
     paths = _paths(value)
     require(all(path.resolve() == path and not path.is_symlink() for path in paths),
             'Canonical nonsymlink private telemetry source required')
@@ -58,11 +64,12 @@ def validate(value, expected, spec_pin):
 
 
 def _reproduce(spec_path, spec_pin, index_path, index_pin, selection_path, selection_pin, root, receipt_pin,
-               additional=()):
+               additional=(), *, history_path=None, history_pin=None):
     require(matrix.pin(receipt_pin), 'Independent retained telemetry package digest required')
     root = clientop._root(root, verify=True)
     files, receipt = imported._values(spec_path, spec_pin, index_path, index_pin,
-                                     selection_path, selection_pin, root=root, additional=additional)
+                                     selection_path, selection_pin, root=root, additional=additional,
+                                     history_path=history_path, history_pin=history_pin)
     require(receipt[imported.PIN] == receipt_pin, 'Original telemetry package receipt identity differs')
     clientop.ws.exact_names(root, tuple(files))
     require(all(batch._private_bytes(root / name, imported.LIMITS[name]) == data
@@ -72,28 +79,31 @@ def _reproduce(spec_path, spec_pin, index_path, index_pin, selection_path, selec
 
 
 def _author(spec_path, spec_pin, index_path, index_pin, root, receipt_pin,
-            selection_path=None, selection_pin=None, target=None):
+            selection_path=None, selection_pin=None, target=None, *, history_path=None, history_pin=None):
     files, receipt = _reproduce(spec_path, spec_pin, index_path, index_pin,
                                 selection_path, selection_pin, root, receipt_pin,
-                                (Path(target),) if target is not None else ())
-    result = {'format': BINDING, 'frozen_specification_sha256': spec_pin,
+                                (Path(target),) if target is not None else (),
+                                history_path=history_path, history_pin=history_pin)
+    result = {'format': BINDING_V2 if history_path is not None else BINDING, 'frozen_specification_sha256': spec_pin,
               'source_index': _pair(index_path, index_pin), 'selection': _pair(selection_path, selection_pin, True),
               'import_package': _pair(root, receipt_pin),
               'observations_bytes_sha256': receipt['observations_bytes_sha256'],
               'original_evidence_index_bytes_sha256': receipt['evidence_index_bytes_sha256']}
+    if history_path is not None:
+        result['selection_history'] = _pair(history_path, history_pin)
     validate(result, digest(result), spec_pin)
     return {'binding': result, 'binding_bytes_sha256': digest(result),
             'original_normalized_sources_reproduced': True, 'execution_authorized': False}
 
 
-def author(*args, confirmed=False):
+def author(*args, confirmed=False, history_path=None, history_pin=None):
     require(confirmed is True, 'Explicit private telemetry binding authoring required')
-    return _author(*args)
+    return _author(*args, history_path=history_path, history_pin=history_pin)
 
 
-def export_binding(*args, target, expected, confirmed=False):
+def export_binding(*args, target, expected, confirmed=False, history_path=None, history_pin=None):
     require(confirmed is True and matrix.pin(expected), 'Independent private telemetry binding preview required')
-    result = _author(*args, target=target)
+    result = _author(*args, target=target, history_path=history_path, history_pin=history_pin)
     require(result['binding_bytes_sha256'] == expected, 'Original telemetry binding preview changed')
     operator._save(target, canonical(result['binding']), MAX_BYTES)
     return result
@@ -108,6 +118,7 @@ def _values(spec_path, spec_pin, binding_path, binding_pin, observations_path, o
     root = Path(value['import_package']['path'])
     index = value['source_index']
     selection = value['selection']
+    history = value.get('selection_history')
     # The original observation and evidence index may be used directly from
     # their expected filenames inside the retained import root. No other
     # nested protected source or output is allowed.
@@ -119,7 +130,9 @@ def _values(spec_path, spec_pin, binding_path, binding_pin, observations_path, o
     files, receipt = _reproduce(spec_path, spec_pin, Path(index['path']), index['sha256'],
                                 Path(selection['path']) if selection else None,
                                 selection['sha256'] if selection else None,
-                                root, value['import_package']['sha256'], extra)
+                                root, value['import_package']['sha256'], extra,
+                                history_path=Path(history['path']) if history else None,
+                                history_pin=history['sha256'] if history else None)
     require(receipt['observations_bytes_sha256'] == observations_pin
             and receipt['evidence_index_bytes_sha256'] == value['original_evidence_index_bytes_sha256'],
             'Reproduced telemetry output identities differ')
@@ -159,12 +172,18 @@ def _values(spec_path, spec_pin, binding_path, binding_pin, observations_path, o
               'source_system_identity_verified': False, 'source_truth_verified': False,
               'reviewer_identity_verified': False, 'deployment_approved': False,
               'execution_authorized': False, 'external_distribution_authorized': False}
-    if receipt['format'] == imported.FORMAT_V2:
+    if 'telemetry_derivations_sha256' in receipt:
         result['telemetry_derivations_sha256'] = receipt['telemetry_derivations_sha256']
         result['reproduced_trial_usage_derivative_count'] = receipt['reproduced_trial_usage_derivative_count']
         result['distinct_emitted_original_trial_result_count'] = receipt['distinct_emitted_original_trial_result_count']
         result['all_declared_derivative_packages_reproduced'] = True
         result['undisclosed_copies_in_ordinary_csv_excluded'] = False
+    if receipt['format'] == imported.FORMAT_V3:
+        result['selection_history_index_bytes_sha256'] = receipt['selection_history_index_bytes_sha256']
+        result['selection_history_sha256'] = receipt['selection_history_sha256']
+        result['reproduced_selection_revision_count'] = receipt['reproduced_selection_revision_count']
+        result['all_declared_revision_packages_reproduced'] = True
+        result['historical_completeness_verified'] = False
     result[PIN] = digest(result)
     require(len(canonical(result)) <= MAX_BYTES, 'Private telemetry binding report exceeds budget')
     return result
@@ -200,10 +219,10 @@ def main(argv=None):
         p.add_argument('--specification-sha256', required=True)
         p.add_argument('--confirm-local', action='store_true', required=True)
         p.add_argument('--show-private-json', action='store_true')
-        roles = ('source-index', 'import-package', 'selection') if operation in ('author', 'export-binding') else (
+        roles = ('source-index', 'import-package', 'selection', 'selection-history') if operation in ('author', 'export-binding') else (
             'binding', 'observations', 'evidence-index')
         for role in roles:
-            p.add_argument('--' + role, type=Path, required=role != 'selection')
+            p.add_argument('--' + role, type=Path, required=role not in ('selection', 'selection-history'))
             p.add_argument('--' + role + '-sha256', required=role != 'selection')
         if operation.startswith(('export', 'verify')):
             p.add_argument('--output', type=Path, required=True)
@@ -214,10 +233,11 @@ def main(argv=None):
         if a.operation in ('author', 'export-binding'):
             args = (*args, a.source_index, a.source_index_sha256, a.import_package, a.import_package_sha256,
                     a.selection, a.selection_sha256)
+            history_args = {'history_path': a.selection_history, 'history_pin': a.selection_history_sha256}
             if a.operation == 'author':
-                result = author(*args, confirmed=True)
+                result = author(*args, confirmed=True, **history_args)
             else:
-                result = export_binding(*args, target=a.output, expected=a.expected_sha256, confirmed=True)
+                result = export_binding(*args, target=a.output, expected=a.expected_sha256, confirmed=True, **history_args)
             pin = result['binding_bytes_sha256']
         else:
             args = (*args, a.binding, a.binding_sha256, a.observations, a.observations_sha256,
