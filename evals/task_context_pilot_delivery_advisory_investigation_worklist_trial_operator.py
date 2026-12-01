@@ -250,7 +250,7 @@ def _pass(source_index, spec, spec_pin, attempts, slots, inventory):
     return matrix.project(spec, spec_pin, observations)
 
 
-def _values(source_path, source_pin, spec_path, spec_pin, attempt_path, attempt_pin, target=None):
+def _values(source_path, source_pin, spec_path, spec_pin, attempt_path, attempt_pin, target=None, additional=()):
     source_raw, sources = operator._canonical_file(source_path, source_pin, MAX_INDEX_BYTES)
     spec_raw, spec = operator._canonical_file(spec_path, spec_pin, matrix.MAX_SPEC_BYTES)
     matrix.validate(spec, spec_pin)
@@ -261,6 +261,8 @@ def _values(source_path, source_pin, spec_path, spec_pin, attempt_path, attempt_
         _register(inventory, path, role, pin, distinct=True)
     if target is not None:
         _register(inventory, target, 'report', None, distinct=True)
+    for path in additional:
+        _register(inventory, path, 'protected_additional', None, distinct=True)
     slots = _attempts(attempts, spec, spec_pin, inventory)
     args = (sources, spec, spec_pin, attempts, slots, inventory)
     result = _pass(*args)

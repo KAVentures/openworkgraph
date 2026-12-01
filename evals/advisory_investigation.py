@@ -30,9 +30,11 @@ COMMANDS = (
     Command('advice-review', 'worklist_advice_review_operator', 'Declare explicit local review and compare advice freshness.', 'Advisory exchange'),
     Command('comparison', 'worklist_comparison_operator', 'Compare categorical responses to one exact retained packet.', 'Advisory exchange'),
     Command('client', 'worklist_client_operator', 'Preview or explicitly approve a request; optionally transmit once.', 'Opt-in external client'),
+    Command('trials', 'worklist_trial_operator', 'Freeze and inspect every declared pilot trial without sending requests.', 'Pilot evaluation'),
+    Command('trial-query', 'worklist_trial_query_operator', 'Retrieve bounded frozen trial pages or reproduce source custody.', 'Pilot evaluation'),
     Command('client-metrics', 'worklist_client_metrics_operator', 'Verify local timing and declared usage/cost scenarios offline.', 'Opt-in external client'),
 )
-_GROUPS = ('Local review', 'Advisory exchange', 'Opt-in external client')
+_GROUPS = ('Local review', 'Advisory exchange', 'Opt-in external client', 'Pilot evaluation')
 _BY_NAME = {command.name: command for command in COMMANDS}
 
 

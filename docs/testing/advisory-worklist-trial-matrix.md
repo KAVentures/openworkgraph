@@ -61,3 +61,21 @@ The source and attempt indexes contain private absolute paths. All reports
 remain private. Use separate exclusive outputs and preserve exact independent
 digests. Reproduction cost can grow with the number of retained trials and
 the depth of their source lineages; run a small pilot first.
+
+## Bounded retrieval
+
+Use the unified advisory CLI with the trials or trial-query command.
+Trial-query read-pinned requires the frozen specification and an
+independently pinned retained trial report. It recomputes every original
+roster aggregate and row without reopening the attempt directories.
+This mode explicitly marks that it has not reproduced retained attempt
+custody during the current operation.
+
+Preview/export/verify additionally require the original source index and
+complete attempt index, and reproduce the full matrix before paging it.
+The resulting provenance envelope has a different logical digest from
+fast inspection. Only complete trial rows are returned, with independent
+row and byte budgets, and filters by exact case, arm, state and replicate.
+A cursor binds the exact specification, report and query; a changed query
+or updated attempt roster requires a new initial page. The full frozen
+trial denominator is always preserved. The envelope is separately bounded.
