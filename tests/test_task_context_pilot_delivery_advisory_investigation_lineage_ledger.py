@@ -136,3 +136,14 @@ def test_determinism_and_no_mutation():
     assert result == ledger.project(initial, steps)
     result['transitions'][0]['previous']['task_progress_counts'].clear()
     assert (initial, steps) == saved
+
+
+def test_adjacent_report_snapshots_do_not_share_mutable_references():
+    report = ledger.project(*chain())
+    first, second, third = report['transitions']
+    prior = deepcopy(first['current'])
+    second['previous']['task_progress_counts'].clear()
+    assert first['current'] == prior
+    current = deepcopy(report['current'])
+    third['current']['task_progress_counts'].clear()
+    assert report['current'] == current

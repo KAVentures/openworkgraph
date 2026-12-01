@@ -171,7 +171,7 @@ def project(initial, transitions):
         else:
             lost, gained, historical = _revision(old, current, left, right, receipt, pin, kind)
         rows.append({'transition_number': ordinal, 'kind': kind, 'receipt_sha256': pin,
-                     'previous': left, 'current': right, 'local_acceptance_lost_count': lost,
+                     'previous': deepcopy(left), 'current': deepcopy(right), 'local_acceptance_lost_count': lost,
                      'local_acceptance_newly_declared_count': gained,
                      'prior_version_local_acceptance_count_at_extension': historical,
                      'execution_authorized': False})
