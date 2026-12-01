@@ -31,6 +31,7 @@ COMMANDS = (
     Command('comparison', 'worklist_comparison_operator', 'Compare categorical responses to one exact retained packet.', 'Advisory exchange'),
     Command('client', 'worklist_client_operator', 'Preview or explicitly approve a request; optionally transmit once.', 'Opt-in external client'),
     Command('trials', 'worklist_trial_operator', 'Freeze and inspect every declared pilot trial without sending requests.', 'Pilot evaluation'),
+    Command('trial-policy', 'worklist_trial_policy_operator', 'Apply explicit frozen pilot criteria with conservative missingness bounds.', 'Pilot evaluation'),
     Command('trial-resolution', 'worklist_trial_resolution_operator', 'Retain explicit discrepancy resolution without majority voting.', 'Pilot evaluation'),
     Command('trial-agreement', 'worklist_trial_agreement_operator', 'Compare separate human declarations without inferring consensus.', 'Pilot evaluation'),
     Command('trial-adjudication', 'worklist_trial_adjudication_operator', 'Prepare label-masked human review and reconcile explicit judgments.', 'Pilot evaluation'),
