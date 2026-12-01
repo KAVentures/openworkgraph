@@ -1,0 +1,47 @@
+# Explicitly reviewed worklist API exchange
+
+The current worklist exchange remains local by default. This optional client
+supports the non-streaming Chat Completions-shaped HTTPS API contract, with
+a single assistant JSON response. Provider-specific compatibility and
+real-provider acceptance have not been established. No provider is selected
+by default, no tools are supplied, and no response is executed.
+
+Run:
+
+    python -m evals.task_context_pilot_delivery_advisory_investigation_worklist_client_operator --help
+
+1. Retain a verified current-worklist exchange using the existing exchange
+   operator. The default categorical packet is recommended. Selected
+   human-authored context can contain sensitive data.
+2. Preview the exact outbound request with explicit scope, exchange,
+   endpoint, model and token budget. Use --show-private-json to inspect
+   the complete request, including the handoff contents. Export requires
+   the independent preview receipt digest and a new private request root.
+3. Inspect the exact retained request bytes and destination. Use declare
+   with --confirm-exact-disclosure only when the actual operator has
+   determined that this particular disclosure is permitted by applicable
+   policies, data processing terms and laws. The declaration is not
+   reviewer authentication or policy verification.
+4. Only if intentionally transmitting, set the provider-specific credential
+   in OWG_ADVISORY_API_KEY in the local environment and use send with
+   --confirm-external-transmission, exact request and declaration digests,
+   and a new private result root. There is no automatic retry, redirect,
+   ambient proxy or business tool call. Use a provider-specific credential
+   only with its intended endpoint. Endpoint syntax checks do not verify
+   organizational ownership, data residency or DNS resolution policy.
+5. The client preserves an attempt marker before the request. Any partial
+   attempt must be treated as potentially transmitted. Inspect the
+   directory without retrying automatically. An accepted JSON response
+   is retained exactly and passed through the original worklist return
+   validator. The resulting return report can enter the existing
+   separate human advice review workflow.
+6. Verify independently reproduces the local request, approval, response
+   and return report without contacting the provider. The raw provider
+   envelope is not retained; its hash is a local receipt declaration,
+   not independently verified evidence of provider delivery.
+
+Only the approved minimized handoff is transmitted, not the private
+scope or mapping, but selected text can contain sensitive information.
+This is not a DLP or privacy policy enforcement engine. The socket
+timeout is not a guaranteed wall-clock deadline. No automatic replay,
+acceptance, execution, or deployment is enabled.
