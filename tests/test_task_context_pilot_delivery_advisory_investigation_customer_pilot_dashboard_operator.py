@@ -33,6 +33,11 @@ def test_dashboard_round_trip_retains_explicit_missingness(tmp_path, full):
     assert b'Content-Security-Policy' in raw
     assert b'<script' not in raw
     assert str(tmp_path).encode() not in raw
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_acceptance as acceptance
+    for arm in value['arms']:
+        expected = [gate['criterion'] for gate in arm['criteria'] if gate['state'] != acceptance.STATES[0]]
+        actual = [row['criterion'] for row in arm['review_items'] if 'criterion' in row]
+        assert actual == expected
     assert not value['deployment_approved']
     assert not value['original_source_bytes_read_in_this_view']
 

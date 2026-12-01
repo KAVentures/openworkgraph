@@ -5,11 +5,11 @@ It distinguishes explicit acceptance gates from cost and evidence coverage
 and lists unresolved work. It does not regrade, infer policy or authorize
 deployment. Exact original declarations must be verified separately.
 """
-from collections import Counter
 from copy import deepcopy
 
 from . import task_context_pilot_delivery_advisory_trial_matrix as matrix
 from . import task_context_pilot_delivery_advisory_customer_pilot_joint_economics as joint
+from . import task_context_pilot_delivery_advisory_customer_pilot_acceptance as acceptance
 
 FORMAT = 'openworkgraph.delivery-advisory-customer-pilot-dashboard.v1'
 PIN = 'advisory_customer_pilot_dashboard_sha256'
@@ -150,14 +150,16 @@ def project(inspection, inspection_pin, view, costs=None, economics=None, strict
         pending = []
         criteria = []
         for gate in arm['criteria']:
-            require(gate['observed_yes_count'] + gate['observed_no_count'] + gate['unresolved_count'] == n,
+            require(gate['state'] in acceptance.STATES and
+                    sum(_count(gate[key], n) for key in ('observed_yes_count', 'observed_no_count', 'unresolved_count')) == n,
                     'Retained criterion population differs')
             criteria.append({'criterion': gate['criterion'], 'state': gate['state'],
                              'observed_yes_count': gate['observed_yes_count'],
                              'observed_no_count': gate['observed_no_count'], 'unresolved_count': gate['unresolved_count']})
-            if gate['state'] != 'met':
+            if gate['state'] != acceptance.STATES[0]:
                 pending.append({'code': 'acceptance_criterion_' + gate['state'], 'criterion': gate['criterion'],
-                                'affected_occurrence_or_source_count': gate['unresolved_count']})
+                                'affected_occurrence_or_source_count': (gate['unresolved_count'] if gate['state'] == acceptance.STATES[2]
+                                                                      else None)})
         _add(pending, 'critical_failure_declared', adverse)
         assessed = arm['assessor_qualification_counts']
         if assessed is None:
