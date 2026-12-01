@@ -13,6 +13,7 @@ from . import task_context_ablation as ab
 from . import task_context_collector as collector
 from . import task_context_pilot_batch as batch
 from . import task_context_pilot_workspace as ws
+from . import task_context_pilot_workspace_review as output
 from . import task_context_pilot_delivery_advisory_investigation_operator as operator
 from . import task_context_pilot_delivery_advisory_investigation_lineage_scope as scope
 from . import task_context_pilot_delivery_advisory_investigation_lineage_scope_operator as scoped
@@ -20,6 +21,9 @@ from . import task_context_pilot_delivery_advisory_investigation_lineage_revisio
 from . import task_context_pilot_delivery_advisory_investigation_lineage_revision_author_operator as authoring
 from . import task_context_pilot_delivery_advisory_investigation_lineage_revision_session as session
 from . import task_context_pilot_delivery_advisory_investigation_lineage_stage_update_operator as update
+from . import task_context_pilot_delivery_advisory_investigation_lineage_stage_update as transition
+from . import task_context_pilot_delivery_advisory_investigation_plan_lineage_progress as progress
+from . import task_context_pilot_delivery_advisory_investigation_plan_lineage_progress_operator as retained
 from . import task_context_pilot_delivery_advisory_investigation_evidence_patch_operator as evidence
 from . import task_context_pilot_delivery_advisory_investigation_acceptance_patch_operator as acceptance
 
@@ -39,6 +43,65 @@ def _root(value, retained=False):
     return path
 
 
+def _predict(scope_path, scope_pin, intent_path, intent_pin, root, previous, intent, files, authored):
+    """Reproduce the exact proposed revision and new progress without writing.
+
+    The same assembly and stage projection functions are used during the
+    actual retained revision. No numerical threshold or review decision
+    is guessed here. Invalid metric artifacts and invalid acceptance
+    declarations fail before a session directory is created.
+    """
+    args, report_path, report_pin = scoped.compile_scope(previous, scope_pin)
+    replacements = author.artifact_paths(intent, intent_pin)
+    protected = [Path(scope_path), Path(intent_path), Path(root),
+                 *(Path(path) for path in replacements.values())]
+    operator._separate([report_path, *protected])
+    original, plans, amendments, stages = retained._verified_sources(
+        *args, additional=(report_path, *protected))
+    require(original[progress.PIN] == report_pin
+            and batch._private_bytes(report_path, progress.MAX_REPORT_BYTES) == canonical(original),
+            'Retained original progress differs during read-only revision preview')
+    plan_source, old_evidence, old_acceptance = update._current_sources(args)
+    plan, plan_pin = plans[-1]
+    require(plan_source[-1] == plan_pin, 'Read-only revision must bind latest exact plan')
+    kind = intent['kind']
+    changes = collector.decode(files['patch.json'])
+    patch_pin = authored['patch_sha256']
+    require(collector.sha(files['patch.json']) == patch_pin, 'Authored patch bytes differ')
+    candidates = output.OutputTargets(*protected)
+    if kind == scope.REVISIONS[0]:
+        index_raw = files['replacement-index.json']
+        index = collector.decode(index_raw)
+        index_pin = collector.sha(index_raw)
+        base = evidence._base(plan_source, old_evidence, candidates)
+        require(base[0] == plan and base[1] == stages[-1]['evidence'],
+                'Verified original evidence differs from the latest retained stage')
+        proposed_files, revision = evidence._assemble(base, plan_pin, changes, patch_pin, index, index_pin)
+        revision_pin = revision[evidence.PIN]
+    else:
+        require(old_evidence is not None, 'Read-only acceptance preview requires retained evidence')
+        base = acceptance._base(old_evidence, old_acceptance, candidates)
+        require(base[0] == plan and base[1] == stages[-1]['evidence']
+                and (old_acceptance is None or base[3] == stages[-1]['acceptance']),
+                'Verified original acceptance differs from the latest retained stage')
+        proposed_files, revision = acceptance._assemble(
+            base, plan_pin, old_evidence[-1], changes, patch_pin, old_acceptance is not None)
+        revision_pin = revision[acceptance.PIN]
+    proposed_stage, proposed_source = update._stage_from_files(
+        kind, plan_pin, stages[-1], args[-1][-1], proposed_files, revision, root / 'revision')
+    proposed, change = transition.project(plans, amendments, stages, original, report_pin,
+                                          kind, proposed_stage, revision_pin)
+    proposed_pin = proposed[progress.PIN]
+    adopted = scope.replace_progress(previous, scope_pin, kind,
+                                     scope.pair(root / 'update' / update.PROGRESS, proposed_pin),
+                                     [*args[-1][:-1], proposed_source])
+    require(batch._private_bytes(report_path, progress.MAX_REPORT_BYTES) == canonical(original),
+            'Original retained progress changed during read-only revision preview')
+    return session.prediction(revision_pin, proposed_pin, change['current_evidence_sha256'],
+                              change['current_acceptance_sha256'], adopted[scope.PIN],
+                              change['local_acceptance_lost_count'], change['local_acceptance_newly_declared_count'])
+
+
 def _inputs(scope_path, scope_pin, intent_path, intent_pin, root):
     root = Path(root)
     require(ab.pin(scope_pin) and ab.pin(intent_pin), 'Independent scope and intent digests required')
@@ -51,8 +114,10 @@ def _inputs(scope_path, scope_pin, intent_path, intent_pin, root):
     author.artifact_paths(intent, intent_pin)
     # Passing the entire intended root to the authoring verifier prevents
     # every prospective output from aliasing any original retained input.
-    _, authored = authoring._values(source, scope_pin, intent_path, intent_pin, target=root)
-    frozen = session.preflight(previous, scope_pin, intent, intent_pin, authored, authored[author.PIN], str(root))
+    files, authored = authoring._values(source, scope_pin, intent_path, intent_pin, target=root)
+    predicted = _predict(source, scope_pin, intent_path, intent_pin, root, previous, intent, files, authored)
+    frozen = session.preflight(previous, scope_pin, intent, intent_pin, authored, authored[author.PIN],
+                               str(root), predicted)
     require(scoped._manifest(source, scope_pin)[0] == raw
             and batch._private_bytes(intent_path, author.MAX_INTENT_BYTES) == intent_raw,
             'Original session inputs changed during preflight')
@@ -116,6 +181,8 @@ def _complete(scope_path, scope_pin, intent_path, intent_pin, root, inputs, froz
     # updated progress or scope. The stage-specific operator has already
     # reproduced all exact declaration and retained artifact bytes.
     session._revision(frozen, revision, revision_pin)
+    require(revision_pin == frozen['predicted_result']['revision_sha256'],
+            'Retained revision differs from read-only prediction')
     update_args = (*revision_args, paths['revision'], revision_pin)
     if verify:
         transition = _receipt(update, paths['update'], update.PIN)
@@ -125,10 +192,13 @@ def _complete(scope_path, scope_pin, intent_path, intent_pin, root, inputs, froz
         transition = scoped.preview_update(*update_args, confirmed=True)
         update_pin = transition[update.PIN]
         checked = scoped.retain_update(*update_args, paths['update'], update_pin, confirmed=True)
-    require(checked == transition, 'Retained stage update differs from exact preview')
+    require(checked == transition and transition['current_lineage_progress_sha256'] == frozen['predicted_result']['progress_sha256'],
+            'Retained stage update differs from exact read-only prediction')
     adoption_args = (*update_args, paths['update'], update_pin)
     adopted = scoped.preview_adopt(*adoption_args, confirmed=True)
     adopted_pin = adopted[scope.PIN]
+    require(adopted_pin == frozen['predicted_result']['adopted_scope_sha256'],
+            'Adopted scope differs from read-only prediction')
     if verify:
         require(scoped._manifest(paths[session.SCOPE_FILE], adopted_pin)[1] == adopted,
                 'Retained adopted scope differs from exact recomputation')

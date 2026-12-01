@@ -63,31 +63,46 @@ def _revision_paths(args, kind, patch_path, patch_pin, replacement):
     return result
 
 
+def _stage_from_files(kind, plan_pin, original_stage, original_source, files, receipt, bundle):
+    """Build the exact current stage and custody from independently assembled files.
+
+    Also used for a read-only preview: the prospective bundle directory
+    need not exist yet, but its final absolute paths must be canonical.
+    """
+    if kind == update.KINDS[0]:
+        evidence = collector.decode(files[evidence_revision.EVIDENCE])
+        pin = receipt['current_evidence_sha256']
+        value = progress.stage(plan_pin, evidence, pin)
+        source = retained.stage_source(plan_pin, history.evidence_entry(
+            bundle / evidence_revision.DECLARATION, receipt['current_declaration_bytes_sha256'],
+            bundle / evidence_revision.INDEX, receipt['current_artifact_index_bytes_sha256'],
+            bundle / evidence_revision.EVIDENCE, pin))
+    else:
+        require(kind == update.KINDS[1] and original_stage['evidence'] is not None
+                and original_source['evidence'] is not None,
+                'Current acceptance revision requires retained current evidence')
+        review = collector.decode(files[acceptance_revision.REPORT])
+        pin = receipt['current_acceptance_sha256']
+        value = progress.stage(plan_pin, original_stage['evidence'], original_stage['evidence_pin'], review, pin)
+        source = retained.stage_source(plan_pin, original_source['evidence'], history.acceptance_entry(
+            bundle / acceptance_revision.DECLARATION, receipt['current_declaration_bytes_sha256'],
+            bundle / acceptance_revision.REPORT, pin))
+    return value, source
+
+
 def _revision(args, kind, patch_path, patch_pin, replacement, bundle, expected, original_stage):
     plan, old_evidence, old_acceptance = _current_sources(args)
     if kind == update.KINDS[0]:
         files, receipt = evidence_revision._values(plan, old_evidence, patch_path, patch_pin, *replacement, target=bundle)
         require(receipt[evidence_revision.PIN] == expected, 'Retained evidence revision digest differs')
         evidence_revision._check(bundle, files)
-        evidence = collector.decode(files[evidence_revision.EVIDENCE])
-        pin = receipt['current_evidence_sha256']
-        value = progress.stage(plan[-1], evidence, pin)
-        source = retained.stage_source(plan[-1], history.evidence_entry(
-            bundle / evidence_revision.DECLARATION, receipt['current_declaration_bytes_sha256'],
-            bundle / evidence_revision.INDEX, receipt['current_artifact_index_bytes_sha256'],
-            bundle / evidence_revision.EVIDENCE, pin))
     else:
         require(old_evidence is not None and original_stage['evidence'] is not None,
                 'Current acceptance revision requires retained current evidence')
         files, receipt = acceptance_revision._values(old_evidence, old_acceptance, patch_path, patch_pin, target=bundle)
         require(receipt[acceptance_revision.PIN] == expected, 'Retained acceptance revision digest differs')
         acceptance_revision._check(bundle, files)
-        review = collector.decode(files[acceptance_revision.REPORT])
-        pin = receipt['current_acceptance_sha256']
-        value = progress.stage(plan[-1], original_stage['evidence'], original_stage['evidence_pin'], review, pin)
-        source = retained.stage_source(plan[-1], args[-1][-1]['evidence'], history.acceptance_entry(
-            bundle / acceptance_revision.DECLARATION, receipt['current_declaration_bytes_sha256'],
-            bundle / acceptance_revision.REPORT, pin))
+    value, source = _stage_from_files(kind, plan[-1], original_stage, args[-1][-1], files, receipt, bundle)
     return value, source, files
 
 

@@ -12,14 +12,19 @@ behavior or an external AI response.
 1. Preview using --scope, --scope-sha256, --intent, --intent-sha256,
    --session-root and --confirm-local. The root must be a new absolute
    canonical directory beneath an existing private parent. Preview
-   reproduces original scope and authored patch material, but writes
-   nothing. The preflight digest binds exact scope, intent, patch
-   hashes and the prospective output layout.
+   reproduces original scope and authored patch material, assembles the
+   exact prospective evidence or acceptance report, evaluates its
+   declared criteria and dependencies, and computes the prospective
+   new progress and scope digests. It writes nothing. The preflight
+   digest binds all these identities, exact patch hashes, and the
+   prospective output layout. Invalid artifact content or invalid local
+   acceptance therefore fails before the session directory is created.
 2. Run with the same arguments and --preflight-sha256. The operator
    independently checks the preflight, creates an exclusive private
    directory, authors the patch, verifies the complete new evidence
    or acceptance declaration, updates the latest version, and adopts
-   a new distinct scope. All stages use the existing operators.
+   a new distinct scope. All stages use the existing operators and
+   must match the predicted revision, progress and adopted scope.
 3. Retain the returned complete session digest independently. Verify
    using the same arguments, --preflight-sha256 and --expected-sha256.
    The original scope, intent, and replacement artifacts must remain
