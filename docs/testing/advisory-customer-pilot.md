@@ -184,3 +184,16 @@ It reuses the established operators and cross-checks the exact original
 report identities. No raw evidence source files are copied. The output
 root is exclusive; partial packages are not repaired or overwritten. Full
 verification reproduces the declared inputs, not underlying business truth.
+
+## Strict evidence-coverage economics
+
+The separate customer-pilot-joint-evidence route requires the original
+specification, observations, assessment and ledger pairs. Optional evidence-index
+and ledger-evidence-index pairs must be complete when supplied. Without both
+indexes, the strict full-population ratios remain unavailable. Every original
+reported outcome/safety and assessor judgment source, cost observation,
+allocation coverage declaration and allocated pool source must have available
+exact bytes. All study-wide declared ledger pools must reconcile with no
+unknown or unallocated balance. Critical failures remain visible even if
+source evidence is unavailable. These strict ratios are still declared
+calculations, not authenticated bills, source-system truth or ROI.
