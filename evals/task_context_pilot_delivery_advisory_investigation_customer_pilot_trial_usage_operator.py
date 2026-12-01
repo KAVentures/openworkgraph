@@ -123,12 +123,12 @@ def _report(path, expected):
 
 
 def _values(spec_path, spec_pin, trial_path, trial_pin, report_path, report_pin, mapping_path, mapping_pin,
-            source_path=None, source_pin=None, attempt_path=None, attempt_pin=None, root=None):
+            source_path=None, source_pin=None, attempt_path=None, attempt_pin=None, root=None, *, additional=()):
     source_group = (source_path, source_pin, attempt_path, attempt_pin)
     require(all(p is None for p in source_group) or all(p is not None for p in source_group),
             'Complete optional original trial source index and attempt index required')
     protected = [Path(p) for p in (spec_path, trial_path, report_path, mapping_path,
-                                 source_path, attempt_path, root) if p is not None]
+                                 source_path, attempt_path, root, *additional) if p is not None]
     operator._separate(protected)
     values = _specs(spec_path, spec_pin, trial_path, trial_pin)
     _, spec, _, trial_spec = values
@@ -138,7 +138,7 @@ def _values(spec_path, spec_pin, trial_path, trial_pin, report_path, report_pin,
     if reproduced:
         result = trialop._values(source_path, source_pin, trial_path, trial_pin, attempt_path, attempt_pin,
                                  target=report_path,
-                                 additional=tuple(Path(p) for p in (spec_path, mapping_path, root) if p is not None))
+                                 additional=tuple(Path(p) for p in (spec_path, mapping_path, root, *additional) if p is not None))
         require(result[matrix.PIN] == report_pin and canonical(result) == report_raw,
                 'Retained trial report differs from original attempt reproduction')
     projected = usage.project(spec, spec_pin, trial_spec, trial_pin, report, report_pin, mapping, mapping_pin)
