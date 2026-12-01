@@ -28,3 +28,19 @@ pending states and retain reason digests, not original private reason prose.
 The declared owner identity and authority are not independently verified.
 All outputs remain local and private. No ranking, ROI, actual billing,
 independent semantic correctness or business outcome is inferred.
+
+## Offline human-readable view
+
+Use trial-brief-html preview/export/verify with the exact original pilot
+sources and retained brief digest. Optionally supply the exact human
+disposition declaration. The preview returns the predicted HTML byte
+digest. Export requires that digest and a fresh private output path;
+verify reproduces all original sources and exact output bytes.
+
+Open the resulting private HTML file locally. It contains no scripts,
+links, forms, images, remote fonts or other external resources. It uses
+escaped text, fixed CSS, a restrictive content-security policy, accessible
+table headings and print styling. Exact fractions are preserved alongside
+decimal costs; missing estimates remain explicitly not established. The
+original private model/endpoint labels and source digests are retained,
+so the file is not anonymized or approved for distribution.
