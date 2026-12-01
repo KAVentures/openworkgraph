@@ -34,6 +34,7 @@ COMMANDS = (
     Command('customer-pilot-trial-usage-binding', 'customer_pilot_trial_usage_binding_operator', 'Verify original trial-usage derivative provenance.', 'Pilot evaluation'),
     Command('customer-pilot-trial-usage', 'customer_pilot_trial_usage_operator', 'Bridge complete pinned advisory trial token usage into normalized customer telemetry.', 'Pilot evaluation'),
     Command('customer-pilot-telemetry-binding', 'customer_pilot_telemetry_binding_operator', 'Reproduce original telemetry imports and preserve their evidence paths in later customer pilots.', 'Pilot evaluation'),
+    Command('customer-pilot-telemetry-query', 'customer_pilot_telemetry_query_operator', 'Inspect bounded exact normalized fields and candidate pages.', 'Pilot evaluation'),
     Command('customer-pilot-telemetry', 'customer_pilot_telemetry_operator', 'Normalize exact private CSV records into frozen pilot observations.', 'Pilot evaluation'),
     Command('customer-pilot-package-inspect', 'customer_pilot_package_inspect_operator', 'Verify retained customer package bytes and report identity links offline.', 'Pilot evaluation'),
     Command('customer-pilot-package', 'customer_pilot_package_operator', 'Reproduce one private customer pilot package from a pinned manifest.', 'Pilot evaluation'),

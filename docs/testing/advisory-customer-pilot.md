@@ -318,3 +318,23 @@ receipt. A later telemetry binding reproduces those originals again and
 retains the derivation report digest. Ordinary CSV sources remain declared
 rather than authenticated, and undisclosed copies in ordinary CSV cannot
 be ruled out. Version-one source indexes and receipts remain unchanged.
+
+## Bounded normalized telemetry review
+
+Use customer-pilot-telemetry-query preview/export/verify with the frozen
+specification and original normalized source index pairs, optional selection
+pair, and --view fields or candidates. Filters include repeated --occurrence,
+--case, --arm, --role, --state and --source; --critical-only retains every
+candidate of a field with an original critical-failure candidate, not just
+the favorable or selected one. Field pages retain the complete field
+candidate count and roster digest without embedding the unbounded roster.
+Candidate pages distinguish declared selection from effective observation.
+The row and serialized page byte limits are enforced without cutting rows.
+Source-filter exclusions and missing fields remain explicit.
+
+Use cursor-template/export-cursor on a retained page's logical digest to
+save its exact continuation. Pass the cursor path and byte digest with
+the same query, source index and optional selection. Changes invalidate
+continuations. The cursor is not access authority. The wrapper reproduces
+original normalized sources, including declared usage derivatives, on
+each request. Private review reasons and source file paths are not returned.
