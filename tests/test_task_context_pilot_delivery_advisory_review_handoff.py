@@ -89,3 +89,17 @@ def test_retained_wrapper_cannot_change_schema_or_packet():
     result['return_json_schema']['properties']['packet_bytes_sha256']['enum'] = ['0'*64]
     with pytest.raises(ValueError):
         handoff.verify(result, sha256(handoff.canonical(result)).hexdigest(), raw, pin)
+
+
+def test_selected_contract_context_handoff_preserves_exact_packet_and_schema():
+    from evals import task_context_pilot_delivery_advisory_investigation_worklist_context as context
+    from test_task_context_pilot_delivery_advisory_investigation_worklist_context import material as context_material
+    envelope, custody = context.prepare(*context_material())
+    raw = handoff.canonical(envelope['packet'])
+    value = handoff.prepare(raw, envelope['packet_bytes_sha256'])
+    assert value['packet'] == envelope['packet']
+    assert value['return_json_schema']['properties']['packet_bytes_sha256']['enum'] == [envelope['packet_bytes_sha256']]
+    assert value['packet']['human_authored_text_may_contain_sensitive_data']
+    assert custody[worklist.CUSTODY_PIN].encode() not in handoff.canonical(value)
+    assert b'private-criterion' not in handoff.canonical(value)
+    assert not value['external_distribution_authorized']
