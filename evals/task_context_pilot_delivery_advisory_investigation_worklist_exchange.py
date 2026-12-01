@@ -178,6 +178,12 @@ def review(report, expected, envelope, custody, custody_pin, response, response_
                                 custody['challenge'], custody['max_bytes'])
     require(canonical(original) == canonical(envelope) and canonical(mapping) == canonical(custody),
             'Retained envelope or private mapping differs from exact current worklist')
+    return _reconcile(expected, envelope, custody, custody_pin, response, response_bytes_pin)
+
+
+def _reconcile(expected, envelope, custody, custody_pin, response, response_bytes_pin):
+    """Reconcile a response only after the caller has reproduced exact packet and custody."""
+    require(pin(response_bytes_pin), 'Independent original response byte digest required')
     exact(response, ('format', 'packet_bytes_sha256', 'dispositions'))
     require(response['format'] == RETURN and response['packet_bytes_sha256'] == envelope['packet_bytes_sha256']
             and len(canonical(response)) <= MAX_RETURN, 'Response differs from exact packet or byte budget')
