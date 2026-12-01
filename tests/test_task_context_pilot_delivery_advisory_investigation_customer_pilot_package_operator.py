@@ -37,11 +37,15 @@ def test_private_customer_package_round_trip(tmp_path, full):
     assert not result['provider_contacted']
     assert not result['source_system_outcomes_independently_verified']
     assert set(p.name for p in root.iterdir()) == set(package.BASE_FILES) | {package.RECEIPT} | (
-        {package.LEDGER, package.JOINT} if full else set())
+        {package.LEDGER, package.JOINT, package.EVIDENCE} if full else set())
     assert str(tmp_path).encode() not in package.canonical(result)
     if full:
         joined = json.loads((root / package.JOINT).read_bytes())['joint_economics']
         assert all(row['joint_qualification_counts'][joint.STATES[0]] == 2 for row in joined['arms'])
+        evidence = json.loads((root / package.EVIDENCE).read_bytes())
+        assert evidence['joint_economics_sha256'] == joined[joint.PIN]
+        assert not any(row['strict_full_population_evidence_and_reconciliation_gate_met']
+                       for row in evidence['coverage']['arms'])
 
 
 @pytest.mark.parametrize('source', ['specification', 'observations', 'criteria', 'assessment', 'cost_ledger'])

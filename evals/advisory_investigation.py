@@ -31,6 +31,7 @@ COMMANDS = (
     Command('comparison', 'worklist_comparison_operator', 'Compare categorical responses to one exact retained packet.', 'Advisory exchange'),
     Command('client', 'worklist_client_operator', 'Preview or explicitly approve a request; optionally transmit once.', 'Opt-in external client'),
     Command('trials', 'worklist_trial_operator', 'Freeze and inspect every declared pilot trial without sending requests.', 'Pilot evaluation'),
+    Command('customer-pilot-package-inspect', 'customer_pilot_package_inspect_operator', 'Verify retained customer package bytes and report identity links offline.', 'Pilot evaluation'),
     Command('customer-pilot-package', 'customer_pilot_package_operator', 'Reproduce one private customer pilot package from a pinned manifest.', 'Pilot evaluation'),
     Command('customer-pilot-joint-evidence', 'customer_pilot_joint_evidence_operator', 'Gate joint cost ratios on complete declared evidence-byte coverage.', 'Pilot evaluation'),
     Command('customer-pilot-joint-economics', 'customer_pilot_joint_economics_operator', 'Join reconciled cost allocations with declared qualification and safety.', 'Pilot evaluation'),

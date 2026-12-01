@@ -197,3 +197,11 @@ exact bytes. All study-wide declared ledger pools must reconcile with no
 unknown or unallocated balance. Critical failures remain visible even if
 source evidence is unavailable. These strict ratios are still declared
 calculations, not authenticated bills, source-system truth or ROI.
+
+The complete customer package now includes joint-evidence.json whenever
+both assessment and ledger are supplied. Without complete evidence indexes
+strict ratios remain unavailable. For rapid retained-byte verification use
+customer-pilot-package-inspect inspect/export/verify with the exact logical
+receipt digest and package root. It checks canonical reports, exact artifact
+bytes and identity links and rerenders HTML from the retained review. It does
+not reopen original source files or recompute all original report arithmetic.

@@ -16,6 +16,7 @@ from . import task_context_pilot_delivery_advisory_investigation_customer_pilot_
 from . import task_context_pilot_delivery_advisory_investigation_customer_pilot_acceptance_operator as accepted
 from . import task_context_pilot_delivery_advisory_investigation_customer_pilot_cost_ledger_operator as costop
 from . import task_context_pilot_delivery_advisory_investigation_customer_pilot_joint_economics_operator as jointop
+from . import task_context_pilot_delivery_advisory_investigation_customer_pilot_joint_evidence_operator as evidenceop
 from . import task_context_pilot_delivery_advisory_customer_pilot_package_manifest as manifest
 from . import task_context_pilot_delivery_advisory_customer_pilot as pilot
 from . import task_context_pilot_delivery_advisory_customer_pilot_review as review
@@ -30,11 +31,12 @@ REVIEW = 'review.json'
 HTML = 'review.html'
 LEDGER = 'cost-ledger.json'
 JOINT = 'joint-economics.json'
+EVIDENCE = 'joint-evidence.json'
 RECEIPT = 'package-receipt.json'
 BASE_FILES = (MEASUREMENT, ACCEPTANCE, REVIEW, HTML)
 LIMITS = {MEASUREMENT: local.MAX_REPORT_BYTES, ACCEPTANCE: accepted.MAX_BYTES,
           REVIEW: review.MAX_BYTES, HTML: html.MAX_HTML_BYTES,
-          LEDGER: costop.MAX_BYTES, JOINT: jointop.MAX_BYTES, RECEIPT: 64 * 1024}
+          LEDGER: costop.MAX_BYTES, JOINT: jointop.MAX_BYTES, EVIDENCE: evidenceop.MAX_BYTES, RECEIPT: 64 * 1024}
 FALSE_FIELDS = ('provider_contacted', 'source_system_outcomes_independently_verified',
                 'actual_total_billing_verified', 'commercial_readiness_established',
                 'roi_established', 'deployment_approved', 'execution_authorized', 'external_distribution_authorized')
@@ -46,7 +48,7 @@ digest = matrix.digest
 def _roles(value):
     present = value['sources']
     return (*BASE_FILES, *((LEDGER,) if present['cost_ledger'] is not None else ()),
-            *((JOINT,) if present['cost_ledger'] is not None and present['assessment'] is not None else ()))
+            *((JOINT, EVIDENCE) if present['cost_ledger'] is not None and present['assessment'] is not None else ()))
 
 
 def _values(manifest_path, manifest_pin, root=None, additional=()):
@@ -85,11 +87,19 @@ def _values(manifest_path, manifest_pin, root=None, additional=()):
                     'Joint economics differs from exact reproduced measurement or cost ledger')
             reports[JOINT] = joined
             files[JOINT] = canonical(joined)
+            evidence_roles = (*joint_roles, 'cost_ledger_evidence_index')
+            checked = evidenceop._values(*manifest.arguments(value, evidence_roles),
+                                         additional=(*protected, *manifest.paths(value, exclude=evidence_roles)))
+            require(checked['joint_economics_sha256'] == nested[jointop.joint.PIN],
+                    'Joint evidence differs from exact reproduced economics')
+            reports[EVIDENCE] = checked
+            files[EVIDENCE] = canonical(checked)
     require(tuple(files) == _roles(value), 'Private package output roster differs')
     pins = {MEASUREMENT: measurement[local.PIN], ACCEPTANCE: acceptance[accepted.PIN],
             REVIEW: view[review.PIN], HTML: None,
             LEDGER: reports[LEDGER][costop.PIN] if LEDGER in reports else None,
-            JOINT: reports[JOINT][jointop.PIN] if JOINT in reports else None}
+            JOINT: reports[JOINT][jointop.PIN] if JOINT in reports else None,
+            EVIDENCE: reports[EVIDENCE][evidenceop.PIN] if EVIDENCE in reports else None}
     receipt = {'format': FORMAT, 'manifest_bytes_sha256': manifest_pin,
                'manifest_id': value['manifest_id'], 'source_identities': manifest.identities(value),
                'frozen_specification_sha256': source[1], 'observations_bytes_sha256': source[3],
