@@ -101,8 +101,8 @@ def index(initial_scope, initial_pin, rows):
 def _snapshot(path, pin, protected):
     # Protect the report and index against all original retained scope
     # sources, including nested plan and evidence custody.
-    value, _ = scoped._load(path, pin, additional=protected)
-    summary = scoped.inspect(path, pin, confirmed=True)
+    value, (_, _, _, report, _, _) = scoped._load(path, pin, additional=protected)
+    summary = scoped._summary(report, pin)
     require(scoped._manifest(path, pin)[1] == value, 'Original scope changed during ledger inspection')
     return ledger.snapshot(value, pin, summary, summary[scoped.SUMMARY_PIN])
 
@@ -134,10 +134,11 @@ def _walk(value, protected):
     return ledger.project(initial, transitions)
 
 
-def _values(index_path, index_pin, target=None):
+def _values(index_path, index_pin, target=None, additional=()):
     raw, value = operator._canonical_file(index_path, index_pin, MAX_INDEX_BYTES)
     _, _, paths = _validate(value)
-    protected = [Path(index_path), *((Path(target),) if target is not None else ())]
+    protected = [Path(index_path), *((Path(target),) if target is not None else ()),
+                 *(Path(path) for path in additional)]
     operator._separate([*paths, *protected])
     # Each retained transition independently reproduces its exact inputs
     # and outputs. A second full walk detects changes across transitions,

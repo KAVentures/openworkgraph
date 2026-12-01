@@ -137,9 +137,8 @@ def export_create(*args, confirmed=False):
     return result
 
 
-def inspect(path, expected, *, confirmed=False):
-    require(confirmed is True, 'Explicit private scope inspection required')
-    _, (_, _, _, report, _, _) = _load(path, expected)
+def _summary(report, expected):
+    """Project a summary from already independently reproduced scope material."""
     latest = report['versions'][-1]
     result = {'format': SUMMARY, 'scope_sha256': expected, 'lineage_progress_sha256': report[progress.PIN],
               'plan_lineage_sha256': report['plan_lineage_sha256'], 'version_count': report['version_count'],
@@ -155,6 +154,11 @@ def inspect(path, expected, *, confirmed=False):
     result[SUMMARY_PIN] = scope.digest(result)
     return result
 
+
+def inspect(path, expected, *, confirmed=False):
+    require(confirmed is True, 'Explicit private scope inspection required')
+    _, (_, _, _, report, _, _) = _load(path, expected)
+    return _summary(report, expected)
 
 def read_worklist(path, expected, *, confirmed=False):
     require(confirmed is True, 'Explicit private current worklist inspection required')

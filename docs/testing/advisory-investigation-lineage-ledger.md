@@ -38,3 +38,27 @@ re-acceptance. A distinct scope and receipt linked to the immediately
 preceding scope are still required. The report records the first earlier
 occurrence (zero denotes the baseline) rather than rejecting recurrence
 as a replay.
+
+## Bounded retrieval
+
+Run:
+
+    python -m evals.task_context_pilot_delivery_advisory_investigation_lineage_ledger_query_operator --help
+
+Select compact_transition or transition, optional exact transition kinds,
+current version ordinals, and acceptance-change filter. Whole rows are
+returned within a configured row and byte budget. Continuation cursors
+bind the exact ledger digest and exact query. The full denominator and
+matching denominator remain separate. Compact rows omit the full
+snapshot counts and summary/lineage digests, but retain exact scope,
+progress, receipt, plan, evidence and acceptance identifiers.
+
+Read-pinned is a fast read-only operation over the exact retained report
+and an independently supplied logical digest. It does not reopen the
+original source chain. The result explicitly marks this limitation.
+Preview/export/verify independently reproduce the complete source chain
+from the exact ledger index and retain a distinct source-reproduced
+result digest. A fast-read digest cannot be used to export a
+source-reproduced result. Pages remain private and do not authorize
+external distribution or execution. The page byte budget applies to the
+page; its small verification envelope is separately bounded.
