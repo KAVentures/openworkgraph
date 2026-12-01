@@ -133,3 +133,31 @@ def test_acceptance_revision_requires_exact_evidence():
     values[8], values[9] = signed(values[8], session.ACCEPTANCE_PIN)
     with pytest.raises(ValueError):
         session.complete(*values)
+
+
+@pytest.mark.parametrize('acceptance', [False, True])
+def test_prediction_binds_complete_retained_session(acceptance):
+    values = fixture(acceptance)
+    pred = session.prediction(values[9], values[10]['current_lineage_progress_sha256'],
+                              values[10]['current_evidence_sha256'], values[10]['current_acceptance_sha256'],
+                              values[13], 0, int(acceptance))
+    values[6] = session.preflight(*values[:6], '/private/session', pred)
+    values[7] = values[6][session.PREFLIGHT_PIN]
+    result = session.complete(*values)
+    assert result['session_preflight_sha256'] == values[7]
+    wrong = {**pred, 'adopted_scope_sha256': '8' * 64}
+    values[6] = session.preflight(*values[:6], '/private/session', wrong)
+    values[7] = values[6][session.PREFLIGHT_PIN]
+    with pytest.raises(ValueError, match='read-only prediction'):
+        session.complete(*values)
+
+
+@pytest.mark.parametrize('field,value', [('evidence_sha256', 'bad'), ('acceptance_sha256', '8' * 64),
+                                         ('local_acceptance_newly_declared_count', 1), ('progress_sha256', 'bad')])
+def test_invalid_evidence_prediction_refused(field, value):
+    values = fixture()
+    pred = session.prediction(values[9], values[10]['current_lineage_progress_sha256'],
+                              values[10]['current_evidence_sha256'], None, values[13], 0, 0)
+    pred[field] = value
+    with pytest.raises(ValueError):
+        session.preflight(*values[:6], '/private/session', pred)

@@ -4,7 +4,6 @@ This is a deterministic contract for an explicitly requested local revision.
 It neither executes business work nor authenticates a reviewer. Filesystem
 operators independently reproduce each retained stage before reconciliation.
 """
-from copy import deepcopy
 from pathlib import Path
 
 from . import task_context_pilot_delivery_advisory_investigation_lineage_revision_author as author
@@ -61,7 +60,40 @@ def _author_files(receipt, kind):
     return result
 
 
-def preflight(previous, previous_pin, intent, intent_pin, authored, authored_pin, root):
+def prediction(revision_pin, progress_pin, evidence_pin, acceptance_pin, adopted_pin, lost, gained):
+    """Identity of the proposed result of a complete read-only evaluation."""
+    require(all(scope.facts.pin(pin) for pin in (revision_pin, progress_pin, evidence_pin, adopted_pin))
+            and (acceptance_pin is None or scope.facts.pin(acceptance_pin)),
+            'Independent exact predicted revision and report digests required')
+    scope.facts.integer(lost, 0, 64)
+    scope.facts.integer(gained, 0, 64)
+    return {'revision_sha256': revision_pin, 'progress_sha256': progress_pin,
+            'evidence_sha256': evidence_pin, 'acceptance_sha256': acceptance_pin,
+            'adopted_scope_sha256': adopted_pin, 'local_acceptance_lost_count': lost,
+            'local_acceptance_newly_declared_count': gained}
+
+
+def _prediction(value, kind, evidence_pin, acceptance_pin, progress_pin):
+    if value is None:
+        return None  # Low-level structural preflight; the session runner requires prediction.
+    exact(value, ('revision_sha256', 'progress_sha256', 'evidence_sha256', 'acceptance_sha256',
+                  'adopted_scope_sha256', 'local_acceptance_lost_count', 'local_acceptance_newly_declared_count'))
+    checked = prediction(*(value[key] for key in ('revision_sha256', 'progress_sha256', 'evidence_sha256',
+                         'acceptance_sha256', 'adopted_scope_sha256', 'local_acceptance_lost_count',
+                         'local_acceptance_newly_declared_count')))
+    require(checked['progress_sha256'] != progress_pin, 'Predicted progress must differ from original')
+    if kind == scope.REVISIONS[0]:
+        require(checked['evidence_sha256'] != evidence_pin and checked['acceptance_sha256'] is None
+                and checked['local_acceptance_newly_declared_count'] == 0,
+                'Predicted evidence revision must invalidate earlier acceptance')
+    else:
+        require(checked['evidence_sha256'] == evidence_pin and checked['acceptance_sha256'] is not None
+                and checked['acceptance_sha256'] != acceptance_pin,
+                'Predicted acceptance revision must preserve exact original evidence')
+    return checked
+
+
+def preflight(previous, previous_pin, intent, intent_pin, authored, authored_pin, root, predicted=None):
     """Freeze an explicit intent and output layout, without writing or applying it."""
     original = scope.source(previous, previous_pin)
     author.artifact_paths(intent, intent_pin)
@@ -80,16 +112,18 @@ def preflight(previous, previous_pin, intent, intent_pin, authored, authored_pin
             and authored.get('revision_applied') is False and authored.get('complete_evidence_verified') is False,
             'Authoring preview does not bind exact current scope and original intent')
     files = _author_files(authored, kind)
+    acceptance_pin = last['acceptance']['report_sha256'] if last['acceptance'] is not None else None
+    predicted = _prediction(predicted, kind, evidence_pin, acceptance_pin, original['progress_report']['sha256'])
     result = {'format': PREFLIGHT, 'scope_sha256': previous_pin, 'intent_sha256': intent_pin,
               'authoring_sha256': authored_pin, 'kind': kind,
               'current_plan_sha256': last['investigation_plan_sha256'],
               'previous_lineage_progress_sha256': original['progress_report']['sha256'],
               'previous_evidence_sha256': evidence_pin,
-              'previous_acceptance_sha256': last['acceptance']['report_sha256'] if last['acceptance'] is not None else None,
+              'previous_acceptance_sha256': acceptance_pin,
               'previous_declaration_sha256': intent['previous_declaration_sha256'],
               'authored_file_sha256': files, 'edited_task_count': authored['edited_task_count'],
               'replacement_count': authored['replacement_count'], 'session_root': root,
-              'layout': _layout(root), 'revision_applied': False,
+              'layout': _layout(root), 'predicted_result': predicted, 'revision_applied': False,
               'execution_authorized': False, 'external_distribution_authorized': False}
     result[PREFLIGHT_PIN] = digest(result)
     require(len(canonical(result)) <= MAX_BYTES, 'Private session preflight exceeds byte budget')
@@ -136,7 +170,7 @@ def complete(previous, previous_pin, intent, intent_pin, authored, authored_pin,
     original = scope.source(previous, previous_pin)
     require(isinstance(frozen, dict) and isinstance(frozen.get('session_root'), str),
             'Explicit retained session preflight required')
-    expected = preflight(original, previous_pin, intent, intent_pin, authored, authored_pin, frozen['session_root'])
+    expected = preflight(original, previous_pin, intent, intent_pin, authored, authored_pin, frozen['session_root'], frozen.get('predicted_result'))
     require(frozen == expected and frozen_pin == expected[PREFLIGHT_PIN], 'Original session preflight differs')
     evidence, acceptance = _revision(frozen, revision, revision_pin)
     _pinned(updated, update_pin, UPDATE_PIN, UPDATE_FORMAT)
@@ -176,6 +210,9 @@ def complete(previous, previous_pin, intent, intent_pin, authored, authored_pin,
     scope.facts.integer(gained, 0, 64)
     require(frozen['kind'] != scope.REVISIONS[0] or gained == 0,
             'Evidence revision cannot newly declare acceptance')
+    if frozen['predicted_result'] is not None:
+        require(frozen['predicted_result'] == prediction(revision_pin, progress_pin, evidence, acceptance,
+                adopted_pin, lost, gained), 'Retained session result differs from the read-only prediction')
     result = {'format': FORMAT, 'kind': frozen['kind'], 'session_preflight_sha256': frozen_pin,
               'original_scope_sha256': previous_pin, 'intent_sha256': intent_pin,
               'authoring_sha256': authored_pin, 'retained_revision_sha256': revision_pin,
