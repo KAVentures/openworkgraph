@@ -14,6 +14,7 @@ from . import task_context_pilot_delivery_advisory_evidence_projection as eviden
 from . import task_context_pilot_delivery_advisory_mixed_context as context
 from . import task_context_pilot_delivery_advisory_mixed_context_projection as mixed
 from . import task_context_pilot_delivery_advisory_mixed_review_projection as review
+from . import task_context_pilot_delivery_advisory_review_handoff as handoff
 from . import task_context_pilot_workspace as ws
 from . import task_context_pilot_workspace_review as output
 
@@ -145,6 +146,59 @@ def verify_return(args, source_bundle, source_pin, selectors, max_bytes, packet_
     return result
 
 
+def _handoff_values(args, source_bundle, source_pin, selectors, max_bytes, packet_dir,
+                    packet_pin, max_handoff_bytes, target=None):
+    """Wrap the exact original retained packet without altering its digest."""
+    require(ab.pin(packet_pin), 'Independent private mixed review custody digest required')
+    packet_dir = Path(packet_dir)
+    require(not packet_dir.is_symlink(), 'Private packet directory cannot be a symbolic link')
+    ws.private_dir(packet_dir)
+    if target is not None:
+        output.disjoint_outputs([target], [source_bundle, args[1], args[3], args[5], packet_dir])
+    candidates = output.OutputTargets(packet_dir, *((target,) if target is not None else ()))
+    raw, custody = _values(args, source_bundle, source_pin, selectors, max_bytes, candidates)
+    require(custody[review.PIN] == packet_pin, 'Original review custody digest differs')
+    _check(packet_dir, raw)
+    # Ensure duplicated schema constants cannot silently drift from the
+    # original return validator's exact vocabulary and bounds.
+    require(tuple(review.STATES) == handoff.MIXED_STATES and tuple(review.PURPOSES) == handoff.MIXED_PURPOSES
+            and review.RETURN == handoff.MIXED_RETURN and review.MAX_PROPOSALS == handoff.MAX_PROPOSALS,
+            'Portable mixed return schema differs from original validator')
+    value = handoff.prepare(raw[0], custody['packet_bytes_sha256'], max_handoff_bytes)
+    data = evidence.canonical(value)
+    _check(packet_dir, raw)
+    return data, {'handoff_bytes_sha256': collector.sha(data), 'packet_bytes_sha256': custody['packet_bytes_sha256'],
+                  'byte_count': len(data), 'handoff': value, 'external_distribution_authorized': False,
+                  'execution_authorized': False}
+
+
+def preview_handoff(*args, confirmed=False):
+    require(confirmed is True, 'Explicit private mixed review handoff preview required')
+    return _handoff_values(*args)[1]
+
+
+def export_handoff(*args, confirmed=False):
+    require(confirmed is True and ab.pin(args[-1]), 'Independent mixed review handoff preview required')
+    params, target, expected = args[:-2], Path(args[-2]), args[-1]
+    ws.private_dir(target.parent)
+    require(not target.exists() and not target.is_symlink(), 'Use a new exclusive handoff file')
+    raw, result = _handoff_values(*params, target=target)
+    require(result['handoff_bytes_sha256'] == expected, 'Original handoff preview changed')
+    collector.save(target, raw)
+    require(batch._private_bytes(target, handoff.MAX_HANDOFF) == raw, 'Retained handoff bytes differ')
+    return result
+
+
+def verify_handoff(*args, confirmed=False):
+    require(confirmed is True and ab.pin(args[-1]), 'Independent retained mixed handoff byte digest required')
+    params, target, expected = args[:-2], Path(args[-2]), args[-1]
+    raw, result = _handoff_values(*params, target=target)
+    require(result['handoff_bytes_sha256'] == expected
+            and batch._private_bytes(target, handoff.MAX_HANDOFF) == raw,
+            'Retained mixed handoff differs from exact recomputation')
+    return result
+
+
 def _selector(raw):
     parts = raw.split(':')
     require(len(parts) == 2 and all(part.isascii() and part.isdecimal() for part in parts),
@@ -155,7 +209,8 @@ def _selector(raw):
 def _parser():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest='command', required=True)
-    for name in ('preview', 'export', 'verify', 'preview-return', 'export-return', 'verify-return'):
+    for name in ('preview', 'export', 'verify', 'preview-return', 'export-return', 'verify-return',
+                 'preview-handoff', 'export-handoff', 'verify-handoff'):
         p = sub.add_parser(name)
         p.add_argument('--descriptor', type=Path, action='append', required=True)
         p.add_argument('--descriptor-sha256', action='append', required=True)
@@ -166,10 +221,12 @@ def _parser():
         p.add_argument('--select', action='append', required=True, help='Exact PAGE:ROW')
         p.add_argument('--max-packet-bytes', type=int, default=review.MAX_PACKET)
         p.add_argument('--confirm-local', action='store_true', required=True)
-        if name.endswith('-return'):
-            for flag in ('review-bundle', 'response'):
+        if name.endswith(('-return', '-handoff')):
+            for flag in (('review-bundle', 'response') if name.endswith('-return') else ('review-bundle',)):
                 p.add_argument('--' + flag, type=Path, required=True)
                 p.add_argument('--' + flag + '-sha256', required=True)
+        if name.endswith('-handoff'):
+            p.add_argument('--max-handoff-bytes', type=int, default=handoff.MAX_HANDOFF)
         if name.startswith('preview'):
             p.add_argument('--show-private-json', action='store_true')
         else:
@@ -194,6 +251,11 @@ def main(argv=None):
             field = review.RETURN_PIN
             operations = {'preview-return': preview_return, 'export-return': export_return,
                           'verify-return': verify_return}
+        elif a.command.endswith('-handoff'):
+            params = (*params, a.review_bundle, a.review_bundle_sha256, a.max_handoff_bytes)
+            field = 'handoff_bytes_sha256'
+            operations = {'preview-handoff': preview_handoff, 'export-handoff': export_handoff,
+                          'verify-handoff': verify_handoff}
         else:
             field = review.PIN
             operations = {'preview': preview, 'export': export, 'verify': verify}

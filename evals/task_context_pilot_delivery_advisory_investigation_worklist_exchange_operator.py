@@ -15,6 +15,7 @@ from . import task_context_pilot_delivery_advisory_investigation_operator as ope
 from . import task_context_pilot_delivery_advisory_investigation_lineage_scope_operator as scoped
 from . import task_context_pilot_delivery_advisory_investigation_lineage_worklist as worklist
 from . import task_context_pilot_delivery_advisory_investigation_worklist_exchange as exchange
+from . import task_context_pilot_delivery_advisory_review_handoff as handoff
 
 FORMAT = 'openworkgraph.delivery-advisory-investigation-worklist-exchange-bundle.v1'
 PIN = 'advisory_investigation_worklist_exchange_sha256'
@@ -125,6 +126,42 @@ def verify(scope_path, scope_pin, root, expected, *, confirmed=False):
     return _retained(scope_path, scope_pin, root, expected)[1]
 
 
+def _handoff_values(scope_path, scope_pin, root, expected, max_handoff_bytes, target=None):
+    additional = () if target is None else (target,)
+    files, receipt = _retained(scope_path, scope_pin, root, expected, additional)
+    envelope = collector.decode(files[ENVELOPE])
+    raw = canonical(envelope['packet'])
+    value = handoff.prepare(raw, receipt['packet_bytes_sha256'], max_handoff_bytes)
+    data = canonical(value)
+    return data, {'handoff_bytes_sha256': collector.sha(data), 'packet_bytes_sha256': receipt['packet_bytes_sha256'],
+                  'byte_count': len(data), 'handoff': value, 'external_distribution_authorized': False,
+                  'execution_authorized': False}
+
+
+def preview_handoff(*args, confirmed=False):
+    require(confirmed is True, 'Explicit private task review handoff preview required')
+    return _handoff_values(*args)[1]
+
+
+def export_handoff(*args, confirmed=False):
+    require(confirmed is True and ab.pin(args[-1]), 'Independent task review handoff preview required')
+    params, target, expected = args[:-2], Path(args[-2]), args[-1]
+    raw, result = _handoff_values(*params, target=target)
+    require(result['handoff_bytes_sha256'] == expected, 'Original task review handoff preview changed')
+    operator._save(target, raw, handoff.MAX_HANDOFF)
+    return result
+
+
+def verify_handoff(*args, confirmed=False):
+    require(confirmed is True and ab.pin(args[-1]), 'Independent retained task review handoff byte digest required')
+    params, target, expected = args[:-2], Path(args[-2]), args[-1]
+    raw, result = _handoff_values(*params, target=target)
+    require(result['handoff_bytes_sha256'] == expected
+            and batch._private_bytes(target, handoff.MAX_HANDOFF) == raw,
+            'Retained task review handoff differs from exact recomputation')
+    return result
+
+
 def _response(path, expected):
     require(ab.pin(expected), 'Independent original response byte digest required')
     path = Path(path)
@@ -194,7 +231,8 @@ def verify_return(*args, confirmed=False):
 def _parser():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     sub = parser.add_subparsers(dest='operation', required=True)
-    for operation in ('preview', 'export', 'verify', 'preview-return', 'export-return', 'verify-return'):
+    for operation in ('preview', 'export', 'verify', 'preview-return', 'export-return', 'verify-return',
+                      'preview-handoff', 'export-handoff', 'verify-handoff'):
         p = sub.add_parser(operation, allow_abbrev=False)
         p.add_argument('--scope', type=Path, required=True)
         p.add_argument('--scope-sha256', required=True)
@@ -210,7 +248,9 @@ def _parser():
         if operation.endswith('-return'):
             p.add_argument('--response', type=Path, required=True)
             p.add_argument('--response-sha256', required=True)
-        if operation in ('export-return', 'verify-return'):
+        if operation.endswith('-handoff'):
+            p.add_argument('--max-handoff-bytes', type=int, default=handoff.MAX_HANDOFF)
+        if operation in ('export-return', 'verify-return', 'export-handoff', 'verify-handoff'):
             p.add_argument('--output', type=Path, required=True)
             p.add_argument('--expected-sha256', required=True)
     return parser
@@ -230,6 +270,13 @@ def main(argv=None):
             args = (*args, a.exchange_root, a.exchange_sha256)
             if a.operation == 'verify':
                 value, field = verify(*args, confirmed=True), PIN
+            elif a.operation.endswith('-handoff'):
+                args = (*args, a.max_handoff_bytes)
+                action = {'preview-handoff': preview_handoff, 'export-handoff': export_handoff,
+                          'verify-handoff': verify_handoff}[a.operation]
+                if a.operation != 'preview-handoff':
+                    args = (*args, a.output, a.expected_sha256)
+                value, field = action(*args, confirmed=True), 'handoff_bytes_sha256'
             else:
                 args = (*args, a.response, a.response_sha256)
                 action = {'preview-return': preview_return, 'export-return': export_return,
