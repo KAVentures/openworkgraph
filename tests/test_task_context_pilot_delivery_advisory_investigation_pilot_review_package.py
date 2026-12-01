@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from evals import task_context_pilot_delivery_advisory_investigation_pilot_review_package as package
+from evals import task_context_pilot_delivery_advisory_investigation_pilot_review_package_operator as package
 from evals import task_context_pilot_delivery_advisory_investigation_worklist_trial_brief_operator as retained
 from evals import task_context_pilot_delivery_advisory_trial_review_manifest as manifest
 from evals import task_context_pilot_delivery_advisory_trial_brief as brief

@@ -12,7 +12,7 @@ from pathlib import Path
 
 from . import task_context_pilot_batch as batch
 from . import task_context_pilot_delivery_advisory_investigation_operator as operator
-from . import task_context_pilot_delivery_advisory_investigation_pilot_review_package as package
+from . import task_context_pilot_delivery_advisory_investigation_pilot_review_package_operator as package
 from . import task_context_pilot_delivery_advisory_investigation_worklist_client_operator as clientop
 from . import task_context_pilot_delivery_advisory_review_client as client
 from . import task_context_pilot_delivery_advisory_trial_review_manifest as manifest
