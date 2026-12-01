@@ -79,3 +79,5 @@ exact declared values during authoring. No current prices are fetched.
 Source/attempt index and reviewer roster authoring checks shape and path
 boundaries, not original transitive evidence. Subsequent retained-source
 operators must reproduce the original sources before any package is valid.
+
+For a staged command-by-command workflow, see [the operator journey](advisory-pilot-operator-journey.md).
