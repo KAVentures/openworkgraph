@@ -29,3 +29,13 @@ not be silently overwritten or repaired. Use a new directory for new output.
 All files remain private. HTML contains no active content or remote assets.
 No actual billing, model ranking, reviewer authority, independent correctness,
 deployment approval, execution authority or external distribution is established.
+
+## Fast retained package inspection
+
+Use pilot-package-inspect inspect/export/verify with a private package root
+and independently retained logical package digest. It verifies fixed names,
+canonical JSON, exact receipt-listed bytes, brief identities and disposition
+bindings. It does not open the original private sources or rerender HTML.
+The receipt's assertion of prior reproduction is not independently verified
+in this mode. It is not a safety certification of arbitrary HTML. Use
+pilot-package verify for fresh complete source and presentation reproduction.

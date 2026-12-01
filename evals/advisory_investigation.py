@@ -31,6 +31,7 @@ COMMANDS = (
     Command('comparison', 'worklist_comparison_operator', 'Compare categorical responses to one exact retained packet.', 'Advisory exchange'),
     Command('client', 'worklist_client_operator', 'Preview or explicitly approve a request; optionally transmit once.', 'Opt-in external client'),
     Command('trials', 'worklist_trial_operator', 'Freeze and inspect every declared pilot trial without sending requests.', 'Pilot evaluation'),
+    Command('pilot-package-inspect', 'pilot_review_package_inspect', 'Check exact retained package bytes without reopening original sources.', 'Pilot evaluation'),
     Command('pilot-package', 'pilot_review_package', 'Reproduce one private pilot review package from a pinned source manifest.', 'Pilot evaluation'),
     Command('trial-brief-revision', 'worklist_trial_brief_revision_operator', 'Compare pinned pilot snapshots under unchanged declared standards.', 'Pilot evaluation'),
     Command('trial-brief-html', 'worklist_trial_brief_render_operator', 'Export an exact private offline HTML pilot view.', 'Pilot evaluation'),
