@@ -56,3 +56,30 @@ operator separately supplies its final receipt digest. Missing files
 never establish nontransmission. Literal and JSON-escaped echoes of the
 active credential are rejected; transformed or unrelated secrets are
 not generally detectable by this check.
+
+## Local latency, usage and explicit cost scenarios
+
+The transport receipt retains elapsed milliseconds from a local monotonic
+clock around the transport call and optional provider-declared prompt,
+completion and total token counts. The counts must be nonnegative bounded
+integers and reconcile exactly; absent or inconsistent usage remains null.
+Neither the raw provider envelope nor independent timing evidence is retained.
+
+Run:
+
+    python -m evals.task_context_pilot_delivery_advisory_investigation_worklist_client_metrics_operator --help
+
+Supply the exact completed attempt and its original request, disclosure,
+exchange and scope custody. Optionally supply a canonical tariff JSON
+created by review_client_metrics.tariff(), with its independent byte digest.
+Rates are integer millionths of a currency unit per million tokens, with
+explicit model, endpoint, currency label and declared date. For example,
+3000000 represents three currency units per million tokens. The scenario
+uses exact rational arithmetic and does not include caching, tiering, tax,
+other provider charges or current-price verification. Absent usage is not
+zero cost. Completion tokens divided by whole transport time is not a
+measurement of generation-only throughput.
+
+Preview/export/verify independently reproduce the completed local result
+and optional tariff without contacting the provider. No ranking or semantic
+correctness is established; no billing evidence is inferred.

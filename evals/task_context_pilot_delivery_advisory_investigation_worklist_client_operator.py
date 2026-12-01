@@ -204,13 +204,14 @@ def send(source, request_root, request_pin, max_handoff_bytes, approval_path, ap
 
 
 def verify(source, request_root, request_pin, max_handoff_bytes, approval_path, approval_pin,
-           root, expected, *, confirmed=False):
+           root, expected, *, confirmed=False, additional=()):
     """Reproduce retained local correspondence; never recontact the provider."""
     require(confirmed is True and client.pin(expected), 'Independent retained client result digest required')
     root = _root(root, verify=True)
+    operator._separate([root, *(Path(path) for path in additional)])
     ws.exact_names(root, RESULT_FILES)
     material, approval = _approved(source, request_root, request_pin, max_handoff_bytes,
-                                   approval_path, approval_pin, (root,))
+                                   approval_path, approval_pin, (root, *additional))
     _, _, request = material
     attempt = _attempt(source, request_pin, approval_pin)
     require(_json(root / ATTEMPT_FILE, MAX_RECEIPT)[1] == attempt, 'Retained attempt marker differs')
@@ -223,7 +224,7 @@ def verify(source, request_root, request_pin, max_handoff_bytes, approval_path, 
     result = _receipt(source, request, approval_pin, attempt, transport_receipt, content, report)
     require(result[PIN] == expected and _json(root / RECEIPT, MAX_RECEIPT)[1] == result
             and _approved(source, request_root, request_pin, max_handoff_bytes, approval_path,
-                          approval_pin, (root,)) == (material, approval)
+                          approval_pin, (root, *additional)) == (material, approval)
             and batch._private_bytes(root / RESPONSE, client.MAX_CONTENT) == content,
             'Retained client result differs from local recomputation')
     ws.exact_names(root, RESULT_FILES)
