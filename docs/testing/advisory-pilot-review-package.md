@@ -57,3 +57,25 @@ The diagnostic does not echo private paths or exception text. It does not
 open all transitive evidence or prove original custody; use pilot-package
 preview/verify for that. A manifest can be retained even with missing
 prerequisites, solely for diagnostics, without implying readiness.
+
+## Author the underlying pilot declarations
+
+The pilot-author command exposes editable definitions for source-index,
+attempt-index, selection, reviewer-index, criteria and tariff-roster.
+Use template --kind KIND plus the applicable exact source path/digest pairs;
+export-template retains an intentionally incomplete editable definition.
+Fill it in locally, retaining an independent SHA-256 digest of the edited
+file (pretty JSON is accepted). Preview --definition PATH and
+--definition-sha256 DIGEST validates the exact edited content and returns the
+canonical declaration digest. Export/verify require that digest and a fresh
+private output. The resulting canonical files feed the existing trials,
+trial-adjudication, trial-agreement, trial-policy and trial-economics commands.
+
+No unanswered attempt becomes absent: replace each unanswered object with
+explicit null or the exact request, approval and result path/digest custody.
+No reviewer, selection, threshold, currency or rate is filled automatically.
+Tariff definition rows omit the computed tariff digest; it is derived from
+exact declared values during authoring. No current prices are fetched.
+Source/attempt index and reviewer roster authoring checks shape and path
+boundaries, not original transitive evidence. Subsequent retained-source
+operators must reproduce the original sources before any package is valid.
