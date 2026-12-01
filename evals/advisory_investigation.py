@@ -1,0 +1,84 @@
+"""Local advisory investigation CLI: one discoverable entrypoint for pilot operators.
+
+This dispatcher does not interpret, modify or execute captured evidence. It
+routes only an explicitly selected fixed command to the existing local module.
+Every downstream operation retains its original confirmation and pin checks.
+"""
+from dataclasses import dataclass
+from importlib import import_module
+import sys
+
+PREFIX = 'evals.task_context_pilot_delivery_advisory_investigation_'
+
+
+@dataclass(frozen=True)
+class Command:
+    name: str
+    module: str
+    description: str
+    group: str
+
+
+COMMANDS = (
+    Command('scope', 'lineage_scope_operator', 'Create, inspect and adopt a pinned private lineage scope.', 'Local review'),
+    Command('revision', 'lineage_revision_session_operator', 'Preview, apply and inspect explicit evidence or acceptance revisions.', 'Local review'),
+    Command('plan', 'lineage_plan_author_operator', 'Author exact new task contracts and adjacent amendments.', 'Local review'),
+    Command('extend', 'lineage_scope_extension_operator', 'Adopt one verified new plan without inheriting acceptance.', 'Local review'),
+    Command('ledger', 'lineage_ledger_operator', 'Reproduce an explicitly ordered chain of retained scope transitions.', 'Local review'),
+    Command('ledger-query', 'lineage_ledger_query_operator', 'Retrieve bounded transition rows and exact retained query pages.', 'Local review'),
+    Command('exchange', 'worklist_exchange_operator', 'Prepare minimized advisory packets, portable handoffs and untrusted returns.', 'Advisory exchange'),
+    Command('advice-review', 'worklist_advice_review_operator', 'Declare explicit local review and compare advice freshness.', 'Advisory exchange'),
+    Command('comparison', 'worklist_comparison_operator', 'Compare categorical responses to one exact retained packet.', 'Advisory exchange'),
+    Command('client', 'worklist_client_operator', 'Preview or explicitly approve a request; optionally transmit once.', 'Opt-in external client'),
+    Command('trials', 'worklist_trial_operator', 'Freeze and inspect every declared pilot trial without sending requests.', 'Pilot evaluation'),
+    Command('trial-resolution', 'worklist_trial_resolution_operator', 'Retain explicit discrepancy resolution without majority voting.', 'Pilot evaluation'),
+    Command('trial-agreement', 'worklist_trial_agreement_operator', 'Compare separate human declarations without inferring consensus.', 'Pilot evaluation'),
+    Command('trial-adjudication', 'worklist_trial_adjudication_operator', 'Prepare label-masked human review and reconcile explicit judgments.', 'Pilot evaluation'),
+    Command('trial-query', 'worklist_trial_query_operator', 'Retrieve bounded frozen trial pages or reproduce source custody.', 'Pilot evaluation'),
+    Command('client-metrics', 'worklist_client_metrics_operator', 'Verify local timing and declared usage/cost scenarios offline.', 'Opt-in external client'),
+)
+_GROUPS = ('Local review', 'Advisory exchange', 'Opt-in external client', 'Pilot evaluation')
+_BY_NAME = {command.name: command for command in COMMANDS}
+
+
+def help_text():
+    lines = ['Usage: python -m evals.advisory_investigation COMMAND [OPERATION AND OPTIONS]', '',
+             'Private local pilot workflow. No command is selected by default.',
+             'All source digests and explicit local confirmations remain required.',
+             'Use COMMAND --help for the existing operation-specific arguments.', '']
+    for group in _GROUPS:
+        lines.append(group + ':')
+        for command in COMMANDS:
+            if command.group == group:
+                lines.append(f'  {command.name:<16} {command.description}')
+        lines.append('')
+    lines.extend(['External transmission is available only through the explicit client send operation.',
+                  'The client requires separate exact disclosure and transmission confirmations.',
+                  'Do not include provider credentials in command-line arguments.',
+                  'No model output authorizes a task, policy, acceptance, or deployment.'])
+    return '\n'.join(lines)
+
+
+def main(argv=None):
+    values = list(sys.argv[1:] if argv is None else argv)
+    if not values or values == ['--help'] or values == ['-h']:
+        print(help_text())
+        return 0
+    if values == ['commands']:
+        print('\n'.join(command.name for command in COMMANDS))
+        return 0
+    command = _BY_NAME.get(values[0])
+    if command is None:
+        # Do not echo arbitrary arguments, including accidental credentials
+        # or private source paths, in the top-level error message.
+        print('Unknown advisory investigation command; use --help.', file=sys.stderr)
+        return 2
+    remainder = values[1:] or ['--help']
+    # The module name is selected only from the fixed registry. Never
+    # construct a module or shell command from a user-controlled token.
+    module = import_module(PREFIX + command.module)
+    return module.main(remainder)
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())
