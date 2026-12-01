@@ -82,9 +82,10 @@ trial denominator is always preserved. The envelope is separately bounded.
 
 ## Focused draft checks
 
-The branch-scoped advisory-pilot-draft workflow compiles the evaluation
-modules and runs the standalone client/trial regressions plus one retained
-round trip each for the trial, query and human adjudication operators.
+The focused-advisory job in the existing draft-smoke workflow is restricted
+to the advisory feature branch. It compiles the evaluation modules and runs
+standalone client/trial regressions plus retained round trips for trial,
+query, human adjudication, agreement and discrepancy resolution.
 It uses mocked provider responses and no provider credentials. It does not
 activate the full repository test matrix and does not establish real-client
 acceptance or production readiness. Run the entire retained operator suites
