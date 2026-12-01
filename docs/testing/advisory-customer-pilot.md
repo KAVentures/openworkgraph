@@ -338,3 +338,21 @@ the same query, source index and optional selection. Changes invalidate
 continuations. The cursor is not access authority. The wrapper reproduces
 original normalized sources, including declared usage derivatives, on
 each request. Private review reasons and source file paths are not returned.
+
+## Immutable normalized selection revisions
+
+Use customer-pilot-telemetry-revision template/export-template with the
+original specification, source index and previous-selection pairs and
+--revision-id. The template is intentionally incomplete; add explicit
+changes using the eligible original field and decision digests, state,
+selected_candidate_sha256 (or null), and private_revision_reason. A patch
+must bind the exact previous selection and catalog, and cannot change
+unchanged fields, silently select a candidate, or remove an original
+critical-failure effective candidate. A reopened pending field has no
+reason in the selection declaration; the immutable patch retains it.
+
+Preview/export/verify with the exact patch pair produce a new exclusive
+revision directory with revised-selection.json, selection-revision.json
+and a receipt. The revised selection can feed the original telemetry
+import; retain previous selection and patch for revision reproduction.
+The report contains exact transition identities, not private reasons.
