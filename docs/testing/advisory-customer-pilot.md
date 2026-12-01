@@ -244,3 +244,27 @@ not a distribution artifact. The observations and evidence index can feed
 the existing customer-pilot command without manually transcribing values.
 The original source index, CSV files and optional selection must remain
 available for full verification. Byte custody is not source-system truth.
+
+## Reuse retained advisory trial token usage
+
+Use customer-pilot-trial-usage template/export-template with the exact
+customer and advisory trial specification pairs. The mapping explicitly
+assigns each customer occurrence to one complete original trial case/arm
+replicate population or null. Use the assignment helper to bind exact
+customer and trial arm/case identities; eligible case IDs require the same
+source scope digest. Matching arm IDs or configurations are not independently
+verified actual client equality. No original trial case/arm can be mapped twice.
+
+Preview/export/verify also require the retained trial report logical digest
+and exact mapping byte digest. Optional complete original trial source-index
+and attempt-index pairs independently reproduce the original attempt custody;
+without them this is only retained snapshot arithmetic verification. A
+missing, unpinned, inconsistent or repeated exact result blocks complete
+occurrence usage. Partial token subtotals remain in the projection only.
+
+The exclusive output contains trial-usage.csv, trial-usage-projection.json
+and a receipt. The CSV can feed the normalized telemetry importer, but it
+is a derivative, not raw provider data. Retain the source trial report,
+projection, mapping and receipt for provenance. Only complete declared
+input/output token measurements are emitted; retries, human effort, costs
+and outcomes are not inferred. No provider is contacted by this operation.
