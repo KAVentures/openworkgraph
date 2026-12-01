@@ -123,3 +123,24 @@ def test_history_backed_binding_cannot_omit_history_source(tmp_path):
     imported.export(*args, root=root, expected=receipt[imported.PIN], confirmed=True, **options)
     with pytest.raises(ValueError):
         binding.author(*args[:4], root, receipt[imported.PIN], *args[4:6], confirmed=True)
+
+
+
+def test_history_binding_author_dispatcher_accepts_complete_optional_pair(tmp_path, capsys):
+    from evals import advisory_investigation as cli
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_telemetry_binding_operator as binding
+    args, path, pin, _, _, _, _ = material(tmp_path)
+    options = {'history_path': path, 'history_pin': pin}
+    receipt = imported.preview(*args, confirmed=True, **options)
+    root = tmp_path / 'history-import'
+    imported.export(*args, root=root, expected=receipt[imported.PIN], confirmed=True, **options)
+    flags = ['customer-pilot-telemetry-binding', 'author', '--confirm-local', '--show-private-json',
+             '--specification', str(args[0]), '--specification-sha256', args[1],
+             '--source-index', str(args[2]), '--source-index-sha256', args[3],
+             '--selection', str(args[4]), '--selection-sha256', args[5],
+             '--import-package', str(root), '--import-package-sha256', receipt[imported.PIN]]
+    assert cli.main([*flags, '--selection-history', str(path), '--selection-history-sha256', pin]) == 0
+    assert json.loads(capsys.readouterr().out)['binding']['format'] == binding.BINDING_V2
+    with pytest.raises(SystemExit) as exc:
+        cli.main([*flags, '--selection-history', str(path)])
+    assert exc.value.code == 2

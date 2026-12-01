@@ -223,7 +223,7 @@ def main(argv=None):
             'binding', 'observations', 'evidence-index')
         for role in roles:
             p.add_argument('--' + role, type=Path, required=role not in ('selection', 'selection-history'))
-            p.add_argument('--' + role + '-sha256', required=role != 'selection')
+            p.add_argument('--' + role + '-sha256', required=role not in ('selection', 'selection-history'))
         if operation.startswith(('export', 'verify')):
             p.add_argument('--output', type=Path, required=True)
             p.add_argument('--expected-sha256', required=True)
