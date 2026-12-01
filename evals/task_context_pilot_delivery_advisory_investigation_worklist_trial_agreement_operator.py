@@ -67,10 +67,11 @@ def _pass(source, selection_path, selection_pin, root, preparation_pin, roster, 
 
 
 def _values(source, selection_path, selection_pin, root, preparation_pin,
-            index_path, index_pin, target=None):
+            index_path, index_pin, target=None, additional=()):
     raw, roster = operator._canonical_file(index_path, index_pin, MAX_INDEX_BYTES)
     paths = _index(roster, preparation_pin)
-    protected = (Path(index_path), *paths, *((Path(target),) if target is not None else ()))
+    protected = (Path(index_path), *paths, *((Path(target),) if target is not None else ()),
+                 *(Path(path) for path in additional))
     operator._separate([Path(selection_path), Path(root), *protected])
     args = (source, selection_path, selection_pin, root, preparation_pin, roster, protected)
     result = _pass(*args)
