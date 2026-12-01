@@ -386,3 +386,17 @@ descriptor retains the exact history source; full customer package
 verification reproduces the original history again. A retained customer
 package inspection remains a byte/identity check only. No declared history
 is assumed complete in the actual business.
+
+## Consolidated retained customer decision dashboard
+
+Use customer-pilot-dashboard preview/export/verify with --package-root,
+--package-sha256 and explicit --confirm-local; export/verify require a
+separate --output-root and --expected-sha256. The private dashboard contains
+the reconciled cost inventory, declared versus strict joint qualified cost
+ratios, evidence/assessment coverage, acceptance criteria, telemetry and
+revision provenance and explicit review items. Ratios with unresolved or
+zero-success denominators remain unavailable. HTML is deterministic, escaped,
+local-only, and has no active or remote content. The dashboard reproduces
+retained package byte/identity inspection, not original source custody or
+independent business outcomes. Use full customer-pilot-package verify for
+fresh original-source reproduction. No review item count confers permission.

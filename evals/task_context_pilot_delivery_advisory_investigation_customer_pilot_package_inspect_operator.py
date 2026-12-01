@@ -195,7 +195,7 @@ def _links(receipt, reports, raw_html):
                 'Retained telemetry binding report differs from original package inputs')
 
 
-def _read(root, expected):
+def _read(root, expected, *, include_reports=False):
     raw = batch._private_bytes(root / package.RECEIPT, package.LIMITS[package.RECEIPT])
     receipt = _json(raw, package.LIMITS[package.RECEIPT])
     rows = _receipt(receipt, expected)
@@ -233,7 +233,7 @@ def _read(root, expected):
               **dict.fromkeys(package.FALSE_FIELDS, False)}
     result[PIN] = digest(result)
     require(len(canonical(result)) <= MAX_BYTES, 'Retained package inspection exceeds byte budget')
-    return result
+    return (result, reports) if include_reports else result
 
 
 def inspect(root, expected, *, confirmed=False):

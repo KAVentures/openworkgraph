@@ -38,6 +38,7 @@ COMMANDS = (
     Command('customer-pilot-telemetry-revision', 'customer_pilot_telemetry_revision_operator', 'Apply explicit immutable normalized selection revisions.', 'Pilot evaluation'),
     Command('customer-pilot-telemetry-query', 'customer_pilot_telemetry_query_operator', 'Inspect bounded exact normalized fields and candidate pages.', 'Pilot evaluation'),
     Command('customer-pilot-telemetry', 'customer_pilot_telemetry_operator', 'Normalize exact private CSV records into frozen pilot observations.', 'Pilot evaluation'),
+    Command('customer-pilot-dashboard', 'customer_pilot_dashboard_operator', 'Export consolidated private retained customer review with explicit evidence and cost gaps.', 'Pilot evaluation'),
     Command('customer-pilot-package-inspect', 'customer_pilot_package_inspect_operator', 'Verify retained customer package bytes and report identity links offline.', 'Pilot evaluation'),
     Command('customer-pilot-package', 'customer_pilot_package_operator', 'Reproduce one private customer pilot package from a pinned manifest.', 'Pilot evaluation'),
     Command('customer-pilot-joint-evidence', 'customer_pilot_joint_evidence_operator', 'Gate joint cost ratios on complete declared evidence-byte coverage.', 'Pilot evaluation'),
