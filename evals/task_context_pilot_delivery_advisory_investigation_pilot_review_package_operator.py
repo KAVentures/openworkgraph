@@ -100,16 +100,21 @@ def export(manifest_path, manifest_pin, root, expected, *, confirmed=False):
     return receipt
 
 
-def verify(manifest_path, manifest_pin, root, expected, *, confirmed=False):
-    require(confirmed is True and matrix.pin(expected), 'Independent private retained package digest required')
+def _retained(manifest_path, manifest_pin, root, expected, additional=()):
+    require(matrix.pin(expected), 'Independent private retained package digest required')
     root = clientop._root(root, verify=True)
-    files, receipt = _values(manifest_path, manifest_pin, root)
+    files, receipt = _values(manifest_path, manifest_pin, root, additional)
     require(receipt[PIN] == expected, 'Original retained package identity differs')
     clientop.ws.exact_names(root, tuple(files))
     require(all(batch._private_bytes(root / name, LIMITS[name]) == data for name, data in files.items()),
             'Retained package differs from exact original source reproduction')
     clientop.ws.exact_names(root, tuple(files))
-    return receipt
+    return files, receipt
+
+
+def verify(manifest_path, manifest_pin, root, expected, *, confirmed=False):
+    require(confirmed is True, 'Explicit private retained package verification required')
+    return _retained(manifest_path, manifest_pin, root, expected)[1]
 
 
 def _parser():

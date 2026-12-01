@@ -190,11 +190,21 @@ Use full package verify when fresh original custody is necessary.
 
 ## Stage 8: record explicit human disposition and compare snapshots
 
-The existing trial-brief preview-template/export-template operation creates
-one pending human disposition per exact arm. Record an explicit declared
-owner, date and reason for each nonpending disposition, retain the exact
-declaration and add its binding to a new manifest. Reproduce a new package
-in a new directory. No disposition is deployment approval.
+Use pilot-package-review preview-template with --manifest MANIFEST,
+--manifest-sha256 MANIFEST_SHA, --package-root NEW_PACKAGE,
+--package-root-sha256 PACKAGE_LOGICAL_SHA, --owner-label an explicit local
+label and --confirm-local. Export-template creates one pending human
+disposition per exact arm. Record an explicit declared owner, date and reason
+for each nonpending disposition and retain the exact canonical declaration.
+
+Use preview-revision with the original manifest/package arguments and
+--disposition-declaration DECLARATION --disposition-declaration-sha256
+DECLARATION_SHA. Export-revision requires a fresh output manifest and the
+predicted revision logical digest. It replaces only the disposition source
+binding; verify-revision reproduces the original sources and exact revision.
+Use the reported new manifest byte digest for a new pilot-package export.
+The original package and source manifest remain unchanged. No disposition
+is deployment approval.
 
 Compare two retained briefs using trial-brief-revision only under unchanged
 study, criteria and tariff identities. Missing data, changed evidence,

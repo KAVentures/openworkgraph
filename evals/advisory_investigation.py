@@ -33,6 +33,7 @@ COMMANDS = (
     Command('trials', 'worklist_trial_operator', 'Freeze and inspect every declared pilot trial without sending requests.', 'Pilot evaluation'),
     Command('pilot-author', 'pilot_author_operator', 'Author exact private trial, review, criteria and tariff declarations.', 'Pilot evaluation'),
     Command('pilot-manifest', 'pilot_review_manifest_operator', 'Author exact private source bindings and diagnose shallow prerequisites.', 'Pilot evaluation'),
+    Command('pilot-package-review', 'pilot_review_package_review_operator', 'Retain explicit package disposition in a new immutable source manifest.', 'Pilot evaluation'),
     Command('pilot-package-inspect', 'pilot_review_package_inspect_operator', 'Check exact retained package bytes without reopening original sources.', 'Pilot evaluation'),
     Command('pilot-package', 'pilot_review_package_operator', 'Reproduce one private pilot review package from a pinned source manifest.', 'Pilot evaluation'),
     Command('trial-brief-revision', 'worklist_trial_brief_revision_operator', 'Compare pinned pilot snapshots under unchanged declared standards.', 'Pilot evaluation'),
