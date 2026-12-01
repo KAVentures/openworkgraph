@@ -152,3 +152,16 @@ use the evidence index. Available byte hashes are checked twice. No source
 billing system is contacted, invoice authenticity established, or actual
 total cost verified. Distinct file/line identities do not prove underlying
 charges never overlap across different source documents.
+
+## Joined cost and qualification
+
+Use customer-pilot-joint-economics preview/export/verify with exact specification,
+observations, separate assessment and cost ledger pairs. Optional evidence-index
+checks the original observation and assessment evidence bytes, not cost ledger
+source files. Use the cost-ledger operator separately for those. A critical
+failure declared by either reviewer or collector excludes joint qualification;
+missing safety or assessment remains unresolved. Full cost ratios require
+reconciled occurrence components and no unknown or unallocated study pools.
+Best/worst possible denominator ratios are deterministic missingness bounds,
+not confidence intervals or actual cost per verified business outcome. Zero
+qualified outcomes never produces a division by zero or a zero-cost claim.

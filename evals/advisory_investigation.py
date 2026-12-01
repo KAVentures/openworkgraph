@@ -31,6 +31,7 @@ COMMANDS = (
     Command('comparison', 'worklist_comparison_operator', 'Compare categorical responses to one exact retained packet.', 'Advisory exchange'),
     Command('client', 'worklist_client_operator', 'Preview or explicitly approve a request; optionally transmit once.', 'Opt-in external client'),
     Command('trials', 'worklist_trial_operator', 'Freeze and inspect every declared pilot trial without sending requests.', 'Pilot evaluation'),
+    Command('customer-pilot-joint-economics', 'customer_pilot_joint_economics_operator', 'Join reconciled cost allocations with declared qualification and safety.', 'Pilot evaluation'),
     Command('customer-pilot-cost-ledger', 'customer_pilot_cost_ledger_operator', 'Reconcile explicit source cost lines, allocated and unallocated amounts.', 'Pilot evaluation'),
     Command('customer-pilot-review', 'customer_pilot_review_operator', 'Export an offline review of exact retained customer pilot reports.', 'Pilot evaluation'),
     Command('customer-pilot-design', 'customer_pilot_design_operator', 'Freeze an explicit common comparison environment and isolated assistance configurations.', 'Pilot evaluation'),
