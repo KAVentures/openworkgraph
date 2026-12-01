@@ -41,7 +41,7 @@ jobs:
           echo "This is not a substitute for native, browser, package or scale acceptance."
 
   focused-advisory:
-    if: github.event.pull_request.draft == true && github.head_ref == 'feature/1663-advisory-status-continuity'
+    if: github.event.pull_request.draft == true && (github.head_ref == 'feature/1663-advisory-status-continuity' || github.head_ref == 'feature/1663-advisory-pilot-decision')
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
@@ -68,7 +68,55 @@ jobs:
             tests/test_task_context_pilot_delivery_advisory_trial_query.py \
             tests/test_task_context_pilot_delivery_advisory_trial_adjudication.py \
             tests/test_task_context_pilot_delivery_advisory_trial_agreement.py \
-            tests/test_task_context_pilot_delivery_advisory_trial_resolution.py
+            tests/test_task_context_pilot_delivery_advisory_trial_resolution.py \
+            tests/test_task_context_pilot_delivery_advisory_trial_policy.py \
+            tests/test_task_context_pilot_delivery_advisory_trial_economics.py \
+            tests/test_task_context_pilot_delivery_advisory_trial_brief.py \
+            tests/test_task_context_pilot_delivery_advisory_trial_brief_render.py \
+            tests/test_task_context_pilot_delivery_advisory_trial_brief_revision.py \
+            tests/test_task_context_pilot_delivery_advisory_investigation_worklist_trial_brief_revision_operator.py \
+            tests/test_task_context_pilot_delivery_advisory_trial_review_manifest.py \
+            tests/test_task_context_pilot_delivery_advisory_investigation_pilot_review_package_inspect.py \
+            tests/test_task_context_pilot_delivery_advisory_investigation_pilot_review_manifest_operator.py \
+            tests/test_task_context_pilot_delivery_advisory_investigation_pilot_author_operator.py \
+            tests/test_advisory_pilot_operator_journey.py \
+            tests/test_task_context_pilot_delivery_advisory_investigation_pilot_review_package_review_operator.py \
+            tests/test_task_context_pilot_delivery_advisory_customer_pilot.py \
+            tests/test_task_context_pilot_delivery_advisory_customer_pilot_assessment.py \
+            tests/test_task_context_pilot_delivery_advisory_customer_pilot_custody.py \
+            tests/test_task_context_pilot_delivery_advisory_investigation_customer_pilot_operator.py \
+            tests/test_task_context_pilot_delivery_advisory_customer_pilot_outcome_bridge.py \
+            tests/test_task_context_pilot_delivery_advisory_investigation_customer_pilot_outcome_bridge_operator.py \
+            tests/test_task_context_pilot_delivery_advisory_customer_pilot_acceptance.py \
+            tests/test_task_context_pilot_delivery_advisory_investigation_customer_pilot_acceptance_operator.py \
+            tests/test_task_context_pilot_delivery_advisory_customer_pilot_design.py \
+            tests/test_task_context_pilot_delivery_advisory_customer_pilot_review.py \
+            tests/test_task_context_pilot_delivery_advisory_customer_pilot_cost_ledger.py \
+            tests/test_task_context_pilot_delivery_advisory_investigation_customer_pilot_cost_ledger_operator.py \
+            tests/test_task_context_pilot_delivery_advisory_customer_pilot_joint_economics.py \
+            tests/test_task_context_pilot_delivery_advisory_investigation_customer_pilot_joint_economics_operator.py \
+            tests/test_task_context_pilot_delivery_advisory_customer_pilot_package_manifest.py \
+            tests/test_task_context_pilot_delivery_advisory_investigation_customer_pilot_package_operator.py \
+            tests/test_task_context_pilot_delivery_advisory_customer_pilot_joint_evidence.py \
+            tests/test_task_context_pilot_delivery_advisory_investigation_customer_pilot_joint_evidence_operator.py \
+            tests/test_task_context_pilot_delivery_advisory_investigation_customer_pilot_package_inspect_operator.py \
+            tests/test_task_context_pilot_delivery_advisory_customer_pilot_package_evidence.py \
+            tests/test_task_context_pilot_delivery_advisory_customer_pilot_telemetry.py \
+            tests/test_task_context_pilot_delivery_advisory_investigation_customer_pilot_telemetry_operator.py \
+            tests/test_task_context_pilot_delivery_advisory_customer_pilot_trial_usage.py \
+            tests/test_task_context_pilot_delivery_advisory_investigation_customer_pilot_trial_usage_operator.py \
+            tests/test_task_context_pilot_delivery_advisory_investigation_customer_pilot_telemetry_binding_operator.py \
+            tests/test_task_context_pilot_delivery_advisory_investigation_customer_pilot_package_telemetry.py \
+            tests/test_advisory_customer_pilot_operator_journey.py \
+            tests/test_task_context_pilot_delivery_advisory_investigation_customer_pilot_trial_usage_binding_operator.py \
+            tests/test_task_context_pilot_delivery_advisory_investigation_customer_pilot_telemetry_derivatives.py \
+            tests/test_task_context_pilot_delivery_advisory_customer_pilot_telemetry_query.py \
+            tests/test_task_context_pilot_delivery_advisory_investigation_customer_pilot_telemetry_query_operator.py \
+            tests/test_task_context_pilot_delivery_advisory_customer_pilot_telemetry_revision.py \
+            tests/test_task_context_pilot_delivery_advisory_investigation_customer_pilot_telemetry_revision_operator.py \
+            tests/test_task_context_pilot_delivery_advisory_investigation_customer_pilot_telemetry_revision_history.py \
+            tests/test_task_context_pilot_delivery_advisory_investigation_customer_pilot_telemetry_history_import.py \
+            tests/test_task_context_pilot_delivery_advisory_investigation_customer_pilot_dashboard_operator.py
       - name: Run retained trial and adjudication integration round trips
         run: |
           python -m pytest -q --maxfail=3 \
@@ -76,7 +124,14 @@ jobs:
             tests/test_task_context_pilot_delivery_advisory_investigation_worklist_trial_query_operator.py::test_fast_and_source_reproduced_queries_have_distinct_provenance \
             tests/test_task_context_pilot_delivery_advisory_investigation_worklist_trial_adjudication_operator.py::test_pinned_trial_human_review_round_trip \
             tests/test_task_context_pilot_delivery_advisory_investigation_worklist_trial_agreement_operator.py::test_separate_reviewers_reproduce_common_preparation \
-            tests/test_task_context_pilot_delivery_advisory_investigation_worklist_trial_resolution_operator.py::test_explicit_resolution_retains_original_reviewer_declarations
+            tests/test_task_context_pilot_delivery_advisory_investigation_worklist_trial_resolution_operator.py::test_explicit_resolution_retains_original_reviewer_declarations \
+            tests/test_task_context_pilot_delivery_advisory_investigation_worklist_trial_policy_operator.py::test_private_pilot_criteria_round_trip \
+            tests/test_task_context_pilot_delivery_advisory_investigation_worklist_trial_economics_operator.py::test_private_economics_round_trip \
+            tests/test_task_context_pilot_delivery_advisory_investigation_worklist_trial_brief_operator.py::test_private_brief_and_disposition_round_trip \
+            tests/test_task_context_pilot_delivery_advisory_investigation_worklist_trial_brief_render_operator.py::test_private_offline_html_round_trip \
+            tests/test_task_context_pilot_delivery_advisory_investigation_pilot_review_package.py::test_single_reproduction_private_package_round_trip \
+            tests/test_task_context_pilot_delivery_advisory_investigation_pilot_review_manifest_integration.py::test_manifest_preflight_checks_top_level_bindings_not_transitive_evidence \
+            tests/test_task_context_pilot_delivery_advisory_investigation_pilot_review_package_review_integration.py::test_original_package_and_sources_remain_unchanged_after_review
       - name: Clarify scope
         run: |
           echo "Focused pilot checks use mocked responses only. No provider credentials are configured."
