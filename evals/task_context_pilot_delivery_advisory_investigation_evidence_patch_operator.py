@@ -116,18 +116,13 @@ def _current_paths(previous, current, previous_paths, replacement_rows, replacem
     return result
 
 
-def _values(plan_source, previous_source, patch_path, patch_pin, replacement_path, replacement_pin,
-            target=None):
-    plan_pin = plan_source[-1]
-    old_paths, original_index = _previous_scope(plan_source, previous_source)
-    raw, changes = operator._canonical_file(patch_path, patch_pin, patch.MAX_PATCH_BYTES)
-    index_raw, replacements = operator._canonical_file(replacement_path, replacement_pin, operator.MAX_INDEX)
+def _assemble(base, plan_pin, changes, patch_pin, replacements, replacement_pin):
+    """Assemble exact revision files from independently verified inputs.
+
+    This does not write or apply a revision. The caller must protect every
+    old and replacement source path and independently recheck the inputs.
+    """
     replacement_rows, replacement_paths = _replacement_rows(replacements, plan_pin, patch_pin)
-    candidates = [Path(patch_path), Path(replacement_path), *replacement_paths,
-                  *((Path(target),) if target is not None else ())]
-    operator._separate([*old_paths, *candidates])
-    candidate_set = output.OutputTargets(*candidates)
-    base = _base(plan_source, previous_source, candidate_set)
     plan, evidence, previous, previous_paths = base
     previous_pin = patch.digest(previous)
     current, receipt = patch.project(plan_pin, previous, previous_pin, changes, patch_pin)
@@ -161,13 +156,29 @@ def _values(plan_source, previous_source, patch_path, patch_pin, replacement_pat
     result[PIN] = patch.digest(result)
     files[RECEIPT] = canonical(result)
     require(sum(map(len, files.values())) <= MAX_BUNDLE_BYTES, 'Evidence revision bundle exceeds byte budget')
+    return files, result
+
+
+def _values(plan_source, previous_source, patch_path, patch_pin, replacement_path, replacement_pin,
+            target=None):
+    plan_pin = plan_source[-1]
+    old_paths, original_index = _previous_scope(plan_source, previous_source)
+    raw, changes = operator._canonical_file(patch_path, patch_pin, patch.MAX_PATCH_BYTES)
+    index_raw, replacements = operator._canonical_file(replacement_path, replacement_pin, operator.MAX_INDEX)
+    replacement_rows, replacement_paths = _replacement_rows(replacements, plan_pin, patch_pin)
+    candidates = [Path(patch_path), Path(replacement_path), *replacement_paths,
+                  *((Path(target),) if target is not None else ())]
+    operator._separate([*old_paths, *candidates])
+    candidate_set = output.OutputTargets(*candidates)
+    base = _base(plan_source, previous_source, candidate_set)
+    assembled = _assemble(base, plan_pin, changes, patch_pin, replacements, replacement_pin)
     require(_previous_scope(plan_source, previous_source) == (old_paths, original_index)
             and _base(plan_source, previous_source, candidate_set) == base
             and operator._canonical_file(patch_path, patch_pin, patch.MAX_PATCH_BYTES)[0] == raw
             and operator._canonical_file(replacement_path, replacement_pin, operator.MAX_INDEX)[0] == index_raw
-            and operator._artifact_bytes(current, indexed, paths) == artifacts,
+            and _assemble(base, plan_pin, changes, patch_pin, replacements, replacement_pin) == assembled,
             'Original evidence revision inputs changed during inspection')
-    return files, result
+    return assembled
 
 
 def preview(*args, confirmed=False):

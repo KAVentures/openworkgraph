@@ -70,14 +70,14 @@ def preview_base(evidence_source, previous_source=None, *, confirmed=False):
     }
 
 
-def _values(evidence_source, previous_source, patch_path, patch_pin, target=None):
-    candidates = [Path(patch_path), *((Path(target),) if target is not None else ())]
-    operator._separate(candidates)
-    candidate_set = output.OutputTargets(*candidates)
-    raw, edits = operator._canonical_file(patch_path, patch_pin, patch.MAX_BYTES)
-    base = _base(evidence_source, previous_source, candidate_set)
+def _assemble(base, plan_pin, evidence_pin, edits, patch_pin, prior_retained):
+    """Assemble the complete revision using independently verified evidence.
+
+    The caller protects and rechecks every original declaration path. No
+    report is written and no local declaration is adopted by this helper.
+    """
+    require(type(prior_retained) is bool, 'Explicit prior retained review presence required')
     plan, evidence, previous, old_report = base
-    plan_pin, evidence_pin = evidence_source[0][2], evidence_source[-1]
     previous_pin = patch.digest(previous)
     current, receipt = patch.project(plan_pin, evidence_pin, previous, previous_pin, edits, patch_pin)
     current_pin = patch.digest(current)
@@ -89,7 +89,7 @@ def _values(evidence_source, previous_source, patch_path, patch_pin, target=None
     require(len(files[REPORT]) <= operator.MAX_REPORT, 'Revised acceptance report exceeds byte budget')
     result = {
         'format': FORMAT, 'investigation_plan_sha256': plan_pin, 'investigation_evidence_sha256': evidence_pin,
-        'previous_retained_acceptance_sha256': old_pin if previous_source is not None else None,
+        'previous_retained_acceptance_sha256': old_pin if prior_retained else None,
         'comparison_base_acceptance_sha256': old_pin,
         'previous_declaration_sha256': previous_pin, 'patch_bytes_sha256': patch_pin,
         'current_declaration_bytes_sha256': current_pin, 'current_acceptance_sha256': new_pin,
@@ -107,10 +107,21 @@ def _values(evidence_source, previous_source, patch_path, patch_pin, target=None
     result[PIN] = patch.digest(result)
     files[RECEIPT] = canonical(result)
     require(sum(map(len, files.values())) <= MAX_BUNDLE_BYTES, 'Acceptance revision bundle exceeds byte budget')
+    return files, result
+
+
+def _values(evidence_source, previous_source, patch_path, patch_pin, target=None):
+    candidates = [Path(patch_path), *((Path(target),) if target is not None else ())]
+    operator._separate(candidates)
+    candidate_set = output.OutputTargets(*candidates)
+    raw, edits = operator._canonical_file(patch_path, patch_pin, patch.MAX_BYTES)
+    base = _base(evidence_source, previous_source, candidate_set)
+    plan_pin, evidence_pin = evidence_source[0][2], evidence_source[-1]
+    assembled = _assemble(base, plan_pin, evidence_pin, edits, patch_pin, previous_source is not None)
     require(_base(evidence_source, previous_source, candidate_set) == base
             and operator._canonical_file(patch_path, patch_pin, patch.MAX_BYTES)[0] == raw,
             'Original retained acceptance revision inputs changed during inspection')
-    return files, result
+    return assembled
 
 
 def preview(*args, confirmed=False):
