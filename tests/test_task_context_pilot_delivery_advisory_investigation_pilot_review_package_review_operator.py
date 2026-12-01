@@ -31,6 +31,8 @@ def test_revise_refuses_alias_reused_digest_and_unrelated_manifest(tmp_path):
     first = operator.revise(original, pin, tmp_path / 'first.json', 'a' * 64)
     with pytest.raises(ValueError):
         operator.revise(first, manifest.digest(first), tmp_path / 'second.json', 'a' * 64)
+    with pytest.raises(ValueError):
+        operator.revise(first, manifest.digest(first), tmp_path / 'first.json', 'b' * 64)
     revised = operator.revise(first, manifest.digest(first), tmp_path / 'second.json', 'b' * 64)
     assert revised['sources']['disposition_declaration']['sha256'] == 'b' * 64
 

@@ -35,7 +35,7 @@ def call(capsys, command, *args, private=True):
     return json.loads(captured.out) if private else captured.out.strip()
 
 
-@pytest.mark.parametrize('name', ['pilot-author', 'pilot-manifest', 'pilot-package', 'pilot-package-inspect',
+@pytest.mark.parametrize('name', ['pilot-author', 'pilot-manifest', 'pilot-package', 'pilot-package-inspect', 'pilot-package-review',
                                   'trial-policy', 'trial-economics', 'trial-brief', 'trial-brief-html',
                                   'trial-brief-revision'])
 def test_new_real_dispatcher_routes_import_and_show_help(name, capsys):

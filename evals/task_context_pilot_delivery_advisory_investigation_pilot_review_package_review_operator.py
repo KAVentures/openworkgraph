@@ -67,7 +67,8 @@ def revise(original, original_pin, new_path, new_pin):
     manifest.validate(original, original_pin)
     binding = manifest.binding('disposition_declaration', new_path, new_pin)
     prior = original['sources']['disposition_declaration']
-    require(prior is None or prior['sha256'] != new_pin, 'New explicit disposition declaration required')
+    require(prior is None or (prior['sha256'] != new_pin and prior['path'] != binding['path']),
+            'New distinct immutable disposition declaration required')
     sources = deepcopy(original['sources'])
     sources['disposition_declaration'] = binding
     value = manifest.specification(original['declared_manifest_id'], sources)
