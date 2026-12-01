@@ -20,6 +20,7 @@ from . import task_context_pilot_delivery_advisory_investigation_lineage_scope_o
 from . import task_context_pilot_delivery_advisory_investigation_lineage_revision_author as author
 from . import task_context_pilot_delivery_advisory_investigation_lineage_revision_author_operator as authoring
 from . import task_context_pilot_delivery_advisory_investigation_lineage_revision_session as session
+from . import task_context_pilot_delivery_advisory_investigation_lineage_revision_checkpoint as checkpoint
 from . import task_context_pilot_delivery_advisory_investigation_lineage_stage_update_operator as update
 from . import task_context_pilot_delivery_advisory_investigation_lineage_stage_update as transition
 from . import task_context_pilot_delivery_advisory_investigation_plan_lineage_progress as progress
@@ -257,10 +258,112 @@ def verify(scope_path, scope_pin, intent_path, intent_pin, root, frozen_pin, exp
     return receipt
 
 
+def _entry_names(root):
+    # Bound the name population without reading unknown file contents.
+    names = set()
+    for path in root.iterdir():
+        names.add(path.name)
+        require(len(names) <= 1000000, 'Session directory entry population exceeds bound')
+    return names
+
+
+def _check_prefix_stage(stage, paths, source, scope_pin, intent, intent_pin, frozen, known):
+    pred = frozen['predicted_result']
+    revision_args = _revision_inputs(source, scope_pin, frozen)
+    module = evidence if frozen['kind'] == scope.REVISIONS[0] else acceptance
+    if stage == session.PREFLIGHT_FILE:
+        require(_retained_json(paths[stage], session.MAX_BYTES) == frozen, 'Retained preflight differs')
+        return frozen[session.PREFLIGHT_PIN]
+    if stage == 'authored':
+        value = authoring.verify(source, scope_pin, intent, intent_pin, paths[stage],
+                                 frozen['authoring_sha256'], confirmed=True)
+        require(value[author.PIN] == frozen['authoring_sha256'], 'Retained authoring differs')
+        known['authoring'] = value
+        return value[author.PIN]
+    if stage == 'revision':
+        pin = pred['revision_sha256']
+        value = scoped.retain_revision(*revision_args, paths[stage], pin, verify=True, confirmed=True)
+        session._revision(frozen, value, pin)
+        require(value[module.PIN] == pin, 'Retained revision differs from prediction')
+        known['revision'] = value
+        return pin
+    update_args = (*revision_args, paths['revision'], pred['revision_sha256'])
+    if stage == 'update':
+        value = scoped.preview_update(*update_args, confirmed=True)
+        pin = value[update.PIN]
+        require(value['current_lineage_progress_sha256'] == pred['progress_sha256']
+                and scoped.retain_update(*update_args, paths[stage], pin, verify=True, confirmed=True) == value,
+                'Retained update differs from exact prediction')
+        known['update'] = value
+        return value['current_lineage_progress_sha256']
+    adoption_args = (*update_args, paths['update'], known['update'][update.PIN])
+    if stage == session.SCOPE_FILE:
+        value = scoped.preview_adopt(*adoption_args, confirmed=True)
+        pin = pred['adopted_scope_sha256']
+        require(value[scope.PIN] == pin and scoped._manifest(paths[stage], pin)[1] == value,
+                'Retained adopted scope differs from prediction')
+        summary = scoped.inspect(paths[stage], pin, confirmed=True)
+        require(summary['lineage_progress_sha256'] == pred['progress_sha256']
+                and summary['latest_plan_sha256'] == frozen['current_plan_sha256']
+                and summary['latest_evidence_sha256'] == pred['evidence_sha256']
+                and summary['latest_acceptance_sha256'] == pred['acceptance_sha256'],
+                'Retained adopted scope does not reproduce predicted state')
+        known['scope'] = value
+        return pin
+    require(stage == session.RECEIPT_FILE, 'Unexpected checkpoint stage')
+    previous, original_intent, authored, _ = known['inputs']
+    revision, transition, adopted = known['revision'], known['update'], known['scope']
+    result = session.complete(previous, scope_pin, original_intent, intent_pin, authored, authored[author.PIN],
+                              frozen, frozen[session.PREFLIGHT_PIN], revision, revision[module.PIN],
+                              transition, transition[update.PIN], adopted, adopted[scope.PIN])
+    require(_retained_json(paths[stage], session.MAX_BYTES) == result,
+            'Retained complete session receipt differs from exact recomputation')
+    return result[session.PIN]
+
+
+def inspect_partial(scope_path, scope_pin, intent_path, intent_pin, root, frozen_pin, *, confirmed=False):
+    """Independently verify the contiguous prefix without writing or resuming.
+
+    The exact original source and read-only prediction must still reproduce.
+    A stage that exists but cannot be independently verified is categorized
+    as invalid; subsequent present stages remain unverified. Unknown
+    names are counted, not opened or returned.
+    """
+    require(confirmed is True and ab.pin(frozen_pin), 'Independent private session preflight required')
+    root = _root(root, retained=True)
+    inputs = _inputs(scope_path, scope_pin, intent_path, intent_pin, root)
+    frozen = inputs[-1]
+    require(frozen[session.PREFLIGHT_PIN] == frozen_pin, 'Original revision session preflight changed')
+    paths = {name: Path(path) for name, path in frozen['layout'].items()}
+    names = _entry_names(root)
+    known = {'inputs': inputs}
+    observations = []
+    blocked = False
+    for stage in checkpoint.STAGES:
+        if stage not in names:
+            observations.append(checkpoint.observation(stage, 'absent'))
+            blocked = True
+        elif blocked:
+            observations.append(checkpoint.observation(stage, 'unverified_predecessor'))
+        else:
+            try:
+                require(not paths[stage].is_symlink(), 'Retained session stage cannot be a symbolic link')
+                pin = _check_prefix_stage(stage, paths, scope_path, scope_pin, intent_path, intent_pin,
+                                          frozen, known)
+            except (ValueError, TypeError, KeyError, OSError, UnicodeError, RecursionError, OverflowError):
+                observations.append(checkpoint.observation(stage, 'invalid'))
+                blocked = True
+            else:
+                observations.append(checkpoint.observation(stage, 'verified', pin))
+    require(_entry_names(root) == names and _inputs(scope_path, scope_pin, intent_path, intent_pin, root) == inputs,
+            'Original source or session entry population changed during checkpoint inspection')
+    return checkpoint.project(frozen, frozen_pin, observations, len(names - set(paths)))
+
+
 def _parser():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     sub = parser.add_subparsers(dest='operation', required=True)
-    for operation in ('preview', 'run', 'verify'):
+    for operation in ('preview', 'run', 'verify', 'inspect-partial'):
         p = sub.add_parser(operation, allow_abbrev=False)
         for flag in ('scope', 'intent'):
             p.add_argument('--' + flag, type=Path, required=True)
@@ -286,6 +389,9 @@ def main(argv=None):
         elif a.operation == 'run':
             receipt = run(*args, a.preflight_sha256, confirmed=True)
             field = session.PIN
+        elif a.operation == 'inspect-partial':
+            receipt = inspect_partial(*args, a.preflight_sha256, confirmed=True)
+            field = checkpoint.PIN
         else:
             receipt = verify(*args, a.preflight_sha256, a.expected_sha256, confirmed=True)
             field = session.PIN

@@ -196,7 +196,7 @@ def test_refuse_source_alias_symlink_and_unconfirmed_session(prepared, tmp_path)
 def test_cli_operations_require_explicit_pins_and_confirmation(prepared):
     args, _ = prepared
     parser = operator._parser()
-    for name in ('preview', 'run', 'verify'):
+    for name in ('preview', 'run', 'verify', 'inspect-partial'):
         with pytest.raises(SystemExit) as exc:
             parser.parse_args([name, '--help'])
         assert exc.value.code == 0
@@ -204,3 +204,64 @@ def test_cli_operations_require_explicit_pins_and_confirmation(prepared):
         parser.parse_args(['run', '--scope', str(args[0]), '--scope-sha256', args[1],
                            '--intent', str(args[2]), '--intent-sha256', args[3],
                            '--session-root', str(args[4]), '--confirm-local'])
+
+
+def test_checkpoint_of_interrupted_session_verifies_only_prefix(prepared, monkeypatch):
+    args, _ = prepared
+    frozen = operator.preview(*args, confirmed=True)
+    original = scoped.retain_revision
+
+    def interrupted(*args, **kwargs):
+        raise OSError('simulated local write interruption')
+
+    monkeypatch.setattr(scoped, 'retain_revision', interrupted)
+    with pytest.raises(OSError):
+        operator.run(*args, frozen[session.PREFLIGHT_PIN], confirmed=True)
+    monkeypatch.setattr(scoped, 'retain_revision', original)
+    root = args[-1]
+    before = {str(path.relative_to(root)): path.read_bytes() for path in root.rglob('*') if path.is_file()}
+    result = operator.inspect_partial(*args, frozen[session.PREFLIGHT_PIN], confirmed=True)
+    assert result['outcome'] == 'incomplete_verified_prefix'
+    assert result['verified_prefix_count'] == 2
+    assert result['first_unverified_stage'] == 'revision'
+    assert not result['automatically_resumed'] and not result['files_changed']
+    assert before == {str(path.relative_to(root)): path.read_bytes() for path in root.rglob('*') if path.is_file()}
+
+
+def test_complete_checkpoint_reports_reproduced_but_not_independent_final_pin(prepared):
+    args, _ = prepared
+    frozen, receipt, _ = complete(args)
+    result = operator.inspect_partial(*args, frozen[session.PREFLIGHT_PIN], confirmed=True)
+    assert result['outcome'] == 'complete_receipt_matches_recomputation'
+    assert result['verified_prefix_count'] == 6
+    assert result['stages'][-1]['verified_binding_sha256'] == receipt[session.PIN]
+    assert not result['complete_receipt_independently_pinned_by_operator']
+
+
+def test_checkpoint_does_not_read_unknown_names_or_trust_later_stage(prepared):
+    args, _ = prepared
+    frozen = operator.preview(*args, confirmed=True)
+    root = args[-1]
+    root.mkdir(mode=0o700)
+    shared._save(root / session.PREFLIGHT_FILE, session.canonical(frozen), session.MAX_BYTES)
+    (root / 'revision').mkdir(mode=0o700)
+    (root / 'private-unexpected-name').write_text('sensitive local content')
+    result = operator.inspect_partial(*args, frozen[session.PREFLIGHT_PIN], confirmed=True)
+    assert result['outcome'] == 'unexpected_entries_present'
+    assert result['unexpected_entry_count'] == 1
+    assert result['verified_prefix_count'] == 1
+    assert result['stages'][2]['state'] == 'unverified_predecessor'
+    assert b'private-unexpected-name' not in session.canonical(result)
+
+
+def test_checkpoint_marks_corrupt_stage_and_blocks_later_stages(prepared):
+    args, _ = prepared
+    frozen, _, _ = complete(args)
+    root = args[-1]
+    patch = root / 'authored' / 'patch.json'
+    patch.write_bytes(patch.read_bytes() + b' ')
+    result = operator.inspect_partial(*args, frozen[session.PREFLIGHT_PIN], confirmed=True)
+    assert result['outcome'] == 'invalid_retained_stage'
+    assert result['verified_prefix_count'] == 1
+    assert result['stages'][1]['state'] == 'invalid'
+    assert all(row['state'] == 'unverified_predecessor' for row in result['stages'][2:])

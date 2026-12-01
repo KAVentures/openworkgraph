@@ -47,3 +47,18 @@ protection against concurrent mutation outside the retained checks.
 No deployment, reviewer authentication, causal effect, business outcome
 or external distribution is authorized. The scope and the artifact
 indexes contain sensitive private absolute paths and are not portable.
+
+## Inspect interrupted output
+
+Use inspect-partial with the original scope/intent digests, session root,
+preflight digest and explicit local confirmation. It checks the original
+read-only prediction and independently verifies each contiguous retained
+stage. It identifies the first absent or invalid stage. Later present
+stages are not independently trusted after a gap, and unexpected root
+entries are counted without opening them or disclosing their names.
+
+Even a fully reproduced session checkpoint is not a substitute for verify
+with an independently retained complete receipt digest. This command
+never resumes the session, repairs files, deletes partial outputs, or
+writes anything. A retry still requires a separate exclusive directory
+and a new preflight.
