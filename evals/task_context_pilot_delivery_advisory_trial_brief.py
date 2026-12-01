@@ -162,6 +162,7 @@ def project(spec, spec_pin, criteria, criteria_pin, costs, costs_pin):
                 'Economics measured population differs from usable declared usage coverage')
         row = {'arm_id': arm['arm_id'], 'model': arm['model'], 'endpoint': arm['endpoint'],
                'max_completion_tokens': arm['max_completion_tokens'],
+               'frozen_trial_count': planned_trials, 'frozen_task_occurrence_count': planned_tasks,
                'maximum_declared_local_elapsed_ms': gates['maximum_declared_local_elapsed_ms'],
                'criteria_state_counts': deepcopy(gates['criteria_state_counts']),
                'criteria': items, 'cost_scenario': cost,
@@ -201,7 +202,14 @@ def _brief(brief, expected):
     require(isinstance(rows, list) and len(rows) == matrix.integer(brief['frozen_arm_count'], 1, matrix.MAX_ARMS),
             'Original brief arm population differs')
     matrix._names(rows, 'arm_id')
+    require(sum(matrix.integer(row['frozen_trial_count'], 1, matrix.MAX_TRIALS) for row in rows) == brief['frozen_trial_count']
+            and sum(matrix.integer(row['frozen_task_occurrence_count'], 1, matrix.MAX_TRIALS * 32) for row in rows)
+                == brief['frozen_task_occurrence_count'], 'Original brief frozen denominator differs')
     for row in rows:
+        require(row['frozen_trial_count'] == row['cost_scenario']['frozen_trial_count']
+                and row['frozen_task_occurrence_count'] == row['cost_scenario']['frozen_task_occurrence_count'],
+                'Original arm and cost frozen denominators differ')
+        _gates(row)
         require(row['arm_review_row_sha256'] == digest({key: value for key, value in row.items()
                                                        if key != 'arm_review_row_sha256'})
                 and row['deployment_approved'] is False, 'Original brief arm digest differs')

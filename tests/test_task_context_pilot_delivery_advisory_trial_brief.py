@@ -109,3 +109,18 @@ def test_brief_does_not_mutate_source_reports():
     value = brief.project(*args)
     value['arms'][0]['criteria'].clear()
     assert args == saved
+
+
+def test_brief_arm_denominators_are_reusable_by_all_downstream_validators():
+    value = brief.project(*material())
+    rows = brief._brief(value, value[brief.PIN])
+    for row in rows:
+        assert row['frozen_trial_count'] == 4
+        assert row['frozen_task_occurrence_count'] == 8
+        assert brief._gates(row) == row['criteria']
+    value['arms'][0]['frozen_trial_count'] += 1
+    value['arms'][0]['arm_review_row_sha256'] = p({key: item for key, item in value['arms'][0].items()
+                                                 if key != 'arm_review_row_sha256'})
+    value[brief.PIN] = p({key: item for key, item in value.items() if key != brief.PIN})
+    with pytest.raises(ValueError):
+        brief._brief(value, value[brief.PIN])
