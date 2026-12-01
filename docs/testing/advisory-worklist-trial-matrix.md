@@ -79,3 +79,13 @@ row and byte budgets, and filters by exact case, arm, state and replicate.
 A cursor binds the exact specification, report and query; a changed query
 or updated attempt roster requires a new initial page. The full frozen
 trial denominator is always preserved. The envelope is separately bounded.
+
+## Focused draft checks
+
+The branch-scoped advisory-pilot-draft workflow compiles the evaluation
+modules and runs the standalone client/trial regressions plus one retained
+round trip each for the trial, query and human adjudication operators.
+It uses mocked provider responses and no provider credentials. It does not
+activate the full repository test matrix and does not establish real-client
+acceptance or production readiness. Run the entire retained operator suites
+and existing repository gates before promoting the stacked branch.
