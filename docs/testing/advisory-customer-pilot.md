@@ -293,3 +293,11 @@ reproduced from the original import during full package verification. Version-on
 manifests and receipts retain their original format and file roster when no
 binding is supplied. The retained-package inspector checks the report identity
 links but does not reopen original telemetry files.
+
+For command-line trial mapping authoring, use customer-pilot-trial-usage
+`author-mapping` / `export-mapping` with both frozen specifications, repeated
+`--assign OCCURRENCE TRIAL_CASE TRIAL_ARM` and `--unmapped OCCURRENCE` for
+all remaining slots. Every slot must appear exactly once; exact case and
+arm identities are derived from the two pinned specifications, not guessed.
+The focused suite exercises the complete actual dispatcher journey using
+synthetic retained files. This is not actual customer acceptance.

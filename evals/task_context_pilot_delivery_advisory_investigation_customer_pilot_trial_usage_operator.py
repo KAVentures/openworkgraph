@@ -66,6 +66,55 @@ def export_template(*args, target, expected, confirmed=False):
     return expected
 
 
+def _author_mapping(spec_path, spec_pin, trial_path, trial_pin, assignments, unmapped, target=None):
+    operator._separate([Path(p) for p in (spec_path, trial_path, target) if p is not None])
+    values = _specs(spec_path, spec_pin, trial_path, trial_pin)
+    _, spec, _, trial_spec = values
+    slots = {row['occurrence_id']: row for row in pilot.slots(spec, spec_pin)}
+    cases = {row['case_id']: row for row in spec['cases']}
+    arms = {row['arm_id']: row for row in spec['arms']}
+    trial_cases = {row['case_id']: row for row in trial_spec['cases']}
+    trial_arms = {row['arm_id']: row for row in trial_spec['arms']}
+    require(isinstance(assignments, (list, tuple)) and isinstance(unmapped, (list, tuple))
+            and len(assignments) + len(unmapped) == len(slots),
+            'Explicit assignment or unmapped declaration required for every frozen occurrence')
+    rows = {}
+    for item in assignments:
+        require(isinstance(item, (list, tuple)) and len(item) == 3,
+                'Explicit occurrence, original trial case and arm required')
+        ident, case_id, arm_id = item
+        require(ident in slots and ident not in rows and case_id in trial_cases and arm_id in trial_arms,
+                'Unknown or repeated explicit trial mapping')
+        slot = slots[ident]
+        rows[ident] = usage.assignment(cases[slot['case_id']], arms[slot['arm_id']],
+                                       trial_cases[case_id], trial_arms[arm_id])
+    for ident in unmapped:
+        require(ident in slots and ident not in rows, 'Unknown or repeated explicit unmapped occurrence')
+        rows[ident] = None
+    require(set(rows) == set(slots), 'Original frozen occurrence population differs')
+    value = usage.specification(spec, spec_pin, trial_spec, trial_pin,
+                                [{'occurrence_id': ident, 'assignment': rows[ident]} for ident in slots])
+    require(_specs(spec_path, spec_pin, trial_path, trial_pin) == values,
+            'Original frozen specifications changed during mapping authoring')
+    return {'mapping': value, 'mapping_bytes_sha256': digest(value),
+            'explicitly_mapped_occurrence_count': len(assignments),
+            'explicitly_unmapped_occurrence_count': len(unmapped),
+            'actual_client_configuration_verified': False, 'execution_authorized': False}
+
+
+def author_mapping(*args, confirmed=False):
+    require(confirmed is True, 'Explicit private trial mapping authoring required')
+    return _author_mapping(*args)
+
+
+def export_mapping(*args, target, expected, confirmed=False):
+    require(confirmed is True and matrix.pin(expected), 'Independent private trial mapping preview required')
+    result = _author_mapping(*args, target=target)
+    require(result['mapping_bytes_sha256'] == expected, 'Original trial mapping preview changed')
+    operator._save(target, canonical(result['mapping']), usage.MAX_BYTES)
+    return result
+
+
 def _report(path, expected):
     raw = batch._private_bytes(path, matrix.MAX_REPORT_BYTES)
     value = client.decode(raw, matrix.MAX_REPORT_BYTES)
@@ -155,19 +204,22 @@ def verify(*args, root, expected, confirmed=False):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     sub = parser.add_subparsers(dest='operation', required=True)
-    for operation in ('template', 'export-template', 'preview', 'export', 'verify'):
+    for operation in ('template', 'export-template', 'author-mapping', 'export-mapping', 'preview', 'export', 'verify'):
         p = sub.add_parser(operation, allow_abbrev=False)
         p.add_argument('--confirm-local', action='store_true', required=True)
         p.add_argument('--show-private-json', action='store_true')
         for flag in ('specification', 'trial-specification'):
             p.add_argument('--' + flag, type=Path, required=True)
             p.add_argument('--' + flag + '-sha256', required=True)
-        if not operation.endswith('template'):
+        if operation in ('author-mapping', 'export-mapping'):
+            p.add_argument('--assign', nargs=3, action='append', metavar=('OCCURRENCE', 'TRIAL_CASE', 'TRIAL_ARM'), default=[])
+            p.add_argument('--unmapped', action='append', default=[])
+        elif not operation.endswith('template'):
             for flag in ('trial-report', 'mapping', 'source-index', 'attempt-index'):
                 required = flag in ('trial-report', 'mapping')
                 p.add_argument('--' + flag, type=Path, required=required)
                 p.add_argument('--' + flag + '-sha256', required=required)
-        if operation == 'export-template':
+        if operation in ('export-template', 'export-mapping'):
             p.add_argument('--output', type=Path, required=True)
             p.add_argument('--expected-sha256', required=True)
         if operation in ('export', 'verify'):
@@ -182,6 +234,13 @@ def main(argv=None):
         elif a.operation == 'export-template':
             pin = export_template(*args, target=a.output, expected=a.expected_sha256, confirmed=True)
             result = {'template_bytes_sha256': pin}
+        elif a.operation in ('author-mapping', 'export-mapping'):
+            args = (*args, a.assign, a.unmapped)
+            if a.operation == 'author-mapping':
+                result = author_mapping(*args, confirmed=True)
+            else:
+                result = export_mapping(*args, target=a.output, expected=a.expected_sha256, confirmed=True)
+            pin = result['mapping_bytes_sha256']
         else:
             args = (*args, a.trial_report, a.trial_report_sha256, a.mapping, a.mapping_sha256,
                     a.source_index, a.source_index_sha256, a.attempt_index, a.attempt_index_sha256)

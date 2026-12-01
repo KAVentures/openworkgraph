@@ -56,3 +56,22 @@ def test_template_does_not_assign_trial_arms_automatically(tmp_path):
     path = tmp_path / 'template.json'
     assert operator.export_template(*args[:4], target=path, expected=value['template_bytes_sha256'],
                                     confirmed=True) == value['template_bytes_sha256']
+
+
+def test_explicit_mapping_authoring_requires_every_original_occurrence(tmp_path):
+    args = retain(tmp_path)
+    assignments = [('c0001', 'case-a', 'arm-a'), ('c0002', 'case-a', 'arm-b')]
+    unmapped = ['c0003', 'c0004']
+    result = operator.author_mapping(*args[:4], assignments, unmapped, confirmed=True)
+    assert result['explicitly_mapped_occurrence_count'] == 2
+    assert result['explicitly_unmapped_occurrence_count'] == 2
+    target = tmp_path / 'authored.json'
+    assert operator.export_mapping(*args[:4], assignments, unmapped, target=target,
+                                   expected=result['mapping_bytes_sha256'], confirmed=True) == result
+    for invalid_assignments, invalid_unmapped in (
+            (assignments, ['c0003']),
+            (assignments, ['c0002', 'c0004']),
+            ([('c0001', 'case-b', 'arm-a'), assignments[1]], unmapped),
+            ([assignments[0], ('c0002', 'case-a', 'arm-a')], unmapped)):
+        with pytest.raises(ValueError):
+            operator.author_mapping(*args[:4], invalid_assignments, invalid_unmapped, confirmed=True)
