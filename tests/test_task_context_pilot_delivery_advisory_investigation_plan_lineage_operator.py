@@ -41,7 +41,15 @@ def retained_chain(tmp_path, monkeypatch):
         calls.append(pin)
         return source
 
+    original_paths = shared._human_paths
+
+    def human_paths(params, retained_path):
+        if params == human[0]:
+            return [retained_path]
+        return original_paths(params, retained_path)
+
     monkeypatch.setattr(shared, '_human', human_verify)
+    monkeypatch.setattr(shared, '_human_paths', human_paths)
     plans, reports = [], []
     for number, tasks in enumerate(([task(name='a')], [task(name='a'), task(name='b')],
                                     [task(name='b')]), 1):
