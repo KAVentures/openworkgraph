@@ -356,3 +356,17 @@ revision directory with revised-selection.json, selection-revision.json
 and a receipt. The revised selection can feed the original telemetry
 import; retain previous selection and patch for revision reproduction.
 The report contains exact transition identities, not private reasons.
+
+## Verify an ordered selection revision history
+
+Use customer-pilot-telemetry-revision-history author/export-index with the
+original specification, source index and initial-selection pairs and
+repeated --revision PATCH PATCH_SHA256 PACKAGE PACKAGE_SHA256 arguments in
+original order. Each retained patch and package is reproduced against the
+previous exact selection and original catalog. The initial selection,
+patches and package roots must remain distinct. A reopened selection may
+legitimately recreate an earlier exact selection digest; its recurrence is
+recorded rather than hidden. Preview/export/verify with the exact history
+index pair expose ordered transitions and per-field histories without
+private reasons. This verifies the declared history, not that every past
+review was disclosed or that the reviewer identity is authenticated.
