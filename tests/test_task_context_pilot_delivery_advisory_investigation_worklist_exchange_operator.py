@@ -111,7 +111,32 @@ def test_explicit_confirmation_and_cli(prepared):
     with pytest.raises(ValueError):
         operator.preview_return(*args)
     parser = operator._parser()
-    for command in ('preview', 'export', 'verify', 'preview-return', 'export-return', 'verify-return'):
+    for command in ('preview', 'export', 'verify', 'preview-return', 'export-return', 'verify-return',
+                    'preview-handoff', 'export-handoff', 'verify-handoff'):
         with pytest.raises(SystemExit) as exc:
             parser.parse_args([command, '--help'])
         assert exc.value.code == 0
+
+
+def test_portable_handoff_and_original_return_round_trip(prepared, tmp_path):
+    from evals import task_context_pilot_delivery_advisory_review_handoff as handoff
+    args, receipt, artifact = prepared
+    params = (*args[:4], handoff.MAX_HANDOFF)
+    result = operator.preview_handoff(*params, confirmed=True)
+    target = tmp_path / 'portable-handoff.json'
+    assert operator.export_handoff(*params, target, result['handoff_bytes_sha256'], confirmed=True) == result
+    assert operator.verify_handoff(*params, target, result['handoff_bytes_sha256'], confirmed=True) == result
+    value = json.loads(target.read_bytes())
+    original = json.loads((args[2] / operator.ENVELOPE).read_bytes())
+    assert value['packet'] == original['packet']
+    assert value['packet_bytes_sha256'] == original['packet_bytes_sha256']
+    assert value['return_json_schema']['properties']['packet_bytes_sha256']['enum'] == [original['packet_bytes_sha256']]
+    assert receipt['private_custody_sha256'].encode() not in target.read_bytes()
+    assert str(artifact).encode() not in target.read_bytes()
+    assert operator.preview_return(*args, confirmed=True)['packet_bytes_sha256'] == value['packet_bytes_sha256']
+    for path in (args[0], args[2], args[2] / 'new.json', artifact):
+        with pytest.raises(ValueError):
+            operator.export_handoff(*params, path, result['handoff_bytes_sha256'], confirmed=True)
+    target.write_bytes(target.read_bytes() + b' ')
+    with pytest.raises(ValueError):
+        operator.verify_handoff(*params, target, result['handoff_bytes_sha256'], confirmed=True)

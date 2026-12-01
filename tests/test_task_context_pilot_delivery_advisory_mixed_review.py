@@ -121,3 +121,57 @@ def test_explicit_confirmation_required(retained_packet, retained_return):
         exchange.preview(*params)
     with pytest.raises(ValueError):
         exchange.preview_return(*retained_return[0])
+
+
+def test_portable_handoff_keeps_original_return_contract(retained_packet, tmp_path):
+    from evals import task_context_pilot_delivery_advisory_review_handoff as handoff
+    params, packet, custody = retained_packet
+    args = (*params, packet, custody[review.PIN], handoff.MAX_HANDOFF)
+    result = exchange.preview_handoff(*args, confirmed=True)
+    target = tmp_path / 'portable-handoff.json'
+    assert exchange.export_handoff(*args, target, result['handoff_bytes_sha256'], confirmed=True) == result
+    assert exchange.verify_handoff(*args, target, result['handoff_bytes_sha256'], confirmed=True) == result
+    value = json.loads(target.read_bytes())
+    original = (packet / exchange.PACKET_FILE).read_bytes()
+    assert evidence.canonical(value['packet']) == original
+    assert value['packet_bytes_sha256'] == collector.sha(original) == custody['packet_bytes_sha256']
+    assert value['return_json_schema']['properties']['packet_bytes_sha256']['enum'] == [custody['packet_bytes_sha256']]
+    assert review.validate_return(original, response(original))['packet_bytes_sha256'] == value['packet_bytes_sha256']
+    assert str(tmp_path).encode() not in target.read_bytes()
+    assert custody[review.PIN].encode() not in target.read_bytes()
+    assert not result['external_distribution_authorized'] and not result['execution_authorized']
+    assert set(p.name for p in packet.iterdir()) == set(exchange.FILES)
+    target.write_bytes(target.read_bytes() + b' ')
+    with pytest.raises(ValueError):
+        exchange.verify_handoff(*args, target, result['handoff_bytes_sha256'], confirmed=True)
+
+
+@pytest.mark.parametrize('which', ['packet', 'custody', 'context_page'])
+def test_handoff_refuses_tampered_original_sources(retained_packet, which):
+    from evals import task_context_pilot_delivery_advisory_review_handoff as handoff
+    params, packet, custody = retained_packet
+    target = {'packet': packet / exchange.PACKET_FILE, 'custody': packet / exchange.CUSTODY_FILE,
+              'context_page': params[1] / 'page-001.json'}[which]
+    target.write_bytes(target.read_bytes() + b' ')
+    with pytest.raises(ValueError):
+        exchange.preview_handoff(*params, packet, custody[review.PIN], handoff.MAX_HANDOFF, confirmed=True)
+
+
+def test_handoff_refuses_output_alias_and_wrong_pin(retained_packet, tmp_path):
+    from evals import task_context_pilot_delivery_advisory_review_handoff as handoff
+    params, packet, custody = retained_packet
+    args = (*params, packet, custody[review.PIN], handoff.MAX_HANDOFF)
+    result = exchange.preview_handoff(*args, confirmed=True)
+    for path in (packet, packet / 'new.json', params[1] / 'new.json'):
+        with pytest.raises(ValueError):
+            exchange.export_handoff(*args, path, result['handoff_bytes_sha256'], confirmed=True)
+    target = tmp_path / 'wrong-handoff.json'
+    with pytest.raises(ValueError):
+        exchange.export_handoff(*args, target, '0' * 64, confirmed=True)
+    assert not target.exists()
+    with pytest.raises(ValueError):
+        exchange.preview_handoff(*args)
+    for name in ('preview-handoff', 'export-handoff', 'verify-handoff'):
+        with pytest.raises(SystemExit) as exc:
+            exchange._parser().parse_args([name, '--help'])
+        assert exc.value.code == 0
