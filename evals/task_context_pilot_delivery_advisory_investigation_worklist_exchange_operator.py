@@ -136,9 +136,10 @@ def _response(path, expected):
     return raw, collector.decode(raw)
 
 
-def _review(scope_path, scope_pin, root, exchange_pin, response_path, response_pin, target=None):
+def _review_material(scope_path, scope_pin, root, exchange_pin, response_path, response_pin, target=None, additional=()):
     root, response_path = Path(root), Path(response_path)
-    additional = (response_path,) if target is None else (response_path, Path(target))
+    additional = (response_path, *((Path(target),) if target is not None else ()),
+                  *(Path(path) for path in additional))
     operator._separate([Path(scope_path), root, *additional])
     raw, response = _response(response_path, response_pin)
     files, receipt = _retained(scope_path, scope_pin, root, exchange_pin, additional)
@@ -160,7 +161,11 @@ def _review(scope_path, scope_pin, root, exchange_pin, response_path, response_p
             and _retained(scope_path, scope_pin, root, exchange_pin, additional) == (files, receipt)
             and _worklist(scope_path, scope_pin, (root, *additional)) == (original, report),
             'Original response or retained worklist changed during review')
-    return result
+    return result, report
+
+
+def _review(*args, target=None):
+    return _review_material(*args, target=target)[0]
 
 
 def preview_return(*args, confirmed=False):
