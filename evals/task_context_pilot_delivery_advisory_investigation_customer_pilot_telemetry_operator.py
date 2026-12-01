@@ -153,8 +153,8 @@ def export_template(*args, target, expected, confirmed=False):
     return expected
 
 
-def _values(spec_path, spec_pin, index_path, index_pin, selection_path=None, selection_pin=None, root=None):
-    additional = tuple(Path(p) for p in (selection_path, root) if p is not None)
+def _values(spec_path, spec_pin, index_path, index_pin, selection_path=None, selection_pin=None, root=None, *, additional=()):
+    additional = tuple(Path(p) for p in (selection_path, root, *additional) if p is not None)
     material = _material(spec_path, spec_pin, index_path, index_pin, additional)
     spec, index, catalog = material[1], material[3], material[-1]
     selection_raw, selected = local._optional(selection_path, selection_pin, telemetry.MAX_BYTES)

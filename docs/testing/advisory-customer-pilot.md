@@ -268,3 +268,20 @@ is a derivative, not raw provider data. Retain the source trial report,
 projection, mapping and receipt for provenance. Only complete declared
 input/output token measurements are emitted; retries, human effort, costs
 and outcomes are not inferred. No provider is contacted by this operation.
+
+## Bind the original normalized import to later customer evidence
+
+Use customer-pilot-telemetry-binding author/export-binding with the frozen
+specification, original source-index, retained import-package root/logical
+receipt digest and optional original selection pair. It fully reproduces
+the original normalized source bytes and exact import outputs. The private
+binding retains those exact source paths and identities.
+
+Preview/export/verify with the frozen specification, binding, current
+observations and current evidence-index pairs. The observations must be
+exactly the imported bytes. The current evidence index may add assessment
+references, but cannot drop or substitute the original imported source
+paths. The original observation and evidence index may be read directly
+from their expected filenames in the retained import directory. No other
+protected source or output may nest inside the original directory. Keep
+all original sources private; this verifies byte custody, not source truth.
