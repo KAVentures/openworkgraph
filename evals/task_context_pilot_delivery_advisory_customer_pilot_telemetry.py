@@ -297,16 +297,22 @@ def project(spec, spec_pin, value, expected, declaration=None, declaration_pin=N
             else:
                 chosen = next(candidate for candidate in candidates if candidate['candidate_sha256'] == row['selected_candidate_sha256'])
                 state = STATES[3]
-            if chosen is not None:
-                _assign(observed, role, chosen)
-            # Preserve the existence of an adverse original candidate even
-            # when a later explicit selection chooses a favorable candidate.
-            adverse = (role == 'safety' and any(item['value'] == pilot.SAFETY[1] for item in candidates))
+            # Safety is conservative: retain the first exact adverse candidate
+            # in frozen source order even when selection is pending, omitted,
+            # or favorable. Selection still remains visible as a declaration.
+            adverse_rows = [item for item in candidates if role == 'safety' and item['value'] == pilot.SAFETY[1]]
+            adverse = bool(adverse_rows)
+            effective = adverse_rows[0] if adverse else chosen
+            if effective is not None:
+                _assign(observed, role, effective)
             fields.append({**slot, 'role': role, 'state': state, 'candidate_count': len(candidates),
                            'candidate_roster_sha256': digest([item['candidate_sha256'] for item in candidates]),
                            'selected_candidate_sha256': chosen['candidate_sha256'] if chosen is not None else None,
                            'selected_source_bytes_sha256': chosen['source_bytes_sha256'] if chosen is not None else None,
                            'original_critical_failure_candidate_present': adverse,
+                           'effective_candidate_sha256': effective['candidate_sha256'] if effective is not None else None,
+                           'effective_source_bytes_sha256': effective['source_bytes_sha256'] if effective is not None else None,
+                           'critical_failure_preserved_over_selection': adverse and effective != chosen,
                            'private_selection_reason_sha256': digest(row['private_reason'])
                                if row is not None and row['private_reason'] is not None else None})
         observations.append(observed)

@@ -212,3 +212,35 @@ all distinct paths before issuing the receipt. Each index retains its
 original byte budget; cross-index shared paths do not establish independent
 sources. No cache survives preview, export or verify. Exact pins and protected
 source/output boundaries are checked on each use.
+
+## Normalize existing private telemetry exports
+
+Use customer-pilot-telemetry author-index/export-index with the frozen
+specification pair and repeated --source LABEL PATH SHA256 arguments. CSV
+exports must use the exact header:
+
+    occurrence_id,source_record_id,role,unit,value
+
+For example, a source export may contain an integer minute measurement
+under metrics.implementation_human_minutes, a provider token measurement
+under metrics.provider_input_tokens, a cost in SEK_microunits (for a SEK
+study) under costs_microunits.provider_billed, or a supported declared
+outcome/safety state with unit state. No conversion or guessed field mapping
+is performed. Source labels and record IDs must be bounded opaque identifiers.
+The original CSV file is retained as the exact evidence byte source.
+
+Use catalog to inspect all frozen fields and their exact candidates.
+Duplicate candidates, even equal values, require explicit local selection;
+use template/export-template to author an ambiguity declaration. A retained
+critical-failure candidate is always conservatively preserved in generated
+observations even when a selection is pending, omitted or favorable. The
+separate provenance report retains selection and effective candidate pins.
+No absent value becomes zero and no candidate is automatically summed.
+
+Preview/export/verify produce an exclusive directory with observations.json,
+evidence-index.json, telemetry-catalog.json, telemetry-provenance.json and a
+receipt. The evidence index contains private original source paths; it is
+not a distribution artifact. The observations and evidence index can feed
+the existing customer-pilot command without manually transcribing values.
+The original source index, CSV files and optional selection must remain
+available for full verification. Byte custody is not source-system truth.

@@ -38,7 +38,7 @@ def test_equal_candidates_still_require_explicit_review():
     result = telemetry.project(spec, p(spec), value, value[telemetry.CATALOG_PIN])
     rows = result['observations']['occurrences']
     assert rows[0]['metrics']['implementation_human_minutes'] is None
-    assert rows[0]['safety'] is None
+    assert rows[0]['safety']['state'] == pilot.SAFETY[1]
     assert rows[0]['costs_microunits']['provider_billed']['value'] == 0
     assert rows[1]['outcome']['state'] == 'success'
     assert rows[1]['outcome']['source_sha256'] == sources[1][1]
@@ -57,7 +57,10 @@ def test_explicit_selection_preserves_original_adverse_candidate():
         row.update(state='select', selected_candidate_sha256=group['candidate_sha256s'][-1],
                    private_reason='Local source review')
     result = telemetry.project(spec, p(spec), value, expected, declaration, p(declaration))
-    assert result['observations']['occurrences'][0]['safety']['state'] == pilot.SAFETY[0]
+    assert result['observations']['occurrences'][0]['safety']['state'] == pilot.SAFETY[1]
+    safety = next(row for row in result['fields'] if row['occurrence_id'] == 'c0001' and row['role'] == 'safety')
+    assert safety['critical_failure_preserved_over_selection']
+    assert safety['selected_candidate_sha256'] != safety['effective_candidate_sha256']
     assert result['original_critical_failure_candidate_field_count'] == 1
     assert result['field_state_counts']['explicitly_selected'] == 2
     assert b'Local source review' not in telemetry.canonical(result)
