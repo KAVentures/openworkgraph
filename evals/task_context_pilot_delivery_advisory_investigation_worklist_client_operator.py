@@ -232,7 +232,7 @@ def verify(source, request_root, request_pin, max_handoff_bytes, approval_path, 
 
 
 def inspect_attempt(source, request_root, request_pin, max_handoff_bytes, approval_path, approval_pin,
-                    root, *, expected=None, confirmed=False):
+                    root, *, expected=None, confirmed=False, additional=()):
     """Inspect an existing private attempt without sending or retrying.
 
     Missing files do not establish non-transmission. A response alone is
@@ -243,8 +243,9 @@ def inspect_attempt(source, request_root, request_pin, max_handoff_bytes, approv
     require(confirmed is True and (expected is None or client.pin(expected)),
             'Explicit private attempt inspection required')
     root = _root(root, verify=True)
+    operator._separate([root, *(Path(path) for path in additional)])
     material, approval = _approved(source, request_root, request_pin, max_handoff_bytes,
-                                   approval_path, approval_pin, (root,))
+                                   approval_path, approval_pin, (root, *additional))
     _, _, request = material
     names = set()
     for path in root.iterdir():
@@ -313,7 +314,7 @@ def inspect_attempt(source, request_root, request_pin, max_handoff_bytes, approv
         outcome = 'incomplete_attempt'
     require({path.name for path in root.iterdir()} == names
             and _approved(source, request_root, request_pin, max_handoff_bytes, approval_path,
-                          approval_pin, (root,)) == (material, approval),
+                          approval_pin, (root, *additional)) == (material, approval),
             'Retained attempt inputs changed during inspection')
     # Recheck exact bytes of each observed stage, including the final receipt.
     limits = {ATTEMPT_FILE: MAX_RECEIPT, RESPONSE: client.MAX_CONTENT,
