@@ -113,3 +113,14 @@ requires --confirm-local for every operation and does not transmit data.
 Real customer acceptance requires the actual authorized client setup,
 source-system reconciliation, representative consenting teams, verified
 held-out outcomes, fair comparison and company governance.
+
+## Offline retained customer review
+
+Use customer-pilot-review preview/export/verify with the frozen specification,
+retained measurement-report and retained acceptance-report path/digest pairs.
+The acceptance report must bind exactly the measurement report, and the
+retained occurrence/summary arithmetic is reconciled. The HTML has no
+scripts, external resources, forms or raw evidence content. Missing full
+cost and effort are visibly not established. The review does not reproduce
+original source bytes, authenticate source truth or independently reproduce
+the optional matched cohort report. It is not approved for distribution.
