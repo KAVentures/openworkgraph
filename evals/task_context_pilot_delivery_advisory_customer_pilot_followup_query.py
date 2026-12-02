@@ -3,7 +3,6 @@ from copy import deepcopy
 
 from . import task_context_pilot_delivery_advisory_customer_pilot_followup as followup
 from . import task_context_pilot_delivery_advisory_customer_pilot_followup_review as review
-from . import task_context_pilot_delivery_advisory_customer_pilot_continuity as continuity
 from . import task_context_pilot_delivery_advisory_trial_matrix as matrix
 
 SPEC = 'openworkgraph.delivery-advisory-customer-pilot-followup-query.v1'
@@ -42,30 +41,8 @@ def _filters(value, expected, reviewed, review_pin, filters):
         require(not filters['review_states'] and not filters['due_states'],
                 'Review-state filtering requires an exact retained review')
         return {}
-    continuity._pinned(reviewed, review_pin, review.PIN, review.FORMAT)
-    require(reviewed['followup_sha256'] == expected
-            and reviewed['item_count'] == value['item_count']
-            and reviewed['original_gate_state_counts'] == value['current_gate_state_counts']
-            and reviewed['historical_adverse_no_longer_declared_count'] ==
-            value['historical_adverse_no_longer_declared_count']
-            and reviewed['original_gate_resolved'] is False,
-            'Review does not retain exact original inventory')
-    rows = reviewed['items']
-    require(isinstance(rows, list) and len(rows) == len(value['items']),
-            'Retained review item population differs')
-    result = {}
-    for original, row in zip(value['items'], rows):
-        require(row['item_id'] == original['item_id']
-                and row['kind'] == original['kind'] and row['priority'] == original['priority']
-                and row['original_item_remains_in_inventory'] is True
-                and row['original_gate_resolved'] is False,
-                'Retained review item identity differs')
-        declaration = row['declaration']
-        review._row(declaration)
-        require(declaration['item_id'] == original['item_id'] and row['due_state'] in DUE_STATES,
-                'Invalid retained review declaration')
-        result[row['item_id']] = row
-    return result
+    review.validate_report(value, expected, reviewed, review_pin)
+    return {row['item_id']: row for row in reviewed['items']}
 
 
 def specification(value, expected, *, reviewed=None, review_pin=None, kinds=(), priorities=(),

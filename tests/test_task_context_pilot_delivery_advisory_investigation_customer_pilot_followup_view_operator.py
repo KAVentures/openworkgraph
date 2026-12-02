@@ -172,3 +172,63 @@ def test_review_bound_query_reproduces_notes(followup_input, tmp_path):
     with pytest.raises(ValueError):
         op.query_preview(*args, value[followup.PIN], *filters,
                          review_args=review_args_local, confirmed=True)
+
+
+@pytest.mark.parametrize('which', ['due_state', 'state_count', 'note_count', 'note_total',
+                                   'note_size', 'future_date', 'gate_count', 'identity', 'authority'])
+def test_query_and_board_refuse_resigned_review_arithmetic(followup_input, tmp_path, which):
+    _, value = followup_input
+    args, _ = review_args(followup_input, tmp_path)
+    reviewed = source.review_preview(*args, confirmed=True)
+    expected = value[followup.PIN]
+    if which == 'due_state':
+        reviewed['items'][0]['due_state'] = 'not_assigned'
+    elif which == 'state_count':
+        reviewed['state_counts']['assigned'] += 1
+    elif which == 'note_count':
+        reviewed['note_count'] += 1
+    elif which == 'note_total':
+        reviewed['note_bytes_total'] += 1
+    elif which == 'note_size':
+        reviewed['items'][0]['retained_note_byte_count'] = 0
+    elif which == 'future_date':
+        reviewed['declared_inspection_date'] = '2026-01-01'
+    elif which == 'gate_count':
+        reviewed['original_gate_state_counts']['unresolved'] += 1
+    elif which == 'identity':
+        reviewed['items'][0]['declaration']['item_id'] = '0' * 64
+    else:
+        reviewed['original_gate_resolved'] = True
+    reseal(reviewed, review.PIN)
+    pin = reviewed[review.PIN]
+    with pytest.raises(ValueError):
+        query.specification(value, expected, reviewed=reviewed, review_pin=pin)
+    policy = board.policy(value, expected, 'decisions_only', 1)
+    with pytest.raises(ValueError):
+        board.project(value, expected, policy, board.digest(policy), reviewed=reviewed, review_pin=pin)
+
+
+def test_pure_retained_review_validation_reproduces_without_note_read_claim(followup_input, tmp_path):
+    _, value = followup_input
+    args, note = review_args(followup_input, tmp_path)
+    reviewed = source.review_preview(*args, confirmed=True)
+    note.unlink()
+    assert review.validate_report(value, value[followup.PIN], reviewed, reviewed[review.PIN]) == reviewed
+    assert not reviewed['note_truth_verified']
+    with pytest.raises((ValueError, OSError)):
+        source.review_preview(*args, confirmed=True)
+
+
+@pytest.mark.parametrize('mode', ['decisions_only', 'bounded_counts'])
+def test_valid_review_board_retains_disputed_and_overdue_categories(followup_input, tmp_path, mode):
+    _, value = followup_input
+    args, _ = review_args(followup_input, tmp_path)
+    reviewed = source.review_preview(*args, confirmed=True)
+    expected = value[followup.PIN]
+    policy = board.policy(value, expected, mode, 1)
+    report = board.project(value, expected, policy, board.digest(policy),
+                           reviewed=reviewed, review_pin=reviewed[review.PIN])
+    assert any(row['declared_overdue_review_present'] for row in report['sections'])
+    assert not report['original_gate_resolved']
+    raw = board.render(report, report[board.PIN])
+    assert b'reviewer_label' not in raw and b'owner_label' not in raw

@@ -119,3 +119,45 @@ def project(value, expected, declaration, declaration_pin, note_inventory, inspe
     result[PIN] = digest(result)
     require(len(canonical(result)) <= MAX_BYTES, 'Private follow-up review exceeds byte budget')
     return result
+
+
+def validate_report(value, expected, report, report_pin):
+    """Reconcile a retained report without asserting original note custody.
+
+    A digest alone does not establish that the due states, note coverage,
+    original gate counts or declarations were reproduced. Rebuild them
+    from the complete retained declaration roster and exact claimed sizes.
+    The local operator separately reads the original note bytes.
+    """
+    followup.validate(value, expected)
+    require(isinstance(report, dict) and report.get('format') == FORMAT
+            and matrix.pin(report_pin) and report.get(PIN) == report_pin
+            and digest({key: item for key, item in report.items() if key != PIN}) == report_pin
+            and report['followup_sha256'] == expected,
+            'Exact retained follow-up review required')
+    rows = report['items']
+    require(isinstance(rows, list) and len(rows) == value['item_count'],
+            'Retained review item population differs')
+    declarations = []
+    notes = {}
+    for original, row in zip(value['items'], rows):
+        require(row['item_id'] == original['item_id']
+                and row['kind'] == original['kind'] and row['priority'] == original['priority']
+                and row['original_item_remains_in_inventory'] is True
+                and row['original_gate_resolved'] is False,
+                'Retained review item identity differs')
+        declared = row['declaration']
+        _row(declared)
+        require(declared['item_id'] == original['item_id'], 'Retained declaration item differs')
+        declarations.append(declared)
+        if declared['state'] in SUBMITTED:
+            pin = declared['note_bytes_sha256']
+            require(pin not in notes, 'Duplicate retained review note identity')
+            notes[pin] = matrix.integer(row['retained_note_byte_count'], 1, MAX_NOTE_BYTES)
+        else:
+            require(row['retained_note_byte_count'] is None, 'Unsubmitted item cannot retain note bytes')
+    declaration = {'format': SPEC, 'followup_sha256': expected, 'rows': declarations}
+    require(project(value, expected, declaration, report['declaration_sha256'], notes,
+                    report['declared_inspection_date']) == report,
+            'Retained review arithmetic differs')
+    return report

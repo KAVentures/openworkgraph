@@ -9,7 +9,6 @@ from copy import deepcopy
 
 from . import task_context_pilot_delivery_advisory_customer_pilot_followup as followup
 from . import task_context_pilot_delivery_advisory_customer_pilot_followup_review as review
-from . import task_context_pilot_delivery_advisory_customer_pilot_followup_query as query
 from . import task_context_pilot_delivery_advisory_trial_matrix as matrix
 
 FORMAT = 'openworkgraph.delivery-advisory-customer-pilot-followup-review-history.v1'
@@ -23,23 +22,8 @@ digest = matrix.digest
 
 
 def _validate(value, expected, report, pin):
-    filters = query.specification(value, expected, reviewed=report, review_pin=pin)
-    rows = query._filters(value, expected, report, pin, filters)
-    day = review._date(report['declared_inspection_date'])
-    declarations = [row['declaration'] for row in rows.values()]
-    notes = {}
-    for row in rows.values():
-        declared = row['declaration']
-        if declared['state'] in review.SUBMITTED:
-            key = declared['note_bytes_sha256']
-            require(key not in notes, 'Duplicate historical note identity')
-            notes[key] = matrix.integer(row['retained_note_byte_count'], 1, review.MAX_NOTE_BYTES)
-        else:
-            require(row['retained_note_byte_count'] is None, 'Unsubmitted item cannot retain note bytes')
-    declaration = {'format': review.SPEC, 'followup_sha256': expected, 'rows': declarations}
-    require(review.project(value, expected, declaration, report['declaration_sha256'],
-                           notes, day.isoformat()) == report, 'Retained review arithmetic differs')
-    return rows, day
+    review.validate_report(value, expected, report, pin)
+    return {row['item_id']: row for row in report['items']}, review._date(report['declared_inspection_date'])
 
 
 def _changes(before, current):
