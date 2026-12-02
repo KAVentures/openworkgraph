@@ -138,7 +138,7 @@ def test_offline_html_report_uses_fixed_fields_and_exact_digest(tmp_path):
     packet=tmp_path/"report.json";packet.write_text(json.dumps(r))
     file=tmp_path/"report.html"
     args=["--report",str(packet),"--decision-sha256",r["decision_sha256"],"--out",str(file),"--confirm"]
-    assert html.main(args)==0 and file.read_text()==out
+    assert html.main(args)==0 and file.read_bytes()==out.encode("utf-8")
     with pytest.raises(SystemExit):html.main(args)
 
 
