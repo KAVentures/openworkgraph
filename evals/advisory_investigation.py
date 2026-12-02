@@ -38,6 +38,7 @@ COMMANDS = (
     Command('customer-pilot-telemetry-revision', 'customer_pilot_telemetry_revision_operator', 'Apply explicit immutable normalized selection revisions.', 'Pilot evaluation'),
     Command('customer-pilot-telemetry-query', 'customer_pilot_telemetry_query_operator', 'Inspect bounded exact normalized fields and candidate pages.', 'Pilot evaluation'),
     Command('customer-pilot-telemetry', 'customer_pilot_telemetry_operator', 'Normalize exact private CSV records into frozen pilot observations.', 'Pilot evaluation'),
+    Command('customer-pilot-followup-author', 'customer_pilot_followup_author_operator', 'Author exact private follow-up inputs with explicit digest confirmation.', 'Pilot evaluation'),
     Command('customer-pilot-followup-review-history', 'customer_pilot_followup_review_history_operator', 'Reproduce private human follow-up declarations and historical disputes.', 'Pilot evaluation'),
     Command('customer-pilot-followup-view', 'customer_pilot_followup_view_operator', 'Navigate pinned private follow-up pages and export minimized offline boards.', 'Pilot evaluation'),
     Command('customer-pilot-followup', 'customer_pilot_followup_operator', 'Reproduce private pilot follow-up and explicit retained human review.', 'Pilot evaluation'),
