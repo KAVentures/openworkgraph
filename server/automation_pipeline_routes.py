@@ -17,6 +17,8 @@ from . import opportunity_journey
 from .local_auth import dashboard_session_valid
 
 router = APIRouter()
+from .automation_investment_stress_routes import router as investment_stress_router
+router.include_router(investment_stress_router)
 _SCRIPT = Path(__file__).resolve().parents[1] / "dashboard" / "automation_pipeline.js"
 
 
@@ -383,3 +385,6 @@ def delete_measurement(request: Request, idea_id: str, measurement_id: str):
     from . import automation_benefits
     _require_dashboard(request)
     return _benefit(automation_benefits.delete, idea_id, measurement_id)
+
+from .project_source_cohort_routes import router as _source_cohort_router
+router.include_router(_source_cohort_router)
