@@ -34,7 +34,7 @@ def test_export_is_deterministic_safe_and_runs_synthetic_shadow_suite(tmp_path):
     assert archive==build_runtime_project(value)
     with ZipFile(BytesIO(archive)) as zipfile:
         assert len(zipfile.namelist())==len(set(zipfile.namelist()))
-        assert {'run_queue.py','test_run_queue.py','execute_http.py','test_execute_http.py','http-operations.example.json','release-manifest.json','verify_release.py','check_runtime.py'} <= set(zipfile.namelist())
+        assert {'run_queue.py','test_run_queue.py','execute_http.py','test_execute_http.py','import_openapi.py','test_import_openapi.py','http-operations.example.json','release-manifest.json','verify_release.py','check_runtime.py'} <= set(zipfile.namelist())
         assert {'owg_model/process_model.py','review_facts.py','route_candidates.py'} <= set(zipfile.namelist())
         assert {'review_bindings.py','test_binding_rehearsal.py'} <= set(zipfile.namelist())
         assert 'send_report.py' in zipfile.namelist()
@@ -85,7 +85,7 @@ else: raise AssertionError('tampered model accepted')
     # Keep a bounded timeout for each suite instead of sharing one deadline
     # across five independent suites on slower hosted runners. The offline
     # discovery above still exercises the entire suite in one process.
-    for module in ('test_execution','test_evaluation','test_run_queue','test_binding_rehearsal','test_execute_http'):
+    for module in ('test_execution','test_evaluation','test_run_queue','test_binding_rehearsal','test_execute_http','test_import_openapi'):
         run=subprocess.run([sys.executable,'-m','unittest','-v',module],cwd=tmp_path,
                            capture_output=True,text=True,timeout=90 if module == 'test_execute_http' else 30)
         assert run.returncode==0,module+'\n'+run.stdout+run.stderr
