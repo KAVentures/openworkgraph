@@ -80,7 +80,7 @@ const path=require('node:path');
    // Hold the refreshed list after the server commits the update. Old actions
    // must not remain usable and success must not be announced prematurely.
    const updateFilter=page.getByRole('button',{name:'Update saved filter Finished in January from active filter'});
-   await updateFilter.waitFor({state:'visible'});
+   await updateFilter.waitFor();
    const filterListUrl=/\/filter-sets(?:\?.*)?$/;
    let releaseFilterList;const filterListHeld=new Promise(resolve=>{releaseFilterList=resolve;});
    await page.route(filterListUrl,async route=>{
@@ -93,12 +93,9 @@ const path=require('node:path');
        updateFilter.click()]);
      assert.equal(await page.getByRole('button',{name:'Preview saved filter Finished in January'}).isDisabled(),true);
      assert.equal(await page.locator('#owgFilterSetStatus').textContent(),'Updating saved filter…');
-   }finally{
-     // Release held requests and let their handlers settle before removing routing.
-     releaseFilterList();
-     await page.unrouteAll({behavior:'wait'});
-   }
+   }finally{releaseFilterList();}
    await page.locator('#owgFilterSetStatus').getByText('Updated "Finished in January" from the active filter.').waitFor();
+   await page.unrouteAll({behavior:'wait'});
    await page.getByRole('button',{name:'Preview saved filter Finished in January'}).click();
    await page.locator('#owgFilterSetPreview').getByText('2 matching cases in case.',{exact:true}).waitFor();
    await page.locator('#owgFilterSetName').fill('February starts');

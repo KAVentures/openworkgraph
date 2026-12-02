@@ -104,9 +104,7 @@ const path=require('node:path');
   await load(changed);await page.locator('#owgEventLogAppend').click();await status('Added 0 new events');
   await page.locator('#owgEventLogCaseType').selectOption('order');await page.locator('#owgEventLogAnalyze').click();await page.locator('#owgObjectRules').waitFor();
   assert.equal(await page.locator('#owgObjectRuleType').inputValue(),'order','graph primary type remains the default after append');
-  // Reanalysis may list every retained type, including zero-event types.
-  // Explicitly construct the supplied order→item rule instead of assuming
-  // the first option is still order or the previous template is selected.
+  // Reanalysis can expose additional retained types; construct the intended rule explicitly.
   await page.locator('#owgObjectRuleTemplate').selectOption('supplied_object_cardinality');
   await page.locator('#owgObjectRuleType').selectOption('order');
   await page.locator('#owgObjectRuleRelated').selectOption('item');await page.locator('#owgObjectRuleMin').fill('1');await page.locator('#owgObjectRuleMax').fill('2');
@@ -144,6 +142,8 @@ const path=require('node:path');
   await page.waitForFunction(()=>document.querySelector('#owgEventLogObjectMap')?.childElementCount>0);
   assert.equal(await page.locator('#owgObjectRules').count(),1,'empty supplied graphs must remain inspectable in the editor');
   assert.equal(await page.locator('#owgObjectRuleTemplate').inputValue(),'supplied_object_cardinality');
+  await page.locator('#owgObjectRuleTemplate').selectOption('supplied_object_cardinality');
+  await page.locator('#owgObjectRuleType').selectOption('order');
   await page.locator('#owgObjectRuleRelated').selectOption('item');await page.locator('#owgObjectRuleMin').fill('1');await page.locator('#owgObjectRuleMax').fill('1');
   await page.locator('#owgObjectRuleAdd').click();data=await check();
   assert.equal(data.results[0].violating,2);assert.equal(data.supplied_relationship_basis.retained_relationships,0);
@@ -170,6 +170,8 @@ const path=require('node:path');
   second.events[0].id='second-open';
   await load(second,'second-graph.jsonocel');await page.locator('#owgEventLogImport').click();await status('Retained 1 supplied object relationship');
   await page.locator('#owgEventLogCaseType').selectOption('order');await page.locator('#owgEventLogAnalyze').click();
+  await page.locator('#owgObjectRuleTemplate').selectOption('supplied_object_cardinality');
+  await page.locator('#owgObjectRuleType').selectOption('order');
   await page.locator('#owgObjectRuleRelated').selectOption('item');await page.locator('#owgObjectRuleMin').fill('1');await page.locator('#owgObjectRuleMax').fill('1');
   await page.locator('#owgObjectRuleAdd').click();
   await page.locator('#owgObjectRuleCompareLog').selectOption(emptyLog);
