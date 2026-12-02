@@ -14,13 +14,36 @@
 
   // A portable review artifact, never an execution grant or independently verified outcome.
   // Deliberately omit activity labels, raw cases, record refs, receipts and credentials.
+  function minimizedObservedOrigin(item){
+    const origin=item?.observed_execution_origin;
+    if(!origin)return undefined;
+    const digest=typeof origin.snapshot_sha256==='string'&&/^[a-f0-9]{64}$/.test(origin.snapshot_sha256)?origin.snapshot_sha256:null;
+    return {snapshot_sha256:digest,
+      retained_manifest_status:digest&&origin.retained_manifest_status==='matches'?'matches':'unavailable_or_changed',
+      original_history_rechecked:false,business_case_identity_verified:false,business_outcomes_verified:false};
+  }
+
+  function minimizedEffectiveInput(item){
+    if(!item||(!item.effective_input&&!item.effective_input_status))return undefined;
+    const hash=value=>typeof value==='string'&&/^[a-f0-9]{64}$/.test(value)?value:null;
+    const original=hash(item.effective_input?.sha256),current=hash(item.current_effective_input?.sha256);
+    let status='not_checked';
+    if(item.effective_input_status==='not_recorded'&&!original)status='not_recorded';
+    else if(item.effective_input_status==='matches'&&original&&original===current)status='matches';
+    else if(item.effective_input_status==='changed'&&original&&current&&original!==current)status='changed';
+    return {original_sha256:original,current_sha256:current,status,
+      historical_rows_retained:false,business_case_identity_verified:false,business_outcomes_verified:false};
+  }
+
   function handoffReviewPacket(journey,projectId,ideaId,createdAt){
     const project=(journey.projects||[]).find(item=>item.project_id===projectId);
     if(!project)throw new Error('Select a recorded project before preparing its review packet.');
     const process=journey.process_status||{},ref=process.process_reference||null;
     const origins=(journey.dataset_origins||[]).slice(0,64).map(item=>({
       status:item.status||'unknown',source_content_sha256:item.source_content_sha256||null,
-      selection_sha256:item.selection_sha256||null
+      selection_sha256:item.selection_sha256||null,
+      ...(item.observed_execution_origin?{observed_execution_origin:minimizedObservedOrigin(item)}:{}),
+      ...(item.effective_input||item.effective_input_status?{effective_input:minimizedEffectiveInput(item)}:{})
     }));
     const originsTruncated=(journey.dataset_origins||[]).length>64;
     const reportsTruncated=(project.reported_specifications||[]).length>64;
@@ -34,6 +57,12 @@
     if(reportsTruncated)blockers.push('reported_specification_list_truncated');
     if(!origins.length)blockers.push('dataset_origin_not_linked');
     else if(origins.some(item=>item.status!=='current'))blockers.push('dataset_origin_not_current');
+    if(origins.some(item=>item.observed_execution_origin?.retained_manifest_status==='unavailable_or_changed'))
+      blockers.push('original_observation_manifest_unavailable');
+    if(origins.some(item=>item.observed_execution_origin))
+      blockers.push('original_observation_history_not_rechecked');
+    if(origins.some(item=>item.effective_input&&item.effective_input.status!=='matches'))
+      blockers.push('effective_discovery_input_not_current');
     if(!['approved','implemented'].includes(journey.idea?.state))blockers.push('idea_not_approved');
     if(!project.idea_revision_is_current)blockers.push('project_uses_historical_idea_revision');
     if(!reported.length)blockers.push('no_imported_report');
@@ -158,7 +187,9 @@
       throw new Error('Project dependency evidence is incomplete or invalid. Refresh the journey.');
     const originCount=packet.dataset_origins.length;
     const originCurrent=originCount>0&&!packet.dataset_origins_truncated&&
-      packet.dataset_origins.every(origin=>origin.status==='current');
+      packet.dataset_origins.every(origin=>origin.status==='current'&&
+        (!origin.observed_execution_origin||origin.observed_execution_origin.retained_manifest_status==='matches')&&
+        (!origin.effective_input||origin.effective_input.status==='matches'));
     const processCurrent=process.status==='current'&&!!process.workflow_id&&
       Number.isSafeInteger(process.revision)&&process.revision>0&&sha(process.content_sha256);
     const ideaCurrent=['approved','implemented'].includes(packet.idea.state)&&
@@ -225,7 +256,9 @@
         dataset_origins:packet.dataset_origins.map(origin=>({
           status:origin.status==='current'?'current':'needs_review',
           source_content_sha256:sha(origin.source_content_sha256)?origin.source_content_sha256:null,
-          selection_sha256:sha(origin.selection_sha256)?origin.selection_sha256:null
+          selection_sha256:sha(origin.selection_sha256)?origin.selection_sha256:null,
+          ...(origin.observed_execution_origin?{observed_execution_origin:origin.observed_execution_origin}:{}),
+          ...(origin.effective_input?{effective_input:origin.effective_input}:{})
         })),
         dataset_origins_truncated:packet.dataset_origins_truncated,
         reports_truncated:packet.reported_specifications_truncated},
@@ -322,6 +355,7 @@
     dataset_origin_list_truncated:'Dataset origins truncated',
     dataset_origin_not_linked:'Dataset origin not linked',
     dataset_origin_not_current:'Dataset origin not current',
+    effective_discovery_input_not_current:'Effective discovery input changed or not checked',
     idea_not_approved:'Human approval missing',
     project_uses_historical_idea_revision:'Historical project revision',
     reported_specification_list_truncated:'Report history truncated',
@@ -437,7 +471,25 @@
         !Number.isSafeInteger(packet.source_check_exports.count)||packet.source_check_exports.count<0||
         !sha(packet.source_check_exports.last_document_sha256)||
         packet.readiness.blockers.some(b=>!status(b))||
-        packet.dataset_origins.some(o=>!object(o)||!status(o.status)||!sha(o.source_content_sha256)||!sha(o.selection_sha256))||
+        packet.dataset_origins.some(o=>!object(o)||!status(o.status)||!sha(o.source_content_sha256)||!sha(o.selection_sha256)||
+          (o.observed_execution_origin!==undefined&&(!object(o.observed_execution_origin)||
+            !sha(o.observed_execution_origin.snapshot_sha256)||
+            !['matches','unavailable_or_changed'].includes(o.observed_execution_origin.retained_manifest_status)||
+            (o.observed_execution_origin.retained_manifest_status==='matches'&&o.observed_execution_origin.snapshot_sha256===null)||
+            o.observed_execution_origin.original_history_rechecked!==false||
+            o.observed_execution_origin.business_case_identity_verified!==false||
+            o.observed_execution_origin.business_outcomes_verified!==false))||
+          (o.effective_input!==undefined&&(!object(o.effective_input)||
+            !sha(o.effective_input.original_sha256)||!sha(o.effective_input.current_sha256)||
+            !['matches','changed','not_recorded','not_checked'].includes(o.effective_input.status)||
+            (o.effective_input.status==='matches'&&(!o.effective_input.original_sha256||
+              o.effective_input.original_sha256!==o.effective_input.current_sha256))||
+            (o.effective_input.status==='changed'&&(!o.effective_input.original_sha256||
+              !o.effective_input.current_sha256||o.effective_input.original_sha256===o.effective_input.current_sha256))||
+            (o.effective_input.status==='not_recorded'&&o.effective_input.original_sha256!==null)||
+            o.effective_input.historical_rows_retained!==false||
+            o.effective_input.business_case_identity_verified!==false||
+            o.effective_input.business_outcomes_verified!==false)))||
         packet.reported_specifications.some(o=>!object(o)||!status(o.status)||
           (o.reported_run_count!==null&&(!Number.isSafeInteger(o.reported_run_count)||o.reported_run_count<0))))fail();
     };
@@ -769,6 +821,9 @@
         const max=el('input');max.type='number';max.min='1';max.max='18';max.value='18';max.id='owgBudgetMax';
         const labelled=(label,node)=>{const wrapper=el('label',label+' ');wrapper.append(node);return wrapper;};
         const controls=el('div',null,'row');controls.append(labelled('Currency',currency),labelled('Budget basis',basis),labelled('Budget limit',limit),labelled('Maximum selected ideas',max));
+        const sensitivity=el('input');sensitivity.type='checkbox';sensitivity.id='owgBudgetSensitivity';sensitivity.checked=false;
+        const sensitivityTargets=el('input');sensitivityTargets.type='text';sensitivityTargets.id='owgBudgetPriorityTargets';sensitivityTargets.maxLength=80;sensitivityTargets.placeholder='50, 100, 150';sensitivityTargets.disabled=true;
+        controls.append(labelled('Include within-budget tie-break sensitivity',sensitivity),labelled('Optional within-budget priority targets (comma-separated)',sensitivityTargets));
         const frontierOn=el('input');frontierOn.type='checkbox';frontierOn.id='owgBudgetFrontier';
         const targets=el('input');targets.type='text';targets.id='owgBudgetFrontierTargets';targets.value='50,100,200';targets.maxLength=80;targets.disabled=true;
         const checkpoints=el('input');checkpoints.type='text';checkpoints.id='owgBudgetFrontierCheckpoints';checkpoints.maxLength=200;checkpoints.disabled=true;checkpoints.placeholder='Optional: 10000,50000,100000';
@@ -781,7 +836,8 @@
         const run=button('Evaluate exact portfolio combinations','secondary'),download=button('Download scenario report','secondary');download.disabled=true;
         let attempt=0,report=null;const controlsById=new Map();
         function invalidate(){attempt++;report=null;download.disabled=true;out.replaceChildren();status.textContent='Review inputs and evaluate again.';run.disabled=false;}
-        for(const control of [currency,basis,limit,max])control.addEventListener('input',invalidate);
+        for(const control of [currency,basis,limit,max,sensitivity,sensitivityTargets])control.addEventListener('input',invalidate);
+        sensitivity.onchange=()=>{sensitivityTargets.disabled=!sensitivity.checked;invalidate();};
         const query=el('input');query.type='search';query.placeholder='Find opportunity by name or ID';query.setAttribute('aria-label','Find opportunities');
         function renderChoices(){
           options.replaceChildren();
@@ -814,6 +870,10 @@
             [...controlsById.values()].some(c=>c.selected.checked&&!c.priority.value)){
             status.textContent='Enter an uppercase currency, budget, selection limit and priorities for 1–18 candidates.';return;
           }
+          const parts=sensitivity.checked&&sensitivityTargets.value.trim()?sensitivityTargets.value.split(',').map(v=>v.trim()):[];
+          if(parts.length>12||parts.some(v=>!/^\d{1,4}$/.test(v)||Number(v)>1800)||new Set(parts.map(Number)).size!==parts.length){
+            status.textContent='Enter up to 12 distinct integer priority targets from 0 to 1800.';return;
+          }
           let frontierReview;
           if(frontierOn.checked){
             const values=targets.value.split(',').map(x=>x.trim());
@@ -835,7 +895,7 @@
           run.disabled=true;status.textContent='Evaluating all bounded candidate subsets…';
           try{
             const data=await(await api('/v1/automation-pipeline/budget-scenario',{method:'POST',headers:{'Content-Type':'application/json'},
-              body:JSON.stringify({snapshot_sha256:inv.snapshot_sha256,currency:currency.value,budget_basis:basis.value,budget_limit:Number(limit.value),max_selected:Number(max.value),candidates,...(frontierReview?{frontier_review:frontierReview}:{})})})).json();
+              body:JSON.stringify({snapshot_sha256:inv.snapshot_sha256,currency:currency.value,budget_basis:basis.value,budget_limit:Number(limit.value),max_selected:Number(max.value),candidates,...(frontierReview?{frontier_review:frontierReview}:{}),...(sensitivity.checked?{include_sensitivity:true,priority_targets:parts.map(Number)}:{})})})).json();
             if(!active()||k!==attempt)return;
             if(data.snapshot_sha256!==inv.snapshot_sha256)throw Error('Unexpected portfolio snapshot.');
             report=data;download.disabled=false;status.textContent=data.feasible_subsets+' feasible subsets of '+data.subsets_considered+' examined.';
@@ -893,6 +953,37 @@
               host.append(details,grid(['Selected count','Feasible subsets'],f.feasible_subset_counts_by_size.map(x=>[x.selected_count,x.count])),el('p',f.interpretation,'muted'));out.append(host);
             }
             const details=el('details');details.append(el('summary','Best feasible alternative by selected count'),...data.best_by_selected_count.map(show));out.append(details);
+            if(data.sensitivity){
+              const d=data.sensitivity;
+              const table=(headers,rows)=>{const wrap=el('div',null,'table-wrap'),t=el('table'),head=el('thead'),hr=el('tr'),body=el('tbody');
+                for(const h of headers){const th=el('th',h);th.scope='col';hr.append(th);}head.append(hr);
+                for(const values of rows){const row=el('tr');for(const v of values)row.append(el('td',v==null?'—':String(v)));body.append(row);}
+                t.append(head,body);wrap.append(t);return wrap;};
+              const summary=el('section');summary.id='owgBudgetSensitivityResults';
+              const names=row=>row?.selected_idea_ids.map(id=>titles.get(id)||id).join('; ')||'No ideas selected';
+              summary.append(el('h4','Exact within-budget tie-break sensitivity'),
+                el('p',d.frontier_point_count+' non-dominated points within the reviewed cap. '+d.maximum_priority_subset_count+
+                  ' maximum-priority subsets; '+d.maximum_priority_min_cost_subset_count+' also achieve minimum cost.'),
+                table(['Budget used ('+data.currency+')','Priority points','Selected ideas','Witness'],
+                  d.frontier.map(r=>[r.budget_used,r.priority_points,r.selected_count,names(r)])));
+              if(d.priority_targets.length)summary.append(el('h5','Minimum budget for declared priority targets'),
+                table(['Priority target','Status','Minimum budget ('+data.currency+')','Witness'],
+                  d.priority_targets.map(r=>[r.target_priority_points,r.status.replaceAll('_',' '),r.minimum_budget,r.witness?names(r.witness):null])));
+              summary.append(el('h5','Exact opportunity inclusion sensitivity'),
+                table(['Opportunity','Feasible with','Feasible without','All feasible','Max priority','Max priority / min cost'],
+                  d.candidate_sensitivity.map(r=>[titles.get(r.idea_id)||r.idea_id,r.feasible_with_count,r.feasible_without_count,
+                    r.membership_in_all_feasible,r.membership_among_max_priority,r.membership_among_max_priority_min_cost])));
+              const picker=el('select');picker.id='owgBudgetSensitivityCandidate';
+              for(const r of d.candidate_sensitivity){const o=el('option',titles.get(r.idea_id)||r.idea_id);o.value=r.idea_id;picker.append(o);}
+              const result=el('div');result.setAttribute('aria-live','polite');
+              const inspect=()=>{const r=d.candidate_sensitivity.find(x=>x.idea_id===picker.value);if(!r)return;
+                result.replaceChildren(table(['Constraint','Status','Best priority','Priority loss','Cost difference ('+data.currency+')','Witness'],
+                  [['Force inclusion',r.force_include],['Force exclusion',r.force_exclude]].map(([label,v])=>
+                    [label,v.status,v.best?.priority_points,v.priority_loss,v.additional_budget_at_best,v.best?names(v.best):null])));};
+              picker.onchange=inspect;summary.append(el('h5','Inspect forced inclusion or exclusion'),labelled('Opportunity',picker),result);inspect();
+              for(const note of d.interpretation)summary.append(el('p',note,'muted'));
+              out.append(summary);
+            }
             for(const candidate of data.candidates.filter(c=>c.blockers.length))out.append(el('p',candidate.title+': '+candidate.blockers.map(b=>b.code+(b.dependency_id?' ('+(titles.get(b.dependency_id)||b.dependency_id)+')':'')).join('; ')));
             out.append(el('p','Required ideas and unfinished selected prerequisites: '+data.required_closure_ids.map(id=>titles.get(id)||id).join('; ')));
             out.append(el('p','Priority points are entered by you; no measured or modeled savings are summed. This scenario makes no changes to the portfolio.','muted'));
@@ -1046,6 +1137,8 @@
               }
             }
             output.append(el('p',data.interpretation,'muted'));
+            if(data.status==='evaluated'&&!data.blockers.length){const deadlineHost=el('div');output.append(deadlineHost);
+              import('/deadline-schedule-ui.js').then(m=>{if(deadlineHost.isConnected&&active()&&n===version&&report===data)m.mount(deadlineHost,{report:data,isCurrent:()=>deadlineHost.isConnected&&active()&&n===version&&report===data});}).catch(()=>{if(deadlineHost.isConnected)deadlineHost.textContent='Deadline review unavailable; the original resource schedule remains available.';});}
           }catch(error){if(active()&&n===version)status.textContent=error.message;}
           finally{if(active()&&n===version)run.disabled=false;}
         };
@@ -2101,6 +2194,8 @@
                       resultHost.append(details);
                     }
                     resultHost.append(el('p',data.interpretation,'muted'));status.textContent='Conditional business cases evaluated; no actual cash savings verified.';
+                    const stressHost=el('div');resultHost.append(stressHost);
+                    import('/investment-stress.js').then(m=>{if(active()&&n===serial&&stressHost.isConnected)m.mount(stressHost,{investment:body,post:payload=>post(path+'/stress',payload),snapshot:data.snapshot_sha256});}).catch(()=>{if(stressHost.isConnected)stressHost.textContent='Stress review unavailable; original investment report remains available.';});
                   }catch(error){if(active()&&n===serial)status.textContent=error.message;}
                   finally{if(active()&&n===serial)run.disabled=false;}
                 };
@@ -2202,9 +2297,49 @@
           const stages=el('ol');
           if(data.dataset_origins?.length){
             data.dataset_origins.forEach(item=>{
-              const labels={current:'source data unchanged',source_advanced:'source data changed since snapshot',unavailable:'snapshot unavailable',check_failed:'source could not be checked',reference_mismatch:'snapshot metadata no longer matches its reference',not_checked_work_budget:'source not checked: fingerprint work budget exceeded'};
+              const labels={current:'source data unchanged',source_advanced:'source data changed since snapshot',unavailable:'snapshot unavailable',check_failed:'source could not be checked',reference_mismatch:'snapshot metadata no longer matches its reference',not_checked_work_budget:'source not checked: fingerprint work budget exceeded',projection_changed:'effective discovery input changed',projection_not_checked:'effective discovery input not checked'};
               stages.appendChild(el('li','Dataset and cohort → process: '+(labels[item.status]||'unknown status')+
                 (item.source_content_sha256?' · source SHA-256 '+item.source_content_sha256+' · selection SHA-256 '+item.selection_sha256:'')+'. User-selected reference; derivation and business rules are not independently verified.'));
+              const pinnedProcess=data.process_status?.process_reference;
+              if(item.effective_input){
+                const line=el('li','Effective discovery input: '+item.effective_input.cases+' cases · '+item.effective_input.events+' case-event rows · '+String(item.effective_input_status||'unknown')+'.');
+                stages.appendChild(line);
+              }
+              if(pinnedProcess&&/^urn:openworkgraph:local-log-discovery:[a-f0-9]{64}$/.test(item.reference||'')&&/^log_[a-f0-9]{16}$/.test(item.log_id||'')){
+                const line=el('li','Reopen the original saved process selection. ');
+                const openSelection=button('Inspect exact discovery cohort','secondary');
+                openSelection.onclick=async()=>{
+                  if(generation!==detailGeneration)return;
+                  openSelection.disabled=true;
+                  try{
+                    if(typeof window.owgEventLogWorkspace?.openDiscoverySelection!=='function')throw Error('Event-log workspace unavailable.');
+                    await window.owgEventLogWorkspace.openDiscoverySelection({...pinnedProcess,reference:item.reference,log_id:item.log_id});
+                  }catch(error){if(generation===detailGeneration)line.appendChild(el('p',String(error.message||error),'muted'));}
+                  finally{openSelection.disabled=false;}
+                };
+                line.appendChild(openSelection);stages.appendChild(line);
+              }
+              const observed=minimizedObservedOrigin(item);
+              if(observed){
+                const line=el('li','Original observed execution snapshot · manifest '+(observed.retained_manifest_status==='matches'?'matches':'unavailable or changed')+'. Original history not rechecked. No business outcome verified.');
+                if(observed.retained_manifest_status==='matches'&&/^log_[a-f0-9]{16}$/.test(item.log_id||'')){
+                  const openOriginal=button('Open exact observed execution log','secondary');
+                  openOriginal.onclick=async()=>{
+                    if(generation!==detailGeneration)return;
+                    openOriginal.disabled=true;
+                    try{
+                      if(typeof window.owgEventLogWorkspace?.openSaved!=='function')throw Error('Local event-log workspace unavailable.');
+                      await window.owgEventLogWorkspace.openSaved(item.log_id);
+                      if(generation!==detailGeneration)return;
+                      document.querySelector('[role=tab][data-tab=evidence]')?.click();
+                      document.getElementById('owgEventLogCard')?.scrollIntoView({block:'start'});
+                    }catch(error){if(generation===detailGeneration)line.appendChild(el('p',String(error.message||error),'muted'));}
+                    finally{openOriginal.disabled=false;}
+                  };
+                  line.appendChild(openOriginal);
+                }
+                stages.appendChild(line);
+              }
             });
           }else stages.appendChild(el('li',data.dataset_origin_check_available===false?'Dataset and cohort → process: source references could not be checked.':'Dataset and cohort → process: origin is not linked.'));
           const process=data.process_status,ref=process.process_reference;
@@ -2464,7 +2599,7 @@
             review.appendChild(el('div','Handoff review: '+packet.readiness.blockers.length+' outstanding checks. This is not permission to execute an agent.'));
             const issues=el('ul');
             const names={no_exact_saved_process:'Exact saved process missing',process_not_current:'Process revision changed or unavailable',
-              dataset_origin_not_linked:'Source dataset/cohort not linked',dataset_origin_not_current:'Source dataset/cohort changed or unavailable',
+              dataset_origin_not_linked:'Source dataset/cohort not linked',dataset_origin_not_current:'Source dataset/cohort changed or unavailable',effective_discovery_input_not_current:'Effective discovery input changed or not checked',
               dataset_origin_list_truncated:'Source dataset/cohort checks truncated to 64',reported_specification_list_truncated:'Reported specification checks truncated to 64',
               idea_not_approved:'Human opportunity approval missing',project_uses_historical_idea_revision:'Project based on historical idea revision',
               no_imported_report:'No imported run report',reported_specification_unverified:'Reported specification unavailable or mismatched',
@@ -2490,6 +2625,7 @@
               process_not_current:'Only the pinned revision may be opened. If unavailable, return to the catalog; a newer design cannot be substituted.',
               dataset_origin_not_linked:'Return to the originating event-log workspace, confirm opt-in and source/cohort selection, then create a newly linked design and opportunity.',
               dataset_origin_not_current:'Recheck consent, retention, dataset availability and completeness in the originating workspace; do not assume the saved snapshot is current.',
+              effective_discovery_input_not_current:'Reopen the exact discovery selection and review changed activity mappings, hidden activities or cohort membership before relying on the saved design.',
               dataset_origin_list_truncated:'Only 64 source/cohort checks are included. Inspect the original workspace; this summary cannot certify full coverage.',
               reported_specification_list_truncated:'Only 64 reported specifications are summarized. Review the full report-link list before drawing conclusions.',
               project_uses_historical_idea_revision:'This export is historical. A new reviewed idea revision requires its own explicitly requested project.',
@@ -3050,6 +3186,10 @@
               field('Exported project for source check',selected),field('Confirmed source-state expectation',expectation),field('Reported run (only runs that reported this project\'s exact specification, from linked reports)',runChoice),field('Observed record reference (owg:r:…)',sourceRef),consentText,run,note,history,
               el('h5','Review a previous download'),el('p','Select the unchanged original file to compare its bytes with the retained export hash. This local review does not retain the file or contact a provider.','muted'),
               field('Original source-check JSON file',reviewFile),reviewButton,reviewResult);
+            const cohortHost=el('div');checkHost.appendChild(cohortHost);
+            import('/project-source-cohort.js').then(m=>{if(generation===detailGeneration&&view===sourceView)m.mountProjectSourceCohort(cohortHost,
+              {api,base,revision:idea.revision,expectations:()=>entries,isCurrent:()=>generation===detailGeneration&&view===sourceView,projectSelect:selected});})
+              .catch(()=>{cohortHost.textContent='Source-check cohort review unavailable.';});
             await loadOptions();
           }catch(e){if(generation===detailGeneration&&view===sourceView)status.textContent=e.message;}
         };
