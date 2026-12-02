@@ -95,14 +95,21 @@ def _bounded_relations(conn, types, status):
                          'relations_count_method': 'not_computed'}
 
 
-def object_graph(log_id: str) -> dict[str, Any]:
+def object_graph(log_id: str, object_type: str | None = None) -> dict[str, Any]:
+    if object_type is not None and (not isinstance(object_type, str) or not 1 <= len(object_type) <= 200):
+        raise workspace.EventLogWorkspaceError('choose a retained object type')
     with workspace._LOCK:
         conn = workspace._connect()
         try:
             info = workspace._check_log(conn, log_id)
             conn.execute(_TYPED, [log_id])
+            if object_type is not None and not conn.execute(
+                    'SELECT 1 FROM te WHERE object_type = ? LIMIT 1', [object_type]).fetchone():
+                raise workspace.EventLogWorkspaceError('the selected object type has no retained events')
+            order = '(object_type = ?) DESC, 2 DESC, 1' if object_type is not None else '2 DESC, 1'
             types = conn.execute(f"""SELECT object_type, count(DISTINCT object_id), count(DISTINCT event_id)
-                FROM te GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT {MAX_TYPES}""").fetchall()
+                FROM te GROUP BY 1 ORDER BY {order} LIMIT {MAX_TYPES}""",
+                                 [object_type] if object_type is not None else []).fetchall()
             conn.execute("""CREATE OR REPLACE TEMP TABLE steps AS SELECT object_type, object_id, activity, ts, event_id,
                   lead(activity) OVER w AS nxt, date_diff('second', ts, lead(ts) OVER w) AS gap,
                   row_number() OVER w AS position, count(*) OVER (PARTITION BY object_type, object_id) AS length
@@ -142,7 +149,7 @@ def object_graph(log_id: str) -> dict[str, Any]:
                 })
             relations, relation_status = _relations(conn, [t for t, _, _ in types])
             counts = {t: n for t, n, _ in types}
-            shared = conn.execute("""SELECT activity, list(DISTINCT object_type ORDER BY object_type), count(DISTINCT event_id)
+            shared = conn.execute("""SELECT activity, list(DISTINCT object_type ORDER BY object_type), count(DISTINCT event_id), count(*) OVER ()
                 FROM te GROUP BY activity HAVING count(DISTINCT object_type) > 1 ORDER BY 3 DESC, 1 LIMIT 50""").fetchall()
             type_count = conn.execute("SELECT count(DISTINCT object_type) FROM te").fetchone()[0]
             return {
@@ -157,7 +164,8 @@ def object_graph(log_id: str) -> dict[str, Any]:
                                "max_linked_per_object": top}
                               for a, b, n, links, mean, top in relations if a in counts and b in counts],
                 "activities_touching_several_types": [{"activity": a, "object_types": t, "events": n}
-                                                      for a, t, n in shared],
+                                                      for a, t, n, _ in shared],
+                "shared_activity_count": shared[0][3] if shared else 0,
                 "links_are_shared_events_not_verified_relationships": True,
                 **relation_status,
                 **workspace.DESCRIPTIVE_ONLY,
