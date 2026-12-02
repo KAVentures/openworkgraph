@@ -40,6 +40,7 @@ COMMANDS = (
     Command('customer-pilot-telemetry', 'customer_pilot_telemetry_operator', 'Normalize exact private CSV records into frozen pilot observations.', 'Pilot evaluation'),
     Command('customer-pilot-followup-exchange', 'customer_pilot_followup_exchange_operator', 'Export exact selected reviewer-scoped local follow-up packets.', 'Pilot evaluation'),
     Command('customer-pilot-followup-return', 'customer_pilot_followup_return_operator', 'Author and verify independent local reviewer return packages.', 'Pilot evaluation'),
+    Command('customer-pilot-followup-intake-history', 'customer_pilot_followup_intake_history_operator', 'Reproduce private candidate intake history and withdrawn reviewer returns.', 'Pilot evaluation'),
     Command('customer-pilot-followup-intake', 'customer_pilot_followup_intake_operator', 'Reconcile exact reviewer returns into an unadopted candidate declaration.', 'Pilot evaluation'),
     Command('customer-pilot-followup-revision', 'customer_pilot_followup_revision_operator', 'Compare exact append-only private follow-up inventories without transferring review authority.', 'Pilot evaluation'),
     Command('customer-pilot-followup-author', 'customer_pilot_followup_author_operator', 'Author exact private follow-up inputs with explicit digest confirmation.', 'Pilot evaluation'),
