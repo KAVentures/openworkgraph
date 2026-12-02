@@ -41,7 +41,7 @@ jobs:
           echo "This is not a substitute for native, browser, package or scale acceptance."
 
   focused-advisory:
-    if: github.event.pull_request.draft == true && (github.head_ref == 'feature/1663-advisory-status-continuity' || github.head_ref == 'feature/1663-advisory-pilot-decision')
+    if: github.event.pull_request.draft == true && (github.head_ref == 'feature/1663-advisory-status-continuity' || github.head_ref == 'feature/1663-advisory-pilot-decision' || github.head_ref == 'feature/1663-customer-pilot-review-continuity')
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
@@ -116,7 +116,8 @@ jobs:
             tests/test_task_context_pilot_delivery_advisory_investigation_customer_pilot_telemetry_revision_operator.py \
             tests/test_task_context_pilot_delivery_advisory_investigation_customer_pilot_telemetry_revision_history.py \
             tests/test_task_context_pilot_delivery_advisory_investigation_customer_pilot_telemetry_history_import.py \
-            tests/test_task_context_pilot_delivery_advisory_investigation_customer_pilot_dashboard_operator.py
+            tests/test_task_context_pilot_delivery_advisory_investigation_customer_pilot_dashboard_operator.py \
+            tests/test_task_context_pilot_delivery_advisory_investigation_customer_pilot_continuity_operator.py
       - name: Run retained trial and adjudication integration round trips
         run: |
           python -m pytest -q --maxfail=3 \
