@@ -129,13 +129,14 @@ def test_specific_delete_routes_precede_generic_publication_delete():
     from fastapi import FastAPI, HTTPException, Request
     from fastapi.testclient import TestClient
     from types import SimpleNamespace
-    from gateway.connector_event_routes import install
+    from gateway.connector_event_routes import build_connector_event_routes
     app=FastAPI()
 
     def reject_admin(*args):
         raise HTTPException(403,"Fixture stops before storage")
 
-    install(app,SimpleNamespace(db=None),reject_admin)
+    router, _retention = build_connector_event_routes(app.state, SimpleNamespace(db=None), reject_admin)
+    app.include_router(router)
 
     @app.middleware("http")
     async def record_route(request: Request, call_next):
