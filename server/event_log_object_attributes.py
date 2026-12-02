@@ -12,17 +12,231 @@ Counts describe the recorded values; they do not verify when the business change
 """
 from __future__ import annotations
 
+import json
 from typing import Any
 
 from . import event_log_workspace as workspace
+from .event_log_object_relationships import _revision
 
 MAX_TYPES = 20
 MAX_ATTRIBUTES = 20
 MAX_TRANSITIONS = 10
 MAX_TIMELINE = 200
 MAX_ASOF_LINKS = 5_000_000      # event links examined to compare stored values with values at event time
+MAX_STATE_EVIDENCE = 20         # exact values at a conflicting timestamp; complete history remains pageable
 
 _INITIAL = "TIMESTAMP '1970-01-01 00:00:00'"
+
+
+def browse_objects(log_id: str, object_type: str, search: str = '', after: str | None = None,
+                   limit: int = 25, revision: int | None = None) -> dict[str, Any]:
+    """Browse literal IDs of a type, including objects without event links."""
+    if (not isinstance(object_type, str) or not 1 <= len(object_type) <= 200 or
+            not isinstance(search, str) or len(search) > 200 or
+            (after is not None and (not isinstance(after, str) or not 1 <= len(after) <= 200)) or
+            type(limit) is not int or not 1 <= limit <= 100 or
+            (revision is not None and (type(revision) is not int or revision < 0))):
+        raise workspace.EventLogWorkspaceError('invalid object browser request')
+    if after is not None and revision is None:
+        raise workspace.EventLogWorkspaceError('restart the object browser from the first page')
+    with workspace._LOCK:
+        conn = workspace._connect()
+        try:
+            workspace._check_log(conn, log_id)
+            current = _revision(conn, log_id)
+            if revision is not None and revision != current:
+                raise workspace.EventLogWorkspaceError('the retained log has changed; restart the object browser')
+            args = [log_id, object_type, search]
+            total = conn.execute('''SELECT count(*) FROM objects
+                WHERE log_id=? AND object_type=? AND contains(object_id, ?)''', args).fetchone()[0]
+            where_after = ' AND object_id > ?' if after is not None else ''
+            ids = [r[0] for r in conn.execute('''SELECT object_id FROM objects
+                WHERE log_id=? AND object_type=? AND contains(object_id, ?)''' + where_after +
+                ' ORDER BY object_id LIMIT ?', [*args, *([after] if after is not None else []), limit + 1]).fetchall()]
+            more = len(ids) > limit
+            ids = ids[:limit]
+            links, values = {}, {}
+            if ids:
+                links = dict(conn.execute('''SELECT object_id, count(DISTINCT event_id) FROM event_objects
+                    WHERE log_id=? AND object_id IN (SELECT unnest(?)) GROUP BY object_id''', [log_id, ids]).fetchall())
+                values = dict(conn.execute('''SELECT object_id, count(*) FROM object_attribute_values
+                    WHERE log_id=? AND object_id IN (SELECT unnest(?)) GROUP BY object_id''', [log_id, ids]).fetchall())
+            return {'object_type': object_type, 'search': search, 'log_revision': current,
+                    'total_objects': total, 'next_after': ids[-1] if more else None,
+                    'objects': [{'object_id': obj, 'linked_events': links.get(obj, 0),
+                                 'timed_values': values.get(obj, 0)} for obj in ids]}
+        finally:
+            conn.close()
+
+
+def object_history(log_id: str, object_type: str, object_id: str, offset: int = 0,
+                   limit: int = 50, revision: int | None = None, attribute: str | None = None) -> dict[str, Any]:
+    """Page one literal object's retained timed values from a single log revision."""
+    if (not isinstance(object_type, str) or not 1 <= len(object_type) <= 200 or
+            not isinstance(object_id, str) or not 1 <= len(object_id) <= 200 or
+            type(offset) is not int or not 0 <= offset <= 2_147_483_647 or
+            type(limit) is not int or not 1 <= limit <= 100 or
+            (revision is not None and (type(revision) is not int or revision < 0)) or
+            (attribute is not None and (not isinstance(attribute, str) or not 1 <= len(attribute) <= 200))):
+        raise workspace.EventLogWorkspaceError('invalid object attribute history request')
+    if offset and revision is None:
+        raise workspace.EventLogWorkspaceError('restart object attribute history from the first page')
+    with workspace._LOCK:
+        conn = workspace._connect()
+        try:
+            workspace._check_log(conn, log_id)
+            current = _revision(conn, log_id)
+            if revision is not None and revision != current:
+                raise workspace.EventLogWorkspaceError('the retained log has changed; restart the object attribute history')
+            found = conn.execute('SELECT 1 FROM objects WHERE log_id=? AND object_id=? AND object_type=?',
+                                 [log_id, object_id, object_type]).fetchone()
+            if not found:
+                raise workspace.EventLogWorkspaceError('the object was not found in the selected type')
+            where = 'log_id=? AND object_id=?' + (' AND name=?' if attribute is not None else '')
+            params = [log_id, object_id, *([attribute] if attribute is not None else [])]
+            total = conn.execute('SELECT count(*) FROM object_attribute_values WHERE ' + where, params).fetchone()[0]
+            rows = conn.execute('''SELECT name, valid_from, value FROM object_attribute_values
+                WHERE ''' + where + ' ORDER BY valid_from, name, value LIMIT ? OFFSET ?',
+                                [*params, limit, offset]).fetchall()
+            return {'object_type': object_type, 'object_id': object_id, 'log_revision': current,
+                    'attribute': attribute,
+                    'total_values': total, 'offset': offset,
+                    'next_offset': offset + len(rows) if offset + len(rows) < total else None,
+                    'values': [{'name': name, 'valid_from': _iso(at), 'value': value} for name, at, value in rows]}
+        finally:
+            conn.close()
+
+
+def object_events(log_id: str, object_type: str, object_id: str, offset: int = 0,
+                  limit: int = 50, revision: int | None = None) -> dict[str, Any]:
+    """Page raw recorded events linked to one object, grouping link qualifiers per event."""
+    if (not isinstance(object_type, str) or not 1 <= len(object_type) <= 200 or
+            not isinstance(object_id, str) or not 1 <= len(object_id) <= 200 or
+            type(offset) is not int or not 0 <= offset <= 2_147_483_647 or
+            type(limit) is not int or not 1 <= limit <= 100 or
+            (revision is not None and (type(revision) is not int or revision < 0))):
+        raise workspace.EventLogWorkspaceError('invalid object event history request')
+    if offset and revision is None:
+        raise workspace.EventLogWorkspaceError('restart object event history from the first page')
+    with workspace._LOCK:
+        conn = workspace._connect()
+        try:
+            workspace._check_log(conn, log_id)
+            current = _revision(conn, log_id)
+            if revision is not None and revision != current:
+                raise workspace.EventLogWorkspaceError('the retained log has changed; restart the object event history')
+            found = conn.execute('SELECT 1 FROM objects WHERE log_id=? AND object_id=? AND object_type=?',
+                                 [log_id, object_id, object_type]).fetchone()
+            if not found:
+                raise workspace.EventLogWorkspaceError('the object was not found in the selected type')
+            total = conn.execute('''SELECT count(DISTINCT eo.event_id) FROM event_objects eo
+                JOIN events e ON e.log_id=eo.log_id AND e.event_id=eo.event_id
+                WHERE eo.log_id=? AND eo.object_id=?''', [log_id, object_id]).fetchone()[0]
+            rows = conn.execute('''SELECT e.event_id, e.activity, e.ts, list(DISTINCT eo.qualifier ORDER BY eo.qualifier)
+                FROM event_objects eo JOIN events e ON e.log_id=eo.log_id AND e.event_id=eo.event_id
+                WHERE eo.log_id=? AND eo.object_id=? GROUP BY e.event_id, e.activity, e.ts
+                ORDER BY e.ts, e.event_id LIMIT ? OFFSET ?''', [log_id, object_id, limit, offset]).fetchall()
+            return {'object_type': object_type, 'object_id': object_id, 'log_revision': current,
+                    'total_events': total, 'offset': offset,
+                    'next_offset': offset + len(rows) if offset + len(rows) < total else None,
+                    'events': [{'event_id': event, 'activity': activity, 'timestamp': _iso(at), 'qualifiers': qualifiers}
+                               for event, activity, at, qualifiers in rows]}
+        finally:
+            conn.close()
+
+
+def event_objects(log_id: str, object_type: str, object_id: str, event_id: str, revision: int,
+                  after: str | None = None, limit: int = 50) -> dict[str, Any]:
+    """Page distinct objects linked to an event from a reviewed object's event history."""
+    if (not all(isinstance(s, str) and 1 <= len(s) <= 200 for s in (object_type, object_id, event_id)) or
+            type(revision) is not int or revision < 0 or
+            (after is not None and (not isinstance(after, str) or not 1 <= len(after) <= 200)) or
+            type(limit) is not int or not 1 <= limit <= 100):
+        raise workspace.EventLogWorkspaceError('invalid event object evidence request')
+    with workspace._LOCK:
+        conn = workspace._connect()
+        try:
+            workspace._check_log(conn, log_id)
+            current = _revision(conn, log_id)
+            if revision != current:
+                raise workspace.EventLogWorkspaceError('the retained log has changed; restart the object event history')
+            focal = conn.execute('''SELECT 1 FROM event_objects eo JOIN objects o
+                ON o.log_id=eo.log_id AND o.object_id=eo.object_id
+                WHERE eo.log_id=? AND eo.event_id=? AND eo.object_id=? AND o.object_type=? LIMIT 1''',
+                                 [log_id, event_id, object_id, object_type]).fetchone()
+            if not focal:
+                raise workspace.EventLogWorkspaceError('the event is not linked to the selected object and type')
+            total = conn.execute('''SELECT count(DISTINCT eo.object_id) FROM event_objects eo JOIN objects o
+                ON o.log_id=eo.log_id AND o.object_id=eo.object_id
+                WHERE eo.log_id=? AND eo.event_id=?''', [log_id, event_id]).fetchone()[0]
+            after_clause = ' AND eo.object_id > ?' if after is not None else ''
+            rows = conn.execute('''SELECT eo.object_id, o.object_type, list(DISTINCT eo.qualifier ORDER BY eo.qualifier)
+                FROM event_objects eo JOIN objects o ON o.log_id=eo.log_id AND o.object_id=eo.object_id
+                WHERE eo.log_id=? AND eo.event_id=?''' + after_clause + '''
+                GROUP BY eo.object_id, o.object_type ORDER BY eo.object_id LIMIT ?''',
+                [log_id, event_id, *([after] if after is not None else []), limit + 1]).fetchall()
+            more = len(rows) > limit
+            rows = rows[:limit]
+            return {'object_type': object_type, 'object_id': object_id, 'event_id': event_id,
+                    'log_revision': current, 'total_objects': total,
+                    'next_after': rows[-1][0] if more else None,
+                    'objects': [{'object_id': obj, 'object_type': kind, 'qualifiers': qualifiers}
+                                for obj, kind, qualifiers in rows]}
+        finally:
+            conn.close()
+
+
+def event_detail(log_id: str, object_type: str, object_id: str, event_id: str, revision: int) -> dict[str, Any]:
+    """Read a retained event and the selected object's recorded values at its time."""
+    if (not all(isinstance(s, str) and 1 <= len(s) <= 200 for s in (object_type, object_id, event_id)) or
+            type(revision) is not int or revision < 0):
+        raise workspace.EventLogWorkspaceError('invalid object event detail request')
+    with workspace._LOCK:
+        conn = workspace._connect()
+        try:
+            workspace._check_log(conn, log_id)
+            current = _revision(conn, log_id)
+            if revision != current:
+                raise workspace.EventLogWorkspaceError('the retained log has changed; restart the object event history')
+            row = conn.execute('''SELECT e.activity, e.ts, e.resource, e.attributes, o.attributes
+                FROM events e JOIN event_objects eo ON eo.log_id=e.log_id AND eo.event_id=e.event_id
+                JOIN objects o ON o.log_id=eo.log_id AND o.object_id=eo.object_id
+                WHERE e.log_id=? AND e.event_id=? AND o.object_id=? AND o.object_type=? LIMIT 1''',
+                               [log_id, event_id, object_id, object_type]).fetchone()
+            if not row:
+                raise workspace.EventLogWorkspaceError('the event is not linked to the selected object and type')
+            activity, timestamp, resource, event_json, object_json = row
+            event_attributes = json.loads(event_json or '{}')
+            stored_attributes = json.loads(object_json or '{}')
+            history_names = {r[0] for r in conn.execute('''SELECT DISTINCT name FROM object_attribute_values
+                WHERE log_id=? AND object_id=?''', [log_id, object_id]).fetchall()}
+            names = set(stored_attributes) | history_names
+            rows = conn.execute('''SELECT name, valid_from, list(DISTINCT value ORDER BY value) AS values_at_time
+                FROM object_attribute_values WHERE log_id=? AND object_id=? AND valid_from <= ?
+                GROUP BY name, valid_from QUALIFY row_number() OVER (PARTITION BY name ORDER BY valid_from DESC)=1''',
+                                [log_id, object_id, timestamp]).fetchall()
+            at_time = {name: (at, values) for name, at, values in rows}
+            future = dict(conn.execute('''SELECT name, min(valid_from) FROM object_attribute_values
+                WHERE log_id=? AND object_id=? AND valid_from > ? GROUP BY name''',
+                                       [log_id, object_id, timestamp]).fetchall())
+            states = []
+            for name in sorted(names):
+                if name not in at_time:
+                    states.append({'name': name, 'status': 'before_first_value' if name in history_names else 'missing_history',
+                                   'valid_from': None, 'value': None, 'next_recorded_at': _iso(future.get(name)),
+                                   'evidence_values': [], 'evidence_value_count': 0, 'evidence_values_truncated': False})
+                else:
+                    at, values = at_time[name]
+                    states.append({'name': name, 'status': 'known' if len(values) == 1 else 'ambiguous',
+                                   'valid_from': _iso(at), 'value': values[0] if len(values) == 1 else None,
+                                   'next_recorded_at': _iso(future.get(name)), 'evidence_values': values[:MAX_STATE_EVIDENCE],
+                                   'evidence_value_count': len(values), 'evidence_values_truncated': len(values) > MAX_STATE_EVIDENCE})
+            return {'object_type': object_type, 'object_id': object_id, 'event_id': event_id,
+                    'log_revision': current, 'activity': activity, 'timestamp': _iso(timestamp), 'resource': resource,
+                    'event_attributes': [{'name': name, 'value': value} for name, value in sorted(event_attributes.items())],
+                    'object_attribute_states': states}
+        finally:
+            conn.close()
 
 
 def attribute_changes(log_id: str, object_type: str | None = None, object_id: str | None = None) -> dict[str, Any]:
@@ -147,4 +361,4 @@ def _iso(stamp) -> str | None:
     return None if stamp is None else stamp.isoformat() + "Z"
 
 
-__all__ = ["attribute_changes"]
+__all__ = ["attribute_changes", "object_history", "browse_objects", "object_events", "event_objects", "event_detail"]
