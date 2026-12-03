@@ -100,3 +100,33 @@ The comparison report never selects consensus, resolves disagreement,
 transfers prior review, or interprets agreement as source truth. Humans
 must separately resolve or investigate the outstanding questions. All
 original gates and adverse declarations remain unchanged.
+
+## Reuse a private local clarification session
+
+```sh
+python -m evals.advisory_investigation customer-pilot-followup-rounds-evidence-clarification-session --help
+```
+
+The full source-bound argument roster is lengthy. Use init-preview with
+the complete original clarification-intake and source flags once, then
+init-export with an independently retained preview digest and a private
+output path. The exact canonical session descriptor retains 11 named
+source path roles and 19 independently pinned digests. It is local and
+private, not a command, portable external packet, cache, source-system
+access grant or credential. Do not copy it into an external AI client.
+
+For subsequent operations, supply --session, --session-sha256 and
+--confirm-local instead of repeating all original source flags. Use
+inspect to reproduce the original intake, or template-preview/export,
+worklist, amendment-preview/export, reason-index-preview/export,
+review-preview/export, worksheet-preview/export, comparison-index-
+preview/export and comparison-preview/export as appropriate. All
+exported artifacts still require their independent preview digests and
+exclusive private output paths; matching verify operations reopen them.
+
+Every operation reopens the original retained source population with the
+session descriptor and all operation-specific paths in the same custody
+guard. The descriptor is reread afterwards. Unknown fields, noncanonical
+paths, stale digests, role aliases and arbitrary commands are refused.
+No prior verification is cached, no source path is inferred from generated
+text, and the original declaration and evidence remain unchanged.

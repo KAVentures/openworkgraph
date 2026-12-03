@@ -118,8 +118,8 @@ def preview(args, intake_pin, index_path, index_pin, *, target=None, extras=(), 
     return result
 
 
-def retain(args, intake_pin, index_path, index_pin, target, expected, *, verify=False, confirmed=False):
-    result = preview(args, intake_pin, index_path, index_pin, target=target, confirmed=confirmed)
+def retain(args, intake_pin, index_path, index_pin, target, expected, *, extras=(), verify=False, confirmed=False):
+    result = preview(args, intake_pin, index_path, index_pin, target=target, extras=extras, confirmed=confirmed)
     return source._saved(result, compare.PIN, target, expected, compare.MAX_BYTES, verify)
 
 

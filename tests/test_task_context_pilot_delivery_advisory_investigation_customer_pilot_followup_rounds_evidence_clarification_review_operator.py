@@ -319,3 +319,91 @@ def test_dispatcher_help(route, capsys):
         cli.main([route, '--help'])
     assert exc.value.code == 0
     assert 'usage:' in capsys.readouterr().out.lower()
+
+
+def test_local_session_typed_binding_and_fixed_operations(reconciled, tmp_path, monkeypatch, capsys):
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_session_operator as session
+    from evals import task_context_pilot_delivery_advisory_investigation_operator as operator
+
+    # Distinct fixed top-level source roles. Real nested source custody is
+    # tested by the actual supplement-to-human-review integration journey.
+    paths = {name: str(tmp_path / ('source-' + name)) for name in session.PATHS}
+    pins = {name: sha256(name.encode()).hexdigest() for name in session.PINS}
+    pins['clarification_intake_sha256'] = reconciled[intake.PIN]
+    descriptor = {'format': session.SPEC, 'paths': paths, 'pins': pins}
+    session_pin = session.digest(descriptor)
+    args, pin = session.arguments(descriptor, session_pin)
+    assert session.specification(args, pin) == descriptor
+    guarded = []
+
+    def context(*source_args, extras=()):
+        guarded.extend(extras)
+        operator._separate([*map(type(tmp_path), paths.values()), *map(type(tmp_path), extras)])
+        assert source_args == args
+        return reconciled
+
+    monkeypatch.setattr(intakeop, '_material', context)
+    value, receipt = session.init_preview(args, pin, confirmed=True)
+    assert value == descriptor
+    assert receipt['session_bytes_sha256'] == session_pin
+    session_path = tmp_path / 'private-session.json'
+    assert session.init_retain(args, pin, session_path, session_pin, confirmed=True) == receipt
+    assert session.init_retain(args, pin, session_path, session_pin, verify=True, confirmed=True) == receipt
+    assert session.inspect(session_path, session_pin, confirmed=True) == receipt
+    assert str(tmp_path).encode() not in session.canonical(receipt)
+    params = ('review-session-a', 'reviewer-session-a', '2026-01-09')
+    blank = session.execute(session_path, session_pin, 'template', params, confirmed=True)
+    declaration = tmp_path / 'session-human-review.json'
+    declaration_pin = blank['declaration_bytes_sha256']
+    assert session.execute(session_path, session_pin, 'template', params, target=declaration,
+                           output_pin=declaration_pin, confirmed=True) == blank
+    worklist = session.execute(session_path, session_pin, 'worklist',
+                               (declaration, declaration_pin), confirmed=True)
+    assert worklist['claim_count'] == reconciled['claim_count']
+    assert session_path in guarded
+    worksheet_root = tmp_path / 'session-worksheet'
+    page_params = (declaration, declaration_pin)
+    page = session.execute(session_path, session_pin, 'worksheet', page_params, confirmed=True)
+    assert session.execute(session_path, session_pin, 'worksheet', page_params, target=worksheet_root,
+                           output_pin=page[worksheet.PIN], confirmed=True) == page
+    assert session.execute(session_path, session_pin, 'worksheet', page_params, target=worksheet_root,
+                           output_pin=page[worksheet.PIN], verify=True, confirmed=True) == page
+    # The descriptor itself participates in every operation guard.
+    with pytest.raises(ValueError):
+        session.execute(session_path, session_pin, 'template', params, target=session_path,
+                        output_pin=declaration_pin, confirmed=True)
+    with pytest.raises(ValueError):
+        session.execute(session_path, session_pin, 'run-shell', (), confirmed=True)
+    with pytest.raises(ValueError):
+        session.execute(session_path, session_pin, 'worklist', (declaration, declaration_pin),
+                        target=tmp_path / 'invalid-output', output_pin=declaration_pin, confirmed=True)
+    assert cli.main(['customer-pilot-followup-rounds-evidence-clarification-session', 'inspect',
+                     '--session', str(session_path), '--session-sha256', session_pin, '--confirm-local']) == 0
+    assert capsys.readouterr().out.strip() == session_pin
+    session_path.write_bytes(session_path.read_bytes() + b' ')
+    with pytest.raises(ValueError):
+        session.inspect(session_path, session_pin, confirmed=True)
+
+
+def test_session_refuses_unknown_roles_relative_paths_and_conflicting_bindings(tmp_path):
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_session_operator as session
+
+    value = {'format': session.SPEC,
+             'paths': {key: str(tmp_path / key) for key in session.PATHS},
+             'pins': {key: 'a' * 64 for key in session.PINS}}
+    assert session.specification(*session.arguments(value, session.digest(value))) == value
+    for mutation in (
+        lambda x: x.update(command='anything'),
+        lambda x: x['paths'].update(extra_path=str(tmp_path / 'extra')),
+        lambda x: x['paths'].update(pilot_history_index='relative.json'),
+        lambda x: x['paths'].update(round_index=x['paths']['pilot_history_index']),
+        lambda x: x['paths'].update(round_index=x['paths']['batch_root'] + '/nested.json'),
+        lambda x: x['pins'].update(followup_sha256='wrong'),
+        lambda x: x['pins'].pop('queue_sha256'),
+    ):
+        bad = deepcopy(value)
+        mutation(bad)
+        with pytest.raises(ValueError):
+            session.arguments(bad, session.digest(bad))
+    with pytest.raises(ValueError):
+        session.arguments(value, '0' * 64)

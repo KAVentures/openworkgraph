@@ -207,7 +207,16 @@ def test_local_supplement_only_for_human_requested_original_packet(review_source
                                verified[human.PIN]))
     comparison_index = compareop.specification(human_pin, human_bindings)
     comparison_path, comparison_pin = save(tmp_path / 'clarification-comparison-index.json', comparison_index)
-    compared = compareop.preview(intake_args, human_pin, comparison_path, comparison_pin, confirmed=True)
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_session_operator as session
+    session_spec = session.specification(intake_args, human_pin)
+    session_path, session_pin = save(tmp_path / 'clarification-session.json', session_spec)
+    assert session.arguments(session_spec, session_pin) == (intake_args, human_pin)
+    compared = session.execute(session_path, session_pin, 'comparison',
+                               (comparison_path, comparison_pin), confirmed=True)
+    assert compared == compareop.preview(intake_args, human_pin, comparison_path, comparison_pin, confirmed=True)
+    comparison_output = tmp_path / 'human-clarification-comparison.json'
+    assert session.execute(session_path, session_pin, 'comparison', (comparison_path, comparison_pin),
+                           target=comparison_output, output_pin=compared[compare.PIN], confirmed=True) == compared
     assert compared['claims_with_different_declared_states_count'] == 1
     assert compared['citations_with_different_declared_states_count'] == 1
     assert compared['shared_reason_digest_count'] == 1
