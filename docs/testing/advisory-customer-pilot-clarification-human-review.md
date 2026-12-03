@@ -130,3 +130,36 @@ guard. The descriptor is reread afterwards. Unknown fields, noncanonical
 paths, stale digests, role aliases and arbitrary commands are refused.
 No prior verification is cached, no source path is inferred from generated
 text, and the original declaration and evidence remain unchanged.
+
+## Trace explicit question-to-clarification associations
+
+```sh
+python -m evals.advisory_investigation customer-pilot-followup-rounds-evidence-clarification-trace --help
+```
+
+A single original review item can have several independently declared
+human evidence requests. A supplement contains item-level observations;
+a citation to one of them does not establish that any original question
+has been answered. The trace reproduces the session and exact human
+claim review with its reason bytes, and retains the original selected
+question roster, including requests outside this particular packet.
+
+Candidates with --show-private-json list exact same-item reviewed claim
+and requested-source overlaps, not semantically ranked recommendations.
+For each explicitly chosen association, provide the original question
+digest and question-link row digest, claim digest and reviewed-claim row
+digest, and one declared association state: inspect_together,
+declared_not_relevant or cannot_determine. Only an already dispositioned
+same-item claim with at least one exact shared supplemental reference is
+eligible. Zero associations are permitted. Order the associations by
+original question and claim order. Retain the independent specification
+and report digests through spec-preview/export and preview/export/verify.
+
+The private report distinguishes requested sources, selected sources,
+unselected sources, same-item cited sources and explicitly associated
+cited sources. It preserves all original selected requests and all
+original claims even when not associated. Selection of all retained
+references is not complete source-system evidence; citation overlap is
+not semantic relevance. No request is marked answered or original
+human disposition modified. The trace does not contain proposal or reason
+text and is not authorized for external distribution.

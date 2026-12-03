@@ -407,3 +407,133 @@ def test_session_refuses_unknown_roles_relative_paths_and_conflicting_bindings(t
             session.arguments(bad, session.digest(bad))
     with pytest.raises(ValueError):
         session.arguments(value, '0' * 64)
+
+
+@pytest.fixture
+def trace_inputs(selected, incremental, reconciled):
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_question_drilldown_operator as questionop
+    _, _, _, _, requested = selected
+    _, _, _, selection, _ = incremental
+    _, declared, reasons, _ = human(reconciled)
+    return (reconciled, reconciled[intake.PIN], requested, requested[questionop.PIN],
+            selection, supplement.digest(selection), declared, review.digest(declared), reasons)
+
+
+def test_trace_never_infers_question_association_from_shared_sources(trace_inputs):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_trace as trace
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_question_drilldown_operator as questionop
+
+    args = list(trace_inputs)
+    # Exercise multiple selected questions for one exact source population.
+    # This synthetic projection test is not a source reproduction claim.
+    requested = deepcopy(args[2])
+    second = deepcopy(requested['question_links'][0])
+    second['question_sha256'] = sha256(b'second exact human question').hexdigest()
+    requested['question_links'].append(second)
+    requested['selected_question_count'] += 1
+    reseal(requested, questionop.PIN)
+    args[2], args[3] = requested, requested[questionop.PIN]
+    choices = trace.candidates(*args)
+    assert len(choices['questions']) == 2
+    assert all(len(row['possible_exact_same_item_reviewed_claims']) == 1 for row in choices['questions'])
+    assert not choices['semantic_relevance_inferred']
+    spec = trace.specification(*args, [])
+    result = trace.project(*args, spec, trace.digest(spec))
+    assert result['selected_question_count'] == 2
+    assert result['questions_without_explicit_association_count'] == 2
+    assert result['explicit_association_count'] == 0
+    assert all(row['same_item_cited_source_reference_sha256s'] for row in result['questions'])
+    assert all(not row['explicitly_associated_cited_source_reference_sha256s'] for row in result['questions'])
+    first = choices['questions'][0]
+    claim = first['possible_exact_same_item_reviewed_claims'][0]
+    link = {'question_sha256': first['question_sha256'],
+            'question_link_row_sha256': first['question_link_row_sha256'],
+            'claim_sha256': claim['claim_sha256'],
+            'reviewed_claim_row_sha256': claim['reviewed_claim_row_sha256'],
+            'declared_association_state': 'inspect_together'}
+    spec = trace.specification(*args, [link])
+    result = trace.project(*args, spec, trace.digest(spec))
+    assert trace.validate_report(*args, spec, trace.digest(spec), result, result[trace.PIN]) == result
+    assert result['explicit_association_count'] == 1
+    assert result['questions_without_explicit_association_count'] == 1
+    assert result['claims_without_explicit_association_count'] == 1
+    assert result['questions'][0]['explicitly_associated_cited_source_reference_sha256s']
+    assert not result['questions'][1]['explicitly_associated_cited_source_reference_sha256s']
+    assert result['questions'][1]['same_item_cited_source_reference_sha256s']
+    assert not result['question_answered']
+    assert not result['association_relevance_verified']
+    assert not result['automatic_association_performed']
+    assert b'Human reason:' not in trace.canonical(result)
+    assert b'A retained declaration requires human inspection.' not in trace.canonical(result)
+
+
+def test_trace_refuses_stale_unknown_or_unreviewed_claim_associations(trace_inputs):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_trace as trace
+
+    args = trace_inputs
+    choices = trace.candidates(*args)
+    question = choices['questions'][0]
+    claim = question['possible_exact_same_item_reviewed_claims'][0]
+    link = {'question_sha256': question['question_sha256'],
+            'question_link_row_sha256': question['question_link_row_sha256'],
+            'claim_sha256': claim['claim_sha256'], 'reviewed_claim_row_sha256': claim['reviewed_claim_row_sha256'],
+            'declared_association_state': 'inspect_together'}
+    for mutation in (
+        lambda x: x.update(question_sha256='0' * 64),
+        lambda x: x.update(question_link_row_sha256='0' * 64),
+        lambda x: x.update(claim_sha256='0' * 64),
+        lambda x: x.update(reviewed_claim_row_sha256='0' * 64),
+        lambda x: x.update(declared_association_state='question_answered'),
+    ):
+        bad = deepcopy(link)
+        mutation(bad)
+        with pytest.raises(ValueError):
+            trace.specification(*args, [bad])
+    with pytest.raises(ValueError):
+        trace.specification(*args, [link, link])
+    reviewed = review.project(args[0], args[1], args[6], args[7], args[8])
+    unreviewed = next(claim for row in reviewed['items'] for claim in row['claims']
+                      if claim['declared_state'] == 'unreviewed')
+    bad = {**link, 'claim_sha256': unreviewed['claim_sha256'],
+           'reviewed_claim_row_sha256': trace.digest(unreviewed)}
+    with pytest.raises(ValueError):
+        trace.specification(*args, [bad])
+    spec = trace.specification(*args, [link])
+    result = trace.project(*args, spec, trace.digest(spec))
+    bad = deepcopy(result)
+    bad['question_answered'] = True
+    reseal(bad, trace.PIN)
+    with pytest.raises(ValueError):
+        trace.validate_report(*args, spec, trace.digest(spec), bad, bad[trace.PIN])
+
+
+def test_trace_partial_selection_retains_unselected_reference(selected):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_trace as trace
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_question_drilldown_operator as questionop
+
+    packet, source, mapping, pairs, requested = selected
+    pin, index_pin = packet[evidence.PIN], source[index.PIN]
+    spec = supplement.specification(packet, pin, source, index_pin, mapping, 'category_only', pairs[:1], 65536)
+    extra = supplement.project(packet, pin, source, index_pin, mapping, spec, supplement.digest(spec))
+    blank, declared = declarations(packet, extra)
+    returned = response.project(packet, pin, extra, extra[supplement.PIN], declared, response.digest(declared))
+    value = intake.project(packet, pin, source, index_pin, mapping, spec, supplement.digest(spec),
+                           extra, extra[supplement.PIN], returned, returned[response.PIN])
+    _, human_declared, reasons, _ = human(value)
+    args = (value, value[intake.PIN], requested, requested[questionop.PIN], spec, supplement.digest(spec),
+            human_declared, review.digest(human_declared), reasons)
+    selection = trace.specification(*args, [])
+    report = trace.project(*args, selection, trace.digest(selection))
+    assert report['question_coverage_state_counts']['partial_source_selection'] == 1
+    row = report['questions'][0]
+    assert row['selected_source_reference_count'] == 1
+    assert len(row['unselected_source_reference_sha256s']) == len(pairs) - 1
+    assert not report['source_selection_establishes_complete_evidence']
+    assert not report['question_answered']
+
+
+def test_trace_dispatcher_help(capsys):
+    with pytest.raises(SystemExit) as exc:
+        cli.main(['customer-pilot-followup-rounds-evidence-clarification-trace', '--help'])
+    assert exc.value.code == 0
+    assert 'usage:' in capsys.readouterr().out.lower()

@@ -224,6 +224,28 @@ def test_local_supplement_only_for_human_requested_original_packet(review_source
     assert not compared['reviewer_independence_verified']
     assert not compared['question_answered']
     assert str(tmp_path).encode() not in compare.canonical(compared)
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_trace as trace
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_trace_operator as traceop
+    trace_args = (session_path, session_pin, *human_bindings[0])
+    choices = traceop.candidates(*trace_args, confirmed=True)
+    question = choices['questions'][0]
+    claim = question['possible_exact_same_item_reviewed_claims'][0]
+    association = {'question_sha256': question['question_sha256'],
+                   'question_link_row_sha256': question['question_link_row_sha256'],
+                   'claim_sha256': claim['claim_sha256'],
+                   'reviewed_claim_row_sha256': claim['reviewed_claim_row_sha256'],
+                   'declared_association_state': 'inspect_together'}
+    trace_spec, trace_receipt = traceop.spec_preview(trace_args, [association], confirmed=True)
+    trace_path, trace_pin = save(tmp_path / 'human-clarification-trace-spec.json', trace_spec)
+    trace_report = traceop.preview(trace_args, trace_path, trace_pin, confirmed=True)
+    assert trace_report[trace.PIN] == trace_receipt['trace_sha256']
+    assert trace_report['explicit_association_count'] == 1
+    assert not trace_report['question_answered']
+    assert trace_report['questions'][0]['explicitly_associated_cited_source_reference_sha256s']
+    trace_target = tmp_path / 'human-clarification-trace.json'
+    assert traceop.retain(trace_args, trace_path, trace_pin, trace_target,
+                          trace_report[trace.PIN], confirmed=True) == trace_report
+    assert str(tmp_path).encode() not in trace_target.read_bytes()
     reason_file.write_bytes(b'Changed human reason')
     with pytest.raises(ValueError):
         compareop.preview(intake_args, human_pin, comparison_path, comparison_pin, confirmed=True)
