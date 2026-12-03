@@ -939,6 +939,15 @@ def test_new_inspection_dispatcher_help(route, capsys):
 
 @pytest.fixture
 def coverage_sessions(selected):
+    return build_coverage_sessions(selected, partial=False)
+
+
+@pytest.fixture
+def incomplete_coverage_sessions(selected):
+    return build_coverage_sessions(selected, partial=True)
+
+
+def build_coverage_sessions(selected, *, partial):
     from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_trace as trace
     from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_question_drilldown_operator as questionop
 
@@ -949,9 +958,13 @@ def coverage_sessions(selected):
     # Two distinct supplements overlap in one retained source reference.
     # The first selects one snapshot, the second both retained snapshots.
     # They have distinct supplement/response/intake identities.
-    for ordinal, chosen in enumerate((pairs[:1], pairs), 1):
+    populations = (pairs[:1], pairs[:1] if partial else pairs)
+    for ordinal, chosen in enumerate(populations, 1):
+        # Distinct exact selection identities even when deliberately
+        # resending the same source membership in a prior session.
+        maximum = 65536 + ordinal if partial else 65536
         spec = supplement.specification(packet, packet_pin, source, index_pin, mapping,
-                                        'category_only', chosen, 65536)
+                                        'category_only', chosen, maximum)
         spec_pin = supplement.digest(spec)
         extra = supplement.project(packet, packet_pin, source, index_pin, mapping, spec, spec_pin)
         returned = response.template(packet, packet_pin, extra, extra[supplement.PIN])
@@ -1114,5 +1127,152 @@ def test_coverage_index_and_exact_separate_session_artifact_guards(coverage_sess
 def test_coverage_dispatcher_help(capsys):
     with pytest.raises(SystemExit) as exc:
         cli.main(['customer-pilot-followup-rounds-evidence-clarification-coverage', '--help'])
+    assert exc.value.code == 0
+    assert 'usage:' in capsys.readouterr().out.lower()
+
+
+@pytest.fixture
+def continuation_material(incomplete_coverage_sessions, planned):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_coverage as coverage
+
+    report = coverage.project(incomplete_coverage_sessions)
+    requested, requested_pin = incomplete_coverage_sessions[0]['context'][2:4]
+    return report, report[coverage.PIN], requested, requested_pin, planned
+
+
+def test_continuation_selects_only_previously_unselected_exact_memberships(continuation_material):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_continuation as continuation
+
+    args = continuation_material
+    inventory = continuation.inventory(*args)
+    assert inventory['membership_state_counts']['unselected'] >= 1
+    assert inventory['membership_state_counts']['selected_and_cited'] == 1
+    assert inventory['packets_with_unselected_memberships_count'] == 1
+    candidates = [row for packet in inventory['packets'] for row in packet['unselected_memberships']]
+    selected = [(row['item_id'], row['source_reference_sha256'], row['previous_membership_row_sha256'])
+                for row in candidates]
+    spec = continuation.specification(*args, selected, 'category_only', 65536, 65536)
+    pin = continuation.digest(spec)
+    result, products = continuation.project(*args, spec, pin)
+    assert continuation.validate_report(*args, spec, pin, result, result[continuation.PIN]) == products
+    assert result['explicitly_selected_source_membership_count'] == len(selected)
+    assert result['unselected_membership_count_if_retained_and_reconciled'] == 0
+    assert result['supplement_count'] == 1
+    assert result['prior_selected_membership_count'] == 1
+    assert not result['coverage_report_modified']
+    assert not result['coverage_reconciled_after_export']
+    assert not result['question_answered']
+    assert not result['provider_invoked']
+    selection, output = products[0]
+    assert output['supplement_evidence_count'] == len(selected)
+    assert output['selection_sha256'] == continuation.digest(selection)
+    packet = next(packet for packet in args[-1][-1] if packet[evidence.PIN] == output['packet_sha256'])
+    assert supplement.validate_packet(packet, packet[evidence.PIN], output, output[supplement.PIN]) == output
+    # The existing response client consumes the new supplement without
+    # changes to its schema or original opaque item mapping.
+    template = response.template(packet, packet[evidence.PIN], output, output[supplement.PIN])
+    returned = response.project(packet, packet[evidence.PIN], output, output[supplement.PIN],
+                                template, response.digest(template))
+    assert returned['supplement_sha256'] == output[supplement.PIN]
+    raw = continuation.canonical(output)
+    for ident, ref, _ in selected:
+        assert ident.encode() not in raw and ref.encode() not in raw
+    assert b'Human requests separate source inspection.' not in raw
+
+
+def test_continuation_refuses_previous_selection_stale_rows_and_disclosure_expansion(continuation_material):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_continuation as continuation
+
+    args = continuation_material
+    material = continuation._context(*args)
+    unselected = next(row for row in material['by_pair'].values() if row['coverage_state'] == 'unselected')
+    previous = next(row for row in material['by_pair'].values() if row['coverage_state'] == 'selected_and_cited')
+    good = (unselected['item_id'], unselected['source_reference_sha256'], continuation.digest(unselected))
+    already = (previous['item_id'], previous['source_reference_sha256'], continuation.digest(previous))
+    for selection in ([], [good, good], [already], [good[:2]], [(good[0], good[1], '0' * 64)],
+                      [('0' * 64, good[1], good[2])]):
+        with pytest.raises(ValueError):
+            continuation.specification(*args, selection, 'category_only', 65536, 65536)
+    with pytest.raises(ValueError):
+        continuation.specification(*args, [good], 'exact_source', 65536, 65536)
+    with pytest.raises(ValueError):
+        continuation.specification(*args, [good], 'category_only', 65536, 32768)
+    spec = continuation.specification(*args, [good], 'category_only', 65536, 65536)
+    stale = deepcopy(spec)
+    stale['coverage_sha256'] = '0' * 64
+    with pytest.raises(ValueError):
+        continuation.project(*args, stale, continuation.digest(stale))
+    result, _ = continuation.project(*args, spec, continuation.digest(spec))
+    bad = deepcopy(result)
+    bad['coverage_reconciled_after_export'] = True
+    reseal(bad, continuation.PIN)
+    with pytest.raises(ValueError):
+        continuation.validate_report(*args, spec, continuation.digest(spec), bad, bad[continuation.PIN])
+
+
+def test_fully_selected_coverage_has_no_automatic_next_supplement(coverage_sessions, planned):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_coverage as coverage
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_continuation as continuation
+
+    report = coverage.project(coverage_sessions)
+    requested, pin = coverage_sessions[0]['context'][2:4]
+    args = (report, report[coverage.PIN], requested, pin, planned)
+    inventory = continuation.inventory(*args)
+    assert inventory['membership_state_counts']['unselected'] == 0
+    assert inventory['packets_with_unselected_memberships_count'] == 0
+    assert not inventory['automatic_selection_performed']
+    with pytest.raises(ValueError):
+        continuation.specification(*args, [], 'category_only', 65536, 65536)
+
+
+def test_continuation_package_and_single_supplement_are_exact_private_exports(continuation_material, tmp_path, monkeypatch):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_continuation as continuation
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_continuation_operator as op
+    from evals import task_context_pilot_delivery_advisory_investigation_operator as operator
+
+    material = continuation._context(*continuation_material)
+    calls = []
+    coverage_index = tmp_path / 'exact-coverage-index.json'
+    bindings = (coverage_index, 'a' * 64, continuation_material[1])
+    def context(*args, extras=()):
+        assert args == bindings
+        calls.append(tuple(extras))
+        operator._separate([coverage_index, *map(type(tmp_path), extras)])
+        return material
+    monkeypatch.setattr(op, '_context', context)
+    inventory = op.inventory(*bindings, confirmed=True)
+    rows = [row for packet in inventory['packets'] for row in packet['unselected_memberships']]
+    chosen = [(row['item_id'], row['source_reference_sha256'], row['previous_membership_row_sha256']) for row in rows]
+    options = (bindings, chosen, 'category_only', 65536, 65536)
+    spec, receipt = op.spec_preview(*options, confirmed=True)
+    spec_path = tmp_path / 'next-selection.json'
+    spec_pin = receipt['specification_bytes_sha256']
+    assert op.spec_retain(*options, spec_path, spec_pin, confirmed=True) == receipt
+    args = (bindings, spec_path, spec_pin)
+    plan = op.preview(*args, confirmed=True)
+    assert plan[continuation.PIN] == receipt['continuation_sha256']
+    package = op.package_preview(*args, confirmed=True)
+    root = tmp_path / 'next-supplement-package'
+    assert op.package_retain(*args, target=root, expected=package[op.PIN], confirmed=True) == package
+    assert op.package_retain(*args, target=root, expected=package[op.PIN], verify=True, confirmed=True) == package
+    assert set(path.name for path in root.iterdir()) == {op.PLAN, op.RECEIPT, 'private-selection-01.json', 'supplement-01.json'}
+    assert spec_path in calls[-1] and root in calls[-1]
+    packet = op.supplement_preview(*args, 1, confirmed=True)
+    target = tmp_path / 'single-supplement.json'
+    assert op.supplement_retain(*args, 1, target, packet[supplement.PIN], confirmed=True) == packet
+    assert target.read_bytes() == (root / 'supplement-01.json').read_bytes()
+    assert b'private_selection_and_plan_included' not in target.read_bytes()
+    with pytest.raises(ValueError):
+        op.supplement_preview(*args, 2, confirmed=True)
+    with pytest.raises(ValueError):
+        op.retain(*args, target=coverage_index, expected=plan[continuation.PIN], confirmed=True)
+    (root / 'supplement-01.json').write_bytes(target.read_bytes() + b' ')
+    with pytest.raises(ValueError):
+        op.package_retain(*args, target=root, expected=package[op.PIN], verify=True, confirmed=True)
+
+
+def test_continuation_dispatcher_help(capsys):
+    with pytest.raises(SystemExit) as exc:
+        cli.main(['customer-pilot-followup-rounds-evidence-clarification-continuation', '--help'])
     assert exc.value.code == 0
     assert 'usage:' in capsys.readouterr().out.lower()

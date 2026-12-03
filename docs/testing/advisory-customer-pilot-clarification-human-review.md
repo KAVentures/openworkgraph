@@ -293,3 +293,45 @@ Session source reproduction is sequential, not an atomic snapshot.
 Exact common top-level source roles can be reused only with identical
 digests. The output excludes proposal and reason text, and retains
 private stable identifiers. It is not authorized for external sharing.
+
+## Prepare the next explicit evidence supplement
+
+```sh
+python -m evals.advisory_investigation customer-pilot-followup-rounds-evidence-clarification-continuation --help
+```
+
+The continuation route uses the exact private coverage index and
+independently retained coverage digest. It reproduces all prior sessions
+and the original question request and full batch. Inventory with
+--show-private-json lists the original packet roster, counts of
+unselected, selected-not-cited and selected-and-cited source memberships,
+and exact previously unselected membership rows. These are inspection
+choices, not relevance recommendations. A source previously sent but
+not cited is not treated as never sent.
+
+Choose explicit --membership ITEM_ID SOURCE_REFERENCE_SHA256
+PREVIOUS_MEMBERSHIP_ROW_SHA256 triples from the inventory, in original
+packet/item order and source digest order. Each must still be unselected
+in the exact retained coverage. Provide explicit --mode,
+--max-supplement-bytes and --max-total-supplement-bytes. The mode cannot
+expand the original capsule's disclosure. No membership is automatically
+chosen, silently truncated or resent. When no unselected membership
+remains, the inventory is empty and a new supplement is refused.
+
+Use spec-preview/export/verify to retain the independent selection.
+Preview/export/verify creates the private plan with one supplement per
+original packet represented in the selection. Package-preview/export/
+verify retains the exact private plan, private selection for each
+supplement, standard supplement JSON and exact receipt. The package is
+coordinator-only. Use supplement-preview/export/verify with the explicit
+continuation ordinal and supplement digest to isolate a standard
+supplement without the private mapping or plan. The matching original
+packet must already be available to the recipient. Existing response
+authoring and coordinator intake accept these supplements unchanged.
+
+The coverage report is not edited when a supplement is generated.
+Reproduce the new response, human review and question trace and add the
+new independently retained session to an updated coverage index before
+counting the newly selected references as part of the retained coverage.
+No source access, external distribution, answered question, source truth
+or action is authorized by the continuation plan.
