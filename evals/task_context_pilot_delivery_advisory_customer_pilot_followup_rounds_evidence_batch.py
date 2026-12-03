@@ -110,31 +110,38 @@ def project(original, original_pin, report, report_pin, value, expected, spec, s
             'Batch queue and original retained rounds differ')
     selected = spec['selected_item_ids']
     materials = []
-    current = []
-    retained = None
-    for ident in selected:
+    offset = 0
+    while offset < len(selected):
         ordinal = len(materials) + 1
         require(ordinal <= spec['max_packets'], 'Explicit batch exceeds packet count budget')
-        if len(current) == spec['max_items_per_packet']:
-            materials.append(retained)
-            ordinal += 1
-            require(ordinal <= spec['max_packets'], 'Explicit batch exceeds packet count budget')
-            current, retained = [], None
-        proposed = _fit(original, original_pin, report, report_pin, value, expected, spec, spec_pin,
-                        ordinal, [*current, ident])
-        if proposed is None:
-            require(current and retained is not None, 'One selected evidence item exceeds packet byte budget')
-            materials.append(retained)
-            ordinal += 1
-            require(ordinal <= spec['max_packets'], 'Explicit batch exceeds packet count budget')
-            current = []
-            proposed = _fit(original, original_pin, report, report_pin, value, expected, spec, spec_pin,
-                            ordinal, [ident])
-            require(proposed is not None, 'One selected evidence item exceeds packet byte budget')
-        current.append(ident)
-        retained = proposed
-    require(retained is not None, 'Empty evidence batch refused')
-    materials.append(retained)
+        maximum = min(spec['max_items_per_packet'], len(selected) - offset)
+        # All generated reference digests have constant length. Appending
+        # an evidence item strictly increases canonical packet bytes: the
+        # only shrinking scalar is the unselected count, by at most one
+        # decimal digit. Probe the largest prefix first, then binary search.
+        # This produces the same exact maximal prefixes as greedy packing
+        # with far fewer repeated whole-inventory validations.
+        def fit(count):
+            return _fit(original, original_pin, report, report_pin, value, expected, spec, spec_pin,
+                        ordinal, selected[offset:offset + count])
+
+        retained = fit(maximum)
+        chosen = maximum
+        if retained is None:
+            low, high = 1, maximum - 1
+            retained = None
+            chosen = 0
+            while low <= high:
+                middle = (low + high) // 2
+                proposed = fit(middle)
+                if proposed is None:
+                    high = middle - 1
+                else:
+                    retained, chosen = proposed, middle
+                    low = middle + 1
+            require(retained is not None, 'One selected evidence item exceeds packet byte budget')
+        materials.append(retained)
+        offset += chosen
     entries = [_packet_entry(i, item) for i, item in enumerate(materials, 1)]
     total = sum(row['packet_byte_count'] for row in entries)
     require(total <= spec['max_total_packet_bytes'],
@@ -191,7 +198,7 @@ def validate(plan, expected, spec, spec_pin):
     count = matrix.integer(plan['packet_count'], 1, matrix.integer(plan['max_packets'], 1, MAX_PACKETS))
     per_count = matrix.integer(plan['max_items_per_packet'], 1, evidence.MAX_ITEMS)
     per_bytes = matrix.integer(plan['max_packet_bytes'], evidence.MIN_BYTES, evidence.MAX_BYTES)
-    maximum = matrix.integer(plan['max_total_packet_bytes'], per_bytes, min(MAX_TOTAL_PACKET_BYTES, count * per_bytes + (plan['max_packets'] - count) * per_bytes))
+    maximum = matrix.integer(plan['max_total_packet_bytes'], per_bytes, min(MAX_TOTAL_PACKET_BYTES, plan['max_packets'] * per_bytes))
     population = matrix.integer(plan['frozen_inventory_count'], 1, followup.MAX_ITEMS)
     selected = matrix.integer(plan['selected_item_count'], 1, min(population, MAX_SELECTED))
     require(plan['unselected_item_count'] == population - selected, 'Batch denominator differs')
