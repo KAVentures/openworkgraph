@@ -35,6 +35,9 @@ jobs:
           for path in dashboard/*.js browser_extension/*.js gateway/*.js tests/browser/*.cjs .github/scripts/*.cjs; do
             node --check "$path"
           done
+      - name: Offline advisory workbench JavaScript regressions
+        if: github.head_ref == 'feature/1663-pilot-advisory-batch-review'
+        run: node --test tests/browser/pilot_evidence_client_workbench.test.cjs
       - name: Clarify scope
         run: |
           echo "Draft syntax only. Ready-for-review triggers all six full CI workflows."
@@ -43,9 +46,9 @@ jobs:
   focused-advisory:
     # Keep the scoped review regressions running on this ready PR as well;
     # full repository workflows remain unchanged and required independently.
-    if: github.head_ref == 'feature/1663-customer-pilot-review-continuity' || (github.event.pull_request.draft == true && (github.head_ref == 'feature/1663-advisory-status-continuity' || github.head_ref == 'feature/1663-advisory-pilot-decision'))
+    if: github.head_ref == 'feature/1663-pilot-advisory-batch-review' || github.head_ref == 'feature/1663-customer-pilot-review-continuity' || (github.event.pull_request.draft == true && (github.head_ref == 'feature/1663-advisory-status-continuity' || github.head_ref == 'feature/1663-advisory-pilot-decision'))
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 40
     env:
       OWG_ADVISORY_API_KEY: ''
     steps:
@@ -59,7 +62,7 @@ jobs:
         run: python -m compileall -q evals tests
       - name: Install existing repository test dependencies
         run: python -m pip install -e ".[dev,gateway]"
-      - name: Run standalone advisory and trial regressions
+      - name: Run existing standalone advisory and trial regressions
         run: |
           python -m pytest -q --maxfail=3 \
             tests/test_advisory_investigation.py \
@@ -155,3 +158,82 @@ jobs:
         run: |
           echo "Focused pilot checks use mocked responses only. No provider credentials are configured."
           echo "This is not full repository CI, real-provider acceptance, or production readiness."
+
+  focused-advisory-batch:
+    if: github.head_ref == 'feature/1663-pilot-advisory-batch-review'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      OWG_ADVISORY_API_KEY: ''
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Compile the advisory pilot and tests
+        run: python -m compileall -q evals tests
+      - name: Install existing repository test dependencies
+        run: python -m pip install -e ".[dev,gateway]"
+      - name: Run batch, client and human question review regressions
+        run: |
+          python -m pytest -q --maxfail=3 \
+            tests/test_task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_batch_operator.py \
+            tests/test_task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_question_review_operator.py \
+            tests/test_task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_batch_history_operator.py \
+            tests/test_task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_client_operator.py \
+            tests/test_task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_client_workbench_operator.py
+      - name: Clarify scope
+        run: echo "Private synthetic fixtures only; no provider credentials or real-provider acceptance."
+
+  focused-advisory-sources:
+    if: github.head_ref == 'feature/1663-pilot-advisory-batch-review'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      OWG_ADVISORY_API_KEY: ''
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Compile the advisory pilot and tests
+        run: python -m compileall -q evals tests
+      - name: Install existing repository test dependencies
+        run: python -m pip install -e ".[dev,gateway]"
+      - name: Run exact source drilldown and navigation regressions
+        run: |
+          python -m pytest -q --maxfail=3 \
+            tests/test_task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_source_drilldown_operator.py \
+            tests/test_task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_question_drilldown_operator.py \
+            tests/test_task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_source_query_operator.py
+      - name: Clarify scope
+        run: echo "Private synthetic fixtures only; no provider credentials or real-provider acceptance."
+
+  focused-advisory-supplement:
+    if: github.head_ref == 'feature/1663-pilot-advisory-batch-review'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      OWG_ADVISORY_API_KEY: ''
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Compile the advisory pilot and tests
+        run: python -m compileall -q evals tests
+      - name: Install existing repository test dependencies
+        run: python -m pip install -e ".[dev,gateway]"
+      - name: Run incremental supplement and clarification regressions
+        run: |
+          python -m pytest -q --maxfail=3 \
+            tests/test_task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_source_supplement_operator.py \
+            tests/test_task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_supplement_response_operator.py
+      - name: Clarify scope
+        run: echo "Private synthetic fixtures only; no provider credentials or real-provider acceptance."
