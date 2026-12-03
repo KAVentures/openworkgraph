@@ -41,20 +41,25 @@ def _identity_fields(kind):
     return collation.RESULT, collation.RESULT_PIN, 'selected_job_count', 'deferred_job_count', 'jobs_without_supplied_decision_count'
 
 
-def _outcomes(kind, result, result_pin, status, status_pin, selection, selection_pin):
+def _outcomes(kind, result, result_pin, status, status_pin, selection, selection_pin, *, allow_empty=False):
     """Validate the source-reproduced decision outcome's exact selected identities."""
     fmt, field, selected_key, deferred_key, omitted_key = _identity_fields(kind)
     _sealed(result, result_pin, field, fmt)
     _, jobs, _ = view.validate_report(status, status_pin)
     require(result['trace_lineage_sha256'] == status_pin
             and result['ordinary_lineage_selection_bytes_sha256'] == selection_pin
-            and result['append_selection_available'] is True
+            and result['append_selection_available'] is (selection is not None)
+            and (selection is not None or allow_empty is True)
             and all(result.get(key) is False for key in lineage.FALSE_FIELDS),
             'Exact nonauthorizing human decision with selected occurrence required')
     flags = decision.FALSE_FIELDS if kind == KINDS[0] else collation.FALSE_FIELDS
     require(all(result.get(key) is False for key in flags),
             'Human decision outcome cannot carry inferred authorization')
-    chosen = lineage.validate_selection(status, status_pin, selection, selection_pin)
+    if selection is None:
+        require(selection_pin is None, 'Deferred-only decision cannot bind a selection digest')
+        chosen = []
+    else:
+        chosen = lineage.validate_selection(status, status_pin, selection, selection_pin)
     chosen_by_job = {row['job_ordinal']: row for row in chosen}
     order = [row['job_ordinal'] for row in chosen]
     require(result['declared_arrival_job_ordinals'] == order,
@@ -87,7 +92,7 @@ def _outcomes(kind, result, result_pin, status, status_pin, selection, selection
         outcomes[number] = row
     require(list(outcomes) == sorted(outcomes) and set(chosen_by_job) <= set(outcomes),
             'Exact resolved decision manifest order or chosen job roster differs')
-    selected_count = matrix.integer(result[selected_key], 1, len(jobs))
+    selected_count = matrix.integer(result[selected_key], 0 if allow_empty else 1, len(jobs))
     deferred_count = matrix.integer(result[deferred_key], 0, len(jobs))
     omitted_count = matrix.integer(result[omitted_key], 0, len(jobs))
     require(selected_count == len(chosen)
@@ -98,7 +103,7 @@ def _outcomes(kind, result, result_pin, status, status_pin, selection, selection
         require(result['original_prepared_job_count'] == len(jobs)
                 and result['scoped_prepared_job_count'] == len(outcomes)
                 and result['all_scoped_jobs_have_explicit_decisions'] is True
-                and result['all_scoped_jobs_deferred'] is False,
+                and result['all_scoped_jobs_deferred'] is (selection is None),
                 'Exact single-declaration scope denominator differs')
     else:
         require(result['prepared_job_count'] == len(jobs)
@@ -121,7 +126,9 @@ def project(kind, decision_result, decision_result_pin, decision_package_pin,
     jobs, outcomes, chosen, chosen_by_job = _outcomes(
         kind, decision_result, decision_result_pin, status, status_pin, selection, selection_pin)
     _sealed(next_portfolio, next_portfolio[portfolio.PIN], portfolio.PIN, portfolio.FORMAT)
-    require(transition.get(portfolio.TRANSITION_PIN) is not None
+    require(transition.get('format') == portfolio.TRANSITION_FORMAT
+            and transition['current_coverage_sha256'] == next_portfolio['current_coverage_sha256']
+            and transition.get(portfolio.TRANSITION_PIN) is not None
             and matrix.pin(transition[portfolio.TRANSITION_PIN])
             and digest({key: value for key, value in transition.items() if key != portfolio.TRANSITION_PIN})
                 == transition[portfolio.TRANSITION_PIN],
@@ -156,6 +163,7 @@ def project(kind, decision_result, decision_result_pin, decision_package_pin,
         if occurrence is not None:
             after = appended[number]
             require(job['portfolio_pending'] is True and completion is not None
+                    and completion == after
                     and completion['trace_sha256'] == occurrence['trace_sha256']
                     and completion['clarification_review_sha256'] == occurrence['clarification_review_sha256']
                     and completion['clarification_intake_sha256'] == occurrence['clarification_intake_sha256']

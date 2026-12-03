@@ -85,7 +85,7 @@ def validate_specification(value, expected):
     return kind, paths['decision_package_path'], value['decision_package_sha256'], maximum, args, tuple(paths.values())
 
 
-def _origin(args, current, latest, kind, root, expected, maximum, origin, extras):
+def _origin(args, current, latest, kind, root, expected, maximum, origin, extras, *, allow_empty=False):
     root = clientop._root(root, verify=True)
     if kind == audit.KINDS[0]:
         files, limits, receipt = reviewop._decision(args, current, latest, *origin, maximum, [root, *extras])
@@ -97,17 +97,21 @@ def _origin(args, current, latest, kind, root, expected, maximum, origin, extras
         receipt_pin, result_name, selection_name = collationop.PIN, collationop.RESULT, collationop.SELECTION
         result_pin = 'collation_result_sha256'
         field = collation.RESULT_PIN
-    require(receipt[receipt_pin] == expected and receipt['append_selection_available'] is True
-            and receipt['selected_job_count'] > 0 and selection_name in files,
-            'Exact retained human decision package with explicit nonempty append selection required')
+    has_selection = selection_name in files
+    require(receipt[receipt_pin] == expected and receipt['append_selection_available'] is has_selection
+            and (receipt['selected_job_count'] > 0) is has_selection
+            and (has_selection or allow_empty is True),
+            'Exact retained human decision package with explicit required selection availability')
     reconcileop._repeat(root, files, limits)
     result = json.loads(files[result_name])
-    selection = json.loads(files[selection_name])
+    selection = json.loads(files[selection_name]) if has_selection else None
+    selection_pin = digest(selection) if has_selection else None
     require(result[field] == receipt[result_pin]
-            and digest(selection) == receipt['ordinary_lineage_selection_bytes_sha256']
-            and canonical(result) == files[result_name] and canonical(selection) == files[selection_name],
+            and selection_pin == receipt['ordinary_lineage_selection_bytes_sha256']
+            and canonical(result) == files[result_name]
+            and (not has_selection or canonical(selection) == files[selection_name]),
             'Exact originating human decision result or ordinary selection differs')
-    return result, result[field], selection, digest(selection), (root, files, limits)
+    return result, result[field], selection, selection_pin, (root, files, limits)
 
 
 def _assemble(kind, origin_pin, source_pin, decision_result, result_pin, status, selection,

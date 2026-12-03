@@ -3137,6 +3137,33 @@ def test_handoff_review_package_real_archives_and_exact_session_inputs(
         assert collated_custody['ordinary_lineage_append_package_sha256'] == multi_receipt[lineageop.PIN]
         assert collated_custody['decision_provenance_kind'] == custody.KINDS[1]
         assert collated_custody['decision_append_audit_sha256'] != custody_receipt['decision_append_audit_sha256']
+        # Reordering the trace-package index changes the current lineage
+        # and occurrence digests, even though its exact trace bytes
+        # remain the same. Explicit refresh must reproduce both inputs.
+        from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_decision_refresh as refresh
+        from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_decision_refresh_operator as refreshop
+        reordered_index = lineageop.specification(replacement_wrapper[sourcehistoryop.PIN], [
+            (2, standard_path, standard_pin, replacement_child, standard[batchop.PIN], trace_maximum),
+            (1, trace_spec_path, trace_spec_pin, trace_target, trace_receipt[batchop.PIN], trace_maximum),
+        ])
+        reordered_path, reordered_pin = save(tmp_path / 'reordered-multi-trace-index.json', reordered_index)
+        next_args = (*multi_args[:2], reordered_path, reordered_pin, multi_args[-1])
+        refresh_args = (multi_args, next_args, source_path, source_pin)
+        refreshed = refreshop.preview(*refresh_args, confirmed=True)
+        assert refreshed['previous_selected_job_count'] == 2
+        assert refreshed['job_state_counts'][refresh.STATES[6]] == 2
+        assert refreshed['previous_trace_lineage_sha256'] != refreshed['current_trace_lineage_sha256']
+        refresh_choices = _refresh_choices(refreshed, {1: 1, 2: 2})
+        refresh_value = refreshop.choices_value(refreshed[refresh.PIN], refresh_choices, [2, 1])
+        refresh_path, refresh_pin = save(tmp_path / 'multi-refreshed-human-choices.json', refresh_value)
+        refreshed_selection, refreshed_preview = refreshop.selection_preview(
+            *refresh_args, refreshed[refresh.PIN], refresh_path, refresh_pin, confirmed=True)
+        assert refreshed_preview['selected_job_count'] == 2
+        assert refreshed_preview['ordinary_lineage_selection_bytes_sha256'] != multi_selection_pin
+        new_lineage = lineageop.preview(*next_args, confirmed=True)
+        refreshed_spec, _ = refresh.resolve(refreshed, refreshed[refresh.PIN], new_lineage, new_lineage[lineage.PIN],
+                                              refreshed_selection, refreshed_preview['refresh_selection_bytes_sha256'])
+        assert refreshed_spec['selection_relation_counts'][refresh.SELECTION_RELATIONS[1]] == 2
         # A retained all-defer result is valid but cannot produce append.
         source_deferred = custodyop.specification(custody.KINDS[0], multi[lineage.PIN], deferred_root,
             deferred_receipt[lineageviewop.PIN], lineageviewop.MAX_PACKAGE_BYTES,
@@ -5626,5 +5653,245 @@ def test_decision_append_source_requires_distinct_exact_private_paths(tmp_path):
 def test_decision_append_dispatcher_help(capsys):
     with pytest.raises(SystemExit) as exc:
         cli.main(['customer-pilot-followup-rounds-evidence-clarification-portfolio-handoff-review-trace-lineage-decision-append', '--help'])
+    assert exc.value.code == 0
+    assert 'usage:' in capsys.readouterr().out.lower()
+
+
+@pytest.fixture
+def refresh_lineage_material(multi_trace_lineage_material):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage as lineage
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_decision as decision
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_decision_append as origin
+
+    old, _ = lineage.project(*multi_trace_lineage_material)
+    old_pin = old[lineage.PIN]
+    def make(selected, jobs, new_packages=None, current=None, kind=origin.KINDS[0]):
+        if kind == origin.KINDS[0]:
+            scope, scope_pin, template_pin, value, value_pin = _collation_declaration(
+                old, old_pin, jobs, selected, sorted(selected, reverse=True))
+            result, selection = decision.project(old, old_pin, scope, scope_pin, template_pin, value, value_pin)
+            result_pin = result[decision.PIN]
+        else:
+            from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_collation as collation
+
+            declarations = [_collation_declaration(old, old_pin, jobs, selected, sorted(selected, reverse=True))]
+            status = collation.project(old, old_pin, declarations)
+            spec = collation.resolution(status, status[collation.PIN], old, old_pin,
+                                        _collation_choices(status, selected), sorted(selected, reverse=True))
+            result, selection = collation.resolve(status, status[collation.PIN], old, old_pin, spec, collation.digest(spec))
+            result_pin = result[collation.RESULT_PIN]
+        source = list(multi_trace_lineage_material)
+        if current is not None:
+            from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_continuation_portfolio as portfolio
+
+            source[:2] = [current, current[portfolio.PIN]]
+        source[-1] = new_packages if new_packages is not None else list(reversed(source[-1]))
+        new, _ = lineage.project(*source)
+        return (kind, result, result_pin, 'e' * 64, old, old_pin, selection,
+                lineage.digest(selection) if selection is not None else None, new, new[lineage.PIN])
+    return make
+
+
+def _refresh_choices(status, selected):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_decision_refresh as refresh
+
+    result = []
+    for row in status['jobs']:
+        if not row['refresh_decision_required']:
+            continue
+        package = selected.get(row['job_ordinal'])
+        occurrence = next((item for item in row['current_occurrences'] if item['package_ordinal'] == package), None)
+        result.append((row['job_ordinal'], refresh.digest(row), 'select_current_occurrence' if occurrence else 'defer',
+                       package if occurrence else None, occurrence['occurrence_row_sha256'] if occurrence else None))
+    return result
+
+
+@pytest.mark.parametrize('kind', ['single_declaration', 'collated_declarations'])
+@pytest.mark.parametrize('previous', [{1: 2}, {}])
+def test_refresh_decision_explicit_reaffirmation_and_deferral(refresh_lineage_material, kind, previous):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_decision_refresh as refresh
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage as lineage
+
+    args = refresh_lineage_material(previous, [1, 2], kind=kind)
+    status = refresh.project(*args)
+    assert status['previous_selected_job_count'] == len(previous)
+    assert status['previous_deferred_job_count'] == 2 - len(previous)
+    assert status['jobs'][0]['state'] == (refresh.STATES[6] if previous else refresh.STATES[1])
+    assert status['jobs'][1]['state'] == refresh.STATES[1]
+    assert status['previous_omitted_job_count'] == 0
+    assert status['current_trace_lineage_sha256'] != status['previous_trace_lineage_sha256']
+    # Package ordinals are reversed. The exact original package is
+    # now ordinal 3; ordinal 1 is the identical trace in another package.
+    current, current_pin = args[-2:]
+    for selected, arrival, relation in [
+        ({}, [], refresh.SELECTION_RELATIONS[0]),
+        ({1: 3}, [1], refresh.SELECTION_RELATIONS[1] if previous else refresh.SELECTION_RELATIONS[4]),
+        ({1: 1}, [1], refresh.SELECTION_RELATIONS[2] if previous else refresh.SELECTION_RELATIONS[4]),
+        ({1: 2, 2: 4}, [2, 1], refresh.SELECTION_RELATIONS[3] if previous else refresh.SELECTION_RELATIONS[4]),
+    ]:
+        choices = _refresh_choices(status, selected)
+        spec = refresh.selection(status, status[refresh.PIN], current, current_pin, choices, arrival)
+        result, ordinary = refresh.resolve(status, status[refresh.PIN], current, current_pin, spec, refresh.digest(spec))
+        assert result['jobs'][0]['selection_relation'] == relation
+        assert result['selected_job_count'] == len(selected)
+        assert result['deferred_job_count'] == 2 - len(selected)
+        assert result['append_selection_available'] is bool(selected)
+        assert result['declared_arrival_job_ordinals'] == arrival
+        assert all(result[field] is False for field in refresh.FALSE_FIELDS)
+        if selected:
+            ordinary_choices = _occurrence_choices(current, *((selected[job], job) for job in arrival))
+            assert ordinary == lineage.selection(current, current_pin, ordinary_choices)
+        else:
+            assert ordinary is None
+
+
+@pytest.mark.parametrize('retained_packages,expected', [
+    ([0, 3], 'previous_package_missing_same_trace_alternative_eligible'),
+    ([0, 2], 'previous_package_missing_no_same_trace_alternative'),
+    ([0], 'previous_package_missing_no_same_trace_alternative'),
+])
+def test_refresh_decision_distinguishes_missing_package_from_same_trace_alternative(
+        refresh_lineage_material, multi_trace_lineage_material, retained_packages, expected):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_decision_refresh as refresh
+
+    packages = multi_trace_lineage_material[-1]
+    args = refresh_lineage_material({1: 2}, [1], [packages[i] for i in retained_packages])
+    report = refresh.project(*args)
+    first, second = report['jobs']
+    assert first['state'] == expected
+    assert second['state'] == refresh.STATES[0]
+    assert not second['refresh_decision_required']
+    assert report['previous_omitted_job_count'] == 1
+    assert first['current_matching_exact_prior_package_occurrence_count'] == 0
+    assert first['current_matching_exact_prior_trace_occurrence_count'] == (1 if retained_packages == [0, 3] else 0)
+
+
+def test_refresh_decision_retained_exact_session_is_not_reappended(
+        refresh_lineage_material, decision_append_audit_material):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_decision_refresh as refresh
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_decision_append as origin
+
+    appended = decision_append_audit_material(origin.KINDS[0], {1: 2}, [[1]])[-2]
+    args = refresh_lineage_material({1: 2}, [1, 2], current=appended)
+    report = refresh.project(*args)
+    row = report['jobs'][0]
+    assert row['state'] == refresh.STATES[2]
+    assert not row['selection_refresh_available']
+    assert not row['current_portfolio_pending']
+    choices = _refresh_choices(report, {2: 4})
+    new, pin = args[-2:]
+    spec = refresh.selection(report, report[refresh.PIN], new, pin, choices, [2])
+    result, _ = refresh.resolve(report, report[refresh.PIN], new, pin, spec, refresh.digest(spec))
+    assert result['selected_job_count'] == 1 and result['deferred_job_count'] == 1
+    with pytest.raises(ValueError):
+        refresh.selection(report, report[refresh.PIN], new, pin, _refresh_choices(report, {1: 3}), [1])
+    alternate = decision_append_audit_material(origin.KINDS[0], {1: 3}, [[1]])[-2]
+    report = refresh.project(*refresh_lineage_material({1: 2}, [1], current=alternate))
+    assert report['jobs'][0]['state'] == refresh.STATES[3]
+
+
+@pytest.mark.parametrize('missing', [True, False])
+def test_refresh_decision_missing_or_changed_last_review_remains_blocked(
+        refresh_lineage_material, multi_trace_lineage_material, exact_source_history_material, missing):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage as lineage
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_decision_refresh as refresh
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_source_history as detailed
+
+    args = list(refresh_lineage_material({1: 2}, [1, 2]))
+    current, current_pin, _, _, _, packages = multi_trace_lineage_material
+    snapshots = [exact_source_history_material[0][1], exact_source_history_material[0][5 if missing else 1]]
+    history = detailed.project(snapshots)
+    new, _ = lineage.project(current, current_pin, history, history[detailed.PIN],
+                             [entry[0] for entry in snapshots], [packages[0]])
+    args[-2:] = [new, new[lineage.PIN]]
+    report = refresh.project(*args)
+    assert report['jobs'][0]['state'] == (refresh.STATES[4] if missing else refresh.STATES[5])
+    assert not report['jobs'][0]['current_matching_exact_prior_trace_occurrence_count']
+    # A different new trace may be explicitly selected if the now-current
+    # review matches it; missing binding never permits a new selection.
+    assert report['jobs'][0]['selection_refresh_available'] is (not missing)
+    assert not report['prior_review_revoked']
+
+
+@pytest.mark.parametrize('bad', [
+    'missing_job', 'reordered_jobs', 'duplicate_job', 'wrong_row_pin', 'old_occurrence_digest',
+    'wrong_package', 'defer_with_occurrence', 'select_without_occurrence', 'missing_arrival',
+    'duplicate_arrival', 'deferred_arrival', 'bool_arrival', 'unknown_action',
+])
+def test_refresh_decision_refuses_implicit_or_stale_choices(refresh_lineage_material, bad):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_decision_refresh as refresh
+
+    args = refresh_lineage_material({1: 2}, [1, 2])
+    status = refresh.project(*args)
+    new, pin = args[-2:]
+    choices = [list(row) for row in _refresh_choices(status, {1: 3})]
+    arrival = [1]
+    if bad == 'missing_job':
+        choices.pop()
+    elif bad == 'reordered_jobs':
+        choices.reverse()
+    elif bad == 'duplicate_job':
+        choices[1] = choices[0]
+    elif bad == 'wrong_row_pin':
+        choices[0][1] = '0' * 64
+    elif bad == 'old_occurrence_digest':
+        choices[0][4] = status['jobs'][0]['previous_occurrence_row_sha256']
+    elif bad == 'wrong_package':
+        choices[0][3] = 9
+    elif bad == 'defer_with_occurrence':
+        choices[0][2] = 'defer'
+    elif bad == 'select_without_occurrence':
+        choices[0][3:] = [None, None]
+    elif bad == 'missing_arrival':
+        arrival = []
+    elif bad == 'duplicate_arrival':
+        arrival = [1, 1]
+    elif bad == 'deferred_arrival':
+        arrival = [1, 2]
+    elif bad == 'bool_arrival':
+        arrival = [True]
+    elif bad == 'unknown_action':
+        choices[0][2] = 'auto'
+    with pytest.raises(ValueError):
+        refresh.selection(status, status[refresh.PIN], new, pin, choices, arrival)
+
+
+@pytest.mark.parametrize('bad', ['identical_lineage', 'different_frozen_population',
+                                   'different_prepared_package', 'wrong_old_result_pin',
+                                   'wrong_current_pin', 'expanded_job_scope'])
+def test_refresh_decision_requires_exact_distinct_lineage_and_previous_scope(refresh_lineage_material, bad):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_decision_refresh as refresh
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage as lineage
+
+    args = list(deepcopy(refresh_lineage_material({1: 2}, [1])))
+    if bad == 'identical_lineage':
+        args[-2:] = args[4:6]
+    elif bad == 'different_frozen_population':
+        args[-2]['frozen_population_sha256'] = '0' * 64
+        reseal(args[-2], lineage.PIN)
+        args[-1] = args[-2][lineage.PIN]
+    elif bad == 'different_prepared_package':
+        args[-2]['prepared_review_package_sha256'] = '0' * 64
+        reseal(args[-2], lineage.PIN)
+        args[-1] = args[-2][lineage.PIN]
+    elif bad == 'wrong_old_result_pin':
+        args[2] = '0' * 64
+    elif bad == 'wrong_current_pin':
+        args[-1] = '0' * 64
+    elif bad == 'expanded_job_scope':
+        status = refresh.project(*args)
+        choices = _refresh_choices(status, {1: 3})
+        row = status['jobs'][1]
+        choices.append((2, refresh.digest(row), 'defer', None, None))
+        with pytest.raises(ValueError):
+            refresh.selection(status, status[refresh.PIN], args[-2], args[-1], choices, [1])
+        return
+    with pytest.raises(ValueError):
+        refresh.project(*args)
+
+
+def test_refresh_decision_dispatcher_help(capsys):
+    with pytest.raises(SystemExit) as exc:
+        cli.main(['customer-pilot-followup-rounds-evidence-clarification-portfolio-handoff-review-trace-lineage-decision-refresh', '--help'])
     assert exc.value.code == 0
     assert 'usage:' in capsys.readouterr().out.lower()
