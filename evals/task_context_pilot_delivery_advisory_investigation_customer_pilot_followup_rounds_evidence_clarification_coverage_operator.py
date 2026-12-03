@@ -106,7 +106,7 @@ def _descriptors(rows, paths, extras):
     return retained
 
 
-def _project(value, expected, extras=()):
+def _project(value, expected, extras=(), *, include_sources=False):
     rows, paths = _index(value, expected)
     retained = _descriptors(rows, paths, extras)
     sources = []
@@ -135,7 +135,7 @@ def _project(value, expected, extras=()):
                 'Original retained trace specification changed during combined coverage')
     # Deliberately do not claim atomic isolation or independent semantic
     # verification: each source-bound context was reproduced sequentially.
-    return result
+    return (result, sources) if include_sources else result
 
 
 def index_preview(bindings, *, target=None, confirmed=False):
