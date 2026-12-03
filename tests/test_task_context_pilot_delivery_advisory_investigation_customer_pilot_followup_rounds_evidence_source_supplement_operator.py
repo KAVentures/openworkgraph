@@ -142,6 +142,35 @@ def test_local_supplement_only_for_human_requested_original_packet(review_source
                      result[supplement.PIN], verify=True, confirmed=True) == result
     assert str(tmp_path).encode() not in target.read_bytes()
     assert reason.read_bytes() not in target.read_bytes()
+    # Continue the same source-bound journey with a real retained response
+    # rather than duplicating every costly source fixture in a new test.
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_supplement_response as clarification
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_supplement_intake as intake_model
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_supplement_intake_operator as intakeop
+    packet, _, _, _ = op._context(args, drilldown_pin, packet_pin)
+    returned = clarification.template(packet, packet_pin, result, result[supplement.PIN])
+    returned['items'][0].update(state='clarification_proposed', claims=[{
+        'kind': 'identify_missing_evidence', 'text': 'Inspect the retained declaration and original source separately.',
+        'evidence_refs': [{'kind': 'incremental_supplement',
+                           'evidence_ref': result['items'][0]['observations'][0]['supplement_evidence_ref']}]}])
+    report = clarification.project(packet, packet_pin, result, result[supplement.PIN],
+                                    returned, clarification.digest(returned))
+    report_path, _ = save(tmp_path / 'incremental-clarification-report.json', report)
+    intake_args = (args, drilldown_pin, packet_pin, path, pin, target, result[supplement.PIN],
+                   report_path, report[clarification.PIN])
+    reconciled = intakeop.preview(*intake_args, confirmed=True)
+    assert reconciled['claim_count'] == 1
+    assert reconciled['citation_count'] == 1
+    assert not reconciled['question_answered']
+    output = tmp_path / 'incremental-clarification-intake.json'
+    assert intakeop.retain(*intake_args, target=output, expected=reconciled[intake_model.PIN],
+                           confirmed=True) == reconciled
+    assert intakeop.retain(*intake_args, target=output, expected=reconciled[intake_model.PIN],
+                           verify=True, confirmed=True) == reconciled
+    assert str(tmp_path).encode() not in output.read_bytes()
+    report_path.write_bytes(report_path.read_bytes() + b' ')
+    with pytest.raises(ValueError):
+        intakeop.preview(*intake_args, confirmed=True)
     with pytest.raises(ValueError):
         op.retain(args, drilldown_pin, packet_pin, path, pin, reason, result[supplement.PIN], confirmed=True)
 
