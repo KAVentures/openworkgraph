@@ -41,7 +41,9 @@ jobs:
           echo "This is not a substitute for native, browser, package or scale acceptance."
 
   focused-advisory:
-    if: github.event.pull_request.draft == true && (github.head_ref == 'feature/1663-advisory-status-continuity' || github.head_ref == 'feature/1663-advisory-pilot-decision' || github.head_ref == 'feature/1663-customer-pilot-review-continuity')
+    # Keep the scoped review regressions running on this ready PR as well;
+    # full repository workflows remain unchanged and required independently.
+    if: github.head_ref == 'feature/1663-customer-pilot-review-continuity' || (github.event.pull_request.draft == true && (github.head_ref == 'feature/1663-advisory-status-continuity' || github.head_ref == 'feature/1663-advisory-pilot-decision'))
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
