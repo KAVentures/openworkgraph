@@ -254,7 +254,7 @@
   }
 
   if (typeof module !== "undefined" && module.exports) {
-    module.exports = { previewStructure, byteCount };
+    module.exports = { previewStructure, byteCount, start };
   } else if (typeof document !== "undefined") {
     start(document);
   }

@@ -139,3 +139,29 @@ response, but cannot guarantee that a model follows them. The returned
 JSON must be retained separately and imported with the existing exact
 response operator; a human must inspect the proposed questions before
 using them. Byte measurements are not token estimates or cost claims.
+
+## Single-capsule offline browser workbench
+
+```sh
+python -m evals.advisory_investigation customer-pilot-followup-rounds-evidence-client-workbench --help
+```
+
+Preview and retain the generated private HTML and independent receipt
+using the original packet digest and explicit handoff byte limit. Open
+private-offline-review.html locally. The script and stylesheet are fixed
+repository code with hash-pinned content security policy; no external
+assets, network requests or browser persistence are used. The embedded
+capsule remains private. The prompt is visible for inspection and the
+copy/download controls require an acknowledgment, not a permission grant.
+
+Paste returned JSON or choose its original UTF-8 file. A preliminary
+browser check identifies common shape, population, state and reference
+errors. This preview is not authoritative, does not detect every raw
+JSON error (including duplicate keys), and never verifies question
+meaning. When an original local file is supplied, its raw bytes are
+retained for download instead of re-encoding a normalized textarea.
+Editing the response invalidates any earlier preview and download.
+Import the exact retained bytes with the original packet and independent
+byte digest using the strict Python importer. Browser hashing is optional;
+if unavailable compute the byte digest locally. No proposal is executed
+or recorded as an approved review merely by opening this page.
