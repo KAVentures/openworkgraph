@@ -1,9 +1,9 @@
 # Guided follow-up reassessment
 
-Extends the reviewed reassessment workflow (#1631). A Gateway owner can use two existing approved request files rather than manually construct a comparison JSON document.
+Extends the reviewed reassessment workflow (#1631). A Gateway owner can use two existing approved request files rather than manually construct a comparison JSON document. The existing mapping-workbench UI and its feasibility checks remain unchanged; the server-pinned catalog and canonical builder are additional owner-only API options.
 
 1. Export the baseline conformance request and later reviewed linkage request from the linked case review console.
-2. Open a completed-unverified follow-up packet and choose Guided comparison. Upload the two request files and explicitly approve inspection.
+2. Open a completed-unverified follow-up packet and choose the existing guided mapping workbench (or use the server-pinned API below). Upload the two request files and explicitly approve inspection.
 3. Review eligible source candidates. Select distinct corresponding sources, then explicitly select matching later linked cases with compatible source multiplicity and evidence-basis category.
 4. Review the original packet rules and map each required activity. Labeled activities must match; coded selectors can be selected from observed later activities or explicitly entered when absent. A candidate is not an independently verified identity match.
 5. Approve the exact correspondence, build the comparison, inspect outcomes and separately approve recording and downloading the report.

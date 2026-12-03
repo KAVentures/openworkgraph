@@ -302,8 +302,10 @@ Report-style exports often put a title or an export date above the column names.
 holds the column names with `header_row=` (1 to 50) on the import, append and preview routes; the
 lines above it are skipped and the setting is part of the import's recorded transform. A first line
 `sep=;` (Excel's delimiter hint) is skipped automatically and its delimiter is used. Timestamp format
-detection finds the column names below such lines by itself. The dashboard skips a `sep=` line when it
-reads the columns; choosing a header row in the dashboard is not available yet.
+detection finds the column names below such lines by itself. In the dashboard, **Column names on line** is
+found when you choose the file: the first line that splits into at least two columns, followed by a
+line that splits the same way (title rows and a `sep=` line are skipped). Change it if the guess is
+wrong.
 
 ### Excel workbooks
 
@@ -3813,6 +3815,26 @@ python -m server.event_log_petri_release review --baseline before.pnml --candida
 
 Review exit codes: 0 criteria met, 1 blocked, 2 invalid input (including changed model hashes), 3 inconclusive. The owner-only, non-retained API is `POST /v1/event-logs/petri-release/pin` or `/review` with `application/octet-stream`: four unsigned big-endian bytes giving the UTF-8 JSON specification length, those bytes, four unsigned big-endian bytes giving the baseline PNML length, those PNML bytes, and the nonempty candidate PNML bytes. The specification is limited to 384 KiB; each model to 2 MiB. Existing component work limits and the optional eight-mutation maximum apply. Reports include model labels and declared criteria; share them deliberately. No real business work or agents are executed, and a model release report cannot authorize deployment or verify real-world outcomes.
 
+### Direct replay of supported BPMN 2.0 control flow
+
+The Petri net file picker accepts `.bpmn` files. OWG converts the supported control-flow subset into a marked PNML net, then uses the existing replay, alignment, evidence and saved-reference-net paths. The conversion does not execute BPMN tasks or certify their implementations.
+
+The supported subset consists of independent process definitions with one plain start event, one plain end event per scope, named ordinary/user/manual/service/script/business-rule tasks with one incoming and one outgoing flow, unconditional exclusive gateways (including exclusive loops), and isolated paired parallel split/join regions in acyclic graphs. Nested parallel regions and an empty parallel branch are supported. Plain embedded subprocesses are supported up to 12 nesting levels. Each subprocess must have one incoming and one outgoing parent flow, its own plain start and end, and the same supported control-flow subset. The wrapper contributes silent entry and exit transitions, while its internal tasks remain visible. A parent exclusive loop may repeat a subprocess containing an acyclic parallel region; the restrictions on parallel cycles apply per scope. A parallel join must be uniquely paired with its split; every branch must have an isolated entry and exactly one exit into that join. Each sequence flow becomes a place, each task a visible transition, and routing is represented by silent transitions. Duplicate activity labels retain separate transitions.
+
+The converter rejects unsupported semantics rather than approximating them: conditional/default flows, inclusive or event-based gateways, triggered/boundary events, compensation, dynamic or otherwise unsupported multi-instance tasks, event or compensation subprocesses, external or recursive calls, collaboration/message flows, arbitrary extension elements, unpaired parallel routing and parallel graphs with cycles. Task labels must be nonempty and exact, without surrounding whitespace. Ordinary BPMN diagram layout is ignored, not interpreted. This intentionally narrower interchange route does not replace the catalog BPMN importer.
+
+For files with multiple independent process definitions, choose **List BPMN processes**, then explicitly select the process ID to replay. The list is an identity preview, not a compatibility guarantee. Plain call activities referencing an unqualified local process ID in the same file are expanded into independent net fragments for each static call site. Repeated and concurrent calls cannot share places; their internal task labels are preserved. External references, unresolved or recursive calls, call extensions and data mappings are refused. All definitions are validated, including unused definitions. The combined embedded/call nesting limit is 12; at most 40 definitions, 250 definition nodes and 600 definition flows, with at most 500 expanded nodes and 1,200 expanded flows per selected definition, before the existing net/byte limits.
+
+The report includes `node_instances`, `flow_instances`, `parallel_pair_instances`, `subprocess_boundary_instances` and `call_boundaries` with exact source IDs and ordered call-site paths. Legacy singular flow/place and subprocess-boundary mappings identify the first expanded occurrence; the instance arrays are authoritative for repeated calls. The node transition mapping aggregates transitions across occurrences.
+
+`POST /v1/event-logs/bpmn-processes` lists process identities from raw BPMN XML; `POST /v1/event-logs/bpmn-to-pnml?process_id=...` selects an exact definition ID. Both are owner-only and non-retained. A multi-definition file without explicit selection is refused.
+
+Ordinary tasks can also declare `multiInstanceLoopCharacteristics` with one positive literal `loopCardinality` (1–16), and an optional boolean `isSequential` (default false). Sequential repetitions form a chain; parallel repetitions start together and join only after every instance finishes. Each instance emits the same visible task label, but has its own transition. This models activity counts and token dependencies, not physical simultaneity or distinct resource identities. Dynamic collections, expressions, early completion, non-default behavior, and multi-instance wrappers around subprocesses/calls remain unsupported. Repeated task instances count toward the expanded-node budget. The `multi_instance_activities` evidence lists the source ID, scope, call path, cardinality, execution mode and exact visible/routing transition IDs.
+
+After successful replay, download the generated PNML and conversion evidence. The JSON includes both exact byte hashes, source process ID, node-to-transition and flow-to-place mappings, identified parallel pairs, scope IDs for every node and sequence flow, explicit subprocess entry/exit place and transition IDs, and the generated PNML. Sequence flows must remain within their own scope; identifiers must be globally unique across the supported process. Saving a reference net saves the converted PNML using the existing explicit save action; the original BPMN and conversion evidence are not retained by the conversion endpoint.
+
+`POST /v1/event-logs/bpmn-to-pnml` accepts raw BPMN XML (dashboard session only, no storage, `Cache-Control: no-store`). The input is bounded to 2 MiB, 250 flow nodes and 600 sequence flows across all scopes; generated net and output bytes are also bounded. XML with entity declarations, DOCTYPE or non-ASCII-compatible encoding is refused. Model labels are not executed as instructions.
+
 ### Process trees (PTML) from PM4Py and ProM
 
 The file picker also accepts a **process tree** in PTML, as `pm4py.write_ptml` and ProM's Inductive
@@ -3969,6 +3991,10 @@ events. The workspace's Parquet import reads the file back to the same events.
 
 The local rework report shows the total number of repeated activities and recorded loop patterns, with an adjustable display limit of 20, 50 or 100. JSON and CSV downloads contain the displayed results and the JSON includes the selected cohort and analysis settings. The report offers explicit case-evidence links for repeated activities and exact closed activity loops. Selectors respect the active case cohort and retain literal event order; timestamp ties do not establish business order.
 
+### Exact completion labels in prediction
+
+Under **Next activity in open cases** and **Predict open cases**, add each activity that marks a completed case separately. Labels are matched exactly, so commas and leading or trailing spaces are part of the activity name. Remove a label to revise the selection; predictions and monitoring results are cleared until rerun. Prediction snapshots retain the selection they were created with.
+
 ### Keeping hidden-activity selections intact
 
 The hide-activities picker includes all currently hidden labels, even when they
@@ -3977,6 +4003,34 @@ page through matches to add other activities to the picker without changing
 the current selection. The dashboard checks that
 the saved hidden set has not changed since it loaded. If another view changed
 it, reload before saving; the stale selection is not applied.
+
+### Completion labels in open-case signals
+
+When creating an **are open longer than** signal, add each completion activity
+separately. Labels match exactly, including commas and whitespace. The saved
+rule lists the completion labels used when checking whether a case is open.
+Changing the draft selection clears its preview; saving does not evaluate it.
+
+### Correcting case notes
+
+Use **Edit** beside a case note to correct its text, then save or cancel. The
+original creation time and case association stay the same. If another view has
+changed the note since editing began, saving is refused; reload the note to
+review the current text. Notes remain local and excluded from AI sharing.
+
+### Editing saved activity groupings
+
+Use **Edit** on an inactive saved activity mapping to load its groups into a
+draft. Save changes to update that mapping, or cancel to discard the draft.
+Stop applying a mapping before editing it; saving never applies it. A change
+made elsewhere since the draft was loaded is refused, so reload before saving.
+The update endpoint accepts the reviewed `expected_sha256` and a `mapping`
+definition at `POST /v1/event-logs/{log_id}/activity-mappings/{id}/update`.
+
+The grouping editor initially lists up to 2,000 frequent original activities.
+Search original labels to add further choices, paging through up to 100 matches
+at a time. Search uses the stored event labels even when an activity mapping is
+applied; it does not change the current selection or apply any grouping.
 
 ### Reusing activity groupings across logs
 
@@ -3992,6 +4046,15 @@ accepts `{ "format": "openworkgraph.activity-mapping.v1", "mapping": { ... } }`.
 It validates and previews the definition against original event labels without
 changing the log or its saved mappings.
 
+### Exact variant paths in CSV
+
+The ordinary variant CSV retains its existing human-readable `path` column.
+For labels that contain the display separator, **Download variants with exact
+paths (CSV)** adds `path_json`, a JSON array of the exact activity labels. This
+is a variant summary, not an event-log re-import format. It honours the active
+case filter and the same 10,000-variant limit. The equivalent API request is
+`GET /v1/event-logs/{log_id}/variants.csv?exact_paths=true`.
+
 ### Exact activities in compliance rules
 
 Activity A and B accept an exact label in place of the suggested activity. Use
@@ -3999,3 +4062,18 @@ Activity A and B accept an exact label in place of the suggested activity. Use
 The checked definition is also used for violation evidence and saved signals.
 Adding or removing a queued rule clears the previous check; run it again to
 review violations or save a signal.
+
+### Exact activity labels in due-date and breakdown reports
+
+Due-date checks, time patterns and the activity-share breakdown can use an exact activity label
+instead of a suggestion. Use **Find labels** to search the current case notion,
+then choose a match. The due-date report, evidence and saved signal use the same
+label; the breakdown report, case evidence and CSV use the same label. Time
+patterns and their case evidence use the selected exact label.
+
+### Association result freshness
+
+Changing an association outcome or its settings clears the previous results and
+case actions. Run the analysis again before inspecting, tagging, filtering or
+saving cases. A response to an earlier request is discarded if settings change
+while it is running.

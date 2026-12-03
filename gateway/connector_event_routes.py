@@ -4,12 +4,15 @@ from fastapi.responses import Response
 from starlette.concurrency import run_in_threadpool
 from .admin_accounts import current_admin
 from .connector_job_routes import bearer, parse, reply
-from .connector_event_publications import Approve, Upload, Remove, Bundle, bundle_csv
+from .connector_event_publications import Publications, Approve, Upload, Remove, Bundle, bundle_csv
 from shared.connector_event_snapshot import MAX_BYTES
+from .analysis_publication_routes import retention_hooks
 
 
-def build_connector_event_router(store,admin,reviewed,saved,queues):
-    """Construct the owner-only event router; application wiring stays in the factory."""
+def build_connector_event_routes(state,jobs,admin):
+    store=Publications(jobs)
+    start,stop=retention_hooks(store)
+    state.connector_event_publications=store
     router=APIRouter()
     base="/v1/admin/connector-events"
 
@@ -65,7 +68,9 @@ def build_connector_event_router(store,admin,reviewed,saved,queues):
         from .html_pages import render_page
         return render_page("connector_events.html")
 
-    from .connector_case_review import Catalog, Plan, Export, linked_csv, MAX_REQUEST
+    from .connector_case_review import ReviewedCases, Catalog, Plan, Export, linked_csv, MAX_REQUEST
+    reviewed=ReviewedCases(store)
+    state.connector_case_review=reviewed
 
     @router.post(base+"/{organization_id}/case-catalog")
     async def case_catalog(organization_id:str,request:Request,authorization:str|None=Header(default=None)):
@@ -107,7 +112,10 @@ def build_connector_event_router(store,admin,reviewed,saved,queues):
         return render_page("connector_case_review.html")
 
     from .connector_crosswalk_proposals import Propose, propose, MAX_REQUEST as CROSSWALK_MAX
-    from .connector_review_plans import Save, Delete
+    from .connector_review_plans import SavedPlans, Save, Delete
+    saved=SavedPlans(reviewed)
+    saved_start,saved_stop=retention_hooks(saved)
+    state.connector_review_plans=saved
 
     @router.post(base+"/{organization_id}/crosswalk-proposals")
     async def crosswalk_proposals(organization_id:str,request:Request,authorization:str|None=Header(default=None)):
@@ -202,7 +210,10 @@ def build_connector_event_router(store,admin,reviewed,saved,queues):
             "X-OWG-Conformance-SHA256":data["conformance_sha256"],
             "Content-Disposition":'attachment; filename="owg-linked-conformance-exceptions.csv"'})
 
-    from .connector_exception_triage import Save as QueueSave, Page as QueuePage, Change as QueueChange, Delete as QueueDelete
+    from .connector_exception_triage import Queues, Save as QueueSave, Page as QueuePage, Change as QueueChange, Delete as QueueDelete
+    queues=Queues(reviewed)
+    queue_start,queue_stop=retention_hooks(queues)
+    state.connector_exception_queues=queues
 
     @router.get(base+"/{organization_id}/exception-queues")
     async def exception_queues(organization_id:str,authorization:str|None=Header(default=None)):
@@ -298,6 +309,21 @@ def build_connector_event_router(store,admin,reviewed,saved,queues):
         return await reply(reassessments.record,organization_id,queue_id,packet_id,
                            await parse(request,ReassessmentApply,maximum=2*MAX_REQUEST+131072),principal)
 
+    from .connector_followup_mapping import MappingWorkbench, WorkbenchRequest, FeasibilityRequest
+    mapping_workbench=MappingWorkbench(queues)
+
+    @router.post(base+"/{organization_id}/exception-queues/{queue_id}/followups/{packet_id}/mapping-guidance")
+    async def followup_mapping_guidance(organization_id:str,queue_id:str,packet_id:str,request:Request,authorization:str|None=Header(default=None)):
+        principal=owner(authorization,True)
+        return await reply(mapping_workbench.guidance,organization_id,queue_id,packet_id,
+                           await parse(request,WorkbenchRequest,maximum=2*MAX_REQUEST+131072),principal)
+
+    @router.post(base+"/{organization_id}/exception-queues/{queue_id}/followups/{packet_id}/mapping-feasibility")
+    async def followup_mapping_feasibility(organization_id:str,queue_id:str,packet_id:str,request:Request,authorization:str|None=Header(default=None)):
+        principal=owner(authorization,True)
+        return await reply(mapping_workbench.check_feasibility,organization_id,queue_id,packet_id,
+                           await parse(request,FeasibilityRequest,maximum=2*MAX_REQUEST+131072),principal)
+
     from .connector_guided_reassessment import Guided, Discover as GuidedDiscover, Build as GuidedBuild
     guided=Guided(queues)
 
@@ -320,4 +346,4 @@ def build_connector_event_router(store,admin,reviewed,saved,queues):
         return await reply(store.remove,organization_id,job_id,await parse(request,Remove),principal,grant_id)
 
 
-    return router
+    return router, ((start, stop), (saved_start, saved_stop), (queue_start, queue_stop))

@@ -1,5 +1,6 @@
 """Native SQL ingestion acceptance with real SQLite and optional TLS PostgreSQL."""
 from datetime import timedelta
+from contextlib import closing
 import json
 import os
 from pathlib import Path
@@ -40,12 +41,8 @@ def install(monkeypatch,source,alias="source"):
 @pytest.fixture
 def local_source(tmp_path,monkeypatch):
     path=(tmp_path/"source.sqlite").resolve()
-    c=sqlite3.connect(path)
-    try:
-        with c:
-            c.execute(TABLE)
-    finally:
-        c.close()
+    with closing(sqlite3.connect(path)) as c, c:
+        c.execute(TABLE)
     source={"engine":"sqlite","path":str(path),"relation":"events","mapping":MAPPING}
     install(monkeypatch,source)
     return path,source
@@ -302,7 +299,8 @@ def test_operations_export_excludes_source_catalog(local_source):
     report=ops.inventory()
     row=next(x for x in report["profiles"] if x["target_id"]==p["profile_id"])
     assert row["provider"]=="sql" and row["provider_live_health"]=="unknown"
-    assert row["counts"]=={"schema_pin_observed":False,"integrity_hold":False,
+    assert row["counts"]=={"schema_pin_observed":False,
+                           "integrity_hold":False,
                            "routine_intent_requires_reconciliation":False}
     assert not report["provider_reads_performed"]
     serialized=json.dumps(report)

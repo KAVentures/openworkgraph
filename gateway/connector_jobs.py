@@ -421,7 +421,12 @@ class Jobs:
             elif j["consecutive_failures"]>=MAX_FAILURES:
                 j.update(enabled=False,paused_reason="repeated_failures")
             data=spec.model_dump(exclude={"lease_id"})
-            j["last_receipt"]=self._history(c,j,"completed",data)
+            # History describes the lifecycle event; the receipt independently
+            # describes the worker result. Keep the existing last_receipt wire
+            # shape, while preventing the worker result from replacing the event.
+            history_data={k:v for k,v in data.items() if k!="outcome"}
+            history=self._history(c,j,"completed",{**history_data,"receipt_outcome":data["outcome"]})
+            j["last_receipt"]={"sequence":history["sequence"],"at":history["at"],**data}
             j["last_completion"]={"lease_hash":lease_hash,"receipt_sha256":receipt_digest}
             self._put(c,j);self._audit(c,j,job,"completed",{"outcome":spec.outcome,"code":spec.code,"events_added":spec.events_added})
             return {"accepted":True,"replayed":False,"job":self._public(j)}

@@ -7,7 +7,6 @@ import httpx
 import pytest
 
 from server import connector_oauth as oauth
-from server.connector_oauth import bearer_for
 from server import enterprise_rest_feed as rest
 from server import enterprise_connector_operations as ops
 from server import google_workspace_audit as google
@@ -17,6 +16,10 @@ from server import local_scheduler as scheduler
 CONNECTION="conn_"+"a"*16
 CUSTOMER="C012abc34"
 TOKEN="private-google-token"
+
+
+REAL_BEARER_FOR = oauth.bearer_for
+REAL_OAUTH_STATUS = oauth.status
 
 
 @pytest.fixture(autouse=True)
@@ -231,6 +234,10 @@ def test_recurring_google_profile_uses_shared_scheduler_and_stale_grant_pause(se
 
 
 def test_google_pkce_offline_scope_and_renewal(tmp_path,monkeypatch):
+    # This integration test must exercise the real refresh implementation,
+    # not the passive synthetic-provider grant used by the other tests.
+    monkeypatch.setattr(oauth,"bearer_for",REAL_BEARER_FOR)
+    monkeypatch.setattr(oauth,"status",REAL_OAUTH_STATUS)
     monkeypatch.setattr(oauth,"auth_dir",lambda:tmp_path/"oauth")
     monkeypatch.setattr(oauth,"_read_or_create_secret",lambda _: "local-fixture")
     oauth._pending.clear();oauth._access.clear()
@@ -251,7 +258,7 @@ def test_google_pkce_offline_scope_and_renewal(tmp_path,monkeypatch):
     assert query["scope"]==[google.SCOPE] and query["code_challenge_method"]==["S256"]
     conn=oauth.complete(query["state"][0],"code")
     oauth._access.clear()
-    assert bearer_for(conn["connection_id"],"google")=="new-access"
+    assert oauth.bearer_for(conn["connection_id"],"google")=="new-access"
     assert oauth.disconnect(conn["connection_id"])["provider_revocation"]=="revoked"
     with pytest.raises(oauth.OAuthError):
         oauth.begin("google",client_id="desktop-client",scopes=["https://www.googleapis.com/auth/drive"])

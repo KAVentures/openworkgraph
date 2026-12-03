@@ -1,5 +1,6 @@
 """New native case domains and private reviewed batch export acceptance."""
 import json
+import os
 from zipfile import ZipFile
 
 import pytest
@@ -52,6 +53,8 @@ def private(path, data):
 
 @pytest.fixture
 def prepared(deployed,tmp_path):
+    if os.name!="posix":
+        pytest.skip("Source-host private artifact round trips require POSIX permissions; refusal tested separately")
     jobs,pubs=deployed
     entries=[];grants=[]
     for i in range(2):
@@ -152,3 +155,13 @@ def test_unmatched_per_source_coverage(prepared):
     assert result["plan"] is None
     assert all(s["single_source_cases"]==1 and s["candidate_cases"]==0 for s in result["coverage"]["sources"])
     assert result["coverage"]["source_pairs"][0]["candidate_groups"]==0
+
+
+@pytest.mark.skipif(os.name=="posix",reason="Non-POSIX source-host refusal")
+def test_nonposix_private_batch_refuses_before_io(tmp_path):
+    path=tmp_path/"private.zip"
+    with pytest.raises(ValueError,match="POSIX permissions"):
+        batch.read_private(path,1024)
+    with pytest.raises(ValueError,match="POSIX permissions"):
+        batch.write_bundle(path,None,SECRET,"0"*64,confirm_export=True)
+    assert not path.exists()
