@@ -24,7 +24,7 @@ canonical = matrix.canonical
 digest = matrix.digest
 
 
-def _context_full(args, question_drilldown_pin, packet_pin, extras=()):
+def _batch_context(args, question_drilldown_pin, extras=()):
     review_args, review_pin, question_spec_path, question_spec_pin = args
     raw, spec = source._read_canonical(question_spec_path, question_spec_pin, questionop.MAX_SPEC_BYTES)
     result, _, material = questionop._project_with_material(
@@ -43,6 +43,11 @@ def _context_full(args, question_drilldown_pin, packet_pin, extras=()):
     files, limits, receipt = batchop._files(material[-2], material[-1])
     require(receipt[batchop.PIN] == package_pin, 'Original retained batch package preview changed')
     batchop._verify(retained_root, files, limits)
+    return material, result
+
+
+def _context_full(args, question_drilldown_pin, packet_pin, extras=()):
+    material, result = _batch_context(args, question_drilldown_pin, extras)
     original, rounds, queue, spec, plan, packets = material
     matches = [(entry, packet) for entry, packet in zip(plan['packets'], packets)
                if entry['packet_sha256'] == packet_pin]
@@ -61,7 +66,6 @@ def _context_full(args, question_drilldown_pin, packet_pin, extras=()):
     for row in result['question_links']:
         if row['item_id'] in by_packet_item:
             allowed.update((row['item_id'], pin) for pin in row['source_reference_sha256s'])
-    batchop._verify(retained_root, files, limits)
     return (packet, source_index, entry['mapping'], allowed), result
 
 
