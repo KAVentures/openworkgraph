@@ -2304,6 +2304,47 @@ def test_portable_recipient_inspection_and_partial_return_round_trip(portable_ha
     assert (target / 'declaration-02.json').read_bytes() == response.canonical(declared)
     assert not (target / 'response-01.json').exists()
     assert path.read_bytes() == raw
+    # The archive is independently reproducible even after the original
+    # raw input has been removed. A later lower-ordinal job can be retained
+    # without rewriting the previous archive or any previous job bytes.
+    assert returnsop.inspect(root, manifest[handoff.PIN], packet_bindings, target,
+                             receipt[returns.PIN], confirmed=True) == receipt
+    old_files = {file.name: file.read_bytes() for file in target.iterdir()}
+    packet1, extra1 = _portable_pairs(portable_handoff_material)[0]
+    declared1 = response.template(packet1, packet1[evidence.PIN], extra1, extra1[supplement.PIN])
+    raw1 = response.canonical(declared1)
+    path1 = tmp_path / 'late-job-1.json'
+    path1.write_bytes(raw1)
+    path1.chmod(0o600)
+    new = [(1, path1, sha256(raw1).hexdigest())]
+    resume_args = (root, manifest[handoff.PIN], packet_bindings, target, receipt[returns.PIN],
+                   new, returns.MAX_BYTES)
+    next_receipt = returnsop.resume_preview(*resume_args, confirmed=True)
+    assert next_receipt['retained_return_count'] == 2
+    assert next_receipt['missing_return_count'] == 0
+    assert next_receipt['jobs'][1] == receipt['jobs'][1]
+    assert not next_receipt['human_review_completed']
+    next_root = tmp_path / 'resumed-private-returns'
+    assert returnsop.resume_retain(*resume_args, target=next_root, expected=next_receipt[returns.PIN],
+                                    confirmed=True) == next_receipt
+    assert returnsop.resume_retain(*resume_args, target=next_root, expected=next_receipt[returns.PIN],
+                                    verify=True, confirmed=True) == next_receipt
+    assert returnsop.inspect(root, manifest[handoff.PIN], packet_bindings, next_root,
+                             next_receipt[returns.PIN], confirmed=True) == next_receipt
+    assert {file.name: file.read_bytes() for file in target.iterdir()} == old_files
+    assert all((next_root / name).read_bytes() == content
+               for name, content in old_files.items() if name != returns.RECEIPT)
+    with pytest.raises(ValueError):
+        returnsop.resume_preview(root, manifest[handoff.PIN], packet_bindings, target, receipt[returns.PIN],
+                                 bindings, returns.MAX_BYTES, confirmed=True)
+    with pytest.raises(ValueError):
+        returnsop.resume_retain(*resume_args, target=target, expected=next_receipt[returns.PIN],
+                                verify=True, confirmed=True)
+    # Archived input paths need not survive the archive's creation.
+    path.rename(tmp_path / 'old-input-moved.json')
+    assert returnsop.inspect(root, manifest[handoff.PIN], packet_bindings, target,
+                             receipt[returns.PIN], confirmed=True) == receipt
+    (tmp_path / 'old-input-moved.json').rename(path)
     with pytest.raises(ValueError):
         returnsop.preview(root, manifest[handoff.PIN], packet_bindings,
                           [(1, path, sha256(raw).hexdigest())], returns.MAX_BYTES, confirmed=True)
@@ -2351,3 +2392,43 @@ def test_portable_handoff_dispatcher_help(route, capsys):
         cli.main([route, '--help'])
     assert exc.value.code == 0
     assert 'usage:' in capsys.readouterr().out.lower()
+
+
+def test_retained_return_roster_refuses_forged_artifact_paths_and_archive_replacement(portable_handoff_material):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff as handoff
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_returns as returns
+
+    pairs = _portable_pairs(portable_handoff_material)
+    _, manifest = handoff.assemble(pairs, 'existing_context', 'category_only', handoff.MAX_BYTES)
+    raw = [response.canonical(response.template(packet, packet[evidence.PIN], extra, extra[supplement.PIN]))
+           for packet, extra in pairs]
+    rows = [(i, body, sha256(body).hexdigest()) for i, body in enumerate(raw, 1)]
+    files, limits, receipt = returns.project(manifest, manifest[handoff.PIN], pairs, rows[1:], returns.MAX_BYTES)
+    roster, checked = returns.retained_roster(manifest, manifest[handoff.PIN], receipt, receipt[returns.PIN])
+    assert roster == [(2, rows[1][2])] and checked == limits
+    for mutation in (
+        lambda x: x['jobs'][1]['files'][0].update(name='../secret.json'),
+        lambda x: x['jobs'][1]['files'][1].update(bytes_sha256='0' * 64),
+        lambda x: x['jobs'][0].update(response_sha256='1' * 64),
+        lambda x: x.update(human_review_completed=True),
+        lambda x: x.update(missing_return_count=0),
+    ):
+        altered = deepcopy(receipt)
+        mutation(altered)
+        reseal(altered, returns.PIN)
+        with pytest.raises(ValueError):
+            returns.retained_roster(manifest, manifest[handoff.PIN], altered, altered[returns.PIN])
+    modified = dict(files)
+    modified['response-02.json'] += b' '
+    with pytest.raises(ValueError):
+        returns.resume(manifest, manifest[handoff.PIN], pairs, receipt, receipt[returns.PIN],
+                       modified, rows[:1], returns.MAX_BYTES)
+    with pytest.raises(ValueError):
+        returns.resume(manifest, manifest[handoff.PIN], pairs, receipt, receipt[returns.PIN],
+                       files, rows[1:], returns.MAX_BYTES)
+    combined_files, combined_limits, combined = returns.resume(
+        manifest, manifest[handoff.PIN], pairs, receipt, receipt[returns.PIN], files, rows[:1], returns.MAX_BYTES)
+    assert combined['jobs'][1] == receipt['jobs'][1]
+    assert combined['all_jobs_have_retained_returns']
+    assert returns.retained_roster(manifest, manifest[handoff.PIN], combined, combined[returns.PIN])[1] == combined_limits
+    assert all(combined_files[name] == raw for name, raw in files.items() if name != returns.RECEIPT)

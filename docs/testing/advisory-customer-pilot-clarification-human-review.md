@@ -537,3 +537,21 @@ response reports can be used with the existing continuation-session
 route and exact private selections, followed by new human review
 and question trace. A valid raw response is not a completed human
 review or reconciled coverage session. No original file is modified.
+
+### Inspect or resume an archived return package
+
+The returns route's inspect operation needs the exact original
+handoff, independently available packet context if applicable, and
+--previous-returns PATH and --previous-returns-sha256. The original
+raw input paths are no longer required: all retained raw bytes,
+canonical declarations and response reports are independently
+reproduced from the archive and compared byte for byte.
+
+Use resume-preview/export/verify with the same prior archive
+bindings and explicit new --return bindings for previously missing
+jobs. The new private archive retains every previous response file
+and job row unchanged, adds the newly returned jobs in manifest
+order, and records the remaining missing population. A lower
+ordinal may arrive after a higher one. Already retained jobs cannot
+be replaced and the previous archive is not modified. Return
+retention still does not establish human review or source coverage.
