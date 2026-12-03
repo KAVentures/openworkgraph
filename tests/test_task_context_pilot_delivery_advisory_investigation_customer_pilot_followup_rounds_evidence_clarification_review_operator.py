@@ -1674,3 +1674,91 @@ def test_resume_dispatcher_help(capsys):
         cli.main(['customer-pilot-followup-rounds-evidence-clarification-continuation-resume', '--help'])
     assert exc.value.code == 0
     assert 'usage:' in capsys.readouterr().out.lower()
+
+
+def test_continuation_status_before_partial_and_after_late_return(late_continuation_material):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_continuation_status as status
+
+    baseline, retained, new, *rest = late_continuation_material
+    before = status.project(baseline, [], *rest)
+    assert before['pending_supplement_count'] == 2
+    assert before['retained_supplement_count'] == 0
+    assert before['reconciled_source_membership_count'] == 0
+    assert before['retained_arrival_order'] == []
+    assert before['cumulative_append_sha256'] is None
+    assert before['pending_supplement_byte_count'] == before['prepared_supplement_byte_count']
+    assert all(row['state'] == status.STATES[0] for row in before['supplements'])
+    middle = status.project(baseline, retained, *rest)
+    assert middle['pending_supplement_count'] == 1
+    assert middle['retained_supplement_count'] == 1
+    assert middle['retained_arrival_order'] == [2]
+    assert [row['state'] for row in middle['supplements']] == list(status.STATES)
+    assert middle['supplements'][0]['retained_session'] is None
+    assert middle['pending_source_membership_count'] == middle['current_unselected_source_membership_count']
+    assert middle['unselected_memberships_outside_this_plan_count'] == 0
+    after = status.project(baseline, retained + new, *rest)
+    assert status.validate_report(baseline, retained + new, *rest, after, after[status.PIN]) == after
+    assert after['pending_supplement_count'] == 0
+    assert after['retained_arrival_order'] == [2, 1]
+    assert after['remaining_session_capacity'] == middle['remaining_session_capacity'] - 1
+    assert after['retained_supplement_byte_count'] == after['prepared_supplement_byte_count']
+    assert after['all_prepared_supplements_have_retained_sessions']
+    assert not after['transmission_verified']
+    assert not after['question_answered']
+    assert not after['coverage_modified']
+    assert not after['external_distribution_authorized']
+
+
+def test_status_rejects_foreign_or_duplicate_returns_and_stale_plan(late_continuation_material):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_continuation_status as status
+
+    baseline, retained, new, *rest = late_continuation_material
+    for additions in ([baseline[0]], retained + retained):
+        with pytest.raises(ValueError):
+            status.project(baseline, additions, *rest)
+    with pytest.raises(ValueError):
+        status.project(baseline, retained, *rest[:-1], '0' * 64)
+    value = status.project(baseline, retained, *rest)
+    altered = deepcopy(value)
+    altered['pending_supplement_count'] = 0
+    reseal(altered, status.PIN)
+    with pytest.raises(ValueError):
+        status.validate_report(baseline, retained, *rest, altered, altered[status.PIN])
+
+
+def test_status_private_output_and_path_separation(late_continuation_material, tmp_path, monkeypatch):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_continuation_status as status
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_continuation_status_operator as op
+    from evals import task_context_pilot_delivery_advisory_investigation_operator as operator
+
+    baseline, retained, new, *rest = late_continuation_material
+    report = status.project(baseline, retained, *rest)
+    base_path, current_path, spec_path = (tmp_path / name for name in ('baseline.json', 'current.json', 'spec.json'))
+    args = (base_path, 'a' * 64, report['baseline_coverage_sha256'], spec_path, rest[-2], rest[-1])
+    current = (current_path, 'b' * 64, report['current_coverage_sha256'])
+    calls = []
+    def material(*actual, current=None, extras=()):
+        assert actual == args and current is not None
+        operator._separate([base_path, current_path, spec_path, *map(type(tmp_path), extras)])
+        calls.append(tuple(extras))
+        return report
+    monkeypatch.setattr(op, '_material', material)
+    assert op.preview(*args, current=current, confirmed=True) == report
+    target = tmp_path / 'status.json'
+    assert op.retain(*args, current=current, target=target, expected=report[status.PIN], confirmed=True) == report
+    assert op.retain(*args, current=current, target=target, expected=report[status.PIN], verify=True,
+                     confirmed=True) == report
+    assert target in calls[-1]
+    assert str(tmp_path).encode() not in target.read_bytes()
+    with pytest.raises(ValueError):
+        op.retain(*args, current=current, target=current_path, expected=report[status.PIN], confirmed=True)
+    target.write_bytes(target.read_bytes() + b' ')
+    with pytest.raises(ValueError):
+        op.retain(*args, current=current, target=target, expected=report[status.PIN], verify=True, confirmed=True)
+
+
+def test_status_dispatcher_help(capsys):
+    with pytest.raises(SystemExit) as exc:
+        cli.main(['customer-pilot-followup-rounds-evidence-clarification-continuation-status', '--help'])
+    assert exc.value.code == 0
+    assert 'usage:' in capsys.readouterr().out.lower()

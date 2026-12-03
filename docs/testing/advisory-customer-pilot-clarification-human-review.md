@@ -411,3 +411,24 @@ that no already selected membership changes, and writes a new private
 index, coverage, resume report and receipt. Neither original index is
 modified. Pending supplements remain uncounted. No source truth,
 question resolution or permission to act follows from this report.
+
+## Inspect the status of an outstanding continuation
+
+```sh
+python -m evals.advisory_investigation customer-pilot-followup-rounds-evidence-clarification-continuation-status --help
+```
+
+With the baseline index and coverage digest, original continuation
+specification and plan digests, optionally supply all three current
+index bindings. Without a current index the status is the initial
+prepared state. With a current index, the exact baseline prefix and
+each retained continuation return are reproduced. The report lists
+prepared supplements without retained sessions separately from
+reconciled supplements; preparation does not establish transmission.
+
+The private report preserves continuation ordinal order for the
+prepared roster and actual arrival order for the reconciled sessions.
+It includes exact pending membership and byte counts, unselected
+memberships outside the plan, and remaining session capacity. A
+capacity shortfall is exposed rather than hidden. Preview/export/
+verify does not create a new session or alter either index.
