@@ -29,17 +29,17 @@ digest = matrix.digest
 def _context(args, trace_path, trace_spec_pin, trace_pin, extras=()):
     raw, spec = source._read_canonical(trace_path, trace_spec_pin, trace.MAX_SPEC_BYTES)
     context = traceop._context(*args, extras=[trace_path, *extras])
-    result = trace.project(*context, spec, trace_spec_pin)
-    require(result[trace.PIN] == trace_pin
+    projected = dossier._context(context, spec, trace_spec_pin)
+    require(projected['trace'][trace.PIN] == trace_pin
             and storage._private_bytes(Path(trace_path), trace.MAX_SPEC_BYTES) == raw,
             'Original retained clarification trace changed')
-    return context, spec, trace_spec_pin, raw
+    return projected, raw
 
 
 def inventory(args, trace_path, trace_spec_pin, trace_pin, *, confirmed=False):
     require(confirmed is True, 'Explicit private dossier inventory inspection required')
-    context, spec, pin, raw = _context(args, trace_path, trace_spec_pin, trace_pin)
-    result = dossier.inventory(context, spec, pin)
+    context, raw = _context(args, trace_path, trace_spec_pin, trace_pin)
+    result = dossier._inventory_context(context)
     require(storage._private_bytes(Path(trace_path), trace.MAX_SPEC_BYTES) == raw,
             'Original retained trace specification changed during inspection')
     return result
@@ -48,11 +48,11 @@ def inventory(args, trace_path, trace_spec_pin, trace_pin, *, confirmed=False):
 def spec_preview(args, trace_path, trace_spec_pin, trace_pin, item_ids, source_mode, text_mode, maximum,
                  *, target=None, confirmed=False):
     require(confirmed is True, 'Explicit private dossier selection required')
-    context, trace_spec, pin, raw = _context(args, trace_path, trace_spec_pin, trace_pin,
-                                           [target] if target is not None else [])
-    spec = dossier.specification(context, trace_spec, pin, item_ids, source_mode, text_mode, maximum)
+    context, raw = _context(args, trace_path, trace_spec_pin, trace_pin,
+                            [target] if target is not None else [])
+    spec = dossier._specification_context(context, item_ids, source_mode, text_mode, maximum)
     expected = digest(spec)
-    result = dossier.project(context, trace_spec, pin, spec, expected)
+    result = dossier._project_context(context, spec, expected)
     require(storage._private_bytes(Path(trace_path), trace.MAX_SPEC_BYTES) == raw,
             'Original retained trace specification changed during dossier selection')
     return spec, {'specification_bytes_sha256': expected, 'dossier_sha256': result[dossier.PIN],
@@ -72,18 +72,17 @@ def spec_retain(*args, target, expected, verify=False, confirmed=False):
 
 def _material(args, trace_path, trace_spec_pin, trace_pin, spec_path, spec_pin, extras=()):
     raw, spec = source._read_canonical(spec_path, spec_pin, dossier.MAX_SPEC_BYTES)
-    context, trace_spec, pin, trace_raw = _context(args, trace_path, trace_spec_pin, trace_pin,
-                                                 [spec_path, *extras])
+    context, trace_raw = _context(args, trace_path, trace_spec_pin, trace_pin, [spec_path, *extras])
     require(storage._private_bytes(Path(spec_path), dossier.MAX_SPEC_BYTES) == raw
             and storage._private_bytes(Path(trace_path), trace.MAX_SPEC_BYTES) == trace_raw,
             'Original retained dossier or trace selection changed')
-    return context, trace_spec, pin, spec, spec_pin
+    return context, spec, spec_pin
 
 
 def preview(*args, target=None, confirmed=False):
     require(confirmed is True, 'Explicit private dossier inspection required')
     material = _material(*args, extras=[target] if target is not None else [])
-    return dossier.project(*material)
+    return dossier._project_context(*material)
 
 
 def retain(*args, target, expected, verify=False, confirmed=False):
@@ -94,14 +93,14 @@ def retain(*args, target, expected, verify=False, confirmed=False):
 def package_preview(*args, confirmed=False):
     require(confirmed is True, 'Explicit private dossier package preview required')
     material = _material(*args)
-    return render.project(*material)[1]
+    return render._package(dossier._project_context(*material), material[-1])[1]
 
 
 def package_retain(*args, target, expected, verify=False, confirmed=False):
     require(confirmed is True and matrix.pin(expected), 'Independent private dossier package preview required')
     root = clientop._root(Path(target), verify=verify)
     material = _material(*args, extras=[root])
-    files, receipt = render.project(*material)
+    files, receipt = render._package(dossier._project_context(*material), material[-1])
     require(receipt[render.PIN] == expected, 'Original dossier package preview changed')
     if not verify:
         root.mkdir(mode=0o700)

@@ -226,6 +226,11 @@ def render(result):
 
 def project(args, trace_spec, trace_pin, spec, spec_pin):
     result = dossier.project(args, trace_spec, trace_pin, spec, spec_pin)
+    return _package(result, spec_pin)
+
+
+def _package(result, spec_pin):
+    require(result['specification_bytes_sha256'] == spec_pin, 'Original dossier specification digest differs')
     raw = canonical(result)
     html = render(result)
     files = {JSON: raw, HTML: html}

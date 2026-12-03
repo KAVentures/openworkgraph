@@ -202,6 +202,11 @@ def project(value, expected, requested, requested_pin, selection, selection_pin,
             declared, declared_pin, reasons, spec, spec_pin):
     context = _context(value, expected, requested, requested_pin, selection, selection_pin,
                        declared, declared_pin, reasons)
+    return _project_context(value, expected, requested_pin, selection_pin, context, spec, spec_pin)
+
+
+def _project_context(value, expected, requested_pin, selection_pin, context, spec, spec_pin):
+    """Internal same-operation reuse of a context already validated from sources."""
     reviewed, questions, items, selected, claims = context
     links = _links(context, expected, requested_pin, selection_pin, spec, spec_pin)
     by_question, by_claim = {}, {}

@@ -41,7 +41,7 @@ def _context(args, trace_spec, trace_pin):
     """Reproduce the exact report before selecting presentation rows."""
     value, expected, requested, requested_pin, selection, selection_pin, declared, declared_pin, reasons = args
     context = trace._context(*args)
-    result = trace.project(*args, trace_spec, trace_pin)
+    result = trace._project_context(value, expected, requested_pin, selection_pin, context, trace_spec, trace_pin)
     reviewed, questions, packet_items, selected, claims = context
     source_index = requested['source_index']
     refs, member_order = query._index(source_index, source_index[index.PIN])
@@ -80,6 +80,10 @@ def _validate_spec(context, spec, spec_pin):
 
 def specification(args, trace_spec, trace_pin, item_ids, source_mode, text_mode, maximum):
     context = _context(args, trace_spec, trace_pin)
+    return _specification_context(context, item_ids, source_mode, text_mode, maximum)
+
+
+def _specification_context(context, item_ids, source_mode, text_mode, maximum):
     spec = {'format': SPEC, 'trace_sha256': context['trace'][trace.PIN],
             'selected_original_item_ids': list(item_ids), 'source_detail_mode': source_mode,
             'proposal_text_mode': text_mode, 'max_dossier_bytes': maximum}
@@ -89,6 +93,10 @@ def specification(args, trace_spec, trace_pin, item_ids, source_mode, text_mode,
 def inventory(args, trace_spec, trace_pin):
     """Private exact roster for explicit selection, not ranked recommendations."""
     context = _context(args, trace_spec, trace_pin)
+    return _inventory_context(context)
+
+
+def _inventory_context(context):
     question_counts = Counter(row['item_id'] for row in context['trace']['questions'])
     claim_counts = Counter(row['item_id'] for row in context['trace']['claims'])
     items = context['packet_items']
@@ -152,6 +160,10 @@ def _claim_row(claim, disposition, association_row, text_mode):
 
 def project(args, trace_spec, trace_pin, spec, spec_pin):
     context = _context(args, trace_spec, trace_pin)
+    return _project_context(context, spec, spec_pin)
+
+
+def _project_context(context, spec, spec_pin):
     _validate_spec(context, spec, spec_pin)
     value = context['value']
     result = context['trace']
