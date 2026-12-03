@@ -3685,3 +3685,225 @@ def test_exact_source_history_dispatcher_help(capsys):
         cli.main(['customer-pilot-followup-rounds-evidence-clarification-portfolio-handoff-review-source-history', '--help'])
     assert exc.value.code == 0
     assert 'usage:' in capsys.readouterr().out.lower()
+
+
+def test_source_history_review_package_explicit_scope_and_disclosure(exact_source_history_material):
+    import csv
+    from io import StringIO
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_source_history as detailed
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_source_history_render as render
+
+    report = detailed.project(exact_source_history_material[0])
+    expected = report[detailed.PIN]
+    for mode in render.MODES:
+        spec = render.specification(report, expected, [2, 3], [1], mode)
+        pin = render.digest(spec)
+        files, receipt = render.project(report, expected, spec, pin, render.MAX_PACKAGE_BYTES)
+        summary = json.loads(files[render.SUMMARY])
+        assert summary['selected_job_observation_count'] == 2
+        assert summary['original_job_observation_count'] == 10
+        assert summary['omitted_job_observation_count'] == 8
+        assert summary['selected_changed_claim_observation_count'] == 4
+        assert summary['selected_changed_citation_observation_count'] == 2
+        assert summary['selected_frozen_claim_observation_count'] == 4
+        assert summary['selected_frozen_citation_observation_count'] == 4
+        assert summary['original_changed_claim_observation_count'] == 10
+        assert summary['omitted_changed_claim_observation_count'] == 6
+        assert summary['original_changed_citation_observation_count'] == 8
+        assert summary['omitted_changed_citation_observation_count'] == 6
+        assert receipt[render.PIN] == render.digest({k: v for k, v in receipt.items() if k != render.PIN})
+        assert set(files) == {row['name'] for row in receipt['files']} | {render.RECEIPT}
+        for row in receipt['files']:
+            assert len(files[row['name']]) == row['byte_count']
+            assert sha256(files[row['name']]).hexdigest() == row['bytes_sha256']
+        assert render.project(report, expected, spec, pin, render.MAX_PACKAGE_BYTES) == (files, receipt)
+        csv_rows = list(csv.DictReader(StringIO(files[render.JOBS].decode())))
+        assert [row['transition_ordinal'] for row in csv_rows] == ['2', '3']
+        assert [row['exact_citation_state_changed_count'] for row in csv_rows] == ['2', '0']
+        assert [row['exact_reason_changed_count'] for row in csv_rows] == ['2', '2']
+        html = files[render.HTML]
+        assert b'Content-Security-Policy' in html and b'<script' not in html
+        assert b'http://' not in html and b'https://' not in html
+        assert b'Missing review bindings do not establish revocation' in html
+        all_bytes = b''.join(files.values())
+        for note, path in exact_source_history_material[-1].items():
+            assert note.encode() not in all_bytes and path.read_bytes() not in all_bytes
+            assert str(path).encode() not in all_bytes
+        one_claim = report['transitions'][1]['jobs'][0]['changed_claim_rows'][0]
+        if mode == render.MODES[0]:
+            assert set(files) == {render.SUMMARY, render.HTML, render.JOBS, render.RECEIPT}
+            assert summary['exported_claim_detail_count'] == summary['exported_citation_detail_count'] == 0
+            assert not summary['private_claim_and_citation_identifiers_included']
+            assert one_claim['claim_sha256'].encode() not in all_bytes
+        else:
+            assert summary['exported_claim_detail_count'] == 4
+            assert summary['exported_citation_detail_count'] == 2
+            assert summary['private_claim_and_citation_identifiers_included']
+            assert one_claim['claim_sha256'].encode() in all_bytes
+            assert len(list(csv.DictReader(StringIO(files[render.CLAIMS].decode())))) == 4
+            assert len(list(csv.DictReader(StringIO(files[render.CITATIONS].decode())))) == 2
+        assert all(receipt[field] is False for field in detailed.FALSE_FIELDS)
+        with pytest.raises(ValueError):
+            render.project(report, expected, spec, pin, 1)
+
+
+@pytest.mark.parametrize('which', ['foreign_history', 'out_of_range_transition', 'duplicate_transition',
+                                   'unordered_transition', 'out_of_range_job', 'duplicate_job',
+                                   'boolean_job', 'empty_scope', 'bad_disclosure'])
+def test_source_history_review_scope_refuses_invalid_or_stale_selection(exact_source_history_material, which):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_source_history as detailed
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_source_history_render as render
+
+    report = detailed.project(exact_source_history_material[0])
+    expected, transitions, jobs, mode = report[detailed.PIN], [2, 3], [1], render.MODES[0]
+    if which == 'foreign_history':
+        expected = '0' * 64
+    elif which == 'out_of_range_transition':
+        transitions = [6]
+    elif which == 'duplicate_transition':
+        transitions = [2, 2]
+    elif which == 'unordered_transition':
+        transitions = [3, 2]
+    elif which == 'out_of_range_job':
+        jobs = [3]
+    elif which == 'duplicate_job':
+        jobs = [1, 1]
+    elif which == 'boolean_job':
+        jobs = [True]
+    elif which == 'empty_scope':
+        jobs = []
+    elif which == 'bad_disclosure':
+        mode = 'all_private'
+    with pytest.raises(ValueError):
+        render.specification(report, expected, transitions, jobs, mode)
+
+
+@pytest.mark.parametrize('which', ['unsafe_flag', 'wrong_denominator', 'wrong_transition_order',
+                                   'wrong_job_order', 'missing_claim', 'missing_citation',
+                                   'wrong_reason_count', 'unsafe_citation_state', 'unsafe_claim_identity',
+                                   'changed_binding_flag', 'wrong_job_digest'])
+def test_source_history_review_renderer_refuses_resealed_inconsistent_rows(exact_source_history_material, which):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_source_history as detailed
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_source_history_render as render
+
+    report = detailed.project(exact_source_history_material[0])
+    transition = report['transitions'][1]
+    job = transition['jobs'][0]
+    claim = job['changed_claim_rows'][0]
+    citation = claim['changed_citations'][0]
+    if which == 'unsafe_flag':
+        report['external_distribution_authorized'] = True
+    elif which == 'wrong_denominator':
+        report['citation_count'] += 1
+    elif which == 'wrong_transition_order':
+        transition['transition_ordinal'] = 1
+    elif which == 'wrong_job_order':
+        transition['jobs'].reverse()
+    elif which == 'missing_claim':
+        job['changed_claim_rows'].pop()
+    elif which == 'missing_citation':
+        claim['changed_citations'].pop()
+    elif which == 'wrong_reason_count':
+        job['exact_reason_changed_count'] = 0
+    elif which == 'unsafe_citation_state':
+        citation['after_state'] = '=IMPORTDATA("https://example.com")'
+    elif which == 'unsafe_claim_identity':
+        claim['claim_sha256'] = '<script>alert(1)</script>'
+    elif which == 'changed_binding_flag':
+        job['before_binding_supplied'] = False
+    elif which == 'wrong_job_digest':
+        job['supplement_sha256'] = '0' * 64
+    reseal(report, detailed.PIN)
+    with pytest.raises(ValueError):
+        render.specification(report, report[detailed.PIN], [2], [1], render.MODES[1])
+
+
+def test_source_history_review_package_exact_scope_guard_and_budget(exact_source_history_material, monkeypatch):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_source_history as detailed
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_source_history_render as render
+
+    report = detailed.project(exact_source_history_material[0])
+    pin = report[detailed.PIN]
+    spec = render.specification(report, pin, [2], [1], render.MODES[1])
+    scope_pin = render.digest(spec)
+    with pytest.raises(ValueError):
+        render.project(report, pin, spec, '0' * 64, render.MAX_PACKAGE_BYTES)
+    changed = deepcopy(spec)
+    changed['job_ordinals'] = [2]
+    with pytest.raises(ValueError):
+        render.project(report, pin, changed, scope_pin, render.MAX_PACKAGE_BYTES)
+    monkeypatch.setattr(render, 'MAX_DETAIL_ROWS', 1)
+    with pytest.raises(ValueError):
+        render.project(report, pin, spec, scope_pin, render.MAX_PACKAGE_BYTES)
+    summary = render.specification(report, pin, [2], [1], render.MODES[0])
+    files, _ = render.project(report, pin, summary, render.digest(summary), render.MAX_PACKAGE_BYTES)
+    assert render.CLAIMS not in files
+    for value in ('=1+1', '+1', '-1', '@cmd', '\t=1', '<script>', 'arbitrary text', -1, 1.5):
+        with pytest.raises(ValueError):
+            render._cell(value)
+
+
+def test_source_history_review_package_operator_round_trip(exact_source_history_material, tmp_path, monkeypatch):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_source_history as detailed
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_source_history_render as render
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_source_history_operator as historyop
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_source_history_render_operator as renderop
+
+    snapshots, pin, path, index_pin, _, _, _ = exact_source_history_material
+    report = detailed.project(snapshots)
+    wrapper = {'source_history': report, 'source_history_sha256': report[detailed.PIN],
+               'observation_index_bytes_sha256': index_pin}
+    wrapper[historyop.PIN] = historyop.digest(wrapper)
+    expected = wrapper[historyop.PIN]
+    calls = []
+    def material(args, current, selection_path, selection_pin, package_root, package_pin,
+                 maximum, index_path, actual_index_pin, extras=()):
+        assert args == ('original-source',) and package_pin == pin
+        assert index_path == path and actual_index_pin == index_pin and current is None
+        calls.append(tuple(extras))
+        return wrapper
+    monkeypatch.setattr(historyop, '_material', material)
+    params = (('original-source',), tmp_path / 'selection', 'a' * 64,
+              tmp_path / 'prepared', pin, 1000000, path, index_pin)
+    spec, preview = renderop.scope_preview(params, expected, [2, 3], [1], render.MODES[1], confirmed=True)
+    scope_path = tmp_path / 'rendered-source-scope.json'
+    scope_pin = preview['scope_bytes_sha256']
+    assert renderop.scope_retain(params, expected, [2, 3], [1], render.MODES[1], target=scope_path,
+                                 expected_scope=scope_pin, confirmed=True) == preview
+    assert scope_path.read_bytes() == render.canonical(spec)
+    assert renderop.scope_retain(params, expected, [2, 3], [1], render.MODES[1], target=scope_path,
+                                 expected_scope=scope_pin, verify=True, confirmed=True) == preview
+    maximum = render.MAX_PACKAGE_BYTES
+    receipt = renderop.package_preview(params, expected, scope_path, scope_pin, maximum, confirmed=True)
+    target = tmp_path / 'source-history-review'
+    assert renderop.package_retain(params, expected, scope_path, scope_pin, maximum, target=target,
+                                   output_pin=receipt[renderop.PIN], confirmed=True) == receipt
+    assert renderop.package_retain(params, expected, scope_path, scope_pin, maximum, target=target,
+                                   output_pin=receipt[renderop.PIN], verify=True, confirmed=True) == receipt
+    assert len(list(target.iterdir())) == 7
+    assert receipt['source_bound_progress_reproduced_for_each_observation']
+    assert not receipt['cross_observation_atomic_snapshot_established']
+    assert not receipt['execution_authorized']
+    assert any(scope_path in call and target in call for call in calls)
+    assert (target / renderop.RECEIPT).read_bytes() == render.canonical(receipt)
+    with pytest.raises(ValueError):
+        renderop.package_preview(params, '0' * 64, scope_path, scope_pin, maximum, confirmed=True)
+    with pytest.raises(ValueError):
+        renderop.package_preview(params, expected, scope_path, scope_pin, maximum)
+    extra = target / 'unlisted.txt'
+    extra.write_text('Unexpected file')
+    with pytest.raises((ValueError, OSError)):
+        renderop.package_retain(params, expected, scope_path, scope_pin, maximum, target=target,
+                                output_pin=receipt[renderop.PIN], verify=True, confirmed=True)
+    extra.unlink()
+    (target / render.HTML).write_bytes(b'<html>Changed</html>')
+    with pytest.raises((ValueError, OSError)):
+        renderop.package_retain(params, expected, scope_path, scope_pin, maximum, target=target,
+                                output_pin=receipt[renderop.PIN], verify=True, confirmed=True)
+
+
+def test_source_history_review_renderer_dispatcher_help(capsys):
+    with pytest.raises(SystemExit) as exc:
+        cli.main(['customer-pilot-followup-rounds-evidence-clarification-portfolio-handoff-review-source-history-render', '--help'])
+    assert exc.value.code == 0
+    assert 'usage:' in capsys.readouterr().out.lower()
