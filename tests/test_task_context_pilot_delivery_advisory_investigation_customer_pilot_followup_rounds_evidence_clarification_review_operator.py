@@ -3164,6 +3164,47 @@ def test_handoff_review_package_real_archives_and_exact_session_inputs(
         refreshed_spec, _ = refresh.resolve(refreshed, refreshed[refresh.PIN], new_lineage, new_lineage[lineage.PIN],
                                               refreshed_selection, refreshed_preview['refresh_selection_bytes_sha256'])
         assert refreshed_spec['selection_relation_counts'][refresh.SELECTION_RELATIONS[1]] == 2
+        # Retain the actual fresh decision package, then reproduce it
+        # jointly with the authoritative append. Compare ordinary append
+        # artifacts byte-for-byte, rather than trusting a detached digest.
+        from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_decision_refresh_append as refreshaudit
+        from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_decision_refresh_append_operator as refreshappendop
+        refresh_selection_path, refresh_selection_pin = save(
+            tmp_path / 'multi-fresh-selection.json', refreshed_selection)
+        fresh_package_args = (*refresh_args, refresh_selection_path, refresh_selection_pin,
+                              refreshop.MAX_PACKAGE_BYTES)
+        fresh_receipt = refreshop.package_preview(*fresh_package_args, confirmed=True)
+        fresh_root = tmp_path / 'multi-fresh-decision-package'
+        assert refreshop.package_retain(*fresh_package_args, target=fresh_root,
+                                        expected=fresh_receipt[refreshop.PIN], confirmed=True) == fresh_receipt
+        fresh_append_args = (*refresh_args, fresh_root, fresh_receipt[refreshop.PIN],
+                             refresh_selection_path, refresh_selection_pin, refreshop.MAX_PACKAGE_BYTES,
+                             lineageop.MAX_PACKAGE_BYTES, refreshappendop.MAX_PACKAGE_BYTES)
+        fresh_append = refreshappendop.preview(*fresh_append_args, confirmed=True)
+        assert fresh_append['new_session_count'] == 2
+        assert fresh_append['selection_relation_counts'][refresh.SELECTION_RELATIONS[1]] == 2
+        assert fresh_append['original_refresh_package_sha256'] == fresh_receipt[refreshop.PIN]
+        assert fresh_append['ordinary_lineage_selection_bytes_sha256'] != multi_selection_pin
+        fresh_append_root = tmp_path / 'multi-fresh-append'
+        assert refreshappendop.retain(*fresh_append_args, target=fresh_append_root,
+                                       expected=fresh_append[refreshappendop.PIN], confirmed=True) == fresh_append
+        assert set(path.name for path in fresh_append_root.iterdir()) == set(refreshappendop.LIMITS)
+        fresh_audit = json.loads((fresh_append_root / refreshappendop.AUDIT).read_bytes())
+        assert fresh_audit[refreshaudit.PIN] == fresh_append['refresh_append_audit_sha256']
+        assert fresh_audit['declared_arrival_job_ordinals'] == [2, 1]
+        assert fresh_audit['next_portfolio_sha256'] == multi_receipt['current_portfolio_sha256']
+        for name in portfolioop.LIMITS:
+            assert (fresh_append_root / name).read_bytes() == (multi_root / name).read_bytes()
+        # The retained refresh output is immutable: editing even a
+        # single byte must invalidate the entire source-bound append.
+        artifact = fresh_root / refreshop.SELECTION
+        original_fresh = artifact.read_bytes()
+        artifact.write_bytes(original_fresh + b' ')
+        try:
+            with pytest.raises(ValueError):
+                refreshappendop.preview(*fresh_append_args, confirmed=True)
+        finally:
+            artifact.write_bytes(original_fresh)
         # A retained all-defer result is valid but cannot produce append.
         source_deferred = custodyop.specification(custody.KINDS[0], multi[lineage.PIN], deferred_root,
             deferred_receipt[lineageviewop.PIN], lineageviewop.MAX_PACKAGE_BYTES,
@@ -5893,5 +5934,147 @@ def test_refresh_decision_requires_exact_distinct_lineage_and_previous_scope(ref
 def test_refresh_decision_dispatcher_help(capsys):
     with pytest.raises(SystemExit) as exc:
         cli.main(['customer-pilot-followup-rounds-evidence-clarification-portfolio-handoff-review-trace-lineage-decision-refresh', '--help'])
+    assert exc.value.code == 0
+    assert 'usage:' in capsys.readouterr().out.lower()
+
+
+@pytest.fixture
+def refresh_append_audit_material(refresh_lineage_material, decision_append_audit_material):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_decision_refresh as refresh
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_decision_append as origin
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage as lineage
+
+    def make(prior, scopes, selected, kind=origin.KINDS[0]):
+        args = refresh_lineage_material(prior, scopes, kind=kind)
+        current, current_pin = args[-2:]
+        status = refresh.project(*args)
+        order = sorted(selected, reverse=True)
+        choices = _refresh_choices(status, selected)
+        spec = refresh.selection(status, status[refresh.PIN], current, current_pin, choices, order)
+        spec_pin = refresh.digest(spec)
+        result, ordinary = refresh.resolve(status, status[refresh.PIN], current, current_pin, spec, spec_pin)
+        # Reordering the source packages changes their occurrence digests
+        # and ordinals, not the underlying authoritative transition.
+        previous_packages = {number: 5 - package for number, package in selected.items()}
+        if previous_packages:
+            next_portfolio, transition = decision_append_audit_material(
+                origin.KINDS[0], previous_packages, [sorted(previous_packages)])[-2:]
+        else:
+            next_portfolio, transition = decision_append_audit_material(
+                origin.KINDS[0], {1: 2}, [[1]])[-2:]
+        return (status, status[refresh.PIN], spec, spec_pin, result,
+                result[refresh.RESULT_PIN], 'c' * 64, current, current_pin, ordinary,
+                lineage.digest(ordinary) if ordinary is not None else None, next_portfolio, transition)
+    return make
+
+
+@pytest.mark.parametrize('kind', ['single_declaration', 'collated_declarations'])
+@pytest.mark.parametrize('prior,scope,selected,relation', [
+    ({1: 2}, [1, 2], {1: 3}, 'explicitly_reaffirmed_exact_prior_package_occurrence'),
+    ({1: 2}, [1], {1: 1}, 'explicitly_selected_same_trace_different_package'),
+    ({1: 2}, [1, 2], {1: 2, 2: 4}, 'explicitly_selected_different_trace'),
+    ({}, [1, 2], {1: 3}, 'explicitly_selected_after_previous_deferral'),
+])
+def test_refresh_append_audit_binds_fresh_human_decisions_and_transition(
+        refresh_append_audit_material, kind, prior, scope, selected, relation):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_decision_refresh_append as audit
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_decision_append as origin
+
+    args = refresh_append_audit_material(prior, scope, selected, kind)
+    report = audit.project(*args)
+    assert report['new_session_count'] == len(selected)
+    assert report['outside_previous_scope_count'] == 2 - len(scope)
+    assert report['explicitly_deferred_job_count'] == len(scope) - len(selected)
+    assert report['job_state_counts'][origin.STATES[0]] == len(selected)
+    assert report['declared_arrival_job_ordinals'] == sorted(selected, reverse=True)
+    assert report['selection_relation_counts'][relation] >= 1
+    assert report['jobs'][0]['refreshed_selection_relation'] == relation
+    assert report['previous_session_prefix_preserved']
+    assert report['nonselected_job_retention_preserved']
+    assert all(report[field] is False for field in audit.FALSE_FIELDS)
+    assert report['next_session_capacity'] == report['previous_session_capacity'] - len(selected)
+    assert audit.project(*args) == report
+
+
+def test_refresh_append_refuses_deferred_only_outcome(refresh_append_audit_material):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_decision_refresh_append as audit
+
+    args = refresh_append_audit_material({1: 2}, [1, 2], {})
+    assert args[9] is None
+    with pytest.raises(ValueError):
+        audit.project(*args)
+
+
+@pytest.mark.parametrize('bad', [
+    'refresh_status_pin', 'refresh_selection_pin', 'refresh_result_pin',
+    'refresh_package_pin', 'current_lineage_pin', 'ordinary_selection_pin',
+    'wrong_refresh_scope', 'wrong_result_selection_relation', 'wrong_result_order',
+    'wrong_result_trace', 'wrong_result_count', 'wrong_result_flags',
+    'wrong_ordinary_selection', 'wrong_transition_order', 'wrong_next_capacity',
+    'wrong_transition_trace', 'wrong_transition_coverage', 'wrong_current_lineage',
+])
+def test_refresh_append_refuses_inexact_or_detached_artifacts(refresh_append_audit_material, bad):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_decision_refresh_append as audit
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_decision_refresh as refresh
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage as lineage
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_continuation_portfolio as portfolio
+
+    args = list(deepcopy(refresh_append_audit_material({1: 2}, [1, 2], {1: 3, 2: 4})))
+    status, _, spec, _, result, _, _, current, _, ordinary, _, next_portfolio, transition = args
+    if bad == 'refresh_status_pin':
+        args[1] = '0' * 64
+    elif bad == 'refresh_selection_pin':
+        args[3] = '0' * 64
+    elif bad == 'refresh_result_pin':
+        args[5] = '0' * 64
+    elif bad == 'refresh_package_pin':
+        args[6] = 'invalid'
+    elif bad == 'current_lineage_pin':
+        args[8] = '0' * 64
+    elif bad == 'ordinary_selection_pin':
+        args[10] = '0' * 64
+    elif bad == 'wrong_refresh_scope':
+        status['jobs'][0]['refresh_decision_required'] = False
+        reseal(status, refresh.PIN)
+        args[1] = status[refresh.PIN]
+    elif bad == 'wrong_result_selection_relation':
+        result['jobs'][0]['selection_relation'] = refresh.SELECTION_RELATIONS[3]
+    elif bad == 'wrong_result_order':
+        result['declared_arrival_job_ordinals'].reverse()
+    elif bad == 'wrong_result_trace':
+        result['jobs'][0]['selected_trace_sha256'] = '0' * 64
+    elif bad == 'wrong_result_count':
+        result['selected_job_count'] = 1
+    elif bad == 'wrong_result_flags':
+        result['execution_authorized'] = True
+    elif bad == 'wrong_ordinary_selection':
+        ordinary['selected_occurrences'].reverse()
+        args[10] = lineage.digest(ordinary)
+    elif bad == 'wrong_transition_order':
+        transition['newly_retained_sessions'].reverse()
+    elif bad == 'wrong_next_capacity':
+        next_portfolio['remaining_session_capacity'] += 1
+        reseal(next_portfolio, portfolio.PIN)
+        transition['current_portfolio_sha256'] = next_portfolio[portfolio.PIN]
+    elif bad == 'wrong_transition_trace':
+        transition['newly_retained_sessions'][0]['trace_sha256'] = '0' * 64
+    elif bad == 'wrong_transition_coverage':
+        transition['current_coverage_sha256'] = '0' * 64
+    elif bad == 'wrong_current_lineage':
+        current['source_history_sha256'] = '0' * 64
+        reseal(current, lineage.PIN)
+        args[8] = current[lineage.PIN]
+    if bad.startswith('wrong_result_'):
+        reseal(result, refresh.RESULT_PIN)
+        args[5] = result[refresh.RESULT_PIN]
+    if bad.startswith('wrong_transition_') or bad == 'wrong_next_capacity':
+        reseal(transition, portfolio.TRANSITION_PIN)
+    with pytest.raises(ValueError):
+        audit.project(*args)
+
+
+def test_refresh_append_dispatcher_help(capsys):
+    with pytest.raises(SystemExit) as exc:
+        cli.main(['customer-pilot-followup-rounds-evidence-clarification-portfolio-handoff-review-trace-lineage-decision-refresh-append', '--help'])
     assert exc.value.code == 0
     assert 'usage:' in capsys.readouterr().out.lower()
