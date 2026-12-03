@@ -555,3 +555,47 @@ order, and records the remaining missing population. A lower
 ordinal may arrive after a higher one. Already retained jobs cannot
 be replaced and the previous archive is not modified. Return
 retention still does not establish human review or source coverage.
+
+## Convert returned handoff jobs into fresh private human review sessions
+
+```sh
+python -m evals.advisory_investigation customer-pilot-followup-rounds-evidence-clarification-portfolio-handoff-review-queue --help
+```
+
+Supply the exact original portfolio baseline, plan bindings and optional
+current coverage index, the independent current portfolio digest, the
+portable handoff and its digest, and the private raw return archive and
+its digest. Supply the original packet bindings if the handoff used
+existing-context mode. The operator reproduces the portable archive and
+local original sources separately; independently supplied packet files
+must not overlap the private coordinator source population.
+
+Preview/export/verify produces a private queue containing the entire
+original job roster. It distinguishes missing returns, ready untrusted
+returns, retained sessions matching an archived response, retained
+sessions without an archived return, and retained sessions whose exact
+response differs. A different return cannot replace a reconciled session.
+No missing return implies that a supplement was not transmitted.
+
+Use candidates with --show-private-json to obtain the exact ready row
+digests. Select explicit job ordinals, row digests, fresh review IDs,
+reviewer labels and declared dates via selection-preview/export/verify.
+Only ready rows can be selected. No prior human review state transfers.
+
+Package-preview/export/verify requires the same absolute destination
+directory at preview and export, because session descriptors bind the
+new local files by absolute path. Provide the exact retained selection
+and a 64 KiB to 128 MiB package byte limit. The package contains
+separate private selection, supplement, standard response, session
+descriptor, private intake and blank declaration files for each chosen
+job, plus the queue, selection and independent receipt. The package is
+private and location-bound; do not move it after creating it. Keep the
+original prepared package unchanged and author subsequent review
+artifacts at disjoint paths. The review queue and receipt are snapshots
+of the supplied current portfolio, not locks preventing simultaneous
+review on another machine. Reproduce current coverage before append.
+
+Use the existing session review/worksheet operations with the session
+and declaration digests in the receipt. Then retain a human declaration,
+reason index, review and trace and append through the portfolio route.
+This command neither performs human review nor modifies coverage.

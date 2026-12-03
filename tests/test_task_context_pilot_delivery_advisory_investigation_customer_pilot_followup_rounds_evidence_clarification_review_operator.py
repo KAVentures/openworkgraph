@@ -2432,3 +2432,222 @@ def test_retained_return_roster_refuses_forged_artifact_paths_and_archive_replac
     assert combined['all_jobs_have_retained_returns']
     assert returns.retained_roster(manifest, manifest[handoff.PIN], combined, combined[returns.PIN])[1] == combined_limits
     assert all(combined_files[name] == raw for name, raw in files.items() if name != returns.RECEIPT)
+
+
+@pytest.fixture
+def handoff_review_queue_material(parallel_plans, portable_handoff_material):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff as handoff
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_returns as returns
+
+    baseline, retained, new, requested, requested_pin, material, plans = parallel_plans
+    report, products, packets, choices = portable_handoff_material
+    pairs = _portable_pairs(portable_handoff_material)
+    files, manifest = handoff.assemble(pairs, 'include_original_packets', 'category_only', handoff.MAX_BYTES)
+    bindings = []
+    for ordinal, (packet, extra) in enumerate(pairs, 1):
+        declaration = response.template(packet, packet[evidence.PIN], extra, extra[supplement.PIN])
+        # Exact same declaration as the independently retained fixture session.
+        declaration['items'][0].update(state='clarification_proposed', claims=[{
+            'kind': 'identify_missing_evidence', 'text': 'New retained source requires inspection.',
+            'evidence_refs': [{'kind': 'incremental_supplement',
+                               'evidence_ref': observation['supplement_evidence_ref']}
+                              for observation in extra['items'][0]['observations']]}])
+        raw = json.dumps(declaration, indent=2).encode('utf-8')
+        bindings.append((ordinal, raw, sha256(raw).hexdigest()))
+    archived, limits, receipt = returns.project(manifest, manifest[handoff.PIN], pairs, bindings, returns.MAX_BYTES)
+    args = (report, report['advisory_customer_pilot_clarification_continuation_portfolio_sha256'],
+            products, packets, material, requested, manifest, manifest[handoff.PIN],
+            pairs, receipt, receipt[returns.PIN], archived)
+    return args, files, bindings
+
+
+def test_handoff_review_queue_exact_ready_rows_and_fresh_declarations(handoff_review_queue_material):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_queue as queue
+
+    args, _, _ = handoff_review_queue_material
+    result, payloads = queue._context(*args)
+    assert queue.validate_report(args, result, result[queue.PIN]) == result
+    assert result['original_job_count'] == 2
+    assert result['ready_for_human_review_count'] == 2
+    assert result['ready_claim_count'] == 2
+    assert result['ready_citation_count'] == sum(row['citation_count'] for row in result['jobs'])
+    assert set(payloads) == {1, 2}
+    assert not result['human_review_automatically_performed']
+    assert not result['coverage_modified']
+    assert not result['question_answered']
+    assert not result['external_distribution_authorized']
+    assert b'New retained source requires inspection.' not in queue.canonical(result)
+    choices = [(row['job_ordinal'], queue.digest(row), 'handoff-review-' + str(row['job_ordinal']),
+                'coordinator', '2026-01-11') for row in result['jobs']]
+    spec = queue.selection(result, result[queue.PIN], choices)
+    assert queue.validate_selection(result, result[queue.PIN], spec, queue.digest(spec)) == spec
+    prepared = queue.templates(result, result[queue.PIN], payloads, spec, queue.digest(spec))
+    for ordinal, selection, extra, returned, value, blank in prepared:
+        assert blank['clarification_intake_sha256'] == value[intake.PIN]
+        assert value['response_sha256'] == result['jobs'][ordinal - 1]['archived_response_sha256']
+        assert all(row['state'] == review.STATES[0] and row['reason_bytes_sha256'] is None
+                   for row in blank['claims'])
+        assert all(citation['state'] == review.CITATION_STATES[0]
+                   for claim in blank['claims'] for citation in claim['citations'])
+    for invalid in ([], choices + choices, list(reversed(choices)),
+                    [(1, '0' * 64, 'test', 'coordinator', '2026-01-11')],
+                    [choices[0], (2, choices[1][1], choices[0][2], 'coordinator', '2026-01-11')]):
+        with pytest.raises(ValueError):
+            queue.selection(result, result[queue.PIN], invalid)
+    with pytest.raises(ValueError):
+        queue.selection(result, '0' * 64, choices)
+    altered = deepcopy(result)
+    altered['ready_claim_count'] += 1
+    reseal(altered, queue.PIN)
+    with pytest.raises(ValueError):
+        queue.validate_report(args, altered, altered[queue.PIN])
+
+
+def test_handoff_review_queue_distinguishes_missing_retained_and_conflicting_returns(
+        handoff_review_queue_material, parallel_plans):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_coverage as coverage
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_continuation_portfolio as portfolio
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_returns as returns
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_queue as queue
+
+    args, _, bindings = handoff_review_queue_material
+    report, _, packets, material, requested = args[0], args[2], args[3], args[4], args[5]
+    manifest, handoff_pin, pairs = args[6:9]
+    baseline, retained, new, _, requested_pin, _, plans = parallel_plans
+    base, current = coverage.project(baseline), coverage.project(baseline + retained)
+    middle, products = portfolio._project(baseline, retained, requested, requested_pin, material, plans,
+                                          baseline=base, current=current, include_products=True)
+    prefix = (middle, middle[portfolio.PIN], products, packets, material, requested, manifest, handoff_pin, pairs)
+    ready = queue.project(*prefix, *args[9:])
+    assert [row['state'] for row in ready['jobs']] == [queue.STATES[1], queue.STATES[2]]
+    assert ready['ready_for_human_review_count'] == 1
+    archived, _, receipt = returns.project(manifest, handoff_pin, pairs, bindings[:1], returns.MAX_BYTES)
+    missing = queue.project(*prefix, receipt, receipt[returns.PIN], archived)
+    assert missing['jobs'][1]['state'] == queue.STATES[3]
+    assert missing['jobs'][1]['retained_session_ordinal'] is not None
+    archived, _, receipt = returns.project(manifest, handoff_pin, pairs, bindings[1:], returns.MAX_BYTES)
+    missing = queue.project(*prefix, receipt, receipt[returns.PIN], archived)
+    assert missing['jobs'][0]['state'] == queue.STATES[0]
+    assert missing['jobs'][1]['state'] == queue.STATES[2]
+    assert missing['ready_for_human_review_count'] == 0
+    packet, extra = pairs[1]
+    raw = response.canonical(response.template(packet, packet[evidence.PIN], extra, extra[supplement.PIN]))
+    archived, _, receipt = returns.project(manifest, handoff_pin, pairs,
+                                           [bindings[0], (2, raw, sha256(raw).hexdigest())], returns.MAX_BYTES)
+    conflict = queue.project(*prefix, receipt, receipt[returns.PIN], archived)
+    assert conflict['jobs'][1]['state'] == queue.STATES[4]
+    assert conflict['conflicting_retained_response_count'] == 1
+    assert not conflict['jobs'][1]['fresh_human_review_preparation_available']
+    with pytest.raises(ValueError):
+        queue.selection(conflict, conflict[queue.PIN],
+                        [(2, queue.digest(conflict['jobs'][1]), 'conflict', 'coordinator', '2026-01-11')])
+
+
+def test_handoff_review_queue_refuses_wrong_portfolio_products_and_tampered_archive(handoff_review_queue_material):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_queue as queue
+
+    args, _, _ = handoff_review_queue_material
+    for replacement in ({}, {pin: value for pin, value in list(args[2].items())[:1]}):
+        bad = list(args)
+        bad[2] = replacement
+        with pytest.raises(ValueError):
+            queue.project(*bad)
+    bad = list(args)
+    bad[1] = '0' * 64
+    with pytest.raises(ValueError):
+        queue.project(*bad)
+    bad = list(args)
+    bad[-1] = dict(args[-1])
+    bad[-1]['response-01.json'] += b' '
+    with pytest.raises(ValueError):
+        queue.project(*bad)
+    bad = list(args)
+    bad[8] = list(reversed(args[8]))
+    with pytest.raises(ValueError):
+        queue.project(*bad)
+
+
+def test_handoff_review_package_real_archives_and_exact_session_inputs(
+        handoff_review_queue_material, portfolio_bindings, tmp_path, monkeypatch):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff as handoff
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_returns as returns
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_queue as queue
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_queue_operator as op
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_continuation_portfolio_operator as portfolioop
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_session_operator as session
+    from evals import task_context_pilot_delivery_advisory_investigation_operator as operator
+
+    args, portable_files, _ = handoff_review_queue_material
+    portfolio_args, _, _, base_index, _ = portfolio_bindings
+    row = base_index['sessions'][0]
+    _, _, _, anchor, _ = session._load(type(tmp_path)(row['session_path']), row['session_bytes_sha256'])
+    handoff_root, archive_root = tmp_path / 'handoff', tmp_path / 'archive'
+    for root, values in ((handoff_root, portable_files), (archive_root, args[-1])):
+        root.mkdir(mode=0o700)
+        for name, raw in values.items():
+            path = root / name
+            path.write_bytes(raw)
+            path.chmod(0o600)
+    calls = []
+    def material(*actual, current=None, extras=(), review_material=False):
+        assert actual == portfolio_args and review_material
+        operator._separate([portfolio_args[0], *map(type(tmp_path), extras)])
+        calls.append(tuple(extras))
+        return args[0], args[2], args[3], args[4], args[5], anchor
+    monkeypatch.setattr(portfolioop, '_material', material)
+    params = (portfolio_args, args[1], handoff_root, args[7], [], archive_root, args[10])
+    value = op.preview(*params, confirmed=True)
+    assert value == queue.project(*args)
+    candidates = op.candidates(*params, confirmed=True)
+    assert candidates['ready_for_human_review_count'] == 2
+    choices = [(row['job_ordinal'], row['queue_row_sha256'], 'handoff-' + str(row['job_ordinal']),
+                'coordinator', '2026-01-11') for row in candidates['jobs']]
+    spec, preview = op.selection_preview(params, value[queue.PIN], choices, confirmed=True)
+    spec_path = tmp_path / 'review-selection.json'
+    assert op.selection_retain(params, value[queue.PIN], choices, target=spec_path,
+                               expected=preview['selection_bytes_sha256'], confirmed=True) == preview
+    target = tmp_path / 'fresh-review-package'
+    maximum = op.MAX_BYTES
+    receipt = op.package_preview(params, spec_path, preview['selection_bytes_sha256'],
+                                 target=target, maximum=maximum, confirmed=True)
+    assert op.package_retain(params, spec_path, preview['selection_bytes_sha256'], target=target,
+                             maximum=maximum, expected=receipt[op.PIN], confirmed=True) == receipt
+    assert op.package_retain(params, spec_path, preview['selection_bytes_sha256'], target=target,
+                             maximum=maximum, expected=receipt[op.PIN], verify=True, confirmed=True) == receipt
+    assert receipt['selected_job_count'] == 2
+    assert receipt['ready_jobs_not_selected_count'] == 0
+    assert not receipt['human_review_completed']
+    assert not receipt['coverage_modified']
+    assert len(list(target.iterdir())) == 15
+    for row in receipt['jobs']:
+        path = target / row['session_name']
+        _, _, descriptor, new_args, expected = session._load(path, row['session_bytes_sha256'])
+        assert new_args[:2] == anchor[:2]
+        assert expected == row['clarification_intake_sha256']
+        assert new_args[3].parent == new_args[5].parent == new_args[7].parent == target
+        assert new_args[3].exists() and new_args[5].exists() and new_args[7].exists()
+        blank = json.loads((target / row['blank_review_name']).read_bytes())
+        assert queue.digest(blank) == row['blank_review_bytes_sha256']
+        assert all(claim['state'] == review.STATES[0] for claim in blank['claims'])
+        for artifact in row['files']:
+            assert sha256((target / artifact['name']).read_bytes()).hexdigest() == artifact['bytes_sha256']
+    assert any(handoff_root in call and archive_root in call and target in call for call in calls)
+    assert {path.name: path.read_bytes() for path in archive_root.iterdir()} == args[-1]
+    assert {path.name: path.read_bytes() for path in handoff_root.iterdir()} == portable_files
+    with pytest.raises(ValueError):
+        op.package_retain(params, spec_path, preview['selection_bytes_sha256'], target=archive_root,
+                          maximum=maximum, expected=receipt[op.PIN], verify=True, confirmed=True)
+    with pytest.raises(ValueError):
+        op.package_preview(params, spec_path, preview['selection_bytes_sha256'],
+                           target=tmp_path / 'too-small', maximum=op.MIN_BYTES - 1, confirmed=True)
+    (target / 'blank-review-01.json').write_bytes(b'{}')
+    with pytest.raises(ValueError):
+        op.package_retain(params, spec_path, preview['selection_bytes_sha256'], target=target,
+                          maximum=maximum, expected=receipt[op.PIN], verify=True, confirmed=True)
+
+
+def test_handoff_review_queue_dispatcher_help(capsys):
+    with pytest.raises(SystemExit) as exc:
+        cli.main(['customer-pilot-followup-rounds-evidence-clarification-portfolio-handoff-review-queue', '--help'])
+    assert exc.value.code == 0
+    assert 'usage:' in capsys.readouterr().out.lower()
