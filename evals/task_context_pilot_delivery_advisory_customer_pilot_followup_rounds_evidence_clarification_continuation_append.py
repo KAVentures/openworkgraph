@@ -33,7 +33,7 @@ def _pairs(value):
 
 
 def _project(previous_sources, appended_sources, requested, requested_pin, material,
-             spec, spec_pin, expected_continuation, *, previous_report, combined_report):
+             spec, spec_pin, expected_continuation, *, previous_report, combined_report, require_ordinal_order=True):
     """Pure reproduction from independently retained sources, no file access."""
     require(isinstance(previous_sources, list) and 2 <= len(previous_sources) < coverage.MAX_SESSIONS
             and isinstance(appended_sources, list)
@@ -83,7 +83,9 @@ def _project(previous_sources, appended_sources, requested, requested_pin, mater
                           'selected_source_membership_count': row['selected_source_membership_count'],
                           'question_answered': False, 'original_gate_resolved': False})
     ordinals = [row['continuation_ordinal'] for row in completed]
-    require(ordinals == sorted(set(ordinals)), 'New sessions must retain original continuation ordinal order')
+    require(len(ordinals) == len(set(ordinals)), 'Repeated continuation ordinal')
+    if require_ordinal_order:
+        require(ordinals == sorted(ordinals), 'New sessions must retain original continuation ordinal order')
     expected_pairs = {}
     for entry in completed:
         row = planned[entry['supplement_sha256']]
