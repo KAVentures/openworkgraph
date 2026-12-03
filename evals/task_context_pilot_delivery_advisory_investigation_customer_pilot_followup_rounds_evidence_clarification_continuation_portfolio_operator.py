@@ -22,6 +22,7 @@ from . import task_context_pilot_delivery_advisory_investigation_customer_pilot_
 from . import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_coverage as coverage
 from . import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_continuation as continuation
 from . import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_continuation_portfolio as portfolio
+from . import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_continuation_portfolio_render as dashboard
 from . import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_source_supplement as supplement
 from . import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_review_operator as reviewop
 from . import task_context_pilot_delivery_advisory_trial_matrix as matrix
@@ -150,6 +151,29 @@ def pending_retain(args, portfolio_pin, plan_ordinal, supplement_ordinal, *,
     return source._saved(result, supplement.PIN, target, expected, supplement.MAX_BYTES, verify)
 
 
+def dashboard_preview(*args, current=None, maximum, confirmed=False):
+    require(confirmed is True, 'Explicit private portfolio dashboard inspection required')
+    result = _material(*args, current=current)[2]
+    return dashboard.project(result, maximum)[1]
+
+
+def dashboard_retain(*args, current=None, maximum, target, expected, verify=False, confirmed=False):
+    require(confirmed is True and matrix.pin(expected), 'Independent private portfolio dashboard preview required')
+    root = clientop._root(Path(target), verify=verify)
+    result = _material(*args, current=current, extras=[root])[2]
+    files, receipt = dashboard.project(result, maximum)
+    require(receipt[dashboard.PIN] == expected, 'Original private portfolio dashboard preview changed')
+    if not verify:
+        root.mkdir(mode=0o700)
+        for name, raw in files.items():
+            operator._save(root / name, raw, dashboard.LIMITS[name])
+    clientop.ws.exact_names(root, tuple(files))
+    require(all(storage._private_bytes(root / name, dashboard.LIMITS[name]) == raw for name, raw in files.items()),
+            'Retained private portfolio dashboard differs from exact reproduction')
+    clientop.ws.exact_names(root, tuple(files))
+    return receipt
+
+
 def _package(index, combined, result, transition):
     require(transition is not None and transition['current_portfolio_sha256'] == result[portfolio.PIN]
             and result['current_coverage_sha256'] == combined[coverage.PIN],
@@ -215,7 +239,8 @@ def main(argv=None):
     sub = parser.add_subparsers(dest='operation', required=True)
     for name in ('preview', 'export', 'verify', 'append-preview', 'append-export', 'append-verify',
                  'pending-preview', 'pending-export', 'pending-verify',
-                 'pending-selection-preview', 'pending-selection-export', 'pending-selection-verify'):
+                 'pending-selection-preview', 'pending-selection-export', 'pending-selection-verify',
+                 'dashboard-preview', 'dashboard-export', 'dashboard-verify'):
         p = sub.add_parser(name, allow_abbrev=False)
         p.add_argument('--baseline-coverage-index', type=Path, required=True)
         p.add_argument('--baseline-coverage-index-sha256', required=True)
@@ -227,6 +252,8 @@ def main(argv=None):
                        metavar=('SPECIFICATION', 'SPECIFICATION_SHA256', 'CONTINUATION_SHA256'))
         p.add_argument('--confirm-local', action='store_true', required=True)
         p.add_argument('--show-private-json', action='store_true')
+        if name.startswith('dashboard-'):
+            p.add_argument('--max-package-bytes', type=int, required=True)
         if name.startswith('pending-'):
             p.add_argument('--portfolio-sha256', required=True)
             p.add_argument('--plan-ordinal', type=int, required=True)
@@ -247,6 +274,16 @@ def main(argv=None):
         require(all(value is None for value in current) or all(value is not None for value in current),
                 'Supply all current portfolio coverage bindings or none')
         current = current if current[0] is not None else None
+        if a.operation.startswith('dashboard-'):
+            field = dashboard.PIN
+            if a.operation == 'dashboard-preview':
+                result = dashboard_preview(*args, current=current, maximum=a.max_package_bytes, confirmed=True)
+            else:
+                result = dashboard_retain(*args, current=current, maximum=a.max_package_bytes,
+                                          target=a.output, expected=a.expected_sha256,
+                                          verify=a.operation == 'dashboard-verify', confirmed=True)
+            print(canonical(result).decode('ascii') if a.show_private_json else result[field])
+            return 0
         if a.operation.startswith('pending-'):
             private_selection = a.operation.startswith('pending-selection-')
             params = (args, a.portfolio_sha256, a.plan_ordinal, a.supplement_ordinal)
