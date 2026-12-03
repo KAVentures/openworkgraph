@@ -142,3 +142,121 @@ def validate(manifest, expected_handoff, pairs, returns, maximum, result, expect
     files, limits, rebuilt = project(manifest, expected_handoff, pairs, returns, maximum)
     require(result == rebuilt, 'Retained handoff return receipt differs from exact reproduction')
     return files, limits
+
+
+def retained_roster(manifest, handoff_pin, result, expected):
+    """Derive fixed archive paths only after checking the exact receipt identity.
+
+    The caller must still independently reconstruct the result using its
+    retained raw responses and the exact original handoff. This function
+    cannot establish that the receipt's reported counts are true.
+    """
+    handoff.expected_names(manifest, handoff_pin)
+    matrix.exact(result, ('format', 'handoff_sha256', 'original_job_count', 'retained_return_count',
+                          'missing_return_count', 'original_supplemented_item_occurrence_count',
+                          'retained_supplemented_item_occurrence_count', 'missing_supplemented_item_occurrence_count',
+                          'response_state_counts', 'claim_count', 'citation_count', 'raw_response_byte_count',
+                          'payload_byte_count', 'max_total_bytes', 'jobs', 'all_returned_proposal_text_untrusted',
+                          'all_jobs_have_retained_returns', 'raw_response_bytes_retained',
+                          'canonical_declaration_and_response_retained', *FALSE_FIELDS, PIN))
+    require(matrix.pin(expected) and result[PIN] == expected
+            and digest({key: value for key, value in result.items() if key != PIN}) == expected
+            and result['format'] == FORMAT and result['handoff_sha256'] == handoff_pin
+            and len(canonical(result)) <= MAX_RECEIPT_BYTES
+            and all(result[key] is False for key in FALSE_FIELDS),
+            'Exact nonauthorizing retained return receipt required')
+    limit = matrix.integer(result['max_total_bytes'], MIN_BYTES, MAX_BYTES)
+    count = matrix.integer(result['retained_return_count'], 1, manifest['job_count'])
+    require(result['original_job_count'] == manifest['job_count']
+            and result['missing_return_count'] == manifest['job_count'] - count
+            and isinstance(result['jobs'], list) and len(result['jobs']) == manifest['job_count'],
+            'Exact retained return roster differs')
+    require(result['all_jobs_have_retained_returns'] is (count == manifest['job_count'])
+            and result['all_returned_proposal_text_untrusted'] is True
+            and result['raw_response_bytes_retained'] is True
+            and result['canonical_declaration_and_response_retained'] is True,
+            'Retained return receipt has inconsistent authority or custody fields')
+    limits = {RECEIPT: MAX_RECEIPT_BYTES}
+    selected = []
+    raw_pins = set()
+    total = 0
+    for original, row in zip(manifest['jobs'], result['jobs']):
+        matrix.exact(row, ('job_ordinal', 'packet_sha256', 'supplement_sha256',
+                           'supplemented_packet_item_count', 'state', 'raw_response_bytes_sha256',
+                           'declaration_bytes_sha256', 'response_sha256', 'raw_response_byte_count',
+                           'claim_count', 'citation_count', 'response_state_counts', 'files',
+                           'human_review_completed'))
+        require(all(row[key] == original[key] for key in ('job_ordinal', 'packet_sha256',
+                    'supplement_sha256', 'supplemented_packet_item_count'))
+                and row['human_review_completed'] is False,
+                'Retained return job identity or authority differs')
+        ordinal = original['job_ordinal']
+        if row['state'] == STATES[0]:
+            require(all(row[key] is None for key in ('raw_response_bytes_sha256', 'declaration_bytes_sha256',
+                        'response_sha256', 'response_state_counts'))
+                    and row['files'] == [] and row['raw_response_byte_count'] == 0
+                    and row['claim_count'] == 0 and row['citation_count'] == 0,
+                    'Missing return cannot claim retained response artifacts')
+            continue
+        require(row['state'] == STATES[1]
+                and all(matrix.pin(row[key]) for key in ('raw_response_bytes_sha256',
+                         'declaration_bytes_sha256', 'response_sha256'))
+                and row['raw_response_bytes_sha256'] not in raw_pins,
+                'Exact distinct retained response identities required')
+        raw_pins.add(row['raw_response_bytes_sha256'])
+        selected.append((ordinal, row['raw_response_bytes_sha256']))
+        expected_files = ((_name('raw-response', ordinal), raw_response.RAW_LIMIT),
+                          (_name('declaration', ordinal), response.MAX_BYTES),
+                          (_name('response', ordinal), response.MAX_BYTES))
+        require(isinstance(row['files'], list) and len(row['files']) == len(expected_files),
+                'Retained response artifact population differs')
+        for (name, maximum), entry in zip(expected_files, row['files']):
+            matrix.exact(entry, ('name', 'byte_count', 'bytes_sha256'))
+            require(entry['name'] == name and matrix.pin(entry['bytes_sha256']),
+                    'Unknown retained response artifact identity')
+            total += matrix.integer(entry['byte_count'], 1, maximum)
+            limits[name] = maximum
+        require(row['files'][0]['bytes_sha256'] == row['raw_response_bytes_sha256']
+                and row['files'][0]['byte_count'] == row['raw_response_byte_count']
+                and row['files'][1]['bytes_sha256'] == row['declaration_bytes_sha256'],
+                'Raw or canonical declaration byte identity differs')
+    require(len(selected) == count and total == result['payload_byte_count']
+            and total + len(canonical(result)) <= limit,
+            'Retained response package byte denominator differs')
+    return selected, limits
+
+
+def resume(manifest, handoff_pin, pairs, previous, previous_pin, previous_files,
+           new_returns, maximum):
+    """Append exact previously missing jobs without reauthoring earlier raw bytes."""
+    selected, limits = retained_roster(manifest, handoff_pin, previous, previous_pin)
+    require(set(previous_files) == set(limits), 'Exact previous return package required')
+    old = [(ordinal, previous_files[_name('raw-response', ordinal)], pin)
+           for ordinal, pin in selected]
+    rebuilt, rebuilt_limits = validate(manifest, handoff_pin, pairs, old,
+                                      previous['max_total_bytes'], previous, previous_pin)
+    require(rebuilt == previous_files and rebuilt_limits == limits,
+            'Previous return package differs from exact reproduction')
+    require(isinstance(new_returns, (list, tuple)) and bool(new_returns),
+            'Explicit new returned jobs required')
+    prior_ordinals = {ordinal for ordinal, _, _ in old}
+    additions = []
+    for row in new_returns:
+        require(isinstance(row, (tuple, list)) and len(row) == 3,
+                'Complete explicit new return required')
+        ordinal = matrix.integer(row[0], 1, manifest['job_count'])
+        require(ordinal not in prior_ordinals,
+                'Previously retained return cannot be replaced')
+        additions.append(ordinal)
+    require(additions == sorted(set(additions)), 'Distinct new returns must retain manifest ordinal order')
+    combined = sorted([*old, *new_returns], key=lambda row: row[0])
+    files, next_limits, result = project(manifest, handoff_pin, pairs, combined, maximum)
+    for ordinal in prior_ordinals:
+        require(result['jobs'][ordinal - 1] == previous['jobs'][ordinal - 1]
+                and all(files[_name(kind, ordinal)] == previous_files[_name(kind, ordinal)]
+                        for kind in ('raw-response', 'declaration', 'response')),
+                'New return package would modify a previously retained response')
+    require(result['retained_return_count'] == previous['retained_return_count'] + len(additions)
+            and result['missing_return_count'] == previous['missing_return_count'] - len(additions),
+            'Resumed return population arithmetic differs')
+    return files, next_limits, result
