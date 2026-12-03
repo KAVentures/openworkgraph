@@ -472,3 +472,23 @@ session prefix remain unchanged. No pending reservation counts as
 selected until an exact retained session is reconciled. This is
 sequential local reproduction, not an atomic snapshot, verified
 transmission, a finding of source truth or a permission to act.
+
+### Offline portfolio dashboard and audit tables
+
+Use dashboard-preview/export/verify on the portfolio route with the
+same exact baseline, plan and optional current bindings and explicit
+--max-package-bytes (64 KiB to 112 MiB). Each operation reproduces
+the original sources, then exports the canonical private portfolio,
+a static HTML dashboard, supplements CSV, reserved source membership
+CSV, retained arrival CSV, and exact file receipt. Open the HTML
+locally to see the pending roster, retained order, capacity and
+individual plan memberships. The CSV cells contain only exact
+digests, fixed categorical labels, ordinals and counts; no formula-
+prefixed untrusted text is accepted. No browser scripts or network
+resources are included. The receipt and total package budget cover
+all artifacts; nothing is silently truncated.
+
+These outputs are local coordinator artifacts. Although they omit
+source paths, proposal text and human reason text, the stable private
+identifiers and exact original memberships remain sensitive. They
+are not anonymous or authorized for sharing with an external party.

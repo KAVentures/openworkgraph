@@ -1995,3 +1995,115 @@ def test_portfolio_dispatcher_help(capsys):
         cli.main(['customer-pilot-followup-rounds-evidence-clarification-continuation-portfolio', '--help'])
     assert exc.value.code == 0
     assert 'usage:' in capsys.readouterr().out.lower()
+
+
+def test_portfolio_dashboard_exact_csv_and_static_html_for_each_state(parallel_plans):
+    import csv
+    from io import StringIO
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_continuation_portfolio as portfolio
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_continuation_portfolio_render as dashboard
+
+    baseline, retained, new, *rest = parallel_plans
+    for additions in ([], retained, retained + new):
+        report = portfolio.project(baseline, additions, *rest)
+        files, receipt = dashboard.project(report, dashboard.MAX_PACKAGE_BYTES)
+        assert set(files) == set(dashboard.LIMITS)
+        assert files[dashboard.JSON] == dashboard.canonical(report)
+        assert receipt['portfolio_sha256'] == report[portfolio.PIN]
+        assert receipt['pending_supplement_count'] == report['pending_supplement_count']
+        assert receipt['payload_byte_count'] == sum(len(raw) for name, raw in files.items() if name != dashboard.RECEIPT)
+        for row in receipt['files']:
+            assert row['bytes_sha256'] == sha256(files[row['name']]).hexdigest()
+            assert row['byte_count'] == len(files[row['name']])
+        supplements = list(csv.DictReader(StringIO(files[dashboard.SUPPLEMENTS].decode('ascii'))))
+        memberships = list(csv.DictReader(StringIO(files[dashboard.MEMBERSHIPS].decode('ascii'))))
+        arrivals = list(csv.DictReader(StringIO(files[dashboard.ARRIVALS].decode('ascii'))))
+        assert len(supplements) == report['prepared_supplement_count']
+        assert len(memberships) == report['prepared_source_membership_count']
+        assert len(arrivals) == report['retained_supplement_count']
+        assert sum(not row['retained_session_ordinal'] for row in supplements) == report['pending_supplement_count']
+        assert sum(not row['retained_session_ordinal'] for row in memberships) == report['pending_source_membership_count']
+        assert [int(row['plan_ordinal']) for row in arrivals] == [row['plan_ordinal'] for row in report['retained_arrival_order']]
+        assert all(row['cited_in_retained_session'] in ('true', 'false') for row in memberships)
+        assert not receipt['network_requested']
+        assert not receipt['external_distribution_authorized']
+        assert b'Human inspects newly supplied' not in b''.join(files.values())
+        assert b'New retained source requires inspection.' not in b''.join(files.values())
+        parser = ScriptInspector()
+        parser.feed(files[dashboard.HTML].decode('utf-8'))
+        assert not parser.scripts
+        assert "script-src 'none'" in parser.policy
+        assert "connect-src 'none'" in parser.policy
+        assert not any(tag in ('img', 'script', 'iframe', 'form', 'object') for tag, _ in parser.tags)
+        assert all(not any(key.startswith('on') for key in attrs) for _, attrs in parser.tags)
+        ids = [attrs['id'] for _, attrs in parser.tags if 'id' in attrs]
+        hrefs = [attrs['href'] for _, attrs in parser.tags if 'href' in attrs]
+        assert len(ids) == len(set(ids))
+        assert hrefs and all(href.startswith('#') and href[1:] in ids for href in hrefs)
+
+
+def test_portfolio_dashboard_refuses_resealed_inconsistent_rows_and_formula_text(parallel_plans):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_continuation_portfolio as portfolio
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_continuation_portfolio_render as dashboard
+
+    baseline, retained, new, *rest = parallel_plans
+    report = portfolio.project(baseline, retained, *rest)
+    for mutation in (
+        lambda x: x.update(question_answered=True),
+        lambda x: x.update(pending_supplement_count=99),
+        lambda x: x['plans'][0]['supplements'][0].update(supplement_sha256='=HYPERLINK("https://example.invalid")'),
+        lambda x: x['plans'][0]['supplements'][0].update(supplement_byte_count=-1),
+        lambda x: x['plans'][0]['supplements'][0].update(state='<script>alert(1)</script>'),
+        lambda x: x['reserved_memberships'][0].update(item_id='@SUM(1,2)'),
+        lambda x: x['reserved_memberships'].append(deepcopy(x['reserved_memberships'][0])),
+        lambda x: x['retained_arrival_order'][0].update(combined_session_ordinal=99),
+        lambda x: x['retained_arrival_order'][0].update(response_sha256='+1+2'),
+    ):
+        altered = deepcopy(report)
+        mutation(altered)
+        reseal(altered, portfolio.PIN)
+        with pytest.raises(ValueError):
+            dashboard.project(altered, dashboard.MAX_PACKAGE_BYTES)
+    for maximum in (dashboard.MIN_PACKAGE_BYTES - 1, dashboard.MAX_PACKAGE_BYTES + 1):
+        with pytest.raises(ValueError):
+            dashboard.project(report, maximum)
+    for value in ('=1+2', '+cmd', '-2', '@SUM(1,2)', '<script>'):
+        with pytest.raises(ValueError):
+            dashboard._csv(('value',), [{'value': value}])
+
+
+def test_portfolio_dashboard_package_exact_private_reproduction(parallel_plans, tmp_path, monkeypatch):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_continuation_portfolio as portfolio
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_continuation_portfolio_render as dashboard
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_continuation_portfolio_operator as op
+    from evals import task_context_pilot_delivery_advisory_investigation_operator as operator
+
+    baseline, retained, new, *rest = parallel_plans
+    report = portfolio.project(baseline, retained, *rest)
+    baseline_path = tmp_path / 'baseline-index.json'
+    current_path = tmp_path / 'current-index.json'
+    params = (baseline_path, 'a' * 64, report['baseline_coverage_sha256'], [])
+    current = (current_path, 'b' * 64, report['current_coverage_sha256'])
+    calls = []
+    def material(*args, current=None, extras=(), **kwargs):
+        assert args == params
+        operator._separate([baseline_path, current_path, *map(type(tmp_path), extras)])
+        calls.append(tuple(extras))
+        return None, None, report, None
+    monkeypatch.setattr(op, '_material', material)
+    receipt = op.dashboard_preview(*params, current=current, maximum=dashboard.MAX_PACKAGE_BYTES, confirmed=True)
+    root = tmp_path / 'portfolio-dashboard'
+    assert op.dashboard_retain(*params, current=current, maximum=dashboard.MAX_PACKAGE_BYTES, target=root,
+                               expected=receipt[dashboard.PIN], confirmed=True) == receipt
+    assert op.dashboard_retain(*params, current=current, maximum=dashboard.MAX_PACKAGE_BYTES, target=root,
+                               expected=receipt[dashboard.PIN], verify=True, confirmed=True) == receipt
+    assert len(calls) == 3 and root in calls[-1]
+    assert set(path.name for path in root.iterdir()) == set(dashboard.LIMITS)
+    assert str(tmp_path).encode() not in (root / dashboard.HTML).read_bytes()
+    with pytest.raises(ValueError):
+        op.dashboard_retain(*params, current=current, maximum=dashboard.MAX_PACKAGE_BYTES, target=root,
+                            expected='0' * 64, verify=True, confirmed=True)
+    (root / dashboard.MEMBERSHIPS).write_bytes((root / dashboard.MEMBERSHIPS).read_bytes() + b' ')
+    with pytest.raises(ValueError):
+        op.dashboard_retain(*params, current=current, maximum=dashboard.MAX_PACKAGE_BYTES, target=root,
+                            expected=receipt[dashboard.PIN], verify=True, confirmed=True)
