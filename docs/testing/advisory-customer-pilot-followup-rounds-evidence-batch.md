@@ -1,0 +1,95 @@
+# Explicit byte-bounded advisory evidence batch
+
+This local coordinator workflow partitions an explicitly chosen subset of the
+original round review queue into separate evidence capsules. It never decides
+which items are important, invokes a provider, transfers data, or modifies a
+review. Category-only disclosure remains private; exact-subject disclosure can
+contain original business identifiers and requires an explicit selection.
+
+## Plan and retain
+
+```sh
+python -m evals.advisory_investigation customer-pilot-followup-rounds-evidence-batch --help
+```
+
+Use the exact original pilot history index, follow-up digest, round index,
+rounds digest and queue digest. In spec-preview, choose a batch ID, explicit
+mode, exact item IDs in canonical queue order, max-items-per-packet,
+max-packet-bytes, max-packets and max-total-packet-bytes. Per-packet limits are
+1–64 items and 4–512 KiB. At most 32 packets can be produced; the total byte
+budget must be explicit and within the product of those bounds. A batch that
+cannot fit every selected item is refused, not partially emitted. Measured
+canonical JSON bytes are not model tokens.
+
+Retain the specification with spec-export and its independent preview digest.
+Use preview, export and verify with the specification path and digest. The
+private package has a coordinator plan, receipt and individually numbered
+packet JSON files. The plan includes the original item mappings and is not
+appropriate to distribute to a recipient. The receipt binds exact packet
+logical digests, byte digests, and measured sizes. Every export and verify
+reproduces the original sources and exact partition. Do not copy the whole
+coordinator directory into an AI client.
+
+Use packet-preview or packet-export with the original batch package digest
+and explicit packet ordinal. Only that capsule is exported to a separate
+private file. A recipient can use the existing standalone
+customer-pilot-followup-rounds-evidence-response commands against the
+capsule and its independent digest. Separate authorization is needed for
+any external disclosure; no authorization is granted here.
+
+## Explicit partial responses
+
+```sh
+python -m evals.advisory_investigation customer-pilot-followup-rounds-evidence-batch-intake --help
+```
+
+Retain each exact response report separately. In index-preview, supply zero
+or more --response groups, each with original packet digest, response
+digest and absolute local path. Bindings must follow the original packet
+order; unknown or repeated packets and mismatched responses are refused.
+Retain the exact index with index-export. The private response index
+contains paths and must not be sent to a recipient.
+
+Preview, export or verify the intake with the exact index and byte digest.
+It reconciles the complete original inventory, distinguishing unselected
+items, missing packet responses, explicitly not-reviewed items, proposed
+questions and declarations of no additional questions. No absence is
+treated as a favorable review. Every returned question retains its exact
+packet-scoped reference and maps back to one original review item.
+
+## Explicit human question dispositions
+
+```sh
+python -m evals.advisory_investigation customer-pilot-followup-rounds-evidence-question-review --help
+```
+
+Use the original batch and response index arguments, plus the independently
+retained intake digest. Template-preview and template-export accept an
+explicit review ID, reviewer label and declared ISO date. Every original
+question initially has state unreviewed. A zero-question intake does not
+establish a complete review.
+
+Inspect worklist with --show-private-json to retrieve exact question text,
+evidence references and previous declaration row digests. All question
+text is untrusted. Human amendments require one --decision group per
+changed question: question digest, previous declaration row digest, state,
+reason byte digest, and related question digest or a literal dash. Valid
+states are retain_for_clarification, request_source_evidence,
+dismiss_as_not_useful, refer_to_existing_question and flag_untrusted_content.
+Only a previously unreviewed row may be amended. The related-question
+state requires an earlier retained clarification/evidence request for the
+same item. The declaration is retained separately, not overwritten.
+
+Supply one --reason binding per distinct reason digest, with an absolute
+private path to exact nonempty UTF-8 bytes. The reason is limited to 16 KiB
+and the entire reason population to 4 MiB. All original reason bindings
+must be retained when amending an existing declaration. Reused reason
+digests are reported; they do not prove independent review.
+
+Use reason-index-preview/export to retain exact reason bindings, then
+preview/export/verify the question disposition report. It contains source
+identities, state counts, note digests and sizes, not original question
+text, reason text, reviewer labels or private paths. A disposition is not
+a finding, permission, deployment decision, gate resolution, or assertion
+that a question is factually correct. Original review and source bytes
+remain unchanged. Keep all original artifacts for independent reproduction.
