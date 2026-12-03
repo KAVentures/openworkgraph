@@ -935,3 +935,184 @@ def test_new_inspection_dispatcher_help(route, capsys):
         cli.main([route, '--help'])
     assert exc.value.code == 0
     assert 'usage:' in capsys.readouterr().out.lower()
+
+
+@pytest.fixture
+def coverage_sessions(selected):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_trace as trace
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_question_drilldown_operator as questionop
+
+    packet, source, mapping, pairs, requested = selected
+    packet_pin, index_pin = packet[evidence.PIN], source[index.PIN]
+    assert len(pairs) >= 2
+    sessions = []
+    # Two distinct supplements overlap in one retained source reference.
+    # The first selects one snapshot, the second both retained snapshots.
+    # They have distinct supplement/response/intake identities.
+    for ordinal, chosen in enumerate((pairs[:1], pairs), 1):
+        spec = supplement.specification(packet, packet_pin, source, index_pin, mapping,
+                                        'category_only', chosen, 65536)
+        spec_pin = supplement.digest(spec)
+        extra = supplement.project(packet, packet_pin, source, index_pin, mapping, spec, spec_pin)
+        returned = response.template(packet, packet_pin, extra, extra[supplement.PIN])
+        returned['items'][0].update(state='clarification_proposed', claims=[{
+            'kind': 'identify_missing_evidence', 'text': 'Inspect the retained original declaration.',
+            'evidence_refs': [{'kind': 'incremental_supplement',
+                               'evidence_ref': row['supplement_evidence_ref']}
+                              for row in extra['items'][0]['observations']]}])
+        report = response.project(packet, packet_pin, extra, extra[supplement.PIN],
+                                  returned, response.digest(returned))
+        value = intake.project(packet, packet_pin, source, index_pin, mapping, spec, spec_pin,
+                               extra, extra[supplement.PIN], report, report[response.PIN])
+        pin = value[intake.PIN]
+        blank = review.template(value, pin, 'coverage-review-' + str(ordinal),
+                                'coverage-reviewer-' + str(ordinal), '2026-01-09')
+        raw = b'Human requests separate source inspection.'
+        reason = sha256(raw).hexdigest()
+        row = blank['claims'][0]
+        decision = change(row, 'request_additional_evidence', reason,
+                          ('declared_insufficient',) * len(row['citations']))
+        declared = review.apply_decisions(value, pin, blank, review.digest(blank), [decision])
+        args = (value, pin, requested, requested[questionop.PIN], spec, spec_pin,
+                declared, review.digest(declared), {reason: raw})
+        choices = trace.candidates(*args)
+        question = choices['questions'][0]
+        claim = question['possible_exact_same_item_reviewed_claims'][0]
+        link = {'question_sha256': question['question_sha256'],
+                'question_link_row_sha256': question['question_link_row_sha256'],
+                'claim_sha256': claim['claim_sha256'],
+                'reviewed_claim_row_sha256': claim['reviewed_claim_row_sha256'],
+                'declared_association_state': 'inspect_together' if ordinal == 1 else 'declared_not_relevant'}
+        trace_spec = trace.specification(*args, [link])
+        trace_pin = trace.digest(trace_spec)
+        traced = trace.project(*args, trace_spec, trace_pin)
+        sessions.append({'context': args, 'trace_specification': trace_spec,
+                         'trace_specification_bytes_sha256': trace_pin, 'trace_sha256': traced[trace.PIN]})
+    return sessions
+
+
+def test_multi_session_coverage_deduplicates_source_memberships_without_conflating_associations(coverage_sessions):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_coverage as coverage
+
+    value = coverage.project(coverage_sessions)
+    assert coverage.validate_report(coverage_sessions, value, value[coverage.PIN]) == value
+    assert value['session_count'] == 2
+    assert value['distinct_original_packet_count'] == 1
+    assert value['original_selected_question_count'] == 1
+    assert value['original_requested_item_count'] == 1
+    assert value['selected_source_membership_count'] == value['original_source_membership_count']
+    assert value['source_membership_selection_occurrence_count'] == value['original_source_membership_count'] + 1
+    assert value['repeated_source_membership_selection_count'] == 1
+    assert value['repeated_source_membership_citation_count'] == 1
+    assert value['unselected_source_membership_count'] == 0
+    assert value['distinct_selected_source_reference_count'] == value['original_distinct_source_reference_count']
+    assert value['original_claim_count'] == 2
+    assert value['explicit_association_count'] == 2
+    assert value['combined_question_coverage_state_counts']['all_retained_source_references_selected'] == 1
+    row = value['questions'][0]
+    assert row['explicitly_associated_source_reference_sha256s'] == row['selected_source_reference_sha256s']
+    assert len(row['inspect_together_source_reference_sha256s']) == 1
+    assert row['association_state_counts']['declared_not_relevant'] == 1
+    assert row['association_state_counts']['inspect_together'] == 1
+    assert row['original_packet_session_ordinals'] == [1, 2]
+    assert value['original_packets'][0]['session_ordinals'] == [1, 2]
+    assert not value['question_answered']
+    assert not value['source_truth_verified']
+    assert not value['repeated_citation_is_new_evidence']
+    assert not value['external_distribution_authorized']
+    assert b'Human requests separate source inspection.' not in coverage.canonical(value)
+    assert b'Inspect the retained original declaration.' not in coverage.canonical(value)
+
+
+def test_multi_session_coverage_refuses_duplicate_or_stale_session(coverage_sessions):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_coverage as coverage
+
+    for sources in ([], coverage_sessions[:1], [coverage_sessions[0], coverage_sessions[0]],
+                    [coverage_sessions[0]] * (coverage.MAX_SESSIONS + 1)):
+        with pytest.raises(ValueError):
+            coverage.project(sources)
+    bad = deepcopy(coverage_sessions)
+    bad[1]['trace_sha256'] = '0' * 64
+    with pytest.raises(ValueError):
+        coverage.project(bad)
+    bad = deepcopy(coverage_sessions)
+    bad[1]['trace_specification']['associations'] = []
+    with pytest.raises(ValueError):
+        coverage.project(bad)
+    value = coverage.project(coverage_sessions)
+    bad = deepcopy(value)
+    bad['repeated_source_membership_selection_count'] = 999
+    reseal(bad, coverage.PIN)
+    with pytest.raises(ValueError):
+        coverage.validate_report(coverage_sessions, bad, bad[coverage.PIN])
+
+
+def test_coverage_index_and_exact_separate_session_artifact_guards(coverage_sessions, tmp_path, monkeypatch):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_coverage as coverage
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_coverage_operator as op
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_session_operator as session
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_trace_operator as traceop
+    from evals import task_context_pilot_delivery_advisory_investigation_operator as operator
+
+    bindings = []
+    contexts = {}
+    common_roles = {name: str(tmp_path / ('common-' + name)) for name in session.PATHS}
+    for ordinal, entry in enumerate(coverage_sessions, 1):
+        args = entry['context']
+        value, pin, requested, requested_pin, selection, selection_pin, declared, declared_pin, reasons = args
+        paths = dict(common_roles)
+        for key in ('supplement_specification', 'supplement', 'clarification_response'):
+            paths[key] = str(tmp_path / (key + '-' + str(ordinal)))
+        pins = {name: sha256(name.encode()).hexdigest() for name in session.PINS}
+        pins.update(clarification_intake_sha256=pin, supplement_specification_bytes_sha256=selection_pin,
+                    supplement_sha256=value['supplement_sha256'], clarification_response_sha256=value['response_sha256'])
+        descriptor = {'format': session.SPEC, 'paths': paths, 'pins': pins}
+        session_path, session_pin = save(tmp_path / ('coverage-session-' + str(ordinal) + '.json'), descriptor)
+        declaration_path, declaration_pin = save(tmp_path / ('coverage-declaration-' + str(ordinal) + '.json'), declared)
+        reason_path, reason_pin = save(tmp_path / ('coverage-reason-index-' + str(ordinal) + '.json'),
+                                       {'test_only': True, 'ordinal': ordinal})
+        trace_path, trace_spec_pin = save(tmp_path / ('coverage-trace-' + str(ordinal) + '.json'),
+                                         entry['trace_specification'])
+        reviewed = review.project(value, pin, declared, declared_pin, reasons)
+        bindings.append((session_path, session_pin, declaration_path, declaration_pin, reason_path, reason_pin,
+                         reviewed[review.PIN], trace_path, trace_spec_pin, entry['trace_sha256']))
+        contexts[session_path] = args
+    seen = []
+    def material(path, pin, declaration, declaration_pin, index_path, index_pin, review_pin, extras=()):
+        seen.append((path, tuple(extras)))
+        operator._separate([path, declaration, index_path, *map(type(tmp_path), extras)])
+        return contexts[path]
+    monkeypatch.setattr(traceop, '_context', material)
+    index_value, receipt = op.index_preview(bindings, confirmed=True)
+    assert len(seen) == 2
+    index_path = tmp_path / 'combined-coverage-index.json'
+    index_pin = receipt['coverage_index_bytes_sha256']
+    assert op.index_retain(bindings, index_path, index_pin, confirmed=True) == receipt
+    value = op.preview(index_path, index_pin, confirmed=True)
+    assert value[coverage.PIN] == receipt['coverage_sha256']
+    assert value == coverage.project(coverage_sessions)
+    target = tmp_path / 'combined-coverage.json'
+    assert op.retain(index_path, index_pin, target, value[coverage.PIN], confirmed=True) == value
+    assert op.retain(index_path, index_pin, target, value[coverage.PIN], verify=True, confirmed=True) == value
+    assert index_path in seen[-1][1] and target in seen[-1][1]
+    assert str(tmp_path).encode() not in target.read_bytes()
+    with pytest.raises(ValueError):
+        op.retain(index_path, index_pin, bindings[0][0], value[coverage.PIN], confirmed=True)
+    with pytest.raises(ValueError):
+        op.specification([bindings[0], bindings[0]])
+    # Common source reuse must preserve the exact role and digest.
+    changed = deepcopy(index_value)
+    descriptor_path = type(tmp_path)(changed['sessions'][1]['session_path'])
+    descriptor = json.loads(descriptor_path.read_bytes())
+    descriptor['pins']['pilot_history_index_bytes_sha256'] = '0' * 64
+    descriptor_path.write_bytes(session.canonical(descriptor))
+    changed['sessions'][1]['session_bytes_sha256'] = session.digest(descriptor)
+    with pytest.raises(ValueError):
+        op._project(changed, op.digest(changed))
+
+
+def test_coverage_dispatcher_help(capsys):
+    with pytest.raises(SystemExit) as exc:
+        cli.main(['customer-pilot-followup-rounds-evidence-clarification-coverage', '--help'])
+    assert exc.value.code == 0
+    assert 'usage:' in capsys.readouterr().out.lower()

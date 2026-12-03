@@ -259,3 +259,37 @@ Only explicitly selected questions and reasons are included; other
 human review reasons remain excluded. Use a private 16 KiB to 8 MiB
 byte limit and independent specification/report digests. Do not copy
 this local context into an external AI client.
+
+## Reconcile retained evidence coverage across multiple supplements
+
+```sh
+python -m evals.advisory_investigation customer-pilot-followup-rounds-evidence-clarification-coverage --help
+```
+
+A single original human request can lead to multiple separately
+retained supplements. Use index-preview/export/verify with two to
+twelve exact session bindings, each containing the session path and
+digest, clarification declaration path and digest, reason-index path
+and digest, human review digest, trace specification path and digest,
+and independent trace report digest. The session order is explicitly
+declared, not an inferred chronology. All sessions must reproduce the
+same exact original human evidence-request drilldown. Repeated
+supplement, response, intake or trace identities are refused.
+
+Preview/export/verify reproduces each source-bound session separately
+and retains the original frozen request population. It reports exact
+selected and cited source memberships, distinct source references,
+repeated session selections/citations, and per-question coverage.
+The same source reference can belong to more than one original item;
+the membership denominator is kept separately from the distinct
+reference denominator. Repeated selections of the same item/source
+pair do not count as new evidence. All original selected questions
+and unselected source memberships remain visible.
+
+A declared association of inspect_together remains distinct from
+declared_not_relevant or cannot_determine. Combined coverage never
+resolves disagreement or establishes that a question was answered.
+Session source reproduction is sequential, not an atomic snapshot.
+Exact common top-level source roles can be reused only with identical
+digests. The output excludes proposal and reason text, and retains
+private stable identifiers. It is not authorized for external sharing.
