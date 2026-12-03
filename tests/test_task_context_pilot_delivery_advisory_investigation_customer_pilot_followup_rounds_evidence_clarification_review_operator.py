@@ -3102,6 +3102,50 @@ def test_handoff_review_package_real_archives_and_exact_session_inputs(
         assert multi_coverage['sessions'][-1]['trace_sha256'] == replacement_exact['trace_sha256']
         assert not multi_receipt['previous_index_modified']
         assert set(path.name for path in multi_root.iterdir()) == set(lineageop.LIMITS)
+        # The custody route source-reproduces the originating decision
+        # and ordinary append together instead of trusting a detached
+        # selection file. The standard append bytes must be preserved.
+        from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_decision_append as custody
+        from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_decision_append_operator as custodyop
+        source_single = custodyop.specification(custody.KINDS[0], multi[lineage.PIN], import_root,
+            import_receipt[lineageviewop.PIN], lineageviewop.MAX_PACKAGE_BYTES,
+            (review_scope_path, review_scope_pin, review_root, review_receipt[lineagerender.PIN],
+             lineagerender.MAX_PACKAGE, declaration_path, declaration_pin))
+        source_path, source_pin = save(tmp_path / 'multi-single-custody-source.json', source_single)
+        custody_args = (multi_args, source_path, source_pin, lineageop.MAX_PACKAGE_BYTES, custodyop.MAX_PACKAGE_BYTES)
+        custody_receipt = custodyop.preview(*custody_args, confirmed=True)
+        assert custody_receipt['ordinary_lineage_append_package_sha256'] == multi_receipt[lineageop.PIN]
+        assert custody_receipt['new_session_count'] == 2
+        custody_root = tmp_path / 'multi-single-custody'
+        assert custodyop.retain(*custody_args, target=custody_root,
+                                expected=custody_receipt[custodyop.PIN], confirmed=True) == custody_receipt
+        assert set(path.name for path in custody_root.iterdir()) == set(custodyop.LIMITS)
+        for name in lineageop.LIMITS:
+            assert (custody_root / name).read_bytes() == (multi_root / name).read_bytes()
+        audit_value = json.loads((custody_root / custodyop.AUDIT).read_bytes())
+        assert audit_value['decision_provenance_kind'] == custody.KINDS[0]
+        assert audit_value['declared_arrival_job_ordinals'] == [2, 1]
+        assert audit_value['new_session_count'] == 2
+        assert not audit_value['execution_authorized']
+        source_collated = custodyop.specification(custody.KINDS[1], multi[lineage.PIN], collation_root,
+            collation_receipt[collationop.PIN], collationop.MAX_PACKAGE_BYTES,
+            (worksheet_path, worksheet_pin, resolution_path, resolution_pin))
+        collated_path, collated_pin = save(tmp_path / 'multi-collated-custody-source.json', source_collated)
+        collated_custody_args = (multi_args, collated_path, collated_pin,
+                                 lineageop.MAX_PACKAGE_BYTES, custodyop.MAX_PACKAGE_BYTES)
+        collated_custody = custodyop.preview(*collated_custody_args, confirmed=True)
+        assert collated_custody['ordinary_lineage_append_package_sha256'] == multi_receipt[lineageop.PIN]
+        assert collated_custody['decision_provenance_kind'] == custody.KINDS[1]
+        assert collated_custody['decision_append_audit_sha256'] != custody_receipt['decision_append_audit_sha256']
+        # A retained all-defer result is valid but cannot produce append.
+        source_deferred = custodyop.specification(custody.KINDS[0], multi[lineage.PIN], deferred_root,
+            deferred_receipt[lineageviewop.PIN], lineageviewop.MAX_PACKAGE_BYTES,
+            (review_scope_path, review_scope_pin, review_root, review_receipt[lineagerender.PIN],
+             lineagerender.MAX_PACKAGE, deferred_path, deferred_pin))
+        deferred_source_path, deferred_source_pin = save(tmp_path / 'multi-deferred-custody-source.json', source_deferred)
+        with pytest.raises(ValueError):
+            custodyop.preview(multi_args, deferred_source_path, deferred_source_pin,
+                               lineageop.MAX_PACKAGE_BYTES, custodyop.MAX_PACKAGE_BYTES, confirmed=True)
         with pytest.raises(ValueError):
             lineageop.package_preview(*multi_args[:-1], latest_portfolio[portfolio.PIN],
                                        multi_selection, multi_selection_pin, lineageop.MAX_PACKAGE_BYTES,
@@ -5383,5 +5427,204 @@ def test_lineage_collation_index_allows_exact_shared_review_but_not_role_alias(t
 def test_lineage_collation_dispatcher_help(capsys):
     with pytest.raises(SystemExit) as exc:
         cli.main(['customer-pilot-followup-rounds-evidence-clarification-portfolio-handoff-review-trace-lineage-collation', '--help'])
+    assert exc.value.code == 0
+    assert 'usage:' in capsys.readouterr().out.lower()
+
+
+@pytest.fixture
+def decision_append_audit_material(multi_trace_lineage_material):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage as lineage
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_decision_append as audit
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_decision as decision
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_continuation_portfolio as portfolio
+
+    current, current_pin, *_ = multi_trace_lineage_material
+    status, _ = lineage.project(*multi_trace_lineage_material)
+    status_pin = status[lineage.PIN]
+    def make(kind, selected, scopes):
+        if kind == audit.KINDS[0]:
+            scope, scope_pin, template_pin, value, value_pin = _collation_declaration(
+                status, status_pin, scopes[0], selected, sorted(selected, reverse=True))
+            result, selection = decision.project(status, status_pin, scope, scope_pin,
+                                                 template_pin, value, value_pin)
+            result_pin = result[decision.PIN]
+        else:
+            from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_collation as collation
+
+            declarations = [_collation_declaration(status, status_pin, jobs,
+                {number: package for number, package in selected.items() if number in jobs},
+                sorted((number for number in selected if number in jobs), reverse=True)) for jobs in scopes]
+            collated = collation.project(status, status_pin, declarations)
+            choices = _collation_choices(collated, selected)
+            resolution = collation.resolution(collated, collated[collation.PIN], status, status_pin,
+                                              choices, sorted(selected, reverse=True))
+            result, selection = collation.resolve(collated, collated[collation.PIN], status,
+                                                  status_pin, resolution, collation.digest(resolution))
+            result_pin = result[collation.RESULT_PIN]
+        selection_pin = lineage.digest(selection)
+        chosen = lineage.validate_selection(status, status_pin, selection, selection_pin)
+        next_portfolio = deepcopy(current)
+        by_supplement = {row['supplement_sha256']: row for plan in next_portfolio['plans']
+                         for row in plan['supplements']}
+        changes = []
+        for ordinal, occurrence in enumerate(chosen, 1):
+            after = {key: occurrence[key] for key in lineage.TRANSITION_FIELDS}
+            after.update(combined_session_ordinal=ordinal, question_answered=False, original_gate_resolved=False)
+            row = by_supplement[occurrence['supplement_sha256']]
+            row['state'] = portfolio.STATES[1]
+            row['retained_session'] = after
+            changes.append(after)
+        next_portfolio['remaining_session_capacity'] -= len(chosen)
+        next_portfolio['current_coverage_sha256'] = 'f' * 64
+        reseal(next_portfolio, portfolio.PIN)
+        transition = {'format': portfolio.TRANSITION_FORMAT,
+                      'previous_portfolio_sha256': current_pin, 'current_portfolio_sha256': next_portfolio[portfolio.PIN],
+                      'previous_coverage_sha256': status['current_coverage_sha256'],
+                      'current_coverage_sha256': next_portfolio['current_coverage_sha256'],
+                      'previous_session_prefix_preserved': True, 'previous_index_modified': False,
+                      'new_session_count': len(changes), 'newly_retained_sessions': changes}
+        reseal(transition, portfolio.TRANSITION_PIN)
+        return (kind, result, result_pin, 'e' * 64, status, status_pin, selection,
+                selection_pin, next_portfolio, transition)
+    return make
+
+
+@pytest.mark.parametrize('kind,selected,scopes,expected', [
+    ('single_declaration', {1: 2}, [[1]], (1, 0, 1)),
+    ('single_declaration', {2: 1}, [[1, 2]], (1, 1, 0)),
+    ('single_declaration', {1: 3, 2: 1}, [[1, 2]], (2, 0, 0)),
+    ('collated_declarations', {1: 2}, [[1]], (1, 0, 1)),
+    ('collated_declarations', {1: 3}, [[1], [1, 2]], (1, 1, 0)),
+    ('collated_declarations', {1: 4, 2: 1}, [[1], [1, 2]], (2, 0, 0)),
+])
+def test_decision_append_audit_exact_selected_deferred_and_omitted_denominators(
+        decision_append_audit_material, kind, selected, scopes, expected):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_decision_append as audit
+
+    args = decision_append_audit_material(kind, selected, scopes)
+    report = audit.project(*args)
+    assert report['new_session_count'] == expected[0]
+    assert report['explicitly_deferred_job_count'] == expected[1]
+    assert report['outside_decision_scope_count'] == expected[2]
+    assert report['job_state_counts'] == dict(zip(audit.STATES, expected))
+    assert report['declared_arrival_job_ordinals'] == sorted(selected, reverse=True)
+    assert report['next_session_capacity'] == report['previous_session_capacity'] - len(selected)
+    assert all(report[field] is False for field in audit.FALSE_FIELDS)
+    assert report['nonselected_job_retention_preserved']
+    for row in report['jobs']:
+        chosen = row['job_ordinal'] in selected
+        assert row['newly_retained_by_this_decision'] is chosen
+        assert row['next_portfolio_pending'] is (not chosen)
+        assert (row['selected_occurrence_row_sha256'] is not None) is chosen
+    assert audit.project(*args) == report
+
+
+@pytest.mark.parametrize('bad', [
+    'wrong_kind', 'wrong_origin_pin', 'wrong_result_pin', 'wrong_result_lineage', 'wrong_selected_count',
+    'wrong_deferred_count', 'wrong_omitted_count', 'wrong_arrival', 'wrong_selected_trace',
+    'wrong_selected_package', 'wrong_selected_occurrence', 'wrong_deferred_identity',
+    'wrong_selection_pin', 'wrong_next_portfolio_pin', 'wrong_transition_pin',
+    'wrong_transition_order', 'wrong_transition_session', 'wrong_previous_prefix',
+    'wrong_next_trace', 'wrong_next_capacity', 'nonselected_job_changed', 'authorizing_result',
+])
+def test_decision_append_audit_refuses_detached_or_inconsistent_outcomes(decision_append_audit_material, bad):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_decision_append as audit
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_decision as decision
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_continuation_portfolio as portfolio
+
+    args = list(deepcopy(decision_append_audit_material(audit.KINDS[0], {1: 2}, [[1, 2]])))
+    result, next_portfolio, transition = args[1], args[-2], args[-1]
+    if bad == 'wrong_kind':
+        args[0] = 'unknown'
+    elif bad == 'wrong_origin_pin':
+        args[3] = 'wrong'
+    elif bad == 'wrong_result_pin':
+        args[2] = '0' * 64
+    elif bad == 'wrong_result_lineage':
+        result['trace_lineage_sha256'] = '0' * 64
+    elif bad == 'wrong_selected_count':
+        result['selected_job_count'] = 2
+    elif bad == 'wrong_deferred_count':
+        result['explicitly_deferred_job_count'] = 0
+    elif bad == 'wrong_omitted_count':
+        result['omitted_prepared_job_count'] = 1
+    elif bad == 'wrong_arrival':
+        result['declared_arrival_job_ordinals'] = [2]
+    elif bad == 'wrong_selected_trace':
+        result['jobs'][0]['selected_trace_sha256'] = '0' * 64
+    elif bad == 'wrong_selected_package':
+        result['jobs'][0]['selected_package_ordinal'] = 4
+    elif bad == 'wrong_selected_occurrence':
+        result['jobs'][0]['selected_occurrence_row_sha256'] = '0' * 64
+    elif bad == 'wrong_deferred_identity':
+        result['jobs'][1]['selected_trace_sha256'] = '0' * 64
+    elif bad == 'wrong_selection_pin':
+        args[7] = '0' * 64
+    elif bad == 'wrong_next_portfolio_pin':
+        next_portfolio[portfolio.PIN] = '0' * 64
+    elif bad == 'wrong_transition_pin':
+        transition[portfolio.TRANSITION_PIN] = '0' * 64
+    elif bad == 'wrong_transition_order':
+        transition['newly_retained_sessions'][0]['supplement_sha256'] = '0' * 64
+    elif bad == 'wrong_transition_session':
+        transition['newly_retained_sessions'][0]['trace_sha256'] = '0' * 64
+    elif bad == 'wrong_previous_prefix':
+        transition['previous_session_prefix_preserved'] = False
+    elif bad == 'wrong_next_trace':
+        row = next(row for plan in next_portfolio['plans'] for row in plan['supplements']
+                   if row['retained_session'] and row['supplement_sha256'] == args[4]['jobs'][0]['supplement_sha256'])
+        row['retained_session']['trace_sha256'] = '0' * 64
+    elif bad == 'wrong_next_capacity':
+        next_portfolio['remaining_session_capacity'] += 1
+    elif bad == 'nonselected_job_changed':
+        row = next(row for plan in next_portfolio['plans'] for row in plan['supplements']
+                   if row['supplement_sha256'] == args[4]['jobs'][1]['supplement_sha256'])
+        row['retained_session'] = deepcopy(transition['newly_retained_sessions'][0])
+        row['state'] = portfolio.STATES[1]
+    elif bad == 'authorizing_result':
+        result['execution_authorized'] = True
+    if bad in ('wrong_result_lineage', 'wrong_selected_count', 'wrong_deferred_count', 'wrong_omitted_count',
+               'wrong_arrival', 'wrong_selected_trace', 'wrong_selected_package', 'wrong_selected_occurrence',
+               'wrong_deferred_identity', 'authorizing_result'):
+        reseal(result, decision.PIN)
+        args[2] = result[decision.PIN]
+    if bad in ('wrong_next_trace', 'wrong_next_capacity', 'nonselected_job_changed'):
+        reseal(next_portfolio, portfolio.PIN)
+        transition['current_portfolio_sha256'] = next_portfolio[portfolio.PIN]
+        reseal(transition, portfolio.TRANSITION_PIN)
+    if bad in ('wrong_transition_order', 'wrong_transition_session', 'wrong_previous_prefix'):
+        reseal(transition, portfolio.TRANSITION_PIN)
+    with pytest.raises(ValueError):
+        audit.project(*args)
+
+
+def test_decision_append_source_requires_distinct_exact_private_paths(tmp_path):
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_decision_append_operator as auditop
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_decision_append as audit
+
+    root = tmp_path / 'decision'
+    scope = tmp_path / 'scope.json'
+    review_root = tmp_path / 'review'
+    declaration = tmp_path / 'declaration.json'
+    common = ('a' * 64, root, 'b' * 64, 100000)
+    origin = (scope, 'c' * 64, review_root, 'd' * 64, 100000, declaration, 'e' * 64)
+    value = auditop.specification(audit.KINDS[0], *common, origin)
+    kind, path, pin, maximum, parsed, paths = auditop.validate_specification(value, auditop.digest(value))
+    assert kind == audit.KINDS[0] and path == root and pin == 'b' * 64 and maximum == 100000
+    assert parsed == origin and set(paths) == {root, scope, review_root, declaration}
+    collated = (tmp_path / 'worksheet.json', 'c' * 64, tmp_path / 'resolution.json', 'd' * 64)
+    value = auditop.specification(audit.KINDS[1], *common, collated)
+    assert auditop.validate_specification(value, auditop.digest(value))[4] == collated
+    for changed in ((scope, 'invalid', *origin[2:]), (root / 'nested.json', *origin[1:]),
+                    (scope, 'c' * 64, scope, *origin[3:]), (*origin[:5], 'relative.json', 'e' * 64)):
+        with pytest.raises((ValueError, OSError)):
+            auditop.specification(audit.KINDS[0], *common, changed)
+    with pytest.raises(ValueError):
+        auditop.specification('unknown', *common, origin)
+
+
+def test_decision_append_dispatcher_help(capsys):
+    with pytest.raises(SystemExit) as exc:
+        cli.main(['customer-pilot-followup-rounds-evidence-clarification-portfolio-handoff-review-trace-lineage-decision-append', '--help'])
     assert exc.value.code == 0
     assert 'usage:' in capsys.readouterr().out.lower()
