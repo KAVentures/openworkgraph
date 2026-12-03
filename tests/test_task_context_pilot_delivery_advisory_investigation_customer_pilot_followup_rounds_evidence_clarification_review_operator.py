@@ -1,0 +1,321 @@
+"""Human clarification review retains exact claims, citations and reason custody."""
+from copy import deepcopy
+from hashlib import sha256
+from html.parser import HTMLParser
+import json
+
+import pytest
+
+from evals import advisory_investigation as cli
+from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence as evidence
+from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_source_index as index
+from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_source_supplement as supplement
+from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_supplement_response as response
+from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_supplement_intake as intake
+from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_review as review
+from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_comparison as compare
+from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_worksheet as worksheet
+from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_review_operator as op
+from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_comparison_operator as comparisonop
+from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_worksheet_operator as worksheetop
+from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_supplement_intake_operator as intakeop
+from test_task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_operator import (
+    history, followup_input, reseal)
+from test_task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_exchange_operator import assigned
+from test_task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_operator import two_rounds
+from test_task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_queue_operator import material
+from test_task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_operator import capsule
+from test_task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_batch_operator import planned
+from test_task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_question_review_operator import proposed
+from test_task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_question_drilldown_operator import reviewed
+from test_task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_source_supplement_operator import selected
+from test_task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_supplement_response_operator import (
+    incremental, declarations)
+from test_task_context_pilot_delivery_advisory_investigation_customer_pilot_operator import save
+
+
+@pytest.fixture
+def reconciled(incremental):
+    packet, source, mapping, spec, extra = incremental
+    pin, extra_pin = packet[evidence.PIN], extra[supplement.PIN]
+    _, declared = declarations(packet, extra)
+    returned = response.project(packet, pin, extra, extra_pin, declared, response.digest(declared))
+    return intake.project(packet, pin, source, source[index.PIN], mapping, spec, supplement.digest(spec),
+                          extra, extra_pin, returned, returned[response.PIN])
+
+
+def change(row, state, reason, citation_states):
+    return {'claim_sha256': row['claim_sha256'], 'previous_declaration_row_sha256': review.digest(row),
+            'state': state, 'reason_bytes_sha256': reason,
+            'citations': [{'citation_row_sha256': original['citation_row_sha256'], 'state': value}
+                          for original, value in zip(row['citations'], citation_states)]}
+
+
+def human(value, review_id='review-a', label='reviewer-a', state='request_additional_evidence',
+          citations=('declared_relevant', 'declared_insufficient')):
+    pin = value[intake.PIN]
+    blank = review.template(value, pin, review_id, label, '2026-01-08')
+    raw = b'Human reason: inspect exact retained source separately.'
+    reason = sha256(raw).hexdigest()
+    changes = [change(blank['claims'][0], state, reason, citations)]
+    declared = review.apply_decisions(value, pin, blank, review.digest(blank), changes)
+    reasons = {reason: raw}
+    return blank, declared, reasons, changes
+
+
+def test_claim_and_citation_population_exactly_retained(reconciled):
+    value = reconciled
+    pin = value[intake.PIN]
+    blank, declared, reasons, changes = human(value)
+    result = review.project(value, pin, declared, review.digest(declared), reasons)
+    assert review.validate_report(value, pin, declared, review.digest(declared), reasons,
+                                  result, result[review.PIN]) == result
+    assert result['claim_count'] == 2
+    assert result['citation_count'] == 3
+    assert result['claims_with_dispositions_count'] == 1
+    assert result['citations_with_dispositions_count'] == 2
+    assert result['citation_state_counts']['declared_relevant'] == 1
+    assert result['citation_state_counts']['declared_insufficient'] == 1
+    assert result['citation_state_counts']['unreviewed'] == 1
+    assert result['claim_state_counts']['request_additional_evidence'] == 1
+    assert result['claim_state_counts']['unreviewed'] == 1
+    assert result['response_state_counts'] == value['state_counts']
+    assert result['frozen_inventory_count'] == value['frozen_inventory_count']
+    assert not result['all_proposed_claims_have_dispositions']
+    assert not result['question_answered']
+    assert not result['citation_relevance_independently_verified']
+    assert not result['original_gate_resolved']
+    assert b'Human reason:' not in review.canonical(result)
+    assert b'A retained declaration requires human inspection.' not in review.canonical(result)
+    assert b'reviewer-a' not in review.canonical(result)
+    row = next(item for item in result['items'] if item['claims'])
+    assert row['claims'][0]['original_claim_row_sha256'] == blank['claims'][0]['original_claim_row_sha256']
+    assert row['claims'][0]['citations'][1]['private_source_reference_sha256']
+    assert row['claims'][1]['reason_bytes_sha256'] is None
+    assert blank['claims'][0]['state'] == 'unreviewed'
+
+
+def test_guarded_amendment_refuses_stale_foreign_or_incomplete_citations(reconciled):
+    value = reconciled
+    pin = value[intake.PIN]
+    blank, declared, reasons, changes = human(value)
+    for mutation in (
+        lambda x: x[0].update(previous_declaration_row_sha256='0' * 64),
+        lambda x: x[0].update(claim_sha256='0' * 64),
+        lambda x: x[0].update(state='approved'),
+        lambda x: x[0].update(reason_bytes_sha256=None),
+        lambda x: x[0]['citations'].reverse(),
+        lambda x: x[0]['citations'].pop(),
+        lambda x: x[0]['citations'][0].update(state='unreviewed'),
+        lambda x: x[0]['citations'][0].update(citation_row_sha256='0' * 64),
+        lambda x: x[0]['citations'][0].update(state='verified_truth'),
+        lambda x: x.append(deepcopy(x[0])),
+    ):
+        bad = deepcopy(changes)
+        mutation(bad)
+        with pytest.raises(ValueError):
+            review.apply_decisions(value, pin, blank, review.digest(blank), bad)
+    with pytest.raises(ValueError):
+        review.apply_decisions(value, pin, declared, review.digest(declared), changes)
+    with pytest.raises(ValueError):
+        review.project(value, pin, declared, review.digest(declared), {})
+    with pytest.raises(ValueError):
+        review.project(value, pin, declared, review.digest(declared), {next(iter(reasons)): b'Changed'})
+    bad = deepcopy(declared)
+    bad['claims'][1]['reason_bytes_sha256'] = next(iter(reasons))
+    with pytest.raises(ValueError):
+        review.project(value, pin, bad, review.digest(bad), reasons)
+
+
+def test_resigned_original_intake_cannot_change_arithmetic_or_authority(reconciled):
+    value = reconciled
+    for mutation in (
+        lambda x: x.update(question_answered=True),
+        lambda x: x.update(claim_count=999),
+        lambda x: x.update(citation_count=999),
+        lambda x: x.update(original_packet_unselected_inventory_count=999),
+        lambda x: x['state_counts'].update(not_supplemented=999),
+        lambda x: x['items'].append(deepcopy(x['items'][0])),
+        lambda x: next(item for item in x['items'] if item['claims'])['claims'][0].update(action_authorized=True),
+        lambda x: next(item for item in x['items'] if item['claims'])['claims'][0]['source_citations'].reverse(),
+    ):
+        bad = deepcopy(value)
+        mutation(bad)
+        reseal(bad, intake.PIN)
+        with pytest.raises(ValueError):
+            review.template(bad, bad[intake.PIN], 'review-a', 'reviewer-a', '2026-01-08')
+
+
+def test_empty_claim_population_does_not_establish_completed_review(incremental):
+    packet, source, mapping, spec, extra = incremental
+    pin, extra_pin = packet[evidence.PIN], extra[supplement.PIN]
+    declared = response.template(packet, pin, extra, extra_pin)
+    returned = response.project(packet, pin, extra, extra_pin, declared, response.digest(declared))
+    value = intake.project(packet, pin, source, source[index.PIN], mapping, spec, supplement.digest(spec),
+                           extra, extra_pin, returned, returned[response.PIN])
+    template = review.template(value, value[intake.PIN], 'zero-claims', 'reviewer-a', '2026-01-08')
+    result = review.project(value, value[intake.PIN], template, review.digest(template), {})
+    assert result['claim_count'] == result['citation_count'] == 0
+    assert not result['all_proposed_claims_have_dispositions']
+    assert not result['question_answered']
+
+
+def source_review(value, declared, reasons):
+    pin = review.digest(declared)
+    report = review.project(value, value[intake.PIN], declared, pin, reasons)
+    return {'declaration': declared, 'declaration_sha256': pin, 'reasons': reasons,
+            'review_sha256': report[review.PIN]}
+
+
+def test_comparison_retains_explicit_disagreements_and_missingness(reconciled):
+    value = reconciled
+    _, a, reasons, _ = human(value)
+    _, b, second_reasons, _ = human(value, 'review-b', 'reviewer-b', 'dismiss_as_not_useful',
+                                    ('declared_unrelated', 'declared_insufficient'))
+    blank = review.template(value, value[intake.PIN], 'review-c', 'reviewer-c', '2026-01-09')
+    sources = [source_review(value, a, reasons), source_review(value, b, second_reasons),
+               source_review(value, blank, {})]
+    result = compare.project(value, value[intake.PIN], sources)
+    assert compare.validate_report(value, value[intake.PIN], sources, result, result[compare.PIN]) == result
+    assert result['review_count'] == 3
+    assert len(result['pairs']) == 3
+    assert result['claims_with_different_declared_states_count'] == 1
+    assert result['citations_with_different_declared_states_count'] == 1
+    assert result['shared_reason_digest_count'] == 1
+    assert result['pairs'][0]['claim_pair_state_counts']['different_declared_state'] == 1
+    assert result['pairs'][0]['citation_pair_state_counts']['same_declared_state'] == 1
+    assert result['pairs'][0]['citation_pair_state_counts']['different_declared_state'] == 1
+    assert result['pairs'][1]['claim_pair_state_counts']['only_first_reviewed'] == 1
+    assert result['claim_review_coverage_counts'] == [
+        {'declared_review_count': 0, 'claim_count': 1},
+        {'declared_review_count': 1, 'claim_count': 0},
+        {'declared_review_count': 2, 'claim_count': 1},
+        {'declared_review_count': 3, 'claim_count': 0}]
+    assert not result['reviewer_independence_verified']
+    assert not result['consensus_selected']
+    assert not result['agreement_establishes_truth']
+    assert b'reviewer-a' not in compare.canonical(result)
+    assert b'Human reason:' not in compare.canonical(result)
+    bad = deepcopy(sources[1])
+    bad['declaration']['reviewer_label'] = 'REVIEWER-A'
+    bad = source_review(value, bad['declaration'], bad['reasons'])
+    with pytest.raises(ValueError):
+        compare.project(value, value[intake.PIN], [sources[0], bad])
+    with pytest.raises(ValueError):
+        compare.project(value, value[intake.PIN], [sources[0], sources[0]])
+
+
+class ScriptInspector(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.scripts = []
+        self.tags = []
+        self.current = None
+        self.policy = None
+
+    def handle_starttag(self, tag, attrs):
+        self.tags.append((tag, dict(attrs)))
+        if tag == 'script':
+            self.current = ''
+        if tag == 'meta' and dict(attrs).get('http-equiv') == 'Content-Security-Policy':
+            self.policy = dict(attrs)['content']
+
+    def handle_data(self, data):
+        if self.current is not None:
+            self.current += data
+
+    def handle_endtag(self, tag):
+        if tag == 'script':
+            self.scripts.append(self.current)
+            self.current = None
+
+
+def test_worksheet_embeds_untrusted_text_without_markup_or_reason_bytes(reconciled):
+    value = deepcopy(reconciled)
+    original = next(row for row in value['items'] if row['claims'])['claims'][0]
+    original['text'] = '</script><img src=x onerror=alert(1)>'
+    reseal(value, intake.PIN)
+    pin = value[intake.PIN]
+    blank, declared, reasons, _ = human(value)
+    files, receipt = worksheet.project(value, pin, declared, review.digest(declared))
+    raw = files[worksheet.HTML]
+    parser = ScriptInspector()
+    parser.feed(raw.decode('utf-8'))
+    assert len(parser.scripts) == 2
+    data = json.loads(parser.scripts[0])
+    assert data['worklist']['rows'][0]['text'] == original['text']
+    assert not any(tag == 'img' for tag, _ in parser.tags)
+    assert "connect-src 'none'" in parser.policy
+    assert "script-src 'sha256-" in parser.policy
+    assert not any('src' in attrs or 'href' in attrs for _, attrs in parser.tags)
+    assert receipt['html_bytes_sha256'] == sha256(raw).hexdigest()
+    assert receipt['previous_reason_count'] == 1
+    assert receipt['unreviewed_claim_count'] == 1
+    assert b'Human reason:' not in raw
+    assert not receipt['browser_authoritative']
+    assert not receipt['original_declaration_modified']
+
+
+def test_local_operator_artifacts_and_reason_custody(reconciled, tmp_path, monkeypatch):
+    value = reconciled
+    pin = value[intake.PIN]
+    # The source-reproduction operator is covered separately in the parent
+    # supplement integration journey. Here isolate local artifact custody.
+    guarded = []
+    def context(*args, extras=()):
+        guarded.extend(extras)
+        from evals import task_context_pilot_delivery_advisory_investigation_operator as operator
+        operator._separate(list(map(type(tmp_path), extras)))
+        return value
+    monkeypatch.setattr(intakeop, '_material', context)
+    args = ()
+    blank, declared, reasons, changes = human(value)
+    base_path, base_pin = save(tmp_path / 'human-blank.json', blank)
+    change_path, change_pin = save(tmp_path / 'human-amendment.json', op.change_specification(base_pin, changes))
+    reason_pin, raw = next(iter(reasons.items()))
+    reason = tmp_path / 'human-reason.txt'
+    reason.write_bytes(raw)
+    reason.chmod(0o600)
+    bindings = [(reason_pin, reason)]
+    changed, receipt = op.amendment_preview(args, pin, base_path, base_pin, change_path, change_pin,
+                                           bindings, confirmed=True)
+    assert changed == declared
+    declaration = tmp_path / 'human-amended.json'
+    assert op.amendment_retain(args, pin, base_path, base_pin, change_path, change_pin, bindings,
+                              target=declaration, expected=receipt['declaration_bytes_sha256'],
+                              confirmed=True) == receipt
+    declaration_pin = receipt['declaration_bytes_sha256']
+    reason_index, reason_receipt = op.reason_index_preview(args, pin, declaration, declaration_pin,
+                                                           bindings, confirmed=True)
+    index_path, index_pin = save(tmp_path / 'human-reason-index.json', reason_index)
+    result = op.preview(args, pin, declaration, declaration_pin, index_path, index_pin, confirmed=True)
+    assert result[review.PIN] == reason_receipt['clarification_review_sha256']
+    output = tmp_path / 'human-review.json'
+    assert op.retain(args, pin, declaration, declaration_pin, index_path, index_pin, target=output,
+                     expected=result[review.PIN], confirmed=True) == result
+    assert op.retain(args, pin, declaration, declaration_pin, index_path, index_pin, target=output,
+                     expected=result[review.PIN], verify=True, confirmed=True) == result
+    worksheet_root = tmp_path / 'worksheet'
+    page = worksheetop.preview(args, pin, declaration, declaration_pin, confirmed=True)
+    assert worksheetop.retain(args, pin, declaration, declaration_pin, target=worksheet_root,
+                              expected=page[worksheet.PIN], confirmed=True) == page
+    assert worksheetop.retain(args, pin, declaration, declaration_pin, target=worksheet_root,
+                              expected=page[worksheet.PIN], verify=True, confirmed=True) == page
+    assert reason in guarded and base_path in guarded and change_path in guarded
+    assert str(tmp_path).encode() not in output.read_bytes()
+    with pytest.raises(ValueError):
+        op.retain(args, pin, declaration, declaration_pin, index_path, index_pin, target=reason,
+                  expected=result[review.PIN], confirmed=True)
+    reason.write_bytes(b'changed')
+    with pytest.raises(ValueError):
+        op.preview(args, pin, declaration, declaration_pin, index_path, index_pin, confirmed=True)
+
+
+@pytest.mark.parametrize('route', ['customer-pilot-followup-rounds-evidence-clarification-review',
+                                   'customer-pilot-followup-rounds-evidence-clarification-comparison',
+                                   'customer-pilot-followup-rounds-evidence-clarification-worksheet'])
+def test_dispatcher_help(route, capsys):
+    with pytest.raises(SystemExit) as exc:
+        cli.main([route, '--help'])
+    assert exc.value.code == 0
+    assert 'usage:' in capsys.readouterr().out.lower()
