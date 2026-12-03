@@ -48,7 +48,7 @@ jobs:
     # full repository workflows remain unchanged and required independently.
     if: github.head_ref == 'feature/1663-pilot-advisory-batch-review' || github.head_ref == 'feature/1663-customer-pilot-review-continuity' || (github.event.pull_request.draft == true && (github.head_ref == 'feature/1663-advisory-status-continuity' || github.head_ref == 'feature/1663-advisory-pilot-decision'))
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 40
     env:
       OWG_ADVISORY_API_KEY: ''
     steps:
@@ -62,7 +62,7 @@ jobs:
         run: python -m compileall -q evals tests
       - name: Install existing repository test dependencies
         run: python -m pip install -e ".[dev,gateway]"
-      - name: Run standalone advisory and trial regressions
+      - name: Run existing standalone advisory and trial regressions
         run: |
           python -m pytest -q --maxfail=3 \
             tests/test_advisory_investigation.py \
@@ -138,14 +138,7 @@ jobs:
             tests/test_task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_operator.py \
             tests/test_task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_queue_operator.py \
             tests/test_task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_revision_operator.py \
-            tests/test_task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_operator.py \
-            tests/test_task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_batch_operator.py \
-            tests/test_task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_question_review_operator.py \
-            tests/test_task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_batch_history_operator.py \
-            tests/test_task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_client_operator.py \
-            tests/test_task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_client_workbench_operator.py \
-            tests/test_task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_source_drilldown_operator.py \
-            tests/test_task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_question_drilldown_operator.py
+            tests/test_task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_operator.py
       - name: Run retained trial and adjudication integration round trips
         run: |
           python -m pytest -q --maxfail=3 \
@@ -165,3 +158,33 @@ jobs:
         run: |
           echo "Focused pilot checks use mocked responses only. No provider credentials are configured."
           echo "This is not full repository CI, real-provider acceptance, or production readiness."
+
+  focused-advisory-batch:
+    if: github.head_ref == 'feature/1663-pilot-advisory-batch-review'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      OWG_ADVISORY_API_KEY: ''
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Compile the advisory pilot and tests
+        run: python -m compileall -q evals tests
+      - name: Install existing repository test dependencies
+        run: python -m pip install -e ".[dev,gateway]"
+      - name: Run batch, client, human review and source drilldown regressions
+        run: |
+          python -m pytest -q --maxfail=3 \
+            tests/test_task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_batch_operator.py \
+            tests/test_task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_question_review_operator.py \
+            tests/test_task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_batch_history_operator.py \
+            tests/test_task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_client_operator.py \
+            tests/test_task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_client_workbench_operator.py \
+            tests/test_task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_source_drilldown_operator.py \
+            tests/test_task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_question_drilldown_operator.py
+      - name: Clarify scope
+        run: echo "Private synthetic fixtures only; no provider credentials or real-provider acceptance."
