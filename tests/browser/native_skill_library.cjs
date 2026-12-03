@@ -558,7 +558,10 @@ async function exerciseNativeSkillLibrary(page){
       await ownerCoordinator.getByRole('button',{name:'Initialize empty owner status history',exact:true}).click();
       await download(page,ownerCoordinator.getByRole('button',{name:'Download private owner status history',exact:true}));
       await loadPinned(ownerCoordinator,packet,packet.packet_sha256,'Original issued owner work packet');
+      // Packet validation clears the previous return selection asynchronously.
+      await ownerCoordinator.getByRole('group',{name:'Original issued owner work packet',exact:true}).getByRole('status').filter({hasText:'Validated local document: '+packet.packet_sha256}).waitFor();
       await loadPinned(ownerCoordinator,ownerReturn,ownerReturn.return_sha256,'Original independently pinned owner status return');
+      await ownerCoordinator.getByRole('group',{name:'Original independently pinned owner status return',exact:true}).getByRole('status').filter({hasText:'Validated local document: '+ownerReturn.return_sha256}).waitFor();
       await ownerCoordinator.getByLabel('Declared owner return received UTC minute',{exact:true}).fill('2026-01-01T12:59');
       await ownerCoordinator.getByLabel('I explicitly retain this owner status and supersede the listed prior exact action statuses.',{exact:true}).check();
       await ownerCoordinator.getByRole('button',{name:'Retain exact owner status return',exact:true}).click();
