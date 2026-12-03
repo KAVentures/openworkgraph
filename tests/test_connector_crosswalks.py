@@ -1,6 +1,7 @@
 """Private crosswalk preparation, proposal review, retention and mining import."""
 from io import BytesIO
 import json
+import os
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
@@ -145,7 +146,14 @@ def test_private_file_permissions_and_exclusive_output(tmp_path,prepared):
     _,_,items,_=prepared
     p=tmp_path/"mapping.json";p.write_text(mapping().model_dump_json());p.chmod(0o644)
     with pytest.raises(ValueError):local.read_input(p)
-    p.chmod(0o600);assert local.read_input(p)==mapping()
+    p.chmod(0o600)
+    if os.name!="posix":
+        with pytest.raises(ValueError,match="POSIX permissions"):local.read_input(p)
+        out=tmp_path/"crosswalk.json"
+        with pytest.raises(ValueError,match="POSIX permissions"):local.write_output(out,items[0][3])
+        assert not out.exists()
+        return
+    assert local.read_input(p)==mapping()
     out=tmp_path/"crosswalk.json";local.write_output(out,items[0][3])
     assert out.stat().st_mode&0o077==0
     with pytest.raises(FileExistsError):local.write_output(out,items[0][3])

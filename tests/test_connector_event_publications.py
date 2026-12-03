@@ -2,6 +2,7 @@
 from datetime import timedelta
 from io import BytesIO
 import json
+import os
 
 import httpx
 import pytest
@@ -182,11 +183,16 @@ def test_private_artifact_exclusive_write_and_publish_protocol(deployed,tmp_path
     j,token,snap,_=source(deployed)
     g=grant(store,j,snap)
     path=tmp_path/"approved.json"
-    local.write_private(path,snap)
-    assert path.stat().st_mode & 0o077==0
-    assert local.read_private(path)==snap
-    with pytest.raises(FileExistsError):
+    if os.name=="posix":
         local.write_private(path,snap)
+        assert path.stat().st_mode & 0o077==0
+        assert local.read_private(path)==snap
+        with pytest.raises(FileExistsError):
+            local.write_private(path,snap)
+    else:
+        with pytest.raises(ValueError,match="POSIX permissions"):local.write_private(path,snap)
+        assert not path.exists()
+        with pytest.raises(ValueError,match="POSIX permissions"):local.read_private(path)
     calls=[]
     def factory(**kwargs):
         def dispatch(request):

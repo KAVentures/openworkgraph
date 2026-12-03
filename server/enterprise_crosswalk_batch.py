@@ -50,6 +50,8 @@ class Batch(Strict):
 
 
 def read_private(path,limit):
+    if os.name!="posix":
+        raise ValueError("private source-host artifacts require POSIX permissions")
     # All inputs are operator-created private regular files. Check the
     # descriptor, not a second path lookup, and bound bytes while reading.
     flags=os.O_RDONLY|getattr(os,"O_NOFOLLOW",0)|getattr(os,"O_NONBLOCK",0)
@@ -126,6 +128,8 @@ def prepare_batch(spec,secret):
 
 
 def write_bundle(path,spec,secret,expected_sha256,*,confirm_export):
+    if os.name!="posix":
+        raise ValueError("private source-host artifacts require POSIX permissions")
     if confirm_export is not True:
         raise ValueError("explicit batch export confirmation required")
     # Keep review and file creation under the same local lock. All

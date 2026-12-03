@@ -8,6 +8,11 @@ authorized business records or another approved mapping source.
 
 ## Prepare a crosswalk on each source host
 
+Private file preparation and batch export require a POSIX source host. Windows
+permission bits cannot establish owner-only access; these file operations refuse
+before reading or creating artifacts on non-POSIX hosts. Gateway review and
+in-memory evidence processing are unaffected.
+
 Supported case resolvers:
 
 | Provider | native_case_id | native_type |
