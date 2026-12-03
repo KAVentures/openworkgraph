@@ -1,0 +1,102 @@
+# Human clarification review and explicit citation dispositions
+
+The incremental clarification intake maps untrusted generated proposal text
+and citations to the original local evidence. It does not evaluate that
+text. This workflow adds an explicit human review layer without modifying
+the original pilot declaration, acceptance criteria, reviewer assignment,
+question disposition or source evidence.
+
+## Source-bound review
+
+```sh
+python -m evals.advisory_investigation customer-pilot-followup-rounds-evidence-clarification-review --help
+```
+
+Supply the exact source-bound supplement-intake arguments, plus the
+independently retained clarification-intake digest. The source inputs
+include the original pilot history, round, queue, evidence batch, human
+question review and reason index, source drilldown, selected supplement
+and original clarification response. The operator reproduces these sources
+and protects all declaration, reason and output paths against them.
+
+Use template-preview/export/verify with a declared review ID, reviewer
+label and ISO review date. The template retains every original claim
+and every exact citation, all initially unreviewed. A declared identity
+or date is not authentication.
+
+Worklist with explicit --show-private-json reveals the original untrusted
+proposal text, exact claim row digest, each original citation and its
+row digest, and the previous declaration row digest. To amend, construct
+a canonical JSON object with exactly:
+
+- format: openworkgraph.delivery-advisory-customer-pilot-clarification-amendment.v1
+- previous_declaration_bytes_sha256: original retained declaration digest
+- changes: a nonempty array in original claim order, with exactly
+  claim_sha256, previous_declaration_row_sha256, state, reason_bytes_sha256
+  and citations per row.
+- citations: exact original order, each with citation_row_sha256 and state.
+
+Only an unreviewed claim can be amended. Allowed claim dispositions are
+retain_for_human_inspection, request_additional_evidence,
+dismiss_as_not_useful and flag_untrusted_content. Each amended claim
+must explicitly disposition every citation: declared_relevant,
+declared_insufficient, declared_unrelated or cannot_determine. None of
+these declarations establishes citation relevance, claim truth or that a
+question has been answered.
+
+Retain exact private nonempty UTF-8 reason bytes (up to 16 KiB per reason,
+4 MiB total). Compute their byte digests. Supply every previous and new
+reason binding, one per distinct digest, with an absolute private file
+path, to amendment-preview/export/verify. The old declaration is never
+overwritten. Author the reason-index-preview/export/verify for the new
+declaration and then preview/export/verify the final review report.
+Reports contain hashes, states and counts, not reason text or generated
+proposal text. An empty claim population is not a completed review.
+
+## Offline authoring worksheet
+
+```sh
+python -m evals.advisory_investigation customer-pilot-followup-rounds-evidence-clarification-worksheet --help
+```
+
+The exact prior declaration and original source-bound intake produce a
+private offline HTML worksheet and receipt. Open the HTML locally. The
+proposal is rendered as untrusted text, not markup. Fixed bundled
+JavaScript and a hash-pinned content security policy restrict external
+resources; no provider, remote service or browser persistence is used.
+
+Previously dispositioned rows are read-only. Choose dispositions for
+one or more unreviewed claims, each original citation, and type exact
+private reasons. Prepare the preview and download the amendment JSON
+and each reason separately. The amendment is canonical ASCII JSON;
+the reason bytes are UTF-8. Any draft edit invalidates the prepared
+downloads. SHA-256 support is required for local authoring; if it is
+unavailable, use the authoritative CLI.
+
+The browser cannot establish source custody, semantic correctness or
+the complete prior reason-byte budget. Retain all previous reason
+bindings and use the exact source-bound amendment CLI to validate the
+downloaded files. Move the files into an appropriate private directory
+with the local tool's required permissions. Do not send the worksheet
+or reason files to an external AI client.
+
+## Compare separate declared reviewers
+
+```sh
+python -m evals.advisory_investigation customer-pilot-followup-rounds-evidence-clarification-comparison --help
+```
+
+Index-preview/export/verify accepts two to four exact declaration path,
+declaration byte digest, reason index path, reason index byte digest
+and review report digest bindings in explicit order. The review IDs and
+reviewer labels must be distinct (case-insensitive); that does not
+establish human independence. Every original claim and citation retains
+each reviewer's explicit state, including unreviewed. Pairwise and
+multi-review counts distinguish absent review, only one reviewed,
+matching declarations and differing declarations. Shared reason digests
+are reported; reason text and reviewer labels are excluded.
+
+The comparison report never selects consensus, resolves disagreement,
+transfers prior review, or interprets agreement as source truth. Humans
+must separately resolve or investigate the outstanding questions. All
+original gates and adverse declarations remain unchanged.

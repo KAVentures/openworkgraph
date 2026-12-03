@@ -168,6 +168,56 @@ def test_local_supplement_only_for_human_requested_original_packet(review_source
     assert intakeop.retain(*intake_args, target=output, expected=reconciled[intake_model.PIN],
                            verify=True, confirmed=True) == reconciled
     assert str(tmp_path).encode() not in output.read_bytes()
+    # Continue with exact human claim and citation disposition against the
+    # actual source-reproduced intake, not a mocked source context.
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_review as human
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_comparison as compare
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_review_operator as humanop
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_comparison_operator as compareop
+    human_pin = reconciled[intake_model.PIN]
+    reason_file = tmp_path / 'human-clarification-reason.txt'
+    reason_file.write_bytes(b'Human requests additional original source evidence.')
+    reason_file.chmod(0o600)
+    reason_digest = sha256(reason_file.read_bytes()).hexdigest()
+    human_bindings = []
+    for ordinal, state, citation_state in (
+            (1, 'request_additional_evidence', 'declared_insufficient'),
+            (2, 'retain_for_human_inspection', 'declared_relevant')):
+        blank = human.template(reconciled, human_pin, 'human-review-' + str(ordinal),
+                               'reviewer-' + str(ordinal), '2026-01-09')
+        row = blank['claims'][0]
+        changes = [{'claim_sha256': row['claim_sha256'],
+                    'previous_declaration_row_sha256': human.digest(row), 'state': state,
+                    'reason_bytes_sha256': reason_digest, 'citations': [
+                        {'citation_row_sha256': citation['citation_row_sha256'], 'state': citation_state}
+                        for citation in row['citations']]}]
+        declaration = human.apply_decisions(reconciled, human_pin, blank, human.digest(blank), changes)
+        declaration_file, declaration_digest = save(tmp_path / ('human-review-' + str(ordinal) + '.json'), declaration)
+        bindings = [(reason_digest, reason_file)]
+        reason_index = humanop.reason_index(declaration, declaration_digest, bindings)
+        index_file, index_digest = save(tmp_path / ('human-reasons-' + str(ordinal) + '.json'), reason_index)
+        expected = human.project(reconciled, human_pin, declaration, declaration_digest,
+                                 {reason_digest: reason_file.read_bytes()})
+        verified = humanop.preview(intake_args, human_pin, declaration_file, declaration_digest,
+                                   index_file, index_digest, confirmed=True)
+        assert verified == expected
+        assert verified['claims_with_dispositions_count'] == 1
+        assert not verified['question_answered']
+        human_bindings.append((declaration_file, declaration_digest, index_file, index_digest,
+                               verified[human.PIN]))
+    comparison_index = compareop.specification(human_pin, human_bindings)
+    comparison_path, comparison_pin = save(tmp_path / 'clarification-comparison-index.json', comparison_index)
+    compared = compareop.preview(intake_args, human_pin, comparison_path, comparison_pin, confirmed=True)
+    assert compared['claims_with_different_declared_states_count'] == 1
+    assert compared['citations_with_different_declared_states_count'] == 1
+    assert compared['shared_reason_digest_count'] == 1
+    assert not compared['consensus_selected']
+    assert not compared['reviewer_independence_verified']
+    assert not compared['question_answered']
+    assert str(tmp_path).encode() not in compare.canonical(compared)
+    reason_file.write_bytes(b'Changed human reason')
+    with pytest.raises(ValueError):
+        compareop.preview(intake_args, human_pin, comparison_path, comparison_pin, confirmed=True)
     report_path.write_bytes(report_path.read_bytes() + b' ')
     with pytest.raises(ValueError):
         intakeop.preview(*intake_args, confirmed=True)
