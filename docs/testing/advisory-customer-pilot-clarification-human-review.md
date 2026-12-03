@@ -362,3 +362,27 @@ The new coverage index contains private absolute source paths. Do
 not share the package with an external AI client. This is sequential
 local source reproduction, not an atomic snapshot, and does not
 establish source truth, answered questions, or permission to act.
+
+## Initialize the next human review session from the returned supplement
+
+```sh
+python -m evals.advisory_investigation customer-pilot-followup-rounds-evidence-clarification-continuation-session --help
+```
+
+Once a continuation supplement has a separately retained clarification
+response, use this route to avoid re-entering the full original
+source roster. Supply the original coverage index and digest, coverage
+report digest, continuation specification path and digest, plan
+digest, continuation ordinal, exact private selection path, supplement
+path, and exact returned clarification response path and logical digest.
+The command reproduces the prior coverage and plan, verifies the
+prepared selection/supplement bytes, and reconciles the returned
+response against the original packet. It inherits only the immutable
+original request and batch bindings into a new private session.
+No human claim disposition or association transfers to that session.
+
+Preview/export/verify retains the new independent session descriptor
+and receipt. Use the existing clarification session operations to
+author the fresh human review and trace. Then append that new exact
+session using the continuation-append route. No prepared or returned
+supplement is automatically counted as a completed reviewed session.

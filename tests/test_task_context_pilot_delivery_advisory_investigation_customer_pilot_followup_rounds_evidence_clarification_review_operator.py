@@ -1280,6 +1280,10 @@ def test_continuation_dispatcher_help(capsys):
 
 @pytest.fixture
 def append_material(incomplete_coverage_sessions, continuation_material):
+    return build_append_material(incomplete_coverage_sessions, continuation_material)
+
+
+def build_append_material(incomplete_coverage_sessions, continuation_material):
     from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_continuation as continuation
     from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_trace as trace
 
@@ -1420,5 +1424,137 @@ def test_append_package_contains_new_index_and_exact_receipt_without_mutating_pr
 def test_append_dispatcher_help(capsys):
     with pytest.raises(SystemExit) as exc:
         cli.main(['customer-pilot-followup-rounds-evidence-clarification-continuation-append', '--help'])
+    assert exc.value.code == 0
+    assert 'usage:' in capsys.readouterr().out.lower()
+
+
+@pytest.fixture
+def multi_packet_continuation(planned, reviewed):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup as followup
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_question_review as questions
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_source_drilldown as drill
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_question_drilldown_operator as questionop
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_coverage as coverage
+
+    snapshots, original, original_intake, pin, result, blank, declared, reasons = reviewed
+    declared = deepcopy(declared)
+    # First and third proposed questions belong to distinct original
+    # packets, whose retained response population is part of the batch.
+    requested_ids = [declared['questions'][0]['question_sha256'], declared['questions'][2]['question_sha256']]
+    declared['questions'][2].update(state='request_source_evidence', reason_bytes_sha256=next(iter(reasons)),
+                                    related_question_sha256=None)
+    reviewed_value = questions.project(original_intake, pin, declared, questions.digest(declared), reasons)
+    spec = questionop.specification(reviewed_value[questions.PIN], pin, requested_ids, drill.MAX_BYTES)
+    requested = questionop.project(snapshots, original, original[followup.PIN], original_intake, pin,
+                                   reviewed_value, reviewed_value[questions.PIN], spec, questionop.digest(spec))
+    plan, packets = planned[-2:]
+    ident = requested['question_links'][0]['item_id']
+    entry, packet = next((entry, packet) for entry, packet in zip(plan['packets'], packets)
+                         if ident in [row['original_item_id'] for row in entry['mapping']])
+    source = requested['source_index']
+    pairs = [(ident, ref) for ref in sorted(requested['question_links'][0]['source_reference_sha256s'])]
+    prior = build_coverage_sessions((packet, source, entry['mapping'], pairs, requested), partial=True)
+    report = coverage.project(prior)
+    return prior, (report, report[coverage.PIN], requested, requested[questionop.PIN], planned)
+
+
+def test_partial_continuation_returns_preserve_pending_packet_and_unselected_denominator(multi_packet_continuation):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_continuation as continuation
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_continuation_append as append
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_coverage as coverage
+
+    prior, material = multi_packet_continuation
+    inventory = continuation.inventory(*material)
+    assert inventory['packets_with_unselected_memberships_count'] == 2
+    assert inventory['membership_state_counts']['selected_and_cited'] == 1
+    assert any(not row['prior_session_ordinals'] and row['unselected_memberships']
+               for row in inventory['packets'])
+    args = build_append_material(prior, material)
+    assert len(args[1]) == 2
+    previous, appended, *rest = args
+    partial, report = append.project(previous, appended[1:], *rest)
+    assert partial['prepared_supplement_count'] == 2
+    assert partial['retained_new_supplement_count'] == 1
+    assert partial['pending_prepared_supplement_count'] == 1
+    assert partial['pending'][0]['continuation_ordinal'] == 1
+    assert partial['completed'][0]['continuation_ordinal'] == 2
+    assert partial['remaining_unselected_source_membership_count'] == partial['pending'][0]['selected_source_membership_count']
+    assert not partial['pending_supplements_counted_as_selected']
+    assert report['sessions'][:len(previous)] == material[0]['sessions']
+    complete, combined = append.project(*args)
+    assert complete['remaining_unselected_source_membership_count'] == 0
+    assert complete['pending_prepared_supplement_count'] == 0
+    assert complete['combined_coverage_sha256'] == combined[coverage.PIN]
+    with pytest.raises(ValueError):
+        append.project(previous, list(reversed(appended)), *rest)
+
+
+def test_new_continuation_session_authoring_reuses_only_original_bindings(continuation_material, tmp_path, monkeypatch):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_continuation as continuation
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_continuation_operator as continuationop
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_continuation_session_operator as op
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_session_operator as session
+    from evals import task_context_pilot_delivery_advisory_investigation_operator as operator
+
+    context = continuation._context(*continuation_material)
+    prior = continuation_material[0]
+    paths = {key: str(tmp_path / ('old-' + key)) for key in session.PATHS}
+    pins = {key: sha256(key.encode()).hexdigest() for key in session.PINS}
+    old_descriptor = {'format': session.SPEC, 'paths': paths, 'pins': pins}
+    old_args, _ = session.arguments(old_descriptor, session.digest(old_descriptor))
+    coverage_index = tmp_path / 'old-coverage-index.json'
+    binding = (coverage_index, 'a' * 64, continuation_material[1])
+    seen = []
+    def material(*args, extras=(), include_anchor=False):
+        assert args == binding and include_anchor
+        operator._separate([coverage_index, *map(type(tmp_path), paths.values()), *map(type(tmp_path), extras)])
+        seen.append(tuple(extras))
+        return context, old_args
+    monkeypatch.setattr(continuationop, '_context', material)
+    rows = [row for packet in continuation._inventory(context)['packets'] for row in packet['unselected_memberships']]
+    selected = [(row['item_id'], row['source_reference_sha256'], row['previous_membership_row_sha256']) for row in rows]
+    spec = continuation._specification(context, selected, 'category_only', 65536, 65536)
+    spec_path, spec_pin = save(tmp_path / 'continuation-spec.json', spec)
+    plan, products = continuation._project(context, spec, spec_pin)
+    selection, extra = products[0]
+    selection_path, selection_pin = save(tmp_path / 'new-selection.json', selection)
+    supplement_path, _ = save(tmp_path / 'new-supplement.json', extra)
+    _, packet = context['packet_material'][extra['packet_sha256']]
+    template = response.template(packet, packet[evidence.PIN], extra, extra[supplement.PIN])
+    returned = response.project(packet, packet[evidence.PIN], extra, extra[supplement.PIN],
+                                template, response.digest(template))
+    response_path, _ = save(tmp_path / 'new-response.json', returned)
+    args = (binding, spec_path, spec_pin, plan[continuation.PIN], 1,
+            selection_path, supplement_path, response_path, returned[response.PIN])
+    descriptor, receipt = op.preview(*args, confirmed=True)
+    assert receipt['session_bytes_sha256'] == session.digest(descriptor)
+    assert descriptor['pins']['supplement_sha256'] == extra[supplement.PIN]
+    assert descriptor['pins']['supplement_specification_bytes_sha256'] == selection_pin
+    assert descriptor['pins']['clarification_response_sha256'] == returned[response.PIN]
+    assert descriptor['paths']['supplement'] == str(supplement_path)
+    assert descriptor['paths']['clarification_response'] == str(response_path)
+    assert descriptor['paths']['pilot_history_index'] == paths['pilot_history_index']
+    assert descriptor['paths']['question_declaration'] == paths['question_declaration']
+    assert receipt['claim_count'] == 0
+    assert not receipt['prior_human_review_transferred']
+    assert not receipt['human_clarification_review_completed']
+    assert not receipt['coverage_reconciled_after_export']
+    target = tmp_path / 'new-session.json'
+    assert op.retain(*args, target=target, expected=receipt['session_bytes_sha256'], confirmed=True) == receipt
+    assert op.retain(*args, target=target, expected=receipt['session_bytes_sha256'], verify=True, confirmed=True) == receipt
+    assert json.loads(target.read_bytes()) == descriptor
+    assert all(path in seen[-1] for path in (spec_path, selection_path, supplement_path, response_path, target))
+    with pytest.raises(ValueError):
+        op.retain(*args, target=supplement_path, expected=receipt['session_bytes_sha256'], confirmed=True)
+    with pytest.raises(ValueError):
+        op.preview(*args[:4], 2, *args[5:], confirmed=True)
+    supplement_path.write_bytes(supplement_path.read_bytes() + b' ')
+    with pytest.raises(ValueError):
+        op.preview(*args, confirmed=True)
+
+
+def test_continuation_session_dispatcher_help(capsys):
+    with pytest.raises(SystemExit) as exc:
+        cli.main(['customer-pilot-followup-rounds-evidence-clarification-continuation-session', '--help'])
     assert exc.value.code == 0
     assert 'usage:' in capsys.readouterr().out.lower()
