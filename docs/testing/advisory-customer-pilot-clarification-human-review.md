@@ -386,3 +386,28 @@ and receipt. Use the existing clarification session operations to
 author the fresh human review and trace. Then append that new exact
 session using the continuation-append route. No prepared or returned
 supplement is automatically counted as a completed reviewed session.
+
+## Resume a partially reconciled continuation
+
+```sh
+python -m evals.advisory_investigation customer-pilot-followup-rounds-evidence-clarification-continuation-resume --help
+```
+
+If only some prepared supplements had returned at the first append,
+retain the original baseline coverage index and the current index from
+the append package. The resume route takes both exact indices and
+independent coverage digests, the original continuation specification
+and plan digests, and the newly returned session bindings. The current
+index must retain the exact baseline prefix and contain only returns
+from this same continuation plan after that prefix. Interleaved
+unrelated sessions are refused rather than attributed to the plan.
+
+Newly supplied returns must be previously pending supplements, in
+continuation ordinal order within that operation. Across operations,
+the actual retained arrival order is preserved: a packet with a lower
+ordinal can return after a higher ordinal. The route independently
+reconciles all prior and new returns against the original plan, checks
+that no already selected membership changes, and writes a new private
+index, coverage, resume report and receipt. Neither original index is
+modified. Pending supplements remain uncounted. No source truth,
+question resolution or permission to act follows from this report.

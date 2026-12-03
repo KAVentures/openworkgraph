@@ -1558,3 +1558,119 @@ def test_continuation_session_dispatcher_help(capsys):
         cli.main(['customer-pilot-followup-rounds-evidence-clarification-continuation-session', '--help'])
     assert exc.value.code == 0
     assert 'usage:' in capsys.readouterr().out.lower()
+
+
+@pytest.fixture
+def late_continuation_material(multi_packet_continuation):
+    prior, material = multi_packet_continuation
+    baseline, appended, *rest = build_append_material(prior, material)
+    assert len(appended) == 2
+    return baseline, appended[1:], appended[:1], *rest
+
+
+def test_resume_late_lower_ordinal_preserves_actual_arrival_order(late_continuation_material):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_continuation_resume as resume
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_continuation_append as append
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_coverage as coverage
+
+    baseline, retained, new, *rest = late_continuation_material
+    earlier, current = append.project(baseline, retained, *rest)
+    report, combined = resume.project(*late_continuation_material)
+    assert resume.validate_report(*late_continuation_material, report, report[resume.PIN]) == combined
+    assert report['previous_coverage_sha256'] == current[coverage.PIN]
+    assert report['previous_cumulative_append_sha256'] == earlier[append.PIN]
+    assert combined['sessions'][:current['session_count']] == current['sessions']
+    assert report['previously_completed'][0]['continuation_ordinal'] == 2
+    assert report['newly_completed'][0]['continuation_ordinal'] == 1
+    assert report['newly_completed'][0]['combined_session_ordinal'] == current['session_count'] + 1
+    assert report['previous_pending_supplement_count'] == 1
+    assert report['pending_prepared_supplement_count'] == 0
+    assert report['newly_selected_source_membership_count'] == current['unselected_source_membership_count']
+    assert report['remaining_unselected_source_membership_count'] == 0
+    assert report['retained_arrival_order_preserved']
+    assert report['previous_session_prefix_preserved']
+    assert not report['previous_index_modified']
+    assert not report['baseline_index_modified']
+    assert not report['question_answered']
+    assert not report['external_distribution_authorized']
+
+
+def test_resume_rejects_repeated_unprepared_or_missing_returns(late_continuation_material):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_continuation_resume as resume
+
+    baseline, retained, new, *rest = late_continuation_material
+    for earlier, later in (([], new), (retained, []), (retained, retained),
+                           (retained, new + new), (retained, [baseline[0]])):
+        with pytest.raises(ValueError):
+            resume.project(baseline, earlier, later, *rest)
+    with pytest.raises(ValueError):
+        resume.project(baseline, retained, new, *rest[:-1], '0' * 64)
+    report, _ = resume.project(*late_continuation_material)
+    altered = deepcopy(report)
+    altered['pending_prepared_supplement_count'] += 1
+    reseal(altered, resume.PIN)
+    with pytest.raises(ValueError):
+        resume.validate_report(*late_continuation_material, altered, altered[resume.PIN])
+
+
+def test_resume_index_prefix_and_package_preserve_both_original_indices(late_continuation_material, tmp_path, monkeypatch):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_continuation_resume as resume
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_coverage_operator as coverageop
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_continuation_append_operator as appendop
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_continuation_resume_operator as op
+    from evals import task_context_pilot_delivery_advisory_investigation_operator as operator
+
+    baseline, retained, new, *rest = late_continuation_material
+    report, combined = resume.project(*late_continuation_material)
+    bindings = []
+    for ordinal, entry in enumerate(baseline + retained + new, 1):
+        paths = [tmp_path / (name + '-' + str(ordinal) + '.json')
+                 for name in ('session', 'declaration', 'reason-index', 'trace-spec')]
+        pin = sha256(('late-session-' + str(ordinal)).encode()).hexdigest()
+        args = entry['context']
+        reviewed = review.project(args[0], args[1], args[6], args[7], args[8])
+        bindings.append((paths[0], pin, paths[1], args[7], paths[2], pin,
+                         reviewed[review.PIN], paths[3], entry['trace_specification_bytes_sha256'],
+                         entry['trace_sha256']))
+    base_index = coverageop.specification(bindings[:len(baseline)])
+    current_index = appendop._combined_index(base_index, bindings[len(baseline):-len(new)])
+    next_index = appendop._combined_index(current_index, bindings[-len(new):])
+    assert op._index_prefix(base_index, current_index) == (len(baseline), len(baseline) + len(retained))
+    altered = deepcopy(current_index)
+    altered['sessions'][0], altered['sessions'][1] = altered['sessions'][1], altered['sessions'][0]
+    with pytest.raises(ValueError):
+        op._index_prefix(base_index, altered)
+    with pytest.raises(ValueError):
+        op._index_prefix(base_index, base_index)
+    base_path, base_pin = save(tmp_path / 'baseline-index.json', base_index)
+    current_path, current_pin = save(tmp_path / 'current-index.json', current_index)
+    base_raw, current_raw = base_path.read_bytes(), current_path.read_bytes()
+    spec_path = tmp_path / 'continuation-spec.json'
+    calls = []
+    def material(args, new_bindings, extras=()):
+        assert new_bindings == bindings[-len(new):]
+        calls.append(tuple(extras))
+        operator._separate([base_path, current_path, spec_path, *map(type(tmp_path), extras)])
+        return next_index, combined, report
+    monkeypatch.setattr(op, '_material', material)
+    params = (base_path, base_pin, report['baseline_coverage_sha256'],
+              current_path, current_pin, report['previous_coverage_sha256'],
+              spec_path, rest[-2], rest[-1])
+    receipt = op.preview(params, bindings[-len(new):], confirmed=True)
+    root = tmp_path / 'late-return-package'
+    assert op.retain(params, bindings[-len(new):], root, receipt[op.PIN], confirmed=True) == receipt
+    assert op.retain(params, bindings[-len(new):], root, receipt[op.PIN], verify=True, confirmed=True) == receipt
+    assert base_path.read_bytes() == base_raw and current_path.read_bytes() == current_raw
+    assert json.loads((root / op.INDEX).read_bytes()) == next_index
+    assert json.loads((root / op.RESUME).read_bytes()) == report
+    assert root in calls[-1]
+    (root / op.RESUME).write_bytes((root / op.RESUME).read_bytes() + b' ')
+    with pytest.raises(ValueError):
+        op.retain(params, bindings[-len(new):], root, receipt[op.PIN], verify=True, confirmed=True)
+
+
+def test_resume_dispatcher_help(capsys):
+    with pytest.raises(SystemExit) as exc:
+        cli.main(['customer-pilot-followup-rounds-evidence-clarification-continuation-resume', '--help'])
+    assert exc.value.code == 0
+    assert 'usage:' in capsys.readouterr().out.lower()
