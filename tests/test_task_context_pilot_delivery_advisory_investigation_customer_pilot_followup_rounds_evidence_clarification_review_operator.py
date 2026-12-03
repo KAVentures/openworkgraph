@@ -537,3 +537,199 @@ def test_trace_dispatcher_help(capsys):
         cli.main(['customer-pilot-followup-rounds-evidence-clarification-trace', '--help'])
     assert exc.value.code == 0
     assert 'usage:' in capsys.readouterr().out.lower()
+
+
+@pytest.fixture
+def dossier_context(trace_inputs):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_trace as trace
+
+    args = trace_inputs
+    choices = trace.candidates(*args)
+    question = choices['questions'][0]
+    claim = question['possible_exact_same_item_reviewed_claims'][0]
+    link = {'question_sha256': question['question_sha256'],
+            'question_link_row_sha256': question['question_link_row_sha256'],
+            'claim_sha256': claim['claim_sha256'],
+            'reviewed_claim_row_sha256': claim['reviewed_claim_row_sha256'],
+            'declared_association_state': 'inspect_together'}
+    spec = trace.specification(*args, [link])
+    return args, spec, trace.digest(spec)
+
+
+def test_dossier_exact_source_navigation_and_explicit_private_modes(dossier_context):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_dossier as dossier
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_trace as trace
+
+    args, spec, pin = dossier_context
+    inventory = dossier.inventory(args, spec, pin)
+    selected = [row['item_id'] for row in inventory['items']]
+    policy = dossier.specification(args, spec, pin, selected, 'exact_retained_source',
+                                  'include_untrusted_proposal_text', dossier.MAX_BYTES)
+    expected = dossier.digest(policy)
+    report = dossier.project(args, spec, pin, policy, expected)
+    assert dossier.validate_report(args, spec, pin, policy, expected, report, report[dossier.PIN]) == report
+    assert report['selected_dossier_item_count'] == len(selected)
+    assert report['excluded_eligible_item_count'] == 0
+    assert report['included_question_count'] == report['original_selected_question_count']
+    assert report['included_claim_count'] == report['original_claim_count']
+    assert report['included_citation_count'] == report['original_citation_count']
+    assert report['included_distinct_source_reference_count'] == report['original_distinct_source_reference_count']
+    assert report['included_source_membership_count'] == report['original_source_membership_count']
+    assert report['frozen_inventory_count'] == args[0]['frozen_inventory_count']
+    assert report['proposal_text_included']
+    assert report['exact_retained_source_detail_included']
+    assert not report['reason_text_included']
+    assert not report['original_source_system_bytes_read']
+    assert not report['question_answered']
+    assert not report['source_truth_verified']
+    by_pin = {row['source_reference_sha256']: row for row in report['sources']}
+    for row in report['items']:
+        for member in row['source_memberships']:
+            entry = by_pin[member['source_reference_sha256']]
+            assert member['source_ordinal'] == entry['source_ordinal']
+            assert row['item_id'] in entry['selected_original_item_ids']
+        for claim in row['claims']:
+            assert claim['proposal_text_untrusted']
+            assert claim['proposal_text']
+            assert not claim['question_answered']
+            for citation in claim['citations']:
+                assert not citation['relevance_independently_verified']
+                ref = citation['private_source_reference_sha256']
+                if ref is not None:
+                    assert ref in by_pin
+                    assert by_pin[ref]['exact_retained_source']['source_reference_sha256'] == ref
+    raw = dossier.canonical(report)
+    assert b'Human reason:' not in raw
+    assert b'A retained declaration requires human inspection.' in raw
+    minimized = dossier.specification(args, spec, pin, selected, 'category_only', 'omit_proposal_text', dossier.MAX_BYTES)
+    minimal = dossier.project(args, spec, pin, minimized, dossier.digest(minimized))
+    assert minimal['included_citation_count'] == report['included_citation_count']
+    assert minimal['included_distinct_source_reference_count'] == report['included_distinct_source_reference_count']
+    assert all(row['exact_retained_source'] is None for row in minimal['sources'])
+    assert all(claim['proposal_text'] is None for row in minimal['items'] for claim in row['claims'])
+    assert b'A retained declaration requires human inspection.' not in dossier.canonical(minimal)
+    assert minimal['private_stable_identifiers_included']
+
+
+def test_dossier_selection_preserves_missing_and_excluded_denominators(dossier_context):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_dossier as dossier
+
+    args, spec, pin = dossier_context
+    roster = dossier.inventory(args, spec, pin)['items']
+    requested = next(row for row in roster if row['selected_original_question_count'])
+    chosen = [requested['item_id']]
+    policy = dossier.specification(args, spec, pin, chosen, 'category_only', 'omit_proposal_text', dossier.MAX_BYTES)
+    result = dossier.project(args, spec, pin, policy, dossier.digest(policy))
+    assert result['selected_dossier_item_count'] == 1
+    assert result['excluded_eligible_item_count'] == len(roster) - 1
+    assert result['included_question_count'] == requested['selected_original_question_count']
+    assert result['included_claim_count'] == requested['original_claim_count']
+    assert result['included_question_count'] + result['excluded_question_count'] == result['original_selected_question_count']
+    assert result['included_claim_count'] + result['excluded_claim_count'] == result['original_claim_count']
+    assert result['included_citation_count'] + result['excluded_citation_count'] == result['original_citation_count']
+    for options in ([], ['0' * 64], chosen + chosen):
+        with pytest.raises(ValueError):
+            dossier.specification(args, spec, pin, options, 'category_only', 'omit_proposal_text', dossier.MAX_BYTES)
+    with pytest.raises(ValueError):
+        dossier.specification(args, spec, pin, chosen, 'everything', 'omit_proposal_text', dossier.MAX_BYTES)
+    with pytest.raises(ValueError):
+        dossier.specification(args, spec, pin, chosen, 'category_only', 'omit_proposal_text', dossier.MIN_BYTES - 1)
+    bad = deepcopy(policy)
+    bad['trace_sha256'] = '0' * 64
+    with pytest.raises(ValueError):
+        dossier.project(args, spec, pin, bad, dossier.digest(bad))
+    bad = deepcopy(result)
+    bad['question_answered'] = True
+    reseal(bad, dossier.PIN)
+    with pytest.raises(ValueError):
+        dossier.validate_report(args, spec, pin, policy, dossier.digest(policy), bad, bad[dossier.PIN])
+
+
+def test_dossier_html_is_static_and_escapes_all_untrusted_text(dossier_context):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_dossier as dossier
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_dossier_render as render
+
+    args, spec, pin = dossier_context
+    selected = [row['item_id'] for row in dossier.inventory(args, spec, pin)['items']]
+    policy = dossier.specification(args, spec, pin, selected, 'exact_retained_source',
+                                  'include_untrusted_proposal_text', dossier.MAX_BYTES)
+    files, receipt = render.project(args, spec, pin, policy, dossier.digest(policy))
+    assert set(files) == {render.JSON, render.HTML, render.RECEIPT}
+    assert receipt['static_html_only']
+    assert not receipt['network_requested']
+    assert not receipt['external_distribution_authorized']
+    for row in receipt['files']:
+        assert row['byte_count'] == len(files[row['name']])
+        assert row['bytes_sha256'] == sha256(files[row['name']]).hexdigest()
+    value = json.loads(files[render.JSON])
+    claim = next(claim for item in value['items'] for claim in item['claims'])
+    claim['proposal_text'] = '</blockquote><img src=x onerror=alert(1)><script>doBad()</script>'
+    reseal(value, dossier.PIN)
+    html = render.render(value)
+    parser = ScriptInspector()
+    parser.feed(html.decode('utf-8'))
+    assert not parser.scripts
+    assert not any(tag in ('img', 'script', 'iframe', 'form', 'object') for tag, _ in parser.tags)
+    assert all(not any(key.startswith('on') for key in attrs) for _, attrs in parser.tags)
+    assert "script-src 'none'" in parser.policy
+    assert "connect-src 'none'" in parser.policy
+    assert b'&lt;img src=x onerror=alert(1)&gt;' in html
+    ids = {attrs['id'] for _, attrs in parser.tags if 'id' in attrs}
+    hrefs = [attrs['href'] for _, attrs in parser.tags if 'href' in attrs]
+    assert hrefs and all(href.startswith('#') and href[1:] in ids for href in hrefs)
+
+
+def test_local_dossier_package_guarded_and_exact(dossier_context, tmp_path, monkeypatch):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_dossier as dossier
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_dossier_render as render
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_trace as trace
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_trace_operator as traceop
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_dossier_operator as dossierop
+    from evals import task_context_pilot_delivery_advisory_investigation_operator as operator
+
+    context, trace_spec, trace_pin = dossier_context
+    guard = []
+    def material(*args, extras=()):
+        guard.extend(extras)
+        operator._separate(list(map(type(tmp_path), extras)))
+        return context
+    monkeypatch.setattr(traceop, '_context', material)
+    trace_path, trace_spec_pin = save(tmp_path / 'exact-trace-spec.json', trace_spec)
+    trace_report = trace.project(*context, trace_spec, trace_pin)
+    args = ((), trace_path, trace_spec_pin, trace_report[trace.PIN])
+    selected = [row['item_id'] for row in dossierop.inventory(*args, confirmed=True)['items']]
+    options = (*args, selected, 'category_only', 'omit_proposal_text', dossier.MAX_BYTES)
+    spec, preview = dossierop.spec_preview(*options, confirmed=True)
+    spec_path = tmp_path / 'dossier-spec.json'
+    spec_pin = preview['specification_bytes_sha256']
+    assert dossierop.spec_retain(*options, target=spec_path, expected=spec_pin, confirmed=True) == preview
+    material_args = (*args, spec_path, spec_pin)
+    value = dossierop.preview(*material_args, confirmed=True)
+    assert value[dossier.PIN] == preview['dossier_sha256']
+    target = tmp_path / 'dossier.json'
+    assert dossierop.retain(*material_args, target=target, expected=value[dossier.PIN], confirmed=True) == value
+    receipt = dossierop.package_preview(*material_args, confirmed=True)
+    root = tmp_path / 'dossier-package'
+    assert dossierop.package_retain(*material_args, target=root, expected=receipt[render.PIN],
+                                    confirmed=True) == receipt
+    assert dossierop.package_retain(*material_args, target=root, expected=receipt[render.PIN],
+                                    verify=True, confirmed=True) == receipt
+    assert set(path.name for path in root.iterdir()) == set(dossierop.LIMITS)
+    assert trace_path in guard and spec_path in guard and root in guard
+    assert str(tmp_path).encode() not in target.read_bytes()
+    with pytest.raises(ValueError):
+        dossierop.retain(*material_args, target=trace_path, expected=value[dossier.PIN], confirmed=True)
+    (root / render.HTML).write_bytes((root / render.HTML).read_bytes() + b' ')
+    with pytest.raises(ValueError):
+        dossierop.package_retain(*material_args, target=root, expected=receipt[render.PIN],
+                                verify=True, confirmed=True)
+    spec_path.write_bytes(spec_path.read_bytes() + b' ')
+    with pytest.raises(ValueError):
+        dossierop.preview(*material_args, confirmed=True)
+
+
+def test_dossier_dispatcher_help(capsys):
+    with pytest.raises(SystemExit) as exc:
+        cli.main(['customer-pilot-followup-rounds-evidence-clarification-dossier', '--help'])
+    assert exc.value.code == 0
+    assert 'usage:' in capsys.readouterr().out.lower()

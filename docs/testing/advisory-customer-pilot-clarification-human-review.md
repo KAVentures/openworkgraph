@@ -163,3 +163,49 @@ references is not complete source-system evidence; citation overlap is
 not semantic relevance. No request is marked answered or original
 human disposition modified. The trace does not contain proposal or reason
 text and is not authorized for external distribution.
+
+## Inspect a private clarification dossier
+
+```sh
+python -m evals.advisory_investigation customer-pilot-followup-rounds-evidence-clarification-dossier --help
+```
+
+The dossier combines the already retained original human request trace,
+returned clarification claims, declared human citation dispositions
+and retained structured source declarations. It is an inspection
+projection, not another AI inference or approval layer.
+
+Supply the private session and exact human clarification declaration,
+reason index, review digest, trace specification and independent trace
+digest. Inventory with explicit --show-private-json lists eligible
+original packet items, followed by selected original request items
+outside that packet. It includes response state, requested source and
+claim counts without interpreting the content. Select one to 64 exact
+item IDs in that order; unselected items remain in the denominator.
+
+Choose category_only or exact_retained_source and omit_proposal_text
+or include_untrusted_proposal_text explicitly. The exact source mode
+includes retained structured locators, observations and report/row
+provenance, not raw original source-system files. Even category-only
+mode retains stable private item and source digests and must not be
+treated as anonymous or authorized for sharing. Proposal text remains
+untrusted; original question and human reason text are omitted.
+
+The report includes a deduplicated source roster, with every original
+selected item membership accounted for, exact source selection and
+same-item citations, and explicitly declared question associations.
+Included and excluded denominators remain visible. Missing source
+rows do not establish remediation. Request selection, citation overlap,
+human association and semantic relevance remain distinct.
+
+Use spec-preview/export/verify with an explicit dossier byte limit
+(16 KiB to 16 MiB), then preview/export/verify for canonical JSON.
+Package-preview/export/verify creates a private directory containing
+the exact dossier JSON, static offline HTML and independent receipt
+with actual file byte counts and digests. The HTML has no script,
+remote resources or forms; captured text is escaped and only fixed
+internal links navigate between selected items and source rows.
+Oversized reports are refused rather than silently truncated.
+The source-bound command reproduces original sources on every
+invocation. Inspect the dossier locally; no external distribution,
+source access, question resolution or original gate change is approved.
