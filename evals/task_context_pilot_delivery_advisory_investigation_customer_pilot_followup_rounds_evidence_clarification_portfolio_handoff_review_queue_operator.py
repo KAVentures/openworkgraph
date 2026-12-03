@@ -174,12 +174,15 @@ def _package(result, payloads, anchor, spec, spec_pin, root, maximum):
     return files, limits, receipt
 
 
-def _package_material(args, current, spec_path, spec_pin, root, maximum):
+def _package_material(args, current, spec_path, spec_pin, root, maximum, extras=(), *, include_prepared=False):
     raw, spec = source._read_canonical(spec_path, spec_pin, queue.MAX_SPEC_BYTES)
-    value, payloads, anchor = _material(args[0], current, *args[1:], extras=[spec_path, root])
+    value, payloads, anchor = _material(args[0], current, *args[1:], extras=[spec_path, root, *extras])
     files, limits, receipt = _package(value, payloads, anchor, spec, spec_pin, root, maximum)
     require(storage._private_bytes(Path(spec_path), queue.MAX_SPEC_BYTES) == raw,
             'Original retained review selection changed')
+    if include_prepared:
+        prepared = queue.templates(value, value[queue.PIN], payloads, spec, spec_pin)
+        return files, limits, receipt, prepared
     return files, limits, receipt
 
 
