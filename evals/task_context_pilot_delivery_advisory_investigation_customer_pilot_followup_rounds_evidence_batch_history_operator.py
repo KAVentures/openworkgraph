@@ -72,35 +72,50 @@ def _project(args, root, package_pin, index, index_pin, extras=()):
         raw, value = source._read_canonical(path, row['response_index_bytes_sha256'], intakeop.INDEX_LIMIT)
         bindings = intakeop._index(value, row['response_index_bytes_sha256'], package_pin)
         response_paths.update(bindings)
-        original_indexes.append((path, raw))
-    # Reuse of the same original response across different checkpoints is
-    # expected. Index and response roles may never alias one another.
-    operator._separate([*paths, *sorted(response_paths), *map(Path, extras)])
-    snapshots, first_material = [], None
-    for row, path in zip(index['snapshots'], paths):
-        protected = [*extras, *[other for other in paths if other != path]]
-        result, material, returned = intakeop._material(
-            args, root, package_pin, path, row['response_index_bytes_sha256'], protected)
+        original_indexes.append((path, raw, value))
+    # Protect the union of every index and response path together with
+    # every original pilot/round/batch source, not only one checkpoint.
+    # An unchanged response may be referenced by multiple checkpoints.
+    protected = [*paths, *sorted(response_paths), *map(Path, extras)]
+    operator._separate(protected)
+    material, retained_root, files, limits, receipt = batchop._retained(
+        args, root, package_pin, protected)
+    snapshots = []
+    read_population = {}
+    for row, (_, _, value) in zip(index['snapshots'], original_indexes):
+        result, _, originals = intakeop._reconcile(
+            material, value, row['response_index_bytes_sha256'], package_pin)
         require(result[intake.PIN] == row['intake_sha256'], 'Original retained batch intake preview changed')
-        if first_material is None:
-            first_material = material
-        else:
-            require(first_material == material, 'Original frozen batch changed between history snapshots')
+        for path, raw in originals:
+            require(path not in read_population or read_population[path] == raw,
+                    'Shared retained response changed between history checkpoints')
+            read_population[path] = raw
         snapshots.append({'declared_inspection_date': row['declared_inspection_date'],
                           'intake': result, 'intake_sha256': result[intake.PIN]})
-    _, _, value, spec, plan, _ = first_material
+    _, _, value, spec, plan, _ = material
     report = history.project(plan, plan[batch.PIN], spec, plan['specification_bytes_sha256'],
                              value, plan['queue_sha256'], snapshots)
-    # Reproduce every original snapshot again, rather than only rereading
-    # its response-index file. This is not atomic snapshot isolation.
-    for row, path, snapshot in zip(index['snapshots'], paths, snapshots):
-        protected = [*extras, *[other for other in paths if other != path]]
-        rebuilt, material, _ = intakeop._material(
-            args, root, package_pin, path, row['response_index_bytes_sha256'], protected)
-        require(material == first_material and rebuilt == snapshot['intake'],
+    # Reproduce the frozen source population once more with the same full
+    # guard, then independently reconcile every original checkpoint again.
+    # No memoization persists between operations, and no source is trusted
+    # solely from a cached logical digest. This is not atomic isolation.
+    rebuilt, root_again, files_again, limits_again, receipt_again = batchop._retained(
+        args, root, package_pin, protected)
+    require((rebuilt, root_again, files_again, limits_again, receipt_again) ==
+            (material, retained_root, files, limits, receipt),
+            'Original frozen batch changed during history inspection')
+    for row, (path, raw, value), snapshot in zip(index['snapshots'], original_indexes, snapshots):
+        require(storage._private_bytes(path, intakeop.INDEX_LIMIT) == raw,
+                'Original retained response index changed')
+        result, _, originals = intakeop._reconcile(
+            rebuilt, value, row['response_index_bytes_sha256'], package_pin)
+        require(result == snapshot['intake'] and
+                all(read_population.get(path) == content for path, content in originals),
                 'Original retained batch history changed during inspection')
-    require(all(storage._private_bytes(path, intakeop.INDEX_LIMIT) == raw for path, raw in original_indexes),
+    require(all(storage._private_bytes(path, intakeop.INDEX_LIMIT) == raw
+                for path, raw, _ in original_indexes),
             'Original retained response index changed')
+    batchop._verify(retained_root, files, limits)
     return report, snapshots
 
 

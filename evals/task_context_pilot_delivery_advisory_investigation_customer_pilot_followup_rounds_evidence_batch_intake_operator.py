@@ -65,9 +65,14 @@ def _index(value, expected, package_pin):
     return paths
 
 
-def _project(args, root, package_pin, index, index_pin, extras=()):
+def _reconcile(material, index, index_pin, package_pin):
+    """Reconcile one explicit index against an already reproduced frozen batch.
+
+    Callers must protect all index/response paths in the same disjoint
+    population when reproducing material. This helper does not establish
+    custody of the original batch by itself.
+    """
     paths = _index(index, index_pin, package_pin)
-    material, root, files, limits, receipt = batchop._retained(args, root, package_pin, [*paths, *extras])
     original, report, value, spec, plan, packets = material
     by_packet = {row['packet_sha256']: packet for row, packet in zip(plan['packets'], packets)}
     returned = []
@@ -82,6 +87,13 @@ def _project(args, root, package_pin, index, index_pin, extras=()):
                             spec, plan['specification_bytes_sha256'], packets, returned)
     require(all(storage._private_bytes(path, response.MAX_BYTES) == raw for path, raw in originals),
             'Original batch response bytes changed during intake')
+    return result, returned, originals
+
+
+def _project(args, root, package_pin, index, index_pin, extras=()):
+    paths = _index(index, index_pin, package_pin)
+    material, root, files, limits, receipt = batchop._retained(args, root, package_pin, [*paths, *extras])
+    result, returned, _ = _reconcile(material, index, index_pin, package_pin)
     batchop._verify(root, files, limits)
     return result, material, returned
 
