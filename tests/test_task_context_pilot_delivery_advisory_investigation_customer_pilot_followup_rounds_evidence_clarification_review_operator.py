@@ -3035,3 +3035,127 @@ def test_handoff_reconcile_dispatcher_help(capsys):
         cli.main(['customer-pilot-followup-rounds-evidence-clarification-portfolio-handoff-review-reconcile', '--help'])
     assert exc.value.code == 0
     assert 'usage:' in capsys.readouterr().out.lower()
+
+
+@pytest.fixture
+def partial_and_zero_claim_review_package(handoff_review_queue_material, tmp_path):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_returns as returns
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_queue as queue
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_queue_operator as package
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_session_operator as session
+
+    args, _, _ = handoff_review_queue_material
+    pairs = args[8]
+    raw_returns = []
+    for ordinal, (packet, extra) in enumerate(pairs, 1):
+        declaration = response.template(packet, packet[evidence.PIN], extra, extra[supplement.PIN])
+        if ordinal == 1:
+            ref = extra['items'][0]['observations'][0]['supplement_evidence_ref']
+            declaration['items'][0].update(state='clarification_proposed', claims=[
+                {'kind': 'identify_missing_evidence', 'text': 'First untrusted observation.',
+                 'evidence_refs': [{'kind': 'incremental_supplement', 'evidence_ref': ref}]},
+                {'kind': 'propose_human_review_question', 'text': 'Second untrusted observation.',
+                 'evidence_refs': [{'kind': 'incremental_supplement', 'evidence_ref': ref}]}])
+        raw = response.canonical(declaration)
+        raw_returns.append((ordinal, raw, sha256(raw).hexdigest()))
+    files, _, archive = returns.project(args[6], args[7], pairs, raw_returns, returns.MAX_BYTES)
+    result, payloads = queue._context(*args[:9], archive, archive[returns.PIN], files)
+    choices = [(row['job_ordinal'], queue.digest(row), 'partial-' + str(row['job_ordinal']),
+                'coordinator', '2026-01-11') for row in result['jobs']]
+    spec = queue.selection(result, result[queue.PIN], choices)
+    pin = queue.digest(spec)
+    prepared = queue.templates(result, result[queue.PIN], payloads, spec, pin)
+    descriptor = {'format': session.SPEC,
+                  'paths': {key: str(tmp_path / ('source-' + key)) for key in session.PATHS},
+                  'pins': {key: sha256(key.encode()).hexdigest() for key in session.PINS}}
+    anchor, _ = session.arguments(descriptor, session.digest(descriptor))
+    _, _, receipt = package._package(result, payloads, anchor, spec, pin,
+                                      tmp_path / 'review-package', package.MAX_BYTES)
+    return prepared, receipt, receipt[package.PIN]
+
+
+def test_progress_distinguishes_partial_dispositions_and_retained_zero_claim_response(partial_and_zero_claim_review_package):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_progress as progress
+
+    prepared, receipt, pin = partial_and_zero_claim_review_package
+    assert receipt['selected_claim_count'] == 2
+    assert receipt['selected_citation_count'] == 2
+    first, second = prepared
+    assert first[4]['claim_count'] == 2 and second[4]['claim_count'] == 0
+    before = progress.project(prepared, receipt, pin, [])
+    assert before['job_state_counts'][progress.STATES[0]] == 2
+    assert before['retained_zero_claim_review_count'] == 0
+    value, blank = first[4:]
+    raw = b'Explicit local human reason for first claim.'
+    reason = sha256(raw).hexdigest()
+    row = blank['claims'][0]
+    change1 = change(row, review.STATES[1], reason, (review.CITATION_STATES[1],))
+    declared = review.apply_decisions(value, value[intake.PIN], blank, review.digest(blank), [change1])
+    declared_pin = review.digest(declared)
+    reviewed = review.project(value, value[intake.PIN], declared, declared_pin, {reason: raw})
+    second_value, second_blank = second[4:]
+    second_pin = review.digest(second_blank)
+    second_review = review.project(second_value, second_value[intake.PIN], second_blank, second_pin, {})
+    bindings = [(1, declared, declared_pin, {reason: raw}, reviewed[review.PIN]),
+                (2, second_blank, second_pin, {}, second_review[review.PIN])]
+    report = progress.project(prepared, receipt, pin, bindings)
+    assert report['job_state_counts'][progress.STATES[3]] == 1
+    assert report['job_state_counts'][progress.STATES[1]] == 1
+    assert report['retained_zero_claim_review_count'] == 1
+    assert report['unreviewed_claim_count'] == 1
+    assert report['unreviewed_citation_count'] == 1
+    assert report['jobs'][0]['claim_rows'][0]['declared_state'] == review.STATES[1]
+    assert report['jobs'][0]['claim_rows'][1]['declared_state'] == review.STATES[0]
+    assert not report['jobs'][1]['all_nonempty_claim_and_citation_dispositions_declared']
+    assert report['trace_authoring_inputs_available_count'] == 2
+    assert not report['question_answered']
+    assert raw not in progress.canonical(report)
+    remaining = declared['claims'][1]
+    change2 = change(remaining, review.STATES[2], reason, (review.CITATION_STATES[2],))
+    complete = review.apply_decisions(value, value[intake.PIN], declared, declared_pin, [change2])
+    complete_pin = review.digest(complete)
+    complete_review = review.project(value, value[intake.PIN], complete, complete_pin, {reason: raw})
+    after = progress.project(prepared, receipt, pin,
+                             [(1, complete, complete_pin, {reason: raw}, complete_review[review.PIN]), bindings[1]])
+    assert after['job_state_counts'][progress.STATES[4]] == 1
+    assert after['job_state_counts'][progress.STATES[1]] == 1
+    assert after['claims_with_dispositions_count'] == 2
+    assert after['citations_with_dispositions_count'] == 2
+    assert after['jobs'][0]['unique_reason_count'] == 1
+    assert after['nonempty_jobs_with_all_dispositions_declared_count'] == 1
+    assert not after['source_truth_verified']
+    assert not after['coverage_modified']
+
+
+def test_review_progress_missing_bindings_never_count_blank_zero_claim_review(partial_and_zero_claim_review_package):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_progress as progress
+
+    prepared, receipt, pin = partial_and_zero_claim_review_package
+    value, blank = prepared[0][4:]
+    declaration_pin = review.digest(blank)
+    reviewed = review.project(value, value[intake.PIN], blank, declaration_pin, {})
+    report = progress.project(prepared, receipt, pin, [(1, blank, declaration_pin, {}, reviewed[review.PIN])])
+    assert report['jobs'][1]['state'] == progress.STATES[0]
+    assert report['jobs'][1]['claim_count'] == 0
+    assert report['jobs'][1]['citation_count'] == 0
+    assert report['jobs'][1]['clarification_review_sha256'] is None
+    assert not report['jobs'][1]['trace_authoring_inputs_available']
+    assert report['retained_zero_claim_review_count'] == 0
+    assert report['jobs_without_retained_review_binding_count'] == 1
+    bad = deepcopy(receipt)
+    bad['selected_claim_count'] += 1
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_queue_operator as package
+    reseal(bad, package.PIN)
+    with pytest.raises(ValueError):
+        progress.project(prepared, bad, bad[package.PIN], [])
+
+
+def test_trace_batch_cli_associations_cannot_target_unselected_job():
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_batch_operator as batchop
+
+    jobs = [('1', 'a' * 64, 'b' * 64)]
+    assert batchop._choices(jobs, []) == [(1, 'a' * 64, 'b' * 64, [])]
+    with pytest.raises(ValueError):
+        batchop._choices(jobs + jobs, [])
+    with pytest.raises(ValueError):
+        batchop._choices(jobs, [('2', 'a' * 64, 'b' * 64, 'c' * 64, 'd' * 64, 'inspect_together')])
