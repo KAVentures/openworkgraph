@@ -599,3 +599,33 @@ Use the existing session review/worksheet operations with the session
 and declaration digests in the receipt. Then retain a human declaration,
 reason index, review and trace and append through the portfolio route.
 This command neither performs human review nor modifies coverage.
+
+### Inspect retained human review progress
+
+```sh
+python -m evals.advisory_investigation customer-pilot-followup-rounds-evidence-clarification-portfolio-handoff-review-progress --help
+```
+
+Use the original preparation-time portfolio and archive bindings,
+the exact review selection, original prepared package location and
+digest, and the same package byte limit. The prepared files are
+reproduced before any human dispositions are counted. The optional
+--review bindings identify a job ordinal, independently retained
+human declaration path and byte digest, private reason-index path
+and byte digest, and exact human review report digest.
+
+Write human declaration and reason artifacts separately from the
+immutable prepared directory. A missing review binding is not evidence
+of no review elsewhere. The report distinguishes absent bindings,
+retained zero-claim reviews, wholly unreviewed declarations, partial
+dispositions and nonempty fully dispositioned declarations. Counts
+include all prepared claims and citations, even absent bindings.
+Trace authoring inputs can be available before all dispositions are
+declared; this is not a finding of readiness to act.
+
+Reviewer ID, label and date must match the original explicit assignment.
+Shared reason paths must retain the identical digest. The output
+contains only private identifiers, exact declared states and counts,
+not proposal text, reason text or source paths. It changes no review
+or coverage state and does not authenticate the reviewer or verify
+the meaning of any disposition.

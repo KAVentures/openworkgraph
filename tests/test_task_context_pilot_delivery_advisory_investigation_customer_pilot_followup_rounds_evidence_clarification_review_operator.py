@@ -2640,6 +2640,61 @@ def test_handoff_review_package_real_archives_and_exact_session_inputs(
     with pytest.raises(ValueError):
         op.package_preview(params, spec_path, preview['selection_bytes_sha256'],
                            target=tmp_path / 'too-small', maximum=op.MIN_BYTES - 1, confirmed=True)
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_progress as progress
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_progress_operator as progressop
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_review_operator as humanop
+
+    progress_args = (params, spec_path, preview['selection_bytes_sha256'], target, receipt[op.PIN], maximum)
+    empty = progressop.preview(*progress_args, [], confirmed=True)
+    assert empty['job_state_counts'][progress.STATES[0]] == 2
+    assert empty['unreviewed_claim_count'] == 2
+    assert empty['trace_authoring_inputs_available_count'] == 0
+    human_bindings = []
+    for ordinal in (1, 2):
+        value = json.loads((target / ('private-intake-%02d.json' % ordinal)).read_bytes())
+        blank = json.loads((target / ('blank-review-%02d.json' % ordinal)).read_bytes())
+        if ordinal == 1:
+            raw = b'Inspect the exact retained source separately.'
+            reason_pin = sha256(raw).hexdigest()
+            reason_path = tmp_path / 'human-reason.txt'
+            reason_path.write_bytes(raw)
+            reason_path.chmod(0o600)
+            claim = blank['claims'][0]
+            decision = change(claim, review.STATES[1], reason_pin,
+                              (review.CITATION_STATES[1],) * len(claim['citations']))
+            declared = review.apply_decisions(value, value[intake.PIN], blank, review.digest(blank), [decision])
+            reasons = {reason_pin: raw}
+            note_bindings = [(reason_pin, reason_path)]
+        else:
+            declared, reasons, note_bindings = blank, {}, []
+        declaration_path, declaration_pin = save(tmp_path / ('human-declaration-%d.json' % ordinal), declared)
+        notes = humanop.reason_index(declared, declaration_pin, note_bindings)
+        notes_path, notes_pin = save(tmp_path / ('human-notes-%d.json' % ordinal), notes)
+        projected = review.project(value, value[intake.PIN], declared, declaration_pin, reasons)
+        human_bindings.append((ordinal, declaration_path, declaration_pin, notes_path, notes_pin, projected[review.PIN]))
+    current = progressop.preview(*progress_args, human_bindings, confirmed=True)
+    assert current['job_state_counts'][progress.STATES[4]] == 1
+    assert current['job_state_counts'][progress.STATES[2]] == 1
+    assert current['trace_authoring_inputs_available_count'] == 2
+    assert current['claims_with_dispositions_count'] == 1
+    assert current['unreviewed_claim_count'] == 1
+    assert not current['coverage_modified']
+    assert b'Inspect the exact retained source separately.' not in progress.canonical(current)
+    report_path = tmp_path / 'human-progress.json'
+    assert progressop.retain(*progress_args, human_bindings, target=report_path,
+                             expected=current[progress.PIN], confirmed=True) == current
+    assert progressop.retain(*progress_args, human_bindings, target=report_path,
+                             expected=current[progress.PIN], verify=True, confirmed=True) == current
+    assert str(tmp_path).encode() not in report_path.read_bytes()
+    with pytest.raises(ValueError):
+        progressop.preview(*progress_args, list(reversed(human_bindings)), confirmed=True)
+    with pytest.raises(ValueError):
+        progressop.retain(*progress_args, human_bindings, target=human_bindings[0][1],
+                          expected=current[progress.PIN], verify=True, confirmed=True)
+    reason_path.write_bytes(b'Changed reason')
+    with pytest.raises(ValueError):
+        progressop.preview(*progress_args, human_bindings, confirmed=True)
+    reason_path.write_bytes(raw)
     (target / 'blank-review-01.json').write_bytes(b'{}')
     with pytest.raises(ValueError):
         op.package_retain(params, spec_path, preview['selection_bytes_sha256'], target=target,
@@ -2649,5 +2704,56 @@ def test_handoff_review_package_real_archives_and_exact_session_inputs(
 def test_handoff_review_queue_dispatcher_help(capsys):
     with pytest.raises(SystemExit) as exc:
         cli.main(['customer-pilot-followup-rounds-evidence-clarification-portfolio-handoff-review-queue', '--help'])
+    assert exc.value.code == 0
+    assert 'usage:' in capsys.readouterr().out.lower()
+
+
+def test_review_progress_rejects_mismatched_review_assignment_and_binding(handoff_review_queue_material, tmp_path):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_queue as queue
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_progress as progress
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_queue_operator as package
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_session_operator as session
+
+    args, _, _ = handoff_review_queue_material
+    result, payloads = queue._context(*args)
+    choices = [(row['job_ordinal'], queue.digest(row), 'progress-' + str(row['job_ordinal']),
+                'coordinator', '2026-01-11') for row in result['jobs']]
+    spec = queue.selection(result, result[queue.PIN], choices)
+    spec_pin = queue.digest(spec)
+    prepared = queue.templates(result, result[queue.PIN], payloads, spec, spec_pin)
+    descriptor = {'format': session.SPEC,
+                  'paths': {key: str(tmp_path / ('original-' + key)) for key in session.PATHS},
+                  'pins': {key: sha256(key.encode()).hexdigest() for key in session.PINS}}
+    anchor, _ = session.arguments(descriptor, session.digest(descriptor))
+    _, _, receipt = package._package(result, payloads, anchor, spec, spec_pin,
+                                      tmp_path / 'review-package', package.MAX_BYTES)
+    ordinal, _, _, _, value, blank = prepared[0]
+    pin = review.digest(blank)
+    reviewed = review.project(value, value[intake.PIN], blank, pin, {})
+    binding = (ordinal, blank, pin, {}, reviewed[review.PIN])
+    report = progress.project(prepared, receipt, receipt[package.PIN], [binding])
+    assert progress.validate_report(prepared, receipt, receipt[package.PIN], [binding], report, report[progress.PIN]) == report
+    assert report['job_state_counts'][progress.STATES[2]] == 1
+    assert report['job_state_counts'][progress.STATES[0]] == 1
+    wrong = deepcopy(blank)
+    wrong['reviewer_label'] = 'another-reviewer'
+    wrong_pin = review.digest(wrong)
+    wrong_report = review.project(value, value[intake.PIN], wrong, wrong_pin, {})
+    for entries in ([binding, binding],
+                    [(ordinal, wrong, wrong_pin, {}, wrong_report[review.PIN])],
+                    [(ordinal, blank, pin, {}, '0' * 64)],
+                    [(3, blank, pin, {}, reviewed[review.PIN])]):
+        with pytest.raises(ValueError):
+            progress.project(prepared, receipt, receipt[package.PIN], entries)
+    changed = deepcopy(report)
+    changed['claims_with_dispositions_count'] += 1
+    reseal(changed, progress.PIN)
+    with pytest.raises(ValueError):
+        progress.validate_report(prepared, receipt, receipt[package.PIN], [binding], changed, changed[progress.PIN])
+
+
+def test_handoff_review_progress_dispatcher_help(capsys):
+    with pytest.raises(SystemExit) as exc:
+        cli.main(['customer-pilot-followup-rounds-evidence-clarification-portfolio-handoff-review-progress', '--help'])
     assert exc.value.code == 0
     assert 'usage:' in capsys.readouterr().out.lower()
