@@ -432,3 +432,43 @@ It includes exact pending membership and byte counts, unselected
 memberships outside the plan, and remaining session capacity. A
 capacity shortfall is exposed rather than hidden. Preview/export/
 verify does not create a new session or alter either index.
+
+## Coordinate several disjoint continuation plans
+
+```sh
+python -m evals.advisory_investigation customer-pilot-followup-rounds-evidence-clarification-continuation-portfolio --help
+```
+
+Two to eight independently prepared plans can be inspected together
+when they share the exact same baseline coverage and frozen original
+request. Supply each explicit plan specification path, specification
+byte digest and continuation report digest with --plan. The portfolio
+refuses any exact source membership reserved by two plans, even when
+neither supplement has returned. It also refuses preparation beyond
+the remaining retained-session capacity. Reservations are logical
+local selections, not access grants, dispatch or transmission.
+
+The read-only preview/export/verify report records planned and
+reconciled supplement counts, pending source memberships and bytes,
+and exact retained arrival order across all plans. The optional
+current coverage index must preserve the baseline binding prefix
+and contain only exact returns from those plans. Unrelated or
+unprepared returns are refused.
+
+Pending-preview/export/verify takes the independent current portfolio
+digest, explicit plan ordinal and supplement ordinal. It reproduces
+the standard compatible supplement and refuses a supplement which
+already has a retained session. Pending-selection-preview/export/
+verify can retain the corresponding private selection separately for
+the coordinator. The payload is not automatically sent. Private
+selections and portfolio metadata must stay local.
+
+Append-preview/export/verify takes the exact previous portfolio
+digest and explicit new session bindings. Returns may interleave
+across plans in the declared retained arrival order. The new private
+package contains a new coverage index, combined coverage, portfolio,
+transition report and receipt. The previous index and existing
+session prefix remain unchanged. No pending reservation counts as
+selected until an exact retained session is reconciled. This is
+sequential local reproduction, not an atomic snapshot, verified
+transmission, a finding of source truth or a permission to act.

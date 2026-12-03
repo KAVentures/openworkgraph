@@ -1762,3 +1762,236 @@ def test_status_dispatcher_help(capsys):
         cli.main(['customer-pilot-followup-rounds-evidence-clarification-continuation-status', '--help'])
     assert exc.value.code == 0
     assert 'usage:' in capsys.readouterr().out.lower()
+
+
+@pytest.fixture
+def parallel_plans(late_continuation_material):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_coverage as coverage
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_continuation as continuation
+
+    baseline, retained, new, requested, requested_pin, material, _, _, _ = late_continuation_material
+    report = coverage.project(baseline)
+    args = (report, report[coverage.PIN], requested, requested_pin, material)
+    inventory = continuation.inventory(*args)
+    plans = []
+    for packet in inventory['packets']:
+        rows = packet['unselected_memberships']
+        if not rows:
+            continue
+        selected = [(row['item_id'], row['source_reference_sha256'], row['previous_membership_row_sha256'])
+                    for row in rows]
+        specification = continuation.specification(*args, selected, 'category_only', 65536, 65536)
+        pin = continuation.digest(specification)
+        plan, _ = continuation.project(*args, specification, pin)
+        plans.append({'specification': specification, 'specification_bytes_sha256': pin,
+                      'continuation_sha256': plan[continuation.PIN]})
+    assert len(plans) == 2
+    return baseline, retained, new, requested, requested_pin, material, plans
+
+
+def test_parallel_plans_reserve_disjoint_memberships_and_reconcile_interleaved_returns(parallel_plans):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_continuation_portfolio as portfolio
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_coverage as coverage
+
+    baseline, retained, new, *rest = parallel_plans
+    initial = portfolio.project(baseline, [], *rest)
+    assert initial['plan_count'] == 2
+    assert initial['prepared_supplement_count'] == 2
+    assert initial['retained_supplement_count'] == 0
+    assert initial['pending_supplement_count'] == 2
+    assert initial['pending_source_membership_count'] == initial['prepared_source_membership_count']
+    assert initial['exact_reservations_disjoint']
+    middle = portfolio.project(baseline, retained, *rest)
+    assert middle['pending_supplement_count'] == 1
+    assert middle['retained_supplement_count'] == 1
+    assert middle['retained_arrival_order'][0]['plan_ordinal'] == 2
+    assert middle['plans'][0]['pending_supplement_count'] == 1
+    assert middle['plans'][1]['retained_supplement_count'] == 1
+    transition, complete, combined = portfolio.transition(*parallel_plans)
+    assert portfolio.validate_report(baseline, retained + new, *rest,
+                                     complete, complete[portfolio.PIN]) == complete
+    assert transition['previous_portfolio_sha256'] == middle[portfolio.PIN]
+    assert transition['current_portfolio_sha256'] == complete[portfolio.PIN]
+    assert transition['new_session_count'] == 1
+    assert transition['newly_retained_sessions'][0]['plan_ordinal'] == 1
+    assert transition['previous_session_prefix_preserved']
+    assert complete['pending_supplement_count'] == 0
+    assert complete['pending_source_membership_count'] == 0
+    assert complete['current_unselected_source_membership_count'] == 0
+    assert complete['retained_source_membership_count'] == initial['prepared_source_membership_count']
+    assert complete['all_prepared_supplements_have_retained_sessions']
+    assert [row['plan_ordinal'] for row in complete['retained_arrival_order']] == [2, 1]
+    assert combined['sessions'][:len(baseline) + len(retained)] == coverage.project(baseline + retained)['sessions']
+    assert not complete['reservation_is_source_access_grant']
+    assert not complete['transmission_verified']
+    assert not complete['question_answered']
+    assert not complete['external_distribution_authorized']
+    assert b'Human inspects newly supplied' not in portfolio.canonical(complete)
+
+
+def test_portfolio_refuses_overlapping_distinct_plans_and_foreign_returns(parallel_plans):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_continuation_portfolio as portfolio
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_continuation as continuation
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_coverage as coverage
+
+    baseline, retained, new, requested, requested_pin, material, plans = parallel_plans
+    for entries in ([], plans[:1], [plans[0], plans[0]], [plans[0]] * (portfolio.MAX_PLANS + 1)):
+        with pytest.raises(ValueError):
+            portfolio.project(baseline, [], requested, requested_pin, material, entries)
+    prior = coverage.project(baseline)
+    spec = deepcopy(plans[0]['specification'])
+    spec['max_supplement_bytes'] = 65537
+    spec['max_total_supplement_bytes'] = 65537
+    pin = continuation.digest(spec)
+    plan, _ = continuation.project(prior, prior[coverage.PIN], requested, requested_pin, material, spec, pin)
+    conflicting = {'specification': spec, 'specification_bytes_sha256': pin, 'continuation_sha256': plan[continuation.PIN]}
+    assert conflicting['continuation_sha256'] != plans[0]['continuation_sha256']
+    with pytest.raises(ValueError, match='overlap'):
+        portfolio.project(baseline, [], requested, requested_pin, material, [plans[0], conflicting])
+    altered = deepcopy(plans)
+    altered[0]['continuation_sha256'] = '0' * 64
+    with pytest.raises(ValueError):
+        portfolio.project(baseline, retained, requested, requested_pin, material, altered)
+    for entries in ([baseline[0]], retained + retained):
+        with pytest.raises(ValueError):
+            portfolio.project(baseline, entries, requested, requested_pin, material, plans)
+    value = portfolio.project(baseline, retained, requested, requested_pin, material, plans)
+    bad = deepcopy(value)
+    bad['pending_source_membership_count'] = 999
+    reseal(bad, portfolio.PIN)
+    with pytest.raises(ValueError):
+        portfolio.validate_report(baseline, retained, requested, requested_pin, material, plans, bad, bad[portfolio.PIN])
+
+
+def test_portfolio_pending_payload_uses_original_schema_and_refuses_reconciled(parallel_plans):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_continuation_portfolio as portfolio
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_coverage as coverage
+
+    baseline, retained, new, requested, requested_pin, material, plans = parallel_plans
+    before, current = coverage.project(baseline), coverage.project(baseline + retained)
+    report, products = portfolio._project(baseline, retained, requested, requested_pin, material, plans,
+                                          baseline=before, current=current, include_products=True)
+    spec, payload, row = portfolio._pending(report, products, 1, 1)
+    assert payload[supplement.PIN] == row['supplement_sha256']
+    assert payload['selection_sha256'] == portfolio.digest(spec)
+    packet = next(packet for packet in material[-1] if packet[evidence.PIN] == payload['packet_sha256'])
+    assert supplement.validate_packet(packet, packet[evidence.PIN], payload, payload[supplement.PIN]) == payload
+    for member in spec['selected_references']:
+        assert member['original_item_id'].encode() not in portfolio.canonical(payload)
+        assert member['source_reference_sha256'].encode() not in portfolio.canonical(payload)
+    with pytest.raises(ValueError):
+        portfolio._pending(report, products, 2, 1)
+    for plan_ordinal, supplement_ordinal in ((0, 1), (3, 1), (1, 0), (1, 2)):
+        with pytest.raises(ValueError):
+            portfolio._pending(report, products, plan_ordinal, supplement_ordinal)
+
+
+@pytest.fixture
+def portfolio_bindings(parallel_plans, tmp_path):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_coverage as coverage
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_session_operator as session
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_coverage_operator as coverageop
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_continuation_append_operator as appendop
+
+    baseline, retained, new, requested, requested_pin, material, plans = parallel_plans
+    common = {key: str(tmp_path / ('common-' + key)) for key in session.PATHS}
+    bindings = []
+    for ordinal, entry in enumerate(baseline + retained + new, 1):
+        args = entry['context']
+        value, expected, _, _, selection, selection_pin, declared, declaration_pin, reasons = args
+        paths = dict(common)
+        for key in ('supplement_specification', 'supplement', 'clarification_response'):
+            paths[key] = str(tmp_path / (key + '-' + str(ordinal) + '.json'))
+        pins = {key: sha256(key.encode()).hexdigest() for key in session.PINS}
+        pins.update(clarification_intake_sha256=expected, supplement_specification_bytes_sha256=selection_pin,
+                    supplement_sha256=value['supplement_sha256'], clarification_response_sha256=value['response_sha256'],
+                    question_drilldown_sha256=requested_pin, packet_sha256=value['packet_sha256'])
+        descriptor = {'format': session.SPEC, 'paths': paths, 'pins': pins}
+        session_path, session_pin = save(tmp_path / ('portfolio-session-' + str(ordinal) + '.json'), descriptor)
+        declaration_path, declaration_pin = save(tmp_path / ('portfolio-declaration-' + str(ordinal) + '.json'), declared)
+        reason_path, reason_pin = save(tmp_path / ('portfolio-reasons-' + str(ordinal) + '.json'), {'ordinal': ordinal})
+        trace_path, trace_pin = save(tmp_path / ('portfolio-trace-' + str(ordinal) + '.json'), entry['trace_specification'])
+        reviewed = review.project(value, expected, declared, declaration_pin, reasons)
+        bindings.append((session_path, session_pin, declaration_path, declaration_pin, reason_path, reason_pin,
+                         reviewed[review.PIN], trace_path, trace_pin, entry['trace_sha256']))
+    base_index = coverageop.specification(bindings[:len(baseline)])
+    current_index = appendop._combined_index(base_index, bindings[len(baseline):-len(new)])
+    base_path, base_index_pin = save(tmp_path / 'portfolio-baseline.json', base_index)
+    current_path, current_index_pin = save(tmp_path / 'portfolio-current.json', current_index)
+    plan_bindings = []
+    for ordinal, entry in enumerate(plans, 1):
+        path, pin = save(tmp_path / ('portfolio-plan-' + str(ordinal) + '.json'), entry['specification'])
+        plan_bindings.append((path, pin, entry['continuation_sha256']))
+    base_report, current_report = coverage.project(baseline), coverage.project(baseline + retained)
+    return ((base_path, base_index_pin, base_report[coverage.PIN], plan_bindings),
+            (current_path, current_index_pin, current_report[coverage.PIN]),
+            bindings[-len(new):], base_index, current_index)
+
+
+def test_portfolio_operator_reproduces_exact_prefix_and_pending_export_paths(parallel_plans, portfolio_bindings, tmp_path, monkeypatch):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_coverage as coverage
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_continuation_portfolio as portfolio
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_continuation_portfolio_operator as op
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_coverage_operator as coverageop
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_source_supplement_operator as supplementop
+
+    baseline, retained, new, requested, requested_pin, material, plans = parallel_plans
+    args, current, new_bindings, base_index, current_index = portfolio_bindings
+    calls = []
+    def reproduce(index, expected, extras=(), *, include_sources=False):
+        assert include_sources and coverageop.digest(index) == expected
+        rows, paths = coverageop._index(index, expected)
+        coverageop._descriptors(rows, paths, extras)
+        count = len(index['sessions'])
+        actual = (baseline + retained + new)[:count]
+        calls.append(tuple(extras))
+        return coverage.project(actual), actual
+    monkeypatch.setattr(coverageop, '_project', reproduce)
+    def batch_context(question_args, question_pin, extras=()):
+        assert question_pin == requested_pin
+        calls.append(tuple(extras))
+        return material, requested
+    monkeypatch.setattr(supplementop, '_batch_context', batch_context)
+    base_raw, current_raw = args[0].read_bytes(), current[0].read_bytes()
+    report = op.preview(*args, current=current, confirmed=True)
+    expected_report = portfolio.project(baseline, retained, requested, requested_pin, material, plans)
+    assert report == expected_report
+    selection, payload, row = op.pending_preview(args, report[portfolio.PIN], 1, 1, current=current, confirmed=True)
+    payload_path = tmp_path / 'pending-supplement.json'
+    selection_path = tmp_path / 'pending-private-selection.json'
+    assert op.pending_retain(args, report[portfolio.PIN], 1, 1, current=current, target=payload_path,
+                             expected=payload[supplement.PIN], confirmed=True) == payload
+    assert op.pending_retain(args, report[portfolio.PIN], 1, 1, current=current, target=selection_path,
+                             expected=portfolio.digest(selection), private_selection=True, confirmed=True) == selection
+    assert op.pending_retain(args, report[portfolio.PIN], 1, 1, current=current, target=payload_path,
+                             expected=payload[supplement.PIN], verify=True, confirmed=True) == payload
+    with pytest.raises(ValueError):
+        op.pending_preview(args, report[portfolio.PIN], 2, 1, current=current, confirmed=True)
+    with pytest.raises(ValueError):
+        op.pending_preview(args, '0' * 64, 1, 1, current=current, confirmed=True)
+    with pytest.raises(ValueError):
+        op.pending_retain(args, report[portfolio.PIN], 1, 1, current=current, target=args[0],
+                          expected=payload[supplement.PIN], confirmed=True)
+    receipt = op.append_preview(args, new_bindings, report[portfolio.PIN], current=current, confirmed=True)
+    root = tmp_path / 'portfolio-append-package'
+    assert op.append_retain(args, new_bindings, report[portfolio.PIN], current=current, target=root,
+                            expected=receipt[op.PIN], confirmed=True) == receipt
+    assert op.append_retain(args, new_bindings, report[portfolio.PIN], current=current, target=root,
+                            expected=receipt[op.PIN], verify=True, confirmed=True) == receipt
+    assert args[0].read_bytes() == base_raw and current[0].read_bytes() == current_raw
+    assert set(path.name for path in root.iterdir()) == set(op.LIMITS)
+    next_index = json.loads((root / op.INDEX).read_bytes())
+    assert next_index['sessions'][:len(current_index['sessions'])] == current_index['sessions']
+    assert receipt['remaining_pending_supplement_count'] == 0
+    assert any(root in call and current[0] in call for call in calls)
+    (root / op.TRANSITION).write_bytes((root / op.TRANSITION).read_bytes() + b' ')
+    with pytest.raises(ValueError):
+        op.append_retain(args, new_bindings, report[portfolio.PIN], current=current, target=root,
+                         expected=receipt[op.PIN], verify=True, confirmed=True)
+
+
+def test_portfolio_dispatcher_help(capsys):
+    with pytest.raises(SystemExit) as exc:
+        cli.main(['customer-pilot-followup-rounds-evidence-clarification-continuation-portfolio', '--help'])
+    assert exc.value.code == 0
+    assert 'usage:' in capsys.readouterr().out.lower()
