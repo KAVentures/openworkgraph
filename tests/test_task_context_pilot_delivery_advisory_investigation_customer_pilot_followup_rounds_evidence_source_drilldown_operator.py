@@ -106,8 +106,13 @@ def test_historical_adverse_and_unknown_share_exact_reference_without_losing_mem
 def test_absent_earlier_gap_is_not_a_favorable_declaration(prepared):
     _, snapshots, _ = prepared
     snapshots = deepcopy(snapshots)
-    source = snapshots[1]['dashboard']['study_review_items']
-    assert source
+    latest = snapshots[1]['dashboard']
+    source = latest['study_review_items']
+    if not source:
+        source.append({'code': 'synthetic_gap_for_test', 'affected_occurrence_or_source_count': None})
+        latest['total_review_item_count'] += 1
+        reseal(latest, dashboard.PIN)
+        snapshots[1]['dashboard_sha256'] = latest[dashboard.PIN]
     code = source[0]['code']
     first = snapshots[0]['dashboard']
     first['study_review_items'] = [row for row in first['study_review_items'] if row['code'] != code]

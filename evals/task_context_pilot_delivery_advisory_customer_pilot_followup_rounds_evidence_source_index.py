@@ -7,6 +7,7 @@ a semantic match, source truth, or a permission grant.
 from collections import Counter
 from copy import deepcopy
 
+from . import task_context_pilot_delivery_advisory_customer_pilot_acceptance as acceptance
 from . import task_context_pilot_delivery_advisory_customer_pilot_continuity as continuity
 from . import task_context_pilot_delivery_advisory_customer_pilot_followup as followup
 from . import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_source_drilldown as drill
@@ -32,15 +33,60 @@ def _reference(row, maximum):
         require(matrix.pin(row[field]), 'Invalid retained source identity')
     require(row['source_kind'] in drill.SOURCE_KINDS and isinstance(row['locator'], dict)
             and isinstance(row['declared_projection'], dict), 'Invalid retained source reference shape')
-    if row['source_kind'] in drill.SOURCE_KINDS[:2]:
-        require(matrix.pin(row['source_row_sha256']), 'Occurrence or gate source row identity required')
+    projected = row['declared_projection']
+    locator = row['locator']
+    kind = row['source_kind']
+    if kind == drill.SOURCE_KINDS[0]:
+        matrix.exact(locator, ('occurrence_id', 'case_id', 'arm_id', 'criterion'))
+        require(all(isinstance(locator[key], str) and 1 <= len(locator[key]) <= 128
+                    for key in ('occurrence_id', 'case_id', 'arm_id'))
+                and locator['criterion'] in acceptance.METRICS,
+                'Invalid exact occurrence criterion locator')
+        matrix.exact(projected, ('observation', 'disposition'))
+        states = {'yes': True, 'no': False, 'unknown': None}
+        require(projected['observation'] in states and
+                projected['disposition'] == continuity._disposition(states[projected['observation']],
+                                                                    locator['criterion'])
+                and matrix.pin(row['source_row_sha256']),
+                'Exact occurrence declaration state or source identity differs')
+    elif kind == drill.SOURCE_KINDS[1]:
+        matrix.exact(locator, ('arm_id', 'criterion'))
+        matrix.label(locator['arm_id'])
+        criterion = locator['criterion']
+        require(criterion in acceptance.METRICS and matrix.pin(row['source_row_sha256']),
+                'Exact arm gate source identity required')
+        n = matrix.integer(projected['frozen_occurrence_count'], 1, 192)
+        yes = matrix.integer(projected['observed_yes_count'], 0, n)
+        no = matrix.integer(projected['observed_no_count'], 0, n)
+        missing = matrix.integer(projected['unresolved_count'], 0, n)
+        threshold = matrix.integer(projected['threshold_basis_points'], 0, 10000)
+        require(yes + no + missing == n
+                and projected == acceptance._gate([True] * yes + [False] * no + [None] * missing,
+                                                  criterion, threshold)
+                and digest(projected) == row['source_row_sha256'],
+                'Exact retained arm criterion arithmetic differs')
     else:
-        state = row['declared_projection']['state']
-        require(state in drill.GAP_STATES
-                and (matrix.pin(row['source_row_sha256']) if state == drill.GAP_STATES[0]
-                     else row['source_row_sha256'] is None)
-                and matrix.pin(row['declared_projection']['complete_retained_gap_roster_sha256']),
+        matrix.exact(locator, ('code', 'arm_id'))
+        matrix.label(locator['code'])
+        if kind == drill.SOURCE_KINDS[2]:
+            matrix.label(locator['arm_id'])
+        else:
+            require(locator['arm_id'] is None, 'Study gap cannot bind an arm')
+        matrix.exact(projected, ('state', 'affected_occurrence_or_source_count',
+                                 'complete_retained_gap_roster_sha256'))
+        state = projected['state']
+        require(state in drill.GAP_STATES and matrix.pin(projected['complete_retained_gap_roster_sha256']),
                 'Exact retained gap presence or absence identity differs')
+        affected = projected['affected_occurrence_or_source_count']
+        if state == drill.GAP_STATES[0]:
+            require(matrix.pin(row['source_row_sha256']) and row['source_row_sha256'] ==
+                    digest({'code': locator['code'], 'affected_occurrence_or_source_count': affected}),
+                    'Exact retained gap row identity differs')
+            if affected is not None:
+                matrix.integer(affected, 0, 1000000)
+        else:
+            require(row['source_row_sha256'] is None and affected is None,
+                    'Absent retained gap cannot claim an original row or affected count')
 
 
 def _report(value, expected):

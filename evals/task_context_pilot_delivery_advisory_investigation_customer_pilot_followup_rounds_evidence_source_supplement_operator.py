@@ -26,21 +26,17 @@ digest = matrix.digest
 
 def _context(args, question_drilldown_pin, packet_pin, extras=()):
     review_args, review_pin, question_spec_path, question_spec_pin = args
-    result = questionop.preview(review_args, review_pin, question_spec_path, question_spec_pin,
-                               confirmed=True)
-    require(result[questionop.PIN] == question_drilldown_pin,
+    raw, spec = source._read_canonical(question_spec_path, question_spec_pin, questionop.MAX_SPEC_BYTES)
+    result = questionop._project(review_args, review_pin, spec, question_spec_pin,
+                                 [question_spec_path, *extras])
+    require(result[questionop.PIN] == question_drilldown_pin
+            and storage._private_bytes(Path(question_spec_path), questionop.MAX_SPEC_BYTES) == raw,
             'Original human question source drilldown preview changed')
     intake_args = review_args[0]
     batch_args, root, package_pin = intake_args[:3]
-    # The explicit supplemental output/spec paths must be checked against
-    # every original response, reason and source path by the question
-    # drilldown itself, not just against the retained batch root.
-    if extras:
-        raw, spec = source._read_canonical(question_spec_path, question_spec_pin, questionop.MAX_SPEC_BYTES)
-        protected = questionop._project(review_args, review_pin, spec, question_spec_pin,
-                                        [question_spec_path, *extras])
-        require(protected == result and storage._private_bytes(Path(question_spec_path),
-                questionop.MAX_SPEC_BYTES) == raw, 'Original question drilldown changed during supplement')
+    # The entire supplemental output/spec population has already been
+    # guarded against every original response, reason and source path by
+    # the exact question drilldown, before reopening the original batch.
     material, retained_root, files, limits, receipt = batchop._retained(
         batch_args, root, package_pin, [question_spec_path, *extras])
     original, rounds, queue, spec, plan, packets = material
