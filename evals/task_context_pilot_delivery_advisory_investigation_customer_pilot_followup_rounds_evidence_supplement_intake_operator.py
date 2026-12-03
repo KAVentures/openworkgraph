@@ -25,12 +25,12 @@ canonical = matrix.canonical
 
 def _material(args, question_drilldown_pin, packet_pin, spec_path, spec_pin,
             supplement_path, supplement_pin, response_path, response_pin, *,
-            extras=()):
+            extras=(), include_sources=False):
     raw, spec = source._read_canonical(spec_path, spec_pin, supplement.MAX_SPEC_BYTES)
     extra_raw = storage._private_bytes(Path(supplement_path), supplement.MAX_BYTES)
     extra = inspector._json(extra_raw, supplement.MAX_BYTES)
     protected = [spec_path, supplement_path, response_path, *extras]
-    context = supplementop._context(args, question_drilldown_pin, packet_pin, protected)
+    context, question_drilldown = supplementop._context_full(args, question_drilldown_pin, packet_pin, protected)
     packet, source_index, mapping, allowed = context
     rebuilt = supplementop._project(*context, spec, spec_pin)
     require(rebuilt == extra and rebuilt[supplement.PIN] == supplement_pin,
@@ -43,6 +43,8 @@ def _material(args, question_drilldown_pin, packet_pin, spec_path, spec_pin,
             and storage._private_bytes(Path(supplement_path), supplement.MAX_BYTES) == extra_raw
             and storage._private_bytes(Path(response_path), response.MAX_BYTES) == returned_raw,
             'Original retained incremental selection or clarification response changed')
+    if include_sources:
+        return result, question_drilldown, spec
     return result
 
 

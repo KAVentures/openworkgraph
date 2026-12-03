@@ -24,7 +24,7 @@ canonical = matrix.canonical
 digest = matrix.digest
 
 
-def _context(args, question_drilldown_pin, packet_pin, extras=()):
+def _context_full(args, question_drilldown_pin, packet_pin, extras=()):
     review_args, review_pin, question_spec_path, question_spec_pin = args
     raw, spec = source._read_canonical(question_spec_path, question_spec_pin, questionop.MAX_SPEC_BYTES)
     result = questionop._project(review_args, review_pin, spec, question_spec_pin,
@@ -58,7 +58,11 @@ def _context(args, question_drilldown_pin, packet_pin, extras=()):
         if row['item_id'] in by_packet_item:
             allowed.update((row['item_id'], pin) for pin in row['source_reference_sha256s'])
     batchop._verify(retained_root, files, limits)
-    return packet, source_index, entry['mapping'], allowed
+    return (packet, source_index, entry['mapping'], allowed), result
+
+
+def _context(args, question_drilldown_pin, packet_pin, extras=()):
+    return _context_full(args, question_drilldown_pin, packet_pin, extras)[0]
 
 
 def _project(packet, source_index, mapping, allowed, spec, spec_pin):
