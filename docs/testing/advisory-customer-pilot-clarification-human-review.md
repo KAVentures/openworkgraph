@@ -629,3 +629,34 @@ contains only private identifiers, exact declared states and counts,
 not proposal text, reason text or source paths. It changes no review
 or coverage state and does not authenticate the reviewer or verify
 the meaning of any disposition.
+
+### Author exact per-job traces and retain new session bindings
+
+```sh
+python -m evals.advisory_investigation customer-pilot-followup-rounds-evidence-clarification-portfolio-handoff-review-trace-batch --help
+```
+
+Use the same preparation-time portfolio, archive, review selection,
+prepared package and independently retained human review bindings as
+the progress route. Supply the exact progress digest. Candidates with
+--show-private-json lists the same-item reviewed claim citation overlap
+for each retained review, and binds both the progress row and candidate
+population digests. Overlap is not a semantic recommendation.
+
+Select explicit --job JOB PROGRESS_ROW_SHA256 CANDIDATE_POPULATION_SHA256
+triples, then optional --association JOB QUESTION QUESTION_ROW CLAIM
+REVIEWED_CLAIM_ROW STATE rows. Selecting a job without associations
+explicitly retains an empty association list. No automatic association
+is inferred. The selection is reproduced and independently pinned
+before a package can be retained.
+
+Package-preview/export/verify requires the same absolute destination
+and a 64 KiB to 128 MiB package byte limit. It includes the batch trace
+report, selection, independent trace specification and trace report
+for each chosen job, private new session bindings and a receipt.
+Each new session binding has the existing ten exact fields, including
+the original prepared session and the newly retained trace specification.
+The bindings are not a complete coverage index and do not imply that
+a question is answered. Reproduce the latest portfolio and explicitly
+append appropriate session bindings through its append route. Do not
+move or share the location-bound private trace package.

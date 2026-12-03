@@ -2695,6 +2695,77 @@ def test_handoff_review_package_real_archives_and_exact_session_inputs(
     with pytest.raises(ValueError):
         progressop.preview(*progress_args, human_bindings, confirmed=True)
     reason_path.write_bytes(raw)
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_batch as batch
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_trace as trace
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_batch_operator as batchop
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_coverage_operator as coverageop
+
+    trace_args = (*progress_args, human_bindings)
+    trace_candidates = batchop.candidates(trace_args, current[progress.PIN], confirmed=True)
+    assert trace_candidates['available_job_count'] == 2
+    trace_choices = []
+    for candidate in trace_candidates['jobs']:
+        links = []
+        if candidate['job_ordinal'] == 1:
+            possible = [(question, claim) for question in candidate['candidate_population']['questions']
+                        for claim in question['possible_exact_same_item_reviewed_claims']]
+            assert possible
+            question, claim = possible[0]
+            links.append({'question_sha256': question['question_sha256'],
+                          'question_link_row_sha256': question['question_link_row_sha256'],
+                          'claim_sha256': claim['claim_sha256'],
+                          'reviewed_claim_row_sha256': claim['reviewed_claim_row_sha256'],
+                          'declared_association_state': trace.LINK_STATES[0]})
+        trace_choices.append((candidate['job_ordinal'], candidate['progress_row_sha256'],
+                              candidate['candidate_population_sha256'], links))
+    trace_spec, trace_preview = batchop.selection_preview(trace_args, current[progress.PIN], trace_choices,
+                                                          confirmed=True)
+    assert trace_preview['selected_trace_job_count'] == 2
+    assert trace_preview['explicit_association_count'] == 1
+    trace_spec_path = tmp_path / 'human-trace-selection.json'
+    trace_spec_pin = trace_preview['specification_bytes_sha256']
+    assert batchop.selection_retain(trace_args, current[progress.PIN], trace_choices,
+                                    target=trace_spec_path, output_pin=trace_spec_pin,
+                                    confirmed=True) == trace_preview
+    trace_target = tmp_path / 'human-trace-package'
+    trace_maximum = batchop.MAX_BYTES
+    trace_receipt = batchop.package_preview(trace_args, current[progress.PIN], trace_spec_path, trace_spec_pin,
+                                            target=trace_target, maximum=trace_maximum, confirmed=True)
+    assert batchop.package_retain(trace_args, current[progress.PIN], trace_spec_path, trace_spec_pin,
+                                  target=trace_target, maximum=trace_maximum, output_pin=trace_receipt[batchop.PIN],
+                                  confirmed=True) == trace_receipt
+    assert batchop.package_retain(trace_args, current[progress.PIN], trace_spec_path, trace_spec_pin,
+                                  target=trace_target, maximum=trace_maximum, output_pin=trace_receipt[batchop.PIN],
+                                  verify=True, confirmed=True) == trace_receipt
+    assert trace_receipt['explicit_association_count'] == 1
+    assert not trace_receipt['coverage_modified']
+    trace_batch = json.loads((trace_target / batchop.BATCH).read_bytes())
+    assert trace_batch[batch.PIN] == trace_preview['trace_batch_sha256']
+    assert trace_batch['jobs'][0]['explicit_association_count'] == 1
+    assert trace_batch['jobs'][1]['explicit_association_count'] == 0
+    exact_bindings = json.loads((trace_target / batchop.BINDINGS).read_bytes())
+    assert exact_bindings['binding_count'] == 2
+    assert queue.digest(exact_bindings) == trace_receipt['bindings_bytes_sha256']
+    for original, row in zip(receipt['jobs'], exact_bindings['jobs']):
+        binding = row['session_binding']
+        assert set(binding) == set(coverageop.FIELDS)
+        assert binding['session_path'] == str(target / original['session_name'])
+        assert binding['session_bytes_sha256'] == original['session_bytes_sha256']
+        assert binding['trace_specification_path'] == str(trace_target / batchop._name('trace-specification', row['job_ordinal']))
+        assert queue.digest(json.loads(type(tmp_path)(binding['trace_specification_path']).read_bytes())) == binding['trace_specification_bytes_sha256']
+    with pytest.raises(ValueError):
+        batchop.selection_preview(trace_args, '0' * 64, trace_choices, confirmed=True)
+    with pytest.raises(ValueError):
+        batchop.selection_preview(trace_args, current[progress.PIN], list(reversed(trace_choices)), confirmed=True)
+    with pytest.raises(ValueError):
+        batchop.package_retain(trace_args, current[progress.PIN], trace_spec_path, trace_spec_pin,
+                              target=target, maximum=trace_maximum, output_pin=trace_receipt[batchop.PIN],
+                              verify=True, confirmed=True)
+    (trace_target / 'trace-01.json').write_bytes(b'{}')
+    with pytest.raises(ValueError):
+        batchop.package_retain(trace_args, current[progress.PIN], trace_spec_path, trace_spec_pin,
+                              target=trace_target, maximum=trace_maximum, output_pin=trace_receipt[batchop.PIN],
+                              verify=True, confirmed=True)
     (target / 'blank-review-01.json').write_bytes(b'{}')
     with pytest.raises(ValueError):
         op.package_retain(params, spec_path, preview['selection_bytes_sha256'], target=target,
@@ -2755,5 +2826,69 @@ def test_review_progress_rejects_mismatched_review_assignment_and_binding(handof
 def test_handoff_review_progress_dispatcher_help(capsys):
     with pytest.raises(SystemExit) as exc:
         cli.main(['customer-pilot-followup-rounds-evidence-clarification-portfolio-handoff-review-progress', '--help'])
+    assert exc.value.code == 0
+    assert 'usage:' in capsys.readouterr().out.lower()
+
+
+def test_trace_batch_requires_explicit_job_and_candidate_identity(handoff_review_queue_material, tmp_path):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_queue as queue
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_progress as progress
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_batch as batch
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_trace as trace
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_queue_operator as package
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_session_operator as session
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_question_drilldown_operator as questionop
+
+    args, _, _ = handoff_review_queue_material
+    result, payloads = queue._context(*args)
+    choices = [(row['job_ordinal'], queue.digest(row), 'trace-' + str(row['job_ordinal']),
+                'coordinator', '2026-01-11') for row in result['jobs']]
+    spec = queue.selection(result, result[queue.PIN], choices)
+    spec_pin = queue.digest(spec)
+    prepared = queue.templates(result, result[queue.PIN], payloads, spec, spec_pin)
+    descriptor = {'format': session.SPEC,
+                  'paths': {key: str(tmp_path / ('original-' + key)) for key in session.PATHS},
+                  'pins': {key: sha256(key.encode()).hexdigest() for key in session.PINS}}
+    anchor, _ = session.arguments(descriptor, session.digest(descriptor))
+    _, _, receipt = package._package(result, payloads, anchor, spec, spec_pin,
+                                      tmp_path / 'review-package', package.MAX_BYTES)
+    ordinal, selection, _, _, value, blank = prepared[0]
+    pin = review.digest(blank)
+    reviewed = review.project(value, value[intake.PIN], blank, pin, {})
+    binding = (ordinal, blank, pin, {}, reviewed[review.PIN])
+    report = progress.project(prepared, receipt, receipt[package.PIN], [binding])
+    requested = args[5]
+    context = (value, value[intake.PIN], requested, requested[questionop.PIN],
+               selection, queue.digest(selection), blank, pin, {})
+    contexts = {ordinal: context}
+    candidate = batch.candidates(report, report[progress.PIN], contexts)['jobs'][0]
+    valid = (ordinal, candidate['progress_row_sha256'], candidate['candidate_population_sha256'], [])
+    for choices in ([], [valid, valid], [(2, *valid[1:])],
+                    [(ordinal, '0' * 64, valid[2], [])],
+                    [(ordinal, valid[1], '0' * 64, [])],
+                    [(ordinal, valid[1], valid[2], None)]):
+        with pytest.raises(ValueError):
+            batch.specification(report, report[progress.PIN], contexts, choices)
+    with pytest.raises(ValueError):
+        batch.candidates(report, report[progress.PIN], {})
+    spec = batch.specification(report, report[progress.PIN], contexts, [valid])
+    spec_pin = batch.digest(spec)
+    result, products = batch.project(report, report[progress.PIN], contexts, spec, spec_pin)
+    assert result['selected_trace_job_count'] == 1
+    assert result['explicit_association_count'] == 0
+    assert products[0][2] == trace.project(*context, products[0][1], batch.digest(products[0][1]))
+    assert batch.validate_report(report, report[progress.PIN], contexts, spec, spec_pin,
+                                 result, result[batch.PIN]) == products
+    altered = deepcopy(result)
+    altered['coverage_modified'] = True
+    reseal(altered, batch.PIN)
+    with pytest.raises(ValueError):
+        batch.validate_report(report, report[progress.PIN], contexts, spec, spec_pin,
+                              altered, altered[batch.PIN])
+
+
+def test_handoff_trace_batch_dispatcher_help(capsys):
+    with pytest.raises(SystemExit) as exc:
+        cli.main(['customer-pilot-followup-rounds-evidence-clarification-portfolio-handoff-review-trace-batch', '--help'])
     assert exc.value.code == 0
     assert 'usage:' in capsys.readouterr().out.lower()
