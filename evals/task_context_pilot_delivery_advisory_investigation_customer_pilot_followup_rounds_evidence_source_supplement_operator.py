@@ -27,18 +27,22 @@ digest = matrix.digest
 def _context_full(args, question_drilldown_pin, packet_pin, extras=()):
     review_args, review_pin, question_spec_path, question_spec_pin = args
     raw, spec = source._read_canonical(question_spec_path, question_spec_pin, questionop.MAX_SPEC_BYTES)
-    result = questionop._project(review_args, review_pin, spec, question_spec_pin,
-                                 [question_spec_path, *extras])
+    result, _, material = questionop._project_with_material(
+        review_args, review_pin, spec, question_spec_pin, [question_spec_path, *extras], include_batch=True)
     require(result[questionop.PIN] == question_drilldown_pin
             and storage._private_bytes(Path(question_spec_path), questionop.MAX_SPEC_BYTES) == raw,
             'Original human question source drilldown preview changed')
     intake_args = review_args[0]
     batch_args, root, package_pin = intake_args[:3]
-    # The entire supplemental output/spec population has already been
-    # guarded against every original response, reason and source path by
-    # the exact question drilldown, before reopening the original batch.
-    material, retained_root, files, limits, receipt = batchop._retained(
-        batch_args, root, package_pin, [question_spec_path, *extras])
+    # Both original question review passes reproduced the exact retained
+    # batch, including all supplemental output/spec paths in the source
+    # guard. Reuse the second pass's independently reproduced batch
+    # material in this operation rather than rebuilding it a third time.
+    # Reopen the private batch root and exact files again before return.
+    retained_root = batchop.clientop._root(Path(root), verify=True)
+    files, limits, receipt = batchop._files(material[-2], material[-1])
+    require(receipt[batchop.PIN] == package_pin, 'Original retained batch package preview changed')
+    batchop._verify(retained_root, files, limits)
     original, rounds, queue, spec, plan, packets = material
     matches = [(entry, packet) for entry, packet in zip(plan['packets'], packets)
                if entry['packet_sha256'] == packet_pin]
