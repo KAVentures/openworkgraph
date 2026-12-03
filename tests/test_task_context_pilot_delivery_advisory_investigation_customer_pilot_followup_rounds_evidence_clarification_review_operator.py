@@ -1276,3 +1276,149 @@ def test_continuation_dispatcher_help(capsys):
         cli.main(['customer-pilot-followup-rounds-evidence-clarification-continuation', '--help'])
     assert exc.value.code == 0
     assert 'usage:' in capsys.readouterr().out.lower()
+
+
+@pytest.fixture
+def append_material(incomplete_coverage_sessions, continuation_material):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_continuation as continuation
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_trace as trace
+
+    args = continuation_material
+    inventory = continuation.inventory(*args)
+    rows = [row for packet in inventory['packets'] for row in packet['unselected_memberships']]
+    selected = [(row['item_id'], row['source_reference_sha256'], row['previous_membership_row_sha256'])
+                for row in rows]
+    spec = continuation.specification(*args, selected, 'category_only', 65536, 65536)
+    pin = continuation.digest(spec)
+    plan, products = continuation.project(*args, spec, pin)
+    requested, requested_pin, material = args[2:]
+    plan_material = material[-2]
+    new_sources = []
+    for ordinal, (selection, extra) in enumerate(products, 1):
+        packet_pin = extra['packet_sha256']
+        entry, packet = next((entry, packet) for entry, packet in zip(plan_material['packets'], material[-1])
+                             if packet[evidence.PIN] == packet_pin)
+        returned = response.template(packet, packet_pin, extra, extra[supplement.PIN])
+        returned['items'][0].update(state='clarification_proposed', claims=[{
+            'kind': 'identify_missing_evidence', 'text': 'New retained source requires inspection.',
+            'evidence_refs': [{'kind': 'incremental_supplement',
+                               'evidence_ref': observation['supplement_evidence_ref']}
+                              for observation in extra['items'][0]['observations']]}])
+        report = response.project(packet, packet_pin, extra, extra[supplement.PIN], returned, response.digest(returned))
+        source = requested['source_index']
+        value = intake.project(packet, packet_pin, source, source[index.PIN], entry['mapping'],
+                               selection, supplement.digest(selection), extra, extra[supplement.PIN],
+                               report, report[response.PIN])
+        expected = value[intake.PIN]
+        blank = review.template(value, expected, 'append-review-' + str(ordinal),
+                                'append-reviewer-' + str(ordinal), '2026-01-10')
+        raw = b'Human inspects newly supplied retained declaration.'
+        reason = sha256(raw).hexdigest()
+        row = blank['claims'][0]
+        decision = change(row, 'retain_for_human_inspection', reason,
+                          ('declared_relevant',) * len(row['citations']))
+        declared = review.apply_decisions(value, expected, blank, review.digest(blank), [decision])
+        context = (value, expected, requested, requested_pin, selection, supplement.digest(selection),
+                   declared, review.digest(declared), {reason: raw})
+        trace_spec = trace.specification(*context, [])
+        trace_pin = trace.digest(trace_spec)
+        traced = trace.project(*context, trace_spec, trace_pin)
+        new_sources.append({'context': context, 'trace_specification': trace_spec,
+                            'trace_specification_bytes_sha256': trace_pin, 'trace_sha256': traced[trace.PIN]})
+    return (incomplete_coverage_sessions, new_sources, requested, requested_pin, material,
+            spec, pin, plan[continuation.PIN])
+
+
+def test_continuation_append_preserves_prior_sessions_and_counts_only_retained_new_memberships(append_material):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_continuation_append as append
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_coverage as coverage
+
+    args = append_material
+    prior = coverage.project(args[0])
+    report, combined = append.project(*args)
+    assert append.validate_report(*args, report, report[append.PIN]) == combined
+    assert report['previous_coverage_sha256'] == prior[coverage.PIN]
+    assert combined['sessions'][:prior['session_count']] == prior['sessions']
+    assert report['previous_session_prefix_preserved']
+    assert report['appended_session_count'] == len(args[1])
+    assert report['newly_selected_source_membership_count'] == prior['unselected_source_membership_count']
+    assert report['remaining_unselected_source_membership_count'] == 0
+    assert report['pending_prepared_supplement_count'] == 0
+    assert report['all_prepared_supplements_have_retained_sessions']
+    assert not report['previous_index_modified']
+    assert not report['question_answered']
+    assert not report['execution_authorized']
+    assert combined['repeated_source_membership_selection_count'] == prior['repeated_source_membership_selection_count']
+    assert b'Human inspects newly supplied' not in append.canonical(report)
+
+
+def test_continuation_append_refuses_unprepared_or_duplicate_returns(append_material):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_continuation_append as append
+
+    previous, appended, *rest = append_material
+    for additions in ([], [previous[0]], appended + appended):
+        with pytest.raises(ValueError):
+            append.project(previous, additions, *rest)
+    with pytest.raises(ValueError):
+        append.project(previous, appended, *rest[:-1], '0' * 64)
+    report, combined = append.project(*append_material)
+    bad = deepcopy(report)
+    bad['newly_selected_source_membership_count'] += 1
+    reseal(bad, append.PIN)
+    with pytest.raises(ValueError):
+        append.validate_report(*append_material, bad, bad[append.PIN])
+
+
+def test_append_package_contains_new_index_and_exact_receipt_without_mutating_previous(append_material, tmp_path, monkeypatch):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_continuation_append as append
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_coverage as coverage
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_coverage_operator as coverageop
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_continuation_append_operator as op
+    from evals import task_context_pilot_delivery_advisory_investigation_operator as operator
+
+    previous, appended, *rest = append_material
+    report, combined = append.project(*append_material)
+    bindings = []
+    for ordinal, entry in enumerate(previous + appended, 1):
+        paths = [tmp_path / (name + '-' + str(ordinal) + '.json') for name in ('session', 'declaration', 'reason-index', 'trace-spec')]
+        p = sha256(str(ordinal).encode()).hexdigest()
+        args = entry['context']
+        reviewed = review.project(args[0], args[1], args[6], args[7], args[8])
+        bindings.append((paths[0], p, paths[1], args[7], paths[2], p,
+                         reviewed[review.PIN], paths[3], entry['trace_specification_bytes_sha256'],
+                         entry['trace_sha256']))
+    index_value = coverageop.specification(bindings[:len(previous)])
+    index_path, index_pin = save(tmp_path / 'old-index.json', index_value)
+    new_index = op._combined_index(index_value, bindings[len(previous):])
+    assert new_index['sessions'][:len(previous)] == index_value['sessions']
+    prior_raw = index_path.read_bytes()
+    calls = []
+    def material(args, new_bindings, extras=()):
+        assert new_bindings == bindings[len(previous):]
+        calls.append(tuple(extras))
+        operator._separate([index_path, *map(type(tmp_path), extras)])
+        return new_index, combined, report
+    monkeypatch.setattr(op, '_material', material)
+    params = (index_path, index_pin, report['previous_coverage_sha256'],
+              tmp_path / 'continuation-spec.json', rest[-2], rest[-1])
+    receipt = op.preview(params, bindings[len(previous):], confirmed=True)
+    root = tmp_path / 'new-coverage-package'
+    assert op.retain(params, bindings[len(previous):], root, receipt[op.PIN], confirmed=True) == receipt
+    assert op.retain(params, bindings[len(previous):], root, receipt[op.PIN],
+                     verify=True, confirmed=True) == receipt
+    assert set(path.name for path in root.iterdir()) == set(op.LIMITS)
+    assert index_path.read_bytes() == prior_raw
+    assert json.loads((root / op.INDEX).read_bytes()) == new_index
+    assert json.loads((root / op.COVERAGE).read_bytes())[coverage.PIN] == receipt['combined_coverage_sha256']
+    assert json.loads((root / op.APPEND).read_bytes())[append.PIN] == receipt['append_sha256']
+    assert root in calls[-1]
+    (root / op.APPEND).write_bytes((root / op.APPEND).read_bytes() + b' ')
+    with pytest.raises(ValueError):
+        op.retain(params, bindings[len(previous):], root, receipt[op.PIN], verify=True, confirmed=True)
+
+
+def test_append_dispatcher_help(capsys):
+    with pytest.raises(SystemExit) as exc:
+        cli.main(['customer-pilot-followup-rounds-evidence-clarification-continuation-append', '--help'])
+    assert exc.value.code == 0
+    assert 'usage:' in capsys.readouterr().out.lower()

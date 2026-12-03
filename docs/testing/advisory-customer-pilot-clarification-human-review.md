@@ -335,3 +335,30 @@ new independently retained session to an updated coverage index before
 counting the newly selected references as part of the retained coverage.
 No source access, external distribution, answered question, source truth
 or action is authorized by the continuation plan.
+
+## Append newly returned continuation sessions without rewriting history
+
+```sh
+python -m evals.advisory_investigation customer-pilot-followup-rounds-evidence-clarification-continuation-append --help
+```
+
+Supply the exact prior coverage index and digest, prior coverage report
+digest, continuation specification path and digest, and independent
+continuation plan digest. For each explicitly returned supplement,
+supply a complete new session binding (the same ten fields accepted
+by the original coverage index). The binding must refer to the exact
+prepared supplement and selection. Provide new bindings in continuation
+ordinal order; some prepared supplements may remain pending.
+
+Preview/export/verify produces a new private package containing the
+new append-only coverage index, the combined coverage report, the
+append reconciliation report and a receipt. The previous index and
+every prior session remain unchanged. No pending supplement is
+counted as selected. New source membership counts are reconciled
+against the exact prior membership history. The new index can be
+used in later coverage and continuation operations.
+
+The new coverage index contains private absolute source paths. Do
+not share the package with an external AI client. This is sequential
+local source reproduction, not an atomic snapshot, and does not
+establish source truth, answered questions, or permission to act.
