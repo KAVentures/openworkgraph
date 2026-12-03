@@ -80,7 +80,7 @@ def project(snapshots, original, original_pin, intake, intake_pin, reviewed, rev
     return value
 
 
-def _project(review_args, review_pin, spec, spec_pin, extras=()):
+def _project_with_material(review_args, review_pin, spec, spec_pin, extras=(), *, include_batch=False):
     # review_args = (intake_args, intake_pin, declaration_path, declaration_pin,
     #                reason_index_path, reason_index_pin). The history index
     # already belongs to intake_args and must not be added as an alias.
@@ -102,9 +102,18 @@ def _project(review_args, review_pin, spec, spec_pin, extras=()):
     drillop._repeat(history_path, retained)
     # Reproduce original reason bytes, question response and selection after
     # source inspection. No cross-operation cache or atomic isolation claim.
-    require(reviewop._material(*review_args, extras=extras) == (reviewed, intake, declared, reasons),
+    retained_review = (reviewed, intake, declared, reasons)
+    if include_batch:
+        repeated, batch_material = reviewop._material(*review_args, extras=extras, include_batch=True)
+        require(repeated == retained_review, 'Original human question review changed during source drilldown')
+        return value, retained_review, batch_material
+    require(reviewop._material(*review_args, extras=extras) == retained_review,
             'Original human question review changed during source drilldown')
-    return value
+    return value, retained_review
+
+
+def _project(review_args, review_pin, spec, spec_pin, extras=()):
+    return _project_with_material(review_args, review_pin, spec, spec_pin, extras)[0]
 
 
 def spec_preview(review_args, review_pin, question_ids, maximum, *, target=None, confirmed=False):

@@ -35,6 +35,9 @@ jobs:
           for path in dashboard/*.js browser_extension/*.js gateway/*.js tests/browser/*.cjs .github/scripts/*.cjs; do
             node --check "$path"
           done
+      - name: Offline human clarification worksheet JavaScript regressions
+        if: github.head_ref == 'feature/1663-pilot-clarification-human-review'
+        run: node --test tests/browser/pilot_clarification_worksheet.test.cjs
       - name: Offline advisory workbench JavaScript regressions
         if: github.head_ref == 'feature/1663-pilot-advisory-batch-review'
         run: node --test tests/browser/pilot_evidence_client_workbench.test.cjs
@@ -214,7 +217,7 @@ jobs:
         run: echo "Private synthetic fixtures only; no provider credentials or real-provider acceptance."
 
   focused-advisory-supplement:
-    if: github.head_ref == 'feature/1663-pilot-advisory-batch-review'
+    if: github.head_ref == 'feature/1663-pilot-advisory-batch-review' || github.head_ref == 'feature/1663-pilot-clarification-human-review'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     env:
@@ -235,5 +238,28 @@ jobs:
           python -m pytest -q --maxfail=3 \
             tests/test_task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_source_supplement_operator.py \
             tests/test_task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_supplement_response_operator.py
+      - name: Clarify scope
+        run: echo "Private synthetic fixtures only; no provider credentials or real-provider acceptance."
+
+  focused-clarification-review:
+    if: github.head_ref == 'feature/1663-pilot-clarification-human-review'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      OWG_ADVISORY_API_KEY: ''
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Compile the advisory pilot and tests
+        run: python -m compileall -q evals tests
+      - name: Install existing repository test dependencies
+        run: python -m pip install -e ".[dev,gateway]"
+      - name: Run exact human clarification review and worksheet regressions
+        run: |
+          python -m pytest -q --maxfail=3 tests/test_task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_review_operator.py
       - name: Clarify scope
         run: echo "Private synthetic fixtures only; no provider credentials or real-provider acceptance."
