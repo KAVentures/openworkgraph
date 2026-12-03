@@ -61,7 +61,7 @@ def _specifications(bindings):
     return specifications, files
 
 
-def _material(base_path, base_index_pin, base_pin, plans, current=None, new_bindings=None, extras=(), *, pending=None, handoff_material=False):
+def _material(base_path, base_index_pin, base_pin, plans, current=None, new_bindings=None, extras=(), *, pending=None, handoff_material=False, review_material=False):
     raw_base, baseline_index = source._read_canonical(base_path, base_index_pin, coverageop.MAX_INDEX_BYTES)
     base_rows, _ = coverageop._index(baseline_index, base_index_pin)
     specifications, plan_files = _specifications(plans)
@@ -95,12 +95,13 @@ def _material(base_path, base_index_pin, base_pin, plans, current=None, new_bind
     question_args, question_pin, _, supplement_spec, _, supplement_path, _, response_path, _ = session_args
     material, requested = supplementop._batch_context(
         question_args, question_pin, [path, supplement_spec, supplement_path, response_path, *protected])
-    require(not handoff_material or (pending is None and new_bindings is None),
+    require(not (handoff_material and review_material), 'Choose one private material projection')
+    require(not (handoff_material or review_material) or (pending is None and new_bindings is None),
             'Handoff material cannot append or select a single pending supplement')
     previous = portfolio._project(base_sources, retained_sources, requested, question_pin, material, specifications,
                                   baseline=baseline, current=before,
-                                  include_products=pending is not None or handoff_material)
-    if handoff_material:
+                                  include_products=pending is not None or handoff_material or review_material)
+    if handoff_material or review_material:
         previous, handoff_products = previous
     if pending is not None:
         require(new_bindings is None, 'Pending export cannot append a new session')
@@ -125,9 +126,11 @@ def _material(base_path, base_index_pin, base_pin, plans, current=None, new_bind
                 'Original current coverage index changed')
     if pending is not None:
         return chosen
-    if handoff_material:
-        return previous, handoff_products, {packet[evidence.PIN]: packet
-                                             for packet in material[-1]}
+    if handoff_material or review_material:
+        packets = {packet[evidence.PIN]: packet for packet in material[-1]}
+        if review_material:
+            return previous, handoff_products, packets, material, requested, session_args
+        return previous, handoff_products, packets
     return final_index, final_report, result, transition
 
 
