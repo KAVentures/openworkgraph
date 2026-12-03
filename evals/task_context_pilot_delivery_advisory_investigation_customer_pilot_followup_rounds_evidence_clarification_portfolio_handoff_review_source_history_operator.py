@@ -161,7 +161,7 @@ def _repeat(index_path, index_raw, paths):
 
 
 def _material(args, current, selection_path, selection_pin, package_root, package_pin,
-              maximum, index_path, index_pin, extras=()):
+              maximum, index_path, index_pin, extras=(), *, include_observations=False):
     index_path = Path(index_path)
     raw, value = source._read_canonical(index_path, index_pin, MAX_SPEC_BYTES)
     require(raw == canonical(value), 'Exact canonical observation index bytes required')
@@ -199,6 +199,8 @@ def _material(args, current, selection_path, selection_pin, package_root, packag
     }
     wrapper[PIN] = digest(wrapper)
     require(len(canonical(wrapper)) <= MAX_BYTES, 'Private source history reproduction exceeds byte budget')
+    if include_observations:
+        return wrapper, [entry[0] for entry in snapshots], observations, paths, raw
     return wrapper
 
 

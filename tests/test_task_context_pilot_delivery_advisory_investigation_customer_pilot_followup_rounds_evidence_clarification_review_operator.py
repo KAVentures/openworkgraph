@@ -2833,6 +2833,53 @@ def test_handoff_review_package_real_archives_and_exact_session_inputs(
     with pytest.raises(ValueError):
         reconcile.selection(latest_status, latest_status[reconcile.PIN],
                             [(2, reconcile.digest(latest_status['jobs'][1]))])
+    # Guard the existing authoritative append path with a later explicit
+    # observation in which job 1's review binding is no longer supplied.
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_guard as traceguard
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_guard_operator as guardop
+    later = progressop.preview(*progress_args, [human_bindings[1]], confirmed=True)
+    guard_index = sourcehistoryop.specification(receipt[op.PIN], [
+        (current[progress.PIN], human_bindings), (later[progress.PIN], [human_bindings[1]])])
+    guard_index_path, guard_index_pin = save(tmp_path / 'guard-history-observations.json', guard_index)
+    history_args = (*progress_args, guard_index_path, guard_index_pin)
+    history_wrapper = sourcehistoryop.preview(*history_args, confirmed=True)
+    guard_args = (history_args, history_wrapper[sourcehistoryop.PIN], trace_spec_path, trace_spec_pin,
+                  trace_target, trace_receipt[batchop.PIN], trace_maximum, args[1])
+    guarded = guardop.preview(*guard_args, confirmed=True)
+    assert [row['state'] for row in guarded['jobs']] == [traceguard.STATES[1], traceguard.STATES[0]]
+    assert guarded['blocked_pending_missing_or_changed_review_count'] == 1
+    assert guarded['matching_pending_job_count'] == 1
+    available_guarded = guardop.candidates(*guard_args, confirmed=True)
+    assert [row['job_ordinal'] for row in available_guarded['jobs']] == [2]
+    choices_guarded = [(2, available_guarded['jobs'][0]['guard_row_sha256'])]
+    guarded_spec, guarded_preview = guardop.selection_preview(
+        *guard_args, guarded[traceguard.PIN], choices_guarded, confirmed=True)
+    guarded_path = tmp_path / 'guarded-append-selection.json'
+    guarded_pin = guarded_preview['selection_bytes_sha256']
+    assert guardop.selection_retain(*guard_args, guarded[traceguard.PIN], choices_guarded,
+                                    target=guarded_path, expected=guarded_pin, confirmed=True) == guarded_preview
+    assert guarded_path.read_bytes() == traceguard.canonical(guarded_spec)
+    guarded_receipt = guardop.package_preview(*guard_args, guarded_path, guarded_pin, confirmed=True)
+    assert guarded_receipt['newly_retained_job_ordinals'] == [2]
+    assert guarded_receipt['last_supplied_review_match_required']
+    assert not guarded_receipt['previous_index_modified']
+    guarded_root = tmp_path / 'guarded-appended-coverage'
+    assert guardop.package_retain(*guard_args, guarded_path, guarded_pin, target=guarded_root,
+                                  expected=guarded_receipt[guardop.PIN], confirmed=True) == guarded_receipt
+    assert set(path.name for path in guarded_root.iterdir()) == set(guardop.LIMITS)
+    guarded_index = json.loads((guarded_root / portfolioop.INDEX).read_bytes())
+    assert guarded_index['sessions'][:len(base_index['sessions'])] == base_index['sessions']
+    assert guarded_index['sessions'][-1]['session_bytes_sha256'] == new_binding_by_job[2][1]
+    with pytest.raises(ValueError):
+        guardop.selection_preview(*guard_args, guarded[traceguard.PIN],
+                                  [(1, traceguard.digest(guarded['jobs'][0]))], confirmed=True)
+    # The current portfolio already has a conflicting retained job 2.
+    # This additional guard cannot override that independent block.
+    changed_guard_args = (*guard_args[:-1], latest_portfolio[portfolio.PIN])
+    changed_guard = guardop.preview(*changed_guard_args, latest=latest, confirmed=True)
+    assert changed_guard['matching_pending_job_count'] == 0
+    with pytest.raises(ValueError):
+        guardop.package_preview(*changed_guard_args, guarded_path, guarded_pin, latest=latest, confirmed=True)
     available = reconcileop.candidates(reconcile_args, args[1], confirmed=True)
     choices = [(row['job_ordinal'], row['status_row_sha256']) for row in reversed(available['jobs'])]
     append_spec, append_preview = reconcileop.selection_preview(
@@ -3905,5 +3952,178 @@ def test_source_history_review_package_operator_round_trip(exact_source_history_
 def test_source_history_review_renderer_dispatcher_help(capsys):
     with pytest.raises(SystemExit) as exc:
         cli.main(['customer-pilot-followup-rounds-evidence-clarification-portfolio-handoff-review-source-history-render', '--help'])
+    assert exc.value.code == 0
+    assert 'usage:' in capsys.readouterr().out.lower()
+
+
+def _source_history_guard_status(snapshot, states=None, capacity=10):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_reconcile as reconcile
+
+    states = states or [reconcile.STATES[0]] * len(snapshot['jobs'])
+    jobs = []
+    for row, state in zip(snapshot['jobs'], states):
+        ordinal = row['job_ordinal']
+        item = {key: row[key] for key in ('job_ordinal', 'packet_sha256', 'supplement_sha256',
+                                         'clarification_intake_sha256', 'session_bytes_sha256',
+                                         'clarification_review_sha256')}
+        item.update(trace_sha256=sha256(('trace-%d' % ordinal).encode()).hexdigest(),
+                    state=state, append_candidate=state == reconcile.STATES[0],
+                    question_answered=False, execution_authorized=False)
+        jobs.append(item)
+    result = {'format': reconcile.FORMAT, 'trace_package_sha256': 'a' * 64,
+              'traced_job_count': len(jobs),
+              'state_counts': {state: states.count(state) for state in reconcile.STATES},
+              'pending_traced_job_count': states.count(reconcile.STATES[0]),
+              'remaining_session_capacity': capacity, 'jobs': jobs,
+              'coverage_modified': False, 'execution_authorized': False,
+              'external_distribution_authorized': False}
+    reseal(result, reconcile.PIN)
+    return result
+
+
+def _guard_from_observations(observations, status=None):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_source_history as detailed
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_guard as guard
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_reconcile as reconcile
+
+    status = status if status is not None else _source_history_guard_status(observations[0][0])
+    history = detailed.project(observations)
+    snapshots = [row[0] for row in observations]
+    return guard.project(status, status[reconcile.PIN], history, history[detailed.PIN], snapshots), status
+
+
+def test_trace_review_guard_blocks_changed_or_missing_last_review(exact_source_history_material):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_guard as guard
+
+    snapshots = exact_source_history_material[0]
+    for last, expected_state in ((2, guard.STATES[2]), (5, guard.STATES[1])):
+        result, status = _guard_from_observations([snapshots[1], snapshots[last]])
+        assert result['jobs'][0]['state'] == expected_state
+        assert not result['jobs'][0]['append_candidate']
+        assert result['jobs'][1]['state'] == guard.STATES[0]
+        assert result['matching_pending_job_count'] == 1
+        assert result['blocked_pending_missing_or_changed_review_count'] == 1
+        assert result['max_selectable_matching_job_count'] == 1
+        assert all(result[key] is False for key in guard.FALSE_FIELDS)
+        with pytest.raises(ValueError):
+            guard.selection(result, result[guard.PIN], status, [(1, guard.digest(result['jobs'][0]))])
+        choices = [(2, guard.digest(result['jobs'][1]))]
+        spec = guard.selection(result, result[guard.PIN], status, choices)
+        original, pin = guard.validate_selection(result, result[guard.PIN], status, spec, guard.digest(spec))
+        assert original['selected_jobs'] == [{'job_ordinal': 2,
+                                               'status_row_sha256': guard.digest(status['jobs'][1])}]
+        assert guard.digest(original) == pin
+        assert spec['selection_order_is_declared_retained_arrival_order']
+
+
+def test_trace_review_guard_restored_binding_is_explicit_and_never_chronology_claim(exact_source_history_material):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_guard as guard
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_reconcile as reconcile
+
+    snapshots = exact_source_history_material[0]
+    observations = [snapshots[1], snapshots[2], snapshots[5], snapshots[1]]
+    result, status = _guard_from_observations(observations)
+    first, second = result['jobs']
+    assert first['state'] == second['state'] == guard.STATES[0]
+    assert first['different_review_observation_count'] == 1
+    assert first['missing_review_observation_count'] == 1
+    assert first['matching_review_observation_count'] == 2
+    assert first['matching_review_restored_after_different_or_missing_observation']
+    assert not second['matching_review_restored_after_different_or_missing_observation']
+    assert result['last_observation_is_explicit_not_independently_latest']
+    assert not result['latest_review_chronology_verified']
+    choices = [(row['job_ordinal'], guard.digest(row)) for row in reversed(result['jobs'])]
+    spec = guard.selection(result, result[guard.PIN], status, choices)
+    assert [row['job_ordinal'] for row in spec['selected_jobs']] == [2, 1]
+    assert [row['job_ordinal'] for row in spec['existing_reconciliation_selection']['selected_jobs']] == [2, 1]
+    retained_status = _source_history_guard_status(snapshots[1][0], [reconcile.STATES[1], reconcile.STATES[2]])
+    retained, _ = _guard_from_observations(observations, retained_status)
+    assert [row['state'] for row in retained['jobs']] == list(guard.STATES[3:])
+    assert retained['max_selectable_matching_job_count'] == 0
+    assert retained['pending_traced_job_count'] == 0
+    with pytest.raises(ValueError):
+        guard.selection(retained, retained[guard.PIN], retained_status,
+                        [(1, guard.digest(retained['jobs'][0]))])
+    limited_status = _source_history_guard_status(snapshots[1][0], capacity=1)
+    limited, _ = _guard_from_observations(observations, limited_status)
+    assert limited['matching_pending_job_count'] == 2
+    assert limited['max_selectable_matching_job_count'] == 1
+    with pytest.raises(ValueError):
+        guard.selection(limited, limited[guard.PIN], limited_status,
+                        [(row['job_ordinal'], guard.digest(row)) for row in limited['jobs']])
+
+
+@pytest.mark.parametrize('which', [
+    'foreign_trace_review', 'foreign_trace_session', 'foreign_supplement', 'unknown_job',
+    'wrong_portfolio_state', 'wrong_append_flag', 'wrong_state_count', 'unsafe_flag',
+    'reordered_jobs', 'duplicate_jobs', 'wrong_history_digest', 'wrong_observation_order',
+    'foreign_prepared_package',
+])
+def test_trace_review_guard_refuses_inexact_resealed_inputs(exact_source_history_material, which):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_source_history as detailed
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_guard as guard
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_reconcile as reconcile
+
+    observations = exact_source_history_material[0][1:3]
+    status = _source_history_guard_status(observations[0][0])
+    history = detailed.project(observations)
+    snapshots = [row[0] for row in observations]
+    first = status['jobs'][0]
+    if which == 'foreign_trace_review':
+        first['clarification_review_sha256'] = '0' * 64
+    elif which == 'foreign_trace_session':
+        first['session_bytes_sha256'] = '0' * 64
+    elif which == 'foreign_supplement':
+        first['supplement_sha256'] = '0' * 64
+    elif which == 'unknown_job':
+        first['job_ordinal'] = 3
+    elif which == 'wrong_portfolio_state':
+        first['state'] = 'not-a-state'
+    elif which == 'wrong_append_flag':
+        first['append_candidate'] = False
+    elif which == 'wrong_state_count':
+        status['pending_traced_job_count'] = 1
+    elif which == 'unsafe_flag':
+        status['execution_authorized'] = True
+    elif which == 'reordered_jobs':
+        status['jobs'].reverse()
+    elif which == 'duplicate_jobs':
+        status['jobs'][1] = deepcopy(first)
+    elif which == 'wrong_history_digest':
+        history['aggregate_progress_history_sha256'] = '0' * 64
+    elif which == 'wrong_observation_order':
+        snapshots.reverse()
+    elif which == 'foreign_prepared_package':
+        history['prepared_review_package_sha256'] = '0' * 64
+    reseal(status, reconcile.PIN)
+    reseal(history, detailed.PIN)
+    with pytest.raises(ValueError):
+        guard.project(status, status[reconcile.PIN], history, history[detailed.PIN], snapshots)
+
+
+def test_trace_review_guard_selection_refuses_stale_or_rewritten_original_spec(exact_source_history_material):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_guard as guard
+
+    snapshots = exact_source_history_material[0]
+    result, status = _guard_from_observations([snapshots[1], snapshots[1]])
+    choices = [(row['job_ordinal'], guard.digest(row)) for row in result['jobs']]
+    spec = guard.selection(result, result[guard.PIN], status, choices)
+    for invalid in ([], [choices[0], choices[0]], [(1, '0' * 64)], [(True, choices[0][1])], [(3, choices[0][1])]):
+        with pytest.raises(ValueError):
+            guard.selection(result, result[guard.PIN], status, invalid)
+    changed, _ = _guard_from_observations([snapshots[1], snapshots[2]], status)
+    with pytest.raises(ValueError):
+        guard.validate_selection(changed, changed[guard.PIN], status, spec, guard.digest(spec))
+    for field in ('existing_reconciliation_selection', 'existing_reconciliation_selection_sha256',
+                  'guard_sha256', 'selection_order_is_declared_retained_arrival_order'):
+        bad = deepcopy(spec)
+        bad[field] = None
+        with pytest.raises(ValueError):
+            guard.validate_selection(result, result[guard.PIN], status, bad, guard.digest(bad))
+
+
+def test_trace_review_guard_dispatcher_help(capsys):
+    with pytest.raises(SystemExit) as exc:
+        cli.main(['customer-pilot-followup-rounds-evidence-clarification-portfolio-handoff-review-trace-guard', '--help'])
     assert exc.value.code == 0
     assert 'usage:' in capsys.readouterr().out.lower()
