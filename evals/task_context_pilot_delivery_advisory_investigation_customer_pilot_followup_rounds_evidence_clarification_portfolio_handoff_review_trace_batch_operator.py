@@ -147,9 +147,9 @@ def _package(result, products, by_job, spec, spec_pin, root, maximum):
     return files, limits, receipt
 
 
-def _material(args, current, expected, spec_path, spec_pin, root, maximum):
+def _material(args, current, expected, spec_path, spec_pin, root, maximum, extras=()):
     raw, spec = source._read_canonical(spec_path, spec_pin, batch.MAX_SPEC_BYTES)
-    report, contexts, by_job = _context(args, current, expected, [spec_path, root])
+    report, contexts, by_job = _context(args, current, expected, [spec_path, root, *extras])
     result, products = batch.project(report, expected, contexts, spec, spec_pin)
     files, limits, receipt = _package(result, products, by_job, spec, spec_pin, root, maximum)
     require(storage._private_bytes(Path(spec_path), batch.MAX_SPEC_BYTES) == raw,
