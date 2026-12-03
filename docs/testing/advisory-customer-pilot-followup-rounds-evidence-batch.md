@@ -165,3 +165,55 @@ Import the exact retained bytes with the original packet and independent
 byte digest using the strict Python importer. Browser hashing is optional;
 if unavailable compute the byte digest locally. No proposal is executed
 or recorded as an approved review merely by opening this page.
+
+## Inspect original retained structured source declarations
+
+```sh
+python -m evals.advisory_investigation customer-pilot-followup-rounds-evidence-source-drilldown --help
+```
+
+Choose the original private pilot-history index and independent byte
+digest, original follow-up digest, one or more exact item IDs in the
+original follow-up inventory order, and a report byte limit. The limit
+is 4 KiB–16 MiB, with up to 64 selected items. The command reproduces
+every original retained package and its structured dashboard and
+acceptance reports. It does not retrieve the underlying live source
+system or original evidence-file contents.
+
+The drilldown identifies the exact package, inspection, report, row
+digest and selected structured field at every snapshot. Occurrence
+criteria retain yes/no/unknown and adverse/favorable/unknown
+declarations. Gate rows retain their declared threshold, denominator
+and missingness bounds. Arm and study gaps retain their original
+presence or absence, with the full gap roster digest. A missing gap
+row is not interpreted as successful remediation. Historical adverse
+declarations remain visible.
+
+Use spec-preview/export and then preview/export/verify. The index
+operations reproduce the exact drilldown and create a deduplicated
+reference index with separate original item memberships. Multiple
+review items may refer to exactly the same retained observation;
+deduplication never reduces the original inventory denominator.
+
+## Follow an explicit human evidence request
+
+```sh
+python -m evals.advisory_investigation customer-pilot-followup-rounds-evidence-question-drilldown --help
+```
+
+Retain the original batch intake, human question declaration and
+reason index, and independent question-review digest. Select only exact
+question digests explicitly dispositioned request_source_evidence,
+in original human review order. The operator reproduces the human
+review and reason bytes, derives the original item roster without
+interpreting the question text, and reproduces the retained pilot
+snapshots. The question-to-source links retain every selected question,
+including multiple questions pointing to one item. The output contains
+the exact drilldown and deduplicated reference index, not question text,
+human reason text or private filesystem paths.
+
+The human still needs to inspect the structured declarations and
+retrieve any missing evidence from separately authorized sources.
+Neither a human evidence request nor a drilldown confers access,
+answers a question, verifies business truth, clears a gate, or
+authorizes deployment or external distribution.

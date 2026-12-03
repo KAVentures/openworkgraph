@@ -40,6 +40,8 @@ COMMANDS = (
     Command('customer-pilot-telemetry', 'customer_pilot_telemetry_operator', 'Normalize exact private CSV records into frozen pilot observations.', 'Pilot evaluation'),
     Command('customer-pilot-followup-exchange', 'customer_pilot_followup_exchange_operator', 'Export exact selected reviewer-scoped local follow-up packets.', 'Pilot evaluation'),
     Command('customer-pilot-followup-return', 'customer_pilot_followup_return_operator', 'Author and verify independent local reviewer return packages.', 'Pilot evaluation'),
+    Command('customer-pilot-followup-rounds-evidence-source-drilldown', 'customer_pilot_followup_rounds_evidence_source_drilldown_operator', 'Inspect exact structured pilot snapshot sources for selected original review items.', 'Pilot evaluation'),
+    Command('customer-pilot-followup-rounds-evidence-question-drilldown', 'customer_pilot_followup_rounds_evidence_question_drilldown_operator', 'Reproduce explicit human evidence requests and inspect original retained declarations.', 'Pilot evaluation'),
     Command('customer-pilot-followup-rounds-evidence-batch-history', 'customer_pilot_followup_rounds_evidence_batch_history_operator', 'Retain exact ordered batch response history and withdrawals.', 'Pilot evaluation'),
     Command('customer-pilot-followup-rounds-evidence-client-workbench', 'customer_pilot_followup_rounds_evidence_client_workbench_operator', 'Export an exact private offline single-capsule client workbench.', 'Pilot evaluation'),
     Command('customer-pilot-followup-rounds-evidence-client', 'customer_pilot_followup_rounds_evidence_client_operator', 'Export a bounded manual evidence handoff for an existing authorized AI client.', 'Pilot evaluation'),
