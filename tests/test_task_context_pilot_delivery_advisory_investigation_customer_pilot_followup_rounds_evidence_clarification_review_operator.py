@@ -5011,8 +5011,34 @@ def test_lineage_review_package_is_static_bounded_and_exact(lineage_review_mater
             for key in ('trace_sha256', 'supplement_sha256', 'clarification_review_sha256',
                         'trace_package_sha256', 'session_bytes_sha256'):
                 assert all(row[key].encode() not in raw for raw in files.values())
+    # The receipt binds the requested maximum, so using the size of a
+    # package generated with MAX_PACKAGE minus one is not necessarily
+    # an insufficient bound: the new decimal maximum can be shorter.
+    payload = receipt['payload_byte_count']
+    assert payload == sum(len(raw) for name, raw in files.items() if name != render.RECEIPT)
     with pytest.raises(ValueError):
-        render.package(report, pin, scope, scope_pin, sum(map(len, files.values())) - 1)
+        render.package(report, pin, scope, scope_pin, payload - 1)
+    # Find the exact self-consistent inclusive boundary by adjusting
+    # for the decimal representation of the maximum in the receipt.
+    boundary = sum(map(len, files.values()))
+    for _ in range(10):
+        candidate = deepcopy(receipt)
+        candidate['maximum_package_bytes'] = boundary
+        reseal(candidate, render.PIN)
+        exact_size = payload + len(render.canonical(candidate))
+        if exact_size == boundary:
+            break
+        boundary = exact_size
+    else:
+        pytest.fail('Unable to find the exact receipt-inclusive budget boundary')
+    bounded, _, bounded_receipt = render.package(report, pin, scope, scope_pin, boundary)
+    assert sum(map(len, bounded.values())) == boundary
+    assert bounded_receipt['maximum_package_bytes'] == boundary
+    # Lower the bound while retaining the same number of decimal digits,
+    # so the receipt cannot shrink and hide an off-by-one error.
+    assert len(str(boundary - 1)) == len(str(boundary))
+    with pytest.raises(ValueError):
+        render.package(report, pin, scope, scope_pin, boundary - 1)
     assert render.package(report, pin, scope, scope_pin, render.MAX_PACKAGE) == (files, limits, receipt)
 
 
