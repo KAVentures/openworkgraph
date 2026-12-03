@@ -217,3 +217,102 @@ retrieve any missing evidence from separately authorized sources.
 Neither a human evidence request nor a drilldown confers access,
 answers a question, verifies business truth, clears a gate, or
 authorizes deployment or external distribution.
+
+## Navigate exact retained source references
+
+```sh
+python -m evals.advisory_investigation customer-pilot-followup-rounds-evidence-source-query --help
+```
+
+With the original drilldown specification, drilldown digest and
+source-index digest, author an exact query over source kinds, declared
+states, snapshot ordinals and original item IDs. Filters must be in
+their canonical order (source kind/state enumeration, increasing
+snapshot ordinals and original membership order). The default
+category_only mode omits source locators, full original rows and item
+IDs; exact_source mode explicitly includes those private details.
+Select a page size from 1 to 64. Every page includes the original
+inventory and deduplicated reference denominator, matching/excluded
+reference counts and matching original item count. Matching and
+excluded counts are not a claim about all live source-system evidence.
+
+Export the query specification using its independent preview digest.
+Page preview/export/verify optionally accepts the exact previous
+next_cursor object and its independent digest. A changed filter,
+source index, position or preceding reference invalidates continuation.
+
+## Prepare a strictly incremental evidence supplement
+
+```sh
+python -m evals.advisory_investigation customer-pilot-followup-rounds-evidence-source-supplement --help
+```
+
+Retain the human-request source drilldown and original batch packet
+digest. Select exact original-item/source-reference pairs, in original
+packet order and sorted reference-digest order within each item.
+Only explicit human request_source_evidence items in that exact packet
+can be selected. A category-only original capsule cannot be upgraded
+to exact source detail by a supplement. Explicitly choose
+category_only or exact_source, with a byte limit of 4–512 KiB and at
+most 128 reference memberships. The operation refuses a selection that
+exceeds the bound instead of truncating evidence.
+
+The supplement uses the original opaque packet item references and new
+supplement-scoped evidence references. Category-only mode omits exact
+source locators, original item IDs, original source reference hashes and
+structured details. Exact-source mode additionally includes the exact
+retained structured declarations and provenance. Neither mode includes
+original note bytes, reviewer reason text, private paths or question
+text. The original packet is not repeated. The selection and private
+mapping stay local. Keep the independent supplement preview digest.
+Nothing here grants permission to transfer any evidence.
+
+## Incremental clarification in the existing authorized AI client
+
+```sh
+python -m evals.advisory_investigation customer-pilot-followup-rounds-evidence-supplement-client --help
+python -m evals.advisory_investigation customer-pilot-followup-rounds-evidence-supplement-response --help
+```
+
+The standalone manual handoff needs the original retained packet and
+supplement with their independent logical digests. It produces only the
+supplement, blank response template, fixed incremental prompt and byte
+receipt. The prompt requires the recipient to already hold the original
+exact packet; if original context is missing, the recipient should leave
+all items not_reviewed. The prompt does not repeat the original packet
+and the receipt records exact bytes not repeated, not model tokens or
+actual savings.
+
+After separate authorization for disclosure, a human may copy the
+prompt to the existing client. The returned declaration accounts for
+each supplemented item in exact order. Allowed states are not_reviewed,
+clarification_proposed and additional_evidence_needed. A nonempty
+proposal contains one to three bounded single-line claims, with exact
+item-scoped citations from the original packet and incremental
+supplement. Every claim must cite at least one incremental observation.
+A proposed change description requires at least two references; this
+does not establish that the text actually describes a change. The
+additional-evidence state may only propose a gap or another question.
+
+Retain the original raw returned JSON with its exact byte digest.
+The response command imports it strictly, refusing duplicate JSON keys,
+nonfinite values, invalid UTF-8, unknown fields, wrong packet/supplement
+identity, invented or cross-item citations, and inconsistent item
+populations. Export the canonical declaration and response report
+separately. All generated text remains untrusted.
+
+## Reconcile supplemental citations locally
+
+```sh
+python -m evals.advisory_investigation customer-pilot-followup-rounds-evidence-supplement-intake --help
+```
+
+The coordinator reopens the original human-request source selection,
+exact supplement, original packet and returned response. The private
+intake maps each supplemental citation to its original exact source
+reference and snapshot ordinal, retaining the original packet population,
+including unsupplemented items. It does not import proposal text as a
+review declaration or mark an original question answered. A human must
+inspect the clarification and separately obtain any missing source
+evidence. Structural checks are not verification of the proposed text
+or a grant of source access, deployment or business authority.
