@@ -3267,6 +3267,77 @@ def test_handoff_review_package_real_archives_and_exact_session_inputs(
                            integrityop.MAX_INPUT_BYTES)]
         with pytest.raises(ValueError, match='Adjacent retained append packages'):
             appendhistory.project(forked_history, appendhistory.MAX_INPUT_BYTES)
+        # Local external-AI context is derived from the exact retained
+        # append, rather than blindly exposing the original private index.
+        from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff as handoffview
+        from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_analysis as handoffanalysis
+        from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_operator as handoffviewop
+        handoff_base = (integrityop.KINDS[2], fresh_append_root,
+                        fresh_append[refreshappendop.PIN], integrityop.MAX_INPUT_BYTES)
+        handoff_scope_args = (*handoff_base, [1, 2], 'occurrence_detail', 'identify_evidence_gaps')
+        scoped_handoff = handoffviewop.scope_preview(*handoff_scope_args, confirmed=True)
+        scoped_handoff_path, scoped_handoff_pin = save(tmp_path / 'compact-handoff-scope.json', scoped_handoff)
+        handoff_package_args = (*handoff_base, scoped_handoff_path, scoped_handoff_pin,
+                                handoffviewop.MAX_PACKAGE_BYTES)
+        handoff_receipt = handoffviewop.package_preview(*handoff_package_args, confirmed=True)
+        external_handoff_root = tmp_path / 'compact-external-handoff'
+        assert handoffviewop.package_retain(*handoff_package_args, target=external_handoff_root,
+                                            expected=handoff_receipt[handoffviewop.PIN],
+                                            confirmed=True) == handoff_receipt
+        context = json.loads((external_handoff_root / handoffviewop.CONTEXT).read_bytes())
+        assert context['reference_roster'][0] == 'S'
+        assert context['original']['prepared_job_count'] == 2
+        assert context['selected']['newly_retained_job_count'] == 2
+        assert context['omitted']['prepared_job_count'] == 0
+        assert context['verification_level'] == 'retained_artifact_integrity_only'
+        assert all(context[field] is False for field in handoffview.FALSE_FIELDS)
+        private_index = json.loads((fresh_append_root / portfolioop.INDEX).read_bytes())
+        context_raw = handoffview.canonical(context)
+        for binding in private_index['sessions']:
+            for key in ('session_path', 'session_bytes_sha256', 'trace_sha256', 'clarification_review_sha256'):
+                assert binding[key].encode() not in context_raw
+        for row in context['jobs']:
+            assert row['retained_append_outcome'] == handoffview.OUTCOMES[0]
+            assert sum(item['selected_in_retained_append'] for item in row['occurrences']) == 1
+        response = handoffanalysis.blank(context, context[handoffview.PIN])
+        assert all(row['assessment'] is None for row in response['jobs'])
+        response['jobs'][0]['assessment'] = 'insufficient_evidence'
+        response['jobs'][0]['claims'] = [{
+            'kind': 'evidence_question', 'text': 'What source evidence remains necessary?',
+            'references': ['J01', 'S'],
+        }]
+        response['jobs'][1]['assessment'] = 'analysis_provided'
+        response['jobs'][1]['claims'] = [{
+            'kind': 'retained_artifact_observation', 'text': 'The retained package records a selected occurrence.',
+            'references': ['J02'],
+        }]
+        response_path, response_pin = save(tmp_path / 'external-ai-response.json', response)
+        response_args = (*handoff_package_args, external_handoff_root, handoff_receipt[handoffviewop.PIN],
+                         response_path, response_pin, handoffviewop.MAX_IMPORT_BYTES)
+        response_receipt = handoffviewop.analysis_preview(*response_args, confirmed=True)
+        assert response_receipt['total_claim_count'] == 2
+        assert not response_receipt['semantic_claim_correctness_verified']
+        response_root = tmp_path / 'private-imported-external-analysis'
+        assert handoffviewop.analysis_retain(*response_args, target=response_root,
+                                             expected=response_receipt[handoffviewop.IMPORT_PIN],
+                                             confirmed=True) == response_receipt
+        assert (response_root / handoffviewop.RESPONSE).read_bytes() == response_path.read_bytes()
+        validation_raw = (response_root / handoffviewop.VALIDATION).read_bytes()
+        assert b'What source evidence remains necessary?' not in validation_raw
+        assert b'The retained package records a selected occurrence.' not in validation_raw
+        assert set(item.name for item in response_root.iterdir()) == set(handoffviewop.IMPORT_LIMITS)
+        with pytest.raises(ValueError):
+            handoffviewop.analysis_preview(*response_args[:-2], '0' * 64, response_args[-1], confirmed=True)
+        # Exact scoped context is required; changing the retained worksheet
+        # without the original source changing still invalidates import.
+        worksheet_path = external_handoff_root / handoffviewop.WORKSHEET
+        original_worksheet = worksheet_path.read_bytes()
+        worksheet_path.write_bytes(original_worksheet + b' ')
+        try:
+            with pytest.raises(ValueError):
+                handoffviewop.analysis_preview(*response_args, confirmed=True)
+        finally:
+            worksheet_path.write_bytes(original_worksheet)
         # Exact custody manifest and relation counts must agree even if
         # the edited outer receipt is newly sealed and independently supplied.
         refresh_raw = {name: (fresh_append_root / name).read_bytes() for name in refreshappendop.LIMITS}
@@ -6379,5 +6450,226 @@ def test_append_history_index_pins_and_disjoint_paths(tmp_path):
 def test_append_history_dispatcher_help(capsys):
     with pytest.raises(SystemExit) as exc:
         cli.main(['customer-pilot-followup-rounds-evidence-clarification-portfolio-handoff-review-trace-lineage-append-history', '--help'])
+    assert exc.value.code == 0
+    assert 'usage:' in capsys.readouterr().out.lower()
+
+@pytest.fixture
+def external_handoff_context(refresh_append_audit_material):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff as handoff
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_decision_refresh_append as audit
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage as lineage
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_integrity_operator as integrity
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_continuation_portfolio as portfolio
+
+    args = refresh_append_audit_material({1: 2}, [1, 2], {1: 3})
+    audit_value = audit.project(*args)
+    current, current_pin, selection, selection_pin, next_portfolio, transition = args[7:]
+    package_pin = 'a' * 64
+    summary = {
+        'format': integrity.FORMAT, 'outer_receipt_sha256': package_pin,
+        'package_kind': handoff.KINDS[2], 'ordinary_lineage_selection_bytes_sha256': selection_pin,
+        'artifact_only_integrity_verified': True, 'source_inputs_reproduced': False,
+        'source_paths_followed': False, 'previous_portfolio_sha256': current['current_portfolio_sha256'],
+        'next_portfolio_sha256': transition['current_portfolio_sha256'],
+        'new_session_count': 1, 'previous_session_count': 2, 'next_session_count': 3,
+        'remaining_session_capacity': next_portfolio['remaining_session_capacity'],
+        'prepared_job_count': len(current['jobs']), 'retained_human_decision_audit_present': True,
+    }
+    summary[integrity.PIN] = handoff.digest(summary)
+    def make(jobs, mode, task):
+        spec = handoff.scope(handoff.KINDS[2], package_pin, current, current_pin, jobs, mode, task)
+        return handoff.project(handoff.KINDS[2], package_pin, summary, summary[integrity.PIN],
+                               current, current_pin, selection, selection_pin, next_portfolio, transition,
+                               audit_value, spec, handoff.digest(spec))
+    return make
+
+
+@pytest.mark.parametrize('mode', ['job_summary', 'occurrence_detail'])
+@pytest.mark.parametrize('jobs', [[1], [2], [1, 2]])
+@pytest.mark.parametrize('task', ['identify_evidence_gaps', 'compare_retained_alternatives',
+                                  'plan_further_human_review', 'summarize_retained_progress'])
+def test_external_handoff_scope_and_denominator(external_handoff_context, mode, jobs, task):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff as handoff
+
+    value = external_handoff_context(jobs, mode, task)
+    assert value['analysis_task'] == task
+    assert value['original']['prepared_job_count'] == 2
+    assert value['selected']['prepared_job_count'] == len(jobs)
+    assert value['omitted']['prepared_job_count'] == 2 - len(jobs)
+    assert value['selected']['newly_retained_job_count'] == int(1 in jobs)
+    assert value['selected']['remaining_pending_job_count'] == int(2 in jobs)
+    assert value['original']['retained_append_outcome_counts'][handoff.OUTCOMES[2]] == 1
+    assert [row['job_ordinal'] for row in value['jobs']] == jobs
+    for key in ('trace_occurrence_count', 'matching_pending_occurrence_count_before_append',
+                'jobs_with_matching_pending_occurrences_before_append', 'newly_retained_job_count',
+                'remaining_pending_job_count', 'previously_retained_job_count'):
+        assert value['selected'][key] + value['omitted'][key] == value['original'][key]
+    assert all(value[key] is False for key in handoff.FALSE_FIELDS)
+    assert value['all_occurrences_for_scoped_jobs_included'] is (mode == 'occurrence_detail')
+    for row in value['jobs']:
+        assert ('occurrences' in row) is (mode == 'occurrence_detail')
+        assert ('selected_occurrence_reference' in row) is (mode == 'occurrence_detail')
+        assert row['reference'] in value['reference_roster']
+        if mode == 'occurrence_detail':
+            assert len(row['occurrences']) == row['trace_occurrence_count']
+            assert all(item['reference'] in value['reference_roster'] for item in row['occurrences'])
+    assert value == external_handoff_context(jobs, mode, task)
+
+
+@pytest.mark.parametrize('jobs', [[], [1, 1], [2, 1], [3], [True], ['1']])
+def test_external_handoff_refuses_implicit_duplicate_or_foreign_scope(external_handoff_context, jobs):
+    with pytest.raises(ValueError):
+        external_handoff_context(jobs, 'job_summary', 'identify_evidence_gaps')
+
+
+def _valid_external_analysis(context, handoff, analysis):
+    value = analysis.blank(context, context[handoff.PIN])
+    for row in value['jobs']:
+        row['assessment'] = 'analysis_provided'
+        row['claims'] = [{
+            'kind': 'hypothesis', 'text': 'Further review may be needed for ' + row['job_reference'] + '.',
+            'references': [row['job_reference'], 'S'],
+        }]
+    if len(value['jobs']) == 2:
+        value['cross_job_claims'] = [{
+            'kind': 'evidence_question', 'text': 'What shared evidence would permit a comparison?',
+            'references': [row['job_reference'] for row in value['jobs']],
+        }]
+    return value
+
+
+@pytest.mark.parametrize('mode', ['job_summary', 'occurrence_detail'])
+@pytest.mark.parametrize('states', [('not_assessed', 'not_assessed'), ('insufficient_evidence', 'analysis_provided'),
+                                    ('analysis_provided', 'analysis_provided')])
+def test_external_analysis_requires_explicit_assessment_and_scoped_claims(external_handoff_context, mode, states):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff as handoff
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_analysis as analysis
+
+    context = external_handoff_context([1, 2], mode, 'identify_evidence_gaps')
+    response = _valid_external_analysis(context, handoff, analysis)
+    for row, state in zip(response['jobs'], states):
+        row['assessment'] = state
+        if state == 'not_assessed':
+            row['claims'] = []
+        elif state == 'insufficient_evidence':
+            row['claims'][0]['kind'] = 'evidence_question'
+    if 'not_assessed' in states:
+        response['cross_job_claims'] = []
+    response_pin = analysis.digest(response)
+    result = analysis.validate(context, context[handoff.PIN], response, response_pin)
+    assert result['scoped_prepared_job_count'] == 2
+    assert result['all_claim_references_structurally_in_scope']
+    assert result['total_claim_count'] == sum(len(row['claims']) for row in response['jobs']) + len(response['cross_job_claims'])
+    assert all(result[field] is False for field in analysis.FALSE_FIELDS)
+    assert result['human_review_required_before_use']
+    assert sum(result['job_assessment_counts'].values()) == 2
+    assert sum(result['claim_kind_counts'].values()) == result['total_claim_count']
+    for row in response['jobs']:
+        for claim in row['claims']:
+            assert claim['text'].encode() not in analysis.canonical(result)
+
+
+@pytest.mark.parametrize('bad', [
+    'blank', 'wrong_handoff', 'wrong_task', 'wrong_format', 'wrong_response_pin', 'authorizing',
+    'extra_field', 'missing_job', 'reversed_jobs', 'duplicate_job', 'unknown_assessment',
+    'unassessed_claims', 'insufficient_hypothesis', 'empty_analysis', 'unknown_kind', 'empty_text',
+    'control_text', 'bidi_text', 'oversized_text', 'extra_claim_field', 'empty_refs', 'duplicate_refs',
+    'summary_only_ref', 'foreign_job', 'unknown_occurrence', 'summary_mode_occurrence',
+    'cross_one_job', 'cross_unassessed', 'cross_insufficient', 'duplicate_claim', 'too_many_claims',
+])
+def test_external_analysis_rejects_malformed_or_out_of_scope_response(external_handoff_context, bad):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff as handoff
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_analysis as analysis
+
+    context = external_handoff_context([1, 2], 'job_summary', 'identify_evidence_gaps')
+    response = _valid_external_analysis(context, handoff, analysis)
+    first, second = response['jobs']
+    claim = first['claims'][0]
+    if bad == 'blank':
+        response = analysis.blank(context, context[handoff.PIN])
+    elif bad == 'wrong_handoff':
+        response['handoff_sha256'] = '0' * 64
+    elif bad == 'wrong_task':
+        response['analysis_task'] = handoff.TASKS[1]
+    elif bad == 'wrong_format':
+        response['format'] = 'unexpected'
+    elif bad == 'authorizing':
+        response['execution_authorized'] = True
+    elif bad == 'extra_field':
+        response['command'] = 'run something'
+    elif bad == 'missing_job':
+        response['jobs'].pop()
+    elif bad == 'reversed_jobs':
+        response['jobs'].reverse()
+    elif bad == 'duplicate_job':
+        response['jobs'][1] = deepcopy(first)
+    elif bad == 'unknown_assessment':
+        first['assessment'] = 'approved'
+    elif bad == 'unassessed_claims':
+        first['assessment'] = 'not_assessed'
+    elif bad == 'insufficient_hypothesis':
+        first['assessment'] = 'insufficient_evidence'
+    elif bad == 'empty_analysis':
+        first['claims'] = []
+    elif bad == 'unknown_kind':
+        claim['kind'] = 'verified_truth'
+    elif bad == 'empty_text':
+        claim['text'] = ''
+    elif bad == 'control_text':
+        claim['text'] = 'line one\nline two'
+    elif bad == 'bidi_text':
+        claim['text'] = 'text\u202e'
+    elif bad == 'oversized_text':
+        claim['text'] = 'x' * 1001
+    elif bad == 'extra_claim_field':
+        claim['execute'] = True
+    elif bad == 'empty_refs':
+        claim['references'] = []
+    elif bad == 'duplicate_refs':
+        claim['references'] = ['J01', 'J01']
+    elif bad == 'summary_only_ref':
+        claim['references'] = ['S']
+    elif bad == 'foreign_job':
+        claim['references'] = ['J01', 'J02']
+    elif bad == 'unknown_occurrence':
+        claim['references'] = ['J01-O99']
+    elif bad == 'summary_mode_occurrence':
+        claim['references'] = ['J01-O01']
+    elif bad == 'cross_one_job':
+        response['cross_job_claims'][0]['references'] = ['J01', 'S']
+    elif bad == 'cross_unassessed':
+        second['assessment'], second['claims'] = 'not_assessed', []
+    elif bad == 'cross_insufficient':
+        second['assessment'] = 'insufficient_evidence'
+        second['claims'][0]['kind'] = 'evidence_question'
+        response['cross_job_claims'][0]['kind'] = 'hypothesis'
+    elif bad == 'duplicate_claim':
+        first['claims'].append(deepcopy(claim))
+    elif bad == 'too_many_claims':
+        first['claims'] = [dict(claim, text='Claim ' + str(i)) for i in range(7)]
+    pin = '0' * 64 if bad == 'wrong_response_pin' else analysis.digest(response)
+    with pytest.raises(ValueError):
+        analysis.validate(context, context[handoff.PIN], response, pin)
+
+
+def test_external_analysis_accepts_exact_occurrence_alias_and_refuses_omitted_job(external_handoff_context):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff as handoff
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_analysis as analysis
+
+    context = external_handoff_context([1], 'occurrence_detail', 'compare_retained_alternatives')
+    value = _valid_external_analysis(context, handoff, analysis)
+    occurrence = context['jobs'][0]['occurrences'][0]['reference']
+    value['jobs'][0]['claims'][0]['references'] = [occurrence]
+    result = analysis.validate(context, context[handoff.PIN], value, analysis.digest(value))
+    assert result['referenced_distinct_alias_count'] == 1
+    assert result['omitted_prepared_job_count'] == 1
+    value['jobs'][0]['claims'][0]['references'].append('J02')
+    with pytest.raises(ValueError):
+        analysis.validate(context, context[handoff.PIN], value, analysis.digest(value))
+
+
+def test_external_handoff_dispatcher_help(capsys):
+    with pytest.raises(SystemExit) as exc:
+        cli.main(['customer-pilot-followup-rounds-evidence-clarification-portfolio-handoff-review-trace-lineage-append-handoff', '--help'])
     assert exc.value.code == 0
     assert 'usage:' in capsys.readouterr().out.lower()
