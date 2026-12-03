@@ -20,7 +20,7 @@ canonical = matrix.canonical
 digest = matrix.digest
 
 
-def _material(base, round_index, round_index_pin, rounds_pin, extras=()):
+def _material(base, round_index, round_index_pin, rounds_pin, extras=(), *, include_context=False):
     raw, index = source._read_canonical(round_index, round_index_pin, roundsop.INDEX_LIMIT)
     initial_args, bindings = roundsop._index(index, round_index_pin, base[2])
     protected = [round_index, *extras]
@@ -44,6 +44,8 @@ def _material(base, round_index, round_index_pin, rounds_pin, extras=()):
     require(batch._private_bytes(Path(round_index), roundsop.INDEX_LIMIT) == raw
             and views._material(*base, initial_args, protected) == (value, initial, initial_pin),
             'Original retained round queue inputs changed')
+    if include_context:
+        return value, initial, initial_pin, report, final, final_pin, result
     return result
 
 
