@@ -2691,6 +2691,19 @@ def test_handoff_review_package_real_archives_and_exact_session_inputs(
     with pytest.raises(ValueError):
         progressop.retain(*progress_args, human_bindings, target=human_bindings[0][1],
                           expected=current[progress.PIN], verify=True, confirmed=True)
+    # Independently reproduce the existing retained review package twice
+    # using the real source-bound progress operator, not a history mock.
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_source_history_operator as sourcehistoryop
+    observations = sourcehistoryop.specification(receipt[op.PIN], [
+        (empty[progress.PIN], []), (current[progress.PIN], human_bindings)])
+    observation_path, observation_pin = save(tmp_path / 'source-history-observations.json', observations)
+    history_report = sourcehistoryop.preview(*progress_args, observation_path, observation_pin, confirmed=True)
+    assert history_report['source_bound_progress_reproduced_for_each_observation']
+    assert history_report['source_history']['snapshot_progress_sha256'] == [empty[progress.PIN], current[progress.PIN]]
+    assert history_report['source_history']['reproduced_review_observation_count'] == 2
+    assert history_report['source_history']['transitions'][0]['citation_transition_counts']['binding_added'] == current['citation_count']
+    assert not history_report['coverage_modified']
+    assert str(tmp_path).encode() not in sourcehistoryop.canonical(history_report)
     reason_path.write_bytes(b'Changed reason')
     with pytest.raises(ValueError):
         progressop.preview(*progress_args, human_bindings, confirmed=True)
@@ -2820,6 +2833,53 @@ def test_handoff_review_package_real_archives_and_exact_session_inputs(
     with pytest.raises(ValueError):
         reconcile.selection(latest_status, latest_status[reconcile.PIN],
                             [(2, reconcile.digest(latest_status['jobs'][1]))])
+    # Guard the existing authoritative append path with a later explicit
+    # observation in which job 1's review binding is no longer supplied.
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_guard as traceguard
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_guard_operator as guardop
+    later = progressop.preview(*progress_args, [human_bindings[1]], confirmed=True)
+    guard_index = sourcehistoryop.specification(receipt[op.PIN], [
+        (current[progress.PIN], human_bindings), (later[progress.PIN], [human_bindings[1]])])
+    guard_index_path, guard_index_pin = save(tmp_path / 'guard-history-observations.json', guard_index)
+    history_args = (*progress_args, guard_index_path, guard_index_pin)
+    history_wrapper = sourcehistoryop.preview(*history_args, confirmed=True)
+    guard_args = (history_args, history_wrapper[sourcehistoryop.PIN], trace_spec_path, trace_spec_pin,
+                  trace_target, trace_receipt[batchop.PIN], trace_maximum, args[1])
+    guarded = guardop.preview(*guard_args, confirmed=True)
+    assert [row['state'] for row in guarded['jobs']] == [traceguard.STATES[1], traceguard.STATES[0]]
+    assert guarded['blocked_pending_missing_or_changed_review_count'] == 1
+    assert guarded['matching_pending_job_count'] == 1
+    available_guarded = guardop.candidates(*guard_args, confirmed=True)
+    assert [row['job_ordinal'] for row in available_guarded['jobs']] == [2]
+    choices_guarded = [(2, available_guarded['jobs'][0]['guard_row_sha256'])]
+    guarded_spec, guarded_preview = guardop.selection_preview(
+        *guard_args, guarded[traceguard.PIN], choices_guarded, confirmed=True)
+    guarded_path = tmp_path / 'guarded-append-selection.json'
+    guarded_pin = guarded_preview['selection_bytes_sha256']
+    assert guardop.selection_retain(*guard_args, guarded[traceguard.PIN], choices_guarded,
+                                    target=guarded_path, expected=guarded_pin, confirmed=True) == guarded_preview
+    assert guarded_path.read_bytes() == traceguard.canonical(guarded_spec)
+    guarded_receipt = guardop.package_preview(*guard_args, guarded_path, guarded_pin, confirmed=True)
+    assert guarded_receipt['newly_retained_job_ordinals'] == [2]
+    assert guarded_receipt['last_supplied_review_match_required']
+    assert not guarded_receipt['previous_index_modified']
+    guarded_root = tmp_path / 'guarded-appended-coverage'
+    assert guardop.package_retain(*guard_args, guarded_path, guarded_pin, target=guarded_root,
+                                  expected=guarded_receipt[guardop.PIN], confirmed=True) == guarded_receipt
+    assert set(path.name for path in guarded_root.iterdir()) == set(guardop.LIMITS)
+    guarded_index = json.loads((guarded_root / portfolioop.INDEX).read_bytes())
+    assert guarded_index['sessions'][:len(base_index['sessions'])] == base_index['sessions']
+    assert guarded_index['sessions'][-1]['session_bytes_sha256'] == new_binding_by_job[2][1]
+    with pytest.raises(ValueError):
+        guardop.selection_preview(*guard_args, guarded[traceguard.PIN],
+                                  [(1, traceguard.digest(guarded['jobs'][0]))], confirmed=True)
+    # The current portfolio already has a conflicting retained job 2.
+    # This additional guard cannot override that independent block.
+    changed_guard_args = (*guard_args[:-1], latest_portfolio[portfolio.PIN])
+    changed_guard = guardop.preview(*changed_guard_args, latest=latest, confirmed=True)
+    assert changed_guard['matching_pending_job_count'] == 0
+    with pytest.raises(ValueError):
+        guardop.package_preview(*changed_guard_args, guarded_path, guarded_pin, latest=latest, confirmed=True)
     available = reconcileop.candidates(reconcile_args, args[1], confirmed=True)
     choices = [(row['job_ordinal'], row['status_row_sha256']) for row in reversed(available['jobs'])]
     append_spec, append_preview = reconcileop.selection_preview(
@@ -3367,5 +3427,703 @@ def test_progress_history_private_artifact_round_trip_and_tamper(retained_progre
 def test_progress_history_dispatcher_help(capsys):
     with pytest.raises(SystemExit) as exc:
         cli.main(['customer-pilot-followup-rounds-evidence-clarification-portfolio-handoff-review-history', '--help'])
+    assert exc.value.code == 0
+    assert 'usage:' in capsys.readouterr().out.lower()
+
+
+@pytest.fixture
+def exact_source_history_material(partial_and_zero_claim_review_package, tmp_path):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_progress as progress
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_source_history_operator as historyop
+
+    prepared, receipt, pin = partial_and_zero_claim_review_package
+    value, blank = prepared[0][4:]
+    raw1, raw2 = b'First independently supplied human reason.', b'Second independently supplied human reason.'
+    reason1, reason2 = sha256(raw1).hexdigest(), sha256(raw2).hexdigest()
+    note_paths = {}
+    for number, (note, raw) in enumerate(((reason1, raw1), (reason2, raw2)), 1):
+        path = tmp_path / ('source-history-reason-%d.txt' % number)
+        path.write_bytes(raw)
+        path.chmod(0o600)
+        note_paths[note] = path
+
+    def observed(ordinal, value, blank, states, reason):
+        if states is None:
+            declared, reasons = blank, {}
+        else:
+            changes = [change(claim, review.STATES[1], reason, (state,))
+                       for claim, state in zip(blank['claims'], states)]
+            declared = review.apply_decisions(value, value[intake.PIN], blank, review.digest(blank), changes)
+            reasons = {reason: raw1 if reason == reason1 else raw2}
+        declared_pin = review.digest(declared)
+        report = review.project(value, value[intake.PIN], declared, declared_pin, reasons)
+        binding = (ordinal, declared, declared_pin, reasons, report[review.PIN])
+        context = (value, value[intake.PIN], None, None, None, None, declared, declared_pin, reasons)
+        return binding, context
+
+    initial = progress.project(prepared, receipt, pin, [])
+    left = observed(1, value, blank, (review.CITATION_STATES[1], review.CITATION_STATES[2]), reason1)
+    right = observed(1, value, blank, (review.CITATION_STATES[2], review.CITATION_STATES[1]), reason2)
+    same_citations = observed(1, value, blank, (review.CITATION_STATES[2], review.CITATION_STATES[1]), reason1)
+    unreviewed = observed(1, value, blank, None, None)
+    zero = observed(2, *prepared[1][4:], None, None)
+    populations = [[], [left, zero], [right, zero], [same_citations, zero], [unreviewed, zero], [zero]]
+    snapshots = []
+    observed_files = []
+    known = {}
+    for population in populations:
+        report = progress.project(prepared, receipt, pin, [entry[0] for entry in population])
+        contexts = {entry[0][0]: entry[1] for entry in population}
+        snapshots.append((report, report[progress.PIN], contexts))
+        files = []
+        for binding, _ in population:
+            ordinal, declared, declared_pin, reasons, review_pin = binding
+            if (ordinal, declared_pin) not in known:
+                path, actual = save(tmp_path / ('source-history-declaration-%d-%s.json' % (ordinal, declared_pin)), declared)
+                assert actual == declared_pin
+                notes = op.reason_index(declared, declared_pin, [(key, note_paths[key]) for key in reasons])
+                notes_path, notes_pin = save(tmp_path / ('source-history-notes-%d-%s.json' % (ordinal, declared_pin)), notes)
+                known[(ordinal, declared_pin)] = (ordinal, path, declared_pin, notes_path, notes_pin, review_pin)
+            files.append(known[(ordinal, declared_pin)])
+        observed_files.append((report[progress.PIN], files))
+    assert snapshots[0][0] == initial
+    specification = historyop.specification(pin, observed_files)
+    path, index_pin = save(tmp_path / 'exact-source-observations.json', specification)
+    return snapshots, pin, path, index_pin, specification, observed_files, note_paths
+
+
+def test_source_history_identifies_citation_changes_hidden_by_aggregate_counts(exact_source_history_material):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_source_history as detailed
+
+    snapshots, _, _, _, _, _, notes = exact_source_history_material
+    original = deepcopy(snapshots)
+    report = detailed.project(snapshots)
+    assert snapshots == original
+    assert report['snapshot_count'] == 6
+    assert report['prepared_job_count'] == 2
+    assert report['citation_count'] == report['known_citation_identity_count'] == 2
+    assert report['unidentified_citation_count'] == 0
+    assert report['reproduced_review_observation_count'] == 9
+    assert all(report[key] is False for key in detailed.FALSE_FIELDS)
+    added, swapped, reason_only, removed, missing = report['transitions']
+    assert added['citation_transition_counts']['binding_added'] == 2
+    assert added['reason_transition_counts']['not_comparable_missing_binding'] == 2
+    assert added['exact_reason_changed_count'] == 0
+    assert swapped['exact_citation_state_changed_count'] == 2
+    assert swapped['citation_state_changes_in_jobs_with_unchanged_aggregate_counts'] == 2
+    assert swapped['exact_reason_changed_count'] == 2
+    assert swapped['reason_transition_counts']['reason_changed'] == 2
+    assert reason_only['exact_citation_state_changed_count'] == 0
+    assert reason_only['exact_reason_changed_count'] == 2
+    assert reason_only['claim_transition_counts']['changed'] == 2
+    assert removed['reason_transition_counts']['reason_removed'] == 2
+    assert removed['exact_citation_state_changed_count'] == 2
+    assert missing['citation_transition_counts']['binding_no_longer_supplied'] == 2
+    assert missing['exact_citation_state_changed_count'] == 0
+    assert missing['exact_reason_changed_count'] == 0
+    for transition in report['transitions']:
+        assert sum(transition['claim_transition_counts'].values()) == 2
+        assert sum(transition['reason_transition_counts'].values()) == 2
+        assert sum(transition['citation_transition_counts'].values()) == 2
+    assert report['jobs'][1]['claim_count'] == 0
+    assert report['jobs'][1]['observations_with_binding'] == 5
+    assert report['jobs'][1]['citation_roster_observed']
+    assert report['source_file_reproduction_claimed'] is False
+    encoded = detailed.canonical(report)
+    for pin, path in notes.items():
+        assert pin.encode() not in encoded and path.read_bytes() not in encoded
+        assert str(path).encode() not in encoded
+    assert detailed.project(snapshots) == report
+
+
+def test_source_history_missing_context_never_invents_original_citations(exact_source_history_material):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_source_history as detailed
+
+    snapshots = exact_source_history_material[0]
+    result = detailed.project([snapshots[0], snapshots[-1]])
+    assert result['known_citation_identity_count'] == 0
+    assert result['unidentified_citation_count'] == result['citation_count'] == 2
+    assert result['transitions'][0]['citation_transition_counts']['neither_binding_supplied'] == 2
+    assert result['transitions'][0]['jobs'][0]['changed_claim_rows'] == []
+    assert not result['jobs'][0]['citation_roster_observed']
+    assert result['jobs'][1]['citation_roster_observed']
+
+
+@pytest.mark.parametrize('which', [
+    'missing', 'foreign', 'wrong_key_type', 'wrong_intake', 'wrong_declaration',
+    'wrong_reason_bytes', 'wrong_reason_population', 'wrong_context_length',
+    'wrong_progress_pin', 'foreign_report',
+])
+def test_source_history_refuses_unreproduced_or_foreign_review_contexts(exact_source_history_material, which):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_source_history as detailed
+
+    snapshots = deepcopy(exact_source_history_material[0][:3])
+    value, pin, contexts = snapshots[1]
+    ctx = list(contexts[1])
+    if which == 'missing':
+        del contexts[1]
+    elif which == 'foreign':
+        contexts[3] = contexts[1]
+    elif which == 'wrong_key_type':
+        contexts[True] = contexts.pop(1)
+    elif which == 'wrong_intake':
+        ctx[1] = 'a' * 64
+        contexts[1] = ctx
+    elif which == 'wrong_declaration':
+        ctx[7] = 'b' * 64
+        contexts[1] = ctx
+    elif which == 'wrong_reason_bytes':
+        key = next(iter(ctx[8]))
+        ctx[8][key] = b'Changed'
+        contexts[1] = ctx
+    elif which == 'wrong_reason_population':
+        ctx[8] = {}
+        contexts[1] = ctx
+    elif which == 'wrong_context_length':
+        contexts[1] = ctx[:-1]
+    elif which == 'wrong_progress_pin':
+        snapshots[1] = (value, 'c' * 64, contexts)
+    elif which == 'foreign_report':
+        snapshots[1] = (snapshots[2][0], snapshots[2][1], contexts)
+    with pytest.raises(ValueError):
+        detailed.project(snapshots)
+
+
+def test_source_history_pages_exact_citations_claims_and_reasons(exact_source_history_material):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_source_history as detailed
+
+    result = detailed.project(exact_source_history_material[0])
+    pin = result[detailed.PIN]
+    first = detailed.page(result, pin, transition_ordinal=2, limit=1)
+    second = detailed.page(result, pin, transition_ordinal=2, offset=first['next_offset'], limit=1)
+    all_rows = detailed.page(result, pin, transition_ordinal=2)
+    assert first['matching_changed_row_count'] == second['matching_changed_row_count'] == 2
+    assert first['rows'] + second['rows'] == all_rows['rows']
+    assert second['next_offset'] is None
+    assert {row['before_state'] for row in all_rows['rows']} == {review.CITATION_STATES[1], review.CITATION_STATES[2]}
+    assert all(row['before_state'] != row['after_state'] for row in all_rows['rows'])
+    assert detailed.page(result, pin, transition_ordinal=2, job_ordinal=2)['matching_changed_row_count'] == 0
+    assert detailed.page(result, pin, transition_ordinal=2, mode='claims')['matching_changed_row_count'] == 2
+    assert detailed.page(result, pin, transition_ordinal=3, mode='citations')['matching_changed_row_count'] == 0
+    reason_rows = detailed.page(result, pin, transition_ordinal=3, mode='reasons')
+    assert all(row['reason_transition'] == 'reason_changed' for row in reason_rows['rows'])
+    assert detailed.page(result, pin, transition_ordinal=1)['matching_changed_row_count'] == 0
+    assert detailed.page(result, pin, transition_ordinal=1, include_binding_changes=True)['matching_changed_row_count'] == 2
+    assert detailed.page(result, pin, transition_ordinal=5, include_binding_changes=True)['matching_changed_row_count'] == 2
+    assert detailed.page(result, pin, transition_ordinal=5, mode='reasons')['matching_changed_row_count'] == 0
+    assert detailed.page(result, pin, transition_ordinal=5, mode='reasons', include_binding_changes=True)['matching_changed_row_count'] == 2
+    for bad in ({'transition_ordinal': 0}, {'transition_ordinal': 6}, {'transition_ordinal': 2, 'job_ordinal': 3},
+                {'transition_ordinal': 2, 'mode': 'anything'}, {'transition_ordinal': 2, 'offset': 3},
+                {'transition_ordinal': 2, 'limit': True}, {'transition_ordinal': 2, 'include_binding_changes': 1}):
+        with pytest.raises(ValueError):
+            detailed.page(result, pin, **bad)
+    with pytest.raises(ValueError):
+        detailed.page(result, '0' * 64, transition_ordinal=2)
+
+
+@pytest.mark.parametrize('which', ['foreign_package', 'wrong_ordinal', 'missing_digest',
+                                   'relative_path', 'duplicate_job', 'reversed_jobs',
+                                   'unexpected_field', 'too_few_observations', 'too_many_observations'])
+def test_exact_source_history_index_refuses_invalid_observations(exact_source_history_material, which):
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_source_history_operator as historyop
+
+    _, pin, _, _, original, _, _ = exact_source_history_material
+    value = deepcopy(original)
+    if which == 'foreign_package':
+        value['prepared_review_package_sha256'] = '0' * 64
+    elif which == 'wrong_ordinal':
+        value['observations'][1]['observation_ordinal'] = 1
+    elif which == 'missing_digest':
+        value['observations'][1]['reviews'][0]['declaration_bytes_sha256'] = None
+    elif which == 'relative_path':
+        value['observations'][1]['reviews'][0]['declaration_path'] = 'relative.json'
+    elif which == 'duplicate_job':
+        value['observations'][1]['reviews'].append(deepcopy(value['observations'][1]['reviews'][0]))
+    elif which == 'reversed_jobs':
+        value['observations'][1]['reviews'].reverse()
+    elif which == 'unexpected_field':
+        value['observations'][1]['reviews'][0]['reviewer_name'] = 'unexpected'
+    elif which == 'too_few_observations':
+        value['observations'] = value['observations'][:1]
+    elif which == 'too_many_observations':
+        value['observations'] *= 3
+    with pytest.raises(ValueError):
+        historyop.validate_specification(value, historyop.digest(value), pin)
+
+
+def test_exact_source_history_preflight_guards_shared_paths_and_rereads_inputs(exact_source_history_material, tmp_path):
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_source_history_operator as historyop
+
+    _, pin, path, index_pin, spec, bindings, note_paths = exact_source_history_material
+    parsed = historyop.validate_specification(spec, index_pin, pin)
+    observed, paths = historyop._preflight(parsed, path, [])
+    assert len(observed) == len(bindings)
+    assert len(paths) == len(set(paths))
+    assert set(note_paths.values()) <= set(paths)
+    assert all(item[0] == 'reason' for name, item in paths.items() if name in note_paths.values())
+    historyop._repeat(path, path.read_bytes(), paths)
+    with pytest.raises((ValueError, OSError)):
+        historyop._preflight(parsed, path, [next(iter(note_paths.values()))])
+    with pytest.raises((ValueError, OSError)):
+        historyop._preflight(parsed, path, [path])
+    reason = next(iter(note_paths.values()))
+    raw = reason.read_bytes()
+    reason.write_bytes(b'Tampered reason')
+    with pytest.raises((ValueError, OSError)):
+        historyop._repeat(path, path.read_bytes(), paths)
+    with pytest.raises((ValueError, OSError)):
+        historyop._preflight(parsed, path, [])
+    reason.write_bytes(raw)
+    original = path.read_bytes()
+    path.write_bytes(b'{}')
+    with pytest.raises((ValueError, OSError)):
+        historyop._repeat(path, original, paths)
+
+
+def test_exact_source_history_operator_round_trip_and_exact_context_guards(exact_source_history_material, tmp_path, monkeypatch):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_source_history as detailed
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_progress_operator as progressop
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_source_history_operator as historyop
+
+    snapshots, pin, path, index_pin, _, bindings, _ = exact_source_history_material
+    calls = []
+    observed = {value[0]: (snapshot, value[1]) for snapshot, value in zip(snapshots, bindings)}
+    def material(args, current, selection_path, selection_pin, package_root, package_pin,
+                 maximum, reviews, extras, *, include_contexts):
+        assert args == ('original-source',) and package_pin == pin
+        assert current is None and include_contexts
+        assert path in extras
+        matches = [(s, b) for s, b in observed.values() if list(b) == list(reviews)]
+        assert len(matches) == 1
+        snapshot, local = matches[0]
+        assert all(row[1] not in extras and row[3] not in extras for row in local)
+        calls.append(tuple(extras))
+        return snapshot[0], snapshot[2], {}
+    monkeypatch.setattr(progressop, '_material', material)
+    params = (('original-source',), tmp_path / 'selection', 'a' * 64,
+              tmp_path / 'prepared', pin, 1000000, path, index_pin)
+    result = historyop.preview(*params, confirmed=True)
+    assert len(calls) == len(snapshots)
+    assert result['source_history'] == detailed.project(snapshots)
+    assert result['source_bound_progress_reproduced_for_each_observation']
+    assert result['original_review_inputs_reread_after_comparison']
+    assert not result['cross_observation_atomic_snapshot_established']
+    output = tmp_path / 'source-history.json'
+    assert historyop.retain(*params, target=output, expected=result[historyop.PIN], confirmed=True) == result
+    assert historyop.retain(*params, target=output, expected=result[historyop.PIN], verify=True, confirmed=True) == result
+    assert output.read_bytes() == historyop.canonical(result)
+    assert str(tmp_path).encode() not in output.read_bytes()
+    assert historyop.page(*params, expected=result[historyop.PIN], transition_ordinal=2,
+                          limit=1, confirmed=True)['page']['returned_count'] == 1
+    assert any(output in call for call in calls)
+    with pytest.raises(ValueError):
+        historyop.preview(*params)
+    with pytest.raises(ValueError):
+        historyop.page(*params, expected='0' * 64, transition_ordinal=2, confirmed=True)
+    with pytest.raises((ValueError, OSError)):
+        historyop.retain(*params, target=path, expected=result[historyop.PIN], verify=True, confirmed=True)
+    output.write_bytes(b'{}')
+    with pytest.raises((ValueError, OSError)):
+        historyop.retain(*params, target=output, expected=result[historyop.PIN], verify=True, confirmed=True)
+
+
+def test_exact_source_history_dispatcher_help(capsys):
+    with pytest.raises(SystemExit) as exc:
+        cli.main(['customer-pilot-followup-rounds-evidence-clarification-portfolio-handoff-review-source-history', '--help'])
+    assert exc.value.code == 0
+    assert 'usage:' in capsys.readouterr().out.lower()
+
+
+def test_source_history_review_package_explicit_scope_and_disclosure(exact_source_history_material):
+    import csv
+    from io import StringIO
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_source_history as detailed
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_source_history_render as render
+
+    report = detailed.project(exact_source_history_material[0])
+    expected = report[detailed.PIN]
+    for mode in render.MODES:
+        spec = render.specification(report, expected, [2, 3], [1], mode)
+        pin = render.digest(spec)
+        files, receipt = render.project(report, expected, spec, pin, render.MAX_PACKAGE_BYTES)
+        summary = json.loads(files[render.SUMMARY])
+        assert summary['selected_job_observation_count'] == 2
+        assert summary['original_job_observation_count'] == 10
+        assert summary['omitted_job_observation_count'] == 8
+        assert summary['selected_changed_claim_observation_count'] == 4
+        assert summary['selected_changed_citation_observation_count'] == 2
+        assert summary['selected_frozen_claim_observation_count'] == 4
+        assert summary['selected_frozen_citation_observation_count'] == 4
+        assert summary['original_changed_claim_observation_count'] == 10
+        assert summary['omitted_changed_claim_observation_count'] == 6
+        assert summary['original_changed_citation_observation_count'] == 8
+        assert summary['omitted_changed_citation_observation_count'] == 6
+        assert receipt[render.PIN] == render.digest({k: v for k, v in receipt.items() if k != render.PIN})
+        assert set(files) == {row['name'] for row in receipt['files']} | {render.RECEIPT}
+        for row in receipt['files']:
+            assert len(files[row['name']]) == row['byte_count']
+            assert sha256(files[row['name']]).hexdigest() == row['bytes_sha256']
+        assert render.project(report, expected, spec, pin, render.MAX_PACKAGE_BYTES) == (files, receipt)
+        csv_rows = list(csv.DictReader(StringIO(files[render.JOBS].decode())))
+        assert [row['transition_ordinal'] for row in csv_rows] == ['2', '3']
+        assert [row['exact_citation_state_changed_count'] for row in csv_rows] == ['2', '0']
+        assert [row['exact_reason_changed_count'] for row in csv_rows] == ['2', '2']
+        html = files[render.HTML]
+        assert b'Content-Security-Policy' in html and b'<script' not in html
+        assert b'http://' not in html and b'https://' not in html
+        assert b'Missing review bindings do not establish revocation' in html
+        all_bytes = b''.join(files.values())
+        for note, path in exact_source_history_material[-1].items():
+            assert note.encode() not in all_bytes and path.read_bytes() not in all_bytes
+            assert str(path).encode() not in all_bytes
+        one_claim = report['transitions'][1]['jobs'][0]['changed_claim_rows'][0]
+        if mode == render.MODES[0]:
+            assert set(files) == {render.SUMMARY, render.HTML, render.JOBS, render.RECEIPT}
+            assert summary['exported_claim_detail_count'] == summary['exported_citation_detail_count'] == 0
+            assert not summary['private_claim_and_citation_identifiers_included']
+            assert one_claim['claim_sha256'].encode() not in all_bytes
+        else:
+            assert summary['exported_claim_detail_count'] == 4
+            assert summary['exported_citation_detail_count'] == 2
+            assert summary['private_claim_and_citation_identifiers_included']
+            assert one_claim['claim_sha256'].encode() in all_bytes
+            assert len(list(csv.DictReader(StringIO(files[render.CLAIMS].decode())))) == 4
+            assert len(list(csv.DictReader(StringIO(files[render.CITATIONS].decode())))) == 2
+        assert all(receipt[field] is False for field in detailed.FALSE_FIELDS)
+        with pytest.raises(ValueError):
+            render.project(report, expected, spec, pin, 1)
+
+
+@pytest.mark.parametrize('which', ['foreign_history', 'out_of_range_transition', 'duplicate_transition',
+                                   'unordered_transition', 'out_of_range_job', 'duplicate_job',
+                                   'boolean_job', 'empty_scope', 'bad_disclosure'])
+def test_source_history_review_scope_refuses_invalid_or_stale_selection(exact_source_history_material, which):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_source_history as detailed
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_source_history_render as render
+
+    report = detailed.project(exact_source_history_material[0])
+    expected, transitions, jobs, mode = report[detailed.PIN], [2, 3], [1], render.MODES[0]
+    if which == 'foreign_history':
+        expected = '0' * 64
+    elif which == 'out_of_range_transition':
+        transitions = [6]
+    elif which == 'duplicate_transition':
+        transitions = [2, 2]
+    elif which == 'unordered_transition':
+        transitions = [3, 2]
+    elif which == 'out_of_range_job':
+        jobs = [3]
+    elif which == 'duplicate_job':
+        jobs = [1, 1]
+    elif which == 'boolean_job':
+        jobs = [True]
+    elif which == 'empty_scope':
+        jobs = []
+    elif which == 'bad_disclosure':
+        mode = 'all_private'
+    with pytest.raises(ValueError):
+        render.specification(report, expected, transitions, jobs, mode)
+
+
+@pytest.mark.parametrize('which', ['unsafe_flag', 'wrong_denominator', 'wrong_transition_order',
+                                   'wrong_job_order', 'missing_claim', 'missing_citation',
+                                   'wrong_reason_count', 'unsafe_citation_state', 'unsafe_claim_identity',
+                                   'changed_binding_flag', 'wrong_job_digest'])
+def test_source_history_review_renderer_refuses_resealed_inconsistent_rows(exact_source_history_material, which):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_source_history as detailed
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_source_history_render as render
+
+    report = detailed.project(exact_source_history_material[0])
+    transition = report['transitions'][1]
+    job = transition['jobs'][0]
+    claim = job['changed_claim_rows'][0]
+    citation = claim['changed_citations'][0]
+    if which == 'unsafe_flag':
+        report['external_distribution_authorized'] = True
+    elif which == 'wrong_denominator':
+        report['citation_count'] += 1
+    elif which == 'wrong_transition_order':
+        transition['transition_ordinal'] = 1
+    elif which == 'wrong_job_order':
+        transition['jobs'].reverse()
+    elif which == 'missing_claim':
+        job['changed_claim_rows'].pop()
+    elif which == 'missing_citation':
+        claim['changed_citations'].pop()
+    elif which == 'wrong_reason_count':
+        job['exact_reason_changed_count'] = 0
+    elif which == 'unsafe_citation_state':
+        citation['after_state'] = '=IMPORTDATA("https://example.com")'
+    elif which == 'unsafe_claim_identity':
+        claim['claim_sha256'] = '<script>alert(1)</script>'
+    elif which == 'changed_binding_flag':
+        job['before_binding_supplied'] = False
+    elif which == 'wrong_job_digest':
+        job['supplement_sha256'] = '0' * 64
+    reseal(report, detailed.PIN)
+    with pytest.raises(ValueError):
+        render.specification(report, report[detailed.PIN], [2], [1], render.MODES[1])
+
+
+def test_source_history_review_package_exact_scope_guard_and_budget(exact_source_history_material, monkeypatch):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_source_history as detailed
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_source_history_render as render
+
+    report = detailed.project(exact_source_history_material[0])
+    pin = report[detailed.PIN]
+    spec = render.specification(report, pin, [2], [1], render.MODES[1])
+    scope_pin = render.digest(spec)
+    with pytest.raises(ValueError):
+        render.project(report, pin, spec, '0' * 64, render.MAX_PACKAGE_BYTES)
+    changed = deepcopy(spec)
+    changed['job_ordinals'] = [2]
+    with pytest.raises(ValueError):
+        render.project(report, pin, changed, scope_pin, render.MAX_PACKAGE_BYTES)
+    monkeypatch.setattr(render, 'MAX_DETAIL_ROWS', 1)
+    with pytest.raises(ValueError):
+        render.project(report, pin, spec, scope_pin, render.MAX_PACKAGE_BYTES)
+    summary = render.specification(report, pin, [2], [1], render.MODES[0])
+    files, _ = render.project(report, pin, summary, render.digest(summary), render.MAX_PACKAGE_BYTES)
+    assert render.CLAIMS not in files
+    for value in ('=1+1', '+1', '-1', '@cmd', '\t=1', '<script>', 'arbitrary text', -1, 1.5):
+        with pytest.raises(ValueError):
+            render._cell(value)
+
+
+def test_source_history_review_package_operator_round_trip(exact_source_history_material, tmp_path, monkeypatch):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_source_history as detailed
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_source_history_render as render
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_source_history_operator as historyop
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_source_history_render_operator as renderop
+
+    snapshots, pin, path, index_pin, _, _, _ = exact_source_history_material
+    report = detailed.project(snapshots)
+    wrapper = {'source_history': report, 'source_history_sha256': report[detailed.PIN],
+               'observation_index_bytes_sha256': index_pin}
+    wrapper[historyop.PIN] = historyop.digest(wrapper)
+    expected = wrapper[historyop.PIN]
+    calls = []
+    def material(args, current, selection_path, selection_pin, package_root, package_pin,
+                 maximum, index_path, actual_index_pin, extras=()):
+        assert args == ('original-source',) and package_pin == pin
+        assert index_path == path and actual_index_pin == index_pin and current is None
+        calls.append(tuple(extras))
+        return wrapper
+    monkeypatch.setattr(historyop, '_material', material)
+    params = (('original-source',), tmp_path / 'selection', 'a' * 64,
+              tmp_path / 'prepared', pin, 1000000, path, index_pin)
+    spec, preview = renderop.scope_preview(params, expected, [2, 3], [1], render.MODES[1], confirmed=True)
+    scope_path = tmp_path / 'rendered-source-scope.json'
+    scope_pin = preview['scope_bytes_sha256']
+    assert renderop.scope_retain(params, expected, [2, 3], [1], render.MODES[1], target=scope_path,
+                                 expected_scope=scope_pin, confirmed=True) == preview
+    assert scope_path.read_bytes() == render.canonical(spec)
+    assert renderop.scope_retain(params, expected, [2, 3], [1], render.MODES[1], target=scope_path,
+                                 expected_scope=scope_pin, verify=True, confirmed=True) == preview
+    maximum = render.MAX_PACKAGE_BYTES
+    receipt = renderop.package_preview(params, expected, scope_path, scope_pin, maximum, confirmed=True)
+    target = tmp_path / 'source-history-review'
+    assert renderop.package_retain(params, expected, scope_path, scope_pin, maximum, target=target,
+                                   output_pin=receipt[renderop.PIN], confirmed=True) == receipt
+    assert renderop.package_retain(params, expected, scope_path, scope_pin, maximum, target=target,
+                                   output_pin=receipt[renderop.PIN], verify=True, confirmed=True) == receipt
+    assert len(list(target.iterdir())) == 7
+    assert receipt['source_bound_progress_reproduced_for_each_observation']
+    assert not receipt['cross_observation_atomic_snapshot_established']
+    assert not receipt['execution_authorized']
+    assert any(scope_path in call and target in call for call in calls)
+    assert (target / renderop.RECEIPT).read_bytes() == render.canonical(receipt)
+    with pytest.raises(ValueError):
+        renderop.package_preview(params, '0' * 64, scope_path, scope_pin, maximum, confirmed=True)
+    with pytest.raises(ValueError):
+        renderop.package_preview(params, expected, scope_path, scope_pin, maximum)
+    extra = target / 'unlisted.txt'
+    extra.write_text('Unexpected file')
+    with pytest.raises((ValueError, OSError)):
+        renderop.package_retain(params, expected, scope_path, scope_pin, maximum, target=target,
+                                output_pin=receipt[renderop.PIN], verify=True, confirmed=True)
+    extra.unlink()
+    (target / render.HTML).write_bytes(b'<html>Changed</html>')
+    with pytest.raises((ValueError, OSError)):
+        renderop.package_retain(params, expected, scope_path, scope_pin, maximum, target=target,
+                                output_pin=receipt[renderop.PIN], verify=True, confirmed=True)
+
+
+def test_source_history_review_renderer_dispatcher_help(capsys):
+    with pytest.raises(SystemExit) as exc:
+        cli.main(['customer-pilot-followup-rounds-evidence-clarification-portfolio-handoff-review-source-history-render', '--help'])
+    assert exc.value.code == 0
+    assert 'usage:' in capsys.readouterr().out.lower()
+
+
+def _source_history_guard_status(snapshot, states=None, capacity=10):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_reconcile as reconcile
+
+    states = states or [reconcile.STATES[0]] * len(snapshot['jobs'])
+    jobs = []
+    for row, state in zip(snapshot['jobs'], states):
+        ordinal = row['job_ordinal']
+        item = {key: row[key] for key in ('job_ordinal', 'packet_sha256', 'supplement_sha256',
+                                         'clarification_intake_sha256', 'session_bytes_sha256',
+                                         'clarification_review_sha256')}
+        item.update(trace_sha256=sha256(('trace-%d' % ordinal).encode()).hexdigest(),
+                    state=state, append_candidate=state == reconcile.STATES[0],
+                    question_answered=False, execution_authorized=False)
+        jobs.append(item)
+    result = {'format': reconcile.FORMAT, 'trace_package_sha256': 'a' * 64,
+              'traced_job_count': len(jobs),
+              'state_counts': {state: states.count(state) for state in reconcile.STATES},
+              'pending_traced_job_count': states.count(reconcile.STATES[0]),
+              'remaining_session_capacity': capacity, 'jobs': jobs,
+              'coverage_modified': False, 'execution_authorized': False,
+              'external_distribution_authorized': False}
+    reseal(result, reconcile.PIN)
+    return result
+
+
+def _guard_from_observations(observations, status=None):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_source_history as detailed
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_guard as guard
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_reconcile as reconcile
+
+    status = status if status is not None else _source_history_guard_status(observations[0][0])
+    history = detailed.project(observations)
+    snapshots = [row[0] for row in observations]
+    return guard.project(status, status[reconcile.PIN], history, history[detailed.PIN], snapshots), status
+
+
+def test_trace_review_guard_blocks_changed_or_missing_last_review(exact_source_history_material):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_guard as guard
+
+    snapshots = exact_source_history_material[0]
+    for last, expected_state in ((2, guard.STATES[2]), (5, guard.STATES[1])):
+        result, status = _guard_from_observations([snapshots[1], snapshots[last]])
+        assert result['jobs'][0]['state'] == expected_state
+        assert not result['jobs'][0]['append_candidate']
+        assert result['jobs'][1]['state'] == guard.STATES[0]
+        assert result['matching_pending_job_count'] == 1
+        assert result['blocked_pending_missing_or_changed_review_count'] == 1
+        assert result['max_selectable_matching_job_count'] == 1
+        assert all(result[key] is False for key in guard.FALSE_FIELDS)
+        with pytest.raises(ValueError):
+            guard.selection(result, result[guard.PIN], status, [(1, guard.digest(result['jobs'][0]))])
+        choices = [(2, guard.digest(result['jobs'][1]))]
+        spec = guard.selection(result, result[guard.PIN], status, choices)
+        original, pin = guard.validate_selection(result, result[guard.PIN], status, spec, guard.digest(spec))
+        assert original['selected_jobs'] == [{'job_ordinal': 2,
+                                               'status_row_sha256': guard.digest(status['jobs'][1])}]
+        assert guard.digest(original) == pin
+        assert spec['selection_order_is_declared_retained_arrival_order']
+
+
+def test_trace_review_guard_restored_binding_is_explicit_and_never_chronology_claim(exact_source_history_material):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_guard as guard
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_reconcile as reconcile
+
+    snapshots = exact_source_history_material[0]
+    observations = [snapshots[1], snapshots[2], snapshots[5], snapshots[1]]
+    result, status = _guard_from_observations(observations)
+    first, second = result['jobs']
+    assert first['state'] == second['state'] == guard.STATES[0]
+    assert first['different_review_observation_count'] == 1
+    assert first['missing_review_observation_count'] == 1
+    assert first['matching_review_observation_count'] == 2
+    assert first['matching_review_restored_after_different_or_missing_observation']
+    assert not second['matching_review_restored_after_different_or_missing_observation']
+    assert result['last_observation_is_explicit_not_independently_latest']
+    assert not result['latest_review_chronology_verified']
+    choices = [(row['job_ordinal'], guard.digest(row)) for row in reversed(result['jobs'])]
+    spec = guard.selection(result, result[guard.PIN], status, choices)
+    assert [row['job_ordinal'] for row in spec['selected_jobs']] == [2, 1]
+    assert [row['job_ordinal'] for row in spec['existing_reconciliation_selection']['selected_jobs']] == [2, 1]
+    retained_status = _source_history_guard_status(snapshots[1][0], [reconcile.STATES[1], reconcile.STATES[2]])
+    retained, _ = _guard_from_observations(observations, retained_status)
+    assert [row['state'] for row in retained['jobs']] == list(guard.STATES[3:])
+    assert retained['max_selectable_matching_job_count'] == 0
+    assert retained['pending_traced_job_count'] == 0
+    with pytest.raises(ValueError):
+        guard.selection(retained, retained[guard.PIN], retained_status,
+                        [(1, guard.digest(retained['jobs'][0]))])
+    limited_status = _source_history_guard_status(snapshots[1][0], capacity=1)
+    limited, _ = _guard_from_observations(observations, limited_status)
+    assert limited['matching_pending_job_count'] == 2
+    assert limited['max_selectable_matching_job_count'] == 1
+    with pytest.raises(ValueError):
+        guard.selection(limited, limited[guard.PIN], limited_status,
+                        [(row['job_ordinal'], guard.digest(row)) for row in limited['jobs']])
+
+
+@pytest.mark.parametrize('which', [
+    'foreign_trace_review', 'foreign_trace_session', 'foreign_supplement', 'unknown_job',
+    'wrong_portfolio_state', 'wrong_append_flag', 'wrong_state_count', 'unsafe_flag',
+    'reordered_jobs', 'duplicate_jobs', 'wrong_history_digest', 'wrong_observation_order',
+    'foreign_prepared_package',
+])
+def test_trace_review_guard_refuses_inexact_resealed_inputs(exact_source_history_material, which):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_source_history as detailed
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_guard as guard
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_reconcile as reconcile
+
+    observations = exact_source_history_material[0][1:3]
+    status = _source_history_guard_status(observations[0][0])
+    history = detailed.project(observations)
+    snapshots = [row[0] for row in observations]
+    first = status['jobs'][0]
+    if which == 'foreign_trace_review':
+        first['clarification_review_sha256'] = '0' * 64
+    elif which == 'foreign_trace_session':
+        first['session_bytes_sha256'] = '0' * 64
+    elif which == 'foreign_supplement':
+        first['supplement_sha256'] = '0' * 64
+    elif which == 'unknown_job':
+        first['job_ordinal'] = 3
+    elif which == 'wrong_portfolio_state':
+        first['state'] = 'not-a-state'
+    elif which == 'wrong_append_flag':
+        first['append_candidate'] = False
+    elif which == 'wrong_state_count':
+        status['pending_traced_job_count'] = 1
+    elif which == 'unsafe_flag':
+        status['execution_authorized'] = True
+    elif which == 'reordered_jobs':
+        status['jobs'].reverse()
+    elif which == 'duplicate_jobs':
+        status['jobs'][1] = deepcopy(first)
+    elif which == 'wrong_history_digest':
+        history['aggregate_progress_history_sha256'] = '0' * 64
+    elif which == 'wrong_observation_order':
+        snapshots.reverse()
+    elif which == 'foreign_prepared_package':
+        history['prepared_review_package_sha256'] = '0' * 64
+    reseal(status, reconcile.PIN)
+    reseal(history, detailed.PIN)
+    with pytest.raises(ValueError):
+        guard.project(status, status[reconcile.PIN], history, history[detailed.PIN], snapshots)
+
+
+def test_trace_review_guard_selection_refuses_stale_or_rewritten_original_spec(exact_source_history_material):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_guard as guard
+
+    snapshots = exact_source_history_material[0]
+    result, status = _guard_from_observations([snapshots[1], snapshots[1]])
+    choices = [(row['job_ordinal'], guard.digest(row)) for row in result['jobs']]
+    spec = guard.selection(result, result[guard.PIN], status, choices)
+    for invalid in ([], [choices[0], choices[0]], [(1, '0' * 64)], [(True, choices[0][1])], [(3, choices[0][1])]):
+        with pytest.raises(ValueError):
+            guard.selection(result, result[guard.PIN], status, invalid)
+    changed, _ = _guard_from_observations([snapshots[1], snapshots[2]], status)
+    with pytest.raises(ValueError):
+        guard.validate_selection(changed, changed[guard.PIN], status, spec, guard.digest(spec))
+    for field in ('existing_reconciliation_selection', 'existing_reconciliation_selection_sha256',
+                  'guard_sha256', 'selection_order_is_declared_retained_arrival_order'):
+        bad = deepcopy(spec)
+        bad[field] = None
+        with pytest.raises(ValueError):
+            guard.validate_selection(result, result[guard.PIN], status, bad, guard.digest(bad))
+
+
+def test_trace_review_guard_dispatcher_help(capsys):
+    with pytest.raises(SystemExit) as exc:
+        cli.main(['customer-pilot-followup-rounds-evidence-clarification-portfolio-handoff-review-trace-guard', '--help'])
     assert exc.value.code == 0
     assert 'usage:' in capsys.readouterr().out.lower()
