@@ -62,7 +62,7 @@ def _plans(baseline, requested, requested_pin, material, specifications):
 
 
 def _project(base_sources, retained_sources, requested, requested_pin, material, specifications, *,
-             baseline, current):
+             baseline, current, include_products=False):
     require(isinstance(base_sources, list) and isinstance(retained_sources, list)
             and 2 <= len(base_sources) <= coverage.MAX_SESSIONS
             and len(base_sources) + len(retained_sources) <= coverage.MAX_SESSIONS,
@@ -201,7 +201,22 @@ def _project(base_sources, retained_sources, requested, requested_pin, material,
             'Pending portfolio reservation exceeds current unselected denominator')
     report[PIN] = digest(report)
     require(len(canonical(report)) <= MAX_BYTES, 'Private continuation portfolio exceeds byte budget')
-    return report
+    return (report, by_supplement) if include_products else report
+
+
+def _pending(report, by_supplement, plan_ordinal, continuation_ordinal):
+    plan_index = matrix.integer(plan_ordinal, 1, report['plan_count']) - 1
+    plan = report['plans'][plan_index]
+    index = matrix.integer(continuation_ordinal, 1, plan['prepared_supplement_count']) - 1
+    row = plan['supplements'][index]
+    require(row['state'] == STATES[0] and row['retained_session'] is None,
+            'Requested portfolio supplement already has a retained session')
+    ordinal, prepared, selection, result = by_supplement[row['supplement_sha256']]
+    require(ordinal == plan_ordinal and prepared['ordinal'] == continuation_ordinal
+            and prepared['supplement_sha256'] == row['supplement_sha256']
+            and digest(selection) == row['selection_bytes_sha256'],
+            'Exact pending portfolio supplement identity differs')
+    return deepcopy(selection), deepcopy(result), deepcopy(row)
 
 
 def project(base_sources, retained_sources, requested, requested_pin, material, specifications):

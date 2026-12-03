@@ -22,6 +22,8 @@ from . import task_context_pilot_delivery_advisory_investigation_customer_pilot_
 from . import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_coverage as coverage
 from . import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_continuation as continuation
 from . import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_continuation_portfolio as portfolio
+from . import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_source_supplement as supplement
+from . import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_review_operator as reviewop
 from . import task_context_pilot_delivery_advisory_trial_matrix as matrix
 
 FORMAT = 'openworkgraph.delivery-advisory-customer-pilot-clarification-continuation-portfolio-package.v1'
@@ -57,7 +59,7 @@ def _specifications(bindings):
     return specifications, files
 
 
-def _material(base_path, base_index_pin, base_pin, plans, current=None, new_bindings=None, extras=()):
+def _material(base_path, base_index_pin, base_pin, plans, current=None, new_bindings=None, extras=(), *, pending=None):
     raw_base, baseline_index = source._read_canonical(base_path, base_index_pin, coverageop.MAX_INDEX_BYTES)
     base_rows, _ = coverageop._index(baseline_index, base_index_pin)
     specifications, plan_files = _specifications(plans)
@@ -92,7 +94,14 @@ def _material(base_path, base_index_pin, base_pin, plans, current=None, new_bind
     material, requested = supplementop._batch_context(
         question_args, question_pin, [path, supplement_spec, supplement_path, response_path, *protected])
     previous = portfolio._project(base_sources, retained_sources, requested, question_pin, material, specifications,
-                                  baseline=baseline, current=before)
+                                  baseline=baseline, current=before, include_products=pending is not None)
+    if pending is not None:
+        require(new_bindings is None, 'Pending export cannot append a new session')
+        previous, products = previous
+        plan_ordinal, supplement_ordinal, expected_portfolio = pending
+        require(matrix.pin(expected_portfolio) and previous[portfolio.PIN] == expected_portfolio,
+                'Original retained portfolio changed before pending supplement export')
+        chosen = portfolio._pending(previous, products, plan_ordinal, supplement_ordinal)
     transition = None
     if new_bindings is None:
         result = previous
@@ -107,6 +116,8 @@ def _material(base_path, base_index_pin, base_pin, plans, current=None, new_bind
     if current is not None:
         require(storage._private_bytes(Path(current_path), coverageop.MAX_INDEX_BYTES) == raw_current,
                 'Original current coverage index changed')
+    if pending is not None:
+        return chosen
     return final_index, final_report, result, transition
 
 
@@ -118,6 +129,25 @@ def preview(*args, current=None, target=None, confirmed=False):
 def retain(*args, current=None, target, expected, verify=False, confirmed=False):
     result = preview(*args, current=current, target=target, confirmed=confirmed)
     return source._saved(result, portfolio.PIN, target, expected, portfolio.MAX_BYTES, verify)
+
+
+def pending_preview(args, portfolio_pin, plan_ordinal, supplement_ordinal, *,
+                    current=None, target=None, confirmed=False):
+    require(confirmed is True, 'Explicit private pending supplement selection required')
+    return _material(*args, current=current, extras=[target] if target is not None else [],
+                     pending=(plan_ordinal, supplement_ordinal, portfolio_pin))
+
+
+def pending_retain(args, portfolio_pin, plan_ordinal, supplement_ordinal, *,
+                   current=None, target, expected, private_selection=False, verify=False, confirmed=False):
+    selection, result, row = pending_preview(
+        args, portfolio_pin, plan_ordinal, supplement_ordinal, current=current,
+        target=target, confirmed=confirmed)
+    if private_selection:
+        require(expected == row['selection_bytes_sha256'], 'Independent exact pending private selection required')
+        reviewop._save_value(selection, target, expected, supplement.MAX_SPEC_BYTES, verify)
+        return selection
+    return source._saved(result, supplement.PIN, target, expected, supplement.MAX_BYTES, verify)
 
 
 def _package(index, combined, result, transition):
@@ -183,7 +213,9 @@ def append_retain(args, bindings, previous_pin, *, current=None, target, expecte
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     sub = parser.add_subparsers(dest='operation', required=True)
-    for name in ('preview', 'export', 'verify', 'append-preview', 'append-export', 'append-verify'):
+    for name in ('preview', 'export', 'verify', 'append-preview', 'append-export', 'append-verify',
+                 'pending-preview', 'pending-export', 'pending-verify',
+                 'pending-selection-preview', 'pending-selection-export', 'pending-selection-verify'):
         p = sub.add_parser(name, allow_abbrev=False)
         p.add_argument('--baseline-coverage-index', type=Path, required=True)
         p.add_argument('--baseline-coverage-index-sha256', required=True)
@@ -195,6 +227,10 @@ def main(argv=None):
                        metavar=('SPECIFICATION', 'SPECIFICATION_SHA256', 'CONTINUATION_SHA256'))
         p.add_argument('--confirm-local', action='store_true', required=True)
         p.add_argument('--show-private-json', action='store_true')
+        if name.startswith('pending-'):
+            p.add_argument('--portfolio-sha256', required=True)
+            p.add_argument('--plan-ordinal', type=int, required=True)
+            p.add_argument('--supplement-ordinal', type=int, required=True)
         if name.startswith('append-'):
             p.add_argument('--previous-portfolio-sha256', required=True)
             p.add_argument('--session-binding', nargs=len(coverageop.FIELDS), action='append', required=True,
@@ -211,6 +247,19 @@ def main(argv=None):
         require(all(value is None for value in current) or all(value is not None for value in current),
                 'Supply all current portfolio coverage bindings or none')
         current = current if current[0] is not None else None
+        if a.operation.startswith('pending-'):
+            private_selection = a.operation.startswith('pending-selection-')
+            params = (args, a.portfolio_sha256, a.plan_ordinal, a.supplement_ordinal)
+            if a.operation.endswith('preview'):
+                selection, payload, row = pending_preview(*params, current=current, confirmed=True)
+                result = selection if private_selection else payload
+            else:
+                result = pending_retain(*params, current=current, target=a.output, expected=a.expected_sha256,
+                                        private_selection=private_selection,
+                                        verify=a.operation.endswith('verify'), confirmed=True)
+            print(canonical(result).decode('ascii') if a.show_private_json
+                  else digest(result) if private_selection else result[supplement.PIN])
+            return 0
         if a.operation.startswith('append-'):
             field = PIN
             if a.operation == 'append-preview':
