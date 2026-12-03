@@ -103,24 +103,24 @@ def _declaration(args, intake_pin, declaration_path, declaration_pin, extras=())
     return result, declared
 
 
-def template_preview(args, intake_pin, review_id, reviewer_label, day, *, target=None, confirmed=False):
+def template_preview(args, intake_pin, review_id, reviewer_label, day, *, target=None, extras=(), confirmed=False):
     require(confirmed is True, 'Explicit private human clarification review required')
-    result = _context(args, intake_pin, [target] if target is not None else [])
+    result = _context(args, intake_pin, [*extras, *([target] if target is not None else [])])
     value = review.template(result, intake_pin, review_id, reviewer_label, day)
     return value, {'declaration_bytes_sha256': digest(value), 'clarification_intake_sha256': intake_pin,
                    'claim_count': result['claim_count'], 'citation_count': result['citation_count'],
                    'original_gate_resolved': False, 'execution_authorized': False}
 
 
-def template_retain(*args, target, expected, verify=False, confirmed=False):
-    value, receipt = template_preview(*args, target=target, confirmed=confirmed)
+def template_retain(*args, target, expected, extras=(), verify=False, confirmed=False):
+    value, receipt = template_preview(*args, target=target, extras=extras, confirmed=confirmed)
     _save_value(value, target, expected, review.MAX_BYTES, verify)
     return receipt
 
 
-def worklist(args, intake_pin, declaration_path, declaration_pin, *, confirmed=False):
+def worklist(args, intake_pin, declaration_path, declaration_pin, *, extras=(), confirmed=False):
     require(confirmed is True, 'Explicit private untrusted clarification worklist required')
-    value, declared = _declaration(args, intake_pin, declaration_path, declaration_pin)
+    value, declared = _declaration(args, intake_pin, declaration_path, declaration_pin, extras)
     return review.worklist(value, intake_pin, declared, declaration_pin)
 
 
@@ -144,7 +144,7 @@ def _changes(value, expected, declaration_pin):
 
 
 def amendment_preview(args, intake_pin, declaration_path, declaration_pin, change_path, change_pin,
-                      bindings, *, target=None, confirmed=False):
+                      bindings, *, target=None, extras=(), confirmed=False):
     require(confirmed is True, 'Explicit private human clarification amendment required')
     raw, base = source._read_canonical(declaration_path, declaration_pin, review.MAX_BYTES)
     change_raw, change_value = source._read_canonical(change_path, change_pin, CHANGE_LIMIT)
@@ -160,8 +160,8 @@ def amendment_preview(args, intake_pin, declaration_path, declaration_pin, chang
                 'Exact distinct clarification reason binding required')
         reason_paths[pin] = _path(str(path))
     require(set(reason_paths) == expected, 'Complete exact amended clarification reasons required')
-    extras = [declaration_path, change_path, *reason_paths.values(), *([target] if target is not None else [])]
-    result = _context(args, intake_pin, extras)
+    protected = [declaration_path, change_path, *reason_paths.values(), *extras, *([target] if target is not None else [])]
+    result = _context(args, intake_pin, protected)
     changed = review.apply_decisions(result, intake_pin, base, declaration_pin, changes)
     pin = digest(changed)
     # Canonical index construction also refuses role aliases.
@@ -179,21 +179,21 @@ def amendment_preview(args, intake_pin, declaration_path, declaration_pin, chang
                      'execution_authorized': False}
 
 
-def amendment_retain(*args, target, expected, verify=False, confirmed=False):
-    value, receipt = amendment_preview(*args, target=target, confirmed=confirmed)
+def amendment_retain(*args, target, expected, extras=(), verify=False, confirmed=False):
+    value, receipt = amendment_preview(*args, target=target, extras=extras, confirmed=confirmed)
     _save_value(value, target, expected, review.MAX_BYTES, verify)
     return receipt
 
 
 def reason_index_preview(args, intake_pin, declaration_path, declaration_pin, bindings, *,
-                         target=None, confirmed=False):
+                         target=None, extras=(), confirmed=False):
     require(confirmed is True, 'Explicit private clarification reason index required')
     raw, declared = source._read_canonical(declaration_path, declaration_pin, review.MAX_BYTES)
     value = reason_index(declared, declaration_pin, bindings)
     pin = digest(value)
     paths = _index(value, pin, declaration_pin, review.reasons_required(declared))
-    extras = [declaration_path, *paths.values(), *([target] if target is not None else [])]
-    result = _context(args, intake_pin, extras)
+    protected = [declaration_path, *paths.values(), *extras, *([target] if target is not None else [])]
+    result = _context(args, intake_pin, protected)
     reasons = _read_reasons(paths)
     projected = review.project(result, intake_pin, declared, declaration_pin, reasons)
     require(storage._private_bytes(Path(declaration_path), review.MAX_BYTES) == raw
@@ -204,8 +204,8 @@ def reason_index_preview(args, intake_pin, declaration_path, declaration_pin, bi
                    'execution_authorized': False}
 
 
-def reason_index_retain(*args, target, expected, verify=False, confirmed=False):
-    value, receipt = reason_index_preview(*args, target=target, confirmed=confirmed)
+def reason_index_retain(*args, target, expected, extras=(), verify=False, confirmed=False):
+    value, receipt = reason_index_preview(*args, target=target, extras=extras, confirmed=confirmed)
     _save_value(value, target, expected, INDEX_LIMIT, verify)
     return receipt
 
@@ -223,13 +223,13 @@ def _material(args, intake_pin, declaration_path, declaration_pin, index_path, i
     return report, result, declared, reasons
 
 
-def preview(*args, target=None, confirmed=False):
+def preview(*args, target=None, extras=(), confirmed=False):
     require(confirmed is True, 'Explicit private human clarification review required')
-    return _material(*args, extras=[target] if target is not None else [])[0]
+    return _material(*args, extras=[*extras, *([target] if target is not None else [])])[0]
 
 
-def retain(*args, target, expected, verify=False, confirmed=False):
-    result = preview(*args, target=target, confirmed=confirmed)
+def retain(*args, target, expected, extras=(), verify=False, confirmed=False):
+    result = preview(*args, target=target, extras=extras, confirmed=confirmed)
     return source._saved(result, review.PIN, target, expected, review.MAX_BYTES, verify)
 
 

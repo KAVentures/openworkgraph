@@ -14,21 +14,21 @@ require = matrix.require
 canonical = matrix.canonical
 
 
-def _material(args, intake_pin, declaration_path, declaration_pin, target=None):
+def _material(args, intake_pin, declaration_path, declaration_pin, target=None, extras=()):
     value, declared = reviewop._declaration(args, intake_pin, declaration_path, declaration_pin,
-                                           [target] if target is not None else [])
+                                           [*extras, *([target] if target is not None else [])])
     return worksheet.project(value, intake_pin, declared, declaration_pin)
 
 
-def preview(*args, confirmed=False):
+def preview(*args, extras=(), confirmed=False):
     require(confirmed is True, 'Explicit private offline clarification worksheet required')
-    return _material(*args)[1]
+    return _material(*args, extras=extras)[1]
 
 
-def retain(*args, target, expected, verify=False, confirmed=False):
+def retain(*args, target, expected, extras=(), verify=False, confirmed=False):
     require(confirmed is True and matrix.pin(expected), 'Independent private worksheet preview required')
     root = clientop._root(Path(target), verify=verify)
-    files, receipt = _material(*args, target=root)
+    files, receipt = _material(*args, target=root, extras=extras)
     require(receipt[worksheet.PIN] == expected, 'Original offline worksheet preview changed')
     if not verify:
         root.mkdir(mode=0o700)

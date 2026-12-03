@@ -91,28 +91,28 @@ def _project(args, intake_pin, value, expected, extras=()):
     return result
 
 
-def index_preview(args, intake_pin, bindings, *, target=None, confirmed=False):
+def index_preview(args, intake_pin, bindings, *, target=None, extras=(), confirmed=False):
     require(confirmed is True, 'Explicit private clarification comparison index required')
     value = specification(intake_pin, bindings)
     pin = digest(value)
-    report = _project(args, intake_pin, value, pin, [target] if target is not None else [])
+    report = _project(args, intake_pin, value, pin, [*extras, *([target] if target is not None else [])])
     return value, {'comparison_index_bytes_sha256': pin, 'comparison_sha256': report[compare.PIN],
                    'review_count': report['review_count'], 'claim_count': report['claim_count'],
                    'citation_count': report['citation_count'], 'consensus_selected': False,
                    'execution_authorized': False}
 
 
-def index_retain(args, intake_pin, bindings, target, expected, *, verify=False, confirmed=False):
-    value, receipt = index_preview(args, intake_pin, bindings, target=target, confirmed=confirmed)
+def index_retain(args, intake_pin, bindings, target, expected, *, extras=(), verify=False, confirmed=False):
+    value, receipt = index_preview(args, intake_pin, bindings, target=target, extras=extras, confirmed=confirmed)
     reviewop._save_value(value, target, expected, MAX_INDEX_BYTES, verify)
     return receipt
 
 
-def preview(args, intake_pin, index_path, index_pin, *, target=None, confirmed=False):
+def preview(args, intake_pin, index_path, index_pin, *, target=None, extras=(), confirmed=False):
     require(confirmed is True, 'Explicit private clarification comparison required')
     raw, value = source._read_canonical(index_path, index_pin, MAX_INDEX_BYTES)
     result = _project(args, intake_pin, value, index_pin,
-                      [index_path, *([target] if target is not None else [])])
+                      [index_path, *extras, *([target] if target is not None else [])])
     require(storage._private_bytes(Path(index_path), MAX_INDEX_BYTES) == raw,
             'Original retained clarification comparison index changed')
     return result
