@@ -3255,6 +3255,18 @@ def test_handoff_review_package_real_archives_and_exact_session_inputs(
             with pytest.raises(ValueError):
                 integrityop.retain(*args_integrity, target=retained_root / 'new.json',
                                     result_pin=integrity[integrityop.PIN], confirmed=True)
+        # These are independently valid retained packages, but both
+        # append the same sessions from the same previous portfolio.
+        # They must not be accepted as consecutive history.
+        from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_history_operator as appendhistory
+        ordinary_files = {name: (multi_root / name).read_bytes() for name in lineageop.LIMITS}
+        custody_files = {name: (custody_root / name).read_bytes() for name in custodyop.LIMITS}
+        forked_history = [(integrityop.KINDS[0], ordinary_files, multi_receipt[lineageop.PIN],
+                           integrityop.MAX_INPUT_BYTES),
+                          (integrityop.KINDS[1], custody_files, custody_receipt[custodyop.PIN],
+                           integrityop.MAX_INPUT_BYTES)]
+        with pytest.raises(ValueError, match='Adjacent retained append packages'):
+            appendhistory.project(forked_history, appendhistory.MAX_INPUT_BYTES)
         # Exact custody manifest and relation counts must agree even if
         # the edited outer receipt is newly sealed and independently supplied.
         refresh_raw = {name: (fresh_append_root / name).read_bytes() for name in refreshappendop.LIMITS}
@@ -6177,5 +6189,195 @@ def test_append_integrity_requires_explicit_kind_and_independent_digest(tmp_path
 def test_append_integrity_dispatcher_help(capsys):
     with pytest.raises(SystemExit) as exc:
         cli.main(['customer-pilot-followup-rounds-evidence-clarification-portfolio-handoff-review-trace-lineage-append-integrity', '--help'])
+    assert exc.value.code == 0
+    assert 'usage:' in capsys.readouterr().out.lower()
+
+
+@pytest.fixture
+def append_history_chain_material(monkeypatch):
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_history_operator as history
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_integrity_operator as integrity
+
+    # This fixture isolates chain arithmetic and exact adjacency from
+    # individual source reproduction. The full integration above exercises
+    # the real artifact integrity verifier on retained append packages.
+    portfolioop, lineageop = history.portfolioop, history.lineageop
+    portfolio, coverage = history.portfolio, history.coverage
+    def pin(value):
+        return sha256(value.encode()).hexdigest()
+    def entry(number, before, added, membership_before, memberships_added, kind):
+        after = before + added
+        old_portfolio, new_portfolio = pin('portfolio-' + str(number - 1)), pin('portfolio-' + str(number))
+        old_coverage, new_coverage = pin('coverage-' + str(number - 1)), pin('coverage-' + str(number))
+        value = {
+            portfolioop.INDEX: {'sessions': [{'binding': i, 'session_bytes_sha256': pin('binding-' + str(i))}
+                                             for i in range(1, after + 1)]},
+            portfolioop.COVERAGE: {coverage.PIN: new_coverage, 'session_count': after,
+                                   'sessions': [{'session_ordinal': i, 'trace_sha256': pin('trace-' + str(i))}
+                                                for i in range(1, after + 1)]},
+            portfolioop.PORTFOLIO: {portfolio.PIN: new_portfolio,
+                                   'remaining_session_capacity': coverage.MAX_SESSIONS - after,
+                                   'pending_supplement_count': coverage.MAX_SESSIONS - after,
+                                   'pending_source_membership_count': membership_before - memberships_added},
+            portfolioop.TRANSITION: {portfolio.TRANSITION_PIN: pin('transition-' + str(number)),
+                                     'baseline_coverage_sha256': pin('baseline'),
+                                     'previous_portfolio_sha256': old_portfolio,
+                                     'current_portfolio_sha256': new_portfolio,
+                                     'previous_coverage_sha256': old_coverage,
+                                     'current_coverage_sha256': new_coverage,
+                                     'previous_session_count': before, 'new_session_count': added,
+                                     'current_session_count': after,
+                                     'newly_retained_source_membership_count': memberships_added},
+            lineageop.STATUS: {'baseline_coverage_sha256': pin('baseline'),
+                               'current_portfolio_sha256': old_portfolio,
+                               'current_coverage_sha256': old_coverage,
+                               'remaining_session_capacity': coverage.MAX_SESSIONS - before},
+        }
+        files = {name: history.canonical(row) for name, row in value.items()}
+        return kind, files, pin('receipt-' + str(number)), 100000
+
+    def verified(kind, files, expected, limit):
+        assert kind in integrity.KINDS
+        assert history.matrix.pin(expected)
+        assert limit == 100000
+        values = history._read_values(files)
+        transition = values[portfolioop.TRANSITION]
+        after = values[portfolioop.PORTFOLIO]
+        result = {
+            'verified_byte_count': sum(map(len, files.values())),
+            'previous_portfolio_sha256': transition['previous_portfolio_sha256'],
+            'next_portfolio_sha256': after[portfolio.PIN],
+            'ordinary_lineage_receipt_sha256': pin('ordinary-' + expected),
+            'portfolio_transition_sha256': transition[portfolio.TRANSITION_PIN],
+            'previous_session_count': transition['previous_session_count'],
+            'new_session_count': transition['new_session_count'],
+            'next_session_count': transition['current_session_count'],
+            'remaining_session_capacity': after['remaining_session_capacity'],
+            'retained_human_decision_audit_present': kind != integrity.KINDS[0],
+            'explicitly_deferred_job_count': None if kind == integrity.KINDS[0] else 0,
+            'outside_decision_scope_count': None if kind == integrity.KINDS[0] else 1,
+        }
+        result[integrity.PIN] = history.digest(result)
+        return result
+
+    monkeypatch.setattr(integrity, 'project', verified)
+    return [
+        entry(1, 2, 1, 30, 3, integrity.KINDS[0]),
+        entry(2, 3, 2, 27, 8, integrity.KINDS[1]),
+        entry(3, 5, 1, 19, 4, integrity.KINDS[2]),
+    ]
+
+
+def test_append_history_exact_chain_and_paging(append_history_chain_material):
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_history_operator as history
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_integrity_operator as integrity
+
+    entries = append_history_chain_material
+    report = history.project(entries, history.MAX_INPUT_BYTES)
+    assert report['package_count'] == 3 and report['adjacent_transition_count'] == 2
+    assert report['package_kind_counts'] == dict.fromkeys(integrity.KINDS, 1)
+    assert report['first_previous_session_count'] == 2
+    assert report['cumulative_new_session_count'] == 4
+    assert report['last_next_session_count'] == 6
+    assert report['last_remaining_session_capacity'] == history.coverage.MAX_SESSIONS - 6
+    assert report['cumulative_newly_retained_source_membership_count'] == 15
+    assert report['last_pending_source_membership_count'] == 15
+    assert [row['preserved_session_prefix_count'] for row in report['adjacent_transitions']] == [3, 5]
+    assert all(report[field] is False for field in history.FALSE_FIELDS)
+    assert report['first_previous_session_prefix_not_independently_reproduced']
+    assert history.project(entries, history.MAX_INPUT_BYTES) == report
+    page = history.page(report, report[history.PIN], 0, 2)
+    assert page['returned_package_count'] == 2 and page['next_offset'] == 2
+    assert page['remaining_package_count'] == 1
+    assert page['original_package_count'] == 3
+    assert page['cumulative_new_session_count'] == 4
+    last = history.page(report, report[history.PIN], 2, 2)
+    assert last['returned_package_count'] == 1 and last['next_offset'] is None
+    assert last['packages'] == report['packages'][2:]
+    empty = history.page(report, report[history.PIN], 3, 1)
+    assert empty['returned_package_count'] == 0 and empty['packages'] == []
+    for offset, limit in ((-1, 1), (4, 1), (0, 0), (0, 11), (True, 1)):
+        with pytest.raises(ValueError):
+            history.page(report, report[history.PIN], offset, limit)
+    with pytest.raises(ValueError):
+        history.page(report, '0' * 64, 0, 1)
+
+
+@pytest.mark.parametrize('bad', [
+    'reverse', 'skip', 'duplicate', 'portfolio', 'coverage', 'baseline', 'session_binding',
+    'coverage_session', 'session_count', 'capacity', 'pending_supplement', 'pending_membership',
+    'repeated_next_portfolio', 'repeated_next_coverage', 'too_small_budget',
+])
+def test_append_history_refuses_broken_or_replayed_chain(append_history_chain_material, bad):
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_history_operator as history
+
+    entries = deepcopy(append_history_chain_material)
+    p, l = history.portfolioop, history.lineageop
+    if bad == 'reverse':
+        entries.reverse()
+    elif bad == 'skip':
+        del entries[1]
+    elif bad == 'duplicate':
+        entries.insert(1, entries[0])
+    elif bad == 'too_small_budget':
+        with pytest.raises(ValueError):
+            history.project(entries, 1)
+        return
+    else:
+        files = entries[1][1]
+        values = history._read_values(files)
+        if bad == 'portfolio':
+            values[p.TRANSITION]['previous_portfolio_sha256'] = '0' * 64
+        elif bad == 'coverage':
+            values[p.TRANSITION]['previous_coverage_sha256'] = '0' * 64
+        elif bad == 'baseline':
+            values[l.STATUS]['baseline_coverage_sha256'] = '0' * 64
+        elif bad == 'session_binding':
+            values[p.INDEX]['sessions'][0]['session_bytes_sha256'] = '0' * 64
+        elif bad == 'coverage_session':
+            values[p.COVERAGE]['sessions'][0]['trace_sha256'] = '0' * 64
+        elif bad == 'session_count':
+            values[p.TRANSITION]['previous_session_count'] -= 1
+        elif bad == 'capacity':
+            values[l.STATUS]['remaining_session_capacity'] += 1
+        elif bad == 'pending_supplement':
+            values[p.PORTFOLIO]['pending_supplement_count'] += 1
+        elif bad == 'pending_membership':
+            values[p.PORTFOLIO]['pending_source_membership_count'] += 1
+        elif bad == 'repeated_next_portfolio':
+            values[p.PORTFOLIO][history.portfolio.PIN] = values[p.TRANSITION]['previous_portfolio_sha256']
+        elif bad == 'repeated_next_coverage':
+            values[p.TRANSITION]['current_coverage_sha256'] = values[p.TRANSITION]['previous_coverage_sha256']
+        for name, row in values.items():
+            files[name] = history.canonical(row)
+    with pytest.raises(ValueError):
+        history.project(entries, history.MAX_INPUT_BYTES)
+
+
+def test_append_history_index_pins_and_disjoint_paths(tmp_path):
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_history_operator as history
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_integrity_operator as integrity
+
+    first = (integrity.KINDS[0], tmp_path / 'one', 'a' * 64, 100000)
+    second = (integrity.KINDS[1], tmp_path / 'two', 'b' * 64, 100000)
+    value = history.specification([first, second])
+    assert history.validate_specification(value, history.digest(value)) == [first, second]
+    with pytest.raises(ValueError):
+        history.validate_specification(value, '0' * 64)
+    for entries in ([first], [first, first], [first, (second[0], first[1] / 'nested', *second[2:])],
+                    [first, (second[0], first[1], *second[2:])], [first, ('bad', *second[1:])],
+                    [first, (*second[:2], 'invalid', second[-1])],
+                    [first, (*second[:3], 0)]):
+        with pytest.raises((ValueError, OSError)):
+            history.specification(entries)
+    altered = deepcopy(value)
+    altered['packages'].reverse()
+    with pytest.raises(ValueError):
+        history.validate_specification(altered, history.digest(altered))
+
+
+def test_append_history_dispatcher_help(capsys):
+    with pytest.raises(SystemExit) as exc:
+        cli.main(['customer-pilot-followup-rounds-evidence-clarification-portfolio-handoff-review-trace-lineage-append-history', '--help'])
     assert exc.value.code == 0
     assert 'usage:' in capsys.readouterr().out.lower()
