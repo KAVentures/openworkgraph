@@ -44,7 +44,7 @@ digest = matrix.digest
 
 
 def _material(args, current, portfolio_pin, handoff_root, handoff_pin, original_packets,
-              archive_root, archive_pin, extras=()):
+              archive_root, archive_pin, extras=(), *, include_requested=False):
     handoff_root, archive_root = Path(handoff_root), Path(archive_root)
     manifest, pairs, retained = handoffop._read(handoff_root, handoff_pin, original_packets,
                                                 [archive_root, *extras])
@@ -60,7 +60,7 @@ def _material(args, current, portfolio_pin, handoff_root, handoff_pin, original_
                                      manifest, handoff_pin, pairs, archive, archive_pin, archived[2])
     returnsop._repeat_archive(archived)
     handoffop._repeat(retained)
-    return value, payloads, anchor
+    return (value, payloads, anchor, requested) if include_requested else (value, payloads, anchor)
 
 
 def preview(*args, current=None, target=None, confirmed=False):
@@ -176,13 +176,14 @@ def _package(result, payloads, anchor, spec, spec_pin, root, maximum):
 
 def _package_material(args, current, spec_path, spec_pin, root, maximum, extras=(), *, include_prepared=False):
     raw, spec = source._read_canonical(spec_path, spec_pin, queue.MAX_SPEC_BYTES)
-    value, payloads, anchor = _material(args[0], current, *args[1:], extras=[spec_path, root, *extras])
+    value, payloads, anchor, requested = _material(
+        args[0], current, *args[1:], extras=[spec_path, root, *extras], include_requested=True)
     files, limits, receipt = _package(value, payloads, anchor, spec, spec_pin, root, maximum)
     require(storage._private_bytes(Path(spec_path), queue.MAX_SPEC_BYTES) == raw,
             'Original retained review selection changed')
     if include_prepared:
         prepared = queue.templates(value, value[queue.PIN], payloads, spec, spec_pin)
-        return files, limits, receipt, prepared
+        return files, limits, receipt, prepared, requested
     return files, limits, receipt
 
 

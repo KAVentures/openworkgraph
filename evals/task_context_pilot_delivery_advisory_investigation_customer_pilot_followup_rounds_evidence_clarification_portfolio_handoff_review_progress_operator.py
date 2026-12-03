@@ -56,11 +56,11 @@ def _bindings(rows):
     return parsed, protected
 
 
-def _material(args, current, spec_path, spec_pin, package_root, package_pin, maximum, bindings, extras=()):
+def _material(args, current, spec_path, spec_pin, package_root, package_pin, maximum, bindings, extras=(), *, include_contexts=False):
     require(matrix.pin(package_pin), 'Independent immutable prepared review package digest required')
     root = clientop._root(Path(package_root), verify=True)
     parsed, protected = _bindings(bindings)
-    files, limits, receipt, prepared = package._package_material(
+    files, limits, receipt, prepared, requested = package._package_material(
         args, current, spec_path, spec_pin, root, maximum, [*protected, *extras], include_prepared=True)
     require(receipt[package.PIN] == package_pin, 'Original prepared review package changed')
     clientop.ws.exact_names(root, tuple(limits))
@@ -81,6 +81,23 @@ def _material(args, current, spec_path, spec_pin, package_root, package_pin, max
     require(all(storage._private_bytes(root / name, limit) == files[name] for name, limit in limits.items()),
             'Original prepared private review package changed during inspection')
     clientop.ws.exact_names(root, tuple(limits))
+    if include_contexts:
+        from . import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_supplement_intake as intake
+        from . import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_question_drilldown_operator as questionop
+        selected = {row[0]: row for row in prepared}
+        original = {row['job_ordinal']: row for row in receipt['jobs']}
+        contexts, bindings_by_job = {}, {}
+        for (ordinal, declaration_path, _, declared, declaration_pin, reason_path, _, _, review_pin), (_, actual) in zip(parsed, retained_notes):
+            _, selection, _, _, value, _ = selected[ordinal]
+            row = original[ordinal]
+            contexts[ordinal] = (value, value[intake.PIN], requested, requested[questionop.PIN],
+                                 selection, matrix.digest(selection), declared, declaration_pin, actual)
+            # Use the exact independently supplied reason-index byte digest,
+            # not a logical identity inferred from a reason file name.
+            reason_pin = next(binding[4] for binding in bindings if binding[0] == ordinal)
+            bindings_by_job[ordinal] = (root / row['session_name'], row['session_bytes_sha256'],
+                                       declaration_path, declaration_pin, reason_path, reason_pin, review_pin)
+        return result, contexts, bindings_by_job
     return result
 
 
