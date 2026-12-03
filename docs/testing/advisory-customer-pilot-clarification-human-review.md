@@ -492,3 +492,48 @@ These outputs are local coordinator artifacts. Although they omit
 source paths, proposal text and human reason text, the stable private
 identifiers and exact original memberships remain sensitive. They
 are not anonymous or authorized for sharing with an external party.
+
+## Portable handoff of multiple pending supplements
+
+```sh
+python -m evals.advisory_investigation customer-pilot-followup-rounds-evidence-clarification-portfolio-handoff --help
+python -m evals.advisory_investigation customer-pilot-followup-rounds-evidence-clarification-portfolio-handoff-returns --help
+```
+
+The coordinator uses the existing exact baseline, optional current
+coverage and plan bindings, plus the independent portfolio digest.
+Select one to ten explicitly pending jobs with --job PLAN_ORDINAL
+SUPPLEMENT_ORDINAL SUPPLEMENT_SHA256 in portfolio order. Already
+reconciled jobs, duplicate jobs and stale digests are refused. Choose
+existing_context to omit original packets when the recipient already
+has them, or include_original_packets to include each exact original
+packet once. The category_only disclosure mode refuses an exact
+subject packet or exact source supplement. retain_existing_disclosure
+preserves the original disclosure modes without expanding either.
+Supply an explicit total package limit (16 KiB to 16 MiB).
+
+Preview/export/verify yields one fixed instruction file, a manifest,
+a supplement and blank response template for each selected job, and
+optional deduplicated original packet files. The manifest contains
+opaque packet/supplement identities, fixed file names, byte counts
+and byte digests, but not the private portfolio or source mapping.
+This is not anonymization; independently authorize any disclosure.
+The instructions do not guarantee AI compliance. No provider is
+contacted and no transmission is claimed.
+
+A recipient can independently inspect the exact package using its
+manifest digest and, in existing_context mode, the original packets
+with --original-packet PATH SHA256 in manifest order. No coordinator
+coverage indices or local paths are needed. The recipient must use
+the matching original packet and supplement for each job and return
+a separate raw JSON declaration per job.
+
+The returns route imports explicit --return JOB_ORDINAL RAW_PATH
+RAW_BYTES_SHA256 bindings in manifest order. It retains original
+raw bytes, the canonical declaration and the standard clarification
+response separately in a new private package. Missing jobs remain
+missing, not filled with not_reviewed declarations. The standard
+response reports can be used with the existing continuation-session
+route and exact private selections, followed by new human review
+and question trace. A valid raw response is not a completed human
+review or reconciled coverage session. No original file is modified.

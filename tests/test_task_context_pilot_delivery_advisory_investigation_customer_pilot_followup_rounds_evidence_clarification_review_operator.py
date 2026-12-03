@@ -2107,3 +2107,247 @@ def test_portfolio_dashboard_package_exact_private_reproduction(parallel_plans, 
     with pytest.raises(ValueError):
         op.dashboard_retain(*params, current=current, maximum=dashboard.MAX_PACKAGE_BYTES, target=root,
                             expected=receipt[dashboard.PIN], verify=True, confirmed=True)
+
+
+@pytest.fixture
+def portable_handoff_material(parallel_plans):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_coverage as coverage
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_continuation_portfolio as portfolio
+
+    baseline, retained, new, requested, requested_pin, material, plans = parallel_plans
+    base = coverage.project(baseline)
+    report, products = portfolio._project(baseline, [], requested, requested_pin, material, plans,
+                                          baseline=base, current=base, include_products=True)
+    packets = {packet[evidence.PIN]: packet for packet in material[-1]}
+    choices = [(plan['plan_ordinal'], row['continuation_ordinal'], row['supplement_sha256'])
+               for plan in report['plans'] for row in plan['supplements']]
+    return report, products, packets, choices
+
+
+def _portable_pairs(material):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_continuation_portfolio as portfolio
+
+    report, products, packets, choices = material
+    pairs = []
+    for plan_ordinal, supplement_ordinal, _ in choices:
+        _, extra, prepared = portfolio._pending(report, products, plan_ordinal, supplement_ordinal)
+        pairs.append((packets[prepared['packet_sha256']], extra))
+    return pairs
+
+
+@pytest.mark.parametrize('context_mode', ['existing_context', 'include_original_packets'])
+def test_portable_pending_handoff_excludes_private_portfolio_and_source_mapping(portable_handoff_material, context_mode):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff as handoff
+
+    report, products, packets, choices = portable_handoff_material
+    pairs = _portable_pairs(portable_handoff_material)
+    files, manifest = handoff.from_portfolio(report, products, packets, choices, context_mode,
+                                             'category_only', handoff.MAX_BYTES)
+    assert handoff.validate(manifest, manifest[handoff.PIN], files, pairs) == manifest
+    assert manifest['job_count'] == len(choices) == 2
+    assert manifest['distinct_packet_count'] == 2
+    assert manifest['original_packet_context_required'] == (context_mode == 'existing_context')
+    assert set(files) == set(handoff.expected_names(manifest, manifest[handoff.PIN]))
+    assert manifest['payload_byte_count'] == sum(len(raw) for name, raw in files.items() if name != handoff.MANIFEST)
+    assert manifest['original_packet_bytes_included'] == (
+        sum(row['packet_byte_count'] for row in manifest['packets']) if context_mode == 'include_original_packets' else 0)
+    for entry in manifest['files']:
+        assert entry['bytes_sha256'] == sha256(files[entry['name']]).hexdigest()
+    for row in report['reserved_memberships']:
+        raw = b''.join(files.values())
+        assert row['item_id'].encode() not in raw
+        assert row['source_reference_sha256'].encode() not in raw
+    for plan in report['plans']:
+        assert plan['continuation_sha256'].encode() not in b''.join(files.values())
+    assert all(not manifest[key] for key in handoff.FALSE_FIELDS)
+    assert not manifest['private_portfolio_included']
+    assert not manifest['external_distribution_authorized']
+
+
+def test_handoff_deduplicates_same_packet_and_refuses_duplicate_supplement(selected):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff as handoff
+
+    packet, source, mapping, pairs, requested = selected
+    packet_pin, source_pin = packet[evidence.PIN], source[index.PIN]
+    extras = []
+    for chosen in (pairs[:1], pairs):
+        spec = supplement.specification(packet, packet_pin, source, source_pin, mapping,
+                                        'category_only', chosen, 65536)
+        extras.append(supplement.project(packet, packet_pin, source, source_pin, mapping,
+                                         spec, supplement.digest(spec)))
+    files, report = handoff.assemble([(packet, extra) for extra in extras], 'include_original_packets',
+                                     'category_only', handoff.MAX_BYTES)
+    assert report['distinct_packet_count'] == 1
+    assert report['job_count'] == 2
+    assert report['original_packet_bytes_not_repeated'] == len(handoff.canonical(packet))
+    assert report['original_packet_bytes_included'] == len(handoff.canonical(packet))
+    assert [row['packet_ordinal'] for row in report['jobs']] == [1, 1]
+    assert [name for name in files if name.startswith('packet-')] == ['packet-01.json']
+    with pytest.raises(ValueError):
+        handoff.assemble([(packet, extras[0]), (packet, extras[0])], 'include_original_packets',
+                         'category_only', handoff.MAX_BYTES)
+
+
+def test_handoff_rejects_stale_unordered_selection_and_resealed_path_injection(portable_handoff_material):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff as handoff
+
+    report, products, packets, choices = portable_handoff_material
+    for invalid in ([], choices + choices, list(reversed(choices)),
+                    [(choices[0][0], choices[0][1], '0' * 64)]):
+        with pytest.raises(ValueError):
+            handoff.from_portfolio(report, products, packets, invalid, 'existing_context',
+                                   'category_only', handoff.MAX_BYTES)
+    files, manifest = handoff.from_portfolio(report, products, packets, choices, 'include_original_packets',
+                                             'category_only', handoff.MAX_BYTES)
+    for mutation in (
+        lambda x: x['jobs'][0].update(supplement_name='../private.json'),
+        lambda x: x['packets'][0].update(packet_name='/tmp/secret.json'),
+        lambda x: x['files'][0].update(name='../elsewhere'),
+        lambda x: x.update(provider_invoked=True),
+        lambda x: x.update(payload_byte_count=0),
+    ):
+        altered = deepcopy(manifest)
+        mutation(altered)
+        reseal(altered, handoff.PIN)
+        with pytest.raises(ValueError):
+            handoff.expected_names(altered, altered[handoff.PIN])
+    with pytest.raises(ValueError):
+        handoff.from_portfolio(report, products, packets, choices, 'existing_context',
+                               'category_only', handoff.MIN_BYTES - 1)
+    bad_files = dict(files)
+    bad_files[handoff.INSTRUCTIONS] += b'Unexpected instructions.'
+    with pytest.raises(ValueError):
+        handoff.validate(manifest, manifest[handoff.PIN], bad_files, _portable_pairs(portable_handoff_material))
+
+
+def test_handoff_refuses_reconciled_portfolio_job(parallel_plans):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_coverage as coverage
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_continuation_portfolio as portfolio
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff as handoff
+
+    baseline, retained, new, requested, requested_pin, material, plans = parallel_plans
+    base, current = coverage.project(baseline), coverage.project(baseline + retained)
+    report, products = portfolio._project(baseline, retained, requested, requested_pin, material, plans,
+                                          baseline=base, current=current, include_products=True)
+    packets = {packet[evidence.PIN]: packet for packet in material[-1]}
+    row = report['plans'][1]['supplements'][0]
+    assert row['state'] == portfolio.STATES[1]
+    with pytest.raises(ValueError):
+        handoff.from_portfolio(report, products, packets, [(2, 1, row['supplement_sha256'])],
+                               'existing_context', 'category_only', handoff.MAX_BYTES)
+
+
+@pytest.mark.parametrize('context_mode', ['existing_context', 'include_original_packets'])
+def test_portable_recipient_inspection_and_partial_return_round_trip(portable_handoff_material, tmp_path, monkeypatch, context_mode):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_continuation_portfolio as portfolio
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff as handoff
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_returns as returns
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_operator as handoffop
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_returns_operator as returnsop
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_continuation_portfolio_operator as portfolioop
+
+    report, products, packets, choices = portable_handoff_material
+    calls = []
+    def material(*args, current=None, extras=(), handoff_material=False):
+        assert handoff_material
+        calls.append(tuple(extras))
+        return report, products, packets
+    monkeypatch.setattr(portfolioop, '_material', material)
+    params = ((), report[portfolio.PIN], choices, context_mode, 'category_only', handoff.MAX_BYTES)
+    manifest = handoffop.preview(*params, confirmed=True)
+    root = tmp_path / 'portable-handoff'
+    assert handoffop.retain(*params, target=root, expected=manifest[handoff.PIN], confirmed=True) == manifest
+    assert handoffop.retain(*params, target=root, expected=manifest[handoff.PIN],
+                            verify=True, confirmed=True) == manifest
+    assert root in calls[-1]
+    packet_bindings = []
+    if context_mode == 'existing_context':
+        with pytest.raises(ValueError):
+            handoffop.inspect(root, manifest[handoff.PIN], confirmed=True)
+        for row in manifest['packets']:
+            path, _ = save(tmp_path / ('original-' + str(row['packet_ordinal']) + '.json'),
+                           packets[row['packet_sha256']])
+            packet_bindings.append((path, row['packet_sha256']))
+        with pytest.raises(ValueError):
+            handoffop.inspect(root, manifest[handoff.PIN], list(reversed(packet_bindings)), confirmed=True)
+    assert handoffop.inspect(root, manifest[handoff.PIN], packet_bindings, confirmed=True) == manifest
+    pair = _portable_pairs(portable_handoff_material)[1]
+    packet, extra = pair
+    declared = response.template(packet, packet[evidence.PIN], extra, extra[supplement.PIN])
+    declared['items'][0].update(state='clarification_proposed', claims=[{
+        'kind': 'identify_missing_evidence', 'text': 'Retained declaration needs human inspection.',
+        'evidence_refs': [{'kind': 'incremental_supplement',
+                           'evidence_ref': extra['items'][0]['observations'][0]['supplement_evidence_ref']}]}])
+    raw = json.dumps(declared, indent=2).encode('utf-8')
+    path = tmp_path / 'returned-job-2.json'
+    path.write_bytes(raw)
+    path.chmod(0o600)
+    bindings = [(2, path, sha256(raw).hexdigest())]
+    args = (root, manifest[handoff.PIN], packet_bindings, bindings, returns.MAX_BYTES)
+    receipt = returnsop.preview(*args, confirmed=True)
+    assert receipt['retained_return_count'] == 1
+    assert receipt['missing_return_count'] == 1
+    assert receipt['jobs'][0]['state'] == returns.STATES[0]
+    assert receipt['jobs'][1]['state'] == returns.STATES[1]
+    assert receipt['claim_count'] == 1
+    assert receipt['citation_count'] == 1
+    assert not receipt['human_review_completed']
+    assert not receipt['coverage_reconciled']
+    target = tmp_path / 'private-returns'
+    assert returnsop.retain(*args, target=target, expected=receipt[returns.PIN], confirmed=True) == receipt
+    assert returnsop.retain(*args, target=target, expected=receipt[returns.PIN],
+                             verify=True, confirmed=True) == receipt
+    assert (target / 'raw-response-02.json').read_bytes() == raw
+    returned = json.loads((target / 'response-02.json').read_bytes())
+    assert response.validate_report(packet, packet[evidence.PIN], extra, extra[supplement.PIN],
+                                    returned, receipt['jobs'][1]['response_sha256']) == returned
+    assert (target / 'declaration-02.json').read_bytes() == response.canonical(declared)
+    assert not (target / 'response-01.json').exists()
+    assert path.read_bytes() == raw
+    with pytest.raises(ValueError):
+        returnsop.preview(root, manifest[handoff.PIN], packet_bindings,
+                          [(1, path, sha256(raw).hexdigest())], returns.MAX_BYTES, confirmed=True)
+    with pytest.raises(ValueError):
+        returnsop.retain(*args, target=root, expected=receipt[returns.PIN], verify=True, confirmed=True)
+    (target / 'response-02.json').write_bytes((target / 'response-02.json').read_bytes() + b' ')
+    with pytest.raises(ValueError):
+        returnsop.retain(*args, target=target, expected=receipt[returns.PIN],
+                         verify=True, confirmed=True)
+    (root / handoff.INSTRUCTIONS).write_bytes(handoff.GUIDE + b'Unexpected instructions.')
+    with pytest.raises(ValueError):
+        handoffop.inspect(root, manifest[handoff.PIN], packet_bindings, confirmed=True)
+
+
+def test_return_import_refuses_duplicate_keys_wrong_bytes_and_unordered_jobs(portable_handoff_material):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff as handoff
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_returns as returns
+
+    pairs = _portable_pairs(portable_handoff_material)
+    _, manifest = handoff.assemble(pairs, 'existing_context', 'category_only', handoff.MAX_BYTES)
+    raw = [response.canonical(response.template(packet, packet[evidence.PIN], extra, extra[supplement.PIN]))
+           for packet, extra in pairs]
+    rows = [(i, body, sha256(body).hexdigest()) for i, body in enumerate(raw, 1)]
+    for invalid in ([], rows + rows, list(reversed(rows)), [(1, raw[0], '0' * 64)],
+                    [(1, raw[1], sha256(raw[1]).hexdigest())]):
+        with pytest.raises(ValueError):
+            returns.project(manifest, manifest[handoff.PIN], pairs, invalid, returns.MAX_BYTES)
+    duplicate = b'{"format":"unexpected",' + raw[0][1:]
+    with pytest.raises(ValueError):
+        returns.project(manifest, manifest[handoff.PIN], pairs,
+                        [(1, duplicate, sha256(duplicate).hexdigest())], returns.MAX_BYTES)
+    files, limits, receipt = returns.project(manifest, manifest[handoff.PIN], pairs, rows, returns.MAX_BYTES)
+    assert returns.validate(manifest, manifest[handoff.PIN], pairs, rows, returns.MAX_BYTES,
+                            receipt, receipt[returns.PIN]) == (files, limits)
+    assert receipt['all_jobs_have_retained_returns']
+    assert receipt['missing_return_count'] == 0
+    assert receipt['response_state_counts']['not_reviewed'] == receipt['original_supplemented_item_occurrence_count']
+    assert not receipt['question_answered']
+
+
+@pytest.mark.parametrize('route', ['customer-pilot-followup-rounds-evidence-clarification-portfolio-handoff',
+                                   'customer-pilot-followup-rounds-evidence-clarification-portfolio-handoff-returns'])
+def test_portable_handoff_dispatcher_help(route, capsys):
+    with pytest.raises(SystemExit) as exc:
+        cli.main([route, '--help'])
+    assert exc.value.code == 0
+    assert 'usage:' in capsys.readouterr().out.lower()
