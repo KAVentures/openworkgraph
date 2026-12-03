@@ -209,3 +209,53 @@ Oversized reports are refused rather than silently truncated.
 The source-bound command reproduces original sources on every
 invocation. Inspect the dossier locally; no external distribution,
 source access, question resolution or original gate change is approved.
+
+## Single-reproduction private inspection package
+
+```sh
+python -m evals.advisory_investigation customer-pilot-followup-rounds-evidence-clarification-inspection --help
+```
+
+With the same exact session, human review, trace specification and
+dossier selection bindings, preview/export/verify the private inspection
+package. It contains the full human review report and explicit question
+trace, the exact dossier selection, bounded dossier JSON and static
+HTML, and a receipt of actual file digests and byte counts. The dossier
+selection limits the dossier itself; the review and trace retain their
+entire original denominators and stable private identifiers. It is not
+a reduced external disclosure packet.
+
+Each operation reproduces the original sources once and reuses the
+validated in-memory context for the related projections, without
+caching across operations. The 64 KiB to 80 MiB total package byte
+limit includes the receipt; individual artifact limits remain enforced.
+The command refuses an oversized package rather than dropping artifacts.
+No source paths or private reason text are included. No source truth,
+question resolution or external distribution is established.
+
+## Inspect original request text and human reasons locally
+
+```sh
+python -m evals.advisory_investigation customer-pilot-followup-rounds-evidence-clarification-question-context --help
+```
+
+The dossier omits the original question text and reason text. When a
+local coordinator explicitly needs those bytes, use the separate
+question-context route with the exact private session binding.
+Inventory with --show-private-json lists only the original selected
+human evidence requests and their source/reason counts. Choose one to
+64 exact question digests in original order, and explicit modes
+omit_question_text or include_untrusted_question_text, and
+omit_reason_text or include_declared_reason_text.
+
+The operation reproduces the original question review, its private
+reason bytes, and exact original source drilldown. It protects later
+supplement and response paths, but does not inspect their contents or
+claim that the later clarification intake was reproduced. Original
+question text is untrusted; human reason text is a declaration, not
+verified fact. Reasons are deduplicated by exact digest, keeping all
+selected question memberships and original source denominators.
+Only explicitly selected questions and reasons are included; other
+human review reasons remain excluded. Use a private 16 KiB to 8 MiB
+byte limit and independent specification/report digests. Do not copy
+this local context into an external AI client.

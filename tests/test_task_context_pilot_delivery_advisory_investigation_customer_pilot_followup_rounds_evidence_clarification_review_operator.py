@@ -733,3 +733,205 @@ def test_dossier_dispatcher_help(capsys):
         cli.main(['customer-pilot-followup-rounds-evidence-clarification-dossier', '--help'])
     assert exc.value.code == 0
     assert 'usage:' in capsys.readouterr().out.lower()
+
+
+def test_inspection_package_combines_exact_reports_and_budget(dossier_context):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_dossier as dossier
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_trace as trace
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_inspection as inspection
+
+    args, spec, pin = dossier_context
+    selected = [row['item_id'] for row in dossier.inventory(args, spec, pin)['items']]
+    policy = dossier.specification(args, spec, pin, selected, 'exact_retained_source',
+                                  'include_untrusted_proposal_text', dossier.MAX_BYTES)
+    expected = dossier.digest(policy)
+    maximum = inspection.MAX_PACKAGE_BYTES
+    files, receipt = inspection.project(args, spec, pin, policy, expected, maximum)
+    assert inspection.validate_report(args, spec, pin, policy, expected, maximum,
+                                      receipt, receipt[inspection.PIN]) == files
+    assert set(files) == set(inspection.LIMITS)
+    assert json.loads(files[inspection.REVIEW])[review.PIN] == receipt['clarification_review_sha256']
+    assert json.loads(files[inspection.TRACE])[trace.PIN] == receipt['trace_sha256']
+    assert json.loads(files[inspection.JSON])[dossier.PIN] == receipt['dossier_sha256']
+    assert files[inspection.SELECTION] == dossier.canonical(policy)
+    assert receipt['payload_byte_count'] == sum(len(raw) for name, raw in files.items() if name != inspection.RECEIPT)
+    assert b'Human reason:' not in b''.join(files.values())
+    assert b'Which original evidence should be inspected?' not in b''.join(files.values())
+    assert not receipt['question_answered']
+    assert not receipt['external_distribution_authorized']
+    for row in receipt['files']:
+        assert row['bytes_sha256'] == sha256(files[row['name']]).hexdigest()
+    for maximum in (inspection.MIN_PACKAGE_BYTES - 1, inspection.MAX_PACKAGE_BYTES + 1):
+        with pytest.raises(ValueError):
+            inspection.project(args, spec, pin, policy, expected, maximum)
+    altered = deepcopy(receipt)
+    altered['files'][0]['byte_count'] += 1
+    reseal(altered, inspection.PIN)
+    with pytest.raises(ValueError):
+        inspection.validate_report(args, spec, pin, policy, expected, inspection.MAX_PACKAGE_BYTES,
+                                   altered, altered[inspection.PIN])
+
+
+def test_inspection_operator_reproduces_source_once_per_operation(dossier_context, tmp_path, monkeypatch):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_dossier as dossier
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_trace as trace
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_inspection as inspection
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_trace_operator as traceop
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_inspection_operator as inspectionop
+    from evals import task_context_pilot_delivery_advisory_investigation_operator as operator
+
+    context, trace_spec, trace_pin = dossier_context
+    calls = []
+    def material(*args, extras=()):
+        calls.append(tuple(extras))
+        operator._separate(list(map(type(tmp_path), extras)))
+        return context
+    monkeypatch.setattr(traceop, '_context', material)
+    trace_path, trace_spec_pin = save(tmp_path / 'inspection-trace.json', trace_spec)
+    trace_report = trace.project(*context, trace_spec, trace_pin)
+    selected = [row['item_id'] for row in dossier.inventory(context, trace_spec, trace_pin)['items']]
+    policy = dossier.specification(context, trace_spec, trace_pin, selected, 'category_only',
+                                  'omit_proposal_text', dossier.MAX_BYTES)
+    policy_path, policy_pin = save(tmp_path / 'inspection-policy.json', policy)
+    args = ((), trace_path, trace_spec_pin, trace_report[trace.PIN], policy_path, policy_pin)
+    receipt = inspectionop.preview(*args, maximum=inspection.MAX_PACKAGE_BYTES, confirmed=True)
+    assert len(calls) == 1
+    root = tmp_path / 'inspection-package'
+    assert inspectionop.retain(*args, maximum=inspection.MAX_PACKAGE_BYTES, target=root,
+                               expected=receipt[inspection.PIN], confirmed=True) == receipt
+    assert len(calls) == 2 and root in calls[-1]
+    assert inspectionop.retain(*args, maximum=inspection.MAX_PACKAGE_BYTES, target=root,
+                               expected=receipt[inspection.PIN], verify=True, confirmed=True) == receipt
+    assert len(calls) == 3
+    assert all(trace_path in call and policy_path in call for call in calls)
+    assert set(path.name for path in root.iterdir()) == set(inspection.LIMITS)
+    (root / inspection.TRACE).write_bytes((root / inspection.TRACE).read_bytes() + b' ')
+    with pytest.raises(ValueError):
+        inspectionop.retain(*args, maximum=inspection.MAX_PACKAGE_BYTES, target=root,
+                            expected=receipt[inspection.PIN], verify=True, confirmed=True)
+
+
+@pytest.fixture
+def original_question_context(reviewed):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup as followup
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_question_review as question_review
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_source_drilldown as drill
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_question_drilldown_operator as questionop
+
+    snapshots, original, intake_value, pin, result, blank, declared, reasons = reviewed
+    ids = [row['question_sha256'] for row in declared['questions'] if row['state'] == 'request_source_evidence']
+    spec = questionop.specification(result[question_review.PIN], pin, ids, drill.MAX_BYTES)
+    requested = questionop.project(snapshots, original, original[followup.PIN], intake_value, pin,
+                                   result, result[question_review.PIN], spec, questionop.digest(spec))
+    return requested, requested[questionop.PIN], (result, intake_value, declared, reasons)
+
+
+def test_private_original_question_and_reason_disclosure_is_explicit(original_question_context):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_question_context as context
+
+    args = original_question_context
+    inventory = context.inventory(*args)
+    ids = [row['question_sha256'] for row in inventory['questions']]
+    assert len(ids) == 1
+    for question_mode in context.QUESTION_MODES:
+        for reason_mode in context.REASON_MODES:
+            spec = context.specification(*args, ids, question_mode, reason_mode, context.MAX_BYTES)
+            pin = context.digest(spec)
+            value = context.project(*args, spec, pin)
+            assert context.validate_report(*args, spec, pin, value, value[context.PIN]) == value
+            assert value['included_question_count'] == 1
+            assert value['included_distinct_reason_count'] == 1
+            row = value['questions'][0]
+            assert row['human_declared_state'] == 'request_source_evidence'
+            assert row['question_text_untrusted']
+            assert row['question_sha256'] == ids[0]
+            assert row['reason_bytes_sha256'] == value['reasons'][0]['reason_bytes_sha256']
+            if question_mode == context.QUESTION_MODES[1]:
+                assert row['question_text'] == 'Which original evidence should be inspected?'
+            else:
+                assert row['question_text'] is None
+            if reason_mode == context.REASON_MODES[1]:
+                assert value['reasons'][0]['declared_reason_text'] == 'Inspect more source evidence.'
+            else:
+                assert value['reasons'][0]['declared_reason_text'] is None
+            assert all(not value[key] for key in context.FALSE_FIELDS)
+            assert not value['question_answered']
+            assert not value['source_truth_verified']
+            assert not value['external_distribution_authorized']
+    spec = context.specification(*args, ids, context.QUESTION_MODES[0], context.REASON_MODES[0], context.MAX_BYTES)
+    minimal = context.project(*args, spec, context.digest(spec))
+    assert b'Which original evidence should be inspected?' not in context.canonical(minimal)
+    assert b'Inspect more source evidence.' not in context.canonical(minimal)
+    assert b'Related question for inspection.' not in context.canonical(minimal)
+
+
+def test_original_question_context_refuses_tampered_reason_and_unselected_question(original_question_context):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_question_context as context
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_question_drilldown_operator as questionop
+
+    requested, pin, material = original_question_context
+    ids = [row['question_sha256'] for row in requested['question_links']]
+    for selected in ([], ids + ids, ['0' * 64]):
+        with pytest.raises(ValueError):
+            context.specification(requested, pin, material, selected, context.QUESTION_MODES[0],
+                                  context.REASON_MODES[0], context.MAX_BYTES)
+    reviewed, original, declared, reasons = material
+    modified = dict(reasons)
+    modified[next(iter(modified))] = b'Tampered'
+    with pytest.raises(ValueError):
+        context.inventory(requested, pin, (reviewed, original, declared, modified))
+    bad = deepcopy(requested)
+    bad['question_links'][0]['human_disposition_sha256'] = '0' * 64
+    reseal(bad, questionop.PIN)
+    with pytest.raises(ValueError):
+        context.inventory(bad, bad[questionop.PIN], material)
+    bad = deepcopy(requested)
+    bad['question_links'][0]['source_reference_sha256s'].reverse()
+    reseal(bad, questionop.PIN)
+    with pytest.raises(ValueError):
+        context.inventory(bad, bad[questionop.PIN], material)
+
+
+def test_private_question_context_operator_exact_local_output(original_question_context, tmp_path, monkeypatch):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_question_context as context
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_question_context_operator as op
+    from evals import task_context_pilot_delivery_advisory_investigation_operator as operator
+
+    material = original_question_context
+    session_path = tmp_path / 'private-session.json'
+    session_pin = 'a' * 64
+    calls = []
+    def reproduce(path, pin, extras=()):
+        calls.append(tuple(extras))
+        assert path == session_path and pin == session_pin
+        operator._separate([session_path, *map(type(tmp_path), extras)])
+        return material
+    monkeypatch.setattr(op, '_material', reproduce)
+    ids = [row['question_sha256'] for row in op.inventory(session_path, session_pin, confirmed=True)['questions']]
+    args = (session_path, session_pin, ids, context.QUESTION_MODES[1], context.REASON_MODES[1], context.MAX_BYTES)
+    spec, receipt = op.spec_preview(*args, confirmed=True)
+    spec_path = tmp_path / 'question-context-spec.json'
+    spec_pin = receipt['specification_bytes_sha256']
+    assert not receipt['later_clarification_intake_reproduced']
+    assert op.spec_retain(*args, target=spec_path, expected=spec_pin, confirmed=True) == receipt
+    params = (session_path, session_pin, spec_path, spec_pin)
+    value = op.preview(*params, confirmed=True)
+    assert value[context.PIN] == receipt['question_context_sha256']
+    target = tmp_path / 'private-question-context.json'
+    assert op.retain(*params, target=target, expected=value[context.PIN], confirmed=True) == value
+    assert op.retain(*params, target=target, expected=value[context.PIN], verify=True, confirmed=True) == value
+    assert spec_path in calls[-1] and target in calls[-1]
+    with pytest.raises(ValueError):
+        op.retain(*params, target=session_path, expected=value[context.PIN], confirmed=True)
+    spec_path.write_bytes(spec_path.read_bytes() + b' ')
+    with pytest.raises(ValueError):
+        op.preview(*params, confirmed=True)
+
+
+@pytest.mark.parametrize('route', ['customer-pilot-followup-rounds-evidence-clarification-inspection',
+                                   'customer-pilot-followup-rounds-evidence-clarification-question-context'])
+def test_new_inspection_dispatcher_help(route, capsys):
+    with pytest.raises(SystemExit) as exc:
+        cli.main([route, '--help'])
+    assert exc.value.code == 0
+    assert 'usage:' in capsys.readouterr().out.lower()

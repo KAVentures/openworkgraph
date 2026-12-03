@@ -246,6 +246,41 @@ def test_local_supplement_only_for_human_requested_original_packet(review_source
     assert traceop.retain(trace_args, trace_path, trace_pin, trace_target,
                           trace_report[trace.PIN], confirmed=True) == trace_report
     assert str(tmp_path).encode() not in trace_target.read_bytes()
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_dossier as dossier
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_inspection as inspection
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_dossier_operator as dossierop
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_inspection_operator as inspectionop
+    dossier_args = (trace_args, trace_path, trace_pin, trace_report[trace.PIN])
+    selected = [trace_report['questions'][0]['item_id']]
+    policy, dossier_receipt = dossierop.spec_preview(*dossier_args, selected, 'exact_retained_source',
+                                                     'include_untrusted_proposal_text', dossier.MAX_BYTES,
+                                                     confirmed=True)
+    policy_path, policy_pin = save(tmp_path / 'source-dossier-policy.json', policy)
+    package_args = (*dossier_args, policy_path, policy_pin)
+    receipt = inspectionop.preview(*package_args, maximum=inspection.MAX_PACKAGE_BYTES, confirmed=True)
+    assert receipt['dossier_sha256'] == dossier_receipt['dossier_sha256']
+    assert receipt['clarification_review_sha256'] == human_bindings[0][-1]
+    assert receipt['trace_sha256'] == trace_report[trace.PIN]
+    assert receipt['included_claim_count'] == 1
+    assert receipt['included_question_count'] == 1
+    assert not receipt['question_answered']
+    package_root = tmp_path / 'source-clarification-inspection'
+    assert inspectionop.retain(*package_args, maximum=inspection.MAX_PACKAGE_BYTES, target=package_root,
+                               expected=receipt[inspection.PIN], confirmed=True) == receipt
+    assert set(path.name for path in package_root.iterdir()) == set(inspection.LIMITS)
+    assert str(tmp_path).encode() not in (package_root / inspection.HTML).read_bytes()
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_question_context as question_context
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_question_context_operator as question_contextop
+    question_policy, question_receipt = question_contextop.spec_preview(
+        session_path, session_pin, [question['question_sha256']], question_context.QUESTION_MODES[1],
+        question_context.REASON_MODES[1], question_context.MAX_BYTES, confirmed=True)
+    question_policy_path, question_policy_pin = save(tmp_path / 'original-question-context-policy.json', question_policy)
+    question_value = question_contextop.preview(session_path, session_pin, question_policy_path,
+                                                question_policy_pin, confirmed=True)
+    assert question_value[question_context.PIN] == question_receipt['question_context_sha256']
+    assert question_value['questions'][0]['question_text']
+    assert question_value['reasons'][0]['declared_reason_text'] == reason.read_text()
+    assert not question_value['question_answered']
     reason_file.write_bytes(b'Changed human reason')
     with pytest.raises(ValueError):
         compareop.preview(intake_args, human_pin, comparison_path, comparison_pin, confirmed=True)
