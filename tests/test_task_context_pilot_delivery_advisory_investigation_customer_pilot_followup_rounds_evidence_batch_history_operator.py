@@ -128,7 +128,7 @@ def test_batch_history_exact_local_response_indexes(retained, tmp_path):
         path, pin = save(tmp_path / ('response-index-' + str(ordinal) + '.json'), index)
         bindings.append((path, pin, day, preview['batch_intake_sha256']))
     index, summary = op.index_preview(args, root, package_pin, bindings, confirmed=True)
-    path, pin = save(tmp_path / 'history-index.json', index)
+    path, pin = save(tmp_path / 'batch-response-history-index.json', index)
     assert pin == summary['history_index_bytes_sha256']
     result = op.preview(args, root, package_pin, path, pin, confirmed=True)
     assert result[history_model.PIN] == summary['history_sha256']
