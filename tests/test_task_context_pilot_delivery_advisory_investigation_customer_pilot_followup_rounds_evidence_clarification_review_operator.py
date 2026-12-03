@@ -3195,6 +3195,78 @@ def test_handoff_review_package_real_archives_and_exact_session_inputs(
         assert fresh_audit['next_portfolio_sha256'] == multi_receipt['current_portfolio_sha256']
         for name in portfolioop.LIMITS:
             assert (fresh_append_root / name).read_bytes() == (multi_root / name).read_bytes()
+        # Artifact-only integrity is intentionally weaker than source-bound
+        # verification. No source path inside the retained index is read.
+        from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_integrity_operator as integrityop
+        for kind, retained_root, retained_module, retained_receipt in (
+                (integrityop.KINDS[0], multi_root, lineageop, multi_receipt),
+                (integrityop.KINDS[1], custody_root, custodyop, custody_receipt),
+                (integrityop.KINDS[2], fresh_append_root, refreshappendop, fresh_append)):
+            outer_pin = retained_receipt[retained_module.PIN]
+            args_integrity = (kind, retained_root, outer_pin, integrityop.MAX_INPUT_BYTES)
+            integrity = integrityop.preview(*args_integrity, confirmed=True)
+            assert integrity['artifact_only_integrity_verified']
+            assert integrity['nested_receipts_recomputed_from_retained_artifacts']
+            assert integrity['retained_selected_session_identities_cross_checked']
+            assert integrity['new_session_count'] == 2
+            assert integrity['retained_human_decision_audit_present'] is (kind != integrityop.KINDS[0])
+            assert all(integrity[field] is False for field in integrityop.FALSE_FIELDS)
+            assert integrity['next_portfolio_sha256'] == multi_receipt['current_portfolio_sha256']
+            inspect_raw = {name: (retained_root / name).read_bytes() for name in retained_module.LIMITS}
+            assert integrityop.project(kind, inspect_raw, outer_pin, integrityop.MAX_INPUT_BYTES) == integrity
+            # The report deliberately omits original private path strings.
+            private_index = json.loads(inspect_raw[portfolioop.INDEX])
+            summary = integrityop.canonical(integrity)
+            for binding in private_index['sessions']:
+                assert binding['session_path'].encode() not in summary
+            # Byte budgets include the receipt itself, unlike a package
+            # producer's embedded maximum this inspection limit is external.
+            with pytest.raises(ValueError):
+                integrityop.project(kind, inspect_raw, outer_pin, sum(map(len, inspect_raw.values())) - 1)
+            assert integrityop.project(kind, inspect_raw, outer_pin, sum(map(len, inspect_raw.values())))['artifact_only_integrity_verified']
+            with pytest.raises(ValueError):
+                integrityop.project(kind, inspect_raw, '0' * 64, integrityop.MAX_INPUT_BYTES)
+            for name in inspect_raw:
+                changed = dict(inspect_raw)
+                changed[name] += b' '
+                with pytest.raises(ValueError):
+                    integrityop.project(kind, changed, outer_pin, integrityop.MAX_INPUT_BYTES)
+            missing = dict(inspect_raw)
+            del missing[portfolioop.INDEX]
+            with pytest.raises(ValueError):
+                integrityop.project(kind, missing, outer_pin, integrityop.MAX_INPUT_BYTES)
+            extra = dict(inspect_raw, unexpected=b'{}')
+            with pytest.raises(ValueError):
+                integrityop.project(kind, extra, outer_pin, integrityop.MAX_INPUT_BYTES)
+            # Even an internally resealed outer manifest is insufficient
+            # if its nested lineage or coverage identities are inconsistent.
+            edited = dict(inspect_raw)
+            altered_index = deepcopy(private_index)
+            altered_index['sessions'][-1]['trace_sha256'] = '0' * 64
+            edited[portfolioop.INDEX] = integrityop.canonical(altered_index)
+            with pytest.raises(ValueError):
+                integrityop.project(kind, edited, outer_pin, integrityop.MAX_INPUT_BYTES)
+            summary_path = tmp_path / ('artifact-only-' + kind + '.json')
+            assert integrityop.retain(*args_integrity, target=summary_path,
+                                        result_pin=integrity[integrityop.PIN], confirmed=True) == integrity
+            assert integrityop.retain(*args_integrity, target=summary_path,
+                                        result_pin=integrity[integrityop.PIN], verify=True,
+                                        confirmed=True) == integrity
+            with pytest.raises(ValueError):
+                integrityop.retain(*args_integrity, target=retained_root / 'new.json',
+                                    result_pin=integrity[integrityop.PIN], confirmed=True)
+        # Exact custody manifest and relation counts must agree even if
+        # the edited outer receipt is newly sealed and independently supplied.
+        refresh_raw = {name: (fresh_append_root / name).read_bytes() for name in refreshappendop.LIMITS}
+        for field in ('new_session_count', 'outside_previous_scope_count', 'explicitly_deferred_job_count'):
+            edited = dict(refresh_raw)
+            outer = json.loads(edited[refreshappendop.RECEIPT])
+            outer[field] += 1
+            reseal(outer, refreshappendop.PIN)
+            edited[refreshappendop.RECEIPT] = integrityop.canonical(outer)
+            with pytest.raises(ValueError):
+                integrityop.project(integrityop.KINDS[2], edited, outer[refreshappendop.PIN],
+                                    integrityop.MAX_INPUT_BYTES)
         # The retained refresh output is immutable: editing even a
         # single byte must invalidate the entire source-bound append.
         artifact = fresh_root / refreshop.SELECTION
@@ -6076,5 +6148,34 @@ def test_refresh_append_refuses_inexact_or_detached_artifacts(refresh_append_aud
 def test_refresh_append_dispatcher_help(capsys):
     with pytest.raises(SystemExit) as exc:
         cli.main(['customer-pilot-followup-rounds-evidence-clarification-portfolio-handoff-review-trace-lineage-decision-refresh-append', '--help'])
+    assert exc.value.code == 0
+    assert 'usage:' in capsys.readouterr().out.lower()
+
+@pytest.mark.parametrize('bad', [
+    b'', b'{} ', b'[]', b'{"a":1,"a":1}', b'{"a":1, "b":2}', b'\xff',
+])
+def test_append_integrity_requires_exact_canonical_object_bytes(bad):
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_integrity_operator as integrity
+
+    with pytest.raises((ValueError, UnicodeError)):
+        integrity._json(bad)
+
+
+def test_append_integrity_requires_explicit_kind_and_independent_digest(tmp_path):
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_integrity_operator as integrity
+
+    with pytest.raises(ValueError):
+        integrity.preview(integrity.KINDS[0], tmp_path, 'a' * 64, 100000)
+    with pytest.raises(ValueError):
+        integrity.project('unknown', {}, 'a' * 64, 100000)
+    with pytest.raises(ValueError):
+        integrity.project(integrity.KINDS[0], {}, 'invalid', 100000)
+    with pytest.raises(ValueError):
+        integrity.project(integrity.KINDS[0], {}, 'a' * 64, 0)
+
+
+def test_append_integrity_dispatcher_help(capsys):
+    with pytest.raises(SystemExit) as exc:
+        cli.main(['customer-pilot-followup-rounds-evidence-clarification-portfolio-handoff-review-trace-lineage-append-integrity', '--help'])
     assert exc.value.code == 0
     assert 'usage:' in capsys.readouterr().out.lower()
