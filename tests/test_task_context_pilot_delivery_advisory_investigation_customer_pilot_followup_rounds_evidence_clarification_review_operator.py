@@ -2691,6 +2691,19 @@ def test_handoff_review_package_real_archives_and_exact_session_inputs(
     with pytest.raises(ValueError):
         progressop.retain(*progress_args, human_bindings, target=human_bindings[0][1],
                           expected=current[progress.PIN], verify=True, confirmed=True)
+    # Independently reproduce the existing retained review package twice
+    # using the real source-bound progress operator, not a history mock.
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_source_history_operator as sourcehistoryop
+    observations = sourcehistoryop.specification(receipt[op.PIN], [
+        (empty[progress.PIN], []), (current[progress.PIN], human_bindings)])
+    observation_path, observation_pin = save(tmp_path / 'source-history-observations.json', observations)
+    history_report = sourcehistoryop.preview(*progress_args, observation_path, observation_pin, confirmed=True)
+    assert history_report['source_bound_progress_reproduced_for_each_observation']
+    assert history_report['source_history']['snapshot_progress_sha256'] == [empty[progress.PIN], current[progress.PIN]]
+    assert history_report['source_history']['reproduced_review_observation_count'] == 2
+    assert history_report['source_history']['transitions'][0]['citation_transition_counts']['binding_added'] == current['citation_count']
+    assert not history_report['coverage_modified']
+    assert str(tmp_path).encode() not in sourcehistoryop.canonical(history_report)
     reason_path.write_bytes(b'Changed reason')
     with pytest.raises(ValueError):
         progressop.preview(*progress_args, human_bindings, confirmed=True)
@@ -3367,5 +3380,308 @@ def test_progress_history_private_artifact_round_trip_and_tamper(retained_progre
 def test_progress_history_dispatcher_help(capsys):
     with pytest.raises(SystemExit) as exc:
         cli.main(['customer-pilot-followup-rounds-evidence-clarification-portfolio-handoff-review-history', '--help'])
+    assert exc.value.code == 0
+    assert 'usage:' in capsys.readouterr().out.lower()
+
+
+@pytest.fixture
+def exact_source_history_material(partial_and_zero_claim_review_package, tmp_path):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_progress as progress
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_source_history_operator as historyop
+
+    prepared, receipt, pin = partial_and_zero_claim_review_package
+    value, blank = prepared[0][4:]
+    raw1, raw2 = b'First independently supplied human reason.', b'Second independently supplied human reason.'
+    reason1, reason2 = sha256(raw1).hexdigest(), sha256(raw2).hexdigest()
+    note_paths = {}
+    for number, (note, raw) in enumerate(((reason1, raw1), (reason2, raw2)), 1):
+        path = tmp_path / ('source-history-reason-%d.txt' % number)
+        path.write_bytes(raw)
+        path.chmod(0o600)
+        note_paths[note] = path
+
+    def observed(ordinal, value, blank, states, reason):
+        if states is None:
+            declared, reasons = blank, {}
+        else:
+            changes = [change(claim, review.STATES[1], reason, (state,))
+                       for claim, state in zip(blank['claims'], states)]
+            declared = review.apply_decisions(value, value[intake.PIN], blank, review.digest(blank), changes)
+            reasons = {reason: raw1 if reason == reason1 else raw2}
+        declared_pin = review.digest(declared)
+        report = review.project(value, value[intake.PIN], declared, declared_pin, reasons)
+        binding = (ordinal, declared, declared_pin, reasons, report[review.PIN])
+        context = (value, value[intake.PIN], None, None, None, None, declared, declared_pin, reasons)
+        return binding, context
+
+    initial = progress.project(prepared, receipt, pin, [])
+    left = observed(1, value, blank, (review.CITATION_STATES[1], review.CITATION_STATES[2]), reason1)
+    right = observed(1, value, blank, (review.CITATION_STATES[2], review.CITATION_STATES[1]), reason2)
+    same_citations = observed(1, value, blank, (review.CITATION_STATES[2], review.CITATION_STATES[1]), reason1)
+    unreviewed = observed(1, value, blank, None, None)
+    zero = observed(2, *prepared[1][4:], None, None)
+    populations = [[], [left, zero], [right, zero], [same_citations, zero], [unreviewed, zero], [zero]]
+    snapshots = []
+    observed_files = []
+    known = {}
+    for population in populations:
+        report = progress.project(prepared, receipt, pin, [entry[0] for entry in population])
+        contexts = {entry[0][0]: entry[1] for entry in population}
+        snapshots.append((report, report[progress.PIN], contexts))
+        files = []
+        for binding, _ in population:
+            ordinal, declared, declared_pin, reasons, review_pin = binding
+            if (ordinal, declared_pin) not in known:
+                path, actual = save(tmp_path / ('source-history-declaration-%d-%s.json' % (ordinal, declared_pin)), declared)
+                assert actual == declared_pin
+                notes = op.reason_index(declared, declared_pin, [(key, note_paths[key]) for key in reasons])
+                notes_path, notes_pin = save(tmp_path / ('source-history-notes-%d-%s.json' % (ordinal, declared_pin)), notes)
+                known[(ordinal, declared_pin)] = (ordinal, path, declared_pin, notes_path, notes_pin, review_pin)
+            files.append(known[(ordinal, declared_pin)])
+        observed_files.append((report[progress.PIN], files))
+    assert snapshots[0][0] == initial
+    specification = historyop.specification(pin, observed_files)
+    path, index_pin = save(tmp_path / 'exact-source-observations.json', specification)
+    return snapshots, pin, path, index_pin, specification, observed_files, note_paths
+
+
+def test_source_history_identifies_citation_changes_hidden_by_aggregate_counts(exact_source_history_material):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_source_history as detailed
+
+    snapshots, _, _, _, _, _, notes = exact_source_history_material
+    original = deepcopy(snapshots)
+    report = detailed.project(snapshots)
+    assert snapshots == original
+    assert report['snapshot_count'] == 6
+    assert report['prepared_job_count'] == 2
+    assert report['citation_count'] == report['known_citation_identity_count'] == 2
+    assert report['unidentified_citation_count'] == 0
+    assert report['reproduced_review_observation_count'] == 9
+    assert all(report[key] is False for key in detailed.FALSE_FIELDS)
+    added, swapped, reason_only, removed, missing = report['transitions']
+    assert added['citation_transition_counts']['binding_added'] == 2
+    assert added['reason_transition_counts']['not_comparable_missing_binding'] == 2
+    assert added['exact_reason_changed_count'] == 0
+    assert swapped['exact_citation_state_changed_count'] == 2
+    assert swapped['citation_state_changes_in_jobs_with_unchanged_aggregate_counts'] == 2
+    assert swapped['exact_reason_changed_count'] == 2
+    assert swapped['reason_transition_counts']['reason_changed'] == 2
+    assert reason_only['exact_citation_state_changed_count'] == 0
+    assert reason_only['exact_reason_changed_count'] == 2
+    assert reason_only['claim_transition_counts']['changed'] == 2
+    assert removed['reason_transition_counts']['reason_removed'] == 2
+    assert removed['exact_citation_state_changed_count'] == 2
+    assert missing['citation_transition_counts']['binding_no_longer_supplied'] == 2
+    assert missing['exact_citation_state_changed_count'] == 0
+    assert missing['exact_reason_changed_count'] == 0
+    for transition in report['transitions']:
+        assert sum(transition['claim_transition_counts'].values()) == 2
+        assert sum(transition['reason_transition_counts'].values()) == 2
+        assert sum(transition['citation_transition_counts'].values()) == 2
+    assert report['jobs'][1]['claim_count'] == 0
+    assert report['jobs'][1]['observations_with_binding'] == 5
+    assert report['jobs'][1]['citation_roster_observed']
+    assert report['source_file_reproduction_claimed'] is False
+    encoded = detailed.canonical(report)
+    for pin, path in notes.items():
+        assert pin.encode() not in encoded and path.read_bytes() not in encoded
+        assert str(path).encode() not in encoded
+    assert detailed.project(snapshots) == report
+
+
+def test_source_history_missing_context_never_invents_original_citations(exact_source_history_material):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_source_history as detailed
+
+    snapshots = exact_source_history_material[0]
+    result = detailed.project([snapshots[0], snapshots[-1]])
+    assert result['known_citation_identity_count'] == 0
+    assert result['unidentified_citation_count'] == result['citation_count'] == 2
+    assert result['transitions'][0]['citation_transition_counts']['neither_binding_supplied'] == 2
+    assert result['transitions'][0]['jobs'][0]['changed_claim_rows'] == []
+    assert not result['jobs'][0]['citation_roster_observed']
+    assert result['jobs'][1]['citation_roster_observed']
+
+
+@pytest.mark.parametrize('which', [
+    'missing', 'foreign', 'wrong_key_type', 'wrong_intake', 'wrong_declaration',
+    'wrong_reason_bytes', 'wrong_reason_population', 'wrong_context_length',
+    'wrong_progress_pin', 'foreign_report',
+])
+def test_source_history_refuses_unreproduced_or_foreign_review_contexts(exact_source_history_material, which):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_source_history as detailed
+
+    snapshots = deepcopy(exact_source_history_material[0][:3])
+    value, pin, contexts = snapshots[1]
+    ctx = list(contexts[1])
+    if which == 'missing':
+        del contexts[1]
+    elif which == 'foreign':
+        contexts[3] = contexts[1]
+    elif which == 'wrong_key_type':
+        contexts[True] = contexts.pop(1)
+    elif which == 'wrong_intake':
+        ctx[1] = 'a' * 64
+        contexts[1] = ctx
+    elif which == 'wrong_declaration':
+        ctx[7] = 'b' * 64
+        contexts[1] = ctx
+    elif which == 'wrong_reason_bytes':
+        key = next(iter(ctx[8]))
+        ctx[8][key] = b'Changed'
+        contexts[1] = ctx
+    elif which == 'wrong_reason_population':
+        ctx[8] = {}
+        contexts[1] = ctx
+    elif which == 'wrong_context_length':
+        contexts[1] = ctx[:-1]
+    elif which == 'wrong_progress_pin':
+        snapshots[1] = (value, 'c' * 64, contexts)
+    elif which == 'foreign_report':
+        snapshots[1] = (snapshots[2][0], snapshots[2][1], contexts)
+    with pytest.raises(ValueError):
+        detailed.project(snapshots)
+
+
+def test_source_history_pages_exact_citations_claims_and_reasons(exact_source_history_material):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_source_history as detailed
+
+    result = detailed.project(exact_source_history_material[0])
+    pin = result[detailed.PIN]
+    first = detailed.page(result, pin, transition_ordinal=2, limit=1)
+    second = detailed.page(result, pin, transition_ordinal=2, offset=first['next_offset'], limit=1)
+    all_rows = detailed.page(result, pin, transition_ordinal=2)
+    assert first['matching_changed_row_count'] == second['matching_changed_row_count'] == 2
+    assert first['rows'] + second['rows'] == all_rows['rows']
+    assert second['next_offset'] is None
+    assert {row['before_state'] for row in all_rows['rows']} == {review.CITATION_STATES[1], review.CITATION_STATES[2]}
+    assert all(row['before_state'] != row['after_state'] for row in all_rows['rows'])
+    assert detailed.page(result, pin, transition_ordinal=2, job_ordinal=2)['matching_changed_row_count'] == 0
+    assert detailed.page(result, pin, transition_ordinal=2, mode='claims')['matching_changed_row_count'] == 2
+    assert detailed.page(result, pin, transition_ordinal=3, mode='citations')['matching_changed_row_count'] == 0
+    reason_rows = detailed.page(result, pin, transition_ordinal=3, mode='reasons')
+    assert all(row['reason_transition'] == 'reason_changed' for row in reason_rows['rows'])
+    assert detailed.page(result, pin, transition_ordinal=1)['matching_changed_row_count'] == 0
+    assert detailed.page(result, pin, transition_ordinal=1, include_binding_changes=True)['matching_changed_row_count'] == 2
+    assert detailed.page(result, pin, transition_ordinal=5, include_binding_changes=True)['matching_changed_row_count'] == 2
+    assert detailed.page(result, pin, transition_ordinal=5, mode='reasons')['matching_changed_row_count'] == 0
+    assert detailed.page(result, pin, transition_ordinal=5, mode='reasons', include_binding_changes=True)['matching_changed_row_count'] == 2
+    for bad in ({'transition_ordinal': 0}, {'transition_ordinal': 6}, {'transition_ordinal': 2, 'job_ordinal': 3},
+                {'transition_ordinal': 2, 'mode': 'anything'}, {'transition_ordinal': 2, 'offset': 3},
+                {'transition_ordinal': 2, 'limit': True}, {'transition_ordinal': 2, 'include_binding_changes': 1}):
+        with pytest.raises(ValueError):
+            detailed.page(result, pin, **bad)
+    with pytest.raises(ValueError):
+        detailed.page(result, '0' * 64, transition_ordinal=2)
+
+
+@pytest.mark.parametrize('which', ['foreign_package', 'wrong_ordinal', 'missing_digest',
+                                   'relative_path', 'duplicate_job', 'reversed_jobs',
+                                   'unexpected_field', 'too_few_observations', 'too_many_observations'])
+def test_exact_source_history_index_refuses_invalid_observations(exact_source_history_material, which):
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_source_history_operator as historyop
+
+    _, pin, _, _, original, _, _ = exact_source_history_material
+    value = deepcopy(original)
+    if which == 'foreign_package':
+        value['prepared_review_package_sha256'] = '0' * 64
+    elif which == 'wrong_ordinal':
+        value['observations'][1]['observation_ordinal'] = 1
+    elif which == 'missing_digest':
+        value['observations'][1]['reviews'][0]['declaration_bytes_sha256'] = None
+    elif which == 'relative_path':
+        value['observations'][1]['reviews'][0]['declaration_path'] = 'relative.json'
+    elif which == 'duplicate_job':
+        value['observations'][1]['reviews'].append(deepcopy(value['observations'][1]['reviews'][0]))
+    elif which == 'reversed_jobs':
+        value['observations'][1]['reviews'].reverse()
+    elif which == 'unexpected_field':
+        value['observations'][1]['reviews'][0]['reviewer_name'] = 'unexpected'
+    elif which == 'too_few_observations':
+        value['observations'] = value['observations'][:1]
+    elif which == 'too_many_observations':
+        value['observations'] *= 3
+    with pytest.raises(ValueError):
+        historyop.validate_specification(value, historyop.digest(value), pin)
+
+
+def test_exact_source_history_preflight_guards_shared_paths_and_rereads_inputs(exact_source_history_material, tmp_path):
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_source_history_operator as historyop
+
+    _, pin, path, index_pin, spec, bindings, note_paths = exact_source_history_material
+    parsed = historyop.validate_specification(spec, index_pin, pin)
+    observed, paths = historyop._preflight(parsed, path, [])
+    assert len(observed) == len(bindings)
+    assert len(paths) == len(set(paths))
+    assert set(note_paths.values()) <= set(paths)
+    assert all(item[0] == 'reason' for name, item in paths.items() if name in note_paths.values())
+    historyop._repeat(path, path.read_bytes(), paths)
+    with pytest.raises((ValueError, OSError)):
+        historyop._preflight(parsed, path, [next(iter(note_paths.values()))])
+    with pytest.raises((ValueError, OSError)):
+        historyop._preflight(parsed, path, [path])
+    reason = next(iter(note_paths.values()))
+    raw = reason.read_bytes()
+    reason.write_bytes(b'Tampered reason')
+    with pytest.raises((ValueError, OSError)):
+        historyop._repeat(path, path.read_bytes(), paths)
+    with pytest.raises((ValueError, OSError)):
+        historyop._preflight(parsed, path, [])
+    reason.write_bytes(raw)
+    original = path.read_bytes()
+    path.write_bytes(b'{}')
+    with pytest.raises((ValueError, OSError)):
+        historyop._repeat(path, original, paths)
+
+
+def test_exact_source_history_operator_round_trip_and_exact_context_guards(exact_source_history_material, tmp_path, monkeypatch):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_source_history as detailed
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_progress_operator as progressop
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_source_history_operator as historyop
+
+    snapshots, pin, path, index_pin, _, bindings, _ = exact_source_history_material
+    calls = []
+    observed = {value[0]: (snapshot, value[1]) for snapshot, value in zip(snapshots, bindings)}
+    def material(args, current, selection_path, selection_pin, package_root, package_pin,
+                 maximum, reviews, extras, *, include_contexts):
+        assert args == ('original-source',) and package_pin == pin
+        assert current is None and include_contexts
+        assert path in extras
+        matches = [(s, b) for s, b in observed.values() if list(b) == list(reviews)]
+        assert len(matches) == 1
+        snapshot, local = matches[0]
+        assert all(row[1] not in extras and row[3] not in extras for row in local)
+        calls.append(tuple(extras))
+        return snapshot[0], snapshot[2], {}
+    monkeypatch.setattr(progressop, '_material', material)
+    params = (('original-source',), tmp_path / 'selection', 'a' * 64,
+              tmp_path / 'prepared', pin, 1000000, path, index_pin)
+    result = historyop.preview(*params, confirmed=True)
+    assert len(calls) == len(snapshots)
+    assert result['source_history'] == detailed.project(snapshots)
+    assert result['source_bound_progress_reproduced_for_each_observation']
+    assert result['original_review_inputs_reread_after_comparison']
+    assert not result['cross_observation_atomic_snapshot_established']
+    output = tmp_path / 'source-history.json'
+    assert historyop.retain(*params, target=output, expected=result[historyop.PIN], confirmed=True) == result
+    assert historyop.retain(*params, target=output, expected=result[historyop.PIN], verify=True, confirmed=True) == result
+    assert output.read_bytes() == historyop.canonical(result)
+    assert str(tmp_path).encode() not in output.read_bytes()
+    assert historyop.page(*params, expected=result[historyop.PIN], transition_ordinal=2,
+                          limit=1, confirmed=True)['page']['returned_count'] == 1
+    assert any(output in call for call in calls)
+    with pytest.raises(ValueError):
+        historyop.preview(*params)
+    with pytest.raises(ValueError):
+        historyop.page(*params, expected='0' * 64, transition_ordinal=2, confirmed=True)
+    with pytest.raises((ValueError, OSError)):
+        historyop.retain(*params, target=path, expected=result[historyop.PIN], verify=True, confirmed=True)
+    output.write_bytes(b'{}')
+    with pytest.raises((ValueError, OSError)):
+        historyop.retain(*params, target=output, expected=result[historyop.PIN], verify=True, confirmed=True)
+
+
+def test_exact_source_history_dispatcher_help(capsys):
+    with pytest.raises(SystemExit) as exc:
+        cli.main(['customer-pilot-followup-rounds-evidence-clarification-portfolio-handoff-review-source-history', '--help'])
     assert exc.value.code == 0
     assert 'usage:' in capsys.readouterr().out.lower()
