@@ -660,3 +660,41 @@ The bindings are not a complete coverage index and do not imply that
 a question is answered. Reproduce the latest portfolio and explicitly
 append appropriate session bindings through its append route. Do not
 move or share the location-bound private trace package.
+
+### Reconcile selected traced jobs against the independently latest portfolio
+
+```sh
+python -m evals.advisory_investigation customer-pilot-followup-rounds-evidence-clarification-portfolio-handoff-review-reconcile --help
+```
+
+Supply the same preparation-time portfolio and review package
+bindings used for batch trace export, the trace selection and
+immutable trace package digests and location, and the original
+trace package byte limit. Supply the latest portfolio digest and,
+if it has advanced, all three latest coverage index bindings.
+Preparation-time and latest bindings are deliberately separate.
+
+Preview and candidates distinguish still-pending traced sessions,
+retained sessions with the same exact logical response/intake/review/
+trace identities, and retained sessions with different identities.
+No retained session is replaced. A retained matching logical result
+does not authenticate its original local path or reviewer.
+
+Select still-pending jobs using exact status row digests. The order
+of --job entries is the explicitly declared new retained arrival
+order and need not equal manifest order. Selection-preview/export/
+verify pins that order to the exact latest portfolio. If the
+portfolio advances, reproduce status and author a fresh selection;
+the old selection is refused instead of silently filtering jobs.
+
+Package-preview/export/verify independently reproduces the immutable
+trace package and the selected current/new source-bound sessions.
+It uses the existing portfolio append operation to validate the
+transition, and verifies the exact selected supplement, response,
+review and trace identities and arrival order. The new private
+directory includes the normal portfolio append artifacts, original
+selected status, append selection, and reconciliation receipt.
+Neither old index nor either prepared package is modified. No
+automated association or authority to act is conferred. As with all
+coverage operations, sequential source checks do not establish an
+atomic snapshot or protect against concurrent updates elsewhere.

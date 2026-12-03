@@ -2568,7 +2568,7 @@ def test_handoff_review_queue_refuses_wrong_portfolio_products_and_tampered_arch
 
 
 def test_handoff_review_package_real_archives_and_exact_session_inputs(
-        handoff_review_queue_material, portfolio_bindings, tmp_path, monkeypatch):
+        handoff_review_queue_material, portfolio_bindings, parallel_plans, tmp_path, monkeypatch):
     from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff as handoff
     from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_returns as returns
     from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_queue as queue
@@ -2761,6 +2761,101 @@ def test_handoff_review_package_real_archives_and_exact_session_inputs(
         batchop.package_retain(trace_args, current[progress.PIN], trace_spec_path, trace_spec_pin,
                               target=target, maximum=trace_maximum, output_pin=trace_receipt[batchop.PIN],
                               verify=True, confirmed=True)
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_reconcile as reconcile
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_reconcile_operator as reconcileop
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_continuation_portfolio as portfolio
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_coverage as coverage
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_continuation_append_operator as appendop
+
+    baseline, old_retained, _, requested, requested_pin, original_material, plans = parallel_plans
+    base_report = coverage.project(baseline)
+    latest_report = coverage.project(baseline + old_retained)
+    latest = portfolio_bindings[1]
+    latest_index = portfolio_bindings[4]
+    latest_portfolio, latest_products = portfolio._project(
+        baseline, old_retained, requested, requested_pin, original_material, plans,
+        baseline=base_report, current=latest_report, include_products=True)
+    _, contexts, _ = progressop._material(params, None, spec_path, preview['selection_bytes_sha256'],
+                                           target, receipt[op.PIN], maximum, human_bindings,
+                                           include_contexts=True)
+    new_sources = {}
+    new_binding_by_job = {}
+    for entry in exact_bindings['jobs']:
+        ordinal = entry['job_ordinal']
+        binding = entry['session_binding']
+        trace_specification = json.loads(type(tmp_path)(binding['trace_specification_path']).read_bytes())
+        new_sources[ordinal] = {'context': contexts[ordinal], 'trace_specification': trace_specification,
+                                'trace_specification_bytes_sha256': binding['trace_specification_bytes_sha256'],
+                                'trace_sha256': binding['trace_sha256']}
+        new_binding_by_job[ordinal] = tuple(binding[key] for key in coverageop.FIELDS)
+    def reconcile_material(*actual, current=None, new_bindings=None, extras=(),
+                           review_material=False, handoff_material=False):
+        if review_material:
+            return material(*actual, current=current, extras=extras, review_material=True)
+        assert actual == portfolio_args
+        operator._separate([portfolio_args[0], *map(type(tmp_path), extras)])
+        previous = old_retained if current == latest else []
+        if handoff_material:
+            if current == latest:
+                return latest_portfolio, latest_products, args[3]
+            return args[0], args[2], args[3]
+        assert new_bindings is not None
+        ordinal_order = [next(ordinal for ordinal, binding in new_binding_by_job.items()
+                              if tuple(map(str, binding)) == tuple(map(str, supplied)))
+                         for supplied in new_bindings]
+        transition, result, combined = portfolio.transition(
+            baseline, previous, [new_sources[ordinal] for ordinal in ordinal_order],
+            requested, requested_pin, original_material, plans)
+        index = appendop._combined_index(latest_index if previous else base_index, new_bindings)
+        return index, combined, result, transition
+    monkeypatch.setattr(portfolioop, '_material', reconcile_material)
+    reconcile_args = (trace_args, current[progress.PIN], trace_spec_path, trace_spec_pin,
+                      trace_target, trace_receipt[batchop.PIN], trace_maximum)
+    initial = reconcileop.preview(reconcile_args, args[1], confirmed=True)
+    assert initial['pending_traced_job_count'] == 2
+    latest_status = reconcileop.preview(reconcile_args, latest_portfolio[portfolio.PIN],
+                                        latest=latest, confirmed=True)
+    assert latest_status['pending_traced_job_count'] == 1
+    assert latest_status['jobs'][1]['state'] == reconcile.STATES[2]
+    with pytest.raises(ValueError):
+        reconcile.selection(latest_status, latest_status[reconcile.PIN],
+                            [(2, reconcile.digest(latest_status['jobs'][1]))])
+    available = reconcileop.candidates(reconcile_args, args[1], confirmed=True)
+    choices = [(row['job_ordinal'], row['status_row_sha256']) for row in reversed(available['jobs'])]
+    append_spec, append_preview = reconcileop.selection_preview(
+        reconcile_args, args[1], initial[reconcile.PIN], choices, confirmed=True)
+    append_path = tmp_path / 'handoff-append-selection.json'
+    append_pin = append_preview['selection_bytes_sha256']
+    assert reconcileop.selection_retain(reconcile_args, args[1], initial[reconcile.PIN], choices,
+                                         target=append_path, expected=append_pin, confirmed=True) == append_preview
+    appended_receipt = reconcileop.package_preview(reconcile_args, args[1], append_path, append_pin,
+                                                   confirmed=True)
+    assert appended_receipt['newly_retained_job_ordinals'] == [2, 1]
+    assert appended_receipt['new_session_count'] == 2
+    appended_root = tmp_path / 'handoff-appended-coverage'
+    assert reconcileop.package_retain(reconcile_args, args[1], append_path, append_pin,
+                                      target=appended_root, expected=appended_receipt[reconcileop.PIN],
+                                      confirmed=True) == appended_receipt
+    assert reconcileop.package_retain(reconcile_args, args[1], append_path, append_pin,
+                                      target=appended_root, expected=appended_receipt[reconcileop.PIN],
+                                      verify=True, confirmed=True) == appended_receipt
+    retained_index = json.loads((appended_root / portfolioop.INDEX).read_bytes())
+    assert retained_index['sessions'][:len(base_index['sessions'])] == base_index['sessions']
+    assert retained_index['sessions'][-2]['session_bytes_sha256'] == new_binding_by_job[2][1]
+    assert retained_index['sessions'][-1]['session_bytes_sha256'] == new_binding_by_job[1][1]
+    assert not appended_receipt['previous_index_modified']
+    assert set(path.name for path in appended_root.iterdir()) == set(reconcileop.LIMITS)
+    with pytest.raises(ValueError):
+        reconcileop.package_preview(reconcile_args, latest_portfolio[portfolio.PIN], append_path,
+                                     append_pin, latest=latest, confirmed=True)
+    with pytest.raises(ValueError):
+        reconcileop.package_retain(reconcile_args, args[1], append_path, append_pin, target=trace_target,
+                                      expected=appended_receipt[reconcileop.PIN], verify=True, confirmed=True)
+    (appended_root / reconcileop.STATUS).write_bytes(b'{}')
+    with pytest.raises(ValueError):
+        reconcileop.package_retain(reconcile_args, args[1], append_path, append_pin,
+                                      target=appended_root, expected=appended_receipt[reconcileop.PIN],
+                                      verify=True, confirmed=True)
     (trace_target / 'trace-01.json').write_bytes(b'{}')
     with pytest.raises(ValueError):
         batchop.package_retain(trace_args, current[progress.PIN], trace_spec_path, trace_spec_pin,
@@ -2890,5 +2985,53 @@ def test_trace_batch_requires_explicit_job_and_candidate_identity(handoff_review
 def test_handoff_trace_batch_dispatcher_help(capsys):
     with pytest.raises(SystemExit) as exc:
         cli.main(['customer-pilot-followup-rounds-evidence-clarification-portfolio-handoff-review-trace-batch', '--help'])
+    assert exc.value.code == 0
+    assert 'usage:' in capsys.readouterr().out.lower()
+
+
+def test_traced_job_reconciliation_status_and_selection_require_exact_current_identity(parallel_plans):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_continuation_portfolio as portfolio
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_reconcile as reconcile
+
+    baseline, retained, new, requested, requested_pin, material, plans = parallel_plans
+    report = portfolio.project(baseline, [], requested, requested_pin, material, plans)
+    middle = portfolio.project(baseline, retained, requested, requested_pin, material, plans)
+    final = portfolio.project(baseline, retained + new, requested, requested_pin, material, plans)
+    jobs = []
+    for ordinal, completion in enumerate(reversed(final['retained_arrival_order']), 1):
+        keys = ('packet_sha256', 'supplement_sha256', 'selection_bytes_sha256',
+                'clarification_intake_sha256', 'response_sha256', 'clarification_review_sha256', 'trace_sha256')
+        jobs.append({'job_ordinal': ordinal, **{key: completion[key] for key in keys},
+                     'session_bytes_sha256': sha256(('session-' + str(ordinal)).encode()).hexdigest(),
+                     'trace_specification_bytes_sha256': sha256(('trace-' + str(ordinal)).encode()).hexdigest()})
+    package_pin = 'a' * 64
+    pending = reconcile.project(report, report[portfolio.PIN], package_pin, jobs)
+    assert pending['pending_traced_job_count'] == 2
+    intermediate = reconcile.project(middle, middle[portfolio.PIN], package_pin, jobs)
+    assert [row['state'] for row in intermediate['jobs']] == [reconcile.STATES[0], reconcile.STATES[1]]
+    complete = reconcile.project(final, final[portfolio.PIN], package_pin, jobs)
+    assert complete['state_counts'][reconcile.STATES[1]] == 2
+    assert complete['pending_traced_job_count'] == 0
+    assert not complete['question_answered']
+    chosen = [(row['job_ordinal'], reconcile.digest(row)) for row in reversed(pending['jobs'])]
+    spec = reconcile.selection(pending, pending[reconcile.PIN], chosen)
+    assert [row['job_ordinal'] for row in spec['selected_jobs']] == [2, 1]
+    assert reconcile.validate_selection(pending, pending[reconcile.PIN], spec, reconcile.digest(spec)) == spec
+    for invalid in ([], chosen + chosen, [(1, '0' * 64)], [(3, chosen[0][1])]):
+        with pytest.raises(ValueError):
+            reconcile.selection(pending, pending[reconcile.PIN], invalid)
+    with pytest.raises(ValueError):
+        reconcile.validate_selection(intermediate, intermediate[reconcile.PIN], spec, reconcile.digest(spec))
+    with pytest.raises(ValueError):
+        reconcile.project(report, '0' * 64, package_pin, jobs)
+    for replacement in (jobs + jobs, list(reversed(jobs)), [{**jobs[0], 'supplement_sha256': '0' * 64}],
+                        [{**jobs[0], 'selection_bytes_sha256': '0' * 64}]):
+        with pytest.raises(ValueError):
+            reconcile.project(report, report[portfolio.PIN], package_pin, replacement)
+
+
+def test_handoff_reconcile_dispatcher_help(capsys):
+    with pytest.raises(SystemExit) as exc:
+        cli.main(['customer-pilot-followup-rounds-evidence-clarification-portfolio-handoff-review-reconcile', '--help'])
     assert exc.value.code == 0
     assert 'usage:' in capsys.readouterr().out.lower()
