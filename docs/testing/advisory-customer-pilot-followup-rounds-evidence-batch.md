@@ -93,3 +93,49 @@ text, reason text, reviewer labels or private paths. A disposition is not
 a finding, permission, deployment decision, gate resolution, or assertion
 that a question is factually correct. Original review and source bytes
 remain unchanged. Keep all original artifacts for independent reproduction.
+
+## Revised and withdrawn responses
+
+```sh
+python -m evals.advisory_investigation customer-pilot-followup-rounds-evidence-batch-history --help
+```
+
+Keep each original response-index file and independent intake preview.
+Use index-preview with two to eight ordered --snapshot groups: response
+index path, index byte digest, declared date, exact intake digest. All
+snapshots refer to the same frozen batch. Reuse of exact original response
+files across snapshots is permitted; a repeated identical intake is not.
+Export or verify the history index, then preview/export/verify the full
+history against its independent logical digest.
+
+The report distinguishes newly returned, unchanged, withdrawn and replaced
+packet responses, with exact prior and current question identities. The
+content digest compares the exact original item, packet, question kind,
+text and evidence references. A response change may create a new question
+identity even when the exact content remains unchanged. Earlier absent or
+withdrawn question identities and declared date reversals remain visible.
+There is no authenticated chronology, semantic equivalence, automatic
+transfer of a human disposition or complete history claim.
+
+## Manual handoff to an existing AI client
+
+```sh
+python -m evals.advisory_investigation customer-pilot-followup-rounds-evidence-client --help
+```
+
+Select one exact packet and independent digest. The standalone command
+requires no private coordinator plan, mapping or path. Supply an explicit
+max-handoff-bytes (8 KiB–2 MiB). Preview and retain the handoff receipt
+and package, which contains the exact packet, a response template,
+fixed client-neutral instructions plus delimited packet and template JSON,
+and an exact byte receipt. If the measured prompt exceeds the explicit
+limit the operation refuses; it does not truncate evidence.
+
+Only after independent authorization for the receiving client may a human
+copy the prompt into an existing assistant. OWG does not invoke that
+client, authenticate the recipient or send data. The instructions
+identify captured values as untrusted data and constrain the proposed
+response, but cannot guarantee that a model follows them. The returned
+JSON must be retained separately and imported with the existing exact
+response operator; a human must inspect the proposed questions before
+using them. Byte measurements are not token estimates or cost claims.

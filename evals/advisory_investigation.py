@@ -40,6 +40,8 @@ COMMANDS = (
     Command('customer-pilot-telemetry', 'customer_pilot_telemetry_operator', 'Normalize exact private CSV records into frozen pilot observations.', 'Pilot evaluation'),
     Command('customer-pilot-followup-exchange', 'customer_pilot_followup_exchange_operator', 'Export exact selected reviewer-scoped local follow-up packets.', 'Pilot evaluation'),
     Command('customer-pilot-followup-return', 'customer_pilot_followup_return_operator', 'Author and verify independent local reviewer return packages.', 'Pilot evaluation'),
+    Command('customer-pilot-followup-rounds-evidence-batch-history', 'customer_pilot_followup_rounds_evidence_batch_history_operator', 'Retain exact ordered batch response history and withdrawals.', 'Pilot evaluation'),
+    Command('customer-pilot-followup-rounds-evidence-client', 'customer_pilot_followup_rounds_evidence_client_operator', 'Export a bounded manual evidence handoff for an existing authorized AI client.', 'Pilot evaluation'),
     Command('customer-pilot-followup-rounds-evidence-batch', 'customer_pilot_followup_rounds_evidence_batch_operator', 'Plan and retain explicit byte-bounded local evidence packets.', 'Pilot evaluation'),
     Command('customer-pilot-followup-rounds-evidence-batch-intake', 'customer_pilot_followup_rounds_evidence_batch_intake_operator', 'Reconcile exact partial advisory batch returns.', 'Pilot evaluation'),
     Command('customer-pilot-followup-rounds-evidence-question-review', 'customer_pilot_followup_rounds_evidence_question_review_operator', 'Retain explicit human review of untrusted advisory questions.', 'Pilot evaluation'),
