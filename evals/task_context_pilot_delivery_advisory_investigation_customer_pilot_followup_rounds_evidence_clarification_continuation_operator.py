@@ -33,7 +33,7 @@ canonical = matrix.canonical
 digest = matrix.digest
 
 
-def _context(index_path, index_pin, coverage_pin, extras=()):
+def _context(index_path, index_pin, coverage_pin, extras=(), *, include_anchor=False):
     raw, index = source._read_canonical(index_path, index_pin, coverageop.MAX_INDEX_BYTES)
     rows, _ = coverageop._index(index, index_pin)
     protected = [index_path, *extras]
@@ -55,7 +55,8 @@ def _context(index_path, index_pin, coverage_pin, extras=()):
     session._repeat(path, session_raw)
     require(storage._private_bytes(Path(index_path), coverageop.MAX_INDEX_BYTES) == raw,
             'Original retained coverage index changed during continuation')
-    return continuation._context(report, coverage_pin, requested, question_pin, batch_material)
+    context = continuation._context(report, coverage_pin, requested, question_pin, batch_material)
+    return (context, args) if include_anchor else context
 
 
 def inventory(*args, confirmed=False):

@@ -32,14 +32,14 @@ def _pairs(value):
     return rows
 
 
-def project(previous_sources, appended_sources, requested, requested_pin, material,
-            spec, spec_pin, expected_continuation, *, previous_report=None, combined_report=None):
+def _project(previous_sources, appended_sources, requested, requested_pin, material,
+             spec, spec_pin, expected_continuation, *, previous_report, combined_report):
     """Pure reproduction from independently retained sources, no file access."""
     require(isinstance(previous_sources, list) and 2 <= len(previous_sources) < coverage.MAX_SESSIONS
             and isinstance(appended_sources, list)
             and 1 <= len(appended_sources) <= coverage.MAX_SESSIONS - len(previous_sources),
             'Explicit bounded append-only clarification session population required')
-    prior = coverage.project(previous_sources) if previous_report is None else previous_report
+    prior = previous_report
     # The optional already reproduced reports are internal operator reuse,
     # never accepted as a public independent source verification.
     context = continuation._context(prior, prior[coverage.PIN], requested, requested_pin, material)
@@ -48,7 +48,7 @@ def project(previous_sources, appended_sources, requested, requested_pin, materi
             'Original retained continuation plan changed')
     planned = {row['supplement_sha256']: row for row in plan['supplements']}
     product_by_pin = {row['supplement_sha256']: pair for row, pair in zip(plan['supplements'], products)}
-    combined = coverage.project(previous_sources + appended_sources) if combined_report is None else combined_report
+    combined = combined_report
     n = len(previous_sources)
     require(combined['session_count'] == n + len(appended_sources)
             and combined['sessions'][:n] == prior['sessions']
@@ -146,6 +146,16 @@ def project(previous_sources, appended_sources, requested, requested_pin, materi
     result[PIN] = digest(result)
     require(len(canonical(result)) <= MAX_BYTES, 'Private continuation append report exceeds byte budget')
     return result, combined
+
+
+def project(previous_sources, appended_sources, requested, requested_pin, material,
+            spec, spec_pin, expected_continuation):
+    require(isinstance(previous_sources, list) and isinstance(appended_sources, list),
+            'Explicit previous and appended session lists required')
+    prior = coverage.project(previous_sources)
+    combined = coverage.project(previous_sources + appended_sources)
+    return _project(previous_sources, appended_sources, requested, requested_pin, material,
+                    spec, spec_pin, expected_continuation, previous_report=prior, combined_report=combined)
 
 
 def validate_report(previous_sources, appended_sources, requested, requested_pin, material,

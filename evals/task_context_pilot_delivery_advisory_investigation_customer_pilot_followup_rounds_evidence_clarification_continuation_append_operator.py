@@ -62,7 +62,7 @@ def _material(args, bindings, extras=()):
     question_args, question_pin, _, supplement_spec, _, supplement_path, _, response_path, _ = session_args
     batch_material, requested = supplementop._batch_context(
         question_args, question_pin, [path, supplement_spec, supplement_path, response_path, *protected])
-    report, verified = append.project(prior_sources, new_sources, requested, question_pin, batch_material,
+    report, verified = append._project(prior_sources, new_sources, requested, question_pin, batch_material,
                                       spec, spec_pin, continuation_pin, previous_report=prior,
                                       combined_report=combined)
     require(verified == combined, 'Combined coverage differs from continuation reconciliation')
