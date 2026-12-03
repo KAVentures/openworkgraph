@@ -67,8 +67,7 @@ def project(packet, packet_pin, max_handoff_bytes):
                        'template': files[client.TEMPLATE].decode('ascii'),
                        'prompt_bytes_sha256': handoff['prompt_bytes_sha256'],
                        'max_response_bytes': response.MAX_BYTES,
-                       'max_question_bytes': response.MAX_QUESTION_BYTES
-                       if hasattr(response, 'MAX_QUESTION_BYTES') else 1024,
+                       'max_question_bytes': response.MAX_TEXT_BYTES,
                        'question_kinds': list(response.QUESTION_KINDS),
                        'states': list(response.STATES)})
     csp = ("default-src 'none'; script-src 'sha256-" + _hash(script.encode('utf-8')) +
