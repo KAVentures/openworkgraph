@@ -40,6 +40,8 @@ COMMANDS = (
     Command('customer-pilot-telemetry', 'customer_pilot_telemetry_operator', 'Normalize exact private CSV records into frozen pilot observations.', 'Pilot evaluation'),
     Command('customer-pilot-followup-exchange', 'customer_pilot_followup_exchange_operator', 'Export exact selected reviewer-scoped local follow-up packets.', 'Pilot evaluation'),
     Command('customer-pilot-followup-return', 'customer_pilot_followup_return_operator', 'Author and verify independent local reviewer return packages.', 'Pilot evaluation'),
+    Command('customer-pilot-followup-rounds-evidence', 'customer_pilot_followup_rounds_evidence_operator', 'Export bounded local evidence-only review capsules and reconcile untrusted advisory questions.', 'Pilot evaluation'),
+    Command('customer-pilot-followup-rounds-evidence-response', 'customer_pilot_followup_rounds_evidence_response_operator', 'Validate exact evidence-cited advisory question responses without executing them.', 'Pilot evaluation'),
     Command('customer-pilot-followup-rounds-revision', 'customer_pilot_followup_rounds_revision_operator', 'Retain historical reviewer context across exact pilot revisions and start a fresh review.', 'Pilot evaluation'),
     Command('customer-pilot-followup-rounds-queue', 'customer_pilot_followup_rounds_queue_operator', 'Reproduce bounded private review queue across exact retained rounds.', 'Pilot evaluation'),
     Command('customer-pilot-followup-rounds', 'customer_pilot_followup_rounds_operator', 'Reproduce exact multi-round private reviewer lineage and unselected adverse candidates.', 'Pilot evaluation'),
