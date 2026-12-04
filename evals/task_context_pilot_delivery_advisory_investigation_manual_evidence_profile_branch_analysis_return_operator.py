@@ -339,18 +339,28 @@ def page(result, expected, family, offset, limit):
     return value
 
 
+def _flags(p):
+    handoff._flags(p)
+    p.add_argument('--retained-analysis-handoff', type=Path, required=True)
+    p.add_argument('--analysis-handoff-sha256', required=True)
+    p.add_argument('--manual-analysis-response', type=Path, required=True)
+    p.add_argument('--manual-analysis-response-sha256', required=True)
+    p.add_argument('--max-analysis-return-bytes', type=int, required=True)
+    p.add_argument('--confirm-local-untrusted-response', action='store_true', required=True)
+
+
+def _arguments(a):
+    return (handoff._arguments(a), a.retained_analysis_handoff, a.analysis_handoff_sha256,
+            a.manual_analysis_response, a.manual_analysis_response_sha256,
+            a.max_analysis_return_bytes)
+
+
 def main(argv=None):
     parser = profile._Parser(description=__doc__, allow_abbrev=False)
     sub = parser.add_subparsers(dest='operation', required=True, parser_class=profile._Parser)
     for operation in ('preview', 'export', 'verify', 'page'):
         p = sub.add_parser(operation, allow_abbrev=False)
-        handoff._flags(p)
-        p.add_argument('--retained-analysis-handoff', type=Path, required=True)
-        p.add_argument('--analysis-handoff-sha256', required=True)
-        p.add_argument('--manual-analysis-response', type=Path, required=True)
-        p.add_argument('--manual-analysis-response-sha256', required=True)
-        p.add_argument('--max-analysis-return-bytes', type=int, required=True)
-        p.add_argument('--confirm-local-untrusted-response', action='store_true', required=True)
+        _flags(p)
         if operation in ('export', 'verify'):
             p.add_argument('--output', type=Path, required=True)
             p.add_argument('--expected-sha256', required=True)
@@ -362,9 +372,7 @@ def main(argv=None):
     a = parser.parse_args(argv)
     controls = {'confirmed': True, 'untrusted_response_confirmed': True}
     try:
-        args = (handoff._arguments(a), a.retained_analysis_handoff, a.analysis_handoff_sha256,
-                a.manual_analysis_response, a.manual_analysis_response_sha256,
-                a.max_analysis_return_bytes)
+        args = _arguments(a)
         if a.operation in ('export', 'verify'):
             result = retain(*args, target=a.output, expected=a.expected_sha256,
                             verify=a.operation == 'verify', **controls)
