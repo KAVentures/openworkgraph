@@ -152,3 +152,20 @@ underlying evidence artifacts, verify an operation was completed,
 authorize disclosure, or run the workflow. Profile paths, the index
 and output must be disjoint from the underlying source population.
 Sequential reads are not an atomic source snapshot.
+
+## Comparison and review profile branches
+
+The question-package profile can extend into either
+returned-analysis-import (one exact raw response) or
+returned-comparison (an explicit index of two to six retained imports).
+These are separate strict extension branches, not interchangeable
+source bindings; create each from the shared question-package parent.
+The returned-comparison profile extends to comparison-review-scope
+and then comparison-review-inspection. The latter supports inspection,
+declaration and result operations with fresh inspection/choices or
+declaration bindings, output destination and preview pin as required.
+Scope selection requires fresh ordered --question aliases.
+Comparison pages use their own exact report digest and explicit
+family. Private reason-bearing declarations cannot be printed through
+the profile wrapper. Every operation still uses the original
+source-bound verification.

@@ -68,8 +68,13 @@ def test_profile_uses_exact_existing_builder_contract(stage, tmp_path):
     assert op.input_value(stage, values)['bindings'] == values
 
 
-def test_profile_strict_stage_extension_reuses_all_original_source_values(tmp_path):
-    stages = list(op.STAGES)
+SINGLE_ANALYSIS_CHAIN = tuple(stage for stage in op.STAGES if stage not in (
+    'returned-comparison', 'comparison-review-scope', 'comparison-review-inspection'))
+COMPARISON_CHAIN = tuple(stage for stage in op.STAGES if stage != 'returned-analysis-import')
+
+
+@pytest.mark.parametrize('stages', [SINGLE_ANALYSIS_CHAIN, COMPARISON_CHAIN])
+def test_profile_strict_stage_extension_reuses_all_original_source_values(tmp_path, stages):
     before = op.profile(stages[0], _values(stages[0], tmp_path))
     for stage in stages[1:]:
         original = before['bindings']
@@ -83,7 +88,7 @@ def test_profile_strict_stage_extension_reuses_all_original_source_values(tmp_pa
         assert op.validate(after, op.digest(after)) == after
         assert not after['execution_authorized']
         before = after
-    assert before['stage'] == 'returned-analysis-import'
+    assert before['stage'] == stages[-1]
     assert len(before['bindings']) > len(op.fields(stages[0]))
 
 
@@ -186,6 +191,8 @@ def _fresh(stage, operation, root):
             fresh[name] = 123456
         elif field.kind == 'request_aliases':
             fresh[name] = ['F001-Q01', 'F002-Q02']
+        elif field.kind == 'question_aliases':
+            fresh[name] = ['Q001', 'Q002']
         elif field.kind == 'enum':
             fresh[name] = 'items' if stage == 'evidence-plan-import' else 'questions'
         else:
@@ -515,7 +522,8 @@ def _history_values(stages, root):
     ['returned-analysis-import'],
     ['request-inspection', 'reviewed-requests'],
     ['evidence-plan-import', 'return-intake', 'returned-analysis-import'],
-    list(op.STAGES),
+    SINGLE_ANALYSIS_CHAIN,
+    COMPARISON_CHAIN,
 ])
 def test_profile_history_exact_complete_chain_and_text_free_denominators(stages, tmp_path):
     from evals import task_context_pilot_delivery_advisory_investigation_manual_evidence_profile_history_operator as history
@@ -715,3 +723,64 @@ def test_profile_history_dispatcher_help(capsys):
         cli.main(['manual-evidence-profile-history', '--help'])
     assert exc.value.code == 0
     assert 'usage:' in capsys.readouterr().out.lower()
+
+
+def test_profile_comparison_branch_preserves_shared_question_context(tmp_path):
+    parent = op.profile('question-package', _values('question-package', tmp_path))
+    parent_pin = op.digest(parent)
+    children = {}
+    for stage in ('returned-analysis-import', 'returned-comparison'):
+        new = {name: value for name, value in _values(stage, tmp_path).items()
+               if name not in parent['bindings']}
+        child = op.extend(parent, parent_pin, stage, new)
+        assert child['parent_profile_bytes_sha256'] == parent_pin
+        assert all(child['bindings'][name] == value for name, value in parent['bindings'].items())
+        children[stage] = child
+    first, second = children.values()
+    assert '--raw-analysis-response' in first['bindings']
+    assert '--raw-analysis-response' not in second['bindings']
+    assert '--returned-analysis-index' in second['bindings']
+    assert '--returned-analysis-index' not in first['bindings']
+    for original, target in ((first, second), (second, first)):
+        new = {name: value for name, value in target['bindings'].items()
+               if name not in original['bindings']}
+        with pytest.raises(ValueError):
+            op.extend(original, op.digest(original), target['stage'], new)
+
+
+@pytest.mark.parametrize('family', op.PAGE_FAMILIES['returned-comparison'])
+def test_profile_comparison_all_page_families_require_fresh_disclosure(tmp_path, family):
+    value = op.profile('returned-comparison', _values('returned-comparison', tmp_path))
+    pin = op.digest(value)
+    fresh = {'--comparison-sha256': _pin('comparison'), '--family': family}
+    argv = op.invocation(value, pin, 'page', fresh, confirmed=True, show_private_json=True)
+    assert '--family='+family in argv
+    assert '--show-private-json' in argv
+    with pytest.raises(ValueError):
+        op.invocation(value, pin, 'page', fresh, confirmed=True)
+    for invalid in ('items', 'requests', 'exact_repeated_claim_groups'):
+        with pytest.raises(ValueError):
+            op.invocation(value, pin, 'page', dict(fresh, **{'--family': invalid}),
+                          confirmed=True, show_private_json=True)
+
+
+@pytest.mark.parametrize('bad', [
+    [], ['Q000'], ['Q051'], ['Q001', 'Q001'], ['Q002', 'Q001'], ['Q01'], ['Q００１'],
+    ['Q001', 2], ['B001'], ['--confirm-local'], 'Q001',
+])
+def test_profile_review_scope_refuses_invalid_question_aliases(tmp_path, bad):
+    stage = 'comparison-review-scope'
+    value = op.profile(stage, _values(stage, tmp_path))
+    with pytest.raises(ValueError):
+        op.invocation(value, op.digest(value), 'scope-preview', {'--question': bad}, confirmed=True)
+
+
+def test_profile_review_declaration_disallows_private_reason_stdout(tmp_path):
+    stage = 'comparison-review-inspection'
+    value = op.profile(stage, _values(stage, tmp_path))
+    fresh = _fresh(stage, 'declaration-preview', tmp_path)
+    argv = op.invocation(value, op.digest(value), 'declaration-preview', fresh, confirmed=True)
+    assert '--show-private-json' not in argv
+    with pytest.raises(ValueError):
+        op.invocation(value, op.digest(value), 'declaration-preview', fresh,
+                      confirmed=True, show_private_json=True)

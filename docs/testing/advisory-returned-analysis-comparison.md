@@ -81,3 +81,30 @@ preserves original, selected and omitted question/claim denominators
 and independent dispositions. A question with zero claims is not
 counted as reviewed or resolved. No provider or source system is
 contacted and no human identity or semantic judgment is authenticated.
+
+### Offline choices workbench
+
+The static original inspection remains immutable. Use the separate
+`customer-pilot-followup-rounds-evidence-clarification-portfolio-handoff-review-trace-lineage-append-handoff-returned-comparison-workbench` route with all original inspection bindings, independently
+retained --returned-comparison-inspection and its digest,
+--max-review-workbench-bytes and --confirm-local. Preview, export and
+verify reproduce the original inspection; the workbench package
+contains an exact copy of the static inspection and its blank
+worksheet, an offline authoring page and receipt.
+
+Open private-returned-comparison-review-workbench.html locally.
+The linked inspection tab contains the original questions, claims
+and quotes. The authoring page shows only exact claim aliases and
+row digests. All choices begin unresolved. Select every occurrence
+explicitly and enter a private reason when required. Final download
+produces the canonical choices input for declaration-preview/export.
+Record its SHA-256 independently.
+
+Save an explicit private checkpoint when interrupted. Its format is
+different from final choices and must not be submitted to the
+declaration operator. Restore a checkpoint or final choices by
+choosing the local file, entering the independently recorded digest
+and confirming replacement of unsaved choices. Unresolved rows
+stay unresolved. No automatic storage, external request, inferred
+disposition or source execution occurs. The browser does not replace
+authoritative local declaration validation.

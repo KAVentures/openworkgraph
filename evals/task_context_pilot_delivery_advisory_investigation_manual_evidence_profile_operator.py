@@ -120,12 +120,42 @@ STAGES = {
         **_simple(),
         'page': Operation(ANALYSIS_PAGE, PAGINATION, allow_private_json=True),
     }),
+    'returned-comparison': _stage('returned-comparison', '_binding_flags', {
+        **_simple(),
+        'page': Operation(('--comparison-sha256', '--family'), PAGINATION, allow_private_json=True),
+    }),
+    'comparison-review-scope': _stage('returned-comparison-review', '_binding_flags', {
+        **_triple('scope', ('--question',), private_json=True),
+    }),
+    'comparison-review-inspection': _stage('returned-comparison-review', '_inspection_flags', {
+        **_triple('inspection', private_json=True),
+        **_triple('declaration', ('--returned-comparison-inspection', '--returned-comparison-inspection-sha256',
+                                 '--review-choices', '--review-choices-sha256')),
+        **_triple('result', ('--returned-comparison-inspection', '--returned-comparison-inspection-sha256',
+                            '--review-declaration', '--review-declaration-sha256',
+                            '--max-comparison-review-bytes'), private_json=True),
+    }),
+}
+PAGE_FAMILIES = {
+    'evidence-plan-import': ('items', 'requests', 'exact_repeated_request_groups'),
+    'returned-analysis-import': ('questions', 'claims', 'exact_repeated_claim_groups'),
+    'returned-comparison': ('responses', 'questions', 'claims', 'exact_claim_groups',
+                            'exact_response_groups', 'evidence_quote_coverage'),
 }
 FRESH_FIELDS = {
     '--choices': Field('--choices', 'path'), '--choices-sha256': Field('--choices-sha256', 'pin'),
     '--request-inspection-package': Field('--request-inspection-package', 'path'),
     '--request-inspection-package-sha256': Field('--request-inspection-package-sha256', 'pin'),
     '--request': Field('--request', 'request_aliases'),
+    '--question': Field('--question', 'question_aliases'),
+    '--comparison-sha256': Field('--comparison-sha256', 'pin'),
+    '--returned-comparison-inspection': Field('--returned-comparison-inspection', 'path'),
+    '--returned-comparison-inspection-sha256': Field('--returned-comparison-inspection-sha256', 'pin'),
+    '--review-choices': Field('--review-choices', 'path'),
+    '--review-choices-sha256': Field('--review-choices-sha256', 'pin'),
+    '--review-declaration': Field('--review-declaration', 'path'),
+    '--review-declaration-sha256': Field('--review-declaration-sha256', 'pin'),
+    '--max-comparison-review-bytes': Field('--max-comparison-review-bytes', 'positive_int'),
     '--return-choices': Field('--return-choices', 'path'),
     '--return-choices-sha256': Field('--return-choices-sha256', 'pin'),
     '--evidence-scope': Field('--evidence-scope', 'path'),
@@ -133,8 +163,8 @@ FRESH_FIELDS = {
     '--max-evidence-handoff-bytes': Field('--max-evidence-handoff-bytes', 'positive_int'),
     '--evidence-handoff-sha256': Field('--evidence-handoff-sha256', 'pin'),
     '--validation-sha256': Field('--validation-sha256', 'pin'),
-    '--family': Field('--family', 'enum', ('items', 'requests', 'exact_repeated_request_groups',
-                                         'questions', 'claims', 'exact_repeated_claim_groups')),
+    '--family': Field('--family', 'enum', tuple(dict.fromkeys(
+        family for families in PAGE_FAMILIES.values() for family in families))),
     '--offset': Field('--offset', 'offset'),
     '--limit': Field('--limit', 'page_limit'),
     '--output': Field('--output', 'path'),
@@ -220,6 +250,13 @@ def _scalar(field, value):
         return matrix.integer(value, 1, 100)
     if field.kind == 'enum':
         require(type(value) is str and value in field.choices, 'Explicit fixed source or page kind required')
+        return value
+    if field.kind == 'question_aliases':
+        require(isinstance(value, list) and 1 <= len(value) <= 50
+                and all(type(alias) is str and len(alias) == 4 and alias.startswith('Q')
+                        and alias[1:].isascii() and alias[1:].isdigit()
+                        and 1 <= int(alias[1:]) <= 50 for alias in value)
+                and value == sorted(set(value)), 'Distinct ordered explicit question aliases required')
         return value
     if field.kind == 'request_aliases':
         require(isinstance(value, list) and 1 <= len(value) <= 100
@@ -342,9 +379,7 @@ def invocation(value, expected, operation, fresh, *, confirmed=False, show_priva
             'Missing or unexpected fresh invocation controls; stored sources cannot be overridden')
     checked = {name: _scalar(FRESH_FIELDS[name], fresh[name]) for name in fresh}
     if operation == 'page' and '--family' in checked:
-        allowed = (('items', 'requests', 'exact_repeated_request_groups')
-                   if value['stage'] == 'evidence-plan-import'
-                   else ('questions', 'claims', 'exact_repeated_claim_groups'))
+        allowed = PAGE_FAMILIES.get(value['stage'], ())
         require(checked['--family'] in allowed, 'Page family must belong to this exact operation')
     if operation == 'page':
         require(show_private_json, 'Explicit private metadata page disclosure required')
@@ -452,7 +487,7 @@ class _Parser(argparse.ArgumentParser):
 
 def _fresh_flags(p):
     for name, field in FRESH_FIELDS.items():
-        if field.kind == 'request_aliases':
+        if field.kind in ('request_aliases', 'question_aliases'):
             p.add_argument(name, action='append')
         elif field.kind in ('positive_int', 'offset', 'page_limit'):
             p.add_argument(name, type=int)

@@ -2683,3 +2683,91 @@ def test_returned_comparison_review_private_package_roundtrip_and_tamper_refusal
         finally:
             path.write_bytes(old)
     assert calls
+
+
+def test_returned_comparison_workbench_preserves_original_inspection_and_blank(
+        returned_comparison_review_material, tmp_path, monkeypatch):
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_returned_comparison_review_operator as rop
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_returned_comparison_workbench_operator as op
+
+    import base64
+
+    review, local, originals = returned_comparison_review_material
+    tmp_path.chmod(0o700)
+    spec = review.scope(*local, ['Q001'])
+    args = (*local, spec, review.digest(spec))
+    blank = review.template(*args)
+    template_pin = review.digest(blank)
+    original_files = {rop.HTML: rop._html(local, originals, spec, review.digest(spec)),
+                      rop.WORKSHEET: rop.canonical(blank)}
+    original_receipt = {
+        'review_template_bytes_sha256': template_pin,
+        'selected_claim_occurrence_count': blank['selected_claim_occurrence_count'],
+        'selected_question_count': blank['selected_question_count'],
+    }
+    original_receipt[rop.INSPECTION_PIN] = rop.digest(original_receipt)
+    inspection_pin = original_receipt[rop.INSPECTION_PIN]
+    original_files[rop.INSPECTION_RECEIPT] = rop.canonical(original_receipt)
+    root = tmp_path / 'inspection'
+    rop.handoffop._write(root, original_files, rop.INSPECTION_LIMITS, False)
+    calls = []
+
+    def replay(inspection_args, inspection_root, expected, extras=()):
+        assert expected == inspection_pin and inspection_root == root
+        calls.append(extras)
+        rop.reconcileop._repeat(root, original_files, rop.INSPECTION_LIMITS)
+        return args, (root, original_files, original_receipt)
+
+    monkeypatch.setattr(rop, '_verified_inspection', replay)
+    binding = ((None,)*6, root, inspection_pin, op.MAX_PACKAGE_BYTES)
+    files, receipt = op._package(*binding)
+    assert set(files) == set(op.LIMITS)
+    assert files[op.INSPECTION] == original_files[rop.HTML]
+    assert files[op.WORKSHEET] == original_files[rop.WORKSHEET]
+    assert receipt['original_static_inspection_bytes_sha256'] == sha256(files[op.INSPECTION]).hexdigest()
+    assert receipt['review_template_bytes_sha256'] == template_pin
+    assert receipt['selected_claim_occurrence_count'] == 6
+    assert receipt['checkpoint_is_not_final_choices']
+    assert not receipt['candidate_is_approved_knowledge']
+    html = files[op.HTML]
+    assert b'connect-src \'none\'' in html
+    assert b'form-action \'none\'' in html
+    assert b'What is recorded?' not in html
+    assert b'Candidate interpretation, not verified.' not in html
+    assert b'Beta retained evidence' not in html
+    assert b'localStorage' not in html and b'sessionStorage' not in html
+    assert html.count(b'</script>') == 2
+    sha = base64.b64encode(sha256(op._script().encode('utf-8')).digest())
+    assert b'sha256-' + sha in html
+    data = json.loads(html.split(b'<script type="application/json" id="workbench-data">', 1)[1]
+                      .split(b'</script>', 1)[0])
+    assert data['template'] == blank
+    assert data['template_bytes_sha256'] == template_pin
+    assert data['inspection_package_sha256'] == inspection_pin
+    assert not data['claim_text_included']
+    assert not data['execution_authorized']
+    assert op.preview(*binding, confirmed=True) == receipt
+    output = tmp_path / 'workbench'
+    assert op.retain(*binding, target=output, expected=receipt[op.PIN], confirmed=True) == receipt
+    assert op.retain(*binding, target=output, expected=receipt[op.PIN], verify=True,
+                     confirmed=True) == receipt
+    for name in files:
+        assert (output/name).read_bytes() == files[name]
+    with pytest.raises(ValueError):
+        op.preview(*binding)
+    with pytest.raises(ValueError):
+        op.preview(*binding[:-1], 1, confirmed=True)
+    with pytest.raises(ValueError):
+        op.retain(*binding, target=tmp_path/'wrong', expected='0'*64, confirmed=True)
+    old = (root/rop.WORKSHEET).read_bytes()
+    (root/rop.WORKSHEET).write_bytes(old+b' ')
+    with pytest.raises(ValueError):
+        op.preview(*binding, confirmed=True)
+    assert calls
+
+
+def test_returned_comparison_workbench_dispatcher_help(capsys):
+    with pytest.raises(SystemExit) as exc:
+        cli.main(['customer-pilot-followup-rounds-evidence-clarification-portfolio-handoff-review-trace-lineage-append-handoff-returned-comparison-workbench', '--help'])
+    assert exc.value.code == 0
+    assert 'usage:' in capsys.readouterr().out.lower()
