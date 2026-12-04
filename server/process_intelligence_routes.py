@@ -274,10 +274,10 @@ async def agent_automation_candidates(request: Request, log_id: str, limit: int 
 @router.post("/v1/process-intelligence/{log_id}/automation-estimate")
 async def agent_automation_estimate(request: Request, log_id: str):
     """Body: {"handling_minutes": [low, high], "automatable_share"?: {...}, "hourly_cost"?: number,
-    "case_type"?: text, "limit"?: 1-50}."""
+    "case_type"?: text, "limit"?: 1-50, "case_filter"?: {...}}."""
     _require_agent_access(request)
-    spec = await _json_body(request, "automation estimate", strict=True, limit=8192)
-    allowed = {"handling_minutes", "automatable_share", "hourly_cost", "case_type", "limit"}
+    spec = await _json_body(request, "automation estimate", strict=True, limit=16384)
+    allowed = {"handling_minutes", "automatable_share", "hourly_cost", "case_type", "limit", "case_filter"}
     if not isinstance(spec, dict) or "handling_minutes" not in spec or set(spec) - allowed:
         raise HTTPException(422, 'send {"handling_minutes": [low, high]} with optional automatable_share, '
                                  'hourly_cost, case_type and limit')
@@ -286,8 +286,10 @@ async def agent_automation_estimate(request: Request, log_id: str):
         raise HTTPException(422, "case_type must be a short text")
     if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 50:
         raise HTTPException(422, "limit must be 1 to 50")
+    if spec.get("case_filter") is not None and not isinstance(spec["case_filter"], dict):
+        raise HTTPException(422, "case_filter must be a JSON object")
     return await _answer(sharing.automation_estimate, log_id, spec["handling_minutes"], spec.get("automatable_share"),
-                         spec.get("hourly_cost"), case_type, limit)
+                         spec.get("hourly_cost"), case_type, limit, spec.get("case_filter"))
 
 
 @router.post("/v1/process-intelligence/{log_id}/costs")

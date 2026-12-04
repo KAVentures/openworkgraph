@@ -589,13 +589,16 @@ def automation_candidates(log_id: str, case_type: str | None = None, limit: int 
 
 
 def automation_estimate(log_id: str, handling_minutes: Any, automatable_share: Any = None, hourly_cost: Any = None,
-                        case_type: str | None = None, limit: int = 10) -> dict[str, Any]:
+                        case_type: str | None = None, limit: int = 10,
+                        case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
     """Hours-per-week (and optional cost) ranges for the automation candidates under the caller's stated
-    assumptions (aggregates level). Only occurrences per week are measured; the rest is assumed."""
+    assumptions (aggregates level). Only occurrences per week are measured; the rest is assumed. An optional case
+    filter (at least AGENT_MIN_FILTERED_CASES cases) estimates for one group."""
     require(log_id, "aggregates")
     from . import event_log_automation_estimate as est
+    chosen = _model_case_filter(log_id, case_type, case_filter)
     result = est.estimate(log_id, case_type, handling_minutes=handling_minutes, automatable_share=automatable_share,
-                          hourly_cost=hourly_cost, limit=max(1, min(int(limit), 50)))
+                          hourly_cost=hourly_cost, limit=max(1, min(int(limit), 50)), cohort=chosen)
     return {**{k: v for k, v in result.items() if k != "log"}, "format": FORMAT, "log_id": log_id}
 
 

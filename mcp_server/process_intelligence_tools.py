@@ -500,17 +500,20 @@ def register_process_intelligence_tools(mcp: Any, runtime_module: Any) -> None:
     def estimate_process_automation_benefit(log_id: str, handling_minutes: list[float],
                                             automatable_share: dict[str, list[float]] | None = None,
                                             hourly_cost: float | None = None, case_type: str | None = None,
-                                            limit: int = 10) -> dict[str, Any]:
+                                            limit: int = 10,
+                                            case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
         """Hours per week (and, with hourly_cost, cost per year) that automating each top candidate activity might
         free, as low-high ranges under assumptions you state. handling_minutes is [low, high] minutes of work per
         occurrence (ask the user; a log cannot show effort). automatable_share optionally replaces the default
         [low, high] share per routing pattern: fixed, mostly_fixed, variable. Only occurrences per week are
         measured; every assumption is returned. A planning aid for people to review, not a measured saving.
-        Aggregates only.
+        Aggregates only. case_filter (at least 5 cases) estimates for one group of cases.
         """
+        if case_filter is not None and (not isinstance(case_filter, dict) or not case_filter):
+            raise ToolError("case_filter must be a non-empty object")
         payload: dict[str, Any] = {"handling_minutes": handling_minutes, "limit": limit}
         for key, value in (("automatable_share", automatable_share), ("hourly_cost", hourly_cost),
-                           ("case_type", case_type)):
+                           ("case_type", case_type), ("case_filter", case_filter)):
             if value is not None:
                 payload[key] = value
         runtime_module.authorize_tool("estimate_process_automation_benefit")
