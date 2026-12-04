@@ -371,6 +371,7 @@ def project(journey, report, report_pin, selected_result, selected_pin, choices,
     result[PIN] = digest(result)
     output[RECEIPT] = canonical(result)
     handoffop._bounded(output, LIMITS, maximum)
+    check_packet(result, result[PIN], output)
     return output, result
 
 
