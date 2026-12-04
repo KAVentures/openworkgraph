@@ -691,3 +691,98 @@ anonymization, evidence sufficiency or source truth. Submit the
 canonical choices to the authoritative local masking command, then
 separately inspect the actual candidate and follow the applicable
 company disclosure policy.
+
+
+#### Portable analysis handoff after separate disclosure review
+
+The `manual-evidence-profile-branch-analysis-handoff` route prepares a
+portable local request for a separate, manually operated AI analysis.
+It does not select a provider, transmit the request, execute model
+output, or grant authorization. Review the actual candidate and human
+question under the applicable organization policy before proceeding.
+
+Use `declaration_value(receipt, receipt_pin, files, question, references,
+exact_candidate_reviewed=True, separate_policy_checked=True)` from
+`task_context_pilot_delivery_advisory_investigation_manual_evidence_profile_branch_analysis_handoff_operator`
+only after explicitly making both human review assertions. The helper
+does not determine whether an assertion is true. Provide a bounded
+human-authored question (up to 4,000 UTF-8 bytes) and one or more distinct
+C-prefixed candidate references in retained order. Omitted candidates
+are not silently included. Both assertions must be explicit; the
+declaration still has no execution or external-distribution authority.
+
+Save the private declaration as canonical JSON and record its full
+SHA-256 independently. Pass all original masking arguments plus
+`--retained-mask-package`, `--mask-package-sha256` (internal original
+receipt digest), `--analysis-declaration`,
+`--analysis-declaration-sha256` (whole-file digest),
+`--max-analysis-handoff-bytes`, and the additional
+`--confirm-local-analysis-handoff` flag. Preview, export and verify
+reproduce the complete originating chain and exact candidate, including
+the private declaration. Retain the package in an exclusive private
+directory with the independent preview digest.
+
+The candidate-analysis-request.json file contains the selected text
+under neutral A-prefixed aliases, a human-authored question, fixed
+untrusted-data instructions and a bounded response contract. It does
+not contain the private mapping, original source paths or original
+source digest metadata. The private-analysis-handoff-receipt.json
+retains the mapping and exact byte denominators; do not send that
+receipt to a provider. The portable request can still contain sensitive
+information in the selected text or question; separate human permission
+for any actual disclosure remains essential.
+
+If an authorized operator chooses to use a provider outside this
+workflow, give it the exact approved request and independently recorded
+SHA-256 of the entire request file. The digest is supplied separately
+because inserting the file's own digest would change its bytes. Do not
+allow the provider to guess the digest. The provider should return one
+JSON object conforming to the response contract.
+
+#### Import and inspect untrusted returned analysis
+
+The `manual-evidence-profile-branch-analysis-return` route accepts a
+manually retained local JSON response with independently recorded
+whole-file SHA-256. It accepts formatted JSON as well as canonical JSON,
+but rejects duplicate keys, invalid UTF-8, unknown fields, nonfinite
+numbers and malformed structures. Original raw bytes are pinned before
+normalization. Do not paste a response containing confidential data into
+an unauthorized system or treat external model output as instructions.
+
+Provide all original handoff arguments plus
+`--retained-analysis-handoff`, `--analysis-handoff-sha256`,
+`--manual-analysis-response`, `--manual-analysis-response-sha256`,
+`--max-analysis-return-bytes` and the separate
+`--confirm-local-untrusted-response` flag.
+
+Response fields are format (exact published response format),
+request_bytes_sha256 (the exact independent request digest), outcome,
+claims and limitations. The allowed outcomes are claims_returned,
+insufficient_evidence and declined. Nonclaim outcomes must have an
+empty claim list. All responses and individual claims must contain
+explicit bounded limitations. For each claim, provide kind, statement,
+citations and limitations. Kind must be observation, interpretation
+or hypothesis. Observations and interpretations require at least one
+citation; an explicitly limited hypothesis may have none. A citation
+has exactly reference and quote, and the quote must be a nonempty
+literal substring of that A-prefixed candidate excerpt. A quote that
+only occurs in omitted or masked original material is refused.
+Up to 32 claims, eight citations per claim and eight limitations per
+list are supported; aggregate text and individual UTF-8 byte budgets
+are published in the request.
+
+Use preview, export and verify with the independent original preview
+digest. The retained normalized private response labels all model
+output as untrusted. Its companion receipt reports exact request
+binding, literal-quote presence, claim and citation counts, cited and
+uncited evidence, and selected/omitted denominators. Page through
+claims or evidence with `--analysis-return-sha256` and explicit
+private JSON disclosure; receipt pages contain no claim or quote text.
+
+Exact quote matching is only a deterministic syntactic check, not
+evidence that a claim is supported, relevant, correct, complete or safe.
+No source fact, model identity, provider transmission, reviewer
+identity, independent semantic assessment or workflow completion is
+verified. Keep the original raw response separately; the normalized
+response is not a replacement for the original bytes. Human review
+and any authorized subsequent decision or action remain separate.
