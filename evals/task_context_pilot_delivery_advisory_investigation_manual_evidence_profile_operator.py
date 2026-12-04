@@ -9,6 +9,7 @@ operation and separately supplies its fresh controls. The original
 operator remains the only authority for source reproduction.
 """
 import argparse
+import re
 from dataclasses import dataclass
 from importlib import import_module
 from pathlib import Path
@@ -136,10 +137,26 @@ STAGES = {
                             '--max-comparison-review-bytes'), private_json=True),
     }),
     'comparison-review-workbench': _stage('returned-comparison-workbench', '_binding_flags', _simple()),
+    'returned-analysis-batch': _stage('returned-analysis-batch', '_binding_flags', {
+        **_triple('batch', private_json=True),
+        **_triple('index', ('--retained-analysis-batch', '--retained-analysis-batch-sha256')),
+    }),
+    'reviewed-evaluation-scope': _stage('reviewed-claim-evaluation', '_binding_flags', {
+        **_triple('scope', ('--mode', '--evaluation-task', '--claim'), private_json=True),
+        'roster': Operation(allow_private_json=True),
+    }),
+    'reviewed-evaluation-package': _stage('reviewed-claim-evaluation', '_package_flags', {
+        **_triple('package', private_json=True),
+    }),
+    'reviewed-evaluation-import': _stage('reviewed-claim-evaluation-response', '_binding_flags', {
+        **_simple(),
+        'page': Operation(ANALYSIS_PAGE, PAGINATION, allow_private_json=True),
+    }),
 }
 PAGE_FAMILIES = {
     'evidence-plan-import': ('items', 'requests', 'exact_repeated_request_groups'),
     'returned-analysis-import': ('questions', 'claims', 'exact_repeated_claim_groups'),
+    'reviewed-evaluation-import': ('claims', 'items', 'exact_repeated_item_groups'),
     'returned-comparison': ('responses', 'questions', 'claims', 'exact_claim_groups',
                             'exact_response_groups', 'evidence_quote_coverage'),
 }
@@ -149,6 +166,12 @@ FRESH_FIELDS = {
     '--request-inspection-package-sha256': Field('--request-inspection-package-sha256', 'pin'),
     '--request': Field('--request', 'request_aliases'),
     '--question': Field('--question', 'question_aliases'),
+    '--claim': Field('--claim', 'comparison_claim_aliases'),
+    '--mode': Field('--mode', 'enum', ('metadata_only', 'claim_and_exact_quotes')),
+    '--evaluation-task': Field('--evaluation-task', 'enum', ('identify_missing_verification',
+        'propose_independent_source_check', 'assess_limits_of_supplied_evidence')),
+    '--retained-analysis-batch': Field('--retained-analysis-batch', 'path'),
+    '--retained-analysis-batch-sha256': Field('--retained-analysis-batch-sha256', 'pin'),
     '--comparison-sha256': Field('--comparison-sha256', 'pin'),
     '--returned-comparison-inspection': Field('--returned-comparison-inspection', 'path'),
     '--returned-comparison-inspection-sha256': Field('--returned-comparison-inspection-sha256', 'pin'),
@@ -252,6 +275,12 @@ def _scalar(field, value):
     if field.kind == 'enum':
         require(type(value) is str and value in field.choices, 'Explicit fixed source or page kind required')
         return value
+    if field.kind == 'comparison_claim_aliases':
+        require(isinstance(value, list) and 1 <= len(value) <= 50
+                and all(type(alias) is str and re.fullmatch(
+                    r'B00[1-6]-Q(?:00[1-9]|0[1-4][0-9]|050)-C0[1-5]', alias) for alias in value)
+                and value == sorted(set(value)), 'Distinct ordered explicit comparison claim aliases required')
+        return value
     if field.kind == 'question_aliases':
         require(isinstance(value, list) and 1 <= len(value) <= 50
                 and all(type(alias) is str and len(alias) == 4 and alias.startswith('Q')
@@ -333,6 +362,10 @@ def extend(parent, parent_pin, stage, additions):
     return profile(stage, {**parent['bindings'], **more}, parent_pin)
 
 
+def requires_private_json(stage, operation):
+    return operation == 'page' or (stage == 'reviewed-evaluation-scope' and operation == 'roster')
+
+
 def schema(stage):
     source = fields(stage)
     operations = {}
@@ -345,7 +378,8 @@ def schema(stage):
         operations[name] = {'required_fresh_flags': list(required),
                             'optional_fresh_flags': list(operation.optional),
                             'explicit_local_confirmation_required': True,
-                            'private_json_opt_in_allowed': operation.allow_private_json}
+                            'private_json_opt_in_allowed': operation.allow_private_json,
+                            'explicit_private_json_required': requires_private_json(stage, name)}
     return {'stage': stage, 'source_binding_count': len(source),
             'source_fields': [{'flag': field.name, 'kind': field.kind, 'choices': list(field.choices)}
                               for field in source.values()],
@@ -382,8 +416,8 @@ def invocation(value, expected, operation, fresh, *, confirmed=False, show_priva
     if operation == 'page' and '--family' in checked:
         allowed = PAGE_FAMILIES.get(value['stage'], ())
         require(checked['--family'] in allowed, 'Page family must belong to this exact operation')
-    if operation == 'page':
-        require(show_private_json, 'Explicit private metadata page disclosure required')
+    if requires_private_json(value['stage'], operation):
+        require(show_private_json, 'Explicit private metadata disclosure required')
     # The stage is fixed, no shell is used, every value is a separate
     # --flag=value token. No profile value is an operation or flag.
     argv = [stage.route, operation]
@@ -488,7 +522,7 @@ class _Parser(argparse.ArgumentParser):
 
 def _fresh_flags(p):
     for name, field in FRESH_FIELDS.items():
-        if field.kind in ('request_aliases', 'question_aliases'):
+        if field.kind in ('request_aliases', 'question_aliases', 'comparison_claim_aliases'):
             p.add_argument(name, action='append')
         elif field.kind in ('positive_int', 'offset', 'page_limit'):
             p.add_argument(name, type=int)

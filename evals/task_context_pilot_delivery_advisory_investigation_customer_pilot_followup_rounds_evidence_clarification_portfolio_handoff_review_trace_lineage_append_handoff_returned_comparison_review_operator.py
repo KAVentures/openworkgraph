@@ -153,7 +153,7 @@ def _html(local, originals, spec, spec_pin):
     return raw
 
 
-def _inspection(args, comparison_root, comparison_pin, scope_path, scope_pin, maximum, extras=()):
+def _inspection(args, comparison_root, comparison_pin, scope_path, scope_pin, maximum, extras=(), *, include_originals=False):
     matrix.integer(maximum, 1, MAX_INSPECTION_BYTES)
     scope_path = Path(scope_path)
     raw, spec = reviewop._read(scope_path, scope_pin, review.MAX_SCOPE_BYTES)
@@ -179,7 +179,8 @@ def _inspection(args, comparison_root, comparison_pin, scope_path, scope_pin, ma
     handoffop._bounded(files, INSPECTION_LIMITS, maximum)
     reviewop._repeat(scope_path, raw, review.MAX_SCOPE_BYTES)
     _repeat(retained)
-    return files, receipt, (*local, spec, scope_pin)
+    result = (files, receipt, (*local, spec, scope_pin))
+    return (*result, originals) if include_originals else result
 
 
 def inspection_preview(*args, confirmed=False):
@@ -222,14 +223,18 @@ def _choices(value, expected, template_pin):
     return rows
 
 
-def _verified_inspection(args, inspection_root, inspection_pin, extras=()):
+def _verified_inspection(args, inspection_root, inspection_pin, extras=(), *, include_originals=False):
     require(isinstance(args, (list, tuple)) and len(args) == 6 and matrix.pin(inspection_pin),
             'Exact complete original inspection bindings required')
     root = clientop._root(Path(inspection_root), verify=True)
-    files, receipt, local = _inspection(*args, extras=[root, *extras])
+    if include_originals:
+        files, receipt, local, originals = _inspection(*args, extras=[root, *extras], include_originals=True)
+    else:
+        files, receipt, local = _inspection(*args, extras=[root, *extras])
     require(receipt[INSPECTION_PIN] == inspection_pin, 'Original exact comparison inspection changed')
     reconcileop._repeat(root, files, INSPECTION_LIMITS)
-    return local, (root, files, receipt)
+    result = (local, (root, files, receipt))
+    return (*result, originals) if include_originals else result
 
 
 def declaration_preview(args, inspection_root, inspection_pin, choices_path, choices_pin, *,
@@ -258,11 +263,15 @@ def declaration_retain(*args, target, expected, verify=False, confirmed=False):
     return value
 
 
-def _package(args, inspection_root, inspection_pin, declaration_path, declaration_pin, maximum, extras=()):
+def _package(args, inspection_root, inspection_pin, declaration_path, declaration_pin, maximum, extras=(), *, include_originals=False):
     matrix.integer(maximum, 1, MAX_PACKAGE_BYTES)
     declaration_path = Path(declaration_path)
     raw, value = reviewop._read(declaration_path, declaration_pin, review.MAX_DECLARATION_BYTES)
-    local, retained = _verified_inspection(args, inspection_root, inspection_pin, [declaration_path, *extras])
+    if include_originals:
+        local, retained, originals = _verified_inspection(args, inspection_root, inspection_pin,
+                                                          [declaration_path, *extras], include_originals=True)
+    else:
+        local, retained = _verified_inspection(args, inspection_root, inspection_pin, [declaration_path, *extras])
     template_pin = retained[2]['review_template_bytes_sha256']
     report = review.project(*local, template_pin=template_pin, value=value, value_pin=declaration_pin)
     files = {DECLARATION: raw, REPORT: canonical(report)}
@@ -288,7 +297,8 @@ def _package(args, inspection_root, inspection_pin, declaration_path, declaratio
     handoffop._bounded(files, LIMITS, maximum)
     reviewop._repeat(declaration_path, raw, review.MAX_DECLARATION_BYTES)
     reconcileop._repeat(retained[0], retained[1], INSPECTION_LIMITS)
-    return files, receipt, report
+    result = (files, receipt, report)
+    return (*result, local, originals, value) if include_originals else result
 
 
 def package_preview(*args, confirmed=False):
