@@ -35,7 +35,8 @@ REVIEW_CONFIRM = (*RETURN_CONFIRM, '--confirm-local-human-analysis-review')
 PROVENANCE_CONFIRM = (*RETURN_CONFIRM, '--confirm-local-quote-provenance')
 INSPECTION_CONFIRM = (*PROVENANCE_CONFIRM, '--confirm-local-quote-inspection')
 CONTEXT_CONFIRM = (*INSPECTION_CONFIRM, '--confirm-local-quote-context-retention')
-CONFIRMATIONS = (*REVIEW_CONFIRM, '--confirm-local-quote-provenance', '--confirm-local-quote-inspection',
+CONTEXT_REVIEW_CONFIRM = (*CONTEXT_CONFIRM, '--confirm-local-quote-context-review')
+CONFIRMATIONS = (*REVIEW_CONFIRM, '--confirm-local-quote-context-review', '--confirm-local-quote-provenance', '--confirm-local-quote-inspection',
                  '--confirm-local-quote-context-retention',
                  '--confirm-local-quote-inspection-authoring', '--confirm-local-excerpt-authoring',
                  '--confirm-local-mask-authoring', '--confirm-local-analysis-authoring')
@@ -113,6 +114,17 @@ STAGES = {
         '--inspection-sha256', ('claims', 'citations', 'evidence', 'source_coverage', 'candidate_coverage'),
         (*_path_pair('--retained-quote-provenance', '--quote-provenance-sha256'),
          *_path_pair('--quote-inspection-choices', '--quote-inspection-choices-sha256'))),
+    'quote-context-review-roster': Stage(
+        ROUTE + 'quote-context-review', MODULE + 'quote_context_operator', '_flags',
+        CONTEXT_REVIEW_CONFIRM, ('roster-preview', 'roster-export', 'roster-verify', 'roster-page'),
+        '--context-review-sha256', (),
+        _path_pair('--retained-quote-context-packet', '--quote-context-packet-sha256')),
+    'quote-context-review-result': Stage(
+        ROUTE + 'quote-context-review', MODULE + 'quote_context_operator', '_flags',
+        CONTEXT_REVIEW_CONFIRM, ('result-preview', 'result-export', 'result-verify', 'result-page'),
+        '--context-review-sha256', ('claims', 'citations', 'evidence', 'rows', 'context_kinds'),
+        (*_path_pair('--retained-quote-context-packet', '--quote-context-packet-sha256'),
+         *_path_pair('--quote-context-review-choices', '--quote-context-review-choices-sha256'))),
     'quote-context': _stage('quote-context', 'quote_context', CONTEXT_CONFIRM,
                             page_pin='--quote-inspection-packet-sha256',
                             families=('claims', 'citations', 'evidence', 'contexts')),
