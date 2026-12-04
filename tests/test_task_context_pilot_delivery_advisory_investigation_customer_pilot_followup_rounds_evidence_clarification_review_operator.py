@@ -3338,6 +3338,49 @@ def test_handoff_review_package_real_archives_and_exact_session_inputs(
                 handoffviewop.analysis_preview(*response_args, confirmed=True)
         finally:
             worksheet_path.write_bytes(original_worksheet)
+        # The returned model analysis remains untrusted. Human review
+        # binds its exact claims and the original private handoff; even a
+        # candidate-for-followup disposition is not business approval.
+        from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_review as humanreview
+        from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_review_operator as humanreviewop
+        human_args = (response_args, response_root, response_receipt[handoffviewop.IMPORT_PIN],
+                      humanreviewop.MAX_PACKAGE_BYTES)
+        human_receipt = humanreviewop.preview(*human_args, confirmed=True)
+        assert human_receipt['original_model_claim_count'] == 2
+        human_root = tmp_path / 'human-model-claim-review'
+        assert humanreviewop.retain(*human_args, target=human_root,
+                                     expected=human_receipt[humanreviewop.PIN],
+                                     confirmed=True) == human_receipt
+        blank = json.loads((human_root / humanreviewop.WORKSHEET).read_bytes())
+        assert all(row['disposition'] is None for row in blank['claims'])
+        validated = json.loads((response_root / handoffviewop.VALIDATION).read_bytes())
+        original_local = (context, context[handoffview.PIN], response, response_pin,
+                          validated, validated[handoffanalysis.PIN])
+        choices = [(blank['claims'][0]['claim_reference'], blank['claims'][0]['model_claim_sha256'],
+                    humanreview.STATES[2], 'Need an independently verified source observation.'),
+                   (blank['claims'][1]['claim_reference'], blank['claims'][1]['model_claim_sha256'],
+                    humanreview.STATES[0], None)]
+        human_declaration = humanreview.declaration(
+            *original_local, human_receipt['review_template_bytes_sha256'], choices)
+        human_declaration_path, human_declaration_pin = save(
+            tmp_path / 'human-model-disposition.json', human_declaration)
+        human_result_args = (*human_args, human_root, human_receipt[humanreviewop.PIN],
+                             human_declaration_path, human_declaration_pin, humanreviewop.MAX_RESULT_BYTES)
+        human_result = humanreviewop.result_preview(*human_result_args, confirmed=True)
+        assert human_result['human_disposition_supplied_claim_count'] == 1
+        assert human_result['unreviewed_claim_count'] == 1
+        assert not human_result['human_disposition_is_business_approval']
+        result_root = tmp_path / 'human-reviewed-untrusted-analysis'
+        assert humanreviewop.result_retain(*human_result_args, target=result_root,
+                                            expected=human_result[humanreviewop.RESULT_PIN],
+                                            confirmed=True) == human_result
+        assert (result_root / humanreviewop.DECLARATION).read_bytes() == human_declaration_path.read_bytes()
+        result_raw = (result_root / humanreviewop.SUMMARY).read_bytes()
+        assert b'Need an independently verified source observation.' not in result_raw
+        assert b'What source evidence remains necessary?' not in result_raw
+        assert set(item.name for item in result_root.iterdir()) == set(humanreviewop.RESULT_LIMITS)
+        with pytest.raises(ValueError):
+            humanreviewop.result_preview(*human_result_args[:-2], '0' * 64, human_result_args[-1], confirmed=True)
         # Exact custody manifest and relation counts must agree even if
         # the edited outer receipt is newly sealed and independently supplied.
         refresh_raw = {name: (fresh_append_root / name).read_bytes() for name in refreshappendop.LIMITS}
@@ -6671,5 +6714,161 @@ def test_external_analysis_accepts_exact_occurrence_alias_and_refuses_omitted_jo
 def test_external_handoff_dispatcher_help(capsys):
     with pytest.raises(SystemExit) as exc:
         cli.main(['customer-pilot-followup-rounds-evidence-clarification-portfolio-handoff-review-trace-lineage-append-handoff', '--help'])
+    assert exc.value.code == 0
+    assert 'usage:' in capsys.readouterr().out.lower()
+
+@pytest.fixture
+def model_claim_review_material(external_handoff_context):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff as handoff
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_analysis as analysis
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_review as review
+
+    context = external_handoff_context([1, 2], 'occurrence_detail', 'identify_evidence_gaps')
+    response = _valid_external_analysis(context, handoff, analysis)
+    response['jobs'][0]['claims'][0]['text'] = '<script>alert("untrusted")</script>'
+    context_pin = context[handoff.PIN]
+    response_pin = analysis.digest(response)
+    validated = analysis.validate(context, context_pin, response, response_pin)
+    return context, context_pin, response, response_pin, validated, validated[analysis.PIN]
+
+
+@pytest.mark.parametrize('states', [
+    ('unreviewed', 'unreviewed', 'unreviewed'),
+    ('rejected_for_followup', 'needs_more_evidence', 'candidate_for_human_followup'),
+    ('candidate_for_human_followup', 'unreviewed', 'needs_more_evidence'),
+])
+def test_model_claim_review_preserves_denominators_and_untrusted_text(model_claim_review_material, states):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_review as review
+
+    original = model_claim_review_material
+    blank = review.template(*original)
+    assert [row['claim_reference'] for row in blank['claims']] == ['J01-C01', 'J02-C01', 'X-C01']
+    assert all(row['disposition'] is None and row['review_reason'] is None for row in blank['claims'])
+    choices = [(row['claim_reference'], row['model_claim_sha256'], state,
+                None if state == 'unreviewed' else 'Private reviewer reason ' + row['claim_reference'])
+               for row, state in zip(blank['claims'], states)]
+    template_pin = review.digest(blank)
+    declaration = review.declaration(*original, template_pin, choices)
+    declaration_pin = review.digest(declaration)
+    result = review.project(*original, template_pin, declaration, declaration_pin)
+    assert result['original_model_claim_count'] == 3
+    assert result['human_disposition_supplied_claim_count'] == sum(state != 'unreviewed' for state in states)
+    assert result['unreviewed_claim_count'] == states.count('unreviewed')
+    assert result['all_original_claims_have_nonunreviewed_disposition'] is all(
+        state != 'unreviewed' for state in states)
+    assert [row['disposition'] for row in result['claims']] == list(states)
+    assert sum(result['claim_disposition_counts'].values()) == 3
+    assert result['claim_group_disposition_counts']['cross_job'][states[2]] == 1
+    assert all(result[field] is False for field in review.FALSE_FIELDS)
+    assert result['further_company_controlled_approval_required']
+    raw = review.canonical(result)
+    assert b'<script>' not in raw and b'Private reviewer reason' not in raw
+    assert result == review.project(*original, template_pin, declaration, declaration_pin)
+
+
+@pytest.mark.parametrize('bad', [
+    'missing_claim', 'extra_claim', 'reversed_claims', 'duplicate_claim', 'wrong_claim_digest',
+    'wrong_claim_reference', 'unknown_disposition', 'null_reviewed_reason', 'unreviewed_reason',
+    'empty_reason', 'oversized_reason', 'control_reason', 'wrong_template_pin',
+])
+def test_model_claim_review_refuses_incomplete_or_inexact_dispositions(model_claim_review_material, bad):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_review as review
+
+    original = model_claim_review_material
+    blank = review.template(*original)
+    choices = [[row['claim_reference'], row['model_claim_sha256'], 'needs_more_evidence',
+                'Need further evidence.'] for row in blank['claims']]
+    template_pin = review.digest(blank)
+    if bad == 'missing_claim':
+        choices.pop()
+    elif bad == 'extra_claim':
+        choices.append(choices[-1])
+    elif bad == 'reversed_claims':
+        choices.reverse()
+    elif bad == 'duplicate_claim':
+        choices[1] = choices[0]
+    elif bad == 'wrong_claim_digest':
+        choices[0][1] = '0' * 64
+    elif bad == 'wrong_claim_reference':
+        choices[0][0] = 'J09-C01'
+    elif bad == 'unknown_disposition':
+        choices[0][2] = 'approved'
+    elif bad == 'null_reviewed_reason':
+        choices[0][3] = None
+    elif bad == 'unreviewed_reason':
+        choices[0][2] = 'unreviewed'
+    elif bad == 'empty_reason':
+        choices[0][3] = ''
+    elif bad == 'oversized_reason':
+        choices[0][3] = 'a' * 1001
+    elif bad == 'control_reason':
+        choices[0][3] = 'a\nb'
+    elif bad == 'wrong_template_pin':
+        template_pin = '0' * 64
+    with pytest.raises(ValueError):
+        review.declaration(*original, template_pin, choices)
+
+
+def test_model_claim_review_zero_claims_not_completed_human_review(external_handoff_context):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff as handoff
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_analysis as analysis
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_review as review
+
+    context = external_handoff_context([1, 2], 'job_summary', 'summarize_retained_progress')
+    pin = context[handoff.PIN]
+    response = analysis.blank(context, pin)
+    for row in response['jobs']:
+        row['assessment'] = 'not_assessed'
+    response_pin = analysis.digest(response)
+    validated = analysis.validate(context, pin, response, response_pin)
+    original = context, pin, response, response_pin, validated, validated[analysis.PIN]
+    blank = review.template(*original)
+    assert blank['claims'] == []
+    template_pin = review.digest(blank)
+    declaration = review.declaration(*original, template_pin, [])
+    result = review.project(*original, template_pin, declaration, review.digest(declaration))
+    assert result['zero_original_model_claims']
+    assert not result['all_original_claims_have_nonunreviewed_disposition']
+    assert result['human_disposition_supplied_claim_count'] == 0
+    assert all(row['zero_original_claims'] for row in result['jobs'])
+    assert all(not row['all_original_job_claims_have_nonunreviewed_disposition'] for row in result['jobs'])
+
+
+def test_model_claim_review_static_html_escapes_all_untrusted_text(model_claim_review_material):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_review as review
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_review_operator as op
+
+    original = model_claim_review_material
+    context, _, response, _, validated, _ = original
+    raw = op._html(context, response, validated, review._roster(*original))
+    assert b'<script>alert' not in raw
+    assert b'&lt;script&gt;alert' in raw
+    assert b'Content-Security-Policy' in raw
+    assert b'form-action' in raw
+    assert b'not instructions' in raw
+    assert b'<form' not in raw and b'<script' not in raw
+
+
+def test_model_claim_review_refuses_resealed_authorizing_declaration(model_claim_review_material):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_review as review
+
+    original = model_claim_review_material
+    blank = review.template(*original)
+    template_pin = review.digest(blank)
+    choices = [(row['claim_reference'], row['model_claim_sha256'], 'unreviewed', None)
+               for row in blank['claims']]
+    declaration = review.declaration(*original, template_pin, choices)
+    for key in ('execution_authorized', 'external_distribution_authorized'):
+        altered = deepcopy(declaration)
+        altered[key] = True
+        with pytest.raises(ValueError):
+            review.project(*original, template_pin, altered, review.digest(altered))
+    with pytest.raises(ValueError):
+        review.project(*original, template_pin, declaration, '0' * 64)
+
+
+def test_model_claim_review_dispatcher_help(capsys):
+    with pytest.raises(SystemExit) as exc:
+        cli.main(['customer-pilot-followup-rounds-evidence-clarification-portfolio-handoff-review-trace-lineage-append-handoff-review', '--help'])
     assert exc.value.code == 0
     assert 'usage:' in capsys.readouterr().out.lower()

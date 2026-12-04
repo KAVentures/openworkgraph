@@ -178,7 +178,9 @@ def project(kind, package_pin, integrity, integrity_pin, status, status_pin, sel
     or a report's assertion of verification as an independent source check.
     """
     validate_scope(kind, package_pin, status, status_pin, spec, spec_pin)
-    require(matrix.pin(integrity_pin) and integrity['outer_receipt_sha256'] == package_pin
+    lineage._sealed(integrity, 'advisory_customer_pilot_clarification_lineage_append_integrity_sha256',
+                    integrity_pin, 'openworkgraph.delivery-advisory-customer-pilot-clarification-lineage-append-integrity.v1')
+    require(integrity['outer_receipt_sha256'] == package_pin
             and integrity['package_kind'] == kind
             and integrity['ordinary_lineage_selection_bytes_sha256'] == selection_pin
             and integrity['artifact_only_integrity_verified'] is True
