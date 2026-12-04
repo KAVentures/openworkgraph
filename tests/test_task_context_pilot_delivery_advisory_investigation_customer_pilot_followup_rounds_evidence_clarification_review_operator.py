@@ -3708,6 +3708,24 @@ def test_handoff_review_package_real_archives_and_exact_session_inputs(
         intake_root = tmp_path / 'retained-opaque-intake'
         intakeop.handoffop._write(intake_root, intake_files, intake_limits, False)
         assert (intake_root / intakeop._name(1)).read_bytes() == opaque
+        # The opaque return is not implicitly shared. Select metadata
+        # only; the raw binary containing a NUL remains in local custody.
+        from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_manual_evidence_handoff as evidencehandoff
+        from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_manual_evidence_handoff_operator as evidencehandoffop
+        selected_evidence = evidencehandoff.scope(
+            intake_summary, intake_summary[manual.RETURN_PIN], [opaque], intake_receipt[intakeop.PIN],
+            evidencehandoff.MODES[0], [('A001', ['M001'], None, None)])
+        selected_path, selected_pin = save(tmp_path / 'selected-returned-evidence-scope.json', selected_evidence)
+        selected_files, selected_receipt, selected_report = evidencehandoffop._package(
+            intake_args, intake_root, intake_receipt[intakeop.PIN], selected_path, selected_pin,
+            evidencehandoffop.MAX_PACKAGE_BYTES)
+        assert selected_report['selected_distinct_membership_count'] == 1
+        assert selected_report['selected_excerpt_byte_count'] == 0
+        assert selected_report['unselected_artifact_byte_count'] == len(opaque)
+        assert selected_report['evidence'][0]['untrusted_exact_excerpt_text'] is None
+        assert opaque not in selected_files[evidencehandoffop.CONTEXT]
+        assert b'Private return note.' not in selected_files[evidencehandoffop.CONTEXT]
+        assert not selected_receipt['distribution_permission_granted']
         # Exact custody manifest and relation counts must agree even if
         # the edited outer receipt is newly sealed and independently supplied.
         refresh_raw = {name: (fresh_append_root / name).read_bytes() for name in refreshappendop.LIMITS}

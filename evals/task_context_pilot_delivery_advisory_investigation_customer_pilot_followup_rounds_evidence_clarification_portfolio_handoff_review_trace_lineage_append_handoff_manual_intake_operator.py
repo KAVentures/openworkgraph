@@ -243,24 +243,46 @@ def package_retain(*args, target, expected, verify=False, confirmed=False):
     return receipt
 
 
+def _return_flags(p):
+    collectionop._template_flags(p)
+    p.add_argument('--return-template', type=Path, required=True)
+    p.add_argument('--return-template-sha256', required=True)
+    p.add_argument('--artifact-index', type=Path, required=True)
+    p.add_argument('--artifact-index-sha256', required=True)
+
+
+def _intake_only_flags(p):
+    p.add_argument('--return-declaration', type=Path, required=True)
+    p.add_argument('--return-declaration-sha256', required=True)
+    p.add_argument('--max-intake-bytes', type=int, required=True)
+
+
+def _intake_flags(p):
+    _return_flags(p)
+    _intake_only_flags(p)
+
+
+def _return_arguments(a):
+    return (*collectionop._template_arguments(a), a.return_template, a.return_template_sha256,
+            a.artifact_index, a.artifact_index_sha256)
+
+
+def _intake_arguments(a):
+    return (*_return_arguments(a), a.return_declaration, a.return_declaration_sha256, a.max_intake_bytes)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     sub = parser.add_subparsers(dest='operation', required=True)
     for family in ('declaration', 'intake'):
         for operation in ('preview', 'export', 'verify'):
             p = sub.add_parser(family + '-' + operation, allow_abbrev=False)
-            collectionop._template_flags(p)
-            p.add_argument('--return-template', type=Path, required=True)
-            p.add_argument('--return-template-sha256', required=True)
-            p.add_argument('--artifact-index', type=Path, required=True)
-            p.add_argument('--artifact-index-sha256', required=True)
+            _return_flags(p)
             if family == 'declaration':
                 p.add_argument('--return-choices', type=Path, required=True)
                 p.add_argument('--return-choices-sha256', required=True)
             else:
-                p.add_argument('--return-declaration', type=Path, required=True)
-                p.add_argument('--return-declaration-sha256', required=True)
-                p.add_argument('--max-intake-bytes', type=int, required=True)
+                _intake_only_flags(p)
             if operation != 'preview':
                 p.add_argument('--output', type=Path, required=True)
                 p.add_argument('--expected-sha256', required=True)
@@ -269,8 +291,7 @@ def main(argv=None):
         family, operation = a.operation.split('-')
         require(not (family == 'declaration' and a.show_private_json),
                 'Private return notes must not be printed')
-        args = (*collectionop._template_arguments(a), a.return_template, a.return_template_sha256,
-                a.artifact_index, a.artifact_index_sha256)
+        args = _return_arguments(a)
         retention = ({'target': a.output, 'expected': a.expected_sha256, 'verify': operation == 'verify'}
                      if operation != 'preview' else {})
         if family == 'declaration':

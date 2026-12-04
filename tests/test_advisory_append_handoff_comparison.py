@@ -1559,3 +1559,209 @@ def test_manual_collection_dispatcher_help(capsys, route):
         cli.main([route, '--help'])
     assert exc.value.code == 0
     assert 'usage:' in capsys.readouterr().out.lower()
+
+
+@pytest.fixture
+def returned_evidence_material(manual_return_material):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_manual_evidence_handoff as handoff
+
+    manual, local, blank = manual_return_material
+    raw = ['Alpha Å 🧪\nBeta retained evidence\nPrivate omitted tail'.encode('utf-8'),
+           b'opaque binary\x00\xff not safe to decode']
+    inventory = [manual.artifact(i, value, manual.ARTIFACT_KINDS[i-1])
+                 for i, value in enumerate(raw, 1)]
+    choices = _return_choices(blank, [manual.RETURN_STATES[3]] * 2,
+                              [[1], [1, 2]], ['Private return note.', None])
+    declared = manual.return_declaration(*local, inventory, choices)
+    summary = manual.intake(*local, declared, manual.digest(declared), raw)
+    return handoff, (summary, summary[manual.RETURN_PIN], raw, _pin('intake-package'))
+
+
+def test_returned_evidence_metadata_only_minimizes_membership_and_content(returned_evidence_material):
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_manual_evidence_handoff_operator as op
+
+    handoff, local = returned_evidence_material
+    choices = [('A001', ['M002'], None, None)]
+    spec = handoff.scope(*local, handoff.MODES[0], choices)
+    result = handoff.project(*local, spec, handoff.digest(spec))
+    assert result['original_distinct_returned_artifact_count'] == 2
+    assert result['selected_distinct_artifact_count'] == 1
+    assert result['omitted_distinct_artifact_count'] == 1
+    assert result['original_returned_artifact_membership_count'] == 3
+    assert result['selected_distinct_membership_count'] == 1
+    assert result['omitted_distinct_membership_count'] == 2
+    assert result['selected_collection_item_count'] == 1
+    assert result['omitted_supplied_collection_item_count'] == 1
+    assert result['selected_excerpt_byte_count'] == 0
+    assert result['unselected_artifact_byte_count'] == sum(map(len, local[2]))
+    assert result['evidence'][0]['selected_collection_references'] == ['M002']
+    assert result['evidence'][0]['untrusted_exact_excerpt_text'] is None
+    assert not result['selected_excerpt_text_included']
+    assert all(result[field] is False for field in handoff.FALSE_FIELDS)
+    raw = handoff.canonical(result)
+    for text in (b'Alpha', b'Private omitted tail', b'Private return note.', b'opaque binary'):
+        assert text not in raw
+    assert local[0]['artifacts'][0]['bytes_sha256'].encode() not in raw
+    files, receipt, retained = op.project(local, spec, handoff.digest(spec), op.MAX_PACKAGE_BYTES)
+    assert retained == result and set(files) == set(op.LIMITS)
+    assert files[op.CONTEXT] == raw
+    assert not receipt['distribution_permission_granted']
+    assert not receipt['selected_excerpt_text_included']
+    assert b'Metadata-only mode' in files[op.INSTRUCTIONS]
+    with pytest.raises(ValueError):
+        op.project(local, spec, handoff.digest(spec), 1)
+
+
+def test_returned_evidence_exact_utf8_ranges_shared_memberships_and_byte_denominators(returned_evidence_material):
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_manual_evidence_handoff_operator as op
+
+    handoff, local = returned_evidence_material
+    first = 'Alpha Å 🧪\n'.encode('utf-8')
+    second = b'Beta retained evidence'
+    choices = [('A001', ['M001', 'M002'], 0, len(first)),
+               ('A001', ['M001'], len(first), len(first) + len(second))]
+    spec = handoff.scope(*local, handoff.MODES[1], choices)
+    result = handoff.project(*local, spec, handoff.digest(spec))
+    assert result['selected_range_count'] == 2
+    assert result['selected_distinct_artifact_count'] == 1
+    assert result['selected_distinct_membership_count'] == 2
+    assert result['omitted_distinct_membership_count'] == 1
+    assert result['selected_collection_item_count'] == 2
+    assert result['selected_excerpt_byte_count'] == len(first) + len(second)
+    assert result['unselected_artifact_byte_count'] == sum(map(len, local[2])) - len(first) - len(second)
+    assert [row['evidence_reference'] for row in result['evidence']] == ['E001', 'E002']
+    for row, expected in zip(result['evidence'], [first, second]):
+        assert row['untrusted_exact_excerpt_text'].encode('utf-8') == expected
+        assert row['selected_excerpt_bytes_sha256'] == sha256(expected).hexdigest()
+    assert b'Private omitted tail' not in handoff.canonical(result)
+    assert b'Private return note.' not in handoff.canonical(result)
+    assert not result['automatic_redaction_performed']
+    assert not result['selected_text_privacy_verified']
+    assert not result['selected_text_source_authentication_verified']
+    page = handoff.page(result, result[handoff.PIN], 0, 1)
+    assert page['next_offset'] == 1
+    assert 'untrusted_exact_excerpt_text' not in page['rows'][0]
+    assert b'Alpha' not in handoff.canonical(page)
+    assert page['selected_excerpt_byte_count'] == result['selected_excerpt_byte_count']
+    files, receipt, _ = op.project(local, spec, handoff.digest(spec), op.MAX_PACKAGE_BYTES)
+    assert b'not whole documents or' in files[op.INSTRUCTIONS]
+    assert receipt['selected_excerpt_text_included']
+    assert receipt['no_original_artifact_file_copied']
+    assert receipt['local_export_only']
+
+
+@pytest.mark.parametrize('bad', [
+    'missing', 'unknown_artifact', 'unlinked_membership', 'duplicate_membership',
+    'unsorted_memberships', 'empty_membership', 'metadata_range', 'excerpt_null',
+    'negative_start', 'empty_range', 'end_outside', 'bool_range', 'split_utf8',
+    'binary_control', 'overlap', 'repeat', 'reversed_ranges', 'reversed_artifacts',
+    'invalid_mode',
+])
+def test_returned_evidence_scope_rejects_implicit_or_invalid_selection(returned_evidence_material, bad):
+    handoff, local = returned_evidence_material
+    mode = handoff.MODES[1]
+    choices = [('A001', ['M001'], 0, 5)]
+    if bad == 'missing':
+        choices = []
+    elif bad == 'unknown_artifact':
+        choices = [('A999', ['M001'], 0, 1)]
+    elif bad == 'unlinked_membership':
+        choices = [('A002', ['M001'], 0, 1)]
+    elif bad == 'duplicate_membership':
+        choices = [('A001', ['M001', 'M001'], 0, 1)]
+    elif bad == 'unsorted_memberships':
+        choices = [('A001', ['M002', 'M001'], 0, 1)]
+    elif bad == 'empty_membership':
+        choices = [('A001', [], 0, 1)]
+    elif bad == 'metadata_range':
+        mode = handoff.MODES[0]
+    elif bad == 'excerpt_null':
+        choices = [('A001', ['M001'], None, None)]
+    elif bad == 'negative_start':
+        choices = [('A001', ['M001'], -1, 1)]
+    elif bad == 'empty_range':
+        choices = [('A001', ['M001'], 1, 1)]
+    elif bad == 'end_outside':
+        choices = [('A001', ['M001'], 0, len(local[2][0]) + 1)]
+    elif bad == 'bool_range':
+        choices = [('A001', ['M001'], False, 1)]
+    elif bad == 'split_utf8':
+        choices = [('A001', ['M001'], 0, len(b'Alpha ') + 1)]
+    elif bad == 'binary_control':
+        choices = [('A002', ['M002'], 0, len(b'opaque binary\x00'))]
+    elif bad == 'overlap':
+        choices.append(('A001', ['M002'], 4, 5))
+    elif bad == 'repeat':
+        choices.append(choices[0])
+    elif bad == 'reversed_ranges':
+        choices = [('A001', ['M001'], 1, 5), ('A001', ['M001'], 0, 1)]
+    elif bad == 'reversed_artifacts':
+        mode = handoff.MODES[0]
+        choices = [('A002', ['M002'], None, None), ('A001', ['M001'], None, None)]
+    elif bad == 'invalid_mode':
+        mode = 'whole_artifact_automatic'
+    with pytest.raises(ValueError):
+        handoff.scope(*local, mode, choices)
+
+
+@pytest.mark.parametrize('field', [
+    'original_artifact_row_sha256', 'original_artifact_bytes_sha256',
+    'original_return_row_sha256s', 'exact_excerpt_bytes_sha256',
+])
+def test_returned_evidence_refuses_resealed_detached_scope(returned_evidence_material, field):
+    handoff, local = returned_evidence_material
+    spec = handoff.scope(*local, handoff.MODES[1], [('A001', ['M001'], 0, 5)])
+    spec['selected_ranges'][0][field] = ['0' * 64] if field.endswith('sha256s') else '0' * 64
+    with pytest.raises(ValueError):
+        handoff.project(*local, spec, handoff.digest(spec))
+
+
+def test_returned_evidence_refuses_modified_bytes_and_unauthorized_summary(returned_evidence_material):
+    handoff, local = returned_evidence_material
+    spec = handoff.scope(*local, handoff.MODES[1], [('A001', ['M001'], 0, 5)])
+    for raw in ([b'changed', local[2][1]], local[2][::-1], local[2][:1]):
+        with pytest.raises(ValueError):
+            handoff.project(*local[:2], raw, local[3], spec, handoff.digest(spec))
+    with pytest.raises(ValueError):
+        handoff.project(*local, spec, '0' * 64)
+    changed = deepcopy(spec)
+    changed['execution_authorized'] = True
+    with pytest.raises(ValueError):
+        handoff.project(*local, changed, handoff.digest(changed))
+
+
+def test_returned_evidence_excerpt_policy_exact_byte_bounds(returned_evidence_material):
+    handoff, _ = returned_evidence_material
+    raw = b'x' * (handoff.MAX_RANGE_BYTES + 1)
+    text, excerpt = handoff._excerpt(raw, 0, handoff.MAX_RANGE_BYTES)
+    assert excerpt == raw[:-1] and text.encode() == excerpt
+    with pytest.raises(ValueError):
+        handoff._excerpt(raw, 0, len(raw))
+    for value in (b'   ', b'\x00', b'\xff', '\u202eabc'.encode('utf-8')):
+        with pytest.raises(ValueError):
+            handoff._excerpt(value, 0, len(value))
+    value = 'Å 🧪\r\n\tBeta'.encode('utf-8')
+    assert handoff._excerpt(value, 0, len(value))[1] == value
+
+
+def test_returned_evidence_choices_bind_exact_intake_and_scope(returned_evidence_material):
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_manual_evidence_handoff_operator as op
+
+    handoff, local = returned_evidence_material
+    choices = [('A001', ['M001'], 0, 5)]
+    value = op.choices_value(local[3], handoff.MODES[1], choices)
+    assert op._choices(value, op.digest(value), local[3]) == (handoff.MODES[1], choices)
+    for pin in ('0' * 64, 'invalid'):
+        with pytest.raises(ValueError):
+            op._choices(value, op.digest(value), pin)
+    changed = deepcopy(value)
+    changed['selected_ranges'][0]['extra'] = True
+    with pytest.raises(ValueError):
+        op._choices(changed, op.digest(changed), local[3])
+
+
+def test_returned_evidence_handoff_dispatcher_help(capsys):
+    with pytest.raises(SystemExit) as exc:
+        cli.main(['customer-pilot-followup-rounds-evidence-clarification-portfolio-handoff-review-trace-lineage-append-handoff-manual-evidence-handoff', '--help'])
+    assert exc.value.code == 0
+    assert 'usage:' in capsys.readouterr().out.lower()

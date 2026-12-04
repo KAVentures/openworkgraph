@@ -104,3 +104,43 @@ not proof of authorization, collection completeness, source truth,
 successful business outcome or approval. Explicit source verification
 and further human review are separate steps. Sequential reads are
 not an atomic source snapshot.
+
+## Optional selected returned-evidence handoff
+
+The retained intake does not automatically disclose opaque evidence.
+Use the separate dispatcher route
+`customer-pilot-followup-rounds-evidence-clarification-portfolio-handoff-review-trace-lineage-append-handoff-manual-evidence-handoff`
+with the original full intake bindings and independently pinned
+retained intake package. Run roster --show-private-json to inspect
+artifact aliases, byte counts, declared kinds and exact linked
+collection memberships without showing artifact contents.
+
+Create a canonical choices file using choices_value(intake_pin, mode,
+choices). Every choice is a tuple of artifact alias, sorted explicit
+collection membership aliases, start byte and exclusive end byte.
+Metadata-only mode requires both offsets to be null; excerpt mode
+requires exact nonempty UTF-8 ranges. Order choices by artifact and
+offset. Select shared memberships together rather than duplicating or
+overlapping byte ranges. At most 50 ranges, 16 KiB per range and 128 KiB
+aggregate selected bytes are supported. Invalid UTF-8, split characters,
+unsupported controls and all-whitespace ranges are refused. Binary
+artifacts can still be selected in metadata-only mode. No document
+conversion or automatic redaction is performed.
+
+Use scope-preview/export/verify with --choices and its independent
+digest, then package-preview/export/verify with --evidence-scope,
+its independent digest and --max-evidence-handoff-bytes. The package
+contains selected context JSON, fixed analysis instructions and receipt;
+it never copies original opaque files, local paths, private notes or
+manual request text. Exact excerpts are sensitive untrusted data,
+possibly including prompt injection, credentials or personal data.
+Human privacy review and separate appropriate authorization are
+mandatory before sharing anything with an external client. Inspect
+the retained text privately; do not assume selection is redaction.
+
+The context preserves original/selected/omitted artifact and membership
+denominators and exact distinct byte counts. Local Exxx aliases and
+selected Mxxx memberships bind exact excerpts. The page operation
+always strips excerpt text, even in excerpt mode. Byte integrity
+is not source authentication, completeness, semantic relevance or
+sufficiency. No AI provider is invoked by this export.
