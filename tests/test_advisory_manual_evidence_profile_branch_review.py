@@ -1605,3 +1605,119 @@ def test_mask_pages_keep_exact_denominators_without_text(mask_source):
     assert all('text' not in row for row in rows)
     with pytest.raises(ValueError):
         masking.page(result, '0' * 64, 0, 1)
+
+
+from evals import task_context_pilot_delivery_advisory_investigation_manual_evidence_profile_branch_mask_workbench_operator as mask_workbench
+
+
+def test_mask_workbench_metadata_only_and_exact_script_binding(mask_source):
+    import base64
+    import json
+    files, receipt, a, b = mask_source
+    output, result = mask_workbench.project(receipt, receipt[excerpt.PIN], files,
+                                            mask_workbench.MAX_PACKAGE_BYTES)
+    assert set(output) == set(mask_workbench.LIMITS)
+    assert output[mask_workbench.ORIGINAL_RECEIPT] == excerpt.canonical(receipt)
+    assert result['original_excerpt_count'] == 2
+    assert result['original_excerpt_byte_count'] == len(a) + len(b)
+    assert not result['source_text_embedded']
+    assert not result['source_redaction_verified']
+    assert not result['external_distribution_authorized']
+    html = output[mask_workbench.HTML].decode('utf-8')
+    data = json.loads(html.split('<script type="application/json" id="workbench-data">', 1)[1]
+                      .split('</script>', 1)[0])
+    assert data['receipt'] == receipt
+    assert data['packet_bytes_sha256'] == sha256(files[excerpt.PACKET_FILE]).hexdigest()
+    assert data['packet_byte_count'] == len(files[excerpt.PACKET_FILE])
+    script = html.split('</script><script>', 1)[1].split('</script>', 1)[0]
+    csp = base64.b64encode(sha256(script.encode()).digest()).decode()
+    assert "'sha256-" + csp + "'" in html
+    assert "connect-src 'none'" in html
+    assert script == mask_workbench._script()
+    for raw in (a, b):
+        assert raw not in output[mask_workbench.HTML]
+        assert raw not in output[mask_workbench.RECEIPT]
+    with pytest.raises(ValueError):
+        mask_workbench.project(receipt, '0' * 64, files, mask_workbench.MAX_PACKAGE_BYTES)
+    with pytest.raises(ValueError):
+        mask_workbench.project(receipt, receipt[excerpt.PIN], files, 1)
+
+
+def test_mask_workbench_retains_verified_metadata_not_original_source(retained_mask, tmp_path):
+    args, selected = retained_mask
+    excerpt_args, root, receipt_pin = args[:3]
+    workbench_args = (excerpt_args, root, receipt_pin, mask_workbench.MAX_PACKAGE_BYTES)
+    with pytest.raises(ValueError):
+        mask_workbench.preview(*workbench_args)
+    receipt = mask_workbench.preview(*workbench_args, confirmed=True)
+    target = tmp_path / 'exact-private-mask-workbench'
+    with pytest.raises(ValueError):
+        mask_workbench.retain(*workbench_args, target=target, expected='0' * 64,
+                               confirmed=True)
+    assert not target.exists()
+    assert mask_workbench.retain(*workbench_args, target=target,
+                                  expected=receipt[mask_workbench.PIN],
+                                  confirmed=True) == receipt
+    assert mask_workbench.retain(*workbench_args, target=target,
+                                  expected=receipt[mask_workbench.PIN],
+                                  confirmed=True, verify=True) == receipt
+    assert selected not in (target / mask_workbench.HTML).read_bytes()
+    assert (target / mask_workbench.ORIGINAL_RECEIPT).read_bytes() == (
+        root / excerpt.RECEIPT).read_bytes()
+    (target / mask_workbench.HTML).write_bytes(b'changed')
+    with pytest.raises(ValueError):
+        mask_workbench.retain(*workbench_args, target=target,
+                               expected=receipt[mask_workbench.PIN],
+                               confirmed=True, verify=True)
+
+
+def test_browser_mask_choices_replay_exactly_in_authoritative_python(mask_source):
+    import json
+    from pathlib import Path
+    import shutil
+    import subprocess
+    node = shutil.which('node')
+    if node is None:
+        pytest.skip('Node required for cross-language canonical masking regression')
+    files, receipt, a, b = mask_source
+    output, _ = mask_workbench.project(receipt, receipt[excerpt.PIN], files,
+                                       mask_workbench.MAX_PACKAGE_BYTES)
+    html = output[mask_workbench.HTML].decode('utf-8')
+    data = json.loads(html.split('<script type="application/json" id="workbench-data">', 1)[1]
+                      .split('</script>', 1)[0])
+    script_path = Path(mask_workbench.__file__).with_name('pilot_profile_material_mask_workbench.js')
+    runner = """
+const fs=require('node:fs');
+const {createHash}=require('node:crypto');
+const api=require(process.argv[1]);
+const value=JSON.parse(fs.readFileSync(0,'utf8'));
+const hash=async b=>createHash('sha256').update(b).digest('hex');
+(async()=>{
+  const originals=await api.load(value.data,Uint8Array.from(value.raw),hash);
+  const rows=api.blank(value.data.receipt);
+  const a=originals[0].text.indexOf('Résumé'),b=originals[0].text.indexOf('\\nPrivate tail');
+  rows[0].state='mask_ranges';rows[0].ranges=[api.selectRange(originals[0],a,b)];
+  rows[1].state='omit_entirely';
+  const output=await api.prepare(value.data,originals,rows,false,hash);
+  const restored=await api.restore(value.data,originals,output.bytes,output.sha,hash);
+  if(restored.checkpoint||restored.unresolved!==0)throw Error('wrong restoration');
+  process.stdout.write(Buffer.from(output.bytes));
+})().catch(error=>{console.error(error.message);process.exitCode=2;});
+"""
+    completed = subprocess.run(
+        [node, '-e', runner, str(script_path)],
+        input=masking.canonical({'data': data, 'raw': list(files[excerpt.PACKET_FILE])}),
+        capture_output=True, check=True, timeout=30)
+    start, end = a.index('Résumé'.encode()), a.index(b'\nPrivate tail')
+    expected = mask_choices(receipt, [
+        mask_entry(receipt, 1, 'mask_ranges', [(start, end)]),
+        mask_entry(receipt, 2, 'omit_entirely')])
+    assert completed.stdout == masking.canonical(expected)
+    choices = json.loads(completed.stdout)
+    packet, result = masking.project(receipt, receipt[excerpt.PIN], files, choices,
+                                      sha256(completed.stdout).hexdigest(),
+                                      masking.MAX_PACKAGE_BYTES)
+    text = json.loads(packet[masking.PACKET_FILE])['excerpts'][0]['text']
+    assert text.encode() == a[:start] + masking.MARKER.encode() + a[end:]
+    assert result['masked_original_byte_count'] == end - start
+    assert result['omitted_original_byte_count'] == len(b)
