@@ -348,7 +348,7 @@
       const valid=!active||(eventId.value&&!!sourceNamespace.value!==!!sourceColumn.value&&!(caseNamespace.value&&caseColumn.value)&&!keep.checked);
       const ready=!readingColumns&&(!csv||columnsReady)&&file.files&&file.files[0]&&valid;
       importButton.disabled=savingImport||!(ready&&consent.checked&&name.value.trim());
-      appendButton.disabled=savingImport||!(ready&&consent.checked&&state.logId);
+      appendButton.disabled=savingImport||!(ready&&consent.checked&&state.logId&&!state.logs.find(log=>log.log_id===state.logId)?.observed_execution_snapshot);
       previewImport.disabled=!(csv&&ready&&!previewBusy);show(previewPanel,csv);
       show(mapping,csv);show(identity,csv);show(identityFields,active);
       standardOffsetField.hidden=csv||!(file.files&&file.files[0]);};
@@ -708,7 +708,8 @@
       const target=state.logs.find(log=>log.log_id===state.logId);
       if(target)void saveSelectedFile(target);
     };
-    pick.onchange=()=>{selectLog(pick.value);refreshImport();};
+    pick.onchange=()=>{++state.refresh;selectLog(pick.value);refreshImport();};
+    pick.addEventListener('owg-saved-log-selected',refreshImport);
     caseType.onchange=()=>{state.generation++;state.caseType=caseType.value;state.follows=[];state.attr={};state.caseActivity='';results.replaceChildren();};
     analyze.onclick=()=>analyse().catch(error=>status(error.message));
     const relationshipExportNote=()=>{const log=state.logs.find(l=>l.log_id===state.logId);return log&&log.object_relationships&&!['ocel','ocelxml','ocelsqlite'].includes(exportFormat.value)?' This format omits supplied object relationships; OCEL JSON/XML preserve the retained assertions.':'';};
@@ -1324,9 +1325,15 @@
     const name=input('owgActivityMappingName','text','For example: Data entry steps');name.maxLength=200;
     const label=input('owgActivityGroupLabel','text','Higher-level name');label.maxLength=200;
     const pick=document.createElement('select');pick.id='owgActivityGroupPick';pick.multiple=true;pick.size=6;
+    const search=input('owgActivityMappingSearch','search','Search original activities');search.maxLength=200;
+    const find=button('Find activities','secondary');find.id='owgActivityMappingFind';
+    const more=button('More activities','secondary');more.id='owgActivityMappingMore';more.disabled=true;
+    const searchStatus=el('div',null,'muted');searchStatus.id='owgActivityMappingSearchStatus';searchStatus.setAttribute('role','status');
     const collapse=input('owgActivityMappingCollapse','checkbox');
     const addGroup=button('Add group','secondary');addGroup.id='owgActivityGroupAdd';
     const save=button('Save mapping','secondary');save.id='owgActivityMappingSave';
+    const cancel=button('Cancel editing','secondary');cancel.id='owgActivityMappingCancel';show(cancel,false);
+    let editing=null;
     const msg=el('div',null,'muted');msg.id='owgActivityMappingStatus';msg.setAttribute('role','status');msg.setAttribute('aria-live','polite');
     const generation=state.generation;
     const base=()=>'/v1/event-logs/'+encodeURIComponent(state.logId)+'/activity-mappings';
@@ -1347,7 +1354,15 @@
           format:'openworkgraph.activity-mapping.v1',
           mapping:{name:m.name,groups:m.groups,collapse_repeats:m.collapse_repeats}
         },null,2),'application/json');
-        li.append(toggle,del,exportMapping);list.appendChild(li);
+        const edit=button('Edit','secondary');edit.setAttribute('aria-label','Edit mapping '+m.name);edit.disabled=m.applied;
+        edit.title=m.applied?'Stop applying this mapping before editing.':'';
+        edit.onclick=()=>{
+          if(groups.length&&!window.confirm('Replace the current mapping draft?'))return;
+          editing={id:m.mapping_id,revision:m.definition_sha256};groups.splice(0,groups.length,...m.groups.map(g=>({label:g.label,activities:[...g.activities]})));
+          name.value=m.name;collapse.checked=m.collapse_repeats;drawDraft();save.textContent='Save changes';show(cancel,true);
+          msg.textContent='Editing “'+m.name+'”. Changes are saved only when you choose Save changes.';
+        };
+        li.append(toggle,del,edit,exportMapping);list.appendChild(li);
       });
       host.replaceChildren(r.mappings.length?list:el('div','No saved mappings.','muted'));
     };
@@ -1358,11 +1373,36 @@
     };
     save.onclick=async()=>{
       if(!groups.length){msg.textContent='Add at least one group.';return;}
-      try{const m=await post(base(),{name:name.value.trim()||'Activity mapping',groups,collapse_repeats:collapse.checked});
-        groups.length=0;drawDraft();msg.textContent='Saved “'+m.name+'”. Apply it to see it in every analysis.'+(m.activities_not_in_log.length?' Not in this log: '+m.activities_not_in_log.join(', ')+'.':'');
+      try{const definition={name:name.value.trim()||'Activity mapping',groups,collapse_repeats:collapse.checked};
+        const m=editing?await post(base()+'/'+encodeURIComponent(editing.id)+'/update',{expected_sha256:editing.revision,mapping:definition}):await post(base(),definition);
+        editing=null;save.textContent='Save mapping';show(cancel,false);groups.length=0;drawDraft();msg.textContent='Saved “'+m.name+'”. Apply it to see it in every analysis.'+(m.activities_not_in_log.length?' Not in this log: '+m.activities_not_in_log.join(', ')+'.':'');
         render(await (await api(base())).json());}
       catch(e){msg.textContent=e.message;}
     };
+    cancel.onclick=()=>{editing=null;groups.length=0;drawDraft();name.value='';collapse.checked=false;save.textContent='Save mapping';show(cancel,false);msg.textContent='Editing cancelled.';};
+    const searchRow=el('div',null,'row');searchRow.style.alignItems='end';searchRow.append(field('Find original activity labels',search),find,more);
+    let lookupTurn=0,lookupQuery='',nextAfter=null;
+    const searchPage=async(after)=>{
+      const ticket=++lookupTurn,query=lookupQuery;
+      const current=()=>ticket===lookupTurn&&generation===state.generation&&box.isConnected;
+      find.disabled=more.disabled=true;searchStatus.textContent='Searching original activities…';
+      try{
+        const result=await post(base()+'/activities/search',{search:query,...(after?{after}:{})});
+        if(!current())return;
+        const present=new Set([...pick.options].map(o=>o.value));let added=0;
+        for(const activity of result.activities){
+          if(present.has(activity.activity))continue;
+          const option=el('option',activity.activity+' ('+Number(activity.events).toLocaleString()+')');
+          option.value=activity.activity;pick.appendChild(option);present.add(option.value);added++;
+        }
+        nextAfter=result.next_after;
+        searchStatus.textContent=result.activities.length+' matching labels found; '+added+' added to the activity choices.'+(nextAfter?' More matches are available.':'');
+      }catch(error){if(current()){nextAfter=null;searchStatus.textContent=error.message;}}
+      finally{if(current()){find.disabled=false;more.disabled=nextAfter===null;}}
+    };
+    search.addEventListener('input',()=>{++lookupTurn;nextAfter=null;more.disabled=true;find.disabled=false;searchStatus.textContent='';});
+    find.onclick=()=>{lookupQuery=search.value;nextAfter=null;if(!lookupQuery){searchStatus.textContent='Enter activity search text.';return;}searchPage(null);};
+    more.onclick=()=>{if(nextAfter!==null)searchPage(nextAfter);};
     const row=el('div',null,'row');row.style.alignItems='end';
     const collapseWrap=el('div');const collapseLabel=el('label',' Collapse consecutive repeats into the first');collapseLabel.htmlFor=collapse.id;collapseWrap.append(collapse,collapseLabel);
     row.append(field('Mapping name',name),field('Group name',label),field('Activities in the group',pick),addGroup);
@@ -1424,6 +1464,7 @@
     apply.onclick=()=>{
       if(!preview)return;
       if(groups.length&&!window.confirm('Replace the current mapping draft?'))return;
+      editing=null;save.textContent='Save mapping';show(cancel,false);
       name.value=preview.name;collapse.checked=preview.collapse_repeats;
       groups.splice(0,groups.length,...preview.groups);drawDraft();
       preview=null;apply.disabled=true;file.value='';inspect.disabled=true;
@@ -1431,7 +1472,7 @@
     };
     transfer.append(el('summary','Import activity mapping'),field('Activity mapping JSON',file),
       inspect,apply,transferStatus,transferRows);
-    box.append(host,row,suggest,suggestions,draft,collapseWrap,save,msg,transfer);
+    box.append(host,el('div','Activity choices begin with up to 2,000 frequent original labels. Search to add others.','muted'),searchRow,searchStatus,row,suggest,suggestions,draft,collapseWrap,save,cancel,msg,transfer);
     api(base()).then(r=>r.json()).then(render).catch(e=>{msg.textContent=e.message;});
     return box;
   }
@@ -1512,6 +1553,13 @@
     if(summary.activity_mapping){const m=summary.activity_mapping;const note=el('div','Activities are grouped by the mapping “'+m.name+'”: '+Number(m.events_relabeled).toLocaleString()+' events relabelled'+(m.repeats_collapsed?', '+Number(m.repeats_collapsed).toLocaleString()+' consecutive repeats collapsed':'')+'. The stored events are unchanged; remove the mapping under Group activities to see the original activities.','note');note.id='owgActivityMappingNotice';overview.appendChild(note);}
     if(summary.hidden_activities){const h=summary.hidden_activities;const note=el('div','Hidden activities left out: '+h.activities.join(', ')+' ('+Number(h.events_hidden).toLocaleString()+' events'+(h.cases_with_only_hidden_events?'; '+Number(h.cases_with_only_hidden_events).toLocaleString()+' cases had only hidden events and are not shown':'')+'). The stored events are unchanged; use Show all activities under Hide activities to include them.','note');note.id='owgHiddenActivitiesNotice';overview.appendChild(note);}
     results.appendChild(overview);
+    // Original source provenance is independent of active case filters and
+    // analysis mappings. Source rechecks are explicit, never automatic.
+    if(summary.log?.observed_execution_snapshot&&window.owgObservedExecutionLog?.renderSource){
+      const logId=state.logId;
+      window.owgObservedExecutionLog.renderSource(overview,summary.log,
+        ()=>generation===state.generation&&state.logId===logId);
+    }
     results.appendChild(insightSection(inspection));
     results.appendChild(activityMappingSection());
     results.appendChild(hiddenActivitiesSection());
@@ -2222,6 +2270,12 @@
           shown+=result.events.length;offset=result.next_offset;
           progress.textContent='Showing '+shown+' of '+result.total_events+' events. '+result.timestamp_ties+' equal-timestamp events. '+result.ordering;
           rows.appendChild(table(['Activity','Timestamp (UTC)','Resource label','Event ID'],result.events.map(e=>[e.activity,e.timestamp,e.resource||'(missing)',e.event_id])));
+          const sourceLog=state.logs.find(log=>log.log_id===state.logId);
+          if(sourceLog?.observed_execution_snapshot&&result.case_notion==='case'&&window.owgObservedExecutionLog?.renderObservationCheck){
+            const sourceId=state.logId;
+            window.owgObservedExecutionLog.renderObservationCheck(rows,sourceLog,caseId,result.events,
+              ()=>current()&&ticket===opening&&state.logId===sourceId);
+          }
           more.disabled=offset===null;show(more,offset!==null);
         }catch(error){if(current()&&ticket===opening)progress.textContent=error.message;}
       }
@@ -2692,7 +2746,11 @@
         update.disabled=!filterOn();
         update.onclick=async()=>{
           if(!window.confirm('Replace the saved filter “'+set.name+'” with the current active filter?'))return;
-          update.disabled=true;list.inert=true;preview.replaceChildren();
+          const actionsToHold=[use,showCases,exportButton,del];
+          const previousDisabled=actionsToHold.map(control=>control.disabled);
+          update.disabled=true;list.inert=true;
+          actionsToHold.forEach(control=>{control.disabled=true;});
+          preview.replaceChildren();
           message.textContent='Updating saved filter…';
           try{
             const body={name:set.name,cohort:globalCohort(),case_type:state.caseType||null,
@@ -2701,9 +2759,16 @@
               method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
             if(generation!==state.generation)return;
             await refresh();
-            if(generation===state.generation)message.textContent='Updated "'+set.name+'" from the active filter.';
-          }catch(error){if(generation===state.generation){message.textContent=error.message;await refresh();}}
-          finally{list.inert=false;if(generation===state.generation&&update.isConnected)update.disabled=!filterOn();}
+            if(generation!==state.generation)return;
+            message.textContent='Updated "'+set.name+'" from the active filter.';
+          }catch(error){if(generation===state.generation){
+            message.textContent=error.message;
+            try{await refresh();}catch(refreshError){message.textContent=error.message+'; refresh failed: '+refreshError.message;}
+          }}
+          finally{list.inert=false;if(generation===state.generation&&update.isConnected){
+            update.disabled=!filterOn();
+            actionsToHold.forEach((control,index)=>{control.disabled=previousDisabled[index];});
+          }}
         };
         const del=button('Delete','secondary');del.setAttribute('aria-label','Delete saved filter '+set.name);
         del.onclick=async()=>{try{await api(base()+'/'+encodeURIComponent(set.set_id)+'/delete',{method:'POST'});message.textContent='Saved filter deleted.';await refresh();}catch(error){message.textContent=error.message;}};
@@ -3368,14 +3433,29 @@
         const review=button('Review failures','secondary');review.setAttribute('aria-label','Review failures for '+f.folder);review.disabled=!f.files_failed;
         const schedule=button('Run every day','secondary');schedule.setAttribute('aria-label','Run feed for '+f.folder+' every day');
         const remove=button('Delete feed','secondary');remove.setAttribute('aria-label','Delete feed for '+f.folder);
-        run.onclick=async()=>{clearPreview();run.disabled=true;out.replaceChildren(el('div','Reading the folder\u2026','muted'));
-          try{const r2=await (await api('/v1/event-logs/feeds/'+encodeURIComponent(f.feed_id)+'/run',{method:'POST',headers:{'X-OWG-Local-Storage-Confirmed':'true'}})).json();
-            out.replaceChildren(el('div',describe(r2)+(r2.events_added?' Analyse again to include them.':'')),...(r2.files||[]).filter(file=>file.outcome==='failed').map(file=>el('div',file.name+': '+file.error,'muted')));render(await getJSON(base));}
-          catch(error){out.replaceChildren(el('div',error.message,'muted'));run.disabled=false;}};
-        retry.onclick=async()=>{clearPreview();retry.disabled=true;out.replaceChildren(el('div','Retrying unchanged failed files…','muted'));
-          try{const r2=await (await api('/v1/event-logs/feeds/'+encodeURIComponent(f.feed_id)+'/retry-failed',{method:'POST',headers:{'X-OWG-Local-Storage-Confirmed':'true'}})).json();
-            out.replaceChildren(el('div',describe(r2)+' Only unchanged failed files were retried; new files are left for Run now.'+(!r2.files_appended&&!r2.files_failed?' No matching failed files were ready; they may have changed, been removed or still be settling.':'')+(r2.events_added?' Analyse again to include them.':'')),...(r2.files||[]).filter(file=>file.outcome==='failed').map(file=>el('div',file.name+': '+file.error,'muted')));render(await getJSON(base));}
-          catch(error){out.replaceChildren(el('div',error.message,'muted'));retry.disabled=false;}};
+        const holdFeedActions=()=>{
+          const controls=[previewButton,mappingButton,run,retry,review,schedule,remove];
+          const previous=controls.map(control=>control.disabled);
+          controls.forEach(control=>{control.disabled=true;});
+          clearPreview();failureTurn++;failures.replaceChildren();
+          return ()=>{if(generation===state.generation&&wrap.isConnected)controls.forEach((control,index)=>{control.disabled=previous[index];});};
+        };
+        async function runFeedOperation(suffix,pending,describeResult){
+          const restore=holdFeedActions();out.replaceChildren(el('div',pending,'muted'));
+          let result;
+          try{
+            result=await (await api('/v1/event-logs/feeds/'+encodeURIComponent(f.feed_id)+suffix,{method:'POST',headers:{'X-OWG-Local-Storage-Confirmed':'true'}})).json();
+            const updated=await getJSON(base);
+            if(generation!==state.generation||!wrap.isConnected)return;
+            render(updated);
+            out.replaceChildren(el('div',describeResult(result)),...(result.files||[]).filter(file=>file.outcome==='failed').map(file=>el('div',file.name+': '+file.error,'muted')));
+          }catch(error){if(generation===state.generation&&wrap.isConnected){
+            out.replaceChildren(el('div',result?describeResult(result)+' Feed list refresh failed: '+error.message:error.message,'muted'),
+              ...((result&&result.files)||[]).filter(file=>file.outcome==='failed').map(file=>el('div',file.name+': '+file.error,'muted')));
+          }}finally{restore();}
+        }
+        run.onclick=()=>runFeedOperation('/run','Reading the folder…',r2=>describe(r2)+(r2.events_added?' Analyse again to include them.':''));
+        retry.onclick=()=>runFeedOperation('/retry-failed','Retrying unchanged failed files…',r2=>describe(r2)+' Only unchanged failed files were retried; new files are left for Run now.'+(!r2.files_appended&&!r2.files_failed?' No matching failed files were ready; they may have changed, been removed or still be settling.':'')+(r2.events_added?' Analyse again to include them.':''));
         const failures=el('div');failures.setAttribute('role','status');let failureTurn=0;
         async function failurePage(after){
           const turn=++failureTurn;failures.replaceChildren(el('div','Loading failures…','muted'));
@@ -4455,31 +4535,177 @@
   // Plain reading of an object-centric conformance result.
   function objectStateCheckSection(){
     const box=el('div');box.id='owgObjectStateCheck';
-    box.append(el('h4','Event-time object state check'),el('p','Check recorded object attribute values at each event of an exact stored activity. This uses the whole retained object log, not the case filter or activity mappings. Missing, future-only and conflicting values are unknown; recorded values do not verify policy compliance or business state.','muted'));
+    box.append(el('h4','Event-time object state check'),el('p','Check recorded object attribute values at each event of an exact stored activity. This uses the retained object log and optional UTC date window, not the case filter or activity mappings. Value lookup searches retained history for the selected type, including values from other times. Missing, future-only and conflicting values are unknown; recorded values do not verify policy compliance or business state.','muted'));
     const activity=input('owgObjectStateActivity','text','Exact stored activity');activity.maxLength=400;
     const types=(state.objectTypes||[]).map(t=>[t.object_type,t.object_type.trim()===t.object_type?t.object_type:JSON.stringify(t.object_type)]);
     const objectType=select('owgObjectStateType',types);if(state.caseType&&types.some(([value])=>value===state.caseType))objectType.value=state.caseType;
     const attribute=input('owgObjectStateAttribute','text','Exact attribute name');attribute.maxLength=400;
     const operator=select('owgObjectStateOperator',[['eq','Equals'],['ne','Does not equal']]);
-    const value=input('owgObjectStateValue','text','Exact recorded value');value.maxLength=8192;
+    const value=el('textarea');value.id='owgObjectStateValue';value.rows=2;value.placeholder='Exact recorded value';value.maxLength=8192;
+    const valueNote=el('p','The selected value contains carriage returns. Its exact stored text is preserved until you edit it.','muted');show(valueNote,false);
+    let preservedValue=null;
+    const rememberValue=raw=>{preservedValue={raw,display:value.value};show(valueNote,raw!==value.value);};
+    value.addEventListener('input',()=>{preservedValue=null;show(valueNote,false);});
     const quantifier=select('owgObjectStateQuantifier',[['all','All linked objects'],['any','Any linked object']]);
     const exact=input('owgObjectStateExactQualifier','checkbox'),qualifier=input('owgObjectStateQualifier','text','Exact qualifier');qualifier.maxLength=160;
     const qualifierField=field('Qualifier (empty is a valid exact label)',qualifier);show(qualifierField,false);
+    function labelLookup(kind,target,subject,maxLength){
+      const wrap=document.createElement('details');wrap.id='owgObjectStateLookup-'+kind;
+      const find=button('Find '+subject,'secondary'),more=button('More matches','secondary'),use=button('Use selected '+subject,'secondary');
+      more.setAttribute('aria-label','More '+subject+' matches');
+      const choices=select('owgObjectStateLookupChoice-'+kind,[]),choiceField=field('Matching '+subject+' labels',choices);
+      const status=el('div',null,'muted');status.setAttribute('role','status');
+      wrap.append(el('summary','Find '+subject),find,choiceField,use,more,status);
+      show(choiceField,false);show(use,false);show(more,false);
+      let lookupTurn=0,nextAfter=null,lookupRevision=null,items=[],checkable=[];
+      const reset=()=>{++lookupTurn;nextAfter=null;lookupRevision=null;items=[];checkable=[];choices.replaceChildren();find.disabled=more.disabled=use.disabled=false;show(choiceField,false);show(use,false);show(more,false);status.textContent='';};
+      const active=t=>box.isConnected&&generation===state.generation&&logId===state.logId&&t===lookupTurn;
+      const updateUse=()=>{use.disabled=choices.selectedIndex<0||!checkable[Number(choices.value)];};
+      choices.onchange=updateUse;
+      async function load(after){
+        const text=target.value,type=objectType.value,name=attribute.value;
+        if(Array.from(text).length>maxLength){status.textContent='Search text is too long for this lookup.';return;}
+        if(kind!=='activity'&&!type){status.textContent='Choose an object type first.';return;}
+        if(kind==='value'&&!name.trim()){status.textContent='Enter an exact attribute name first.';return;}
+        const ticket=++lookupTurn;find.disabled=more.disabled=use.disabled=true;status.textContent='Searching retained data…';
+        const payload={kind,search:text,...(kind!=='activity'?{object_type:type}:{}),...(kind==='value'?{attribute:name}:{}),
+          ...(after!==null?{after,expected_revision:lookupRevision}:{})};
+        try{
+          const response=await (await api(base+'/labels',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)})).json();
+          if(!active(ticket)||target.value!==text||(kind!=='activity'&&objectType.value!==type)||(kind==='value'&&attribute.value!==name))return;
+          items=response.labels;checkable=response.checkable;lookupRevision=response.revision;nextAfter=response.next_after;
+          setOptions(choices,items.map((label,index)=>[String(index),JSON.stringify(label)]));
+          [...choices.options].forEach((option,index)=>{option.disabled=!checkable[index];});
+          if(choices.selectedIndex>=0&&!checkable[Number(choices.value)])choices.selectedIndex=[...choices.options].findIndex(option=>!option.disabled);
+          show(choiceField,items.length>0);show(use,items.length>0);show(more,nextAfter!==null);
+          status.textContent=items.length+(items.length===1?' match':' matches')+' on this page. Matching is case-sensitive and literal.'+(checkable.some(item=>!item)?' Some stored labels cannot be used in this check.':'');
+          updateUse();
+        }catch(error){if(active(ticket)){items=[];checkable=[];nextAfter=null;lookupRevision=null;choices.replaceChildren();show(choiceField,false);show(use,false);show(more,false);status.textContent=error.message;}}
+        finally{if(active(ticket)){find.disabled=more.disabled=false;updateUse();}}
+      }
+      find.onclick=()=>{reset();load(null);};more.onclick=()=>{if(nextAfter!==null)load(nextAfter);};
+      use.onclick=()=>{if(choices.selectedIndex<0)return;const index=Number(choices.value);if(!checkable[index])return;const selected=items[index];target.value=selected;target.dispatchEvent(new Event('input',{bubbles:true}));if(kind==='value')rememberValue(selected);target.focus();};
+      target.addEventListener('input',reset);
+      wrap.addEventListener('input',event=>event.stopPropagation());wrap.addEventListener('change',event=>event.stopPropagation());
+      return {wrap,reset};
+    }
+    const activityLookup=labelLookup('activity',activity,'stored activities',200);
+    const attributeLookup=labelLookup('attribute',attribute,'attributes',200);
+    const valueLookup=labelLookup('value',value,'recorded values',500);
+    const qualifierLookup=labelLookup('qualifier',qualifier,'link qualifiers',80);
+    objectType.addEventListener('change',()=>{attributeLookup.reset();valueLookup.reset();qualifierLookup.reset();});
+    attribute.addEventListener('input',valueLookup.reset);
+    qualifierField.append(qualifierLookup.wrap);
+    const fromDate=input('owgObjectStateFromDate','date'),untilDate=input('owgObjectStateUntilDate','date');
+    const scopeEvent=input('owgObjectStateScopeEvent','text','Exact event ID');scopeEvent.maxLength=400;
+    const scopeObject=input('owgObjectStateScopeObject','text','Exact object ID');scopeObject.maxLength=400;
+    const eventLookup=(()=>{
+      const wrap=document.createElement('details');wrap.id='owgObjectStateEventLookup';
+      const find=button('Find event IDs','secondary'),more=button('More event IDs','secondary'),use=button('Use selected event ID','secondary');
+      const choices=select('owgObjectStateEventLookupChoice',[]),choiceField=field('Matching event IDs',choices),status=el('div',null,'muted');status.setAttribute('role','status');
+      wrap.append(el('summary','Find an event ID'),el('p','Search the selected stored activity and UTC date window. If an object ID is set, only events linked to that object are shown. Results are ordered by exact ID.','muted'),find,choiceField,use,more,status);
+      show(choiceField,false);show(use,false);show(more,false);
+      let lookupTurn=0,nextAfter=null,lookupRevision=null,items=[];
+      const reset=()=>{++lookupTurn;nextAfter=null;lookupRevision=null;items=[];choices.replaceChildren();find.disabled=more.disabled=use.disabled=false;show(choiceField,false);show(use,false);show(more,false);status.textContent='';};
+      const active=t=>box.isConnected&&generation===state.generation&&logId===state.logId&&t===lookupTurn;
+      async function load(after){
+        const text=scopeEvent.value,label=activity.value,from=fromDate.value,until=untilDate.value,objectId=scopeObject.value,type=objectType.value,qualified=exact.checked,linkQualifier=qualifier.value;
+        if(!label.trim()||Array.from(label).length>200){status.textContent='Enter an exact stored activity first.';return;}
+        if(Array.from(text).length>200){status.textContent='Event ID search is too long.';return;}
+        if(objectId&&(!objectId.trim()||Array.from(objectId).length>200||!type)){status.textContent='Enter an exact object ID and choose its type.';return;}
+        if(from&&until&&from>=until){status.textContent='The exclusive end date must be after the start date.';return;}
+        const ticket=++lookupTurn;find.disabled=more.disabled=use.disabled=true;status.textContent='Searching retained events…';
+        const payload={activity:label,search:text,...(from?{from_date:from}:{}),...(until?{until_date:until}:{}),...(objectId?{scope_object_id:objectId,object_type:type,...(qualified?{event_qualifier:linkQualifier}:{})}:{}),...(after!==null?{after,expected_revision:lookupRevision}:{})};
+        try{
+          const result=await (await api(base+'/events/search',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)})).json();
+          if(!active(ticket)||scopeEvent.value!==text||activity.value!==label||fromDate.value!==from||untilDate.value!==until||scopeObject.value!==objectId||objectType.value!==type||exact.checked!==qualified||qualifier.value!==linkQualifier)return;
+          items=result.events;lookupRevision=result.revision;nextAfter=result.next_after;
+          setOptions(choices,items.map((item,index)=>[String(index),JSON.stringify(item.event_id)+' · '+item.at]));
+          show(choiceField,items.length>0);show(use,items.length>0);show(more,nextAfter!==null);
+          status.textContent=items.length+(items.length===1?' match':' matches')+' on this page. Matching is case-sensitive and literal.';use.disabled=choices.selectedIndex<0;
+        }catch(error){if(active(ticket)){items=[];nextAfter=null;lookupRevision=null;choices.replaceChildren();show(choiceField,false);show(use,false);show(more,false);status.textContent=error.message;}}
+        finally{if(active(ticket)){find.disabled=more.disabled=false;use.disabled=choices.selectedIndex<0;}}
+      }
+      find.onclick=()=>{reset();load(null);};more.onclick=()=>{if(nextAfter!==null)load(nextAfter);};
+      use.onclick=()=>{if(choices.selectedIndex<0)return;const selected=items[Number(choices.value)];scopeEvent.value=selected.event_id;scopeEvent.dispatchEvent(new Event('input',{bubbles:true}));scopeEvent.focus();};
+      scopeEvent.addEventListener('input',reset);scopeObject.addEventListener('input',reset);objectType.addEventListener('change',reset);exact.addEventListener('change',reset);qualifier.addEventListener('input',reset);activity.addEventListener('input',reset);fromDate.addEventListener('input',reset);fromDate.addEventListener('change',reset);untilDate.addEventListener('input',reset);untilDate.addEventListener('change',reset);
+      wrap.addEventListener('input',event=>event.stopPropagation());wrap.addEventListener('change',event=>event.stopPropagation());
+      return {wrap,reset};
+    })();
+    const objectLookup=(()=>{
+      const wrap=document.createElement('details');wrap.id='owgObjectStateObjectLookup';
+      const find=button('Find object IDs','secondary'),more=button('More object IDs','secondary'),use=button('Use selected object ID','secondary');
+      const choices=select('owgObjectStateObjectLookupChoice',[]),choiceField=field('Matching object IDs',choices),status=el('div',null,'muted');status.setAttribute('role','status');
+      wrap.append(el('summary','Find an object ID'),el('p','Only objects linked to the selected activity, date window, optional event ID and exact qualifier are shown. Results are ordered by exact ID.','muted'),find,choiceField,use,more,status);
+      show(choiceField,false);show(use,false);show(more,false);
+      let lookupTurn=0,nextAfter=null,lookupRevision=null,items=[];
+      const reset=()=>{++lookupTurn;nextAfter=null;lookupRevision=null;items=[];choices.replaceChildren();find.disabled=more.disabled=use.disabled=false;show(choiceField,false);show(use,false);show(more,false);status.textContent='';};
+      const active=t=>box.isConnected&&generation===state.generation&&logId===state.logId&&t===lookupTurn;
+      async function load(after){
+        const text=scopeObject.value,label=activity.value,type=objectType.value,from=fromDate.value,until=untilDate.value,eventId=scopeEvent.value,qualified=exact.checked,linkQualifier=qualifier.value;
+        if(!label.trim()||Array.from(label).length>200||!type){status.textContent='Enter an exact stored activity and choose an object type first.';return;}
+        if(Array.from(text).length>200){status.textContent='Object ID search is too long.';return;}
+        if(eventId&&(!eventId.trim()||Array.from(eventId).length>200)){status.textContent='Enter an exact event ID of at most 200 characters.';return;}
+        if(from&&until&&from>=until){status.textContent='The exclusive end date must be after the start date.';return;}
+        const ticket=++lookupTurn;find.disabled=more.disabled=use.disabled=true;status.textContent='Searching linked objects…';
+        const payload={activity:label,object_type:type,search:text,...(eventId?{scope_event_id:eventId}:{}),...(qualified?{event_qualifier:linkQualifier}:{}),...(from?{from_date:from}:{}),...(until?{until_date:until}:{}),...(after!==null?{after,expected_revision:lookupRevision}:{})};
+        try{
+          const result=await (await api(base+'/objects/search',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)})).json();
+          if(!active(ticket)||scopeObject.value!==text||activity.value!==label||objectType.value!==type||fromDate.value!==from||untilDate.value!==until||scopeEvent.value!==eventId||exact.checked!==qualified||qualifier.value!==linkQualifier)return;
+          items=result.objects;lookupRevision=result.revision;nextAfter=result.next_after;
+          setOptions(choices,items.map((item,index)=>[String(index),JSON.stringify(item)]));
+          show(choiceField,items.length>0);show(use,items.length>0);show(more,nextAfter!==null);
+          status.textContent=items.length+(items.length===1?' match':' matches')+' on this page. Matching is case-sensitive and literal.';use.disabled=choices.selectedIndex<0;
+        }catch(error){if(active(ticket)){items=[];nextAfter=null;lookupRevision=null;choices.replaceChildren();show(choiceField,false);show(use,false);show(more,false);status.textContent=error.message;}}
+        finally{if(active(ticket)){find.disabled=more.disabled=false;use.disabled=choices.selectedIndex<0;}}
+      }
+      find.onclick=()=>{reset();load(null);};more.onclick=()=>{if(nextAfter!==null)load(nextAfter);};
+      use.onclick=()=>{if(choices.selectedIndex<0)return;const selected=items[Number(choices.value)];scopeObject.value=selected;scopeObject.dispatchEvent(new Event('input',{bubbles:true}));scopeObject.focus();};
+      scopeObject.addEventListener('input',reset);scopeEvent.addEventListener('input',reset);activity.addEventListener('input',reset);objectType.addEventListener('change',reset);exact.addEventListener('change',reset);qualifier.addEventListener('input',reset);fromDate.addEventListener('input',reset);fromDate.addEventListener('change',reset);untilDate.addEventListener('input',reset);untilDate.addEventListener('change',reset);
+      wrap.addEventListener('input',event=>event.stopPropagation());wrap.addEventListener('change',event=>event.stopPropagation());
+      return {wrap,reset};
+    })();
     const run=button('Check recorded state');run.id='owgObjectStateRun';
     const form=el('div',null,'row');form.style.alignItems='end';
-    form.append(field('Stored activity',activity),field('Object type',objectType),field('Attribute',attribute),field('Comparison',operator),field('Expected value (empty is allowed)',value),field('Match',quantifier),field('Match an exact event-link qualifier',exact),qualifierField,run);
-    const notice=el('div',null,'muted');notice.id='owgObjectStateStatus';notice.setAttribute('role','status');
+    form.append(field('Stored activity',activity),activityLookup.wrap,field('Only this event ID (optional)',scopeEvent),eventLookup.wrap,field('From date (UTC, inclusive)',fromDate),field('Until date (UTC, exclusive)',untilDate),field('Object type',objectType),field('Only this object ID (optional)',scopeObject),objectLookup.wrap,field('Attribute',attribute),attributeLookup.wrap,field('Comparison',operator),field('Expected value (empty is allowed)',value),valueNote,valueLookup.wrap,field('Match',quantifier),field('Match an exact event-link qualifier',exact),qualifierField,run);
+    const savedPick=select('owgObjectStateSaved',[]),savedName=input('owgObjectStateSavedName','text','Name this check');savedName.maxLength=120;
+    const savedLoad=button('Load saved check','secondary'),savedRefresh=button('Refresh saved checks','secondary'),savedCreate=button('Save as new check','secondary'),savedUpdate=button('Update loaded check','secondary'),savedDelete=button('Delete loaded check','secondary');
+    const savedRow=el('div',null,'row');savedRow.style.alignItems='end';savedRow.append(field('Saved state checks',savedPick),savedLoad,savedRefresh,field('Saved check name',savedName),savedCreate,savedUpdate,savedDelete);
+    const savedStatus=el('div',null,'muted');savedStatus.id='owgObjectStateSavedStatus';savedStatus.setAttribute('role','status');
+    const transfer=document.createElement('details');transfer.id='owgObjectStateTransfer';
+    const transferFile=input('owgObjectStateTemplateFile','file');transferFile.accept='.json,application/json';
+    const transferPreview=button('Preview definition file','secondary'),transferApply=button('Load previewed definition','secondary'),transferDownload=button('Download current definition','secondary');
+    const transferStatus=el('div',null,'muted');transferStatus.setAttribute('role','status');const transferChecks=el('div');
+    transfer.append(el('summary','Transfer a check definition'),el('p','The JSON contains the check name and settings, including its expected value. It does not include event IDs, object IDs or results. Previewing does not save or run it. Label presence covers the whole retained log, regardless of any date window.','muted'),field('Object state definition JSON',transferFile),transferPreview,transferApply,transferDownload,transferStatus,transferChecks);
+    const notice=el('div',null,'muted');notice.id='owgObjectStateStatus';notice.setAttribute('role','status');notice.tabIndex=-1;
     const summary=el('div');summary.id='owgObjectStateSummary';
     const resultFilter=select('owgObjectStateResultFilter',[['','All results'],['matched','Matched'],['not_matched','Not matched'],['unknown','Unknown'],['no_linked_object','No linked object']]);
+    const eventIdFilter=input('owgObjectStateEventFilter','text','Exact event ID');eventIdFilter.maxLength=400;
+    const findEvent=button('Apply event ID filter','secondary'),clearEvent=button('Clear event ID filter','secondary'),clearGroup=button('Clear object value filter','secondary');
     const resultControls=el('div',null,'row'),previous=button('Previous state results','secondary'),next=button('Next state results','secondary');
-    resultControls.append(field('Result status',resultFilter),previous,next);show(resultControls,false);
+    resultControls.append(field('Result status',resultFilter),field('Exact event ID filter',eventIdFilter),findEvent,clearEvent,clearGroup,previous,next);show(resultControls,false);
+    const exportBar=el('div');exportBar.id='owgObjectStateExports';
+    const exportEvents=button('Download event results (CSV)','secondary'),exportObjects=button('Download object evidence (CSV)','secondary');
+    const exportStatus=el('div',null,'muted');exportStatus.setAttribute('role','status');
+    exportBar.append(el('p','Downloads cover the applied result status and event ID filters and include event or object IDs and recorded values. Formula-like cells are escaped for spreadsheet review.','muted'),exportEvents,exportObjects,exportStatus);show(exportBar,false);
+    const trend=document.createElement('details');trend.id='owgObjectStateTimeline';
+    const trendBucket=select('owgObjectStateTimelineBucket',[['day','UTC day'],['week','UTC week (Monday start)'],['month','UTC month']]);
+    const trendRun=button('Show state timeline','secondary'),trendDownload=button('Download timeline (CSV)','secondary'),trendPrev=button('Previous timeline periods','secondary'),trendNext=button('Next timeline periods','secondary');
+    const trendStatus=el('div',null,'muted');trendStatus.setAttribute('role','status');const trendRows=el('div');
+    trend.append(el('summary','Outcome timeline'),el('p','Counts cover non-empty UTC periods and the applied result filters. Inspecting a period narrows the date window while retaining the other filters. These describe retained data and do not establish compliance.','muted'),field('Timeline period',trendBucket),trendRun,trendDownload,trendPrev,trendNext,trendStatus,trendRows);show(trend,false);
+    const distribution=document.createElement('details');distribution.id='owgObjectStateDistribution';
+    const distRun=button('Show recorded value distribution','secondary'),distDownload=button('Download value distribution (CSV)','secondary'),distPrev=button('Previous value groups','secondary'),distNext=button('Next value groups','secondary');
+    const distStatus=el('div',null,'muted');distStatus.setAttribute('role','status');const distRows=el('div');
+    distribution.append(el('summary','Recorded values at events'),el('p','Counts are event-object links, not distinct objects. Missing history, future-only history and conflicting values are separate unknown groups. Events without a linked object have no link to count. Inspecting a group finds events with at least one matching object; their evidence still includes every selected object. The current result filters apply.','muted'),distRun,distDownload,distPrev,distNext,distStatus,distRows);show(distribution,false);
     const results=el('div');results.id='owgObjectStateResults';
     const witness=el('div');witness.id='owgObjectStateWitness';
-    box.append(form,notice,summary,resultControls,results,witness);
+    box.append(form,el('p','Optional event and object IDs narrow analysis before its event limit. Object scope includes only events linked to that object and evaluates that object alone, not all linked objects. IDs are temporary and are not saved or transferred with check definitions.','muted'),el('p','Saved checks are stored locally with this log and can include exact recorded values. Loading one does not run it.','muted'),savedRow,savedStatus,transfer,notice,summary,resultControls,trend,distribution,exportBar,results,witness);
     const generation=state.generation,logId=state.logId,base='/v1/event-logs/'+encodeURIComponent(logId)+'/object-state-check';
-    let turn=0,witnessTurn=0,settings=null,revision=null,offset=0,following=null;
+    let turn=0,witnessTurn=0,exportTurn=0,trendTurn=0,distTurn=0,formVersion=0,settings=null,revision=null,offset=0,following=null;
     const current=t=>generation===state.generation&&box.isConnected&&t===turn;
-    const clear=()=>{++turn;settings=null;revision=null;offset=0;following=null;run.disabled=false;notice.textContent='';summary.replaceChildren();results.replaceChildren();witness.replaceChildren();show(resultControls,false);};
+    const resetTrend=()=>{++trendTurn;trendRows.replaceChildren();trendStatus.textContent='';trendRun.disabled=false;trendDownload.disabled=trendPrev.disabled=trendNext.disabled=true;show(trend,false);};
+    const resetDistribution=()=>{++distTurn;distRows.replaceChildren();distStatus.textContent='';distRun.disabled=false;distDownload.disabled=distPrev.disabled=distNext.disabled=true;show(distribution,false);};
+    const clear=()=>{++turn;++exportTurn;++formVersion;resetTrend();resetDistribution();settings=null;revision=null;offset=0;following=null;run.disabled=false;notice.textContent='';exportStatus.textContent='';summary.replaceChildren();results.replaceChildren();witness.replaceChildren();show(resultControls,false);show(exportBar,false);};
     form.addEventListener('input',clear);form.addEventListener('change',clear);
     exact.addEventListener('change',()=>show(qualifierField,exact.checked));
     const statusLabel={matched:'Matched',not_matched:'Not matched',unknown:'Unknown',no_linked_object:'No linked object',missing_history:'No timed history',before_first_value:'Before first value',ambiguous_value:'Conflicting values'};
@@ -4488,11 +4714,111 @@
         if(!entry.value.trim())throw new Error('Enter '+name.toLowerCase()+'.');
         if(Array.from(entry.value).length>200)throw new Error(name+' must have at most 200 characters.');
       }
-      if(Array.from(value.value).length>4096)throw new Error('Expected value must have at most 4,096 characters.');
+      if(fromDate.value&&untilDate.value&&fromDate.value>=untilDate.value)throw new Error('The exclusive end date must be after the start date.');
+      const exactValue=preservedValue&&preservedValue.display===value.value?preservedValue.raw:value.value;
+      if(Array.from(exactValue).length>4096)throw new Error('Expected value must have at most 4,096 characters.');
       if(exact.checked&&Array.from(qualifier.value).length>80)throw new Error('Qualifier must have at most 80 characters.');
-      return {activity:activity.value,object_type:objectType.value,attribute:attribute.value,expected_value:value.value,
-        operator:operator.value,quantifier:quantifier.value,...(exact.checked?{event_qualifier:qualifier.value}:{})};
+      return {activity:activity.value,object_type:objectType.value,attribute:attribute.value,expected_value:exactValue,
+        operator:operator.value,quantifier:quantifier.value,...(fromDate.value?{from_date:fromDate.value}:{}),...(untilDate.value?{until_date:untilDate.value}:{}),...(exact.checked?{event_qualifier:qualifier.value}:{})};
     };
+    let savedTurn=0,savedBusy=false,loadedSaved=null;
+    const savedCurrent=t=>generation===state.generation&&logId===state.logId&&box.isConnected&&t===savedTurn;
+    const syncSaved=()=>{savedPick.disabled=savedRefresh.disabled=savedBusy;savedLoad.disabled=savedBusy||!savedPick.value;savedCreate.disabled=savedBusy;
+      savedUpdate.disabled=savedDelete.disabled=savedBusy||!loadedSaved||savedPick.value!==loadedSaved.check_id;};
+    async function refreshSaved(ticket,preferred){
+      const result=await getJSON(base+'/saved');if(!savedCurrent(ticket))return;
+      setOptions(savedPick,[['','Choose a saved check'],...result.checks.map(item=>[item.check_id,item.name+' · revision '+item.revision])]);
+      if(preferred&&result.checks.some(item=>item.check_id===preferred))savedPick.value=preferred;
+    }
+    const templateFormat='openworkgraph.object-state-check.v1';
+    let transferTurn=0,transferCandidate=null;
+    const transferCurrent=t=>generation===state.generation&&logId===state.logId&&box.isConnected&&t===transferTurn;
+    const resetTransfer=()=>{++transferTurn;transferCandidate=null;transferPreview.disabled=!transferFile.files.length;transferApply.disabled=true;transferDownload.disabled=false;transferStatus.textContent='';transferChecks.replaceChildren();};
+    transferFile.onchange=resetTransfer;form.addEventListener('input',resetTransfer);form.addEventListener('change',resetTransfer);savedName.addEventListener('input',resetTransfer);resetTransfer();
+    function applyDefinition(d,name){
+      clear();activityLookup.reset();attributeLookup.reset();valueLookup.reset();qualifierLookup.reset();eventLookup.reset();objectLookup.reset();
+      if(![...objectType.options].some(option=>option.value===d.object_type)){const option=el('option',JSON.stringify(d.object_type)+' (not currently present)');option.value=d.object_type;objectType.appendChild(option);}
+      scopeEvent.value='';scopeObject.value='';fromDate.value=d.from_date??'';untilDate.value=d.until_date??'';activity.value=d.activity;objectType.value=d.object_type;attribute.value=d.attribute;value.value=d.expected_value;rememberValue(d.expected_value);
+      operator.value=d.operator;quantifier.value=d.quantifier;exact.checked=Object.hasOwn(d,'event_qualifier');qualifier.value=d.event_qualifier??'';show(qualifierField,exact.checked);
+      savedName.value=name;
+    }
+    transferPreview.onclick=async()=>{
+      const file=transferFile.files[0];if(!file)return;
+      if(file.size>65536){transferStatus.textContent='Choose a definition file of at most 64 KiB.';return;}
+      const ticket=++transferTurn;transferCandidate=null;transferPreview.disabled=transferApply.disabled=transferDownload.disabled=true;transferChecks.replaceChildren();transferStatus.textContent='Checking definition against this log…';
+      try{
+        const result=await (await api(base+'/template/preview',{method:'POST',headers:{'Content-Type':'application/json'},body:file})).json();
+        if(!transferCurrent(ticket)||transferFile.files[0]!==file)return;
+        transferCandidate=result;
+        const labels=[['Stored activity',result.label_checks.activity_present],['Object type',result.label_checks.object_type_present],
+          ['Timed attribute',result.label_checks.timed_attribute_present],['Expected value in retained history',result.label_checks.expected_value_present],
+          ['Activity linked to object type',result.label_checks.activity_type_link_present],['Exact qualifier on such a link',result.label_checks.qualified_activity_type_link_present]];
+        transferChecks.replaceChildren(table(['Destination check','Result'],labels.map(([label,present])=>[label,present===null?'Not restricted':present?'Present':'Not found'])));
+        transferStatus.textContent='Previewed against append revision '+result.log_revision+'. Presence describes retained data and may change; it does not establish compliance.';transferApply.disabled=false;
+      }catch(error){if(transferCurrent(ticket))transferStatus.textContent=error.message;}
+      finally{if(transferCurrent(ticket)){transferPreview.disabled=false;transferDownload.disabled=false;}}
+    };
+    transferApply.onclick=()=>{
+      if(!transferCandidate)return;const candidate=transferCandidate;resetTransfer();applyDefinition(candidate.definition,candidate.name);
+      loadedSaved=null;savedPick.value='';syncSaved();savedStatus.textContent='Loaded the preview as a draft. Save or run it explicitly.';
+    };
+    transferDownload.onclick=async()=>{
+      let definition;try{definition=read();if(!savedName.value.trim())throw new Error('Enter a saved check name.');}catch(error){transferStatus.textContent=error.message;return;}
+      const ticket=++transferTurn,version=formVersion,name=savedName.value;transferPreview.disabled=transferApply.disabled=transferDownload.disabled=true;transferStatus.textContent='Preparing definition…';
+      try{
+        const response=await (await api(base+'/template/preview',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({format:templateFormat,name,definition})})).json();
+        if(!transferCurrent(ticket)||formVersion!==version||savedName.value!==name)return;
+        download('object-state-check.json',JSON.stringify({format:response.format,name:response.name,definition:response.definition},null,2),'application/json');
+        transferStatus.textContent='Downloaded the definition only.';
+      }catch(error){if(transferCurrent(ticket))transferStatus.textContent=error.message;}
+      finally{if(transferCurrent(ticket)){transferPreview.disabled=!transferFile.files.length;transferDownload.disabled=false;}}
+    };
+    savedPick.onchange=()=>{loadedSaved=null;savedStatus.textContent='';syncSaved();};
+    savedRefresh.onclick=async()=>{
+      const selected=savedPick.value,ticket=++savedTurn;loadedSaved=null;savedBusy=true;syncSaved();savedStatus.textContent='Refreshing saved checks…';
+      try{await refreshSaved(ticket,selected);if(savedCurrent(ticket))savedStatus.textContent='Saved checks refreshed; load a check to edit it.';}
+      catch(error){if(savedCurrent(ticket))savedStatus.textContent=error.message;}
+      finally{if(savedCurrent(ticket)){savedBusy=false;syncSaved();}}
+    };
+    savedLoad.onclick=async()=>{
+      const selected=savedPick.value,startVersion=formVersion,startName=savedName.value,ticket=++savedTurn;
+      if(!selected)return;savedBusy=true;syncSaved();savedStatus.textContent='Loading saved check…';
+      try{
+        const result=await getJSON(base+'/saved/'+encodeURIComponent(selected));if(!savedCurrent(ticket))return;
+        if(formVersion!==startVersion||savedName.value!==startName){savedStatus.textContent='The form changed while loading; load the saved check again.';return;}
+        resetTransfer();applyDefinition(result.definition,result.name);loadedSaved={check_id:result.check_id,revision:result.revision};
+        savedStatus.textContent='Loaded revision '+result.revision+'. Run the check to review current data.';
+      }catch(error){if(savedCurrent(ticket))savedStatus.textContent=error.message;}
+      finally{if(savedCurrent(ticket)){savedBusy=false;syncSaved();}}
+    };
+    async function writeSaved(update){
+      let definition;try{definition=read();if(!savedName.value.trim())throw new Error('Enter a saved check name.');}catch(error){savedStatus.textContent=error.message;return;}
+      if(update&&(!loadedSaved||savedPick.value!==loadedSaved.check_id))return;
+      const ticket=++savedTurn,startVersion=formVersion,startName=savedName.value,prior=loadedSaved;
+      const payload={name:savedName.value,definition,...(update?{expected_revision:prior.revision}:{})};
+      savedBusy=true;syncSaved();savedStatus.textContent='Saving check…';
+      let completed=null;
+      try{
+        const endpoint=base+'/saved'+(update?'/'+encodeURIComponent(prior.check_id):'');
+        const result=await (await api(endpoint,{method:update?'PUT':'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)})).json();
+        if(!savedCurrent(ticket))return;completed=result;loadedSaved={check_id:result.check_id,revision:result.revision};
+        await refreshSaved(ticket,result.check_id);if(!savedCurrent(ticket))return;
+        savedStatus.textContent='Saved revision '+result.revision+'.'+(formVersion!==startVersion||savedName.value!==startName?' The current form changed while saving.':'');
+      }catch(error){if(savedCurrent(ticket))savedStatus.textContent=completed?'Saved revision '+completed.revision+', but the list could not be refreshed: '+error.message:error.message;}
+      finally{if(savedCurrent(ticket)){savedBusy=false;syncSaved();}}
+    }
+    savedCreate.onclick=()=>writeSaved(false);savedUpdate.onclick=()=>writeSaved(true);
+    savedDelete.onclick=async()=>{
+      if(!loadedSaved||savedPick.value!==loadedSaved.check_id||!window.confirm('Delete the loaded saved state check?'))return;
+      const prior=loadedSaved,ticket=++savedTurn;savedBusy=true;syncSaved();savedStatus.textContent='Deleting saved check…';
+      let completed=false;
+      try{
+        await api(base+'/saved/'+encodeURIComponent(prior.check_id)+'?expected_revision='+encodeURIComponent(prior.revision),{method:'DELETE'});
+        if(!savedCurrent(ticket))return;completed=true;loadedSaved=null;await refreshSaved(ticket,'');if(savedCurrent(ticket))savedStatus.textContent='Deleted saved check.';
+      }catch(error){if(savedCurrent(ticket))savedStatus.textContent=completed?'Deleted the saved check, but the list could not be refreshed: '+error.message:error.message;}
+      finally{if(savedCurrent(ticket)){savedBusy=false;syncSaved();}}
+    };
+    {const ticket=++savedTurn;savedBusy=true;syncSaved();refreshSaved(ticket,'').catch(error=>{if(savedCurrent(ticket))savedStatus.textContent=error.message;}).finally(()=>{if(savedCurrent(ticket)){savedBusy=false;syncSaved();}});}
     function inspectWitnesses(item,spec,filter,basis,reviewTurn){
       const ticket=++witnessTurn,active=()=>current(reviewTurn)&&ticket===witnessTurn;
       const heading=el('h4','Object evidence for event '+item.event_id);heading.tabIndex=-1;
@@ -4515,8 +4841,8 @@
       }
       prev.onclick=()=>page(index-1);nextPage.onclick=()=>{cursors[index+1]=following;page(index+1);};page(0);
     }
-    async function load(spec,start,filter,pin){
-      const request=++turn;run.disabled=true;resultFilter.disabled=previous.disabled=next.disabled=true;
+    async function load(spec,start,filter,pin,focusResult=false){
+      const request=++turn;++exportTurn;resetTrend();resetDistribution();run.disabled=true;resultFilter.disabled=findEvent.disabled=clearEvent.disabled=clearGroup.disabled=previous.disabled=next.disabled=true;show(exportBar,false);exportStatus.textContent='';
       notice.textContent='Checking recorded state…';summary.replaceChildren();results.replaceChildren();witness.replaceChildren();
       try{
         const payload={...spec,offset:start,limit:30,...(filter?{status:filter}:{}),...(pin!==null?{expected_revision:pin}:{})};
@@ -4525,22 +4851,122 @@
         settings=spec;revision=response.revision;offset=start;following=response.next_offset;
         notice.textContent='Checked '+Number(response.selected_events).toLocaleString()+' recorded events; '+Number(response.matching_events).toLocaleString()+' match the result filter.';
         summary.replaceChildren(table(['Matched','Not matched','Unknown','No linked object'],[[...['matched','not_matched','unknown','no_linked_object'].map(key=>Number(response.event_counts[key]).toLocaleString())]]),
-          ...(response.selected_events===0?[el('p','No events have this stored activity. This does not establish compliance.','muted')]:[]),
-          el('p','Values at the event timestamp apply immediately. 1970-01-01 denotes an initial value without a known time. Counts describe retained data, not verified source completeness or compliance.','muted'));
+          ...(response.selected_events===0?[el('p',spec.scope_object_id?'No event matches this activity, object scope and selected restrictions. This does not establish compliance.':spec.scope_event_id?'No event matches this activity, event ID and date window. This does not establish compliance.':spec.from_date||spec.until_date?'No events have this stored activity in the selected date window. This does not establish compliance.':'No events have this stored activity. This does not establish compliance.','muted')]:[]),
+          el('p','Summary counts cover all selected events before result filters. '+(spec.scope_event_id?'Analysis scoped to exact event ID: '+JSON.stringify(spec.scope_event_id)+'. ':'')+(spec.scope_object_id?'Only object '+JSON.stringify(spec.scope_object_id)+' and its linked events are analyzed; other objects are excluded. ':'')+(spec.result_event_id?'Applied exact event ID: '+JSON.stringify(spec.result_event_id)+'. ':'')+(spec.object_status_filter?'Object filter: '+(statusLabel[spec.object_status_filter]||spec.object_status_filter)+(Object.hasOwn(spec,'object_value_filter')?' '+JSON.stringify(spec.object_value_filter):'')+'. Events include all linked object evidence. ':'')+'Values at the event timestamp apply immediately. 1970-01-01 denotes an initial value without a known time. Counts describe retained data, not verified source completeness or compliance.','muted'));
         const headers=['Event','Timestamp (UTC)','Result','Linked objects','Matched','Not matched','Unknown','Evidence'];
         results.replaceChildren(response.rows.length?table(headers,response.rows.map(item=>{
           const inspect=button('View object evidence','secondary');inspect.setAttribute('aria-label','View object evidence for event '+JSON.stringify(item.event_id));
           inspect.onclick=()=>inspectWitnesses(item,spec,filter,response.revision,request);
           return [item.event_id,item.at,statusLabel[item.status]||item.status,Number(item.linked_objects).toLocaleString(),Number(item.matched_objects).toLocaleString(),Number(item.not_matched_objects).toLocaleString(),Number(item.unknown_objects).toLocaleString(),inspect];
         })):el('p','No events match this result filter.','muted'));
-        show(resultControls,true);resultFilter.disabled=false;previous.disabled=offset===0;next.disabled=following===null;
+        show(resultControls,true);show(trend,true);show(distribution,true);resultFilter.disabled=findEvent.disabled=clearEvent.disabled=false;clearGroup.disabled=!spec.object_status_filter;previous.disabled=offset===0;next.disabled=following===null;
+        exportEvents.disabled=exportObjects.disabled=false;show(exportBar,true);if(focusResult)notice.focus();
       }catch(error){if(current(request)){settings=null;revision=null;notice.textContent=error.message;show(resultControls,false);}}
       finally{if(current(request))run.disabled=false;}
     }
-    run.onclick=()=>{try{const spec=read();resultFilter.value='';load(spec,0,'',null);}catch(error){notice.textContent=error.message;}};
+    run.onclick=()=>{try{const spec=read();if(scopeEvent.value){if(!scopeEvent.value.trim()||Array.from(scopeEvent.value).length>200)throw new Error('Enter an exact event ID of at most 200 characters.');spec.scope_event_id=scopeEvent.value;}if(scopeObject.value){if(!scopeObject.value.trim()||Array.from(scopeObject.value).length>200)throw new Error('Enter an exact object ID of at most 200 characters.');spec.scope_object_id=scopeObject.value;}resultFilter.value='';eventIdFilter.value='';load(spec,0,'',null);}catch(error){notice.textContent=error.message;}};
+    findEvent.onclick=()=>{
+      if(!settings)return;
+      const id=eventIdFilter.value;
+      if(!id.trim()||Array.from(id).length>200){notice.textContent='Enter an exact event ID of at most 200 characters.';return;}
+      load({...settings,result_event_id:id},0,resultFilter.value,revision);
+    };
+    clearEvent.onclick=()=>{if(settings){const spec={...settings};delete spec.result_event_id;eventIdFilter.value='';load(spec,0,resultFilter.value,revision);}};
+    clearGroup.onclick=()=>{if(settings){const spec={...settings};delete spec.object_status_filter;delete spec.object_value_filter;load(spec,0,resultFilter.value,revision,true);}};
     resultFilter.onchange=()=>{if(settings)load(settings,0,resultFilter.value,revision);};
     previous.onclick=()=>{if(settings)load(settings,Math.max(0,offset-30),resultFilter.value,revision);};
     next.onclick=()=>{if(settings&&following!==null)load(settings,following,resultFilter.value,revision);};
+    let trendOffset=0,trendFollowing=null;
+    async function loadTrend(start){
+      if(!settings||revision===null)return;
+      const review=turn,ticket=++trendTurn,bucket=trendBucket.value,active=()=>current(review)&&ticket===trendTurn;
+      trendRun.disabled=trendDownload.disabled=trendPrev.disabled=trendNext.disabled=true;trendRows.replaceChildren();trendStatus.textContent='Calculating timeline…';
+      const payload={...settings,expected_revision:revision,bucket,offset:start,limit:50,...(resultFilter.value?{status:resultFilter.value}:{})};
+      try{
+        const result=await (await api(base+'/timeline',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)})).json();
+        if(!active())return;trendOffset=start;trendFollowing=result.next_offset;
+        trendStatus.textContent=result.total_buckets?'Showing '+(start+1)+'–'+(start+result.rows.length)+' of '+result.total_buckets+' non-empty periods; '+result.matching_events+' events match the applied filters.':'No events match the applied filters.';
+        if(result.rows.length)trendRows.replaceChildren(table(['Period start (UTC)','Events','Matched','Not matched','Unknown','No linked object','Evidence'],result.rows.map(row=>{
+          const inspect=button('Inspect period','secondary');inspect.setAttribute('aria-label','Inspect period starting '+row.start_utc);
+          inspect.onclick=()=>{
+            if(!active()||!settings||revision===null)return;
+            const end=new Date(row.start_utc+'T00:00:00Z');
+            if(bucket==='month')end.setUTCMonth(end.getUTCMonth()+1);else end.setUTCDate(end.getUTCDate()+(bucket==='week'?7:1));
+            const endDate=end.getUTCFullYear()>9999?null:end.toISOString().slice(0,10);
+            const from=settings.from_date&&settings.from_date>row.start_utc?settings.from_date:row.start_utc;
+            const until=settings.until_date&&(!endDate||settings.until_date<endDate)?settings.until_date:endDate;
+            const spec={...settings,from_date:from};if(until)spec.until_date=until;else delete spec.until_date;
+            const filter=resultFilter.value,pin=revision;fromDate.value=from;untilDate.value=until||'';eventLookup.reset();objectLookup.reset();resetTransfer();clear();load(spec,0,filter,pin,true);
+          };
+          return [row.start_utc,row.events,row.matched,row.not_matched,row.unknown,row.no_linked_object,inspect];
+        })));
+        trendDownload.disabled=false;trendPrev.disabled=start===0;trendNext.disabled=trendFollowing===null;
+      }catch(error){if(active())trendStatus.textContent=error.message;}
+      finally{if(active())trendRun.disabled=false;}
+    }
+    trendBucket.onchange=()=>{++trendTurn;trendRows.replaceChildren();trendStatus.textContent='Period changed; show the timeline again.';trendRun.disabled=false;trendDownload.disabled=trendPrev.disabled=trendNext.disabled=true;};
+    trendRun.onclick=()=>loadTrend(0);trendPrev.onclick=()=>loadTrend(Math.max(0,trendOffset-50));trendNext.onclick=()=>{if(trendFollowing!==null)loadTrend(trendFollowing);};
+    trendDownload.onclick=async()=>{
+      if(!settings||revision===null)return;
+      const review=turn,ticket=trendTurn,active=()=>current(review)&&ticket===trendTurn;
+      const payload={...settings,expected_revision:revision,bucket:trendBucket.value,...(resultFilter.value?{status:resultFilter.value}:{})};
+      trendRun.disabled=trendDownload.disabled=trendPrev.disabled=trendNext.disabled=true;trendStatus.textContent='Preparing timeline download…';
+      try{
+        const response=await api(base+'/timeline/export',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+        const blob=await response.blob();if(!active())return;
+        downloadBlob(blob,logId+'-object-state-timeline.review.csv');trendStatus.textContent='Downloaded '+(response.headers.get('X-OWG-Rows')||'the matching')+' periods.';
+      }catch(error){if(active())trendStatus.textContent=error.message;}
+      finally{if(active()){trendRun.disabled=trendDownload.disabled=false;trendPrev.disabled=trendOffset===0;trendNext.disabled=trendFollowing===null;}}
+    };
+    let distOffset=0,distFollowing=null;
+    async function loadDistribution(start){
+      if(!settings||revision===null)return;
+      const review=turn,ticket=++distTurn,active=()=>current(review)&&ticket===distTurn;
+      distRun.disabled=distDownload.disabled=distPrev.disabled=distNext.disabled=true;distRows.replaceChildren();distStatus.textContent='Calculating recorded values…';
+      const payload={...settings,expected_revision:revision,offset:start,limit:50,...(resultFilter.value?{status:resultFilter.value}:{})};
+      try{
+        const result=await (await api(base+'/distribution',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)})).json();
+        if(!active())return;distOffset=start;distFollowing=result.next_offset;
+        distStatus.textContent=result.total_groups?'Showing '+(start+1)+'–'+(start+result.rows.length)+' of '+result.total_groups+' groups across '+result.event_object_links+' event-object links.':'No event-object links match the applied filters.';
+        if(result.rows.length)distRows.replaceChildren(table(['Object result','Recorded value','Event-object links','Evidence'],result.rows.map(row=>{
+          const inspect=button('Inspect value group','secondary');inspect.setAttribute('aria-label','Inspect '+(statusLabel[row.status]||row.status)+(row.recorded_value===null?'': ' value '+JSON.stringify(row.recorded_value)));
+          inspect.onclick=()=>{if(!active()||!settings||revision===null)return;const spec={...settings,object_status_filter:row.status};
+            if(row.recorded_value===null)delete spec.object_value_filter;else spec.object_value_filter=row.recorded_value;
+            load(spec,0,resultFilter.value,revision,true);};
+          return [statusLabel[row.status]||row.status,row.recorded_value===null?'—':JSON.stringify(row.recorded_value),row.event_object_links,inspect];
+        })));
+        distDownload.disabled=false;distPrev.disabled=start===0;distNext.disabled=distFollowing===null;
+      }catch(error){if(active())distStatus.textContent=error.message;}
+      finally{if(active())distRun.disabled=false;}
+    }
+    distRun.onclick=()=>loadDistribution(0);distPrev.onclick=()=>loadDistribution(Math.max(0,distOffset-50));distNext.onclick=()=>{if(distFollowing!==null)loadDistribution(distFollowing);};
+    distDownload.onclick=async()=>{
+      if(!settings||revision===null)return;
+      const review=turn,ticket=distTurn,active=()=>current(review)&&ticket===distTurn;
+      const payload={...settings,expected_revision:revision,...(resultFilter.value?{status:resultFilter.value}:{})};
+      distRun.disabled=distDownload.disabled=distPrev.disabled=distNext.disabled=true;distStatus.textContent='Preparing value distribution download…';
+      try{
+        const response=await api(base+'/distribution/export',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+        const blob=await response.blob();if(!active())return;
+        downloadBlob(blob,logId+'-object-state-values.review.csv');distStatus.textContent='Downloaded '+(response.headers.get('X-OWG-Rows')||'the matching')+' groups.';
+      }catch(error){if(active())distStatus.textContent=error.message;}
+      finally{if(active()){distRun.disabled=distDownload.disabled=false;distPrev.disabled=distOffset===0;distNext.disabled=distFollowing===null;}}
+    };
+    async function downloadWorklist(kind){
+      if(!settings||revision===null)return;
+      const request=turn,ticket=++exportTurn,active=()=>current(request)&&ticket===exportTurn;
+      const payload={...settings,expected_revision:revision,kind,...(resultFilter.value?{status:resultFilter.value}:{})};
+      exportEvents.disabled=exportObjects.disabled=true;exportStatus.textContent='Preparing the complete worklist…';
+      let success=false;
+      try{
+        const response=await api(base+'/export',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+        const blob=await response.blob();if(!active())return;
+        downloadBlob(blob,logId+'-object-state-'+kind+'.review.csv');
+        exportStatus.textContent='Downloaded '+(response.headers.get('X-OWG-Rows')||'the matching')+' evidence rows.';success=true;
+      }catch(error){if(active())exportStatus.textContent=error.message+' Rerun the check to retry.';}
+      finally{if(active()&&success)exportEvents.disabled=exportObjects.disabled=false;}
+    }
+    exportEvents.onclick=()=>downloadWorklist('events');exportObjects.onclick=()=>downloadWorklist('objects');
     return box;
   }
 
@@ -6013,11 +6439,179 @@
     const shared=el('div');
     const flatOut=el('div');flatOut.id='owgEventLogFlatteningBox';
     const attrOut=el('div');attrOut.id='owgEventLogObjectAttributesBox';
-    box.append(row,out,flatOut,attrOut,shared);
-    let graph=null,flat=null,attrs=null;
+    const history=el('div');history.id='owgObjectAttributeHistory';
+    const historyId=input('owgObjectAttributeHistoryId','text','Exact object ID');historyId.maxLength=400;
+    const historyAttribute=input('owgObjectAttributeHistoryName','text','All attributes');historyAttribute.maxLength=400;
+    const historyOpen=button('Review attribute history','secondary');
+    const eventOpen=button('Review recorded events','secondary');
+    historyOpen.disabled=eventOpen.disabled=true;
+    const historyStatus=el('div',null,'muted');historyStatus.setAttribute('role','status');
+    const historyRows=el('div'),historyPrevious=button('Previous attribute values','secondary'),historyNext=button('Next attribute values','secondary');
+    historyRows.id='owgObjectAttributeHistoryRows';
+    const historyControls=el('div',null,'row');historyControls.append(historyPrevious,historyNext);
+    const browser=document.createElement('details');browser.id='owgObjectBrowser';
+    const browserSearch=input('owgObjectBrowserSearch','search');browserSearch.maxLength=400;
+    const browserRun=button('Find objects','secondary'),browserPrevious=button('Previous objects','secondary'),browserNext=button('Next objects','secondary');
+    browserRun.disabled=true;
+    const browserStatus=el('div',null,'muted');browserStatus.setAttribute('role','status');
+    const browserRows=el('div'),browserNav=el('div',null,'row');browserNav.append(browserPrevious,browserNext);
+    browser.append(el('summary','Find an object'),el('p','Search literal object IDs in the selected type. Matching is case-sensitive; leave the search empty to browse all objects, including those with no events.','muted'),field('Object ID contains',browserSearch),browserRun,browserStatus,browserRows,browserNav);
+    history.append(el('h4','Object history'),el('p','Enter an exact object ID from the selected type. Values are recorded observations; 1970-01-01 denotes an initial value without a known time.','muted'),browser,field('Exact object ID',historyId),field('Exact attribute name (optional)',historyAttribute),historyOpen,eventOpen,historyStatus,historyRows,historyControls);
+    const eventPanel=el('div');eventPanel.id='owgObjectEventHistory';
+    const eventStatus=el('div',null,'muted');eventStatus.setAttribute('role','status');
+    const eventRows=el('div'),eventPrevious=button('Previous recorded events','secondary'),eventNext=button('Next recorded events','secondary');
+    const eventNav=el('div',null,'row');eventNav.append(eventPrevious,eventNext);
+    const eventDetail=el('div');eventDetail.id='owgObjectEventDetail';
+    const eventDetailTitle=el('h4'),eventDetailStatus=el('div',null,'muted'),eventDetailRows=el('div');eventDetailStatus.setAttribute('role','status');
+    eventDetail.append(eventDetailTitle,el('p','Object values use the latest retained timestamp at or before the event. Equal-time conflicting values are ambiguous; 1970-01-01 denotes an initial value without a known time. These observations do not verify business state.','muted'),eventDetailStatus,eventDetailRows);
+    const participants=el('div');participants.id='owgObjectEventParticipants';
+    const participantTitle=el('h4'),participantStatus=el('div',null,'muted'),participantRows=el('div');participantStatus.setAttribute('role','status');
+    const participantPrevious=button('Previous linked objects','secondary'),participantNext=button('Next linked objects','secondary'),participantNav=el('div',null,'row');participantNav.append(participantPrevious,participantNext);
+    participants.append(participantTitle,el('p','These objects share this recorded event; this does not establish a verified business relationship.','muted'),participantStatus,participantRows,participantNav);
+    eventPanel.append(el('h4','Recorded events for this object'),el('p','These are stored event labels before activity mappings or hidden-activity filters. Equal timestamps do not establish business order; the event ID breaks ties. Qualifiers are supplied link labels.','muted'),eventStatus,eventRows,eventNav,eventDetail,participants);
+    box.append(row,out,flatOut,attrOut,history,eventPanel,shared);
+    let graph=null,flat=null,attrs=null,mapTurn=0;
+    const flatCache=new Map(),attrCache=new Map();
+    let historyTurn=0,historyRevision=null,historyOffset=0,historyFollowing=null;
+    let eventTurn=0,eventRevision=null,eventOffset=0,eventFollowing=null;
+    let eventDetailTurn=0;
+    const clearEventDetail=()=>{++eventDetailTurn;eventDetailStatus.textContent='';eventDetailRows.replaceChildren();show(eventDetail,false);};
+    let participantTurn=0,participantEvent='',participantRevision=null,participantIndex=0,participantFollowing=null,participantCursors=[null];
+    const clearParticipants=()=>{++participantTurn;participantEvent='';participantRevision=null;participantIndex=0;participantFollowing=null;participantCursors=[null];participantRows.replaceChildren();participantStatus.textContent='';participantPrevious.disabled=participantNext.disabled=true;show(participants,false);};
+    const clearObjectEvents=()=>{++eventTurn;eventRevision=null;eventOffset=0;eventFollowing=null;eventStatus.textContent='';eventRows.replaceChildren();eventPrevious.disabled=eventNext.disabled=true;clearParticipants();clearEventDetail();show(eventPanel,false);};
+    const clearAttributeHistory=()=>{++historyTurn;historyRevision=null;historyOffset=0;historyFollowing=null;historyStatus.textContent='';historyRows.replaceChildren();historyPrevious.disabled=historyNext.disabled=true;};
+    const clearObjectHistory=()=>{clearAttributeHistory();historyAttribute.value='';clearObjectEvents();};
+    clearObjectHistory();historyId.oninput=clearObjectHistory;
+    historyAttribute.oninput=clearAttributeHistory;
+    async function loadObjectHistory(offset){
+      const ticket=++historyTurn,selected=pick.value,object=historyId.value,attribute=historyAttribute.value;
+      const active=()=>current()&&ticket===historyTurn&&pick.value===selected&&historyId.value===object&&historyAttribute.value===attribute;
+      historyPrevious.disabled=historyNext.disabled=true;historyStatus.textContent='Loading attribute values…';historyRows.replaceChildren();
+      if(!object){historyStatus.textContent='Enter an exact object ID.';return;}
+      if(Array.from(attribute).length>200){historyStatus.textContent='Use at most 200 characters for the attribute name.';return;}
+      const query=new URLSearchParams({object_type:selected,object_id:object,offset:String(offset),limit:'50'});
+      if(attribute)query.set('attribute',attribute);
+      if(historyRevision!==null)query.set('revision',String(historyRevision));
+      try{
+        const result=await getJSON(logPath('object-attribute-history').replace(/\?.*$/,'')+'?'+query);
+        if(!active())return;
+        historyRevision=result.log_revision;historyOffset=offset;historyFollowing=result.next_offset;
+        historyStatus.textContent=result.total_values?'Showing '+(offset+1).toLocaleString()+'–'+(offset+result.values.length).toLocaleString()+' of '+Number(result.total_values).toLocaleString()+' retained attribute values.':attribute?'No retained timed values for this attribute.':'No retained timed values for this object.';
+        if(result.values.length)historyRows.replaceChildren(table(['Attribute','Recorded from (UTC)','Value'],result.values.map(v=>[v.name,v.valid_from,v.value])));
+        historyPrevious.disabled=offset===0;historyNext.disabled=historyFollowing===null;
+      }catch(error){if(active()){historyRevision=null;historyStatus.textContent=error.message;}}
+    }
+    historyOpen.onclick=()=>{historyRevision=null;loadObjectHistory(0);};
+    historyPrevious.onclick=()=>loadObjectHistory(Math.max(0,historyOffset-50));
+    historyNext.onclick=()=>loadObjectHistory(historyFollowing);
+    async function loadObjectEvents(offset){
+      const ticket=++eventTurn,selected=pick.value,object=historyId.value;
+      const active=()=>current()&&ticket===eventTurn&&pick.value===selected&&historyId.value===object;
+      clearParticipants();clearEventDetail();
+      show(eventPanel,true);
+      eventPrevious.disabled=eventNext.disabled=true;eventStatus.textContent='Loading recorded events…';eventRows.replaceChildren();
+      if(!object){eventStatus.textContent='Enter an exact object ID.';return;}
+      const query=new URLSearchParams({object_type:selected,object_id:object,offset:String(offset),limit:'50'});
+      if(eventRevision!==null)query.set('revision',String(eventRevision));
+      try{
+        const result=await getJSON(logPath('object-event-history').replace(/\?.*$/,'')+'?'+query);
+        if(!active())return;
+        eventRevision=result.log_revision;eventOffset=offset;eventFollowing=result.next_offset;
+        eventStatus.textContent=result.total_events?'Showing '+(offset+1).toLocaleString()+'–'+(offset+result.events.length).toLocaleString()+' of '+Number(result.total_events).toLocaleString()+' recorded events.':'No retained events are linked to this object.';
+        if(result.events.length)eventRows.replaceChildren(table(['Event ID','Activity','Timestamp (UTC)','Link qualifiers','Review'],result.events.map(e=>{
+          const inspect=button('Inspect linked objects','secondary');inspect.setAttribute('aria-label','Inspect objects linked to event '+JSON.stringify(e.event_id));
+          inspect.onclick=()=>{clearEventDetail();clearParticipants();participantEvent=e.event_id;participantRevision=result.log_revision;participantTitle.textContent='Objects linked to event '+e.event_id;show(participants,true);loadParticipants(0);};
+          const detail=button('Review event details','secondary');detail.setAttribute('aria-label','Review details for event '+JSON.stringify(e.event_id));
+          detail.onclick=()=>{clearParticipants();loadEventDetail(e.event_id,result.log_revision);};
+          const actions=el('div',null,'row');actions.append(detail,inspect);
+          return [e.event_id,e.activity,e.timestamp,JSON.stringify(e.qualifiers),actions];
+        })));
+        eventPrevious.disabled=offset===0;eventNext.disabled=eventFollowing===null;
+      }catch(error){if(active()){eventRevision=null;eventStatus.textContent=error.message;}}
+    }
+    eventOpen.onclick=()=>{eventRevision=null;loadObjectEvents(0);};
+    eventPrevious.onclick=()=>loadObjectEvents(Math.max(0,eventOffset-50));
+    eventNext.onclick=()=>loadObjectEvents(eventFollowing);
+    async function loadEventDetail(event,basis){
+      const ticket=++eventDetailTurn,selected=pick.value,object=historyId.value;
+      const active=()=>current()&&ticket===eventDetailTurn&&pick.value===selected&&historyId.value===object;
+      eventDetailTitle.textContent='Event details · '+event;eventDetailRows.replaceChildren();eventDetailStatus.textContent='Loading event details…';show(eventDetail,true);
+      const query=new URLSearchParams({object_type:selected,object_id:object,event_id:event,revision:String(basis)});
+      try{
+        const result=await getJSON(logPath('object-event-detail').replace(/\?.*$/,'')+'?'+query);
+        if(!active())return;
+        eventDetailStatus.textContent='Recorded event details for '+object+'.';
+        const labels={known:'Recorded',ambiguous:'Conflicting values',before_first_value:'Before first recorded value',missing_history:'No timed history'};
+        eventDetailRows.replaceChildren(el('p','Resource: '+(result.resource||'Not recorded'),'muted'),el('h4','Event attributes'),
+          result.event_attributes.length?table(['Attribute','Value'],result.event_attributes.map(a=>[a.name,a.value])):el('p','No retained event attributes.','muted'),
+          el('h4','Object attribute values at this event'),
+          result.object_attribute_states.length?table(['Attribute','Status','Recorded from (UTC)','Value or conflicting evidence','Next recorded (UTC)','History'],result.object_attribute_states.map(a=>{
+            const evidence=a.status==='ambiguous'?JSON.stringify(a.evidence_values)+(a.evidence_values_truncated?' (showing '+a.evidence_values.length+' of '+a.evidence_value_count+' values)':''):(a.value===null?'—':a.value);
+            const review=button('Review attribute history','secondary');review.setAttribute('aria-label','Review history for attribute '+JSON.stringify(a.name));
+            review.onclick=()=>{historyAttribute.value=a.name;clearAttributeHistory();historyRevision=basis;loadObjectHistory(0);historyStatus.tabIndex=-1;historyStatus.focus();};
+            return [a.name,labels[a.status]||a.status,a.valid_from||'—',evidence,a.next_recorded_at||'—',review];
+          })):el('p','No retained object attributes.','muted'));
+      }catch(error){if(active())eventDetailStatus.textContent=error.message;}
+    }
+    async function loadParticipants(index){
+      const ticket=++participantTurn,selected=pick.value,object=historyId.value,event=participantEvent,basis=participantRevision;
+      const active=()=>current()&&ticket===participantTurn&&pick.value===selected&&historyId.value===object&&participantEvent===event;
+      participantPrevious.disabled=participantNext.disabled=true;participantRows.replaceChildren();participantStatus.textContent='Loading linked objects…';
+      const query=new URLSearchParams({object_type:selected,object_id:object,event_id:event,revision:String(basis),limit:'50'});
+      if(participantCursors[index]!==null)query.set('after',participantCursors[index]);
+      try{
+        const result=await getJSON(logPath('object-event-participants').replace(/\?.*$/,'')+'?'+query);
+        if(!active())return;
+        participantIndex=index;participantFollowing=result.next_after;
+        const start=index*50;participantStatus.textContent='Showing '+(start+1).toLocaleString()+'–'+(start+result.objects.length).toLocaleString()+' of '+Number(result.total_objects).toLocaleString()+' linked objects.';
+        participantRows.replaceChildren(table(['Object ID','Object type','Link qualifiers','History'],result.objects.map(item=>{
+          const open=button('Review object events','secondary');open.setAttribute('aria-label','Review recorded events for '+JSON.stringify(item.object_id));
+          open.onclick=()=>{
+            if(![...pick.options].some(option=>option.value===item.object_type)){participantStatus.textContent='The linked object type is no longer available; reload the log.';return;}
+            if(pick.value!==item.object_type){pick.value=item.object_type;pick.dispatchEvent(new Event('change'));}else clearObjectHistory();
+            historyId.value=item.object_id;eventRevision=basis;loadObjectEvents(0);
+          };
+          return [item.object_id,item.object_type,JSON.stringify(item.qualifiers),open];
+        })));
+        participantPrevious.disabled=index===0;participantNext.disabled=participantFollowing===null;
+      }catch(error){if(active())participantStatus.textContent=error.message;}
+    }
+    participantPrevious.onclick=()=>loadParticipants(participantIndex-1);
+    participantNext.onclick=()=>{participantCursors[participantIndex+1]=participantFollowing;loadParticipants(participantIndex+1);};
+    let browserTurn=0,browserRevision=null,browserIndex=0,browserFollowing=null,browserCursors=[null];
+    const clearObjectBrowser=()=>{++browserTurn;browserRevision=null;browserIndex=0;browserFollowing=null;browserCursors=[null];browserStatus.textContent='';browserRows.replaceChildren();browserPrevious.disabled=browserNext.disabled=true;};
+    clearObjectBrowser();browserSearch.oninput=clearObjectBrowser;
+    async function loadObjects(index){
+      const ticket=++browserTurn,selected=pick.value,search=browserSearch.value;
+      const active=()=>current()&&ticket===browserTurn&&pick.value===selected&&browserSearch.value===search;
+      browserPrevious.disabled=browserNext.disabled=true;browserRows.replaceChildren();
+      if(Array.from(search).length>200){browserStatus.textContent='Use at most 200 characters for the object ID search.';return;}
+      browserStatus.textContent='Loading objects…';
+      const query=new URLSearchParams({object_type:selected,search,limit:'25'});
+      if(browserCursors[index]!==null)query.set('after',browserCursors[index]);
+      if(browserRevision!==null)query.set('revision',String(browserRevision));
+      try{
+        const result=await getJSON(logPath('object-browser').replace(/\?.*$/,'')+'?'+query);
+        if(!active())return;
+        browserRevision=result.log_revision;browserIndex=index;browserFollowing=result.next_after;
+        const start=index*25;browserStatus.textContent=result.total_objects?'Showing '+(start+1).toLocaleString()+'–'+(start+result.objects.length).toLocaleString()+' of '+Number(result.total_objects).toLocaleString()+' matching objects.':'No matching objects.';
+        if(result.objects.length)browserRows.replaceChildren(table(['Object ID','Linked events','Timed values','History'],result.objects.map(item=>{
+          const open=button('Review history','secondary');open.setAttribute('aria-label','Review attribute history for '+JSON.stringify(item.object_id));
+          open.onclick=()=>{historyId.value=item.object_id;clearObjectHistory();historyRevision=browserRevision;loadObjectHistory(0);};
+          const events=button('Review events','secondary');events.setAttribute('aria-label','Review recorded events for '+JSON.stringify(item.object_id));
+          events.onclick=()=>{historyId.value=item.object_id;clearObjectHistory();eventRevision=browserRevision;loadObjectEvents(0);};
+          const actions=el('div',null,'row');actions.append(open,events);
+          return [item.object_id,Number(item.linked_events).toLocaleString(),Number(item.timed_values).toLocaleString(),actions];
+        })));
+        browserPrevious.disabled=index===0;browserNext.disabled=browserFollowing===null;
+      }catch(error){if(active()){browserRevision=null;browserStatus.textContent=error.message;}}
+    }
+    browserRun.onclick=()=>{clearObjectBrowser();loadObjects(0);};
+    browserPrevious.onclick=()=>loadObjects(browserIndex-1);
+    browserNext.onclick=()=>{browserCursors[browserIndex+1]=browserFollowing;loadObjects(browserIndex+1);};
     const renderAttrs=()=>{
       const type=attrs&&(attrs.object_types||[]).find(t=>t.object_type===pick.value);
-      if(!type){attrOut.replaceChildren();return;}
+      if(!type){attrOut.replaceChildren(...(attrs?[el('p','No timed object attributes are recorded for this type.','muted')]:[]));return;}
       const list=el('ul');list.id='owgEventLogObjectAttributes';attributeChangeSummary(type).forEach(x=>list.appendChild(el('li',x)));
       attrOut.replaceChildren(el('h4','Attributes of '+type.object_type+' over time'),list,
         ...(attrs.stored_value_comparison_complete===false?[el('p','How many events see another value than the stored one is unknown within the analysis limits for this log.','muted')]:[]),
@@ -6060,16 +6654,72 @@
           drawing.id='owgEventLogObjectGraph';parts.push(drawing);
         }catch(_){parts.push(el('div','Map unavailable for this object type; transitions are listed below.','muted'));}
       }
-      parts.push(selection,table(['From','To','Transitions','Objects','Median gap','Evidence'],type.transitions.slice(0,25).map(t=>{
-        const inspect=button('Inspect transition','secondary');inspect.onclick=()=>chooseEdge(t);
-        return [t.from,t.to,Number(t.transition_count).toLocaleString(),Number(t.case_count).toLocaleString(),duration(t.median_elapsed_gap_seconds),inspect];
-      })));
+      const transitionSearch=input('owgObjectMapTransitionSearch','search');
+      const transitionPage=el('div');transitionPage.id='owgObjectMapTransitions';
+      const transitionStatus=el('div',null,'muted');transitionStatus.id='owgObjectMapTransitionStatus';transitionStatus.setAttribute('role','status');
+      const previous=button('Previous transitions','secondary'),next=button('Next transitions','secondary');
+      const transitionNav=el('div',null,'row');transitionNav.append(previous,next);
+      let transitionOffset=0;
+      function renderTransitions(){
+        const query=transitionSearch.value.toLocaleLowerCase();
+        const matches=type.transitions.filter(t=>t.from.toLocaleLowerCase().includes(query)||t.to.toLocaleLowerCase().includes(query));
+        const page=matches.slice(transitionOffset,transitionOffset+25);
+        transitionStatus.textContent=(matches.length?'Showing '+(transitionOffset+1).toLocaleString()+'–'+(transitionOffset+page.length).toLocaleString()+' of ':'Showing 0 of ')+matches.length.toLocaleString()+' matching retained transitions. '+type.transitions.length.toLocaleString()+' of '+type.transition_types.toLocaleString()+' total transition types are retained in this bounded map.';
+        transitionPage.replaceChildren(page.length?table(['From','To','Transitions','Objects','Median gap','Evidence'],page.map(t=>{
+          const inspect=button('Inspect transition','secondary');inspect.setAttribute('aria-label','Inspect transition from '+JSON.stringify(t.from)+' to '+JSON.stringify(t.to));inspect.onclick=()=>chooseEdge(t);
+          return [t.from,t.to,Number(t.transition_count).toLocaleString(),Number(t.case_count).toLocaleString(),duration(t.median_elapsed_gap_seconds),inspect];
+        })):el('p','No matching retained transitions.','muted'));
+        previous.disabled=transitionOffset===0;next.disabled=transitionOffset+25>=matches.length;
+      }
+      transitionSearch.oninput=()=>{transitionOffset=0;renderTransitions();};
+      previous.onclick=()=>{transitionOffset=Math.max(0,transitionOffset-25);renderTransitions();};
+      next.onclick=()=>{transitionOffset+=25;renderTransitions();};
+      renderTransitions();
+      parts.push(selection,field('Search retained transitions by activity',transitionSearch),transitionStatus,transitionPage,transitionNav);
       const links=(graph.relations||[]).filter(r=>r.from_type===type.object_type);
       if(graph.relations_calculation_complete===false)parts.push(el('p','Inter-object link counts are unknown within the analysis limits for this log. Lifecycle maps and case evidence remain available.','muted'));
       if(links.length)parts.push(table(['Linked to','Share of observed '+type.object_type+' objects','Mean links per linked object','Most linked'],links.map(r=>[r.to_type,pct(r.share_of_from_objects),r.mean_linked_per_object,r.max_linked_per_object])));
-      renderFlat();renderAttrs();parts.push(inspection.node);out.replaceChildren(...parts);
+      parts.push(inspection.node);out.replaceChildren(...parts);
     };
-    showMap.onclick=render;pick.onchange=render;
+    const loadDetails=(selected,ticket,type)=>{
+      const active=()=>current()&&ticket===mapTurn&&pick.value===selected;
+      const query='?'+new URLSearchParams({object_type:selected});
+      flat=flatCache.get(selected)||null;attrs=attrCache.get(selected)||null;
+      if(type&&Number(type.event_links)===0){flatOut.replaceChildren();}
+      else if(flat){renderFlat();}
+      else{
+        flatOut.replaceChildren(el('p','Loading flattening context…','muted'));
+        getJSON(logPath('object-flattening').replace(/\?.*$/,'')+query).then(result=>{
+          if(!active())return;flatCache.set(selected,result);flat=result;renderFlat();
+        }).catch(error=>{if(active())flatOut.replaceChildren(el('p',error.message,'muted'));});
+      }
+      if(attrs){renderAttrs();}
+      else{
+        attrOut.replaceChildren(el('p','Loading object attribute context…','muted'));
+        getJSON(logPath('object-attributes').replace(/\?.*$/,'')+query).then(result=>{
+          if(!active())return;attrCache.set(selected,result);attrs=result;renderAttrs();
+        }).catch(error=>{if(active())attrOut.replaceChildren(el('p',error.message,'muted'));});
+      }
+    };
+    const selectMap=async()=>{
+      const ticket=++mapTurn,selected=pick.value;
+      if(!graph||!current())return;
+      const type=(state.objectTypes||[]).find(t=>t.object_type===selected);
+      loadDetails(selected,ticket,type);
+      if(type&&Number(type.event_links)===0){
+        out.replaceChildren(el('p','This object type has no retained events, so there is no lifecycle map.','muted'));
+        return;
+      }
+      if((graph.object_types||[]).some(t=>t.object_type===selected)){render();return;}
+      out.replaceChildren(el('p','Loading the selected object type map…','muted'));
+      try{
+        const query=new URLSearchParams({object_type:selected});
+        const selectedGraph=await getJSON(logPath('object-map').replace(/\?.*$/,'')+'?'+query);
+        if(!current()||ticket!==mapTurn||pick.value!==selected)return;
+        graph=selectedGraph;render();
+      }catch(error){if(current()&&ticket===mapTurn&&pick.value===selected)out.replaceChildren(el('div',error.message,'muted'));}
+    };
+    showMap.onclick=selectMap;pick.onchange=()=>{clearObjectHistory();clearObjectBrowser();selectMap();};
     getJSON(logPath('object-map').replace(/\?.*$/,'')).then(async g=>{
       if(!current())return;
       if(!state.objectTypes.length){
@@ -6077,16 +6727,29 @@
         if(!current())return;
         state.objectTypes=types.object_types||[];
       }
-      graph=g;setOptions(pick,(g.object_types||[]).map(t=>[t.object_type,t.object_type+' ('+Number(t.objects).toLocaleString()+')']));
+      graph=g;setOptions(pick,(state.objectTypes||[]).map(t=>[t.object_type,(t.object_type.trim()===t.object_type?t.object_type:JSON.stringify(t.object_type))+' ('+Number(t.objects).toLocaleString()+')']));
       if(state.caseType)pick.value=state.caseType;
+      browserRun.disabled=historyOpen.disabled=eventOpen.disabled=!pick.value;
       const touching=g.activities_touching_several_types||[];
-      shared.replaceChildren(el('p','Showing '+g.object_types.length+' of '+g.object_type_count+' object types.','muted'),...(touching.length?[el('h4','Activities shared by several object types'),table(['Activity','Object types','Events'],touching.slice(0,15).map(a=>[a.activity,a.object_types.join(', '),Number(a.events).toLocaleString()]))]:[]),
+      const sharedRows=el('div');sharedRows.id='owgObjectMapSharedActivities';
+      const sharedStatus=el('div',null,'muted');sharedStatus.setAttribute('role','status');
+      const sharedPrevious=button('Previous shared activities','secondary'),sharedNext=button('Next shared activities','secondary');
+      const sharedNav=el('div',null,'row');sharedNav.append(sharedPrevious,sharedNext);
+      let sharedOffset=0;
+      const renderShared=()=>{
+        const page=touching.slice(sharedOffset,sharedOffset+15),total=g.shared_activity_count??touching.length;
+        sharedStatus.textContent='Showing '+(sharedOffset+1).toLocaleString()+'–'+(sharedOffset+page.length).toLocaleString()+' of '+touching.length.toLocaleString()+' retained shared activities. '+touching.length.toLocaleString()+' of '+total.toLocaleString()+' total shared activities are included.';
+        sharedRows.replaceChildren(table(['Activity','Object types','Events'],page.map(a=>[a.activity,a.object_types.join(', '),Number(a.events).toLocaleString()])));
+        sharedPrevious.disabled=sharedOffset===0;sharedNext.disabled=sharedOffset+15>=touching.length;
+      };
+      sharedPrevious.onclick=()=>{sharedOffset=Math.max(0,sharedOffset-15);renderShared();};
+      sharedNext.onclick=()=>{sharedOffset+=15;renderShared();};
+      if(touching.length)renderShared();
+      shared.replaceChildren(el('p','Showing '+g.object_types.length+' of '+g.object_type_count+' object types.','muted'),...(touching.length?[el('h4','Activities shared by several object types'),sharedStatus,sharedRows,sharedNav]:[]),
         ...((g.object_types||[]).length>1||state.objectTypes.length>1||g.log&&(g.log.object_relationships||['ocel','ocelxml'].includes(g.log.source_format))?[objectRuleSection(g),objectModelSection()]:[]),
         ...(g.log&&['ocel','ocelxml'].includes(g.log.source_format)?[objectStateCheckSection()]:[]));
-      render();
+      selectMap();
     }).catch(error=>{if(current())out.replaceChildren(el('div',error.message,'muted'));});
-    getJSON(logPath('object-flattening').replace(/\?.*$/,'')).then(f=>{if(current()){flat=f;renderFlat();}}).catch(()=>{});
-    getJSON(logPath('object-attributes').replace(/\?.*$/,'')).then(a=>{if(current()){attrs=a;renderAttrs();}}).catch(()=>{});
     return box;
   }
 
@@ -7932,7 +8595,7 @@
       const generation=state.generation;
       try{
         run.disabled=true;out.replaceChildren();statusLine.textContent='Discovering…';
-        const r=await getJSON(logPath('model-discovery',{noise:String(Number(noise.value)/100),activities:String(Number(acts.value)/100)}));
+        const r=await getJSON(logPath('model-discovery',{noise:String(Number(noise.value)/100),activities:String(Number(acts.value)/100),pin_projection:'true'}));
         if(generation!==state.generation)return;
         const q=r.quality,kinds=r.process_model.activities.map(a=>a.kind);
         const count=kind=>kinds.filter(k=>k===kind).length;
@@ -7943,21 +8606,26 @@
         if(r.simplifications.length){const list=el('ul');r.simplifications.forEach(n=>list.appendChild(el('li',n)));out.appendChild(list);}
         const excluded=q.cases_excluded_trace_length+q.cases_excluded_variant_limit;
         out.appendChild(el('div',r.interpretation+(excluded?' '+Number(excluded).toLocaleString()+' cases with very long or rare paths were left out of discovery.':''),'muted'));
+        const pin=r.effective_input;
+        const pinned=pin?.format==='openworkgraph.discovery-projection.v1'&&/^[a-f0-9]{64}$/.test(pin.sha256||'')&&
+          Number.isSafeInteger(pin.events)&&pin.events>=0&&pin.cases===q.cases_total;
+        out.appendChild(el('div',pinned?'Pinned effective discovery input: '+pin.cases+' cases, '+pin.events+' case-event rows. SHA-256 '+pin.sha256+'. Recording will refuse changes to this exact projection.':'Exact effective input fingerprint unavailable; rediscover before recording.','muted'));
         out.appendChild(el('div','Recording a source snapshot keeps its digests, selected filters, settings and coverage counts with this imported log; no graph or case copies. The snapshot is deleted with the log. Review and save the graph separately.','muted'));
-        const draft=button('Record source snapshot and review draft');draft.id='owgDiscoveryDraft';
+        const draft=button('Record source snapshot and review draft');draft.id='owgDiscoveryDraft';draft.disabled=!pinned;
         draft.onclick=async()=>{
           try{
+            if(!pinned)throw new Error('Discover again before recording an exact source.');
             if(!window.owgProcessCatalog?.draftDiscovered)throw new Error('Process catalog unavailable. Reopen the local dashboard.');
             draft.disabled=true;statusLine.textContent='Recording current discovery source metadata…';
             const saved=await (await api('/v1/event-logs/'+encodeURIComponent(r.log.log_id)+'/model-discovery-draft',{
               method:'POST',headers:{'Content-Type':'application/json','X-OWG-Local-Storage-Confirmed':'true'},
-              body:JSON.stringify({expected_model_sha256:r.process_model_sha256,case_type:r.case_notion,
+              body:JSON.stringify({expected_model_sha256:r.process_model_sha256,expected_projection_sha256:pin.sha256,case_type:r.case_notion,
                 noise:r.settings.noise,activities:r.settings.activities,cohort:r.cohort})})).json();
             if(generation!==state.generation)return;
             if(window.owgProcessCatalog.draftDiscovered({model:saved.process_model,logName:(saved.log&&saved.log.name)||'',sourceReference:saved.source_snapshot.reference}))statusLine.textContent='Source snapshot recorded. Opened in the process catalog as an unsaved draft.';
             else statusLine.textContent='Source snapshot recorded; existing catalog draft kept.';
           }catch(error){if(generation===state.generation)statusLine.textContent=error.message;}
-          finally{draft.disabled=false;}
+          finally{draft.disabled=!pinned;}
         };
         out.appendChild(draft);
         const tree=button('Download process tree (PTML)','secondary');tree.id='owgDiscoveryPtml';
@@ -8091,10 +8759,26 @@
         }
         const i=r.instances,f=r.flow_efficiency;
         statusLine.textContent=Number(i.with_processing_time).toLocaleString()+' of '+Number(i.total).toLocaleString()+' activity instances have a start and an end'+(f.median===null?'.':'; in the median case, recorded intervals cover '+pct(f.median)+' of the elapsed time.')+(i.unmatched_starts?' '+Number(i.unmatched_starts).toLocaleString()+' starts have no completion yet.':'');
+        // These denominators cover the entire selected cohort, not only the capped activity table.
+        const coverage=r.cohort_observation_coverage;
+        if(coverage&&Number.isFinite(coverage.eligible)&&Number.isFinite(coverage.processing_observed)&&Number.isFinite(coverage.waiting_observed)){
+          const eligible=Math.max(0,coverage.eligible);
+          const observed=(value)=>Math.max(0,Math.min(eligible,value));
+          const fraction=(value)=>eligible?pct(observed(value)/eligible):'n/a';
+          out.append(el('p','Cohort-wide timestamp coverage: '+observed(coverage.processing_observed).toLocaleString()+' / '+eligible.toLocaleString()+' processing observations ('+fraction(coverage.processing_observed)+'); '+observed(coverage.waiting_observed).toLocaleString()+' / '+eligible.toLocaleString()+' waiting observations ('+fraction(coverage.waiting_observed)+'). These denominators include activities omitted from the table and unfinished starts. Coverage is not a measure of data quality or workflow performance.','muted'));
+        }
+        if(r.activities_omitted)out.append(el('p',Number(r.activities_omitted).toLocaleString()+' additional activities are omitted by the '+Number(r.activity_result_limit).toLocaleString()+'-activity API limit. The table shows all '+Number(r.activities.length).toLocaleString()+' returned activities; use a narrower case cohort to investigate excluded activities.','muted'));
         out.append(
-          table(['Activity','Instances','Median processing','90th percentile processing','Median waiting before','Total waiting before','Share of all waiting'],
-            r.activities.slice(0,25).map(a=>[a.activity,Number(a.instances).toLocaleString(),duration(a.processing.median_seconds),duration(a.processing.p90_seconds),duration(a.waiting_before.median_seconds),duration(a.waiting_before.total_seconds),pct(a.share_of_all_waiting)])),
+          table(['Activity','Instances','Processing with known duration','Median processing','90th percentile processing','Processing spread (population SD)','Waiting observations','Median waiting before','10th–90th percentile waiting','Waiting spread (population SD)','Total waiting before','Share of all waiting'],
+            r.activities.map(a=>[a.activity,Number(a.instances).toLocaleString(),
+              (a.processing_observations ? Number(a.processing_observations.observed).toLocaleString()+' / '+Number(a.processing_observations.eligible).toLocaleString() : Number(a.instances_with_processing_time).toLocaleString())+' ('+pct(a.processing_observation_share)+')'+(a.open_starts?' · '+Number(a.open_starts).toLocaleString()+' unfinished starts':''),duration(a.processing.median_seconds),
+              duration(a.processing.p90_seconds),duration(a.processing.population_stddev_seconds),
+              (a.waiting_observations ? Number(a.waiting_observations.observed).toLocaleString()+' / '+Number(a.waiting_observations.eligible).toLocaleString() : Number(a.waiting_before.instances).toLocaleString())+' ('+pct(a.waiting_observation_share)+')',duration(a.waiting_before.median_seconds),
+              duration(a.waiting_before.p10_seconds)+' – '+duration(a.waiting_before.p90_seconds),
+              duration(a.waiting_before.population_stddev_seconds),duration(a.waiting_before.total_seconds),pct(a.share_of_all_waiting)])),
+          el('p','Spread is population standard deviation of observed durations, not a confidence interval. Percentiles and spread exclude missing durations; processing coverage includes unfinished lifecycle starts in its denominator. Tied timestamps and incomplete lifecycle data can affect these descriptive results.','muted'),
           el('h4','Where cases wait'),
+          el('p','Showing '+Math.min(10,r.waiting_hotspots.length).toLocaleString()+' of '+(Number.isSafeInteger(r.waiting_hotspot_total)?r.waiting_hotspot_total:r.waiting_hotspots.length).toLocaleString()+' observed handoff types. The API returns at most '+(r.waiting_hotspot_result_limit||25)+' ranked types; omitted types are not zero-wait transitions.','muted'),
           table(['After','Before','Times','Median waiting','Share of all waiting','Evidence'],r.waiting_hotspots.slice(0,10).map(h=>{
             const inspect=button('Inspect cases','secondary');inspect.setAttribute('aria-label','Inspect cases waiting from '+h.from+' to '+h.to);
             inspect.onclick=()=>showHotspot(url,h);
@@ -9455,7 +10139,24 @@
     const bpmnConversion=el('div');bpmnConversion.id='owgPetriBpmnConversion';
     let conversionEpoch=0;
     const clearBpmnConversion=()=>{conversionEpoch++;bpmnConversion.replaceChildren();};
-    file.addEventListener('change',clearBpmnConversion);
+    const bpmnProcess=select('owgPetriBpmnProcess',[['','Automatic (single process only)']]);
+    const bpmnInspect=button('List BPMN processes','secondary');bpmnInspect.id='owgPetriBpmnInspect';
+    const bpmnPicker=el('div',null,'row');bpmnPicker.append(field('BPMN process ID',bpmnProcess),bpmnInspect);show(bpmnPicker,false);
+    const resetBpmnPicker=()=>{clearBpmnConversion();bpmnProcess.replaceChildren(new Option('Automatic (single process only)',''));show(bpmnPicker,/\.bpmn$/i.test(file.files?.[0]?.name||''));};
+    file.addEventListener('change',resetBpmnPicker);bpmnProcess.onchange=clearBpmnConversion;
+    bpmnInspect.onclick=async()=>{
+      const chosen=file.files?.[0],epoch=++conversionEpoch;
+      if(!chosen||!/\.bpmn$/i.test(chosen.name))return;
+      bpmnConversion.replaceChildren();bpmnInspect.disabled=true;
+      try{
+        if(chosen.size>2*1024*1024)throw new Error('The BPMN file is larger than 2 MB.');
+        const r=await (await api('/v1/event-logs/bpmn-processes',{method:'POST',headers:{'Content-Type':'application/xml'},body:await chosen.arrayBuffer()})).json();
+        if(epoch!==conversionEpoch||sectionGeneration!==state.generation||file.files?.[0]!==chosen)return;
+        bpmnProcess.replaceChildren(new Option('Automatic (single process only)',''),...r.processes.map(p=>new Option(p.name+' ['+p.id+']',p.id)));
+        statusLine.textContent=r.processes.length+' process definitions found. '+(r.processes.length>1?'Select the exact process to replay.':'Select the process or use automatic selection.');
+      }catch(error){if(epoch===conversionEpoch&&sectionGeneration===state.generation)statusLine.textContent=error.message;}
+      finally{bpmnInspect.disabled=false;}
+    };
     const run=button('Replay on this net','secondary');run.id='owgPetriRun';
     const own=button('Replay on the discovered net','secondary');own.id='owgPetriDiscovered';
     const happy=button('Check against the most common path','secondary');happy.id='owgPetriHappy';
@@ -9482,7 +10183,7 @@
         await replay(converted.pnml,'the pasted process tree');
       }catch(error){statusLine.textContent=error.message;}
     };
-    box.append(row,treeRow,statusLine,bpmnConversion,out,aligned,alertRow,alertMessage);
+    box.append(row,bpmnPicker,treeRow,statusLine,bpmnConversion,out,aligned,alertRow,alertMessage);
     // Reference nets saved with this log: keep the net just checked, or check again against a saved one.
     const savedPick=select('owgPetriSaved',[]);const savedRun=button('Replay on saved net','secondary');savedRun.id='owgPetriSavedRun';
     const savedDelete=button('Delete saved net','secondary');savedDelete.id='owgPetriSavedDelete';
@@ -10112,12 +10813,13 @@
         const epoch=++conversionEpoch;bpmnConversion.replaceChildren();
         try{
           statusLine.textContent='Converting supported BPMN control flow…';
-          const converted=await (await api('/v1/event-logs/bpmn-to-pnml',{method:'POST',headers:{'Content-Type':'application/xml'},body:await chosen.arrayBuffer()})).json();
+          const selected=bpmnProcess.value;
+          const converted=await (await api('/v1/event-logs/bpmn-to-pnml'+(selected?'?process_id='+encodeURIComponent(selected):''),{method:'POST',headers:{'Content-Type':'application/xml'},body:await chosen.arrayBuffer()})).json();
           if(epoch!==conversionEpoch||sectionGeneration!==state.generation||file.files?.[0]!==chosen)return;
           const label=chosen.name+' (BPMN control flow)';
           await replay(converted.pnml,label);
           if(conversionEpoch!==epoch+1||sectionGeneration!==state.generation||lastNet?.body!==converted.pnml||lastNet?.label!==label)return;
-          bpmnConversion.append(el('h4','BPMN conversion evidence'),el('div',converted.nodes+' BPMN nodes · '+converted.sequence_flows+' sequence flows · '+Object.keys(converted.parallel_pairs).length+' paired parallel regions. '+converted.caveat,'muted'));
+          bpmnConversion.append(el('h4','BPMN conversion evidence'),el('div',converted.nodes+' BPMN nodes · '+converted.sequence_flows+' sequence flows · '+Object.keys(converted.parallel_pairs).length+' paired parallel regions · '+(converted.subprocess_boundary_instances||[]).length+' embedded subprocesses · '+Object.keys(converted.call_boundaries||{}).length+' expanded calls · '+(converted.multi_instance_activities||[]).length+' multi-instance activities. '+converted.caveat,'muted'));
           const download=(name,data,mime)=>{
             const url=URL.createObjectURL(new Blob([data],{type:mime}));
             const link=document.createElement('a');link.href=url;link.download=name;document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
@@ -11525,6 +12227,9 @@
     const endsWith=input('owgAnalysisEnds','text','any activity');
     const run=button('Run analysis');run.id='owgAnalysisRun';
     const background=input('owgAnalysisBackground','checkbox');background.checked=true;
+    const retainJob=input('owgAnalysisRetainJob','checkbox');retainJob.checked=false;
+    const jobConsoleHost=el('div');
+    background.addEventListener('change',()=>{retainJob.disabled=!background.checked;if(!background.checked)retainJob.checked=false;});
     const cancel=button('Cancel analysis','secondary');cancel.id='owgAnalysisCancel';cancel.disabled=true;
     let running=false,cancelRequested=false,job=null,attempt=0;
     const name=input('owgAnalysisName','text','Analysis name');name.maxLength=120;
@@ -11902,7 +12607,7 @@
       return current;
     }
     const exports=exportButtons('owgAnalysis',()=>last,r=>[r.columns,...r.rows],verifiedAnalysisExport,error=>{message.textContent=error.message;});
-    box.append(field('Run as a cancellable local job',background),
+    box.append(field('Run as a cancellable local job',background),field('Retain a successful background result in this session until expiry',retainJob),jobConsoleHost,
       el('p','Local jobs have a two-minute deadline including queue time. They use the log when execution starts; results are static. Results expire after ten minutes or restart. Leaving this view stops polling; work may continue until its deadline. Nothing is uploaded.','muted'),
       row,metricBox,message,out,exports.node,prepareShare,prepareCases,prepareCompany,sharing,saveRow,savedList);
     mAdd.onclick=()=>{try{useMetric(readMetric());message.textContent='Metric added; choose it under Measure.';}catch(error){message.textContent=error.message;}};
@@ -12056,8 +12761,9 @@
     async function execute(spec){
       if(running)throw new Error('Wait for this analysis or cancel it first.');
       const ownAttempt=++attempt,jobBase=base()+'/analysis-jobs';
+      const retainSuccessful=background.checked&&retainJob.checked;let retainedComplete=false;
       const current=()=>generation===state.generation&&box.isConnected&&ownAttempt===attempt;
-      running=true;cancelRequested=false;job=null;run.disabled=true;caseScope.disabled=true;background.disabled=true;cancel.disabled=!background.checked;
+      running=true;cancelRequested=false;job=null;run.disabled=true;caseScope.disabled=true;background.disabled=true;cancel.disabled=!background.checked;retainJob.disabled=true;
       resetSharing();last=null;lastSpec=null;out.replaceChildren();exports.enable(false);save.disabled=true;prepareShare.disabled=true;prepareCases.disabled=true;prepareCompany.disabled=true;
       let r;
       try{
@@ -12080,6 +12786,7 @@
           r=await(await api(job+'/result',{signal:AbortSignal.timeout(10000)})).json();
           if(!/^[a-f0-9]{64}$/.test(r.source_content_sha256||''))throw Error('Source-bound job result is incomplete; rerun the analysis.');
           if(cancelRequested||!current())return;
+          retainedComplete=retainSuccessful;
         }else{
           message.textContent='Analysis running…';
           r=await (await api(base()+'/analysis-source-bound',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(spec)})).json();
@@ -12089,8 +12796,8 @@
       finally{
         const cleanup=job;job=null;running=false;
         // Deletion cancels unfinished work and erases retained bytes. Failure is bounded by server expiry.
-        if(cleanup)api(cleanup+'/delete',{method:'POST',signal:AbortSignal.timeout(10000)}).catch(()=>{});
-        if(current()){run.disabled=false;caseScope.disabled=false;background.disabled=false;cancel.disabled=true;
+        if(cleanup&&!(retainedComplete&&current()&&!cancelRequested))api(cleanup+'/delete',{method:'POST',signal:AbortSignal.timeout(10000)}).catch(()=>{});
+        if(current()){run.disabled=false;caseScope.disabled=false;background.disabled=false;cancel.disabled=true;retainJob.disabled=!background.checked;
           if(cancelRequested)message.textContent='Analysis cancelled in this view; no result was displayed. Server cleanup requested; its deadline still applies.';}
       }
       if(!current())return;
@@ -12160,6 +12867,7 @@
       return panel;
     }
     box.appendChild(templateImportControls());
+    import('/analysis-job-console.js').then(m=>{if(jobConsoleHost.isConnected&&generation===state.generation)m.mount(jobConsoleHost,{api,isCurrent:()=>generation===state.generation&&box.isConnected});}).catch(()=>{if(jobConsoleHost.isConnected)jobConsoleHost.textContent='Job console unavailable; analysis remains available.';});
 
     async function refresh(){
       const r=await getJSON(base()+'/analyses');if(generation!==state.generation)return;
@@ -14293,6 +15001,183 @@
         (p.previous_window_coverage_after===null?'.':' and '+pct(p.previous_window_coverage_after)+' of the window before.'):null};
   }
 
-  window.__owgEventLogModel={simBatch,simPriorities,objectModelArcs,objectModelText,visitRows,simUncertainty,uncertaintyRows,objectRule,attributeChangeSummary,measuredMinutes,validationText,flatteningSummary,simArrivals,simPool,simCalendar,caseMetric,refactorMetricGraph,savedMetricBundle,stageComparisonMetrics,activityComparisonMetrics,activityShareMetrics,metricText,reasonText,followSpec,followText,mergeActiveCohort,tokenAt,dotLayout,treeOutline,predictionSpec,complianceRule,analysisSpec,analysisDraft,signalRule,newCaseChange,detectFormat,csvHeader,parsePaths,duration,cohortSpec,toCSV,parseWeightedPaths,formatWeightedPaths,packMapping,packGuess,packReportRows,monitoringRows,impactSpec,impactRows};
+  // Called only by explicit local snapshot handoff. Never load another log
+  // if the requested retained ID has disappeared or a newer selection wins.
+  let discoveryInspectionGeneration=0;
+  function matchingDiscoveryInspection(result,basis,page){
+    const sha=value=>typeof value==='string'&&/^[a-f0-9]{64}$/.test(value);
+    const count=n=>Number.isSafeInteger(n)&&n>=0;
+    const input=value=>value?.format==='openworkgraph.discovery-projection.v1'&&sha(value.sha256)&&
+      count(value.events)&&count(value.cases)&&value.cases<=value.events;
+    if(!result||result.format!=='openworkgraph.discovery-selection-inspection.v1'||
+      result.reference!==basis.reference||result.workflow_id!==basis.workflow_id||result.revision!==basis.revision||
+      result.process_sha256!==basis.content_sha256||!/^log_[a-f0-9]{16}$/.test(result.log_id||'')||
+      (basis.log_id&&result.log_id!==basis.log_id)||!sha(result.selection_sha256)||
+      !result.selection||typeof result.selection.case_notion!=='string'||
+      !result.selection.cohort||!result.selection.settings||
+      !input(result.current_effective_input)||
+      !(result.original_effective_input===null||input(result.original_effective_input))||
+      result.historical_rows_retained!==false||result.raw_source_fingerprint_rechecked!==false||
+      result.business_case_identity_verified!==false||result.business_outcomes_verified!==false||
+      result.execution_authorized!==false||!Number.isFinite(Date.parse(result.checked_at)))return false;
+    const current=result.current_effective_input,original=result.original_effective_input;
+    const drift=result.case_drift;
+    if(!drift||!['complete','not_recorded','current_work_budget_exceeded','unavailable'].includes(drift.status))return false;
+    const complete=drift.status==='complete';
+    if(complete&&(!original||!['added','removed','modified','unchanged','original_cases','current_cases'].every(key=>count(drift[key]))||
+      drift.original_cases!==original.cases||drift.current_cases!==current.cases||
+      drift.removed+drift.modified+drift.unchanged!==drift.original_cases||
+      drift.added+drift.modified+drift.unchanged!==drift.current_cases||drift.removed_case_ids_retained!==false))return false;
+    const caseStatus=row=>complete?['added','modified','unchanged'].includes(row.comparison_status):row.comparison_status==='unknown';
+    if(page.expected_projection_sha256&&current.sha256!==page.expected_projection_sha256)return false;
+    if(result.effective_input_status!==(original===null?'not_recorded':
+      original.sha256===current.sha256&&original.events===current.events&&original.cases===current.cases?'matches':'changed'))return false;
+    if(page.case_id!==undefined){
+      return result.mode==='events'&&result.case_id===page.case_id&&result.offset===page.offset&&caseStatus(result)&&
+        count(result.total_events)&&result.total_events>0&&result.total_events<=current.events&&
+        Array.isArray(result.events)&&result.events.length<=page.limit&&
+        result.events.every(row=>typeof row.event_id==='string'&&typeof row.activity==='string'&&Number.isFinite(Date.parse(row.timestamp)))&&
+        (result.next_offset===null?result.offset+result.events.length>=result.total_events:
+          result.events.length>0&&result.next_offset===result.offset+result.events.length&&result.next_offset<result.total_events);
+    }
+    const filter=page.case_status||'all';
+    if(filter!=='all'&&(!complete||!['added','modified','unchanged'].includes(filter)))return false;
+    const matching=filter==='all'?current.cases:drift[filter];
+    return result.mode==='cases'&&result.case_status===filter&&result.matching_cases===matching&&Array.isArray(result.cases)&&result.cases.length<=page.limit&&result.cases.length<=matching&&
+      new Set(result.cases.map(row=>row.case_id)).size===result.cases.length&&
+      result.cases.every(row=>typeof row.case_id==='string'&&row.case_id.length>0&&count(row.events)&&row.events>0&&
+        count(row.timestamp_ties)&&row.timestamp_ties<row.events&&caseStatus(row)&&(filter==='all'||row.comparison_status===filter)&&typeof row.elapsed_seconds==='number'&&Number.isFinite(row.elapsed_seconds)&&row.elapsed_seconds>=0)&&
+      (result.next_after===null||(result.cases.length===page.limit&&result.next_after===result.cases.at(-1).case_id));
+  }
+
+  async function openDiscoverySelection(basis){
+    if(!basis||typeof basis.workflow_id!=='string'||!/^[-a-zA-Z0-9_]{1,80}$/.test(basis.workflow_id)||
+      !Number.isSafeInteger(basis.revision)||basis.revision<1||!(/^[a-f0-9]{64}$/).test(basis.content_sha256||'')||
+      !/^urn:openworkgraph:local-log-discovery:[a-f0-9]{64}$/.test(basis.reference||'')||
+      (basis.log_id!==undefined&&!/^log_[a-f0-9]{16}$/.test(basis.log_id)))throw Error('Invalid saved discovery source reference.');
+    basis={...basis};
+    const workspace=document.getElementById('owgEventLogCard');
+    if(!workspace)throw Error('Local event-log workspace unavailable.');
+    const generation=++discoveryInspectionGeneration;
+    let panel=document.getElementById('owgDiscoverySourceInspection');
+    if(!panel){panel=section('Exact discovery cohort inspection');panel.id='owgDiscoverySourceInspection';workspace.appendChild(panel);}
+    panel.replaceChildren(el('h3','Exact discovery cohort inspection'));
+    panel.style.overflowWrap='anywhere';
+    panel.appendChild(el('p','Saved process revision '+basis.revision+' · '+basis.workflow_id+'. This view is separate from the ordinary workspace filters and never changes the saved process or source log.','muted'));
+    const message=el('p');message.setAttribute('role','status');
+    const scope=el('div'),caseList=el('div'),eventList=el('div');
+    const refresh=button('Reopen exact selection','secondary'),close=button('Close source inspection','secondary');
+    const controls=el('div',null,'row');controls.append(refresh,close);panel.append(controls,message,scope,caseList,eventList);
+    const current=()=>generation===discoveryInspectionGeneration&&panel.isConnected;
+    let digest=null,caseTurn=0,eventTurn=0,caseFilter='all';
+    async function query(page){
+      const body={reference:basis.reference,expected_process_sha256:basis.content_sha256,...page};
+      const result=await (await api('/v1/event-log-discovery/inspect-selection?'+new URLSearchParams({workflow_id:basis.workflow_id,revision:String(basis.revision)}),
+        {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})).json();
+      if(!matchingDiscoveryInspection(result,basis,page))throw Error('Source inspection response does not match the saved selection.');
+      return result;
+    }
+    const reset=error=>{++caseTurn;++eventTurn;digest=null;scope.replaceChildren();caseList.replaceChildren();eventList.replaceChildren();message.textContent=String(error.message||error)+' Reopen the selection to continue.';};
+    const caseStatusLabel=value=>({added:'Added to selection',modified:'Projection modified',unchanged:'Unchanged projection',unknown:'Unknown'})[value]||'Unknown';
+    function showScope(result){
+      const names={matches:'The effective input matches the recorded projection.',changed:'The effective input changed. The cases below are the current result of the original filter, not reconstructed historical cases.',not_recorded:'This older snapshot did not retain an effective-input digest. Historical membership cannot be established.'};
+      const text=el('pre',JSON.stringify(result.selection,null,2));text.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere';
+      scope.replaceChildren(el('p',names[result.effective_input_status]),
+        table(['Effective input','Cases','Case-event rows','SHA-256'],[
+          ['At recording',result.original_effective_input?.cases??'Unknown',result.original_effective_input?.events??'Unknown',result.original_effective_input?.sha256??'Not recorded'],
+          ['Current',result.current_effective_input.cases,result.current_effective_input.events,result.current_effective_input.sha256]]),text,
+        el('p','Checked '+result.checked_at+'. Raw source fingerprint not rechecked here. Equal timestamps use a stable event-ID tie break, not proof of order.','muted'));
+      const drift=result.case_drift;
+      if(drift.status==='complete'){
+        scope.appendChild(table(['Case projection comparison','Count'],[
+          ['Added to current selection',drift.added],['Removed from selection',drift.removed],
+          ['Modified projected rows',drift.modified],['Unchanged projected rows',drift.unchanged]]));
+        scope.appendChild(el('p','Complete bounded fingerprint comparison. Removed case keys were not retained and cannot be reconstructed. Case changes can reflect filters, mappings or source changes, not business outcomes.','muted'));
+      }else scope.appendChild(el('p',drift.status==='current_work_budget_exceeded'?
+        'Current selection exceeds the complete case-comparison budget. No partial case differences are reported.':
+        'An original complete case-fingerprint index is unavailable. Case-level differences are unknown.','muted'));
+
+    }
+    async function loadCases(after=null,initial=false){
+      const turn=++caseTurn;++eventTurn;eventList.replaceChildren();caseList.replaceChildren();refresh.disabled=true;
+      message.textContent='Checking exact current discovery selection…';
+      if(initial)caseFilter='all';
+      const page={limit:30,case_status:caseFilter,...(initial?{}:{expected_projection_sha256:digest}),...(after===null?{}:{after})};
+      try{
+        const result=await query(page);
+        if(!current()||turn!==caseTurn)return;
+        digest=result.current_effective_input.sha256;showScope(result);
+        message.textContent=caseFilter==='all'?'Current selected cases: '+result.current_effective_input.cases+'. Showing '+result.cases.length+' on this page.':
+          'Matching '+caseFilter+' cases: '+result.matching_cases+'. Showing '+result.cases.length+' on this page.';
+        const rows=result.cases.map(row=>{
+          const open=button(row.case_id,'secondary');open.style.cssText='max-width:100%;overflow-wrap:anywhere;white-space:normal';
+          open.setAttribute('aria-label','Inspect exact selected case '+row.case_id);
+          open.onclick=()=>loadEvents(row.case_id,0);
+          return [open,row.events,duration(row.elapsed_seconds),row.timestamp_ties,caseStatusLabel(row.comparison_status)];
+        });
+        const first=button('First selected case page','secondary'),next=button('Next selected case page','secondary');
+        first.disabled=after===null;next.disabled=result.next_after===null;
+        first.onclick=()=>loadCases();next.onclick=()=>loadCases(result.next_after);
+        const filter=select('owgDiscoveryCaseDriftFilter',[['all','All current cases'],['added','Added'],['modified','Modified'],['unchanged','Unchanged']]);
+        filter.value=caseFilter;filter.disabled=result.case_drift.status!=='complete';
+        filter.onchange=()=>{caseFilter=filter.value;loadCases(null);};
+        caseList.replaceChildren(field('Case projection change',filter),
+          table(['Supplied case key','Projected events','Elapsed time','Equal-timestamp events','Original comparison'],rows),first,next);
+      }catch(error){if(current()&&turn===caseTurn)reset(error);}
+      finally{if(current())refresh.disabled=false;}
+    }
+    async function loadEvents(caseId,offset){
+      if(!digest)return;
+      const turn=++eventTurn,checkedDigest=digest;
+      eventList.replaceChildren(el('p','Checking selected case…','muted'));
+      try{
+        const result=await query({limit:100,case_id:caseId,offset,expected_projection_sha256:checkedDigest});
+        if(!current()||turn!==eventTurn||checkedDigest!==digest)return;
+        const first=button('First selected event page','secondary'),next=button('Next selected event page','secondary');
+        first.disabled=offset===0;next.disabled=result.next_offset===null;
+        first.onclick=()=>loadEvents(caseId,0);next.onclick=()=>loadEvents(caseId,result.next_offset);
+        eventList.replaceChildren(el('h4','Selected case '+caseId),
+          el('p','Showing '+result.events.length+' of '+result.total_events+' effective events at offset '+offset+'. '+caseStatusLabel(result.comparison_status)+'.'),
+          table(['Event ID','Effective activity','Timestamp (UTC)'],result.events.map(row=>[row.event_id,row.activity,row.timestamp])),first,next);
+        // Reuse the existing exact original-observation drill-down, if the
+        // selected source is an observed execution snapshot.
+        const sourceLog={log_id:result.log_id,observed_execution_snapshot:result.observed_execution_snapshot};
+        if(sourceLog.observed_execution_snapshot?.manifest_available===true&&window.owgObservedExecutionLog?.renderObservationCheck)
+          window.owgObservedExecutionLog.renderObservationCheck(eventList,sourceLog,caseId,result.events,
+            ()=>current()&&turn===eventTurn&&digest===checkedDigest);
+      }catch(error){if(current()&&turn===eventTurn)reset(error);}
+    }
+    refresh.onclick=()=>loadCases(null,true);
+    close.onclick=()=>{++discoveryInspectionGeneration;panel.remove();};
+    document.querySelector('[role=tab][data-tab=evidence]')?.click();
+    panel.scrollIntoView({block:'start'});
+    await loadCases(null,true);
+    return current()&&digest!==null;
+  }
+
+  window.owgEventLogWorkspace=Object.freeze({
+    openDiscoverySelection,
+    async openSaved(logId){
+      if(typeof logId!=='string'||!/^log_[a-f0-9]{16}$/.test(logId))throw Error('Invalid event-log reference.');
+      const pick=document.getElementById('owgEventLogPick');
+      if(!pick)throw Error('Event-log workspace not available.');
+      const generation=state.generation,request=++state.refresh;
+      const data=await getJSON('/v1/event-logs');
+      if(request!==state.refresh||generation!==state.generation)throw Error('Event-log selection changed.');
+      const logs=Array.isArray(data.logs)?data.logs:[];
+      if(!logs.some(log=>log.log_id===logId))throw Error('The requested event log is no longer retained.');
+      state.logs=logs;
+      setOptions(pick,logs.map(log=>[log.log_id,log.name+' · '+Number(log.events).toLocaleString()+' events']));
+      show(document.getElementById('owgEventLogManage'),true);
+      pick.value=logId;
+      const pending=selectLog(logId),selectedGeneration=state.generation;
+      pick.dispatchEvent(new Event('owg-saved-log-selected'));
+      await pending;
+      if(request!==state.refresh||selectedGeneration!==state.generation||state.logId!==logId||pick.value!==logId)throw Error('Event-log selection changed.');
+      status('Opened saved workflow snapshot. Select Analyse to explore the retained observations.');
+      return true;
+    }
+  });
+  window.__owgEventLogModel={matchingDiscoveryInspection,simBatch,simPriorities,objectModelArcs,objectModelText,visitRows,simUncertainty,uncertaintyRows,objectRule,attributeChangeSummary,measuredMinutes,validationText,flatteningSummary,simArrivals,simPool,simCalendar,caseMetric,refactorMetricGraph,savedMetricBundle,stageComparisonMetrics,activityComparisonMetrics,activityShareMetrics,metricText,reasonText,followSpec,followText,mergeActiveCohort,tokenAt,dotLayout,treeOutline,predictionSpec,complianceRule,analysisSpec,analysisDraft,signalRule,newCaseChange,detectFormat,csvHeader,parsePaths,duration,cohortSpec,toCSV,parseWeightedPaths,formatWeightedPaths,packMapping,packGuess,packReportRows,monitoringRows,impactSpec,impactRows};
   if(typeof document!=='undefined'&&document.addEventListener)document.addEventListener('DOMContentLoaded',build);
 })();
