@@ -50,10 +50,10 @@ def script():
 
 def window(since, until):
     try:
-        start, end = [datetime.fromisoformat(x.replace('Z', '+00:00')) for x in (since, until)]
+        start, end = [datetime.fromisoformat(x[:-1] + '+00:00' if x.endswith('Z') else x) for x in (since, until)]
         if start.utcoffset() is None or end.utcoffset() is None or not timedelta(0) < end-start <= timedelta(days=7):
             raise ValueError()
-        return tuple(x.astimezone(timezone.utc).isoformat().replace('+00:00', 'Z') for x in (start, end))
+        return tuple(x.astimezone(timezone.utc).isoformat()[:-6] + 'Z' for x in (start, end))
     except (ValueError, TypeError, AttributeError, OverflowError):
         raise HTTPException(422, 'Select an explicit offset-aware window of at most seven days') from None
 
