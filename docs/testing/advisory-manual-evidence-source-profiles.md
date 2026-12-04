@@ -169,3 +169,33 @@ Comparison pages use their own exact report digest and explicit
 family. Private reason-bearing declarations cannot be printed through
 the profile wrapper. Every operation still uses the original
 source-bound verification.
+
+The comparison-review-inspection profile also strictly extends to
+comparison-review-workbench once the exact original retained inspection
+and its digest and the workbench byte budget are recorded. Use that
+profile's preview/export/verify operations to produce the offline
+choices workbench without retyping the original source bindings.
+
+## Audit both branches and multiple raw response imports
+
+Use `manual-evidence-profile-tree` when a question-package parent
+has several separately retained descendants, including multiple
+raw response import profiles with different inputs at the same
+stage. Build a canonical private index with the tree operator's
+index(entries) helper, up to 64 profiles. List exactly one root first
+and every retained parent before any child. Unlike a linear history,
+siblings may share a stage; no source value is combined or overwritten.
+
+Preview/export/verify take the private index and independent digest,
+explicit local confirmation and independent output preview pin. The
+report reproduces every supplied parent edge and unchanged inherited
+binding value, describes leaves and branch points, and counts exact
+binding identities separately from repeated binding memberships.
+No paths, source values or per-binding digests are exposed. Compatible
+extension contracts are not operation recommendations. Page families
+are profiles, leaves, branch_points and stage_counts.
+
+The tree is complete only with respect to the explicitly supplied
+population; it does not rule out additional descendants or infer any
+operation's completion, source truth or independence of model outputs.
+No source artifact is read, and no workflow operation is run.

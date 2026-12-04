@@ -135,6 +135,7 @@ STAGES = {
                             '--review-declaration', '--review-declaration-sha256',
                             '--max-comparison-review-bytes'), private_json=True),
     }),
+    'comparison-review-workbench': _stage('returned-comparison-workbench', '_binding_flags', _simple()),
 }
 PAGE_FAMILIES = {
     'evidence-plan-import': ('items', 'requests', 'exact_repeated_request_groups'),

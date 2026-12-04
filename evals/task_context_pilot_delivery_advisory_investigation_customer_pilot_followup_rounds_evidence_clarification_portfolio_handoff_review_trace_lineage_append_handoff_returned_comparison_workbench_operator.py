@@ -161,22 +161,30 @@ def retain(*args, target, expected, verify=False, confirmed=False):
     return receipt
 
 
+def _binding_flags(p):
+    comparisonop._inspection_flags(p)
+    p.add_argument('--returned-comparison-inspection', type=Path, required=True)
+    p.add_argument('--returned-comparison-inspection-sha256', required=True)
+    p.add_argument('--max-review-workbench-bytes', type=int, required=True)
+
+
+def _binding_arguments(a):
+    return (comparisonop._inspection_arguments(a), a.returned_comparison_inspection,
+            a.returned_comparison_inspection_sha256, a.max_review_workbench_bytes)
+
+
 def main(argv=None):
     parser = profile._Parser(description=__doc__, allow_abbrev=False)
     sub = parser.add_subparsers(dest='operation', required=True, parser_class=profile._Parser)
     for operation in ('preview', 'export', 'verify'):
         p = sub.add_parser(operation, allow_abbrev=False)
-        comparisonop._inspection_flags(p)
-        p.add_argument('--returned-comparison-inspection', type=Path, required=True)
-        p.add_argument('--returned-comparison-inspection-sha256', required=True)
-        p.add_argument('--max-review-workbench-bytes', type=int, required=True)
+        _binding_flags(p)
         if operation != 'preview':
             p.add_argument('--output', type=Path, required=True)
             p.add_argument('--expected-sha256', required=True)
     a = parser.parse_args(argv)
     try:
-        args = (comparisonop._inspection_arguments(a), a.returned_comparison_inspection,
-                a.returned_comparison_inspection_sha256, a.max_review_workbench_bytes)
+        args = _binding_arguments(a)
         result = (preview(*args, confirmed=True) if a.operation == 'preview'
                   else retain(*args, target=a.output, expected=a.expected_sha256,
                               verify=a.operation == 'verify', confirmed=True))

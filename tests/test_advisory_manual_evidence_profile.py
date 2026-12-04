@@ -69,7 +69,7 @@ def test_profile_uses_exact_existing_builder_contract(stage, tmp_path):
 
 
 SINGLE_ANALYSIS_CHAIN = tuple(stage for stage in op.STAGES if stage not in (
-    'returned-comparison', 'comparison-review-scope', 'comparison-review-inspection'))
+    'returned-comparison', 'comparison-review-scope', 'comparison-review-inspection', 'comparison-review-workbench'))
 COMPARISON_CHAIN = tuple(stage for stage in op.STAGES if stage != 'returned-analysis-import')
 
 
@@ -784,3 +784,192 @@ def test_profile_review_declaration_disallows_private_reason_stdout(tmp_path):
     with pytest.raises(ValueError):
         op.invocation(value, op.digest(value), 'declaration-preview', fresh,
                       confirmed=True, show_private_json=True)
+
+
+@pytest.fixture
+def branched_profile_material(tmp_path):
+    root = op.profile('question-package', _values('question-package', tmp_path))
+    values = [root]
+
+    def child(parent, stage, overrides=None):
+        more = {name: value for name, value in _values(stage, tmp_path).items()
+                if name not in parent['bindings']}
+        more.update(overrides or {})
+        value = op.extend(parent, op.digest(parent), stage, more)
+        values.append(value)
+        return value
+
+    child(root, 'returned-analysis-import')
+    child(root, 'returned-analysis-import', {
+        '--raw-analysis-response': str(tmp_path/'sources'/'second-raw.json'),
+        '--raw-analysis-response-sha256': _pin('second-raw'),
+    })
+    comparison = child(root, 'returned-comparison')
+    scope = child(comparison, 'comparison-review-scope')
+    child(scope, 'comparison-review-inspection')
+    return values, [op.digest(value) for value in values]
+
+
+def test_profile_tree_exact_sibling_edges_and_binding_memberships(branched_profile_material, tmp_path):
+    from evals import task_context_pilot_delivery_advisory_investigation_manual_evidence_profile_tree_operator as tree
+
+    values, pins = branched_profile_material
+    report = tree.project(values, pins, _pin('tree-index'))
+    assert report['root_profile_sha256'] == pins[0]
+    assert report['root_stage'] == 'question-package'
+    assert report['supplied_profile_count'] == 6
+    assert report['verified_extension_count'] == 5
+    assert report['supplied_leaf_count'] == 3
+    assert report['supplied_branch_point_count'] == 1
+    assert report['distinct_supplied_stage_count'] == 5
+    assert report['maximum_depth_from_root'] == 3
+    assert [row['parent_profile_ordinal'] for row in report['profiles']] == [None, 1, 1, 1, 4, 5]
+    assert [row['depth_from_root'] for row in report['profiles']] == [0, 1, 1, 1, 2, 3]
+    assert [row['profile_ordinal'] for row in report['leaves']] == [2, 3, 6]
+    assert report['leaves'][-1]['ancestor_profile_ordinals'] == [1, 4, 5]
+    branch = report['branch_points'][0]
+    assert branch['child_profile_ordinals'] == [2, 3, 4]
+    assert branch['child_stages'] == ['returned-analysis-import', 'returned-analysis-import',
+                                      'returned-comparison']
+    sets = [{(name, type(binding), binding) for name, binding in value['bindings'].items()}
+            for value in values]
+    assert report['distinct_exact_binding_identity_count'] == len(set.union(*sets))
+    assert report['binding_membership_count'] == sum(map(len, sets))
+    assert report['repeated_binding_membership_count'] == sum(map(len, sets))-len(set.union(*sets))
+    assert branch['shared_exact_binding_identity_count_across_children'] == len(set.intersection(*sets[1:4]))
+    assert branch['distinct_child_binding_identity_count'] == len(set.union(*sets[1:4]))
+    assert branch['child_binding_membership_count'] == sum(map(len, sets[1:4]))
+    stage = next(row for row in report['stage_counts'] if row['stage'] == 'returned-analysis-import')
+    assert stage['supplied_profile_count'] == 2 and stage['profile_ordinals'] == [2, 3]
+    assert all(report[field] is False for field in tree.FALSE_FIELDS)
+    assert report['same_stage_siblings_retained_separately']
+    assert report['every_supplied_parent_edge_reproduced']
+    encoded = tree.canonical(report)
+    assert str(tmp_path).encode() not in encoded
+    for value in values:
+        for name, binding in value['bindings'].items():
+            if op.fields(value['stage'])[name].kind in ('path', 'pin', 'enum'):
+                assert tree.canonical(binding) not in encoded
+    assert report == tree.project(values, pins, _pin('tree-index'))
+
+
+@pytest.mark.parametrize('bad', [
+    'missing_root', 'missing_ancestor', 'wrong_order', 'second_root', 'wrong_pin',
+    'duplicate_pin', 'wrong_parent', 'sibling_reparent', 'inherited_value_changed',
+    'authorizing', 'invalid_index', 'empty', 'wrong_count',
+])
+def test_profile_tree_refuses_detached_or_modified_parent_edges(branched_profile_material, bad, tmp_path):
+    from evals import task_context_pilot_delivery_advisory_investigation_manual_evidence_profile_tree_operator as tree
+
+    values, pins = branched_profile_material
+    index_pin = _pin('tree-index')
+    if bad == 'missing_root':
+        values, pins = values[1:], pins[1:]
+    elif bad == 'missing_ancestor':
+        values.pop(3); pins.pop(3)
+    elif bad == 'wrong_order':
+        values[3], values[4] = values[4], values[3]
+        pins[3], pins[4] = pins[4], pins[3]
+    elif bad == 'second_root':
+        values[1] = op.profile(values[1]['stage'], values[1]['bindings'])
+        pins[1] = op.digest(values[1])
+    elif bad == 'wrong_pin':
+        pins[1] = '0'*64
+    elif bad == 'duplicate_pin':
+        pins[2] = pins[1]
+    elif bad == 'wrong_parent':
+        values[1]['parent_profile_bytes_sha256'] = '0'*64
+        pins[1] = op.digest(values[1])
+    elif bad == 'sibling_reparent':
+        values[2]['parent_profile_bytes_sha256'] = pins[1]
+        pins[2] = op.digest(values[2])
+    elif bad == 'inherited_value_changed':
+        inherited = next(name for name, field in op.fields(values[0]['stage']).items() if field.kind == 'path')
+        values[1]['bindings'][inherited] = str(tmp_path/'other-source')
+        pins[1] = op.digest(values[1])
+    elif bad == 'authorizing':
+        values[1]['execution_authorized'] = True
+        pins[1] = op.digest(values[1])
+    elif bad == 'invalid_index':
+        index_pin = 'invalid'
+    elif bad == 'empty':
+        values, pins = [], []
+    elif bad == 'wrong_count':
+        pins.pop()
+    with pytest.raises(ValueError):
+        tree.project(values, pins, index_pin)
+
+
+def test_profile_tree_retained_index_replay_pages_and_tamper(branched_profile_material, tmp_path):
+    from evals import task_context_pilot_delivery_advisory_investigation_manual_evidence_profile_tree_operator as tree
+
+    tmp_path.chmod(0o700)
+    values, pins = branched_profile_material
+    entries = [_save(tmp_path/('profile-%02d.json' % i), value) for i, value in enumerate(values, 1)]
+    assert [pin for _,pin in entries] == pins
+    index_path, index_pin = _save(tmp_path/'index.json', tree.index(entries))
+    report = tree.preview(index_path, index_pin, confirmed=True)
+    assert report == tree.project(values, pins, index_pin)
+    target = tmp_path/'tree.json'
+    assert tree.retain(index_path, index_pin, target=target, expected=report[tree.PIN], confirmed=True) == report
+    assert tree.retain(index_path, index_pin, target=target, expected=report[tree.PIN],
+                       verify=True, confirmed=True) == report
+    for family in tree.FAMILIES:
+        page = tree.page(report, report[tree.PIN], family, 0, 1)
+        assert page['rows'] == report[family][:1]
+        assert page['supplied_profile_count'] == 6
+        assert page['supplied_leaf_count'] == 3
+        assert page['original_row_count'] == len(report[family])
+        assert page['next_offset'] == (1 if len(report[family]) > 1 else None)
+        assert str(tmp_path).encode() not in tree.canonical(page)
+        empty = tree.page(report, report[tree.PIN], family, len(report[family]), 1)
+        assert empty['rows'] == [] and empty['next_offset'] is None
+        with pytest.raises(ValueError):
+            tree.page(report, '0'*64, family, 0, 1)
+        with pytest.raises(ValueError):
+            tree.page(report, report[tree.PIN], family, 0, tree.MAX_PROFILES+1)
+    with pytest.raises(ValueError):
+        tree.preview(index_path, index_pin)
+    with pytest.raises(ValueError):
+        tree.retain(index_path, index_pin, target=entries[0][0], expected=report[tree.PIN], confirmed=True)
+    with pytest.raises(ValueError):
+        tree.retain(index_path, index_pin, target=tmp_path/'sources', expected=report[tree.PIN], confirmed=True)
+    for path in (entries[1][0], index_path):
+        old = path.read_bytes()
+        path.write_bytes(old+b' ')
+        try:
+            with pytest.raises(ValueError):
+                tree.preview(index_path, index_pin, confirmed=True)
+        finally:
+            path.write_bytes(old)
+
+
+@pytest.mark.parametrize('bad', ['duplicate_path', 'duplicate_pin', 'nested_path', 'wrong_ordinal',
+                                 'wrong_index_pin', 'too_many', 'extra_field'])
+def test_profile_tree_index_rejects_noncanonical_entries(tmp_path, bad):
+    from evals import task_context_pilot_delivery_advisory_investigation_manual_evidence_profile_tree_operator as tree
+
+    index = tree.index([(tmp_path/'one.json', _pin('one')), (tmp_path/'two.json', _pin('two'))])
+    first, second = index['profiles']
+    if bad == 'duplicate_path':
+        second['profile_path'] = first['profile_path']
+    elif bad == 'duplicate_pin':
+        second['profile_bytes_sha256'] = first['profile_bytes_sha256']
+    elif bad == 'nested_path':
+        second['profile_path'] = first['profile_path']+'/nested'
+    elif bad == 'wrong_ordinal':
+        second['ordinal'] = 1
+    elif bad == 'too_many':
+        index['profiles'] *= tree.MAX_PROFILES
+    elif bad == 'extra_field':
+        second['execution_authorized'] = True
+    pin = '0'*64 if bad == 'wrong_index_pin' else tree.digest(index)
+    with pytest.raises(ValueError):
+        tree.validate_index(index, pin)
+
+
+def test_profile_tree_dispatcher_help(capsys):
+    with pytest.raises(SystemExit) as exc:
+        cli.main(['manual-evidence-profile-tree', '--help'])
+    assert exc.value.code == 0
+    assert 'usage:' in capsys.readouterr().out.lower()
