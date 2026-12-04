@@ -978,17 +978,25 @@ def model_quality(log_id: str, case_type: str | None = None, levels: str | None 
     return {"format": FORMAT, "log_id": log_id, "model_activities": fit, **{k: result[k] for k in keep if k in result}}
 
 
-def attributes(log_id: str, case_type: str | None = None, top_values: int = 10) -> dict[str, Any]:
+def attributes(log_id: str, case_type: str | None = None, top_values: int = 10,
+               case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
     """Which case and event attributes a shared log has, to choose filters, breakdowns and root-cause features
     (aggregates level): coverage, numeric or categorical, case- or event-level, quartiles for numbers and the
     most frequent values with their case share and median case duration. Values seen in fewer than
     AGENT_MIN_CELL_CASES cases are withheld and counted; the minimum and maximum (single cases) and the values
-    of identifier-like attributes (a different value on every event) are not returned."""
+    of identifier-like attributes (a different value on every event) are not returned. An optional case filter
+    (at least AGENT_MIN_FILTERED_CASES cases) profiles one group; the per-value minimum still applies within it."""
     require(log_id, "aggregates")
+    if case_filter is not None:
+        if not isinstance(case_filter, dict) or not case_filter:
+            raise EventLogWorkspaceError("case_filter must be a non-empty object of case-filter keys")
+        if workspace.summary(log_id, case_type, case_filter)["cases"] < AGENT_MIN_FILTERED_CASES:
+            raise EventLogWorkspaceError(f"fewer than {AGENT_MIN_FILTERED_CASES} cases match this filter; widen it")
     if isinstance(top_values, bool) or not isinstance(top_values, int) or not 1 <= top_values <= 50:
         raise EventLogWorkspaceError("top_values must be a whole number from 1 to 50")
     from . import event_log_attribute_profile as profiles
-    result = profiles.profile(log_id, {"top_values": 50, **({"case_type": case_type} if case_type else {})})
+    result = profiles.profile(log_id, {"top_values": 50, **({"case_type": case_type} if case_type else {}),
+                                       **({"cohort": case_filter} if case_filter else {})})
     shown, withheld_values = [], 0
     for entry in result["attributes"]:
         values = [] if entry.get("unique_per_event") else entry.get("top_values") or []
