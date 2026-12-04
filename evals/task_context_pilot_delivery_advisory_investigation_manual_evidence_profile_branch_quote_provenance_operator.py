@@ -12,7 +12,7 @@ and positions are not suitable for external disclosure. Masked bytes
 are not read into the trace, and inserted markers never acquire source
 coordinates. Overlapping matches are counted separately.
 """
-from collections import Counter
+from collections import Counter, defaultdict
 from hashlib import sha256
 from pathlib import Path
 import json
@@ -41,6 +41,7 @@ MAX_BYTES = 4 * 1024 * 1024
 MAX_PER_CITATION = 16
 MAX_RETAINED_SEGMENTS = 16384
 MAX_TOTAL_MATCHES = 1000000
+MAX_INTERVALS = MAX_RETAINED_SEGMENTS
 KINDS = ('copied_source_only', 'inserted_marker_only', 'mixed_copy_and_marker')
 FALSE_FIELDS = (
     'claim_truth_verified', 'citation_semantic_support_verified',
@@ -300,6 +301,124 @@ def _occurrence(mapped, start, quote, ordinal):
     }
 
 
+def interval_union(intervals):
+    """Return canonical union of nonempty half-open integer byte intervals."""
+    require(isinstance(intervals, (list, tuple)) and len(intervals) <= MAX_INTERVALS,
+            'Bounded exact interval population required')
+    normalized = []
+    for bounds in intervals:
+        require(isinstance(bounds, (list, tuple)) and len(bounds) == 2,
+                'Exact half-open byte interval required')
+        start = matrix.integer(bounds[0], 0, 4 * 1024 * 1024)
+        end = matrix.integer(bounds[1], start + 1, 4 * 1024 * 1024)
+        normalized.append((start, end))
+    result = []
+    for start, end in sorted(normalized):
+        if result and start <= result[-1][1]:
+            result[-1][1] = max(result[-1][1], end)
+        else:
+            result.append([start, end])
+    return result
+
+
+def interval_bytes(intervals):
+    return sum(end - start for start, end in intervals)
+
+
+def _contains(outer, inner):
+    """Check that canonical source coverage intervals contain each interval."""
+    outer = interval_union(outer)
+    inner = interval_union(inner)
+    position = 0
+    for start, end in inner:
+        while position < len(outer) and outer[position][1] <= start:
+            position += 1
+        if position == len(outer) or outer[position][0] > start or outer[position][1] < end:
+            return False
+    return True
+
+
+def _coverage(original_receipt, portable, citations):
+    # All available original artifacts remain in the denominator, even
+    # those with no selected excerpt, omitted candidate or cited quote.
+    selected_intervals = defaultdict(list)
+    candidate_intervals = defaultdict(list)
+    copied_intervals = defaultdict(list)
+    cited_candidate_intervals = defaultdict(list)
+    cited_copy_intervals = defaultdict(list)
+    cited_marker_intervals = defaultdict(list)
+    for row in original_receipt['excerpts']:
+        selected_intervals[row['artifact_ordinal']].append(
+            (row['start_byte'], row['end_byte_exclusive']))
+    for ref, mapped in portable.items():
+        artifact = mapped['original']['artifact_ordinal']
+        for segment in mapped['segments']:
+            if segment['kind'] == 'copied_source_bytes':
+                candidate_intervals[artifact].append(
+                    (segment['source_start_byte'], segment['source_end_byte_exclusive']))
+    for citation in citations:
+        ref = citation['portable_reference']
+        artifact = citation['original_artifact_ordinal']
+        for occurrence in citation['occurrences']:
+            cited_candidate_intervals[ref].append(
+                (occurrence['candidate_start_byte'], occurrence['candidate_end_byte_exclusive']))
+            for segment in occurrence['segments']:
+                candidate_bounds = (segment['candidate_start_byte'], segment['candidate_end_byte_exclusive'])
+                if segment['kind'] == 'copied_source_bytes':
+                    copied_intervals[artifact].append((segment['source_start_byte'], segment['source_end_byte_exclusive']))
+                    cited_copy_intervals[ref].append(candidate_bounds)
+                else:
+                    cited_marker_intervals[ref].append(candidate_bounds)
+    source_rows = []
+    for artifact in original_receipt['artifacts']:
+        ordinal = artifact['artifact_ordinal']
+        size = artifact['artifact_byte_count']
+        selected = interval_union(selected_intervals[ordinal])
+        candidates = interval_union(candidate_intervals[ordinal])
+        copied = interval_union(copied_intervals[ordinal])
+        require(interval_bytes(selected) == artifact['selected_byte_count']
+                and _contains(selected, candidates) and _contains(candidates, copied)
+                and all(end <= size for _, end in selected),
+                'Retained copied quote coverage must remain within exact selected original bytes')
+        source_rows.append({
+            'artifact_ordinal': ordinal,
+            'request_reference': artifact['request_reference'],
+            'original_artifact_byte_count': size,
+            'selected_excerpt_source_byte_count': interval_bytes(selected),
+            'portable_copied_source_byte_count': interval_bytes(candidates),
+            'retained_quote_distinct_copied_source_byte_count': interval_bytes(copied),
+            'retained_quote_copied_source_intervals': [
+                {'start_byte': start, 'end_byte_exclusive': end} for start, end in copied],
+            'source_bytes_outside_retained_quote_union': size - interval_bytes(copied),
+            'source_truth_verified': False,
+        })
+    candidate_rows = []
+    for ref, mapped in portable.items():
+        all_intervals = interval_union(cited_candidate_intervals[ref])
+        copied = interval_union(cited_copy_intervals[ref])
+        marker = interval_union(cited_marker_intervals[ref])
+        copied_size, marker_size = interval_bytes(copied), interval_bytes(marker)
+        size = len(mapped['candidate_raw'])
+        require(copied_size + marker_size == interval_bytes(all_intervals)
+                and all(end <= size for _, end in all_intervals)
+                and _contains(all_intervals, copied) and _contains(all_intervals, marker),
+                'Retained quote union must preserve copied and inserted candidate byte coverage')
+        candidate_rows.append({
+            'portable_reference': ref,
+            'candidate_reference': mapped['candidate_reference'],
+            'original_excerpt_reference': mapped['original']['excerpt_reference'],
+            'candidate_text_byte_count': size,
+            'retained_quote_distinct_candidate_byte_count': interval_bytes(all_intervals),
+            'retained_quote_distinct_copied_byte_count': copied_size,
+            'retained_quote_distinct_marker_byte_count': marker_size,
+            'candidate_bytes_outside_retained_quote_union': size - interval_bytes(all_intervals),
+            'retained_quote_candidate_intervals': [
+                {'start_byte': start, 'end_byte_exclusive': end} for start, end in all_intervals],
+            'semantic_relevance_verified': False,
+        })
+    return source_rows, candidate_rows
+
+
 def project(excerpt_snapshot, mask_snapshot, handoff_snapshot, return_snapshot,
             choices, choices_pin, declaration, declaration_pin, occurrence_limit):
     matrix.integer(occurrence_limit, 1, MAX_PER_CITATION)
@@ -382,6 +501,15 @@ def project(excerpt_snapshot, mask_snapshot, handoff_snapshot, return_snapshot,
             and len(evidence_counts) == return_receipt['cited_evidence_count']
             and len(portable) - len(evidence_counts) == return_receipt['uncited_evidence_count'],
             'Original exact returned citation and evidence denominators differ')
+    source_coverage, candidate_coverage = _coverage(original_receipt, portable, citations)
+    original_material_bytes = sum(row['original_artifact_byte_count'] for row in source_coverage)
+    selected_source_bytes = sum(row['selected_excerpt_source_byte_count'] for row in source_coverage)
+    portable_source_bytes = sum(row['portable_copied_source_byte_count'] for row in source_coverage)
+    distinct_copied_bytes = sum(row['retained_quote_distinct_copied_source_byte_count']
+                                for row in source_coverage)
+    require(original_material_bytes == original_receipt['original_material_byte_count']
+            and selected_source_bytes == original_receipt['selected_byte_count'],
+            'Exact complete original artifact coverage denominators required')
     return _seal({
         'format': FORMAT,
         'branch_followup_excerpt_package_sha256': original_pin,
@@ -406,6 +534,19 @@ def project(excerpt_snapshot, mask_snapshot, handoff_snapshot, return_snapshot,
         'retained_segment_count': total_segments,
         'retained_occurrence_kind_counts': {kind: retained_kinds[kind] for kind in KINDS},
         'occurrence_limit_per_citation': occurrence_limit,
+        'original_material_byte_count': original_material_bytes,
+        'selected_excerpt_source_byte_count': selected_source_bytes,
+        'portable_distinct_copied_source_byte_count': portable_source_bytes,
+        'retained_quote_distinct_copied_source_byte_count': distinct_copied_bytes,
+        'original_material_bytes_outside_retained_quote_union': original_material_bytes - distinct_copied_bytes,
+        'retained_quote_distinct_candidate_byte_count': sum(
+            row['retained_quote_distinct_candidate_byte_count'] for row in candidate_coverage),
+        'retained_quote_distinct_candidate_marker_byte_count': sum(
+            row['retained_quote_distinct_marker_byte_count'] for row in candidate_coverage),
+        'source_coverage': source_coverage,
+        'candidate_coverage': candidate_coverage,
+        'coverage_is_union_of_retained_occurrences_not_semantic_coverage': True,
+        'omitted_occurrences_excluded_from_union': True,
         'claims': claim_rows,
         'citations': citations,
         'evidence': [{
@@ -484,7 +625,8 @@ def retain(*args, target, expected, verify=False, confirmed=False):
 
 def page(value, expected, family, offset, limit):
     _check(value, expected, PIN, FORMAT)
-    require(family in ('claims', 'citations', 'evidence'), 'Explicit private provenance page family required')
+    require(family in ('claims', 'citations', 'evidence', 'source_coverage', 'candidate_coverage'),
+            'Explicit private provenance page family required')
     rows = value[family]
     require(isinstance(rows, list) and len(rows) <= handoff.MAX_OUTPUT_CLAIMS * returned.MAX_CITATIONS,
             'Exact bounded private provenance population required')
@@ -507,6 +649,11 @@ def page(value, expected, family, offset, limit):
         'omitted_occurrence_count': value['omitted_occurrence_count'],
         'cited_evidence_count': value['cited_evidence_count'],
         'uncited_evidence_count': value['uncited_evidence_count'],
+        'original_material_byte_count': value['original_material_byte_count'],
+        'selected_excerpt_source_byte_count': value['selected_excerpt_source_byte_count'],
+        'portable_distinct_copied_source_byte_count': value['portable_distinct_copied_source_byte_count'],
+        'retained_quote_distinct_copied_source_byte_count': value['retained_quote_distinct_copied_source_byte_count'],
+        'retained_quote_distinct_candidate_byte_count': value['retained_quote_distinct_candidate_byte_count'],
         'rows': rows[offset:end],
         **dict.fromkeys(FALSE_FIELDS, False),
     }, PAGE_PIN)
@@ -536,7 +683,7 @@ def main(argv=None):
             p.add_argument('--expected-sha256', required=True)
         if operation == 'page':
             p.add_argument('--quote-provenance-sha256', required=True)
-            p.add_argument('--family', choices=('claims', 'citations', 'evidence'), required=True)
+            p.add_argument('--family', choices=('claims', 'citations', 'evidence', 'source_coverage', 'candidate_coverage'), required=True)
             p.add_argument('--offset', type=int, default=0)
             p.add_argument('--limit', type=int, default=10)
     a = parser.parse_args(argv)
