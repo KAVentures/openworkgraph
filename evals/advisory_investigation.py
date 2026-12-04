@@ -55,6 +55,7 @@ COMMANDS = (
     Command('manual-evidence-profile-branch-replay', 'manual_evidence_profile_branch_replay_operator', 'Reuse exact private branch journey source bindings with fresh explicit controls.', 'Pilot evaluation'),
     Command('manual-evidence-profile-branch-analysis-workbench', 'manual_evidence_profile_branch_analysis_workbench_operator', 'Author exact private portable analysis declarations locally.', 'Pilot evaluation'),
     Command('manual-evidence-profile-branch-analysis-handoff', 'manual_evidence_profile_branch_analysis_handoff_operator', 'Prepare explicitly scoped portable analysis without transmission.', 'Pilot evaluation'),
+    Command('manual-evidence-profile-branch-quote-provenance', 'manual_evidence_profile_branch_quote_provenance_operator', 'Trace exact literal quotes to private original copied bytes and inserted masking markers.', 'Pilot evaluation'),
     Command('manual-evidence-profile-branch-analysis-review', 'manual_evidence_profile_branch_analysis_review_operator', 'Record explicit nonauthorizing human dispositions of returned claims.', 'Pilot evaluation'),
     Command('manual-evidence-profile-branch-analysis-return', 'manual_evidence_profile_branch_analysis_return_operator', 'Import untrusted manual analysis with exact request and quote checks.', 'Pilot evaluation'),
     Command('manual-evidence-profile-branch-mask', 'manual_evidence_profile_branch_mask_operator', 'Apply explicit private local masking and omission choices to exact excerpts.', 'Pilot evaluation'),
