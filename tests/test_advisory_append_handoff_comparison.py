@@ -442,3 +442,181 @@ def test_structured_request_dispatcher_help(capsys):
         cli.main(['customer-pilot-followup-rounds-evidence-clarification-portfolio-handoff-review-trace-lineage-append-handoff-schema', '--help'])
     assert exc.value.code == 0
     assert 'usage:' in capsys.readouterr().out.lower()
+
+
+@pytest.fixture
+def comparison_review_material(context, entries):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_compare_review as review
+
+    value = compare.project(context, context[handoff.PIN], _pin('handoff-package'), entries)
+    pin, package = value[compare.PIN], _pin('comparison-package')
+    blank = review.template(value, pin, package)
+    return review, value, pin, package, blank, review.digest(blank)
+
+
+def _review_choices(blank, states):
+    return [(row['claim_reference'], row['exact_claim_sha256'], state,
+             None if state == 'unreviewed' else 'Private human reason for ' + row['claim_reference'])
+            for row, state in zip(blank['claims'], states)]
+
+
+@pytest.mark.parametrize('state', ['unreviewed', 'rejected_for_followup',
+                                   'needs_more_evidence', 'candidate_for_human_followup'])
+def test_comparison_review_preserves_all_original_occurrences(comparison_review_material, state):
+    review, value, pin, package, blank, template_pin = comparison_review_material
+    choices = _review_choices(blank, [state] * len(blank['claims']))
+    declaration = review.declaration(value, pin, package, template_pin, choices)
+    result = review.project(value, pin, package, template_pin, declaration, review.digest(declaration))
+    assert result['original_claim_occurrence_count'] == 8
+    assert result['original_response_count'] == 3
+    assert result['original_prepared_job_count'] == 3
+    assert result['scoped_prepared_job_count'] == 2
+    assert result['omitted_prepared_job_count'] == 1
+    assert result['disposition_counts'][state] == 8
+    assert result['human_disposition_supplied_occurrence_count'] == (0 if state == 'unreviewed' else 8)
+    assert result['all_occurrences_have_nonunreviewed_disposition'] is (state != 'unreviewed')
+    assert result['unreviewed_occurrence_count'] == (8 if state == 'unreviewed' else 0)
+    assert result['cross_job']['original_claim_occurrence_count'] == 1
+    assert sum(row['original_claim_occurrence_count'] for row in result['responses']) == 8
+    assert sum(row['original_claim_occurrence_count'] for row in result['jobs']) == 7
+    assert all(result[field] is False for field in review.FALSE_FIELDS)
+    assert b'Private human reason' not in review.canonical(result)
+    assert result == review.project(value, pin, package, template_pin, declaration, review.digest(declaration))
+
+
+def test_comparison_review_exact_claim_matches_do_not_transfer_human_dispositions(comparison_review_material):
+    review, value, pin, package, blank, template_pin = comparison_review_material
+    group = value['exact_claim_groups'][0]['claim_references']
+    states = []
+    for row in blank['claims']:
+        alias = row['claim_reference']
+        states.append(review.STATES[1] if alias == group[0] else
+                      review.STATES[3] if alias == group[1] else review.STATES[0])
+    choices = _review_choices(blank, states)
+    declared = review.declaration(value, pin, package, template_pin, choices)
+    result = review.project(value, pin, package, template_pin, declared, review.digest(declared))
+    assert result['human_disposition_supplied_occurrence_count'] == 2
+    exact = result['exact_claim_group_dispositions'][0]
+    assert exact['disposition_relation'] == 'different_explicit_occurrence_dispositions'
+    assert exact['disposition_counts'][review.STATES[1]] == 1
+    assert exact['disposition_counts'][review.STATES[3]] == 1
+    assert exact['group_does_not_transfer_dispositions']
+    assert not result['identical_claims_automatically_share_disposition']
+    assert not result['majority_disposition_treated_as_approval']
+
+
+@pytest.mark.parametrize('bad', [
+    'missing', 'extra', 'reordered', 'duplicate', 'wrong_alias', 'wrong_digest',
+    'invalid_state', 'unreviewed_reason', 'reviewed_null_reason', 'empty_reason',
+    'control_reason', 'long_reason', 'wrong_template_pin', 'wrong_comparison_pin',
+    'wrong_package_pin',
+])
+def test_comparison_review_refuses_incomplete_or_detached_choices(comparison_review_material, bad):
+    review, value, pin, package, blank, template_pin = comparison_review_material
+    choices = [list(row) for row in _review_choices(blank, [review.STATES[2]] * len(blank['claims']))]
+    if bad == 'missing':
+        choices.pop()
+    elif bad == 'extra':
+        choices.append(choices[-1])
+    elif bad == 'reordered':
+        choices.reverse()
+    elif bad == 'duplicate':
+        choices[1] = choices[0]
+    elif bad == 'wrong_alias':
+        choices[0][0] = 'R09-J01-C01'
+    elif bad == 'wrong_digest':
+        choices[0][1] = '0' * 64
+    elif bad == 'invalid_state':
+        choices[0][2] = 'approved'
+    elif bad == 'unreviewed_reason':
+        choices[0][2] = 'unreviewed'
+    elif bad == 'reviewed_null_reason':
+        choices[0][3] = None
+    elif bad == 'empty_reason':
+        choices[0][3] = ''
+    elif bad == 'control_reason':
+        choices[0][3] = 'invalid\nreason'
+    elif bad == 'long_reason':
+        choices[0][3] = 'x' * 1001
+    elif bad == 'wrong_template_pin':
+        template_pin = '0' * 64
+    elif bad == 'wrong_comparison_pin':
+        pin = '0' * 64
+    elif bad == 'wrong_package_pin':
+        package = '0' * 64
+    with pytest.raises(ValueError):
+        review.declaration(value, pin, package, template_pin, choices)
+
+
+def test_comparison_review_refuses_resealed_authorizing_declaration(comparison_review_material):
+    review, value, pin, package, blank, template_pin = comparison_review_material
+    choices = _review_choices(blank, [review.STATES[0]] * len(blank['claims']))
+    original = review.declaration(value, pin, package, template_pin, choices)
+    for field in ('execution_authorized', 'external_distribution_authorized'):
+        altered = deepcopy(original)
+        altered[field] = True
+        with pytest.raises(ValueError):
+            review.project(value, pin, package, template_pin, altered, review.digest(altered))
+    with pytest.raises(ValueError):
+        review.project(value, pin, package, template_pin, original, '0' * 64)
+
+
+def test_comparison_review_zero_claim_response_preserves_zero_denominator(context, entries):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_compare_review as review
+
+    unassessed = _response(context, ('not_assessed', []), ('not_assessed', []))
+    all_rows = [entries[0], _entry(context, unassessed, 'zero')]
+    value = compare.project(context, context[handoff.PIN], _pin('handoff-package'), all_rows)
+    pin, package = value[compare.PIN], _pin('comparison-package')
+    blank = review.template(value, pin, package)
+    choices = _review_choices(blank, [review.STATES[3]] * len(blank['claims']))
+    template_pin = review.digest(blank)
+    declaration = review.declaration(value, pin, package, template_pin, choices)
+    result = review.project(value, pin, package, template_pin, declaration, review.digest(declaration))
+    zero = result['responses'][1]
+    assert zero['original_claim_occurrence_count'] == 0
+    assert zero['zero_original_claim_occurrences']
+    assert not zero['all_occurrences_have_nonunreviewed_disposition']
+    assert result['zero_claim_responses_not_counted_as_review_completed']
+
+
+@pytest.mark.parametrize('family', ['responses', 'jobs', 'claims', 'exact_claim_group_dispositions',
+                                   'reference_pattern_group_dispositions'])
+def test_comparison_review_pages_preserve_complete_denominator(comparison_review_material, family):
+    review, value, pin, package, blank, template_pin = comparison_review_material
+    choices = _review_choices(blank, [review.STATES[0]] * len(blank['claims']))
+    declared = review.declaration(value, pin, package, template_pin, choices)
+    result = review.project(value, pin, package, template_pin, declared, review.digest(declared))
+    page = review.page(result, result[review.PIN], family, 0, 1)
+    assert page['rows'] == result[family][:1]
+    assert page['original_claim_occurrence_count'] == 8
+    assert page['unreviewed_occurrence_count'] == 8
+    assert page['original_response_count'] == 3
+    with pytest.raises(ValueError):
+        review.page(result, result[review.PIN], family, 0, 101)
+    with pytest.raises(ValueError):
+        review.page(result, '0' * 64, family, 0, 1)
+
+
+def test_comparison_review_choices_preserve_exact_independent_template(comparison_review_material):
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_compare_review_operator as reviewop
+
+    review, value, pin, package, blank, template_pin = comparison_review_material
+    choices = _review_choices(blank, [review.STATES[0]] * len(blank['claims']))
+    spec = reviewop.choices_value(template_pin, choices)
+    assert reviewop._choices(spec, reviewop.digest(spec), template_pin) == choices
+    with pytest.raises(ValueError):
+        reviewop._choices(spec, reviewop.digest(spec), '0' * 64)
+    with pytest.raises(ValueError):
+        reviewop._choices(spec, '0' * 64, template_pin)
+    altered = deepcopy(spec)
+    altered['claims'][0]['extra'] = True
+    with pytest.raises(ValueError):
+        reviewop._choices(altered, reviewop.digest(altered), template_pin)
+
+
+def test_comparison_review_dispatcher_help(capsys):
+    with pytest.raises(SystemExit) as exc:
+        cli.main(['customer-pilot-followup-rounds-evidence-clarification-portfolio-handoff-review-trace-lineage-append-handoff-compare-review', '--help'])
+    assert exc.value.code == 0
+    assert 'usage:' in capsys.readouterr().out.lower()

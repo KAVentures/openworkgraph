@@ -3481,6 +3481,48 @@ def test_handoff_review_package_real_archives_and_exact_session_inputs(
         assert not schema_receipt['provider_specific_schema_support_verified']
         # The original fixed handoff package is not changed by exporting a schema.
         assert (external_handoff_root / handoffviewop.CONTEXT).read_bytes() == handoffview.canonical(context)
+        # Compare-review keeps all original claim occurrences separate,
+        # even where two different responses contain identical bytes.
+        from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_compare_review as cmpreview
+        from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_compare_review_operator as cmpreviewop
+        cmpreview_args = (comparison_args, comparison_root, comparison_receipt[compareop.PIN])
+        worksheet = cmpreviewop.template_preview(*cmpreview_args, confirmed=True)
+        assert worksheet['original_claim_occurrence_count'] == 4
+        template_path, template_pin = save(tmp_path / 'comparison-human-review-template.json', worksheet)
+        exact_group = comparison['exact_claim_groups'][0]['claim_references']
+        choices = []
+        for claim in worksheet['claims']:
+            alias = claim['claim_reference']
+            if alias == exact_group[0]:
+                state, reason = cmpreview.STATES[2], 'Need further evidence before deciding.'
+            elif alias == exact_group[1]:
+                state, reason = cmpreview.STATES[3], 'Candidate for a separate followup review.'
+            else:
+                state, reason = cmpreview.STATES[0], None
+            choices.append((alias, claim['exact_claim_sha256'], state, reason))
+        authored = cmpreviewop.choices_value(template_pin, choices)
+        choice_path, choice_pin = save(tmp_path / 'comparison-human-review-choices.json', authored)
+        declaration_args = (*cmpreview_args, template_path, template_pin, choice_path, choice_pin)
+        compared_declaration = cmpreviewop.declaration_preview(*declaration_args, confirmed=True)
+        compared_declaration_path, compared_declaration_pin = save(
+            tmp_path / 'comparison-human-declaration.json', compared_declaration)
+        compare_review_args = (*cmpreview_args, template_path, template_pin,
+                               compared_declaration_path, compared_declaration_pin, cmpreviewop.MAX_PACKAGE_BYTES)
+        compare_review_receipt = cmpreviewop.package_preview(*compare_review_args, confirmed=True)
+        assert compare_review_receipt['human_disposition_supplied_occurrence_count'] == 2
+        assert compare_review_receipt['unreviewed_occurrence_count'] == 2
+        compare_review_root = tmp_path / 'retained-human-comparison-review'
+        assert cmpreviewop.package_retain(*compare_review_args, target=compare_review_root,
+                                           expected=compare_review_receipt[cmpreviewop.PIN],
+                                           confirmed=True) == compare_review_receipt
+        compare_review_summary = json.loads((compare_review_root / cmpreviewop.REPORT).read_bytes())
+        assert compare_review_summary['exact_claim_group_dispositions'][0]['disposition_relation'] == (
+            'different_explicit_occurrence_dispositions')
+        assert compare_review_summary['exact_claim_group_dispositions'][0]['disposition_counts'][cmpreview.STATES[2]] == 1
+        assert compare_review_summary['exact_claim_group_dispositions'][0]['disposition_counts'][cmpreview.STATES[3]] == 1
+        assert all(compare_review_summary[field] is False for field in cmpreview.FALSE_FIELDS)
+        assert b'Need further evidence before deciding.' not in cmpreview.canonical(compare_review_summary)
+        assert b'Candidate for a separate followup review.' not in cmpreview.canonical(compare_review_summary)
         # Exact custody manifest and relation counts must agree even if
         # the edited outer receipt is newly sealed and independently supplied.
         refresh_raw = {name: (fresh_append_root / name).read_bytes() for name in refreshappendop.LIMITS}
