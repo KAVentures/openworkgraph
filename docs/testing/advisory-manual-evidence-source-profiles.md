@@ -199,3 +199,55 @@ The tree is complete only with respect to the explicitly supplied
 population; it does not rule out additional descendants or infer any
 operation's completion, source truth or independence of model outputs.
 No source artifact is read, and no workflow operation is run.
+
+
+### Compare explicitly retained branches
+
+After verifying the retained profile tree, use
+`manual-evidence-profile-branch-comparison` to inspect two to sixteen
+explicitly selected profile ordinals from that exact tree. Supply the
+same private tree index, independently recorded index and tree report
+SHA-256 digests, and repeated `--profile-ordinal` values in ascending
+retained order. A profile need not be a leaf; an ancestor can be
+selected for comparison with a descendant.
+
+For example, with privately retained independent pins in environment
+variables:
+
+```sh
+python -m evals.advisory_investigation manual-evidence-profile-branch-comparison preview \
+  --index "$PRIVATE_TREE_INDEX" --index-sha256 "$INDEX_PIN" \
+  --tree-sha256 "$TREE_PIN" --profile-ordinal 2 --profile-ordinal 3 \
+  --confirm-local
+```
+
+Record the returned comparison pin independently. Use the same
+arguments with `export` and `--output` (a new private file outside
+the original source and profile population) and `--expected-sha256`
+to retain the report. Use `verify` to reproduce and verify those exact
+retained bytes. Preview and verification replay every supplied tree
+edge, including unselected profiles, and reread the retained profile
+files and index. These sequential reads do not constitute an atomic
+snapshot.
+
+The report shows the common ancestor, each selected lineage, exact
+flag presence, groups of equal binding identities, and pairwise
+contract differences. Equal values are compared in private memory;
+neither source paths, raw values nor per-binding digests are emitted.
+The report retains profile identities and equality memberships and is
+therefore still sensitive private metadata.
+
+For bounded inspection use `page`, `--comparison-sha256` with the
+independently recorded comparison pin, `--family` (selected_profiles,
+field_comparison or pair_comparison), `--offset`, `--limit` and
+`--show-private-json`. Without explicit private JSON disclosure
+the CLI prints only the preview or retention digest. Pages retain
+selected and omitted profile denominators. A different exact binding
+is not necessarily wrong; an equal binding is not proof of artifact
+identity, source truth, independent generation or completion.
+
+No branches are merged, no binding is automatically chosen, no
+underlying source artifact is read, and no operator or provider is
+invoked. Any subsequent use of a profile still requires the existing
+operator's fresh controls, exact source replay and separate human
+authorization.
