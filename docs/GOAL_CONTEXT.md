@@ -140,3 +140,8 @@ evidence instead of repeating it. `deduplication` reports how many IDs were give
 events were skipped as seen, and how many seen rows were in the evidence considered. Available on the local MCP
 tool, the gateway function and the hosted public plugin (which passes opaque event IDs through unchanged, so IDs
 returned by one call can be sent back on the next).
+
+`search_work` (evidence layer) adds `completeness`: `all_lexical_matches_in_window`, `partial_more_pages` (with
+`next_cursor`) or `no_lexical_match_in_window`, the total, the searched window, and what a lexical search never
+covers (synonyms, uncaptured work, other dates, source systems). "Complete" means every lexical match in that
+window, never that the work is fully known.

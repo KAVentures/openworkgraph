@@ -221,6 +221,31 @@ def _slim_trace(trace: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _search_completeness(trace: dict[str, Any], *, query: str, scope: str, since: str | None,
+                         until: str | None) -> dict[str, Any]:
+    """Whether this page is all the lexical matches in the searched window, and what was not searched."""
+    returned = len([row for row in list(trace.get("rows") or []) if isinstance(row, dict)])
+    has_more = bool(trace.get("has_more"))
+    if returned == 0:
+        state = "no_lexical_match_in_window"
+    elif has_more:
+        state = "partial_more_pages"
+    else:
+        state = "all_lexical_matches_in_window"
+    return {
+        "state": state,
+        "returned": returned,
+        "total_matches": trace.get("total"),
+        "has_more": has_more,
+        "next_cursor": trace.get("next_cursor") if has_more else None,
+        "window": {"scope": scope, "since": since, "until": until},
+        "matching": "lexical" if query else "none_query_free_page",
+        "not_searched": ["synonyms and paraphrases", "uncaptured or unsynced work", "content outside the window",
+                         "source systems (use their connectors)"],
+        "complete_for_window_means_all_lexical_matches_only": True,
+    }
+
+
 def _page_budget(rich: dict[str, Any], compact: dict[str, Any]) -> dict[str, Any]:
     """What compact mode saved on this page compared with detail='rich': compact-JSON bytes, a labelled token
     estimate (bytes / 4, not a tokenizer count) and the row fields compact mode leaves out (rich has them)."""
@@ -874,7 +899,10 @@ def search_work(
                 scope=scope,
             ) | {key: value for key, value in {"since": since, "until": until}.items() if value},
         )
-        return core._finish(name, {"layer": selected, "query": query, "trace": result, "search_semantics": "lexical", "no_match_is_absence_proof": False})
+        return core._finish(name, {"layer": selected, "query": query, "trace": result, "search_semantics": "lexical",
+                                   "no_match_is_absence_proof": False,
+                                   "completeness": _search_completeness(result, query=query, scope=scope,
+                                                                        since=since, until=until)})
     if selected == "semantic":
         if since or until:
             raise ToolError("Date filtering is available for layer=evidence")

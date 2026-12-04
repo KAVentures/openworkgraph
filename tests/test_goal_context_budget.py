@@ -96,3 +96,23 @@ def test_seen_event_ids_are_bounded():
         build_goal_context("Prepare a customer quotation", [], seen_event_ids=["x"] * 2001)
     with pytest.raises(ValueError):
         build_goal_context("Prepare a customer quotation", [], seen_event_ids=[""])
+
+
+def test_search_work_says_how_complete_the_search_was(monkeypatch):
+    from mcp_server import compact
+
+    monkeypatch.setattr(compact.core, "_begin", lambda _name: None)
+    monkeypatch.setattr(compact.core, "_finish", lambda _name, value: value)
+    pages = iter([
+        {"rows": [{"event_id": "a"}], "has_more": True, "next_cursor": "c2", "total": 3},
+        {"rows": [{"event_id": "b"}], "has_more": False, "total": 1},
+        {"rows": [], "has_more": False, "total": 0},
+    ])
+    monkeypatch.setattr(compact.secure_runtime, "secure_get", lambda _p, _q=None: next(pages))
+    first = compact.search_work(query="invoice", since="2026-01-01")["completeness"]
+    assert first["state"] == "partial_more_pages" and first["next_cursor"] == "c2" and first["total_matches"] == 3
+    assert first["window"]["since"] == "2026-01-01" and first["matching"] == "lexical"
+    assert compact.search_work(query="invoice")["completeness"]["state"] == "all_lexical_matches_in_window"
+    empty = compact.search_work(query="invoice")["completeness"]
+    assert empty["state"] == "no_lexical_match_in_window"
+    assert empty["complete_for_window_means_all_lexical_matches_only"] is True
