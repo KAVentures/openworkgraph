@@ -342,3 +342,74 @@ def test_review_cli_uses_explicit_disclosure(retained_review, capsys):
     assert exc.value.code == 2
     assert cli.main([route, 'roster-page', *flags, *page_flags, '--show-private-json']) == 0
     assert 'difference' in capsys.readouterr().out
+
+
+def test_workbench_package_retains_exact_scope_and_refuses_mutation(retained_review, tmp_path):
+    import base64
+    import json
+    from evals import task_context_pilot_delivery_advisory_investigation_manual_evidence_profile_branch_workbench_operator as workbench
+
+    common, roster = retained_review
+    scope = scope_for(roster, ['D0001', 'D0002'])
+    scope_path = tmp_path / 'workbench-input-scope.json'
+    review.retain(review.scope_preview, (*common, scope['selected_references']),
+                  review.SCOPE_PIN, target=scope_path, expected=scope[review.SCOPE_PIN],
+                  confirmed=True)
+    scope_pin = sha256(scope_path.read_bytes()).hexdigest()
+    args = (*common, scope_path, scope_pin, workbench.MAX_PACKAGE_BYTES)
+    receipt = workbench.preview(*args, confirmed=True)
+    assert receipt['scope_bytes_sha256'] == scope_pin
+    assert receipt['branch_review_scope_sha256'] == scope[review.SCOPE_PIN]
+    assert receipt['all_choices_initially_unresolved']
+    assert not receipt['execution_authorized']
+    assert not receipt['source_values_included']
+    target = tmp_path / 'offline-workbench'
+    with pytest.raises(ValueError):
+        workbench.retain(*args, target=target, expected='0' * 64, confirmed=True)
+    assert workbench.retain(*args, target=target, expected=receipt[workbench.PIN],
+                            confirmed=True) == receipt
+    assert workbench.retain(*args, target=target, expected=receipt[workbench.PIN],
+                            verify=True, confirmed=True) == receipt
+    assert (target / workbench.SCOPE).read_bytes() == scope_path.read_bytes()
+    html = (target / workbench.HTML).read_text()
+    prefix = '<script type="application/json" id="workbench-data">'
+    payload = json.loads(html.split(prefix, 1)[1].split('</script>', 1)[0])
+    assert payload['scope'] == scope
+    assert payload['scope_bytes_sha256'] == scope_pin
+    script = html.split('</script><script>', 1)[1].split('</script>', 1)[0]
+    csp_pin = base64.b64encode(sha256(script.encode()).digest()).decode()
+    assert "'sha256-" + csp_pin + "'" in html
+    assert "connect-src 'none'" in html
+    assert str(tmp_path) not in html
+    assert script == workbench._script()
+    (target / workbench.HTML).write_text(html + ' ')
+    with pytest.raises(ValueError):
+        workbench.retain(*args, target=target, expected=receipt[workbench.PIN],
+                         verify=True, confirmed=True)
+
+
+def test_workbench_rejects_resealed_scope_and_byte_budget(retained_review, tmp_path):
+    from evals import task_context_pilot_delivery_advisory_investigation_manual_evidence_profile_branch_workbench_operator as workbench
+    common, roster = retained_review
+    scope = scope_for(roster, ['D0001'])
+    with pytest.raises(ValueError):
+        workbench.project(scope, review.digest(scope), 1)
+    with pytest.raises(ValueError):
+        workbench.project(scope, '0' * 64, workbench.MAX_PACKAGE_BYTES)
+    changed = dict(scope, omitted_difference_row_count=0)
+    changed.pop(review.SCOPE_PIN)
+    changed[review.SCOPE_PIN] = review.digest(changed)
+    path, scope_pin = save(tmp_path / 'wrong-scope.json', changed)
+    with pytest.raises(ValueError):
+        workbench.preview(*common, path, scope_pin, workbench.MAX_PACKAGE_BYTES, confirmed=True)
+
+
+def test_checkpoint_is_not_a_final_review_input(roster_value):
+    scope = scope_for(roster_value, ['D0001'])
+    choices = choose(scope, ['unreviewed'])
+    choices['format'] = review.PREFIX + '-checkpoint.v1'
+    choices['scope_bytes_sha256'] = review.digest(scope)
+    choices['unresolved_count'] = 1
+    choices['execution_authorized'] = False
+    with pytest.raises(ValueError):
+        outcome(roster_value, scope, choices)
