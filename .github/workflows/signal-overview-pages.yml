@@ -1,6 +1,7 @@
 name: Signal overview paging acceptance
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - 'server/event_log_signal_overview.py'
       - 'server/event_log_routes.py'
@@ -12,8 +13,13 @@ on:
       - '.github/workflows/signal-overview-pages.yml'
 permissions:
   contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   signal-overview-pages-acceptance:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:
@@ -21,6 +27,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
+          cache: pip
+          cache-dependency-path: |
+            pyproject.toml
+            uv.lock
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
