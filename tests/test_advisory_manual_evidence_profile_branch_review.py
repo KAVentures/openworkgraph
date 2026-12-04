@@ -2430,3 +2430,238 @@ def test_analysis_review_pages_preserve_exact_claim_denominators(analysis_review
         offset = page['next_offset']
     assert rows == value['rows']
     assert b'Private human review reason' not in analysis_review.canonical(rows)
+
+
+from evals import task_context_pilot_delivery_advisory_investigation_manual_evidence_profile_branch_replay_operator as branch_replay
+
+
+def replay_test_bindings(stage, root):
+    values = {}
+    for flag, field in branch_replay.fields(stage).items():
+        if field.kind == 'path':
+            values[flag] = str(root / flag[2:])
+        elif field.kind == 'pin':
+            values[flag] = pin(flag)
+        elif field.kind == 'positive_int':
+            values[flag] = 1000000
+        elif field.kind == 'profile_ordinals':
+            values[flag] = [2, 3, 5]
+        else:
+            raise AssertionError('Unknown test field kind')
+    return values
+
+
+@pytest.mark.parametrize('stage', list(branch_replay.STAGES))
+def test_replay_schema_is_fixed_and_never_stores_fresh_authority(stage, tmp_path):
+    bindings = replay_test_bindings(stage, tmp_path)
+    definition = branch_replay.STAGES[stage]
+    schema = branch_replay.schema(stage)
+    value = branch_replay.binding_value(stage, bindings)
+    expected = branch_replay.digest(value)
+    assert schema['source_binding_count'] == len(bindings)
+    assert schema['fresh_confirmation_flags'] == list(definition.confirmations)
+    assert set(schema['operations']) == set(definition.operations)
+    assert all(value[field] is False and schema[field] is False for field in branch_replay.FALSE_FIELDS)
+    assert set(value['bindings']) == set(bindings)
+    assert not set(bindings) & set(branch_replay.CONFIRMATIONS)
+    assert '--output' not in bindings
+    assert '--show-private-json' not in bindings
+    assert '--expected-sha256' not in bindings
+    assert branch_replay.validate(value, expected) == value
+    summary = branch_replay.describe(value, expected)
+    assert summary['source_values_not_printed']
+    assert str(tmp_path).encode() not in branch_replay.canonical(summary)
+    assert not summary['source_profile_tree_member']
+
+
+@pytest.mark.parametrize('stage', list(branch_replay.STAGES))
+def test_replay_invocations_require_every_fresh_confirmation(stage, tmp_path):
+    bindings = replay_test_bindings(stage, tmp_path)
+    value = branch_replay.binding_value(stage, bindings)
+    expected = branch_replay.digest(value)
+    definition = branch_replay.STAGES[stage]
+    operation = definition.operations[0]
+    controls = list(definition.confirmations)
+    with pytest.raises(ValueError):
+        branch_replay.invocation(value, expected, operation, {})
+    with pytest.raises(ValueError):
+        branch_replay.invocation(value, expected, operation, {}, confirmations=controls[:-1])
+    with pytest.raises(ValueError):
+        branch_replay.invocation(value, expected, operation, {}, confirmations=[*controls, controls[0]])
+    with pytest.raises(ValueError):
+        branch_replay.invocation(value, expected, operation, {}, confirmations=[*controls, '--send'])
+    argv = branch_replay.invocation(value, expected, operation, {}, confirmations=controls)
+    assert argv[:2] == [definition.route, operation]
+    assert argv[-len(controls):] == controls
+    assert [flag for flag in argv if flag.startswith('--profile-ordinal=')] == [
+        '--profile-ordinal=2', '--profile-ordinal=3', '--profile-ordinal=5']
+    assert '--show-private-json' not in argv
+    assert all(isinstance(arg, str) for arg in argv)
+    for name, binding in bindings.items():
+        if not isinstance(binding, list):
+            assert name + '=' + str(binding) in argv
+
+
+@pytest.mark.parametrize('stage', list(branch_replay.STAGES))
+def test_replay_retention_uses_independent_fresh_destination_and_pin(stage, tmp_path):
+    bindings = replay_test_bindings(stage, tmp_path)
+    value = branch_replay.binding_value(stage, bindings)
+    expected = branch_replay.digest(value)
+    definition = branch_replay.STAGES[stage]
+    operation = next(name for name in definition.operations if name.endswith('export'))
+    controls = definition.confirmations
+    target = str(tmp_path / 'new-private-output')
+    fresh = {'--output': target, '--expected-sha256': pin('preview')}
+    argv = branch_replay.invocation(value, expected, operation, fresh, confirmations=controls)
+    assert '--output=' + target in argv
+    assert '--expected-sha256=' + pin('preview') in argv
+    for invalid in ({}, {'--output': target}, {**fresh, '--confirm-local': True},
+                    {**fresh, '--index': target}, {**fresh, '--expected-sha256': 'wrong'}):
+        with pytest.raises(ValueError):
+            branch_replay.invocation(value, expected, operation, invalid, confirmations=controls)
+
+
+@pytest.mark.parametrize('stage', [stage for stage, spec in branch_replay.STAGES.items()
+                                  if spec.page_pin_flag])
+def test_replay_page_controls_are_fresh_bound_and_require_disclosure(stage, tmp_path):
+    value = branch_replay.binding_value(stage, replay_test_bindings(stage, tmp_path))
+    expected = branch_replay.digest(value)
+    definition = branch_replay.STAGES[stage]
+    operation = next(name for name in definition.operations if name.endswith('page'))
+    fresh = {'--page-pin': pin('report'), '--offset': 0, '--limit': 1}
+    if definition.families:
+        fresh['--family'] = definition.families[0]
+    controls = definition.confirmations
+    with pytest.raises(ValueError):
+        branch_replay.invocation(value, expected, operation, fresh, confirmations=controls)
+    argv = branch_replay.invocation(value, expected, operation, fresh, confirmations=controls,
+                                    show_private_json=True)
+    assert definition.page_pin_flag + '=' + pin('report') in argv
+    assert '--offset=0' in argv and '--limit=1' in argv
+    assert argv[-1] == '--show-private-json'
+    with pytest.raises(ValueError):
+        branch_replay.invocation(value, expected, operation, {**fresh, '--family': 'unknown'},
+                                 confirmations=controls, show_private_json=True)
+    for bad in (0, 101, True):
+        with pytest.raises(ValueError):
+            branch_replay.invocation(value, expected, operation, {**fresh, '--limit': bad},
+                                     confirmations=controls, show_private_json=True)
+
+
+@pytest.mark.parametrize('bad', [
+    'missing', 'extra', 'relative_path', 'wrong_pin', 'bool_limit', 'zero_limit',
+    'duplicate_ordinals', 'reorder_ordinals', 'bool_ordinal', 'too_many_ordinals',
+    'stored_operation', 'stored_authority', 'stored_output',
+])
+def test_replay_bindings_fail_closed_on_unexpected_source_or_control_shape(tmp_path, bad):
+    stage = 'analysis-return'
+    bindings = replay_test_bindings(stage, tmp_path)
+    if bad == 'missing':
+        bindings.pop('--index')
+    elif bad == 'extra':
+        bindings['--unexpected'] = 'value'
+    elif bad == 'relative_path':
+        bindings['--index'] = 'relative/file'
+    elif bad == 'wrong_pin':
+        bindings['--tree-sha256'] = 'not a pin'
+    elif bad == 'bool_limit':
+        bindings['--max-analysis-return-bytes'] = True
+    elif bad == 'zero_limit':
+        bindings['--max-analysis-return-bytes'] = 0
+    elif bad == 'duplicate_ordinals':
+        bindings['--profile-ordinal'] = [2, 2]
+    elif bad == 'reorder_ordinals':
+        bindings['--profile-ordinal'] = [3, 2]
+    elif bad == 'bool_ordinal':
+        bindings['--profile-ordinal'] = [True, 2]
+    elif bad == 'too_many_ordinals':
+        bindings['--profile-ordinal'] = list(range(1, 18))
+    elif bad == 'stored_operation':
+        bindings['--local-operation'] = 'export'
+    elif bad == 'stored_authority':
+        bindings['--confirm-local'] = True
+    elif bad == 'stored_output':
+        bindings['--output'] = str(tmp_path / 'output')
+    with pytest.raises(ValueError):
+        branch_replay.binding_value(stage, bindings)
+
+
+def test_replay_manifest_remains_private_and_cannot_override_or_join_source_tree(tmp_path, monkeypatch):
+    stage = 'mask'
+    bindings = replay_test_bindings(stage, tmp_path)
+    input_path, input_pin = save(tmp_path / 'replay-input.json',
+                                 branch_replay.input_value(stage, bindings))
+    value = branch_replay.create_preview(stage, input_path, input_pin, confirmed=True)
+    expected = branch_replay.digest(value)
+    target = tmp_path / 'private-replay.json'
+    with pytest.raises(ValueError):
+        branch_replay.retain(stage, input_path, input_pin, target=target,
+                             expected='0' * 64, confirmed=True)
+    assert not target.exists()
+    assert branch_replay.retain(stage, input_path, input_pin, target=target,
+                                expected=expected, confirmed=True) == value
+    assert branch_replay.retain(stage, input_path, input_pin, target=target,
+                                expected=expected, verify=True, confirmed=True) == value
+    with pytest.raises(ValueError):
+        comparison.profile.validate(value, expected)
+    with pytest.raises(ValueError):
+        branch_replay.retain(stage, input_path, input_pin, target=bindings['--index'],
+                             expected=expected, confirmed=True)
+    captured = []
+    monkeypatch.setattr(branch_replay.dispatcher, 'main', lambda argv: captured.append(argv) or 0)
+    controls = branch_replay.STAGES[stage].confirmations
+    assert branch_replay.run(target, expected, 'preview', {}, confirmations=controls) == 0
+    assert len(captured) == 1
+    assert captured[0][:2] == ['manual-evidence-profile-branch-mask', 'preview']
+    with pytest.raises(ValueError):
+        branch_replay.run(target, expected, 'export', {
+            '--output': str(target), '--expected-sha256': pin('result')}, confirmations=controls)
+    with pytest.raises(ValueError):
+        branch_replay.run(target, expected, 'preview', {'--index': str(tmp_path / 'different')},
+                          confirmations=controls)
+    assert len(captured) == 1
+
+
+def material_replay_bindings(args):
+    return_args, summary_path, summary_pin, index_path, index_pin, max_material = args
+    plan_args, plan_path, plan_pin, returns_path, returns_pin = return_args
+    original, review_result, review_result_pin, followup_scope, followup_scope_pin, requests, requests_pin = plan_args
+    tree, comparison_path, comparison_pin, review_scope, review_scope_pin, review_choices, review_choices_pin = original
+    tree_index, tree_index_pin, tree_pin, ordinals = tree
+    values = {
+        '--index': tree_index, '--index-sha256': tree_index_pin, '--tree-sha256': tree_pin,
+        '--profile-ordinal': ordinals, '--comparison': comparison_path, '--comparison-sha256': comparison_pin,
+        '--review-scope': review_scope, '--review-scope-bytes-sha256': review_scope_pin,
+        '--review-choices': review_choices, '--review-choices-sha256': review_choices_pin,
+        '--retained-review-result': review_result, '--review-result-sha256': review_result_pin,
+        '--followup-scope': followup_scope, '--followup-scope-bytes-sha256': followup_scope_pin,
+        '--followup-requests': requests, '--followup-requests-sha256': requests_pin,
+        '--retained-followup-plan': plan_path, '--followup-plan-sha256': plan_pin,
+        '--followup-returns': returns_path, '--followup-returns-sha256': returns_pin,
+        '--retained-return-summary': summary_path, '--return-summary-sha256': summary_pin,
+        '--material-index': index_path, '--material-index-sha256': index_pin,
+        '--max-material-package-bytes': max_material,
+    }
+    fields = branch_replay.fields('material')
+    return {name: str(value) if fields[name].kind == 'path' else value
+            for name, value in values.items()}
+
+
+def test_replay_dispatches_actual_material_preview_with_fresh_explicit_controls(retained_material, tmp_path, capsys):
+    args, artifact, raw = retained_material
+    controls = {'confirmed': True, 'material_retention_confirmed': True}
+    receipt = material.preview(*args, **controls)
+    value = branch_replay.binding_value('material', material_replay_bindings(args))
+    path, expected = save(tmp_path / 'material-replay.json', value)
+    confirmations = branch_replay.STAGES['material'].confirmations
+    cli_args = ['manual-evidence-profile-branch-replay', 'run',
+                '--replay-bindings', str(path), '--replay-bindings-sha256', expected,
+                '--local-operation', 'preview']
+    for control in confirmations:
+        cli_args.append('--confirm-control=' + control)
+    assert cli.main(cli_args) == 0
+    assert capsys.readouterr().out.strip() == receipt[material.PIN]
+    artifact.write_bytes(raw + b'!')
+    with pytest.raises(SystemExit) as exc:
+        cli.main(cli_args)
+    assert exc.value.code == 2
