@@ -2152,3 +2152,265 @@ def test_returned_analysis_dispatcher_help(capsys, route):
         cli.main([route, '--help'])
     assert exc.value.code == 0
     assert 'usage:' in capsys.readouterr().out.lower()
+
+
+@pytest.fixture
+def returned_comparison_material(returned_analysis_material):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_returned_comparison as compare
+
+    analysis, value, pin, original = returned_analysis_material
+    second = deepcopy(original)
+    second['questions'][0]['claims'][0]['text'] = 'Different candidate interpretation.'
+    second['questions'][0]['claims'][0]['quotes'][0] = {
+        'evidence_reference': 'E001', 'start_byte': 0, 'end_byte_exclusive': 8, 'quote': 'Alpha Å'}
+    second['questions'][1]['assessment'] = analysis.STATES[0]
+    second['questions'][1]['claims'] = []
+    supplied = [(_pin('import-%d' % i), _pin('raw-%d' % i), response, analysis.digest(response))
+                for i, response in enumerate((original, second, deepcopy(original)), 1)]
+    return compare, value, pin, supplied
+
+
+def test_returned_comparison_exact_groups_and_union_not_votes(returned_comparison_material):
+    compare, value, pin, supplied = returned_comparison_material
+    args = (value, pin, _pin('question-package'), _pin('index'), supplied)
+    report = compare.project(*args)
+    assert report['supplied_response_count'] == 3
+    assert report['distinct_canonical_response_count'] == 2
+    assert report['repeated_canonical_response_group_count'] == 1
+    assert report['question_response_membership_count'] == 6
+    assert report['claim_occurrence_count'] == 8
+    assert report['distinct_question_local_exact_claim_count'] == 4
+    assert report['repeated_question_local_exact_claim_group_count'] == 3
+    assert report['assessment_category_relation_counts'] == dict(zip(compare.RELATIONS, (0, 1, 1)))
+    assert report['quote_occurrence_count'] == 6
+    assert report['quote_byte_membership_count'] == 24
+    assert report['distinct_quoted_byte_count'] == 12
+    assert report['unquoted_selected_excerpt_byte_count'] == value['selected_excerpt_byte_count'] - 12
+    assert report['exact_response_groups'][0]['response_references'] == ['B001', 'B003']
+    assert report['questions'][0]['assessment_category_relation'] == compare.RELATIONS[1]
+    assert report['questions'][1]['assessment_category_relation'] == compare.RELATIONS[2]
+    assert report['questions'][1]['distinct_quoted_byte_count'] == 0
+    assert report['evidence_quote_coverage'][0]['distinct_quoted_byte_ranges'] == [[0, 8]]
+    assert report['evidence_quote_coverage'][1]['distinct_quoted_byte_ranges'] == [[0, 4]]
+    assert all(report[field] is False for field in compare.FALSE_FIELDS)
+    assert report['canonical_duplicates_retained_as_separate_occurrences']
+    assert report['every_selected_question_and_response_membership_accounted_for']
+    assert [row['comparison_claim_reference'] for row in report['claims']][:3] == [
+        'B001-Q001-C01', 'B001-Q001-C02', 'B001-Q002-C01']
+    encoded = compare.canonical(report)
+    for text in (b'Different candidate interpretation.', b'What is recorded?', b'Beta',
+                 b'Candidate interpretation, not verified.', b'Source authentication remains unknown.'):
+        assert text not in encoded
+    assert report == compare.project(*args)
+
+
+@pytest.mark.parametrize('bad', [
+    'single', 'too_many', 'duplicate_raw', 'duplicate_package', 'invalid_package',
+    'wrong_response_pin', 'foreign_context', 'invalid_quote', 'authorizing',
+    'wrong_context_pin', 'invalid_question_package', 'invalid_index',
+])
+def test_returned_comparison_refuses_invalid_or_detached_inputs(returned_comparison_material, bad):
+    compare, value, pin, supplied = returned_comparison_material
+    supplied = [list(row) for row in supplied]
+    question_pin, index_pin = _pin('question-package'), _pin('index')
+    if bad == 'single':
+        supplied = supplied[:1]
+    elif bad == 'too_many':
+        supplied *= 3
+    elif bad == 'duplicate_raw':
+        supplied[1][1] = supplied[0][1]
+    elif bad == 'duplicate_package':
+        supplied[1][0] = supplied[0][0]
+    elif bad == 'invalid_package':
+        supplied[1][0] = 'invalid'
+    elif bad == 'wrong_response_pin':
+        supplied[1][3] = '0'*64
+    elif bad == 'foreign_context':
+        supplied[1][2]['question_context_sha256'] = '0'*64
+        supplied[1][3] = compare.digest(supplied[1][2])
+    elif bad == 'invalid_quote':
+        supplied[1][2]['questions'][0]['claims'][0]['quotes'][0]['quote'] = 'wrong'
+        supplied[1][3] = compare.digest(supplied[1][2])
+    elif bad == 'authorizing':
+        supplied[1][2]['execution_authorized'] = True
+        supplied[1][3] = compare.digest(supplied[1][2])
+    elif bad == 'wrong_context_pin':
+        pin = '0'*64
+    elif bad == 'invalid_question_package':
+        question_pin = 'invalid'
+    elif bad == 'invalid_index':
+        index_pin = 'invalid'
+    with pytest.raises(ValueError):
+        compare.project(value, pin, question_pin, index_pin, supplied)
+
+
+@pytest.mark.parametrize('intervals,length,merged,count', [
+    ([], 0, [], 0), ([], 12, [], 0), ([(0, 4)], 4, [[0, 4]], 4),
+    ([(2, 4), (0, 2), (1, 3)], 8, [[0, 4]], 4),
+    ([(0, 2), (4, 6), (0, 2)], 8, [[0, 2], [4, 6]], 4),
+    ([(1, 10), (2, 3), (9, 12)], 12, [[1, 12]], 11),
+])
+def test_returned_comparison_exact_interval_union(returned_comparison_material, intervals, length, merged, count):
+    compare, *_ = returned_comparison_material
+    assert compare._union(intervals, length) == (merged, count)
+
+
+@pytest.mark.parametrize('intervals,length', [
+    ([(-1, 1)], 4), ([(0, 0)], 4), ([(2, 1)], 4),
+    ([(0, 5)], 4), ([(False, 1)], 4), ([(0, 1)], 0),
+])
+def test_returned_comparison_union_rejects_invalid_ranges(returned_comparison_material, intervals, length):
+    compare, *_ = returned_comparison_material
+    with pytest.raises(ValueError):
+        compare._union(intervals, length)
+
+
+def test_returned_comparison_metadata_only_and_all_not_assessed(metadata_analysis_material):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_returned_comparison as compare
+
+    analysis, value, pin, response = metadata_analysis_material
+    for row in response['questions']:
+        row['assessment'] = analysis.STATES[0]
+        row['claims'] = []
+    supplied = [(_pin('package%d' % i), _pin('raw%d' % i), response, analysis.digest(response))
+                for i in range(2)]
+    report = compare.project(value, pin, _pin('question'), _pin('index'), supplied)
+    assert report['assessment_category_relation_counts'][compare.RELATIONS[0]] == 1
+    assert report['claim_occurrence_count'] == 0
+    assert report['distinct_quoted_byte_count'] == report['quote_occurrence_count'] == 0
+    assert report['distinct_canonical_response_count'] == 1
+    assert not report['question_answered_by_owg']
+
+
+def test_returned_comparison_pages_and_package_denominators(returned_comparison_material):
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_returned_comparison_operator as op
+
+    compare, value, pin, supplied = returned_comparison_material
+    args = (value, pin, _pin('question'), _pin('index'), supplied, op.MAX_PACKAGE_BYTES)
+    files, receipt, report = op.project(*args)
+    assert set(files) == set(op.LIMITS)
+    assert files[op.REPORT] == compare.canonical(report)
+    assert receipt['returned_analysis_comparison_sha256'] == report[compare.PIN]
+    assert receipt['distinct_quoted_byte_count'] == report['distinct_quoted_byte_count']
+    assert receipt['quote_byte_membership_count'] == report['quote_byte_membership_count']
+    assert all(receipt[field] is False for field in compare.FALSE_FIELDS)
+    with pytest.raises(ValueError):
+        op.project(*args[:-1], 1)
+    for family in compare.FAMILIES:
+        page = compare.page(report, report[compare.PIN], family, 0, 1)
+        assert page['rows'] == report[family][:1]
+        assert page['original_row_count'] == len(report[family])
+        assert page['supplied_response_count'] == 3
+        assert page['distinct_quoted_byte_count'] == 12
+        empty = compare.page(report, report[compare.PIN], family, len(report[family]), 1)
+        assert empty['rows'] == [] and empty['next_offset'] is None
+        with pytest.raises(ValueError):
+            compare.page(report, report[compare.PIN], family, 0, 101)
+        with pytest.raises(ValueError):
+            compare.page(report, '0'*64, family, 0, 1)
+
+
+def test_returned_comparison_replays_exact_private_imports_against_common_questions(
+        returned_question_material, returned_analysis_material, tmp_path, monkeypatch):
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_returned_questions_operator as qop
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_returned_analysis_operator as aop
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_returned_comparison_operator as cop
+
+    tmp_path.chmod(0o700)
+    questions, local = returned_question_material
+    spec = questions.scope(*local, [('M001', 'What is recorded?', ['E001', 'E002']),
+                                    ('M002', 'What is missing?', ['E001'])])
+    qfiles, qr, value = qop.project(local, spec, questions.digest(spec), qop.MAX_PACKAGE_BYTES)
+    analysis, expected, pin, response = returned_analysis_material
+    assert value == expected
+    qroot = tmp_path / 'question-package'
+    qop.handoffop._write(qroot, qfiles, qop.LIMITS, False)
+    entries = []
+    for i, indent in enumerate((2, 4), 1):
+        raw = json.dumps(response, indent=indent, ensure_ascii=False).encode('utf-8')
+        raw_path = tmp_path / ('response-%d.json' % i)
+        raw_path.write_bytes(raw)
+        raw_path.chmod(0o600)
+        raw_pin = sha256(raw).hexdigest()
+        files, receipt, _ = aop.project(value, pin, qr[qop.PIN], qr['response_schema_bytes_sha256'],
+                                        qr['blank_response_bytes_sha256'], raw, raw_pin, aop.MAX_PACKAGE_BYTES)
+        root = tmp_path / ('import-%d' % i)
+        aop.handoffop._write(root, files, aop.LIMITS, False)
+        entries.append((raw_path, raw_pin, root, receipt[aop.PIN], aop.MAX_PACKAGE_BYTES))
+    index = cop.index(qr[qop.PIN], entries)
+    index_path = tmp_path / 'index.json'
+    index_path.write_bytes(cop.canonical(index))
+    index_path.chmod(0o600)
+    index_pin = cop.digest(index)
+    calls = []
+
+    def replay(*args, extras=()):
+        calls.append(extras)
+        return qfiles, qr, value
+
+    monkeypatch.setattr(cop.questionop, '_package', replay)
+    args = ((None,)*6, qroot, qr[qop.PIN], index_path, index_pin, cop.MAX_PACKAGE_BYTES)
+    receipt = cop.preview(*args, confirmed=True)
+    assert len(calls) == 1
+    assert receipt['supplied_response_count'] == 2
+    assert receipt['distinct_canonical_response_count'] == 1
+    assert receipt['quote_byte_membership_count'] == 12
+    assert receipt['distinct_quoted_byte_count'] == 6
+    out = tmp_path / 'comparison'
+    assert cop.retain(*args, target=out, expected=receipt[cop.PIN], confirmed=True) == receipt
+    assert cop.retain(*args, target=out, expected=receipt[cop.PIN], verify=True, confirmed=True) == receipt
+    report = json.loads((out/cop.REPORT).read_bytes())
+    assert report['exact_response_groups'][0]['response_references'] == ['B001', 'B002']
+    assert str(tmp_path).encode() not in (out/cop.REPORT).read_bytes()
+    with pytest.raises(ValueError):
+        cop.preview(*args)
+    with pytest.raises(ValueError):
+        cop.retain(*args, target=entries[0][2], expected=receipt[cop.PIN], verify=True, confirmed=True)
+    with pytest.raises(ValueError):
+        cop.retain(*args, target=tmp_path/'wrong', expected='0'*64, confirmed=True)
+    raw_file = entries[1][0]
+    original = raw_file.read_bytes()
+    raw_file.write_bytes(b'changed')
+    with pytest.raises(ValueError):
+        cop.preview(*args, confirmed=True)
+    raw_file.write_bytes(original)
+    (entries[1][2]/aop.VALIDATION).write_bytes(b'changed')
+    with pytest.raises(ValueError):
+        cop.preview(*args, confirmed=True)
+
+
+@pytest.mark.parametrize('bad', ['duplicate_path', 'duplicate_pin', 'duplicate_package', 'nested',
+                                 'wrong_ordinal', 'wrong_question', 'wrong_limit', 'extra_field'])
+def test_returned_comparison_private_index_rejects_invalid_entries(tmp_path, bad):
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_returned_comparison_operator as op
+
+    question_pin = _pin('question')
+    entries = [(tmp_path/('raw%d.json' % i), _pin('raw%d' % i),
+                tmp_path/('import%d' % i), _pin('import%d' % i), 1000000) for i in range(2)]
+    value = op.index(question_pin, entries)
+    first, second = value['imports']
+    if bad == 'duplicate_path':
+        second['raw_response_path'] = first['raw_response_path']
+    elif bad == 'duplicate_pin':
+        second['raw_response_bytes_sha256'] = first['raw_response_bytes_sha256']
+    elif bad == 'duplicate_package':
+        second['import_package_sha256'] = first['import_package_sha256']
+    elif bad == 'nested':
+        second['raw_response_path'] = first['import_package_path']+'/raw.json'
+    elif bad == 'wrong_ordinal':
+        second['ordinal'] = 1
+    elif bad == 'wrong_question':
+        value['original_question_package_sha256'] = _pin('foreign-question')
+    elif bad == 'wrong_limit':
+        second['maximum_import_bytes'] = 0
+    elif bad == 'extra_field':
+        second['approved'] = True
+    with pytest.raises(ValueError):
+        op.validate_index(value, op.digest(value), question_pin)
+
+
+def test_returned_comparison_dispatcher_help(capsys):
+    with pytest.raises(SystemExit) as exc:
+        cli.main(['customer-pilot-followup-rounds-evidence-clarification-portfolio-handoff-review-trace-lineage-append-handoff-returned-comparison', '--help'])
+    assert exc.value.code == 0
+    assert 'usage:' in capsys.readouterr().out.lower()
