@@ -34,7 +34,9 @@ RETURN_CONFIRM = (*HANDOFF_CONFIRM, '--confirm-local-untrusted-response')
 REVIEW_CONFIRM = (*RETURN_CONFIRM, '--confirm-local-human-analysis-review')
 PROVENANCE_CONFIRM = (*RETURN_CONFIRM, '--confirm-local-quote-provenance')
 INSPECTION_CONFIRM = (*PROVENANCE_CONFIRM, '--confirm-local-quote-inspection')
+CONTEXT_CONFIRM = (*INSPECTION_CONFIRM, '--confirm-local-quote-context-retention')
 CONFIRMATIONS = (*REVIEW_CONFIRM, '--confirm-local-quote-provenance', '--confirm-local-quote-inspection',
+                 '--confirm-local-quote-context-retention',
                  '--confirm-local-quote-inspection-authoring', '--confirm-local-excerpt-authoring',
                  '--confirm-local-mask-authoring', '--confirm-local-analysis-authoring')
 FALSE_FIELDS = ('source_artifacts_verified_by_binding_authoring', 'operation_stored',
@@ -111,6 +113,9 @@ STAGES = {
         '--inspection-sha256', ('claims', 'citations', 'evidence', 'source_coverage', 'candidate_coverage'),
         (*_path_pair('--retained-quote-provenance', '--quote-provenance-sha256'),
          *_path_pair('--quote-inspection-choices', '--quote-inspection-choices-sha256'))),
+    'quote-context': _stage('quote-context', 'quote_context', CONTEXT_CONFIRM,
+                            page_pin='--quote-inspection-packet-sha256',
+                            families=('claims', 'citations', 'evidence', 'contexts')),
     'quote-inspection-workbench': _stage(
         'quote-inspection-workbench', 'quote_provenance',
         (*PROVENANCE_CONFIRM, '--confirm-local-quote-inspection-authoring'),
@@ -148,6 +153,10 @@ class _Collector:
             require(kwargs == {'action': 'store_true', 'required': True},
                     'Unexpected fresh confirmation contract')
             self.controls.add(name)
+            return
+        if name == '--candidate-context-bytes-per-side':
+            require(kwargs == {'type': int, 'required': True}, 'Unexpected candidate context budget contract')
+            self.fields[name] = Field(name, 'context_bytes')
             return
         if name == '--occurrence-limit':
             require(kwargs == {'type': int, 'required': True}, 'Unexpected occurrence limit contract')
@@ -203,6 +212,8 @@ def _scalar(field, value):
         return value
     if field.kind == 'positive_int':
         return matrix.integer(value, 1, profile.MAX_LIMIT)
+    if field.kind == 'context_bytes':
+        return matrix.integer(value, 0, 512)
     if field.kind == 'occurrence_limit':
         return matrix.integer(value, 1, 16)
     if field.kind == 'profile_ordinals':
