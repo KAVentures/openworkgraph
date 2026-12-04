@@ -356,3 +356,83 @@ def test_real_local_quote_provenance_round_trip_and_tamper_refusal(retained_huma
     with pytest.raises(ValueError):
         provenance.retain(*args, target=target, expected=result[provenance.PIN],
                           confirmed=True, verify=True)
+
+
+@pytest.mark.parametrize('intervals,expected', [
+    ([], []),
+    ([(0, 3)], [[0, 3]]),
+    ([(2, 5), (0, 3), (2, 5), (5, 6), (9, 10)], [[0, 6], [9, 10]]),
+    ([(7, 8), (2, 9), (3, 5)], [[2, 9]]),
+    ([(0, 1), (2, 3), (4, 5)], [[0, 1], [2, 3], [4, 5]]),
+])
+def test_exact_half_open_interval_union_is_canonical(intervals, expected):
+    assert provenance.interval_union(intervals) == expected
+    assert provenance.interval_union(expected) == expected
+    assert provenance.interval_bytes(expected) == sum(b - a for a, b in expected)
+
+
+@pytest.mark.parametrize('intervals', [
+    [(0, 0)], [(-1, 2)], [(4, 3)], [(False, 1)], [(1, True)],
+    [(0, 4 * 1024 * 1024 + 1)], [(1, 2, 3)], ['bad'], None,
+])
+def test_interval_union_rejects_malformed_or_unbounded_offsets(intervals):
+    with pytest.raises(ValueError):
+        provenance.interval_union(intervals)
+
+
+def test_exact_union_counts_each_distinct_copied_byte_once(journey):
+    result = trace(journey)
+    _, original, _ = journey
+    copied = result['source_coverage'][1]
+    assert copied['artifact_ordinal'] == 2
+    assert copied['original_artifact_byte_count'] == len(original)
+    expected_ranges = provenance.interval_union([
+        (segment['source_start_byte'], segment['source_end_byte_exclusive'])
+        for citation in result['citations'] for occurrence in citation['occurrences']
+        for segment in occurrence['segments'] if segment['kind'] == 'copied_source_bytes'])
+    assert copied['retained_quote_copied_source_intervals'] == [
+        {'start_byte': start, 'end_byte_exclusive': end} for start, end in expected_ranges]
+    assert copied['retained_quote_distinct_copied_source_byte_count'] == provenance.interval_bytes(expected_ranges)
+    assert copied['source_bytes_outside_retained_quote_union'] == len(original) - provenance.interval_bytes(expected_ranges)
+    assert copied['portable_copied_source_byte_count'] == copied['selected_excerpt_source_byte_count'] - len(b'SECRET')
+    assert result['source_coverage'][0]['portable_copied_source_byte_count'] == 0
+    assert result['source_coverage'][0]['retained_quote_distinct_copied_source_byte_count'] == 0
+    assert result['source_coverage'][2]['retained_quote_distinct_copied_source_byte_count'] == 0
+    assert result['source_coverage'][2]['portable_copied_source_byte_count'] == len(b'Second retained candidate')
+    candidate = result['candidate_coverage'][0]
+    assert candidate['retained_quote_distinct_copied_byte_count'] == copied['retained_quote_distinct_copied_source_byte_count']
+    assert candidate['retained_quote_distinct_marker_byte_count'] == len(b'[MASKED]')
+    assert candidate['retained_quote_distinct_candidate_byte_count'] == (
+        candidate['retained_quote_distinct_copied_byte_count'] + candidate['retained_quote_distinct_marker_byte_count'])
+    repeated_copy = sum(
+        item['copied_source_byte_count']
+        for citation in result['citations'] for item in citation['occurrences'])
+    assert repeated_copy > result['retained_quote_distinct_copied_source_byte_count']
+    assert result['candidate_coverage'][1]['retained_quote_distinct_candidate_byte_count'] == 0
+    assert result['original_material_byte_count'] == sum(row['original_artifact_byte_count']
+                                                        for row in result['source_coverage'])
+    assert result['coverage_is_union_of_retained_occurrences_not_semantic_coverage']
+    assert result['omitted_occurrences_excluded_from_union']
+
+
+def test_bounded_occurrence_retention_does_not_claim_coverage_of_omitted_matches(journey):
+    full, bounded = trace(journey, 16), trace(journey, 1)
+    assert full['literal_occurrence_count'] == bounded['literal_occurrence_count']
+    assert bounded['retained_quote_distinct_copied_source_byte_count'] < full['retained_quote_distinct_copied_source_byte_count']
+    assert bounded['retained_quote_distinct_candidate_byte_count'] < full['retained_quote_distinct_candidate_byte_count']
+    assert bounded['portable_distinct_copied_source_byte_count'] == full['portable_distinct_copied_source_byte_count']
+    assert bounded['original_material_byte_count'] == full['original_material_byte_count']
+
+
+@pytest.mark.parametrize('family', ['source_coverage', 'candidate_coverage'])
+def test_coverage_pages_keep_omitted_source_and_candidate_denominators(journey, family):
+    result = trace(journey)
+    page = provenance.page(result, result[provenance.PIN], family, 0, 100)
+    assert page['rows'] == result[family]
+    for key in ('original_material_byte_count', 'selected_excerpt_source_byte_count',
+                'portable_distinct_copied_source_byte_count',
+                'retained_quote_distinct_copied_source_byte_count',
+                'retained_quote_distinct_candidate_byte_count'):
+        assert page[key] == result[key]
+    assert page['original_row_count'] == len(result[family])
+    assert page['remaining_row_count'] == 0
