@@ -320,10 +320,20 @@ async def agent_open_case_predictions(request: Request, log_id: str,
                                       outcome_hours: float | None = Query(default=None, gt=0, le=100000),
                                       outcome_activity: str | None = Query(default=None, min_length=1, max_length=200),
                                       limit: int = Query(default=25, ge=1, le=100),
-                                      case_type: str | None = Query(default=None, max_length=200)):
+                                      case_type: str | None = Query(default=None, max_length=200),
+                                      case_filter: str | None = Query(default=None, max_length=8192)):
     _require_agent_access(request)
+    chosen = None
+    if case_filter is not None:
+        import json
+        try:
+            chosen = json.loads(case_filter)
+        except ValueError:
+            raise HTTPException(422, "case_filter must be a JSON object") from None
+        if not isinstance(chosen, dict):
+            raise HTTPException(422, "case_filter must be a JSON object")
     return await _answer(sharing.open_case_predictions, log_id, end_activity, case_type, outcome, outcome_hours,
-                         outcome_activity, limit)
+                         outcome_activity, limit, chosen)
 
 
 @router.get("/v1/process-intelligence/{log_id}/open-case-next-activity")
@@ -331,9 +341,19 @@ async def agent_open_case_next_activity(request: Request, log_id: str,
                                         end_activity: list[str] = Query(min_length=1, max_length=20),
                                         history: int = Query(default=2, ge=1, le=4),
                                         limit: int = Query(default=25, ge=1, le=100),
-                                        case_type: str | None = Query(default=None, max_length=200)):
+                                        case_type: str | None = Query(default=None, max_length=200),
+                                        case_filter: str | None = Query(default=None, max_length=8192)):
     _require_agent_access(request)
-    return await _answer(sharing.open_case_next_activity, log_id, end_activity, case_type, history, limit)
+    chosen = None
+    if case_filter is not None:
+        import json
+        try:
+            chosen = json.loads(case_filter)
+        except ValueError:
+            raise HTTPException(422, "case_filter must be a JSON object") from None
+        if not isinstance(chosen, dict):
+            raise HTTPException(422, "case_filter must be a JSON object")
+    return await _answer(sharing.open_case_next_activity, log_id, end_activity, case_type, history, limit, chosen)
 
 
 @router.post("/v1/process-intelligence/{log_id}/impact")

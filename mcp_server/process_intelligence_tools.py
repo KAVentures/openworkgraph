@@ -566,13 +566,18 @@ def register_process_intelligence_tools(mcp: Any, runtime_module: Any) -> None:
     @mcp.tool(annotations=_READ_ONLY)
     def predict_open_process_cases(log_id: str, end_activities: list[str], outcome: str | None = None,
                                    outcome_hours: float | None = None, outcome_activity: str | None = None,
-                                   limit: int = 25, case_type: str | None = None) -> dict[str, Any]:
+                                   limit: int = 25, case_type: str | None = None,
+                                   case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
         """Predictive monitoring for a shared log: for open cases (latest activity not one of end_activities), the
         estimated remaining time (median and 10th to 90th percentile) learned from completed cases in a comparable
         state, and optionally the risk of an outcome: "duration_over" (outcome_hours) or "contains_activity"
         (outcome_activity). A temporal backtest says how good the estimates are. Per-case estimates and case IDs
         only for logs shared at the cases level; otherwise counts and the backtest. Estimates, not commitments.
+        case_filter (at least 5 cases) learns from and predicts for one group of cases.
         """
+        if case_filter is not None and (not isinstance(case_filter, dict) or not case_filter):
+            raise ToolError("case_filter must be a non-empty object")
+        import json as _json
         ends = list(end_activities or [])
         if not 1 <= len(ends) <= 20 or any(not isinstance(a, str) or not a for a in ends):
             raise ToolError("end_activities must be 1 to 20 activity names that end a case")
@@ -582,16 +587,22 @@ def register_process_intelligence_tools(mcp: Any, runtime_module: Any) -> None:
             raise ToolError("limit must be 1 to 100")
         return _get("predict_open_process_cases", f"/v1/process-intelligence/{_log(log_id)}/open-case-predictions",
                     {"end_activity": ends, "outcome": outcome, "outcome_hours": outcome_hours,
-                     "outcome_activity": outcome_activity, "limit": limit, "case_type": case_type})
+                     "outcome_activity": outcome_activity, "limit": limit, "case_type": case_type,
+                     "case_filter": _json.dumps(case_filter, separators=(",", ":")) if case_filter else None})
 
     @mcp.tool(annotations=_READ_ONLY)
     def predict_next_process_activity(log_id: str, end_activities: list[str], history: int = 2, limit: int = 25,
-                                      case_type: str | None = None) -> dict[str, Any]:
+                                      case_type: str | None = None,
+                                      case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
         """What usually happens next in the open cases of a shared log, learned from completed cases with the same
         last 1 to 4 activities (history), with the expected next activities across all open cases and a backtest
         of how often the top guess was right. Per-case predictions and case IDs only for logs shared at the cases
-        level. Estimates from history, not instructions.
+        level. Estimates from history, not instructions. case_filter (at least 5 cases) learns from and predicts
+        for one group of cases.
         """
+        if case_filter is not None and (not isinstance(case_filter, dict) or not case_filter):
+            raise ToolError("case_filter must be a non-empty object")
+        import json as _json
         ends = list(end_activities or [])
         if not 1 <= len(ends) <= 20 or any(not isinstance(a, str) or not a for a in ends):
             raise ToolError("end_activities must be 1 to 20 activity names that end a case")
@@ -599,7 +610,8 @@ def register_process_intelligence_tools(mcp: Any, runtime_module: Any) -> None:
             if isinstance(value, bool) or not isinstance(value, int) or not low <= value <= high:
                 raise ToolError(f"{name} must be {low} to {high}")
         return _get("predict_next_process_activity", f"/v1/process-intelligence/{_log(log_id)}/open-case-next-activity",
-                    {"end_activity": ends, "history": history, "limit": limit, "case_type": case_type})
+                    {"end_activity": ends, "history": history, "limit": limit, "case_type": case_type,
+                     "case_filter": _json.dumps(case_filter, separators=(",", ":")) if case_filter else None})
 
     @mcp.tool(annotations=_READ_ONLY)
     def get_process_intervention_impact(log_id: str, intervention_at: str, metric: str = "cycle_time",

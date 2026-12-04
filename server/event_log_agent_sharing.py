@@ -699,12 +699,21 @@ def _open_case_spec(end_activities: list[str], case_type: str | None, limit: int
 
 def open_case_predictions(log_id: str, end_activities: list[str], case_type: str | None = None,
                           outcome: str | None = None, outcome_hours: float | None = None,
-                          outcome_activity: str | None = None, limit: int = 25) -> dict[str, Any]:
+                          outcome_activity: str | None = None, limit: int = 25,
+                          case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
     """Remaining time (and optionally an outcome risk) for open cases, learned from completed cases and
-    backtested (aggregates level). Per-case estimates are returned only for a log shared at the cases level."""
+    backtested (aggregates level). Per-case estimates are returned only for a log shared at the cases level. An
+    optional case filter (at least AGENT_MIN_FILTERED_CASES cases) learns from and predicts for one group."""
     require(log_id, "aggregates")
     from . import event_log_predictions as predictions
+    if case_filter is not None:
+        if not isinstance(case_filter, dict) or not case_filter:
+            raise EventLogWorkspaceError("case_filter must be a non-empty object of case-filter keys")
+        if workspace.summary(log_id, case_type, case_filter)["cases"] < AGENT_MIN_FILTERED_CASES:
+            raise EventLogWorkspaceError(f"fewer than {AGENT_MIN_FILTERED_CASES} cases match this filter; widen it")
     spec = _open_case_spec(end_activities, case_type, max(1, min(int(limit), 100)))
+    if case_filter:
+        spec["cohort"] = case_filter
     if outcome == "duration_over":
         if outcome_hours is None or isinstance(outcome_hours, bool) or not 0 < float(outcome_hours) <= 10 ** 5:
             raise EventLogWorkspaceError("outcome duration_over needs outcome_hours above 0")
@@ -725,14 +734,22 @@ def open_case_predictions(log_id: str, end_activities: list[str], case_type: str
 
 
 def open_case_next_activity(log_id: str, end_activities: list[str], case_type: str | None = None,
-                            history: int = 2, limit: int = 25) -> dict[str, Any]:
+                            history: int = 2, limit: int = 25,
+                            case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
     """What usually happens next in open cases, from completed cases with the same recent activities, with a
-    backtest (aggregates level). Per-case predictions are returned only for a log shared at the cases level."""
+    backtest (aggregates level). Per-case predictions are returned only for a log shared at the cases level. An
+    optional case filter (at least AGENT_MIN_FILTERED_CASES cases) learns from and predicts for one group."""
     require(log_id, "aggregates")
     from . import event_log_next_activity as na
+    if case_filter is not None:
+        if not isinstance(case_filter, dict) or not case_filter:
+            raise EventLogWorkspaceError("case_filter must be a non-empty object of case-filter keys")
+        if workspace.summary(log_id, case_type, case_filter)["cases"] < AGENT_MIN_FILTERED_CASES:
+            raise EventLogWorkspaceError(f"fewer than {AGENT_MIN_FILTERED_CASES} cases match this filter; widen it")
     if isinstance(history, bool) or not isinstance(history, int) or not 1 <= history <= 4:
         raise EventLogWorkspaceError("history must be 1 to 4 recent activities")
-    spec = {**_open_case_spec(end_activities, case_type, max(1, min(int(limit), 100))), "history": history}
+    spec = {**_open_case_spec(end_activities, case_type, max(1, min(int(limit), 100))), "history": history,
+            **({"cohort": case_filter} if case_filter else {})}
     result = na.next_activity(log_id, spec)
     with_cases = _level(log_id) == "cases"
     out = {k: v for k, v in result.items() if k not in ("predictions", "open_cases_shown")}
