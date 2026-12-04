@@ -1331,3 +1331,126 @@ def test_retained_context_review_replays_full_chain_and_keeps_reason_private(ret
     (args[1] / quote_context.PACKET_FILE).write_bytes(b'changed')
     with pytest.raises(ValueError):
         context_review.result_preview(*result_args, confirmed=True)
+
+
+from evals import task_context_pilot_delivery_advisory_investigation_manual_evidence_profile_branch_quote_context_review_workbench_operator as context_review_workbench
+
+
+def test_context_review_workbench_metadata_only_and_exact_script_binding(private_context_source):
+    import base64
+    files, receipt = private_context_source
+    output, result = context_review_workbench.project(receipt, receipt[quote_context.PIN], files,
+                                                        context_review_workbench.MAX_PACKAGE_BYTES)
+    assert set(output) == set(context_review_workbench.LIMITS)
+    value = context_review.roster(receipt, receipt[quote_context.PIN], files)
+    assert output[context_review_workbench.ROSTER_FILE] == context_review.canonical(value)
+    assert result['original_context_count'] == 4
+    assert result['literal_occurrence_count'] == 7
+    assert result['retained_occurrence_count'] == 7
+    assert result['retained_unselected_occurrence_count'] == 3
+    assert result['context_text_embedded'] is False
+    assert result['private_reason_text_embedded'] is False
+    assert result['source_artifact_text_embedded'] is False
+    assert result['filters_do_not_change_original_choice_population'] is True
+    assert result['human_context_review_completed'] is False
+    assert result['external_distribution_authorized'] is False
+    assert result['execution_authorized'] is False
+    html = output[context_review_workbench.HTML].decode('utf-8')
+    data = json.loads(html.split('<script type="application/json" id="workbench-data">', 1)[1]
+                      .split('</script>', 1)[0])
+    assert data['roster'] == value
+    assert data['context_packet_bytes_sha256'] == sha256(files[quote_context.PACKET_FILE]).hexdigest()
+    script = html.split('</script><script>', 1)[1].split('</script>', 1)[0]
+    csp = base64.b64encode(sha256(script.encode('utf-8')).digest()).decode('ascii')
+    assert "'sha256-" + csp + "'" in html
+    assert "connect-src 'none'" in html
+    assert script == context_review_workbench._script()
+    for raw in (b'SECRET', b'before [MASKED] after', b'Entirely omitted private artifact'):
+        assert raw not in output[context_review_workbench.HTML]
+        assert raw not in output[context_review_workbench.RECEIPT]
+    with pytest.raises(ValueError):
+        context_review_workbench.project(receipt, '0' * 64, files,
+                                         context_review_workbench.MAX_PACKAGE_BYTES)
+    with pytest.raises(ValueError):
+        context_review_workbench.project(receipt, receipt[quote_context.PIN], files, 1)
+
+
+def test_context_review_workbench_retained_original_packet_and_output_custody(retained_context_packet, tmp_path):
+    args = (*retained_context_packet, context_review_workbench.MAX_PACKAGE_BYTES)
+    with pytest.raises(ValueError):
+        context_review_workbench.preview(*args)
+    result = context_review_workbench.preview(*args, confirmed=True)
+    target = tmp_path / 'exact-private-context-review-workbench'
+    with pytest.raises(ValueError):
+        context_review_workbench.retain(*args, target=target, expected='0' * 64,
+                                        confirmed=True)
+    assert not target.exists()
+    assert context_review_workbench.retain(*args, target=target,
+                                          expected=result[context_review_workbench.PIN],
+                                          confirmed=True) == result
+    assert context_review_workbench.retain(*args, target=target,
+                                          expected=result[context_review_workbench.PIN],
+                                          confirmed=True, verify=True) == result
+    assert str(tmp_path).encode() not in (target / context_review_workbench.HTML).read_bytes()
+    (target / context_review_workbench.HTML).write_bytes(b'changed')
+    with pytest.raises(ValueError):
+        context_review_workbench.retain(*args, target=target,
+                                         expected=result[context_review_workbench.PIN],
+                                         confirmed=True, verify=True)
+
+
+def test_browser_context_review_choices_match_authoritative_python(private_context_source):
+    from pathlib import Path
+    import shutil
+    import subprocess
+    node = shutil.which('node')
+    if node is None:
+        pytest.skip('Node required for cross-language canonical context review regression')
+    files, receipt = private_context_source
+    output, _ = context_review_workbench.project(receipt, receipt[quote_context.PIN], files,
+                                                 context_review_workbench.MAX_PACKAGE_BYTES)
+    html = output[context_review_workbench.HTML].decode('utf-8')
+    data = json.loads(html.split('<script type="application/json" id="workbench-data">', 1)[1]
+                      .split('</script>', 1)[0])
+    script_path = Path(context_review_workbench.__file__).with_name(
+        'pilot_profile_quote_context_review_workbench.js')
+    runner = """
+const fs=require('node:fs');
+const {createHash}=require('node:crypto');
+const api=require(process.argv[1]);
+const value=JSON.parse(fs.readFileSync(0,'utf8'));
+const hash=async b=>createHash('sha256').update(b).digest('hex');
+(async()=>{
+  const loaded=await api.load(value.data,Uint8Array.from(value.raw),hash);
+  const rows=api.blank(value.data.roster);
+  const states=['no_further_check_requested','requires_separate_source_check',
+    'requires_separate_claim_review','unreviewed'];
+  rows.forEach((row,i)=>{
+    row.state=states[i];
+    row.private_reason=i===3?null:value.reason;
+  });
+  const result=await api.prepare(value.data,loaded,rows,false,hash);
+  const restored=await api.restore(value.data,loaded,result.bytes,result.sha,hash);
+  if(restored.checkpoint||restored.unresolved!==0)throw Error('wrong restoration');
+  process.stdout.write(Buffer.from(result.bytes));
+})().catch(error=>{console.error(error.message);process.exitCode=2;});
+"""
+    reason = 'Private separate review requested 🧪'
+    completed = subprocess.run(
+        [node, '-e', runner, str(script_path)],
+        input=context_review.canonical({'data': data, 'raw': list(files[quote_context.PACKET_FILE]),
+                                         'reason': reason}),
+        capture_output=True, check=True, timeout=30)
+    value = context_review.roster(receipt, receipt[quote_context.PIN], files)
+    expected = context_review_choices(value, ['no_further_check_requested',
+        'requires_separate_source_check', 'requires_separate_claim_review', 'unreviewed'], reason)
+    assert completed.stdout == context_review.canonical(expected)
+    choices = json.loads(completed.stdout)
+    result = context_review.project(receipt, receipt[quote_context.PIN], files,
+                                    value, value[context_review.ROSTER_PIN], choices,
+                                    sha256(completed.stdout).hexdigest())
+    assert result['original_context_count'] == 4
+    assert result['disposition_recorded_count'] == 3
+    assert result['explicitly_unreviewed_context_count'] == 1
+    assert result['human_context_review_completed'] is False
+    assert reason.encode() not in context_review.canonical(result)
