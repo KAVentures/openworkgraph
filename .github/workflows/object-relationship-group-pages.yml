@@ -1,11 +1,15 @@
 name: object-relationship-group-pages
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - 'server/event_log_object_relationships.py'
       - 'server/event_log_topology_review*.py'
       - 'server/event_log_relationship_comparison_routes.py'
       - 'shared/ocel_topology.py'
+      - 'shared/ocel_directed_topology.py'
+      - 'tests/test_ocel_directed_topology.py'
+      - 'tests/test_event_log_directed_topology.py'
       - 'dashboard/object_topology_review.*'
       - 'tests/test_ocel_topology.py'
       - 'server/event_log_routes.py'
@@ -21,6 +25,9 @@ on:
       - 'server/event_log_topology_review*.py'
       - 'server/event_log_relationship_comparison_routes.py'
       - 'shared/ocel_topology.py'
+      - 'shared/ocel_directed_topology.py'
+      - 'tests/test_ocel_directed_topology.py'
+      - 'tests/test_event_log_directed_topology.py'
       - 'dashboard/object_topology_review.*'
       - 'tests/test_ocel_topology.py'
       - 'server/event_log_routes.py'
@@ -31,8 +38,13 @@ on:
       - '.github/workflows/object-relationship-group-pages.yml'
 permissions:
   contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   relationship-group-pages:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:
@@ -40,11 +52,15 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
+          cache: pip
+          cache-dependency-path: |
+            pyproject.toml
+            uv.lock
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
       - run: python -m pip install -e '.[dev,gateway]'
-      - run: python -m pytest -q tests/test_event_log_object_relationships.py tests/test_ocel_topology.py tests/test_event_log_relationship_comparison.py
+      - run: python -m pytest -q tests/test_event_log_object_relationships.py tests/test_ocel_topology.py tests/test_event_log_relationship_comparison.py tests/test_ocel_directed_topology.py tests/test_event_log_directed_topology.py
       - name: Install browser dependencies
         run: |
           npm install --prefix "$RUNNER_TEMP/owg-browser" playwright@1.64.1 axe-core@4.10.3
