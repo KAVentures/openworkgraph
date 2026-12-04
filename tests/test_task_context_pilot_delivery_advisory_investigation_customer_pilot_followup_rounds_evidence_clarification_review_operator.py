@@ -3591,6 +3591,45 @@ def test_handoff_review_package_real_archives_and_exact_session_inputs(
         assert b'Candidate for a separate followup review.' not in followup_raw
         assert b'The retained package records a selected occurrence.' not in followup_raw
         assert all(followup_value[field] is False for field in followup.FALSE_FIELDS)
+        # The external AI may return an evidence proposal, not source
+        # evidence or authority to retrieve it. Preserve raw formatting
+        # and validate exact item-local references against the worklist.
+        from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_followup_analysis as evidenceplan
+        from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_followup_analysis_operator as evidenceplanop
+        plan_response = json.loads((followup_root / followupop.WORKSHEET).read_bytes())
+        assert plan_response['items'][0]['assessment'] is None
+        plan_response['items'][0]['assessment'] = evidenceplan.STATES[1]
+        plan_response['items'][0]['requests'] = [{
+            'request_kind': evidenceplan.KINDS[0],
+            'question': 'Which independent source observation is available?',
+            'desired_evidence': 'A human-supplied source observation for the selected item.',
+            'proposed_access_class': evidenceplan.ACCESS_CLASSES[0],
+            'references': followup_value['followup_items'][0]['referenced_evidence_aliases'],
+        }]
+        plan_raw = json.dumps(plan_response, indent=2, ensure_ascii=False).encode('utf-8')
+        plan_path = tmp_path / 'raw-followup-evidence-plan.json'
+        plan_path.write_bytes(plan_raw)
+        plan_path.chmod(0o600)
+        plan_pin = sha256(plan_raw).hexdigest()
+        plan_args = (followup_package_args, followup_root, followup_receipt[followupop.PIN],
+                     plan_path, plan_pin, evidenceplanop.MAX_PACKAGE_BYTES)
+        plan_receipt = evidenceplanop.preview(*plan_args, confirmed=True)
+        assert plan_receipt['proposed_request_count'] == 1
+        assert plan_receipt['selected_followup_item_count'] == 1
+        assert not plan_receipt['actual_evidence_retrieved']
+        assert not plan_receipt['source_queries_executed']
+        assert not plan_receipt['raw_was_already_canonical']
+        plan_root = tmp_path / 'retained-untrusted-evidence-plan'
+        assert evidenceplanop.retain(*plan_args, target=plan_root,
+                                    expected=plan_receipt[evidenceplanop.PIN],
+                                    confirmed=True) == plan_receipt
+        assert (plan_root / evidenceplanop.RAW).read_bytes() == plan_raw
+        assert (plan_root / evidenceplanop.CANONICAL).read_bytes() == evidenceplan.canonical(plan_response)
+        plan_validation = (plan_root / evidenceplanop.VALIDATION).read_bytes()
+        assert b'Which independent source observation is available?' not in plan_validation
+        assert b'A human-supplied source observation' not in plan_validation
+        assert plan_path.read_bytes() == plan_raw
+        assert set(item.name for item in plan_root.iterdir()) == set(evidenceplanop.LIMITS)
         # Exact custody manifest and relation counts must agree even if
         # the edited outer receipt is newly sealed and independently supplied.
         refresh_raw = {name: (fresh_append_root / name).read_bytes() for name in refreshappendop.LIMITS}

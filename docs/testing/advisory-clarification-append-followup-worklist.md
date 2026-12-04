@@ -55,7 +55,8 @@ Export to a new exclusive private directory and verify via the usual
 `package-export` and `package-verify` operations.
 
 The package contains a compact follow-up worklist JSON, fixed analysis
-instructions, and exact receipt. The original, selected and omitted
+instructions, an exact standard JSON Schema for evidence-plan proposals,
+an intentionally incomplete blank response worksheet, and exact receipt. The original, selected and omitted
 claim occurrence counts and dispositions remain distinct. Distinct
 response and exact claim counts are descriptive, not additive. The
 evidence roster contains only the aliases explicitly referenced by
@@ -74,3 +75,41 @@ priority inferred, provider invoked, or source action executed.
 Sequential reads are not an atomic source snapshot. Any external
 AI's subsequent proposals require separate human review and appropriate
 company-controlled source verification and authorization.
+
+
+## Import an untrusted structured evidence plan
+
+The optional external AI response must use the exact worklist digest
+and ordered Fxxx item roster. Every selected item explicitly uses
+not_assessed (no requests), clarification_required (human clarification
+only), or evidence_plan_provided (one to four proposed requests).
+A request has a typed evidence category, bounded question and desired
+evidence text, proposed access class and distinct item-local evidence
+references. Human clarification must be human-supplied only; even a
+proposed read-only source access class requires separate authorization.
+
+The standard Draft 2020-12 response schema is optional for clients that
+support its dialect. It does not replace local validation, Unicode and
+byte limits, or human review. The blank response is incomplete.
+
+Use the separate dispatcher route
+`customer-pilot-followup-rounds-evidence-clarification-portfolio-handoff-review-trace-lineage-append-handoff-followup-analysis`
+with the original full review/worklist bindings and
+`--worklist-package`, its independent digest, `--max-worklist-bytes`,
+`--raw-response`, its independent SHA-256, `--max-import-bytes`,
+and `--confirm-local`. Preview, export, and verify in the usual way.
+
+The importer accepts one strict UTF-8 JSON object, including ordinary
+pretty-printed JSON; it refuses duplicate keys, surrounding prose,
+Markdown fences, nonfinite constants, invalid references, missing
+item assessments and authorization fields. Raw original bytes and
+canonical response bytes are retained separately, together with a
+text-free validation summary and exact receipt. Repeated exact
+requests across selected items remain distinct occurrences; no
+automatic merge or execution occurs. The summary can be paginated
+by items, requests or exact repeated request groups.
+
+A structurally valid proposed evidence requirement is not retrieved
+evidence, source truth, authorization, a business decision, or an
+instruction to execute. The worklist and its responses remain private.
+No provider or source system is contacted by the local operators.

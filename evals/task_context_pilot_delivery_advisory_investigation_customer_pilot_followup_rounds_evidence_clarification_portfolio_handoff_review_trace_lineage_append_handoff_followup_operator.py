@@ -20,6 +20,7 @@ from . import task_context_pilot_delivery_advisory_customer_pilot_followup_round
 from . import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_compare as compare
 from . import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_compare_review as review
 from . import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_followup as followup
+from . import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_followup_analysis as plan
 from . import task_context_pilot_delivery_advisory_trial_matrix as matrix
 
 CHOICES = 'openworkgraph.delivery-advisory-customer-pilot-clarification-append-followup-worklist-choices.v1'
@@ -29,13 +30,16 @@ FORMAT = 'openworkgraph.delivery-advisory-customer-pilot-clarification-append-fo
 PIN = 'advisory_customer_pilot_clarification_append_followup_worklist_package_sha256'
 CONTEXT = 'private-followup-worklist.json'
 INSTRUCTIONS = 'private-followup-ai-instructions.txt'
+SCHEMA = 'private-followup-evidence-plan-schema.json'
+WORKSHEET = 'private-blank-followup-evidence-plan.json'
 RECEIPT = 'private-followup-worklist-receipt.json'
 MAX_CHOICES_BYTES = followup.MAX_SCOPE_BYTES
 MAX_CANDIDATES_BYTES = 2 * 1024 * 1024
 MAX_INSTRUCTIONS_BYTES = 16 * 1024
 MAX_RECEIPT_BYTES = 128 * 1024
-MAX_PACKAGE_BYTES = 2 * 1024 * 1024
-LIMITS = {CONTEXT: followup.MAX_BYTES, INSTRUCTIONS: MAX_INSTRUCTIONS_BYTES, RECEIPT: MAX_RECEIPT_BYTES}
+MAX_PACKAGE_BYTES = 4 * 1024 * 1024
+LIMITS = {CONTEXT: followup.MAX_BYTES, INSTRUCTIONS: MAX_INSTRUCTIONS_BYTES,
+          SCHEMA: plan.MAX_SCHEMA_BYTES, WORKSHEET: plan.MAX_RESPONSE_BYTES, RECEIPT: MAX_RECEIPT_BYTES}
 require = matrix.require
 digest = matrix.digest
 canonical = matrix.canonical
@@ -177,6 +181,17 @@ def _instructions(mode):
         text += ('References-only mode intentionally includes no new human request text. '
                  'Ask for clarification rather than inventing the human reason.\n\n')
     text += (
+        'Return one JSON object using private-blank-followup-evidence-plan.json and the separate '
+        'standard JSON Schema. Preserve exact worklist identity and ordered Fxxx item roster. '
+        'Use not_assessed with no requests, clarification_required with one or more human '
+        'clarification requests only, or evidence_plan_provided with one to four proposed requests. '
+        'Each request contains request_kind, question, desired_evidence, proposed_access_class and '
+        'references. Cite distinct exact aliases from that item only. Human clarification must '
+        'use human_supplied_only. Other access classes are proposals, not authorization. '
+        'Questions and desired evidence are bounded single-line text. Do not include source paths, '
+        'commands, credentials, actual retrieval results, or approval flags. '
+        'The blank worksheet is incomplete; replace every null assessment explicitly. '
+        'Authoritative local validation remains mandatory even if the client supports JSON Schema.\n\n'
         'Do not call tools, contact source systems, execute actions, transmit data or '
         'promote a proposal into approved knowledge on the basis of this file. '
         'Separate human review and appropriate source verification remain necessary. '
@@ -193,7 +208,10 @@ def _package(args, review_root, review_pin, scope_path, scope_pin, maximum, extr
     raw, spec = reviewop._read(scope_path, scope_pin, followup.MAX_SCOPE_BYTES)
     local, retained = _material(args, review_root, review_pin, [scope_path, *extras])
     report = followup.project(*local, spec, scope_pin)
-    files = {CONTEXT: canonical(report), INSTRUCTIONS: _instructions(report['disclosure_mode'])}
+    response_schema = plan.schema(report, report[followup.PIN])
+    worksheet = plan.blank(report, report[followup.PIN])
+    files = {CONTEXT: canonical(report), INSTRUCTIONS: _instructions(report['disclosure_mode']),
+             SCHEMA: canonical(response_schema), WORKSHEET: canonical(worksheet)}
     receipt = {
         'format': FORMAT, 'original_review_package_sha256': review_pin,
         'comparison_review_sha256': report['comparison_review_sha256'],
@@ -205,6 +223,9 @@ def _package(args, review_root, review_pin, scope_path, scope_pin, maximum, extr
         'selected_evidence_reference_count': report['selected_evidence_reference_count'],
         'omitted_evidence_reference_count': report['omitted_evidence_reference_count'],
         'human_followup_request_text_included': report['human_followup_request_text_included'],
+        'response_schema_bytes_sha256': digest(response_schema),
+        'blank_evidence_plan_bytes_sha256': digest(worksheet),
+        'blank_evidence_plan_is_incomplete': True, 'local_response_validation_mandatory': True,
         'maximum_package_bytes': maximum, 'payload_byte_count': sum(map(len, files.values())),
         'files': handoffop._manifest(files),
         'original_review_comparison_and_handoff_reproduced': True,
@@ -234,36 +255,50 @@ def package_retain(*args, target, expected, verify=False, confirmed=False):
     return receipt
 
 
+def _binding_flags(p):
+    p.add_argument('--kind', choices=handoff.KINDS, required=True)
+    p.add_argument('--append-package', type=Path, required=True)
+    p.add_argument('--append-package-sha256', required=True)
+    p.add_argument('--max-inspection-bytes', type=int, required=True)
+    p.add_argument('--scope', type=Path, required=True)
+    p.add_argument('--scope-sha256', required=True)
+    p.add_argument('--max-handoff-bytes', type=int, required=True)
+    p.add_argument('--handoff-package', type=Path, required=True)
+    p.add_argument('--handoff-package-sha256', required=True)
+    p.add_argument('--comparison-index', type=Path, required=True)
+    p.add_argument('--comparison-index-sha256', required=True)
+    p.add_argument('--max-analysis-input-bytes', type=int, required=True)
+    p.add_argument('--max-comparison-bytes', type=int, required=True)
+    p.add_argument('--comparison-package', type=Path, required=True)
+    p.add_argument('--comparison-package-sha256', required=True)
+    p.add_argument('--template', type=Path, required=True)
+    p.add_argument('--template-sha256', required=True)
+    p.add_argument('--declaration', type=Path, required=True)
+    p.add_argument('--declaration-sha256', required=True)
+    p.add_argument('--max-review-bytes', type=int, required=True)
+    p.add_argument('--review-package', type=Path, required=True)
+    p.add_argument('--review-package-sha256', required=True)
+    p.add_argument('--confirm-local', action='store_true', required=True)
+    p.add_argument('--show-private-json', action='store_true')
+
+
+def _binding_arguments(a):
+    original = (a.kind, a.append_package, a.append_package_sha256, a.max_inspection_bytes,
+                a.scope, a.scope_sha256, a.max_handoff_bytes)
+    comparison = (original, a.handoff_package, a.handoff_package_sha256, a.comparison_index,
+                  a.comparison_index_sha256, a.max_analysis_input_bytes, a.max_comparison_bytes)
+    reviewed = (comparison, a.comparison_package, a.comparison_package_sha256,
+                a.template, a.template_sha256, a.declaration, a.declaration_sha256, a.max_review_bytes)
+    return reviewed, a.review_package, a.review_package_sha256
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     sub = parser.add_subparsers(dest='operation', required=True)
     for operation in ('candidates', 'scope-preview', 'scope-export', 'scope-verify',
                       'package-preview', 'package-export', 'package-verify', 'page'):
         p = sub.add_parser(operation, allow_abbrev=False)
-        p.add_argument('--kind', choices=handoff.KINDS, required=True)
-        p.add_argument('--append-package', type=Path, required=True)
-        p.add_argument('--append-package-sha256', required=True)
-        p.add_argument('--max-inspection-bytes', type=int, required=True)
-        p.add_argument('--scope', type=Path, required=True)
-        p.add_argument('--scope-sha256', required=True)
-        p.add_argument('--max-handoff-bytes', type=int, required=True)
-        p.add_argument('--handoff-package', type=Path, required=True)
-        p.add_argument('--handoff-package-sha256', required=True)
-        p.add_argument('--comparison-index', type=Path, required=True)
-        p.add_argument('--comparison-index-sha256', required=True)
-        p.add_argument('--max-analysis-input-bytes', type=int, required=True)
-        p.add_argument('--max-comparison-bytes', type=int, required=True)
-        p.add_argument('--comparison-package', type=Path, required=True)
-        p.add_argument('--comparison-package-sha256', required=True)
-        p.add_argument('--template', type=Path, required=True)
-        p.add_argument('--template-sha256', required=True)
-        p.add_argument('--declaration', type=Path, required=True)
-        p.add_argument('--declaration-sha256', required=True)
-        p.add_argument('--max-review-bytes', type=int, required=True)
-        p.add_argument('--review-package', type=Path, required=True)
-        p.add_argument('--review-package-sha256', required=True)
-        p.add_argument('--confirm-local', action='store_true', required=True)
-        p.add_argument('--show-private-json', action='store_true')
+        _binding_flags(p)
         if operation.startswith('scope-'):
             p.add_argument('--choices', type=Path, required=True)
             p.add_argument('--choices-sha256', required=True)
@@ -286,13 +321,7 @@ def main(argv=None):
         # the only text-bearing output of this route.
         require(not (a.operation.startswith('scope-') and a.show_private_json),
                 'Private follow-up scope text must not be printed')
-        original = (a.kind, a.append_package, a.append_package_sha256, a.max_inspection_bytes,
-                    a.scope, a.scope_sha256, a.max_handoff_bytes)
-        comparison = (original, a.handoff_package, a.handoff_package_sha256, a.comparison_index,
-                      a.comparison_index_sha256, a.max_analysis_input_bytes, a.max_comparison_bytes)
-        reviewed = (comparison, a.comparison_package, a.comparison_package_sha256,
-                    a.template, a.template_sha256, a.declaration, a.declaration_sha256, a.max_review_bytes)
-        args = (reviewed, a.review_package, a.review_package_sha256)
+        args = _binding_arguments(a)
         if a.operation == 'candidates':
             result = candidates_preview(*args, confirmed=True)
             field = result[CANDIDATES_PIN]
