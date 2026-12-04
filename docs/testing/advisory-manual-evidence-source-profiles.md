@@ -1135,3 +1135,109 @@ text. The packet and receipt do not establish that inspection occurred,
 that the model intended the chosen occurrence, or that a claim or
 subsequent action is valid. Separate human review and authority remain
 required.
+
+
+### Record explicit private human dispositions of selected contexts
+
+The `manual-evidence-profile-branch-quote-context-review` route
+reproduces the complete selected context package, including the original
+source, masking, returned analysis and quotation occurrence selection
+chain. It records a private human disposition of each exact I-prefixed
+context row. This is separate from returned claim review. It does not
+verify the reviewer, source fact, semantic correctness or permission
+to perform a further check.
+
+Supply all original quote-context arguments, plus
+`--retained-quote-context-packet` and
+`--quote-context-packet-sha256` (the internal context receipt digest),
+and the separate `--confirm-local-quote-context-review` flag. The
+`roster-preview`, `roster-export`, `roster-verify` and `roster-page`
+operations reproduce a text-free roster, including a private digest
+of every exact original context row, quotation byte counts, truncation
+flags and original population denominators. No disposition is preselected.
+
+Author private canonical choices using
+`choices_value(roster, roster_pin, entries)` from
+`task_context_pilot_delivery_advisory_investigation_manual_evidence_profile_branch_quote_context_review_operator`.
+For every original context in retained order provide its inspection
+reference, exact context-row digest, explicit state and private reason.
+The allowed states are:
+
+- unreviewed: explicitly unreviewed; the private reason must be null.
+- no_further_check_requested: a recorded human disposition, not
+  semantic approval, confirmation of source truth or completed review.
+- requires_separate_source_check: a request for separate consideration,
+  not permission to access a source system.
+- requires_separate_claim_review: a request for separate consideration,
+  not an independently completed review of the original AI claim.
+- declined: a recorded human disposition, not automatic omission of
+  the original context or original claim.
+
+All states except unreviewed require a nonempty single-line private
+reason of at most 1,000 UTF-8 bytes. The reason remains only in the
+private choices input; it is not printed in result metadata.
+
+Record the whole-file SHA-256 of the canonical choices independently.
+Use `result-preview`, `result-export`, `result-verify` with
+`--quote-context-review-choices` and
+`--quote-context-review-choices-sha256`. The output is a text-free
+private summary preserving explicit unreviewed dispositions, counts by
+context kind, and all original claims, citations and portable evidence,
+including groups with no selected contexts. A group with zero selected
+contexts has no completed disposition coverage; the corresponding
+all-selected-contexts-have-dispositions field is null. A recorded
+disposition for every selected context is not proof of actual inspection,
+semantic verification, workflow completion or authorization.
+
+Use `result-page --context-review-sha256` and explicit private JSON
+disclosure. Families are rows, claims, citations, evidence and
+context_kinds. All page counts preserve the original selected-context
+denominator.
+
+#### Offline private selected context review workbench
+
+The `manual-evidence-profile-branch-quote-context-review-workbench`
+route exports a metadata-only private HTML and roster. Supply the
+complete quote-context inputs, exact retained packet and receipt digest,
+`--max-quote-context-review-workbench-bytes` and the separate
+`--confirm-local-quote-context-review-authoring` flag. The usual
+preview, export and verify steps reproduce the complete original
+chain and pin the fixed offline script. The page embeds no original
+artifact text, candidate context text or private reason text.
+
+Open private-quote-context-review-workbench.html locally, choose
+private-selected-quote-contexts.json and explicitly confirm permission
+to inspect it. The exact packet SHA-256 and each individual context row
+digest must match before the context is displayed. The page highlights
+the exact returned quotation within the already-transformed candidate
+context, shows copied/inserted-marker byte counts and marks truncated
+candidate surroundings. It never restores omitted original source
+bytes. All displayed text is untrusted and may still be sensitive.
+
+Claim and disposition filters change the visible rows only. Hidden
+contexts retain their original ordered identities and dispositions;
+every original row must be resolved explicitly before final export.
+Explicitly unreviewed is a valid final state, distinct from an
+unresolved choice. Choose a bounded private reason for each other
+disposition. Returning a row to explicitly unreviewed clears its
+private reason.
+
+Download canonical private-quote-context-review-choices.json and
+record its full SHA-256 independently. A separate checkpoint can
+preserve an unresolved row or a selected non-unreviewed state with
+no reason yet. It cannot be used as final choices. Restore an exact
+private checkpoint or final choices only after loading the original
+context packet, selecting the restore file, entering its independent
+digest and confirming replacement. The page refuses stale asynchronous
+exports or restores when the underlying decisions, selected restore
+file, digest or permission have changed. Clear the private view and
+draft when finished. No automatic storage or network transmission
+occurs. Browser success is not a substitute for authoritative Python
+replay.
+
+The separate private branch replay schema supports quote-context,
+quote-context-review-roster, quote-context-review-result and
+quote-context-review-workbench. It stores source bindings and bounded
+context inputs only; all original and stage-specific confirmation
+controls are required fresh every invocation. It does not persist
+authority or permit any external execution.
