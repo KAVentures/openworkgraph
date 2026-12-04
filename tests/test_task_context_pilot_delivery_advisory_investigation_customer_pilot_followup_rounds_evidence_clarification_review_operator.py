@@ -3766,6 +3766,45 @@ def test_handoff_review_package_real_archives_and_exact_session_inputs(
         assert b'Only metadata is available.' not in returned_analysis_files[returnedanalysisop.VALIDATION]
         assert b'What further verification would be required?' not in returned_analysis_files[returnedanalysisop.VALIDATION]
         assert not returned_analysis_receipt['raw_was_already_canonical']
+        # Compare actual independently retained raw imports of the
+        # same originating question. Common question replay is real,
+        # not mocked; the second import is independently reproduced.
+        from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_returned_comparison as returnedcompare
+        from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_returned_comparison_operator as returnedcompareop
+        first_analysis_root = tmp_path / 'retained-first-returned-analysis'
+        returnedanalysisop.handoffop._write(first_analysis_root, returned_analysis_files,
+                                           returnedanalysisop.LIMITS, False)
+        second_response = json.loads(returned_analysis_raw)
+        second_response['questions'][0]['claims'][0]['text'] = 'Source contents remain unavailable.'
+        second_analysis_raw = json.dumps(second_response, indent=4).encode('utf-8')
+        second_analysis_path = tmp_path / 'private-second-raw-returned-analysis.json'
+        second_analysis_path.write_bytes(second_analysis_raw)
+        second_analysis_path.chmod(0o600)
+        second_analysis_pin = sha256(second_analysis_raw).hexdigest()
+        second_files, second_receipt, _ = returnedanalysisop.project(
+            question_value, question_value[returnedquestions.PIN], question_receipt[returnedquestionsop.PIN],
+            question_receipt['response_schema_bytes_sha256'], question_receipt['blank_response_bytes_sha256'],
+            second_analysis_raw, second_analysis_pin, returnedanalysisop.MAX_PACKAGE_BYTES)
+        second_analysis_root = tmp_path / 'retained-second-returned-analysis'
+        returnedanalysisop.handoffop._write(second_analysis_root, second_files, returnedanalysisop.LIMITS, False)
+        comparison_index = returnedcompareop.index(question_receipt[returnedquestionsop.PIN], [
+            (returned_analysis_path, returned_analysis_pin, first_analysis_root,
+             returned_analysis_receipt[returnedanalysisop.PIN], returnedanalysisop.MAX_PACKAGE_BYTES),
+            (second_analysis_path, second_analysis_pin, second_analysis_root,
+             second_receipt[returnedanalysisop.PIN], returnedanalysisop.MAX_PACKAGE_BYTES)])
+        comparison_index_path, comparison_index_pin = save(
+            tmp_path / 'private-returned-comparison-index.json', comparison_index)
+        comparison_args = (question_args, question_root, question_receipt[returnedquestionsop.PIN],
+                           comparison_index_path, comparison_index_pin, returnedcompareop.MAX_PACKAGE_BYTES)
+        comparison_files, comparison_receipt, comparison_value = returnedcompareop._material(*comparison_args)
+        assert comparison_value['supplied_response_count'] == 2
+        assert comparison_value['distinct_canonical_response_count'] == 2
+        assert comparison_value['assessment_category_relation_counts'][returnedcompare.RELATIONS[1]] == 1
+        assert comparison_value['distinct_question_local_exact_claim_count'] == 2
+        assert comparison_value['quote_occurrence_count'] == 0
+        assert b'Only metadata is available.' not in comparison_files[returnedcompareop.REPORT]
+        assert b'Source contents remain unavailable.' not in comparison_files[returnedcompareop.REPORT]
+        assert not comparison_receipt['semantic_agreement_verified']
         # Exact custody manifest and relation counts must agree even if
         # the edited outer receipt is newly sealed and independently supplied.
         refresh_raw = {name: (fresh_append_root / name).read_bytes() for name in refreshappendop.LIMITS}

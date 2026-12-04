@@ -2601,3 +2601,85 @@ def test_returned_comparison_review_dispatcher_help(capsys):
         cli.main(['customer-pilot-followup-rounds-evidence-clarification-portfolio-handoff-review-trace-lineage-append-handoff-returned-comparison-review', '--help'])
     assert exc.value.code == 0
     assert 'usage:' in capsys.readouterr().out.lower()
+
+
+def test_returned_comparison_review_private_package_roundtrip_and_tamper_refusal(
+        returned_comparison_review_material, tmp_path, monkeypatch):
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_returned_comparison_operator as cop
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_returned_comparison_review_operator as op
+
+    review, local, (context, supplied) = returned_comparison_review_material
+    tmp_path.chmod(0o700)
+    original = local[0]
+    files, receipt, report = cop.project(context, original['question_context_sha256'],
+                                         original['original_question_package_sha256'],
+                                         original['private_analysis_index_sha256'], supplied,
+                                         cop.MAX_PACKAGE_BYTES)
+    assert report == original
+    comparison_root = tmp_path / 'comparison'
+    cop.handoffop._write(comparison_root, files, cop.LIMITS, False)
+    calls = []
+
+    def replay(*args, extras=(), include_originals=False):
+        assert include_originals
+        calls.append(extras)
+        return files, receipt, report, context, supplied
+
+    monkeypatch.setattr(cop, '_material', replay)
+    binding = ((None,)*6, comparison_root, receipt[cop.PIN])
+    scope_args = (*binding, ['Q001'])
+    spec = op.scope_preview(*scope_args, confirmed=True)
+    spec_pin = op.digest(spec)
+    scope_path = tmp_path / 'scope.json'
+    assert op.scope_retain(*scope_args, target=scope_path, expected=spec_pin, confirmed=True) == spec
+    assert scope_path.read_bytes() == op.canonical(spec)
+    assert op.scope_retain(*scope_args, target=scope_path, expected=spec_pin, verify=True, confirmed=True) == spec
+    inspection_args = (*binding, scope_path, spec_pin, op.MAX_INSPECTION_BYTES)
+    inspection_receipt = op.inspection_preview(*inspection_args, confirmed=True)
+    inspection_root = tmp_path / 'inspection'
+    assert op.inspection_retain(*inspection_args, target=inspection_root,
+                                expected=inspection_receipt[op.INSPECTION_PIN],
+                                confirmed=True) == inspection_receipt
+    assert set(path.name for path in inspection_root.iterdir()) == set(op.INSPECTION_LIMITS)
+    assert b'What is recorded?' in (inspection_root/op.HTML).read_bytes()
+    assert b'What is missing?' not in (inspection_root/op.HTML).read_bytes()
+    blank = json.loads((inspection_root/op.WORKSHEET).read_bytes())
+    template_pin = inspection_receipt['review_template_bytes_sha256']
+    assert template_pin == op.digest(blank)
+    choices = [(row['comparison_claim_reference'], row['claim_row_sha256'], review.STATES[2], 'Private reason.')
+               for row in blank['claims']]
+    choices_value = op.choices_value(template_pin, choices)
+    choices_path = tmp_path / 'choices.json'
+    choices_path.write_bytes(op.canonical(choices_value))
+    choices_path.chmod(0o600)
+    choices_pin = op.digest(choices_value)
+    declaration_args = (inspection_args, inspection_root, inspection_receipt[op.INSPECTION_PIN],
+                        choices_path, choices_pin)
+    declaration = op.declaration_preview(*declaration_args, confirmed=True)
+    declaration_path = tmp_path / 'declaration.json'
+    declaration_pin = op.digest(declaration)
+    assert op.declaration_retain(*declaration_args, target=declaration_path,
+                                 expected=declaration_pin, confirmed=True) == declaration
+    review_args = (inspection_args, inspection_root, inspection_receipt[op.INSPECTION_PIN],
+                   declaration_path, declaration_pin, op.MAX_PACKAGE_BYTES)
+    review_receipt = op.package_preview(*review_args, confirmed=True)
+    root = tmp_path / 'review-result'
+    assert op.package_retain(*review_args, target=root, expected=review_receipt[op.PIN],
+                             confirmed=True) == review_receipt
+    assert op.package_retain(*review_args, target=root, expected=review_receipt[op.PIN],
+                             verify=True, confirmed=True) == review_receipt
+    summary = json.loads((root/op.REPORT).read_bytes())
+    assert summary['selected_claim_occurrence_count'] == 6
+    assert summary['disposition_counts'][review.STATES[2]] == 6
+    assert b'Private reason.' not in (root/op.REPORT).read_bytes()
+    assert b'Private reason.' in (root/op.DECLARATION).read_bytes()
+    assert (root/op.DECLARATION).read_bytes() == declaration_path.read_bytes()
+    for path in (comparison_root/cop.REPORT, inspection_root/op.WORKSHEET, declaration_path, scope_path):
+        old = path.read_bytes()
+        path.write_bytes(old+b' ')
+        try:
+            with pytest.raises(ValueError):
+                op.package_preview(*review_args, confirmed=True)
+        finally:
+            path.write_bytes(old)
+    assert calls
