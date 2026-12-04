@@ -294,12 +294,15 @@ async def agent_costs(request: Request, log_id: str):
     Without model, the owner's saved cost model is used."""
     _require_agent_access(request)
     spec = await _json_body(request, "cost request", strict=True, limit=131072)
-    if not isinstance(spec, dict) or set(spec) - {"model", "case_type", "limit"}:
-        raise HTTPException(422, 'send {"model"?: {...}, "case_type"?: ..., "limit"?: ...}')
+    if not isinstance(spec, dict) or set(spec) - {"model", "case_type", "limit", "case_filter"}:
+        raise HTTPException(422, 'send {"model"?: {...}, "case_type"?: ..., "limit"?: ..., "case_filter"?: {...}}')
+    if spec.get("case_filter") is not None and not isinstance(spec["case_filter"], dict):
+        raise HTTPException(422, "case_filter must be a JSON object")
     case_type = spec.get("case_type")
     if case_type is not None and (not isinstance(case_type, str) or not 0 < len(case_type) <= 200):
         raise HTTPException(422, "case_type must be a short text")
-    return await _answer(sharing.costs, log_id, spec.get("model"), case_type, spec.get("limit", 20))
+    return await _answer(sharing.costs, log_id, spec.get("model"), case_type, spec.get("limit", 20),
+                         spec.get("case_filter"))
 
 
 @router.get("/v1/process-intelligence/{log_id}/decision-rules")

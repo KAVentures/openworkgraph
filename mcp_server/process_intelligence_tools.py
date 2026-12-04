@@ -518,15 +518,18 @@ def register_process_intelligence_tools(mcp: Any, runtime_module: Any) -> None:
 
     @mcp.tool(annotations=_READ_ONLY)
     def get_process_costs(log_id: str, model: dict[str, Any] | None = None, limit: int = 20,
-                          case_type: str | None = None) -> dict[str, Any]:
+                          case_type: str | None = None, case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
         """Process cost of a shared log from the owner's saved cost model, or from prices you supply for a what-if:
         model = {"currency": "EUR", "activity_costs": {"Approve": 12.5}, "default_activity_cost": 2,
         "hourly_open_case_cost": 0.4}. Returns total, activity and holding cost, cost per case (mean, median, p90),
         cost per activity, the cost of repeated executions (an activity done again in the same case) and the
         costliest variants. The log does not record what work cost; these are the model's figures. Per-resource
         costs are not returned, activities and variants seen in fewer than 5 cases are withheld, and in prices you
-        supply such activities are priced at zero. Aggregates.
+        supply such activities are priced at zero. Aggregates. case_filter (at least 5 cases) costs one group of
+        cases.
         """
+        if case_filter is not None and (not isinstance(case_filter, dict) or not case_filter):
+            raise ToolError("case_filter must be a non-empty object")
         if model is not None and not isinstance(model, dict):
             raise ToolError("model must be an object of prices")
         if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 100:
@@ -536,6 +539,8 @@ def register_process_intelligence_tools(mcp: Any, runtime_module: Any) -> None:
             payload["model"] = model
         if case_type is not None:
             payload["case_type"] = case_type
+        if case_filter is not None:
+            payload["case_filter"] = case_filter
         runtime_module.authorize_tool("get_process_costs")
         try:
             result = runtime_module.secure_post(f"/v1/process-intelligence/{_log(log_id)}/costs", payload)

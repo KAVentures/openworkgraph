@@ -600,14 +600,20 @@ def automation_estimate(log_id: str, handling_minutes: Any, automatable_share: A
 
 
 def costs(log_id: str, model: dict[str, Any] | None = None, case_type: str | None = None,
-          limit: int = 20) -> dict[str, Any]:
+          limit: int = 20, case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
     """Process cost from the owner's saved cost model, or from prices the agent supplies for a what-if
     (aggregates level): totals, cost per case, cost per activity, the cost of repeated executions and the
     costliest variants. Per-resource costs and the single costliest case are not returned, and activities and
     variants seen in fewer than 5 cases are withheld. In a model the agent supplies, activities seen in
-    fewer than 5 cases are priced at zero, so prices cannot single them out."""
+    fewer than 5 cases are priced at zero, so prices cannot single them out. An optional case filter (at least
+    AGENT_MIN_FILTERED_CASES cases) costs one group; every 5-case minimum is then measured within that group."""
     require(log_id, "aggregates")
     from . import event_log_costs as cm
+    if case_filter is not None:
+        if not isinstance(case_filter, dict) or not case_filter:
+            raise EventLogWorkspaceError("case_filter must be a non-empty object of case-filter keys")
+        if workspace.summary(log_id, case_type, case_filter)["cases"] < AGENT_MIN_FILTERED_CASES:
+            raise EventLogWorkspaceError(f"fewer than {AGENT_MIN_FILTERED_CASES} cases match this filter; widen it")
     if model is None:
         saved = cm.saved_model(log_id)
         if saved is None:
@@ -622,6 +628,8 @@ def costs(log_id: str, model: dict[str, Any] | None = None, case_type: str | Non
     spec["limit"] = 200
     if case_type:
         spec["case_type"] = case_type
+    if case_filter:
+        spec["cohort"] = case_filter
     floor = 5
     # workspace.activities() deliberately limits results to the 500 busiest labels.
     # Never decide the privacy of a rare/priced activity from that truncated list.
@@ -629,7 +637,7 @@ def costs(log_id: str, model: dict[str, Any] | None = None, case_type: str | Non
         rows = conn.execute("SELECT activity, count(DISTINCT case_id) FROM ce GROUP BY activity").fetchall()
         total = conn.execute("SELECT count(DISTINCT case_id) FROM ce").fetchone()[0]
         return {"support": {a: int(n) for a, n in rows}, "total_cases": int(total)}
-    measured = workspace._query(log_id, case_type, full_support)
+    measured = workspace._query_filtered(log_id, case_type, case_filter, full_support)
     if measured["total_cases"] < floor:
         raise EventLogWorkspaceError(f"agent costs require at least {floor} cases in the selected notion")
     case_support = measured["support"]
