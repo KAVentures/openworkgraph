@@ -374,6 +374,135 @@ def project(journey, report, report_pin, selected_result, selected_pin, choices,
     return output, result
 
 
+def check_packet(receipt, expected, files):
+    """Validate a retained private packet independently of its source replay.
+
+    This checks the exact pinned file identity and structural byte
+    accounting. Callers requiring authoritative original lineage must
+    separately replay the full original context projection.
+    """
+    _check(receipt, expected, PIN, FORMAT)
+    require(type(files) is dict and set(files) == set(LIMITS)
+            and all(type(raw) is bytes and 0 < len(raw) <= LIMITS[name]
+                    for name, raw in files.items())
+            and files[RECEIPT] == canonical(receipt)
+            and handoffop._manifest({PACKET_FILE: files[PACKET_FILE]}) == receipt['files'],
+            'Exact complete retained private context package required')
+    packet = json.loads(files[PACKET_FILE])
+    matrix.exact(packet, ('format', 'context_budget_bytes_per_side', 'selected_occurrence_count',
+                          'contexts', 'context_drawn_only_from_exact_transformed_portable_candidate',
+                          'all_context_text_untrusted', 'original_unselected_and_masked_bytes_not_restored',
+                          'local_private_inspection_only', *FALSE_FIELDS))
+    require(canonical(packet) == files[PACKET_FILE] and packet['format'] == PACKET
+            and all(packet[key] is False for key in FALSE_FIELDS)
+            and all(packet[key] is True for key in (
+                'context_drawn_only_from_exact_transformed_portable_candidate',
+                'all_context_text_untrusted', 'original_unselected_and_masked_bytes_not_restored',
+                'local_private_inspection_only')),
+            'Exact canonical nonauthorizing private context packet required')
+    budget = matrix.integer(packet['context_budget_bytes_per_side'], 0, MAX_CONTEXT_BYTES)
+    require(budget == receipt['context_budget_bytes_per_side'],
+            'Exact private context budget differs')
+    rows = packet['contexts']
+    count = matrix.integer(packet['selected_occurrence_count'], 1, inspection.MAX_SELECTED_OCCURRENCES)
+    require(isinstance(rows, list) and len(rows) == count
+            and isinstance(receipt['contexts'], list) and len(receipt['contexts']) == count
+            and count == receipt['inspection_selected_occurrence_count'],
+            'Exact original private context row population required')
+    totals = Counter()
+    kinds = Counter()
+    selected_claims, selected_citations, selected_evidence = Counter(), Counter(), Counter()
+    seen = set()
+    for ordinal, (row, info) in enumerate(zip(rows, receipt['contexts']), 1):
+        matrix.exact(row, (
+            'inspection_reference', 'citation_reference', 'claim_reference',
+            'portable_reference', 'selected_occurrence_ordinal', 'kind',
+            'copied_quote_byte_count', 'inserted_marker_quote_byte_count',
+            'untrusted_candidate_text', 'literal_quote_reconstructed_from_exact_segments',
+            'semantic_support_verified', 'human_inspection_completion_verified',
+            'candidate_context_start_byte', 'candidate_quote_start_byte',
+            'candidate_quote_end_byte_exclusive', 'candidate_context_end_byte_exclusive',
+            'before_byte_count', 'quote_byte_count', 'after_byte_count',
+            'candidate_context_byte_count', 'before_text', 'quote_text', 'after_text',
+            'context_left_truncated_by_budget', 'context_right_truncated_by_budget',
+        ))
+        require(row['inspection_reference'] == info['inspection_reference'] == 'I%04d' % ordinal
+                and all(row[name] == info[name] for name in (
+                    'citation_reference', 'claim_reference', 'portable_reference',
+                    'selected_occurrence_ordinal', 'kind', 'copied_quote_byte_count',
+                    'inserted_marker_quote_byte_count', 'untrusted_candidate_text',
+                    'literal_quote_reconstructed_from_exact_segments', 'semantic_support_verified',
+                    'human_inspection_completion_verified', 'before_byte_count',
+                    'quote_byte_count', 'after_byte_count', 'context_left_truncated_by_budget',
+                    'context_right_truncated_by_budget')),
+                'Exact private context row metadata differs')
+        require(row['untrusted_candidate_text'] is True
+                and row['literal_quote_reconstructed_from_exact_segments'] is True
+                and row['semantic_support_verified'] is False
+                and row['human_inspection_completion_verified'] is False
+                and type(row['context_left_truncated_by_budget']) is bool
+                and type(row['context_right_truncated_by_budget']) is bool
+                and matrix.pin(info['private_occurrence_row_sha256']),
+                'Exact nonauthorizing context row and original occurrence pin required')
+        occurrence = matrix.integer(row['selected_occurrence_ordinal'], 1, provenance.MAX_PER_CITATION)
+        identity = (row['citation_reference'], occurrence)
+        require(identity not in seen, 'Duplicate selected quotation context occurrence refused')
+        seen.add(identity)
+        max_candidate = excerpt.MAX_EXCERPT_BYTES + masking.MAX_RANGES_PER_EXCERPT * len(masking.MARKER)
+        lo = matrix.integer(row['candidate_context_start_byte'], 0, max_candidate - 1)
+        start = matrix.integer(row['candidate_quote_start_byte'], lo, max_candidate - 1)
+        end = matrix.integer(row['candidate_quote_end_byte_exclusive'], start + 1, max_candidate)
+        hi = matrix.integer(row['candidate_context_end_byte_exclusive'], end, max_candidate)
+        require((lo, start, end, hi) == (
+            info['context_candidate_start_byte'], info['quote_candidate_start_byte'],
+            info['quote_candidate_end_byte_exclusive'], info['context_candidate_end_byte_exclusive']),
+            'Exact retained private context coordinates differ')
+        for field in ('before_text', 'quote_text', 'after_text'):
+            require(type(row[field]) is str, 'Exact untrusted context text field required')
+        before, quote, after = (len(row[name].encode('utf-8')) for name in (
+            'before_text', 'quote_text', 'after_text'))
+        require(before == matrix.integer(row['before_byte_count'], 0, budget) == start - lo
+                and quote == matrix.integer(row['quote_byte_count'], 1, returned.MAX_QUOTE_BYTES) == end - start
+                and after == matrix.integer(row['after_byte_count'], 0, budget) == hi - end
+                and before + quote + after == hi - lo == row['candidate_context_byte_count']
+                == info['context_byte_count']
+                and row['context_left_truncated_by_budget'] == (lo > 0),
+                'Exact context UTF-8 byte partition and bounds required')
+        copied = matrix.integer(row['copied_quote_byte_count'], 0, quote)
+        markers = matrix.integer(row['inserted_marker_quote_byte_count'], 0, quote)
+        kind = ('mixed_copy_and_marker' if copied and markers else
+                'copied_source_only' if copied else 'inserted_marker_only')
+        require(copied + markers == quote and row['kind'] == kind,
+                'Exact copied/inserted marker byte accounting required')
+        totals.update(before=before, quote=quote, after=after, copied=copied, markers=markers)
+        kinds[kind] += 1
+        selected_claims[row['claim_reference']] += 1
+        selected_citations[row['citation_reference']] += 1
+        selected_evidence[row['portable_reference']] += 1
+    require(receipt['selected_occurrence_kind_counts'] == {kind: kinds[kind] for kind in provenance.KINDS}
+            and totals['before'] == receipt['before_text_byte_count_with_repetitions']
+            and totals['quote'] == receipt['quote_text_byte_count_with_repetitions']
+            and totals['after'] == receipt['after_text_byte_count_with_repetitions']
+            and totals['copied'] == receipt['copied_quote_byte_count_with_repetitions']
+            and totals['markers'] == receipt['inserted_marker_quote_byte_count_with_repetitions']
+            and sum(totals[key] for key in ('before', 'quote', 'after')) ==
+            receipt['context_text_byte_count_with_repetitions'] <= MAX_OUTPUT_TEXT_BYTES,
+            'Exact private context aggregate text denominator required')
+    for family, key, counts, denominator in (
+        ('claims', 'claim_reference', selected_claims, receipt['claim_count']),
+        ('citations', 'citation_reference', selected_citations, receipt['citation_count']),
+        ('evidence', 'portable_reference', selected_evidence, receipt['selected_candidate_count']),
+    ):
+        population = receipt[family]
+        require(isinstance(population, list) and len(population) == denominator
+                and len({row[key] for row in population}) == denominator
+                and set(counts) <= {row[key] for row in population}
+                and all(row['selected_context_count'] == counts[row[key]] for row in population),
+                'Exact original claim, citation and evidence denominators required')
+    handoffop._bounded(files, LIMITS, receipt['maximum_package_bytes'])
+    return rows
+
+
 def _read_report(path, expected, maximum, checker, key, format_name):
     path = review._path(path)
     ws.private_dir(path.parent)
