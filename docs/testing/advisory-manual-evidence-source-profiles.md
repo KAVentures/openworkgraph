@@ -251,3 +251,132 @@ underlying source artifact is read, and no operator or provider is
 invoked. Any subsequent use of a profile still requires the existing
 operator's fresh controls, exact source replay and separate human
 authorization.
+
+
+### Explicit human review of branch differences
+
+Retain the exact branch comparison report first. Keep its independently
+recorded report digest (the `manual_evidence_profile_branch_comparison_sha256`
+field) separate from the SHA-256 of the entire retained JSON file. The
+report digest seals the canonical report body before its digest field
+is added.
+
+All branch review commands require the complete original branch
+comparison arguments: `--index`, `--index-sha256`, `--tree-sha256`,
+repeated `--profile-ordinal` values, plus `--comparison` (the retained
+report path), `--comparison-sha256` (the report-body digest), and
+`--confirm-local`. Examples below abbreviate these common arguments
+as COMMON_ARGS; pass them explicitly on every invocation, not as a
+literal placeholder or as stored authorization.
+
+Run the `manual-evidence-profile-branch-review` route with
+`roster-preview`. This yields a digest of every field whose exact
+binding differs, is absent from some selected contracts, or both.
+Rows have local references D0001, D0002, etc., and independently
+reproducible comparison-row digests. Identical fields are excluded from
+the difference roster but retained in its denominator. A zero-difference
+roster is valid; it is not evidence that the underlying sources are
+correct. Inspect `roster-page --review-sha256 PIN --offset 0 --limit 20
+--show-private-json` locally. No private source binding values are printed.
+
+Choose exact difference references in retained order using repeated
+`--difference` flags with `scope-preview`. No default selection is made.
+Record the preview digest and use `scope-export --output NEW_SCOPE
+--expected-sha256 PREVIEW_PIN` with the same arguments to retain the
+scope. `scope-verify` reproduces the retained scope without rewriting.
+The scope retains the original, selected and omitted denominators;
+a missing field does not imply a failed or incomplete operation.
+
+For each selected occurrence, choose exactly one disposition:
+
+| Disposition | Meaning | Private reason |
+| --- | --- | --- |
+| unreviewed | Explicitly not reviewed | null |
+| difference_noted | Human noted this exact difference | Required |
+| needs_independent_source_check | Independent source check needed | Required |
+| needs_separate_human_clarification | Separate human clarification needed | Required |
+
+No disposition chooses a source binding, verifies truth, marks a
+workflow complete or authorizes execution. Reasons must be printable,
+single-line, nonempty, stripped and at most 500 Unicode characters.
+The offline workbench provides a conservative preliminary reason check;
+the authoritative Python validator remains mandatory.
+
+To author the private input without the browser, call
+`choices_value(scope, scope[ SCOPE_PIN ], choices)` from the
+`task_context_pilot_delivery_advisory_investigation_manual_evidence_profile_branch_review_operator`
+module. Each ordered choice is a tuple of reference, comparison row
+digest, disposition and private reason. Save the canonical bytes to a
+separate private file and record its full SHA-256 independently.
+
+#### Offline authoring and checkpoints
+
+Use the separate `manual-evidence-profile-branch-workbench` command with
+the common bindings, `--scope`, `--scope-bytes-sha256` (SHA-256 of the
+**whole canonical retained scope file**), and
+`--max-workbench-bytes`. Preview returns the package receipt's body
+digest. Export to a new exclusive private directory with the independent
+preview pin. Verify reproduces the exact directory contents. The
+package retains the original scope bytes, the offline HTML page and
+a receipt accounting for file identities and bytes.
+
+Open private-branch-review-workbench.html locally. Each selected row
+shows the exact reference, flag, membership and equality groups,
+not the underlying binding values. All choices begin unresolved.
+Select a disposition explicitly and provide a private reason where
+required. Download final choices only after every row has a selected
+disposition; record the displayed full file digest independently.
+
+Use the separate private checkpoint download when interrupted.
+Checkpoints preserve unresolved rows and use a distinct nonauthorizing
+format. They cannot be supplied to the result importer. Restore either
+a checkpoint or a final choices file by selecting the local file,
+entering its independently recorded digest and explicitly confirming
+replacement of the current draft. No automatic storage or network
+request is made. The page uses a hash-pinned local script and a
+restrictive content security policy. It does not authenticate the
+reviewer or substitute for authoritative local validation.
+
+For authoritative review retention run `result-preview` with the
+original comparison bindings plus `--scope`, `--scope-bytes-sha256`,
+`--choices`, and `--choices-sha256`. The two input SHA-256 values refer
+to their entire canonical retained files, not a body's internal
+digest. The result reproduces the full original tree, comparison and
+scope, validates exact row identities, and reports text-free
+disposition counts with selected and omitted denominators. Private
+reasons remain only in the original choices file. Use
+`result-export` and `result-verify` with the independent result
+preview pin. Use `result-page` only with explicit private disclosure.
+
+#### Compare multiple retained review observations
+
+The `manual-evidence-profile-branch-observations` command takes the
+same original comparison bindings and a private
+`--observation-index` with its independent full file SHA-256 via
+`--observation-index-sha256`. Author the index using
+`index(comparison_pin, entries)` from
+`task_context_pilot_delivery_advisory_investigation_manual_evidence_profile_branch_observations_operator`.
+Provide two to twelve entries in explicit observation order, each
+containing:
+
+1. retained scope path and whole-file SHA-256;
+2. retained choices path and whole-file SHA-256;
+3. retained result path and internal result preview digest.
+
+Distinct private paths and result identities are mandatory; reuse
+separate retained copies if the exact scope is shared. Each original
+scope and choices file is checked against the same reproduced comparison,
+and each original result is independently reproduced and verified.
+The observation report preserves omissions, explicit unreviewed
+dispositions and changed recorded dispositions separately. It includes
+per-row occurrence memberships and adjacent pairs in the supplied
+order. Equal dispositions do not establish reviewer independence,
+semantic agreement or source truth. The supplied order is not verified
+chronology and no latest, preferred or merged review is inferred.
+
+Use preview, export and verify with independent pins and new private
+outputs. Use page with `--observations-sha256`, `--family`
+(observations, difference_rows or adjacent_pairs), offset, limit and
+explicit private JSON disclosure. These reports still contain sensitive
+identity and equality metadata. Sequential retained-file reads are
+not an atomic source snapshot; no underlying source is contacted.
