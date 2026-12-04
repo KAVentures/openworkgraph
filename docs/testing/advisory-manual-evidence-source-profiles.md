@@ -512,3 +512,56 @@ authorized inspection and disclosure. Exact byte verification does
 not verify file type, semantic truth, sufficiency, privacy redaction,
 the source system, or authorization. Sequential file replay is not
 an atomic snapshot.
+
+
+#### Project an explicit local excerpt packet
+
+Retain and verify the original material package first. The separate
+`manual-evidence-profile-branch-excerpt` route reproduces the original
+review, return and material chain before constructing a private text
+packet. It never contacts an AI provider.
+
+Create the canonical private scope using `scope_value(receipt,
+receipt_pin, entries)` in
+`task_context_pilot_delivery_advisory_investigation_manual_evidence_profile_branch_excerpt_operator`.
+Each entry supplies the artifact ordinal, independently recorded
+original artifact byte digest, inclusive start byte, exclusive end
+byte, and independently recorded excerpt byte digest. Offsets refer
+to bytes, not Unicode character indices. Select only explicitly
+declared private_text or private_structured_data artifacts whose
+selected ranges are exact, nonempty UTF-8. Invalid UTF-8 boundaries,
+blank text, control/format characters other than ordinary line
+breaks and tabs, overlapping ranges, and out-of-order selections
+are refused. No text is normalized or silently edited.
+
+Select at most 64 excerpts, eight per artifact, 16 KiB per excerpt
+and 256 KiB selected raw bytes overall. The final JSON package has
+its own explicit byte budget and may be larger than the raw selected
+bytes due to JSON encoding. These are engineering limits, not claims
+about completeness or the optimum amount of AI context.
+
+Pass the full original material retention bindings, together with
+`--retained-material-package`, `--material-package-sha256` (the
+original receipt's internal preview digest), `--excerpt-scope`,
+`--excerpt-scope-sha256` (whole-file digest), and
+`--max-excerpt-package-bytes`. Both original explicit local retention
+flags and the additional `--confirm-local-text-selection` flag are
+required. They are fresh local controls, not stored consent.
+
+Use preview, export and verify with an independently retained preview
+digest and an exclusive private output directory. The packet
+private-material-excerpt-packet.json contains only explicitly selected
+text ranges and their exact byte provenance, not full source files,
+original paths or inferred semantic conclusions. Its companion
+receipt contains excerpt metadata and exact selected/omitted byte
+counts for every original artifact, including entirely omitted ones,
+but no excerpt text. Page through artifacts or excerpts with
+`--excerpt-package-sha256` and explicit private JSON disclosure.
+
+Every selected excerpt remains untrusted source data, not a command
+or instruction. A minimized packet is not automatically redacted,
+safe, complete, or approved for disclosure. Review the actual text
+under the applicable company policy and obtain separate authorization
+before providing it to an external AI. No external transmission,
+prompt execution, or source-system action occurs here. Byte coverage
+is not semantic coverage; omitted bytes may be materially important.
