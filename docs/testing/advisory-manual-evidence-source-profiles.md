@@ -812,3 +812,49 @@ record its full SHA-256. Submit it to the authoritative analysis-handoff
 route, which repeats the complete original evidence chain. A downloaded
 declaration is a record of the operator's assertions, not a certificate
 of privacy, authority or permission to transmit any data.
+
+
+#### Explicit human review of returned claims
+
+The `manual-evidence-profile-branch-analysis-review` route records
+human dispositions of exact untrusted returned claim occurrences. It
+does not adjudicate semantic correctness or authenticate the reviewer.
+
+Supply all original return bindings, `--retained-analysis-return`,
+`--analysis-return-sha256` (the original return receipt digest), and
+`--confirm-local-human-analysis-review`. The `roster-preview` command
+replays the original request, response and private source chain, verifies
+the entire retained normalized response and creates a text-free roster
+of R-prefixed claim references and exact private row digests. Retain
+the roster with `roster-export` and an independently recorded preview
+digest, or inspect a bounded `roster-page` with explicit private
+JSON disclosure. The roster includes citation and candidate denominators.
+A valid nonclaim response yields an empty roster, not a completed review.
+
+Read the exact normalized response privately. For each original claim,
+author one ordered human choice using `choices_value(roster, roster_pin,
+choices)` from
+`task_context_pilot_delivery_advisory_investigation_manual_evidence_profile_branch_analysis_review_operator`.
+Provide claim reference, exact private claim-row digest, disposition and
+private reason. The allowed states are unreviewed, declined,
+requires_independent_verification and candidate_for_separate_human_evaluation.
+Unreviewed requires a null reason; every other state requires a bounded
+nonempty single-line private reason (at most 2,000 UTF-8 bytes).
+No claim is implicitly selected, approved, verified or omitted. An empty
+roster cannot produce a fabricated final choices file.
+
+Save the canonical private choices and independently record their whole
+file SHA-256. Run `result-preview` with the original bindings plus
+`--human-analysis-choices` and `--human-analysis-choices-sha256`.
+Use `result-export` or `result-verify` with the independently
+recorded result digest. The summary preserves all original claims and
+explicit unreviewed states, counts dispositions by claim kind and
+retains only whether a private reason exists. It does not disclose
+the original claim, quote or reason text. A recorded disposition for
+every claim is not proof of semantic review, evidence sufficiency,
+source truth, authorization or workflow completion.
+
+Use `result-page` for bounded text-free review metadata. All review
+inputs, outputs and row digests remain private. Any decision to
+investigate a source, modify a workflow, use an AI tool or execute a
+proposed action belongs to a separately authorized human process.
