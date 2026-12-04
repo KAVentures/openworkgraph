@@ -565,3 +565,43 @@ under the applicable company policy and obtain separate authorization
 before providing it to an external AI. No external transmission,
 prompt execution, or source-system action occurs here. Byte coverage
 is not semantic coverage; omitted bytes may be materially important.
+
+
+#### Offline authoring of exact text ranges
+
+Use `manual-evidence-profile-branch-excerpt-workbench` to avoid
+manually counting UTF-8 bytes. Supply all original material retention
+bindings, the original `--retained-material-package` and
+`--material-package-sha256`, `--max-excerpt-workbench-bytes`, and the
+additional `--confirm-local-excerpt-authoring` flag. The usual preview,
+export and verify operations reproduce the full original retained
+material package. The resulting offline HTML embeds only the exact
+material receipt metadata and a fixed hash-pinned local script,
+never the original file contents.
+
+Open private-material-excerpt-workbench.html locally. Choose an eligible
+artifact ordinal and explicitly select its corresponding retained .bin
+file. Confirm permission to read the entire file locally. Its exact
+byte count and SHA-256 must match the receipt before it is displayed
+as read-only UTF-8 text. The tool does not discover files, send network
+requests or store private text automatically. It does not interpret
+file contents as markup, commands or model instructions.
+
+Highlight the permitted text and click Add highlighted range.
+The browser converts UTF-16 selection boundaries to exact UTF-8
+byte offsets, rejects split surrogate pairs and invalid ranges,
+and calculates the selected byte SHA-256. Overlapping ranges and
+aggregate limits are refused. If the browser normalizes the source
+line endings, the text view is refused rather than inventing offsets;
+use the Python scope helper for such files. Clear the local source
+view whenever finished. Selected range metadata remains available
+until the page is closed or the ranges are explicitly removed.
+
+Download the canonical private excerpt scope JSON and independently
+record its displayed full SHA-256. It contains selected byte-range
+metadata only, not text or local source paths. Submit it to the
+authoritative excerpt preview/export/verify route; that route
+replays the entire original source chain and independently checks
+every selected byte and digest. Browser success is not a substitute
+for the authoritative verification or separate authorization for
+any external disclosure.
