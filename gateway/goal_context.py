@@ -7,6 +7,7 @@ persistent synthetic memory, mutation, or new capture is introduced.
 """
 from __future__ import annotations
 
+import json
 import re
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -212,7 +213,7 @@ def build_goal_context(
             "task_identity_confirmed": False,
             "outcome_verified": False,
         })
-    return {
+    result = {
         "status": ("possible_matches" if examples else
                    "no_synced_evidence" if not rows else
                    "insufficient_goal_terms" if not terms else "no_relevant_match"),
@@ -255,6 +256,64 @@ def build_goal_context(
             "Use source-system connectors for contents, business rules, current state and actions",
         ],
     }
+    result["context_budget"] = context_budget(result, rows)
+    return result
+
+
+CHARS_PER_TOKEN_ESTIMATE = 4
+_EXCEPTION = re.compile(r"\b(error|errors|fail|failed|failure|reject|rejected|exception|cancel|cancelled|canceled|"
+                        r"denied|declined|timeout|timed out|bounce|bounced|undo|revert|reverted)\b", re.I)
+_EXCEPTION_FIELDS = ("event_type", "action", "target_label", "window_title")
+
+
+def _size(value: Any) -> int:
+    return len(json.dumps(value, ensure_ascii=False, separators=(",", ":"), default=str).encode("utf-8"))
+
+
+def _looks_exceptional(row: dict[str, Any]) -> bool:
+    safe = _safe_event(row)
+    return any(_EXCEPTION.search(str(safe.get(key) or "")) for key in _EXCEPTION_FIELDS)
+
+
+def context_budget(result: dict[str, Any], raw_rows: list[dict[str, Any]], *,
+                   max_omitted_exceptions: int = 10) -> dict[str, Any]:
+    """How much smaller the ranked answer is than the raw evidence it was chosen from, which raw rows it cites,
+    and which exception-like rows (errors, rejections, cancellations, reverts) it left out.
+
+    Deterministic sizes only: bytes are measured on compact JSON, tokens are a labelled estimate
+    (bytes / CHARS_PER_TOKEN_ESTIMATE), not a model tokenizer count. Exception detection is a lexical hint over the
+    same minimal fields the answer exposes; it never decides relevance, it only lists what to drill into."""
+    raw = [row for row in raw_rows if isinstance(row, dict)]
+    raw_bytes = _size([_safe_event(row) for row in raw])
+    answer_bytes = _size({k: v for k, v in result.items() if k != "context_budget"})
+    cited = {str(event.get("event_id")) for example in result.get("examples") or []
+             for event in example.get("events") or [] if event.get("event_id")}
+    with_ids = [row for row in raw if row.get("event_id")]
+    exceptions = [row for row in with_ids if _looks_exceptional(row)]
+    omitted = [row for row in exceptions if str(row["event_id"]) not in cited]
+    omitted.sort(key=lambda row: str(row.get("observed_at") or ""), reverse=True)
+    return {
+        "raw_rows": len(raw),
+        "raw_minimal_bytes": raw_bytes,
+        "answer_bytes": answer_bytes,
+        "raw_estimated_tokens": -(-raw_bytes // CHARS_PER_TOKEN_ESTIMATE),
+        "answer_estimated_tokens": -(-answer_bytes // CHARS_PER_TOKEN_ESTIMATE),
+        "token_estimate_method": f"utf8_bytes_of_compact_json / {CHARS_PER_TOKEN_ESTIMATE}",
+        "answer_to_raw_ratio": round(answer_bytes / raw_bytes, 4) if raw_bytes else None,
+        "raw_rows_cited": len(cited),
+        "raw_rows_cited_share": round(len(cited) / len(with_ids), 4) if with_ids else None,
+        "exception_like_rows": len(exceptions),
+        "exception_like_rows_cited": len(exceptions) - len(omitted),
+        "omitted_exception_like_rows": [
+            {"event_id": row.get("event_id"), "observed_at": row.get("observed_at"),
+             "event_type": row.get("event_type"), "app": row.get("app")}
+            for row in omitted[:max_omitted_exceptions]],
+        "omitted_exception_like_rows_truncated": len(omitted) > max_omitted_exceptions,
+        "raw_bytes_measure_minimal_projection": True,
+        "exception_detection": "lexical_hint_not_relevance",
+        "drilldown_tool": "get_workflow_trace",
+    }
+
 
 def gateway_goal_context(
     db: Any, *, organization_id: str, actor_id: str, goal: str,
