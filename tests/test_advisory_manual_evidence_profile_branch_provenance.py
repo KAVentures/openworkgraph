@@ -815,3 +815,257 @@ const hash=async b=>createHash('sha256').update(b).digest('hex');
     assert result['inspection_selected_distinct_source_byte_count'] == 3
     assert result['inspection_selected_distinct_marker_byte_count'] == len(b'[MASKED]')
     assert result['human_inspection_completion_verified'] is False
+
+
+from evals import task_context_pilot_delivery_advisory_investigation_manual_evidence_profile_branch_quote_context_operator as quote_context
+
+
+def context_projection(journey, selections, context=16, occurrence_limit=16,
+                       maximum=quote_context.MAX_PACKAGE_BYTES):
+    args, _, _ = journey
+    report = trace(journey, occurrence_limit)
+    roster = inspection.roster(report, report[provenance.PIN])
+    choices = inspection_choices(roster, selections)
+    chosen = inspection.project(report, report[provenance.PIN], roster,
+                                roster[inspection.ROSTER_PIN], choices,
+                                inspection.digest(choices))
+    bindings = (args, report, report[provenance.PIN], chosen,
+                chosen[inspection.PIN], choices, inspection.digest(choices),
+                context, maximum)
+    files, result = quote_context.project(*bindings)
+    return bindings, files, result
+
+
+@pytest.mark.parametrize('budget,left,right', [
+    (0, '', ''),
+    (1, '', ''),
+    (2, '', 'é'),
+    (3, '', 'é!'),
+    (4, '🧪', 'é!'),
+    (5, 'a🧪', 'é!'),
+])
+def test_context_budget_is_strict_and_excludes_partial_utf8_codepoints(budget, left, right):
+    raw = 'a🧪Qé!'.encode()
+    start = raw.index(b'Q')
+    result = quote_context._context(raw, start, start + 1, budget)
+    assert result['before_text'] == left
+    assert result['quote_text'] == 'Q'
+    assert result['after_text'] == right
+    assert result['before_byte_count'] <= budget
+    assert result['after_byte_count'] <= budget
+    assert result['candidate_context_byte_count'] == len((left + 'Q' + right).encode())
+    assert result['context_left_truncated_by_budget'] == (budget < 5)
+    assert result['context_right_truncated_by_budget'] == (budget < 3)
+
+
+@pytest.mark.parametrize('start,end,budget', [
+    (1, 2, 0), (0, 3, 5), (0, 0, 0), (-1, 4, 0),
+    (0, 20, 0), (False, 4, 0), (0, 4, -1), (0, 4, 513),
+    (0, 4, True), (0, 4, '4'),
+])
+def test_context_rejects_noncanonical_bounds_and_budgets(start, end, budget):
+    with pytest.raises(ValueError):
+        quote_context._context('🧪x'.encode(), start, end, budget)
+
+
+def test_packet_retains_only_explicitly_selected_occurrences_and_candidate_context(journey):
+    _, files, receipt = context_projection(journey, [[2], [1], [], []], context=512)
+    packet = json.loads(files[quote_context.PACKET_FILE])
+    assert [row['inspection_reference'] for row in packet['contexts']] == ['I0001', 'I0002']
+    assert [row['citation_reference'] for row in packet['contexts']] == ['T0001', 'T0002']
+    first, mixed = packet['contexts']
+    assert first['selected_occurrence_ordinal'] == 2
+    assert first['quote_text'] == '[MASKED]'
+    assert first['kind'] == 'inserted_marker_only'
+    assert first['copied_quote_byte_count'] == 0
+    assert first['inserted_marker_quote_byte_count'] == 8
+    assert mixed['quote_text'] == 'before [MASKED] after'
+    assert mixed['kind'] == 'mixed_copy_and_marker'
+    assert mixed['copied_quote_byte_count'] == len(b'before  after')
+    assert mixed['inserted_marker_quote_byte_count'] == 8
+    expected = 'literal [MASKED]; before [MASKED] after; aaaa; Résumé 🧪'
+    for row in packet['contexts']:
+        assert row['before_text'] + row['quote_text'] + row['after_text'] == expected
+        assert row['literal_quote_reconstructed_from_exact_segments']
+        assert row['untrusted_candidate_text']
+        assert not row['semantic_support_verified']
+        assert not row['human_inspection_completion_verified']
+    for forbidden in ('SECRET', 'prefix outside excerpt', 'private suffix',
+                      'Entirely omitted private artifact', 'Second retained candidate',
+                      'An unverified statement; no semantic conclusion.'):
+        assert forbidden.encode() not in files[quote_context.PACKET_FILE]
+        assert forbidden.encode() not in files[quote_context.RECEIPT]
+    assert receipt['literal_occurrence_count'] == 7
+    assert receipt['retained_occurrence_count'] == 7
+    assert receipt['inspection_selected_occurrence_count'] == 2
+    assert receipt['retained_unselected_occurrence_count'] == 5
+    assert receipt['inserted_marker_quote_byte_count_with_repetitions'] == 16
+    assert receipt['inspection_selected_distinct_marker_byte_count'] == 8
+    assert receipt['inspection_selected_distinct_source_byte_count'] == len(b'before  after')
+    assert receipt['context_expansion_excluded_from_distinct_selected_quote_coverage']
+    assert all(receipt[field] is False and packet[field] is False
+               for field in quote_context.FALSE_FIELDS)
+
+
+def test_zero_context_exports_just_selected_quote_not_surroundings(journey):
+    _, files, result = context_projection(journey, [[], [], [], [1]], context=0)
+    packet = json.loads(files[quote_context.PACKET_FILE])
+    row = packet['contexts'][0]
+    assert row['quote_text'] == 'Résumé 🧪'
+    assert row['before_text'] == row['after_text'] == ''
+    assert row['context_left_truncated_by_budget']
+    assert not row['context_right_truncated_by_budget']
+    assert result['quote_text_byte_count_with_repetitions'] == len('Résumé 🧪'.encode())
+    assert result['before_text_byte_count_with_repetitions'] == 0
+    assert result['after_text_byte_count_with_repetitions'] == 0
+    assert b'[MASKED]' not in files[quote_context.PACKET_FILE]
+
+
+def test_context_repeated_output_counts_are_distinct_from_selected_union(journey):
+    _, files, result = context_projection(journey, [[], [], [1, 2, 3], []], context=0)
+    assert result['inspection_selected_occurrence_count'] == 3
+    assert result['quote_text_byte_count_with_repetitions'] == 6
+    assert result['copied_quote_byte_count_with_repetitions'] == 6
+    assert result['inspection_selected_distinct_source_byte_count'] == 4
+    assert result['inspection_selected_distinct_candidate_byte_count'] == 4
+    assert result['inspection_selected_distinct_marker_byte_count'] == 0
+    assert result['context_text_byte_count_with_repetitions'] == 6
+    assert [row['quote_text'] for row in json.loads(files[quote_context.PACKET_FILE])['contexts']] == ['aa'] * 3
+
+
+def test_context_does_not_count_unretained_matches_as_selected(journey):
+    _, files, result = context_projection(journey, [[1], [], [], []],
+                                         context=0, occurrence_limit=1)
+    assert result['literal_occurrence_count'] == 7
+    assert result['retained_occurrence_count'] == 4
+    assert result['unretained_occurrence_count'] == 3
+    assert result['inspection_selected_occurrence_count'] == 1
+    assert result['retained_unselected_occurrence_count'] == 3
+    row = json.loads(files[quote_context.PACKET_FILE])['contexts'][0]
+    assert row['kind'] == 'copied_source_only'
+    assert row['quote_text'] == '[MASKED]'
+    assert row['copied_quote_byte_count'] == 8
+    assert row['inserted_marker_quote_byte_count'] == 0
+
+
+def test_context_refuses_empty_explicit_selection(journey):
+    with pytest.raises(ValueError, match='At least one explicitly selected'):
+        context_projection(journey, [[], [], [], []])
+
+
+@pytest.mark.parametrize('index', [2, 4, 6])
+def test_context_requires_independent_report_selection_and_choices_pins(journey, index):
+    bindings, _, _ = context_projection(journey, [[1], [], [], []])
+    changed = list(bindings)
+    changed[index] = '0' * 64
+    with pytest.raises(ValueError):
+        quote_context.project(*changed)
+
+
+def test_resealed_provenance_or_selection_cannot_change_exact_context(journey):
+    bindings, _, _ = context_projection(journey, [[1], [], [], []])
+    changed = list(bindings)
+    report = deepcopy(changed[1])
+    report['citations'][0]['occurrences'][0]['segments'][0]['source_start_byte'] += 1
+    report.pop(provenance.PIN)
+    report[provenance.PIN] = provenance.digest(report)
+    changed[1:3] = [report, report[provenance.PIN]]
+    with pytest.raises(ValueError):
+        quote_context.project(*changed)
+    changed = list(bindings)
+    selection = deepcopy(changed[3])
+    selection['inspection_selected_occurrence_count'] += 1
+    selection.pop(inspection.PIN)
+    selection[inspection.PIN] = inspection.digest(selection)
+    changed[3:5] = [selection, selection[inspection.PIN]]
+    with pytest.raises(ValueError):
+        quote_context.project(*changed)
+
+
+def test_context_replays_every_original_snapshot_even_when_not_selected(journey):
+    bindings, _, _ = context_projection(journey, [[1], [], [], []])
+    for index, filename in ((0, excerpt.PACKET_FILE), (1, masking.PACKET_FILE),
+                            (2, handoff.REQUEST_FILE), (3, returned.RESPONSE_FILE)):
+        changed = list(bindings)
+        original = list(changed[0])
+        files, receipt, expected = original[index]
+        original[index] = ({**files, filename: files[filename] + b' '}, receipt, expected)
+        changed[0] = original
+        with pytest.raises(ValueError):
+            quote_context.project(*changed)
+
+
+def test_context_rejects_explicit_package_budget_and_computation_limit(journey, monkeypatch):
+    bindings, _, _ = context_projection(journey, [[1], [], [], []])
+    changed = list(bindings)
+    changed[-1] = 1
+    with pytest.raises(ValueError):
+        quote_context.project(*changed)
+    monkeypatch.setattr(quote_context, 'MAX_OUTPUT_TEXT_BYTES', 1)
+    with pytest.raises(ValueError):
+        quote_context.project(*bindings)
+
+
+@pytest.mark.parametrize('family', ['claims', 'citations', 'evidence', 'contexts'])
+def test_context_receipt_and_pages_remain_text_free_and_preserve_denominators(journey, family):
+    _, files, receipt = context_projection(journey, [[2], [], [], []])
+    rows = []
+    offset = 0
+    while True:
+        page = quote_context.page(receipt, receipt[quote_context.PIN], family, offset, 1)
+        assert page['claim_count'] == 2
+        assert page['citation_count'] == 4
+        assert page['literal_occurrence_count'] == 7
+        assert page['inspection_selected_occurrence_count'] == 1
+        assert page['retained_unselected_occurrence_count'] == 6
+        assert page['context_budget_bytes_per_side'] == 16
+        assert all(page[key] is False for key in quote_context.FALSE_FIELDS)
+        assert b'[MASKED]' not in quote_context.canonical(page)
+        rows.extend(page['rows'])
+        if page['next_offset'] is None:
+            break
+        offset = page['next_offset']
+    assert rows == receipt[family]
+    assert b'[MASKED]' not in files[quote_context.RECEIPT]
+
+
+def test_retained_selected_context_replays_full_chain_and_refuses_tampered_output(
+        retained_human_analysis_review, tmp_path):
+    common, _ = retained_human_analysis_review
+    provenance_args = (*common, 2)
+    report = provenance.preview(*provenance_args, confirmed=True)
+    report_path = tmp_path / 'exact-provenance-for-quote-context.json'
+    provenance.retain(*provenance_args, target=report_path,
+                      expected=report[provenance.PIN], confirmed=True)
+    roster = inspection.roster(report, report[provenance.PIN])
+    choices = inspection_choices(roster, [[1]])
+    choices_path, choices_pin = save(tmp_path / 'exact-selection-for-context.json', choices)
+    inspection_args = (provenance_args, report_path, report[provenance.PIN], choices_path, choices_pin)
+    selection = inspection.result_preview(*inspection_args, confirmed=True)
+    result_path = tmp_path / 'exact-retained-inspection-for-context.json'
+    inspection.retain(inspection.result_preview, inspection_args, inspection.PIN,
+                      target=result_path, expected=selection[inspection.PIN], confirmed=True)
+    args = (inspection_args, result_path, selection[inspection.PIN], 32,
+            quote_context.MAX_PACKAGE_BYTES)
+    with pytest.raises(ValueError):
+        quote_context.preview(*args)
+    result = quote_context.preview(*args, confirmed=True)
+    target = tmp_path / 'exact-retained-private-quote-contexts'
+    with pytest.raises(ValueError):
+        quote_context.retain(*args, target=target, expected='0' * 64, confirmed=True)
+    assert not target.exists()
+    assert quote_context.retain(*args, target=target, expected=result[quote_context.PIN],
+                                confirmed=True) == result
+    assert quote_context.retain(*args, target=target, expected=result[quote_context.PIN],
+                                confirmed=True, verify=True) == result
+    value = json.loads((target / quote_context.PACKET_FILE).read_bytes())
+    assert value['contexts'][0]['kind'] == 'mixed_copy_and_marker'
+    assert value['contexts'][0]['quote_text'].startswith('[MASKED]')
+    assert str(tmp_path).encode() not in (target / quote_context.PACKET_FILE).read_bytes()
+    (target / quote_context.PACKET_FILE).write_bytes(b'changed')
+    with pytest.raises(ValueError):
+        quote_context.retain(*args, target=target, expected=result[quote_context.PIN],
+                             confirmed=True, verify=True)
+    result_path.write_bytes(b'changed')
+    with pytest.raises(ValueError):
+        quote_context.preview(*args, confirmed=True)
