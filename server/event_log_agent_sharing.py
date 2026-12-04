@@ -1363,18 +1363,23 @@ def trace_clusters(log_id: str, case_type: str | None = None, k: int | None = No
                          "min_cases": floor}}
 
 
-def compliance(log_id: str, rules: Any, case_type: str | None = None) -> dict[str, Any]:
+def compliance(log_id: str, rules: Any, case_type: str | None = None,
+               case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
     """Check rules (response, precedence, response within a time, not co-existence, segregation of duties,
     existence) against the cases (aggregates level). Violating case IDs are returned only for a log shared at
     the cases level; at the aggregates level a rule's counts are withheld when it applies to fewer than
-    AGENT_MIN_CELL_CASES cases or any of its counts is between 1 and AGENT_MIN_CELL_CASES - 1."""
+    AGENT_MIN_CELL_CASES cases or any of its counts is between 1 and AGENT_MIN_CELL_CASES - 1. An optional case
+    filter (at least AGENT_MIN_FILTERED_CASES cases) checks one group; the withholding applies to its counts."""
     require(log_id, "aggregates")
     from . import event_log_compliance as cp
     if not isinstance(rules, list) or not rules:
         raise EventLogWorkspaceError("rules must be a non-empty list")
+    chosen = _model_case_filter(log_id, case_type, case_filter)
     spec: dict[str, Any] = {"rules": rules}
     if case_type:
         spec["case_type"] = case_type
+    if chosen:
+        spec["cohort"] = chosen
     result = cp.check(log_id, spec)
     with_cases = _level(log_id) == "cases"
     floor = AGENT_MIN_CELL_CASES
@@ -1883,15 +1888,18 @@ def slowest_cases(log_id: str, case_type: str | None = None, limit: int = 10,
 
 
 def cooccurrence(log_id: str, case_type: str | None = None, limit: int = 12,
-                 min_support: int = AGENT_MIN_CELL_CASES) -> dict[str, Any]:
+                 min_support: int = AGENT_MIN_CELL_CASES, case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
     """Which activities happen in the same cases, regardless of order (aggregates level). Activities in fewer
     than AGENT_MIN_CELL_CASES cases are left out, and pair counts from 1 to AGENT_MIN_CELL_CASES - 1 are
-    withheld, so a rare combination cannot single out a case."""
+    withheld, so a rare combination cannot single out a case. An optional case filter (at least
+    AGENT_MIN_FILTERED_CASES cases) looks within one group; the minimums then apply to the group's counts."""
     require(log_id, "aggregates")
     from . import event_log_cooccurrence as co
     if isinstance(min_support, bool) or not isinstance(min_support, int):
         raise EventLogWorkspaceError("min_support must be a whole number of cases")
-    result = co.cooccurrence(log_id, case_type, limit=limit, min_support=max(min_support, AGENT_MIN_CELL_CASES))
+    chosen = _model_case_filter(log_id, case_type, case_filter)
+    result = co.cooccurrence(log_id, case_type, limit=limit, min_support=max(min_support, AGENT_MIN_CELL_CASES),
+                             cohort=chosen)
     shown = {a["activity"] for a in result["activities"] if a["cases"] >= AGENT_MIN_CELL_CASES}
     small = lambda n: 0 < n < AGENT_MIN_CELL_CASES  # noqa: E731
     withheld = 0

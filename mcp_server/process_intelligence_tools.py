@@ -300,7 +300,8 @@ def register_process_intelligence_tools(mcp: Any, runtime_module: Any) -> None:
         return _get("get_process_trace_clusters", f"/v1/process-intelligence/{_log(log_id)}/trace-clusters", params)
 
     @mcp.tool(annotations=_READ_ONLY)
-    def check_process_compliance(log_id: str, rules: list[dict[str, Any]], case_type: str | None = None) -> dict[str, Any]:
+    def check_process_compliance(log_id: str, rules: list[dict[str, Any]], case_type: str | None = None,
+                                 case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
         """Check rules against the cases of a shared log and get, per rule, how many cases it applies to, how many
         violate it and the violation rate with a 95% interval. Rule forms:
         {"template": "response", "a": X, "b": Y} (every X is followed by Y), "precedence" (Y only after X),
@@ -308,13 +309,17 @@ def register_process_intelligence_tools(mcp: Any, runtime_module: Any) -> None:
         {"template": "response_within", "a", "b", "seconds"} and {"template": "existence", "a", "min", "max"}.
         Violating case IDs are included only for logs shared at the cases level; at the aggregates level a rule's
         counts are withheld when it applies to fewer than 5 cases or any count is 1 to 4. Describes the log against your
-        rules; not audit evidence. Read-only.
+        rules; not audit evidence. Read-only. case_filter (at least 5 cases) checks one group of cases.
         """
+        if case_filter is not None and (not isinstance(case_filter, dict) or not case_filter):
+            raise ToolError("case_filter must be a non-empty object")
         if not isinstance(rules, list) or not rules or any(not isinstance(r, dict) for r in rules):
             raise ToolError("rules must be a non-empty list of rule objects")
         payload: dict[str, Any] = {"rules": rules}
         if case_type is not None:
             payload["case_type"] = case_type
+        if case_filter is not None:
+            payload["case_filter"] = case_filter
         runtime_module.authorize_tool("check_process_compliance")
         try:
             result = runtime_module.secure_post(f"/v1/process-intelligence/{_log(log_id)}/compliance", payload)
@@ -1292,19 +1297,24 @@ def register_process_intelligence_tools(mcp: Any, runtime_module: Any) -> None:
 
     @mcp.tool(annotations=_READ_ONLY)
     def get_process_cooccurrence(log_id: str, limit: int = 12, min_support: int = 5,
-                                 case_type: str | None = None) -> dict[str, Any]:
+                                 case_type: str | None = None,
+                                 case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
         """Which activities of a shared log happen in the same cases, regardless of order: for the most common
         activities, how many cases have both, the share of cases with A that also have B, and the lift (above 1
         they go together, 0 never together), plus the pairs that go together most and those that never do (often
         alternative branches). Activities in fewer than 5 cases and pair counts below 5 are withheld. Describes the
-        recorded cases, not a dependency. Aggregates only.
+        recorded cases, not a dependency. Aggregates only. case_filter (at least 5 cases) looks within one group.
         """
+        if case_filter is not None and (not isinstance(case_filter, dict) or not case_filter):
+            raise ToolError("case_filter must be a non-empty object")
+        import json as _json
         if isinstance(limit, bool) or not isinstance(limit, int) or not 2 <= limit <= 25:
             raise ToolError("limit must be 2 to 25")
         if isinstance(min_support, bool) or not isinstance(min_support, int) or min_support < 5:
             raise ToolError("min_support must be a whole number of cases from 5")
         return _get("get_process_cooccurrence", f"/v1/process-intelligence/{_log(log_id)}/co-occurrence",
-                    {"limit": limit, "min_support": min_support, "case_type": case_type})
+                    {"limit": limit, "min_support": min_support, "case_type": case_type,
+                     "case_filter": _json.dumps(case_filter, separators=(",", ":")) if case_filter else None})
 
     @mcp.tool(annotations=_READ_ONLY)
     def get_process_work_in_progress(log_id: str, bucket: str = "week", end_activities: list[str] | None = None,
