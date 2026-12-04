@@ -3457,6 +3457,30 @@ def test_handoff_review_package_real_archives_and_exact_session_inputs(
                 compareop.package_preview(*comparison_args, confirmed=True)
         finally:
             second_file.write_bytes(second_original)
+        # Provide a portable schema to clients with standard structured
+        # output support, without changing the original handoff package.
+        from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_schema as requestschema
+        from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_schema_operator as schemaop
+        schema_args = (handoff_package_args, external_handoff_root, handoff_receipt[handoffviewop.PIN],
+                       requestschema.MODES[0], requestschema.MAX_REQUEST_BYTES, schemaop.MAX_PACKAGE_BYTES)
+        schema_receipt = schemaop.preview(*schema_args, confirmed=True)
+        schema_root = tmp_path / 'portable-structured-ai-request'
+        assert schemaop.retain(*schema_args, target=schema_root,
+                                expected=schema_receipt[schemaop.PIN], confirmed=True) == schema_receipt
+        schema_value = json.loads((schema_root / schemaop.SCHEMA).read_bytes())
+        portable_value = json.loads((schema_root / schemaop.REQUEST).read_bytes())
+        profile = json.loads((schema_root / schemaop.PROFILE).read_bytes())
+        assert schema_value['$schema'] == requestschema.SCHEMA_VERSION
+        assert portable_value['evidence_context'] == context
+        assert portable_value['blank_worksheet'] is None
+        assert portable_value['local_validation_remains_mandatory']
+        assert profile['portable_request_bytes'] == (schema_root / schemaop.REQUEST).stat().st_size
+        assert profile['response_schema_bytes'] == (schema_root / schemaop.SCHEMA).stat().st_size
+        assert profile['exact_serialized_bytes_not_token_estimate']
+        assert not schema_receipt['provider_invocation_performed']
+        assert not schema_receipt['provider_specific_schema_support_verified']
+        # The original fixed handoff package is not changed by exporting a schema.
+        assert (external_handoff_root / handoffviewop.CONTEXT).read_bytes() == handoffview.canonical(context)
         # Exact custody manifest and relation counts must agree even if
         # the edited outer receipt is newly sealed and independently supplied.
         refresh_raw = {name: (fresh_append_root / name).read_bytes() for name in refreshappendop.LIMITS}

@@ -253,3 +253,192 @@ def test_comparison_dispatcher_help(capsys):
         cli.main(['customer-pilot-followup-rounds-evidence-clarification-portfolio-handoff-review-trace-lineage-append-handoff-compare', '--help'])
     assert exc.value.code == 0
     assert 'usage:' in capsys.readouterr().out.lower()
+
+@pytest.fixture
+def schema_module():
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_schema as schema
+    return schema
+
+
+@pytest.fixture
+def jsonschema_validator():
+    # The focused draft workflow explicitly installs this standard
+    # validator; pure projection tests still run without the test extra.
+    return pytest.importorskip('jsonschema').Draft202012Validator
+
+
+@pytest.mark.parametrize('mode', ['schema_and_compact_context', 'schema_context_and_blank_worksheet'])
+def test_structured_request_exact_scope_and_byte_profile(context, schema_module, mode):
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_schema_operator as schemaop
+
+    schema = schema_module
+    original = b'Fixed original separate-file instructions.'
+    value = schema.schema(context, context[handoff.PIN])
+    assert value['$schema'] == schema.SCHEMA_VERSION
+    assert value['properties']['handoff_sha256'] == {'const': context[handoff.PIN]}
+    assert value['properties']['jobs']['minItems'] == 2
+    assert value['properties']['jobs']['maxItems'] == 2
+    assert value['properties']['jobs']['items'] is False
+    assert not value['additionalProperties']
+    schema_pin = schema.digest(value)
+    request = schema.request(context, context[handoff.PIN], _pin('handoff-package'),
+                              value, schema_pin, original, mode, schema.MAX_REQUEST_BYTES)
+    assert request['evidence_context'] == context
+    assert request['original_handoff_instructions_bytes_sha256'] == sha256(original).hexdigest()
+    assert request['local_validation_remains_mandatory']
+    assert request['response_schema_is_separate_file']
+    assert request['blank_worksheet'] == (
+        analysis.blank(context, context[handoff.PIN]) if mode == schema.MODES[1] else None)
+    if mode == schema.MODES[0]:
+        assert 'no blank worksheet is included' in request['fixed_instructions']
+    assert all(request[key] is False for key in schema.FALSE_FIELDS)
+    profile = schema.byte_profile(context, value, request, original)
+    assert profile['portable_request_bytes'] == len(schema.canonical(request))
+    assert profile['response_schema_bytes'] == len(schema.canonical(value))
+    assert profile['portable_request_and_separate_schema_bytes'] == (
+        profile['portable_request_bytes'] + profile['response_schema_bytes'])
+    assert profile['exact_serialized_bytes_not_token_estimate']
+    assert profile['provider_transport_and_token_overhead_not_measured']
+    assert profile['omitted_prepared_job_count'] == 1
+    assert schema.request(context, context[handoff.PIN], _pin('handoff-package'),
+                          value, schema_pin, original, mode, len(schema.canonical(request))) == request
+    with pytest.raises(ValueError):
+        schema.request(context, context[handoff.PIN], _pin('handoff-package'),
+                       value, schema_pin, original, mode, len(schema.canonical(request)) - 1)
+    files, receipt = schemaop.project(context, context[handoff.PIN], _pin('handoff-package'),
+                                      original, mode, schema.MAX_REQUEST_BYTES, schemaop.MAX_PACKAGE_BYTES)
+    assert set(files) == set(schemaop.LIMITS)
+    assert files[schemaop.SCHEMA] == schema.canonical(value)
+    assert files[schemaop.REQUEST] == schema.canonical(request)
+    assert json.loads(files[schemaop.PROFILE]) == profile
+    assert receipt['response_schema_bytes_sha256'] == schema_pin
+    with pytest.raises(ValueError):
+        schemaop.project(context, context[handoff.PIN], _pin('handoff-package'),
+                         original, mode, schema.MAX_REQUEST_BYTES, 1)
+
+
+def test_standard_schema_accepts_all_authoritatively_valid_responses(context, entries, schema_module,
+                                                               jsonschema_validator):
+    schema = schema_module.schema(context, context[handoff.PIN])
+    jsonschema_validator.check_schema(schema)
+    validator = jsonschema_validator(schema)
+    for response, response_pin, *_ in entries:
+        validator.validate(response)
+        assert analysis.validate(context, context[handoff.PIN], response, response_pin)
+    unassessed = _response(context, ('not_assessed', []), ('not_assessed', []))
+    validator.validate(unassessed)
+    assert analysis.validate(context, context[handoff.PIN], unassessed, analysis.digest(unassessed))
+
+
+@pytest.mark.parametrize('bad', [
+    'missing_job', 'reversed_jobs', 'wrong_handoff', 'wrong_task', 'extra_field', 'unknown_assessment',
+    'null_assessment', 'not_assessed_claim', 'insufficient_hypothesis', 'empty_analysis',
+    'unknown_kind', 'empty_text', 'long_text', 'unknown_reference', 'duplicate_reference',
+    'summary_only_reference', 'foreign_job_reference', 'cross_one_job', 'cross_unassessed',
+    'cross_insufficient', 'authorizing', 'unknown_claim_field',
+])
+def test_standard_schema_refuses_invalid_structural_responses(context, entries, schema_module,
+                                                            jsonschema_validator, bad):
+    schema = schema_module.schema(context, context[handoff.PIN])
+    validator = jsonschema_validator(schema)
+    response = deepcopy(entries[0][0])
+    first, second = response['jobs']
+    claim = first['claims'][0]
+    if bad == 'missing_job':
+        response['jobs'].pop()
+    elif bad == 'reversed_jobs':
+        response['jobs'].reverse()
+    elif bad == 'wrong_handoff':
+        response['handoff_sha256'] = '0' * 64
+    elif bad == 'wrong_task':
+        response['analysis_task'] = handoff.TASKS[0]
+    elif bad == 'extra_field':
+        response['command'] = 'untrusted'
+    elif bad == 'unknown_assessment':
+        first['assessment'] = 'approved'
+    elif bad == 'null_assessment':
+        first['assessment'] = None
+    elif bad == 'not_assessed_claim':
+        first['assessment'] = 'not_assessed'
+    elif bad == 'insufficient_hypothesis':
+        first['assessment'] = 'insufficient_evidence'
+    elif bad == 'empty_analysis':
+        first['claims'] = []
+    elif bad == 'unknown_kind':
+        claim['kind'] = 'approved_truth'
+    elif bad == 'empty_text':
+        claim['text'] = ''
+    elif bad == 'long_text':
+        claim['text'] = 'x' * 1001
+    elif bad == 'unknown_reference':
+        claim['references'] = ['J01-O99']
+    elif bad == 'duplicate_reference':
+        claim['references'] = ['J01', 'J01']
+    elif bad == 'summary_only_reference':
+        claim['references'] = ['S']
+    elif bad == 'foreign_job_reference':
+        claim['references'] = ['J01', 'J03']
+    elif bad == 'cross_one_job':
+        response['cross_job_claims'][0]['references'] = ['J01', 'J01-O01']
+    elif bad == 'cross_unassessed':
+        second['assessment'], second['claims'] = 'not_assessed', []
+    elif bad == 'cross_insufficient':
+        response['cross_job_claims'][0]['kind'] = 'hypothesis'
+    elif bad == 'authorizing':
+        response['execution_authorized'] = True
+    elif bad == 'unknown_claim_field':
+        claim['execute'] = False
+    assert not validator.is_valid(response)
+    with pytest.raises(ValueError):
+        analysis.validate(context, context[handoff.PIN], response, analysis.digest(response))
+
+
+def test_standard_schema_is_not_authoritative_text_or_duplicate_claim_validation(
+        context, entries, schema_module, jsonschema_validator):
+    validator = jsonschema_validator(schema_module.schema(context, context[handoff.PIN]))
+    response = deepcopy(entries[0][0])
+    response['jobs'][0]['claims'][0]['text'] = 'Unsafe control\ntext'
+    # Standard JSON Schema length does not establish text policy.
+    assert validator.is_valid(response)
+    with pytest.raises(ValueError):
+        analysis.validate(context, context[handoff.PIN], response, analysis.digest(response))
+    response = deepcopy(entries[0][0])
+    response['jobs'][0]['claims'].append(deepcopy(response['jobs'][0]['claims'][0]))
+    assert validator.is_valid(response)
+    with pytest.raises(ValueError):
+        analysis.validate(context, context[handoff.PIN], response, analysis.digest(response))
+
+
+def test_schema_refuses_modified_schema_even_if_resealed(context, schema_module):
+    schema = schema_module
+    value = schema.schema(context, context[handoff.PIN])
+    value['properties']['execution_authorized'] = {'const': True}
+    with pytest.raises(ValueError):
+        schema.request(context, context[handoff.PIN], _pin('handoff-package'),
+                       value, schema.digest(value), b'Original instructions.', schema.MODES[0],
+                       schema.MAX_REQUEST_BYTES)
+
+
+def test_schema_single_job_forbids_cross_job_claims(context, schema_module, jsonschema_validator):
+    context = deepcopy(context)
+    context['jobs'] = context['jobs'][:1]
+    context['selected']['prepared_job_count'] = 1
+    context['omitted']['prepared_job_count'] = 2
+    context['reference_roster'] = context['reference_roster'][:4]
+    _seal(context, handoff.PIN)
+    schema = schema_module.schema(context, context[handoff.PIN])
+    validator = jsonschema_validator(schema)
+    response = analysis.blank(context, context[handoff.PIN])
+    response['jobs'][0]['assessment'] = 'not_assessed'
+    validator.validate(response)
+    response['cross_job_claims'] = [_claim('evidence_question', 'Compare jobs?', ['J01', 'J01-O01'])]
+    assert not validator.is_valid(response)
+    with pytest.raises(ValueError):
+        analysis.validate(context, context[handoff.PIN], response, analysis.digest(response))
+
+
+def test_structured_request_dispatcher_help(capsys):
+    with pytest.raises(SystemExit) as exc:
+        cli.main(['customer-pilot-followup-rounds-evidence-clarification-portfolio-handoff-review-trace-lineage-append-handoff-schema', '--help'])
+    assert exc.value.code == 0
+    assert 'usage:' in capsys.readouterr().out.lower()
