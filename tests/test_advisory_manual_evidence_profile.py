@@ -494,3 +494,224 @@ def test_profile_invocation_order_independent_of_json_object_insertion(stage, tm
     assert op.invocation(reversed_keys, pin, operation, fresh, confirmed=True) == args
     assert args[2:2+len(original['bindings'])] == [
         name + '=' + str(original['bindings'][name]) for name in sorted(original['bindings'])]
+
+
+def _history_values(stages, root):
+    values = []
+    for stage in stages:
+        fields = _values(stage, root)
+        if not values:
+            value = op.profile(stage, fields)
+        else:
+            parent = values[-1]
+            additions = {name: field for name, field in fields.items() if name not in parent['bindings']}
+            value = op.extend(parent, op.digest(parent), stage, additions)
+        values.append(value)
+    return values, [op.digest(value) for value in values]
+
+
+@pytest.mark.parametrize('stages', [
+    ['evidence-plan-import'],
+    ['returned-analysis-import'],
+    ['request-inspection', 'reviewed-requests'],
+    ['evidence-plan-import', 'return-intake', 'returned-analysis-import'],
+    list(op.STAGES),
+])
+def test_profile_history_exact_complete_chain_and_text_free_denominators(stages, tmp_path):
+    from evals import task_context_pilot_delivery_advisory_investigation_manual_evidence_profile_history_operator as history
+
+    values, pins = _history_values(stages, tmp_path)
+    report = history.project(values, pins, _pin('history-index'))
+    assert report['root_stage'] == stages[0]
+    assert report['leaf_stage'] == stages[-1]
+    assert report['root_profile_sha256'] == pins[0]
+    assert report['leaf_profile_sha256'] == pins[-1]
+    assert report['retained_profile_count'] == len(stages)
+    assert report['verified_extension_count'] == len(stages)-1
+    assert report['root_binding_count'] == len(values[0]['bindings'])
+    assert report['leaf_binding_count'] == len(values[-1]['bindings'])
+    assert report['new_bindings_after_root_count'] == len(values[-1]['bindings'])-len(values[0]['bindings'])
+    assert report['root_without_parent_verified']
+    assert report['every_declared_parent_link_reproduced']
+    assert report['all_inherited_binding_values_preserved']
+    assert all(report[field] is False for field in history.FALSE_FIELDS)
+    previous = set()
+    for ordinal, (value, row, pin) in enumerate(zip(values, report['profiles'], pins), 1):
+        keys = set(value['bindings'])
+        assert row['profile_ordinal'] == ordinal
+        assert row['profile_bytes_sha256'] == pin
+        assert row['parent_profile_bytes_sha256'] == (None if ordinal == 1 else pins[ordinal-2])
+        assert row['inherited_binding_count'] == len(previous)
+        assert row['new_binding_count'] == len(keys-previous)
+        assert row['total_binding_count'] == len(keys)
+        assert row['new_binding_flags'] == sorted(keys-previous)
+        assert sum(row['new_binding_kind_counts'].values()) == len(keys-previous)
+        assert sum(row['total_binding_kind_counts'].values()) == len(keys)
+        assert row['all_inherited_binding_values_preserved']
+        assert not row['operation_completion_verified']
+        previous = keys
+    expected_stages = [
+        stage for stage in op.STAGES if set(op.fields(stages[-1])) < set(op.fields(stage))]
+    assert [row['stage'] for row in report['compatible_strict_extensions']] == expected_stages
+    assert report['compatible_strict_extension_count'] == len(expected_stages)
+    for row in report['compatible_strict_extensions']:
+        expected = set(op.fields(row['stage']))-previous
+        assert row['additional_binding_count'] == len(expected)
+        assert row['additional_binding_flags'] == sorted(expected)
+        assert sum(row['additional_binding_kind_counts'].values()) == len(expected)
+        assert not row['operation_completion_required_or_verified']
+    encoded = history.canonical(report)
+    assert str(tmp_path).encode() not in encoded
+    for value in values:
+        for name, binding in value['bindings'].items():
+            if op.fields(value['stage'])[name].kind in ('path', 'pin', 'enum'):
+                assert history.canonical(binding) not in encoded
+    assert report == history.project(values, pins, _pin('history-index'))
+
+
+@pytest.mark.parametrize('bad', [
+    'empty', 'wrong_count', 'wrong_pin', 'duplicate_pin', 'missing_root',
+    'missing_middle', 'reversed', 'wrong_parent', 'child_overrides_path',
+    'child_overrides_digest', 'child_overrides_limit', 'child_overrides_kind',
+    'same_stage', 'rollback', 'root_has_parent', 'authorizing', 'invalid_index_pin',
+])
+def test_profile_history_refuses_detached_or_modified_extensions(tmp_path, bad):
+    from evals import task_context_pilot_delivery_advisory_investigation_manual_evidence_profile_history_operator as history
+
+    stages = ['request-inspection', 'reviewed-requests', 'collection-package']
+    values, pins = _history_values(stages, tmp_path)
+    index_pin = _pin('history-index')
+    if bad == 'empty':
+        values, pins = [], []
+    elif bad == 'wrong_count':
+        pins.pop()
+    elif bad == 'wrong_pin':
+        pins[1] = '0'*64
+    elif bad == 'duplicate_pin':
+        pins[1] = pins[0]
+    elif bad == 'missing_root':
+        values, pins = values[1:], pins[1:]
+    elif bad == 'missing_middle':
+        values.pop(1)
+        pins.pop(1)
+    elif bad == 'reversed':
+        values.reverse()
+        pins.reverse()
+    elif bad == 'wrong_parent':
+        values[1]['parent_profile_bytes_sha256'] = '0'*64
+        pins[1] = op.digest(values[1])
+    elif bad.startswith('child_overrides_'):
+        kind = {'path':'path', 'digest':'pin', 'limit':'positive_int', 'kind':'enum'}[bad.split('_')[-1]]
+        field = next(field for field in op.fields(stages[0]).values() if field.kind == kind)
+        replacement = {'path': str(tmp_path/'other'), 'pin': _pin('other-source'),
+                       'positive_int': 123, 'enum': 'human_decision'}[kind]
+        values[1]['bindings'][field.name] = replacement
+        pins[1] = op.digest(values[1])
+        # Preserve subsequent parent links so failure specifically checks
+        # exact inherited values, not just missing ancestry.
+        additions = {name: value for name, value in values[2]['bindings'].items()
+                     if name not in values[1]['bindings']}
+        values[2] = op.extend(values[1], pins[1], stages[2], additions)
+        pins[2] = op.digest(values[2])
+    elif bad == 'same_stage':
+        values[1] = op.profile(stages[0], values[0]['bindings'], pins[0])
+        pins[1] = op.digest(values[1])
+    elif bad == 'rollback':
+        values[2] = op.profile(stages[0], values[0]['bindings'], pins[1])
+        pins[2] = op.digest(values[2])
+    elif bad == 'root_has_parent':
+        values[0]['parent_profile_bytes_sha256'] = '0'*64
+        pins[0] = op.digest(values[0])
+    elif bad == 'authorizing':
+        values[1]['execution_authorized'] = True
+        pins[1] = op.digest(values[1])
+    elif bad == 'invalid_index_pin':
+        index_pin = 'invalid'
+    with pytest.raises(ValueError):
+        history.project(values, pins, index_pin)
+
+
+def test_profile_history_private_index_replay_retention_and_pages(tmp_path):
+    from evals import task_context_pilot_delivery_advisory_investigation_manual_evidence_profile_history_operator as history
+
+    tmp_path.chmod(0o700)
+    stages = ['evidence-plan-import', 'request-inspection', 'reviewed-requests']
+    values, pins = _history_values(stages, tmp_path)
+    entries = [_save(tmp_path/('profile-%02d.json' % i), value) for i, value in enumerate(values, 1)]
+    assert [pin for _,pin in entries] == pins
+    index = history.index(entries)
+    index_path, index_pin = _save(tmp_path/'history-index.json', index)
+    original_bytes = {path: path.read_bytes() for path, _ in entries}
+    original_bytes[index_path] = index_path.read_bytes()
+    report = history.preview(index_path, index_pin, confirmed=True)
+    assert report == history.project(values, pins, index_pin)
+    target = tmp_path/'retained-history.json'
+    assert history.retain(index_path, index_pin, target=target, expected=report[history.PIN], confirmed=True) == report
+    assert history.retain(index_path, index_pin, target=target, expected=report[history.PIN],
+                          verify=True, confirmed=True) == report
+    assert target.read_bytes() == history.canonical(report)
+    for path, raw in original_bytes.items():
+        assert path.read_bytes() == raw
+    for family in ('profiles', 'compatible_strict_extensions'):
+        page = history.page(report, report[history.PIN], family, 0, 1)
+        assert page['rows'] == report[family][:1]
+        assert page['next_offset'] == (1 if len(report[family]) > 1 else None)
+        assert page['original_row_count'] == len(report[family])
+        assert page['retained_profile_count'] == 3
+        assert page['verified_extension_count'] == 2
+        assert page['leaf_binding_count'] == report['leaf_binding_count']
+        assert str(tmp_path).encode() not in history.canonical(page)
+        empty = history.page(report, report[history.PIN], family, len(report[family]), 1)
+        assert empty['rows'] == [] and empty['next_offset'] is None
+        with pytest.raises(ValueError):
+            history.page(report, report[history.PIN], family, 0, history.MAX_PROFILES+1)
+        with pytest.raises(ValueError):
+            history.page(report, '0'*64, family, 0, 1)
+    with pytest.raises(ValueError):
+        history.preview(index_path, index_pin)
+    with pytest.raises(ValueError):
+        history.preview(index_path, '0'*64, confirmed=True)
+    with pytest.raises(ValueError):
+        history.retain(index_path, index_pin, target=entries[0][0], expected=report[history.PIN],
+                       confirmed=True)
+    with pytest.raises(ValueError):
+        history.retain(index_path, index_pin, target=tmp_path/'sources', expected=report[history.PIN],
+                       confirmed=True)
+    with pytest.raises(ValueError):
+        history.retain(index_path, index_pin, target=target, expected=report[history.PIN], confirmed=True)
+    entries[1][0].write_bytes(b'changed')
+    with pytest.raises(ValueError):
+        history.preview(index_path, index_pin, confirmed=True)
+
+
+@pytest.mark.parametrize('bad', ['duplicate_path', 'duplicate_pin', 'nested_path', 'relative_path',
+                                 'wrong_ordinal', 'extra_field', 'wrong_index_pin', 'too_many'])
+def test_profile_history_index_rejects_noncanonical_or_overlapping_population(tmp_path, bad):
+    from evals import task_context_pilot_delivery_advisory_investigation_manual_evidence_profile_history_operator as history
+
+    entries = [(tmp_path/'one.json', _pin('one')), (tmp_path/'two.json', _pin('two'))]
+    index = history.index(entries)
+    if bad == 'duplicate_path':
+        index['profiles'][1]['profile_path'] = index['profiles'][0]['profile_path']
+    elif bad == 'duplicate_pin':
+        index['profiles'][1]['profile_bytes_sha256'] = index['profiles'][0]['profile_bytes_sha256']
+    elif bad == 'nested_path':
+        index['profiles'][1]['profile_path'] = str(entries[0][0]/'nested')
+    elif bad == 'relative_path':
+        index['profiles'][1]['profile_path'] = 'relative.json'
+    elif bad == 'wrong_ordinal':
+        index['profiles'][1]['ordinal'] = 1
+    elif bad == 'extra_field':
+        index['profiles'][1]['confirmed'] = True
+    elif bad == 'too_many':
+        index['profiles'] *= history.MAX_PROFILES
+    pin = '0'*64 if bad == 'wrong_index_pin' else history.digest(index)
+    with pytest.raises(ValueError):
+        history.validate_index(index, pin)
+
+
+def test_profile_history_dispatcher_help(capsys):
+    with pytest.raises(SystemExit) as exc:
+        cli.main(['manual-evidence-profile-history', '--help'])
+    assert exc.value.code == 0
+    assert 'usage:' in capsys.readouterr().out.lower()

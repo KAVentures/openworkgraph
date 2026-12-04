@@ -120,3 +120,35 @@ create-preview or extend-preview route only after authoritative
 Python validation. Local browser path checks are structural; platform
 resolution and exact source verification remain separate. Keep all
 downloaded binding files private. No automatic persistence is used.
+
+## Audit a complete retained source profile history
+
+Individual profile validation checks the exact source contract and
+profile digest. It does not prove that the declared parent profile
+exists or that the child preserved its inherited values. To audit the
+actual extension chain, use the separate `manual-evidence-profile-history`
+route.
+
+Build a private canonical index using the history operator's
+`index(entries)` helper. Each entry is an absolute canonical private
+profile path and independently recorded SHA-256. List the complete
+ordered population from a root with no parent through the intended
+leaf. No automatic discovery is performed. A valid chain can skip a
+stage when the target strictly extends the existing source contract.
+
+Run preview with --index, --index-sha256 and --confirm-local.
+Export and verify use --output and --expected-sha256. The result
+reproduces each exact parent-child extension, rejects altered inherited
+source values, and preserves counts of new, inherited and total
+bindings. It lists compatible strict extension contracts without
+choosing the next operation or claiming progress. The report contains
+source flag names, profile identities and counts, not private path or
+source binding values. The page operation requires fresh explicit
+private JSON disclosure; select the profiles or
+compatible_strict_extensions family.
+
+This audit verifies profile lineage only. It does not replay the
+underlying evidence artifacts, verify an operation was completed,
+authorize disclosure, or run the workflow. Profile paths, the index
+and output must be disjoint from the underlying source population.
+Sequential reads are not an atomic source snapshot.
