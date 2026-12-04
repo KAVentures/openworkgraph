@@ -397,11 +397,11 @@ def roster_preview(*args, confirmed=False, target=None):
 
 
 def result_preview(args, report_path, report_pin, choices_path, choices_pin, *,
-                   confirmed=False, target=None):
+                   confirmed=False, target=None, extras=()):
     require(confirmed is True, 'Explicit local quote inspection choice confirmation required')
     choices_path = review._path(choices_path)
     choices_raw, choices = reviewop._read(choices_path, choices_pin, MAX_CHOICES_BYTES)
-    extras = [choices_path] + ([target] if target is not None else [])
+    extras = [choices_path, *map(review._path, extras)] + ([target] if target is not None else [])
     report, path, raw = _material(args, report_path, report_pin, extras=extras)
     value = roster(report, report_pin)
     result = project(report, report_pin, value, value[ROSTER_PIN], choices, choices_pin)
