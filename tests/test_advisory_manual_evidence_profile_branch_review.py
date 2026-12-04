@@ -413,3 +413,289 @@ def test_checkpoint_is_not_a_final_review_input(roster_value):
     choices['execution_authorized'] = False
     with pytest.raises(ValueError):
         outcome(roster_value, scope, choices)
+
+
+from evals import task_context_pilot_delivery_advisory_investigation_manual_evidence_profile_branch_followup_operator as followup
+
+
+@pytest.fixture
+def followup_queue(roster_value):
+    scope = scope_for(roster_value, ['D0001', 'D0002', 'D0003'])
+    choices = choose(scope, ['needs_independent_source_check',
+                             'difference_noted', 'needs_separate_human_clarification'])
+    result = outcome(roster_value, scope, choices)
+    return followup.queue(result, result[review.RESULT_PIN]), result
+
+
+def make_followup_scope(queue, refs=('D0001', 'D0003')):
+    return followup.scope(queue, queue[followup.QUEUE_PIN], refs)
+
+
+def make_requests(scope):
+    rows = [(row['reference'], row['reviewed_row_sha256'],
+             'Private human question: ' + row['reference'],
+             'Private evidence description: ' + row['reference'])
+            for row in scope['rows']]
+    return followup.requests_value(scope, scope[followup.SCOPE_PIN], rows)
+
+
+def make_plan(queue, scope, requests):
+    return followup.plan(queue, queue[followup.QUEUE_PIN], scope,
+                         scope[followup.SCOPE_PIN], requests, followup.digest(requests))
+
+
+def make_returns(plan, states):
+    rows = [(row['reference'], row['request_row_sha256'], state,
+             None if state == 'not_collected' else 'Private unverified return statement')
+            for row, state in zip(plan['rows'], states)]
+    return followup.returns_value(plan, plan[followup.PLAN_PIN], rows)
+
+
+def test_followup_queue_includes_only_explicit_prior_eligible_dispositions(followup_queue):
+    queue, result = followup_queue
+    assert queue['eligible_followup_count'] == 2
+    assert [row['reference'] for row in queue['rows']] == ['D0001', 'D0003']
+    assert queue['eligible_disposition_counts'] == dict.fromkeys(followup.ELIGIBLE, 1)
+    assert queue['original_difference_row_count'] == result['original_difference_row_count']
+    assert queue['review_selected_row_count'] == 3
+    assert queue['review_omitted_row_count'] == result['omitted_difference_row_count']
+    for row in queue['rows']:
+        original = next(item for item in result['reviewed_rows'] if item['reference'] == row['reference'])
+        assert row['reviewed_row_sha256'] == followup.digest(original)
+    assert all(queue[field] is False for field in followup.FALSE_FIELDS)
+
+
+def test_empty_followup_queue_is_not_proof_of_completion(roster_value):
+    scope = scope_for(roster_value, ['D0001', 'D0002'])
+    result = outcome(roster_value, scope, choose(scope, ['unreviewed', 'difference_noted']))
+    queue = followup.queue(result, result[review.RESULT_PIN])
+    assert queue['rows'] == []
+    assert queue['review_explicitly_unreviewed_count'] == 1
+    assert not queue['review_is_workflow_completion']
+    with pytest.raises(ValueError):
+        make_followup_scope(queue, ['D0001'])
+
+
+@pytest.mark.parametrize('bad', [[], ['D0002'], ['D9999'], ['D0001', 'D0001'],
+                                 ['D0003', 'D0001'], [1], None])
+def test_followup_selection_cannot_infer_or_extend_eligible_population(followup_queue, bad):
+    queue, _ = followup_queue
+    with pytest.raises(ValueError):
+        make_followup_scope(queue, bad)
+
+
+def test_followup_plan_is_exact_and_text_free(followup_queue):
+    queue, _ = followup_queue
+    scope = make_followup_scope(queue, ['D0003'])
+    requests = make_requests(scope)
+    plan = make_plan(queue, scope, requests)
+    assert plan['selected_followup_count'] == 1
+    assert plan['omitted_eligible_followup_count'] == 1
+    assert plan['rows'][0]['reference'] == 'D0003'
+    assert plan['rows'][0]['request_row_sha256'] == followup.digest(requests['requests'][0])
+    assert plan['rows'][0]['collection_permission_granted'] is False
+    assert plan['private_requests_bytes_sha256'] == followup.digest(requests)
+    raw = followup.canonical(plan)
+    assert b'Private human question' not in raw
+    assert b'Private evidence description' not in raw
+    assert all(plan[field] is False for field in followup.FALSE_FIELDS)
+
+
+@pytest.mark.parametrize('question,evidence', [
+    ('', 'Evidence'), ('Question', ''), (' x ', 'Evidence'),
+    ('Question', 'new\nline'), ('x' * 1001, 'Evidence'),
+    ('Question', None), (True, 'Evidence'),
+])
+def test_explicit_followup_text_is_bounded(followup_queue, question, evidence):
+    queue, _ = followup_queue
+    scope = make_followup_scope(queue, ['D0001'])
+    row = scope['rows'][0]
+    with pytest.raises(ValueError):
+        followup.requests_value(scope, scope[followup.SCOPE_PIN],
+                                [(row['reference'], row['reviewed_row_sha256'], question, evidence)])
+
+
+@pytest.mark.parametrize('attack', ['missing', 'duplicate', 'reorder', 'wrong_row',
+                                    'wrong_scope', 'extra_field', 'wrong_format'])
+def test_request_file_binds_exact_selected_rows(followup_queue, attack):
+    queue, _ = followup_queue
+    scope = make_followup_scope(queue)
+    requests = make_requests(scope)
+    if attack == 'missing':
+        requests['requests'].pop()
+    elif attack == 'duplicate':
+        requests['requests'][1] = deepcopy(requests['requests'][0])
+    elif attack == 'reorder':
+        requests['requests'].reverse()
+    elif attack == 'wrong_row':
+        requests['requests'][0]['reviewed_row_sha256'] = '0' * 64
+    elif attack == 'wrong_scope':
+        requests['branch_followup_scope_sha256'] = '0' * 64
+    elif attack == 'extra_field':
+        requests['requests'][0]['execution_authorized'] = True
+    else:
+        requests['format'] = 'unknown'
+    with pytest.raises(ValueError):
+        make_plan(queue, scope, requests)
+
+
+@pytest.mark.parametrize('state', followup.RETURN_STATES)
+def test_followup_return_is_unverified_human_statement(followup_queue, state):
+    queue, _ = followup_queue
+    scope = make_followup_scope(queue, ['D0001'])
+    plan = make_plan(queue, scope, make_requests(scope))
+    returns = make_returns(plan, [state])
+    summary = followup.return_summary(plan, plan[followup.PLAN_PIN],
+                                     returns, followup.digest(returns))
+    assert summary['return_state_counts'][state] == 1
+    assert sum(summary['return_state_counts'].values()) == 1
+    assert summary['rows'][0]['prior_disposition'] == 'needs_independent_source_check'
+    assert summary['rows'][0]['return_state'] == state
+    assert summary['rows'][0]['statement_independently_verified'] is False
+    assert summary['rows'][0]['private_note_recorded'] is (state != 'not_collected')
+    assert summary['omitted_eligible_followup_count'] == 1
+    assert b'Private unverified return statement' not in followup.canonical(summary)
+    assert all(summary[field] is False for field in followup.FALSE_FIELDS)
+
+
+@pytest.mark.parametrize('state,note', [
+    ('not_collected', 'Claim'), ('not_collected', ''),
+    ('material_supplied_unverified', None), ('unavailable', ''),
+    ('withdrawn', 'x' * 1001), ('verified', 'Claim'),
+    ('approved', 'Claim'), ('source_verified', 'Claim'), (False, None),
+])
+def test_return_states_cannot_assert_verification(followup_queue, state, note):
+    queue, _ = followup_queue
+    scope = make_followup_scope(queue, ['D0001'])
+    plan = make_plan(queue, scope, make_requests(scope))
+    row = plan['rows'][0]
+    with pytest.raises(ValueError):
+        followup.returns_value(plan, plan[followup.PLAN_PIN],
+                               [(row['reference'], row['request_row_sha256'], state, note)])
+
+
+@pytest.mark.parametrize('attack', ['missing', 'duplicate', 'reorder', 'wrong_request',
+                                    'wrong_plan', 'extra_field', 'wrong_format'])
+def test_returns_bind_exact_request_occurrence(followup_queue, attack):
+    queue, _ = followup_queue
+    scope = make_followup_scope(queue)
+    plan = make_plan(queue, scope, make_requests(scope))
+    returns = make_returns(plan, ['not_collected', 'unavailable'])
+    if attack == 'missing':
+        returns['returns'].pop()
+    elif attack == 'duplicate':
+        returns['returns'][1] = deepcopy(returns['returns'][0])
+    elif attack == 'reorder':
+        returns['returns'].reverse()
+    elif attack == 'wrong_request':
+        returns['returns'][0]['request_row_sha256'] = '0' * 64
+    elif attack == 'wrong_plan':
+        returns['branch_followup_plan_sha256'] = '0' * 64
+    elif attack == 'extra_field':
+        returns['returns'][0]['verified'] = True
+    else:
+        returns['format'] = 'unknown'
+    with pytest.raises(ValueError):
+        followup.return_summary(plan, plan[followup.PLAN_PIN], returns, followup.digest(returns))
+
+
+@pytest.fixture
+def retained_followup(retained_review, tmp_path):
+    common, roster = retained_review
+    entry = retain_observation(common, roster, tmp_path, ['D0001', 'D0002', 'D0003'],
+                               ['needs_independent_source_check', 'difference_noted',
+                                'needs_separate_human_clarification'], 'followup-original')
+    review_args = (*common, *entry[:4])
+    args = (review_args, entry[4], entry[5])
+    queue = followup.queue_preview(*args, confirmed=True)
+    return args, queue
+
+
+def test_followup_round_trip_through_exact_original_review_and_returns(retained_followup, tmp_path):
+    args, queue = retained_followup
+    refs = ['D0001', 'D0003']
+    scope = followup.scope_preview(*args, refs, confirmed=True)
+    scope_path = tmp_path / 'followup-scope.json'
+    followup.retain(followup.scope_preview, (*args, refs), followup.SCOPE_PIN,
+                    target=scope_path, expected=scope[followup.SCOPE_PIN], confirmed=True)
+    requests = make_requests(scope)
+    requests_path, requests_pin = save(tmp_path / 'followup-requests.json', requests)
+    plan_args = (*args, scope_path, followup.digest(scope), requests_path, requests_pin)
+    plan = followup.plan_preview(*plan_args, confirmed=True)
+    assert plan == make_plan(queue, scope, requests)
+    plan_path = tmp_path / 'followup-plan.json'
+    followup.retain(followup.plan_preview, plan_args, followup.PLAN_PIN,
+                    target=plan_path, expected=plan[followup.PLAN_PIN], confirmed=True)
+    returns = make_returns(plan, ['material_supplied_unverified', 'unavailable'])
+    returns_path, returns_pin = save(tmp_path / 'followup-returns.json', returns)
+    return_args = (plan_args, plan_path, plan[followup.PLAN_PIN], returns_path, returns_pin)
+    summary = followup.return_preview(*return_args, confirmed=True)
+    assert summary == followup.return_summary(plan, plan[followup.PLAN_PIN], returns, returns_pin)
+    target = tmp_path / 'followup-summary.json'
+    with pytest.raises(ValueError):
+        followup.retain(followup.return_preview, return_args, followup.SUMMARY_PIN,
+                        target=target, expected='0' * 64, confirmed=True)
+    assert not target.exists()
+    assert followup.retain(followup.return_preview, return_args, followup.SUMMARY_PIN,
+                           target=target, expected=summary[followup.SUMMARY_PIN], confirmed=True) == summary
+    assert followup.retain(followup.return_preview, return_args, followup.SUMMARY_PIN,
+                           target=target, expected=summary[followup.SUMMARY_PIN],
+                           verify=True, confirmed=True) == summary
+    for original in (scope_path, requests_path, plan_path, returns_path):
+        with pytest.raises(ValueError):
+            followup.retain(followup.return_preview, return_args, followup.SUMMARY_PIN,
+                            target=original, expected=summary[followup.SUMMARY_PIN], confirmed=True)
+    requests_path.write_bytes(b'{}')
+    with pytest.raises(ValueError):
+        followup.return_preview(*return_args, confirmed=True)
+
+
+@pytest.mark.parametrize('family', ['queue', 'scope', 'plan', 'return'])
+def test_followup_pagination_keeps_original_denominator_and_no_text(followup_queue, family):
+    queue, _ = followup_queue
+    scope = make_followup_scope(queue)
+    plan = make_plan(queue, scope, make_requests(scope))
+    returns = make_returns(plan, ['not_collected', 'withdrawn'])
+    summary = followup.return_summary(plan, plan[followup.PLAN_PIN],
+                                     returns, followup.digest(returns))
+    value, key = {'queue': (queue, followup.QUEUE_PIN),
+                  'scope': (scope, followup.SCOPE_PIN),
+                  'plan': (plan, followup.PLAN_PIN),
+                  'return': (summary, followup.SUMMARY_PIN)}[family]
+    actual, offset = [], 0
+    while True:
+        page = followup.page(value, value[key], family, offset, 1)
+        assert page['original_difference_row_count'] == queue['original_difference_row_count']
+        assert page['eligible_followup_count'] == queue['eligible_followup_count']
+        assert all(page[field] is False for field in followup.FALSE_FIELDS)
+        actual.extend(page['rows'])
+        if page['next_offset'] is None:
+            break
+        offset = page['next_offset']
+    assert actual == value['rows']
+    assert b'Private human question' not in followup.canonical(actual)
+    assert b'Private unverified return statement' not in followup.canonical(actual)
+
+
+def test_followup_dispatcher_reproduces_original_review(retained_followup, capsys):
+    args, queue = retained_followup
+    review_args, result_path, result_pin = args
+    tree_args, comparison_path, comparison_pin, scope_path, scope_pin, choices_path, choices_pin = review_args
+    index_path, index_pin, tree_pin, ordinals = tree_args
+    flags = ['--index', str(index_path), '--index-sha256', index_pin,
+             '--tree-sha256', tree_pin, '--comparison', str(comparison_path),
+             '--comparison-sha256', comparison_pin, '--confirm-local',
+             '--review-scope', str(scope_path), '--review-scope-bytes-sha256', scope_pin,
+             '--review-choices', str(choices_path), '--review-choices-sha256', choices_pin,
+             '--retained-review-result', str(result_path), '--review-result-sha256', result_pin]
+    for ordinal in ordinals:
+        flags.extend(['--profile-ordinal', str(ordinal)])
+    route = 'manual-evidence-profile-branch-followup'
+    assert cli.main([route, 'queue-preview', *flags]) == 0
+    assert capsys.readouterr().out.strip() == queue[followup.QUEUE_PIN]
+    page_flags = ['--followup-sha256', queue[followup.QUEUE_PIN]]
+    with pytest.raises(SystemExit) as exc:
+        cli.main([route, 'queue-page', *flags, *page_flags])
+    assert exc.value.code == 2
+    assert cli.main([route, 'queue-page', *flags, *page_flags, '--show-private-json']) == 0
+    assert 'eligible_followup_count' in capsys.readouterr().out
