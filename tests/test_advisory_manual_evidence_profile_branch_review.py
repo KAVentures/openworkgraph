@@ -1721,3 +1721,377 @@ const hash=async b=>createHash('sha256').update(b).digest('hex');
     assert text.encode() == a[:start] + masking.MARKER.encode() + a[end:]
     assert result['masked_original_byte_count'] == end - start
     assert result['omitted_original_byte_count'] == len(b)
+
+
+from evals import task_context_pilot_delivery_advisory_investigation_manual_evidence_profile_branch_analysis_handoff_operator as analysis_handoff
+from evals import task_context_pilot_delivery_advisory_investigation_manual_evidence_profile_branch_analysis_return_operator as analysis_return
+
+
+@pytest.fixture
+def candidate_source(mask_source):
+    files, receipt, a, b = mask_source
+    choices = mask_choices(receipt, [
+        mask_entry(receipt, 1, 'mask_ranges', [(0, 7)]),
+        mask_entry(receipt, 2, 'retain_exact')])
+    output, result = masked_package(files, receipt, choices)
+    return output, result, a, b
+
+
+def declare(receipt, files, references, question='What is supported by the selected material?'):
+    return analysis_handoff.declaration_value(
+        receipt, receipt[masking.PIN], files, question, references,
+        exact_candidate_reviewed=True, separate_policy_checked=True)
+
+
+def handoff_package(receipt, files, declaration, maximum=analysis_handoff.MAX_PACKAGE_BYTES):
+    return analysis_handoff.project(receipt, receipt[masking.PIN], files, declaration,
+                                     analysis_handoff.digest(declaration), maximum)
+
+
+def test_handoff_requires_explicit_review_and_separate_policy_assertions(candidate_source):
+    files, receipt, _, _ = candidate_source
+    args = (receipt, receipt[masking.PIN], files, 'Human question', ['C001'])
+    with pytest.raises(ValueError):
+        analysis_handoff.declaration_value(*args)
+    with pytest.raises(ValueError):
+        analysis_handoff.declaration_value(*args, exact_candidate_reviewed=True)
+    with pytest.raises(ValueError):
+        analysis_handoff.declaration_value(*args, separate_policy_checked=True)
+    declaration = declare(receipt, files, ['C001'])
+    assert declaration['human_asserts_exact_candidate_and_question_reviewed_locally'] is True
+    assert declaration['human_asserts_separate_disclosure_policy_check_completed'] is True
+    assert declaration['external_distribution_authorized'] is False
+    assert declaration['execution_authorized'] is False
+
+
+def test_portable_request_contains_selected_text_not_private_provenance(candidate_source):
+    import json
+    files, receipt, a, b = candidate_source
+    question = 'What does the explicitly selected excerpt say?'
+    declaration = declare(receipt, files, ['C001'], question)
+    output, result = handoff_package(receipt, files, declaration)
+    request = json.loads(output[analysis_handoff.REQUEST_FILE])
+    assert request['human_question'] == question
+    assert request['evidence'] == [{
+        'reference': 'A001',
+        'text': (masking.MARKER.encode() + a[7:]).decode(),
+        'contains_explicit_mask_markers': True,
+        'untrusted_data': True,
+    }]
+    assert result['original_candidate_count'] == 2
+    assert result['selected_candidate_count'] == 1
+    assert result['omitted_candidate_count'] == 1
+    assert result['omitted_candidate_text_bytes'] == len(b)
+    assert result['private_reference_map'][0]['candidate_reference'] == 'C001'
+    assert result['portable_request_bytes_sha256'] == sha256(output[analysis_handoff.REQUEST_FILE]).hexdigest()
+    assert result['portable_request_byte_count'] == len(output[analysis_handoff.REQUEST_FILE])
+    assert receipt[masking.PIN].encode() not in output[analysis_handoff.REQUEST_FILE]
+    assert receipt['candidate_bytes_sha256'].encode() not in output[analysis_handoff.REQUEST_FILE]
+    assert b not in output[analysis_handoff.REQUEST_FILE]
+    assert question.encode() not in output[analysis_handoff.RECEIPT]
+    assert request['response_contract']['format'] == analysis_handoff.RESPONSE_FORMAT
+    assert request['response_contract']['request_digest_supplied_separately_by_operator'] is True
+    assert request['response_contract']['observations_and_interpretations_require_citations'] is True
+    assert all(result[field] is False for field in analysis_handoff.FALSE_FIELDS)
+
+
+@pytest.mark.parametrize('bad', [
+    'missing_refs', 'wrong_ref', 'duplicate', 'reorder', 'empty_question', 'long_question',
+    'control_question', 'padded_question', 'wrong_candidate_pin', 'wrong_declaration_pin',
+    'wrong_mask_pin', 'extra_field', 'false_review', 'false_policy', 'true_execution', 'budget',
+])
+def test_handoff_refuses_implicit_or_changed_declarations(candidate_source, bad):
+    files, receipt, _, _ = candidate_source
+    refs, question = ['C001', 'C002'], 'Human question'
+    with pytest.raises(ValueError):
+        if bad == 'missing_refs':
+            refs = []
+        elif bad == 'wrong_ref':
+            refs = ['C999']
+        elif bad == 'duplicate':
+            refs = ['C001', 'C001']
+        elif bad == 'reorder':
+            refs.reverse()
+        elif bad == 'empty_question':
+            question = ''
+        elif bad == 'long_question':
+            question = '🧪' * 1001
+        elif bad == 'control_question':
+            question = 'Human\u0000question'
+        elif bad == 'padded_question':
+            question = ' Human question '
+        declaration = declare(receipt, files, refs, question)
+        if bad == 'wrong_candidate_pin':
+            declaration['candidate_bytes_sha256'] = '0' * 64
+        elif bad == 'wrong_mask_pin':
+            declaration['branch_followup_mask_package_sha256'] = '0' * 64
+        elif bad == 'extra_field':
+            declaration['send_to_provider'] = True
+        elif bad == 'false_review':
+            declaration['human_asserts_exact_candidate_and_question_reviewed_locally'] = False
+        elif bad == 'false_policy':
+            declaration['human_asserts_separate_disclosure_policy_check_completed'] = False
+        elif bad == 'true_execution':
+            declaration['execution_authorized'] = True
+        expected = '0' * 64 if bad == 'wrong_declaration_pin' else analysis_handoff.digest(declaration)
+        analysis_handoff.project(receipt, receipt[masking.PIN], files, declaration,
+                                 expected, 1 if bad == 'budget' else analysis_handoff.MAX_PACKAGE_BYTES)
+
+
+@pytest.fixture
+def handoff_source(candidate_source):
+    files, receipt, a, b = candidate_source
+    declaration = declare(receipt, files, ['C001', 'C002'])
+    output, result = handoff_package(receipt, files, declaration)
+    return output, result, a, b
+
+
+def response_value(receipt, outcome='claims_returned', claims=None):
+    if claims is None:
+        claims = [{
+            'kind': 'observation',
+            'statement': 'An unverified statement about the material.',
+            'citations': [{'reference': 'A001', 'quote': 'Résumé 🧪'}],
+            'limitations': ['Literal excerpt only; no source verification.'],
+        }] if outcome == 'claims_returned' else []
+    return {'format': analysis_handoff.RESPONSE_FORMAT,
+            'request_bytes_sha256': receipt['portable_request_bytes_sha256'],
+            'outcome': outcome, 'claims': claims,
+            'limitations': ['External analysis remains unverified.']}
+
+
+def returned_package(files, receipt, value, maximum=analysis_return.MAX_PACKAGE_BYTES):
+    raw = analysis_return.canonical(value)
+    return analysis_return.project(receipt, receipt[analysis_handoff.PIN], files,
+                                     raw, sha256(raw).hexdigest(), maximum)
+
+
+def test_import_formatted_json_and_exact_unicode_citation_without_semantic_claim(handoff_source):
+    import json
+    files, receipt, _, _ = handoff_source
+    value = response_value(receipt)
+    raw = json.dumps(value, ensure_ascii=False, indent=2).encode('utf-8')
+    output, result = analysis_return.project(receipt, receipt[analysis_handoff.PIN], files,
+                                             raw, sha256(raw).hexdigest(),
+                                             analysis_return.MAX_PACKAGE_BYTES)
+    normalized = json.loads(output[analysis_return.RESPONSE_FILE])
+    assert result['original_response_bytes_sha256'] == sha256(raw).hexdigest()
+    assert result['original_response_byte_count'] == len(raw)
+    assert result['normalized_response_bytes_sha256'] == sha256(output[analysis_return.RESPONSE_FILE]).hexdigest()
+    assert result['claim_count'] == 1
+    assert result['claim_kind_counts']['observation'] == 1
+    assert result['cited_evidence_count'] == 1
+    assert result['uncited_evidence_count'] == 1
+    assert result['citation_count'] == 1
+    assert result['claims'][0]['claim_reference'] == 'R001'
+    assert result['claims'][0]['all_supplied_quotes_present'] is True
+    assert normalized['claims'][0]['citations'][0]['quote'] == 'Résumé 🧪'
+    assert normalized['claims'][0]['citations'][0]['exact_quote_present_in_candidate'] is True
+    assert normalized['claims'][0]['citations'][0]['semantic_support_verified'] is False
+    assert normalized['claims'][0]['claim_truth_verified'] is False
+    assert normalized['all_text_is_untrusted_model_output'] is True
+    assert all(result[field] is False and normalized[field] is False for field in analysis_return.FALSE_FIELDS)
+    assert b'An unverified statement' not in output[analysis_return.RECEIPT]
+    assert b'External analysis remains unverified' not in output[analysis_return.RECEIPT]
+
+
+def test_uncited_hypotheses_remain_explicitly_unverified(handoff_source):
+    files, receipt, _, _ = handoff_source
+    value = response_value(receipt, claims=[{
+        'kind': 'hypothesis', 'statement': 'A hypothesis to investigate separately.',
+        'citations': [], 'limitations': ['No supplied supporting quote.'],
+    }])
+    _, result = returned_package(files, receipt, value)
+    assert result['claim_kind_counts']['hypothesis'] == 1
+    assert result['citation_count'] == 0
+    assert result['all_supplied_quotes_exactly_present'] is None
+    assert result['claims'][0]['all_supplied_quotes_present'] is None
+    assert result['uncited_evidence_count'] == 2
+    assert result['claim_truth_verified'] is False
+
+
+@pytest.mark.parametrize('outcome', ['insufficient_evidence', 'declined'])
+def test_nonclaim_outcomes_preserve_entire_evidence_denominator(handoff_source, outcome):
+    files, receipt, _, _ = handoff_source
+    value = response_value(receipt, outcome)
+    _, result = returned_package(files, receipt, value)
+    assert result['response_outcome'] == outcome
+    assert result['claim_count'] == 0
+    assert result['claims'] == []
+    assert result['uncited_evidence_count'] == 2
+    assert result['cited_evidence_count'] == 0
+    assert result['evidence_sufficiency_verified'] is False
+    assert result['all_supplied_quotes_exactly_present'] is None
+
+
+@pytest.mark.parametrize('bad', [
+    'wrong_request', 'wrong_format', 'bad_outcome', 'empty_claims', 'claims_with_decline',
+    'unknown_kind', 'empty_statement', 'overlong_statement', 'no_observation_citation',
+    'wrong_reference', 'invented_quote', 'masked_original_quote', 'duplicate_citation',
+    'empty_quote', 'no_limitation', 'empty_claim_limitations', 'duplicate_limitation',
+    'claim_authorized', 'response_authorized', 'too_many_claims', 'too_many_citations',
+    'wrong_original_pin', 'budget',
+])
+def test_return_refuses_malformed_invented_or_unauthorized_claims(handoff_source, bad):
+    files, receipt, _, _ = handoff_source
+    value = response_value(receipt)
+    claim = value['claims'][0]
+    citation = claim['citations'][0]
+    if bad == 'wrong_request':
+        value['request_bytes_sha256'] = '0' * 64
+    elif bad == 'wrong_format':
+        value['format'] = 'unknown'
+    elif bad == 'bad_outcome':
+        value['outcome'] = 'verified'
+    elif bad == 'empty_claims':
+        value['claims'] = []
+    elif bad == 'claims_with_decline':
+        value['outcome'] = 'declined'
+    elif bad == 'unknown_kind':
+        claim['kind'] = 'verified_fact'
+    elif bad == 'empty_statement':
+        claim['statement'] = ''
+    elif bad == 'overlong_statement':
+        claim['statement'] = 'x' * (analysis_return.MAX_STATEMENT_BYTES + 1)
+    elif bad == 'no_observation_citation':
+        claim['citations'] = []
+    elif bad == 'wrong_reference':
+        citation['reference'] = 'A999'
+    elif bad == 'invented_quote':
+        citation['quote'] = 'Unobserved assertion'
+    elif bad == 'masked_original_quote':
+        citation['quote'] = 'Private'
+        # The selected candidate starts with a fixed mask, but "Private tail"
+        # is still present. Ask for the exact removed prefix instead.
+        citation['quote'] = 'Private header'
+    elif bad == 'duplicate_citation':
+        claim['citations'].append(dict(citation))
+    elif bad == 'empty_quote':
+        citation['quote'] = ''
+    elif bad == 'no_limitation':
+        value['limitations'] = []
+    elif bad == 'empty_claim_limitations':
+        claim['limitations'] = []
+    elif bad == 'duplicate_limitation':
+        claim['limitations'] *= 2
+    elif bad == 'claim_authorized':
+        claim['execution_authorized'] = True
+    elif bad == 'response_authorized':
+        value['execution_authorized'] = True
+    elif bad == 'too_many_claims':
+        value['claims'] *= analysis_handoff.MAX_OUTPUT_CLAIMS + 1
+    elif bad == 'too_many_citations':
+        claim['citations'] *= analysis_return.MAX_CITATIONS + 1
+    raw = analysis_return.canonical(value)
+    expected = '0' * 64 if bad == 'wrong_original_pin' else sha256(raw).hexdigest()
+    with pytest.raises(ValueError):
+        analysis_return.project(receipt, receipt[analysis_handoff.PIN], files, raw, expected,
+                                 1 if bad == 'budget' else analysis_return.MAX_PACKAGE_BYTES)
+
+
+@pytest.mark.parametrize('raw', [
+    b'{"format":"x","format":"y"}', b'{"value":NaN}', b'{"value":Infinity}',
+    b'\xff', b'not JSON', b'', b'{} trailing',
+])
+def test_external_json_import_fails_closed_on_duplicate_or_invalid_bytes(raw):
+    with pytest.raises((ValueError, UnicodeError)):
+        analysis_return._decode(raw)
+
+
+@pytest.fixture
+def retained_analysis_handoff(retained_mask, tmp_path):
+    mask_args, _ = retained_mask
+    controls = {'confirmed': True, 'mask_choices_confirmed': True}
+    receipt = masking.preview(*mask_args, **controls)
+    root = tmp_path / 'exact-masked-candidate-for-analysis'
+    masking.retain(*mask_args, target=root, expected=receipt[masking.PIN], **controls)
+    files = {name: (root / name).read_bytes() for name in masking.LIMITS}
+    declaration = declare(receipt, files, ['C001'])
+    path, declaration_pin = save(tmp_path / 'private-analysis-declaration.json', declaration)
+    args = (mask_args, root, receipt[masking.PIN], path, declaration_pin,
+            analysis_handoff.MAX_PACKAGE_BYTES)
+    return args
+
+
+def test_handoff_exact_retained_chain_and_mutation(retained_analysis_handoff, tmp_path):
+    args = retained_analysis_handoff
+    controls = {'confirmed': True, 'manual_handoff_confirmed': True}
+    with pytest.raises(ValueError):
+        analysis_handoff.preview(*args, confirmed=True)
+    result = analysis_handoff.preview(*args, **controls)
+    target = tmp_path / 'exact-analysis-handoff'
+    with pytest.raises(ValueError):
+        analysis_handoff.retain(*args, target=target, expected='0' * 64, **controls)
+    assert not target.exists()
+    assert analysis_handoff.retain(*args, target=target, expected=result[analysis_handoff.PIN],
+                                    **controls) == result
+    assert analysis_handoff.retain(*args, target=target, expected=result[analysis_handoff.PIN],
+                                    verify=True, **controls) == result
+    assert set(p.name for p in target.iterdir()) == set(analysis_handoff.LIMITS)
+    assert str(tmp_path).encode() not in (target / analysis_handoff.REQUEST_FILE).read_bytes()
+    (target / analysis_handoff.REQUEST_FILE).write_bytes(b'changed')
+    with pytest.raises(ValueError):
+        analysis_handoff.retain(*args, target=target, expected=result[analysis_handoff.PIN],
+                                verify=True, **controls)
+
+
+def test_analysis_return_round_trip_exact_raw_bytes_and_private_normalization(retained_analysis_handoff, tmp_path):
+    import json
+    args = retained_analysis_handoff
+    controls = {'confirmed': True, 'manual_handoff_confirmed': True}
+    receipt = analysis_handoff.preview(*args, **controls)
+    root = tmp_path / 'exact-handoff-for-return'
+    analysis_handoff.retain(*args, target=root, expected=receipt[analysis_handoff.PIN],
+                            **controls)
+    request = json.loads((root / analysis_handoff.REQUEST_FILE).read_bytes())
+    quote = request['evidence'][0]['text']
+    value = response_value(receipt, claims=[{
+        'kind': 'observation', 'statement': 'Unverified external observation.',
+        'citations': [{'reference': 'A001', 'quote': quote}],
+        'limitations': ['Not a verified source fact.'],
+    }])
+    raw = json.dumps(value, ensure_ascii=False, indent=2).encode('utf-8')
+    path = tmp_path / 'original-private-external-response.json'
+    path.write_bytes(raw)
+    path.chmod(0o600)
+    return_args = (args, root, receipt[analysis_handoff.PIN], path,
+                   sha256(raw).hexdigest(), analysis_return.MAX_PACKAGE_BYTES)
+    return_controls = {'confirmed': True, 'untrusted_response_confirmed': True}
+    with pytest.raises(ValueError):
+        analysis_return.preview(*return_args, confirmed=True)
+    result = analysis_return.preview(*return_args, **return_controls)
+    target = tmp_path / 'exact-private-return-package'
+    with pytest.raises(ValueError):
+        analysis_return.retain(*return_args, target=target, expected='0' * 64, **return_controls)
+    assert not target.exists()
+    assert analysis_return.retain(*return_args, target=target, expected=result[analysis_return.PIN],
+                                   **return_controls) == result
+    assert analysis_return.retain(*return_args, target=target, expected=result[analysis_return.PIN],
+                                   verify=True, **return_controls) == result
+    assert path.read_bytes() == raw
+    assert set(p.name for p in target.iterdir()) == set(analysis_return.LIMITS)
+    assert str(tmp_path).encode() not in (target / analysis_return.RECEIPT).read_bytes()
+    path.write_bytes(raw + b' ')
+    with pytest.raises(ValueError):
+        analysis_return.preview(*return_args, **return_controls)
+
+
+@pytest.mark.parametrize('family', ['claims', 'evidence'])
+def test_analysis_return_pages_keep_uncited_denominator_and_no_claim_text(handoff_source, family):
+    files, receipt, _, _ = handoff_source
+    _, result = returned_package(files, receipt, response_value(receipt))
+    offset, rows = 0, []
+    while True:
+        page = analysis_return.page(result, result[analysis_return.PIN], family, offset, 1)
+        assert page['cited_evidence_count'] == 1
+        assert page['uncited_evidence_count'] == 1
+        assert page['selected_candidate_count'] == 2
+        assert page['claim_count'] == 1
+        assert all(page[key] is False for key in analysis_return.FALSE_FIELDS)
+        rows.extend(page['rows'])
+        if page['next_offset'] is None:
+            break
+        offset = page['next_offset']
+    assert rows == result[family]
+    assert b'Unverified external' not in analysis_return.canonical(rows)
+    assert all('statement' not in row and 'quote' not in row for row in rows)
