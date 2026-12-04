@@ -273,6 +273,7 @@ jobs:
           python -m pytest -q --maxfail=3 -p scripts.pytest_shard \
             --owg-shard-count=4 --owg-shard-index=${{ matrix.shard }} \
             tests/test_advisory_append_handoff_comparison.py \
+            tests/test_advisory_manual_evidence_profile.py \
             tests/test_task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_review_operator.py \
             tests/test_focused_test_sharding.py
       - name: Clarify scope

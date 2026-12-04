@@ -66,10 +66,6 @@ def project(value, expected, question_package_pin, schema_pin, blank_pin, raw, r
         'separate_human_review_and_source_verification_required': True,
         **dict.fromkeys(analysis.FALSE_FIELDS, False),
     }
-    # The source question package does not receive model responses.
-    # This local importer does retain one supplied raw response, not an
-    # actual provider-authenticated transport response.
-    receipt.pop('external_ai_response_received', None)
     receipt[PIN] = digest(receipt)
     files[RECEIPT] = canonical(receipt)
     handoffop._bounded(files, LIMITS, maximum)

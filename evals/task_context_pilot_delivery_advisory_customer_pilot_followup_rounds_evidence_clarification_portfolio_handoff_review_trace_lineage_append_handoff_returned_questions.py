@@ -26,7 +26,7 @@ FALSE_FIELDS = tuple(dict.fromkeys((*handoff.FALSE_FIELDS,
     'human_question_inferred_by_owg', 'question_semantically_answered_by_owg',
     'question_scope_is_distribution_authority', 'question_relevance_verified',
     'question_omissions_semantically_resolved', 'original_evidence_expanded',
-    'human_question_transmitted_to_provider', 'external_ai_response_received')))
+    'human_question_transmitted_to_provider', 'provider_authenticated_response_received')))
 require = matrix.require
 digest = matrix.digest
 canonical = matrix.canonical
