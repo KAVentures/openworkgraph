@@ -693,3 +693,125 @@ def test_retained_inspection_round_trip_and_original_report_custody(retained_hum
     path.write_bytes(b'changed')
     with pytest.raises(ValueError):
         inspection.result_preview(*result_args, confirmed=True)
+
+
+from evals import task_context_pilot_delivery_advisory_investigation_manual_evidence_profile_branch_quote_inspection_workbench_operator as inspection_workbench
+
+
+def test_inspection_workbench_metadata_only_and_exact_script_binding(journey):
+    import base64
+    args, _, _ = journey
+    report = trace(journey, 1)
+    output, result = inspection_workbench.project(report, report[provenance.PIN], args[3],
+                                                  inspection_workbench.MAX_PACKAGE_BYTES)
+    assert set(output) == set(inspection_workbench.LIMITS)
+    value = inspection.roster(report, report[provenance.PIN])
+    assert output[inspection_workbench.ROSTER_FILE] == inspection.canonical(value)
+    assert result['citation_count'] == 4
+    assert result['literal_occurrence_count'] == 7
+    assert result['retained_occurrence_count'] == 4
+    assert result['unretained_occurrence_count'] == 3
+    assert not result['claim_text_embedded']
+    assert not result['quote_text_embedded']
+    assert not result['source_artifact_text_embedded']
+    assert not result['execution_authorized']
+    assert not result['external_distribution_authorized']
+    html = output[inspection_workbench.HTML].decode('utf-8')
+    data = json.loads(html.split('<script type="application/json" id="workbench-data">', 1)[1]
+                      .split('</script>', 1)[0])
+    assert data['roster'] == value
+    assert data['normalized_response_bytes_sha256'] == sha256(args[3][0][returned.RESPONSE_FILE]).hexdigest()
+    script = html.split('</script><script>', 1)[1].split('</script>', 1)[0]
+    csp = base64.b64encode(sha256(script.encode()).digest()).decode()
+    assert "'sha256-" + csp + "'" in html
+    assert "connect-src 'none'" in html
+    assert script == inspection_workbench._script()
+    for raw in (b'An unverified statement', b'before [MASKED] after', b'Entirely omitted private artifact'):
+        assert raw not in output[inspection_workbench.HTML]
+        assert raw not in output[inspection_workbench.RECEIPT]
+    with pytest.raises(ValueError):
+        inspection_workbench.project(report, '0' * 64, args[3], inspection_workbench.MAX_PACKAGE_BYTES)
+    with pytest.raises(ValueError):
+        inspection_workbench.project(report, report[provenance.PIN], args[3], 1)
+
+
+def test_inspection_workbench_retained_original_report_and_exact_package(retained_human_analysis_review, tmp_path):
+    common, _ = retained_human_analysis_review
+    args = (*common, 2)
+    report = provenance.preview(*args, confirmed=True)
+    path = tmp_path / 'exact-provenance-for-inspection-workbench.json'
+    provenance.retain(*args, target=path, expected=report[provenance.PIN], confirmed=True)
+    workbench_args = (args, path, report[provenance.PIN], inspection_workbench.MAX_PACKAGE_BYTES)
+    with pytest.raises(ValueError):
+        inspection_workbench.preview(*workbench_args)
+    receipt = inspection_workbench.preview(*workbench_args, confirmed=True)
+    target = tmp_path / 'exact-private-inspection-workbench'
+    with pytest.raises(ValueError):
+        inspection_workbench.retain(*workbench_args, target=target, expected='0' * 64,
+                                     confirmed=True)
+    assert not target.exists()
+    assert inspection_workbench.retain(*workbench_args, target=target,
+                                        expected=receipt[inspection_workbench.PIN],
+                                        confirmed=True) == receipt
+    assert inspection_workbench.retain(*workbench_args, target=target,
+                                        expected=receipt[inspection_workbench.PIN],
+                                        confirmed=True, verify=True) == receipt
+    assert str(tmp_path).encode() not in (target / inspection_workbench.HTML).read_bytes()
+    (target / inspection_workbench.HTML).write_bytes(b'changed')
+    with pytest.raises(ValueError):
+        inspection_workbench.retain(*workbench_args, target=target,
+                                     expected=receipt[inspection_workbench.PIN],
+                                     confirmed=True, verify=True)
+
+
+def test_browser_inspection_choices_match_authoritative_python(journey):
+    from pathlib import Path
+    import shutil
+    import subprocess
+    node = shutil.which('node')
+    if node is None:
+        pytest.skip('Node required for cross-language canonical quote inspection regression')
+    args, _, _ = journey
+    report = trace(journey)
+    output, _ = inspection_workbench.project(report, report[provenance.PIN], args[3],
+                                             inspection_workbench.MAX_PACKAGE_BYTES)
+    html = output[inspection_workbench.HTML].decode('utf-8')
+    data = json.loads(html.split('<script type="application/json" id="workbench-data">', 1)[1]
+                      .split('</script>', 1)[0])
+    script_path = Path(inspection_workbench.__file__).with_name('pilot_profile_quote_inspection_workbench.js')
+    runner = """
+const fs=require('node:fs');
+const {createHash}=require('node:crypto');
+const api=require(process.argv[1]);
+const value=JSON.parse(fs.readFileSync(0,'utf8'));
+const hash=async b=>createHash('sha256').update(b).digest('hex');
+(async()=>{
+  const loaded=await api.load(value.data,Uint8Array.from(value.raw),hash);
+  const rows=api.blank(value.data.roster);
+  for(let i=0;i<rows.length;i++){
+    const selected=i===0?[2]:i===2?[1,2]:[];
+    rows[i].state=selected.length?'selected_for_local_inspection':'not_selected';
+    rows[i].selected_occurrences=selected.map(n=>({occurrence_ordinal:n,
+      private_occurrence_row_sha256:value.data.roster.rows[i].occurrences[n-1].private_occurrence_row_sha256}));
+  }
+  const output=await api.prepare(value.data,loaded,rows,false,hash);
+  const restored=await api.restore(value.data,loaded,output.bytes,output.sha,hash);
+  if(restored.checkpoint||restored.unresolved!==0)throw Error('wrong restoration');
+  process.stdout.write(Buffer.from(output.bytes));
+})().catch(error=>{console.error(error.message);process.exitCode=2;});
+"""
+    completed = subprocess.run(
+        [node, '-e', runner, str(script_path)],
+        input=inspection.canonical({'data': data, 'raw': list(args[3][0][returned.RESPONSE_FILE])}),
+        capture_output=True, check=True, timeout=30)
+    value = inspection.roster(report, report[provenance.PIN])
+    expected = inspection_choices(value, [[2], [], [1, 2], []])
+    assert completed.stdout == inspection.canonical(expected)
+    choices = json.loads(completed.stdout)
+    result = inspection.project(report, report[provenance.PIN], value,
+                                value[inspection.ROSTER_PIN], choices,
+                                sha256(completed.stdout).hexdigest())
+    assert result['inspection_selected_occurrence_count'] == 3
+    assert result['inspection_selected_distinct_source_byte_count'] == 3
+    assert result['inspection_selected_distinct_marker_byte_count'] == len(b'[MASKED]')
+    assert result['human_inspection_completion_verified'] is False
