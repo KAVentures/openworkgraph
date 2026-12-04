@@ -605,3 +605,89 @@ replays the entire original source chain and independently checks
 every selected byte and digest. Browser success is not a substitute
 for the authoritative verification or separate authorization for
 any external disclosure.
+
+
+#### Explicit manual masking and omission before disclosure review
+
+The separate `manual-evidence-profile-branch-mask` route reproduces the
+complete original excerpt package, including every omitted excerpt,
+and applies an explicitly authored choice to each original excerpt.
+This is deterministic text manipulation, not automatic detection,
+privacy certification, anonymization or authorization.
+
+Use `choices_value(receipt, receipt_pin, entries)` in
+`task_context_pilot_delivery_advisory_investigation_manual_evidence_profile_branch_mask_operator`.
+Provide one entry in retained order for every original E-prefixed
+excerpt: exact excerpt reference, original excerpt byte digest,
+explicit disposition and list of selected byte ranges. Dispositions:
+
+- retain_exact: keep all original text; no ranges.
+- mask_ranges: replace each explicitly selected nonoverlapping range
+  with the fixed literal marker [MASKED].
+- omit_entirely: exclude the entire excerpt; no ranges.
+
+Offsets are relative to the excerpt's original UTF-8 bytes, not its
+source file or Unicode character indices. Ranges must be sorted,
+nonoverlapping, nonempty and aligned with whole UTF-8 code points.
+Adjacent ranges yield two markers. Select at most 32 ranges per excerpt
+and 256 in total. Masking the entire excerpt is refused: choose omit
+explicitly instead. If all excerpts should be omitted, stop without
+creating a candidate; no empty candidate is generated. There is no
+implicit default decision.
+
+Pass the full original excerpt projection arguments, plus
+`--retained-excerpt-package`, `--excerpt-package-sha256` (original
+receipt body digest), `--mask-choices`, `--mask-choices-sha256`
+(canonical whole-file digest), `--max-mask-package-bytes`, and the
+additional `--confirm-local-mask-choices` flag. Preview, export and
+verify reproduce the exact original chain and selected transformations.
+Use an independently retained preview digest and a fresh private output
+directory. The candidate JSON uses neutral C-prefixed references and
+contains the transformed untrusted text without original source hashes,
+artifact identifiers, request references, original offsets or mask
+locations. The private companion receipt preserves a mapping and exact
+retained/masked/omitted byte counts. Never share that private receipt
+with an external provider merely because a candidate has been produced.
+Text itself may contain identifying information, including hashes,
+paths or instructions; no automatic removal is promised.
+
+Use `page --mask-package-sha256` with explicit private JSON disclosure
+to inspect text-free receipt metadata. Original unselected bytes,
+omitted excerpt bytes, masked bytes and inserted marker bytes remain
+distinct. Byte coverage does not demonstrate semantic completeness.
+
+##### Offline authoring and checkpoint restoration
+
+The `manual-evidence-profile-branch-mask-workbench` route creates
+private-material-mask-workbench.html and its exact original excerpt
+receipt, not the original text. Supply the original excerpt bindings,
+retained package path and receipt digest, `--max-mask-workbench-bytes`
+and `--confirm-local-mask-authoring`. Use the usual preview/export/verify
+sequence. The fixed script is hash-pinned and network access is denied
+by the content security policy.
+
+Open the HTML locally, explicitly select the original private excerpt
+packet JSON and confirm permission to inspect it. The entire packet,
+receipt and each excerpt digest are verified before source text is
+displayed. All choices initially remain unresolved. Choose an explicit
+disposition and highlight the exact original text for masking. The
+preview displays fixed markers and preserves untrusted text as text,
+not executable markup. If the browser changes original line endings,
+use the authoritative Python helper for range selection.
+
+Download canonical final choices after every row is explicitly resolved
+and record the displayed whole-file SHA-256 independently. A distinct
+checkpoint format allows unresolved rows; it cannot be submitted as
+final choices. Restore a checkpoint or final choices only after
+reloading the exact original packet, selecting the private choices file,
+entering its independently recorded digest and confirming replacement.
+A mask disposition without any ranges is not a valid checkpoint choice;
+leave it unresolved until its first range is selected.
+
+Clear the local source and draft when finished. No automatic storage,
+network request, source modification or external disclosure occurs.
+The browser's preview and manual masks do not establish privacy,
+anonymization, evidence sufficiency or source truth. Submit the
+canonical choices to the authoritative local masking command, then
+separately inspect the actual candidate and follow the applicable
+company disclosure policy.
