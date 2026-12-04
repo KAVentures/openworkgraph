@@ -263,6 +263,13 @@ def page(value, expected, family, offset, limit):
         'review_family': family,
         'review_sha256': expected,
         'branch_comparison_sha256': value['branch_comparison_sha256'],
+        'comparison_field_count': value['comparison_field_count'],
+        'original_difference_row_count': (value['difference_row_count'] if family == 'roster'
+                                          else value['original_difference_row_count']),
+        'selected_difference_row_count': (None if family == 'roster'
+                                          else value['selected_difference_row_count']),
+        'omitted_difference_row_count': (None if family == 'roster'
+                                         else value['omitted_difference_row_count']),
         'offset': offset, 'limit': limit,
         'original_row_count': len(rows),
         'returned_row_count': end - offset,
