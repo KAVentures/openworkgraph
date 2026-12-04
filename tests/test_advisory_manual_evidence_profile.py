@@ -384,3 +384,96 @@ def test_profile_arguments_are_accepted_by_actual_original_parser(stage, operati
     for flag, value in {**profile['bindings'], **fresh}.items():
         actual = getattr(parsed, flag[2:].replace('-', '_'))
         assert (str(actual) if isinstance(actual, Path) else actual) == value
+
+
+@pytest.mark.parametrize('stage', list(op.STAGES))
+def test_offline_profile_worksheet_matches_exact_stage_source_fields(stage):
+    from evals import task_context_pilot_delivery_advisory_investigation_manual_evidence_profile_worksheet_operator as worksheet
+
+    value = worksheet.worksheet(stage)
+    source = op.fields(stage)
+    assert value['new_source_binding_count'] == len(source)
+    assert value['inherited_source_binding_count'] == 0
+    assert value['total_source_binding_count'] == len(source)
+    assert value['source_fields'] == [
+        {'flag': field.name, 'kind': field.kind, 'choices': list(field.choices), 'value': None}
+        for field in source.values()]
+    assert value['parent_profile_bytes_sha256'] is None
+    assert not value['source_values_included']
+    assert not value['source_artifacts_verified']
+    assert not value['local_confirmation_stored']
+    assert not value['execution_authorized']
+    assert value[worksheet.PIN] == worksheet.digest({k:v for k,v in value.items() if k != worksheet.PIN})
+
+
+def test_offline_profile_extension_worksheet_omits_inherited_paths_and_values(tmp_path):
+    from evals import task_context_pilot_delivery_advisory_investigation_manual_evidence_profile_worksheet_operator as worksheet
+
+    parent = op.profile('request-inspection', _values('request-inspection', tmp_path))
+    parent_pin = op.digest(parent)
+    stage = 'reviewed-requests'
+    files, receipt, value = worksheet.project(stage, parent, parent_pin, worksheet.MAX_PACKAGE_BYTES)
+    missing = set(op.fields(stage)) - set(op.fields(parent['stage']))
+    assert {row['flag'] for row in value['source_fields']} == missing
+    assert value['parent_stage'] == parent['stage']
+    assert value['parent_profile_bytes_sha256'] == parent_pin
+    assert value['inherited_source_binding_count'] == len(parent['bindings'])
+    assert value['new_source_binding_count'] == len(missing)
+    assert set(files) == set(worksheet.LIMITS)
+    assert str(tmp_path).encode() not in files[worksheet.HTML]
+    assert str(tmp_path).encode() not in files[worksheet.WORKSHEET]
+    assert parent_pin.encode() in files[worksheet.WORKSHEET]
+    assert b'connect-src \'none\'' in files[worksheet.HTML]
+    assert b'form-action \'none\'' in files[worksheet.HTML]
+    assert files[worksheet.HTML].count(b'</script>') == 2
+    assert b'localStorage' not in files[worksheet.HTML]
+    assert b'sessionStorage' not in files[worksheet.HTML]
+    script = worksheet._script()
+    import base64
+    import json
+    sha = base64.b64encode(sha256(script.encode('utf-8')).digest())
+    assert b'sha256-' + sha in files[worksheet.HTML]
+    payload = files[worksheet.HTML].split(b'<script type="application/json" id="worksheet-data">', 1)[1].split(b'</script>', 1)[0]
+    assert json.loads(payload) == value
+    assert receipt['authoritative_local_profile_validation_required']
+    assert not receipt['source_values_included']
+    assert worksheet.project(stage, parent, parent_pin, worksheet.MAX_PACKAGE_BYTES) == (files, receipt, value)
+    with pytest.raises(ValueError):
+        worksheet.project(stage, parent, parent_pin, 1)
+    with pytest.raises(ValueError):
+        worksheet.worksheet(parent['stage'], parent, parent_pin)
+    with pytest.raises(ValueError):
+        worksheet.worksheet(stage, parent, '0'*64)
+    with pytest.raises(ValueError):
+        worksheet.worksheet(stage, None, parent_pin)
+
+
+def test_offline_profile_worksheet_private_retention_and_exact_parent_path_separation(tmp_path):
+    from evals import task_context_pilot_delivery_advisory_investigation_manual_evidence_profile_worksheet_operator as worksheet
+
+    tmp_path.chmod(0o700)
+    parent = op.profile('request-inspection', _values('request-inspection', tmp_path))
+    parent_path, parent_pin = _save(tmp_path/'parent.json', parent)
+    args = ('reviewed-requests', worksheet.MAX_PACKAGE_BYTES, parent_path, parent_pin)
+    receipt = worksheet.preview(*args, confirmed=True)
+    target = tmp_path/'worksheet'
+    assert worksheet.retain(*args, target=target, expected=receipt[worksheet.PACKAGE_PIN], confirmed=True) == receipt
+    assert worksheet.retain(*args, target=target, expected=receipt[worksheet.PACKAGE_PIN],
+                            verify=True, confirmed=True) == receipt
+    assert parent_path.read_bytes() == op.canonical(parent)
+    assert set(path.name for path in target.iterdir()) == set(worksheet.LIMITS)
+    with pytest.raises(ValueError):
+        worksheet.preview(*args)
+    with pytest.raises(ValueError):
+        worksheet.retain(*args, target=tmp_path/'wrong', expected='0'*64, confirmed=True)
+    with pytest.raises(ValueError):
+        worksheet.retain(*args, target=tmp_path/'sources', expected=receipt[worksheet.PACKAGE_PIN], confirmed=True)
+    with pytest.raises(ValueError):
+        worksheet.retain(*args, target=target, expected=receipt[worksheet.PACKAGE_PIN], confirmed=True)
+
+
+def test_offline_profile_worksheet_dispatcher_help(capsys):
+    with pytest.raises(SystemExit) as exc:
+        cli.main(['manual-evidence-profile-worksheet', '--help'])
+    assert exc.value.code == 0
+    assert 'usage:' in capsys.readouterr().out.lower()

@@ -90,3 +90,33 @@ source truth.
 These profiles improve ergonomics, not source verification speed or
 authorization. They do not execute external AI, send data, choose a
 business task, or infer source meaning.
+
+## Optional offline binding authoring worksheet
+
+Use the separate `manual-evidence-profile-worksheet` route to export
+a self-contained private browser page rather than hand-edit the
+canonical bindings JSON. Select the target stage, byte budget and
+explicit local confirmation:
+
+```sh
+python -m evals.advisory_investigation manual-evidence-profile-worksheet preview \
+  --stage request-inspection --max-worksheet-bytes 2097152 --confirm-local
+```
+
+Record the preview digest independently, then use export with a new
+private --output directory and --expected-sha256. The verify operation
+reproduces the exact package. For an extension, additionally provide
+the exact retained --parent-profile and its independent
+--parent-profile-sha256. The worksheet shows only newly required
+fields, never inherited source paths or values.
+
+Open private-source-binding-workbench.html locally in a compatible
+browser. All fields begin unresolved. Enter independently recorded
+paths, pins, limits and fixed source kind. Download canonical binding
+input JSON and record its local SHA-256. The browser does not read the
+underlying files, store confirmations, execute a command or contact a
+provider. The resulting input file is accepted by the existing
+create-preview or extend-preview route only after authoritative
+Python validation. Local browser path checks are structural; platform
+resolution and exact source verification remain separate. Keep all
+downloaded binding files private. No automatic persistence is used.
