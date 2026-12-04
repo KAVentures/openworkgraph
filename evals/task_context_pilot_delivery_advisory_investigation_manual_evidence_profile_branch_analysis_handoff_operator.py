@@ -35,6 +35,11 @@ MAX_PACKAGE_BYTES = MAX_REQUEST_BYTES + MAX_RECEIPT_BYTES
 MAX_CANDIDATES = 64
 MAX_OUTPUT_TEXT_BYTES = 64 * 1024
 MAX_OUTPUT_CLAIMS = 32
+MAX_OUTPUT_CITATIONS_PER_CLAIM = 8
+MAX_OUTPUT_QUOTE_BYTES = 2000
+MAX_OUTPUT_STATEMENT_BYTES = 4000
+MAX_OUTPUT_LIMITATION_BYTES = 2000
+MAX_OUTPUT_LIMITATIONS = 8
 LIMITS = {REQUEST_FILE: MAX_REQUEST_BYTES, RECEIPT: MAX_RECEIPT_BYTES}
 FALSE_FIELDS = (
     'disclosure_permission_independently_verified',
@@ -191,6 +196,15 @@ def project(receipt, receipt_pin, files, declaration, declaration_pin, maximum):
             'format': RESPONSE_FORMAT,
             'maximum_claims': MAX_OUTPUT_CLAIMS,
             'maximum_total_text_bytes': MAX_OUTPUT_TEXT_BYTES,
+            'maximum_citations_per_claim': MAX_OUTPUT_CITATIONS_PER_CLAIM,
+            'maximum_quote_bytes': MAX_OUTPUT_QUOTE_BYTES,
+            'maximum_statement_bytes': MAX_OUTPUT_STATEMENT_BYTES,
+            'maximum_limitation_bytes': MAX_OUTPUT_LIMITATION_BYTES,
+            'maximum_limitations_per_list': MAX_OUTPUT_LIMITATIONS,
+            'minimum_limitations_per_list': 1,
+            'observations_and_interpretations_require_citations': True,
+            'nonclaim_outcomes_require_empty_claim_list': True,
+            'request_digest_supplied_separately_by_operator': True,
             'claim_kinds': ['observation', 'interpretation', 'hypothesis'],
             'outcomes': ['claims_returned', 'insufficient_evidence', 'declined'],
             'required_claim_fields': ['kind', 'statement', 'citations', 'limitations'],
