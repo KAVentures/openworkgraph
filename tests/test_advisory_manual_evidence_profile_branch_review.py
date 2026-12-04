@@ -2444,6 +2444,8 @@ def replay_test_bindings(stage, root):
             values[flag] = pin(flag)
         elif field.kind == 'positive_int':
             values[flag] = 1000000
+        elif field.kind == 'occurrence_limit':
+            values[flag] = 4
         elif field.kind == 'profile_ordinals':
             values[flag] = [2, 3, 5]
         else:
