@@ -36,7 +36,7 @@ PROVENANCE_CONFIRM = (*RETURN_CONFIRM, '--confirm-local-quote-provenance')
 INSPECTION_CONFIRM = (*PROVENANCE_CONFIRM, '--confirm-local-quote-inspection')
 CONTEXT_CONFIRM = (*INSPECTION_CONFIRM, '--confirm-local-quote-context-retention')
 CONTEXT_REVIEW_CONFIRM = (*CONTEXT_CONFIRM, '--confirm-local-quote-context-review')
-CONFIRMATIONS = (*REVIEW_CONFIRM, '--confirm-local-quote-context-review', '--confirm-local-quote-provenance', '--confirm-local-quote-inspection',
+CONFIRMATIONS = (*REVIEW_CONFIRM, '--confirm-local-quote-context-review-authoring', '--confirm-local-quote-context-review', '--confirm-local-quote-provenance', '--confirm-local-quote-inspection',
                  '--confirm-local-quote-context-retention',
                  '--confirm-local-quote-inspection-authoring', '--confirm-local-excerpt-authoring',
                  '--confirm-local-mask-authoring', '--confirm-local-analysis-authoring')
@@ -114,6 +114,11 @@ STAGES = {
         '--inspection-sha256', ('claims', 'citations', 'evidence', 'source_coverage', 'candidate_coverage'),
         (*_path_pair('--retained-quote-provenance', '--quote-provenance-sha256'),
          *_path_pair('--quote-inspection-choices', '--quote-inspection-choices-sha256'))),
+    'quote-context-review-workbench': _stage(
+        'quote-context-review-workbench', 'quote_context',
+        (*CONTEXT_CONFIRM, '--confirm-local-quote-context-review-authoring'),
+        extra=(*_path_pair('--retained-quote-context-packet', '--quote-context-packet-sha256'),
+               Field('--max-quote-context-review-workbench-bytes', 'positive_int'))),
     'quote-context-review-roster': Stage(
         ROUTE + 'quote-context-review', MODULE + 'quote_context_operator', '_flags',
         CONTEXT_REVIEW_CONFIRM, ('roster-preview', 'roster-export', 'roster-verify', 'roster-page'),
