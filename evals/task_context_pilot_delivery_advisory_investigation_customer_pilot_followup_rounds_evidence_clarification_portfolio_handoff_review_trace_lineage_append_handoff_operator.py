@@ -205,20 +205,22 @@ def package_retain(*args, target, expected, verify=False, confirmed=False):
     return receipt
 
 
-def _import(kind, root, package_pin, inspection_maximum, scope_path, scope_pin, handoff_maximum,
-            handoff_root, handoff_package_pin, response_path, response_pin, maximum, extras=()):
+
+def _analysis_files(kind, package_pin, scope_pin, handoff_package_pin, context,
+                    response_raw, response, response_pin, maximum):
+    """Build the exact original import from an already reproduced handoff.
+
+    The caller must independently verify original source and handoff
+    files, response bytes, and all private paths before retaining output.
+    Batch comparisons reuse this pure builder without replaying identical
+    originating artifacts for every response.
+    """
     matrix.integer(maximum, 1, MAX_IMPORT_BYTES)
-    require(matrix.pin(handoff_package_pin), 'Independent retained handoff package receipt required')
-    handoff_root = clientop._root(Path(handoff_root), verify=True)
-    response_path = Path(response_path)
-    operator._separate([Path(root), Path(scope_path), handoff_root, response_path, *map(Path, extras)])
-    response_raw, response = reviewop._read(response_path, response_pin, analysis.MAX_RESPONSE_BYTES)
-    original, handoff_receipt, context = _package(
-        kind, root, package_pin, inspection_maximum, scope_path, scope_pin, handoff_maximum,
-        extras=[handoff_root, response_path, *extras])
-    require(handoff_receipt[PIN] == handoff_package_pin,
-            'Original retained external AI handoff differs from exact reproduction')
-    reconcileop._repeat(handoff_root, original, LIMITS)
+    require(kind in handoff.KINDS and all(matrix.pin(pin) for pin in
+            (package_pin, scope_pin, handoff_package_pin, response_pin))
+            and type(response_raw) is bytes and canonical(response) == response_raw
+            and digest(response) == response_pin,
+            'Exact canonical independently bound analysis response required')
     validation = analysis.validate(context, context[handoff.PIN], response, response_pin)
     files = {RESPONSE: response_raw, VALIDATION: canonical(validation)}
     receipt = {
@@ -244,6 +246,24 @@ def _import(kind, root, package_pin, inspection_maximum, scope_path, scope_pin, 
     receipt[IMPORT_PIN] = digest(receipt)
     files[IMPORT_RECEIPT] = canonical(receipt)
     _bounded(files, IMPORT_LIMITS, maximum)
+    return files, receipt
+
+def _import(kind, root, package_pin, inspection_maximum, scope_path, scope_pin, handoff_maximum,
+            handoff_root, handoff_package_pin, response_path, response_pin, maximum, extras=()):
+    matrix.integer(maximum, 1, MAX_IMPORT_BYTES)
+    require(matrix.pin(handoff_package_pin), 'Independent retained handoff package receipt required')
+    handoff_root = clientop._root(Path(handoff_root), verify=True)
+    response_path = Path(response_path)
+    operator._separate([Path(root), Path(scope_path), handoff_root, response_path, *map(Path, extras)])
+    response_raw, response = reviewop._read(response_path, response_pin, analysis.MAX_RESPONSE_BYTES)
+    original, handoff_receipt, context = _package(
+        kind, root, package_pin, inspection_maximum, scope_path, scope_pin, handoff_maximum,
+        extras=[handoff_root, response_path, *extras])
+    require(handoff_receipt[PIN] == handoff_package_pin,
+            'Original retained external AI handoff differs from exact reproduction')
+    reconcileop._repeat(handoff_root, original, LIMITS)
+    files, receipt = _analysis_files(kind, package_pin, scope_pin, handoff_package_pin,
+                                      context, response_raw, response, response_pin, maximum)
     reviewop._repeat(response_path, response_raw, analysis.MAX_RESPONSE_BYTES)
     reconcileop._repeat(handoff_root, original, LIMITS)
     # Reproduce all originating package/scope bindings again after the

@@ -3401,6 +3401,62 @@ def test_handoff_review_package_real_archives_and_exact_session_inputs(
         assert set(item.name for item in result_root.iterdir()) == set(humanreviewop.RESULT_LIMITS)
         with pytest.raises(ValueError):
             humanreviewop.result_preview(*human_result_args[:-2], '0' * 64, human_result_args[-1], confirmed=True)
+        # Compare two distinct retained responses against the same
+        # exact handoff. No new provider invocation or inferred consensus.
+        from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_compare as compare
+        from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_compare_operator as compareop
+        second_response = deepcopy(response)
+        second_response['jobs'][0]['claims'][0]['text'] = 'Which additional retained evidence is available?'
+        second_path, second_pin = save(tmp_path / 'second-external-ai-response.json', second_response)
+        second_args = (*handoff_package_args, external_handoff_root, handoff_receipt[handoffviewop.PIN],
+                       second_path, second_pin, handoffviewop.MAX_IMPORT_BYTES)
+        second_receipt = handoffviewop.analysis_preview(*second_args, confirmed=True)
+        second_root = tmp_path / 'second-imported-external-analysis'
+        handoffviewop.analysis_retain(*second_args, target=second_root,
+                                     expected=second_receipt[handoffviewop.IMPORT_PIN], confirmed=True)
+        comparison_index = compareop.specification(handoff_receipt[handoffviewop.PIN], [
+            (response_path, response_pin, response_root, response_receipt[handoffviewop.IMPORT_PIN],
+             handoffviewop.MAX_IMPORT_BYTES),
+            (second_path, second_pin, second_root, second_receipt[handoffviewop.IMPORT_PIN],
+             handoffviewop.MAX_IMPORT_BYTES),
+        ])
+        comparison_path, comparison_pin = save(tmp_path / 'response-comparison-index.json', comparison_index)
+        comparison_args = (handoff_package_args, external_handoff_root, handoff_receipt[handoffviewop.PIN],
+                           comparison_path, comparison_pin, compareop.MAX_ANALYSIS_INPUT_BYTES,
+                           compareop.MAX_PACKAGE_BYTES)
+        comparison_receipt = compareop.package_preview(*comparison_args, confirmed=True)
+        comparison_root = tmp_path / 'retained-ai-response-comparison'
+        assert compareop.package_retain(*comparison_args, target=comparison_root,
+                                        expected=comparison_receipt[compareop.PIN],
+                                        confirmed=True) == comparison_receipt
+        comparison = json.loads((comparison_root / compareop.REPORT).read_bytes())
+        assert comparison['response_count'] == 2
+        assert comparison['total_claim_occurrence_count'] == 4
+        assert comparison['distinct_exact_claim_count'] == 3
+        assert comparison['exact_claim_multi_response_group_count'] == 1
+        assert comparison['reference_pattern_multi_response_group_count'] == 2
+        assert comparison['job_assessment_relation_counts'][compare.ASSESSMENT_RELATIONS[1]] == 1
+        assert comparison['job_assessment_relation_counts'][compare.ASSESSMENT_RELATIONS[2]] == 1
+        assert all(comparison[field] is False for field in compare.FALSE_FIELDS)
+        assert b'Which additional retained evidence is available?' not in compare.canonical(comparison)
+        # Repeated exact bytes cannot be counted twice, even if retained
+        # under an independently supplied receipt at another path.
+        with pytest.raises(ValueError):
+            compareop.specification(handoff_receipt[handoffviewop.PIN], [
+                (response_path, response_pin, response_root, response_receipt[handoffviewop.IMPORT_PIN],
+                 handoffviewop.MAX_IMPORT_BYTES),
+                (second_path, response_pin, second_root, second_receipt[handoffviewop.IMPORT_PIN],
+                 handoffviewop.MAX_IMPORT_BYTES),
+            ])
+        # A retained response package altered after preview invalidates the batch.
+        second_file = second_root / handoffviewop.VALIDATION
+        second_original = second_file.read_bytes()
+        second_file.write_bytes(second_original + b' ')
+        try:
+            with pytest.raises(ValueError):
+                compareop.package_preview(*comparison_args, confirmed=True)
+        finally:
+            second_file.write_bytes(second_original)
         # Exact custody manifest and relation counts must agree even if
         # the edited outer receipt is newly sealed and independently supplied.
         refresh_raw = {name: (fresh_append_root / name).read_bytes() for name in refreshappendop.LIMITS}
