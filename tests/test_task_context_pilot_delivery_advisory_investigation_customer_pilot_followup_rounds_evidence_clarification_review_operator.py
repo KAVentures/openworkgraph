@@ -3338,6 +3338,26 @@ def test_handoff_review_package_real_archives_and_exact_session_inputs(
                 handoffviewop.analysis_preview(*response_args, confirmed=True)
         finally:
             worksheet_path.write_bytes(original_worksheet)
+        # Real external AI clients return formatted JSON. Prepare it
+        # without silently repairing any unsupported structure or claim.
+        from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_prepare_operator as prepareop
+        raw_model = json.dumps(response, indent=2, ensure_ascii=False).encode('utf-8')
+        raw_path = tmp_path / 'raw-formatted-external-ai-response.json'
+        raw_path.write_bytes(raw_model)
+        raw_path.chmod(0o600)
+        raw_pin = sha256(raw_model).hexdigest()
+        preparation_args = (handoff_package_args, external_handoff_root, handoff_receipt[handoffviewop.PIN],
+                            raw_path, raw_pin, prepareop.MAX_PACKAGE_BYTES)
+        prepared_receipt = prepareop.preview(*preparation_args, confirmed=True)
+        assert not prepared_receipt['raw_was_already_canonical']
+        assert prepared_receipt['canonical_model_response_bytes_sha256'] == response_pin
+        preparation_root = tmp_path / 'prepared-external-ai-response'
+        assert prepareop.retain(*preparation_args, target=preparation_root,
+                                 expected=prepared_receipt[prepareop.PIN], confirmed=True) == prepared_receipt
+        assert (preparation_root / prepareop.CANONICAL).read_bytes() == response_path.read_bytes()
+        assert raw_path.read_bytes() == raw_model
+        assert not prepared_receipt['invalid_response_repaired']
+        assert not prepared_receipt['semantic_claim_correctness_verified']
         # The returned model analysis remains untrusted. Human review
         # binds its exact claims and the original private handoff; even a
         # candidate-for-followup disposition is not business approval.
@@ -6870,5 +6890,69 @@ def test_model_claim_review_refuses_resealed_authorizing_declaration(model_claim
 def test_model_claim_review_dispatcher_help(capsys):
     with pytest.raises(SystemExit) as exc:
         cli.main(['customer-pilot-followup-rounds-evidence-clarification-portfolio-handoff-review-trace-lineage-append-handoff-review', '--help'])
+    assert exc.value.code == 0
+    assert 'usage:' in capsys.readouterr().out.lower()
+
+@pytest.mark.parametrize('bad', [
+    b'', b'[]', b'null', b'{"a":1,"a":2}', b'{"a":{"x":1,"x":2}}',
+    b'{"a":NaN}', b'{"a":Infinity}', b'{"a":-Infinity}',
+    b'{"a":1e9999}', b'{"a":1} {"b":2}', b'prefix {"a":1}',
+    b'```json\\n{"a":1}\\n```', b'\xef\xbb\xbf{}', b'\xff{}',
+])
+def test_external_response_prepare_rejects_non_strict_json(bad):
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_prepare_operator as op
+
+    with pytest.raises((ValueError, UnicodeError)):
+        op.parse(bad, sha256(bad).hexdigest())
+
+
+def test_external_response_prepare_preserves_structure_without_repair(model_claim_review_material):
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_prepare_operator as op
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_analysis as analysis
+
+    context, context_pin, response, response_pin, validated, validated_pin = model_claim_review_material
+    raw = json.dumps(response, indent=4, ensure_ascii=False).encode('utf-8')
+    raw_pin = sha256(raw).hexdigest()
+    value, encoded, canonical_pin = op.parse(raw, raw_pin)
+    assert value == response and encoded == analysis.canonical(response)
+    assert canonical_pin == response_pin
+    files, receipt = op.project(context, context_pin, 'a' * 64, raw, raw_pin, op.MAX_PACKAGE_BYTES)
+    assert receipt['raw_model_response_bytes_sha256'] == raw_pin
+    assert receipt['canonical_model_response_bytes_sha256'] == response_pin
+    assert receipt['analysis_validation_sha256'] == validated_pin
+    assert files[op.CANONICAL] == encoded
+    assert files[op.VALIDATION] == analysis.canonical(validated)
+    assert not receipt['raw_was_already_canonical']
+    assert all(receipt[field] is False for field in op.FALSE_FIELDS)
+    assert op.project(context, context_pin, 'a' * 64, raw, raw_pin, op.MAX_PACKAGE_BYTES) == (files, receipt)
+    canonical_files, canonical_receipt = op.project(
+        context, context_pin, 'a' * 64, encoded, response_pin, op.MAX_PACKAGE_BYTES)
+    assert canonical_receipt['raw_was_already_canonical']
+    assert canonical_files[op.CANONICAL] == encoded
+    with pytest.raises(ValueError):
+        op.project(context, context_pin, 'a' * 64, raw, raw_pin, 1)
+    with pytest.raises(ValueError):
+        op.parse(raw, '0' * 64)
+
+
+def test_external_response_prepare_does_not_fix_invalid_claims(model_claim_review_material):
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_prepare_operator as op
+
+    context, context_pin, response, *_ = model_claim_review_material
+    altered = deepcopy(response)
+    altered['jobs'][0]['claims'][0]['references'] = ['J09']
+    raw = json.dumps(altered, indent=2).encode('utf-8')
+    with pytest.raises(ValueError):
+        op.project(context, context_pin, 'a' * 64, raw, sha256(raw).hexdigest(), op.MAX_PACKAGE_BYTES)
+    altered = deepcopy(response)
+    altered['execution_authorized'] = True
+    raw = json.dumps(altered, indent=2).encode('utf-8')
+    with pytest.raises(ValueError):
+        op.project(context, context_pin, 'a' * 64, raw, sha256(raw).hexdigest(), op.MAX_PACKAGE_BYTES)
+
+
+def test_external_response_prepare_dispatcher_help(capsys):
+    with pytest.raises(SystemExit) as exc:
+        cli.main(['customer-pilot-followup-rounds-evidence-clarification-portfolio-handoff-review-trace-lineage-append-handoff-prepare', '--help'])
     assert exc.value.code == 0
     assert 'usage:' in capsys.readouterr().out.lower()
