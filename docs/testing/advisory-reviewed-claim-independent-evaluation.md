@@ -38,3 +38,32 @@ truth, completeness, corroboration, or permission to act. Context
 can contain sensitive original text and identities. Separate human
 privacy review and company authorization are required before any
 external disclosure or source access. No external send path is provided.
+
+## Return an independent verification proposal
+
+The evaluation package includes the standard Draft 2020-12 response
+schema and an intentionally unresolved blank response. Each Vxxx
+occurrence requires one explicit assessment: not_assessed (no items),
+insufficient_context (missing information or unresolved limits), or
+verification_plan_proposed (at least one proposed independent source,
+scope/authorization, or comparison/reconciliation check). A maximum
+of five bounded single-line items per occurrence is allowed; each
+must explicitly reference distinct sorted evidence aliases already
+bound to that claim. No new source content, quote evidence, approval,
+or verification result is accepted in this response contract.
+
+Use the separate `customer-pilot-followup-rounds-evidence-clarification-portfolio-handoff-review-trace-lineage-append-handoff-reviewed-claim-evaluation-response` route with all original evaluation
+scope and package bindings, independently retained
+--retained-evaluation-package and its digest, --raw-evaluation-response,
+its digest, --max-evaluation-import-bytes and --confirm-local.
+Preview/export/verify replays the original retained evaluation
+package and retains exact raw JSON, canonical JSON, a text-free
+validation and receipt. No malformed JSON is repaired. Pages provide
+bounded claims, items or exact_repeated_item_groups metadata.
+
+The schema validates structural constraints, while the authoritative
+Python validator additionally enforces exact roster, byte and text
+constraints. The output is an untrusted proposal, never a completed
+verification or an executable action. Separate human review and
+independent authorized source access are required. No prior
+disposition changes and no evaluation result is automatically accepted.

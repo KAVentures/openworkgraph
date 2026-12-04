@@ -16,6 +16,7 @@ from . import task_context_pilot_delivery_advisory_investigation_customer_pilot_
 from . import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_reconcile_operator as reconcileop
 from . import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_reviewed_claim_evaluation as evaluation
 from . import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_returned_comparison_review as review
+from . import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_reviewed_claim_evaluation_response as response
 from . import task_context_pilot_delivery_advisory_trial_matrix as matrix
 
 FORMAT = 'openworkgraph.delivery-advisory-reviewed-claim-evaluation-package.v1'
@@ -23,11 +24,14 @@ PIN = 'advisory_reviewed_claim_evaluation_package_sha256'
 CONTEXT = 'private-reviewed-claim-evaluation-context.json'
 INSTRUCTIONS = 'private-reviewed-claim-evaluation-instructions.txt'
 RECEIPT = 'private-reviewed-claim-evaluation-receipt.json'
+SCHEMA = 'private-reviewed-claim-evaluation-response-schema.json'
+WORKSHEET = 'private-blank-reviewed-claim-evaluation-response.json'
 MAX_INSTRUCTIONS_BYTES = 16 * 1024
 MAX_RECEIPT_BYTES = 128 * 1024
-MAX_PACKAGE_BYTES = 3 * 1024 * 1024
+MAX_PACKAGE_BYTES = 6 * 1024 * 1024
 LIMITS = {CONTEXT: evaluation.MAX_BYTES, INSTRUCTIONS: MAX_INSTRUCTIONS_BYTES,
-          RECEIPT: MAX_RECEIPT_BYTES}
+          RECEIPT: MAX_RECEIPT_BYTES, SCHEMA: response.MAX_SCHEMA_BYTES,
+          WORKSHEET: response.MAX_RESPONSE_BYTES}
 require = matrix.require
 digest = matrix.digest
 canonical = matrix.canonical
@@ -94,6 +98,7 @@ def _instructions(context):
         'Quote mode includes only exact selected quote slices, not full source excerpts; context may be incomplete.\n'
         'Do not claim source authentication, completeness, semantic truth or operational approval.\n'
         'Describe missing independent evidence and limits, and propose verification for a separately authorized human to review.\n'
+        'Use the supplied response schema and blank worksheet. Account for every selected occurrence; proposed checks are not results.\n'
         'No provider or source system has been contacted by OWG. Separate human privacy review and explicit company authorization '
         'are required before disclosure or any source access.\n'
     ).encode('ascii')
@@ -102,12 +107,16 @@ def _instructions(context):
 def project(local, spec, spec_pin, maximum):
     matrix.integer(maximum, 1, MAX_PACKAGE_BYTES)
     context = evaluation.project(*local, spec, spec_pin)
-    files = {CONTEXT: canonical(context), INSTRUCTIONS: _instructions(context)}
+    files = {CONTEXT: canonical(context), INSTRUCTIONS: _instructions(context),
+             SCHEMA: canonical(response.schema(context, context[evaluation.PIN])),
+             WORKSHEET: canonical(response.blank(context, context[evaluation.PIN]))}
     receipt = {
         'format': FORMAT, 'review_sha256': context['review_sha256'],
         'review_package_sha256': context['review_package_sha256'],
         'scope_bytes_sha256': spec_pin, 'evaluation_context_sha256': context[evaluation.PIN],
         'disclosure_mode': context['disclosure_mode'], 'evaluation_task': context['evaluation_task'],
+        'response_schema_bytes_sha256': digest(response.schema(context, context[evaluation.PIN])),
+        'blank_response_bytes_sha256': digest(response.blank(context, context[evaluation.PIN])),
         'original_claim_occurrence_count': context['original_claim_occurrence_count'],
         'review_selected_claim_occurrence_count': context['review_selected_claim_occurrence_count'],
         'eligible_claim_occurrence_count': context['eligible_claim_occurrence_count'],

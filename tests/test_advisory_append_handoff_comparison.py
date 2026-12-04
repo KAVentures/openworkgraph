@@ -3166,3 +3166,214 @@ def test_reviewed_evaluation_dispatcher_help(capsys):
         cli.main(['customer-pilot-followup-rounds-evidence-clarification-portfolio-handoff-review-trace-lineage-append-handoff-reviewed-claim-evaluation', '--help'])
     assert exc.value.code == 0
     assert 'usage:' in capsys.readouterr().out.lower()
+
+
+@pytest.fixture
+def reviewed_evaluation_response_material(reviewed_claim_evaluation_material):
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_reviewed_claim_evaluation_operator as eop
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_reviewed_claim_evaluation_response as response
+
+    evaluation, local = reviewed_claim_evaluation_material
+    spec = evaluation.scope(*local, mode=evaluation.MODES[1], task=evaluation.TASKS[1],
+                            selected=['B002-Q001-C01', 'B002-Q001-C02'])
+    files, receipt, value = eop.project(local, spec, evaluation.digest(spec), eop.MAX_PACKAGE_BYTES)
+    pin = value[evaluation.PIN]
+    supplied = response.blank(value, pin)
+    supplied['claims'][0]['assessment'] = response.STATES[2]
+    supplied['claims'][0]['items'] = [
+        {'kind': response.KINDS[1], 'text': 'Request separately authorized primary records.',
+         'evidence_references': ['E001', 'E002']},
+        {'kind': response.KINDS[0], 'text': 'Missing source authentication.',
+         'evidence_references': ['E001']},
+    ]
+    supplied['claims'][1]['assessment'] = response.STATES[1]
+    supplied['claims'][1]['items'] = [
+        {'kind': response.KINDS[0], 'text': 'Missing source authentication.',
+         'evidence_references': ['E001']},
+    ]
+    return response, eop, files, receipt, value, pin, supplied
+
+
+def test_reviewed_evaluation_response_schema_validation_and_exact_repeated_item_denominators(
+        reviewed_evaluation_response_material, jsonschema_validator):
+    response, eop, files, receipt, value, pin, supplied = reviewed_evaluation_response_material
+    schema = response.schema(value, pin)
+    jsonschema_validator.check_schema(schema)
+    validator = jsonschema_validator(schema)
+    validator.validate(supplied)
+    assert not validator.is_valid(response.blank(value, pin))
+    assert json.loads(files[eop.SCHEMA]) == schema
+    assert receipt['response_schema_bytes_sha256'] == response.digest(schema)
+    assert receipt['blank_response_bytes_sha256'] == response.digest(response.blank(value, pin))
+    report = response.validate(value, pin, supplied, response.digest(supplied))
+    assert report['selected_claim_occurrence_count'] == 2
+    assert report['assessment_counts'] == dict(zip(response.STATES, (0, 1, 1)))
+    assert report['untrusted_item_occurrence_count'] == 3
+    assert report['distinct_exact_item_count'] == 2
+    assert report['referenced_evidence_reference_count'] == 2
+    assert report['exact_repeated_item_groups'][0]['evaluation_item_references'] == [
+        'V001-I02', 'V002-I01']
+    assert [row['original_claim_disposition'] for row in report['claims']] == list(response.evaluation.ELIGIBLE)
+    assert all(report[field] is False for field in response.FALSE_FIELDS)
+    assert all(row['verification_completed'] is False for row in report['items'])
+    raw = response.canonical(report)
+    assert b'Missing source authentication.' not in raw
+    assert b'Request separately authorized primary records.' not in raw
+    assert b'Private human review reason.' not in raw
+    assert report == response.validate(value, pin, supplied, response.digest(supplied))
+
+
+@pytest.mark.parametrize('bad', [
+    'blank', 'wrong_context', 'wrong_pin', 'missing_claim', 'extra_claim', 'wrong_order',
+    'wrong_alias', 'invalid_state', 'not_assessed_items', 'assessed_empty', 'too_many',
+    'no_check', 'insufficient_with_check', 'invalid_kind', 'empty_text', 'long_text',
+    'control_text', 'missing_refs', 'foreign_ref', 'cross_claim_ref', 'duplicate_ref',
+    'unsorted_ref', 'duplicate_item', 'extra_item_key', 'extra_claim_key',
+    'approved', 'executed', 'untrusted_false',
+])
+def test_reviewed_evaluation_response_refuses_implicit_approval_or_out_of_scope_proposals(
+        reviewed_evaluation_response_material, bad):
+    response, _, _, _, value, pin, original = reviewed_evaluation_response_material
+    supplied = deepcopy(original)
+    first, second = supplied['claims']
+    item = first['items'][0]
+    if bad == 'blank':
+        supplied = response.blank(value, pin)
+    elif bad == 'wrong_context':
+        supplied['evaluation_context_sha256'] = '0'*64
+    elif bad == 'missing_claim':
+        supplied['claims'].pop()
+    elif bad == 'extra_claim':
+        supplied['claims'].append(deepcopy(second))
+    elif bad == 'wrong_order':
+        supplied['claims'].reverse()
+    elif bad == 'wrong_alias':
+        first['evaluation_reference'] = 'V999'
+    elif bad == 'invalid_state':
+        first['assessment'] = 'verified'
+    elif bad == 'not_assessed_items':
+        first['assessment'] = response.STATES[0]
+    elif bad == 'assessed_empty':
+        first['items'] = []
+    elif bad == 'too_many':
+        first['items'] = [dict(item, text='Item %d' % i) for i in range(6)]
+    elif bad == 'no_check':
+        first['items'].pop(0)
+    elif bad == 'insufficient_with_check':
+        first['assessment'] = response.STATES[1]
+    elif bad == 'invalid_kind':
+        item['kind'] = 'approve_claim'
+    elif bad == 'empty_text':
+        item['text'] = ''
+    elif bad == 'long_text':
+        item['text'] = 'x'*1001
+    elif bad == 'control_text':
+        item['text'] = 'bad\nline'
+    elif bad == 'missing_refs':
+        item['evidence_references'] = []
+    elif bad == 'foreign_ref':
+        item['evidence_references'] = ['E999']
+    elif bad == 'cross_claim_ref':
+        second['items'][0]['evidence_references'] = ['E002']
+    elif bad == 'duplicate_ref':
+        item['evidence_references'] = ['E001', 'E001']
+    elif bad == 'unsorted_ref':
+        item['evidence_references'].reverse()
+    elif bad == 'duplicate_item':
+        first['items'].append(deepcopy(item))
+    elif bad == 'extra_item_key':
+        item['verification_completed'] = True
+    elif bad == 'extra_claim_key':
+        first['approved'] = True
+    elif bad == 'approved':
+        supplied['approved'] = True
+    elif bad == 'executed':
+        supplied['execution_authorized'] = True
+    elif bad == 'untrusted_false':
+        supplied['output_is_untrusted_evaluation_proposal'] = False
+    response_pin = '0'*64 if bad == 'wrong_pin' else response.digest(supplied)
+    with pytest.raises(ValueError):
+        response.validate(value, pin, supplied, response_pin)
+
+
+@pytest.mark.parametrize('family', ['claims', 'items', 'exact_repeated_item_groups'])
+def test_reviewed_evaluation_response_page_preserves_denominators(reviewed_evaluation_response_material, family):
+    response, _, _, _, value, pin, supplied = reviewed_evaluation_response_material
+    report = response.validate(value, pin, supplied, response.digest(supplied))
+    page = response.page(report, report[response.PIN], family, 0, 1)
+    assert page['rows'] == report[family][:1]
+    assert page['selected_claim_occurrence_count'] == 2
+    assert page['untrusted_item_occurrence_count'] == 3
+    assert all(page[field] is False for field in response.FALSE_FIELDS)
+    assert response.page(report, report[response.PIN], family, len(report[family]), 1)['rows'] == []
+    with pytest.raises(ValueError):
+        response.page(report, report[response.PIN], family, 0, 101)
+    with pytest.raises(ValueError):
+        response.page(report, '0'*64, family, 0, 1)
+
+
+def test_reviewed_evaluation_raw_import_preserves_exact_bytes_and_private_summary(
+        reviewed_evaluation_response_material, tmp_path, monkeypatch):
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_reviewed_claim_evaluation_response_operator as op
+
+    response, eop, files, receipt, value, pin, supplied = reviewed_evaluation_response_material
+    tmp_path.chmod(0o700)
+    root = tmp_path/'retained-evaluation'
+    op.handoffop._write(root, files, eop.LIMITS, False)
+    raw = json.dumps(supplied, indent=2, ensure_ascii=False).encode('utf-8')
+    path = tmp_path/'raw-proposal.json'
+    path.write_bytes(raw)
+    path.chmod(0o600)
+    raw_pin = sha256(raw).hexdigest()
+    calls = []
+
+    def replay(*args, extras=()):
+        calls.append(extras)
+        return files, receipt, value
+
+    monkeypatch.setattr(eop, '_package', replay)
+    args = ((None,)*6, root, receipt[eop.PIN], path, raw_pin, op.MAX_PACKAGE_BYTES)
+    preview = op.preview(*args, confirmed=True)
+    assert preview['selected_claim_occurrence_count'] == 2
+    assert preview['untrusted_item_occurrence_count'] == 3
+    assert not preview['raw_was_already_canonical']
+    output = tmp_path/'import'
+    assert op.retain(*args, target=output, expected=preview[op.PIN], confirmed=True) == preview
+    assert op.retain(*args, target=output, expected=preview[op.PIN], verify=True,
+                     confirmed=True) == preview
+    assert (output/op.RAW).read_bytes() == raw
+    assert (output/op.CANONICAL).read_bytes() == response.canonical(supplied)
+    assert b'Missing source authentication.' not in (output/op.VALIDATION).read_bytes()
+    assert str(tmp_path).encode() not in (output/op.RECEIPT).read_bytes()
+    assert len(calls) == 3
+    with pytest.raises(ValueError):
+        op.preview(*args)
+    with pytest.raises(ValueError):
+        op.preview(*args[:-1], 1, confirmed=True)
+    for artifact in (root/eop.SCHEMA, root/eop.WORKSHEET, path):
+        original = artifact.read_bytes()
+        artifact.write_bytes(original+b' ')
+        try:
+            with pytest.raises(ValueError):
+                op.preview(*args, confirmed=True)
+        finally:
+            artifact.write_bytes(original)
+
+
+@pytest.mark.parametrize('raw', [b'not JSON', b'{} trailing', b'{"a":1,"a":2}',
+                                  b'{"x":NaN}', b'\xef\xbb\xbf{}'])
+def test_reviewed_evaluation_import_refuses_malformed_raw_response(reviewed_evaluation_response_material, raw):
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_reviewed_claim_evaluation_response_operator as op
+
+    _, eop, _, receipt, value, pin, _ = reviewed_evaluation_response_material
+    with pytest.raises(ValueError):
+        op.project(value, pin, receipt[eop.PIN], receipt['response_schema_bytes_sha256'],
+                   receipt['blank_response_bytes_sha256'], raw, sha256(raw).hexdigest(),
+                   op.MAX_PACKAGE_BYTES)
+
+
+def test_reviewed_evaluation_response_dispatcher_help(capsys):
+    with pytest.raises(SystemExit) as exc:
+        cli.main(['customer-pilot-followup-rounds-evidence-clarification-portfolio-handoff-review-trace-lineage-append-handoff-reviewed-claim-evaluation-response', '--help'])
+    assert exc.value.code == 0
+    assert 'usage:' in capsys.readouterr().out.lower()
