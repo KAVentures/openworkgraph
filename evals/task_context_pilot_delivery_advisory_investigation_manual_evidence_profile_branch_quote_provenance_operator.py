@@ -578,12 +578,12 @@ def _snapshot(root, limits, receipt_name, expected):
 
 
 def preview(args, return_root, return_pin, occurrence_limit, *, confirmed=False,
-            target=None):
+            target=None, extras=()):
     require(confirmed is True and isinstance(args, (tuple, list)) and len(args) == 6
             and matrix.pin(return_pin), 'Explicit local quote provenance replay required')
     matrix.integer(occurrence_limit, 1, MAX_PER_CITATION)
     root = clientop._root(Path(return_root), verify=True)
-    protected = [root] + ([review._path(target)] if target is not None else [])
+    protected = [root, *map(review._path, extras)] + ([review._path(target)] if target is not None else [])
     files, receipt = returned._material(*args, extras=protected)
     require(receipt[returned.PIN] == return_pin, 'Original exact retained response changed')
     handoffop._write(root, files, returned.LIMITS, True)
