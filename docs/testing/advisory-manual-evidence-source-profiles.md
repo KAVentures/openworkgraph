@@ -457,3 +457,58 @@ No automatic request transmission, source collection, source access,
 semantic verification, profile change, or workflow execution occurs.
 Any subsequent source check, evidence intake or profile creation is
 a separate explicitly authorized and independently verified operation.
+
+
+#### Retain exact locally supplied material separately
+
+A human statement marked material_supplied_unverified is not itself
+an artifact. Use the separate
+`manual-evidence-profile-branch-material` command only after a person
+has independently confirmed permission to retain the selected files.
+The original review and follow-up bindings are mandatory, including
+the original retained plan and return input, plus
+`--retained-return-summary` and `--return-summary-sha256` (the
+summary's internal preview digest).
+
+Author a private canonical index using `index(summary, summary_pin,
+entries)` in
+`task_context_pilot_delivery_advisory_investigation_manual_evidence_profile_branch_material_operator`.
+For each entry supply the exact difference reference, request-row
+digest, canonical absolute private local file path, independent file
+SHA-256, byte count and explicitly declared kind (private_text,
+private_document, private_image, private_structured_data or
+private_other). Use the actual independently retained digest and
+count, not one taken from an unverified return statement. No directory
+discovery or inference of filenames occurs.
+
+Every material_supplied_unverified return must have at least one
+selected artifact. Other return states must not have material.
+Provide entries in retained request order, with at most eight
+artifacts per request, 128 overall and 4 MiB per artifact. Duplicate
+byte identities are refused in this version; it is not intended for
+one file shared across multiple requests. The complete package limit
+is 32 MiB, including its receipt. A smaller explicit budget may be used.
+
+Supply `--material-index`, `--material-index-sha256` (whole-file
+digest), `--max-material-package-bytes`, `--confirm-local`, and the
+separate `--confirm-private-material-retention` flag. Preview
+reproduces the full original tree, comparison, human review and
+follow-up return, validates private regular files without symlinks
+or hardlinks, checks exact file bytes and returns a receipt digest.
+Export to a new exclusive private directory with
+`--expected-sha256`; verify reproduces the original sources and
+the complete retained package. Original filenames and paths remain
+in the private index, not the package. Opaque bytes are retained
+under fixed neutral .bin filenames, not opened or executed.
+
+The receipt contains selected artifact identities, byte counts and
+declared kinds, plus request and omission denominators. Page through
+requests or artifacts with the independent
+`--material-package-sha256` and explicit `--show-private-json`.
+This output is still sensitive private metadata. The retained .bin
+files may contain confidential, malicious or unredacted material.
+Do not open, distribute, or supply them to an AI without separately
+authorized inspection and disclosure. Exact byte verification does
+not verify file type, semantic truth, sufficiency, privacy redaction,
+the source system, or authorization. Sequential file replay is not
+an atomic snapshot.
