@@ -8,7 +8,6 @@ binding or permission to access any referenced source.
 from pathlib import Path
 
 from . import task_context_pilot_delivery_advisory_investigation_manual_evidence_profile_operator as profile
-from . import task_context_pilot_delivery_advisory_investigation_manual_evidence_profile_history_operator as history
 from . import task_context_pilot_delivery_advisory_investigation_manual_evidence_profile_tree_operator as tree
 from . import task_context_pilot_delivery_advisory_investigation_operator as operator
 from . import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_review_operator as reviewop
@@ -232,13 +231,13 @@ def page(report, expected, family, offset, limit):
     return result
 
 
-def preview(index_path, index_pin, tree_pin, ordinals, *, confirmed=False, target=None):
+def preview(index_path, index_pin, tree_pin, ordinals, *, confirmed=False, target=None, extras=()):
     require(confirmed is True and matrix.pin(tree_pin),
             'Explicit local comparison and independent tree report pin required')
     index_path = Path(profile._path(str(index_path)))
     raw, index = reviewop._read(index_path, index_pin, tree.MAX_INDEX_BYTES)
     paths, pins = tree.validate_index(index, index_pin)
-    protected = [index_path, *paths]
+    protected = [index_path, *paths, *[Path(profile._path(str(path))) for path in extras]]
     if target is not None:
         protected.append(Path(profile._path(str(target))))
     operator._separate(protected)
