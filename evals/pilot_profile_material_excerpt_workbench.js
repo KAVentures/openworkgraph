@@ -97,11 +97,14 @@
   async function load(data,ordinal,bytes,hasher=digest) {
     await verified(data,hasher);
     const row=artifact(data,ordinal);
-    if(!(bytes instanceof Uint8Array)||bytes.length!==row.artifact_byte_count||
-      await hasher(bytes)!==row.artifact_bytes_sha256)
+    if(!(bytes instanceof Uint8Array)||bytes.length!==row.artifact_byte_count)
       throw Error("Explicit local artifact bytes differ from retained identity");
-    // Copies protect against a caller changing a typed array during selection.
-    const raw=bytes.slice(),text=decode(raw);
+    // Snapshot before hashing so asynchronous digest calculation cannot
+    // verify different bytes from the ones subsequently decoded.
+    const raw=bytes.slice();
+    if(await hasher(raw)!==row.artifact_bytes_sha256)
+      throw Error("Explicit local artifact bytes differ from retained identity");
+    const text=decode(raw);
     return {ordinal,raw,text,artifactPin:row.artifact_bytes_sha256};
   }
   function boundary(text,index) {
@@ -113,15 +116,17 @@
   async function choose(data,loaded,startChar,endChar,hasher=digest) {
     const row=artifact(data,loaded.ordinal);
     if(!(loaded.raw instanceof Uint8Array)||loaded.raw.length!==row.artifact_byte_count||
-      loaded.artifactPin!==row.artifact_bytes_sha256||decode(loaded.raw)!==loaded.text||
-      await hasher(loaded.raw)!==row.artifact_bytes_sha256)
+      loaded.artifactPin!==row.artifact_bytes_sha256)
       throw Error("Exact loaded material identity changed");
-    if(!boundary(loaded.text,startChar)||!boundary(loaded.text,endChar)||endChar<=startChar)
+    const raw=loaded.raw.slice(),text=loaded.text;
+    if(decode(raw)!==text||await hasher(raw)!==row.artifact_bytes_sha256)
+      throw Error("Exact loaded material identity changed");
+    if(!boundary(text,startChar)||!boundary(text,endChar)||endChar<=startChar)
       throw Error("Select a nonempty whole Unicode character range");
-    const start=encoder.encode(loaded.text.slice(0,startChar)).length;
-    const selected=encoder.encode(loaded.text.slice(startChar,endChar));
+    const start=encoder.encode(text.slice(0,startChar)).length;
+    const selected=encoder.encode(text.slice(startChar,endChar));
     if(!integer(selected.length,1,maxExcerpt)||!validExcerpt(decode(selected))||
-      !sameBytes(selected,loaded.raw.slice(start,start+selected.length)))
+      !sameBytes(selected,raw.slice(start,start+selected.length)))
       throw Error("Selected range is not bounded exact nonempty UTF-8 text");
     const sha=await hasher(selected);
     if(!pin(sha))throw Error("Local excerpt SHA-256 unavailable");
