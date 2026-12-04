@@ -799,3 +799,233 @@ def test_review_observation_pagination_refuses_resealed_authority_flags(roster_v
         altered[observations.PIN] = observations.digest(altered)
         with pytest.raises(ValueError):
             observations.page(altered, altered[observations.PIN], 'observations', 0, 1)
+
+
+from evals import task_context_pilot_delivery_advisory_investigation_manual_evidence_profile_branch_material_operator as material
+
+
+def material_descriptor(row, ordinal, raw, kind='private_text'):
+    return {'ordinal': ordinal, 'reference': row['reference'],
+            'request_row_sha256': row['request_row_sha256'],
+            'artifact_bytes_sha256': sha256(raw).hexdigest(),
+            'artifact_byte_count': len(raw), 'declared_kind': kind}
+
+
+@pytest.fixture
+def material_summary(followup_queue):
+    queue, _ = followup_queue
+    scope = make_followup_scope(queue)
+    plan = make_plan(queue, scope, make_requests(scope))
+    returns = make_returns(plan, ['material_supplied_unverified', 'unavailable'])
+    return followup.return_summary(plan, plan[followup.PLAN_PIN], returns, followup.digest(returns))
+
+
+def test_material_exact_bytes_are_retained_without_claiming_truth(material_summary):
+    summary = material_summary
+    a = b'Untrusted private document'
+    b = b'\x00\xff binary content'
+    descriptors = [material_descriptor(summary['rows'][0], 1, a),
+                   material_descriptor(summary['rows'][0], 2, b, 'private_other')]
+    files, receipt = material.project(summary, summary[followup.SUMMARY_PIN], pin('index'),
+                                      descriptors, [a, b], material.MAX_PACKAGE_BYTES)
+    assert files[material._name(1)] == a
+    assert files[material._name(2)] == b
+    assert files[material.RECEIPT] == material.canonical(receipt)
+    assert receipt['retained_artifact_count'] == 2
+    assert receipt['retained_material_byte_count'] == len(a) + len(b)
+    assert receipt['material_supplied_request_count'] == 1
+    assert receipt['requests'][0]['exact_artifact_ordinals'] == [1, 2]
+    assert receipt['requests'][1]['exact_artifact_ordinals'] == []
+    assert receipt['requests'][1]['prior_return_state'] == 'unavailable'
+    assert receipt['declared_kind_counts']['private_text'] == 1
+    assert receipt['declared_kind_counts']['private_other'] == 1
+    assert a not in material.canonical(receipt)
+    assert all(receipt[field] is False for field in material.FALSE_FIELDS)
+
+
+@pytest.mark.parametrize('bad', [
+    'wrong_digest', 'wrong_size', 'wrong_reference', 'wrong_request', 'wrong_kind',
+    'extra_field', 'duplicate', 'empty', 'wrong_ordinal', 'wrong_bytes', 'over_budget',
+])
+def test_material_project_rejects_inexact_or_unselected_artifacts(material_summary, bad):
+    summary = material_summary
+    data = b'local material'
+    row = material_descriptor(summary['rows'][0], 1, data)
+    descriptors, raws, maximum = [row], [data], material.MAX_PACKAGE_BYTES
+    if bad == 'wrong_digest':
+        row['artifact_bytes_sha256'] = '0' * 64
+    elif bad == 'wrong_size':
+        row['artifact_byte_count'] += 1
+    elif bad == 'wrong_reference':
+        row['reference'] = summary['rows'][1]['reference']
+    elif bad == 'wrong_request':
+        row['request_row_sha256'] = '0' * 64
+    elif bad == 'wrong_kind':
+        row['declared_kind'] = 'verified_source'
+    elif bad == 'extra_field':
+        row['source_path'] = '/private/path'
+    elif bad == 'duplicate':
+        descriptors.append(dict(row, ordinal=2))
+        raws.append(data)
+    elif bad == 'empty':
+        descriptors.clear()
+        raws.clear()
+    elif bad == 'wrong_ordinal':
+        row['ordinal'] = True
+    elif bad == 'wrong_bytes':
+        raws[0] = bytearray(data)
+    else:
+        maximum = len(data)
+    with pytest.raises(ValueError):
+        material.project(summary, summary[followup.SUMMARY_PIN], pin('index'),
+                         descriptors, raws, maximum)
+
+
+def test_all_material_supplied_rows_must_have_exact_artifacts(followup_queue):
+    queue, _ = followup_queue
+    scope = make_followup_scope(queue)
+    plan = make_plan(queue, scope, make_requests(scope))
+    returns = make_returns(plan, ['material_supplied_unverified'] * 2)
+    summary = followup.return_summary(plan, plan[followup.PLAN_PIN], returns, followup.digest(returns))
+    raw = b'Only one supplied row'
+    row = material_descriptor(summary['rows'][0], 1, raw)
+    with pytest.raises(ValueError):
+        material.project(summary, summary[followup.SUMMARY_PIN], pin('index'), [row],
+                         [raw], material.MAX_PACKAGE_BYTES)
+
+
+def test_material_index_rejects_path_aliases_and_wrong_return_binding(material_summary, tmp_path):
+    summary = material_summary
+    row = summary['rows'][0]
+    target = tmp_path / 'private-original'
+    first = (row['reference'], row['request_row_sha256'], target, pin('first'), 10, 'private_text')
+    second = (row['reference'], row['request_row_sha256'], target, pin('second'), 10, 'private_text')
+    with pytest.raises(ValueError):
+        material.index(summary, summary[followup.SUMMARY_PIN], [first, second])
+    value = material.index(summary, summary[followup.SUMMARY_PIN], [first])
+    descriptors, paths = material.validate_index(value, material.digest(value), summary, summary[followup.SUMMARY_PIN])
+    assert paths == [target]
+    assert 'artifact_path' not in descriptors[0]
+    assert descriptors[0]['artifact_byte_count'] == 10
+    for invalid in ('0' * 64, None):
+        with pytest.raises(ValueError):
+            material.validate_index(value, invalid, summary, summary[followup.SUMMARY_PIN])
+
+
+@pytest.fixture
+def retained_material(retained_followup, tmp_path):
+    args, queue = retained_followup
+    refs = ['D0001', 'D0003']
+    scope = followup.scope_preview(*args, refs, confirmed=True)
+    scope_path = tmp_path / 'material-followup-scope.json'
+    followup.retain(followup.scope_preview, (*args, refs), followup.SCOPE_PIN,
+                    target=scope_path, expected=scope[followup.SCOPE_PIN], confirmed=True)
+    requests_path, requests_pin = save(tmp_path / 'material-followup-requests.json', make_requests(scope))
+    plan_args = (*args, scope_path, followup.digest(scope), requests_path, requests_pin)
+    plan = followup.plan_preview(*plan_args, confirmed=True)
+    plan_path = tmp_path / 'material-followup-plan.json'
+    followup.retain(followup.plan_preview, plan_args, followup.PLAN_PIN,
+                    target=plan_path, expected=plan[followup.PLAN_PIN], confirmed=True)
+    returns = make_returns(plan, ['material_supplied_unverified', 'unavailable'])
+    returns_path, returns_pin = save(tmp_path / 'material-followup-returns.json', returns)
+    return_args = (plan_args, plan_path, plan[followup.PLAN_PIN], returns_path, returns_pin)
+    summary = followup.return_preview(*return_args, confirmed=True)
+    summary_path = tmp_path / 'material-return-summary.json'
+    followup.retain(followup.return_preview, return_args, followup.SUMMARY_PIN,
+                    target=summary_path, expected=summary[followup.SUMMARY_PIN], confirmed=True)
+    artifact = tmp_path / 'private-original-material.bin'
+    original = b'Private supplied material: not semantically verified'
+    artifact.write_bytes(original)
+    artifact.chmod(0o600)
+    row = summary['rows'][0]
+    index = material.index(summary, summary[followup.SUMMARY_PIN], [
+        (row['reference'], row['request_row_sha256'], artifact,
+         sha256(original).hexdigest(), len(original), 'private_text')])
+    index_path, index_pin = save(tmp_path / 'material-index.json', index)
+    return ((return_args, summary_path, summary[followup.SUMMARY_PIN], index_path,
+             index_pin, material.MAX_PACKAGE_BYTES), artifact, original)
+
+
+def test_material_retention_requires_fresh_confirmation_and_independent_preview(retained_material, tmp_path):
+    args, artifact, original = retained_material
+    controls = {'confirmed': True, 'material_retention_confirmed': True}
+    with pytest.raises(ValueError):
+        material.preview(*args, confirmed=True)
+    with pytest.raises(ValueError):
+        material.preview(*args, material_retention_confirmed=True)
+    receipt = material.preview(*args, **controls)
+    target = tmp_path / 'material-package'
+    with pytest.raises(ValueError):
+        material.retain(*args, target=target, expected='0' * 64, **controls)
+    assert not target.exists()
+    assert material.retain(*args, target=target, expected=receipt[material.PIN], **controls) == receipt
+    assert material.retain(*args, target=target, expected=receipt[material.PIN], verify=True,
+                           **controls) == receipt
+    assert (target / material._name(1)).read_bytes() == original
+    assert artifact.read_bytes() == original
+    assert str(artifact).encode() not in (target / material.RECEIPT).read_bytes()
+    assert set(p.name for p in target.iterdir()) == {material._name(1), material.RECEIPT}
+    (target / material._name(1)).write_bytes(original + b'!')
+    with pytest.raises(ValueError):
+        material.retain(*args, target=target, expected=receipt[material.PIN], verify=True,
+                        **controls)
+
+
+def test_material_replay_refuses_changed_original_bytes_and_summary(retained_material):
+    args, artifact, original = retained_material
+    controls = {'confirmed': True, 'material_retention_confirmed': True}
+    material.preview(*args, **controls)
+    artifact.write_bytes(original + b'!')
+    with pytest.raises(ValueError):
+        material.preview(*args, **controls)
+    artifact.write_bytes(original)
+    args[1].write_bytes(b'{}')
+    with pytest.raises(ValueError):
+        material.preview(*args, **controls)
+
+
+def test_material_rejects_nonprivate_or_linked_original(retained_material, tmp_path):
+    import os
+    args, artifact, original = retained_material
+    controls = {'confirmed': True, 'material_retention_confirmed': True}
+    if os.name == 'posix':
+        artifact.chmod(0o644)
+        with pytest.raises(ValueError):
+            material.preview(*args, **controls)
+        artifact.chmod(0o600)
+        alias = tmp_path / 'hardlink'
+        os.link(artifact, alias)
+        try:
+            with pytest.raises(ValueError):
+                material.preview(*args, **controls)
+        finally:
+            alias.unlink()
+    assert material.preview(*args, **controls)['retained_artifact_count'] == 1
+
+
+@pytest.mark.parametrize('family', ['requests', 'artifacts'])
+def test_material_pagination_and_resealed_authority_rejection(material_summary, family):
+    summary = material_summary
+    raw = b'opaque'
+    _, receipt = material.project(summary, summary[followup.SUMMARY_PIN], pin('index'),
+                                  [material_descriptor(summary['rows'][0], 1, raw)],
+                                  [raw], material.MAX_PACKAGE_BYTES)
+    expected = receipt[material.PIN]
+    offset, rows = 0, []
+    while True:
+        page = material.page(receipt, expected, family, offset, 1)
+        assert page['material_supplied_request_count'] == 1
+        assert page['retained_artifact_count'] == 1
+        assert all(page[key] is False for key in material.FALSE_FIELDS)
+        rows.extend(page['rows'])
+        if page['next_offset'] is None:
+            break
+        offset = page['next_offset']
+    assert rows == receipt[family]
+    for key in material.FALSE_FIELDS:
+        altered = dict(receipt)
+        altered.pop(material.PIN)
+        altered[key] = True
+        altered[material.PIN] = material.digest(altered)
+        with pytest.raises(ValueError):
+            material.page(altered, altered[material.PIN], family, 0, 1)
