@@ -1,13 +1,15 @@
 /* Explicit native shadow snapshot and human-declared case review. */
 export function mountNativeShadowReview(host) {
   const el=(tag,text)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;return n;};
-  const field=(label,node)=>{const n=el('label',label+' ');n.style.display='block';n.style.margin='0.5rem 0';if(node.tagName==='SELECT')node.setAttribute('aria-label',label);n.append(node);return n;};
+  const field=(label,node)=>{const n=el('label',label+' ');n.style.display='block';n.style.margin='0.5rem 0';n.append(node);return n;};
   const input=(placeholder)=>{const n=el('input');n.placeholder=placeholder;return n;};
   const button=text=>{const n=el('button',text);n.type='button';return n;};
   const since=input('2026-11-28T09:00:00Z'),until=input('2026-11-28T10:00:00Z');
   const include=el('input');include.type='checkbox';
   const pin=input('64-character package SHA-256');pin.maxLength=64;
   const root=el('select'),caseId=input('case_1'),framework=input('Exact framework label'),tools=el('textarea');
+  // Keep the accessible name stable when the nested label gains populated options.
+  root.setAttribute('aria-label','Root execution');
   caseId.maxLength=69;framework.maxLength=200;tools.rows=3;
   const capture=button('Capture exact trace snapshot'),add=button('Add declared case'),review=button('Review declared shadow cases');
   const saveTrace=button('Download exact trace JSON'),saveDeclaration=button('Download declaration JSON'),saveReport=button('Download review JSON');
