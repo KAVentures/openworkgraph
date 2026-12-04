@@ -341,7 +341,15 @@ def test_review_cli_uses_explicit_disclosure(retained_review, capsys):
         cli.main([route, 'roster-page', *flags, *page_flags])
     assert exc.value.code == 2
     assert cli.main([route, 'roster-page', *flags, *page_flags, '--show-private-json']) == 0
-    assert 'difference' in capsys.readouterr().out
+    import json
+    emitted = json.loads(capsys.readouterr().out)
+    expected = review.page(roster, roster[review.ROSTER_PIN], 'roster', 0, 20)
+    assert emitted == expected
+    assert emitted['original_difference_row_count'] == roster['difference_row_count']
+    assert emitted['comparison_field_count'] == roster['comparison_field_count']
+    assert emitted['selected_difference_row_count'] is None
+    assert emitted['omitted_difference_row_count'] is None
+    assert emitted['rows'] == roster['rows'][:20]
 
 
 def test_workbench_package_retains_exact_scope_and_refuses_mutation(retained_review, tmp_path):
