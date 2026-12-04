@@ -1069,3 +1069,69 @@ fresh local confirmations and the new stage-specific confirmation
 specified in the schema. The original source-profile tree does not
 contain these replay manifests. The wrapper never records or infers
 authority and does not invoke a provider.
+
+
+### Materialize explicitly selected private quotation contexts
+
+Use `manual-evidence-profile-branch-quote-context` only when a human
+needs a local inspection packet for explicitly selected retained quote
+occurrences. This stage replays the original source chain, selected
+occurrence choices, quote provenance and exact retained inspection
+result; it does not read remote systems or transmit a packet.
+
+Provide all original quote-inspection result arguments, plus
+`--retained-quote-inspection-result`,
+`--quote-inspection-result-sha256` (the internal result digest),
+`--candidate-context-bytes-per-side` (0 through 512 UTF-8 bytes),
+`--max-quote-inspection-packet-bytes`, and the fresh
+`--confirm-local-quote-context-retention` flag. Use preview, export and
+verify with an independently retained preview digest and exclusive
+private output directory. The private branch replay schema also
+supports quote-context, storing the explicit context byte budget
+but requiring all confirmation controls freshly on each invocation.
+
+The context budget is a hard per-side maximum, not a character count.
+A zero budget includes only the selected quotation. At a multibyte
+UTF-8 boundary the proposed context shrinks inward instead of
+splitting a code point or expanding beyond the budget. Context comes
+only from the exact already-transformed portable candidate: omitted
+source bytes, masked original bytes and text outside the original
+excerpt are never restored. Surroundings may themselves include
+inserted markers or other sensitive untrusted candidate text; this
+packet is private and is not authorized for external disclosure.
+
+Every selected quote's copied intervals are independently reconstructed
+from the exact original retained excerpt; generated marker intervals
+come from the verified transformed candidate, not original source
+coordinates. The resulting quote is checked against the exact
+normalized returned quotation. A quote consisting only of inserted
+marker bytes has zero copied quote bytes. A literal marker already
+present in source remains copied source. This verifies byte identity,
+not semantic support or source truth.
+
+The private-selected-quote-contexts.json file contains one neutral
+I-prefixed context occurrence per explicitly selected retained
+occurrence, with before_text, quote_text and after_text, exact
+candidate byte boundaries, copied and inserted marker quote counts,
+and truncation flags. It excludes returned claim statements and
+limitation text. It may contain sensitive candidate text and should
+remain in its private directory.
+
+The companion receipt private-selected-quote-contexts-receipt.json
+contains no claim, quotation or surrounding text. It preserves all
+original claims, citations and portable evidence denominators,
+including unretained, retained-but-unselected and selected
+occurrences. Repeated output byte counts are not distinct-source
+coverage: context expansion and duplicate quotation text do not
+increase the distinct selected source-byte union from the original
+inspection result. A packet requires at least one explicitly selected
+occurrence; an empty selection remains valid in the preceding
+inspection result but cannot create an invented context packet.
+
+Use `page --quote-inspection-packet-sha256` with explicit private JSON
+disclosure and a family of claims, citations, evidence or contexts.
+Metadata pages preserve global denominators and contain no context
+text. The packet and receipt do not establish that inspection occurred,
+that the model intended the chosen occurrence, or that a claim or
+subsequent action is valid. Separate human review and authority remain
+required.
