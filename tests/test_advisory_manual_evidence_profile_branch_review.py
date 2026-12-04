@@ -1246,3 +1246,111 @@ def test_excerpt_pages_do_not_print_text_and_preserve_byte_denominators(excerpt_
         offset = page['next_offset']
     assert actual == result[family]
     assert all('text' not in row for row in actual)
+
+
+from evals import task_context_pilot_delivery_advisory_investigation_manual_evidence_profile_branch_excerpt_workbench_operator as excerpt_workbench
+
+
+def test_excerpt_workbench_package_contains_metadata_not_material(excerpt_source):
+    import base64
+    import json
+    files, receipt, a, b, c = excerpt_source
+    output, result = excerpt_workbench.project(receipt, receipt[material.PIN],
+                                                excerpt_workbench.MAX_PACKAGE_BYTES)
+    assert set(output) == set(excerpt_workbench.LIMITS)
+    assert output[excerpt_workbench.MATERIAL_RECEIPT] == material.canonical(receipt)
+    assert result['eligible_text_artifact_count'] == 2
+    assert result['retained_artifact_count'] == 3
+    assert result['source_text_embedded'] is False
+    assert result['external_distribution_authorized'] is False
+    html = output[excerpt_workbench.HTML].decode('utf-8')
+    data = json.loads(html.split('<script type="application/json" id="workbench-data">', 1)[1]
+                      .split('</script>', 1)[0])
+    assert data['receipt'] == receipt
+    assert data['receipt_bytes_sha256'] == material.digest(receipt)
+    script = html.split('</script><script>', 1)[1].split('</script>', 1)[0]
+    csp = base64.b64encode(sha256(script.encode()).digest()).decode()
+    assert "'sha256-" + csp + "'" in html
+    assert "connect-src 'none'" in html
+    assert script == excerpt_workbench._script()
+    for raw in (a, b):
+        assert raw not in output[excerpt_workbench.HTML]
+        assert raw not in output[excerpt_workbench.RECEIPT]
+    with pytest.raises(ValueError):
+        excerpt_workbench.project(receipt, '0' * 64, excerpt_workbench.MAX_PACKAGE_BYTES)
+    with pytest.raises(ValueError):
+        excerpt_workbench.project(receipt, receipt[material.PIN], 1)
+
+
+def test_excerpt_workbench_reproduces_original_material_and_verifies_exact_package(retained_excerpt, tmp_path):
+    args, selected, artifact = retained_excerpt
+    material_args, original_root, original_pin = args[:3]
+    workbench_args = (material_args, original_root, original_pin,
+                      excerpt_workbench.MAX_PACKAGE_BYTES)
+    with pytest.raises(ValueError):
+        excerpt_workbench.preview(*workbench_args)
+    receipt = excerpt_workbench.preview(*workbench_args, confirmed=True)
+    target = tmp_path / 'exact-private-excerpt-workbench'
+    with pytest.raises(ValueError):
+        excerpt_workbench.retain(*workbench_args, target=target, expected='0' * 64,
+                                 confirmed=True)
+    assert not target.exists()
+    assert excerpt_workbench.retain(*workbench_args, target=target,
+                                    expected=receipt[excerpt_workbench.PIN],
+                                    confirmed=True) == receipt
+    assert excerpt_workbench.retain(*workbench_args, target=target,
+                                    expected=receipt[excerpt_workbench.PIN],
+                                    confirmed=True, verify=True) == receipt
+    assert (target / excerpt_workbench.MATERIAL_RECEIPT).read_bytes() == (
+        original_root / material.RECEIPT).read_bytes()
+    assert str(artifact).encode() not in (target / excerpt_workbench.HTML).read_bytes()
+    (target / excerpt_workbench.HTML).write_bytes(b'changed')
+    with pytest.raises(ValueError):
+        excerpt_workbench.retain(*workbench_args, target=target,
+                                 expected=receipt[excerpt_workbench.PIN],
+                                 confirmed=True, verify=True)
+
+
+def test_browser_authored_excerpt_scope_matches_authoritative_python_bytes(excerpt_source):
+    import json
+    from pathlib import Path
+    import shutil
+    import subprocess
+    node = shutil.which('node')
+    if node is None:
+        pytest.skip('Node required for cross-language canonical byte selection regression')
+    files, receipt, a, b, c = excerpt_source
+    output, _ = excerpt_workbench.project(receipt, receipt[material.PIN],
+                                           excerpt_workbench.MAX_PACKAGE_BYTES)
+    html = output[excerpt_workbench.HTML].decode('utf-8')
+    data = json.loads(html.split('<script type="application/json" id="workbench-data">', 1)[1]
+                      .split('</script>', 1)[0])
+    script_path = Path(excerpt_workbench.__file__).with_name('pilot_profile_material_excerpt_workbench.js')
+    runner = """
+const fs=require('node:fs');
+const {createHash}=require('node:crypto');
+const api=require(process.argv[1]);
+const value=JSON.parse(fs.readFileSync(0,'utf8'));
+const hash=async b=>createHash('sha256').update(b).digest('hex');
+(async()=>{
+  const loaded=await api.load(value.data,1,Uint8Array.from(value.raw),hash);
+  const a=loaded.text.indexOf('Résumé'),b=loaded.text.indexOf('\\nPrivate tail');
+  const selected=await api.choose(value.data,loaded,a,b,hash);
+  const result=await api.prepare(value.data,[selected],hash);
+  process.stdout.write(Buffer.from(result.bytes));
+})().catch(error=>{console.error(error.message);process.exitCode=2;});
+"""
+    completed = subprocess.run(
+        [node, '-e', runner, str(script_path)],
+        input=material.canonical({'data': data, 'raw': list(a)}),
+        capture_output=True, check=True, timeout=30)
+    start, end = a.index('Résumé'.encode()), a.index(b'\nPrivate tail')
+    expected = excerpt.scope_value(receipt, receipt[material.PIN], [
+        scope_entry(receipt, files, 1, start, end)])
+    assert completed.stdout == excerpt.canonical(expected)
+    scope = json.loads(completed.stdout)
+    packet, result = excerpt.project(receipt, receipt[material.PIN], files, scope,
+                                      sha256(completed.stdout).hexdigest(),
+                                      excerpt.MAX_PACKAGE_BYTES)
+    assert result['selected_byte_count'] == end - start
+    assert json.loads(packet[excerpt.PACKET_FILE])['excerpts'][0]['text'] == 'Résumé 🧪'
