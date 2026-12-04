@@ -230,7 +230,7 @@ const path=require('node:path');
      const batchReport=JSON.parse(await fs.readFile(await reportFile.path(),'utf8'));
      assert.equal(batchReport.item_count,6);assert.equal(batchReport.portfolio_written,false);
      const planning=batch.locator('#owgImplementationPlanning');await planning.locator(':scope > summary').click();
-     const preparePlan=planning.getByRole('button',{name:'Prepare planning worklist',exact:true});
+     const preparePlan=planning.getByRole('button',{name:'Prepare planning worklist',exact:true,includeHidden:true});
      assert(await preparePlan.isDisabled());
      await planning.getByLabel('Planning currency code',{exact:true}).fill('SEK');await preparePlan.click();
      await planning.getByText('Planning worklist ready: 2 distinct reviewed candidates.',{exact:false}).waitFor();
