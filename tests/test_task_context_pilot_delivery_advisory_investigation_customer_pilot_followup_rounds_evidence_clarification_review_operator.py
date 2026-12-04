@@ -3726,6 +3726,46 @@ def test_handoff_review_package_real_archives_and_exact_session_inputs(
         assert opaque not in selected_files[evidencehandoffop.CONTEXT]
         assert b'Private return note.' not in selected_files[evidencehandoffop.CONTEXT]
         assert not selected_receipt['distribution_permission_granted']
+        # Explicit human questions and exact metadata-only response import.
+        from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_returned_questions as returnedquestions
+        from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_returned_questions_operator as returnedquestionsop
+        from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_returned_analysis as returnedanalysis
+        from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_returned_analysis_operator as returnedanalysisop
+        selected_root = tmp_path / 'retained-selected-returned-evidence'
+        evidencehandoffop.handoffop._write(selected_root, selected_files, evidencehandoffop.LIMITS, False)
+        selected_args = (intake_args, intake_root, intake_receipt[intakeop.PIN], selected_path, selected_pin,
+                         evidencehandoffop.MAX_PACKAGE_BYTES)
+        question_spec = returnedquestions.scope(
+            selected_report, selected_report[evidencehandoff.PIN], selected_receipt[evidencehandoffop.PIN],
+            [('M001', 'What further verification would be required?', ['E001'])])
+        question_path, question_pin = save(tmp_path / 'private-question-scope.json', question_spec)
+        question_args = (selected_args, selected_root, selected_receipt[evidencehandoffop.PIN],
+                         question_path, question_pin, returnedquestionsop.MAX_PACKAGE_BYTES)
+        question_files, question_receipt, question_value = returnedquestionsop._package(*question_args)
+        question_root = tmp_path / 'retained-returned-evidence-questions'
+        returnedquestionsop.handoffop._write(question_root, question_files, returnedquestionsop.LIMITS, False)
+        response = json.loads(question_files[returnedquestionsop.WORKSHEET])
+        response['questions'][0]['assessment'] = returnedanalysis.STATES[1]
+        response['questions'][0]['claims'] = [{
+            'kind': returnedanalysis.KINDS[0], 'text': 'Only metadata is available.',
+            'evidence_references': ['E001'], 'quotes': []}]
+        returned_analysis_raw = json.dumps(response, indent=2).encode('utf-8')
+        returned_analysis_path = tmp_path / 'private-raw-returned-analysis.json'
+        returned_analysis_path.write_bytes(returned_analysis_raw)
+        returned_analysis_path.chmod(0o600)
+        returned_analysis_pin = sha256(returned_analysis_raw).hexdigest()
+        returned_analysis_args = (question_args, question_root, question_receipt[returnedquestionsop.PIN],
+                                  returned_analysis_path, returned_analysis_pin, returnedanalysisop.MAX_PACKAGE_BYTES)
+        returned_analysis_files, returned_analysis_receipt, returned_analysis_summary = (
+            returnedanalysisop._material(*returned_analysis_args))
+        assert returned_analysis_summary['selected_human_question_count'] == 1
+        assert returned_analysis_summary['untrusted_claim_count'] == 1
+        assert returned_analysis_summary['exact_quote_occurrence_count'] == 0
+        assert not returned_analysis_summary['model_claim_semantically_verified']
+        assert returned_analysis_files[returnedanalysisop.RAW] == returned_analysis_raw
+        assert b'Only metadata is available.' not in returned_analysis_files[returnedanalysisop.VALIDATION]
+        assert b'What further verification would be required?' not in returned_analysis_files[returnedanalysisop.VALIDATION]
+        assert not returned_analysis_receipt['raw_was_already_canonical']
         # Exact custody manifest and relation counts must agree even if
         # the edited outer receipt is newly sealed and independently supplied.
         refresh_raw = {name: (fresh_append_root / name).read_bytes() for name in refreshappendop.LIMITS}
