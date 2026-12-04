@@ -33,7 +33,9 @@ HANDOFF_CONFIRM = (*MASK_CONFIRM, '--confirm-local-analysis-handoff')
 RETURN_CONFIRM = (*HANDOFF_CONFIRM, '--confirm-local-untrusted-response')
 REVIEW_CONFIRM = (*RETURN_CONFIRM, '--confirm-local-human-analysis-review')
 PROVENANCE_CONFIRM = (*RETURN_CONFIRM, '--confirm-local-quote-provenance')
-CONFIRMATIONS = (*REVIEW_CONFIRM, '--confirm-local-quote-provenance', '--confirm-local-excerpt-authoring',
+INSPECTION_CONFIRM = (*PROVENANCE_CONFIRM, '--confirm-local-quote-inspection')
+CONFIRMATIONS = (*REVIEW_CONFIRM, '--confirm-local-quote-provenance', '--confirm-local-quote-inspection',
+                 '--confirm-local-quote-inspection-authoring', '--confirm-local-excerpt-authoring',
                  '--confirm-local-mask-authoring', '--confirm-local-analysis-authoring')
 FALSE_FIELDS = ('source_artifacts_verified_by_binding_authoring', 'operation_stored',
                 'output_destination_stored', 'confirmation_stored', 'disclosure_permission_stored',
@@ -99,6 +101,21 @@ STAGES = {
                               families=('claims', 'citations', 'evidence', 'source_coverage', 'candidate_coverage'),
                               extra=(*_path_pair('--retained-analysis-return', '--analysis-return-sha256'),
                                      Field('--occurrence-limit', 'occurrence_limit'))),
+    'quote-inspection-roster': Stage(
+        ROUTE + 'quote-inspection', MODULE + 'quote_provenance_operator', '_flags',
+        INSPECTION_CONFIRM, ('roster-preview', 'roster-export', 'roster-verify', 'roster-page'),
+        '--inspection-sha256', (), _path_pair('--retained-quote-provenance', '--quote-provenance-sha256')),
+    'quote-inspection-result': Stage(
+        ROUTE + 'quote-inspection', MODULE + 'quote_provenance_operator', '_flags',
+        INSPECTION_CONFIRM, ('result-preview', 'result-export', 'result-verify', 'result-page'),
+        '--inspection-sha256', ('claims', 'citations', 'evidence', 'source_coverage', 'candidate_coverage'),
+        (*_path_pair('--retained-quote-provenance', '--quote-provenance-sha256'),
+         *_path_pair('--quote-inspection-choices', '--quote-inspection-choices-sha256'))),
+    'quote-inspection-workbench': _stage(
+        'quote-inspection-workbench', 'quote_provenance',
+        (*PROVENANCE_CONFIRM, '--confirm-local-quote-inspection-authoring'),
+        extra=(*_path_pair('--retained-quote-provenance', '--quote-provenance-sha256'),
+               Field('--max-quote-inspection-workbench-bytes', 'positive_int'))),
     'analysis-review-roster': Stage(
         ROUTE + 'analysis-review', MODULE + 'analysis_return_operator', '_flags',
         REVIEW_CONFIRM, ('roster-preview', 'roster-export', 'roster-verify', 'roster-page'),
@@ -131,6 +148,10 @@ class _Collector:
             require(kwargs == {'action': 'store_true', 'required': True},
                     'Unexpected fresh confirmation contract')
             self.controls.add(name)
+            return
+        if name == '--occurrence-limit':
+            require(kwargs == {'type': int, 'required': True}, 'Unexpected occurrence limit contract')
+            self.fields[name] = Field(name, 'occurrence_limit')
             return
         if name == '--profile-ordinal':
             require(kwargs == {'action': 'append', 'type': int, 'required': True},
