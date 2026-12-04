@@ -765,20 +765,25 @@ def register_process_intelligence_tools(mcp: Any, runtime_module: Any) -> None:
 
     @mcp.tool(annotations=_READ_ONLY)
     def get_process_model(log_id: str, noise: float = 0.2, activities: float = 1.0,
-                          case_type: str | None = None) -> dict[str, Any]:
+                          case_type: str | None = None, case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
         """The discovered process model of a shared log, to plan an automation or explain the process: its steps,
         decisions, loops and parallel branches with the transitions between them, the observed share of cases on
         each branch (unconfirmed rules, not business conditions), the same model as a process tree in PM4Py
         notation, and how many cases it replays. Pick noise with get_process_model_quality first; activities keeps
         the most frequent share of activities. A reviewable draft from recorded order, not the official or
-        approved process, and it authorizes nothing. Aggregates only, no case IDs or resources.
+        approved process, and it authorizes nothing. Aggregates only, no case IDs or resources. case_filter (at
+        least 5 cases) discovers the model of one group of cases.
         """
+        if case_filter is not None and (not isinstance(case_filter, dict) or not case_filter):
+            raise ToolError("case_filter must be a non-empty object")
+        import json as _json
         if isinstance(noise, bool) or not isinstance(noise, (int, float)) or not 0 <= noise < 1:
             raise ToolError("noise must be a share from 0 up to (not including) 1")
         if isinstance(activities, bool) or not isinstance(activities, (int, float)) or not 0 < activities <= 1:
             raise ToolError("activities must be a share above 0 and at most 1")
         return _get("get_process_model", f"/v1/process-intelligence/{_log(log_id)}/process-model",
-                    {"noise": float(noise), "activities": float(activities), "case_type": case_type})
+                    {"noise": float(noise), "activities": float(activities), "case_type": case_type,
+                     "case_filter": _json.dumps(case_filter, separators=(",", ":")) if case_filter else None})
 
     @mcp.tool(annotations=_READ_ONLY)
     def get_process_deviations(log_id: str, noise: float = 0.2, case_type: str | None = None,
@@ -939,16 +944,20 @@ def register_process_intelligence_tools(mcp: Any, runtime_module: Any) -> None:
         return _get("get_process_insights", f"/v1/process-intelligence/{_log(log_id)}/insights", params)
 
     @mcp.tool(annotations=_READ_ONLY)
-    def get_process_deviation_causes(log_id: str, noise: float = 0.2, case_type: str | None = None) -> dict[str, Any]:
+    def get_process_deviation_causes(log_id: str, noise: float = 0.2, case_type: str | None = None,
+                                     case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
         """Which case attributes and activities go with cases that depart from a shared log's discovered process
         model: risk differences with 95% intervals and a Bonferroni check, for the outcome "the case followed a
         path the optimal alignment found non-fitting". Use after get_process_deviations. Associations, not
-        causes. Aggregates only, no case IDs.
+        causes. Aggregates only, no case IDs. case_filter (at least 5 cases) models and explains one group.
         """
+        if case_filter is not None and (not isinstance(case_filter, dict) or not case_filter):
+            raise ToolError("case_filter must be a non-empty object")
+        import json as _json
         if isinstance(noise, bool) or not isinstance(noise, (int, float)) or not 0 <= noise < 1:
             raise ToolError("noise must be a share from 0 up to (not including) 1")
         return _get("get_process_deviation_causes", f"/v1/process-intelligence/{_log(log_id)}/model-deviation-causes",
-                    {"noise": float(noise), "case_type": case_type})
+                    {"noise": float(noise), "case_type": case_type, "case_filter": _json.dumps(case_filter, separators=(",", ":")) if case_filter else None})
 
     @mcp.tool(annotations=_READ_ONLY)
     def align_process_case(log_id: str, case_id: str, noise: float = 0.2, case_type: str | None = None) -> dict[str, Any]:

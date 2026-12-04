@@ -1101,19 +1101,22 @@ def _tree_notation(node: dict[str, Any]) -> str | None:
 
 
 def process_model(log_id: str, case_type: str | None = None, noise: float = 0.2,
-                  activities: float = 1.0) -> dict[str, Any]:
+                  activities: float = 1.0, case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
     """The discovered process model itself (aggregates level): steps, decisions, loops and transitions of the
     reviewable draft, the observed share of cases per branch as unconfirmed rules, the process tree in PM4Py
-    notation, and how well the draft replays the log. Case IDs and resources are never included."""
+    notation, and how well the draft replays the log. Case IDs and resources are never included. An optional
+    case filter (at least AGENT_MIN_FILTERED_CASES cases) discovers the model of one group."""
     require(log_id, "aggregates")
     from . import event_log_model_discovery as discovery
+    chosen = _model_case_filter(log_id, case_type, case_filter)
     result = discovery.discover(log_id, case_type, noise=max(0.0, min(float(noise), 0.95)),
-                                activities=max(0.01, min(float(activities), 1.0)))
+                                activities=max(0.01, min(float(activities), 1.0)), cohort=chosen)
     model = result["process_model"]
     tree = _tree_notation(result["tree"]) if result.get("tree") else None
     keep = ("activities", "transitions", "business_rules", "entry_activity_id", "terminal_activity_ids",
             "baseline_path", "supporting_case_count")
     return {"format": FORMAT, "log_id": log_id, "case_notion": result.get("case_notion"),
+            **({"case_filter": chosen} if chosen else {}),
             "settings": result.get("settings"), "model": {k: model[k] for k in keep if k in model},
             "process_tree": tree,
             **({} if tree or not result.get("tree") else
@@ -1270,15 +1273,18 @@ def insights(log_id: str, case_type: str | None = None, sla_hours: float | None 
     return {**log_insights.insights(log_id, spec), "format": FORMAT, "log_id": log_id}
 
 
-def model_deviation_causes(log_id: str, case_type: str | None = None, noise: float = 0.2) -> dict[str, Any]:
-    """Case features associated with deviating from the discovered net (aggregates level)."""
+def model_deviation_causes(log_id: str, case_type: str | None = None, noise: float = 0.2,
+                           case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Case features associated with deviating from the discovered net (aggregates level). An optional case
+    filter (at least AGENT_MIN_FILTERED_CASES cases) models and explains one group."""
     require(log_id, "aggregates")
     from . import event_log_alignments as al
     from . import event_log_pnml as pnml
     noise = max(0.0, min(float(noise), 0.95))
-    fit = _fitting_activities(log_id, case_type)
-    xml, meta = pnml.discovered_pnml(log_id, case_type, noise=noise, activities=fit["share"])
-    result = al.deviation_causes(log_id, xml.encode(), case_type)
+    chosen = _model_case_filter(log_id, case_type, case_filter)
+    fit = _fitting_activities(log_id, case_type, chosen)
+    xml, meta = pnml.discovered_pnml(log_id, case_type, noise=noise, activities=fit["share"], cohort=chosen)
+    result = al.deviation_causes(log_id, xml.encode(), case_type, cohort=chosen)
     return {**result, "format": FORMAT, "log_id": log_id, "noise": noise, "model_activities": fit,
             "process_model_sha256": meta.get("process_model_sha256")}
 

@@ -485,9 +485,19 @@ async def agent_compare_logs(request: Request, log_id: str):
 @router.get("/v1/process-intelligence/{log_id}/process-model")
 async def agent_process_model(request: Request, log_id: str, noise: float = Query(default=0.2, ge=0, lt=1),
                               activities: float = Query(default=1.0, gt=0, le=1),
-                              case_type: str | None = Query(default=None, max_length=200)):
+                              case_type: str | None = Query(default=None, max_length=200),
+                              case_filter: str | None = Query(default=None, max_length=8192)):
     _require_agent_access(request)
-    return await _answer(sharing.process_model, log_id, case_type, noise, activities)
+    chosen = None
+    if case_filter is not None:
+        import json
+        try:
+            chosen = json.loads(case_filter)
+        except ValueError:
+            raise HTTPException(422, "case_filter must be a JSON object") from None
+        if not isinstance(chosen, dict):
+            raise HTTPException(422, "case_filter must be a JSON object")
+    return await _answer(sharing.process_model, log_id, case_type, noise, activities, chosen)
 
 
 @router.get("/v1/process-intelligence/{log_id}/model-deviations")
@@ -614,9 +624,19 @@ async def agent_insights(request: Request, log_id: str, sla_hours: float | None 
 
 @router.get("/v1/process-intelligence/{log_id}/model-deviation-causes")
 async def agent_model_deviation_causes(request: Request, log_id: str, noise: float = Query(default=0.2, ge=0, lt=1),
-                                       case_type: str | None = Query(default=None, max_length=200)):
+                                       case_type: str | None = Query(default=None, max_length=200),
+                                       case_filter: str | None = Query(default=None, max_length=8192)):
     _require_agent_access(request)
-    return await _answer(sharing.model_deviation_causes, log_id, case_type, noise)
+    chosen = None
+    if case_filter is not None:
+        import json
+        try:
+            chosen = json.loads(case_filter)
+        except ValueError:
+            raise HTTPException(422, "case_filter must be a JSON object") from None
+        if not isinstance(chosen, dict):
+            raise HTTPException(422, "case_filter must be a JSON object")
+    return await _answer(sharing.model_deviation_causes, log_id, case_type, noise, chosen)
 
 
 @router.get("/v1/process-intelligence/{log_id}/case-alignment")
