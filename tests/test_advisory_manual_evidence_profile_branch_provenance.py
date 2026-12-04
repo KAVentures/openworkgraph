@@ -1069,3 +1069,265 @@ def test_retained_selected_context_replays_full_chain_and_refuses_tampered_outpu
     result_path.write_bytes(b'changed')
     with pytest.raises(ValueError):
         quote_context.preview(*args, confirmed=True)
+
+
+from evals import task_context_pilot_delivery_advisory_investigation_manual_evidence_profile_branch_quote_context_review_operator as context_review
+
+
+@pytest.fixture
+def private_context_source(journey):
+    _, files, receipt = context_projection(journey, [[2], [1], [1, 2], []], context=8)
+    return files, receipt
+
+
+def context_review_choices(value, states, reason='Private context review reason'):
+    entries = [(row['inspection_reference'], row['private_context_row_sha256'], state,
+                None if state == 'unreviewed' else reason)
+               for row, state in zip(value['rows'], states)]
+    return context_review.choices_value(value, value[context_review.ROSTER_PIN], entries)
+
+
+def reviewed_context_projection(files, receipt, states):
+    value = context_review.roster(receipt, receipt[quote_context.PIN], files)
+    choices = context_review_choices(value, states)
+    result = context_review.project(receipt, receipt[quote_context.PIN], files,
+                                    value, value[context_review.ROSTER_PIN],
+                                    choices, context_review.digest(choices))
+    return value, choices, result
+
+
+def reseal_context_package(files, receipt, packet):
+    altered = deepcopy(receipt)
+    altered.pop(quote_context.PIN)
+    content = quote_context.canonical(packet)
+    altered['files'] = quote_context.handoffop._manifest({quote_context.PACKET_FILE: content})
+    altered[quote_context.PIN] = quote_context.digest(altered)
+    return {quote_context.PACKET_FILE: content, quote_context.RECEIPT: quote_context.canonical(altered)}, altered
+
+
+@pytest.mark.parametrize('bad', [
+    'wrong_flag', 'unknown_field', 'duplicate_occurrence', 'wrong_alias', 'bad_counts',
+    'wrong_coordinates', 'different_kind', 'wrong_source_count', 'wrong_text_size',
+    'wrong_context_budget', 'wrong_selection_population', 'missing_receipt',
+    'unexpected_file', 'wrong_receipt_digest',
+])
+def test_context_packet_structural_recheck_refuses_mutation_and_resealed_inconsistency(
+        private_context_source, bad):
+    files, receipt = private_context_source
+    packet = json.loads(files[quote_context.PACKET_FILE])
+    row = packet['contexts'][0]
+    if bad == 'wrong_flag':
+        packet['execution_authorized'] = True
+    elif bad == 'unknown_field':
+        row['external_distribution_authorized'] = True
+    elif bad == 'duplicate_occurrence':
+        packet['contexts'][1]['citation_reference'] = row['citation_reference']
+        packet['contexts'][1]['selected_occurrence_ordinal'] = row['selected_occurrence_ordinal']
+    elif bad == 'wrong_alias':
+        row['inspection_reference'] = 'I9999'
+    elif bad == 'bad_counts':
+        row['quote_byte_count'] += 1
+    elif bad == 'wrong_coordinates':
+        row['candidate_quote_start_byte'] += 1
+    elif bad == 'different_kind':
+        row['kind'] = 'copied_source_only'
+    elif bad == 'wrong_source_count':
+        row['copied_quote_byte_count'] = 1
+    elif bad == 'wrong_text_size':
+        row['before_text'] += '🧪'
+    elif bad == 'wrong_context_budget':
+        packet['context_budget_bytes_per_side'] = 513
+    elif bad == 'wrong_selection_population':
+        packet['contexts'].pop()
+    altered_files, altered = reseal_context_package(files, receipt, packet)
+    if bad == 'missing_receipt':
+        altered_files.pop(quote_context.RECEIPT)
+    elif bad == 'unexpected_file':
+        altered_files['unexpected.json'] = b'{}'
+    expected = '0' * 64 if bad == 'wrong_receipt_digest' else altered[quote_context.PIN]
+    with pytest.raises(ValueError):
+        quote_context.check_packet(altered, expected, altered_files)
+
+
+def test_context_roster_is_text_free_and_every_exact_occurrence_starts_without_disposition(private_context_source):
+    files, receipt = private_context_source
+    packet = json.loads(files[quote_context.PACKET_FILE])
+    value = context_review.roster(receipt, receipt[quote_context.PIN], files)
+    assert value['original_context_count'] == 4
+    assert value['literal_occurrence_count'] == 7
+    assert value['retained_occurrence_count'] == 7
+    assert value['retained_unselected_occurrence_count'] == 3
+    assert value['context_packet_bytes_sha256'] == sha256(files[quote_context.PACKET_FILE]).hexdigest()
+    for original, row in zip(packet['contexts'], value['rows']):
+        assert row['inspection_reference'] == original['inspection_reference']
+        assert row['private_context_row_sha256'] == context_review.digest(original)
+        assert row['default_disposition'] is None
+        assert 'quote_text' not in row and 'before_text' not in row and 'after_text' not in row
+    assert all(value[key] is False for key in context_review.FALSE_FIELDS)
+    assert b'[MASKED]' not in context_review.canonical(value)
+
+
+def test_context_dispositions_preserve_explicitly_unreviewed_and_original_group_denominators(
+        private_context_source):
+    files, receipt = private_context_source
+    states = ['no_further_check_requested', 'requires_separate_source_check',
+              'requires_separate_claim_review', 'unreviewed']
+    value, choices, result = reviewed_context_projection(files, receipt, states)
+    assert result['original_context_count'] == 4
+    assert result['explicitly_unreviewed_context_count'] == 1
+    assert result['disposition_recorded_count'] == 3
+    assert result['every_original_context_has_explicit_disposition']
+    assert not result['every_original_context_has_recorded_disposition']
+    assert [row['state'] for row in result['rows']] == states
+    assert [row['private_reason_recorded'] for row in result['rows']] == [True, True, True, False]
+    assert result['disposition_counts'] == {state: states.count(state) for state in context_review.STATES}
+    assert result['claim_count'] == 2
+    assert result['claims_without_selected_context_count'] == 1
+    assert result['citations_without_selected_context_count'] == 1
+    assert result['evidence_without_selected_context_count'] == 1
+    assert result['claims'][0]['selected_context_count'] == 4
+    assert result['claims'][1]['selected_context_count'] == 0
+    assert result['claims'][1]['all_selected_contexts_have_recorded_dispositions'] is None
+    assert result['claims'][1]['no_selected_contexts_is_not_completed_review']
+    assert result['citations'][2]['selected_context_count'] == 2
+    assert result['citations'][2]['explicitly_unreviewed_context_count'] == 1
+    assert result['citations'][3]['selected_context_count'] == 0
+    assert result['evidence'][1]['selected_context_count'] == 0
+    assert result['private_context_review_choices_bytes_sha256'] == context_review.digest(choices)
+    assert b'Private context review reason' not in context_review.canonical(result)
+    assert b'[MASKED]' not in context_review.canonical(result)
+    assert all(result[field] is False for field in context_review.FALSE_FIELDS)
+
+
+def test_all_recorded_dispositions_never_mean_verified_inspection_or_semantic_approval(private_context_source):
+    files, receipt = private_context_source
+    _, _, result = reviewed_context_projection(files, receipt, ['no_further_check_requested'] * 4)
+    assert result['every_original_context_has_recorded_disposition']
+    assert result['disposition_recorded_count'] == 4
+    assert result['disposition_counts']['no_further_check_requested'] == 4
+    assert result['no_further_check_is_semantic_approval'] is False
+    assert result['human_context_review_completed'] is False
+    assert result['human_inspection_completion_verified'] is False
+    assert result['claim_truth_verified'] is False
+    assert result['workflow_completion_verified'] is False
+
+
+@pytest.mark.parametrize('bad', [
+    'missing', 'extra', 'reorder', 'wrong_ref', 'wrong_context_pin', 'wrong_roster',
+    'extra_field', 'unknown_state', 'no_reason', 'unreviewed_reason', 'overlong_reason',
+    'multiline_reason', 'padded_reason', 'wrong_choices_pin',
+])
+def test_context_review_rejects_implicit_inexact_or_unbounded_dispositions(private_context_source, bad):
+    files, receipt = private_context_source
+    value = context_review.roster(receipt, receipt[quote_context.PIN], files)
+    choices = context_review_choices(value, ['declined', 'requires_separate_source_check',
+                                              'requires_separate_claim_review', 'unreviewed'])
+    rows = choices['choices']
+    if bad == 'missing':
+        rows.pop()
+    elif bad == 'extra':
+        rows.append(dict(rows[0]))
+    elif bad == 'reorder':
+        rows.reverse()
+    elif bad == 'wrong_ref':
+        rows[0]['inspection_reference'] = 'I9999'
+    elif bad == 'wrong_context_pin':
+        rows[0]['private_context_row_sha256'] = '0' * 64
+    elif bad == 'wrong_roster':
+        choices['branch_quote_context_review_roster_sha256'] = '0' * 64
+    elif bad == 'extra_field':
+        rows[0]['execution_authorized'] = True
+    elif bad == 'unknown_state':
+        rows[0]['state'] = 'verified_source_fact'
+    elif bad == 'no_reason':
+        rows[0]['private_reason'] = None
+    elif bad == 'unreviewed_reason':
+        rows[3]['private_reason'] = 'Not permitted'
+    elif bad == 'overlong_reason':
+        rows[0]['private_reason'] = '🧪' * 251
+    elif bad == 'multiline_reason':
+        rows[0]['private_reason'] = 'Line\nbreak'
+    elif bad == 'padded_reason':
+        rows[0]['private_reason'] = ' padded '
+    expected = '0' * 64 if bad == 'wrong_choices_pin' else context_review.digest(choices)
+    with pytest.raises(ValueError):
+        context_review.project(receipt, receipt[quote_context.PIN], files, value,
+                                value[context_review.ROSTER_PIN], choices, expected)
+
+
+@pytest.mark.parametrize('family', ['roster', 'rows', 'claims', 'citations', 'evidence', 'context_kinds'])
+def test_private_context_review_pages_preserve_exact_global_denominators(private_context_source, family):
+    files, receipt = private_context_source
+    roster, _, result = reviewed_context_projection(
+        files, receipt, ['declined', 'requires_separate_source_check',
+                         'requires_separate_claim_review', 'unreviewed'])
+    value, key = (roster, context_review.ROSTER_PIN) if family == 'roster' else (result, context_review.PIN)
+    offset = 0
+    rows = []
+    while True:
+        page = context_review.page(value, value[key], family, offset, 1)
+        assert page['claim_count'] == 2
+        assert page['citation_count'] == 4
+        assert page['literal_occurrence_count'] == 7
+        assert page['retained_occurrence_count'] == 7
+        assert page['retained_unselected_occurrence_count'] == 3
+        assert page['original_context_count'] == 4
+        assert page['explicitly_unreviewed_context_count'] == (None if family == 'roster' else 1)
+        assert all(page[key] is False for key in context_review.FALSE_FIELDS)
+        assert b'Private context review reason' not in context_review.canonical(page)
+        rows.extend(page['rows'])
+        if page['next_offset'] is None:
+            break
+        offset = page['next_offset']
+    assert rows == (value['rows'] if family == 'roster' else value[family])
+
+
+@pytest.fixture
+def retained_context_packet(retained_human_analysis_review, tmp_path):
+    common, _ = retained_human_analysis_review
+    provenance_args = (*common, 2)
+    report = provenance.preview(*provenance_args, confirmed=True)
+    report_path = tmp_path / 'exact-provenance-for-context-review.json'
+    provenance.retain(*provenance_args, target=report_path,
+                      expected=report[provenance.PIN], confirmed=True)
+    value = inspection.roster(report, report[provenance.PIN])
+    choices = inspection_choices(value, [[1]])
+    choices_path, choices_pin = save(tmp_path / 'exact-selection-for-context-review.json', choices)
+    args = (provenance_args, report_path, report[provenance.PIN], choices_path, choices_pin)
+    selection = inspection.result_preview(*args, confirmed=True)
+    result_path = tmp_path / 'exact-selection-result-for-context-review.json'
+    inspection.retain(inspection.result_preview, args, inspection.PIN, target=result_path,
+                      expected=selection[inspection.PIN], confirmed=True)
+    context_args = (args, result_path, selection[inspection.PIN], 8, quote_context.MAX_PACKAGE_BYTES)
+    receipt = quote_context.preview(*context_args, confirmed=True)
+    root = tmp_path / 'retained-context-packet-for-review'
+    quote_context.retain(*context_args, target=root, expected=receipt[quote_context.PIN], confirmed=True)
+    return context_args, root, receipt[quote_context.PIN]
+
+
+def test_retained_context_review_replays_full_chain_and_keeps_reason_private(retained_context_packet, tmp_path):
+    args = retained_context_packet
+    value = context_review.roster_preview(*args, confirmed=True)
+    choices = context_review_choices(value, ['requires_separate_source_check'])
+    choices_path, choices_pin = save(tmp_path / 'exact-private-context-review-choices.json', choices)
+    result_args = (*args, choices_path, choices_pin)
+    with pytest.raises(ValueError):
+        context_review.result_preview(*result_args)
+    result = context_review.result_preview(*result_args, confirmed=True)
+    target = tmp_path / 'private-context-review-summary.json'
+    with pytest.raises(ValueError):
+        context_review.retain(context_review.result_preview, result_args, context_review.PIN,
+                              target=target, expected='0' * 64, confirmed=True)
+    assert not target.exists()
+    assert context_review.retain(context_review.result_preview, result_args, context_review.PIN,
+                                 target=target, expected=result[context_review.PIN],
+                                 confirmed=True) == result
+    assert context_review.retain(context_review.result_preview, result_args, context_review.PIN,
+                                 target=target, expected=result[context_review.PIN],
+                                 verify=True, confirmed=True) == result
+    assert b'Private context review reason' not in target.read_bytes()
+    assert str(tmp_path).encode() not in target.read_bytes()
+    assert result['separate_source_check_authorized'] is False
+    (args[1] / quote_context.PACKET_FILE).write_bytes(b'changed')
+    with pytest.raises(ValueError):
+        context_review.result_preview(*result_args, confirmed=True)
