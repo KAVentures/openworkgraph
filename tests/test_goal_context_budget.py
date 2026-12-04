@@ -70,3 +70,29 @@ def test_compact_trace_page_reports_what_rich_would_cost(monkeypatch):
     assert "Secret customer title" not in json.dumps(budget)
     rich = compact.get_workflow_trace(scope="all", detail="rich")
     assert "page_budget" not in rich
+
+
+def test_incremental_calls_skip_seen_evidence():
+    rows = [event("q1", "Customer quotation draft", minute=1, session_id="a"),
+            event("q1n", "Salesforce record", minute=2, session_id="a"),
+            event("q2", "Customer quotation revision", minute=30, session_id="b"),
+            event("q3", "Customer quotation approved", minute=50, session_id="c")]
+    first = build_goal_context("Prepare a customer quotation", rows, max_examples=1)
+    got = [e["event_id"] for ex in first["examples"] for e in ex["events"]]
+    assert "deduplication" not in first
+    second = build_goal_context("Prepare a customer quotation", rows, max_examples=1, seen_event_ids=got)
+    again = [e["event_id"] for ex in second["examples"] for e in ex["events"]]
+    assert again and not set(again) & set(got)
+    dedup = second["deduplication"]
+    assert dedup["seen_event_ids_given"] == len(set(got)) and dedup["anchors_skipped_as_seen"] >= 1
+    everything = build_goal_context("Prepare a customer quotation", rows,
+                                    seen_event_ids=[r["event_id"] for r in rows])
+    assert everything["examples"] == [] and everything["deduplication"]["anchors_skipped_as_seen"] == 3
+
+
+def test_seen_event_ids_are_bounded():
+    import pytest
+    with pytest.raises(ValueError):
+        build_goal_context("Prepare a customer quotation", [], seen_event_ids=["x"] * 2001)
+    with pytest.raises(ValueError):
+        build_goal_context("Prepare a customer quotation", [], seen_event_ids=[""])

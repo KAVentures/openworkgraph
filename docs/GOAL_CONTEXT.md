@@ -131,3 +131,11 @@ evidence it was chosen from, so an external AI (or a pilot measuring context cos
 `get_workflow_trace` pages in the default compact mode carry `page_budget`: compact and rich row bytes, the same
 labelled token estimate, their ratio, and `fields_only_in_rich` (field names only, never values), so an agent can
 judge whether a page is worth requesting again with `detail="rich"`.
+
+### Incremental, deduplicated retrieval
+
+Repeated `get_goal_context` calls on the same goal can pass `seen_event_ids` (at most 2000 event IDs the caller
+already received). New examples are never anchored on a seen event and leave seen events out, so each call adds
+evidence instead of repeating it. `deduplication` reports how many IDs were given, how many anchors and example
+events were skipped as seen, and how many seen rows were in the evidence considered. Available on the local MCP
+tool and the gateway function; the hosted public plugin tokenizes IDs and does not take it yet.

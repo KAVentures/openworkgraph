@@ -772,8 +772,12 @@ def get_goal_context(
     since: str | None = None,
     until: str | None = None,
     event_limit: int = 400,
+    seen_event_ids: list[str] | None = None,
 ) -> dict[str, Any]:
     """Find authorized work relevant to a goal (not verified task identity).
+
+    For incremental retrieval, pass the event IDs already received from earlier calls as seen_event_ids (at most
+    2000): new examples skip them, and ``deduplication`` counts what was skipped.
 
     This reuses the same pure ranking/provenance function as hosted OWG, but
     the local trace transport enforces its own recording and saved-history
@@ -818,10 +822,13 @@ def get_goal_context(
             if event_id and event_id not in seen:
                 evidence.append(row)
                 seen.add(event_id)
-    result = build_goal_context(
-        goal, evidence, max_examples=_bounded(max_examples, maximum=8),
-        source_limit_reached=incomplete,
-    )
+    try:
+        result = build_goal_context(
+            goal, evidence, max_examples=_bounded(max_examples, maximum=8),
+            source_limit_reached=incomplete, seen_event_ids=seen_event_ids,
+        )
+    except ValueError as exc:
+        raise ToolError(str(exc)) from None
     result["retrieval_strategy"] = "newest_first_plus_authorized_keyword_windows"
     result["keyword_windows_tried"] = len(specific)
     result["coverage"]["rows_considered"] = len(evidence)
