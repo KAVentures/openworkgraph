@@ -1029,3 +1029,220 @@ def test_material_pagination_and_resealed_authority_rejection(material_summary, 
         altered[material.PIN] = material.digest(altered)
         with pytest.raises(ValueError):
             material.page(altered, altered[material.PIN], family, 0, 1)
+
+
+from evals import task_context_pilot_delivery_advisory_investigation_manual_evidence_profile_branch_excerpt_operator as excerpt
+
+
+@pytest.fixture
+def excerpt_source(material_summary):
+    summary = material_summary
+    a = 'Private header\nRésumé 🧪\nPrivate tail'.encode()
+    b = b'Unselected artifact'
+    c = b'\x00\xff'
+    row = summary['rows'][0]
+    descriptors = [material_descriptor(row, 1, a),
+                   material_descriptor(row, 2, b, 'private_structured_data'),
+                   material_descriptor(row, 3, c, 'private_other')]
+    files, receipt = material.project(summary, summary[followup.SUMMARY_PIN], pin('index'),
+                                      descriptors, [a, b, c], material.MAX_PACKAGE_BYTES)
+    return files, receipt, a, b, c
+
+
+def scope_entry(receipt, files, ordinal, start, end):
+    artifact = receipt['artifacts'][ordinal - 1]
+    raw = files[artifact['retained_filename']][start:end]
+    return (ordinal, artifact['artifact_bytes_sha256'], start, end, sha256(raw).hexdigest())
+
+
+def test_excerpt_exact_utf8_bytes_and_all_omitted_denominators(excerpt_source):
+    import json
+    files, receipt, a, b, c = excerpt_source
+    start, end = a.index('Résumé'.encode()), a.index(b'\nPrivate tail')
+    entries = [scope_entry(receipt, files, 1, start, end)]
+    scope = excerpt.scope_value(receipt, receipt[material.PIN], entries)
+    output, result = excerpt.project(receipt, receipt[material.PIN], files, scope,
+                                      excerpt.digest(scope), excerpt.MAX_PACKAGE_BYTES)
+    packet = json.loads(output[excerpt.PACKET_FILE])
+    assert packet['excerpts'][0]['text'] == 'Résumé 🧪'
+    assert packet['excerpts'][0]['text'].encode() == a[start:end]
+    assert packet['excerpts'][0]['excerpt_bytes_sha256'] == sha256(a[start:end]).hexdigest()
+    assert packet['excerpts'][0]['request_reference'] == receipt['artifacts'][0]['reference']
+    assert packet['excerpts'][0]['untrusted_text'] is True
+    assert result['original_artifact_count'] == 3
+    assert result['selected_artifact_count'] == 1
+    assert result['omitted_artifact_count'] == 2
+    assert result['selected_byte_count'] == end - start
+    assert result['omitted_material_byte_count'] == len(a) + len(b) + len(c) - (end - start)
+    assert result['artifacts'][0]['omitted_byte_count'] == len(a) - (end - start)
+    assert result['artifacts'][1]['omitted_byte_count'] == len(b)
+    assert result['artifacts'][2]['omitted_byte_count'] == len(c)
+    assert all(result[field] is False and packet[field] is False for field in excerpt.FALSE_FIELDS)
+    assert 'text' not in result['excerpts'][0]
+    assert b'Private header' not in output[excerpt.PACKET_FILE]
+    assert b'Private tail' not in output[excerpt.PACKET_FILE]
+    assert b'Unselected artifact' not in output[excerpt.PACKET_FILE]
+
+
+@pytest.mark.parametrize('bad', [
+    'wrong_artifact_digest', 'wrong_excerpt_digest', 'zero_length', 'negative_start',
+    'end_beyond_artifact', 'bool_ordinal', 'wrong_ordinal', 'nontext_kind',
+    'overlap', 'out_of_order', 'split_multibyte', 'wrong_scope_pin', 'budget',
+])
+def test_excerpt_rejects_bad_explicit_ranges(excerpt_source, bad):
+    files, receipt, a, b, c = excerpt_source
+    entries = [list(scope_entry(receipt, files, 1, 0, 7))]
+    maximum = excerpt.MAX_PACKAGE_BYTES
+    with pytest.raises((ValueError, UnicodeError)):
+        if bad == 'wrong_artifact_digest':
+            entries[0][1] = '0' * 64
+        elif bad == 'wrong_excerpt_digest':
+            entries[0][4] = '0' * 64
+        elif bad == 'zero_length':
+            entries[0][3] = 0
+        elif bad == 'negative_start':
+            entries[0][2] = -1
+        elif bad == 'end_beyond_artifact':
+            entries[0][3] = len(a) + 1
+        elif bad == 'bool_ordinal':
+            entries[0][0] = True
+        elif bad == 'wrong_ordinal':
+            entries[0][0] = 99
+        elif bad == 'nontext_kind':
+            entries = [scope_entry(receipt, files, 3, 0, len(c))]
+        elif bad == 'overlap':
+            entries.append(scope_entry(receipt, files, 1, 5, 10))
+        elif bad == 'out_of_order':
+            entries = [scope_entry(receipt, files, 2, 0, 1),
+                       scope_entry(receipt, files, 1, 0, 1)]
+        elif bad == 'split_multibyte':
+            start = a.index('é'.encode())
+            entries = [scope_entry(receipt, files, 1, start, start + 1)]
+        elif bad == 'budget':
+            maximum = 1
+        scope = excerpt.scope_value(receipt, receipt[material.PIN], entries)
+        expected = '0' * 64 if bad == 'wrong_scope_pin' else excerpt.digest(scope)
+        excerpt.project(receipt, receipt[material.PIN], files, scope, expected, maximum)
+
+
+def test_adjacent_ranges_and_full_artifact_coverage_are_not_semantic_coverage(excerpt_source):
+    files, receipt, a, b, _ = excerpt_source
+    scope = excerpt.scope_value(receipt, receipt[material.PIN], [
+        scope_entry(receipt, files, 1, 0, 7),
+        scope_entry(receipt, files, 1, 7, len(a)),
+        scope_entry(receipt, files, 2, 0, len(b))])
+    _, result = excerpt.project(receipt, receipt[material.PIN], files, scope,
+                                excerpt.digest(scope), excerpt.MAX_PACKAGE_BYTES)
+    assert result['artifacts'][0]['entire_artifact_selected']
+    assert result['artifacts'][1]['entire_artifact_selected']
+    assert not result['artifacts'][2]['entire_artifact_selected']
+    assert result['selected_byte_count'] == len(a) + len(b)
+    assert not result['excerpt_sufficiency_verified']
+    assert not result['source_redaction_verified']
+    assert not result['external_distribution_authorized']
+
+
+@pytest.mark.parametrize('raw', [b' ', b'\xff', b'x\x00y', 'x\u202ey'.encode(), b'\t\n'])
+def test_nonempty_utf8_without_control_or_format_characters_required(material_summary, raw):
+    summary = material_summary
+    files, receipt = material.project(summary, summary[followup.SUMMARY_PIN], pin('index'),
+                                      [material_descriptor(summary['rows'][0], 1, raw)], [raw],
+                                      material.MAX_PACKAGE_BYTES)
+    scope = excerpt.scope_value(receipt, receipt[material.PIN],
+                                 [scope_entry(receipt, files, 1, 0, len(raw))])
+    with pytest.raises((ValueError, UnicodeError)):
+        excerpt.project(receipt, receipt[material.PIN], files, scope,
+                        excerpt.digest(scope), excerpt.MAX_PACKAGE_BYTES)
+
+
+def test_excerpt_rejects_mutation_of_even_unselected_material(excerpt_source):
+    files, receipt, a, b, c = excerpt_source
+    scope = excerpt.scope_value(receipt, receipt[material.PIN],
+                                [scope_entry(receipt, files, 1, 0, 7)])
+    changed = dict(files)
+    changed[material._name(2)] = b + b'!'
+    with pytest.raises(ValueError):
+        excerpt.project(receipt, receipt[material.PIN], changed, scope,
+                        excerpt.digest(scope), excerpt.MAX_PACKAGE_BYTES)
+    changed = dict(files, unexpected=b'new file')
+    with pytest.raises(ValueError):
+        excerpt.project(receipt, receipt[material.PIN], changed, scope,
+                        excerpt.digest(scope), excerpt.MAX_PACKAGE_BYTES)
+
+
+@pytest.fixture
+def retained_excerpt(retained_material, tmp_path):
+    material_args, artifact, raw = retained_material
+    controls = {'confirmed': True, 'material_retention_confirmed': True}
+    receipt = material.preview(*material_args, **controls)
+    material_root = tmp_path / 'exact-material-original-package'
+    material.retain(*material_args, target=material_root, expected=receipt[material.PIN],
+                    **controls)
+    selected = raw[:24]
+    scope = excerpt.scope_value(receipt, receipt[material.PIN], [
+        (1, sha256(raw).hexdigest(), 0, len(selected), sha256(selected).hexdigest())])
+    path, scope_pin = save(tmp_path / 'exact-excerpt-scope.json', scope)
+    args = (material_args, material_root, receipt[material.PIN], path, scope_pin,
+            excerpt.MAX_PACKAGE_BYTES)
+    return args, selected, artifact
+
+
+def test_excerpt_round_trip_and_privacy_boundaries(retained_excerpt, tmp_path):
+    import json
+    args, selected, artifact = retained_excerpt
+    controls = {'confirmed': True, 'local_text_selection_confirmed': True}
+    with pytest.raises(ValueError):
+        excerpt.preview(*args, confirmed=True)
+    with pytest.raises(ValueError):
+        excerpt.preview(*args, local_text_selection_confirmed=True)
+    receipt = excerpt.preview(*args, **controls)
+    root = tmp_path / 'exact-excerpt-package'
+    with pytest.raises(ValueError):
+        excerpt.retain(*args, target=root, expected='0' * 64, **controls)
+    assert not root.exists()
+    assert excerpt.retain(*args, target=root, expected=receipt[excerpt.PIN], **controls) == receipt
+    assert excerpt.retain(*args, target=root, expected=receipt[excerpt.PIN], verify=True,
+                          **controls) == receipt
+    assert set(p.name for p in root.iterdir()) == set(excerpt.LIMITS)
+    packet_raw = (root / excerpt.PACKET_FILE).read_bytes()
+    packet = json.loads(packet_raw)
+    assert packet['excerpts'][0]['text'].encode() == selected
+    assert str(artifact).encode() not in packet_raw
+    assert str(tmp_path).encode() not in (root / excerpt.RECEIPT).read_bytes()
+    assert selected not in (root / excerpt.RECEIPT).read_bytes()
+    (root / excerpt.PACKET_FILE).write_bytes(packet_raw + b' ')
+    with pytest.raises(ValueError):
+        excerpt.retain(*args, target=root, expected=receipt[excerpt.PIN], verify=True,
+                       **controls)
+
+
+def test_excerpt_replays_retained_material_package_not_only_original_sources(retained_excerpt):
+    args, selected, artifact = retained_excerpt
+    controls = {'confirmed': True, 'local_text_selection_confirmed': True}
+    assert excerpt.preview(*args, **controls)['selected_byte_count'] == len(selected)
+    retained_file = args[1] / material._name(1)
+    retained_file.write_bytes(retained_file.read_bytes() + b'!')
+    with pytest.raises(ValueError):
+        excerpt.preview(*args, **controls)
+
+
+@pytest.mark.parametrize('family', ['artifacts', 'excerpts'])
+def test_excerpt_pages_do_not_print_text_and_preserve_byte_denominators(excerpt_source, family):
+    files, receipt, a, b, c = excerpt_source
+    scope = excerpt.scope_value(receipt, receipt[material.PIN], [
+        scope_entry(receipt, files, 1, 0, 7)])
+    _, result = excerpt.project(receipt, receipt[material.PIN], files, scope,
+                                excerpt.digest(scope), excerpt.MAX_PACKAGE_BYTES)
+    actual, offset = [], 0
+    while True:
+        page = excerpt.page(result, result[excerpt.PIN], family, offset, 1)
+        assert page['original_material_byte_count'] == len(a) + len(b) + len(c)
+        assert page['selected_byte_count'] == 7
+        assert page['omitted_material_byte_count'] == len(a) + len(b) + len(c) - 7
+        assert all(page[key] is False for key in excerpt.FALSE_FIELDS)
+        actual.extend(page['rows'])
+        if page['next_offset'] is None:
+            break
+        offset = page['next_offset']
+    assert actual == result[family]
+    assert all('text' not in row for row in actual)
