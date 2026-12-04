@@ -54,6 +54,7 @@ COMMANDS = (
     Command('manual-evidence-profile-branch-mask-workbench', 'manual_evidence_profile_branch_mask_workbench_operator', 'Author exact private manual masking choices in an offline workbench.', 'Pilot evaluation'),
     Command('manual-evidence-profile-branch-analysis-workbench', 'manual_evidence_profile_branch_analysis_workbench_operator', 'Author exact private portable analysis declarations locally.', 'Pilot evaluation'),
     Command('manual-evidence-profile-branch-analysis-handoff', 'manual_evidence_profile_branch_analysis_handoff_operator', 'Prepare explicitly scoped portable analysis without transmission.', 'Pilot evaluation'),
+    Command('manual-evidence-profile-branch-analysis-review', 'manual_evidence_profile_branch_analysis_review_operator', 'Record explicit nonauthorizing human dispositions of returned claims.', 'Pilot evaluation'),
     Command('manual-evidence-profile-branch-analysis-return', 'manual_evidence_profile_branch_analysis_return_operator', 'Import untrusted manual analysis with exact request and quote checks.', 'Pilot evaluation'),
     Command('manual-evidence-profile-branch-mask', 'manual_evidence_profile_branch_mask_operator', 'Apply explicit private local masking and omission choices to exact excerpts.', 'Pilot evaluation'),
     Command('manual-evidence-profile-branch-excerpt', 'manual_evidence_profile_branch_excerpt_operator', 'Project explicitly selected exact private text ranges with omission accounting.', 'Pilot evaluation'),
