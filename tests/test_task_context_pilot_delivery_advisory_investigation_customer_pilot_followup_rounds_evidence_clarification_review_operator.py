@@ -3551,6 +3551,46 @@ def test_handoff_review_package_real_archives_and_exact_session_inputs(
         assert workbench.retain(*workbench_args, target=workbench_root,
                                expected=workbench_receipt[workbench.PIN], verify=True,
                                confirmed=True) == workbench_receipt
+        # Select a single reviewed occurrence for another human-controlled
+        # AI handoff. The other eligible occurrence is explicitly omitted,
+        # not treated as rejected, resolved or automatically selected.
+        from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_followup as followup
+        from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_followup_operator as followupop
+        followup_args = (compare_review_args, compare_review_root, compare_review_receipt[cmpreviewop.PIN])
+        candidate_roster = followupop.candidates_preview(*followup_args, confirmed=True)
+        assert candidate_roster['eligible_followup_occurrence_count'] == 2
+        assert candidate_roster['ineligible_occurrence_count'] == 2
+        assert candidate_roster['explicit_scope_still_required']
+        assert [row['claim_reference'] for row in candidate_roster['candidates']] == exact_group
+        human_request = 'Describe what further independently retained evidence would be needed.'
+        followup_choices = followupop.choices_value(
+            compare_review_summary[cmpreview.PIN], followup.MODES[1], [(exact_group[0], human_request)])
+        followup_choices_path, followup_choices_pin = save(
+            tmp_path / 'human-followup-selection.json', followup_choices)
+        followup_scope_args = (*followup_args, followup_choices_path, followup_choices_pin)
+        followup_scope = followupop.scope_preview(*followup_scope_args, confirmed=True)
+        followup_scope_path, followup_scope_pin = save(tmp_path / 'private-followup-scope.json', followup_scope)
+        followup_package_args = (*followup_args, followup_scope_path, followup_scope_pin, followupop.MAX_PACKAGE_BYTES)
+        followup_receipt = followupop.package_preview(*followup_package_args, confirmed=True)
+        assert followup_receipt['selected_claim_occurrence_count'] == 1
+        assert followup_receipt['omitted_claim_occurrence_count'] == 3
+        assert followup_receipt['human_followup_request_text_included']
+        followup_root = tmp_path / 'retained-human-followup-worklist'
+        assert followupop.package_retain(*followup_package_args, target=followup_root,
+                                        expected=followup_receipt[followupop.PIN],
+                                        confirmed=True) == followup_receipt
+        followup_raw = (followup_root / followupop.CONTEXT).read_bytes()
+        followup_value = json.loads(followup_raw)
+        assert followup_value['original']['eligible_followup_occurrence_count'] == 2
+        assert followup_value['omitted']['eligible_followup_occurrence_count'] == 1
+        assert followup_value['followup_items'][0]['original_claim_reference'] == exact_group[0]
+        assert followup_value['followup_items'][0]['human_followup_request'] == human_request
+        assert set(followup_value['reference_roster']) == set(
+            followup_value['followup_items'][0]['referenced_evidence_aliases'])
+        assert b'Need further evidence before deciding.' not in followup_raw
+        assert b'Candidate for a separate followup review.' not in followup_raw
+        assert b'The retained package records a selected occurrence.' not in followup_raw
+        assert all(followup_value[field] is False for field in followup.FALSE_FIELDS)
         # Exact custody manifest and relation counts must agree even if
         # the edited outer receipt is newly sealed and independently supplied.
         refresh_raw = {name: (fresh_append_root / name).read_bytes() for name in refreshappendop.LIMITS}

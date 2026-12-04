@@ -716,3 +716,196 @@ def test_workbench_dispatcher_help(capsys):
         cli.main(['customer-pilot-followup-rounds-evidence-clarification-portfolio-handoff-review-trace-lineage-append-handoff-compare-workbench', '--help'])
     assert exc.value.code == 0
     assert 'usage:' in capsys.readouterr().out.lower()
+
+
+@pytest.fixture
+def followup_material(context, entries, comparison_review_material):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_followup as followup
+
+    review, comparison, comparison_pin, package, blank, template_pin = comparison_review_material
+    states = {
+        'R01-J01-C01': review.STATES[1],
+        'R01-J01-C02': review.STATES[2],
+        'R02-J01-C01': review.STATES[3],
+        'R03-J03-C01': review.STATES[2],
+    }
+    choices = _review_choices(blank, [states.get(row['claim_reference'], review.STATES[0])
+                                      for row in blank['claims']])
+    declaration = review.declaration(comparison, comparison_pin, package, template_pin, choices)
+    summary = review.project(comparison, comparison_pin, package, template_pin, declaration,
+                             review.digest(declaration))
+    local = (context, context[handoff.PIN], comparison, comparison_pin, summary, summary[review.PIN],
+             _pin('review-package'))
+    return followup, local
+
+
+@pytest.mark.parametrize('mode', ['references_only', 'explicit_human_requests'])
+@pytest.mark.parametrize('aliases', [
+    ['R01-J01-C02'], ['R02-J01-C01'], ['R03-J03-C01'],
+    ['R01-J01-C02', 'R02-J01-C01'],
+    ['R01-J01-C02', 'R02-J01-C01', 'R03-J03-C01'],
+])
+def test_followup_worklist_exact_scope_and_denominator(followup_material, mode, aliases):
+    followup, local = followup_material
+    requests = [(alias, 'Private new human request for ' + alias if mode == followup.MODES[1] else None)
+                for alias in aliases]
+    scope = followup.scope(*local, mode, requests)
+    result = followup.project(*local, scope, followup.digest(scope))
+    assert result['original']['claim_occurrence_count'] == 8
+    assert result['original']['eligible_followup_occurrence_count'] == 3
+    assert result['selected']['claim_occurrence_count'] == len(aliases)
+    assert result['omitted']['claim_occurrence_count'] == 8 - len(aliases)
+    assert result['omitted']['eligible_followup_occurrence_count'] == 3 - len(aliases)
+    assert result['original_prepared_job_count'] == 3
+    assert result['previously_scoped_prepared_job_count'] == 2
+    assert result['previously_omitted_prepared_job_count'] == 1
+    assert [row['original_claim_reference'] for row in result['followup_items']] == aliases
+    assert [row['followup_reference'] for row in result['followup_items']] == [
+        'F%03d' % i for i in range(1, len(aliases) + 1)]
+    assert [row['human_followup_request'] for row in result['followup_items']] == [
+        request for _, request in requests]
+    assert all(result[field] is False for field in followup.FALSE_FIELDS)
+    assert result['human_followup_request_text_included'] is (mode == followup.MODES[1])
+    assert result['scope_is_not_distribution_permission']
+    for state in followup.review.STATES:
+        assert result['selected']['disposition_counts'][state] + result['omitted']['disposition_counts'][state] == (
+            result['original']['disposition_counts'][state])
+    refs = {ref for row in result['followup_items'] for ref in row['referenced_evidence_aliases']}
+    assert set(result['reference_roster']) == refs
+    assert result['selected_evidence_reference_count'] == len(refs)
+    assert result['selected_evidence_reference_count'] + result['omitted_evidence_reference_count'] == (
+        result['original_evidence_reference_count'])
+    assert [row['reference'] for row in result['evidence']] == result['reference_roster']
+    for row in result['evidence']:
+        if row['kind'] == 'job_summary':
+            assert 'occurrences' not in row['retained']
+            assert 'selected_occurrence_reference' not in row['retained']
+    raw = followup.canonical(result)
+    assert b'Exact shared structural claim.' not in raw
+    assert b'First hypothetical explanation.' not in raw
+    assert b'Private human reason' not in raw
+    assert result == followup.project(*local, scope, followup.digest(scope))
+
+
+def test_followup_occurrence_detail_does_not_expand_uncited_job_or_occurrences(followup_material):
+    followup, local = followup_material
+    scope = followup.scope(*local, followup.MODES[0], [('R01-J01-C02', None)])
+    result = followup.project(*local, scope, followup.digest(scope))
+    assert result['reference_roster'] == ['J01-O01']
+    assert result['evidence'] == [{'reference': 'J01-O01', 'kind': 'occurrence_detail',
+                                   'retained': {'reference': 'J01-O01', 'job_reference': 'J01'}}]
+    assert b'J01-O02' not in followup.canonical(result)
+    assert b'J03-O01' not in followup.canonical(result)
+
+
+def test_followup_job_reference_does_not_expand_occurrence_detail(followup_material):
+    followup, local = followup_material
+    scope = followup.scope(*local, followup.MODES[0], [('R02-J01-C01', None)])
+    result = followup.project(*local, scope, followup.digest(scope))
+    assert result['reference_roster'] == ['S', 'J01']
+    assert result['evidence'][0]['kind'] == 'aggregate_summary'
+    assert result['evidence'][1]['kind'] == 'job_summary'
+    assert 'occurrences' not in result['evidence'][1]['retained']
+    assert b'J01-O01' not in followup.canonical(result)
+
+
+@pytest.mark.parametrize('choices,mode', [
+    ([], 'references_only'), ([('R01-J01-C01', None)], 'references_only'),
+    ([('R01-X-C01', None)], 'references_only'), ([('R09-J01-C01', None)], 'references_only'),
+    ([('R01-J01-C02', None), ('R01-J01-C02', None)], 'references_only'),
+    ([('R02-J01-C01', None), ('R01-J01-C02', None)], 'references_only'),
+    ([('R01-J01-C02', 'unexpected')], 'references_only'),
+    ([('R01-J01-C02', None)], 'explicit_human_requests'),
+    ([('R01-J01-C02', '')], 'explicit_human_requests'),
+    ([('R01-J01-C02', 'bad\nline')], 'explicit_human_requests'),
+    ([('R01-J01-C02', 'x' * 1001)], 'explicit_human_requests'),
+    ([('R01-J01-C02', None)], 'automatic'),
+])
+def test_followup_refuses_implicit_or_ineligible_selection(followup_material, choices, mode):
+    followup, local = followup_material
+    with pytest.raises(ValueError):
+        followup.scope(*local, mode, choices)
+
+
+@pytest.mark.parametrize('bad', [
+    'wrong_scope_pin', 'wrong_row_pin', 'wrong_review_pin', 'wrong_comparison_pin',
+    'wrong_package_pin', 'wrong_handoff_pin', 'authorization', 'changed_mode', 'foreign_claim',
+])
+def test_followup_refuses_resealed_detached_scope(followup_material, bad):
+    followup, local = followup_material
+    local = list(local)
+    scope = followup.scope(*local, followup.MODES[0], [('R01-J01-C02', None)])
+    if bad == 'wrong_row_pin':
+        scope['claims'][0]['reviewed_claim_row_sha256'] = '0' * 64
+    elif bad == 'wrong_review_pin':
+        local[5] = '0' * 64
+    elif bad == 'wrong_comparison_pin':
+        local[3] = '0' * 64
+    elif bad == 'wrong_package_pin':
+        local[6] = '0' * 64
+    elif bad == 'wrong_handoff_pin':
+        local[1] = '0' * 64
+    elif bad == 'authorization':
+        scope['execution_authorized'] = True
+    elif bad == 'changed_mode':
+        scope['disclosure_mode'] = followup.MODES[1]
+    elif bad == 'foreign_claim':
+        scope['claims'][0]['claim_reference'] = 'R01-J01-C01'
+    pin = '0' * 64 if bad == 'wrong_scope_pin' else followup.digest(scope)
+    with pytest.raises(ValueError):
+        followup.project(*local, scope, pin)
+
+
+def test_followup_rejects_resealed_summary_that_changes_occurrence_identity(followup_material):
+    followup, local = followup_material
+    local = list(deepcopy(local))
+    local[4]['claims'][1]['reference_aliases'] = ['J03']
+    _seal(local[4], followup.review.PIN)
+    local[5] = local[4][followup.review.PIN]
+    with pytest.raises(ValueError):
+        followup.scope(*local, followup.MODES[0], [('R01-J01-C02', None)])
+
+
+@pytest.mark.parametrize('family', ['followup_items', 'evidence'])
+def test_followup_pages_preserve_original_selected_and_omitted_denominators(followup_material, family):
+    followup, local = followup_material
+    scope = followup.scope(*local, followup.MODES[0], [('R01-J01-C02', None), ('R02-J01-C01', None)])
+    result = followup.project(*local, scope, followup.digest(scope))
+    page = followup.page(result, result[followup.PIN], family, 0, 1)
+    assert page['rows'] == result[family][:1]
+    assert page['original_claim_occurrence_count'] == 8
+    assert page['selected_claim_occurrence_count'] == 2
+    assert page['omitted_claim_occurrence_count'] == 6
+    assert page['next_offset'] == 1
+    empty = followup.page(result, result[followup.PIN], family, len(result[family]), 1)
+    assert empty['rows'] == [] and empty['next_offset'] is None
+    with pytest.raises(ValueError):
+        followup.page(result, '0' * 64, family, 0, 1)
+    with pytest.raises(ValueError):
+        followup.page(result, result[followup.PIN], family, 0, 101)
+
+
+def test_followup_choices_exact_review_binding_and_new_human_requests(followup_material):
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_followup_operator as op
+
+    followup, local = followup_material
+    choices = [('R01-J01-C02', 'Inspect independently retained evidence.')]
+    value = op.choices_value(local[5], followup.MODES[1], choices)
+    assert op._choices(value, op.digest(value), local[5]) == (followup.MODES[1], choices)
+    with pytest.raises(ValueError):
+        op._choices(value, op.digest(value), '0' * 64)
+    with pytest.raises(ValueError):
+        op._choices(value, '0' * 64, local[5])
+    altered = deepcopy(value)
+    altered['claims'][0]['extra'] = True
+    with pytest.raises(ValueError):
+        op._choices(altered, op.digest(altered), local[5])
+    assert b'intentionally includes no new human request text' in op._instructions(followup.MODES[0])
+    assert b'newly supplied human request text' in op._instructions(followup.MODES[1])
+
+
+def test_followup_dispatcher_help(capsys):
+    with pytest.raises(SystemExit) as exc:
+        cli.main(['customer-pilot-followup-rounds-evidence-clarification-portfolio-handoff-review-trace-lineage-append-handoff-followup', '--help'])
+    assert exc.value.code == 0
+    assert 'usage:' in capsys.readouterr().out.lower()
