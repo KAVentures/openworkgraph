@@ -620,3 +620,549 @@ def test_comparison_review_dispatcher_help(capsys):
         cli.main(['customer-pilot-followup-rounds-evidence-clarification-portfolio-handoff-review-trace-lineage-append-handoff-compare-review', '--help'])
     assert exc.value.code == 0
     assert 'usage:' in capsys.readouterr().out.lower()
+
+
+def test_workbench_exact_claim_identity_and_inert_model_text(context, entries):
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_compare_workbench_operator as workbench
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_compare_review as review
+    import base64
+
+    entries = deepcopy(entries)
+    response = deepcopy(entries[0][0])
+    response['jobs'][0]['claims'][0]['text'] = '</script><img src=x onerror=alert(1)> & "Å"'
+    entries[0] = _entry(context, response, 'changed')
+    report = compare.project(context, context[handoff.PIN], _pin('handoff-package'), entries)
+    package_pin = _pin('comparison-package')
+    data = workbench.data(context, report, report[compare.PIN], package_pin, entries)
+    assert data['template'] == review.template(report, report[compare.PIN], package_pin)
+    assert data['template_bytes_sha256'] == review.digest(data['template'])
+    assert len(data['claims']) == report['total_claim_occurrence_count']
+    assert data['claims'][0]['untrusted_model_text'] == response['jobs'][0]['claims'][0]['text']
+    assert data['claims'][0]['exact_claim_sha256'] == analysis.digest(response['jobs'][0]['claims'][0])
+    script = workbench._script()
+    html = workbench._html(data, script)
+    assert b'</script><img src=x' not in html
+    assert b'<img src=x' not in html
+    assert b'\\u003c/script\\u003e' in html
+    assert b'connect-src \'none\'' in html
+    assert b'form-action \'none\'' in html
+    sha = base64.b64encode(sha256(script.encode('utf-8')).digest())
+    assert b'sha256-' + sha in html
+    payload = html.split(b'<script type="application/json" id="workbench-data">', 1)[1].split(b'</script>', 1)[0]
+    assert json.loads(payload) == data
+    assert html == workbench._html(data, script)
+    assert html.count(b'</script>') == 2
+    assert b'localStorage' not in script.encode('utf-8')
+    assert b'sessionStorage' not in script.encode('utf-8')
+
+
+@pytest.mark.parametrize('bad', [
+    'wrong_report_pin', 'wrong_package_pin', 'reordered_entries', 'changed_text',
+    'resealed_report', 'wrong_context',
+])
+def test_workbench_refuses_detached_original_comparison(context, entries, bad):
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_compare_workbench_operator as workbench
+
+    report = compare.project(context, context[handoff.PIN], _pin('handoff-package'), entries)
+    pin, package = report[compare.PIN], _pin('comparison-package')
+    entries = deepcopy(entries)
+    if bad == 'wrong_report_pin':
+        pin = '0' * 64
+    elif bad == 'wrong_package_pin':
+        package = 'invalid'
+    elif bad == 'reordered_entries':
+        entries.reverse()
+    elif bad == 'changed_text':
+        entries[0][0]['jobs'][0]['claims'][0]['text'] = 'Different claim'
+    elif bad == 'resealed_report':
+        report['claims'][0]['exact_claim_sha256'] = '0' * 64
+        _seal(report, compare.PIN)
+        pin = report[compare.PIN]
+    elif bad == 'wrong_context':
+        context = deepcopy(context)
+        context['analysis_task'] = handoff.TASKS[0]
+        _seal(context, handoff.PIN)
+    with pytest.raises(ValueError):
+        workbench.data(context, report, pin, package, entries)
+
+
+def test_workbench_zero_claim_response_preserves_denominator(context, entries):
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_compare_workbench_operator as workbench
+
+    empty = _response(context, ('not_assessed', []), ('not_assessed', []))
+    rows = [entries[0], _entry(context, empty, 'empty')]
+    report = compare.project(context, context[handoff.PIN], _pin('handoff-package'), rows)
+    data = workbench.data(context, report, report[compare.PIN], _pin('comparison-package'), rows)
+    assert data['original_response_count'] == 2
+    assert len(data['claims']) == entries[0][2]['total_claim_count']
+    assert all(row['response_reference'] == 'R01' for row in data['claims'])
+
+
+def test_workbench_repeated_claim_bytes_preserve_distinct_occurrences(context, entries):
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_compare_workbench_operator as workbench
+
+    report = compare.project(context, context[handoff.PIN], _pin('handoff-package'), entries)
+    data = workbench.data(context, report, report[compare.PIN], _pin('comparison-package'), entries)
+    common = [row for row in data['claims'] if row['repeated_claim_occurrence_count'] == 2]
+    assert len(common) == 2
+    assert common[0]['exact_claim_sha256'] == common[1]['exact_claim_sha256']
+    assert common[0]['claim_reference'] != common[1]['claim_reference']
+    assert common[0]['untrusted_model_text'] == common[1]['untrusted_model_text']
+    assert all(row['disposition'] is None for row in data['template']['claims'])
+
+
+def test_workbench_dispatcher_help(capsys):
+    with pytest.raises(SystemExit) as exc:
+        cli.main(['customer-pilot-followup-rounds-evidence-clarification-portfolio-handoff-review-trace-lineage-append-handoff-compare-workbench', '--help'])
+    assert exc.value.code == 0
+    assert 'usage:' in capsys.readouterr().out.lower()
+
+
+@pytest.fixture
+def followup_material(context, entries, comparison_review_material):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_followup as followup
+
+    review, comparison, comparison_pin, package, blank, template_pin = comparison_review_material
+    states = {
+        'R01-J01-C01': review.STATES[1],
+        'R01-J01-C02': review.STATES[2],
+        'R02-J01-C01': review.STATES[3],
+        'R03-J03-C01': review.STATES[2],
+    }
+    choices = _review_choices(blank, [states.get(row['claim_reference'], review.STATES[0])
+                                      for row in blank['claims']])
+    declaration = review.declaration(comparison, comparison_pin, package, template_pin, choices)
+    summary = review.project(comparison, comparison_pin, package, template_pin, declaration,
+                             review.digest(declaration))
+    local = (context, context[handoff.PIN], comparison, comparison_pin, summary, summary[review.PIN],
+             _pin('review-package'))
+    return followup, local
+
+
+@pytest.mark.parametrize('mode', ['references_only', 'explicit_human_requests'])
+@pytest.mark.parametrize('aliases', [
+    ['R01-J01-C02'], ['R02-J01-C01'], ['R03-J03-C01'],
+    ['R01-J01-C02', 'R02-J01-C01'],
+    ['R01-J01-C02', 'R02-J01-C01', 'R03-J03-C01'],
+])
+def test_followup_worklist_exact_scope_and_denominator(followup_material, mode, aliases):
+    followup, local = followup_material
+    requests = [(alias, 'Private new human request for ' + alias if mode == followup.MODES[1] else None)
+                for alias in aliases]
+    scope = followup.scope(*local, mode, requests)
+    result = followup.project(*local, scope, followup.digest(scope))
+    assert result['original']['claim_occurrence_count'] == 8
+    assert result['original']['eligible_followup_occurrence_count'] == 3
+    assert result['selected']['claim_occurrence_count'] == len(aliases)
+    assert result['omitted']['claim_occurrence_count'] == 8 - len(aliases)
+    assert result['omitted']['eligible_followup_occurrence_count'] == 3 - len(aliases)
+    assert result['original_prepared_job_count'] == 3
+    assert result['previously_scoped_prepared_job_count'] == 2
+    assert result['previously_omitted_prepared_job_count'] == 1
+    assert [row['original_claim_reference'] for row in result['followup_items']] == aliases
+    assert [row['followup_reference'] for row in result['followup_items']] == [
+        'F%03d' % i for i in range(1, len(aliases) + 1)]
+    assert [row['human_followup_request'] for row in result['followup_items']] == [
+        request for _, request in requests]
+    assert all(result[field] is False for field in followup.FALSE_FIELDS)
+    assert result['human_followup_request_text_included'] is (mode == followup.MODES[1])
+    assert result['scope_is_not_distribution_permission']
+    for state in followup.review.STATES:
+        assert result['selected']['disposition_counts'][state] + result['omitted']['disposition_counts'][state] == (
+            result['original']['disposition_counts'][state])
+    refs = {ref for row in result['followup_items'] for ref in row['referenced_evidence_aliases']}
+    assert set(result['reference_roster']) == refs
+    assert result['selected_evidence_reference_count'] == len(refs)
+    assert result['selected_evidence_reference_count'] + result['omitted_evidence_reference_count'] == (
+        result['original_evidence_reference_count'])
+    assert [row['reference'] for row in result['evidence']] == result['reference_roster']
+    for row in result['evidence']:
+        if row['kind'] == 'job_summary':
+            assert 'occurrences' not in row['retained']
+            assert 'selected_occurrence_reference' not in row['retained']
+    raw = followup.canonical(result)
+    assert b'Exact shared structural claim.' not in raw
+    assert b'First hypothetical explanation.' not in raw
+    assert b'Private human reason' not in raw
+    assert result == followup.project(*local, scope, followup.digest(scope))
+
+
+def test_followup_occurrence_detail_does_not_expand_uncited_job_or_occurrences(followup_material):
+    followup, local = followup_material
+    scope = followup.scope(*local, followup.MODES[0], [('R01-J01-C02', None)])
+    result = followup.project(*local, scope, followup.digest(scope))
+    assert result['reference_roster'] == ['J01-O01']
+    assert result['evidence'] == [{'reference': 'J01-O01', 'kind': 'occurrence_detail',
+                                   'retained': {'reference': 'J01-O01', 'job_reference': 'J01'}}]
+    assert b'J01-O02' not in followup.canonical(result)
+    assert b'J03-O01' not in followup.canonical(result)
+
+
+def test_followup_job_reference_does_not_expand_occurrence_detail(followup_material):
+    followup, local = followup_material
+    scope = followup.scope(*local, followup.MODES[0], [('R02-J01-C01', None)])
+    result = followup.project(*local, scope, followup.digest(scope))
+    assert result['reference_roster'] == ['S', 'J01']
+    assert result['evidence'][0]['kind'] == 'aggregate_summary'
+    assert result['evidence'][1]['kind'] == 'job_summary'
+    assert 'occurrences' not in result['evidence'][1]['retained']
+    assert b'J01-O01' not in followup.canonical(result)
+
+
+@pytest.mark.parametrize('choices,mode', [
+    ([], 'references_only'), ([('R01-J01-C01', None)], 'references_only'),
+    ([('R01-X-C01', None)], 'references_only'), ([('R09-J01-C01', None)], 'references_only'),
+    ([('R01-J01-C02', None), ('R01-J01-C02', None)], 'references_only'),
+    ([('R02-J01-C01', None), ('R01-J01-C02', None)], 'references_only'),
+    ([('R01-J01-C02', 'unexpected')], 'references_only'),
+    ([('R01-J01-C02', None)], 'explicit_human_requests'),
+    ([('R01-J01-C02', '')], 'explicit_human_requests'),
+    ([('R01-J01-C02', 'bad\nline')], 'explicit_human_requests'),
+    ([('R01-J01-C02', 'x' * 1001)], 'explicit_human_requests'),
+    ([('R01-J01-C02', None)], 'automatic'),
+])
+def test_followup_refuses_implicit_or_ineligible_selection(followup_material, choices, mode):
+    followup, local = followup_material
+    with pytest.raises(ValueError):
+        followup.scope(*local, mode, choices)
+
+
+@pytest.mark.parametrize('bad', [
+    'wrong_scope_pin', 'wrong_row_pin', 'wrong_review_pin', 'wrong_comparison_pin',
+    'wrong_package_pin', 'wrong_handoff_pin', 'authorization', 'changed_mode', 'foreign_claim',
+])
+def test_followup_refuses_resealed_detached_scope(followup_material, bad):
+    followup, local = followup_material
+    local = list(local)
+    scope = followup.scope(*local, followup.MODES[0], [('R01-J01-C02', None)])
+    if bad == 'wrong_row_pin':
+        scope['claims'][0]['reviewed_claim_row_sha256'] = '0' * 64
+    elif bad == 'wrong_review_pin':
+        local[5] = '0' * 64
+    elif bad == 'wrong_comparison_pin':
+        local[3] = '0' * 64
+    elif bad == 'wrong_package_pin':
+        local[6] = '0' * 64
+    elif bad == 'wrong_handoff_pin':
+        local[1] = '0' * 64
+    elif bad == 'authorization':
+        scope['execution_authorized'] = True
+    elif bad == 'changed_mode':
+        scope['disclosure_mode'] = followup.MODES[1]
+    elif bad == 'foreign_claim':
+        scope['claims'][0]['claim_reference'] = 'R01-J01-C01'
+    pin = '0' * 64 if bad == 'wrong_scope_pin' else followup.digest(scope)
+    with pytest.raises(ValueError):
+        followup.project(*local, scope, pin)
+
+
+def test_followup_rejects_resealed_summary_that_changes_occurrence_identity(followup_material):
+    followup, local = followup_material
+    local = list(deepcopy(local))
+    local[4]['claims'][1]['reference_aliases'] = ['J03']
+    _seal(local[4], followup.review.PIN)
+    local[5] = local[4][followup.review.PIN]
+    with pytest.raises(ValueError):
+        followup.scope(*local, followup.MODES[0], [('R01-J01-C02', None)])
+
+
+@pytest.mark.parametrize('family', ['followup_items', 'evidence'])
+def test_followup_pages_preserve_original_selected_and_omitted_denominators(followup_material, family):
+    followup, local = followup_material
+    scope = followup.scope(*local, followup.MODES[0], [('R01-J01-C02', None), ('R02-J01-C01', None)])
+    result = followup.project(*local, scope, followup.digest(scope))
+    page = followup.page(result, result[followup.PIN], family, 0, 1)
+    assert page['rows'] == result[family][:1]
+    assert page['original_claim_occurrence_count'] == 8
+    assert page['selected_claim_occurrence_count'] == 2
+    assert page['omitted_claim_occurrence_count'] == 6
+    assert page['next_offset'] == 1
+    empty = followup.page(result, result[followup.PIN], family, len(result[family]), 1)
+    assert empty['rows'] == [] and empty['next_offset'] is None
+    with pytest.raises(ValueError):
+        followup.page(result, '0' * 64, family, 0, 1)
+    with pytest.raises(ValueError):
+        followup.page(result, result[followup.PIN], family, 0, 101)
+
+
+def test_followup_choices_exact_review_binding_and_new_human_requests(followup_material):
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_followup_operator as op
+
+    followup, local = followup_material
+    choices = [('R01-J01-C02', 'Inspect independently retained evidence.')]
+    value = op.choices_value(local[5], followup.MODES[1], choices)
+    assert op._choices(value, op.digest(value), local[5]) == (followup.MODES[1], choices)
+    with pytest.raises(ValueError):
+        op._choices(value, op.digest(value), '0' * 64)
+    with pytest.raises(ValueError):
+        op._choices(value, '0' * 64, local[5])
+    altered = deepcopy(value)
+    altered['claims'][0]['extra'] = True
+    with pytest.raises(ValueError):
+        op._choices(altered, op.digest(altered), local[5])
+    assert b'intentionally includes no new human request text' in op._instructions(followup.MODES[0])
+    assert b'newly supplied human request text' in op._instructions(followup.MODES[1])
+
+
+def test_followup_dispatcher_help(capsys):
+    with pytest.raises(SystemExit) as exc:
+        cli.main(['customer-pilot-followup-rounds-evidence-clarification-portfolio-handoff-review-trace-lineage-append-handoff-followup', '--help'])
+    assert exc.value.code == 0
+    assert 'usage:' in capsys.readouterr().out.lower()
+
+
+@pytest.fixture
+def evidence_plan_material(followup_material):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_followup_analysis as plan
+
+    followup, local = followup_material
+    choices = [('R01-J01-C02', None), ('R02-J01-C01', None), ('R03-J03-C01', None)]
+    scope = followup.scope(*local, followup.MODES[0], choices)
+    worklist = followup.project(*local, scope, followup.digest(scope))
+    expected = worklist[followup.PIN]
+    value = plan.blank(worklist, expected)
+    value['items'][0]['assessment'] = plan.STATES[1]
+    value['items'][0]['requests'] = [{
+        'request_kind': plan.KINDS[0], 'question': 'Which evidence is missing?',
+        'desired_evidence': 'Human clarification of the retained observation.',
+        'proposed_access_class': plan.ACCESS_CLASSES[0], 'references': ['J01-O01'],
+    }]
+    value['items'][1]['assessment'] = plan.STATES[2]
+    value['items'][1]['requests'] = [{
+        'request_kind': plan.KINDS[1], 'question': 'What source record would help?',
+        'desired_evidence': 'An independently retained source record.',
+        'proposed_access_class': plan.ACCESS_CLASSES[1], 'references': ['J01', 'S'],
+    }]
+    value['items'][2]['assessment'] = plan.STATES[0]
+    return plan, worklist, expected, value
+
+
+def test_evidence_plan_explicit_item_assessments_and_text_free_validation(evidence_plan_material):
+    plan, worklist, expected, value = evidence_plan_material
+    pin = plan.digest(value)
+    result = plan.validate(worklist, expected, value, pin)
+    assert result['original_reviewed_claim_occurrence_count'] == 8
+    assert result['selected_followup_item_count'] == 3
+    assert result['omitted_reviewed_claim_occurrence_count'] == 5
+    assert result['item_assessment_counts'] == dict.fromkeys(plan.STATES, 1)
+    assert result['proposed_request_count'] == 2
+    assert result['distinct_exact_request_count'] == 2
+    assert result['request_kind_counts'][plan.KINDS[0]] == 1
+    assert result['request_kind_counts'][plan.KINDS[1]] == 1
+    assert result['proposed_access_class_counts'][plan.ACCESS_CLASSES[0]] == 1
+    assert result['proposed_access_class_counts'][plan.ACCESS_CLASSES[1]] == 1
+    assert result['available_evidence_alias_count'] == 4
+    assert result['referenced_distinct_alias_count'] == 3
+    assert result['unused_selected_evidence_alias_count'] == 1
+    assert [row['request_reference'] for row in result['requests']] == ['F001-Q01', 'F002-Q01']
+    assert all(row['source_retrieval_authorized'] is False for row in result['requests'])
+    assert all(result[field] is False for field in plan.FALSE_FIELDS)
+    assert result['separate_human_review_and_source_authorization_required']
+    raw = plan.canonical(result)
+    assert b'Which evidence is missing?' not in raw
+    assert b'An independently retained source record.' not in raw
+    assert result == plan.validate(worklist, expected, value, pin)
+
+
+@pytest.mark.parametrize('bad', [
+    'blank', 'wrong_worklist', 'wrong_response_pin', 'wrong_format', 'missing_item',
+    'extra_item', 'reversed_items', 'duplicate_item', 'unknown_assessment', 'not_assessed_requests',
+    'missing_requests', 'too_many_requests', 'unknown_kind', 'unknown_access',
+    'clarification_wrong_kind', 'clarification_wrong_access', 'human_kind_wrong_access',
+    'empty_question', 'control_question', 'long_desired_evidence', 'empty_desired_evidence',
+    'foreign_reference', 'omitted_reference', 'duplicate_reference', 'empty_references',
+    'duplicate_request', 'request_extra_field', 'item_extra_field', 'root_extra_field',
+    'authorizing', 'untrusted_flag_false',
+])
+def test_evidence_plan_refuses_invalid_or_out_of_scope_proposal(evidence_plan_material, bad):
+    plan, worklist, expected, original = evidence_plan_material
+    value = deepcopy(original)
+    first, second, third = value['items']
+    request = first['requests'][0]
+    if bad == 'blank':
+        value = plan.blank(worklist, expected)
+    elif bad == 'wrong_worklist':
+        value['followup_worklist_sha256'] = '0' * 64
+    elif bad == 'wrong_format':
+        value['format'] = 'invalid'
+    elif bad == 'missing_item':
+        value['items'].pop()
+    elif bad == 'extra_item':
+        value['items'].append(deepcopy(third))
+    elif bad == 'reversed_items':
+        value['items'].reverse()
+    elif bad == 'duplicate_item':
+        value['items'][1] = deepcopy(first)
+    elif bad == 'unknown_assessment':
+        first['assessment'] = 'approved'
+    elif bad == 'not_assessed_requests':
+        first['assessment'] = plan.STATES[0]
+    elif bad == 'missing_requests':
+        first['requests'] = []
+    elif bad == 'too_many_requests':
+        first['requests'] = [dict(request, question='Question %d?' % i) for i in range(5)]
+    elif bad == 'unknown_kind':
+        request['request_kind'] = 'verified_source'
+    elif bad == 'unknown_access':
+        request['proposed_access_class'] = 'authorized'
+    elif bad == 'clarification_wrong_kind':
+        request['request_kind'] = plan.KINDS[1]
+    elif bad == 'clarification_wrong_access':
+        request['proposed_access_class'] = plan.ACCESS_CLASSES[1]
+    elif bad == 'human_kind_wrong_access':
+        first['assessment'] = plan.STATES[2]
+        request['proposed_access_class'] = plan.ACCESS_CLASSES[2]
+    elif bad == 'empty_question':
+        request['question'] = ''
+    elif bad == 'control_question':
+        request['question'] = 'Question\nwith control'
+    elif bad == 'long_desired_evidence':
+        request['desired_evidence'] = 'x' * 1001
+    elif bad == 'empty_desired_evidence':
+        request['desired_evidence'] = ''
+    elif bad == 'foreign_reference':
+        request['references'] = ['J01']
+    elif bad == 'omitted_reference':
+        request['references'] = ['J01-O02']
+    elif bad == 'duplicate_reference':
+        request['references'] = ['J01-O01', 'J01-O01']
+    elif bad == 'empty_references':
+        request['references'] = []
+    elif bad == 'duplicate_request':
+        first['requests'].append(deepcopy(request))
+    elif bad == 'request_extra_field':
+        request['command'] = 'execute'
+    elif bad == 'item_extra_field':
+        first['approved'] = True
+    elif bad == 'root_extra_field':
+        value['source_results'] = []
+    elif bad == 'authorizing':
+        value['execution_authorized'] = True
+    elif bad == 'untrusted_flag_false':
+        value['output_is_untrusted_model_evidence_proposal'] = False
+    pin = '0' * 64 if bad == 'wrong_response_pin' else plan.digest(value)
+    with pytest.raises(ValueError):
+        plan.validate(worklist, expected, value, pin)
+
+
+def test_evidence_plan_schema_uses_exact_item_local_aliases(evidence_plan_material, jsonschema_validator):
+    plan, worklist, expected, value = evidence_plan_material
+    schema = plan.schema(worklist, expected)
+    jsonschema_validator.check_schema(schema)
+    validator = jsonschema_validator(schema)
+    validator.validate(value)
+    assert schema['properties']['followup_worklist_sha256'] == {'const': expected}
+    assert schema['properties']['items']['minItems'] == 3
+    assert schema['properties']['items']['maxItems'] == 3
+    assert schema['properties']['items']['items'] is False
+    assert not validator.is_valid(plan.blank(worklist, expected))
+    mutations = [
+        lambda row: row['items'].pop(),
+        lambda row: row['items'].reverse(),
+        lambda row: row['items'][0]['requests'][0].update(references=['J01']),
+        lambda row: row['items'][0]['requests'][0].update(request_kind=plan.KINDS[1]),
+        lambda row: row['items'][0]['requests'][0].update(proposed_access_class=plan.ACCESS_CLASSES[1]),
+        lambda row: row['items'][0]['requests'][0].update(references=['J01-O01', 'J01-O01']),
+        lambda row: row['items'][0]['requests'][0].update(desired_evidence='x' * 1001),
+        lambda row: row['items'][0]['requests'].append(deepcopy(row['items'][0]['requests'][0])),
+        lambda row: row['items'][0].update(assessment=plan.STATES[0]),
+        lambda row: row['items'][0].update(requests=[]),
+        lambda row: row.update(execution_authorized=True),
+    ]
+    for mutate in mutations:
+        changed = deepcopy(value)
+        mutate(changed)
+        assert not validator.is_valid(changed)
+        with pytest.raises(ValueError):
+            plan.validate(worklist, expected, changed, plan.digest(changed))
+    changed = deepcopy(value)
+    changed['items'][0]['requests'][0]['question'] = 'Control\ntext'
+    assert validator.is_valid(changed)
+    with pytest.raises(ValueError):
+        plan.validate(worklist, expected, changed, plan.digest(changed))
+
+
+def test_evidence_plan_repeated_exact_requests_remain_separate_occurrences(context, comparison_review_material):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_followup as followup
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_followup_analysis as plan
+
+    review, comparison, comparison_pin, package, blank, template_pin = comparison_review_material
+    repeated = comparison['exact_claim_groups'][0]['claim_references']
+    choices = _review_choices(blank, [review.STATES[2] if row['claim_reference'] in repeated else review.STATES[0]
+                                      for row in blank['claims']])
+    declaration = review.declaration(comparison, comparison_pin, package, template_pin, choices)
+    summary = review.project(comparison, comparison_pin, package, template_pin, declaration,
+                             review.digest(declaration))
+    local = (context, context[handoff.PIN], comparison, comparison_pin, summary, summary[review.PIN],
+             _pin('review-package'))
+    scope = followup.scope(*local, followup.MODES[0], [(alias, None) for alias in repeated])
+    worklist = followup.project(*local, scope, followup.digest(scope))
+    expected = worklist[followup.PIN]
+    response = plan.blank(worklist, expected)
+    request = {'request_kind': plan.KINDS[0], 'question': 'Which evidence is missing?',
+               'desired_evidence': 'Human clarification.', 'proposed_access_class': plan.ACCESS_CLASSES[0],
+               'references': ['J01', 'S']}
+    for row in response['items']:
+        row['assessment'] = plan.STATES[1]
+        row['requests'] = [deepcopy(request)]
+    result = plan.validate(worklist, expected, response, plan.digest(response))
+    assert result['proposed_request_count'] == 2
+    assert result['distinct_exact_request_count'] == 1
+    assert result['exact_repeated_request_group_count'] == 1
+    assert result['exact_repeated_request_groups'][0]['request_references'] == ['F001-Q01', 'F002-Q01']
+    assert not result['exact_repeated_request_groups'][0]['automatic_deduplication_performed']
+
+
+@pytest.mark.parametrize('family', ['items', 'requests', 'exact_repeated_request_groups'])
+def test_evidence_plan_pages_preserve_denominators(evidence_plan_material, family):
+    plan, worklist, expected, value = evidence_plan_material
+    result = plan.validate(worklist, expected, value, plan.digest(value))
+    page = plan.page(result, result[plan.PIN], family, 0, 1)
+    assert page['rows'] == result[family][:1]
+    assert page['selected_followup_item_count'] == 3
+    assert page['omitted_reviewed_claim_occurrence_count'] == 5
+    assert page['proposed_request_count'] == 2
+    assert page['next_offset'] == (1 if len(result[family]) > 1 else None)
+    with pytest.raises(ValueError):
+        plan.page(result, result[plan.PIN], family, 0, 101)
+    with pytest.raises(ValueError):
+        plan.page(result, '0' * 64, family, 0, 1)
+
+
+def test_evidence_plan_import_preserves_exact_raw_and_canonical_bytes(evidence_plan_material):
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_followup_analysis_operator as op
+
+    plan, worklist, expected, value = evidence_plan_material
+    raw = json.dumps(value, indent=4, ensure_ascii=False).encode('utf-8')
+    pin = sha256(raw).hexdigest()
+    schema_pin = plan.digest(plan.schema(worklist, expected))
+    worksheet_pin = plan.digest(plan.blank(worklist, expected))
+    args = (worklist, expected, _pin('worklist-package'), schema_pin, worksheet_pin, raw, pin, op.MAX_PACKAGE_BYTES)
+    files, receipt, validation = op.project(*args)
+    assert set(files) == set(op.LIMITS)
+    assert files[op.RAW] == raw
+    assert files[op.CANONICAL] == plan.canonical(value)
+    assert files[op.VALIDATION] == plan.canonical(validation)
+    assert receipt['raw_untrusted_model_response_bytes_sha256'] == pin
+    assert receipt['canonical_untrusted_model_response_bytes_sha256'] == plan.digest(value)
+    assert not receipt['raw_was_already_canonical']
+    assert not receipt['original_response_repaired']
+    assert all(receipt[field] is False for field in op.FALSE_FIELDS)
+    assert op.project(*args) == (files, receipt, validation)
+    for index in (2, 3, 4, 6):
+        altered = list(args)
+        altered[index] = 'invalid' if index == 2 else '0' * 64
+        with pytest.raises(ValueError):
+            op.project(*altered)
+    with pytest.raises(ValueError):
+        op.project(*args[:-1], 1)
+    malformed = b'```json\\n' + raw + b'\\n```'
+    with pytest.raises(ValueError):
+        op.project(*args[:5], malformed, sha256(malformed).hexdigest(), args[-1])
+
+
+def test_evidence_plan_dispatcher_help(capsys):
+    with pytest.raises(SystemExit) as exc:
+        cli.main(['customer-pilot-followup-rounds-evidence-clarification-portfolio-handoff-review-trace-lineage-append-handoff-followup-analysis', '--help'])
+    assert exc.value.code == 0
+    assert 'usage:' in capsys.readouterr().out.lower()

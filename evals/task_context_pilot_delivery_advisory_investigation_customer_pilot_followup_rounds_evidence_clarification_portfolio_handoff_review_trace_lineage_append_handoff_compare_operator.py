@@ -91,7 +91,7 @@ def _repeat(original_root, original_files, retained, index_path, index_raw):
     reviewop._repeat(index_path, index_raw, MAX_INDEX_BYTES)
 
 
-def _material(args, handoff_root, handoff_pin, index_path, index_pin, input_maximum, extras=()):
+def _material(args, handoff_root, handoff_pin, index_path, index_pin, input_maximum, extras=(), *, include_originals=False):
     require(len(args) == 7 and matrix.pin(handoff_pin), 'Complete original retained handoff bindings required')
     matrix.integer(input_maximum, 1, MAX_ANALYSIS_INPUT_BYTES)
     original_root = clientop._root(Path(handoff_root), verify=True)
@@ -126,7 +126,7 @@ def _material(args, handoff_root, handoff_pin, index_path, index_pin, input_maxi
     require(second == original_files and second_receipt == original_receipt,
             'Original source package or scope changed during response comparison')
     _repeat(original_root, original_files, retained, index_path, index_raw)
-    return report, total
+    return (report, total, context, entries) if include_originals else (report, total)
 
 
 def preview(args, handoff_root, handoff_pin, index_path, index_pin, input_maximum, *,
@@ -139,6 +139,17 @@ def preview(args, handoff_root, handoff_pin, index_path, index_pin, input_maximu
 def _package(args, handoff_root, handoff_pin, index_path, index_pin, input_maximum, maximum, extras=()):
     matrix.integer(maximum, 1, MAX_PACKAGE_BYTES)
     report, total = _material(args, handoff_root, handoff_pin, index_path, index_pin, input_maximum, extras)
+    return _package_from_report(report, total, handoff_pin, index_pin, input_maximum, maximum)
+
+
+def _package_from_report(report, total, handoff_pin, index_pin, input_maximum, maximum):
+    """Preserve the exact comparison package format for verified source-bound callers."""
+    matrix.integer(maximum, 1, MAX_PACKAGE_BYTES)
+    matrix.integer(input_maximum, 1, MAX_ANALYSIS_INPUT_BYTES)
+    matrix.integer(total, 1, input_maximum)
+    require(matrix.pin(handoff_pin) and matrix.pin(index_pin)
+            and report['original_handoff_package_sha256'] == handoff_pin,
+            'Exact comparison package input bindings required')
     files = {REPORT: canonical(report)}
     receipt = {
         'format': FORMAT, 'original_handoff_package_sha256': handoff_pin,
