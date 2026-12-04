@@ -2095,3 +2095,113 @@ def test_analysis_return_pages_keep_uncited_denominator_and_no_claim_text(handof
     assert rows == result[family]
     assert b'Unverified external' not in analysis_return.canonical(rows)
     assert all('statement' not in row and 'quote' not in row for row in rows)
+
+
+from evals import task_context_pilot_delivery_advisory_investigation_manual_evidence_profile_branch_analysis_workbench_operator as analysis_workbench
+
+
+def test_analysis_workbench_metadata_only_and_explicit_review_controls(candidate_source):
+    import base64
+    import json
+    files, receipt, a, b = candidate_source
+    output, result = analysis_workbench.project(receipt, receipt[masking.PIN], files,
+                                                analysis_workbench.MAX_PACKAGE_BYTES)
+    assert set(output) == set(analysis_workbench.LIMITS)
+    assert output[analysis_workbench.ORIGINAL_RECEIPT] == masking.canonical(receipt)
+    assert result['candidate_excerpt_count'] == 2
+    assert result['candidate_text_byte_count'] == receipt['output_text_byte_count']
+    assert result['candidate_text_embedded'] is False
+    assert result['human_question_embedded'] is False
+    assert result['selection_or_question_edits_clear_review_assertions'] is True
+    assert result['execution_authorized'] is False
+    assert result['external_distribution_authorized'] is False
+    html = output[analysis_workbench.HTML].decode('utf-8')
+    data = json.loads(html.split('<script type="application/json" id="workbench-data">', 1)[1]
+                      .split('</script>', 1)[0])
+    assert data['receipt'] == receipt
+    assert data['candidate_bytes_sha256'] == sha256(files[masking.PACKET_FILE]).hexdigest()
+    script = html.split('</script><script>', 1)[1].split('</script>', 1)[0]
+    csp = base64.b64encode(sha256(script.encode()).digest()).decode()
+    assert "'sha256-" + csp + "'" in html
+    assert "connect-src 'none'" in html
+    assert script == analysis_workbench._script()
+    assert b not in output[analysis_workbench.HTML]
+    assert b not in output[analysis_workbench.RECEIPT]
+    with pytest.raises(ValueError):
+        analysis_workbench.project(receipt, '0' * 64, files, analysis_workbench.MAX_PACKAGE_BYTES)
+    with pytest.raises(ValueError):
+        analysis_workbench.project(receipt, receipt[masking.PIN], files, 1)
+
+
+def test_analysis_workbench_retained_exact_original_mask_and_package_verification(retained_analysis_handoff, tmp_path):
+    args = retained_analysis_handoff
+    mask_args, mask_root, mask_pin = args[:3]
+    workbench_args = (mask_args, mask_root, mask_pin, analysis_workbench.MAX_PACKAGE_BYTES)
+    with pytest.raises(ValueError):
+        analysis_workbench.preview(*workbench_args)
+    receipt = analysis_workbench.preview(*workbench_args, confirmed=True)
+    target = tmp_path / 'exact-private-analysis-workbench'
+    with pytest.raises(ValueError):
+        analysis_workbench.retain(*workbench_args, target=target, expected='0' * 64,
+                                   confirmed=True)
+    assert not target.exists()
+    assert analysis_workbench.retain(*workbench_args, target=target,
+                                      expected=receipt[analysis_workbench.PIN],
+                                      confirmed=True) == receipt
+    assert analysis_workbench.retain(*workbench_args, target=target,
+                                      expected=receipt[analysis_workbench.PIN],
+                                      confirmed=True, verify=True) == receipt
+    assert (target / analysis_workbench.ORIGINAL_RECEIPT).read_bytes() == (
+        mask_root / masking.RECEIPT).read_bytes()
+    assert str(tmp_path).encode() not in (target / analysis_workbench.HTML).read_bytes()
+    (target / analysis_workbench.HTML).write_bytes(b'changed')
+    with pytest.raises(ValueError):
+        analysis_workbench.retain(*workbench_args, target=target,
+                                   expected=receipt[analysis_workbench.PIN],
+                                   confirmed=True, verify=True)
+
+
+def test_browser_analysis_declaration_matches_authoritative_python(candidate_source):
+    import json
+    from pathlib import Path
+    import shutil
+    import subprocess
+    node = shutil.which('node')
+    if node is None:
+        pytest.skip('Node required for cross-language canonical declaration regression')
+    files, receipt, a, b = candidate_source
+    output, _ = analysis_workbench.project(receipt, receipt[masking.PIN], files,
+                                           analysis_workbench.MAX_PACKAGE_BYTES)
+    html = output[analysis_workbench.HTML].decode('utf-8')
+    data = json.loads(html.split('<script type="application/json" id="workbench-data">', 1)[1]
+                      .split('</script>', 1)[0])
+    script_path = Path(analysis_workbench.__file__).with_name('pilot_profile_material_analysis_workbench.js')
+    question = 'What does the supplied résumé 🧪 say?'
+    runner = """
+const fs=require('node:fs');
+const {createHash}=require('node:crypto');
+const api=require(process.argv[1]);
+const value=JSON.parse(fs.readFileSync(0,'utf8'));
+const hash=async b=>createHash('sha256').update(b).digest('hex');
+(async()=>{
+  const candidate=await api.load(value.data,Uint8Array.from(value.raw),hash);
+  const output=await api.prepare(value.data,candidate,value.question,['C001'],true,true,hash);
+  process.stdout.write(Buffer.from(output.bytes));
+})().catch(error=>{console.error(error.message);process.exitCode=2;});
+"""
+    completed = subprocess.run(
+        [node, '-e', runner, str(script_path)],
+        input=analysis_handoff.canonical({'data': data, 'raw': list(files[masking.PACKET_FILE]),
+                                         'question': question}),
+        capture_output=True, check=True, timeout=30)
+    expected = declare(receipt, files, ['C001'], question)
+    assert completed.stdout == analysis_handoff.canonical(expected)
+    declaration = json.loads(completed.stdout)
+    packet, result = analysis_handoff.project(
+        receipt, receipt[masking.PIN], files, declaration,
+        sha256(completed.stdout).hexdigest(), analysis_handoff.MAX_PACKAGE_BYTES)
+    request = json.loads(packet[analysis_handoff.REQUEST_FILE])
+    assert request['human_question'] == question
+    assert request['evidence'][0]['text'].encode() == masking.MARKER.encode() + a[7:]
+    assert result['omitted_candidate_text_bytes'] == len(b)
+    assert not result['disclosure_permission_independently_verified']
