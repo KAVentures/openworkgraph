@@ -319,18 +319,28 @@ def page(result, expected, family, offset, limit):
     return value
 
 
+def _flags(p):
+    material._flags(p)
+    p.add_argument('--retained-material-package', type=Path, required=True)
+    p.add_argument('--material-package-sha256', required=True)
+    p.add_argument('--excerpt-scope', type=Path, required=True)
+    p.add_argument('--excerpt-scope-sha256', required=True)
+    p.add_argument('--max-excerpt-package-bytes', type=int, required=True)
+    p.add_argument('--confirm-local-text-selection', action='store_true', required=True)
+
+
+def _arguments(a):
+    return (material._arguments(a), a.retained_material_package,
+            a.material_package_sha256, a.excerpt_scope, a.excerpt_scope_sha256,
+            a.max_excerpt_package_bytes)
+
+
 def main(argv=None):
     parser = profile._Parser(description=__doc__, allow_abbrev=False)
     sub = parser.add_subparsers(dest='operation', required=True, parser_class=profile._Parser)
     for operation in ('preview', 'export', 'verify', 'page'):
         p = sub.add_parser(operation, allow_abbrev=False)
-        material._flags(p)
-        p.add_argument('--retained-material-package', type=Path, required=True)
-        p.add_argument('--material-package-sha256', required=True)
-        p.add_argument('--excerpt-scope', type=Path, required=True)
-        p.add_argument('--excerpt-scope-sha256', required=True)
-        p.add_argument('--max-excerpt-package-bytes', type=int, required=True)
-        p.add_argument('--confirm-local-text-selection', action='store_true', required=True)
+        _flags(p)
         if operation in ('export', 'verify'):
             p.add_argument('--output', type=Path, required=True)
             p.add_argument('--expected-sha256', required=True)
@@ -341,9 +351,7 @@ def main(argv=None):
             p.add_argument('--limit', type=int, default=20)
     a = parser.parse_args(argv)
     try:
-        args = (material._arguments(a), a.retained_material_package,
-                a.material_package_sha256, a.excerpt_scope, a.excerpt_scope_sha256,
-                a.max_excerpt_package_bytes)
+        args = _arguments(a)
         controls = {'confirmed': True, 'local_text_selection_confirmed': True}
         if a.operation in ('export', 'verify'):
             result = retain(*args, target=a.output, expected=a.expected_sha256,
