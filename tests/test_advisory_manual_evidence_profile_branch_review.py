@@ -2205,3 +2205,228 @@ const hash=async b=>createHash('sha256').update(b).digest('hex');
     assert request['evidence'][0]['text'].encode() == masking.MARKER.encode() + a[7:]
     assert result['omitted_candidate_text_bytes'] == len(b)
     assert not result['disclosure_permission_independently_verified']
+
+
+from evals import task_context_pilot_delivery_advisory_investigation_manual_evidence_profile_branch_analysis_review_operator as analysis_review
+
+
+@pytest.fixture
+def analysis_review_source(handoff_source):
+    files, receipt, _, _ = handoff_source
+    claims = [{
+        'kind': 'observation', 'statement': 'An unverified observation.',
+        'citations': [{'reference': 'A001', 'quote': 'Résumé 🧪'}],
+        'limitations': ['Literal excerpt only.'],
+    }, {
+        'kind': 'interpretation', 'statement': 'An unverified interpretation.',
+        'citations': [{'reference': 'A002', 'quote': 'Unselected artifact'}],
+        'limitations': ['Requires separate semantic review.'],
+    }, {
+        'kind': 'hypothesis', 'statement': 'An unverified hypothesis.',
+        'citations': [], 'limitations': ['No supporting quote supplied.'],
+    }]
+    output, result = returned_package(files, receipt, response_value(receipt, claims=claims))
+    return output, result
+
+
+def human_review_choices(roster, states, reason='Private human review reason'):
+    records = [(row['claim_reference'], row['private_claim_row_sha256'], state,
+                None if state == 'unreviewed' else reason)
+               for row, state in zip(roster['rows'], states)]
+    return analysis_review.choices_value(roster, roster[analysis_review.ROSTER_PIN], records)
+
+
+def test_analysis_review_roster_contains_exact_claim_identities_not_text(analysis_review_source):
+    import json
+    files, receipt = analysis_review_source
+    roster = analysis_review.roster(receipt, receipt[analysis_return.PIN], files)
+    normalized = json.loads(files[analysis_return.RESPONSE_FILE])
+    assert roster['original_claim_count'] == 3
+    assert roster['citation_count'] == 2
+    assert roster['cited_evidence_count'] == 2
+    assert roster['uncited_evidence_count'] == 0
+    assert [row['claim_reference'] for row in roster['rows']] == ['R001', 'R002', 'R003']
+    for row, original in zip(roster['rows'], normalized['claims']):
+        assert row['private_claim_row_sha256'] == analysis_review.digest(original)
+        assert row['kind'] == original['kind']
+        assert row['semantic_support_verified'] is False
+        assert original['statement'].encode() not in analysis_review.canonical(roster)
+    assert all(roster[field] is False for field in analysis_review.FALSE_FIELDS)
+
+
+def test_human_dispositions_keep_unreviewed_distinct_and_never_approve(analysis_review_source):
+    files, receipt = analysis_review_source
+    roster = analysis_review.roster(receipt, receipt[analysis_return.PIN], files)
+    states = ['declined', 'requires_independent_verification', 'unreviewed']
+    choices = human_review_choices(roster, states)
+    result = analysis_review.project(roster, roster[analysis_review.ROSTER_PIN],
+                                     choices, analysis_review.digest(choices))
+    assert result['original_claim_count'] == 3
+    assert result['disposition_recorded_count'] == 2
+    assert result['explicitly_unreviewed_claim_count'] == 1
+    assert result['all_original_claims_have_explicit_dispositions']
+    assert not result['all_original_claims_have_recorded_review']
+    assert [row['state'] for row in result['rows']] == states
+    assert result['disposition_counts'] == {state: states.count(state) for state in analysis_review.STATES}
+    assert [row['private_reason_recorded'] for row in result['rows']] == [True, True, False]
+    assert b'Private human review reason' not in analysis_review.canonical(result)
+    assert result['rows'][2]['all_supplied_quotes_present'] is None
+    assert all(result[field] is False for field in analysis_review.FALSE_FIELDS)
+
+
+def test_candidate_disposition_does_not_authorize_action_or_verify_truth(analysis_review_source):
+    files, receipt = analysis_review_source
+    roster = analysis_review.roster(receipt, receipt[analysis_return.PIN], files)
+    choices = human_review_choices(roster, ['candidate_for_separate_human_evaluation'] * 3)
+    result = analysis_review.project(roster, roster[analysis_review.ROSTER_PIN],
+                                     choices, analysis_review.digest(choices))
+    assert result['all_original_claims_have_recorded_review']
+    assert result['disposition_counts']['candidate_for_separate_human_evaluation'] == 3
+    assert result['human_review_completed'] is False
+    assert result['candidate_is_authorized_action'] is False
+    assert result['claim_truth_verified'] is False
+
+
+@pytest.mark.parametrize('bad', [
+    'missing', 'extra', 'reorder', 'wrong_ref', 'wrong_row_pin', 'wrong_roster',
+    'extra_field', 'unknown_state', 'no_reason', 'unreviewed_reason', 'overlong_reason',
+    'multiline_reason', 'padded_reason', 'wrong_choices_pin',
+])
+def test_review_rejects_inexact_or_unbounded_human_dispositions(analysis_review_source, bad):
+    files, receipt = analysis_review_source
+    roster = analysis_review.roster(receipt, receipt[analysis_return.PIN], files)
+    choices = human_review_choices(roster, ['declined', 'requires_independent_verification', 'unreviewed'])
+    rows = choices['choices']
+    if bad == 'missing':
+        rows.pop()
+    elif bad == 'extra':
+        rows.append(dict(rows[0]))
+    elif bad == 'reorder':
+        rows.reverse()
+    elif bad == 'wrong_ref':
+        rows[0]['claim_reference'] = 'R999'
+    elif bad == 'wrong_row_pin':
+        rows[0]['private_claim_row_sha256'] = '0' * 64
+    elif bad == 'wrong_roster':
+        choices['branch_analysis_claim_roster_sha256'] = '0' * 64
+    elif bad == 'extra_field':
+        rows[0]['execution_authorized'] = True
+    elif bad == 'unknown_state':
+        rows[0]['state'] = 'verified'
+    elif bad == 'no_reason':
+        rows[0]['private_reason'] = None
+    elif bad == 'unreviewed_reason':
+        rows[2]['private_reason'] = 'Not permitted'
+    elif bad == 'overlong_reason':
+        rows[0]['private_reason'] = 'x' * (analysis_review.MAX_REASON_BYTES + 1)
+    elif bad == 'multiline_reason':
+        rows[0]['private_reason'] = 'Line\nbreak'
+    elif bad == 'padded_reason':
+        rows[0]['private_reason'] = ' padded '
+    expected = '0' * 64 if bad == 'wrong_choices_pin' else analysis_review.digest(choices)
+    with pytest.raises(ValueError):
+        analysis_review.project(roster, roster[analysis_review.ROSTER_PIN], choices, expected)
+
+
+def test_no_claim_outcome_roster_is_valid_but_not_a_completed_review(handoff_source):
+    files, receipt, _, _ = handoff_source
+    output, result = returned_package(files, receipt, response_value(receipt, 'insufficient_evidence'))
+    roster = analysis_review.roster(result, result[analysis_return.PIN], output)
+    assert roster['rows'] == []
+    assert roster['response_outcome'] == 'insufficient_evidence'
+    assert roster['original_claim_count'] == 0
+    assert roster['human_review_completed'] is False
+    with pytest.raises(ValueError):
+        analysis_review.choices_value(roster, roster[analysis_review.ROSTER_PIN], [])
+
+
+def test_claim_roster_refuses_mutated_normalized_return(analysis_review_source):
+    files, receipt = analysis_review_source
+    changed = dict(files)
+    changed[analysis_return.RESPONSE_FILE] += b' '
+    with pytest.raises(ValueError):
+        analysis_review.roster(receipt, receipt[analysis_return.PIN], changed)
+    changed = dict(files, unexpected=b'new file')
+    with pytest.raises(ValueError):
+        analysis_review.roster(receipt, receipt[analysis_return.PIN], changed)
+
+
+@pytest.fixture
+def retained_human_analysis_review(retained_analysis_handoff, tmp_path):
+    import json
+    args = retained_analysis_handoff
+    controls = {'confirmed': True, 'manual_handoff_confirmed': True}
+    receipt = analysis_handoff.preview(*args, **controls)
+    root = tmp_path / 'exact-analysis-handoff-for-human-review'
+    analysis_handoff.retain(*args, target=root, expected=receipt[analysis_handoff.PIN],
+                            **controls)
+    request = json.loads((root / analysis_handoff.REQUEST_FILE).read_bytes())
+    value = response_value(receipt, claims=[{
+        'kind': 'observation', 'statement': 'Unverified external observation.',
+        'citations': [{'reference': 'A001', 'quote': request['evidence'][0]['text']}],
+        'limitations': ['Not a verified source fact.'],
+    }])
+    raw = analysis_return.canonical(value)
+    path = tmp_path / 'private-original-analysis-for-human-review.json'
+    path.write_bytes(raw)
+    path.chmod(0o600)
+    return_args = (args, root, receipt[analysis_handoff.PIN], path,
+                   sha256(raw).hexdigest(), analysis_return.MAX_PACKAGE_BYTES)
+    return_controls = {'confirmed': True, 'untrusted_response_confirmed': True}
+    result = analysis_return.preview(*return_args, **return_controls)
+    target = tmp_path / 'private-analysis-return-for-human-review'
+    analysis_return.retain(*return_args, target=target, expected=result[analysis_return.PIN],
+                           **return_controls)
+    common = (return_args, target, result[analysis_return.PIN])
+    roster = analysis_review.roster_preview(*common, confirmed=True)
+    return common, roster
+
+
+def test_human_review_round_trip_preserves_original_chain_and_private_reasons(retained_human_analysis_review, tmp_path):
+    common, roster = retained_human_analysis_review
+    choices = human_review_choices(roster, ['requires_independent_verification'])
+    path, choices_pin = save(tmp_path / 'private-human-analysis-choices.json', choices)
+    args = (*common, path, choices_pin)
+    with pytest.raises(ValueError):
+        analysis_review.result_preview(*args)
+    result = analysis_review.result_preview(*args, confirmed=True)
+    target = tmp_path / 'private-human-analysis-summary.json'
+    with pytest.raises(ValueError):
+        analysis_review.retain(analysis_review.result_preview, args, analysis_review.PIN,
+                               target=target, expected='0' * 64, confirmed=True)
+    assert not target.exists()
+    assert analysis_review.retain(analysis_review.result_preview, args, analysis_review.PIN,
+                                  target=target, expected=result[analysis_review.PIN],
+                                  confirmed=True) == result
+    assert analysis_review.retain(analysis_review.result_preview, args, analysis_review.PIN,
+                                  target=target, expected=result[analysis_review.PIN],
+                                  verify=True, confirmed=True) == result
+    assert b'Private human review reason' not in target.read_bytes()
+    assert str(tmp_path).encode() not in target.read_bytes()
+    path.write_bytes(b'{}')
+    with pytest.raises(ValueError):
+        analysis_review.result_preview(*args, confirmed=True)
+
+
+@pytest.mark.parametrize('family', ['roster', 'result'])
+def test_analysis_review_pages_preserve_exact_claim_denominators(analysis_review_source, family):
+    files, receipt = analysis_review_source
+    roster = analysis_review.roster(receipt, receipt[analysis_return.PIN], files)
+    choices = human_review_choices(roster, ['declined', 'requires_independent_verification', 'unreviewed'])
+    result = analysis_review.project(roster, roster[analysis_review.ROSTER_PIN],
+                                     choices, analysis_review.digest(choices))
+    value, key = (roster, analysis_review.ROSTER_PIN) if family == 'roster' else (result, analysis_review.PIN)
+    offset, rows = 0, []
+    while True:
+        page = analysis_review.page(value, value[key], family, offset, 1)
+        assert page['original_claim_count'] == 3
+        assert page['citation_count'] == 2
+        assert page['cited_evidence_count'] == 2
+        assert page['uncited_evidence_count'] == 0
+        assert all(page[key] is False for key in analysis_review.FALSE_FIELDS)
+        rows.extend(page['rows'])
+        if page['next_offset'] is None:
+            break
+        offset = page['next_offset']
+    assert rows == value['rows']
+    assert b'Private human review reason' not in analysis_review.canonical(rows)
