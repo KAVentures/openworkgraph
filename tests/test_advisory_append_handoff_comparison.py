@@ -2771,3 +2771,201 @@ def test_returned_comparison_workbench_dispatcher_help(capsys):
         cli.main(['customer-pilot-followup-rounds-evidence-clarification-portfolio-handoff-review-trace-lineage-append-handoff-returned-comparison-workbench', '--help'])
     assert exc.value.code == 0
     assert 'usage:' in capsys.readouterr().out.lower()
+
+
+@pytest.fixture
+def returned_batch_material(returned_question_material, returned_analysis_material):
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_returned_questions_operator as qop
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_returned_analysis_batch_operator as batch
+
+    questions, local = returned_question_material
+    spec = questions.scope(*local, [('M001', 'What is recorded?', ['E001', 'E002']),
+                                    ('M002', 'What is missing?', ['E001'])])
+    qfiles, qr, value = qop.project(local, spec, questions.digest(spec), qop.MAX_PACKAGE_BYTES)
+    analysis, expected, pin, response = returned_analysis_material
+    assert value == expected
+    raws = [json.dumps(response, indent=indent, ensure_ascii=False).encode('utf-8')
+            for indent in (2, 4)]
+    entries = [(raw, sha256(raw).hexdigest(), batch.analysisop.MAX_PACKAGE_BYTES) for raw in raws]
+    return batch, qfiles, qr, value, pin, entries
+
+
+def test_returned_analysis_batch_exact_single_response_import_equivalence(returned_batch_material):
+    batch, qfiles, qr, value, pin, entries = returned_batch_material
+    args = (value, pin, qr[batch.questionop.PIN], qr['response_schema_bytes_sha256'],
+            qr['blank_response_bytes_sha256'], _pin('raw-index'), entries, batch.MAX_BATCH_BYTES)
+    packages, receipt = batch.project(*args)
+    assert list(packages) == ['private-analysis-001', 'private-analysis-002']
+    assert receipt['supplied_raw_response_count'] == 2
+    assert receipt['distinct_canonical_response_count'] == 1
+    assert receipt['repeated_canonical_response_group_count'] == 1
+    assert receipt['exact_canonical_response_groups'][0]['import_ordinals'] == [1, 2]
+    assert receipt['quote_byte_membership_count'] == 12
+    assert receipt['quote_occurrence_count'] == 4
+    assert receipt['all_imports_use_existing_exact_single_response_format']
+    assert all(receipt[field] is False for field in batch.FALSE_FIELDS)
+    total = 0
+    for ordinal, (raw, raw_pin, budget) in enumerate(entries, 1):
+        files, single, _ = batch.analysisop.project(value, pin, qr[batch.questionop.PIN],
+                                                    qr['response_schema_bytes_sha256'],
+                                                    qr['blank_response_bytes_sha256'], raw, raw_pin, budget)
+        name = batch._name(ordinal)
+        assert packages[name] == files
+        row = receipt['imports'][ordinal-1]
+        assert row['import_package_sha256'] == single[batch.analysisop.PIN]
+        assert row['raw_response_bytes_sha256'] == raw_pin
+        assert row['relative_import_directory'] == name
+        assert row['retained_import_byte_count'] == sum(map(len, files.values()))
+        total += row['retained_import_byte_count']
+    assert receipt['nested_import_byte_count'] == total
+    assert receipt[batch.PIN] == batch.digest({k:v for k,v in receipt.items() if k != batch.PIN})
+    assert batch.project(*args) == (packages, receipt)
+    with pytest.raises(ValueError):
+        batch.project(*args[:-1], 1)
+
+
+@pytest.mark.parametrize('bad', [
+    'single', 'too_many', 'duplicate', 'wrong_raw_pin', 'bad_json', 'wrong_context',
+    'wrong_schema', 'wrong_blank', 'bad_index_pin', 'small_import_budget',
+])
+def test_returned_analysis_batch_refuses_invalid_raw_population(returned_batch_material, bad):
+    batch, _, qr, value, pin, entries = returned_batch_material
+    schema_pin, blank_pin, index_pin = qr['response_schema_bytes_sha256'], qr['blank_response_bytes_sha256'], _pin('raw-index')
+    if bad == 'single':
+        entries = entries[:1]
+    elif bad == 'too_many':
+        entries *= 4
+    elif bad == 'duplicate':
+        entries[1] = entries[0]
+    elif bad == 'wrong_raw_pin':
+        entries[1] = (entries[1][0], '0'*64, entries[1][2])
+    elif bad == 'bad_json':
+        raw = b'not JSON'
+        entries[1] = (raw, sha256(raw).hexdigest(), entries[1][2])
+    elif bad == 'wrong_context':
+        response = json.loads(entries[1][0])
+        response['question_context_sha256'] = '0'*64
+        raw = json.dumps(response).encode()
+        entries[1] = (raw, sha256(raw).hexdigest(), entries[1][2])
+    elif bad == 'wrong_schema':
+        schema_pin = '0'*64
+    elif bad == 'wrong_blank':
+        blank_pin = '0'*64
+    elif bad == 'bad_index_pin':
+        index_pin = 'invalid'
+    elif bad == 'small_import_budget':
+        entries[1] = (entries[1][0], entries[1][1], 1)
+    with pytest.raises(ValueError):
+        batch.project(value, pin, qr[batch.questionop.PIN], schema_pin, blank_pin,
+                      index_pin, entries, batch.MAX_BATCH_BYTES)
+
+
+def test_returned_analysis_batch_one_common_replay_and_comparison_index(
+        returned_batch_material, tmp_path, monkeypatch):
+    batch, qfiles, qr, value, pin, entries = returned_batch_material
+    tmp_path.chmod(0o700)
+    qroot = tmp_path / 'question-package'
+    batch.handoffop._write(qroot, qfiles, batch.questionop.LIMITS, False)
+    paths = []
+    for ordinal, (raw, raw_pin, budget) in enumerate(entries, 1):
+        path = tmp_path/('raw-%d.json' % ordinal)
+        path.write_bytes(raw)
+        path.chmod(0o600)
+        paths.append((path, raw_pin, budget))
+    source_index = batch.index(qr[batch.questionop.PIN], paths)
+    index_path = tmp_path/'raw-index.json'
+    index_path.write_bytes(batch.canonical(source_index))
+    index_path.chmod(0o600)
+    index_pin = batch.digest(source_index)
+    calls = []
+
+    def replay(*args, extras=()):
+        calls.append(extras)
+        return qfiles, qr, value
+
+    monkeypatch.setattr(batch.questionop, '_package', replay)
+    args = ((None,)*6, qroot, qr[batch.questionop.PIN], index_path, index_pin, batch.MAX_BATCH_BYTES)
+    receipt = batch.preview(*args, confirmed=True)
+    assert len(calls) == 1
+    root = tmp_path/'batch'
+    assert batch.retain(*args, target=root, expected=receipt[batch.PIN], confirmed=True) == receipt
+    assert len(calls) == 2
+    assert batch.retain(*args, target=root, expected=receipt[batch.PIN], verify=True,
+                        confirmed=True) == receipt
+    assert len(calls) == 3
+    assert set(path.name for path in root.iterdir()) == {batch.RECEIPT, batch._name(1), batch._name(2)}
+    for ordinal, (raw, raw_pin, budget) in enumerate(entries, 1):
+        assert (root/batch._name(ordinal)/batch.analysisop.RAW).read_bytes() == raw
+    assert str(tmp_path).encode() not in (root/batch.RECEIPT).read_bytes()
+    compare_index = batch.comparison_index_preview(args, root, receipt[batch.PIN], confirmed=True)
+    compare_pin = batch.digest(compare_index)
+    expected_entries = [(path, raw_pin, root/batch._name(ordinal),
+                         receipt['imports'][ordinal-1]['import_package_sha256'], budget)
+                        for ordinal, (path, raw_pin, budget) in enumerate(paths, 1)]
+    assert compare_index == batch.compareop.index(qr[batch.questionop.PIN], expected_entries)
+    comparison_path = tmp_path/'comparison-index.json'
+    assert batch.comparison_index_retain(args, root, receipt[batch.PIN], target=comparison_path,
+                                         expected=compare_pin, confirmed=True) == compare_index
+    assert batch.comparison_index_retain(args, root, receipt[batch.PIN], target=comparison_path,
+                                         expected=compare_pin, verify=True, confirmed=True) == compare_index
+    _, comparison_receipt, report = batch.compareop._material(
+        (None,)*6, qroot, qr[batch.questionop.PIN], comparison_path, compare_pin,
+        batch.compareop.MAX_PACKAGE_BYTES)
+    assert report['supplied_response_count'] == 2
+    assert report['distinct_canonical_response_count'] == 1
+    assert report['distinct_quoted_byte_count'] == 6
+    assert comparison_receipt['quote_byte_membership_count'] == 12
+    with pytest.raises(ValueError):
+        batch.preview(*args)
+    with pytest.raises(ValueError):
+        batch.retain(*args, target=root, expected=receipt[batch.PIN], confirmed=True)
+    with pytest.raises(ValueError):
+        batch.comparison_index_preview(args, root, '0'*64, confirmed=True)
+    with pytest.raises(ValueError):
+        batch.comparison_index_retain(args, root, receipt[batch.PIN], target=root/'bad-index.json',
+                                     expected=compare_pin, confirmed=True)
+    for path in (root/batch.RECEIPT, root/batch._name(1)/batch.analysisop.VALIDATION, paths[1][0], index_path):
+        old = path.read_bytes()
+        path.write_bytes(old+b' ')
+        try:
+            with pytest.raises(ValueError):
+                batch.comparison_index_preview(args, root, receipt[batch.PIN], confirmed=True)
+        finally:
+            path.write_bytes(old)
+    (root/'unexpected').write_bytes(b'extra')
+    with pytest.raises(ValueError):
+        batch.retain(*args, target=root, expected=receipt[batch.PIN], verify=True, confirmed=True)
+
+
+@pytest.mark.parametrize('bad', ['duplicate_path', 'duplicate_pin', 'nested', 'ordinal',
+                                 'wrong_question', 'wrong_budget', 'extra_field'])
+def test_returned_analysis_batch_private_index_refuses_invalid_population(tmp_path, bad):
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_returned_analysis_batch_operator as batch
+
+    question_pin = _pin('question')
+    value = batch.index(question_pin, [(tmp_path/'one.json', _pin('one'), 1000000),
+                                       (tmp_path/'two.json', _pin('two'), 1000000)])
+    first, second = value['raw_responses']
+    if bad == 'duplicate_path':
+        second['raw_response_path'] = first['raw_response_path']
+    elif bad == 'duplicate_pin':
+        second['raw_response_bytes_sha256'] = first['raw_response_bytes_sha256']
+    elif bad == 'nested':
+        second['raw_response_path'] = first['raw_response_path']+'/nested'
+    elif bad == 'ordinal':
+        second['ordinal'] = 1
+    elif bad == 'wrong_question':
+        value['original_question_package_sha256'] = _pin('other-question')
+    elif bad == 'wrong_budget':
+        second['maximum_import_bytes'] = 0
+    elif bad == 'extra_field':
+        second['approved'] = True
+    with pytest.raises(ValueError):
+        batch.validate_index(value, batch.digest(value), question_pin)
+
+
+def test_returned_analysis_batch_dispatcher_help(capsys):
+    with pytest.raises(SystemExit) as exc:
+        cli.main(['customer-pilot-followup-rounds-evidence-clarification-portfolio-handoff-review-trace-lineage-append-handoff-returned-analysis-batch', '--help'])
+    assert exc.value.code == 0
+    assert 'usage:' in capsys.readouterr().out.lower()
