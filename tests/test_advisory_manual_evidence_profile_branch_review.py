@@ -1354,3 +1354,254 @@ const hash=async b=>createHash('sha256').update(b).digest('hex');
                                       excerpt.MAX_PACKAGE_BYTES)
     assert result['selected_byte_count'] == end - start
     assert json.loads(packet[excerpt.PACKET_FILE])['excerpts'][0]['text'] == 'Résumé 🧪'
+
+
+from evals import task_context_pilot_delivery_advisory_investigation_manual_evidence_profile_branch_mask_operator as masking
+
+
+@pytest.fixture
+def mask_source(excerpt_source):
+    files, receipt, a, b, _ = excerpt_source
+    scope = excerpt.scope_value(receipt, receipt[material.PIN], [
+        scope_entry(receipt, files, 1, 0, len(a)),
+        scope_entry(receipt, files, 2, 0, len(b))])
+    package, result = excerpt.project(receipt, receipt[material.PIN], files, scope,
+                                      excerpt.digest(scope), excerpt.MAX_PACKAGE_BYTES)
+    return package, result, a, b
+
+
+def mask_entry(receipt, ordinal, state, ranges=()):
+    row = receipt['excerpts'][ordinal - 1]
+    return (row['excerpt_reference'], row['excerpt_bytes_sha256'], state, ranges)
+
+
+def mask_choices(receipt, entries):
+    return masking.choices_value(receipt, receipt[excerpt.PIN], entries)
+
+
+def masked_package(files, receipt, choices, maximum=masking.MAX_PACKAGE_BYTES):
+    return masking.project(receipt, receipt[excerpt.PIN], files, choices,
+                           masking.digest(choices), maximum)
+
+
+def test_mask_replaces_exact_unicode_ranges_and_omits_complete_excerpt(mask_source):
+    import json
+    files, receipt, a, b = mask_source
+    start, end = a.index('Résumé'.encode()), a.index(b'\nPrivate tail')
+    choices = mask_choices(receipt, [
+        mask_entry(receipt, 1, 'mask_ranges', [(start, end)]),
+        mask_entry(receipt, 2, 'omit_entirely')])
+    output, result = masked_package(files, receipt, choices)
+    candidate = json.loads(output[masking.PACKET_FILE])
+    expected = a[:start] + masking.MARKER.encode() + a[end:]
+    assert candidate['excerpts'] == [{
+        'reference': 'C001', 'text': expected.decode(),
+        'contains_explicit_mask_markers': True, 'untrusted_text': True}]
+    assert result['original_excerpt_count'] == 2
+    assert result['candidate_excerpt_count'] == 1
+    assert result['omitted_excerpt_count'] == 1
+    assert result['masked_original_byte_count'] == end - start
+    assert result['omitted_original_byte_count'] == len(b)
+    assert result['retained_original_byte_count'] == len(a) - (end - start)
+    assert result['output_text_byte_count'] == len(expected)
+    assert result['original_excerpt_byte_count'] == len(a) + len(b)
+    assert result['original_unselected_material_byte_count'] == receipt['omitted_material_byte_count']
+    assert result['choices'][1]['candidate_reference'] is None
+    assert result['candidate_bytes_sha256'] == sha256(output[masking.PACKET_FILE]).hexdigest()
+    assert result['candidate_byte_count'] == len(output[masking.PACKET_FILE])
+    assert b not in output[masking.PACKET_FILE]
+    assert 'Résumé' not in candidate['excerpts'][0]['text']
+    for original in receipt['excerpts']:
+        assert original['excerpt_bytes_sha256'].encode() not in output[masking.PACKET_FILE]
+        assert original['artifact_bytes_sha256'].encode() not in output[masking.PACKET_FILE]
+        assert original['request_row_sha256'].encode() not in output[masking.PACKET_FILE]
+    assert 'start_byte' not in candidate['excerpts'][0]
+    assert 'artifact_ordinal' not in candidate['excerpts'][0]
+    assert 'text' not in result['choices'][0]
+    assert all(result[field] is False for field in masking.FALSE_FIELDS)
+    assert candidate['external_distribution_authorized'] is False
+    assert candidate['execution_authorized'] is False
+
+
+def test_retain_exact_is_explicit_and_never_automatic_disclosure(mask_source):
+    import json
+    files, receipt, a, b = mask_source
+    choices = mask_choices(receipt, [
+        mask_entry(receipt, 1, 'retain_exact'),
+        mask_entry(receipt, 2, 'retain_exact')])
+    output, result = masked_package(files, receipt, choices)
+    packet = json.loads(output[masking.PACKET_FILE])
+    assert [row['text'].encode() for row in packet['excerpts']] == [a, b]
+    assert [row['reference'] for row in packet['excerpts']] == ['C001', 'C002']
+    assert not any(row['contains_explicit_mask_markers'] for row in packet['excerpts'])
+    assert result['state_counts']['retain_exact'] == 2
+    assert result['masked_original_byte_count'] == 0
+    assert result['omitted_original_byte_count'] == 0
+    assert result['retained_original_byte_count'] == len(a) + len(b)
+    assert result['all_sensitive_data_removed_verified'] is False
+
+
+def test_adjacent_masks_have_deterministic_fixed_markers(mask_source):
+    import json
+    files, receipt, a, b = mask_source
+    choices = mask_choices(receipt, [
+        mask_entry(receipt, 1, 'mask_ranges', [(0, 3), (3, 7)]),
+        mask_entry(receipt, 2, 'retain_exact')])
+    output, result = masked_package(files, receipt, choices)
+    packet = json.loads(output[masking.PACKET_FILE])
+    assert packet['excerpts'][0]['text'].encode() == masking.MARKER.encode() * 2 + a[7:]
+    assert result['mask_range_count'] == 2
+    assert result['masked_original_byte_count'] == 7
+    assert result['output_text_byte_count'] == len(a) + len(b) - 7 + 2 * len(masking.MARKER)
+
+
+@pytest.mark.parametrize('bad', [
+    'missing', 'duplicate', 'reorder', 'wrong_reference', 'wrong_pin', 'unknown_state',
+    'extra_field', 'overlap', 'unordered', 'zero_length', 'negative', 'out_of_bounds',
+    'bool_offset', 'mask_empty', 'retain_with_range', 'omit_with_range',
+    'mask_entire', 'omit_all', 'wrong_scope_pin', 'wrong_choices_pin',
+    'split_multibyte', 'budget',
+])
+def test_mask_refuses_inexact_or_unbounded_human_choices(mask_source, bad):
+    files, receipt, a, b = mask_source
+    entries = [list(mask_entry(receipt, 1, 'mask_ranges', [(0, 2)])),
+               list(mask_entry(receipt, 2, 'retain_exact'))]
+    with pytest.raises((ValueError, UnicodeError)):
+        if bad == 'missing':
+            entries.pop()
+        elif bad == 'duplicate':
+            entries[1] = entries[0]
+        elif bad == 'reorder':
+            entries.reverse()
+        elif bad == 'wrong_reference':
+            entries[0][0] = 'E999'
+        elif bad == 'wrong_pin':
+            entries[0][1] = '0' * 64
+        elif bad == 'unknown_state':
+            entries[0][2] = 'approve_disclosure'
+        elif bad == 'overlap':
+            entries[0][3] = [(0, 3), (2, 5)]
+        elif bad == 'unordered':
+            entries[0][3] = [(3, 5), (0, 2)]
+        elif bad == 'zero_length':
+            entries[0][3] = [(2, 2)]
+        elif bad == 'negative':
+            entries[0][3] = [(-1, 2)]
+        elif bad == 'out_of_bounds':
+            entries[0][3] = [(0, len(a) + 1)]
+        elif bad == 'bool_offset':
+            entries[0][3] = [(False, 2)]
+        elif bad == 'mask_empty':
+            entries[0][3] = []
+        elif bad == 'retain_with_range':
+            entries[1][3] = [(0, 1)]
+        elif bad == 'omit_with_range':
+            entries[0][2] = 'omit_entirely'
+        elif bad == 'mask_entire':
+            entries[0][3] = [(0, len(a))]
+        elif bad == 'omit_all':
+            entries = [mask_entry(receipt, n, 'omit_entirely') for n in (1, 2)]
+        elif bad == 'split_multibyte':
+            start = a.index('é'.encode())
+            entries[0][3] = [(start, start + 1)]
+        choices = mask_choices(receipt, entries)
+        if bad == 'extra_field':
+            choices['choices'][0]['authorized'] = True
+        elif bad == 'wrong_scope_pin':
+            choices['branch_followup_excerpt_package_sha256'] = '0' * 64
+        expected = '0' * 64 if bad == 'wrong_choices_pin' else masking.digest(choices)
+        masking.project(receipt, receipt[excerpt.PIN], files, choices, expected,
+                        1 if bad == 'budget' else masking.MAX_PACKAGE_BYTES)
+
+
+def test_mask_replays_exact_packet_including_omitted_rows(mask_source):
+    import json
+    files, receipt, a, b = mask_source
+    choices = mask_choices(receipt, [
+        mask_entry(receipt, 1, 'retain_exact'),
+        mask_entry(receipt, 2, 'omit_entirely')])
+    packet = json.loads(files[excerpt.PACKET_FILE])
+    packet['excerpts'][1]['text'] += '!'
+    altered = dict(files)
+    altered[excerpt.PACKET_FILE] = excerpt.canonical(packet)
+    with pytest.raises(ValueError):
+        masked_package(altered, receipt, choices)
+    altered = dict(files, unexpected=b'new file')
+    with pytest.raises(ValueError):
+        masked_package(altered, receipt, choices)
+
+
+@pytest.fixture
+def retained_mask(retained_excerpt, tmp_path):
+    excerpt_args, selected, _ = retained_excerpt
+    controls = {'confirmed': True, 'local_text_selection_confirmed': True}
+    receipt = excerpt.preview(*excerpt_args, **controls)
+    root = tmp_path / 'exact-original-excerpt-package'
+    excerpt.retain(*excerpt_args, target=root, expected=receipt[excerpt.PIN], **controls)
+    choices = mask_choices(receipt, [
+        mask_entry(receipt, 1, 'mask_ranges', [(0, 7)])])
+    path, choices_pin = save(tmp_path / 'exact-private-mask-choices.json', choices)
+    args = (excerpt_args, root, receipt[excerpt.PIN], path, choices_pin,
+            masking.MAX_PACKAGE_BYTES)
+    return args, selected
+
+
+def test_mask_round_trip_private_candidate_and_exact_original_chain(retained_mask, tmp_path):
+    import json
+    args, selected = retained_mask
+    controls = {'confirmed': True, 'mask_choices_confirmed': True}
+    with pytest.raises(ValueError):
+        masking.preview(*args, confirmed=True)
+    with pytest.raises(ValueError):
+        masking.preview(*args, mask_choices_confirmed=True)
+    receipt = masking.preview(*args, **controls)
+    target = tmp_path / 'exact-masked-candidate-package'
+    with pytest.raises(ValueError):
+        masking.retain(*args, target=target, expected='0' * 64, **controls)
+    assert not target.exists()
+    assert masking.retain(*args, target=target, expected=receipt[masking.PIN], **controls) == receipt
+    assert masking.retain(*args, target=target, expected=receipt[masking.PIN],
+                          verify=True, **controls) == receipt
+    assert set(p.name for p in target.iterdir()) == set(masking.LIMITS)
+    packet_raw = (target / masking.PACKET_FILE).read_bytes()
+    packet = json.loads(packet_raw)
+    assert packet['excerpts'][0]['text'].encode() == masking.MARKER.encode() + selected[7:]
+    assert str(tmp_path).encode() not in packet_raw
+    assert selected not in packet_raw
+    (target / masking.PACKET_FILE).write_bytes(packet_raw + b' ')
+    with pytest.raises(ValueError):
+        masking.retain(*args, target=target, expected=receipt[masking.PIN],
+                       verify=True, **controls)
+
+
+def test_mask_refuses_retained_excerpt_mutation(retained_mask):
+    args, _ = retained_mask
+    controls = {'confirmed': True, 'mask_choices_confirmed': True}
+    masking.preview(*args, **controls)
+    retained = args[1] / excerpt.PACKET_FILE
+    retained.write_bytes(retained.read_bytes() + b' ')
+    with pytest.raises(ValueError):
+        masking.preview(*args, **controls)
+
+
+def test_mask_pages_keep_exact_denominators_without_text(mask_source):
+    files, receipt, a, b = mask_source
+    choices = mask_choices(receipt, [
+        mask_entry(receipt, 1, 'mask_ranges', [(0, 3)]),
+        mask_entry(receipt, 2, 'omit_entirely')])
+    _, result = masked_package(files, receipt, choices)
+    rows, offset = [], 0
+    while True:
+        page = masking.page(result, result[masking.PIN], offset, 1)
+        assert page['original_excerpt_byte_count'] == len(a) + len(b)
+        assert page['masked_original_byte_count'] == 3
+        assert page['omitted_original_byte_count'] == len(b)
+        assert all(page[key] is False for key in masking.FALSE_FIELDS)
+        rows.extend(page['rows'])
+        if page['next_offset'] is None:
+            break
+        offset = page['next_offset']
+    assert rows == result['choices']
+    assert all('text' not in row for row in rows)
+    with pytest.raises(ValueError):
+        masking.page(result, '0' * 64, 0, 1)
