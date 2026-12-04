@@ -918,3 +918,154 @@ operator remains responsible for complete source, retained package and
 output custody verification. No source collection, external
 transmission, provider invocation, stored permission or automatic
 approval is added by replay.
+
+
+### Trace exact returned quotations to private source intervals
+
+The `manual-evidence-profile-branch-quote-provenance` route reproduces
+the complete originating private chain, including the original
+source-profile tree, explicit human review, follow-up, locally supplied
+material, excerpt selection, mask choices, analysis declaration and raw
+returned response. It rechecks all retained intermediate package
+bytes against the original independent digests. Nothing is transmitted.
+
+Supply all original analysis-return arguments, plus
+`--retained-analysis-return`, `--analysis-return-sha256` (the internal
+return receipt digest), an explicit `--occurrence-limit` from 1 to 16,
+and `--confirm-local-quote-provenance`. Preview yields the exact report
+digest. Export and verify require an independent expected digest and
+a fresh private output path for export. The report can contain sensitive
+provenance metadata even though it contains no claim, quote or original
+source text. Keep it private.
+
+Each returned quote is located in its exact portable A-prefixed
+candidate text using half-open UTF-8 byte intervals. Every overlapping
+literal match is counted; at most the explicitly requested number of
+first occurrences in candidate byte order is retained per citation.
+A unique literal match is not proof of model intention, and repeated
+matches are not disambiguated automatically. A repeated quote across
+different citations remains a separate citation occurrence population.
+The report refuses excessive total match, retained segment or byte
+populations rather than silently accepting partial computation.
+
+The original portable alias, candidate alias, original excerpt alias,
+artifact ordinal, artifact byte identity and request reference are
+reproduced from the private receipts and exact original choices.
+For each retained occurrence, distinguish:
+
+- copied_source_only: every quoted byte is copied from retained original
+  excerpt bytes. A literal [MASKED] string already present in the
+  original text is copied, not treated as an inserted marker.
+- inserted_marker_only: the quoted bytes lie entirely within generated
+  mask markers. These bytes have no original excerpt or source offsets.
+- mixed_copy_and_marker: the quote spans copied original text and
+  one or more generated markers. Segments identify each disjoint
+  interval separately; masked original text is not restored.
+
+Source byte offsets refer to the exact retained local artifact, not a
+remote source system or a claim that the artifact is authentic. All
+positions are inclusive starts and exclusive ends. The report preserves
+the exact original artifact and excerpt denominators. Source and
+candidate coverage use disjoint interval unions: repeated or overlapping
+quotes cannot inflate the number of distinct bytes. Omitted candidates,
+unselected artifacts, uncited candidates and claims without citations
+remain represented. Unretained occurrences are counted but excluded
+from the retained occurrence union, and their occurrence kinds are not
+computed. Distinct-byte coverage is not semantic coverage.
+
+Use `page --quote-provenance-sha256` with explicit private JSON
+disclosure. Families are claims, citations, evidence, source_coverage
+and candidate_coverage. The pages retain the complete denominator and
+the report digest. No literal quote matching result establishes truth,
+semantic relevance, attribution, evidence sufficiency, privacy
+redaction, external-disclosure permission or workflow completion.
+
+### Explicit local inspection selection of quote occurrences
+
+The `manual-evidence-profile-branch-quote-inspection` route records
+a human choice of retained occurrences for inspection, not proof that
+inspection occurred. It requires the complete provenance replay inputs,
+`--retained-quote-provenance`, the independent
+`--quote-provenance-sha256` and the separate
+`--confirm-local-quote-inspection` flag.
+
+Use `roster-preview`, `roster-export`, `roster-verify` and
+`roster-page` to reproduce the private text-free roster. Every citation
+and retained occurrence has an exact private row digest; even unique
+matches are initially unselected. The roster includes literal,
+retained and unretained counts. A no-citation response produces a
+valid empty roster but cannot create invented final choices.
+
+Author the canonical private choices using
+`choices_value(roster, roster_pin, entries)` from
+`task_context_pilot_delivery_advisory_investigation_manual_evidence_profile_branch_quote_inspection_operator`.
+Provide one entry for every citation in original order: citation
+reference, exact private citation row digest, explicit state and
+selected occurrence pairs (ordinal, private occurrence row digest).
+States are not_selected (empty selection) and
+selected_for_local_inspection (nonempty sorted unique selection).
+A unique match is not implicitly selected. At most 256 occurrences
+can be selected in a single inspection; only retained occurrences
+are eligible. Selecting none for every citation is valid and does
+not imply completed inspection.
+
+Save the private choices and independently record their whole-file
+SHA-256. Use `result-preview`, `result-export`, `result-verify`
+with `--quote-inspection-choices` and
+`--quote-inspection-choices-sha256`. The summary retains exact
+counts of unretained, retained-but-unselected and explicitly selected
+occurrences, including uncited claims and uncited evidence. It
+computes distinct selected original source byte unions and separate
+candidate copied/marker coverage, each bounded by the original retained
+quote union. No selected marker acquires original source offsets.
+Use `result-page --inspection-sha256` with the explicit page family
+claims, citations, evidence, source_coverage or candidate_coverage.
+No source, quote or claim text is included in these private summaries.
+
+#### Offline quote inspection authoring
+
+Use `manual-evidence-profile-branch-quote-inspection-workbench` with
+the complete provenance inputs, retained report path and digest,
+`--max-quote-inspection-workbench-bytes` and
+`--confirm-local-quote-inspection-authoring`. The usual preview/export/
+verify operations reproduce the exact original report and normalized
+response. The private HTML includes metadata and a fixed hash-pinned
+script only; no original artifact text or returned claim or quote text
+is embedded.
+
+Open private-quote-inspection-workbench.html locally, choose the exact
+retained private-untrusted-normalized-analysis.json file and explicitly
+confirm permission to inspect it. The entire normalized response file
+digest, roster digest, claim identity and citation occurrence population
+must match before text is displayed. The page renders untrusted returned
+claims and quotes as plain text, distinguishes copied source and inserted
+marker byte counts, and never opens the original source artifact.
+
+Explicitly choose each citation's state and select the intended
+inspection occurrence checkboxes, not the model's inferred intention.
+Download canonical final private-quote-inspection-choices.json only
+after all citation states have been explicitly resolved. A separate
+checkpoint can preserve unresolved rows; it cannot be submitted as
+final choices. Restore either file only after reloading the exact
+original normalized response, entering the independently recorded
+whole-file digest and confirming replacement. Clearing local access
+permission removes the private view and local draft. The page does not
+automatically store or send text. Its candidate byte positions and
+selected occurrence decisions do not certify semantic support or
+authorize any source inspection or external disclosure beyond the
+operator's separate company policy and authority.
+
+The authoritative Python result route replays the full source chain
+and verifies the exact canonical selections. Browser success is not
+a substitute for authoritative replay.
+
+#### Reuse exact quote-inspection replay bindings
+
+The separate branch replay schema also supports quote-provenance,
+quote-inspection-roster, quote-inspection-result and
+quote-inspection-workbench. The occurrence limit is a bounded stored
+replay input, not a confirmation. Each operation requires all original
+fresh local confirmations and the new stage-specific confirmation
+specified in the schema. The original source-profile tree does not
+contain these replay manifests. The wrapper never records or infers
+authority and does not invoke a provider.
