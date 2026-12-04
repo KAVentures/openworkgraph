@@ -460,6 +460,23 @@ def page(value, expected, family, offset, limit):
     }, PAGE_PIN)
 
 
+def _flags(p, family):
+    provenance._flags(p)
+    p.add_argument('--retained-quote-provenance', type=Path, required=True)
+    p.add_argument('--quote-provenance-sha256', required=True)
+    p.add_argument('--confirm-local-quote-inspection', action='store_true', required=True)
+    if family == 'result':
+        p.add_argument('--quote-inspection-choices', type=Path, required=True)
+        p.add_argument('--quote-inspection-choices-sha256', required=True)
+
+
+def _arguments(a, family):
+    args = (provenance._arguments(a), a.retained_quote_provenance, a.quote_provenance_sha256)
+    if family == 'result':
+        args = (*args, a.quote_inspection_choices, a.quote_inspection_choices_sha256)
+    return args
+
+
 def main(argv=None):
     parser = profile._Parser(description=__doc__, allow_abbrev=False)
     sub = parser.add_subparsers(dest='operation', required=True, parser_class=profile._Parser)
@@ -467,13 +484,7 @@ def main(argv=None):
     for family in functions:
         for operation in ('preview', 'export', 'verify', 'page'):
             p = sub.add_parser(family + '-' + operation, allow_abbrev=False)
-            provenance._flags(p)
-            p.add_argument('--retained-quote-provenance', type=Path, required=True)
-            p.add_argument('--quote-provenance-sha256', required=True)
-            p.add_argument('--confirm-local-quote-inspection', action='store_true', required=True)
-            if family == 'result':
-                p.add_argument('--quote-inspection-choices', type=Path, required=True)
-                p.add_argument('--quote-inspection-choices-sha256', required=True)
+            _flags(p, family)
             if operation in ('export', 'verify'):
                 p.add_argument('--output', type=Path, required=True)
                 p.add_argument('--expected-sha256', required=True)
@@ -488,9 +499,7 @@ def main(argv=None):
     family, operation = a.operation.split('-')
     function, key = functions[family]
     try:
-        args = (provenance._arguments(a), a.retained_quote_provenance, a.quote_provenance_sha256)
-        if family == 'result':
-            args = (*args, a.quote_inspection_choices, a.quote_inspection_choices_sha256)
+        args = _arguments(a, family)
         if operation in ('export', 'verify'):
             value = retain(function, args, key, target=a.output, expected=a.expected_sha256,
                            verify=operation == 'verify', confirmed=True)
