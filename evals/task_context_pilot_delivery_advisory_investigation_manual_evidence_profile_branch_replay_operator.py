@@ -96,7 +96,7 @@ STAGES = {
                                page_pin='--analysis-return-sha256', families=('claims', 'evidence')),
     'quote-provenance': _stage('quote-provenance', 'analysis_return', PROVENANCE_CONFIRM,
                               page_pin='--quote-provenance-sha256',
-                              families=('claims', 'citations', 'evidence'),
+                              families=('claims', 'citations', 'evidence', 'source_coverage', 'candidate_coverage'),
                               extra=(*_path_pair('--retained-analysis-return', '--analysis-return-sha256'),
                                      Field('--occurrence-limit', 'occurrence_limit'))),
     'analysis-review-roster': Stage(
