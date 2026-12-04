@@ -32,7 +32,8 @@ MASK_CONFIRM = (*EXCERPT_CONFIRM, '--confirm-local-mask-choices')
 HANDOFF_CONFIRM = (*MASK_CONFIRM, '--confirm-local-analysis-handoff')
 RETURN_CONFIRM = (*HANDOFF_CONFIRM, '--confirm-local-untrusted-response')
 REVIEW_CONFIRM = (*RETURN_CONFIRM, '--confirm-local-human-analysis-review')
-CONFIRMATIONS = (*REVIEW_CONFIRM, '--confirm-local-excerpt-authoring',
+PROVENANCE_CONFIRM = (*RETURN_CONFIRM, '--confirm-local-quote-provenance')
+CONFIRMATIONS = (*REVIEW_CONFIRM, '--confirm-local-quote-provenance', '--confirm-local-excerpt-authoring',
                  '--confirm-local-mask-authoring', '--confirm-local-analysis-authoring')
 FALSE_FIELDS = ('source_artifacts_verified_by_binding_authoring', 'operation_stored',
                 'output_destination_stored', 'confirmation_stored', 'disclosure_permission_stored',
@@ -93,6 +94,11 @@ STAGES = {
                                         Field('--max-analysis-workbench-bytes', 'positive_int'))),
     'analysis-return': _stage('analysis-return', 'analysis_return', RETURN_CONFIRM,
                                page_pin='--analysis-return-sha256', families=('claims', 'evidence')),
+    'quote-provenance': _stage('quote-provenance', 'analysis_return', PROVENANCE_CONFIRM,
+                              page_pin='--quote-provenance-sha256',
+                              families=('claims', 'citations', 'evidence'),
+                              extra=(*_path_pair('--retained-analysis-return', '--analysis-return-sha256'),
+                                     Field('--occurrence-limit', 'occurrence_limit'))),
     'analysis-review-roster': Stage(
         ROUTE + 'analysis-review', MODULE + 'analysis_return_operator', '_flags',
         REVIEW_CONFIRM, ('roster-preview', 'roster-export', 'roster-verify', 'roster-page'),
@@ -176,6 +182,8 @@ def _scalar(field, value):
         return value
     if field.kind == 'positive_int':
         return matrix.integer(value, 1, profile.MAX_LIMIT)
+    if field.kind == 'occurrence_limit':
+        return matrix.integer(value, 1, 16)
     if field.kind == 'profile_ordinals':
         require(isinstance(value, list) and 2 <= len(value) <= 16,
                 'Explicit bounded branch profile selection required')
