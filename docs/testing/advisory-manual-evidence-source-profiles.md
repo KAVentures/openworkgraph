@@ -786,3 +786,29 @@ identity, independent semantic assessment or workflow completion is
 verified. Keep the original raw response separately; the normalized
 response is not a replacement for the original bytes. Human review
 and any authorized subsequent decision or action remain separate.
+
+
+##### Offline analysis declaration authoring
+
+Use `manual-evidence-profile-branch-analysis-workbench` to author the
+canonical declaration without Python scripting. Supply all original
+masking arguments, the retained mask package and receipt digest,
+`--max-analysis-workbench-bytes` and
+`--confirm-local-analysis-authoring`. Preview/export/verify produces
+a metadata-only private-analysis-declaration-workbench.html package.
+
+Open it locally, explicitly choose private-masked-candidate.json and
+confirm permission to inspect it. The exact candidate file is verified
+against the original receipt before any text is displayed. All candidate
+references begin unselected. Choose the permitted excerpts explicitly,
+author a question and separately check the two review assertions only
+after reviewing the exact selection and question. Edits to the question
+or selection invalidate both assertions. The page shows selected text
+byte counts and uses a fixed hash-pinned script without network access
+or automatic storage.
+
+Download the private-analysis-declaration.json file and independently
+record its full SHA-256. Submit it to the authoritative analysis-handoff
+route, which repeats the complete original evidence chain. A downloaded
+declaration is a record of the operator's assertions, not a certificate
+of privacy, authority or permission to transmit any data.
