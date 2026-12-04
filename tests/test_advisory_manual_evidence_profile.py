@@ -477,3 +477,20 @@ def test_offline_profile_worksheet_dispatcher_help(capsys):
         cli.main(['manual-evidence-profile-worksheet', '--help'])
     assert exc.value.code == 0
     assert 'usage:' in capsys.readouterr().out.lower()
+
+
+@pytest.mark.parametrize('stage', list(op.STAGES))
+def test_profile_invocation_order_independent_of_json_object_insertion(stage, tmp_path):
+    import json
+
+    original = op.profile(stage, _values(stage, tmp_path))
+    restored = json.loads(op.canonical(original))
+    reversed_keys = dict(original, bindings=dict(reversed(list(original['bindings'].items()))))
+    pin = op.digest(original)
+    operation = next(iter(op.STAGES[stage].operations))
+    fresh = _fresh(stage, operation, tmp_path)
+    args = op.invocation(original, pin, operation, fresh, confirmed=True)
+    assert op.invocation(restored, pin, operation, fresh, confirmed=True) == args
+    assert op.invocation(reversed_keys, pin, operation, fresh, confirmed=True) == args
+    assert args[2:2+len(original['bindings'])] == [
+        name + '=' + str(original['bindings'][name]) for name in sorted(original['bindings'])]

@@ -351,8 +351,10 @@ def invocation(value, expected, operation, fresh, *, confirmed=False, show_priva
     # The stage is fixed, no shell is used, every value is a separate
     # --flag=value token. No profile value is an operation or flag.
     argv = [stage.route, operation]
-    for name, scalar in value['bindings'].items():
-        argv.append(name + '=' + str(scalar))
+    # Canonical JSON sorts object keys. Use the same explicit order for
+    # in-memory profiles and profiles loaded from retained bytes.
+    for name in sorted(value['bindings']):
+        argv.append(name + '=' + str(value['bindings'][name]))
     for name in FRESH_FIELDS:
         if name not in checked:
             continue
