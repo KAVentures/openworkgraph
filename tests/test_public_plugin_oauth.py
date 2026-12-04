@@ -778,6 +778,16 @@ def test_goal_context_mcp_scopes_goal_evidence_and_does_not_invent_task_success(
     assert data["examples"][0]["outcome_verified"] is False
     assert data["fallback"]["omit_query"] is True
     assert data["privacy_representation"]["level"] == "hosted_redacted"
+    seen = [e["event_id"] for x in data["examples"] for e in x["events"] if e.get("event_id")]
+    again = rpc(client, mint(), "tools/call", {
+        "name": "get_goal_context",
+        "arguments": {"goal": "Prepare customer quotation", "detail": "rich", "seen_event_ids": seen},
+    })
+    assert again.status_code == 200 and not again.json()["result"].get("isError"), again.text
+    repeat = again.json()["result"]["structuredContent"]
+    assert "goal-quotation" not in [x["anchor_event_id"] for x in repeat["examples"]]
+    assert repeat["deduplication"]["anchors_skipped_as_seen"] >= 1
+    assert "goal-foreign" not in again.text
 
     wrong_person = rpc(client, mint(sub="somebody-else"), "tools/call", {
         "name": "get_goal_context", "arguments": {"goal": "customer quotation"}

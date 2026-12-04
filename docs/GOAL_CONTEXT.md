@@ -138,4 +138,5 @@ Repeated `get_goal_context` calls on the same goal can pass `seen_event_ids` (at
 already received). New examples are never anchored on a seen event and leave seen events out, so each call adds
 evidence instead of repeating it. `deduplication` reports how many IDs were given, how many anchors and example
 events were skipped as seen, and how many seen rows were in the evidence considered. Available on the local MCP
-tool and the gateway function; the hosted public plugin tokenizes IDs and does not take it yet.
+tool, the gateway function and the hosted public plugin (which passes opaque event IDs through unchanged, so IDs
+returned by one call can be sent back on the next).
