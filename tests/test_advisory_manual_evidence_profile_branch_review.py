@@ -699,3 +699,95 @@ def test_followup_dispatcher_reproduces_original_review(retained_followup, capsy
     assert exc.value.code == 2
     assert cli.main([route, 'queue-page', *flags, *page_flags, '--show-private-json']) == 0
     assert 'eligible_followup_count' in capsys.readouterr().out
+
+
+@pytest.mark.parametrize('states', [
+    ('difference_noted', 'unreviewed', 'needs_independent_source_check'),
+    ('needs_separate_human_clarification', 'difference_noted', 'unreviewed'),
+])
+def test_actual_browser_choices_round_trip_to_authoritative_python_validator(roster_value, states):
+    """Use actual Python-produced scope and Node-produced canonical bytes."""
+    import json
+    from pathlib import Path
+    import shutil
+    import subprocess
+    from evals import task_context_pilot_delivery_advisory_investigation_manual_evidence_profile_branch_workbench_operator as workbench
+
+    node = shutil.which('node')
+    if node is None:
+        pytest.skip('Node is required for the cross-language compatibility regression')
+    scope = scope_for(roster_value, ['D0001', 'D0002', 'D0003'])
+    reasons = ['Résumé Å 🧪', 'Explicit human clarification', 'Independent source check']
+    records = [(row['reference'], row['comparison_row_sha256'], state,
+                None if state == 'unreviewed' else reason)
+               for row, state, reason in zip(scope['rows'], states, reasons)]
+    expected = review.choices_value(scope, scope[review.SCOPE_PIN], records)
+    files, _ = workbench.project(scope, review.digest(scope), workbench.MAX_PACKAGE_BYTES)
+    html = files[workbench.HTML].decode('utf-8')
+    data = json.loads(html.split('<script type="application/json" id="workbench-data">', 1)[1]
+                      .split('</script>', 1)[0])
+    script_path = Path(workbench.__file__).with_name('pilot_profile_branch_review_workbench.js')
+    runner = """
+const fs=require('node:fs');
+const {createHash}=require('node:crypto');
+const api=require(process.argv[1]);
+const value=JSON.parse(fs.readFileSync(0,'utf8'));
+const hash=async b=>createHash('sha256').update(b).digest('hex');
+(async()=>{
+  const scope=await api.verified(value.data,hash);
+  const rows=api.blank(scope);
+  for(let i=0;i<rows.length;i++){
+    rows[i].state=value.choices[i].state;
+    rows[i].private_reason=value.choices[i].private_reason;
+  }
+  const output=await api.prepare(value.data,rows,false,hash);
+  const restored=await api.restore(value.data,output.bytes,output.sha,hash);
+  if(restored.checkpoint||restored.remaining!==0)throw Error('wrong restoration');
+  process.stdout.write(Buffer.from(output.bytes));
+})().catch(error=>{console.error(error.message);process.exitCode=2;});
+"""
+    completed = subprocess.run(
+        [node, '-e', runner, str(script_path)],
+        input=review.canonical({'data': data, 'choices': expected['choices']}),
+        capture_output=True, check=True, timeout=30)
+    assert completed.stdout == review.canonical(expected)
+    choices = json.loads(completed.stdout)
+    actual_pin = sha256(completed.stdout).hexdigest()
+    assert actual_pin == review.digest(expected)
+    assert review.validate_choices(scope, scope[review.SCOPE_PIN], choices, actual_pin) == expected
+    result = outcome(roster_value, scope, choices)
+    assert result['disposition_counts'] == {
+        state: states.count(state) for state in review.STATES
+    }
+    for reason in reasons:
+        assert reason.encode('utf-8') not in review.canonical(result)
+
+
+def test_followup_return_rejects_resealed_authority_flags(followup_queue):
+    queue, _ = followup_queue
+    scope = make_followup_scope(queue)
+    plan = make_plan(queue, scope, make_requests(scope))
+    returns = make_returns(plan, ['not_collected', 'material_supplied_unverified'])
+    summary = followup.return_summary(plan, plan[followup.PLAN_PIN],
+                                     returns, followup.digest(returns))
+    for field in followup.FALSE_FIELDS:
+        altered = dict(summary)
+        altered.pop(followup.SUMMARY_PIN)
+        altered[field] = True
+        altered[followup.SUMMARY_PIN] = followup.digest(altered)
+        with pytest.raises(ValueError):
+            followup.page(altered, altered[followup.SUMMARY_PIN], 'return', 0, 1)
+
+
+def test_review_observation_pagination_refuses_resealed_authority_flags(roster_value):
+    a = observation(roster_value, ['D0001'], ['difference_noted'], 'First')
+    b = observation(roster_value, ['D0001'], ['unreviewed'])
+    report = observations.project(roster_value, roster_value[review.ROSTER_PIN],
+                                  pin('index'), [a, b])
+    for field in observations.FALSE_FIELDS:
+        altered = dict(report)
+        altered.pop(observations.PIN)
+        altered[field] = True
+        altered[observations.PIN] = observations.digest(altered)
+        with pytest.raises(ValueError):
+            observations.page(altered, altered[observations.PIN], 'observations', 0, 1)
