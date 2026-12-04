@@ -3523,6 +3523,34 @@ def test_handoff_review_package_real_archives_and_exact_session_inputs(
         assert all(compare_review_summary[field] is False for field in cmpreview.FALSE_FIELDS)
         assert b'Need further evidence before deciding.' not in cmpreview.canonical(compare_review_summary)
         assert b'Candidate for a separate followup review.' not in cmpreview.canonical(compare_review_summary)
+        # Export the actual offline workbench from independently
+        # retained response packages; its template must be identical to
+        # the authoritative declaration route's original worksheet.
+        from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_compare_workbench_operator as workbench
+        workbench_args = (*cmpreview_args, workbench.MAX_PACKAGE_BYTES)
+        workbench_receipt = workbench.preview(*workbench_args, confirmed=True)
+        assert workbench_receipt['review_template_bytes_sha256'] == template_pin
+        assert workbench_receipt['original_claim_occurrence_count'] == 4
+        workbench_root = tmp_path / 'private-comparison-browser-workbench'
+        assert workbench.retain(*workbench_args, target=workbench_root,
+                               expected=workbench_receipt[workbench.PIN],
+                               confirmed=True) == workbench_receipt
+        assert (workbench_root / workbench.WORKSHEET).read_bytes() == template_path.read_bytes()
+        page = (workbench_root / workbench.HTML).read_text(encoding='utf-8')
+        data_text = page.split('<script type="application/json" id="workbench-data">', 1)[1].split('</script>', 1)[0]
+        workbench_data = json.loads(data_text)
+        assert workbench_data['template'] == worksheet
+        assert workbench_data['evidence_context'] == context
+        assert [row['claim_reference'] for row in workbench_data['claims']] == [
+            row['claim_reference'] for row in comparison['claims']]
+        assert 'Which additional retained evidence is available?' in page
+        assert 'Need further evidence before deciding.' not in page
+        assert workbench_receipt['original_model_text_included_for_local_review_only']
+        assert not workbench_receipt['workbench_is_authoritative_declaration']
+        assert workbench_receipt['authoritative_local_declaration_validation_required']
+        assert workbench.retain(*workbench_args, target=workbench_root,
+                               expected=workbench_receipt[workbench.PIN], verify=True,
+                               confirmed=True) == workbench_receipt
         # Exact custody manifest and relation counts must agree even if
         # the edited outer receipt is newly sealed and independently supplied.
         refresh_raw = {name: (fresh_append_root / name).read_bytes() for name in refreshappendop.LIMITS}

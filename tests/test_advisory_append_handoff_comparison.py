@@ -620,3 +620,99 @@ def test_comparison_review_dispatcher_help(capsys):
         cli.main(['customer-pilot-followup-rounds-evidence-clarification-portfolio-handoff-review-trace-lineage-append-handoff-compare-review', '--help'])
     assert exc.value.code == 0
     assert 'usage:' in capsys.readouterr().out.lower()
+
+
+def test_workbench_exact_claim_identity_and_inert_model_text(context, entries):
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_compare_workbench_operator as workbench
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_compare_review as review
+    import base64
+
+    entries = deepcopy(entries)
+    response = deepcopy(entries[0][0])
+    response['jobs'][0]['claims'][0]['text'] = '</script><img src=x onerror=alert(1)> & "Å"'
+    entries[0] = _entry(context, response, 'changed')
+    report = compare.project(context, context[handoff.PIN], _pin('handoff-package'), entries)
+    package_pin = _pin('comparison-package')
+    data = workbench.data(context, report, report[compare.PIN], package_pin, entries)
+    assert data['template'] == review.template(report, report[compare.PIN], package_pin)
+    assert data['template_bytes_sha256'] == review.digest(data['template'])
+    assert len(data['claims']) == report['total_claim_occurrence_count']
+    assert data['claims'][0]['untrusted_model_text'] == response['jobs'][0]['claims'][0]['text']
+    assert data['claims'][0]['exact_claim_sha256'] == analysis.digest(response['jobs'][0]['claims'][0])
+    script = workbench._script()
+    html = workbench._html(data, script)
+    assert b'</script><img src=x' not in html
+    assert b'<img src=x' not in html
+    assert b'\\u003c/script\\u003e' in html
+    assert b'connect-src \'none\'' in html
+    assert b'form-action \'none\'' in html
+    sha = base64.b64encode(sha256(script.encode('utf-8')).digest())
+    assert b'sha256-' + sha in html
+    payload = html.split(b'<script type="application/json" id="workbench-data">', 1)[1].split(b'</script>', 1)[0]
+    assert json.loads(payload) == data
+    assert html == workbench._html(data, script)
+    assert html.count(b'</script>') == 2
+    assert b'localStorage' not in script.encode('utf-8')
+    assert b'sessionStorage' not in script.encode('utf-8')
+
+
+@pytest.mark.parametrize('bad', [
+    'wrong_report_pin', 'wrong_package_pin', 'reordered_entries', 'changed_text',
+    'resealed_report', 'wrong_context',
+])
+def test_workbench_refuses_detached_original_comparison(context, entries, bad):
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_compare_workbench_operator as workbench
+
+    report = compare.project(context, context[handoff.PIN], _pin('handoff-package'), entries)
+    pin, package = report[compare.PIN], _pin('comparison-package')
+    entries = deepcopy(entries)
+    if bad == 'wrong_report_pin':
+        pin = '0' * 64
+    elif bad == 'wrong_package_pin':
+        package = 'invalid'
+    elif bad == 'reordered_entries':
+        entries.reverse()
+    elif bad == 'changed_text':
+        entries[0][0]['jobs'][0]['claims'][0]['text'] = 'Different claim'
+    elif bad == 'resealed_report':
+        report['claims'][0]['exact_claim_sha256'] = '0' * 64
+        _seal(report, compare.PIN)
+        pin = report[compare.PIN]
+    elif bad == 'wrong_context':
+        context = deepcopy(context)
+        context['analysis_task'] = handoff.TASKS[0]
+        _seal(context, handoff.PIN)
+    with pytest.raises(ValueError):
+        workbench.data(context, report, pin, package, entries)
+
+
+def test_workbench_zero_claim_response_preserves_denominator(context, entries):
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_compare_workbench_operator as workbench
+
+    empty = _response(context, ('not_assessed', []), ('not_assessed', []))
+    rows = [entries[0], _entry(context, empty, 'empty')]
+    report = compare.project(context, context[handoff.PIN], _pin('handoff-package'), rows)
+    data = workbench.data(context, report, report[compare.PIN], _pin('comparison-package'), rows)
+    assert data['original_response_count'] == 2
+    assert len(data['claims']) == entries[0][2]['total_claim_count']
+    assert all(row['response_reference'] == 'R01' for row in data['claims'])
+
+
+def test_workbench_repeated_claim_bytes_preserve_distinct_occurrences(context, entries):
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_compare_workbench_operator as workbench
+
+    report = compare.project(context, context[handoff.PIN], _pin('handoff-package'), entries)
+    data = workbench.data(context, report, report[compare.PIN], _pin('comparison-package'), entries)
+    common = [row for row in data['claims'] if row['repeated_claim_occurrence_count'] == 2]
+    assert len(common) == 2
+    assert common[0]['exact_claim_sha256'] == common[1]['exact_claim_sha256']
+    assert common[0]['claim_reference'] != common[1]['claim_reference']
+    assert common[0]['untrusted_model_text'] == common[1]['untrusted_model_text']
+    assert all(row['disposition'] is None for row in data['template']['claims'])
+
+
+def test_workbench_dispatcher_help(capsys):
+    with pytest.raises(SystemExit) as exc:
+        cli.main(['customer-pilot-followup-rounds-evidence-clarification-portfolio-handoff-review-trace-lineage-append-handoff-compare-workbench', '--help'])
+    assert exc.value.code == 0
+    assert 'usage:' in capsys.readouterr().out.lower()
