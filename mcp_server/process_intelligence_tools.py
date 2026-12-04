@@ -5,6 +5,7 @@ from __future__ import annotations
 Listed only once the owner shares at least one saved event log from the dashboard; each
 call still needs the AI-access switch, and each log answers only at the level it was shared.
 """
+import json
 import re
 from typing import Any
 
@@ -474,16 +475,21 @@ def register_process_intelligence_tools(mcp: Any, runtime_module: Any) -> None:
         return runtime_module.core._finish("compare_process_scenarios", result)
 
     @mcp.tool(annotations=_READ_ONLY)
-    def get_process_automation_candidates(log_id: str, limit: int = 10, case_type: str | None = None) -> dict[str, Any]:
+    def get_process_automation_candidates(log_id: str, limit: int = 10, case_type: str | None = None,
+                                          case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
         """Activities of a shared log ranked as automation candidates, with every score component.
 
         Score = 100 x (0.4 volume + 0.4 routine routing + 0.2 share of waiting before the activity).
         Each activity also has its routing pattern (fixed, mostly_fixed, variable), median wait before it,
         resources and repeats per case. Evidence for a review, not a recommendation: waiting is the gap since
         the previous event, no savings are estimated, and nothing authorizes automating anything.
+        case_filter (at least 5 cases) ranks the activities for one group of cases.
         """
+        if case_filter is not None and (not isinstance(case_filter, dict) or not case_filter):
+            raise ToolError("case_filter must be a non-empty object")
         return _get("get_process_automation_candidates", f"/v1/process-intelligence/{_log(log_id)}/automation-candidates",
-                    {"limit": max(1, min(int(limit), 50)), "case_type": case_type})
+                    {"limit": max(1, min(int(limit), 50)), "case_type": case_type,
+                     "case_filter": json.dumps(case_filter, separators=(",", ":")) if case_filter else None})
 
     @mcp.tool(annotations=_READ_ONLY)
     def estimate_process_automation_benefit(log_id: str, handling_minutes: list[float],
@@ -540,17 +546,22 @@ def register_process_intelligence_tools(mcp: Any, runtime_module: Any) -> None:
 
     @mcp.tool(annotations=_READ_ONLY)
     def get_process_decision_rules(log_id: str, activity: str | None = None, max_depth: int = 3,
-                                   case_type: str | None = None) -> dict[str, Any]:
+                                   case_type: str | None = None,
+                                   case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
         """Decision mining on a shared log. Without an activity: the decision points (activities after which
         cases go different ways) with each branch's share. With an activity: a small decision tree learned
         from case attributes and event attributes recorded at or before that activity, with held-out
         accuracy against always predicting the most common branch. Rules are associations in this log,
         not the business rule or its cause; a rule that does not beat the baseline is noise.
+        case_filter (at least 5 cases) mines one group of cases.
         """
+        if case_filter is not None and (not isinstance(case_filter, dict) or not case_filter):
+            raise ToolError("case_filter must be a non-empty object")
         if activity is not None and (not isinstance(activity, str) or not 0 < len(activity) <= 200):
             raise ToolError("activity must be a non-empty string of at most 200 characters")
         return _get("get_process_decision_rules", f"/v1/process-intelligence/{_log(log_id)}/decision-rules",
-                    {"activity": activity, "max_depth": max(1, min(int(max_depth), 4)), "case_type": case_type})
+                    {"activity": activity, "max_depth": max(1, min(int(max_depth), 4)), "case_type": case_type,
+                     "case_filter": json.dumps(case_filter, separators=(",", ":")) if case_filter else None})
 
     @mcp.tool(annotations=_READ_ONLY)
     def predict_open_process_cases(log_id: str, end_activities: list[str], outcome: str | None = None,
