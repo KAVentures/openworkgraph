@@ -380,3 +380,80 @@ outputs. Use page with `--observations-sha256`, `--family`
 explicit private JSON disclosure. These reports still contain sensitive
 identity and equality metadata. Sequential retained-file reads are
 not an atomic source snapshot; no underlying source is contacted.
+
+
+#### Human-authored follow-up and unverified manual returns
+
+The separate `manual-evidence-profile-branch-followup` route operates
+on one exact retained review result, never on a preferred or inferred
+result from the observation report. Provide the common original tree
+and comparison bindings, plus:
+
+- `--review-scope` and `--review-scope-bytes-sha256`;
+- `--review-choices` and `--review-choices-sha256`;
+- `--retained-review-result` and `--review-result-sha256`.
+
+The first two pins are whole-file digests; the retained review result
+pin is its original preview digest. All inputs are replayed. Run
+`queue-preview` to enumerate only explicitly reviewed rows marked
+needs_independent_source_check or needs_separate_human_clarification.
+An empty queue is valid and does not mean work is complete: omitted,
+unreviewed and difference-noted rows do not become collection requests.
+
+Use `scope-preview` with repeated explicit `--difference` references
+in retained order, then `scope-export` to a new private file with
+the independently recorded preview digest. Select no more than 64
+eligible occurrences. The scope preserves the original review and
+follow-up denominators; it does not choose bindings or grant permission.
+
+Author a separate canonical private requests file using
+`requests_value(scope, scope[SCOPE_PIN], entries)` in
+`task_context_pilot_delivery_advisory_investigation_manual_evidence_profile_branch_followup_operator`.
+For every selected occurrence, supply the reference, exact reviewed
+row digest, a human-authored question and a requested evidence
+description. Both text fields must be nonempty, stripped, printable,
+single-line and at most 1,000 characters. These are private human
+requests, not executable instructions or authorization. Do not enter
+credentials or copy unrestricted source content into them.
+
+Use `plan-preview` with the original review bindings plus
+`--followup-scope`, `--followup-scope-bytes-sha256`,
+`--followup-requests`, `--followup-requests-sha256`. Both pins are
+whole-file digests. The resulting plan contains exact request
+identities and counts, not human questions or evidence descriptions.
+Retain it with `plan-export` and its independent preview digest.
+
+An explicitly authorized person may separately investigate the
+question in their permitted source environment. OWG does not perform
+the investigation through this route. Record one descriptive return
+statement per selected request using
+`returns_value(plan, plan[PLAN_PIN], entries)`. Each entry is the
+reference, exact request row digest, allowed state and private note:
+
+| Return state | Note |
+| --- | --- |
+| not_collected | null |
+| material_supplied_unverified | Required |
+| unavailable | Required |
+| withdrawn | Required |
+
+The note uses the same private text limits as a human question.
+Material supplied is only an unverified human statement; this route
+does not ingest or inspect the underlying material. There is no
+verified, approved, executed or resolved state. Keep any actual
+source evidence in its separately authorized original custody.
+
+Run `return-preview` with the original plan bindings plus
+`--retained-followup-plan`, `--followup-plan-sha256`,
+`--followup-returns`, `--followup-returns-sha256`. The plan pin is
+its original preview digest and the return input pin is a whole-file
+digest. Reproduce the original plan, exact request and all selected
+return statements before retaining the text-free summary.
+Use `return-export` and `return-verify` with the independent
+summary preview pin. For each family, inspect bounded pages with
+`--followup-sha256` and explicit `--show-private-json`.
+
+No automatic request transmission, source collection, source access,
+semantic verification, profile change, or workflow execution occurs.
+Any subsequent source check, evidence intake or profile creation is
+a separate explicitly authorized and independently verified operation.
