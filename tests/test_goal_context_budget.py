@@ -48,3 +48,25 @@ def test_budget_does_not_echo_raw_titles():
     result = build_goal_context("Prepare a customer quotation", _rows())
     text = repr(result["context_budget"])
     assert "Quotation rejected by approver" not in text and "Upload failed" not in text
+
+
+def test_compact_trace_page_reports_what_rich_would_cost(monkeypatch):
+    import json
+
+    from mcp_server import compact
+
+    monkeypatch.setattr(compact.core, "_begin", lambda _name: None)
+    monkeypatch.setattr(compact.core, "_finish", lambda _name, value: value)
+    rows = [{"event_id": f"e{i}", "observed_at": f"2026-09-30T12:00:{i:02d}Z", "app": "Chrome",
+             "event_type": "focus_span", "window_title": "Secret customer title",
+             "metadata": {"verbose": "x" * 500}} for i in range(10)]
+    monkeypatch.setattr(compact.secure_runtime, "secure_get",
+                        lambda _path, _params=None: {"rows": rows, "returned": 10, "has_more": False})
+    page = compact.get_workflow_trace(scope="all")
+    budget = page["page_budget"]
+    assert budget["compact_row_bytes"] < budget["rich_row_bytes"]
+    assert budget["compact_to_rich_ratio"] < 0.5
+    assert budget["fields_only_in_rich"] == ["metadata", "window_title"]
+    assert "Secret customer title" not in json.dumps(budget)
+    rich = compact.get_workflow_trace(scope="all", detail="rich")
+    assert "page_budget" not in rich

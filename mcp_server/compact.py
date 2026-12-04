@@ -221,6 +221,31 @@ def _slim_trace(trace: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _page_budget(rich: dict[str, Any], compact: dict[str, Any]) -> dict[str, Any]:
+    """What compact mode saved on this page compared with detail='rich': compact-JSON bytes, a labelled token
+    estimate (bytes / 4, not a tokenizer count) and the row fields compact mode leaves out (rich has them)."""
+    from gateway.goal_context import CHARS_PER_TOKEN_ESTIMATE
+
+    def size(value: Any) -> int:
+        return len(json.dumps(value, ensure_ascii=False, separators=(",", ":"), default=str).encode("utf-8"))
+    rich_rows = [row for row in list(rich.get("rows") or []) if isinstance(row, dict)]
+    rich_bytes, compact_bytes = size(rich_rows), size(compact.get("rows") or [])
+    kept = {key for row in compact.get("rows") or [] for key in row}
+    dropped = sorted({key for row in rich_rows for key, value in row.items()
+                      if value not in (None, "", [], {}) and key not in kept})
+    return {
+        "compact_row_bytes": compact_bytes,
+        "rich_row_bytes": rich_bytes,
+        "compact_estimated_tokens": -(-compact_bytes // CHARS_PER_TOKEN_ESTIMATE),
+        "rich_estimated_tokens": -(-rich_bytes // CHARS_PER_TOKEN_ESTIMATE),
+        "token_estimate_method": f"utf8_bytes_of_compact_json / {CHARS_PER_TOKEN_ESTIMATE}",
+        "compact_to_rich_ratio": round(compact_bytes / rich_bytes, 4) if rich_bytes else None,
+        "fields_only_in_rich": dropped[:40],
+        "fields_only_in_rich_truncated": len(dropped) > 40,
+        "rich_detail_tool": "get_workflow_trace with detail='rich'",
+    }
+
+
 def _agent_run_summary(execution: dict[str, Any]) -> dict[str, Any]:
     summary = {
         key: execution.get(key)
@@ -907,6 +932,8 @@ def get_workflow_trace(
         ),
     )
     output = result if selected == "rich" else _slim_trace(result)
+    if selected == "compact":
+        output["page_budget"] = _page_budget(result, output)
     if selected == "rich" and secure_runtime.detail_level() == "full":
         # Exact provider IDs are joined from the local-only resolver dictionary
         # only after the local server confirms Full AI context for this call.
