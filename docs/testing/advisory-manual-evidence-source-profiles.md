@@ -858,3 +858,63 @@ Use `result-page` for bounded text-free review metadata. All review
 inputs, outputs and row digests remain private. Any decision to
 investigate a source, modify a workflow, use an AI tool or execute a
 proposed action belongs to a separately authorized human process.
+
+
+### Reuse exact private branch replay bindings
+
+The `manual-evidence-profile-branch-replay` route reduces the repeated
+long source argument lists for material, excerpt, masking, analysis
+handoff, return, human review and offline authoring workbenches.
+It is intentionally a separate format from the original source-binding
+profiles: a branch comparison consumes a source-profile tree, so its
+own replay manifest must not be added as a node in that input tree.
+
+Run `schema --stage STAGE` to see the fixed source-field contract and
+the required fresh confirmation flags. Available stages are material,
+excerpt, excerpt-workbench, mask, mask-workbench, analysis-handoff,
+analysis-workbench, analysis-return, analysis-review-roster and
+analysis-review-result. The schema contains no source values.
+
+Create an explicit source binding object using
+`input_value(stage, bindings)` from
+`task_context_pilot_delivery_advisory_investigation_manual_evidence_profile_branch_replay_operator`.
+Bindings are the exact required source flags and their typed values:
+canonical absolute paths, independent SHA-256 digests, positive byte
+budgets and an explicitly sorted unique list for --profile-ordinal.
+No output destination, operation, provider, confirmation or disclosure
+approval is stored. The underlying stage still verifies its original
+sources and stage-specific limits; authoring a replay manifest verifies
+only the binding structure.
+
+Save the canonical input privately and independently record its full
+SHA-256. Use `create-preview --stage STAGE --bindings-input PATH
+--bindings-input-sha256 PIN --confirm-local`, followed by
+`create-export` with a fresh `--output` and independently recorded
+`--expected-sha256`. The output is a private binding manifest, not an
+executable command. `create-verify` reproduces the retained bytes.
+Inspect it using `describe --replay-bindings PATH
+--replay-bindings-sha256 PIN --confirm-local`; the summary does not
+print source paths or values.
+
+For each invocation, choose one explicitly allowed local operation,
+provide the exact retained manifest path and full SHA-256, and supply
+every confirmation control named in that stage's schema as a fresh
+repeated `--confirm-control=--FLAG` argument. For example, a material
+preview requires both `--confirm-control=--confirm-local` and
+`--confirm-control=--confirm-private-material-retention`. The same
+manifest can be used for preview, export, verify or its allowed page
+operations, but confirmation is required anew every time. Retention
+requires a fresh output destination and the independent preview digest.
+Page operations require the independent `--page-pin`, the permitted
+family where applicable, optional offset/limit and explicit private
+JSON disclosure. The manifest cannot override any stored source flag
+or supply extra operations.
+
+The wrapper dispatches only fixed in-process local advisory routes,
+using separate flag/value tokens rather than a shell command. It
+protects its own file against explicit source/output aliasing and
+checks its bytes before and after the original operator. The original
+operator remains responsible for complete source, retained package and
+output custody verification. No source collection, external
+transmission, provider invocation, stored permission or automatic
+approval is added by replay.
