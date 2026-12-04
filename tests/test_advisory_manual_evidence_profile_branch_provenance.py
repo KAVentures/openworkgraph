@@ -436,3 +436,260 @@ def test_coverage_pages_keep_omitted_source_and_candidate_denominators(journey, 
         assert page[key] == result[key]
     assert page['original_row_count'] == len(result[family])
     assert page['remaining_row_count'] == 0
+
+
+from evals import task_context_pilot_delivery_advisory_investigation_manual_evidence_profile_branch_quote_inspection_operator as inspection
+
+
+def inspection_choices(value, selections):
+    entries = []
+    for row, ordinals in zip(value['rows'], selections):
+        selected = [(ordinal, row['occurrences'][ordinal - 1]['private_occurrence_row_sha256'])
+                    for ordinal in ordinals]
+        state = 'selected_for_local_inspection' if selected else 'not_selected'
+        entries.append((row['citation_reference'], row['private_citation_row_sha256'], state, selected))
+    return inspection.choices_value(value, value[inspection.ROSTER_PIN], entries)
+
+
+def inspect_projection(report, selections):
+    value = inspection.roster(report, report[provenance.PIN])
+    choices = inspection_choices(value, selections)
+    return inspection.project(report, report[provenance.PIN], value,
+                              value[inspection.ROSTER_PIN], choices, inspection.digest(choices))
+
+
+def test_inspection_roster_is_complete_but_never_preselects_unique_matches(journey):
+    report = trace(journey)
+    value = inspection.roster(report, report[provenance.PIN])
+    assert value['citation_count'] == 4
+    assert value['literal_occurrence_count'] == 7
+    assert value['retained_occurrence_count'] == 7
+    assert value['unretained_occurrence_count'] == 0
+    assert value['every_occurrence_initially_unselected']
+    for original, row in zip(report['citations'], value['rows']):
+        assert row['private_citation_row_sha256'] == inspection.digest(original)
+        assert row['unique_literal_occurrence'] == original['unique_literal_occurrence']
+        for original_occurrence, occurrence in zip(original['occurrences'], row['occurrences']):
+            assert occurrence['private_occurrence_row_sha256'] == inspection.digest(original_occurrence)
+            assert occurrence['default_selected'] is False
+    assert all(value[key] is False for key in inspection.FALSE_FIELDS)
+    assert b'before [MASKED] after' not in inspection.canonical(value)
+
+
+def test_select_inserted_marker_without_claiming_source_byte_coverage(journey):
+    report = trace(journey)
+    result = inspect_projection(report, [[2], [], [], []])
+    assert result['inspection_selected_occurrence_count'] == 1
+    assert result['retained_unselected_occurrence_count'] == 6
+    assert result['unretained_occurrence_count'] == 0
+    assert result['citations_selected_for_inspection_count'] == 1
+    assert result['citations_not_selected_count'] == 3
+    assert result['inspection_selected_distinct_source_byte_count'] == 0
+    assert result['inspection_selected_distinct_candidate_byte_count'] == len(b'[MASKED]')
+    assert result['inspection_selected_distinct_marker_byte_count'] == len(b'[MASKED]')
+    assert result['selected_occurrence_kind_counts'] == {
+        'copied_source_only': 0, 'inserted_marker_only': 1, 'mixed_copy_and_marker': 0}
+    assert result['citations'][0]['selected_occurrence_ordinals'] == [2]
+    assert all(row['inspection_selected_distinct_source_byte_count'] == 0
+               for row in result['source_coverage'])
+    assert all(result[field] is False for field in inspection.FALSE_FIELDS)
+
+
+def test_select_overlapping_quotes_union_deduplicates_distinct_source_bytes(journey):
+    report = trace(journey)
+    result = inspect_projection(report, [[], [], [1, 2, 3], []])
+    row = result['source_coverage'][1]
+    assert result['inspection_selected_occurrence_count'] == 3
+    assert result['inspection_selected_distinct_source_byte_count'] == 4
+    assert result['inspection_selected_distinct_candidate_byte_count'] == 4
+    assert result['inspection_selected_distinct_marker_byte_count'] == 0
+    assert row['inspection_selected_distinct_source_byte_count'] == 4
+    assert len(row['inspection_selected_source_intervals']) == 1
+    bounds = row['inspection_selected_source_intervals'][0]
+    _, original, _ = journey
+    assert original[bounds['start_byte']:bounds['end_byte_exclusive']] == b'aaaa'
+    assert row['original_source_bytes_outside_inspection_selection'] == len(original) - 4
+    assert row['retained_quote_source_bytes_outside_inspection_selection'] == (
+        row['retained_quote_distinct_copied_source_byte_count'] - 4)
+
+
+def test_explicit_mixed_quote_selection_preserves_marker_and_copy_distinctions(journey):
+    report = trace(journey)
+    result = inspect_projection(report, [[], [1], [], []])
+    assert result['selected_occurrence_kind_counts']['mixed_copy_and_marker'] == 1
+    assert result['inspection_selected_distinct_source_byte_count'] == len(b'before  after')
+    assert result['inspection_selected_distinct_candidate_byte_count'] == len(b'before [MASKED] after')
+    assert result['inspection_selected_distinct_marker_byte_count'] == len(b'[MASKED]')
+    assert result['claims'][0]['inspection_selected_occurrence_count'] == 1
+    assert result['claims'][1]['inspection_selected_occurrence_count'] == 0
+    assert result['evidence'][1]['inspection_selected_occurrence_count'] == 0
+
+
+def test_selecting_all_retained_matches_reproduces_retained_union_not_unretained_matches(journey):
+    report = trace(journey, 1)
+    result = inspect_projection(report, [[1], [1], [1], [1]])
+    assert result['literal_occurrence_count'] == 7
+    assert result['retained_occurrence_count'] == 4
+    assert result['inspection_selected_occurrence_count'] == 4
+    assert result['retained_unselected_occurrence_count'] == 0
+    assert result['unretained_occurrence_count'] == 3
+    assert result['inspection_selected_distinct_source_byte_count'] == report[
+        'retained_quote_distinct_copied_source_byte_count']
+    assert result['inspection_selected_distinct_candidate_byte_count'] == report[
+        'retained_quote_distinct_candidate_byte_count']
+    assert result['inspection_selected_distinct_marker_byte_count'] == report[
+        'retained_quote_distinct_candidate_marker_byte_count']
+    assert result['human_inspection_completion_verified'] is False
+
+
+def test_explicit_no_selection_is_valid_and_not_completed_review(journey):
+    report = trace(journey, 1)
+    result = inspect_projection(report, [[], [], [], []])
+    assert result['every_citation_has_explicit_selection_state']
+    assert result['inspection_selected_occurrence_count'] == 0
+    assert result['citations_not_selected_count'] == 4
+    assert result['retained_unselected_occurrence_count'] == 4
+    assert result['unretained_occurrence_count'] == 3
+    assert result['inspection_selected_distinct_source_byte_count'] == 0
+    assert result['human_inspection_completion_verified'] is False
+    assert result['selection_is_not_inspection_completion']
+
+
+@pytest.mark.parametrize('bad', [
+    'missing', 'extra', 'reorder', 'wrong_reference', 'wrong_citation_pin',
+    'wrong_occurrence_pin', 'duplicate', 'unordered', 'unretained', 'bool_ordinal',
+    'select_without_occurrence', 'not_selected_with_occurrence', 'invalid_state',
+    'extra_field', 'wrong_roster', 'wrong_choices_pin',
+])
+def test_inspection_choices_refuse_implicit_or_inexact_occurrences(journey, bad):
+    report = trace(journey)
+    value = inspection.roster(report, report[provenance.PIN])
+    choices = inspection_choices(value, [[1, 2], [], [], []])
+    rows = choices['choices']
+    selected = rows[0]['selected_occurrences']
+    if bad == 'missing':
+        rows.pop()
+    elif bad == 'extra':
+        rows.append(deepcopy(rows[0]))
+    elif bad == 'reorder':
+        rows.reverse()
+    elif bad == 'wrong_reference':
+        rows[0]['citation_reference'] = 'T9999'
+    elif bad == 'wrong_citation_pin':
+        rows[0]['private_citation_row_sha256'] = '0' * 64
+    elif bad == 'wrong_occurrence_pin':
+        selected[0]['private_occurrence_row_sha256'] = '0' * 64
+    elif bad == 'duplicate':
+        selected.append(deepcopy(selected[0]))
+    elif bad == 'unordered':
+        selected.reverse()
+    elif bad == 'unretained':
+        selected[0]['occurrence_ordinal'] = 3
+    elif bad == 'bool_ordinal':
+        selected[0]['occurrence_ordinal'] = True
+    elif bad == 'select_without_occurrence':
+        selected.clear()
+    elif bad == 'not_selected_with_occurrence':
+        rows[0]['state'] = 'not_selected'
+    elif bad == 'invalid_state':
+        rows[0]['state'] = 'model_intended_occurrence'
+    elif bad == 'extra_field':
+        rows[0]['claim_truth_verified'] = True
+    elif bad == 'wrong_roster':
+        choices['branch_quote_inspection_roster_sha256'] = '0' * 64
+    expected = '0' * 64 if bad == 'wrong_choices_pin' else inspection.digest(choices)
+    with pytest.raises(ValueError):
+        inspection.project(report, report[provenance.PIN], value,
+                           value[inspection.ROSTER_PIN], choices, expected)
+
+
+def test_unretained_occurrence_cannot_be_selected_even_with_real_original_digest(journey):
+    full, bounded = trace(journey), trace(journey, 1)
+    value = inspection.roster(bounded, bounded[provenance.PIN])
+    choices = inspection_choices(value, [[1], [], [], []])
+    choices['choices'][0]['selected_occurrences'] = [{
+        'occurrence_ordinal': 2,
+        'private_occurrence_row_sha256': inspection.digest(full['citations'][0]['occurrences'][1]),
+    }]
+    with pytest.raises(ValueError):
+        inspection.project(bounded, bounded[provenance.PIN], value,
+                           value[inspection.ROSTER_PIN], choices, inspection.digest(choices))
+
+
+def test_empty_citation_roster_does_not_invent_final_inspection_choices(material_summary):
+    args, _, _ = make_journey(material_summary, outcome='declined')
+    report = provenance.project(*args, 1)
+    value = inspection.roster(report, report[provenance.PIN])
+    assert value['rows'] == []
+    assert value['citation_count'] == 0
+    assert value['response_outcome'] == 'declined'
+    with pytest.raises(ValueError):
+        inspection.choices_value(value, value[inspection.ROSTER_PIN], [])
+
+
+def test_inspection_report_rejects_resealed_unrelated_roster(journey):
+    report = trace(journey)
+    value = inspection.roster(report, report[provenance.PIN])
+    altered = deepcopy(value)
+    altered['rows'][0]['occurrences'][0]['default_selected'] = True
+    altered.pop(inspection.ROSTER_PIN)
+    altered[inspection.ROSTER_PIN] = inspection.digest(altered)
+    choices = inspection_choices(altered, [[1], [], [], []])
+    with pytest.raises(ValueError):
+        inspection.project(report, report[provenance.PIN], altered,
+                           altered[inspection.ROSTER_PIN], choices, inspection.digest(choices))
+
+
+@pytest.mark.parametrize('family', ['roster', 'claims', 'citations', 'evidence',
+                                   'source_coverage', 'candidate_coverage'])
+def test_private_inspection_pages_preserve_all_denominators(journey, family):
+    report = trace(journey, 1)
+    roster = inspection.roster(report, report[provenance.PIN])
+    result = inspect_projection(report, [[1], [], [], []])
+    value, key = (roster, inspection.ROSTER_PIN) if family == 'roster' else (result, inspection.PIN)
+    rows, offset = [], 0
+    while True:
+        page = inspection.page(value, value[key], family, offset, 1)
+        assert page['literal_occurrence_count'] == 7
+        assert page['retained_occurrence_count'] == 4
+        assert page['unretained_occurrence_count'] == 3
+        assert page['original_material_byte_count'] == report['original_material_byte_count']
+        assert page['inspection_selected_occurrence_count'] == (None if family == 'roster' else 1)
+        assert all(page[key] is False for key in inspection.FALSE_FIELDS)
+        rows.extend(page['rows'])
+        if page['next_offset'] is None:
+            break
+        offset = page['next_offset']
+    assert rows == (value['rows'] if family == 'roster' else value[family])
+
+
+def test_retained_inspection_round_trip_and_original_report_custody(retained_human_analysis_review, tmp_path):
+    common, _ = retained_human_analysis_review
+    args = (*common, 2)
+    report = provenance.preview(*args, confirmed=True)
+    path = tmp_path / 'exact-retained-private-provenance.json'
+    provenance.retain(*args, target=path, expected=report[provenance.PIN], confirmed=True)
+    common = (args, path, report[provenance.PIN])
+    roster = inspection.roster_preview(*common, confirmed=True)
+    choices = inspection_choices(roster, [[1]])
+    choices_path, choices_pin = save(tmp_path / 'exact-inspection-choices.json', choices)
+    result_args = (*common, choices_path, choices_pin)
+    with pytest.raises(ValueError):
+        inspection.result_preview(*result_args)
+    result = inspection.result_preview(*result_args, confirmed=True)
+    assert result['inspection_selected_occurrence_count'] == 1
+    assert result['selected_occurrence_kind_counts']['mixed_copy_and_marker'] == 1
+    target = tmp_path / 'exact-private-inspection-summary.json'
+    with pytest.raises(ValueError):
+        inspection.retain(inspection.result_preview, result_args, inspection.PIN,
+                          target=target, expected='0' * 64, confirmed=True)
+    assert not target.exists()
+    assert inspection.retain(inspection.result_preview, result_args, inspection.PIN,
+                             target=target, expected=result[inspection.PIN], confirmed=True) == result
+    assert inspection.retain(inspection.result_preview, result_args, inspection.PIN,
+                             target=target, expected=result[inspection.PIN],
+                             verify=True, confirmed=True) == result
+    assert str(tmp_path).encode() not in target.read_bytes()
+    path.write_bytes(b'changed')
+    with pytest.raises(ValueError):
+        inspection.result_preview(*result_args, confirmed=True)
