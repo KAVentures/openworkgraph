@@ -2414,3 +2414,190 @@ def test_returned_comparison_dispatcher_help(capsys):
         cli.main(['customer-pilot-followup-rounds-evidence-clarification-portfolio-handoff-review-trace-lineage-append-handoff-returned-comparison', '--help'])
     assert exc.value.code == 0
     assert 'usage:' in capsys.readouterr().out.lower()
+
+
+@pytest.fixture
+def returned_comparison_review_material(returned_comparison_material):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_returned_comparison_review as review
+
+    compare, value, pin, supplied = returned_comparison_material
+    report = compare.project(value, pin, _pin('question-package'), _pin('index'), supplied)
+    local = (report, report[compare.PIN], _pin('comparison-package'))
+    return review, local, (value, supplied)
+
+
+@pytest.mark.parametrize('selected,expected_claims', [(['Q001'], 6), (['Q002'], 2), (['Q001', 'Q002'], 8)])
+def test_returned_comparison_review_explicit_scope_and_occurrence_denominators(
+        returned_comparison_review_material, selected, expected_claims):
+    review, local, originals = returned_comparison_review_material
+    spec = review.scope(*local, selected)
+    args = (*local, spec, review.digest(spec))
+    blank = review.template(*args)
+    assert blank['selected_claim_occurrence_count'] == expected_claims
+    assert blank['original_claim_occurrence_count'] == 8
+    assert blank['selected_question_count'] == len(selected)
+    assert all(row['disposition'] is None and row['private_reason'] is None for row in blank['claims'])
+    choices = [(row['comparison_claim_reference'], row['claim_row_sha256'],
+                review.STATES[i % 4], None if i % 4 == 0 else 'Private review reason.')
+               for i, row in enumerate(blank['claims'])]
+    template_pin = review.digest(blank)
+    declaration = review.declaration(*args, template_pin=template_pin, choices=choices)
+    summary = review.project(*args, template_pin=template_pin, value=declaration,
+                             value_pin=review.digest(declaration))
+    assert summary['selected_claim_occurrence_count'] == expected_claims
+    assert summary['omitted_claim_occurrence_count'] == 8-expected_claims
+    assert summary['selected_question_count'] == len(selected)
+    assert summary['omitted_question_count'] == 2-len(selected)
+    assert sum(summary['disposition_counts'].values()) == expected_claims
+    assert summary['nonunreviewed_disposition_count'] == sum(row[2] != review.STATES[0] for row in choices)
+    assert [row['comparison_claim_reference'] for row in summary['claims']] == [row[0] for row in choices]
+    assert all(row['claim_approved'] is False for row in summary['claims'])
+    assert all(summary[field] is False for field in review.FALSE_FIELDS)
+    assert b'Private review reason.' not in review.canonical(summary)
+    assert b'Different candidate interpretation.' not in review.canonical(summary)
+    assert b'What is recorded?' not in review.canonical(summary)
+
+
+def test_returned_comparison_review_repeated_claim_dispositions_not_transferred(returned_comparison_review_material):
+    review, local, _ = returned_comparison_review_material
+    spec = review.scope(*local, ['Q001'])
+    args = (*local, spec, review.digest(spec))
+    blank = review.template(*args)
+    states = {'B001-Q001-C01': review.STATES[1], 'B003-Q001-C01': review.STATES[3]}
+    choices = [(row['comparison_claim_reference'], row['claim_row_sha256'],
+                states.get(row['comparison_claim_reference'], review.STATES[0]),
+                'Private reason.' if row['comparison_claim_reference'] in states else None)
+               for row in blank['claims']]
+    template_pin = review.digest(blank)
+    declaration = review.declaration(*args, template_pin=template_pin, choices=choices)
+    summary = review.project(*args, template_pin=template_pin, value=declaration,
+                             value_pin=review.digest(declaration))
+    group = next(row for row in summary['exact_claim_groups']
+                 if 'B001-Q001-C01' in row['comparison_claim_references'])
+    assert group['comparison_claim_references'] == ['B001-Q001-C01', 'B003-Q001-C01']
+    assert group['mixed_explicit_dispositions']
+    assert group['disposition_counts'][review.STATES[1]] == 1
+    assert group['disposition_counts'][review.STATES[3]] == 1
+    assert group['dispositions_not_transferred_between_occurrences']
+    assert not summary['candidate_is_approved_knowledge']
+
+
+@pytest.mark.parametrize('bad', [[], ['Q999'], ['Q001', 'Q001'], ['Q002', 'Q001'], ['Q001', 2]])
+def test_returned_comparison_review_refuses_invalid_scope(returned_comparison_review_material, bad):
+    review, local, _ = returned_comparison_review_material
+    with pytest.raises(ValueError):
+        review.scope(*local, bad)
+
+
+@pytest.mark.parametrize('bad', ['missing', 'extra', 'reversed', 'wrong_alias', 'wrong_pin', 'invalid_state',
+                                 'unreviewed_reason', 'reviewed_without_reason', 'invalid_reason',
+                                 'wrong_template_pin', 'authorizing'])
+def test_returned_comparison_review_refuses_inexact_or_implicit_dispositions(returned_comparison_review_material, bad):
+    review, local, _ = returned_comparison_review_material
+    spec = review.scope(*local, ['Q001'])
+    args = (*local, spec, review.digest(spec))
+    blank = review.template(*args)
+    template_pin = review.digest(blank)
+    choices = [[row['comparison_claim_reference'], row['claim_row_sha256'], review.STATES[1], 'Private reason.']
+               for row in blank['claims']]
+    if bad == 'missing':
+        choices.pop()
+    elif bad == 'extra':
+        choices.append(choices[-1])
+    elif bad == 'reversed':
+        choices.reverse()
+    elif bad == 'wrong_alias':
+        choices[0][0] = 'B999-Q001-C01'
+    elif bad == 'wrong_pin':
+        choices[0][1] = '0'*64
+    elif bad == 'invalid_state':
+        choices[0][2] = 'approved'
+    elif bad == 'unreviewed_reason':
+        choices[0][2] = review.STATES[0]
+    elif bad == 'reviewed_without_reason':
+        choices[0][3] = None
+    elif bad == 'invalid_reason':
+        choices[0][3] = 'bad\nline'
+    elif bad == 'wrong_template_pin':
+        template_pin = '0'*64
+    elif bad == 'authorizing':
+        declared = review.declaration(*args, template_pin=template_pin, choices=choices)
+        declared['execution_authorized'] = True
+        with pytest.raises(ValueError):
+            review.project(*args, template_pin=template_pin, value=declared, value_pin=review.digest(declared))
+        return
+    with pytest.raises(ValueError):
+        review.declaration(*args, template_pin=template_pin, choices=choices)
+
+
+def test_returned_comparison_review_zero_claims_not_completed(metadata_analysis_material):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_returned_comparison as compare
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_returned_comparison_review as review
+
+    analysis, value, pin, response = metadata_analysis_material
+    response['questions'][0]['assessment'] = analysis.STATES[0]
+    response['questions'][0]['claims'] = []
+    supplied = [(_pin('package%d' % i), _pin('raw%d' % i), response, analysis.digest(response))
+                for i in range(2)]
+    report = compare.project(value, pin, _pin('question'), _pin('index'), supplied)
+    local = (report, report[compare.PIN], _pin('comparison'))
+    spec = review.scope(*local, ['Q001'])
+    args = (*local, spec, review.digest(spec))
+    blank = review.template(*args)
+    assert blank['claims'] == []
+    template_pin = review.digest(blank)
+    declared = review.declaration(*args, template_pin=template_pin, choices=[])
+    summary = review.project(*args, template_pin=template_pin, value=declared, value_pin=review.digest(declared))
+    assert summary['zero_selected_claims']
+    assert not summary['all_selected_claims_explicitly_reviewed']
+    assert summary['zero_claim_questions_not_counted_as_review_completed']
+
+
+def test_returned_comparison_review_static_html_exact_scoped_and_escaped(returned_comparison_review_material):
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_returned_comparison_review_operator as op
+
+    review, local, (value, supplied) = returned_comparison_review_material
+    altered = [list(row) for row in deepcopy(supplied)]
+    altered[0][2]['questions'][0]['claims'][0]['text'] = '<img src=x onerror=alert(1)>'
+    altered[0][3] = review.digest(altered[0][2])
+    comparison = review.compare.project(value, local[0]['question_context_sha256'],
+                                        local[0]['original_question_package_sha256'],
+                                        local[0]['private_analysis_index_sha256'], altered)
+    local = (comparison, comparison[review.compare.PIN], local[2])
+    spec = review.scope(*local, ['Q001'])
+    raw = op._html(local, (value, altered), spec, review.digest(spec))
+    assert b'&lt;img src=x' in raw and b'<img src=x' not in raw
+    assert b'<script' not in raw and b'form-action' in raw
+    assert b'What is recorded?' in raw and b'What is missing?' not in raw
+    assert b'Beta retained evidence' in raw
+    assert b'B001-Q001-C01' in raw and b'B001-Q002-C01' not in raw
+    assert b'What independently retained record is available?' not in raw
+    assert raw == op._html(local, (value, altered), spec, review.digest(spec))
+    with pytest.raises(ValueError):
+        op._html(local, (value, supplied), spec, review.digest(spec))
+
+
+def test_returned_comparison_review_choices_bound_to_exact_template(returned_comparison_review_material):
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_returned_comparison_review_operator as op
+
+    review, local, _ = returned_comparison_review_material
+    spec = review.scope(*local, ['Q001'])
+    args = (*local, spec, review.digest(spec))
+    blank = review.template(*args)
+    pin = review.digest(blank)
+    choices = [(row['comparison_claim_reference'], row['claim_row_sha256'], review.STATES[0], None)
+               for row in blank['claims']]
+    value = op.choices_value(pin, choices)
+    assert op._choices(value, op.digest(value), pin) == choices
+    with pytest.raises(ValueError):
+        op._choices(value, op.digest(value), '0'*64)
+    value['claims'][0]['approved'] = True
+    with pytest.raises(ValueError):
+        op._choices(value, op.digest(value), pin)
+
+
+def test_returned_comparison_review_dispatcher_help(capsys):
+    with pytest.raises(SystemExit) as exc:
+        cli.main(['customer-pilot-followup-rounds-evidence-clarification-portfolio-handoff-review-trace-lineage-append-handoff-returned-comparison-review', '--help'])
+    assert exc.value.code == 0
+    assert 'usage:' in capsys.readouterr().out.lower()

@@ -45,3 +45,39 @@ private: local identities and content digests are sensitive metadata.
 Separate human review, source verification and company-controlled
 authorization are still required. This is descriptive evidence
 comparison, not a workflow conclusion, verified answer, or action.
+
+## Scoped human comparison inspection and dispositions
+
+Use the separate `customer-pilot-followup-rounds-evidence-clarification-portfolio-handoff-review-trace-lineage-append-handoff-returned-comparison-review` route with all originating comparison
+bindings and independently retained --returned-comparison-package
+and its digest. Select explicit question aliases in canonical order
+using repeated --question flags. Scope preview/export/verify retains
+the exact chosen question rows, not a selection of model winners.
+
+Pass the retained --review-scope, digest and
+--max-comparison-inspection-bytes to inspection-preview/export/verify.
+The package includes an escaped static offline HTML inspection of
+only the selected human questions, their exact selected excerpts,
+each original response assessment and each individual claim/quote,
+a canonical blank disposition worksheet, and receipt. No model
+text is executed. Do not copy its contents outside the private
+authorized environment.
+
+Use choices_value(template_pin, choices) to author a canonical
+choices file. Every selected comparison claim occurrence must
+explicitly record its reference, row digest, disposition and private
+reason. States: unreviewed (null reason), declined,
+requires_independent_verification, candidate_for_separate_evaluation.
+The last three require private single-line reasons. No disposition
+is transferred between identical claim occurrences. A candidate is
+not approved knowledge or permission to act.
+
+Use declaration-preview/export/verify with the original retained
+--returned-comparison-inspection and digest, --review-choices and
+digest. Then result-preview/export/verify with --review-declaration,
+digest and --max-comparison-review-bytes. The retained result keeps
+the private declaration separate from a text-free summary that
+preserves original, selected and omitted question/claim denominators
+and independent dispositions. A question with zero claims is not
+counted as reviewed or resolved. No provider or source system is
+contacted and no human identity or semantic judgment is authenticated.
