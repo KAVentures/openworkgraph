@@ -344,12 +344,12 @@ def plan_preview(*args, confirmed=False, target=None):
 
 
 def return_preview(plan_args, plan_path, plan_pin, returns_path, returns_pin, *,
-                   confirmed=False, target=None):
+                   confirmed=False, target=None, extras=()):
     require(confirmed is True and matrix.pin(plan_pin),
             'Explicit private local return and independent plan digest required')
     plan_path, returns_path = map(review._path, (plan_path, returns_path))
     raw_returns, retained_returns = _read(returns_path, returns_pin)
-    extras = [plan_path, returns_path] + ([target] if target is not None else [])
+    extras = [plan_path, returns_path, *extras] + ([target] if target is not None else [])
     planned = _plan_material(*plan_args, extras=extras)
     require(planned[PLAN_PIN] == plan_pin, 'Original exact retained plan changed')
     reviewop._repeat(plan_path, canonical(planned), MAX_BYTES)
