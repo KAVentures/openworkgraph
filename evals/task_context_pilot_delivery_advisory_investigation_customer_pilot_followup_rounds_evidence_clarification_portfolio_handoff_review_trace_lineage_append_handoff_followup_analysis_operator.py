@@ -7,6 +7,7 @@ reference scope only; no source access, evidence request, provider call
 or business action is performed.
 """
 import argparse
+import json
 from hashlib import sha256
 from pathlib import Path
 
@@ -77,7 +78,7 @@ def project(worklist, expected, worklist_package_pin, schema_pin, worksheet_pin,
     return files, receipt, validation
 
 
-def _material(args, worklist_root, worklist_package_pin, raw_path, raw_pin, maximum, extras=()):
+def _material(args, worklist_root, worklist_package_pin, raw_path, raw_pin, maximum, extras=(), *, include_originals=False):
     require(isinstance(args, (list, tuple)) and len(args) == 6 and matrix.pin(worklist_package_pin)
             and matrix.pin(raw_pin), 'Complete exact original worklist and raw model response required')
     root = clientop._root(Path(worklist_root), verify=True)
@@ -95,7 +96,7 @@ def _material(args, worklist_root, worklist_package_pin, raw_path, raw_pin, maxi
     require(storage._private_bytes(raw_path, MAX_RAW_BYTES) == raw,
             'Original raw untrusted model response changed during import')
     reconcileop._repeat(root, original, followupop.LIMITS)
-    return files, result, validation
+    return (files, result, validation, worklist, json.loads(files[CANONICAL])) if include_originals else (files, result, validation)
 
 
 def preview(args, worklist_root, worklist_package_pin, raw_path, raw_pin, maximum, *, confirmed=False):
@@ -114,20 +115,31 @@ def retain(args, worklist_root, worklist_package_pin, raw_path, raw_pin, maximum
     return receipt
 
 
+def _binding_flags(p):
+    followupop._binding_flags(p)
+    p.add_argument('--followup-scope', type=Path, required=True)
+    p.add_argument('--followup-scope-sha256', required=True)
+    p.add_argument('--max-worklist-bytes', type=int, required=True)
+    p.add_argument('--worklist-package', type=Path, required=True)
+    p.add_argument('--worklist-package-sha256', required=True)
+    p.add_argument('--raw-response', type=Path, required=True)
+    p.add_argument('--raw-response-sha256', required=True)
+    p.add_argument('--max-import-bytes', type=int, required=True)
+
+
+def _binding_arguments(a):
+    binding = followupop._binding_arguments(a)
+    worklist = (*binding, a.followup_scope, a.followup_scope_sha256, a.max_worklist_bytes)
+    return (worklist, a.worklist_package, a.worklist_package_sha256,
+            a.raw_response, a.raw_response_sha256, a.max_import_bytes)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     sub = parser.add_subparsers(dest='operation', required=True)
     for operation in ('preview', 'export', 'verify', 'page'):
         p = sub.add_parser(operation, allow_abbrev=False)
-        followupop._binding_flags(p)
-        p.add_argument('--followup-scope', type=Path, required=True)
-        p.add_argument('--followup-scope-sha256', required=True)
-        p.add_argument('--max-worklist-bytes', type=int, required=True)
-        p.add_argument('--worklist-package', type=Path, required=True)
-        p.add_argument('--worklist-package-sha256', required=True)
-        p.add_argument('--raw-response', type=Path, required=True)
-        p.add_argument('--raw-response-sha256', required=True)
-        p.add_argument('--max-import-bytes', type=int, required=True)
+        _binding_flags(p)
         if operation in ('export', 'verify'):
             p.add_argument('--output', type=Path, required=True)
             p.add_argument('--expected-sha256', required=True)
@@ -138,10 +150,7 @@ def main(argv=None):
             p.add_argument('--limit', type=int, default=20)
     a = parser.parse_args(argv)
     try:
-        binding = followupop._binding_arguments(a)
-        worklist = (*binding, a.followup_scope, a.followup_scope_sha256, a.max_worklist_bytes)
-        args = (worklist, a.worklist_package, a.worklist_package_sha256,
-                a.raw_response, a.raw_response_sha256, a.max_import_bytes)
+        args = _binding_arguments(a)
         if a.operation == 'page':
             require(a.show_private_json, 'Explicit private evidence-plan validation page disclosure required')
             _, _, validation = _material(*args)

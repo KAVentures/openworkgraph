@@ -3630,6 +3630,84 @@ def test_handoff_review_package_real_archives_and_exact_session_inputs(
         assert b'A human-supplied source observation' not in plan_validation
         assert plan_path.read_bytes() == plan_raw
         assert set(item.name for item in plan_root.iterdir()) == set(evidenceplanop.LIMITS)
+        # Manual collection is a separate human-selected draft. Neither
+        # model questions nor private review reasons are copied into it.
+        from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_request_review as requestreview
+        from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_request_review_operator as requestreviewop
+        from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_manual_collection as manual
+        from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_manual_collection_operator as manualop
+        from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_manual_intake_operator as intakeop
+        inspection_args = (plan_args, plan_root, plan_receipt[evidenceplanop.PIN],
+                           requestreviewop.MAX_INSPECTION_BYTES)
+        inspection_files, inspection_receipt, review_local = requestreviewop._inspection(*inspection_args)
+        inspection_root = tmp_path / 'private-evidence-request-inspection'
+        inspection_root.mkdir(mode=0o700)
+        for name, raw in inspection_files.items():
+            (inspection_root / name).write_bytes(raw)
+            (inspection_root / name).chmod(0o600)
+        request_template = json.loads(inspection_files[requestreviewop.WORKSHEET])
+        original_request = request_template['requests'][0]
+        request_choices = [(original_request['request_reference'], original_request['untrusted_request_sha256'],
+                            requestreview.STATES[3], 'Private reason for manual review.',
+                            'Please provide a separately authorized retained source observation.')]
+        request_declaration = requestreview.declaration(
+            *review_local, template_pin=inspection_receipt['review_template_bytes_sha256'], choices=request_choices)
+        request_decl_path, request_decl_pin = save(tmp_path / 'private-request-dispositions.json', request_declaration)
+        request_review_args = (inspection_args, inspection_root, inspection_receipt[requestreviewop.INSPECTION_PIN],
+                               request_decl_path, request_decl_pin, requestreviewop.MAX_PACKAGE_BYTES)
+        request_files, request_receipt, request_summary = requestreviewop._package(*request_review_args)
+        request_root = tmp_path / 'retained-request-review'
+        request_root.mkdir(mode=0o700)
+        for name, raw in request_files.items():
+            (request_root / name).write_bytes(raw)
+            (request_root / name).chmod(0o600)
+        assert request_summary['manual_collection_candidate_count'] == 1
+        manual_args = (request_review_args, request_root, request_receipt[requestreviewop.PIN])
+        manual_scope = manual.scope(
+            review_local, inspection_receipt['review_template_bytes_sha256'], request_declaration,
+            request_decl_pin, request_summary, request_summary[requestreview.PIN], request_receipt[requestreviewop.PIN],
+            [original_request['request_reference']])
+        manual_scope_path, manual_scope_pin = save(tmp_path / 'private-manual-scope.json', manual_scope)
+        manual_package_args = (*manual_args, manual_scope_path, manual_scope_pin, manualop.MAX_PACKAGE_BYTES)
+        manual_files, manual_receipt, manual_value = manualop._package(*manual_package_args)
+        manual_root = tmp_path / 'retained-manual-collection'
+        manual_root.mkdir(mode=0o700)
+        for name, raw in manual_files.items():
+            (manual_root / name).write_bytes(raw)
+            (manual_root / name).chmod(0o600)
+        assert manual_receipt['original_selected_collection_count'] == 1
+        assert b'Private reason for manual review.' not in manual_files[manualop.CONTEXT]
+        assert b'Which independent source observation is available?' not in manual_files[manualop.CONTEXT]
+        assert b'Please provide a separately authorized retained source observation.' in manual_files[manualop.CONTEXT]
+        return_template = manual.return_template(manual_value, manual_value[manual.PIN], manual_receipt[manualop.PIN])
+        return_template_path, return_template_pin = save(tmp_path / 'private-return-template.json', return_template)
+        opaque = b'Human-supplied test bytes, not source-authenticated.\\x00'
+        opaque_path = tmp_path / 'private-original-evidence.bin'
+        opaque_path.write_bytes(opaque)
+        opaque_path.chmod(0o600)
+        artifact_index = intakeop.artifact_index(manual_receipt[manualop.PIN], [
+            (opaque_path, sha256(opaque).hexdigest(), len(opaque), manual.ARTIFACT_KINDS[0])])
+        artifact_index_path, artifact_index_pin = save(tmp_path / 'private-artifact-index.json', artifact_index)
+        returned = return_template['returns'][0]
+        returned_declaration = manual.return_declaration(
+            manual_value, manual_value[manual.PIN], manual_receipt[manualop.PIN], return_template_pin,
+            [manual.artifact(1, opaque, manual.ARTIFACT_KINDS[0])],
+            [(returned['collection_reference'], returned['collection_item_sha256'], manual.RETURN_STATES[3],
+              'Private return note.', [1])])
+        returned_path, returned_pin = save(tmp_path / 'private-return-declaration.json', returned_declaration)
+        intake_args = (manual_package_args, manual_root, manual_receipt[manualop.PIN],
+                       return_template_path, return_template_pin, artifact_index_path, artifact_index_pin,
+                       returned_path, returned_pin, intakeop.MAX_PACKAGE_BYTES)
+        intake_files, intake_limits, intake_receipt, intake_summary = intakeop._package(*intake_args)
+        assert intake_receipt['distinct_returned_artifact_count'] == 1
+        assert intake_summary['supplied_unverified_item_count'] == 1
+        assert intake_files[intakeop._name(1)] == opaque
+        assert b'Private return note.' not in intake_files[intakeop.REPORT]
+        assert str(opaque_path).encode() not in intake_files[intakeop.REPORT]
+        assert not intake_receipt['returned_artifacts_source_authenticated']
+        intake_root = tmp_path / 'retained-opaque-intake'
+        intakeop.handoffop._write(intake_root, intake_files, intake_limits, False)
+        assert (intake_root / intakeop._name(1)).read_bytes() == opaque
         # Exact custody manifest and relation counts must agree even if
         # the edited outer receipt is newly sealed and independently supplied.
         refresh_raw = {name: (fresh_append_root / name).read_bytes() for name in refreshappendop.LIMITS}

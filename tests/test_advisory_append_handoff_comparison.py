@@ -1166,3 +1166,396 @@ def test_evidence_plan_dispatcher_help(capsys):
         cli.main(['customer-pilot-followup-rounds-evidence-clarification-portfolio-handoff-review-trace-lineage-append-handoff-followup-analysis', '--help'])
     assert exc.value.code == 0
     assert 'usage:' in capsys.readouterr().out.lower()
+
+
+@pytest.fixture
+def request_review_material(evidence_plan_material):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_request_review as review
+
+    plan, worklist, expected, response = evidence_plan_material
+    response_pin = plan.digest(response)
+    validation = plan.validate(worklist, expected, response, response_pin)
+    local = (worklist, expected, response, response_pin, validation, validation[plan.PIN], _pin('plan-import'))
+    blank = review.template(*local)
+    return review, local, blank, review.digest(blank)
+
+
+def _request_review_choices(blank, states):
+    return [(row['request_reference'], row['untrusted_request_sha256'], state,
+             None if state == 'unreviewed' else 'Private request review reason ' + row['request_reference'],
+             'New human manual request ' + row['request_reference'] if state == 'manual_collection_candidate' else None)
+            for row, state in zip(blank['requests'], states)]
+
+
+@pytest.mark.parametrize('states', [
+    ('unreviewed', 'unreviewed'), ('declined', 'defer_pending_authorization'),
+    ('manual_collection_candidate', 'manual_collection_candidate'),
+    ('manual_collection_candidate', 'unreviewed'),
+])
+def test_request_review_preserves_complete_proposal_and_item_denominators(request_review_material, states):
+    review, local, blank, template_pin = request_review_material
+    choices = _request_review_choices(blank, states)
+    declared = review.declaration(*local, template_pin=template_pin, choices=choices)
+    summary = review.project(*local, template_pin=template_pin, value=declared, value_pin=review.digest(declared))
+    assert summary['original_proposed_request_count'] == 2
+    assert summary['selected_followup_item_count'] == 3
+    assert summary['original_reviewed_claim_occurrence_count'] == 8
+    assert summary['omitted_reviewed_claim_occurrence_count'] == 5
+    assert summary['manual_collection_candidate_count'] == states.count(review.STATES[3])
+    assert summary['unreviewed_request_count'] == states.count(review.STATES[0])
+    assert summary['human_disposition_supplied_request_count'] == 2 - states.count(review.STATES[0])
+    assert summary['items'][2]['zero_original_proposed_requests']
+    assert not summary['items'][2]['all_requests_have_nonunreviewed_disposition']
+    assert [row['disposition'] for row in summary['requests']] == list(states)
+    assert all(row['source_retrieval_authorized'] is False for row in summary['requests'])
+    assert all(summary[field] is False for field in review.FALSE_FIELDS)
+    raw = review.canonical(summary)
+    for text in (b'Which evidence is missing?', b'Private request review reason', b'New human manual request'):
+        assert text not in raw
+    assert summary == review.project(*local, template_pin=template_pin, value=declared,
+                                     value_pin=review.digest(declared))
+
+
+@pytest.mark.parametrize('bad', [
+    'missing', 'extra', 'reordered', 'duplicate', 'wrong_alias', 'wrong_digest', 'invalid_state',
+    'unreviewed_reason', 'unreviewed_request', 'reviewed_no_reason', 'reviewed_no_request',
+    'declined_with_request', 'deferred_with_request', 'control_reason', 'empty_request',
+    'long_request', 'wrong_template_pin',
+])
+def test_request_review_rejects_implicit_or_unauthorized_choices(request_review_material, bad):
+    review, local, blank, template_pin = request_review_material
+    choices = [list(row) for row in _request_review_choices(blank, [review.STATES[3]] * 2)]
+    if bad == 'missing':
+        choices.pop()
+    elif bad == 'extra':
+        choices.append(choices[-1])
+    elif bad == 'reordered':
+        choices.reverse()
+    elif bad == 'duplicate':
+        choices[1] = choices[0]
+    elif bad == 'wrong_alias':
+        choices[0][0] = 'F999-Q01'
+    elif bad == 'wrong_digest':
+        choices[0][1] = '0' * 64
+    elif bad == 'invalid_state':
+        choices[0][2] = 'authorized'
+    elif bad == 'unreviewed_reason':
+        choices[0][2], choices[0][4] = review.STATES[0], None
+    elif bad == 'unreviewed_request':
+        choices[0][2], choices[0][3] = review.STATES[0], None
+    elif bad == 'reviewed_no_reason':
+        choices[0][3] = None
+    elif bad == 'reviewed_no_request':
+        choices[0][4] = None
+    elif bad == 'declined_with_request':
+        choices[0][2] = review.STATES[1]
+    elif bad == 'deferred_with_request':
+        choices[0][2] = review.STATES[2]
+    elif bad == 'control_reason':
+        choices[0][3] = 'invalid\nreason'
+    elif bad == 'empty_request':
+        choices[0][4] = ''
+    elif bad == 'long_request':
+        choices[0][4] = 'x' * 1001
+    elif bad == 'wrong_template_pin':
+        template_pin = '0' * 64
+    with pytest.raises(ValueError):
+        review.declaration(*local, template_pin=template_pin, choices=choices)
+
+
+def test_request_review_rejects_resealed_authorizing_declaration(request_review_material):
+    review, local, blank, template_pin = request_review_material
+    declared = review.declaration(*local, template_pin=template_pin,
+                                  choices=_request_review_choices(blank, [review.STATES[0]] * 2))
+    for field in ('execution_authorized', 'external_distribution_authorized'):
+        altered = deepcopy(declared)
+        altered[field] = True
+        with pytest.raises(ValueError):
+            review.project(*local, template_pin=template_pin, value=altered, value_pin=review.digest(altered))
+    with pytest.raises(ValueError):
+        review.project(*local, template_pin=template_pin, value=declared, value_pin='0' * 64)
+
+
+def test_request_review_zero_proposals_not_completed_human_review(evidence_plan_material):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_request_review as review
+
+    plan, worklist, expected, response = evidence_plan_material
+    for row in response['items']:
+        row['assessment'], row['requests'] = plan.STATES[0], []
+    response_pin = plan.digest(response)
+    validation = plan.validate(worklist, expected, response, response_pin)
+    local = (worklist, expected, response, response_pin, validation, validation[plan.PIN], _pin('empty-import'))
+    blank = review.template(*local)
+    assert blank['requests'] == []
+    template_pin = review.digest(blank)
+    declared = review.declaration(*local, template_pin=template_pin, choices=[])
+    summary = review.project(*local, template_pin=template_pin, value=declared, value_pin=review.digest(declared))
+    assert summary['zero_original_proposed_requests']
+    assert not summary['all_requests_have_nonunreviewed_disposition']
+    assert summary['human_disposition_supplied_request_count'] == 0
+
+
+def test_request_review_static_inspection_escapes_original_model_text(evidence_plan_material):
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_request_review_operator as op
+
+    plan, worklist, expected, response = evidence_plan_material
+    response['items'][0]['requests'][0]['question'] = '</script><img src=x onerror=alert(1)>'
+    response_pin = plan.digest(response)
+    validation = plan.validate(worklist, expected, response, response_pin)
+    local = (worklist, expected, response, response_pin, validation, validation[plan.PIN], _pin('plan-import'))
+    raw = op._html(local)
+    assert b'<img src=x' not in raw and b'<script' not in raw
+    assert b'&lt;img src=x' in raw
+    assert b'not authorization' in raw and b'form-action' in raw
+    assert raw == op._html(local)
+
+
+@pytest.fixture
+def manual_collection_material(request_review_material):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_manual_collection as manual
+
+    review, local, blank, template_pin = request_review_material
+    declared = review.declaration(*local, template_pin=template_pin,
+                                  choices=_request_review_choices(blank, [review.STATES[3]] * 2))
+    declared_pin = review.digest(declared)
+    summary = review.project(*local, template_pin=template_pin, value=declared, value_pin=declared_pin)
+    return manual, (local, template_pin, declared, declared_pin, summary, summary[review.PIN], _pin('review-package'))
+
+
+@pytest.mark.parametrize('selected', [['F001-Q01'], ['F002-Q01'], ['F001-Q01', 'F002-Q01']])
+def test_manual_collection_explicit_selection_and_text_minimization(manual_collection_material, selected):
+    manual, values = manual_collection_material
+    spec = manual.scope(*values, selected)
+    packet = manual.project(*values, spec, manual.digest(spec))
+    assert packet['original']['original_proposed_request_count'] == 2
+    assert packet['selected']['original_proposed_request_count'] == len(selected)
+    assert packet['omitted']['original_proposed_request_count'] == 2 - len(selected)
+    assert [row['original_request_reference'] for row in packet['collection_items']] == selected
+    assert [row['collection_reference'] for row in packet['collection_items']] == [
+        'M%03d' % i for i in range(1, len(selected) + 1)]
+    assert all(row['manual_human_supply_only'] for row in packet['collection_items'])
+    assert all(row['source_retrieval_authorized'] is False for row in packet['collection_items'])
+    assert all(packet[field] is False for field in manual.FALSE_FIELDS)
+    raw = manual.canonical(packet)
+    assert b'Private request review reason' not in raw
+    assert b'Which evidence is missing?' not in raw
+    assert b'What source record would help?' not in raw
+    assert b'proposed_access_class":' not in raw
+    for alias in selected:
+        assert ('New human manual request ' + alias).encode() in raw
+    assert packet == manual.project(*values, spec, manual.digest(spec))
+
+
+@pytest.mark.parametrize('bad', [[], ['F999-Q01'], ['F001-Q01', 'F001-Q01'],
+                                 ['F002-Q01', 'F001-Q01'], [1], 'F001-Q01'])
+def test_manual_scope_rejects_invalid_selection(manual_collection_material, bad):
+    manual, values = manual_collection_material
+    with pytest.raises(ValueError):
+        manual.scope(*values, bad)
+
+
+def test_manual_scope_refuses_non_candidate_and_resealed_row(manual_collection_material, request_review_material):
+    manual, _ = manual_collection_material
+    review, local, blank, template_pin = request_review_material
+    declared = review.declaration(*local, template_pin=template_pin,
+                                  choices=_request_review_choices(blank, [review.STATES[3], review.STATES[2]]))
+    pin = review.digest(declared)
+    summary = review.project(*local, template_pin=template_pin, value=declared, value_pin=pin)
+    args = (local, template_pin, declared, pin, summary, summary[review.PIN], _pin('review-package'))
+    with pytest.raises(ValueError):
+        manual.scope(*args, ['F002-Q01'])
+    spec = manual.scope(*args, ['F001-Q01'])
+    for field in ('reviewed_request_row_sha256', 'new_manual_request_sha256'):
+        changed = deepcopy(spec)
+        changed['selected_requests'][0][field] = '0' * 64
+        with pytest.raises(ValueError):
+            manual.project(*args, changed, manual.digest(changed))
+    changed = deepcopy(spec)
+    changed['execution_authorized'] = True
+    with pytest.raises(ValueError):
+        manual.project(*args, changed, manual.digest(changed))
+
+
+@pytest.fixture
+def manual_return_material(manual_collection_material):
+    manual, values = manual_collection_material
+    spec = manual.scope(*values, ['F001-Q01', 'F002-Q01'])
+    packet = manual.project(*values, spec, manual.digest(spec))
+    pin, package_pin = packet[manual.PIN], _pin('collection-package')
+    template = manual.return_template(packet, pin, package_pin)
+    return manual, (packet, pin, package_pin, manual.digest(template)), template
+
+
+def _return_choices(template, states, memberships, notes):
+    return [(row['collection_reference'], row['collection_item_sha256'], state, note, refs)
+            for row, state, refs, note in zip(template['returns'], states, memberships, notes)]
+
+
+def test_manual_intake_shared_artifact_bytes_and_separate_item_memberships(manual_return_material):
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_manual_intake_operator as op
+
+    manual, local, blank = manual_return_material
+    raw = [b'opaque private bytes\x00\xff', b'independent retained artifact']
+    inventory = [manual.artifact(i, value, manual.ARTIFACT_KINDS[i-1])
+                 for i, value in enumerate(raw, 1)]
+    choices = _return_choices(blank, [manual.RETURN_STATES[3]] * 2, [[1], [1, 2]],
+                              [None, 'Private return note.'])
+    declared = manual.return_declaration(*local, inventory, choices)
+    summary = manual.intake(*local, declared, manual.digest(declared), raw)
+    assert summary['distinct_returned_artifact_count'] == 2
+    assert summary['returned_artifact_membership_count'] == 3
+    assert summary['shared_artifact_count'] == 1
+    assert summary['distinct_returned_artifact_byte_count'] == sum(map(len, raw))
+    assert summary['supplied_unverified_item_count'] == 2
+    assert summary['artifacts'][0]['retained_item_membership_count'] == 2
+    assert summary['returns'][1]['artifact_references'] == ['A001', 'A002']
+    assert all(summary[field] is False for field in manual.FALSE_FIELDS)
+    assert b'Private return note.' not in manual.canonical(summary)
+    assert b'opaque private bytes' not in manual.canonical(summary)
+    files, limits, receipt, retained = op.project(local, declared, manual.digest(declared), raw,
+                                                   _pin('local-index'), op.MAX_PACKAGE_BYTES)
+    assert retained == summary and set(files) == set(limits)
+    assert files[op._name(1)] == raw[0] and files[op._name(2)] == raw[1]
+    assert receipt['returned_artifact_bytes_integrity_verified']
+    assert not receipt['returned_artifacts_source_authenticated']
+    assert files[op.DECLARATION] == manual.canonical(declared)
+    assert files[op.REPORT] == manual.canonical(summary)
+    with pytest.raises(ValueError):
+        op.project(local, declared, manual.digest(declared), raw, _pin('local-index'), 1)
+
+
+@pytest.mark.parametrize('states,notes', [
+    (['not_supplied', 'not_supplied'], [None, None]),
+    (['unavailable', 'declined'], ['Not currently available.', 'Collection declined.']),
+    (['not_supplied', 'unavailable'], [None, 'Not currently available.']),
+])
+def test_manual_intake_zero_artifacts_preserves_explicit_absence(manual_return_material, states, notes):
+    manual, local, blank = manual_return_material
+    choices = _return_choices(blank, states, [[], []], notes)
+    declared = manual.return_declaration(*local, [], choices)
+    summary = manual.intake(*local, declared, manual.digest(declared), [])
+    assert summary['distinct_returned_artifact_count'] == 0
+    assert summary['supplied_unverified_item_count'] == 0
+    assert summary['item_without_supplied_artifact_count'] == 2
+    assert summary['zero_supplied_artifacts_does_not_establish_completed_collection']
+    assert [row['state'] for row in summary['returns']] == states
+
+
+@pytest.mark.parametrize('bad', [
+    'missing', 'extra', 'reversed', 'wrong_alias', 'wrong_item_pin', 'unknown_state', 'missing_artifacts',
+    'foreign_artifact', 'duplicate_membership', 'unsorted_membership', 'bool_membership',
+    'not_supplied_with_artifacts', 'not_supplied_with_note', 'declined_with_artifacts',
+    'unavailable_without_note', 'unassociated_artifact', 'duplicate_artifact', 'wrong_artifact_ordinal',
+    'invalid_artifact_kind', 'wrong_artifact_size', 'wrong_template_pin', 'invalid_note',
+])
+def test_manual_return_declaration_rejects_incomplete_or_inexact_population(manual_return_material, bad):
+    manual, local, blank = manual_return_material
+    local = list(local)
+    inventory = [manual.artifact(1, b'first', manual.ARTIFACT_KINDS[0]),
+                 manual.artifact(2, b'second', manual.ARTIFACT_KINDS[1])]
+    choices = [list(row) for row in _return_choices(
+        blank, [manual.RETURN_STATES[3]] * 2, [[1], [2]], [None, None])]
+    if bad == 'missing':
+        choices.pop()
+    elif bad == 'extra':
+        choices.append(choices[0])
+    elif bad == 'reversed':
+        choices.reverse()
+    elif bad == 'wrong_alias':
+        choices[0][0] = 'M999'
+    elif bad == 'wrong_item_pin':
+        choices[0][1] = '0' * 64
+    elif bad == 'unknown_state':
+        choices[0][2] = 'verified'
+    elif bad == 'missing_artifacts':
+        choices[0][4] = []
+    elif bad == 'foreign_artifact':
+        choices[0][4] = [3]
+    elif bad == 'duplicate_membership':
+        choices[0][4] = [1, 1]
+    elif bad == 'unsorted_membership':
+        choices[0][4] = [2, 1]
+    elif bad == 'bool_membership':
+        choices[0][4] = [True]
+    elif bad == 'not_supplied_with_artifacts':
+        choices[0][2] = manual.RETURN_STATES[0]
+    elif bad == 'not_supplied_with_note':
+        choices[0][2], choices[0][3], choices[0][4] = manual.RETURN_STATES[0], 'Note', []
+    elif bad == 'declined_with_artifacts':
+        choices[0][2], choices[0][3] = manual.RETURN_STATES[1], 'Declined'
+    elif bad == 'unavailable_without_note':
+        choices[0][2], choices[0][4] = manual.RETURN_STATES[2], []
+    elif bad == 'unassociated_artifact':
+        choices[1][4] = [1]
+    elif bad == 'duplicate_artifact':
+        inventory[1]['bytes_sha256'] = inventory[0]['bytes_sha256']
+    elif bad == 'wrong_artifact_ordinal':
+        inventory[1]['artifact_ordinal'] = 1
+    elif bad == 'invalid_artifact_kind':
+        inventory[1]['declared_artifact_kind'] = 'authenticated_source'
+    elif bad == 'wrong_artifact_size':
+        inventory[1]['byte_count'] = 0
+    elif bad == 'wrong_template_pin':
+        local[3] = '0' * 64
+    elif bad == 'invalid_note':
+        choices[0][3] = 'bad\nline'
+    with pytest.raises(ValueError):
+        manual.return_declaration(*local, inventory, choices)
+
+
+def test_manual_intake_refuses_wrong_artifact_bytes_and_resealed_authorization(manual_return_material):
+    manual, local, blank = manual_return_material
+    raw = [b'first', b'second']
+    inventory = [manual.artifact(i, value, manual.ARTIFACT_KINDS[0]) for i, value in enumerate(raw, 1)]
+    choices = _return_choices(blank, [manual.RETURN_STATES[3]] * 2, [[1], [2]], [None, None])
+    declared = manual.return_declaration(*local, inventory, choices)
+    for altered in ([b'other', raw[1]], raw[::-1], raw[:1], [b'', raw[1]], [raw[0], raw[1], b'extra']):
+        with pytest.raises(ValueError):
+            manual.intake(*local, declared, manual.digest(declared), altered)
+    changed = deepcopy(declared)
+    changed['execution_authorized'] = True
+    with pytest.raises(ValueError):
+        manual.intake(*local, changed, manual.digest(changed), raw)
+
+
+def test_manual_artifact_index_private_exact_bytes_and_no_path_aliases(tmp_path):
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_manual_intake_operator as op
+
+    manual = op.collection
+    tmp_path.chmod(0o700)
+    path = tmp_path / 'opaque.bin'
+    raw = b'opaque\x00\xff'
+    path.write_bytes(raw)
+    path.chmod(0o600)
+    entry = (path, sha256(raw).hexdigest(), len(raw), manual.ARTIFACT_KINDS[0])
+    index = op.artifact_index(_pin('collection'), [entry])
+    descriptors, paths = op.validate_index(index, op.digest(index), _pin('collection'))
+    assert paths == [path]
+    assert descriptors == [manual.artifact(1, raw, manual.ARTIFACT_KINDS[0])]
+    assert op._read_artifacts(descriptors, paths) == [raw]
+    with pytest.raises(ValueError):
+        op.validate_index(index, op.digest(index), _pin('foreign'))
+    with pytest.raises(ValueError):
+        op.artifact_index(_pin('collection'), [entry, entry])
+    path.write_bytes(b'changed')
+    with pytest.raises((ValueError, OSError)):
+        op._read_artifacts(descriptors, paths)
+    path.write_bytes(raw)
+    path.chmod(0o644)
+    import os
+    if os.name == 'posix':
+        with pytest.raises(ValueError):
+            op._read_artifacts(descriptors, paths)
+    path.chmod(0o600)
+    link = tmp_path / 'alias.bin'
+    link.symlink_to(path)
+    with pytest.raises(ValueError):
+        op.artifact_index(_pin('collection'), [(link, *entry[1:])])
+
+
+@pytest.mark.parametrize('route', ["customer-pilot-followup-rounds-evidence-clarification-portfolio-handoff-review-trace-lineage-append-handoff-request-review","customer-pilot-followup-rounds-evidence-clarification-portfolio-handoff-review-trace-lineage-append-handoff-manual-collection","customer-pilot-followup-rounds-evidence-clarification-portfolio-handoff-review-trace-lineage-append-handoff-manual-intake"])
+def test_manual_collection_dispatcher_help(capsys, route):
+    with pytest.raises(SystemExit) as exc:
+        cli.main([route, '--help'])
+    assert exc.value.code == 0
+    assert 'usage:' in capsys.readouterr().out.lower()
