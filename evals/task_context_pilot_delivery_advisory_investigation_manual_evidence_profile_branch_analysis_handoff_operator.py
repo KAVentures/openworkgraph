@@ -115,8 +115,11 @@ def _question(value):
     return value
 
 
-def declaration_value(receipt, receipt_pin, files, question, references):
-    """Create local review declaration; does not itself authorize disclosure."""
+def declaration_value(receipt, receipt_pin, files, question, references, *,
+                      exact_candidate_reviewed=False, separate_policy_checked=False):
+    """Record explicitly provided local assertions, not disclosure authority."""
+    require(exact_candidate_reviewed is True and separate_policy_checked is True,
+            'Explicit human candidate/question review and separate policy check assertions required')
     rows = _check_candidate(receipt, receipt_pin, files)
     require(isinstance(references, (tuple, list)) and 0 < len(references) <= len(rows),
             'Explicit candidate selection required')
@@ -182,6 +185,7 @@ def project(receipt, receipt_pin, files, declaration, declaration_pin, maximum):
             'Distinguish observations, interpretations and hypotheses; explicitly report limitations.',
             'Cite supplied A-prefixed references and exact quotes where support is asserted.',
             'Use the documented response format; no claim is independently verified by this packet.',
+            'The operator must provide the SHA-256 of these exact request file bytes separately; do not guess it.',
         ],
         'response_contract': {
             'format': RESPONSE_FORMAT,
