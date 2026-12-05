@@ -117,3 +117,20 @@ def test_assumptions_are_validated():
     for bad in ({"human_hourly_cost": 50}, {"other": 1}, {"tool_and_overhead_cost_per_run": -1}):
         with pytest.raises(ValueError):
             economics([], None, bad)
+
+
+def test_retry_chains_group_failures_followed_by_recovery():
+    from server.agent_run_economics import economics
+
+    def run(at, status, family="fix", ws="w"):
+        return {"started_at": f"2026-12-01T{at}:00Z", "outcome_status": status, "observed_family_key": family,
+                "workspace_ref": ws, "agent": {"model": "m"}, "usage_totals": {"input_tokens": 1_000_000, "output_tokens": 0}}
+
+    runs = [run("09:00", "failed"), run("09:30", "failed"), run("10:00", "success"),
+            run("11:00", "success"), run("12:00", "failed"), run("20:00", "failed"),
+            run("09:10", "failed", ws="other"), {"outcome_status": "success"}]
+    r = economics(runs, {"m": {"input_per_million": 2, "output_per_million": 0}})["retries"]
+    assert r["chains"] == 5 and r["chains_with_retries"] == 1 and r["retry_runs"] == 2
+    assert r["chains_recovered_after_retry"] == 1 and r["chains_still_unsuccessful"] == 3
+    assert r["max_attempts_in_a_chain"] == 3 and r["runs_without_family_or_start"] == 1
+    assert r["estimated_cost_of_failed_attempts_before_recovery"] == 4.0 and r["failed_attempt_cost_is"] == "complete"

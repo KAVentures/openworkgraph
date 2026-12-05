@@ -35,3 +35,7 @@ With #1754, each run also carries `usage_coverage`: how many observed model call
 ## Caller assumptions
 
 `cost_assumptions` (`human_review_minutes_per_approval_request` with `human_hourly_cost`, and/or `tool_and_overhead_cost_per_run`) adds `with_assumptions`: assumed review cost = observed approval requests × minutes × hourly cost, assumed overhead = runs × per-run cost, and a total cost per successful run. It is labelled `these_are_caller_assumptions_not_measurements` and never replaces the token estimate.
+
+## Retries
+
+`retries` groups runs of the same observed family in the same workspace into attempt chains: a run that starts within 6 h of an unsuccessful run is counted as a retry. It reports chains, retry runs, chains recovered after a retry, chains still unsuccessful, and the estimated token cost of failed attempts before a recovery (`complete`, `lower_bound` or `unavailable`). This is a heuristic from observed structure; two different intents in one family can be miscounted.

@@ -96,6 +96,67 @@ def _with_assumptions(chosen: dict[str, float], runs: int, successes: int, appro
     }
 
 
+RETRY_WINDOW_SECONDS = 6 * 3600
+
+
+def _ts(value: Any) -> float | None:
+    from datetime import datetime
+    try:
+        return datetime.fromisoformat(str(value).replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return None
+
+
+def retry_chains(traces: list[dict[str, Any]], prices: dict[str, dict[str, float]]) -> dict[str, Any]:
+    """Group runs of one observed family in one workspace into attempt chains.
+
+    A run starts a new chain unless the previous run of the same family and workspace was unsuccessful and
+    started at most six hours earlier. This is a heuristic from observed structure, not a user-declared retry.
+    """
+    keyed: dict[tuple[str, str], list[tuple[float, dict[str, Any]]]] = defaultdict(list)
+    unkeyed = 0
+    for trace in traces:
+        if not isinstance(trace, dict):
+            continue
+        family, at = trace.get("observed_family_key"), _ts(trace.get("started_at"))
+        if not family or at is None:
+            unkeyed += 1
+            continue
+        keyed[(str(family), str(trace.get("workspace_ref") or ""))].append((at, trace))
+    chains: list[list[dict[str, Any]]] = []
+    for runs in keyed.values():
+        runs.sort(key=lambda item: item[0])
+        previous_at, previous_ok = None, True
+        for at, trace in runs:
+            ok = str(trace.get("outcome_status") or "").casefold() in _SUCCESS
+            if previous_at is None or previous_ok or at - previous_at > RETRY_WINDOW_SECONDS:
+                chains.append([])
+            chains[-1].append(trace)
+            previous_at, previous_ok = at, ok
+    retried = [c for c in chains if len(c) > 1]
+    recovered = [c for c in retried if str(c[-1].get("outcome_status") or "").casefold() in _SUCCESS]
+    wasted, wasted_complete = 0.0, True
+    for chain in recovered:
+        for trace in chain[:-1]:
+            kind, cost, _ = _run_cost(trace, prices)
+            wasted += cost or 0.0
+            wasted_complete &= kind == "priced"
+    return {
+        "chains": len(chains),
+        "chains_with_retries": len(retried),
+        "retry_runs": sum(len(c) - 1 for c in retried),
+        "chains_recovered_after_retry": len(recovered),
+        "chains_still_unsuccessful": sum(1 for c in chains
+                                         if str(c[-1].get("outcome_status") or "").casefold() not in _SUCCESS),
+        "max_attempts_in_a_chain": max((len(c) for c in chains), default=0),
+        "estimated_cost_of_failed_attempts_before_recovery": round(wasted, 6) if prices and recovered else None,
+        "failed_attempt_cost_is": ("complete" if wasted_complete else "lower_bound") if prices and recovered else "unavailable",
+        "runs_without_family_or_start": unkeyed,
+        "method": ("same observed family and workspace; a run within 6 h after an unsuccessful run counts as a "
+                   "retry. Heuristic: a different intent in the same family may be miscounted."),
+    }
+
+
 def economics(traces: list[dict[str, Any]], prices: Any = None, assumptions: Any = None) -> dict[str, Any]:
     chosen = _prices(prices)
     assumed = _assumptions(assumptions)
@@ -184,6 +245,7 @@ def economics(traces: list[dict[str, Any]], prices: Any = None, assumptions: Any
             "totals_are": ("complete_for_observed_runs" if complete else "lower_bound" if priced
                            else "unavailable"),
         },
+        "retries": retry_chains([t for t in traces if isinstance(t, dict)], chosen),
         "with_assumptions": _with_assumptions(assumed, runs, successes, approvals_total,
                                               round(total, 6) if priced else None),
         "not_observed": ["billed_provider_cost", "seat_or_subscription_cost", "human_review_time", "tool_fees",
