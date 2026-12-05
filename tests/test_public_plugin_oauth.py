@@ -1502,3 +1502,53 @@ def test_city_like_private_query_still_finds_model_visible_history(public_client
     assert data["private_title_match_enabled"] is False
     assert any(row["event_id"] == "city-visible-1" for row in data["rows"])
     assert "Sollefteå" in str(data["rows"])
+
+
+def test_hosted_cursor_cannot_reinstate_private_sql_filter(public_client):
+    from datetime import datetime, timedelta, timezone
+    from gateway.query import _encode_cursor
+    client, mint = public_client
+    now = datetime.now(timezone.utc)
+    _insert_personal_events([
+        {"event_id": "private-cursor-control", "observed_at": (now-timedelta(seconds=10)).isoformat(),
+         "source": "browser", "event_type": "browser_click", "app": "Chrome",
+         "window_title": "Contract for Zorina at Sample Nordic AB"},
+        {"event_id": "visible-cursor-control", "observed_at": (now-timedelta(seconds=5)).isoformat(),
+         "source": "browser", "event_type": "browser_click", "app": "Chrome",
+         "window_title": "Customer follow-up in Sollefteå"},
+    ])
+    cursor = _encode_cursor({
+        "snapshot_until": now.isoformat(),
+        "after_at": (now-timedelta(minutes=1)).isoformat(),
+        "after_event_id": "earlier-anchor",
+        "query": "Zorina",
+    })
+    token = mint()
+    denied = rpc(client, token, "tools/call", {
+        "name": "get_workflow_trace", "arguments": {"cursor": cursor},
+    })
+    assert denied.status_code == 200
+    assert denied.json()["result"].get("isError") is True
+    # A caller-controlled raw cursor is refused even with a safe query:
+    # public continuations must be authenticated and bound to the query.
+    allowed = rpc(client, token, "tools/call", {
+        "name": "get_workflow_trace", "arguments": {"query": "Customer", "cursor": cursor},
+    })
+    assert allowed.status_code == 200
+    result = allowed.json()["result"]
+    assert result.get("isError") is True
+
+    # A visible-only search must not use a raw private filter supplied
+    # by a cursor, even when the explicit search term is different.
+    response = rpc(client, token, "tools/call", {
+        "name": "search_work", "arguments": {"query": "Sollefteå", "cursor": cursor, "limit": 5},
+    })
+    assert response.status_code == 200, response.text
+    result = response.json()["result"]
+    assert result.get("isError") is True
+    fresh = rpc(client, token, "tools/call", {
+        "name": "search_work", "arguments": {"query": "Sollefteå", "limit": 5},
+    })
+    data = fresh.json()["result"]["structuredContent"]
+    assert data["private_query_scanned_visible_only"] is True
+    assert [row["event_id"] for row in data["rows"]] == ["visible-cursor-control"]

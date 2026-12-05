@@ -49,6 +49,7 @@ def workflow_trace(
     event_type: str | None = None,
     row_matcher: Callable[[dict[str, Any]], bool] | None = None,
     protect_excluded: bool = False,
+    query_guard: Callable[[str], None] | None = None,
 ) -> dict[str, Any]:
     page_limit = max(1, min(int(limit), 500))
     state = _decode_cursor(cursor or "") if cursor else {}
@@ -96,6 +97,12 @@ def workflow_trace(
         since = normalize_optional_timestamp(since)
         until = normalize_optional_timestamp(until)
 
+    # Cursor state is caller-controlled. Any caller with a privacy policy
+    # on query terms must validate the effective filter, including inherited
+    # continuation terms, before a database read or retention lookup.
+    if query and query_guard is not None:
+        query_guard(query)
+
     # Retention is a server-side visibility floor, not caller-controlled state.
     # Re-apply it on every page so a policy tightened during pagination cannot be
     # bypassed by an older cursor. With retention disabled this is a no-op and
@@ -125,41 +132,50 @@ def workflow_trace(
         row_matcher = permitted_match
         sql_query = sql_session = sql_device = None
 
-    rows = db.trace_rows(
-        organization_id=organization_id,
-        since=since,
-        until=trace_until,
-        after_at=after_at,
-        after_event_id=after_event_id,
-        query=sql_query,
-        actor_id=actor_id,
-        device_id=sql_device,
-        session_id=sql_session,
-        event_type=event_type,
-        limit=page_limit + 1,
-    )
-    scanned = len(rows)
+    # A model-facing matcher can be sparse (e.g. redacted text matching).
+    # Start with the requested page size for dense queries, then use
+    # modest batches when filtering requires more candidates. This avoids
+    # one database round trip per page_limit + 1 candidates on sparse
+    # queries while keeping the existing 2,000-row cap.
+    scan_budget = 2000
+    batch_size = page_limit + 1
+    scanned = 0
     scan_exhausted = False
-    last_scanned = rows[-1] if rows else None
-    if row_matcher is not None:
-        candidates = rows
-        rows = [row for row in candidates if row_matcher(row)]
-        while len(rows) <= page_limit and len(candidates) == page_limit + 1 and scanned < 2000:
-            last = candidates[-1]
-            candidates = db.trace_rows(
-                organization_id=organization_id, since=since, until=trace_until,
-                after_at=last["observed_at"], after_event_id=last["event_id"],
-                query=sql_query, actor_id=actor_id, device_id=sql_device,
-                session_id=sql_session, event_type=event_type,
-                limit=min(page_limit + 1, 2000 - scanned),
-            )
-            scanned += len(candidates)
-            if candidates:
-                last_scanned = candidates[-1]
-            rows.extend(row for row in candidates if row_matcher(row))
-        scan_exhausted = scanned >= 2000 and len(rows) <= page_limit
-    has_more = len(rows) > page_limit
-    has_more = has_more or scan_exhausted
+    last_scanned = None
+    rows = []
+    while True:
+        requested = min(batch_size, scan_budget - scanned)
+        candidates = db.trace_rows(
+            organization_id=organization_id,
+            since=since,
+            until=trace_until,
+            after_at=after_at,
+            after_event_id=after_event_id,
+            query=sql_query,
+            actor_id=actor_id,
+            device_id=sql_device,
+            session_id=sql_session,
+            event_type=event_type,
+            limit=requested,
+        )
+        scanned += len(candidates)
+        if candidates:
+            last_scanned = candidates[-1]
+        if row_matcher is None:
+            rows = candidates
+            break
+        rows.extend(row for row in candidates if row_matcher(row))
+        if len(rows) > page_limit or len(candidates) < requested:
+            break
+        if scanned >= scan_budget:
+            # There may be further matches, even if this page is empty.
+            scan_exhausted = True
+            break
+        after_at = last_scanned["observed_at"]
+        after_event_id = last_scanned["event_id"]
+        batch_size = max(batch_size, 128)
+
+    has_more = len(rows) > page_limit or scan_exhausted
     visible = rows[:page_limit]
     rich = [rich_evidence_row(row, include_identity=True) for row in visible]
     next_cursor = None
