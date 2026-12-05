@@ -154,3 +154,47 @@ def test_explicit_actor_scope_and_time_bounds_preserved_on_each_scan():
                and call["actor_id"] == "actor" and call["organization_id"] == "org"
                for call in db.calls)
     assert not result["has_more"]
+
+
+def test_query_guard_checks_effective_cursor_filter_before_any_database_access(monkeypatch):
+    db = TraceDB(10)
+    calls = []
+
+    def guard(value):
+        calls.append(value)
+        if value == "private":
+            raise ValueError("private query refused")
+
+    def unexpected_retention(*args):
+        pytest.fail("Rejected query must not reach retention or evidence reads")
+
+    monkeypatch.setattr(query, "effective_since", unexpected_retention)
+    state = query._encode_cursor({
+        "snapshot_until": _timestamp(20), "query": "private",
+        "after_at": _timestamp(0), "after_event_id": "event-000000",
+    })
+    for explicit, cursor in (("private", None), (None, state)):
+        with pytest.raises(ValueError, match="private query refused"):
+            query.workflow_trace(db, organization_id="org", actor_id="actor",
+                                 query=explicit, cursor=cursor, query_guard=guard)
+    assert calls == ["private", "private"]
+    assert db.calls == []
+
+
+def test_query_guard_accepts_valid_continuation_and_explicit_empty_override():
+    db = TraceDB(10)
+    guarded = []
+    first = query.workflow_trace(db, organization_id="org", actor_id="actor",
+                                 query="safe", limit=2, query_guard=guarded.append)
+    second = query.workflow_trace(db, organization_id="org", actor_id="actor",
+                                  cursor=first["next_cursor"], limit=2,
+                                  query_guard=guarded.append)
+    assert guarded == ["safe", "safe"]
+    assert db.calls[-1]["query"] == "safe"
+    assert _ids(second) == ["event-000002", "event-000003"]
+    cleared = query.workflow_trace(db, organization_id="org", actor_id="actor",
+                                   query="", cursor=second["next_cursor"], limit=2,
+                                   query_guard=guarded.append)
+    assert guarded == ["safe", "safe"]
+    assert db.calls[-1]["query"] is None
+    assert _ids(cleared) == ["event-000004", "event-000005"]
