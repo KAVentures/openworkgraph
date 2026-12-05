@@ -524,7 +524,9 @@ def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
             return bool(fields)
         result = workflow_trace(
             db, organization_id=organization_id, actor_id=actor_id,
-            query=None if visible_only_scan else query, cursor=cursor,
+            # An explicit empty filter prevents untrusted continuation state
+            # from reinstating a raw SQL query during a visible-only scan.
+            query="" if visible_only_scan else query, cursor=cursor,
             limit=max(1, min(int(limit), 500)), row_matcher=visible_match,
         )
         for row in result["rows"]:
@@ -564,20 +566,22 @@ def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
     ) -> dict[str, Any]:
         """Canonical privacy-hardened chronology. Use query-free pagination to avoid inference misses. Private-name queries are rejected here; explicit owner-authorized name search uses search_work(include_private_matches=true)."""
         organization_id, actor_id, claims = _identity()
-        if query and PublicRedactor(
-            secret=os.environ["OWG_PLUGIN_PROFILE_KEY"],
-            principal=f"{organization_id}|{actor_id}",
-            owner_names=_owner_names(claims),
-        ).target_label(query, token_kind="QUERY") != query:
-            raise ValueError(
-                "Private-name filtering is disabled for get_workflow_trace; "
-                "use search_work(include_private_matches=true) explicitly "
-                "or inspect query-free raw chronology."
-            )
+        def guard_query(effective_query: str) -> None:
+            if PublicRedactor(
+                secret=os.environ["OWG_PLUGIN_PROFILE_KEY"],
+                principal=f"{organization_id}|{actor_id}",
+                owner_names=_owner_names(claims),
+            ).target_label(effective_query, token_kind="QUERY") != effective_query:
+                raise ValueError(
+                    "Private-name filtering is disabled for get_workflow_trace; "
+                    "use search_work(include_private_matches=true) explicitly "
+                    "or inspect query-free raw chronology."
+                )
         result = workflow_trace(
             db, organization_id=organization_id, actor_id=actor_id,
             since=since, until=until, cursor=cursor,
             limit=max(1, min(int(limit), 500)), session_id=session_id, query=query,
+            query_guard=guard_query,
         )
         # Pointers only (opaque ids), chosen from the unredacted rows by lexical hint; titles never leave here.
         result["exception_like_event_ids"] = [
