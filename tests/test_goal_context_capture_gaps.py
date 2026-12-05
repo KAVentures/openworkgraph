@@ -40,3 +40,12 @@ def test_query_free_trace_page_reports_its_capture_gaps(monkeypatch):
     page = compact.get_workflow_trace(scope="all")
     assert page["capture_gaps"]["gaps"][0]["seconds"] == 5 * 3600
     assert "capture_gaps" not in compact.get_workflow_trace(scope="all", query="invoice")
+
+
+def test_gaps_in_a_capped_sample_are_flagged_as_possible_artifacts():
+    rows = [event("q", "Customer quotation", minute=-400), event("r", "Quotation approved", minute=0)]
+    full = build_goal_context("Prepare a customer quotation", rows)["coverage"]["capture_gaps"]
+    capped = build_goal_context("Prepare a customer quotation", rows,
+                                source_limit_reached=True)["coverage"]["capture_gaps"]
+    assert full["gaps_may_be_sampling_artifacts"] is False
+    assert capped["gaps_may_be_sampling_artifacts"] is True and capped["considered_rows_are_a_sample"] is True

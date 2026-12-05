@@ -195,4 +195,4 @@ match was in a field compact mode does not return. Hosted `search_work` already 
 consecutive considered rows, with their total. A gap means no considered evidence in that window: the observer may
 have been off, paused, filtered or outside the retrieval sample. It is not evidence that no work happened. Page
 `get_workflow_trace` without a query over a gap's `from`/`until`, or use a live source system, before concluding
-anything about that time. Compact query-free `get_workflow_trace` pages carry the same `capture_gaps` for their own rows.
+anything about that time. When retrieval was capped (`source_limit_reached`), `gaps_may_be_sampling_artifacts` is true: a gap may only be rows the sample skipped. Compact query-free `get_workflow_trace` pages carry the same `capture_gaps` for their own rows.

@@ -187,7 +187,7 @@ MAX_CAPTURE_GAPS = 10
 
 
 def _capture_gaps(rows: list[dict[str, Any]], *, min_seconds: int = CAPTURE_GAP_SECONDS,
-                  limit: int = MAX_CAPTURE_GAPS) -> dict[str, Any]:
+                  limit: int = MAX_CAPTURE_GAPS, sampled: bool = False) -> dict[str, Any]:
     """Longest silent stretches between consecutive considered rows. A gap is missing evidence (the observer may
     have been off, paused or filtered), never proof that no work happened; it says where to look elsewhere."""
     stamps = sorted(t for t in (_iso(row.get("observed_at")) for row in rows) if t is not None)
@@ -201,6 +201,8 @@ def _capture_gaps(rows: list[dict[str, Any]], *, min_seconds: int = CAPTURE_GAP_
         "truncated": len(gaps) > limit,
         "silent_seconds_total": round(sum(d.total_seconds() for d, _a, _b in gaps), 3),
         "gap_means": "no considered evidence in this window; not that no work happened",
+        "considered_rows_are_a_sample": bool(sampled),
+        "gaps_may_be_sampling_artifacts": bool(sampled),
         "inspect_via": {"tool": "get_workflow_trace", "omit_query": True, "bounds": "from/until of a gap"},
     }
 
@@ -337,7 +339,7 @@ def build_goal_context(
             "complete_work_history": False,
             "no_match_proves_no_relevant_work": False,
             "local_evidence_may_be_richer": True,
-            "capture_gaps": _capture_gaps(rows),
+            "capture_gaps": _capture_gaps(rows, sampled=bool(source_limit_reached)),
         },
         "interpretation": {
             "matches_are_navigation_not_verified_tasks": True,
