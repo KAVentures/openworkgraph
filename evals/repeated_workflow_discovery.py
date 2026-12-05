@@ -43,10 +43,12 @@ SCENARIOS = {
     "noise": {"runs": 8, "noise_sessions": 32, "variant_share": 0.0},
     "variants": {"runs": 8, "noise_sessions": 0, "variant_share": 0.3},
     "noise_and_variants": {"runs": 8, "noise_sessions": 32, "variant_share": 0.3},
+    "breaks": {"runs": 8, "noise_sessions": 0, "variant_share": 0.0, "break_share": 0.3},
 }
 
 
-def _events(seed: int, runs: int, noise_sessions: int, variant_share: float) -> tuple[list[dict[str, Any]], dict[str, str]]:
+def _events(seed: int, runs: int, noise_sessions: int, variant_share: float,
+            break_share: float = 0.0) -> tuple[list[dict[str, Any]], dict[str, str]]:
     rnd = random.Random(seed)
     plan: list[tuple[str, list[str]]] = []
     for name, steps in WORKFLOWS.items():
@@ -65,7 +67,10 @@ def _events(seed: int, runs: int, noise_sessions: int, variant_share: float) -> 
     for index, (name, path) in enumerate(plan):
         session = f"session-{index}"
         truth[session] = name
-        for app in path:
+        pause_after = rnd.randrange(1, len(path)) if name != "noise" and rnd.random() < break_share else None
+        for position, app in enumerate(path):
+            if position == pause_after:
+                at += timedelta(minutes=10)   # a break inside the run, same session
             # Focus spans are contiguous: the next app gains focus when this one loses it.
             seconds = rnd.randint(20, 240)
             events.append({"event_id": f"e{n}", "observed_at": at.isoformat(), "session_id": session, "app": app,
