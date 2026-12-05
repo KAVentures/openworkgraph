@@ -23,87 +23,95 @@ def _pseudonym(value: str) -> str:
     return hashlib.sha256(value.encode("utf-8", errors="ignore")).hexdigest()[:8]
 
 
+def _domain_is(host: str, domain: str) -> bool:
+    return host == domain or host.endswith("." + domain)
+
+
+# Ordered stable provider labels; a domain suffix is accepted only at a
+# DNS label boundary. The observed hostname takes precedence over page text.
+_DOMAIN_SURFACES = (
+    ("lovable.dev", "Lovable"), ("github.com", "GitHub"),
+    ("drive.google.com", "Google Drive"),
+    ("notion.so", "Notion"), ("notion.com", "Notion"),
+    ("slack.com", "Slack"), ("sharepoint.com", "SharePoint"),
+    ("figma.com", "Figma"), ("linear.app", "Linear"),
+    ("zendesk.com", "Zendesk"), ("shopify.com", "Shopify"),
+    ("myshopify.com", "Shopify"), ("netsuite.com", "NetSuite"),
+    ("stripe.com", "Stripe"), ("fortnox.se", "Fortnox"),
+    ("salesforce.com", "Salesforce"), ("force.com", "Salesforce"),
+    ("hubspot.com", "HubSpot"),
+)
+
+_TITLE_SURFACES = (
+    ("google docs", "Google Docs"), ("google sheets", "Google Sheets"),
+    ("google slides", "Google Slides"), ("google drive", "Google Drive"),
+    ("gmail", "Gmail"), ("chatgpt", "ChatGPT"), ("github", "GitHub"),
+    ("lovable", "Lovable"), ("salesforce", "Salesforce"), ("zendesk", "Zendesk"),
+    ("hubspot", "HubSpot"), ("notion", "Notion"), ("figma", "Figma"),
+    ("slack", "Slack"), ("microsoft teams", "Microsoft Teams"),
+    ("outlook", "Outlook"), ("sharepoint", "SharePoint"),
+)
+
+
 def safe_surface(*, app: str = "", hostname: str = "", pathname: str = "", title: str = "") -> str:
     host = _clean(hostname).lower().strip(".")
     path = _clean(pathname, 300).lower()
     low_title = _clean(title).lower()
+    if host:
+        if host in {"chatgpt.com", "chat.openai.com"}:
+            return "ChatGPT"
+        if host == "mail.google.com":
+            return "Gmail"
+        if host == "docs.google.com":
+            for prefix, label in (
+                ("/spreadsheets", "Google Sheets"), ("/document", "Google Docs"),
+                ("/presentation", "Google Slides"), ("/forms", "Google Forms"),
+            ):
+                if path == prefix or path.startswith(prefix + "/"):
+                    return label
+            for marker, label in (
+                ("google sheets", "Google Sheets"), ("google docs", "Google Docs"),
+                ("google slides", "Google Slides"), ("google forms", "Google Forms"),
+            ):
+                if marker in low_title:
+                    return label
+            return "Google Workspace"
+        if host in {"teams.microsoft.com", "teams.cloud.microsoft"}:
+            return "Microsoft Teams"
+        if host in {"outlook.office.com", "outlook.office365.com", "outlook.live.com"}:
+            return "Outlook"
+        if host in {"office.com", "www.office.com", "microsoft365.com", "www.microsoft365.com"}:
+            return "Microsoft 365"
+        if _domain_is(host, "atlassian.net"):
+            if path == "/jira" or path.startswith("/jira/"):
+                return "Jira"
+            if path == "/wiki" or path.startswith("/wiki/"):
+                return "Confluence"
+            if "confluence" in low_title:
+                return "Confluence"
+            if "jira" in low_title:
+                return "Jira"
+            return "Atlassian"
+        for domain, label in _DOMAIN_SURFACES:
+            if _domain_is(host, domain):
+                return label
+        # A known observed work site is not a different provider merely
+        # because its page title mentions that provider. Preserve distinct
+        # unknown sites for downstream report-scoped aliasing.
+        if app and not is_browser_app(app):
+            return _clean(app, 120) or "Unknown"
+        return host[4:] if host.startswith("www.") else host
 
-    if host in {"chatgpt.com", "chat.openai.com"} or "chatgpt" in low_title:
-        return "ChatGPT"
-    if host.endswith("lovable.dev") or "lovable" in low_title:
-        return "Lovable"
-    if host in {"github.com", "www.github.com"} or host.endswith(".github.com") or "github" in low_title:
-        return "GitHub"
-    if host == "mail.google.com" or "gmail" in low_title:
-        return "Gmail"
-    if host == "docs.google.com":
-        if path.startswith("/spreadsheets") or "google sheets" in low_title:
-            return "Google Sheets"
-        if path.startswith("/document") or "google docs" in low_title:
-            return "Google Docs"
-        if path.startswith("/presentation") or "google slides" in low_title:
-            return "Google Slides"
-        if path.startswith("/forms") or "google forms" in low_title:
-            return "Google Forms"
-        return "Google Workspace"
-    if host == "drive.google.com" or "google drive" in low_title:
-        return "Google Drive"
-    if host.endswith("notion.so") or host == "notion.com" or host.endswith(".notion.com") or "notion" in low_title:
-        return "Notion"
-    if host.endswith("slack.com") or "slack" in low_title:
-        return "Slack"
-    if host in {"teams.microsoft.com", "teams.cloud.microsoft"} or "microsoft teams" in low_title:
-        return "Microsoft Teams"
-    if host in {"outlook.office.com", "outlook.office365.com", "outlook.live.com"} or "outlook" in low_title:
-        return "Outlook"
-    if host.endswith("sharepoint.com") or "sharepoint" in low_title:
-        return "SharePoint"
-    if host in {"office.com", "www.office.com", "microsoft365.com", "www.microsoft365.com"}:
-        return "Microsoft 365"
-    if host.endswith("figma.com") or "figma" in low_title:
-        return "Figma"
-    if host.endswith("linear.app") or re.search(r"\blinear\b", low_title):
-        return "Linear"
-    if host.endswith("atlassian.net"):
-        if "confluence" in low_title:
-            return "Confluence"
-        if "jira" in low_title or path.startswith("/jira"):
-            return "Jira"
-        return "Atlassian"
-    if host == "zendesk.com" or host.endswith(".zendesk.com") or "zendesk" in low_title:
-        return "Zendesk"
-    if host == "shopify.com" or host.endswith(".shopify.com") or host == "myshopify.com" or host.endswith(".myshopify.com"):
-        return "Shopify"
-    if host == "netsuite.com" or host.endswith(".netsuite.com"):
-        return "NetSuite"
-    if host == "stripe.com" or host.endswith(".stripe.com"):
-        return "Stripe"
-    if host == "fortnox.se" or host.endswith(".fortnox.se"):
-        return "Fortnox"
-    if host.endswith("salesforce.com") or host.endswith("force.com") or "salesforce" in low_title:
-        return "Salesforce"
-    if host.endswith("hubspot.com") or "hubspot" in low_title:
-        return "HubSpot"
-
-    markers = [
-        ("google docs", "Google Docs"), ("google sheets", "Google Sheets"),
-        ("google slides", "Google Slides"), ("google drive", "Google Drive"),
-        ("gmail", "Gmail"), ("chatgpt", "ChatGPT"), ("github", "GitHub"),
-        ("lovable", "Lovable"), ("salesforce", "Salesforce"), ("zendesk", "Zendesk"), ("hubspot", "HubSpot"),
-        ("notion", "Notion"), ("figma", "Figma"), ("slack", "Slack"),
-        ("microsoft teams", "Microsoft Teams"), ("outlook", "Outlook"),
-        ("sharepoint", "SharePoint"),
-    ]
-    for marker, label in markers:
+    # Legacy title-only browser observations have no stronger site signal.
+    # Preserve the old heuristic in that case, not as provider verification.
+    for marker, label in _TITLE_SURFACES:
         if marker in low_title:
             return label
-
+    if re.search(r"\blinear\b", low_title):
+        return "Linear"
     if app and not is_browser_app(app):
         return _clean(app, 120) or "Unknown"
-    if host:
-        return host[4:] if host.startswith("www.") else host
     return "Browser" if is_browser_app(app) else (_clean(app, 120) or "Unknown")
-
 
 _ACTION_PATTERNS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"^\s*create\s+(new\s+)?repository\b|^\s*create\s+repo\b", re.I), "Create repository"),
