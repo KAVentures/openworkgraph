@@ -2155,3 +2155,99 @@ or reopen original sensitive evidence. They reproduce the independently
 verified private table package and full query, not authoritative
 original-source truth. All metadata remains private until separately
 authorized for use or distribution.
+
+
+#### Fulfill a bounded batch of explicitly selected gap requests
+
+Use
+`manual-evidence-profile-branch-review-ledger-comparison-membership-tables-query-compact-gap-batch`
+when more than one independently retained request should be fulfilled.
+Supply the same complete original gap and full-query replay bindings
+as for single-request fulfillment, but choose one or more strictly
+increasing repeated `--request-ordinal` values. Also provide an
+explicit `--max-gap-batch-package-bytes` and fresh
+`--confirm-local-gap-batch-fulfillment` alongside the original
+verification, query and gap confirmations.
+
+The original full query, coverage and gap plan are replayed once per
+batch. Every prior packet is independently reproduced from that full
+query before any new packet is projected. Each selected request
+retains its own original population IDs, query ordinals and exact
+byte budget. The maximum number of new packets is eight minus the
+number of prior packets; the operator never drops, merges, or
+automatically replaces a prior packet to create additional capacity.
+A request can be selected only if it exists in the exact retained
+original roster. Empty selections, duplicate ordinals and an
+insufficient remaining packet capacity are refused.
+
+The batch creates a private directory containing:
+
+| File | Meaning |
+| --- | --- |
+| private-fulfilled-request-NNN.json | One compact packet per explicitly selected original request ordinal |
+| private-updated-compact-coverage.json | Exact reconciliation of all prior and newly generated packets |
+| private-remaining-gap-requests.json | Recomputed remaining gaps for the original target and original budgets |
+| private-gap-batch-receipt.json | File manifest, digests, selected ordinals, exact original and updated denominators |
+
+The remaining roster preserves the original target mode, population
+IDs, query ordinals and limits. Its missing measurement scopes equal
+the original missing scopes minus exactly the fulfilled request
+scopes. Request ordinals in the remaining roster are newly
+computed for that roster, not persistent request identities; use
+the retained roster digest and exact ordinal together.
+
+The receipt reports original, previously supplied, newly supplied,
+updated and remaining unavailable population/query/pair measurement
+counts. These are counts of distinct supplied metadata cells, not
+source bytes or independent reviewers. A joint batch covering all
+original queries cannot be lost when packets are added. However, the
+number of populations with a joint batch for their *currently*
+supplied queries can decrease: additional supplied predicates may
+expand that target beyond any single observed joint packet. The
+receipt explicitly distinguishes these two denominators.
+
+Preview produces the independently recordable batch receipt body
+digest; export and verify use `--expected-sha256` and an explicit
+new or retained private output directory. All projected bytes and
+package bounds are checked before writing. File custody is exclusive;
+a filesystem error during a multi-file export can still leave a
+partial directory. Do not treat such a directory as a successful
+package until exact verification succeeds. The existing compact
+packet and coverage commands can consume the new packet files
+together with the unchanged original prior packets.
+
+#### Verify a retained batch without the original full query
+
+Use
+`manual-evidence-profile-branch-review-ledger-comparison-membership-tables-query-compact-gap-batch-verify`
+with `--retained-gap-batch`, the independently retained
+`--gap-batch-sha256`, the complete original ordered repeated
+`--packet PATH SHA256` bindings, and fresh
+`--confirm-local-gap-batch-verification`.
+
+The verifier authenticates the canonical receipt first and derives
+fixed filenames only from its validated selected request ordinals.
+It checks exact directory membership, private regular-file custody,
+the original package byte budget, all file sizes and digests, and
+the canonical schema of each compact packet. It reconstructs the
+original coverage and original gap plan from the actual original
+prior packet scopes, then checks each new packet's exact requested
+scope and byte budget. It independently reconstructs the updated
+coverage and remaining roster and compares every retained package
+file byte-for-byte, including the original receipt.
+
+This is an integrity and downstream reconciliation check. It
+does not open the original retained full query, original table
+package, query specification or original sensitive evidence. The
+original receipt's assertion of full-query replay is retained as
+an assertion, not newly verified by this downstream operation.
+An internally consistent fabricated set of packets is not made
+truthful by independently pinning its bytes. The original full-query
+and authoritative source-replay boundaries remain separate.
+
+Use preview, export or verify to create or reproduce the separate
+standalone verification receipt. Its independent digest binds the
+exact original package and actual prior packet inputs. Explicit
+private JSON disclosure prints that receipt. Neither operation
+authorizes external distribution, dispatches requests, or
+assigns business priority or source truth.
