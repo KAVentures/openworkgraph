@@ -283,7 +283,9 @@ def deliver_outbox_once(outbox: EventOutbox, backend_url: str, *, limit: int = 1
         return 0
     delivered = 0
     work = [batch]
-    requests_left = 8
+    # A full 500-event batch can require ten requests to reach a singleton.
+    # The bound must allow that progress even if every batch is oversized.
+    requests_left = 12
     while work and requests_left and not (stop is not None and stop.is_set()):
         current = work.pop()
         requests_left -= 1
@@ -1203,7 +1205,10 @@ def _run_locked(config_path: Path) -> None:
         for _ in range(5):
             if outbox.count() == 0:
                 break
-            if not deliver_outbox_once(outbox, cfg["backend_url"], limit=200):
+            try:
+                if not deliver_outbox_once(outbox, cfg["backend_url"], limit=200):
+                    break
+            except (OSError, sqlite3.Error):
                 break
     print(f"Collector stopped. {outbox.count()} event(s) remain queued for next launch. capture_health={capture_health}")
 
