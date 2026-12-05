@@ -4,12 +4,12 @@ import json
 import math
 import sqlite3
 import threading
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
 from shared.core.sensitive_identifiers import sanitize_event_identifiers
-from shared.evidence_deletion import event_overlaps_range
+from shared.evidence_deletion import event_overlaps_range, normalize_range
 from shared.history_policy import event_kind
 
 
@@ -39,8 +39,7 @@ def decode_queued_event(event_id: str, payload: str) -> dict[str, Any]:
         if duration is not None and (isinstance(duration, bool) or not math.isfinite(float(duration))):
             raise ValueError
         # Reject unrepresentable intervals before retention arithmetic.
-        from datetime import timedelta
-        stamp + timedelta(seconds=max(0.0, float(duration or 0)))
+        stamp.astimezone(timezone.utc) + timedelta(seconds=max(0.0, float(duration or 0)))
         return value
     except (ValueError, TypeError, OverflowError, RecursionError):
         raise ValueError("Unreadable queued event envelope") from None
@@ -137,24 +136,32 @@ class EventOutbox:
         # startup. A bad envelope remains on disk but cannot starve the
         # valid queue. Cap work per call even for a massively corrupt store.
         with self._lock, self._connect() as conn:
-            conn.execute("BEGIN IMMEDIATE")
             rows = conn.execute(
                 "SELECT rowid, event_id, payload_json FROM pending_events "
                 "WHERE blocked_reason IS NULL ORDER BY created_at, rowid LIMIT ?",
                 (wanted + _PAGE_SIZE,),
             ).fetchall()
+            blocked = []
             for row in rows:
                 try:
                     event = decode_queued_event(row["event_id"], row["payload_json"])
                     # Nonstandard JSON constants must not enter an HTTP batch.
                     json.dumps(event, allow_nan=False)
                 except (ValueError, TypeError, OverflowError, RecursionError):
-                    conn.execute("UPDATE pending_events SET blocked_reason = ? WHERE rowid = ?",
-                                 (_BLOCKED, row["rowid"]))
+                    blocked.append((_BLOCKED, row["rowid"], row["event_id"], row["payload_json"]))
                     continue
                 result.append(event)
                 if len(result) >= wanted:
                     break
+            if blocked:
+                # The healthy fast path is read-only. Compare the exact
+                # inspected row when marking corruption, because another
+                # process may have deleted or replaced it since the read.
+                conn.executemany(
+                    "UPDATE pending_events SET blocked_reason = ? "
+                    "WHERE rowid = ? AND event_id = ? AND payload_json = ? AND blocked_reason IS NULL",
+                    blocked,
+                )
         return result
 
     def blocked_count(self) -> int:
@@ -167,22 +174,25 @@ class EventOutbox:
         if not ids:
             return
         with self._lock, self._connect() as conn:
-            self._delete_ids(conn, ids)
+            self._delete_ids(conn, ids, deliverable_only=True)
 
-    def _delete_ids(self, conn: sqlite3.Connection, delete_ids: list[str]) -> int:
+    def _delete_ids(self, conn: sqlite3.Connection, delete_ids: list[str], *, deliverable_only: bool = False) -> int:
         if not delete_ids:
             return 0
+        removed = 0
         for offset in range(0, len(delete_ids), 500):
             chunk = delete_ids[offset : offset + 500]
             placeholders = ",".join("?" for _ in chunk)
-            conn.execute(
-                f"DELETE FROM pending_events WHERE event_id IN ({placeholders})",
+            suffix = " AND blocked_reason IS NULL" if deliverable_only else ""
+            removed += conn.execute(
+                f"DELETE FROM pending_events WHERE event_id IN ({placeholders}){suffix}",
                 tuple(chunk),
-            )
-        return len(delete_ids)
+            ).rowcount
+        return removed
 
     def prune_range(self, since: str, until: str) -> int:
         """Remove queued evidence that overlaps a durable local deletion range."""
+        since, until = normalize_range(since, until)
         with self._lock, self._connect() as conn:
             rows = conn.execute("SELECT event_id, payload_json FROM pending_events").fetchall()
             delete_ids: list[str] = []
@@ -221,12 +231,15 @@ class EventOutbox:
         if not ids:
             return
         message = str(error)[:500]
-        placeholders = ",".join("?" for _ in ids)
         with self._lock, self._connect() as conn:
-            conn.execute(
-                f"UPDATE pending_events SET attempts = attempts + 1, last_error = ? WHERE event_id IN ({placeholders})",
-                (message, *ids),
-            )
+            for offset in range(0, len(ids), 500):
+                chunk = ids[offset : offset + 500]
+                placeholders = ",".join("?" for _ in chunk)
+                conn.execute(
+                    f"UPDATE pending_events SET attempts = attempts + 1, last_error = ? "
+                    f"WHERE event_id IN ({placeholders}) AND blocked_reason IS NULL",
+                    (message, *chunk),
+                )
 
     def count(self) -> int:
         with self._lock, self._connect() as conn:
