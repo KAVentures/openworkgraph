@@ -122,7 +122,7 @@ def _usage_totals(events: list[dict[str, Any]]) -> dict[str, int]:
     for event in events:
         meta, _trace = _meta(event)
         usage = meta.get("usage") if isinstance(meta.get("usage"), dict) else {}
-        for key in ("input_tokens", "output_tokens", "cached_input_tokens", "total_tokens"):
+        for key in _USAGE_KEYS:
             try:
                 value = int(usage.get(key))
             except Exception:
@@ -130,6 +130,32 @@ def _usage_totals(events: list[dict[str, Any]]) -> dict[str, int]:
             if value >= 0:
                 totals[key] += value
     return dict(totals)
+
+
+_USAGE_KEYS = ("input_tokens", "output_tokens", "cached_input_tokens", "total_tokens",
+               "cache_read_input_tokens", "cache_creation_input_tokens")
+
+
+def _usage_coverage(events: list[dict[str, Any]]) -> dict[str, Any]:
+    """How many observed model calls carried token usage. A call without usage is unknown, not zero tokens,
+    so totals are a lower bound whenever some calls lack it."""
+    calls = [event for event in events if str(_meta(event)[0].get("operation") or "") == "model_call"]
+    with_usage = 0
+    for event in calls:
+        usage = _meta(event)[0].get("usage")
+        if isinstance(usage, dict) and any(isinstance(usage.get(k), (int, float)) and not isinstance(usage.get(k), bool)
+                                           for k in _USAGE_KEYS):
+            with_usage += 1
+    missing = len(calls) - with_usage
+    return {
+        "model_calls_observed": len(calls),
+        "model_calls_with_usage": with_usage,
+        "model_calls_without_usage": missing,
+        "usage_totals_are": ("not_applicable" if not calls else "complete_for_observed_calls" if not missing
+                             else "lower_bound" if with_usage else "unavailable"),
+        "missing_usage_means": "unknown, not zero tokens",
+        "billed_cost_observed": False,
+    }
 
 
 def _models(events: list[dict[str, Any]]) -> list[str]:
@@ -165,6 +191,7 @@ def enrich_agent_execution_payload(payload: dict[str, Any], raw_events: list[dic
         run["signal_capabilities"] = caps
         run["telemetry_sources"] = sensors
         run["usage_totals"] = _usage_totals(effective)
+        run["usage_coverage"] = _usage_coverage(effective)
         run["models_observed"] = _models(effective)
         run["telemetry_depth"] = (
             "rich_native_events_plus_hooks"

@@ -300,6 +300,7 @@ def _agent_run_summary(execution: dict[str, Any]) -> dict[str, Any]:
             "parent_execution_id",
             "child_execution_ids",
             "usage_totals",
+            "usage_coverage",
             "token_usage",
             "models_observed",
             "structural_steps",
