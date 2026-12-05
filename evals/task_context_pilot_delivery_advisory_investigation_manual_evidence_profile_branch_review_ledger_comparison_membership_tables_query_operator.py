@@ -121,8 +121,8 @@ def validate_specification(value, expected, package_pin, verification_pin, suppl
             and value['supplied_selection_snapshot_ordinals'] == list(supplied)
             and isinstance(value['queries'], list) and 1 <= len(value['queries']) <= MAX_QUERIES,
             'Exact independently pinned query specification and available population required')
-    # Reject syntactically different specifications of an identical predicate.
-    # This does not imply independence of distinct but overlapping predicates.
+    # Reject repeated exact predicate fields. Distinct predicates may
+    # still be logically equivalent or match the same retained bytes.
     seen = set()
     for ordinal, row in enumerate(value['queries'], 1):
         matrix.exact(row, SPEC_FIELDS)
@@ -421,9 +421,64 @@ def page(value, expected, family, offset, limit):
     }, PAGE_PIN, MAX_PAGE_BYTES)
 
 
+def _parse_ordinal_set(label):
+    require(type(label) is str and len(label) <= 24,
+            'Use none or an increasing underscore-separated set such as s1_s3')
+    return verifier._decode_cell(label, 'ordinal_set', False)
+
+
+def parse_predicate(fields):
+    require(isinstance(fields, (tuple, list)) and len(fields) == 4,
+            'Explicit required/excluded ordinal sets and integer bounds required')
+    required, excluded, minimum, maximum = fields
+    return (_parse_ordinal_set(required), _parse_ordinal_set(excluded),
+            verifier._decode_cell(minimum, 'count', False),
+            verifier._decode_cell(maximum, 'count', False))
+
+
+def specification_preview(root, package_pin, verification_pin, predicates, *,
+                          confirmed=False, target=None):
+    """Author a specification against actual available selection identities."""
+    require(confirmed is True, 'Explicit local private query specification authoring required')
+    extras = [] if target is None else [review._path(target)]
+    _, verification = verifier._read_package(root, package_pin, extras)
+    verifier._check(verification, verification_pin, verifier.PIN, verifier.FORMAT,
+                    verifier.MAX_RECEIPT_BYTES)
+    return specification(package_pin, verification_pin,
+                         verification['supplied_selection_snapshot_ordinals'], predicates)
+
+
+def retain_specification(root, package_pin, verification_pin, predicates, *,
+                         target, expected, confirmed=False, verify=False):
+    require(confirmed is True and matrix.pin(expected),
+            'Explicit local specification retention and independent preview digest required')
+    target = review._path(target)
+    value = specification_preview(root, package_pin, verification_pin, predicates,
+                                  confirmed=True, target=target)
+    require(digest(value) == expected, 'Original exact private query specification preview changed')
+    raw = canonical(value)
+    if not verify:
+        operator._save(target, raw, MAX_SPEC_BYTES)
+    reviewop._repeat(target, raw, MAX_SPEC_BYTES)
+    return value
+
+
 def main(argv=None):
     parser = profile._Parser(description=__doc__, allow_abbrev=False)
     sub = parser.add_subparsers(dest='operation', required=True, parser_class=profile._Parser)
+    for operation in ('spec-preview', 'spec-export', 'spec-verify'):
+        p = sub.add_parser(operation, allow_abbrev=False)
+        p.add_argument('--retained-selection-membership-tables', type=Path, required=True)
+        p.add_argument('--selection-membership-tables-sha256', required=True)
+        p.add_argument('--verification-sha256', required=True)
+        p.add_argument('--predicate', nargs=4, action='append', required=True,
+                       metavar=('REQUIRED', 'EXCLUDED', 'MIN', 'MAX'))
+        p.add_argument('--confirm-local-membership-table-verification', action='store_true', required=True)
+        p.add_argument('--confirm-local-membership-query-specification', action='store_true', required=True)
+        p.add_argument('--show-private-json', action='store_true')
+        if operation != 'spec-preview':
+            p.add_argument('--output', type=Path, required=True)
+            p.add_argument('--expected-sha256', required=True)
     for operation in ('preview', 'export', 'verify', 'page'):
         p = sub.add_parser(operation, allow_abbrev=False)
         p.add_argument('--retained-selection-membership-tables', type=Path, required=True)
@@ -444,6 +499,14 @@ def main(argv=None):
             p.add_argument('--limit', type=int, default=1)
     a = parser.parse_args(argv)
     try:
+        if a.operation.startswith('spec-'):
+            args = (a.retained_selection_membership_tables, a.selection_membership_tables_sha256,
+                    a.verification_sha256, [parse_predicate(fields) for fields in a.predicate])
+            value = (specification_preview(*args, confirmed=True) if a.operation == 'spec-preview'
+                     else retain_specification(*args, target=a.output, expected=a.expected_sha256,
+                                               confirmed=True, verify=a.operation == 'spec-verify'))
+            print(canonical(value).decode('ascii') if a.show_private_json else digest(value))
+            return 0
         args = (a.retained_selection_membership_tables, a.selection_membership_tables_sha256,
                 a.verification_sha256, a.query_specification, a.query_specification_sha256)
         if a.operation in ('export', 'verify'):
