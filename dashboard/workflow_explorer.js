@@ -312,6 +312,21 @@
       'Observed candidate · ' + count(candidate.execution_count) + ' executions · ' +
       count(candidate.exact_variant_count) + ' exact sequence variants · structural specificity ' +
       Number(candidate.cluster_quality || 0).toFixed(2) + ' (not task confidence)', 'muted'));
+    // Structural hints from discovery; never proof, never regrouping.
+    const mixed = safeArray(candidate.possibly_interleaved_execution_ids);
+    if (mixed.length) {
+      const note = element('p', count(mixed.length) + ' of these runs also contain most of another candidate\'s steps and may mix two cases worked at once. Prefer other runs as examples.', 'muted');
+      note.id = 'owgExplorerInterleaveHint';
+      host.appendChild(note);
+    }
+    const parents = safeArray(candidate.possible_fragment_of);
+    if (parents.length) {
+      const parent = candidates.find(c => c.candidate_cluster_id === parents[0]);
+      const note = element('p', 'These runs look like pieces of a longer run that was paused' +
+        (parent ? ' (see “' + titleFor(parent) + '”)' : '') + '. They may not be a separate workflow.', 'muted');
+      note.id = 'owgExplorerFragmentHint';
+      host.appendChild(note);
+    }
     const lanes = buildLanes(candidate);
     if (!lanes.length) {
       host.appendChild(element('p', 'No readable steps are available for this candidate.', 'muted'));
