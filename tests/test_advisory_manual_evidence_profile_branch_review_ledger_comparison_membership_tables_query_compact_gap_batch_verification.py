@@ -1639,3 +1639,119 @@ def test_continuation_cli_routes(retained_continuation_inputs, tmp_path, capsys)
     checked = json.loads(capsys.readouterr().out)
     assert checked == continuation_verification.preview(
         root, selected_pin, verified_pin, output, pin, confirmed=True)
+
+
+from evals import task_context_pilot_delivery_advisory_investigation_manual_evidence_profile_branch_review_ledger_comparison_membership_tables_query_compact_gap_chain_selection_continuation_bridge_operator as continuation_bridge
+
+
+def test_standard_batch_bridge_retains_exact_inner_bytes_and_identity(full_query):
+    selected = _continuation_fixture(full_query)
+    files, receipt = _continue(full_query, selected, [1, 2])
+    pin = receipt[continuation.PIN]
+    checked = continuation_verification.verify_files(*selected[:3], files, pin)
+    result, report = continuation_bridge.project(
+        *selected[:3], files, pin, checked[continuation_verification.PIN], batch.MAX_BYTES)
+    assert result == {name: raw for name, raw in files.items() if name != continuation.RECEIPT}
+    assert report['standard_batch_sha256'] == receipt['inner_batch_sha256']
+    assert report['output_byte_count'] == sum(map(len, result.values()))
+    assert report['output_file_count'] == len(result)
+    prior = continuation._selected_inputs(*selected[:3])[2]
+    independently_verified = verify_batch.verify_files(result, report['standard_batch_sha256'], prior)
+    assert independently_verified[verify_batch.PIN] == report['standard_batch_standalone_verification_sha256']
+    assert report['prior_packet_sha256s'] == [expected for _, expected in prior]
+    assert all(report[field] is False for field in continuation_bridge.FALSE_FIELDS)
+    assert report['original_full_query_replay_assertion_retained_not_independently_reproduced']
+    assert report['standard_batch_files_retained_byte_for_byte']
+    assert continuation_bridge.project(
+        *selected[:3], files, pin, checked[continuation_verification.PIN],
+        report['output_byte_count'])[0] == result
+    for maximum in (0, True, report['output_byte_count']-1):
+        with pytest.raises(ValueError):
+            continuation_bridge.project(
+                *selected[:3], files, pin, checked[continuation_verification.PIN], maximum)
+    with pytest.raises(ValueError):
+        continuation_bridge.project(*selected[:3], files, pin, '0'*64, batch.MAX_BYTES)
+
+
+@pytest.fixture
+def retained_bridge_inputs(retained_continuation_inputs, tmp_path):
+    args, selected, full = retained_continuation_inputs
+    files, receipt = _continue(full, selected, [1])
+    root = tmp_path/'bridge-continuation'
+    _write_private_package(root, files)
+    pin = receipt[continuation.PIN]
+    check_args = (*args[:3], root, pin)
+    checked = continuation_verification.preview(*check_args, confirmed=True)
+    target = tmp_path/'bridge-continuation-verification.json'
+    verification_pin = checked[continuation_verification.PIN]
+    continuation_verification.retain(
+        *check_args, target=target, verification_pin=verification_pin, confirmed=True)
+    return (*check_args, target, verification_pin, batch.MAX_BYTES), selected, files
+
+
+def test_bridge_private_export_verify_and_existing_batch_reader(retained_bridge_inputs, tmp_path):
+    args, selected, files = retained_bridge_inputs
+    with pytest.raises(ValueError):
+        continuation_bridge.preview(*args)
+    expected = continuation_bridge.preview(*args, confirmed=True)
+    output = tmp_path/'standard-batch'
+    with pytest.raises(ValueError):
+        continuation_bridge.retain(*args, target=output, expected='0'*64, confirmed=True)
+    assert not output.exists()
+    assert continuation_bridge.retain(
+        *args, target=output, expected=expected[continuation_bridge.PIN], confirmed=True) == expected
+    assert continuation_bridge.retain(
+        *args, target=output, expected=expected[continuation_bridge.PIN], confirmed=True,
+        verify_existing=True) == expected
+    assert {path.name: path.read_bytes() for path in output.iterdir()} == {
+        name: raw for name, raw in files.items() if name != continuation.RECEIPT}
+    selected_root, selected_pin, _, _, _, _, _, _ = args
+    selected_receipt = selected[3]
+    prior = [(selected_root/chain_selection._packet_name(i), pin)
+             for i, pin in enumerate(selected_receipt['selected_final_packet_sha256s'], 1)]
+    checked = verify_batch.preview(output, expected['standard_batch_sha256'], prior, confirmed=True)
+    assert checked[verify_batch.PIN] == expected['standard_batch_standalone_verification_sha256']
+    assert str(tmp_path).encode() not in continuation_bridge.canonical(expected)
+    for conflict in (selected_root/'nested', args[3]/'nested', args[5]):
+        with pytest.raises(ValueError):
+            continuation_bridge.retain(
+                *args, target=conflict, expected=expected[continuation_bridge.PIN], confirmed=True)
+    extra = output/'unexpected.json'
+    extra.write_bytes(b'{}')
+    with pytest.raises(ValueError):
+        continuation_bridge.retain(
+            *args, target=output, expected=expected[continuation_bridge.PIN],
+            confirmed=True, verify_existing=True)
+    args[5].write_bytes(b'changed')
+    with pytest.raises(ValueError):
+        continuation_bridge.preview(*args, confirmed=True)
+
+
+def test_bridge_detects_changed_continuation_after_projection(retained_bridge_inputs, monkeypatch):
+    args, _, _ = retained_bridge_inputs
+    original = continuation_bridge._assemble
+
+    def change_after_projection(*inner):
+        result = original(*inner)
+        (args[3]/batch.REMAINING).write_bytes(b'changed')
+        return result
+
+    monkeypatch.setattr(continuation_bridge, '_assemble', change_after_projection)
+    with pytest.raises(ValueError):
+        continuation_bridge.preview(*args, confirmed=True)
+
+
+def test_bridge_cli_dispatch(retained_bridge_inputs, capsys):
+    args, _, _ = retained_bridge_inputs
+    selected_root, selected_pin, selected_verified, root, pin, verification_path, verified_pin, maximum = args
+    route = 'manual-evidence-profile-branch-review-ledger-comparison-membership-tables-query-compact-gap-chain-continue-batch-export'
+    argv = ['--retained-selected-chain', str(selected_root), '--selected-chain-package-sha256', selected_pin,
+            '--selected-chain-verification-sha256', selected_verified,
+            '--retained-selected-chain-continuation', str(root),
+            '--selected-chain-continuation-sha256', pin,
+            '--retained-continuation-verification', str(verification_path),
+            '--continuation-verification-sha256', verified_pin,
+            '--max-standard-batch-output-bytes', str(maximum),
+            '--confirm-local-selected-gap-chain-standard-batch-export']
+    assert cli.main([route, 'preview', *argv, '--show-private-json']) == 0
+    assert json.loads(capsys.readouterr().out) == continuation_bridge.preview(*args, confirmed=True)
