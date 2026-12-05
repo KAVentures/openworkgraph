@@ -34,6 +34,10 @@ _ALLOWED_KINDS: dict[str, set[str]] = {
 _SENSOR_REF_RE = re.compile(r"^owg:e:[0-9a-f]{24}$")
 _STORED_REF_RE = re.compile(r"^owg:r:[0-9a-f]{32}$")
 _HOST_RE = re.compile(r"^[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?$")
+_DNS_LABEL_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
+_CONVERSATION_RE = re.compile(
+    r"^conversation:[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+)
 _SAFE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{8,200}$")
 _ISSUE_KEY_RE = re.compile(r"^[A-Z][A-Z0-9]{1,20}-[1-9][0-9]{0,10}$")
 _SALESFORCE_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_]{0,79}:[A-Za-z0-9]{15}(?:[A-Za-z0-9]{3})?$")
@@ -46,7 +50,8 @@ _STORE_NAMESPACE = "openworkgraph-resource-reference-store-v1:"
 
 
 def _host_allowed(provider: str, host: str) -> bool:
-    if not host or len(host) > 253 or not _HOST_RE.fullmatch(host):
+    if (not host or len(host) > 253 or not _HOST_RE.fullmatch(host)
+            or not all(_DNS_LABEL_RE.fullmatch(label) for label in host.split("."))):
         return False
     if provider == "gmail":
         return host == "mail.google.com"
@@ -83,7 +88,11 @@ def _locator_valid(provider: str, kind: str, locator: str) -> bool:
         }.get(kind, "")
         return bool(prefix and locator.startswith(prefix) and _SAFE_ID_RE.fullmatch(locator[len(prefix):]))
     if provider == "github":
-        return bool(_GITHUB_RE.fullmatch(locator))
+        if not _GITHUB_RE.fullmatch(locator):
+            return False
+        owner, repo, route, _number = locator.split("/")
+        return (owner not in {".", ".."} and repo not in {".", ".."}
+                and route == {"pull_request": "pull", "issue": "issues"}.get(kind))
     if provider == "stripe" and kind in {"invoice", "refund"}:
         return bool(_STRIPE_ID_RE.fullmatch(locator) and locator.startswith(kind + ":"))
     if provider == "salesforce" and kind == "record":
@@ -93,7 +102,7 @@ def _locator_valid(provider: str, kind: str, locator: str) -> bool:
     if provider == "linear" and kind == "issue":
         return bool(_LINEAR_RE.fullmatch(locator))
     if provider in {"chatgpt", "claude"} and kind == "conversation":
-        return bool(re.fullmatch(r"conversation:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", locator))
+        return bool(_CONVERSATION_RE.fullmatch(locator))
     return False
 
 
@@ -159,6 +168,11 @@ def normalize_resource_reference(
     host = str(value.get("host") or "").strip().lower()
     if provider not in _ALLOWED_KINDS or kind not in _ALLOWED_KINDS[provider] or not _host_allowed(provider, host):
         return None
+    if provider == "google_drive":
+        # A Drive file and a Workspace editor document use distinct locator
+        # namespaces. Do not bind a supplied locator to the wrong origin.
+        if (kind == "file") != (host == "drive.google.com"):
+            return None
 
     locator = str(value.get("resolver_locator") or "").strip()
     supplied_ref = str(value.get("resource_ref") or "").strip().lower()
@@ -215,13 +229,31 @@ def resource_reference_from_url(
     """Parse an allowlisted business object without retaining the full URL."""
     from urllib.parse import urlsplit
 
+    if not isinstance(raw_url, str) or not raw_url or len(raw_url) > 16384:
+        return None
+    # Reject ambiguous URL spellings before either parser can silently
+    # discard control characters or reinterpret backslashes as separators.
+    if any(ord(ch) < 32 or ord(ch) == 127 for ch in raw_url) or "\\" in raw_url:
+        return None
     try:
-        parsed = urlsplit(str(raw_url or ""))
-    except Exception:
+        parsed = urlsplit(raw_url.strip())
+        if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+            return None
+        if parsed.username is not None or parsed.password is not None:
+            return None
+        default_port = 443 if parsed.scheme == "https" else 80
+        if parsed.port not in (None, default_port):
+            return None
+        host = parsed.hostname.lower()
+    except (ValueError, UnicodeError):
         return None
-    if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+    # A trailing DNS dot or ambiguous path is not a canonical provider URL.
+    # Do not let browser URL normalization manufacture a different reference.
+    if host.endswith(".") or any(
+        re.fullmatch(r"(?:\.|%2e){1,2}", part, re.IGNORECASE)
+        for part in parsed.path.split("/")
+    ):
         return None
-    host = parsed.hostname.lower().rstrip(".")
     parts = [part for part in parsed.path.split("/") if part]
     provider = kind = locator = ""
 
