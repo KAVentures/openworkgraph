@@ -83,6 +83,7 @@ async function setup({paused = false, resource = false, exclusions = [], signals
     for (let i = 0; i < 3; i++) await tick();
     await run('storageLock');
     await run('heartbeatTail');
+    await run('browserContextPolicyTail');
     await tick();
   }
   await settle();
@@ -342,4 +343,78 @@ test('Chromium and Firefox load the same background privacy guards in the same o
   const worker = read('secure_background.js');
   const actual = [...worker.matchAll(/"([^"]+\.js)"/g)].map(match => match[1]);
   assert.deepEqual(actual, manifest.background.scripts);
+});
+
+
+test('a late policy response cannot restore revoked permissions or overwrite exclusions', async () => {
+  const h = await setup();
+  const gate = barrier();
+  let first = true;
+  h.hooks.fetch = async path => {
+    if (path === '/v1/browser-context' && first) {
+      first = false;
+      const snapshot = copy(h.policy);
+      await gate.block();
+      return {ok: true, json: async () => snapshot};
+    }
+  };
+  const old = h.run('refreshWorkContext()');
+  await gate.waiting;
+  h.policy.work_text_capture = false;
+  h.policy.excluded_browser_host_patterns = ['example.com'];
+  await h.run('refreshWorkContext()');
+  gate.release();
+  await old;
+  await h.settle();
+  assert.equal(h.stored.openworkgraph_work_text_capture_v1, false);
+  assert.deepEqual(h.stored.openworkgraph_work_text_exclusions_v1.hosts, ['example.com']);
+  assert.equal(await h.send(browserEvent('click', 'excluded')), false);
+  assert.equal(h.evidence().length, 0);
+});
+
+test('partial policy response preserves exclusions and cannot grant work-text capture', async () => {
+  const h = await setup({exclusions: ['example.com']});
+  h.hooks.fetch = async path => path === '/v1/browser-context'
+    ? {ok: true, json: async () => ({work_text_capture: true})} : undefined;
+  await h.run('refreshWorkContext()');
+  assert.equal(h.stored.openworkgraph_work_text_capture_v1, false);
+  assert.deepEqual(h.stored.openworkgraph_work_text_exclusions_v1.hosts, ['example.com']);
+  assert.equal(await h.send(browserEvent('click', 'excluded')), false);
+});
+
+test('newer policy revocation invalidates work text awaiting authentication', async () => {
+  const h = await setup();
+  const gate = barrier();
+  h.hooks.secret = () => gate.block();
+  const message = {kind: 'page', text: 'synthetic review text', hostname: 'github.com',
+    pathname: '/acme/project/pull/42'};
+  const source = 'deliverWorkTextSnapshot('+JSON.stringify(message)+','+
+    JSON.stringify({frameId: 0, tab: h.tab})+')';
+  const pending = h.run(source);
+  await gate.waiting;
+  h.policy.work_text_capture = false;
+  await h.run('refreshWorkContext()');
+  gate.release();
+  await pending;
+  assert.equal(h.requests.filter(item => item.path === '/v1/work-text/ingest').length, 0);
+});
+
+test('heartbeat explicitly distinguishes observed, withheld, and unavailable pages', async () => {
+  const h = await setup();
+  await h.run('heartbeat("observed-test")');
+  assert.equal(h.heartbeats().at(-1).page_state, 'observed');
+  assert.equal(h.heartbeats().at(-1).page.hostname, 'github.com');
+  h.tab.incognito = true;
+  await h.run('heartbeat("private-test")');
+  assert.equal(h.heartbeats().at(-1).page_state, 'withheld');
+  assert.deepEqual(h.heartbeats().at(-1).page, {});
+  h.tab.incognito = false;
+  h.hooks.tabsQuery = async () => { throw new Error('test lookup failure'); };
+  await h.run('heartbeat("lookup-test")');
+  assert.equal(h.heartbeats().at(-1).page_state, 'unavailable');
+  assert.deepEqual(h.heartbeats().at(-1).page, {});
+  await h.pause(true);
+  await h.settle();
+  assert.equal(h.heartbeats().at(-1).page_state, 'withheld');
+  assert.deepEqual(h.heartbeats().at(-1).page, {});
 });
