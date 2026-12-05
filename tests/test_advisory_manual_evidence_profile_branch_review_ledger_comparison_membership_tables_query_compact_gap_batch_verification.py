@@ -1755,3 +1755,305 @@ def test_bridge_cli_dispatch(retained_bridge_inputs, capsys):
             '--confirm-local-selected-gap-chain-standard-batch-export']
     assert cli.main([route, 'preview', *argv, '--show-private-json']) == 0
     assert json.loads(capsys.readouterr().out) == continuation_bridge.preview(*args, confirmed=True)
+
+
+from evals import task_context_pilot_delivery_advisory_investigation_manual_evidence_profile_branch_review_ledger_comparison_membership_tables_query_compact_gap_checkpoint_operator as checkpoint
+from evals import task_context_pilot_delivery_advisory_investigation_manual_evidence_profile_branch_review_ledger_comparison_membership_tables_query_compact_gap_checkpoint_verification_operator as checkpoint_verification
+
+
+@pytest.fixture
+def checkpoint_inputs(full_query):
+    selected = _continuation_fixture(full_query)
+    _, _, prior, _, plan = continuation._selected_inputs(*selected[:3])
+    first, after_first, remaining = advance(full_query, prior, plan, [1])
+    second, after_second, final = advance(full_query, after_first, remaining, [1, 2])
+    return selected, [first, second], after_second, final
+
+
+def _checkpoint_project(selected, stages, maximum_input=checkpoint.MAX_INPUT_BYTES,
+                        maximum_output=checkpoint.MAX_OUTPUT_BYTES):
+    return checkpoint.project(*selected[:3], stages, maximum_input, maximum_output)
+
+
+def test_checkpoint_retains_exact_selected_and_appended_packets(checkpoint_inputs):
+    selected, stages, final_packets, final_plan = checkpoint_inputs
+    files, receipt = _checkpoint_project(selected, stages)
+    original = selected[3]
+    assert receipt['selected_package_sha256'] == selected[1]
+    assert receipt['selected_package_verification_sha256'] == selected[2]
+    assert receipt['selected_packet_sha256s'] == original['selected_final_packet_sha256s']
+    assert receipt['original_packet_sha256s'] == original['initial_packet_sha256s']
+    assert receipt['final_packet_sha256s'] == [pin for _, pin in final_packets]
+    assert receipt['final_packet_count'] == len(final_packets)
+    assert receipt['appended_packet_count'] == 3
+    assert receipt['appended_stage_count'] == 2
+    assert receipt['selected_stage_count'] == original['selected_stage_count']
+    assert receipt['appended_stage_sha256s'] == [pin for _, pin in stages]
+    assert receipt['selected_input_byte_count'] == sum(map(len, selected[0].values()))
+    assert receipt['appended_input_byte_count'] == sum(
+        len(raw) for stage, _ in stages for raw in stage.values())
+    assert receipt['aggregate_input_byte_count'] == (
+        receipt['selected_input_byte_count'] + receipt['appended_input_byte_count'])
+    assert files[checkpoint.COVERAGE] == stages[-1][0][batch.COVERAGE]
+    assert files[checkpoint.REMAINING] == stages[-1][0][batch.REMAINING]
+    assert receipt['final_gap_requests_sha256'] == final_plan[gap.PIN]
+    for ordinal, (packet, pin) in enumerate(final_packets, 1):
+        name = checkpoint._packet_name(ordinal)
+        assert files[name] == compact.canonical(packet)
+        row = receipt['packets'][ordinal-1]
+        assert row['name'] == name
+        assert row['compact_packet_sha256'] == pin
+        assert row['byte_count'] == len(files[name])
+        if ordinal <= receipt['selected_packet_count']:
+            assert files[name] == selected[0][chain_selection._packet_name(ordinal)]
+        if ordinal <= receipt['original_packet_count']:
+            assert row['origin'] == 'original'
+            assert row['stage_ordinal'] is None
+        elif ordinal <= receipt['selected_packet_count']:
+            assert row['origin'] == 'selected_stage'
+            assert row['stage_ordinal'] <= receipt['selected_stage_count']
+        else:
+            assert row['origin'] == 'appended_stage'
+            assert row['stage_ordinal'] > receipt['selected_stage_count']
+    assert receipt['initial_target_missing_scope_count'] == (
+        receipt['selected_fulfilled_target_scope_count'] +
+        receipt['appended_fulfilled_target_scope_count'] +
+        receipt['remaining_target_missing_scope_count'])
+    assert all(receipt[field] is False for field in checkpoint.FALSE_FIELDS)
+    assert _checkpoint_project(selected, stages) == (files, receipt)
+
+
+def test_checkpoint_standalone_reconstructs_both_stage_populations(checkpoint_inputs):
+    selected, stages, final_packets, final_plan = checkpoint_inputs
+    files, receipt = _checkpoint_project(selected, stages)
+    checked = checkpoint_verification.verify_files(files, receipt[checkpoint.PIN])
+    assert checked['checkpoint_sha256'] == receipt[checkpoint.PIN]
+    assert checked['final_packet_sha256s'] == receipt['final_packet_sha256s']
+    assert checked['original_coverage_sha256'] == receipt['original_coverage_sha256']
+    assert checked['selected_coverage_sha256'] == receipt['selected_coverage_sha256']
+    assert checked['final_coverage_sha256'] == receipt['final_coverage_sha256']
+    assert checked['original_gap_requests_sha256'] == receipt['original_gap_requests_sha256']
+    assert checked['selected_gap_requests_sha256'] == receipt['selected_gap_requests_sha256']
+    assert checked['final_gap_requests_sha256'] == final_plan[gap.PIN]
+    assert checked['package_byte_count'] == sum(map(len, files.values()))
+    rows = checked['reconstructed_stage_scopes']
+    assert len(rows) == receipt['selected_stage_count']+receipt['appended_stage_count']
+    assert [row['stage_ordinal'] for row in rows] == list(range(1, len(rows)+1))
+    for earlier, later in zip(rows, rows[1:]):
+        assert earlier['output_gap_requests_sha256'] == later['input_gap_requests_sha256']
+        assert earlier['output_coverage_sha256'] == later['input_coverage_sha256']
+        assert earlier['updated_packet_count'] == later['previous_packet_count']
+        assert earlier['remaining_target_missing_scope_count'] == later['previous_target_missing_scope_count']
+    boundary = rows[receipt['selected_stage_count']-1]
+    assert boundary['output_gap_requests_sha256'] == checked['selected_gap_requests_sha256']
+    assert boundary['output_coverage_sha256'] == checked['selected_coverage_sha256']
+    assert rows[-1]['output_gap_requests_sha256'] == checked['final_gap_requests_sha256']
+    assert all(checked[field] is False for field in checkpoint_verification.FALSE_FIELDS)
+    assert checked['original_package_lineage_and_input_byte_counts_remain_assertions']
+    assert checked == checkpoint_verification.verify_files(files, receipt[checkpoint.PIN])
+
+
+def test_checkpoint_refuses_reordering_missing_prefix_duplicate_and_changed_bytes(checkpoint_inputs):
+    selected, stages, _, _ = checkpoint_inputs
+    first, second = stages
+    for changed in ([], [second], [second, first], [first, first],
+                    [first, (second[0], '0'*64)]):
+        with pytest.raises(ValueError):
+            _checkpoint_project(selected, changed)
+    changed = dict(second[0])
+    changed[batch.REMAINING] = b'{}'
+    with pytest.raises(ValueError):
+        _checkpoint_project(selected, [first, (changed, second[1])])
+    with pytest.raises(ValueError):
+        checkpoint.project(selected[0], selected[1], '0'*64, stages,
+                           checkpoint.MAX_INPUT_BYTES, checkpoint.MAX_OUTPUT_BYTES)
+
+
+def test_checkpoint_refuses_different_initial_target_even_if_batch_is_independently_valid(full_query):
+    selected = _continuation_fixture(full_query)
+    _, _, prior, before, plan = continuation._selected_inputs(*selected[:3])
+    alternative = gap.project(
+        before, before[coverage.PIN], plan['target_population_ids'], plan['target_query_ordinals'],
+        plan['target_mode'], plan['max_populations_per_request']+1,
+        plan['maximum_request_count'], plan['maximum_compact_packet_bytes'])
+    stage, _, _ = advance(full_query, prior, alternative, [1])
+    assert verify_batch.verify_files(stage[0], stage[1], prior)
+    with pytest.raises(ValueError, match='exact selected final roster'):
+        _checkpoint_project(selected, [stage])
+
+
+def test_checkpoint_exact_aggregate_input_budget(checkpoint_inputs):
+    selected, stages, _, _ = checkpoint_inputs
+    size = sum(map(len, selected[0].values())) + sum(
+        len(raw) for files, _ in stages for raw in files.values())
+    files, receipt = _checkpoint_project(selected, stages, maximum_input=size)
+    assert receipt['aggregate_input_byte_count'] == size
+    assert receipt['maximum_input_bytes'] == size
+    for maximum in (size-1, 0, True, checkpoint.MAX_INPUT_BYTES+1):
+        with pytest.raises(ValueError):
+            _checkpoint_project(selected, stages, maximum_input=maximum)
+    for maximum in (1, 0, True, checkpoint.MAX_OUTPUT_BYTES+1):
+        with pytest.raises(ValueError):
+            _checkpoint_project(selected, stages, maximum_output=maximum)
+    # A smaller explicit output budget changes only the receipt and
+    # manifest budget identity, not the retained packet population.
+    output_size = sum(map(len, files.values()))
+    smaller, result = _checkpoint_project(selected, stages, maximum_input=size,
+                                          maximum_output=output_size)
+    assert sum(map(len, smaller.values())) <= output_size
+    assert all(smaller[name] == raw for name, raw in files.items() if name != checkpoint.RECEIPT)
+    assert result['final_packet_sha256s'] == receipt['final_packet_sha256s']
+
+
+@pytest.fixture
+def checkpoint_files(checkpoint_inputs):
+    selected, stages, _, _ = checkpoint_inputs
+    return _checkpoint_project(selected, stages)
+
+
+def _reseal_checkpoint(files, receipt):
+    receipt = deepcopy(receipt)
+    receipt['files'] = checkpoint.handoff._manifest({
+        name: raw for name, raw in files.items() if name != checkpoint.RECEIPT})
+    receipt.pop(checkpoint.PIN)
+    receipt[checkpoint.PIN] = checkpoint.digest(receipt)
+    files[checkpoint.RECEIPT] = checkpoint.canonical(receipt)
+    return files, receipt[checkpoint.PIN]
+
+
+@pytest.mark.parametrize('mutate', [
+    lambda v: v.update(extra='unexpected'),
+    lambda v: v.update(final_packet_count=True),
+    lambda v: v.update(selected_packet_count=2),
+    lambda v: v.update(appended_stage_count=1),
+    lambda v: v.update(remaining_packet_capacity=0),
+    lambda v: v.update(original_gap_requests_sha256='0'*64),
+    lambda v: v.update(selected_coverage_sha256='0'*64),
+    lambda v: v.update(final_gap_requests_sha256='0'*64),
+    lambda v: v.update(selected_fulfilled_target_scope_count=999),
+    lambda v: v.update(appended_fulfilled_target_scope_count=999),
+    lambda v: v.update(remaining_target_missing_scope_count=999),
+    lambda v: v.update(checkpoint_authorizes_retrieval_or_disclosure=True),
+    lambda v: v['packets'][0].update(stage_ordinal=1),
+    lambda v: v['packets'][0].update(name='../elsewhere.json'),
+    lambda v: v['packets'][2].update(origin='appended_stage'),
+    lambda v: v['packets'][-1].update(stage_ordinal=1),
+    lambda v: v['appended_stages'][0].update(newly_fulfilled_scope_count=999),
+    lambda v: v['appended_stages'][0].update(fulfilled_scopes=[]),
+    lambda v: v['appended_stages'][0].update(package_file_count=999),
+    lambda v: v['appended_stages'][0].update(package_byte_count=1),
+])
+def test_checkpoint_standalone_rejects_resealed_derivable_metadata_mutations(checkpoint_files, mutate):
+    files, receipt = checkpoint_files
+    changed = deepcopy(receipt)
+    mutate(changed)
+    altered, expected = _reseal_checkpoint(dict(files), changed)
+    with pytest.raises(ValueError):
+        checkpoint_verification.verify_files(altered, expected)
+
+
+def test_checkpoint_standalone_does_not_authenticate_original_package_assertions(checkpoint_files):
+    files, receipt = checkpoint_files
+    changed = deepcopy(receipt)
+    changed['selected_package_sha256'] = 'f'*64
+    changed['asserted_original_comparison_sha256'] = 'e'*64
+    changed['appended_chain_verification_sha256'] = 'd'*64
+    altered, expected = _reseal_checkpoint(dict(files), changed)
+    result = checkpoint_verification.verify_files(altered, expected)
+    assert result['asserted_selected_package_sha256'] == 'f'*64
+    assert result['asserted_original_comparison_sha256'] == 'e'*64
+    assert result['asserted_appended_chain_verification_sha256'] == 'd'*64
+    assert result['original_selected_package_replayed'] is False
+    assert result['appended_standard_batch_packages_replayed'] is False
+    assert result['asserted_original_input_byte_counts_independently_measured'] is False
+
+
+@pytest.fixture
+def retained_checkpoint_inputs(checkpoint_inputs, tmp_path):
+    selected, stages, _, _ = checkpoint_inputs
+    selected_root = tmp_path/'checkpoint-selected'
+    _write_private_package(selected_root, selected[0])
+    verified_path = tmp_path/'checkpoint-selected-verification.json'
+    selected_verification.retain(
+        selected_root, selected[1], target=verified_path, verification_pin=selected[2], confirmed=True)
+    bindings = []
+    for i, (files, pin) in enumerate(stages, 1):
+        root = tmp_path/('checkpoint-stage-%d' % i)
+        _write_private_package(root, files)
+        bindings.append((root, pin))
+    args = (selected_root, selected[1], selected[2], verified_path, bindings,
+            checkpoint.MAX_INPUT_BYTES, checkpoint.MAX_OUTPUT_BYTES)
+    return args, selected, stages
+
+
+def test_checkpoint_private_retention_standalone_and_input_custody(retained_checkpoint_inputs, tmp_path):
+    args, selected, stages = retained_checkpoint_inputs
+    with pytest.raises(ValueError):
+        checkpoint.preview(*args)
+    expected_files, expected = _checkpoint_project(selected, stages)
+    assert checkpoint.preview(*args, confirmed=True) == expected
+    root = tmp_path/'checkpoint-output'
+    with pytest.raises(ValueError):
+        checkpoint.retain(*args, target=root, expected='0'*64, confirmed=True)
+    assert not root.exists()
+    assert checkpoint.retain(*args, target=root, expected=expected[checkpoint.PIN],
+                             confirmed=True) == expected
+    assert checkpoint.retain(*args, target=root, expected=expected[checkpoint.PIN],
+                             confirmed=True, verify_existing=True) == expected
+    assert {path.name: path.read_bytes() for path in root.iterdir()} == expected_files
+    checked = checkpoint_verification.preview(root, expected[checkpoint.PIN], confirmed=True)
+    target = tmp_path/'checkpoint-verification.json'
+    assert checkpoint_verification.retain(
+        root, expected[checkpoint.PIN], target=target,
+        verification_pin=checked[checkpoint_verification.PIN], confirmed=True) == checked
+    assert checkpoint_verification.retain(
+        root, expected[checkpoint.PIN], target=target,
+        verification_pin=checked[checkpoint_verification.PIN], confirmed=True,
+        verify_existing=True) == checked
+    assert str(tmp_path).encode() not in target.read_bytes()
+    for conflict in (args[0]/'nested', args[3], args[4][0][0]/'nested'):
+        with pytest.raises(ValueError):
+            checkpoint.retain(*args, target=conflict, expected=expected[checkpoint.PIN], confirmed=True)
+    with pytest.raises(ValueError):
+        checkpoint_verification.retain(
+            root, expected[checkpoint.PIN], target=root/'nested.json',
+            verification_pin=checked[checkpoint_verification.PIN], confirmed=True)
+    (root/checkpoint.REMAINING).write_bytes(b'changed')
+    with pytest.raises(ValueError):
+        checkpoint_verification.preview(root, expected[checkpoint.PIN], confirmed=True)
+
+
+def test_checkpoint_detects_late_source_stage_change(retained_checkpoint_inputs, monkeypatch):
+    args, _, _ = retained_checkpoint_inputs
+    original = checkpoint._checkpoint
+
+    def change_after_projection(*inner):
+        result = original(*inner)
+        (args[4][-1][0]/batch.REMAINING).write_bytes(b'changed')
+        return result
+
+    monkeypatch.setattr(checkpoint, '_checkpoint', change_after_projection)
+    with pytest.raises(ValueError):
+        checkpoint.preview(*args, confirmed=True)
+
+
+def test_checkpoint_cli_routes(retained_checkpoint_inputs, tmp_path, capsys):
+    args, _, _ = retained_checkpoint_inputs
+    root, selected_pin, verified_pin, verified_path, stages, input_max, output_max = args
+    route = 'manual-evidence-profile-branch-review-ledger-comparison-membership-tables-query-compact-gap-checkpoint'
+    argv = ['--retained-selected-chain', str(root), '--selected-chain-package-sha256', selected_pin,
+            '--selected-chain-verification-sha256', verified_pin,
+            '--retained-selected-chain-verification', str(verified_path),
+            '--max-checkpoint-input-bytes', str(input_max), '--max-checkpoint-output-bytes', str(output_max),
+            '--confirm-local-gap-checkpoint']
+    for path, pin in stages:
+        argv.extend(('--batch', str(path), pin))
+    assert cli.main([route, 'preview', *argv]) == 0
+    pin = capsys.readouterr().out.strip()
+    output = tmp_path/'checkpoint-cli-output'
+    assert cli.main([route, 'export', *argv, '--output', str(output), '--expected-sha256', pin]) == 0
+    assert capsys.readouterr().out.strip() == pin
+    assert cli.main([route+'-verify', 'preview', '--retained-gap-checkpoint', str(output),
+                     '--gap-checkpoint-sha256', pin, '--confirm-local-gap-checkpoint-verification',
+                     '--show-private-json']) == 0
+    assert json.loads(capsys.readouterr().out) == checkpoint_verification.preview(output, pin, confirmed=True)
