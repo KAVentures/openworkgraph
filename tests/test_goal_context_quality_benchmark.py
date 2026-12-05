@@ -7,7 +7,8 @@ from evals.goal_context_quality import run_benchmark, scenarios, score_scenario
 def test_raw_baseline_has_full_recall_and_is_the_cost_reference():
     for result in run_benchmark()["scenarios"]:
         raw = result["policies"]["raw"]
-        assert raw["relevant_recall"] == 1.0 and raw["exception_recall"] == 1.0 and raw["bytes_vs_raw"] == 1.0
+        assert raw["relevant_recall"] == 1.0 and raw["bytes_vs_raw"] == 1.0
+        assert raw["exception_recall"] in (1.0, None)  # None: the scenario has no exceptions
 
 
 def test_exception_drilldown_recovers_exceptions_ranking_misses_and_costs_less_than_raw():
@@ -35,3 +36,8 @@ def test_paging_does_not_replace_the_omitted_exception_list():
     paged = policies["goal_context_paged_until_no_more"]
     assert paged["calls"] >= 1
     assert paged["exception_recall"] < policies["goal_context_with_exception_drilldown"]["exception_recall"]
+
+
+def test_one_busy_session_does_not_hide_the_other_sessions():
+    busy = next(s for s in scenarios() if s["name"] == "one_busy_session")
+    assert score_scenario(busy)["policies"]["goal_context"]["relevant_session_coverage"] == 1.0

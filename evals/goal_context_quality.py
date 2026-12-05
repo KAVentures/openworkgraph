@@ -65,7 +65,15 @@ def scenarios() -> list[dict[str, Any]]:
         _event("o3", "Onboarding account provisioning - Okta", 3),
         _event("o4", "Onboarding access request denied - Okta", 20, session_id="s2"),
     ]
+    dominant = [_event(f"d{i}", "Prepare customer quotation - Excel", 15 * i, app="Microsoft Excel",
+                       session_id="busy") for i in range(6)]
+    dominant += [_event("e1", "Customer quotation - Salesforce", 200, session_id="crm"),
+                 _event("e2", "Customer quotation - Outlook", 260, app="Microsoft Outlook", session_id="mail")]
     return [
+        {"name": "one_busy_session", "goal": "Prepare a customer quotation",
+         "rows": dominant + _noise("dn", 80, 400),
+         "relevant": {r["event_id"] for r in dominant}, "exceptions": set(),
+         "relevant_sessions": {"busy", "crm", "mail"}},
         {"name": "customer_quotation", "goal": "Prepare a customer quotation",
          "rows": quotation + _noise("qn", 60, 100),
          "relevant": {r["event_id"] for r in quotation}, "exceptions": {"q4", "q6"}},
@@ -82,9 +90,13 @@ def _size(value: Any) -> int:
     return len(json.dumps(value, ensure_ascii=False, separators=(",", ":"), default=str).encode("utf-8"))
 
 
-def _score(returned: set[str], relevant: set[str], exceptions: set[str], payload_bytes: int) -> dict[str, Any]:
+def _score(returned: set[str], relevant: set[str], exceptions: set[str], payload_bytes: int,
+           sessions: dict[str, str] | None = None) -> dict[str, Any]:
     hits = returned & relevant
+    relevant_sessions = {sessions[i] for i in relevant} if sessions else set()
     return {
+        "relevant_session_coverage": (round(len({sessions[i] for i in hits}) / len(relevant_sessions), 4)
+                                      if relevant_sessions else None),
         "returned_rows": len(returned),
         "relevant_recall": round(len(hits) / len(relevant), 4) if relevant else None,
         "exception_recall": round(len(returned & exceptions) / len(exceptions), 4) if exceptions else None,
@@ -114,12 +126,13 @@ def score_scenario(scenario: dict[str, Any], *, max_examples: int = 4) -> dict[s
         if not page["more_examples"]["has_more"] or calls >= 10:
             break
         page = build_goal_context(scenario["goal"], rows, max_examples=max_examples, seen_event_ids=sorted(paged_ids))
+    sessions = {str(r["event_id"]): str(r.get("session_id")) for r in rows}
     policies = {
-        "raw": _score({r["event_id"] for r in rows}, relevant, exceptions, _size(raw_payload)),
-        "goal_context": _score(cited, relevant, exceptions, _size(answer)),
+        "raw": _score({r["event_id"] for r in rows}, relevant, exceptions, _size(raw_payload), sessions),
+        "goal_context": _score(cited, relevant, exceptions, _size(answer), sessions),
         "goal_context_with_exception_drilldown": _score(
-            drilled, relevant, exceptions, _size(answer) + _size(drill_payload)),
-        "goal_context_paged_until_no_more": {**_score(paged_ids, relevant, exceptions, paged_bytes), "calls": calls},
+            drilled, relevant, exceptions, _size(answer) + _size(drill_payload), sessions),
+        "goal_context_paged_until_no_more": {**_score(paged_ids, relevant, exceptions, paged_bytes, sessions), "calls": calls},
     }
     raw_bytes = policies["raw"]["payload_bytes"]
     for policy in policies.values():
@@ -136,7 +149,8 @@ def run_benchmark() -> dict[str, Any]:
         def mean(key: str) -> float | None:
             values = [r["policies"][name][key] for r in results if r["policies"][name][key] is not None]
             return round(sum(values) / len(values), 4) if values else None
-        summary[name] = {key: mean(key) for key in ("relevant_recall", "exception_recall", "precision", "bytes_vs_raw")}
+        summary[name] = {key: mean(key) for key in ("relevant_recall", "exception_recall", "precision",
+                                                       "relevant_session_coverage", "bytes_vs_raw")}
     return {
         "benchmark": "goal_context_quality_vs_raw",
         "synthetic_fixtures_only": True,
