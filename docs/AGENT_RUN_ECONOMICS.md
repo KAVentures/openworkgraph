@@ -31,3 +31,7 @@ With #1754, each run also carries `usage_coverage`: how many observed model call
   model-substitution result.
 - Time an agent saves is not cash saved (`time_released_is_not_cash_saved`).
 - Only the runs on the returned page are included (`runs_limited_to_this_page`); raise `limit` or page for more.
+
+## Caller assumptions
+
+`cost_assumptions` (`human_review_minutes_per_approval_request` with `human_hourly_cost`, and/or `tool_and_overhead_cost_per_run`) adds `with_assumptions`: assumed review cost = observed approval requests × minutes × hourly cost, assumed overhead = runs × per-run cost, and a total cost per successful run. It is labelled `these_are_caller_assumptions_not_measurements` and never replaces the token estimate.

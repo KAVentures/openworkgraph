@@ -90,3 +90,30 @@ def test_by_model_reports_retries_and_human_approvals_per_success():
     assert row["unsuccessful_runs_per_success"] == 2.0 and row["human_approval_requests_per_success"] == 2.0
     [none] = economics([_trace("error")], PRICES)["by_model"]
     assert none["unsuccessful_runs_per_success"] is None
+
+
+def test_assumed_human_review_and_overhead_are_separate_from_token_estimates():
+    from server.agent_run_economics import economics
+    runs = [
+        {"outcome_status": "success", "agent": {"model": "m"}, "approval_request_count": 2,
+         "usage_totals": {"input_tokens": 1_000_000, "output_tokens": 0}},
+        {"outcome_status": "failed", "agent": {"model": "m"}, "approval_request_count": 1,
+         "usage_totals": {"input_tokens": 1_000_000, "output_tokens": 0}},
+    ]
+    out = economics(runs, {"m": {"input_per_million": 3, "output_per_million": 15}},
+                    {"human_review_minutes_per_approval_request": 10, "human_hourly_cost": 60,
+                     "tool_and_overhead_cost_per_run": 0.5})
+    assumed = out["with_assumptions"]
+    assert out["estimated_cost_per_successful_run"] == 6.0
+    assert assumed["assumed_human_review_cost"] == 30.0 and assumed["assumed_tool_and_overhead_cost"] == 1.0
+    assert assumed["estimated_total_cost_per_successful_run"] == 37.0
+    assert assumed["these_are_caller_assumptions_not_measurements"] is True
+    assert economics(runs)["with_assumptions"] is None
+
+
+def test_assumptions_are_validated():
+    import pytest
+    from server.agent_run_economics import economics
+    for bad in ({"human_hourly_cost": 50}, {"other": 1}, {"tool_and_overhead_cost_per_run": -1}):
+        with pytest.raises(ValueError):
+            economics([], None, bad)

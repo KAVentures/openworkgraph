@@ -56,8 +56,49 @@ def _run_cost(trace: dict[str, Any], prices: dict[str, dict[str, float]]) -> tup
     return "priced", cost, tokens
 
 
-def economics(traces: list[dict[str, Any]], prices: Any = None) -> dict[str, Any]:
+_ASSUMPTION_KEYS = ("human_review_minutes_per_approval_request", "human_hourly_cost",
+                    "tool_and_overhead_cost_per_run")
+
+
+def _assumptions(spec: Any) -> dict[str, float]:
+    if spec is None:
+        return {}
+    if not isinstance(spec, dict) or set(spec) - set(_ASSUMPTION_KEYS):
+        raise ValueError(f"assumptions may only contain {', '.join(_ASSUMPTION_KEYS)}")
+    out = {}
+    for key, value in spec.items():
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0 <= value <= 100000:
+            raise ValueError(f"{key} must be a non-negative number")
+        out[key] = float(value)
+    if ("human_review_minutes_per_approval_request" in out) != ("human_hourly_cost" in out):
+        raise ValueError("human review needs both minutes per approval request and hourly cost")
+    return out
+
+
+def _with_assumptions(chosen: dict[str, float], runs: int, successes: int, approvals: int,
+                      token_total: float | None) -> dict[str, Any] | None:
+    if not chosen:
+        return None
+    review = (approvals * chosen["human_review_minutes_per_approval_request"] / 60 * chosen["human_hourly_cost"]
+              if "human_hourly_cost" in chosen else None)
+    overhead = runs * chosen["tool_and_overhead_cost_per_run"] if "tool_and_overhead_cost_per_run" in chosen else None
+    parts = [v for v in (token_total, review, overhead) if v is not None]
+    total = sum(parts) if parts else None
+    return {
+        "assumptions": chosen,
+        "assumed_human_review_cost": round(review, 6) if review is not None else None,
+        "human_review_basis": "observed approval requests x assumed minutes x assumed hourly cost",
+        "assumed_tool_and_overhead_cost": round(overhead, 6) if overhead is not None else None,
+        "estimated_total_cost": round(total, 6) if total is not None else None,
+        "estimated_total_cost_per_successful_run": round(total / successes, 6) if total is not None and successes else None,
+        "token_cost_missing": token_total is None,
+        "these_are_caller_assumptions_not_measurements": True,
+    }
+
+
+def economics(traces: list[dict[str, Any]], prices: Any = None, assumptions: Any = None) -> dict[str, Any]:
     chosen = _prices(prices)
+    assumed = _assumptions(assumptions)
     groups: dict[str, dict[str, Any]] = defaultdict(lambda: {
         "runs": 0, "priced_runs": 0, "no_usage_runs": 0, "unpriced_model_runs": 0,
         "input_tokens": 0, "output_tokens": 0, "cached_input_tokens": 0, "estimated_cost": 0.0})
@@ -93,6 +134,7 @@ def economics(traces: list[dict[str, Any]], prices: Any = None) -> dict[str, Any
         if kind == "unpriced_model":
             unpriced_models.add(str((trace.get("agent") or {}).get("model") or "unknown")[:200])
     runs = sum(g["runs"] for g in groups.values())
+    approvals_total = sum(m["approvals"] for m in models.values())
     priced = sum(g["priced_runs"] for g in groups.values())
     total = sum(g["estimated_cost"] for g in groups.values())
     successes = groups["success"]["runs"] if "success" in groups else 0
@@ -142,6 +184,8 @@ def economics(traces: list[dict[str, Any]], prices: Any = None) -> dict[str, Any
             "totals_are": ("complete_for_observed_runs" if complete else "lower_bound" if priced
                            else "unavailable"),
         },
+        "with_assumptions": _with_assumptions(assumed, runs, successes, approvals_total,
+                                              round(total, 6) if priced else None),
         "not_observed": ["billed_provider_cost", "seat_or_subscription_cost", "human_review_time", "tool_fees",
                          "openworkgraph_overhead"],
         "prices_supplied_by_caller": bool(chosen),
