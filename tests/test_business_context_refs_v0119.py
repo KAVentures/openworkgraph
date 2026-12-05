@@ -477,3 +477,98 @@ def test_resolver_unchanged_entries_refresh_after_interval_or_invalid_timestamp(
         result=lookup.resolve_file_reference(ref)
         assert result["updated_at"]!=timestamp
         assert result["sha256"]=="c"*64
+
+
+def test_resolver_concurrent_process_writes_do_not_lose_disjoint_observations(tmp_path, monkeypatch):
+    import os
+    from pathlib import Path
+    import subprocess
+    import sys
+    from server import local_reference_lookup as lookup
+
+    monkeypatch.setenv("WORKFLOW_OBSERVER_DATA", str(tmp_path))
+    root=Path(__file__).resolve().parents[1]
+    code=r"""
+import sys,time
+from server import local_reference_lookup as lookup
+lookup._REMEMBER_LOCK_SECONDS=5
+read=lookup._read
+def slow_read():
+    value=read()
+    time.sleep(.015)
+    return value
+lookup._read=slow_read
+offset=int(sys.argv[1])
+for i in range(offset,offset+12):
+    lookup.remember_file_reference("owg:f:"+format(i,"024x"),path="/synthetic/"+str(i),
+        sha256="a"*64,size=1,mtime_ns=1)
+    lookup.remember_resource_reference({"resource_ref":"owg:r:"+format(i,"032x"),
+        "provider":"github","resource_kind":"issue","host":"github.com"},"example/repo/issues/"+str(i))
+"""
+    children=[]
+    try:
+        for offset in (1,13):
+            children.append(subprocess.Popen([sys.executable,"-c",code,str(offset)],cwd=root,
+                env=os.environ.copy(),stdout=subprocess.PIPE,stderr=subprocess.PIPE))
+        for child in children:
+            out,err=child.communicate(timeout=30)
+            assert child.returncode==0,(out,err)
+    finally:
+        for child in children:
+            if child.poll() is None:
+                child.kill()
+                child.communicate()
+    state=lookup._read()
+    assert set(state["files"])=={"owg:f:"+format(i,"024x") for i in range(1,25)}
+    assert set(state["resources"])=={"owg:r:"+format(i,"032x") for i in range(1,25)}
+
+
+def test_resolver_contention_is_best_effort_for_enrichment_but_explicit_for_deletion(tmp_path, monkeypatch):
+    import os
+    from pathlib import Path
+    import subprocess
+    import sys
+    import time
+    import pytest
+    from server import local_reference_lookup as lookup
+
+    monkeypatch.setenv("WORKFLOW_OBSERVER_DATA", str(tmp_path))
+    monkeypatch.setattr(lookup,"_REMEMBER_LOCK_SECONDS",.05)
+    monkeypatch.setattr(lookup,"_FORGET_LOCK_SECONDS",.05)
+    existing="owg:f:"+"1"*24
+    new="owg:f:"+"2"*24
+    def remember(ref):
+        lookup.remember_file_reference(ref,path="/synthetic/report.xlsx",sha256="a"*64,size=1,mtime_ns=1)
+    remember(existing)
+    marker=tmp_path/"held"
+    code=r"""
+import sys
+from pathlib import Path
+from server import local_reference_lookup as lookup
+with lookup._mutation_lock(5):
+    Path(sys.argv[1]).touch()
+    sys.stdin.buffer.read(1)
+"""
+    child=subprocess.Popen([sys.executable,"-c",code,str(marker)],
+        cwd=Path(__file__).resolve().parents[1],env=os.environ.copy(),stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,stderr=subprocess.PIPE)
+    try:
+        deadline=time.monotonic()+10
+        while not marker.exists() and child.poll() is None and time.monotonic()<deadline:
+            time.sleep(.01)
+        assert marker.exists()
+        remember(new)
+        assert lookup.resolve_file_reference(new) is None
+        with pytest.raises(TimeoutError,match="mutation lock unavailable"):
+            lookup.forget_references({existing})
+        assert lookup.resolve_file_reference(existing)
+        out,err=child.communicate(input=b"x",timeout=10)
+        assert child.returncode==0,(out,err)
+    finally:
+        if child.poll() is None:
+            child.kill()
+            child.communicate()
+    remember(new)
+    assert lookup.resolve_file_reference(new)
+    assert lookup.forget_references({existing})==1
+    assert lookup.resolve_file_reference(existing) is None
