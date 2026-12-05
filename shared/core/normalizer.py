@@ -12,6 +12,7 @@ import re
 from typing import Any
 
 from .browser_utils import is_browser_app
+from .semantic_actions import safe_target_text_fields
 
 
 def _clean(value: Any, limit: int = 500) -> str:
@@ -139,21 +140,19 @@ _ACTION_PATTERNS: list[tuple[re.Pattern[str], str]] = [
 
 
 def safe_action_label(target: dict[str, Any] | None) -> str:
-    target = target or {}
-    fields = [target.get(k) for k in ("label", "title", "description", "help", "name", "identifier")]
-    text = " | ".join(_clean(v, 180) for v in fields if _clean(v, 180))
-    if not text:
+    fields = safe_target_text_fields(target)
+    if not fields:
         return ""
-    if re.search(r"password|passcode|one[- ]?time|\botp\b|security code|credit card", text, re.I):
-        return ""
+    # Preserve the shipped operational label vocabulary. Match the first
+    # actual label, never concatenated unrelated descriptive fields.
     for pattern, label in _ACTION_PATTERNS:
-        if pattern.search(text):
+        if pattern.search(fields[0]):
             return label
     return ""
 
 
 def _safe_target(target: dict[str, Any] | None) -> dict[str, Any]:
-    target = dict(target or {})
+    target = target if isinstance(target, dict) else {}
     out: dict[str, Any] = {}
     for key in ("tag", "role", "subrole", "type"):
         value = _clean(target.get(key), 80)
