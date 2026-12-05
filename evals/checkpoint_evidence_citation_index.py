@@ -39,8 +39,8 @@ def project(rows, predicates, target_count, target_queries, kind, availability,
     refs._integer(limit, 1, MAX_ROWS)
     refs._require(kind in refs.KINDS and availability in FILTERS,
                   'Explicit citation index kind and availability filter required')
-    refs.selection([(kind, 1 if kind == 'measurement' else target_queries[0], None)],
-                   target_count, target_queries)
+    # Validate the target before indexing any user-supplied query list.
+    refs.selection([('measurement', 1, None)], target_count, target_queries)
     measurements = refs._index(rows, 'target_scope_ordinal', range(1, target_count+1))
     catalog = None if predicates is None else refs._index(predicates, 'query_ordinal', target_queries)
     if catalog is not None:
@@ -48,7 +48,12 @@ def project(rows, predicates, target_count, target_queries, kind, availability,
     table = measurements if kind == 'measurement' else catalog
     target_total = target_count if kind == 'measurement' else len(target_queries)
     retained = {} if table is None else table
-    supplied = sum(row.get('status') == 'supplied' for row in retained.values())
+    allowed = ('supplied', 'unavailable') if kind == 'predicate' else (
+        'supplied', 'population_not_supplied', 'query_not_supplied_for_population',
+        'queries_not_jointly_supplied_for_population')
+    refs._require(all(row.get('status') in allowed for row in retained.values()),
+                  'Unknown verified evidence availability status')
+    supplied = sum(row['status'] == 'supplied' for row in retained.values())
     filtered = sorted(ordinal for ordinal, row in retained.items()
                       if availability == 'all' or
                       (row.get('status') == 'supplied') == (availability == 'supplied'))
