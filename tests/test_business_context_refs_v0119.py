@@ -572,3 +572,36 @@ with lookup._mutation_lock(5):
     assert lookup.resolve_file_reference(new)
     assert lookup.forget_references({existing})==1
     assert lookup.resolve_file_reference(existing) is None
+
+
+def test_resolver_thread_contention_uses_same_bounded_wait(tmp_path, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+    import pytest
+    from server import local_reference_lookup as lookup
+
+    monkeypatch.setenv("WORKFLOW_OBSERVER_DATA",str(tmp_path))
+    monkeypatch.setattr(lookup,"_REMEMBER_LOCK_SECONDS",.05)
+    monkeypatch.setattr(lookup,"_FORGET_LOCK_SECONDS",.05)
+    entered,release=Event(),Event()
+    ref="owg:f:"+"1"*24
+    def hold():
+        with lookup._mutation_lock(1):
+            entered.set()
+            assert release.wait(5)
+    def remember():
+        lookup.remember_file_reference(ref,path="/synthetic/report.xlsx",sha256="a"*64,size=1,mtime_ns=1)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        future=pool.submit(hold)
+        try:
+            assert entered.wait(5)
+            remember()
+            assert lookup.resolve_file_reference(ref) is None
+            with pytest.raises(TimeoutError):
+                lookup.forget_references({ref})
+        finally:
+            release.set()
+        future.result(timeout=5)
+    remember()
+    assert lookup.resolve_file_reference(ref)
+    assert lookup.forget_references({ref})==1
