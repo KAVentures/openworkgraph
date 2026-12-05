@@ -50,7 +50,9 @@ def _lineage(plan, full, full_pin):
     for key in coverage.COMMON_FIELDS:
         if key == 'branch_analysis_review_selection_membership_tables_query_sha256':
             continue
-        require(canonical(plan[key]) == canonical(full[key]),
+        full_key = {'original_query_count': 'query_count',
+                    'original_query_pair_count': 'query_pair_count'}.get(key, key)
+        require(canonical(plan[key]) == canonical(full[full_key]),
                 'Gap request and original full query lineage or denominators differ')
 
 
