@@ -147,8 +147,9 @@ def _load(root, expected, selected_pin, verification_pin):
     return files, limits
 
 
-def preview(selected_root, selected_pin, verification_pin, root, expected,
-            *, confirmed=False, extras=()):
+def _material(selected_root, selected_pin, verification_pin, root, expected,
+              *, confirmed=False, extras=()):
+    """Return exact verified continuation inputs and a final custody check."""
     require(confirmed is True, 'Explicit local standalone continuation verification required')
     selected_root = single.clientop._root(Path(selected_root), verify=True)
     root = single.clientop._root(Path(root), verify=True)
@@ -159,12 +160,22 @@ def preview(selected_root, selected_pin, verification_pin, root, expected,
             'Exact independently supplied selected package verification differs')
     files, limits = _load(root, expected, selected_pin, verification_pin)
     result = verify_files(selected_files, selected_pin, verification_pin, files, expected)
-    single.clientop.ws.exact_names(root, tuple(limits))
-    for name, raw in files.items():
-        single.reviewop._repeat(root/name, raw, limits[name])
-    single.clientop.ws.exact_names(root, tuple(limits))
-    selected_recheck()
-    return result
+
+    def recheck():
+        single.clientop.ws.exact_names(root, tuple(limits))
+        for name, raw in files.items():
+            single.reviewop._repeat(root/name, raw, limits[name])
+        single.clientop.ws.exact_names(root, tuple(limits))
+        selected_recheck()
+
+    recheck()
+    return selected_files, files, result, recheck
+
+
+def preview(selected_root, selected_pin, verification_pin, root, expected,
+            *, confirmed=False, extras=()):
+    return _material(selected_root, selected_pin, verification_pin, root, expected,
+                     confirmed=confirmed, extras=extras)[2]
 
 
 def retain(*args, target, verification_pin, confirmed=False, verify_existing=False):
