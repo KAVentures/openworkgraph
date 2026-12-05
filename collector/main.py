@@ -566,11 +566,25 @@ def _interaction_event(*, raw: RawInteraction, cfg: dict, session_id: str) -> di
     want_target = cfg.get("capture_ui_labels", True) and raw.kind != "pointer_trajectory"
     want_screen = (cfg.get("interaction_screenshots_enabled") or screen_capture.full_mode(cfg)) and not high_fidelity
     status = _interaction_enrichment_status(state, cfg) if want_target or want_screen else "not_requested"
+    if want_target:
+        metadata["target_observation_status"] = "withheld"
     if want_target and status == "matched_foreground_best_effort":
-        target = element_at_position(raw.x, raw.y)
-        destination = None
-        if raw.kind == "drag" and _interaction_enrichment_status(state, cfg) == status:
-            destination = element_at_position(metadata["end_x"], metadata["end_y"])
+        target = destination = None
+        try:
+            target = element_at_position(raw.x, raw.y)
+            metadata["target_observation_status"] = "retained" if target else "unavailable"
+        except Exception:
+            # Optional enrichment failures must not erase the action.
+            # Do not persist a native exception message.
+            metadata["target_observation_status"] = "failed"
+        if raw.kind == "drag":
+            metadata["destination_target_observation_status"] = "withheld"
+            if _interaction_enrichment_status(state, cfg) == status:
+                try:
+                    destination = element_at_position(metadata["end_x"], metadata["end_y"])
+                    metadata["destination_target_observation_status"] = "retained" if destination else "unavailable"
+                except Exception:
+                    metadata["destination_target_observation_status"] = "failed"
         # A target is a delayed observation, not the action's original
         # target. If focus changed during lookup, discard the enrichment.
         status = _interaction_enrichment_status(state, cfg)
@@ -580,13 +594,30 @@ def _interaction_event(*, raw: RawInteraction, cfg: dict, session_id: str) -> di
                 metadata["target_observation_phase"] = "post_interaction_best_effort"
             if destination:
                 metadata["destination_target"] = destination
+        else:
+            for field in ("target_observation_status", "destination_target_observation_status"):
+                if metadata.get(field) == "retained":
+                    metadata[field] = "withheld"
 
     event_id = str(uuid.uuid4())
     shot = None
+    capture_summary = {}
+    if want_screen:
+        metadata["screenshot_observation_status"] = "withheld"
     if want_screen and status == "matched_foreground_best_effort":
         # The same guard applies before the optional screen capture; it is
         # not proof of an atomic window/screen snapshot.
-        shot = _capture(event_id, cfg)
+        try:
+            shot = _capture(event_id, cfg)
+            metadata["screenshot_observation_status"] = "retained" if shot else "unavailable"
+        except Exception:
+            metadata["screenshot_observation_status"] = "failed"
+        try:
+            manifest = take_screen_manifest(event_id)
+            if shot:
+                capture_summary = screen_capture.event_summary(manifest)
+        except Exception:
+            metadata["screenshot_observation_status"] = "manifest_unavailable"
     metadata["post_interaction_context_status"] = status
 
     return {
@@ -602,7 +633,7 @@ def _interaction_event(*, raw: RawInteraction, cfg: dict, session_id: str) -> di
         "metadata": metadata | {
             "excluded": state["excluded"],
             "screenshot_captured_locally": bool(shot),
-            **screen_capture.event_summary(take_screen_manifest(event_id)),
+            **capture_summary,
         },
     }
 
