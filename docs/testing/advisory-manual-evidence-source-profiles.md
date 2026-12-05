@@ -265,3 +265,28 @@ that any operation is completed. All original source, output and
 authorization checks remain authoritative. No confirmation is
 persisted; a preflight is not a permission token. Browser path
 checks are structural, not filesystem validation.
+
+## Discover current source contracts and allowed operations
+
+Use `manual-evidence-profile-catalog preview` with
+--max-catalog-bytes to produce a digest of a static local package.
+Export/verify require fresh local confirmation, output and the
+independently recorded expected package digest. Open
+private-profile-contract-catalog.html for a navigable offline
+reference to every currently allowlisted stage, typed reusable source
+field, operation, fresh required/optional control and disclosure policy.
+The JSON also accounts for every unordered pair of stage contracts:
+strict extension, identical, or incompatible. Minimal direct strict
+extension means no intermediate strict binding contract exists; it
+does not establish any operation dependency or actual workflow order.
+
+The page route accepts the exact catalog digest (separate from its
+package digest), family, offset and limit. Families: stages,
+strict_extensions, equal_contract_pairs, incompatible_pairs,
+operations. The focus route accepts a retained private profile,
+its independent digest, catalog digest and fresh local confirmation
+and private JSON opt-in. It lists only that stage's operations and
+compatible strict extensions with required new field definitions.
+No source paths or values are emitted and no underlying evidence is
+opened. No preferred stage is selected, no operation is run, and
+profile stage is not evidence of workflow progress or completion.

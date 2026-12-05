@@ -1311,3 +1311,164 @@ def test_private_operation_control_routes_dispatch_help(route, capsys):
         cli.main([route, '--help'])
     assert exc.value.code == 0
     assert 'usage:' in capsys.readouterr().out.lower()
+
+
+def test_profile_catalog_complete_pair_partition_and_transitive_reduction():
+    from evals import task_context_pilot_delivery_advisory_investigation_manual_evidence_profile_catalog_operator as catalog
+
+    result = catalog.catalog()
+    fields = {stage: op.fields(stage) for stage in op.STAGES}
+    stages = list(fields)
+    assert result['stage_count'] == len(stages)
+    assert [row['stage'] for row in result['stages']] == stages
+    assert result['operation_count'] == sum(len(spec.operations) for spec in op.STAGES.values())
+    strict = {(a,b) for a in stages for b in stages
+              if set(fields[a]) < set(fields[b])
+              and all(fields[a][key] == fields[b][key] for key in fields[a])}
+    actual = {(row['from_stage'],row['to_stage']) for row in result['strict_extensions']}
+    assert actual == strict
+    assert len(actual) == result['strict_extension_pair_count']
+    direct = {(a,b) for a,b in strict if not any((a,c) in strict and (c,b) in strict for c in stages)}
+    assert {(row['from_stage'],row['to_stage']) for row in result['strict_extensions']
+            if row['no_intermediate_strict_extension_contract']} == direct
+    assert result['immediate_strict_extension_pair_count'] == len(direct)
+    equal = {(a,b) for i,a in enumerate(stages) for b in stages[i+1:] if fields[a] == fields[b]}
+    incompatible = {(a,b) for i,a in enumerate(stages) for b in stages[i+1:]
+                    if (a,b) not in equal and (a,b) not in strict and (b,a) not in strict}
+    assert {(row['first_stage'],row['second_stage']) for row in result['equal_contract_pairs']} == equal
+    assert {(row['first_stage'],row['second_stage']) for row in result['incompatible_pairs']} == incompatible
+    assert len(equal)+len(incompatible)+len(strict) == len(stages)*(len(stages)-1)//2
+    for row in result['strict_extensions']:
+        before, after = fields[row['from_stage']], fields[row['to_stage']]
+        new = set(after)-set(before)
+        assert row['new_binding_count'] == len(new)
+        assert row['inherited_binding_count'] == len(before)
+        assert row['target_binding_count'] == len(after)
+        assert {field['flag'] for field in row['new_source_fields']} == new
+        assert sum(row['new_binding_kind_counts'].values()) == len(new)
+        assert not row['operation_prerequisite_or_completion_verified']
+    for row in result['stages']:
+        stage = row['stage']
+        assert set(row['strict_extension_stages']) == {b for a,b in strict if a == stage}
+        assert set(row['strict_predecessor_stages']) == {a for a,b in strict if b == stage}
+        assert set(row['immediate_strict_extension_stages']) == {b for a,b in direct if a == stage}
+        assert set(row['immediate_strict_predecessor_stages']) == {a for a,b in direct if b == stage}
+        assert row['source_binding_count'] == len(fields[stage])
+        assert sum(row['source_binding_kind_counts'].values()) == len(fields[stage])
+    assert all(result[field] is False for field in catalog.FALSE_FIELDS)
+    assert result == catalog.catalog()
+    assert result[catalog.PIN] == catalog.digest({k:v for k,v in result.items() if k != catalog.PIN})
+
+
+def test_profile_catalog_every_operation_matches_authoritative_fresh_policy():
+    from evals import task_context_pilot_delivery_advisory_investigation_manual_evidence_profile_catalog_operator as catalog
+
+    result = catalog.catalog()
+    for row in result['operations']:
+        stage, name = row['stage'], row['local_operation']
+        schema = op.schema(stage)['operations'][name]
+        assert [field['flag'] for field in row['fresh_fields'] if field['required']] == schema['required_fresh_flags']
+        assert [field['flag'] for field in row['fresh_fields'] if not field['required']] == schema['optional_fresh_flags']
+        assert row['private_json_opt_in_allowed'] == schema['private_json_opt_in_allowed']
+        assert row['explicit_private_json_required_at_invocation'] is op.requires_private_json(stage, name)
+        assert row['exclusive_or_existing_output_required'] is op.STAGES[stage].operations[name].retention
+        assert row['explicit_local_confirmation_required']
+        assert not row['operation_executed']
+        for field in row['fresh_fields']:
+            original = op.FRESH_FIELDS[field['flag']]
+            assert field['kind'] == original.kind
+            assert field['choices'] == list(op.PAGE_FAMILIES[stage] if field['flag'] == '--family'
+                                            else original.choices)
+
+
+@pytest.mark.parametrize('stage', ['question-package', 'comparison-review-inspection',
+                                  'returned-analysis-batch', 'reviewed-evaluation-import'])
+def test_profile_catalog_focus_preserves_branch_contracts_and_no_source_values(stage, tmp_path):
+    from evals import task_context_pilot_delivery_advisory_investigation_manual_evidence_profile_catalog_operator as catalog
+
+    tmp_path.chmod(0o700)
+    value = op.profile(stage, _values(stage, tmp_path))
+    path, pin = _save(tmp_path/'profile.json', value)
+    result = catalog.catalog()
+    focus = catalog.focus(value, pin, result, result[catalog.PIN])
+    assert focus['stage'] == stage
+    assert focus['profile_bytes_sha256'] == pin
+    assert focus['source_binding_count'] == len(value['bindings'])
+    assert focus['current_stage_operations'] == [row for row in result['operations'] if row['stage'] == stage]
+    assert focus['strict_extensions'] == [row for row in result['strict_extensions'] if row['from_stage'] == stage]
+    assert focus['no_strict_extension_in_current_catalog'] is (not focus['strict_extensions'])
+    assert all(focus[field] is False for field in catalog.FALSE_FIELDS)
+    assert str(tmp_path).encode() not in catalog.canonical(focus)
+    assert catalog.focus_preview(path, pin, result[catalog.PIN], confirmed=True) == focus
+    with pytest.raises(ValueError):
+        catalog.focus_preview(path, pin, result[catalog.PIN])
+    with pytest.raises(ValueError):
+        catalog.focus_preview(path, '0'*64, result[catalog.PIN], confirmed=True)
+    with pytest.raises(ValueError):
+        catalog.focus_preview(path, pin, '0'*64, confirmed=True)
+
+
+def test_profile_catalog_pages_refuse_resealed_foreign_contracts():
+    from evals import task_context_pilot_delivery_advisory_investigation_manual_evidence_profile_catalog_operator as catalog
+
+    result = catalog.catalog()
+    for family in catalog.FAMILIES:
+        first = catalog.page(result, result[catalog.PIN], family, 0, 1)
+        assert first['rows'] == result[family][:1]
+        assert first['original_row_count'] == len(result[family])
+        assert first['stage_count'] == result['stage_count']
+        assert first['next_offset'] == (1 if len(result[family]) > 1 else None)
+        assert all(first[field] is False for field in catalog.FALSE_FIELDS)
+        empty = catalog.page(result, result[catalog.PIN], family, len(result[family]), 1)
+        assert empty['rows'] == [] and empty['next_offset'] is None
+        with pytest.raises(ValueError):
+            catalog.page(result, '0'*64, family, 0, 1)
+        with pytest.raises(ValueError):
+            catalog.page(result, result[catalog.PIN], family, 0, 101)
+    modified = deepcopy(result)
+    modified['stages'][0]['operation_count'] += 1
+    modified[catalog.PIN] = catalog.digest({k:v for k,v in modified.items() if k != catalog.PIN})
+    with pytest.raises(ValueError):
+        catalog.page(modified, modified[catalog.PIN], 'stages', 0, 1)
+
+
+def test_profile_catalog_static_offline_package_retention(tmp_path):
+    from evals import task_context_pilot_delivery_advisory_investigation_manual_evidence_profile_catalog_operator as catalog
+
+    import json
+
+    tmp_path.chmod(0o700)
+    files, receipt = catalog.project(catalog.MAX_PACKAGE_BYTES)
+    result = json.loads(files[catalog.CATALOG])
+    html = files[catalog.HTML]
+    assert result == catalog.catalog()
+    assert receipt['profile_contract_catalog_sha256'] == result[catalog.PIN]
+    assert receipt['stage_count'] == len(op.STAGES)
+    assert b'<script' not in html and b'form-action' in html
+    assert b'not establish completion' in html
+    assert b'workflow dependencies' in html
+    for stage in op.STAGES:
+        assert ('id="stage-'+stage+'"').encode() in html
+    assert catalog.preview(catalog.MAX_PACKAGE_BYTES) == receipt
+    target = tmp_path/'catalog'
+    assert catalog.retain(catalog.MAX_PACKAGE_BYTES, target=target,
+                          expected=receipt[catalog.PACKAGE_PIN], confirmed=True) == receipt
+    assert catalog.retain(catalog.MAX_PACKAGE_BYTES, target=target,
+                          expected=receipt[catalog.PACKAGE_PIN], verify=True, confirmed=True) == receipt
+    assert {path.name for path in target.iterdir()} == set(catalog.LIMITS)
+    with pytest.raises(ValueError):
+        catalog.preview(1)
+    with pytest.raises(ValueError):
+        catalog.retain(catalog.MAX_PACKAGE_BYTES, target=tmp_path/'wrong', expected='0'*64, confirmed=True)
+    old = (target/catalog.CATALOG).read_bytes()
+    (target/catalog.CATALOG).write_bytes(old+b' ')
+    with pytest.raises(ValueError):
+        catalog.retain(catalog.MAX_PACKAGE_BYTES, target=target,
+                       expected=receipt[catalog.PACKAGE_PIN], verify=True, confirmed=True)
+
+
+def test_profile_catalog_dispatcher_help(capsys):
+    with pytest.raises(SystemExit) as exc:
+        cli.main(['manual-evidence-profile-catalog', '--help'])
+    assert exc.value.code == 0
+    assert 'usage:' in capsys.readouterr().out.lower()
