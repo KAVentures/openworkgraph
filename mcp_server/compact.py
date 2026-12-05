@@ -222,24 +222,33 @@ def _slim_trace(trace: dict[str, Any]) -> dict[str, Any]:
 
 
 def _search_completeness(trace: dict[str, Any], *, query: str, scope: str, since: str | None,
-                         until: str | None) -> dict[str, Any]:
+                         until: str | None, cursor: str | None = None) -> dict[str, Any]:
     """Whether this page is all the lexical matches in the searched window, and what was not searched."""
     returned = len([row for row in list(trace.get("rows") or []) if isinstance(row, dict)])
     has_more = bool(trace.get("has_more"))
-    if returned == 0:
-        state = "no_lexical_match_in_window"
-    elif has_more:
+    query_applied = trace.get("query_applied") if isinstance(trace.get("query_applied"), bool) else bool(query)
+    if has_more:
         state = "partial_more_pages"
+    elif cursor:
+        # A terminal page alone cannot establish that the caller retained or
+        # consumed the preceding pages, even if its own row list is empty.
+        state = "final_page_prior_pages_required"
+    elif returned == 0:
+        state = "no_lexical_match_in_window" if query_applied else "no_rows_in_window"
     else:
-        state = "all_lexical_matches_in_window"
+        state = "all_lexical_matches_in_window" if query_applied else "all_rows_in_window"
     return {
         "state": state,
         "returned": returned,
         "total_matches": trace.get("total"),
         "has_more": has_more,
         "next_cursor": trace.get("next_cursor") if has_more else None,
-        "window": {"scope": scope, "since": since, "until": until},
-        "matching": "lexical" if query else "none_query_free_page",
+        # The server resolves cursor filters and intersects history grants.
+        # Report its effective values, not the caller's possibly stale inputs.
+        "window": {"scope": trace.get("scope", scope), "since": trace.get("since", since),
+                   "until": trace.get("until", until), "snapshot_until": trace.get("snapshot_until"),
+                   "app_filter": trace.get("app_filter"), "session_id": trace.get("session_id")},
+        "matching": "lexical" if query_applied else "none_query_free_page",
         "not_searched": ["synonyms and paraphrases", "uncaptured or unsynced work", "content outside the window",
                          "source systems (use their connectors)"],
         "complete_for_window_means_all_lexical_matches_only": True,
@@ -899,10 +908,12 @@ def search_work(
                 scope=scope,
             ) | {key: value for key, value in {"since": since, "until": until}.items() if value},
         )
-        return core._finish(name, {"layer": selected, "query": query, "trace": result, "search_semantics": "lexical",
+        return core._finish(name, {"layer": selected, "query": None if cursor else query,
+                                   "query_source": "cursor" if cursor else "request",
+                                   "trace": result, "search_semantics": "lexical",
                                    "no_match_is_absence_proof": False,
                                    "completeness": _search_completeness(result, query=query, scope=scope,
-                                                                        since=since, until=until)})
+                                                                        since=since, until=until, cursor=cursor)})
     if selected == "semantic":
         if since or until:
             raise ToolError("Date filtering is available for layer=evidence")

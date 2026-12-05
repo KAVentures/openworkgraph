@@ -141,7 +141,12 @@ events were skipped as seen, and how many seen rows were in the evidence conside
 tool, the gateway function and the hosted public plugin (which passes opaque event IDs through unchanged, so IDs
 returned by one call can be sent back on the next).
 
-`search_work` (evidence layer) adds `completeness`: `all_lexical_matches_in_window`, `partial_more_pages` (with
-`next_cursor`) or `no_lexical_match_in_window`, the total, the searched window, and what a lexical search never
-covers (synonyms, uncaptured work, other dates, source systems). "Complete" means every lexical match in that
-window, never that the work is fully known.
+`search_work` (evidence layer) reports `completeness`: `partial_more_pages` includes the next cursor;
+`final_page_prior_pages_required` means a terminal cursor page cannot establish whether earlier pages were
+retained. A single initial page can report `all_lexical_matches_in_window` or `no_lexical_match_in_window`;
+query-free pages instead report `all_rows_in_window` or `no_rows_in_window`. The window reflects the server's
+effective filters and snapshot bound, including any narrowed history grant. A cursor retains its original query,
+so `query` is null and `query_source` is `cursor` on subsequent requests rather than echoing a possibly different
+caller-supplied query. Totals and pages describe the retained data at retrieval time, not an immutable source
+snapshot. Lexical search does not cover synonyms, uncaptured work, other dates or source systems; completeness
+never establishes that the work is fully known.

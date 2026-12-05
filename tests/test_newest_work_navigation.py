@@ -70,6 +70,37 @@ def test_newest_search_finds_old_oneflow_goal_even_after_900_events(tmp_path, mo
     assert relevant["query_applied"] is True
 
 
+def test_search_completeness_uses_effective_cursor_filters_and_page_scope(tmp_path, monkeypatch):
+    from mcp_server import compact
+    monkeypatch.setattr(mcp_trace, "connect", _make_db(tmp_path))
+    monkeypatch.setattr(compact.core, "_begin", lambda _name: None)
+    monkeypatch.setattr(compact.core, "_finish", lambda _name, value: value)
+    monkeypatch.setattr(compact.secure_runtime, "secure_get",
+                        lambda _path, params: mcp_trace.workflow_trace(**params))
+    first = compact.search_work(query="Inbox", scope="all", limit=500)
+    assert first["completeness"]["state"] == "partial_more_pages"
+    cursor = first["completeness"]["next_cursor"]
+    final = compact.search_work(query="wrong", scope="current", limit=500, cursor=cursor)
+    assert final["query"] is None and final["query_source"] == "cursor"
+    assert final["completeness"]["state"] == "final_page_prior_pages_required"
+    assert final["completeness"]["window"]["scope"] == "all"
+    assert final["completeness"]["matching"] == "lexical"
+    assert final["completeness"]["total_matches"] == 899
+    assert len(first["trace"]["rows"]) + len(final["trace"]["rows"]) == 899
+    assert final["completeness"]["window"]["snapshot_until"] == first["trace"]["snapshot_until"]
+    narrowed = compact.search_work(scope="all", cursor=cursor, limit=500,
+                                   since="2026-10-08T04:11:00+00:00")
+    assert narrowed["completeness"]["window"]["since"] == "2026-10-08T04:11:00+00:00"
+    assert narrowed["completeness"]["state"] == "final_page_prior_pages_required"
+    assert narrowed["trace"]["rows"][0]["observed_at"] >= "2026-10-08T04:11:00+00:00"
+
+    empty = compact.search_work(query="missing", scope="all")
+    assert empty["completeness"]["state"] == "no_lexical_match_in_window"
+    query_free = compact.search_work(scope="all", limit=500)
+    assert query_free["completeness"]["state"] == "partial_more_pages"
+    assert query_free["completeness"]["matching"] == "none_query_free_page"
+
+
 def test_mcp_goal_finds_older_agreement_and_keeps_history_guard():
     code = r'''
 from mcp_server import compact

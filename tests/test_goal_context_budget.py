@@ -118,3 +118,15 @@ def test_search_work_says_how_complete_the_search_was(monkeypatch):
     empty = compact.search_work(query="invoice")["completeness"]
     assert empty["state"] == "no_lexical_match_in_window"
     assert empty["complete_for_window_means_all_lexical_matches_only"] is True
+
+
+def test_completeness_does_not_confuse_empty_cursor_page_with_no_matches():
+    from mcp_server.compact import _search_completeness
+    trace = {"rows": [], "has_more": False, "total": 8, "query_applied": True,
+             "scope": "all", "since": "2026-02-01", "until": "2026-03-01"}
+    result = _search_completeness(trace, query="", scope="current", since=None, until=None, cursor="bookmark")
+    assert result["state"] == "final_page_prior_pages_required"
+    assert result["matching"] == "lexical"
+    assert result["window"]["since"] == "2026-02-01"
+    assert _search_completeness({"rows": [], "has_more": False, "total": 0}, query="", scope="all",
+                                since=None, until=None)["state"] == "no_rows_in_window"
