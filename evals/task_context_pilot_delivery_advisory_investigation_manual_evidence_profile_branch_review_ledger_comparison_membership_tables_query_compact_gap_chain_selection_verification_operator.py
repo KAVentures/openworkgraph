@@ -276,7 +276,8 @@ def verify_files(files, expected):
     return result
 
 
-def preview(root, expected, *, confirmed=False, extras=()):
+def _material(root, expected, *, confirmed=False, extras=()):
+    """Return exact verified package files and a repeatable private custody check."""
     require(confirmed is True, 'Explicit local standalone selected package verification required')
     root = single.clientop._root(Path(root), verify=True)
     single.operator._separate([root, *map(single.review._path, extras)])
@@ -294,11 +295,19 @@ def preview(root, expected, *, confirmed=False, extras=()):
         files[name] = single.storage._private_bytes(root/name, allowance)
         total += len(files[name])
     result = verify_files(files, expected)
-    single.clientop.ws.exact_names(root, tuple(limits))
-    for name, content in files.items():
-        single.reviewop._repeat(root/name, content, limits[name])
-    single.clientop.ws.exact_names(root, tuple(limits))
-    return result
+
+    def recheck():
+        single.clientop.ws.exact_names(root, tuple(limits))
+        for name, content in files.items():
+            single.reviewop._repeat(root/name, content, limits[name])
+        single.clientop.ws.exact_names(root, tuple(limits))
+
+    recheck()
+    return files, receipt, result, recheck
+
+
+def preview(root, expected, *, confirmed=False, extras=()):
+    return _material(root, expected, confirmed=confirmed, extras=extras)[2]
 
 
 def retain(root, expected, *, target, verification_pin, confirmed=False, verify_existing=False):
