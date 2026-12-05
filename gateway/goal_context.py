@@ -118,6 +118,17 @@ def _score(row: dict[str, Any], terms: set[str]) -> int:
     )
 
 
+def _relevance(row: dict[str, Any], terms: set[str], score: int, base_terms: set[str]) -> dict[str, Any]:
+    """Which of the goal's own words the anchor matched, so a client can judge the match instead of trusting
+    a rank. Expanded terms (app hints, synonyms) count toward the score but are reported separately."""
+    surfaces = " ".join(str(value) for value in _safe_event(row).values() if isinstance(value, str))
+    matched = sorted(term for term in terms if _match({term}, surfaces))
+    return {"anchor_score": score, "matched_goal_words": [t for t in matched if t in base_terms],
+            "matched_expanded_terms": [t for t in matched if t not in base_terms],
+            "unmatched_goal_words": sorted(base_terms - set(matched)),
+            "basis": "lexical_overlap_not_semantic_relevance"}
+
+
 def _iso(value: Any) -> datetime | None:
     try:
         dt = datetime.fromisoformat(str(value or "").replace("Z", "+00:00"))
@@ -233,6 +244,7 @@ def build_goal_context(
             "anchor_observed_at": anchor.get("observed_at"),
             "match_basis": "lexical_overlap_in_observed_surfaces",
             "match_score_is_task_confidence": False,
+            "relevance": _relevance(anchor, terms, -negative_score, _terms(goal)),
             "events": [_safe_event(row) for row in selected],
             "app_transitions": _app_transitions(selected),
             "exception_like_event_ids": [row.get("event_id") for row in selected if _looks_exceptional(row)],

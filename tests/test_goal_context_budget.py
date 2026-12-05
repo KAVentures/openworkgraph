@@ -138,3 +138,12 @@ def test_examples_flag_exception_like_events_they_contain():
     example = build_goal_context("Prepare a customer quotation", rows, max_examples=1)["examples"][0]
     assert example["exception_like_event_ids"] == ["b"]
     assert example["exception_detection"] == "lexical_hint_not_relevance"
+
+
+def test_examples_report_which_goal_words_matched():
+    rows = [event("a", "Customer quotation draft - Excel", minute=1, app="Microsoft Excel")]
+    relevance = build_goal_context("Prepare a customer quotation", rows, max_examples=1)["examples"][0]["relevance"]
+    assert {"customer", "quotation"} <= set(relevance["matched_goal_words"])
+    assert "prepare" in relevance["unmatched_goal_words"]
+    assert relevance["anchor_score"] >= 3
+    assert relevance["basis"] == "lexical_overlap_not_semantic_relevance"

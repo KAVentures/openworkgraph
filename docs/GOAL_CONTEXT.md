@@ -60,6 +60,8 @@ Each example carries `app_transitions`: the consecutive app changes among its ev
 adjacencies inside one example window; `causal_handoff_inferred` is always false, so a client must check the
 raw trace before claiming the same work item moved between apps. Each example also lists `exception_like_event_ids`
 (errors, rejections, cancellations, reverts by lexical hint, not relevance) so a client does not skim past them.
+A `relevance` block shows the anchor score, which of the goal's own words it matched, which expanded terms (app
+hints, synonyms) matched and which goal words did not, so a client can judge the match rather than trust the rank.
 
 ## Quality vs cost benchmark
 
