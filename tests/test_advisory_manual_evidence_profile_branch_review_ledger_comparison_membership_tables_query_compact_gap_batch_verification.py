@@ -3329,3 +3329,68 @@ def test_target_evidence_context_references_refuse_late_change(retained_context_
     monkeypatch.setattr(context_refs, '_build', change_after_projection)
     with pytest.raises(ValueError):
         context_refs.preview(*args, confirmed=True)
+
+
+from evals import task_context_pilot_delivery_advisory_investigation_manual_evidence_profile_branch_review_ledger_comparison_membership_tables_query_compact_gap_checkpoint_target_evidence_normalized_context_citation_index_operator as citation_index
+
+
+@pytest.mark.parametrize('kind', ['measurement', 'predicate'])
+@pytest.mark.parametrize('availability', ['all', 'supplied', 'unavailable'])
+def test_target_evidence_context_citation_index_matches_reference_resolver(normalized_context_files, kind, availability):
+    files, report = normalized_context_files
+    expected = report[normalized_context.RECEIPT_PIN]
+    checked = context_integrity.verify_files(files, expected)
+    pin = checked[context_integrity.PIN]
+    context = json.loads(files[normalized_context.CONTEXT])
+    rows, predicates = normalized_context.codec.expand(context['tables'])
+    original = rows if kind == 'measurement' else predicates
+    assert original is not None
+    selected = [row for row in original if availability == 'all' or
+                (row['status'] == 'supplied') == (availability == 'supplied')]
+    offset, entries = 0, []
+    while True:
+        page = citation_index.project(files, expected, pin, kind, availability, offset, 1, citation_index.MAX_BYTES)
+        assert page['normalized_context_sha256'] == context[normalized_context.PIN]
+        assert page['normalized_context_receipt_sha256'] == expected
+        assert page['filtered_reference_count'] == len(selected)
+        assert page['retained_reference_count'] == len(original)
+        assert all(page[field] is False for field in citation_index.FALSE_FIELDS)
+        entries.extend(page['references'])
+        if page['next_offset'] is None:
+            break
+        offset = page['next_offset']
+    field = 'target_scope_ordinal' if kind == 'measurement' else 'query_ordinal'
+    assert [entry[1] for entry in entries] == [row[field] for row in selected]
+    if entries:
+        resolved = context_refs.project(files, expected, pin,
+            [(entry[0], entry[1], entry[3]) for entry in entries], context_refs.MAX_BYTES)
+        assert resolved['independently_expected_row_digest_matched_count'] == len(entries)
+        assert [row['row'] for row in resolved['references']] == selected
+
+
+def test_target_evidence_context_citation_index_private_retention_and_cli(retained_context_reference_inputs, tmp_path, capsys):
+    args, files = retained_context_reference_inputs
+    root, expected, pin, retained, _, _ = args
+    params = (root, expected, pin, retained, 'measurement', 'all', 0, 100, citation_index.MAX_BYTES)
+    with pytest.raises(ValueError):
+        citation_index.preview(*params)
+    page = citation_index.preview(*params, confirmed=True)
+    assert page == citation_index.project(files, expected, pin, *params[4:])
+    target = tmp_path/'citation-index.json'
+    with pytest.raises(ValueError):
+        citation_index.retain(*params, target=target, expected='0'*64, confirmed=True)
+    assert not target.exists()
+    assert citation_index.retain(*params, target=target, expected=page[citation_index.PIN],
+                                 confirmed=True) == page
+    assert citation_index.retain(*params, target=target, expected=page[citation_index.PIN],
+                                 confirmed=True, verify_existing=True) == page
+    argv = ['gap-checkpoint-citations', 'preview', '--retained-normalized-context', str(root),
+            '--normalized-context-receipt-sha256', expected, '--retained-context-integrity', str(retained),
+            '--context-integrity-sha256', pin, '--kind', 'measurement', '--availability', 'all',
+            '--offset', '0', '--limit', '100', '--max-index-bytes', str(citation_index.MAX_BYTES),
+            '--confirm-local-gap-checkpoint-context-citation-index', '--show-private-json']
+    assert cli.main(argv) == 0
+    assert json.loads(capsys.readouterr().out) == page
+    with pytest.raises(ValueError):
+        citation_index.retain(*params, target=root/'nested.json', expected=page[citation_index.PIN],
+                              confirmed=True)
