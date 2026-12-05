@@ -26,3 +26,17 @@ def test_goal_context_reports_capture_gaps_without_titles():
     rows = [event("q", "Secret customer quotation", minute=-400), event("r", "Quotation approved", minute=0)]
     gaps = build_goal_context("Prepare a customer quotation", rows)["coverage"]["capture_gaps"]
     assert gaps["gaps_total"] == 1 and "Secret" not in repr(gaps)
+
+
+def test_query_free_trace_page_reports_its_capture_gaps(monkeypatch):
+    from mcp_server import compact
+
+    monkeypatch.setattr(compact.core, "_begin", lambda _name: None)
+    monkeypatch.setattr(compact.core, "_finish", lambda _name, value: value)
+    rows = [{"event_id": "a", "observed_at": "2026-09-30T08:00:00Z", "app": "Chrome", "event_type": "focus_span"},
+            {"event_id": "b", "observed_at": "2026-09-30T13:00:00Z", "app": "Chrome", "event_type": "focus_span"}]
+    monkeypatch.setattr(compact.secure_runtime, "secure_get",
+                        lambda _path, _params=None: {"rows": rows, "returned": 2, "has_more": False})
+    page = compact.get_workflow_trace(scope="all")
+    assert page["capture_gaps"]["gaps"][0]["seconds"] == 5 * 3600
+    assert "capture_gaps" not in compact.get_workflow_trace(scope="all", query="invoice")

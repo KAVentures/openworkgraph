@@ -993,6 +993,9 @@ def get_workflow_trace(
     output = result if selected == "rich" else _slim_trace(result)
     if selected == "compact":
         output["page_budget"] = _page_budget(result, output)
+        if query is None:
+            from gateway.goal_context import _capture_gaps
+            output["capture_gaps"] = _capture_gaps([r for r in result.get("rows") or [] if isinstance(r, dict)])
     if selected == "rich" and secure_runtime.detail_level() == "full":
         # Exact provider IDs are joined from the local-only resolver dictionary
         # only after the local server confirms Full AI context for this call.
