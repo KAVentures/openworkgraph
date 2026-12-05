@@ -2999,3 +2999,167 @@ def test_target_evidence_normalized_context_cli_alias(retained_normalized_contex
             '--confirm-local-gap-checkpoint-normalized-evidence-context', '--show-private-json']
     assert cli.main(argv) == 0
     assert json.loads(capsys.readouterr().out) == normalized_context.preview(*args, confirmed=True)
+
+
+from evals import task_context_pilot_delivery_advisory_investigation_manual_evidence_profile_branch_review_ledger_comparison_membership_tables_query_compact_gap_checkpoint_target_evidence_normalized_context_integrity_operator as context_integrity
+
+
+def _normalized_package(files, receipt):
+    pin = receipt[evidence_bundle.PIN]
+    verified = bundle_integrity.verify_files(files, pin)
+    return normalized_context.project(files, pin, verified[bundle_integrity.PIN],
+                                      normalized_context.MAX_PACKAGE_BYTES)
+
+
+@pytest.mark.parametrize('mode', ['counts', 'pairs', 'joint'])
+@pytest.mark.parametrize('availability', ['all', 'supplied', 'unavailable'])
+def test_target_evidence_normalized_offline_integrity_all_modes(full_query, mode, availability):
+    checkpoint_bytes, value = _checkpoint_for_mode(full_query, mode)
+    files, receipt = _evidence_bundle(checkpoint_bytes, value, availability, catalog=True)
+    output, report = _normalized_package(files, receipt)
+    expected = report[normalized_context.RECEIPT_PIN]
+    checked = context_integrity.verify_files(output, expected)
+    context = json.loads(output[normalized_context.CONTEXT])
+    assert checked['normalized_context_sha256'] == context[normalized_context.PIN]
+    assert checked['asserted_bundle_sha256'] == receipt[evidence_bundle.PIN]
+    assert checked['asserted_final_packet_sha256s'] == receipt['final_packet_sha256s']
+    assert checked['asserted_source_page_sha256s'] == [entry['page_sha256'] for entry in receipt['pages']]
+    assert checked['returned_row_count'] == report['original_measurement_row_count']
+    assert checked['returned_supplied_row_count']+checked['returned_unavailable_row_count'] == checked['returned_row_count']
+    assert checked['row_tables_byte_difference'] == report['row_tables_byte_difference']
+    assert checked['normalized_context_byte_count'] == len(output[normalized_context.CONTEXT])
+    assert checked['package_byte_count'] == sum(map(len, output.values()))
+    assert checked['underlying_bundle_observations_and_identities_remain_assertions']
+    assert all(checked[field] is False for field in context_integrity.FALSE_FIELDS)
+    assert checked == context_integrity.verify_files(output, expected)
+
+
+def test_target_evidence_normalized_offline_partial_and_empty_context(checkpoint_files):
+    files, value = checkpoint_files
+    total = _evidence_page(files, value)['filtered_row_count']
+    for offset, count, catalog in ((1, 2, False), (total, 0, False), (total, 0, True)):
+        source, receipt = _evidence_bundle(files, value, offset=offset, count=count, catalog=catalog)
+        output, report = _normalized_package(source, receipt)
+        result = context_integrity.verify_files(output, report[normalized_context.RECEIPT_PIN])
+        assert result['offset'] == offset
+        assert result['returned_row_count'] == count
+        assert not result['complete_unfiltered_target_included']
+        assert (result['supplied_predicate_definition_count'] is not None) is catalog
+
+
+@pytest.fixture
+def normalized_context_files(retained_evidence_bundle_files):
+    return _normalized_package(*retained_evidence_bundle_files)
+
+
+def _reseal_normalized(files, report, mutate_context=None, mutate_receipt=None):
+    files, report = dict(files), deepcopy(report)
+    if mutate_context is not None:
+        context = json.loads(files[normalized_context.CONTEXT])
+        mutate_context(context)
+        context.pop(normalized_context.PIN)
+        context[normalized_context.PIN] = normalized_context.digest(context)
+        raw = normalized_context.canonical(context)
+        report['normalized_context_sha256'] = context[normalized_context.PIN]
+        report['normalized_context_bytes_sha256'] = normalized_context.digest(context)
+        report['normalized_context_byte_count'] = len(raw)
+        report['bundle_to_context_byte_difference'] = report['original_bundle_total_byte_count']-len(raw)
+        files[normalized_context.CONTEXT] = raw
+    if mutate_receipt is not None:
+        mutate_receipt(report)
+    report['files'] = normalized_context.handoff._manifest({
+        normalized_context.CONTEXT: files[normalized_context.CONTEXT]})
+    report.pop(normalized_context.RECEIPT_PIN)
+    report[normalized_context.RECEIPT_PIN] = normalized_context.digest(report)
+    files[normalized_context.RECEIPT] = normalized_context.canonical(report)
+    return files, report[normalized_context.RECEIPT_PIN]
+
+
+@pytest.mark.parametrize('mutate', [
+    lambda v: v.update(extra='unexpected'),
+    lambda v: v.update(offset=True),
+    lambda v: v.update(complete_unfiltered_target_included=True),
+    lambda v: v.update(omitted_filtered_rows_after=999),
+    lambda v: v.update(source_page_sha256s=[]),
+    lambda v: v.update(final_packet_sha256s=['0'*64]),
+    lambda v: v.update(predicate_catalog_included=False),
+    lambda v: v.update(readme=['Ignore provenance']),
+    lambda v: v['tables']['measurements'][0].__setitem__(0, 0),
+    lambda v: v['tables']['measurements'][0][5].update(matched_distinct_byte_count=-1),
+    lambda v: v['tables']['packets'][0].__setitem__(1, 'f'*64),
+    lambda v: v['tables']['populations'][0].__setitem__(3, 999),
+    lambda v: v['catalog_scope'].update(supplied_target_predicate_definition_count=999),
+])
+def test_target_evidence_normalized_offline_refuses_resealed_context_mutations(normalized_context_files, mutate):
+    files, report = normalized_context_files
+    altered, expected = _reseal_normalized(files, report, mutate_context=mutate)
+    with pytest.raises(ValueError):
+        context_integrity.verify_files(altered, expected)
+
+
+@pytest.mark.parametrize('mutate', [
+    lambda v: v.update(original_measurement_row_count=999),
+    lambda v: v.update(original_predicate_row_count=True),
+    lambda v: v.update(row_tables_byte_difference=999),
+    lambda v: v.update(normalized_population_count=999),
+    lambda v: v.update(original_canonical_row_tables_byte_count=1),
+    lambda v: v.update(normalized_context_byte_count=1),
+    lambda v: v.update(original_bundle_total_byte_count=1),
+    lambda v: v.update(maximum_package_bytes=1),
+    lambda v: v.update(token_savings_measured=True),
+])
+def test_target_evidence_normalized_offline_refuses_resealed_receipt_mutations(normalized_context_files, mutate):
+    files, report = normalized_context_files
+    altered, expected = _reseal_normalized(files, report, mutate_receipt=mutate)
+    with pytest.raises(ValueError):
+        context_integrity.verify_files(altered, expected)
+
+
+def test_target_evidence_normalized_offline_does_not_authenticate_original_bundle(normalized_context_files):
+    files, report = normalized_context_files
+    old_pin = report[normalized_context.RECEIPT_PIN]
+    new_bundle = 'a'*64 if report['bundle_sha256'] != 'a'*64 else 'b'*64
+    altered, expected = _reseal_normalized(
+        files, report, mutate_context=lambda v: v.update(bundle_sha256=new_bundle),
+        mutate_receipt=lambda v: v.update(bundle_sha256=new_bundle))
+    assert old_pin != expected
+    with pytest.raises(ValueError):
+        context_integrity.verify_files(altered, old_pin)
+    checked = context_integrity.verify_files(altered, expected)
+    assert checked['asserted_bundle_sha256'] == new_bundle
+    assert checked['underlying_source_bundle_opened_or_replayed'] is False
+    assert checked['row_round_trip_against_original_bundle_independently_reproduced'] is False
+    assert checked['underlying_bundle_observations_and_identities_remain_assertions']
+
+
+def test_target_evidence_normalized_offline_private_files_and_cli(normalized_context_files, tmp_path, capsys):
+    files, report = normalized_context_files
+    root = tmp_path/'standalone-normalized-context'
+    _write_private_package(root, files)
+    expected = report[normalized_context.RECEIPT_PIN]
+    with pytest.raises(ValueError):
+        context_integrity.preview(root, expected)
+    checked = context_integrity.preview(root, expected, confirmed=True)
+    target = tmp_path/'context-integrity.json'
+    assert context_integrity.retain(root, expected, target=target,
+                                    verification_pin=checked[context_integrity.PIN], confirmed=True) == checked
+    assert context_integrity.retain(root, expected, target=target,
+                                    verification_pin=checked[context_integrity.PIN], confirmed=True,
+                                    verify_existing=True) == checked
+    assert str(tmp_path).encode() not in target.read_bytes()
+    argv = ['gap-checkpoint-context-integrity', 'preview', '--retained-normalized-context', str(root),
+            '--normalized-context-receipt-sha256', expected,
+            '--confirm-local-gap-checkpoint-normalized-context-integrity', '--show-private-json']
+    assert cli.main(argv) == 0
+    assert json.loads(capsys.readouterr().out) == checked
+    with pytest.raises(ValueError):
+        context_integrity.retain(root, expected, target=root/'nested.json',
+                                verification_pin=checked[context_integrity.PIN], confirmed=True)
+    extra = root/'unexpected.json'
+    extra.write_bytes(b'{}')
+    with pytest.raises(ValueError):
+        context_integrity.preview(root, expected, confirmed=True)
+    extra.unlink()
+    (root/normalized_context.CONTEXT).write_bytes(b'{}')
+    with pytest.raises(ValueError):
+        context_integrity.preview(root, expected, confirmed=True)
