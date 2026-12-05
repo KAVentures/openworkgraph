@@ -1889,3 +1889,58 @@ This interface provides exact descriptive arithmetic that an external
 AI or authorized human can interpret separately. It does not verify
 source truth, semantic support, reviewer agreement, business priority,
 workflow completion, implementation approval or execution authority.
+
+
+#### Compact scoped private query packets
+
+The full membership query result preserves nested distributions for
+every original coordinate population. For a smaller downstream
+context use
+`manual-evidence-profile-branch-review-ledger-comparison-membership-tables-query-compact`.
+This optional local operator reproduces the original independently
+verified table package, query specification and retained query result
+before projecting a fixed-column packet.
+
+Supply all original package and specification bindings, the exact
+`--retained-query-result` path and independent `--query-sha256`,
+fresh local verification and query confirmations, and
+`--confirm-local-compact-query`. Choose between one and 32 original
+`--population-id` values in their original population order and
+one or more increasing original `--query-ordinal` values. No
+population or predicate is chosen automatically. Use the original
+query result's population and query pages to identify the exact
+identifiers. The original population order is not a ranking.
+
+Specify `--max-compact-packet-bytes` (up to 524288). The operator
+refuses any result above the budget rather than silently dropping
+rows. Use preview, export or verify with the usual independent
+preview digest and exclusive output destination. The full retained
+query result remains available separately.
+
+The compact packet retains the selected predicate definitions,
+original population and query denominators, explicit omitted
+identifiers and ordinals, available and unavailable snapshot counts,
+and selected versus omitted population counts by scope and coordinate
+kind. Each selected coordinate population carries fixed-column query
+and pair rows, with the column names declared once in the packet.
+It also preserves the disjoint batch-membership groups projected onto
+the selected predicates. In particular, a group that matched only
+omitted predicates is a group matching none of the *selected*
+predicates; it is not evidence that the original full query batch
+matched nothing.
+
+The compact calculation rechecks the full selected rows against
+original membership groups and predicates before projecting them.
+The exact union, shared, exclusive, neither and all-selected
+counts describe the selected subset only. Global and original
+row scopes must not be added together. Copied and marker candidate
+populations are a partition, not independent evidence. The packet
+does not include full matched/unmatched snapshot distributions;
+retrieve the retained full report for that detail.
+
+The packet is private metadata even though it excludes original
+source text, source coordinates, claim text, private paths and
+private reasons. It is not permission to transmit any metadata
+to a provider. The operator neither calls an external AI nor
+assigns priorities, semantic support, reviewer agreement, business
+decisions, approval or execution authority.
