@@ -2807,3 +2807,72 @@ def test_target_evidence_bundle_cli_routes(retained_evidence_bundle_inputs, tmp_
                      '--target-evidence-bundle-sha256', pin, '--confirm-local-gap-checkpoint-evidence-bundle-integrity',
                      '--show-private-json']) == 0
     assert json.loads(capsys.readouterr().out) == bundle_integrity.preview(output, pin, confirmed=True)
+
+
+def test_target_evidence_bundle_offline_positive_group_and_pair_marginal_bounds():
+    row = {'measurement_mode': 'counts', 'query_ordinals': [1],
+           'measurement': dict(zip(target_evidence.COUNT_FIELDS, [2, 5, 1, 2]))}
+    assert bundle_integrity._numeric(row, 7, 3) == {1: 2}
+    for values in ([2, 5, 3, 0], [0, 7, 1, 2], [2, 5, 0, 3]):
+        changed = dict(row, measurement=dict(zip(target_evidence.COUNT_FIELDS, values)))
+        with pytest.raises(ValueError):
+            bundle_integrity._numeric(changed, 7, 3)
+    pair = {'measurement_mode': 'pairs', 'query_ordinals': [1, 2],
+            'measurement': dict(zip(target_evidence.PAIR_FIELDS, [1, 2, 3, 6, 1, False]))}
+    assert bundle_integrity._numeric(pair, 7, 4) == {1: 3, 2: 4}
+    with pytest.raises(ValueError):
+        bundle_integrity._numeric(pair, 7, 3)
+    joint = {'measurement_mode': 'joint', 'query_ordinals': [1, 2],
+             'measurement': {
+                 'disjoint_membership_groups': [
+                     {'matched_query_ordinals': [], 'distinct_byte_count': 2},
+                     {'matched_query_ordinals': [1], 'distinct_byte_count': 3},
+                     {'matched_query_ordinals': [1, 2], 'distinct_byte_count': 2},
+                 ],
+                 'matched_at_least_one_distinct_byte_count': 5,
+                 'matched_none_distinct_byte_count': 2, 'matched_every_distinct_byte_count': 2,
+             }}
+    assert bundle_integrity._numeric(joint, 7, 3) == {1: 5, 2: 2}
+    with pytest.raises(ValueError):
+        bundle_integrity._numeric(joint, 7, 2)
+    changed = deepcopy(joint)
+    changed['measurement']['disjoint_membership_groups'].insert(
+        2, {'matched_query_ordinals': [2], 'distinct_byte_count': 0})
+    with pytest.raises(ValueError):
+        bundle_integrity._numeric(changed, 7, 4)
+
+
+def test_target_evidence_bundle_offline_consistent_resealed_source_identity_remains_assertion(retained_evidence_bundle_files):
+    files, receipt = retained_evidence_bundle_files
+    original_pin = receipt[evidence_bundle.PIN]
+    changed = deepcopy(receipt)
+    altered = dict(files)
+    # The source checkpoint is deliberately absent. A newly pinned,
+    # internally consistent but fabricated lineage cannot be detected
+    # by arithmetic or manifest validation alone.
+    new_checkpoint_pin = 'a'*64 if receipt['checkpoint_sha256'] != 'a'*64 else 'b'*64
+    changed['checkpoint_sha256'] = new_checkpoint_pin
+    for entry in changed['pages']:
+        name = entry['name']
+        page = json.loads(altered[name])
+        page['checkpoint_sha256'] = new_checkpoint_pin
+        page.pop(target_evidence.PIN)
+        page[target_evidence.PIN] = target_evidence.digest(page)
+        altered[name] = target_evidence.canonical(page)
+        entry['page_sha256'] = page[target_evidence.PIN]
+        entry['byte_count'] = len(altered[name])
+    catalog = json.loads(altered[evidence_bundle.CATALOG])
+    catalog['checkpoint_sha256'] = new_checkpoint_pin
+    catalog.pop(evidence_bundle.CATALOG_PIN)
+    catalog[evidence_bundle.CATALOG_PIN] = evidence_bundle.digest(catalog)
+    altered[evidence_bundle.CATALOG] = evidence_bundle.canonical(catalog)
+    changed['predicate_catalog_sha256'] = catalog[evidence_bundle.CATALOG_PIN]
+    altered, expected = _reseal_evidence_bundle(altered, changed)
+    assert expected != original_pin
+    with pytest.raises(ValueError):
+        bundle_integrity.verify_files(altered, original_pin)
+    verified = bundle_integrity.verify_files(altered, expected)
+    assert verified['asserted_checkpoint_sha256'] == new_checkpoint_pin
+    assert verified['underlying_checkpoint_opened_or_replayed'] is False
+    assert verified['measurement_values_verified_against_underlying_packets'] is False
+    assert verified['checkpoint_measurements_and_source_identities_remain_assertions']
