@@ -176,3 +176,12 @@ def test_hosted_projection_keeps_new_goal_context_ids_opaque():
     bad = {"examples": [{"exception_like_event_ids": ["not an id!"]}]}
     assert project(bad, secret="k" * 32, principal="org|actor")["examples"][0]["exception_like_event_ids"] == [
         "[INVALID_REFERENCE]"]
+
+
+def test_hosted_trace_page_points_at_exception_rows_without_titles():
+    from gateway.plugin_redaction import project
+
+    page = {"rows": [event("ok", "Customer record", minute=1), event("bad", "Payment failed - bank", minute=2)],
+            "exception_like_event_ids": ["bad"], "exception_detection": "lexical_hint_not_relevance"}
+    safe = project(page, secret="k" * 32, principal="org|actor", detail="compact")
+    assert safe["exception_like_event_ids"] == ["bad"]

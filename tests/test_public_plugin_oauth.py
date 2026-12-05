@@ -320,6 +320,7 @@ def test_conservative_graph_keeps_unrelated_raw_events_and_pair_uncertainty(publ
     assert trace.status_code == 200
     rows = trace.json()['result']['structuredContent']['rows']
     assert {row['event_id'] for row in rows} == {item['event_id'] for item in events}
+    assert trace.json()['result']['structuredContent']['exception_detection'] == 'lexical_hint_not_relevance'
 
 
 def test_overview_is_bounded_but_all_synced_evidence_is_pageable(public_client):

@@ -34,7 +34,7 @@ from .query import workflow_trace
 from .lifecycle import get_retention_policy
 from .workflow_evidence import repeated_workflows, workflow_evidence
 from .plugin_context import make_orientation
-from .goal_context import gateway_goal_context
+from .goal_context import _looks_exceptional, gateway_goal_context
 from .browser_ai_run_recall import browser_ai_agent_runs
 from .plugin_redaction import project as project_hosted, PublicRedactor
 from . import work_text_cloud, private_search_consent
@@ -579,6 +579,11 @@ def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
             since=since, until=until, cursor=cursor,
             limit=max(1, min(int(limit), 500)), session_id=session_id, query=query,
         )
+        # Pointers only (opaque ids), chosen from the unredacted rows by lexical hint; titles never leave here.
+        result["exception_like_event_ids"] = [
+            row["event_id"] for row in result.get("rows") or []
+            if isinstance(row, dict) and row.get("event_id") and _looks_exceptional(row)][:50]
+        result["exception_detection"] = "lexical_hint_not_relevance"
         _audit(db, organization_id, actor_id, "plugin.trace.read", {"returned": result.get("returned", 0)})
         return _protected(result, detail=detail)
 

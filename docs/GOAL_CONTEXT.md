@@ -155,7 +155,9 @@ evidence it was chosen from, so an external AI (or a pilot measuring context cos
 `get_workflow_trace` pages in the default compact mode carry `page_budget`: compact and rich row bytes, the same
 labelled token estimate, their ratio, and `fields_only_in_rich` (field names only, never values), so an agent can
 judge whether a page is worth requesting again with `detail="rich"`. `exception_like_event_ids` (at most 50, lexical
-hint) points at the rows on the page that look like errors, rejections, cancellations or reverts.
+hint) points at the rows on the page that look like errors, rejections, cancellations or reverts. Hosted
+`get_workflow_trace` pages carry the same `exception_like_event_ids` at top level, chosen before redaction; only the
+opaque ids are returned.
 
 ### Incremental, deduplicated retrieval
 
