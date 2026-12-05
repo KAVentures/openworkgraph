@@ -30,6 +30,7 @@ from mcp.server.transport_security import TransportSecuritySettings
 from mcp_server.security import protect_observed_payload
 
 from shared.evidence import rich_evidence_row
+from shared.goal_page_boundaries import page_boundary_review
 from shared.time_utils import normalize_optional_timestamp
 from server.procedural_memory import derive_executions
 from .db import GatewayDB
@@ -474,6 +475,8 @@ def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
                 'query_free_chronological_page': True,
                 'neighborhoods_may_cross_page_boundaries': True,
                 'pagination_contract': page['pagination_contract'],
+                'boundary_review': page_boundary_review(rows, has_previous=bool(cursor),
+                    has_next=bool(page['has_more']), since=page.get('since'), until=page.get('until')),
             }
             result['coverage']['lexical_search_uses_redacted_values'] = True
             result['coverage']['all_matching_history_found'] = False

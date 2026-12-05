@@ -47,6 +47,10 @@ def test_local_goal_pages_recheck_history_access_and_bind_cursor(tmp_path, monke
     assert first['context_budget']['incremental_wrapper_excluded_from_answer_bytes'] is True
     token = first['incremental_page']['next_cursor']
     assert token and first['incremental_page']['has_more']
+    boundary = first['incremental_page']['boundary_review']['next']
+    assert boundary['available'] and boundary['omit_query']
+    trace = compact.get_workflow_trace(**boundary['trace_window'])
+    assert {'e1', 'e2'} <= {row['event_id'] for row in trace['rows']}
     decoded = base64.urlsafe_b64decode(token + '=' * (-len(token) % 4))
     assert b'prepare invoice' not in decoded and b'2026-10-08' not in decoded
     lease.update(mode='selected_range', since='2026-10-08T08:00:03Z', until='2026-10-08T08:00:04Z')
@@ -55,6 +59,7 @@ def test_local_goal_pages_recheck_history_access_and_bind_cursor(tmp_path, monke
     assert second['examples'][0]['anchor_event_id'] == 'e3'
     assert second['incremental_page']['has_more'] is False
     assert second['deduplication']['seen_event_ids_given'] == 1
+    assert not second['incremental_page']['boundary_review']['previous']['available']
     assert 'e2' not in str(second)
     for args in ({'goal': 'different goal', 'scope': 'all'},
                  {'goal': 'prepare invoice', 'scope': 'current'}):

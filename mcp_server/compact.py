@@ -854,6 +854,7 @@ def get_goal_context(
         raise ToolError('goal cursor requires incremental mode')
     if incremental:
         from . import goal_cursor
+        from shared.goal_page_boundaries import page_boundary_review
         from shared.time_utils import trace_instant_microseconds
         try:
             build_goal_context(goal, [], max_examples=_bounded(max_examples, maximum=8), seen_event_ids=seen_event_ids)
@@ -891,6 +892,9 @@ def get_goal_context(
             'next_cursor': next_cursor, 'query_free_chronological_page': True,
             'neighborhoods_may_cross_page_boundaries': True,
             'pagination_contract': page.get('pagination_contract'),
+            'boundary_review': page_boundary_review(rows, has_previous=bool(cursor),
+                has_next=bool(page.get('has_more')), since=page.get('since'),
+                until=page.get('until') or page.get('snapshot_until'), scope=scope),
         }
         result['coverage']['all_matching_history_found'] = False
         result['source'] = 'authorized_local_canonical_workflow_trace'

@@ -96,6 +96,9 @@ current saved-history permission is checked again for every page. Examples
 are ranked within each page, so use trace drilldown for neighborhoods crossing
 page boundaries. The encrypted cursor is local to the authenticated client and
 becomes invalid if its local API key changes.
+`incremental_page.boundary_review` supplies bounded, query-free `trace_window`
+values for inspecting either side of a page boundary. These are inspection
+windows, not claims that adjacent events belong to the same task or handoff.
 
 ### `/v1/context/current`
 Returns recent observed evidence for an authorized organization/actor/device. It deliberately does not claim an inferred current intent/task.

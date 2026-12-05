@@ -187,6 +187,8 @@ def workflow_trace(
         "has_more": has_more,
         "next_cursor": next_cursor,
         "snapshot_until": snapshot_until,
+        "since": since,
+        "until": trace_until,
         "pagination_contract": trace_pagination_contract(),
         "data_layer": "privacy_hardened_raw_rich_evidence",
         "evidence_contract": dict(RAW_RICH_EVIDENCE_CONTRACT),

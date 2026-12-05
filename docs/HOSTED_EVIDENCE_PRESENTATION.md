@@ -33,6 +33,9 @@ For a resumable chronological traversal, call `get_goal_context` with
 pages to inherit the cursor's original bounds. Every page ranks only its own
 redacted evidence, so neighborhoods can cross page boundaries; use
 query-free trace drilldown for surrounding events and verify with live sources.
+`incremental_page.boundary_review` supplies query-free `trace_window` values
+clipped to the effective date range for inspecting the adjoining evidence.
+The windows do not assert that the events are the same task or a handoff.
 Completing the cursor does not prove that uncaptured or unsynced work is absent.
 Hosted `get_workflow_trace` also uses tool-bound continuations. Repeat the
 same query on each page when a query was supplied; query-free traversals

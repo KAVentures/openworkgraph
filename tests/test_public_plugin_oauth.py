@@ -1005,6 +1005,11 @@ def test_incremental_goal_context_pages_visible_history_with_bound_cursor(public
     assert first['context_budget']['incremental_wrapper_excluded_from_answer_bytes'] is True
     assert first['incremental_page']['has_more'] and first['incremental_page']['source_rows'] == 1
     assert first['incremental_page']['neighborhoods_may_cross_page_boundaries'] is True
+    boundary = first['incremental_page']['boundary_review']['next']
+    assert boundary['available'] and boundary['omit_query']
+    drilldown = rpc(client, token, 'tools/call', {'name': 'get_workflow_trace',
+        'arguments': boundary['trace_window']}).json()['result']['structuredContent']
+    assert {'goal-page-0', 'goal-page-1'} <= {row['event_id'] for row in drilldown['rows']}
     cursor = first['incremental_page']['next_cursor']
     second = call(cursor=cursor, seen_event_ids=['goal-page-0'])['structuredContent']
     assert second['examples'][0]['anchor_event_id'] == 'goal-page-1'
