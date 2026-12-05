@@ -19,7 +19,7 @@ Every 20 seconds, alongside its recorder heartbeat, the connector posts
 | `sync_error_present` | Whether the last attempt recorded an error; the error text is never sent |
 
 No event IDs, titles, error messages or other evidence content leave the
-device. A paused computer sends nothing, exactly like its recorder heartbeat.
+device in a health report. Capture pause and evidence-sharing policy remain separate from this content-free status channel; a status report neither enables capture nor grants permission to upload evidence.
 An older Gateway without the route is ignored by the connector. Counts are read from the actual retained rows, not inferred from the numeric span of event IDs. An unreadable or previously used missing evidence store, or an invalid cursor, prevents publication of a new health report; the local worker records only the exception type and the previous Gateway report expires. A future last-success timestamp is unknown, not a recent successful synchronization.
 
 ## How the Gateway uses it
