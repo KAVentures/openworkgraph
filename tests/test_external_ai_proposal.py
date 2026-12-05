@@ -83,3 +83,12 @@ def test_cli_exclusive_and_duplicate_json(tmp_path):
     (tmp_path/'p').write_text('{"format":"x","format":"y"}')
     with pytest.raises(SystemExit) as e: main(command[:-1]+[str(tmp_path/'new')])
     assert e.value.code==2 and not (tmp_path/'new').exists()
+
+
+def test_review_attention_points_at_uncited_sections_and_runs():
+    b = evidence(); out = review(b, digest(b), proposal(b))
+    att = out['review_attention']
+    assert att['sections_without_cited_evidence'] == [s for s in SECTIONS if s != 'goal']
+    assert 'goal' not in att['sections_only_unknown'] and 'actors' in att['sections_only_unknown']
+    assert att['unreferenced_execution_ids'] == ['run-b']
+    assert 'PRIVATE' not in json.dumps(att)
