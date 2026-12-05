@@ -51,6 +51,40 @@ the lock file while processes are running. Older concurrently running binaries
 do not participate in this lock; upgrade them together. A resolver entry does
 not confer evidence access, verify business facts or authorize a source action.
 
+## Interaction and clipboard provenance
+
+Interaction callbacks record their best-effort foreground context without
+performing native document or message enrichment that the interaction event
+does not retain. An unavailable callback snapshot stays unavailable: the
+worker does not substitute the application visible later. Delayed target and
+screenshot enrichment is optional and requires a recent (at most two seconds)
+callback snapshot and a matching, non-excluded foreground app and title.
+The worker checks current exclusions before processing queued interactions.
+A detected mismatch remains disqualifying throughout target collection.
+App/title matching is not an atomic window-identity check; it cannot establish
+that the target or screenshot is exactly what was visible at action time.
+The `context_observation_phase`, `target_observation_status`,
+`destination_target_observation_status`, and `screenshot_observation_status`
+fields describe these limits when applicable. Optional enrichment failures
+do not by themselves erase a structural action; the existing interactive-target
+requirement for hover events remains in force. No native lookup error text or
+transient foreground guard is retained.
+
+Clipboard links identify candidate preceding source observations, not the
+contents or successful completion of a transfer. The worker requires a
+persisted source, matching positive local source generation, strictly earlier
+timestamp and an age inside the configured link window. Dropped, failed or
+ambiguous sources cannot justify a link to an earlier superseded source.
+Source generations are transient and are not written into the evidence.
+
+While an away interval is established, the foreground loop does not perform
+native window or document lookups; it records away state rather than treating
+a locked or unavailable window as a capture failure. Live privacy reloads
+check file identity, size and timestamps before and after reading, including
+atomic replacement with unchanged modification time and size. Malformed
+exclusion lists do not replace the previous valid list. These are local
+best-effort consistency checks, not a transactional OS privacy guarantee.
+
 ## The report
 
 - **Per local day**, in the time zone you choose: recorded time, focus blocks, switches,
