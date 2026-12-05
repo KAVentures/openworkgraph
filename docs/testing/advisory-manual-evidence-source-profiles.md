@@ -2770,3 +2770,63 @@ Export and verify retain a separate standalone verification receipt
 with its independently recorded expected digest and a disjoint
 private destination. The optional explicit private JSON display
 reveals the receipt; the default output is only its digest.
+
+
+#### Export an exact standard batch from a selected continuation
+
+The complete selected-chain continuation directory contains an
+additional wrapper receipt. Existing standard batch verification
+requires an exact standard directory roster and therefore refuses
+that complete directory. Use
+`manual-evidence-profile-branch-review-ledger-comparison-membership-tables-query-compact-gap-chain-continue-batch-export`
+to create a separate standard batch directory without manually
+copying or discarding files.
+
+Supply the selected package and independent selected verification
+digest, continuation package and independent continuation digest,
+separately retained continuation verification receipt and independent
+verification digest, an explicit output byte budget and fresh
+confirmation.
+
+```sh
+python -m evals.advisory_investigation \
+  manual-evidence-profile-branch-review-ledger-comparison-membership-tables-query-compact-gap-chain-continue-batch-export \
+  preview \
+  --retained-selected-chain PRIVATE_SELECTED_CHAIN \
+  --selected-chain-package-sha256 PIN_SELECTED_PACKAGE \
+  --selected-chain-verification-sha256 PIN_SELECTED_VERIFICATION \
+  --retained-selected-chain-continuation PRIVATE_CONTINUATION \
+  --selected-chain-continuation-sha256 PIN_CONTINUATION \
+  --retained-continuation-verification PRIVATE_CONTINUATION_VERIFICATION \
+  --continuation-verification-sha256 PIN_CONTINUATION_VERIFICATION \
+  --max-standard-batch-output-bytes 8388608 \
+  --confirm-local-selected-gap-chain-standard-batch-export
+```
+
+The example paths, pins and budget must be replaced with actual
+independent bindings and a suitable bound. Preview emits the
+independently recordable bridge receipt digest. Export and verify
+require that digest as `--expected-sha256` and an explicitly
+separate private output directory. With explicit private JSON
+display, the bridge receipt gives the original standard batch
+digest, exact manifest, prior and updated packet identities,
+and output byte count. It is not written inside the standard batch
+directory, because doing so would invalidate the standard roster.
+
+The selected and continuation packages and their structural
+verification are independently reproduced before export. The
+fixed standard batch files and their original receipt are retained
+byte-for-byte, without the continuation wrapper. The output must
+fit both the original standard batch budget and the explicit bridge
+budget. The original standard batch digest is unchanged. The
+existing standalone standard batch reader can verify that output
+against the exact ordered selected-chain prior packet files and
+their independently recorded digests. Both source packages and
+the separately retained continuation verification receipt remain
+unchanged and are rechecked.
+
+This is an interoperability and custody operation only. It does
+not perform another full query replay, generate additional packets,
+select more requests, combine alternative branches, or grant
+authority to use the standard batch. The original full-query
+replay remains a retained assertion at this downstream boundary.
