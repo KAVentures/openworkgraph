@@ -82,3 +82,55 @@ def test_identical_revisions_are_unchanged():
     payload = {"title": "x", "procedure": "p", "decision_rules": ["a"]}
     out = revision_diff({**payload, "revision": 1}, {**payload, "revision": 2})
     assert out["unchanged"] is True and out["policy_relevant"] is False
+
+
+def test_freshness_counts_only_readable_rows_after_review():
+    from shared.knowledge_freshness import assess
+    record = {"workflow_id": "w", "revision": 2, "saved_at": "2026-11-01T10:00:00+00:00", "evidence_refs": ["e1"]}
+    cited = [("Excel", "s0", "2026-10-30T09:00:00+00:00")]
+    after = [("Excel", "s1", "2026-11-01T09:00:00+00:00"),          # before the review time
+             ("Excel", "s2", "2026-11-02T09:00:00+00:00"), ("Fortnox", "s2", "2026-11-02T09:05:00+00:00"),
+             ("Excel", "s3", "2026-11-05T09:00:00+00:00"), ("Teams", "s3", "2026-11-05T09:01:00+00:00")]
+    full = assess(record, cited=cited, after=after)
+    assert full["status"] == "review_suggested" and full["events_in_cited_apps_since_review"] == 2
+    assert {a["app"] for a in full["new_apps_in_those_sessions"]} == {"Fortnox", "Teams"}
+    floored = assess(record, cited=cited, after=after, readable_since="2026-11-04T00:00:00+00:00")
+    assert floored["status"] == "unknown_cited_evidence_unavailable"     # cited evidence is older than the floor
+    late = assess(record, cited=[("Excel", "s0", "2026-11-04T01:00:00+00:00")], after=after,
+                  readable_since="2026-11-04T00:00:00+00:00")
+    assert [a["app"] for a in late["new_apps_in_those_sessions"]] == ["Teams"]
+    assert assess({**record, "evidence_refs": []}, cited=cited, after=after)["status"] == "unknown_no_cited_evidence"
+
+
+def test_local_freshness_respects_ai_history_access(tmp_path, monkeypatch):
+    import sqlite3
+    from contextlib import contextmanager
+    from datetime import datetime, timedelta, timezone
+    import server.workflow_evidence_routes as routes
+    import server.db as local_db
+    import shared.history_policy as policy
+    path = tmp_path / "events.db"
+    conn = sqlite3.connect(path)
+    conn.execute("CREATE TABLE events (event_id TEXT, observed_at TEXT, app TEXT, session_id TEXT)")
+    now = datetime.now(timezone.utc)
+    rows = [("e1", (now - timedelta(days=3)).isoformat(), "Excel", "s0"),
+            ("n1", (now - timedelta(days=2)).isoformat(), "Excel", "s1"),
+            ("n2", (now - timedelta(days=2)).isoformat(), "Fortnox", "s1")]
+    conn.executemany("INSERT INTO events VALUES (?,?,?,?)", rows)
+    conn.commit()
+    conn.close()
+
+    @contextmanager
+    def connect():
+        c = sqlite3.connect(path)
+        try:
+            yield c
+        finally:
+            c.close()
+    monkeypatch.setattr(local_db, "connect", connect)
+    record = {"workflow_id": "w", "saved_at": (now - timedelta(days=2, hours=1)).isoformat(), "evidence_refs": ["e1"]}
+    monkeypatch.setattr(policy, "active_ai_history_access", lambda: {"mode": "all_saved"})
+    assert routes._local_freshness(record)["status"] == "review_suggested"
+    monkeypatch.setattr(policy, "active_ai_history_access", lambda: {"mode": "off"})
+    today_only = routes._local_freshness(record)
+    assert today_only["status"] == "unknown_cited_evidence_unavailable" and today_only["ai_history_access_mode"] == "off"

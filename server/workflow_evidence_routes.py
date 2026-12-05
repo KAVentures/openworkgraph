@@ -710,11 +710,49 @@ from .local_process_catalog import knowledge as _knowledge, catalog as _catalog
 
 
 @app.get("/v1/workflow-knowledge")
-def get_workflow_knowledge(workflow_id: str = "", limit: int = 50, include_changes: bool = False) -> dict[str, Any]:
+def get_workflow_knowledge(workflow_id: str = "", limit: int = 50, include_changes: bool = False,
+                           include_freshness: bool = False) -> dict[str, Any]:
     result = _knowledge.list("local", workflow_id, limit)
     if include_changes and workflow_id:
         result["changes"] = _knowledge.changes("local", workflow_id)
+    if include_freshness and workflow_id and result["workflows"]:
+        result["freshness"] = _local_freshness(result["workflows"][0])
     return result
+
+
+def _local_freshness(record: dict[str, Any]) -> dict[str, Any]:
+    """Freshness over local evidence the AI may currently read: today, or the saved-history range granted."""
+    from datetime import datetime
+    from shared.history_policy import active_ai_history_access
+    from shared.knowledge_freshness import MAX_ROWS, assess, cited_refs, parse
+    from .db import connect
+    access = active_ai_history_access()
+    mode = str(access.get("mode") or "off")
+    if mode == "all_saved":
+        floor, until = None, None
+    elif mode == "selected_range":
+        floor, until = access.get("since"), access.get("until")
+    else:
+        floor = datetime.now().astimezone().replace(hour=0, minute=0, second=0, microsecond=0).isoformat()
+        until = None
+    refs, saved = cited_refs(record), parse(record.get("saved_at"))
+    cited, after = [], []
+    if refs and saved:
+        with connect() as conn:
+            marks = ",".join("?" * len(refs))
+            cited = conn.execute(f"SELECT app, session_id, observed_at FROM events WHERE event_id IN ({marks})",
+                                 refs).fetchall()
+            sql = "SELECT app, session_id, observed_at FROM events WHERE observed_at >= ?"
+            params: list[Any] = [saved.date().isoformat()]
+            if until:
+                sql += " AND observed_at <= ?"
+                params.append(str(until))
+            after = conn.execute(sql + " ORDER BY observed_at LIMIT ?", [*params, MAX_ROWS + 1]).fetchall()
+        if until:
+            cited = [row for row in cited if str(row[2]) <= str(until)]
+    out = assess(record, cited=cited, after=list(after), readable_since=floor)
+    out["ai_history_access_mode"] = mode
+    return out
 
 
 @app.post("/v1/workflow-knowledge")
