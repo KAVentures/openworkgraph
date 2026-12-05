@@ -90,6 +90,8 @@ def _html(value, script):
         '<option value="claims">Claims</option><option value="citations">Citations</option>'
         '<option value="occurrences">Retained occurrences</option><option value="evidence">Portable evidence</option>'
         '<option value="sources">Retained source artifacts</option><option value="artifact_identity_groups">Artifact identity groups (all snapshots)</option>'
+        '<option value="pair_source_coverage">Exact pair source byte overlap</option>'
+        '<option value="pair_candidate_coverage">Exact pair candidate byte overlap</option>'
         '</select><label for="query">Filter displayed aliases, labels and counts</label>'
         '<input id="query" type="text" maxlength="120" autocomplete="off" spellcheck="false">'
         '<label for="page-size">Rows per page</label><select id="page-size">'
