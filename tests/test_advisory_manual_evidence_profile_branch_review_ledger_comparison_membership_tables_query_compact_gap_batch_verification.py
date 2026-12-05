@@ -854,3 +854,121 @@ def test_comparison_dispatcher_integration(comparison_paths, capsys):
     assert cli.main(argv) == 0
     assert capsys.readouterr().out.strip() == chain_comparison.preview(
         branches, packets, chain_comparison.MAX_INPUT_BYTES, confirmed=True)[chain_comparison.PIN]
+
+
+from evals import task_context_pilot_delivery_advisory_investigation_manual_evidence_profile_branch_review_ledger_comparison_membership_tables_query_compact_gap_chain_comparison_report_operator as static_report
+
+
+def test_static_comparison_package_exact_html_digest_and_safe_content(alternative_chains):
+    prior, _, branches = alternative_chains
+    comparison = chain_comparison.project(branches, prior, chain_comparison.MAX_INPUT_BYTES)
+    files, receipt = static_report.project(
+        comparison, comparison[chain_comparison.PIN], static_report.MAX_PACKAGE_BYTES)
+    assert set(files) == {static_report.HTML, static_report.RECEIPT}
+    from hashlib import sha256
+    assert receipt['html_bytes_sha256'] == sha256(files[static_report.HTML]).hexdigest()
+    assert json.loads(files[static_report.RECEIPT]) == receipt
+    text = files[static_report.HTML].decode('utf-8')
+    assert "script-src 'none'" in text
+    assert "connect-src 'none'" in text
+    for forbidden in ('<script', '<iframe', '<form', '<input', 'src=', 'href='):
+        assert forbidden not in text
+    assert 'Collective coverage is descriptive' in text
+    assert 'Exact missing-scope membership' in text
+    assert 'Pairwise exact set partitions' in text
+    assert 'Global' not in text or 'Original' in text
+    assert receipt['private_metadata_visible_on_open']
+    assert not receipt['browser_side_verification_performed']
+    assert not receipt['input_branch_replay_performed_by_renderer']
+    assert not receipt['external_distribution_authorized']
+    assert not receipt['execution_authorized']
+    assert files == static_report.project(
+        comparison, comparison[chain_comparison.PIN], static_report.MAX_PACKAGE_BYTES)[0]
+
+
+def test_static_table_escapes_all_values_and_refuses_wrong_row_width():
+    from html.parser import HTMLParser
+    class Tags(HTMLParser):
+        def __init__(self):
+            super().__init__()
+            self.tags = []
+        def handle_starttag(self, tag, attrs):
+            self.tags.append(tag)
+    text = static_report._table('<script>alert(1)</script>', ('<img src=x>',),
+                                [('<script>alert("x")</script>',)])
+    parser = Tags()
+    parser.feed(text)
+    assert 'script' not in parser.tags
+    assert 'img' not in parser.tags
+    assert '&lt;script&gt;' in text
+    assert '&quot;x&quot;' in text
+    with pytest.raises(ValueError):
+        static_report._table('x', ('a', 'b'), [('one',)])
+    assert 'No observations' in static_report._table('x', ('a',), [])
+
+
+def test_static_report_refuses_changed_receipt_and_too_small_budget(alternative_chains):
+    prior, _, branches = alternative_chains
+    comparison = chain_comparison.project(branches, prior, chain_comparison.MAX_INPUT_BYTES)
+    expected = comparison[chain_comparison.PIN]
+    changed = dict(comparison, pair_count=99)
+    with pytest.raises(ValueError):
+        static_report.project(changed, expected, static_report.MAX_PACKAGE_BYTES)
+    with pytest.raises(ValueError):
+        static_report.project(comparison, '0'*64, static_report.MAX_PACKAGE_BYTES)
+    for budget in (1, 0, True, static_report.MAX_PACKAGE_BYTES+1):
+        with pytest.raises(ValueError):
+            static_report.project(comparison, expected, budget)
+
+
+@pytest.fixture
+def static_report_inputs(comparison_paths, tmp_path):
+    branches, packets, _, _ = comparison_paths
+    comparison = chain_comparison.preview(
+        branches, packets, chain_comparison.MAX_INPUT_BYTES, confirmed=True)
+    retained = tmp_path/'retained-comparison.json'
+    retained.write_bytes(chain_comparison.canonical(comparison))
+    retained.chmod(0o600)
+    return (branches, packets, chain_comparison.MAX_INPUT_BYTES, retained,
+            comparison[chain_comparison.PIN], static_report.MAX_PACKAGE_BYTES)
+
+
+def test_static_report_replays_and_protects_retained_comparison(static_report_inputs, tmp_path):
+    args = static_report_inputs
+    with pytest.raises(ValueError):
+        static_report.preview(*args)
+    result = static_report.preview(*args, confirmed=True)
+    root = tmp_path/'report'
+    with pytest.raises(ValueError):
+        static_report.retain(*args, target=root, expected='0'*64, confirmed=True)
+    assert not root.exists()
+    assert static_report.retain(*args, target=root, expected=result[static_report.PIN],
+                                confirmed=True) == result
+    assert static_report.retain(*args, target=root, expected=result[static_report.PIN],
+                                confirmed=True, verify_existing=True) == result
+    assert set(path.name for path in root.iterdir()) == {static_report.HTML, static_report.RECEIPT}
+    assert str(tmp_path).encode() not in (root/static_report.HTML).read_bytes()
+    (root/static_report.HTML).write_bytes(b'tampered')
+    with pytest.raises(ValueError):
+        static_report.retain(*args, target=root, expected=result[static_report.PIN],
+                             confirmed=True, verify_existing=True)
+    args[3].write_bytes(b'changed')
+    with pytest.raises(ValueError):
+        static_report.preview(*args, confirmed=True)
+
+
+def test_static_report_cli_dispatch(static_report_inputs, capsys):
+    branches, packets, maximum, retained, expected, report_max = static_report_inputs
+    argv = ['manual-evidence-profile-branch-review-ledger-comparison-membership-tables-query-compact-gap-chain-report',
+            'preview', '--max-comparison-input-bytes', str(maximum),
+            '--retained-chain-comparison', str(retained), '--chain-comparison-sha256', expected,
+            '--max-report-package-bytes', str(report_max),
+            '--confirm-local-gap-chain-comparison-report']
+    for index, stages in enumerate(branches, 1):
+        for path, digest in stages:
+            argv.extend(('--branch-batch', str(index), str(path), digest))
+    for path, digest in packets:
+        argv.extend(('--packet', str(path), digest))
+    assert cli.main(argv) == 0
+    assert capsys.readouterr().out.strip() == static_report.preview(
+        *static_report_inputs, confirmed=True)[static_report.PIN]
