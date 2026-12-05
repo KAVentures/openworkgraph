@@ -141,3 +141,19 @@ def test_failed_new_clipboard_source_does_not_link_to_orphan_or_previous_event(m
     assert linked["metadata"]["linked_copy_event_id"] == cut["event_id"]
     assert linked["metadata"]["clipboard_transfer_id"] == cut["metadata"]["clipboard_transfer_id"]
     assert first["metadata"]["clipboard_transfer_id"] != linked["metadata"]["clipboard_transfer_id"]
+
+
+def test_late_or_tied_source_does_not_replace_newer_chronological_source(monkeypatch):
+    events, health = _worker_clipboard_events(monkeypatch, [
+        ("copy", 20, 1),
+        ("copy", 10, 2),  # callback order is not chronological order
+        ("paste", 21, 2),
+        ("write", 20, 3), # tied source time, ambiguous order
+        ("paste", 22, 3),
+        ("copy", 23, 4),
+        ("paste", 24, 4),
+    ])
+    assert not health
+    assert "linked_copy_event_id" not in events[2]["metadata"]
+    assert "linked_copy_event_id" not in events[4]["metadata"]
+    assert events[6]["metadata"]["linked_copy_event_id"] == events[5]["event_id"]
