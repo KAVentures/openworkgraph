@@ -57,3 +57,11 @@ def test_disabling_a_feed_mid_run_stops_it_without_partial_data():
     cancel = json.loads(out.stdout)["cancellation"]
     assert cancel["cancel_request"] == "disabled" and cancel["result"] != "completed"
     assert cancel["events_retained_by_cancelled_run"] == 0
+
+
+def test_sql_feed_benchmark_ingests_every_row_once():
+    out = subprocess.run([sys.executable, str(ROOT / "scripts" / "benchmark_sql_feed.py"), "60", "2", "10"],
+                         capture_output=True, text=True, timeout=120, cwd=ROOT)
+    assert out.returncode == 0, out.stderr
+    report = json.loads(out.stdout)
+    assert report["events_added"] == 120 and all(report["checks"].values())
