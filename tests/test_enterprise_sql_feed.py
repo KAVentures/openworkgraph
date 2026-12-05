@@ -429,3 +429,5 @@ def test_sqlite_deleted_rows_are_counted_not_ingested(tmp_path,monkeypatch):
     assert result["last_result"]["previously_retained_events_not_removed"] is True
     with sqlite3.connect(path) as c:
         c.execute("INSERT INTO events VALUES (?,?,?,?,?,?,?,?)",row(p,"odd",hour=30)+(2,))
+    with pytest.raises(rest.FeedError,match="invalid_source_deletion_flag"):
+        run(current())
