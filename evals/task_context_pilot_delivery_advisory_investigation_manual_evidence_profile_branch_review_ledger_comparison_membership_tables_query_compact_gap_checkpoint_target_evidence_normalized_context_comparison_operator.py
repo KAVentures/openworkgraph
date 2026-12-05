@@ -31,11 +31,56 @@ FALSE_FIELDS = tuple(dict.fromkeys((*integrity.FALSE_FIELDS,
 )))
 
 
+
+def _cross_marginals(left_rows, right_rows):
+    """Reuse exact bundle arithmetic to reconcile shared query marginals."""
+    known = {}
+    for row in [*left_rows, *right_rows]:
+        if row['status'] != 'supplied':
+            continue
+        marginals = integrity.integrity._numeric(
+            row, row['population_retained_distinct_byte_count'],
+            row['population_original_membership_group_count'])
+        for ordinal, matched in marginals.items():
+            key = row['population_id'], ordinal
+            require(key not in known or known[key] == matched,
+                    'Common asserted query marginals differ across context disclosures')
+            known[key] = matched
+
+
+def _cross(left, right, relation):
+    a, a_rows, a_predicates, _ = left
+    b, b_rows, b_predicates, _ = right
+    known = {}
+    for rows in (a_rows, b_rows, a_predicates or [], b_predicates or []):
+        comparison._known_packet_metadata(dict(enumerate(rows)), known)
+    integrity.partial_lineage.check_packet_lineage(
+        len(b['final_packet_sha256s']), known, b['target']['maximum_request_count'])
+    _cross_marginals(a_rows, b_rows)
+    if relation == 'same_checkpoint':
+        # Reconcile the union of missing rows only for one exact
+        # checkpoint. A later appended checkpoint can legitimately
+        # have a different remaining roster and ordinal assignments.
+        missing = {row['target_scope_ordinal']: row for row in [*a_rows, *b_rows]
+                   if row['status'] != 'supplied'}
+        populations, scopes = integrity.integrity._target(a)
+        integrity.partial_lineage.check_missing_requests(
+            list(missing.values()), populations, scopes, a['target']['max_populations_per_request'],
+            a['target']['maximum_request_count'],
+            complete=len(missing) == a['target_unavailable_measurement_scope_count'])
+
+
 def _build(left, right, relation, kind, filter_name, offset, limit, maximum):
     a, a_rows, a_predicates, a_checked = left
     b, b_rows, b_predicates, b_checked = right
     page = comparison.project(a, a_rows, a_predicates, b, b_rows, b_predicates,
                               relation, kind, filter_name, offset, limit, maximum)
+    # Check the other retained category even when it is not being
+    # paged, so hiding a contradiction behind a filter cannot pass.
+    other = 'predicate' if kind == 'measurement' else 'measurement'
+    comparison.project(a, a_rows, a_predicates, b, b_rows, b_predicates,
+                       relation, other, 'all', 0, 1, MAX_BYTES)
+    _cross(left, right, relation)
     result = {
         'format': FORMAT,
         'left_context_sha256': a[normalized.PIN],
@@ -58,6 +103,9 @@ def _build(left, right, relation, kind, filter_name, offset, limit, maximum):
         **page,
         'both_exact_contexts_offline_integrity_reproduced': True,
         'all_common_disclosed_rows_of_requested_kind_checked_before_paging': True,
+        'both_retained_reference_categories_reconciled': True,
+        'combined_disclosed_population_packet_and_marginal_consistency_checked': True,
+        'same_checkpoint_combined_missing_roster_checked_when_applicable': True,
         'same_original_target_contract_checked': True,
         'omitted_context_distinct_from_unavailable_retained_observation': True,
         'asserted_packet_roster_relation_not_authoritative_history': True,
