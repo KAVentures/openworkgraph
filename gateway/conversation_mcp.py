@@ -138,15 +138,25 @@ file reads, unshared chat transcripts, or organization-wide reads are provided."
         return json.dumps([p.organization_id, p.actor_id], separators=(",", ":"))
 
     @mcp.tool()
-    def get_workflow_knowledge(workflow_id: str = "", limit: int = 50, include_changes: bool = False) -> dict[str, Any]:
+    def get_workflow_knowledge(workflow_id: str = "", limit: int = 50, include_changes: bool = False,
+                               include_freshness: bool = False) -> dict[str, Any]:
         """Read this person's explicitly reviewed procedures; these are not observed facts.
 
         With a workflow_id, include_changes=true adds field-level diffs between recent revisions;
-        confirm any policy_relevant change with the person before relying on it."""
+        confirm any policy_relevant change with the person before relying on it. include_freshness=true
+        reports related activity since the review and apps newly seen alongside the cited evidence."""
         p = person()
         result = store.list(owner(p), workflow_id, limit)
         if include_changes and workflow_id:
             result["changes"] = store.changes(owner(p), workflow_id)
+        if include_freshness and workflow_id and result["workflows"]:
+            from .knowledge_freshness import review_freshness
+            from .lifecycle import effective_since
+            result["freshness"] = review_freshness(
+                db, organization_id=p.organization_id, actor_id=p.actor_id, record=result["workflows"][0],
+                readable_since=effective_since(db, p.organization_id, None))
+            db.audit(organization_id=p.organization_id, principal_id=p.audit_id, action="mcp.knowledge.freshness.read",
+                     details={"workflow_id": workflow_id})
         db.audit(organization_id=p.organization_id, principal_id=p.audit_id, action="mcp.knowledge.read", details={"returned": result["returned"]})
         return protect_reviewed_knowledge_payload(result)
 
