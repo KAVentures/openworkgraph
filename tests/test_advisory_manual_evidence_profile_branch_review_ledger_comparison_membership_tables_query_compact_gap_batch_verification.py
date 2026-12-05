@@ -972,3 +972,222 @@ def test_static_report_cli_dispatch(static_report_inputs, capsys):
     assert cli.main(argv) == 0
     assert capsys.readouterr().out.strip() == static_report.preview(
         *static_report_inputs, confirmed=True)[static_report.PIN]
+
+
+from evals import task_context_pilot_delivery_advisory_investigation_manual_evidence_profile_branch_review_ledger_comparison_membership_tables_query_compact_gap_chain_selection_operator as chain_selection
+
+
+def selection_project(branches, prior, ordinal, maximum=chain_selection.MAX_PACKAGE_BYTES):
+    comparison = chain_comparison.project(branches, prior, chain_comparison.MAX_INPUT_BYTES)
+    selected = comparison['branches'][ordinal-1]
+    files, receipt = chain_selection.project(
+        branches, prior, comparison[chain_comparison.PIN], chain_comparison.MAX_INPUT_BYTES,
+        ordinal, selected['chain_verification_sha256'], maximum)
+    return comparison, files, receipt
+
+
+@pytest.mark.parametrize('ordinal', [1, 2, 3])
+def test_explicit_selection_preserves_exact_packet_bytes_and_final_gap_roster(alternative_chains, ordinal):
+    prior, plan, branches = alternative_chains
+    comparison, files, receipt = selection_project(branches, prior, ordinal)
+    selected = comparison['branches'][ordinal-1]
+    assert receipt['selected_branch_ordinal'] == ordinal
+    assert receipt['comparison_sha256'] == comparison[chain_comparison.PIN]
+    assert receipt['selected_chain_verification_sha256'] == selected['chain_verification_sha256']
+    assert receipt['selected_final_packet_sha256s'] == selected['final_packet_sha256s']
+    assert receipt['initial_gap_requests_sha256'] == plan[gap.PIN]
+    expected_bytes = [compact.canonical(packet) for packet, _ in prior]
+    stages = branches[ordinal-1]
+    for stage_files, stage_pin in stages:
+        stage = json.loads(stage_files[batch.RECEIPT])
+        for row in stage['new_packets']:
+            expected_bytes.append(stage_files[row['name']])
+    assert receipt['selected_packet_count'] == len(expected_bytes)
+    assert receipt['selected_new_packet_count'] == len(expected_bytes)-len(prior)
+    assert set(files) == {
+        *(chain_selection._packet_name(i) for i in range(1, len(expected_bytes)+1)),
+        chain_selection.COVERAGE, chain_selection.REMAINING, chain_selection.RECEIPT,
+    }
+    for i, raw in enumerate(expected_bytes, 1):
+        name = chain_selection._packet_name(i)
+        assert files[name] == raw
+        row = receipt['packets'][i-1]
+        assert row['name'] == name
+        assert row['packet_ordinal'] == i
+        assert row['byte_count'] == len(raw)
+        assert row['compact_packet_sha256'] == json.loads(raw)[compact.PIN]
+        assert row['compact_packet_bytes_sha256'] == chain_selection.digest(json.loads(raw))
+        if i <= len(prior):
+            assert row['origin'] == 'original'
+            assert row['selected_stage_ordinal'] is None
+            assert row['selected_stage_request_ordinal'] is None
+        else:
+            assert row['origin'] == 'selected_stage'
+            assert row['selected_stage_ordinal'] >= 1
+            assert row['selected_stage_request_ordinal'] >= 1
+    assert files[chain_selection.COVERAGE] == stages[-1][0][batch.COVERAGE]
+    assert files[chain_selection.REMAINING] == stages[-1][0][batch.REMAINING]
+    assert receipt['selected_final_coverage_sha256'] == selected['final_coverage_sha256']
+    assert receipt['selected_final_gap_requests_sha256'] == selected['final_gap_requests_sha256']
+    assert receipt['selected_remaining_target_missing_scope_count'] == selected['remaining_target_missing_scope_count']
+    assert receipt['initial_target_missing_scope_count'] == (
+        receipt['selected_fulfilled_target_scope_count'] + receipt['selected_remaining_target_missing_scope_count'])
+    assert all(receipt[field] is False for field in chain_selection.FALSE_FIELDS)
+    assert receipt['original_full_query_replay_assertions_not_independently_reproduced']
+    assert json.loads(files[chain_selection.RECEIPT]) == receipt
+    assert selection_project(branches, prior, ordinal)[1:] == (files, receipt)
+
+
+def test_selection_does_not_combine_collective_branch_coverage(full_query):
+    prior, _, plan = original_plan(
+        full_query, mode='joint', ids=['global-source', 'global-candidate'],
+        ordinals=[1, 2, 3, 4], per=1)
+    assert plan['request_count'] == 2
+    branches = [[advance(full_query, prior, plan, [n])[0]] for n in (1, 2)]
+    comparison, files, receipt = selection_project(branches, prior, 1)
+    assert comparison['fulfilled_in_no_branch_count'] == 0
+    assert receipt['selected_remaining_target_missing_scope_count'] == 1
+    assert not receipt['selected_explicit_target_fully_supplied']
+    assert receipt['selected_new_packet_count'] == 1
+    assert receipt['unselected_only_new_packet_identity_count'] == 1
+    assert receipt['selected_packet_count'] == len(prior)+1
+    assert receipt['branches_merged_or_executed'] is False
+    assert receipt['selection_is_approval'] is False
+
+
+def test_selection_refuses_mismatched_independent_pins_and_ordinals(alternative_chains):
+    prior, _, branches = alternative_chains
+    comparison = chain_comparison.project(branches, prior, chain_comparison.MAX_INPUT_BYTES)
+    pin = comparison[chain_comparison.PIN]
+    chosen = comparison['branches'][0]['chain_verification_sha256']
+    other = comparison['branches'][1]['chain_verification_sha256']
+    for ordinal in (0, -1, 4, True, '1'):
+        with pytest.raises(ValueError):
+            chain_selection.project(branches, prior, pin, chain_comparison.MAX_INPUT_BYTES,
+                                    ordinal, chosen, chain_selection.MAX_PACKAGE_BYTES)
+    for wrong in ('0'*64, other):
+        with pytest.raises(ValueError):
+            chain_selection.project(branches, prior, pin, chain_comparison.MAX_INPUT_BYTES,
+                                    1, wrong, chain_selection.MAX_PACKAGE_BYTES)
+    with pytest.raises(ValueError):
+        chain_selection.project(branches, prior, '0'*64, chain_comparison.MAX_INPUT_BYTES,
+                                1, chosen, chain_selection.MAX_PACKAGE_BYTES)
+    with pytest.raises(ValueError):
+        chain_selection.project(branches[::-1], prior, pin, chain_comparison.MAX_INPUT_BYTES,
+                                1, chosen, chain_selection.MAX_PACKAGE_BYTES)
+
+
+def test_selection_requires_all_compared_branches_even_if_unselected(alternative_chains):
+    prior, _, branches = alternative_chains
+    comparison = chain_comparison.project(branches, prior, chain_comparison.MAX_INPUT_BYTES)
+    changed = [list(stages) for stages in branches]
+    files, expected = changed[2][0]
+    tampered = dict(files)
+    tampered[batch.REMAINING] = b'{}'
+    changed[2][0] = (tampered, expected)
+    with pytest.raises(ValueError):
+        chain_selection.project(
+            changed, prior, comparison[chain_comparison.PIN], chain_comparison.MAX_INPUT_BYTES,
+            1, comparison['branches'][0]['chain_verification_sha256'],
+            chain_selection.MAX_PACKAGE_BYTES)
+
+
+def test_selection_bounds_refuse_instead_of_truncating(alternative_chains):
+    prior, _, branches = alternative_chains
+    comparison, files, receipt = selection_project(branches, prior, 1)
+    size = sum(map(len, files.values()))
+    args = (branches, prior, comparison[chain_comparison.PIN], chain_comparison.MAX_INPUT_BYTES,
+            1, receipt['selected_chain_verification_sha256'])
+    for maximum in (1, 0, True, chain_selection.MAX_PACKAGE_BYTES+1):
+        with pytest.raises(ValueError):
+            chain_selection.project(*args, maximum)
+    smaller_files, smaller_receipt = chain_selection.project(*args, size)
+    assert smaller_receipt['selected_final_packet_sha256s'] == receipt['selected_final_packet_sha256s']
+    assert set(smaller_files) == set(files)
+    assert sum(map(len, smaller_files.values())) <= size
+
+
+@pytest.fixture
+def selection_inputs(comparison_paths, tmp_path):
+    branches, packets, _, _ = comparison_paths
+    comparison = chain_comparison.preview(
+        branches, packets, chain_comparison.MAX_INPUT_BYTES, confirmed=True)
+    retained = tmp_path/'selection-comparison.json'
+    retained.write_bytes(chain_comparison.canonical(comparison))
+    retained.chmod(0o600)
+    return (branches, packets, chain_comparison.MAX_INPUT_BYTES, retained,
+            comparison[chain_comparison.PIN], 2,
+            comparison['branches'][1]['chain_verification_sha256'],
+            chain_selection.MAX_PACKAGE_BYTES)
+
+
+def test_selection_private_export_verify_and_late_custody(selection_inputs, tmp_path):
+    args = selection_inputs
+    root = tmp_path/'selected-chain'
+    with pytest.raises(ValueError):
+        chain_selection.preview(*args)
+    expected = chain_selection.preview(*args, confirmed=True)
+    with pytest.raises(ValueError):
+        chain_selection.retain(*args, target=root, expected='0'*64, confirmed=True)
+    assert not root.exists()
+    assert chain_selection.retain(*args, target=root, expected=expected[chain_selection.PIN],
+                                  confirmed=True) == expected
+    assert chain_selection.retain(*args, target=root, expected=expected[chain_selection.PIN],
+                                  confirmed=True, verify_existing=True) == expected
+    assert str(tmp_path).encode() not in (root/chain_selection.RECEIPT).read_bytes()
+    for output in (args[0][0][0][0]/'nested', args[3], args[1][0][0]):
+        with pytest.raises(ValueError):
+            chain_selection.retain(*args, target=output, expected=expected[chain_selection.PIN],
+                                   confirmed=True)
+    packet = root/chain_selection._packet_name(1)
+    saved = packet.read_bytes()
+    packet.write_bytes(b'changed')
+    with pytest.raises(ValueError):
+        chain_selection.retain(*args, target=root, expected=expected[chain_selection.PIN],
+                               confirmed=True, verify_existing=True)
+    packet.write_bytes(saved)
+    extra = root/'unexpected.json'
+    extra.write_bytes(b'{}')
+    with pytest.raises(ValueError):
+        chain_selection.retain(*args, target=root, expected=expected[chain_selection.PIN],
+                               confirmed=True, verify_existing=True)
+    extra.unlink()
+    args[3].write_bytes(b'changed')
+    with pytest.raises(ValueError):
+        chain_selection.preview(*args, confirmed=True)
+
+
+def test_selection_detects_unselected_stage_change_during_packaging(selection_inputs, monkeypatch):
+    args = selection_inputs
+    original = chain_selection._materialize_selected
+    root = args[0][2][0][0]
+
+    def change_after_projection(*inner):
+        result = original(*inner)
+        (root/batch.REMAINING).write_bytes(b'changed')
+        return result
+
+    monkeypatch.setattr(chain_selection, '_materialize_selected', change_after_projection)
+    with pytest.raises(ValueError):
+        chain_selection.preview(*args, confirmed=True)
+
+
+def test_selection_cli_dispatch(selection_inputs, capsys):
+    branches, packets, maximum, retained, expected, ordinal, chain_pin, package_max = selection_inputs
+    argv = ['manual-evidence-profile-branch-review-ledger-comparison-membership-tables-query-compact-gap-chain-select',
+            'preview', '--max-comparison-input-bytes', str(maximum),
+            '--retained-chain-comparison', str(retained), '--chain-comparison-sha256', expected,
+            '--selected-branch-ordinal', str(ordinal), '--selected-chain-verification-sha256', chain_pin,
+            '--max-selected-chain-package-bytes', str(package_max),
+            '--confirm-local-gap-chain-selection']
+    for index, stages in enumerate(branches, 1):
+        for path, digest in stages:
+            argv.extend(('--branch-batch', str(index), str(path), digest))
+    for path, digest in packets:
+        argv.extend(('--packet', str(path), digest))
+    assert cli.main(argv) == 0
+    pin_value = capsys.readouterr().out.strip()
+    assert cli.main([*argv, '--show-private-json']) == 0
+    receipt = json.loads(capsys.readouterr().out)
+    assert receipt[chain_selection.PIN] == pin_value
+    assert receipt == chain_selection.preview(*selection_inputs, confirmed=True)
