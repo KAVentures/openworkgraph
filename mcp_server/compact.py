@@ -221,6 +221,56 @@ def _slim_trace(trace: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _search_completeness(trace: dict[str, Any], *, query: str, scope: str, since: str | None,
+                         until: str | None) -> dict[str, Any]:
+    """Whether this page is all the lexical matches in the searched window, and what was not searched."""
+    returned = len([row for row in list(trace.get("rows") or []) if isinstance(row, dict)])
+    has_more = bool(trace.get("has_more"))
+    if returned == 0:
+        state = "no_lexical_match_in_window"
+    elif has_more:
+        state = "partial_more_pages"
+    else:
+        state = "all_lexical_matches_in_window"
+    return {
+        "state": state,
+        "returned": returned,
+        "total_matches": trace.get("total"),
+        "has_more": has_more,
+        "next_cursor": trace.get("next_cursor") if has_more else None,
+        "window": {"scope": scope, "since": since, "until": until},
+        "matching": "lexical" if query else "none_query_free_page",
+        "not_searched": ["synonyms and paraphrases", "uncaptured or unsynced work", "content outside the window",
+                         "source systems (use their connectors)"],
+        "complete_for_window_means_all_lexical_matches_only": True,
+    }
+
+
+def _page_budget(rich: dict[str, Any], compact: dict[str, Any]) -> dict[str, Any]:
+    """What compact mode saved on this page compared with detail='rich': compact-JSON bytes, a labelled token
+    estimate (bytes / 4, not a tokenizer count) and the row fields compact mode leaves out (rich has them)."""
+    from gateway.goal_context import CHARS_PER_TOKEN_ESTIMATE
+
+    def size(value: Any) -> int:
+        return len(json.dumps(value, ensure_ascii=False, separators=(",", ":"), default=str).encode("utf-8"))
+    rich_rows = [row for row in list(rich.get("rows") or []) if isinstance(row, dict)]
+    rich_bytes, compact_bytes = size(rich_rows), size(compact.get("rows") or [])
+    kept = {key for row in compact.get("rows") or [] for key in row}
+    dropped = sorted({key for row in rich_rows for key, value in row.items()
+                      if value not in (None, "", [], {}) and key not in kept})
+    return {
+        "compact_row_bytes": compact_bytes,
+        "rich_row_bytes": rich_bytes,
+        "compact_estimated_tokens": -(-compact_bytes // CHARS_PER_TOKEN_ESTIMATE),
+        "rich_estimated_tokens": -(-rich_bytes // CHARS_PER_TOKEN_ESTIMATE),
+        "token_estimate_method": f"utf8_bytes_of_compact_json / {CHARS_PER_TOKEN_ESTIMATE}",
+        "compact_to_rich_ratio": round(compact_bytes / rich_bytes, 4) if rich_bytes else None,
+        "fields_only_in_rich": dropped[:40],
+        "fields_only_in_rich_truncated": len(dropped) > 40,
+        "rich_detail_tool": "get_workflow_trace with detail='rich'",
+    }
+
+
 def _agent_run_summary(execution: dict[str, Any]) -> dict[str, Any]:
     summary = {
         key: execution.get(key)
@@ -747,8 +797,12 @@ def get_goal_context(
     since: str | None = None,
     until: str | None = None,
     event_limit: int = 400,
+    seen_event_ids: list[str] | None = None,
 ) -> dict[str, Any]:
     """Find authorized work relevant to a goal (not verified task identity).
+
+    For incremental retrieval, pass the event IDs already received from earlier calls as seen_event_ids (at most
+    2000): new examples skip them, and ``deduplication`` counts what was skipped.
 
     This reuses the same pure ranking/provenance function as hosted OWG, but
     the local trace transport enforces its own recording and saved-history
@@ -793,10 +847,13 @@ def get_goal_context(
             if event_id and event_id not in seen:
                 evidence.append(row)
                 seen.add(event_id)
-    result = build_goal_context(
-        goal, evidence, max_examples=_bounded(max_examples, maximum=8),
-        source_limit_reached=incomplete,
-    )
+    try:
+        result = build_goal_context(
+            goal, evidence, max_examples=_bounded(max_examples, maximum=8),
+            source_limit_reached=incomplete, seen_event_ids=seen_event_ids,
+        )
+    except ValueError as exc:
+        raise ToolError(str(exc)) from None
     result["retrieval_strategy"] = "newest_first_plus_authorized_keyword_windows"
     result["keyword_windows_tried"] = len(specific)
     result["coverage"]["rows_considered"] = len(evidence)
@@ -842,7 +899,10 @@ def search_work(
                 scope=scope,
             ) | {key: value for key, value in {"since": since, "until": until}.items() if value},
         )
-        return core._finish(name, {"layer": selected, "query": query, "trace": result, "search_semantics": "lexical", "no_match_is_absence_proof": False})
+        return core._finish(name, {"layer": selected, "query": query, "trace": result, "search_semantics": "lexical",
+                                   "no_match_is_absence_proof": False,
+                                   "completeness": _search_completeness(result, query=query, scope=scope,
+                                                                        since=since, until=until)})
     if selected == "semantic":
         if since or until:
             raise ToolError("Date filtering is available for layer=evidence")
@@ -907,6 +967,8 @@ def get_workflow_trace(
         ),
     )
     output = result if selected == "rich" else _slim_trace(result)
+    if selected == "compact":
+        output["page_budget"] = _page_budget(result, output)
     if selected == "rich" and secure_runtime.detail_level() == "full":
         # Exact provider IDs are joined from the local-only resolver dictionary
         # only after the local server confirms Full AI context for this call.
