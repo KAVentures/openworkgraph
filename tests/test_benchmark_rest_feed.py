@@ -48,3 +48,12 @@ def test_parallel_profiles_all_ingest_their_window():
     assert out.returncode == 0, out.stderr
     parallel = json.loads(out.stdout)["parallel_profiles"]
     assert parallel["all_succeeded"] and parallel["events_added"] == 90 and parallel["events_retained_all_logs"] == 120
+
+
+def test_disabling_a_feed_mid_run_stops_it_without_partial_data():
+    out = subprocess.run([sys.executable, str(ROOT / "scripts" / "benchmark_rest_feed.py"), "50", "1", "10", "--cancel"],
+                         capture_output=True, text=True, timeout=120, cwd=ROOT)
+    assert out.returncode == 0, out.stderr
+    cancel = json.loads(out.stdout)["cancellation"]
+    assert cancel["cancel_request"] == "disabled" and cancel["result"] != "completed"
+    assert cancel["events_retained_by_cancelled_run"] == 0

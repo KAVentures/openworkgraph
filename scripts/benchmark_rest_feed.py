@@ -1,6 +1,6 @@
 """Measured scale run for the generic customer REST feed (#1572 scale acceptance). Synthetic, no live provider.
 
-    python scripts/benchmark_rest_feed.py [events_per_window=2000] [windows=3] [page_size=500] [--crash] [--concurrent] [--profiles=N]
+    python scripts/benchmark_rest_feed.py [events_per_window=2000] [windows=3] [page_size=500] [--crash] [--concurrent] [--profiles=N] [--cancel]
 
 Serves synthetic events through an in-process HTTP transport (no network), runs the real ingestion path into a
 temporary workspace for several advancing windows, then re-runs the last window's overlap to check deduplication.
@@ -109,6 +109,47 @@ def main(argv: list[str]) -> int:
                               confirm_retention=True, client_factory=factory)
             timings.append(time.perf_counter() - started)
             added += result["events_added"]
+        cancellation = None
+        if "--cancel" in argv:
+            import threading
+            rest._now = lambda: now + timedelta(days=2, hours=1)  # another window is due
+            current = rest.inventory()["profiles"][0]
+            before = workspace.list_logs()["logs"][0]["events"]
+            first_page = threading.Event()
+
+            def cancel_factory(**kwargs):
+                def slow(request):
+                    first_page.set()
+                    time.sleep(0.3)
+                    return handler(request)
+                return httpx.Client(transport=httpx.MockTransport(slow), **kwargs)
+
+            outcome = {}
+
+            def runner():
+                try:
+                    rest.run(current["profile_id"], current["revision"], confirm_reads=True,
+                             confirm_retention=True, client_factory=cancel_factory)
+                    outcome["result"] = "completed"
+                except Exception as exc:  # noqa: BLE001 - recorded
+                    outcome["result"] = str(exc)[:80]
+                outcome["stopped_at"] = time.perf_counter()
+
+            thread = threading.Thread(target=runner)
+            thread.start()
+            first_page.wait(10)
+            requested = time.perf_counter()
+            try:
+                rest.change(current["profile_id"], current["revision"], False)
+                outcome["cancel_request"] = "disabled"
+            except Exception as exc:  # noqa: BLE001 - e.g. refused while a run holds the lease
+                outcome["cancel_request"] = str(exc)[:80]
+            thread.join()
+            after = workspace.list_logs()["logs"][0]["events"]
+            cancellation = {"method": "disable the profile while a run is reading", **{k: v for k, v in outcome.items()
+                            if k != "stopped_at"},
+                            "seconds_from_request_to_stop": round(outcome["stopped_at"] - requested, 3),
+                            "events_retained_by_cancelled_run": after - before}
         concurrency = None
         if "--concurrent" in argv:
             import threading
@@ -187,6 +228,7 @@ def main(argv: list[str]) -> int:
                 **recovery, "partial_window_retained": recovery["events_retained_by_failed_run"] > 0,
                 "retry_completed_window_without_loss_or_duplicates": retained == added == per_window * windows}),
             "concurrency": concurrency,
+            "cancellation": cancellation,
             "parallel_profiles": parallel,
             "wall_seconds_total": round(total, 3),
             "wall_seconds_per_window": [round(t, 3) for t in timings],
