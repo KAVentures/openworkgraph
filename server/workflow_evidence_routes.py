@@ -775,6 +775,82 @@ async def _process_json(request: Request, *, maximum: int = 128 * 1024) -> dict[
     return value
 
 
+@app.get("/v1/workflow-evidence/event-log/source")
+def observed_execution_log_source(request: Request, log_id: str = Query(pattern=r"^log_[a-f0-9]{16}$")):
+    _require_process_log_dashboard(request)
+    from . import observed_execution_log as snapshots
+    from .event_log_workspace import EventLogWorkspaceError
+    try:
+        return JSONResponse(snapshots.source(log_id), headers={"Cache-Control": "no-store"})
+    except (snapshots.SnapshotError, EventLogWorkspaceError) as exc:
+        raise HTTPException(422, str(exc)) from None
+
+
+@app.post("/v1/workflow-evidence/event-log/observations")
+async def observed_execution_log_observations(request: Request):
+    _require_process_log_dashboard(request)
+    from starlette.concurrency import run_in_threadpool
+    from . import observed_execution_log as snapshots
+    from .event_log_workspace import EventLogWorkspaceError
+    spec = await _process_json(request, maximum=8 * 1024)
+    try:
+        result = await run_in_threadpool(snapshots.inspect_observations, spec)
+        return JSONResponse(result, headers={"Cache-Control": "no-store"})
+    except (snapshots.SnapshotError, EventLogWorkspaceError) as exc:
+        raise HTTPException(422, str(exc)) from None
+
+
+@app.post("/v1/workflow-evidence/event-log/recheck")
+async def observed_execution_log_recheck(request: Request):
+    _require_process_log_dashboard(request)
+    from starlette.concurrency import run_in_threadpool
+    from . import observed_execution_log as snapshots
+    from .event_log_workspace import EventLogWorkspaceError
+    spec = await _process_json(request, maximum=1024)
+    if set(spec) != {"log_id"} or not isinstance(spec["log_id"], str) or not re.fullmatch(r"log_[a-f0-9]{16}", spec["log_id"]):
+        raise HTTPException(422, "Select the exact retained snapshot log")
+    try:
+        result = await run_in_threadpool(snapshots.recheck, spec["log_id"])
+        return JSONResponse(result, headers={"Cache-Control": "no-store"})
+    except (snapshots.SnapshotError, EventLogWorkspaceError) as exc:
+        raise HTTPException(422, str(exc)) from None
+
+
+@app.post("/v1/workflow-evidence/event-log/preview")
+async def preview_observed_execution_log(request: Request):
+    """Preview an explicit local snapshot; no data is retained."""
+    _require_process_log_dashboard(request)
+    from starlette.concurrency import run_in_threadpool
+    from . import observed_execution_log as snapshots
+    spec = await _process_json(request, maximum=8 * 1024)
+    try:
+        result = await run_in_threadpool(snapshots.preview, spec)
+        return JSONResponse(result, headers={"Cache-Control": "no-store"})
+    except (snapshots.SnapshotError, WorkflowEvidenceError) as exc:
+        raise HTTPException(422, str(exc)) from None
+
+
+@app.post("/v1/workflow-evidence/event-log/create")
+async def create_observed_execution_log(request: Request):
+    """Store the exact reviewed structural snapshot in the local workspace."""
+    _require_process_log_dashboard(request)
+    if request.headers.get("x-owg-local-storage-confirmed") != "true":
+        raise HTTPException(403, "Explicit confirmation to store an independent local event log is required")
+    from starlette.concurrency import run_in_threadpool
+    from . import observed_execution_log as snapshots
+    from .event_log_workspace import EventLogWorkspaceError
+    body = await _process_json(request, maximum=8 * 1024)
+    if set(body) != {"selection", "expected_sha256", "name"}:
+        raise HTTPException(422, "Send selection, reviewed snapshot digest and name")
+    try:
+        result = await run_in_threadpool(
+            snapshots.create, body["selection"], expected_sha256=body["expected_sha256"], name=body["name"]
+        )
+        return JSONResponse(result, headers={"Cache-Control": "no-store"})
+    except (snapshots.SnapshotError, WorkflowEvidenceError, EventLogWorkspaceError) as exc:
+        raise HTTPException(422, str(exc)) from None
+
+
 def _catalog_record(workflow_id: str, revision: int | None = None):
     try:
         return _catalog.get(workflow_id, revision)
@@ -1056,6 +1132,39 @@ def list_process_catalog(after: str = Query(default='', max_length=80), limit: i
     return JSONResponse({'processes': summaries, 'has_more': page['has_more'], 'next_after': page['next_after']}, headers={'Cache-Control': 'no-store'})
 
 
+@app.post('/v1/process-catalog/policy-regression')
+async def process_policy_regression(request: Request,
+        workflow_id: str = Query(pattern=_PROCESS_ID),
+        before_revision: int = Query(ge=1), after_revision: int = Query(ge=1),
+        before_sha256: str = Query(pattern=r'^[a-f0-9]{64}$'),
+        after_sha256: str = Query(pattern=r'^[a-f0-9]{64}$'),
+        include_change_review: bool = Query(default=False)) -> Response:
+    from .local_source_routes import _require_dashboard
+    from shared.process_policy_regression import compare
+    from shared.process_change_review import review
+    from starlette.concurrency import run_in_threadpool
+    _require_dashboard(request)
+    if request.headers.get('x-owg-case-facts-authorized') != 'true':
+        raise HTTPException(403, 'explicit local case-fact analysis authorization required')
+    payload = await _process_json(request)
+    def pinned(revision, digest):
+        packet = _catalog_export(workflow_id, revision)
+        if packet['content_sha256'] != digest:
+            raise HTTPException(409, 'Saved revision reference changed; select it again')
+        return packet
+    before = pinned(before_revision, before_sha256)
+    after = pinned(after_revision, after_sha256)
+    try:
+        result = await run_in_threadpool(review if include_change_review else compare, before, after, payload)
+    except ValueError:
+        # Validation errors can contain supplied facts. Return no raw values.
+        raise HTTPException(422, 'Invalid reviewed decision regression suite or revision pairing') from None
+    pinned(before_revision, before_sha256)
+    pinned(after_revision, after_sha256)
+    _require_dashboard(request)
+    return JSONResponse(result, headers={'Cache-Control': 'no-store'})
+
+
 @app.post('/v1/process-catalog')
 async def save_process_catalog(request: Request) -> Response:
     value = await _process_json(request)
@@ -1070,15 +1179,137 @@ async def save_process_catalog(request: Request) -> Response:
     return JSONResponse(result, headers={'Cache-Control': 'no-store'})
 
 
+def _domain_assurance_packet(workflow_id: str, revision: int, digest: str):
+    packet = _catalog_export(workflow_id, revision)
+    if packet['content_sha256'] != digest:
+        raise HTTPException(409, 'Saved process reference changed; select the revision again')
+    return packet
+
+
+@app.get('/v1/process-catalog/decision-domain/suggestions')
+def decision_domain_suggestions(request: Request, workflow_id: str = Query(pattern=_PROCESS_ID),
+                                revision: int = Query(ge=1),
+                                content_sha256: str = Query(pattern=r'^[a-f0-9]{64}$')) -> Response:
+    from .local_source_routes import _require_dashboard
+    from shared.process_decision_domain import suggested_domain
+    _require_dashboard(request)
+    packet = _domain_assurance_packet(workflow_id, revision, content_sha256)
+    try:
+        result = suggested_domain(ProcessModel.model_validate(packet['process_model']))
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from None
+    _domain_assurance_packet(workflow_id, revision, content_sha256)
+    _require_dashboard(request)
+    return JSONResponse({**result, 'reference': {k: packet[k] for k in ('workflow_id','revision','content_sha256')}},
+                        headers={'Cache-Control': 'no-store'})
+
+
+@app.post('/v1/process-catalog/decision-domain')
+async def decision_domain_coverage(request: Request, workflow_id: str = Query(pattern=_PROCESS_ID),
+                                   revision: int = Query(ge=1),
+                                   content_sha256: str = Query(pattern=r'^[a-f0-9]{64}$')) -> Response:
+    from .local_source_routes import _require_dashboard
+    from shared.process_decision_domain import analyze_saved
+    from starlette.concurrency import run_in_threadpool
+    _require_dashboard(request)
+    value = await _process_json(request, maximum=65536)
+    packet = _domain_assurance_packet(workflow_id, revision, content_sha256)
+    try:
+        result = await run_in_threadpool(analyze_saved, packet, value)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from None
+    _domain_assurance_packet(workflow_id, revision, content_sha256)
+    _require_dashboard(request)
+    return JSONResponse(result, headers={'Cache-Control': 'no-store'})
+
+
+@app.post('/v1/process-catalog/decision-domain/compare')
+async def compare_decision_domains(request: Request, workflow_id: str = Query(pattern=_PROCESS_ID),
+        before_revision: int = Query(ge=1), after_revision: int = Query(ge=1),
+        before_sha256: str = Query(pattern=r'^[a-f0-9]{64}$'),
+        after_sha256: str = Query(pattern=r'^[a-f0-9]{64}$')) -> Response:
+    from .local_source_routes import _require_dashboard
+    from shared.process_decision_differential import compare
+    from starlette.concurrency import run_in_threadpool
+    _require_dashboard(request)
+    payload = await _process_json(request, maximum=65536)
+    before = _domain_assurance_packet(workflow_id,before_revision,before_sha256)
+    after = _domain_assurance_packet(workflow_id,after_revision,after_sha256)
+    try:
+        result = await run_in_threadpool(compare,before,after,payload)
+    except ValueError as exc:
+        # Never relay Pydantic error values or supplied synthetic input.
+        message = str(exc) if type(exc) is ValueError and len(str(exc))<200 else 'Invalid bounded differential decision review'
+        if message.startswith('review inputs changed'):
+            raise HTTPException(409,message) from None
+        raise HTTPException(422,'Invalid bounded differential decision review; check dates, dimensions, limits and saved references') from None
+    _domain_assurance_packet(workflow_id,before_revision,before_sha256)
+    _domain_assurance_packet(workflow_id,after_revision,after_sha256)
+    _require_dashboard(request)
+    return JSONResponse(result,headers={'Cache-Control':'no-store'})
+
+
 @app.get('/v1/process-catalog/revision')
 def get_process_catalog_revision(workflow_id: str = Query(pattern=_PROCESS_ID), revision: int | None = Query(default=None, ge=1)) -> Response:
     return JSONResponse(_catalog_record(workflow_id, revision), headers={'Cache-Control': 'no-store'})
+
+
+def _token_assurance_packet(workflow_id: str, revision: int, digest: str):
+    packet = _catalog_export(workflow_id, revision)
+    if packet['content_sha256'] != digest:
+        raise HTTPException(409, 'Saved process reference changed; select the revision again')
+    return packet
+
+
+@app.get('/v1/process-catalog/token-assurance')
+def process_token_assurance(request: Request, workflow_id: str = Query(pattern=_PROCESS_ID),
+                            revision: int = Query(ge=1),
+                            content_sha256: str = Query(pattern=r'^[a-f0-9]{64}$')) -> Response:
+    from .local_source_routes import _require_dashboard
+    from shared.process_token_assurance import analyze_saved
+    _require_dashboard(request)
+    packet = _token_assurance_packet(workflow_id, revision, content_sha256)
+    try:
+        result = analyze_saved(packet)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from None
+    _token_assurance_packet(workflow_id, revision, content_sha256)
+    _require_dashboard(request)
+    return JSONResponse(result, headers={'Cache-Control': 'no-store'})
 
 
 @app.get('/v1/process-catalog/history')
 def get_process_catalog_history(workflow_id: str = Query(pattern=_PROCESS_ID), before_revision: int | None = Query(default=None, ge=1), limit: int = Query(default=20, ge=1, le=100)) -> Response:
     _catalog_record(workflow_id)
     return JSONResponse(_knowledge.history('local', workflow_id, before_revision=before_revision, limit=limit), headers={'Cache-Control': 'no-store'})
+
+
+def _policy_assurance_packet(workflow_id: str, revision: int, digest: str):
+    packet = _catalog_export(workflow_id, revision)
+    if packet['content_sha256'] != digest:
+        raise HTTPException(409, 'Saved process reference changed; select the revision again')
+    return packet
+
+
+@app.get('/v1/process-catalog/policy-impact')
+def compare_process_policy_impact(request: Request,
+        workflow_id: str = Query(pattern=_PROCESS_ID),
+        before_revision: int = Query(ge=1), after_revision: int = Query(ge=1),
+        before_sha256: str = Query(pattern=r'^[a-f0-9]{64}$'),
+        after_sha256: str = Query(pattern=r'^[a-f0-9]{64}$')) -> Response:
+    from .local_source_routes import _require_dashboard
+    from shared.process_policy_impact import compare
+    _require_dashboard(request)
+    before = _policy_assurance_packet(workflow_id, before_revision, before_sha256)
+    after = _policy_assurance_packet(workflow_id, after_revision, after_sha256)
+    try:
+        result = compare(before, after)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from None
+    _policy_assurance_packet(workflow_id, before_revision, before_sha256)
+    _policy_assurance_packet(workflow_id, after_revision, after_sha256)
+    _require_dashboard(request)
+    return JSONResponse(result, headers={'Cache-Control': 'no-store'})
 
 
 @app.get('/v1/process-catalog/export')
@@ -1193,6 +1424,70 @@ async def clarify_process_design(request: Request, workflow_id: str = Query(patt
     record = _catalog_record(workflow_id, revision)
     result = clarify(record, body, ledger.decisions(workflow_id, revision, record['content_sha256'],
                                                    documents_sha256(body.documents)))
+    return JSONResponse(result, headers={'Cache-Control': 'no-store'})
+
+
+from .process_policy_window_routes import router as policy_window_router
+app.include_router(policy_window_router)
+
+
+@app.post('/v1/process-catalog/clarify/effective-timeline')
+async def review_effective_policy_timeline(request: Request, workflow_id: str = Query(pattern=_PROCESS_ID),
+                                           revision: int = Query(ge=1)) -> Response:
+    from shared.process_effective_policy import Timeline, timeline
+    from .local_source_routes import _require_dashboard
+    from starlette.concurrency import run_in_threadpool
+    _require_dashboard(request)
+    try:
+        body = Timeline.model_validate(await _process_json(request, maximum=1536 * 1024))
+    except (ValidationError, ValueError):
+        raise HTTPException(422, 'invalid bounded effective policy timeline') from None
+    record = _catalog_record(workflow_id, revision)
+    try:
+        result = await run_in_threadpool(timeline, record, body)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from None
+    _require_dashboard(request)
+    return JSONResponse(result, headers={'Cache-Control': 'no-store'})
+
+
+@app.post('/v1/process-catalog/clarify/effective-date-review')
+async def review_effective_policy_date(request: Request, workflow_id: str = Query(pattern=_PROCESS_ID),
+                                       revision: int = Query(ge=1)) -> Response:
+    from shared.process_effective_policy import Review, review
+    from .local_source_routes import _require_dashboard
+    from starlette.concurrency import run_in_threadpool
+    _require_dashboard(request)
+    try:
+        body = Review.model_validate(await _process_json(request, maximum=1536 * 1024))
+    except (ValidationError, ValueError):
+        raise HTTPException(422, 'invalid bounded effective policy date review') from None
+    record = _catalog_record(workflow_id, revision)
+    try:
+        result = await run_in_threadpool(review, record, body)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from None
+    _require_dashboard(request)
+    return JSONResponse(result, headers={'Cache-Control': 'no-store'})
+
+
+@app.post('/v1/process-catalog/clarify/source-revision-review')
+async def review_clarification_sources(request: Request, workflow_id: str = Query(pattern=_PROCESS_ID),
+                                       revision: int = Query(ge=1)) -> Response:
+    from shared.process_source_revision import Review, compare
+    from .local_source_routes import _require_dashboard
+    from starlette.concurrency import run_in_threadpool
+    _require_dashboard(request)
+    try:
+        body = Review.model_validate(await _process_json(request, maximum=800 * 1024))
+    except (ValidationError, ValueError):
+        raise HTTPException(422, 'invalid bounded source revision review') from None
+    record = _catalog_record(workflow_id, revision)
+    try:
+        result = await run_in_threadpool(compare, record, body)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from None
+    _require_dashboard(request)
     return JSONResponse(result, headers={'Cache-Control': 'no-store'})
 
 
