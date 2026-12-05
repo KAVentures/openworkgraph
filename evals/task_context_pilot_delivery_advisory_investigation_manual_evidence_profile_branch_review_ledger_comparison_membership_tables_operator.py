@@ -149,7 +149,7 @@ def _cell(value, kind, nullable):
         return str(matrix.integer(value, low, maximum))
     if kind == 'ordinal_set':
         ordinals = membership._ordinal_population(value)
-        return '-'.join(map(str, ordinals)) if ordinals else 'none'
+        return '_'.join('s%d' % ordinal for ordinal in ordinals) if ordinals else 'none'
     require(type(value) is str and SAFE_CELL.fullmatch(value),
             'Only exact restricted private metadata labels may enter table cells')
     if kind == 'digest':
@@ -414,7 +414,8 @@ def dictionary(value, expected, rows):
         'nullable_blank_means_unavailable_only': True,
         'numeric_zero_means_observed_zero': True,
         'empty_membership_ordinal_set_label': 'none',
-        'nonempty_membership_ordinal_set_separator': '-',
+        'nonempty_membership_ordinal_set_separator': '_',
+        'nonempty_membership_ordinal_prefix': 's',
         'membership_snapshot_ordinals_are_not_reviewers': True,
         'global_and_row_populations_must_not_be_added_together': True,
         'candidate_copied_and_marker_are_a_partition_not_additional_candidates': True,
