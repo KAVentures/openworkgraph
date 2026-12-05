@@ -122,8 +122,14 @@ def register_agent_tools(mcp: Any) -> None:
         since: str | None = None,
         limit: int = 20,
         evidence_limit: int = 25_000,
+        token_prices: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """Return compact privacy-safe summaries of observed agent executions.
+
+        Optional token_prices ({model: {"input_per_million", "output_per_million",
+        "cached_input_per_million"?}}, prices you supply) adds economics: estimated
+        token cost per outcome and per successful run (failed runs included), with
+        runs lacking usage or a price counted as unallocated, never as zero cost.
 
         Results report observed structural counts separately from the active
         adapter's capability to observe each signal. A numeric zero is meaningful
@@ -152,6 +158,13 @@ def register_agent_tools(mcp: Any) -> None:
             "count_semantics": "prefer observed_operation_counts; interpret counts together with signal_capabilities; test unknown_result is not a pass",
             "detail_tool": "get_agent_execution_trace",
         }
+        if token_prices is not None:
+            from server.agent_run_economics import economics
+            try:
+                compact["economics"] = economics(list(result.get("executions") or []), token_prices)
+            except ValueError as exc:
+                raise ToolError(str(exc)) from None
+            compact["economics"]["runs_limited_to_this_page"] = True
         return core._finish(name, compact)
 
     @mcp.tool()

@@ -1,0 +1,106 @@
+"""Token economics of observed agent runs, per outcome, with what is unknown kept explicit.
+
+Costs are *estimates* from token counts and per-model prices the caller supplies; nothing here is a bill. Runs
+without token usage, or whose model has no supplied price, are counted as unallocated rather than as zero cost.
+Cost per successful run divides the estimated cost of *all* runs (failures and retries included) by successes.
+Human review time, tool fees and OpenWorkGraph overhead are not observed here and are reported as such.
+"""
+from __future__ import annotations
+
+from collections import defaultdict
+from typing import Any
+
+FORMAT = "openworkgraph.agent-run-economics.v1"
+_SUCCESS = {"success", "succeeded", "completed", "ok", "passed"}
+_PRICE_KEYS = ("input_per_million", "output_per_million", "cached_input_per_million")
+
+
+def _prices(spec: Any) -> dict[str, dict[str, float]]:
+    if spec is None:
+        return {}
+    if not isinstance(spec, dict) or len(spec) > 50:
+        raise ValueError("prices must be an object of at most 50 models")
+    out: dict[str, dict[str, float]] = {}
+    for model, price in spec.items():
+        if not isinstance(model, str) or not 0 < len(model) <= 200 or not isinstance(price, dict):
+            raise ValueError("each price is {model: {input_per_million, output_per_million, cached_input_per_million?}}")
+        if set(price) - set(_PRICE_KEYS) or not {"input_per_million", "output_per_million"} <= set(price):
+            raise ValueError("a price needs input_per_million and output_per_million")
+        clean = {}
+        for key, value in price.items():
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0 <= value <= 100000:
+                raise ValueError(f"{key} must be a non-negative number")
+            clean[key] = float(value)
+        out[model] = clean
+    return out
+
+
+def _int(value: Any) -> int | None:
+    return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else None
+
+
+def _run_cost(trace: dict[str, Any], prices: dict[str, dict[str, float]]) -> tuple[str, float | None, dict[str, int]]:
+    usage = trace.get("usage_totals") if isinstance(trace.get("usage_totals"), dict) else {}
+    tokens = {k: _int(usage.get(k)) for k in ("input_tokens", "output_tokens", "cached_input_tokens")}
+    tokens = {k: v for k, v in tokens.items() if v is not None}
+    if not tokens.get("input_tokens") and not tokens.get("output_tokens"):
+        return "no_usage", None, tokens
+    agent = trace.get("agent") if isinstance(trace.get("agent"), dict) else {}
+    price = prices.get(str(agent.get("model") or ""))
+    if price is None:
+        return "unpriced_model", None, tokens
+    cached = tokens.get("cached_input_tokens", 0)
+    cached_rate = price.get("cached_input_per_million", price["input_per_million"])
+    cost = (max(tokens.get("input_tokens", 0) - cached, 0) * price["input_per_million"]
+            + cached * cached_rate + tokens.get("output_tokens", 0) * price["output_per_million"]) / 1_000_000
+    return "priced", cost, tokens
+
+
+def economics(traces: list[dict[str, Any]], prices: Any = None) -> dict[str, Any]:
+    chosen = _prices(prices)
+    groups: dict[str, dict[str, Any]] = defaultdict(lambda: {
+        "runs": 0, "priced_runs": 0, "no_usage_runs": 0, "unpriced_model_runs": 0,
+        "input_tokens": 0, "output_tokens": 0, "cached_input_tokens": 0, "estimated_cost": 0.0})
+    unpriced_models: set[str] = set()
+    for trace in traces:
+        if not isinstance(trace, dict):
+            continue
+        outcome = str(trace.get("outcome_status") or "unknown").casefold()[:40]
+        group = groups["success" if outcome in _SUCCESS else outcome]
+        kind, cost, tokens = _run_cost(trace, chosen)
+        group["runs"] += 1
+        group[{"priced": "priced_runs", "no_usage": "no_usage_runs", "unpriced_model": "unpriced_model_runs"}[kind]] += 1
+        for key, value in tokens.items():
+            group[key] += value
+        if cost is not None:
+            group["estimated_cost"] += cost
+        if kind == "unpriced_model":
+            unpriced_models.add(str((trace.get("agent") or {}).get("model") or "unknown")[:200])
+    runs = sum(g["runs"] for g in groups.values())
+    priced = sum(g["priced_runs"] for g in groups.values())
+    total = sum(g["estimated_cost"] for g in groups.values())
+    successes = groups["success"]["runs"] if "success" in groups else 0
+    complete = runs > 0 and priced == runs
+    for g in groups.values():
+        g["estimated_cost"] = round(g["estimated_cost"], 6)
+    return {
+        "format": FORMAT,
+        "runs": runs,
+        "successful_runs": successes,
+        "by_outcome": dict(sorted(groups.items())),
+        "estimated_token_cost_total": round(total, 6) if priced else None,
+        "estimated_cost_per_successful_run": (round(total / successes, 6) if successes and priced else None),
+        "cost_per_success_includes": "estimated token cost of every run, failed and retried ones included",
+        "allocation": {
+            "priced_runs": priced,
+            "unallocated_runs": runs - priced,
+            "unpriced_models": sorted(unpriced_models)[:50],
+            "totals_are": ("complete_for_observed_runs" if complete else "lower_bound" if priced
+                           else "unavailable"),
+        },
+        "not_observed": ["billed_provider_cost", "seat_or_subscription_cost", "human_review_time", "tool_fees",
+                         "openworkgraph_overhead"],
+        "prices_supplied_by_caller": bool(chosen),
+        "estimate_not_bill": True,
+        "time_released_is_not_cash_saved": True,
+    }

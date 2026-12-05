@@ -1,0 +1,65 @@
+"""Cost per successful agent run counts every run's tokens and keeps unpriced and usage-less runs explicit."""
+from __future__ import annotations
+
+import pytest
+
+from server.agent_run_economics import economics
+
+
+def _trace(outcome, model="m1", inp=None, out=None, cached=None):
+    usage = {k: v for k, v in {"input_tokens": inp, "output_tokens": out, "cached_input_tokens": cached}.items()
+             if v is not None}
+    return {"outcome_status": outcome, "agent": {"model": model}, "usage_totals": usage}
+
+
+PRICES = {"m1": {"input_per_million": 3, "output_per_million": 15, "cached_input_per_million": 0.3}}
+
+
+def test_cost_per_success_includes_failed_runs():
+    traces = [_trace("success", inp=1_000_000, out=0), _trace("error", inp=1_000_000, out=0),
+              _trace("success", inp=0, out=1_000_000)]
+    result = economics(traces, PRICES)
+    assert result["estimated_token_cost_total"] == 21.0
+    assert result["successful_runs"] == 2 and result["estimated_cost_per_successful_run"] == 10.5
+    assert result["allocation"]["totals_are"] == "complete_for_observed_runs"
+    assert result["estimate_not_bill"] and "human_review_time" in result["not_observed"]
+
+
+def test_cached_tokens_use_the_cached_rate():
+    result = economics([_trace("success", inp=1_000_000, out=0, cached=1_000_000)], PRICES)
+    assert result["estimated_token_cost_total"] == 0.3
+
+
+def test_missing_usage_and_unpriced_models_are_unallocated_not_zero():
+    traces = [_trace("success", inp=1_000_000, out=0), _trace("success"), _trace("error", model="m2", inp=5, out=5)]
+    result = economics(traces, PRICES)
+    alloc = result["allocation"]
+    assert alloc["priced_runs"] == 1 and alloc["unallocated_runs"] == 2 and alloc["unpriced_models"] == ["m2"]
+    assert alloc["totals_are"] == "lower_bound"
+    assert result["by_outcome"]["success"]["no_usage_runs"] == 1
+    assert economics(traces)["estimated_token_cost_total"] is None
+    assert economics(traces)["allocation"]["totals_are"] == "unavailable"
+
+
+def test_prices_are_validated():
+    with pytest.raises(ValueError):
+        economics([], {"m1": {"input_per_million": -1, "output_per_million": 1}})
+    with pytest.raises(ValueError):
+        economics([], {"m1": {"input_per_million": 1}})
+
+
+def test_get_agent_runs_adds_economics_only_with_prices(monkeypatch):
+    from mcp_server import agent_tools
+    from tests.test_agent_mcp_tools_v083 import _FakeMCP
+
+    fake = _FakeMCP()
+    payload = {"executions": [_trace("success", inp=1_000_000, out=0), _trace("error")]}
+    monkeypatch.setattr(agent_tools.secure_runtime, "secure_get", lambda _p, _q=None: payload)
+    monkeypatch.setattr(agent_tools.secure_runtime.core, "_begin", lambda _n: None)
+    monkeypatch.setattr(agent_tools.secure_runtime.core, "_finish", lambda _n, r: r)
+    agent_tools.register_agent_tools(fake)
+    assert "economics" not in fake.tools["get_agent_runs"]()
+    eco = fake.tools["get_agent_runs"](token_prices=PRICES)["economics"]
+    assert eco["estimated_cost_per_successful_run"] == 3.0 and eco["allocation"]["unallocated_runs"] == 1
+    with pytest.raises(agent_tools.ToolError):
+        fake.tools["get_agent_runs"](token_prices={"m1": {}})
