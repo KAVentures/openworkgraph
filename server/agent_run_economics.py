@@ -57,7 +57,7 @@ def _run_cost(trace: dict[str, Any], prices: dict[str, dict[str, float]]) -> tup
 
 
 _ASSUMPTION_KEYS = ("human_review_minutes_per_approval_request", "human_hourly_cost",
-                    "tool_and_overhead_cost_per_run")
+                    "tool_and_overhead_cost_per_run", "seat_cost_for_period", "seats")
 
 
 def _assumptions(spec: Any) -> dict[str, float]:
@@ -72,6 +72,8 @@ def _assumptions(spec: Any) -> dict[str, float]:
         out[key] = float(value)
     if ("human_review_minutes_per_approval_request" in out) != ("human_hourly_cost" in out):
         raise ValueError("human review needs both minutes per approval request and hourly cost")
+    if ("seat_cost_for_period" in out) != ("seats" in out):
+        raise ValueError("seat allocation needs both seat_cost_for_period and seats")
     return out
 
 
@@ -82,13 +84,16 @@ def _with_assumptions(chosen: dict[str, float], runs: int, successes: int, appro
     review = (approvals * chosen["human_review_minutes_per_approval_request"] / 60 * chosen["human_hourly_cost"]
               if "human_hourly_cost" in chosen else None)
     overhead = runs * chosen["tool_and_overhead_cost_per_run"] if "tool_and_overhead_cost_per_run" in chosen else None
-    parts = [v for v in (token_total, review, overhead) if v is not None]
+    seats = chosen["seat_cost_for_period"] * chosen["seats"] if "seats" in chosen else None
+    parts = [v for v in (token_total, review, overhead, seats) if v is not None]
     total = sum(parts) if parts else None
     return {
         "assumptions": chosen,
         "assumed_human_review_cost": round(review, 6) if review is not None else None,
         "human_review_basis": "observed approval requests x assumed minutes x assumed hourly cost",
         "assumed_tool_and_overhead_cost": round(overhead, 6) if overhead is not None else None,
+        "allocated_seat_cost": round(seats, 6) if seats is not None else None,
+        "seat_basis": "seats x your seat cost for the period these runs cover; the whole cost is allocated to these runs",
         "estimated_total_cost": round(total, 6) if total is not None else None,
         "estimated_total_cost_per_successful_run": round(total / successes, 6) if total is not None and successes else None,
         "token_cost_missing": token_total is None,

@@ -34,7 +34,7 @@ With #1754, each run also carries `usage_coverage`: how many observed model call
 
 ## Caller assumptions
 
-`cost_assumptions` (`human_review_minutes_per_approval_request` with `human_hourly_cost`, and/or `tool_and_overhead_cost_per_run`) adds `with_assumptions`: assumed review cost = observed approval requests × minutes × hourly cost, assumed overhead = runs × per-run cost, and a total cost per successful run. It is labelled `these_are_caller_assumptions_not_measurements` and never replaces the token estimate.
+`cost_assumptions` (`human_review_minutes_per_approval_request` with `human_hourly_cost`, `tool_and_overhead_cost_per_run`, and `seat_cost_for_period` with `seats`) adds `with_assumptions`: assumed review cost = observed approval requests × minutes × hourly cost, assumed overhead = runs × per-run cost, and a total cost per successful run. It is labelled `these_are_caller_assumptions_not_measurements` and never replaces the token estimate.
 
 ## Retries
 

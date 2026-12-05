@@ -163,3 +163,14 @@ def test_model_comparison_only_within_family_and_with_enough_runs():
     assert rows["a"]["observed_success_rate"] == 1.0 and rows["a"]["estimated_cost_per_successful_run"] == 1.0
     assert rows["b"]["observed_success_rate"] == 0.4 and rows["b"]["estimated_cost_per_successful_run"] == 2.5
     assert comp[0]["models_with_too_few_runs"] == ["c"] and "not a controlled" in out["model_comparison_means"]
+
+
+def test_seat_cost_is_allocated_separately():
+    import pytest
+    from server.agent_run_economics import economics
+    runs = [{"outcome_status": "success"}, {"outcome_status": "success"}]
+    a = economics(runs, None, {"seat_cost_for_period": 30, "seats": 2})["with_assumptions"]
+    assert a["allocated_seat_cost"] == 60.0 and a["estimated_total_cost_per_successful_run"] == 30.0
+    assert a["token_cost_missing"] is True
+    with pytest.raises(ValueError):
+        economics(runs, None, {"seats": 2})
