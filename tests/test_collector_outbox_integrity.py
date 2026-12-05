@@ -125,9 +125,39 @@ def test_envelope_validation_does_not_echo_payload():
         decode_queued_event("id", '{"secret":"PRIVATE DATA"}')
 
 
-def test_no_malformed_new_payload_is_admitted(tmp_path):
+def test_malformed_new_payload_is_retained_but_not_delivered(tmp_path):
     queue = EventOutbox(tmp_path / "queue.db")
-    for value in (event("id", "invalid"), event("id", duration_seconds=float("nan"))):
-        with pytest.raises(ValueError):
-            queue.enqueue(value)
-    assert queue.count() == 0
+    for value in (event("bad-time", "invalid"), event("bad-duration", duration_seconds=float("nan")),
+                  event("bad-unicode", metadata={"value": "\\ud800"})):
+        queue.enqueue(value)
+    queue.enqueue(event("good"))
+    assert [row["event_id"] for row in queue.pending()] == ["good"]
+    assert queue.status_counts() == {"total": 4, "deliverable": 1, "blocked": 3}
+
+
+def test_invalid_sqlite_text_is_isolated_at_startup_and_during_delivery(tmp_path):
+    from server.evidence_deletion_receipt import _outbox
+
+    path = tmp_path / "queue.db"
+    queue = EventOutbox(path)
+    with sqlite3.connect(path) as conn:
+        conn.execute("INSERT INTO pending_events(event_id,payload_json) VALUES ('broken',CAST(x'ff' AS TEXT))")
+        conn.execute("INSERT INTO pending_events(event_id,payload_json) VALUES (CAST(x'ff' AS TEXT),'{}')")
+    queue.enqueue(event("first"))
+    queue = EventOutbox(path)
+    assert [row["event_id"] for row in queue.pending()] == ["first"]
+    assert queue.blocked_count() == 2
+    with sqlite3.connect(path) as conn:
+        conn.execute("INSERT INTO pending_events(event_id,payload_json) VALUES ('late',CAST(x'fe' AS TEXT))")
+        conn.execute("INSERT INTO pending_events(event_id,payload_json) VALUES (CAST(x'fe' AS TEXT),'{}')")
+    queue.acknowledge(["first"])
+    queue.enqueue(event("second"))
+    assert [row["event_id"] for row in queue.pending()] == ["second"]
+    assert queue.blocked_count() == 4
+    assert _outbox(path, SINCE, UNTIL) == (1, 4)
+    assert queue.prune_range(SINCE, UNTIL) == 1
+    assert _outbox(path, SINCE, UNTIL) == (0, 4)
+    assert queue.prune_sessions("human", ["session"]) == 0
+    with sqlite3.connect(path) as conn:
+        payloads = conn.execute("SELECT hex(CAST(payload_json AS BLOB)) FROM pending_events").fetchall()
+    assert {row[0] for row in payloads} == {"FF", "FE", "7B7D"}
