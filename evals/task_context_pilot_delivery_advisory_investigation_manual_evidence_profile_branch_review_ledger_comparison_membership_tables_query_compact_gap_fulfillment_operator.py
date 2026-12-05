@@ -141,11 +141,17 @@ def _load(gap_args, plan_path, plan_pin, original_query_args, full_query_path,
     for path, (_, expected) in zip(prior_paths, bindings):
         packet, _ = verify._read(path, expected)
         prior.append((packet, expected))
+    # The shared report reader accepts a four-argument checker. The
+    # table verifier also requires its explicit maximum byte budget.
+    # Bind that limit here, rather than weakening the shared validator.
+    def check_coverage(value, expected, key, format_name):
+        return verifier._check(value, expected, key, format_name, coverage.MAX_BYTES)
+
     def recheck():
         for path, (packet, _) in zip(prior_paths, prior):
             reviewop._repeat(path, canonical(packet), compact.MAX_BYTES)
         context._read_report(coverage_path, coverage_pin, coverage.MAX_BYTES,
-                             verifier._check, coverage.PIN, coverage.FORMAT)
+                             check_coverage, coverage.PIN, coverage.FORMAT)
         reviewop._repeat(plan_path, plan_raw, gap.MAX_BYTES)
         reviewop._repeat(full_query_path, full_raw, query.MAX_BYTES)
 
