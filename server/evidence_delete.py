@@ -7,7 +7,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from shared.evidence_deletion import event_overlaps_range, normalize_range
+from shared.evidence_deletion import (
+    event_overlaps_range, event_intersects_deleted_range,
+    local_evidence_write_lock, normalize_range,
+)
 from .db import DATA_DIR, connect
 
 
@@ -69,40 +72,44 @@ def delete_database_range(since: str, until: str) -> dict[str, Any]:
 
 
 def rewrite_jsonl_range(since: str, until: str) -> int:
-    """Remove deleted evidence from the collector's auxiliary JSONL copies."""
+    """Remove only classifiable overlapping auxiliary observations.
+
+    Hold the same lock as recorder append/rotation across both files.
+    Preserve unknown bytes exactly for independent receipt verification.
+    """
     normalized_since, normalized_until = normalize_range(since, until)
+    boundary = {"intervals": [{"since": normalized_since, "until": normalized_until}]}
     removed = 0
-    for path in (DATA_DIR / "events.jsonl", DATA_DIR / "events.jsonl.1"):
-        if not path.exists() or not path.is_file():
-            continue
-        fd, tmp_name = tempfile.mkstemp(prefix=path.name + ".delete-", suffix=".tmp", dir=str(path.parent))
-        try:
-            with path.open("r", encoding="utf-8", errors="replace") as source, os.fdopen(fd, "w", encoding="utf-8") as target:
-                for line in source:
-                    try:
-                        event = json.loads(line)
-                    except Exception:
-                        # Malformed legacy lines cannot be reliably ranged. Preserve
-                        # them rather than silently deleting unrelated evidence.
+    with local_evidence_write_lock(DATA_DIR):
+        for path in (DATA_DIR / "events.jsonl", DATA_DIR / "events.jsonl.1"):
+            if not path.exists():
+                continue
+            if not path.is_file():
+                raise OSError("Auxiliary evidence store is not a regular file")
+            fd, tmp_name = tempfile.mkstemp(prefix=path.name + ".delete-", suffix=".tmp", dir=str(path.parent))
+            try:
+                with os.fdopen(fd, "wb") as target, path.open("rb") as source:
+                    for line in source:
+                        try:
+                            event = json.loads(line.decode("utf-8"))
+                            if isinstance(event, dict) and event_intersects_deleted_range(event, state=boundary):
+                                removed += 1
+                                continue
+                        except (ValueError, TypeError, RecursionError, OverflowError):
+                            pass
                         target.write(line)
-                        continue
-                    if isinstance(event, dict) and event_overlaps_range(event, normalized_since, normalized_until):
-                        removed += 1
-                        continue
-                    target.write(line)
-                target.flush()
-                os.fsync(target.fileno())
-            os.replace(tmp_name, path)
-            try:
-                os.chmod(path, 0o600)
-            except Exception:
-                pass
-        finally:
-            try:
-                if os.path.exists(tmp_name):
+                    target.flush()
+                    os.fsync(target.fileno())
+                os.replace(tmp_name, path)
+                try:
+                    os.chmod(path, 0o600)
+                except OSError:
+                    pass
+            finally:
+                try:
                     os.unlink(tmp_name)
-            except Exception:
-                pass
+                except FileNotFoundError:
+                    pass
     return removed
 
 
@@ -131,6 +138,7 @@ def delete_agent_conversations_range(since: str, until: str) -> dict[str, int]:
     start, end = _parse_utc(normalized_since), _parse_utc(normalized_until)
     counts = {"agent_session_messages": 0, "agent_working_detail": 0}
     with connect() as conn:
+        conn.execute("BEGIN IMMEDIATE")
         tables = {str(row[0]) for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         for table, key in (("agent_session_messages", "id"), ("agent_working_detail", "detail_ref")):
             if table not in tables:
