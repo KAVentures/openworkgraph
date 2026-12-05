@@ -1241,3 +1241,146 @@ quote-context-review-workbench. It stores source bindings and bounded
 context inputs only; all original and stage-specific confirmation
 controls are required fresh every invocation. It does not persist
 authority or permit any external execution.
+
+
+### Consolidated read-only private evidence and review ledger
+
+The `manual-evidence-profile-branch-review-ledger` route consolidates
+exact original returned claims, literal citation provenance and any
+explicitly supplied independent human review and selection artifacts.
+It is a private metadata report, not a workflow proposal, semantic
+adjudication, approval, decision on source access or verified business
+outcome. This provides a single view of the existing private journey
+without requiring a human operator to manually join many receipts.
+
+Choose an explicit mode, according to the artifacts actually retained:
+
+| Mode | Claim dispositions | Occurrence selection | Selected context dispositions |
+| --- | --- | --- | --- |
+| baseline | Not supplied | Not supplied | Not supplied |
+| claims | Supplied | Not supplied | Not supplied |
+| selection | Not supplied | Supplied | Not supplied |
+| claim-selection | Supplied | Supplied | Not supplied |
+| contexts | Not supplied | Supplied | Supplied |
+| combined | Supplied | Supplied | Supplied |
+
+Each mode has preview, export, verify and page suboperations, for example
+`baseline-preview`, `selection-export` or `combined-page`.
+All modes require complete original quote-provenance inputs plus
+`--retained-quote-provenance` and `--quote-provenance-sha256`, and
+the fresh `--confirm-local-review-ledger` flag.
+
+Modes supplying claim review require
+`--human-analysis-choices`, `--human-analysis-choices-sha256`,
+`--retained-human-analysis-review`, `--human-analysis-review-sha256`
+and `--confirm-local-human-analysis-review`. The review result is
+reproduced from the exact normalized original response and exact
+canonical human choices, not merely accepted as a sealed summary.
+
+Modes supplying occurrence selection require
+`--quote-inspection-choices`, `--quote-inspection-choices-sha256`,
+`--retained-quote-inspection-result`, `--quote-inspection-result-sha256`
+and `--confirm-local-quote-inspection`. This includes explicit zero
+selection; zero is not the same as an omitted selection artifact.
+
+Modes supplying selected context review additionally require
+`--candidate-context-bytes-per-side`,
+`--max-quote-inspection-packet-bytes`,
+`--retained-quote-context-packet`, `--quote-context-packet-sha256`,
+`--quote-context-review-choices`, `--quote-context-review-choices-sha256`,
+`--retained-quote-context-review`, `--quote-context-review-sha256`,
+`--confirm-local-quote-context-retention` and
+`--confirm-local-quote-context-review`. The original private chain
+and context packet are reproduced before the ledger is projected.
+Every supplied artifact must share the exact same original request,
+response, quote provenance and, where applicable, occurrence selection.
+A review from a different branch or different returned response cannot
+be substituted merely by matching reference aliases. Independent
+choices and retained summary digests are both required.
+
+Supply all original stage confirmations afresh. Preview prints the
+exact internal ledger digest unless private JSON output is explicitly
+requested. Export requires a new exclusive private output path and
+an independently recorded expected preview digest; verify reproduces
+and compares exact retained bytes. All retained source paths, optional
+branch inputs and the output are protected from overlap. The original
+branch and profile tree are not modified.
+
+The ledger includes:
+- all returned claims, including an uncited hypothesis, original
+  limitation counts, literal/retained/unretained citation occurrences,
+  optional claim dispositions and optional context disposition counts;
+- every literal citation with exact portable candidate/source alias,
+  retained occurrence kinds, explicit selected ordinals and context
+  counts where the corresponding artifacts were supplied;
+- every selected portable evidence candidate, including uncited
+  candidates, and every original retained source artifact, including
+  omitted artifacts, with distinct source and candidate byte counts;
+- optional individual selected context dispositions; and
+- in combined mode, a complete claim-state by context-state cross-tab.
+
+The cross-tab counts selected context occurrences, not independent
+claims, agreement, reviewer consensus, semantic support or completed
+inspection. An original claim without selected contexts is not an
+approved or completed claim. Global original counts are conserved
+across the claim, citation, evidence and source partitions. A null
+optional field means the corresponding independent review artifact
+was not supplied to this particular report. It is not zero, explicitly
+unreviewed or a claim that no prior review exists. A zero in a supplied
+review population is an actual count. A baseline for a declined or
+insufficient-evidence response includes zero claims/citations and all
+original evidence/source denominators without invented dispositions.
+
+Distinct quoted-byte coverage retains the interval union from the
+original quote-provenance and optional occurrence-selection artifacts.
+It does not add context expansion bytes or count repeated quotes as
+new distinct source bytes. Literal presence is not semantic support.
+
+Use a mode-specific page suboperation, with
+`--review-ledger-sha256`, an explicit `--family`, offset and limit,
+and `--show-private-json`. Common families are claims, citations,
+evidence and sources. Contexts is available only in contexts/combined
+mode, and claim_context_disposition_counts only in combined mode.
+An unavailable family is refused rather than returned as an empty
+review. Pages preserve original global denominators.
+
+#### Read-only offline ledger dashboard
+
+Use `manual-evidence-profile-branch-review-ledger-dashboard` with
+the exact same mode and original ledger inputs, the retained
+`--retained-review-ledger` path and `--review-ledger-sha256`, an explicit
+`--max-review-ledger-dashboard-bytes` budget and the additional fresh
+`--confirm-local-review-ledger-dashboard` confirmation. The
+mode-specific preview/export/verify operations reproduce the
+original ledger and exact private package before export.
+
+Open private-review-ledger-dashboard.html locally and explicitly
+confirm permission to display the embedded private metadata. This
+HTML contains the complete metadata ledger, but does not embed claim
+statements, quotations, source/context text or private reasons. It
+remains private even when its visual display is hidden. The browser
+checks exact embedded canonical bytes and the original ledger-body
+digest before display; this is not a substitute for authoritative
+Python source replay or independent retention of the package digest.
+
+The dashboard presents global original denominators and the supplied
+row populations. Choose claims, citations, evidence, retained sources
+or an available context/cross-tab family. Filter displayed aliases,
+states or counts and page through 20, 50 or 100 rows. Filters affect
+only displayed rows, not global denominators, original population
+membership or any underlying choice. No action, review modification,
+provider access, automatic persistence, or network transmission is
+available. Hide the private view when finished; hiding does not erase
+the metadata from the local HTML file.
+
+The private branch replay schema provides six review-ledger modes and
+six matching review-ledger-dashboard modes. Each fixed mode exposes
+only its required source fields and available page families; all
+confirmation controls must be supplied fresh. Replay bindings cannot
+implicitly add a missing review, store authority or change the
+original source-profile tree.
+
+These exact byte and count checks support a human-led external-AI
+implementation workflow. They do not prove source truth, business
+meaning, independent human agreement, implementation feasibility,
+deployment authorization, actual customer acceptance or ROI.
