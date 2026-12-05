@@ -41,6 +41,17 @@ uncertain (moved head, closed or fork PR, other SHA, default branch or candidate
 is kept with a reason. It cancels nothing; recheck heads, ancestry and run status immediately before any approved
 cancellation.
 
+### Failed-batch isolation and one candidate per lane
+
+```
+python scripts/ci_batch_isolation.py split --sources 1701 1702 1703 1704 --groups 1702,1703
+python scripts/ci_batch_isolation.py lanes --candidates integration/a-1:a integration/b-1:b
+```
+
+`split` proposes the next two sub-batches after a batch fails, never separating sources that must travel
+together (stacked PRs), deterministically, until one unit is isolated. `lanes` exits non-zero when a lane has more
+than one selected candidate. Both only plan; nothing is built, run or cancelled.
+
 ## Measured input
 
 The native `pytest` matrix in `tests.yml` writes a JUnit report to the runner temp directory (not the checkout)
