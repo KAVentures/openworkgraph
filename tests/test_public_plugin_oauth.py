@@ -834,6 +834,63 @@ def test_numeric_search_cannot_match_internal_ids_or_partial_pr_numbers(public_c
     assert result['search_coverage']['candidate_rows_scanned'] == 3
 
 
+def test_search_cursor_is_bound_to_person_query_and_privacy_mode(public_client):
+    import base64
+    import json
+    from datetime import datetime, timedelta, timezone
+    client, mint = public_client
+    now = datetime.now(timezone.utc)
+    _insert_personal_events([{'event_id': f'cursor-search-{i}',
+        'observed_at': (now - timedelta(seconds=3-i)).isoformat(),
+        'source': 'browser', 'event_type': 'browser_click', 'session_id': 's',
+        'app': 'Chrome', 'window_title': 'Example', 'metadata': {}} for i in range(3)])
+    def search(token, query, cursor=None):
+        arguments = {'query': query, 'limit': 1}
+        if cursor:
+            arguments['cursor'] = cursor
+        return rpc(client, token, 'tools/call', {'name': 'search_work', 'arguments': arguments}).json()['result']
+    first = search(mint(), 'Chrome')['structuredContent']
+    assert first['has_more'] and first['next_cursor']
+    cursor = first['next_cursor']
+    envelope = json.loads(base64.urlsafe_b64decode(cursor + '=' * (-len(cursor) % 4)))
+    state = plugin._decode_cursor(envelope['cursor'])
+    assert 'query' not in state and 'actor_id' not in state
+    second = search(mint(), 'Chrome', cursor)['structuredContent']
+    assert first['rows'][0]['event_id'] != second['rows'][0]['event_id']
+    assert search(mint(), 'Example', cursor).get('isError') is True
+    assert search(mint(sub='another-person'), 'Chrome', cursor).get('isError') is True
+    assert search(mint(), 'Chrome', cursor[:-1] + ('A' if cursor[-1] != 'A' else 'B')).get('isError') is True
+    context = dict(key='test-key', organization_id='org', actor_id='alice',
+                   query='private-name', private=False, visible_only=True)
+    wrapped = plugin._search_cursor(envelope['cursor'], **context)
+    decoded = base64.urlsafe_b64decode(wrapped + '=' * (-len(wrapped) % 4))
+    assert b'private-name' not in decoded and b'alice' not in decoded
+    assert plugin._open_search_cursor(wrapped, **context)
+    with pytest.raises(ValueError, match='restart search'):
+        plugin._open_search_cursor(wrapped, **(context | {'private': True}))
+
+
+def test_private_search_continuation_rechecks_owner_consent(public_client):
+    from datetime import datetime, timedelta, timezone
+    client, mint = public_client
+    now = datetime.now(timezone.utc)
+    _insert_personal_events([{'event_id': f'private-cursor-{i}',
+        'observed_at': (now - timedelta(seconds=2-i)).isoformat(),
+        'source': 'browser', 'event_type': 'browser_click', 'session_id': 's',
+        'app': 'Chrome', 'window_title': 'Contract for Zorina', 'metadata': {}} for i in range(2)])
+    token = mint()
+    bearer = {'Authorization': f'Bearer {token}'}
+    consent = {**bearer, 'X-OWG-Private-Search-Consent': 'private-title-search-v1'}
+    assert client.post('/v1/plugin/private-search-enable', headers=consent).json()['enabled'] is True
+    args = {'query': 'Zorina', 'limit': 1, 'include_private_matches': True}
+    first = rpc(client, token, 'tools/call', {'name': 'search_work', 'arguments': args})
+    cursor = first.json()['result']['structuredContent']['next_cursor']
+    assert cursor and 'Zorina' not in first.text
+    assert client.post('/v1/plugin/private-search-disable', headers=bearer).json()['enabled'] is False
+    follow = rpc(client, token, 'tools/call', {'name': 'search_work', 'arguments': args | {'cursor': cursor}})
+    assert follow.json()['result'].get('isError') is True
+
+
 def test_context_reports_server_catalog_and_unknown_local_capture_state(public_client):
     client,mint=public_client
     result=rpc(client,mint(),'tools/call',{'name':'get_current_work_context','arguments':{}}).json()['result']['structuredContent']

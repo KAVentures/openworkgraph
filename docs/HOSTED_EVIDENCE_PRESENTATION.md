@@ -12,6 +12,12 @@ These rules apply to both Claude and ChatGPT over the **same OAuth-protected OWG
 - Original evidence is kept in the authorized store. `search_work` matches redacted model-visible fields by default. Potentially private search terms are scanned against **visible-only** observations without filtering private raw SQL, so location/company-looking terms are not rejected wholesale. To use `include_private_matches=true`, the **person must first turn on private-name search on the separately authenticated `/work-text` account settings page**. The default is OFF; a model-supplied flag cannot grant permission. The owner can revoke permission at any time. Opting in discloses whether a private term appears in permitted observations even when output remains pseudonymized; enterprise/mapped accounts cannot opt in. Other fields or separately opted-in shared text need their own privacy review.
 - Redaction is a presentation transformation only. Original Gateway evidence is not rewritten or retroactively rescanned. The local application retains its existing access policies.
 
+Hosted `search_work` continuations are bound to the same signed-in person,
+exact search text and private-search mode. Pass the returned cursor back with
+those same inputs; changing them or using an older unbound cursor requires a
+fresh search. The cursor does not embed the query or actor identifier, and
+private-search consent is checked again on every page.
+
 ## Repeated workflow candidates
 
 Human candidate windows can cover unrelated websites, but genuine workflows can also cross Gmail, Sheets, and CRM. Hosted discovery **splits inferred executions on measured idle gaps (75 seconds), not on quick host changes**, and ranks by distinctiveness. Thus Gmail → Sheets → Salesforce may remain one candidate when continuous, but unrelated work after idle should not be merged. Selected execution lookup still accepts split legacy references where available. Neither split nor unsplit grouping is verified business task identity; inspect the unfiltered raw trace.

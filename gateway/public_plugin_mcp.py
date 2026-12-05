@@ -7,6 +7,7 @@ It never accepts model-supplied actor/organization identifiers: every tool is
 scoped from the validated OAuth token.
 """
 
+import base64
 import hashlib
 import hmac
 import json
@@ -30,7 +31,7 @@ from shared.evidence import rich_evidence_row
 from server.procedural_memory import derive_executions
 from .db import GatewayDB
 from .settings import GatewaySettings
-from .query import workflow_trace
+from .query import workflow_trace, _decode_cursor, _encode_cursor
 from .lifecycle import get_retention_policy
 from .workflow_evidence import repeated_workflows, workflow_evidence
 from .plugin_context import make_orientation
@@ -43,6 +44,45 @@ from .enrollment import create_enrollment_grant, init_enrollment_schema
 
 
 READ = ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False)
+
+
+def _search_cursor(inner: str, *, key: str, organization_id: str, actor_id: str,
+                   query: str, private: bool, visible_only: bool) -> str:
+    state = _decode_cursor(inner)
+    if not state:
+        raise ValueError('invalid search continuation; restart search')
+    # These are supplied afresh on every call. Do not copy private terms or
+    # actor identifiers into the publicly decodable continuation.
+    state.pop('query', None)
+    state.pop('actor_id', None)
+    inner = _encode_cursor(state)
+    payload = json.dumps([1, organization_id, actor_id, query, private, visible_only, inner],
+                         ensure_ascii=False, separators=(',', ':')).encode('utf-8')
+    mac = hmac.new(key.encode('utf-8'), b'owg-public-search-cursor-v1\0' + payload, hashlib.sha256).hexdigest()
+    envelope = json.dumps({'v': 1, 'cursor': inner, 'mac': mac}, separators=(',', ':')).encode('utf-8')
+    return base64.urlsafe_b64encode(envelope).decode('ascii').rstrip('=')
+
+
+def _open_search_cursor(token: str, *, key: str, organization_id: str, actor_id: str,
+                        query: str, private: bool, visible_only: bool) -> str:
+    try:
+        if not isinstance(token, str) or not 1 <= len(token) <= 16384:
+            raise ValueError
+        data = json.loads(base64.b64decode(token + '=' * (-len(token) % 4), altchars=b'-_', validate=True))
+        if not isinstance(data, dict) or set(data) != {'v', 'cursor', 'mac'} or data['v'] != 1:
+            raise ValueError
+        inner, mac = data['cursor'], data['mac']
+        if not isinstance(inner, str) or not isinstance(mac, str):
+            raise ValueError
+        expected = _search_cursor(inner, key=key, organization_id=organization_id, actor_id=actor_id,
+                                  query=query, private=private, visible_only=visible_only)
+        if not hmac.compare_digest(token, expected):
+            raise ValueError
+        return inner
+    except (ValueError, TypeError, UnicodeError, RecursionError):
+        raise ValueError('invalid search continuation or changed search; restart search') from None
+
+
 def _oauth_meta(required_scope: str) -> dict[str, Any]:
     return {"securitySchemes": [{"type": "oauth2", "scopes": [required_scope]}]}
 
@@ -496,6 +536,10 @@ def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
             not include_private_matches
             and cleaner.target_label(query, token_kind="QUERY") != query
         )
+        cursor_context = dict(key=os.environ['OWG_PLUGIN_PROFILE_KEY'], organization_id=organization_id,
+                              actor_id=actor_id, query=query, private=bool(include_private_matches),
+                              visible_only=visible_only_scan)
+        trace_cursor = _open_search_cursor(cursor, **cursor_context) if cursor else None
         matched_fields: dict[str, list[str]] = {}
         pattern = re.compile((r"(?<!\d)" if needle[0].isdigit() else "")
             + re.escape(needle) + (r"(?!\d)" if needle[-1].isdigit() else ""))
@@ -524,11 +568,13 @@ def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
             return bool(fields)
         result = workflow_trace(
             db, organization_id=organization_id, actor_id=actor_id,
-            query=None if visible_only_scan else query, cursor=cursor,
+            query=None if visible_only_scan else query, cursor=trace_cursor,
             limit=max(1, min(int(limit), 500)), row_matcher=visible_match,
         )
         for row in result["rows"]:
             row["matched_fields"] = matched_fields[str(row["event_id"])]
+        if result.get('next_cursor'):
+            result['next_cursor'] = _search_cursor(result['next_cursor'], **cursor_context)
         result["query"] = query
         result["private_title_match_enabled"] = bool(include_private_matches)
         result["private_match_discloses_term_existence"] = bool(include_private_matches)
