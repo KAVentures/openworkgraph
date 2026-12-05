@@ -1823,6 +1823,21 @@
         section.append(grid,deps,save,planStatus,el('div','Budgets keep their currency and are never converted. An idea can be marked implemented only after the ideas it depends on.','muted'));
         box.appendChild(section);
       }
+      if(idea.proposal_review){
+        const r=idea.proposal_review,att=r.review_attention||{};
+        const box2=el('section');box2.id='owgPipelineProposalReview';
+        const counts=Object.entries(r.entry_counts||{}).map(([k,v])=>v+' '+k).join(', ');
+        box2.append(el('h3','From an AI proposal'),
+          el('div','Citation check passed: '+(r.distinct_cited_event_occurrences||0)+' cited events; entries: '+(counts||'none')+'.'),
+          el('div','Claims, policy and approvals are not verified; a person must review the proposal itself.','muted'));
+        if(r.limited_excerpt_coverage)box2.append(el('div','The evidence excerpt was limited; the proposal had to record unknowns.','muted'));
+        const list=(label,items)=>{if(Array.isArray(items)&&items.length)box2.append(el('div',label+': '+items.map(x=>String(x).replaceAll('_',' ')).join(', ')));};
+        list('Sections with no cited evidence',att.sections_without_cited_evidence);
+        list('Sections with only open questions',att.sections_only_unknown);
+        list('Selected runs never cited',att.unreferenced_execution_ids);
+        box2.append(el('div','Proposal '+String(r.proposal_sha256||'').slice(0,16)+' · evidence '+String(r.evidence_sha256||'').slice(0,16),'muted'));
+        box.appendChild(box2);
+      }
       if(idea.process_reference){
         const ref=idea.process_reference;
         const source=el('div');source.id='owgPipelineProcessStatus';

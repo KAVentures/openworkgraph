@@ -220,7 +220,7 @@ def create_from_proposal(payload: Any) -> dict[str, Any]:
     summary = {key: review[key] for key in (
         "proposal_sha256", "evidence_sha256", "review_sha256", "entry_counts", "limited_excerpt_coverage",
         "distinct_cited_event_occurrences", "unreferenced_execution_count", "semantic_claims_verified",
-        "policy_verified", "human_review_required")}
+        "policy_verified", "human_review_required", "review_attention") if key in review}
     return _create(idea, extra={"proposal_review": summary})
 
 
