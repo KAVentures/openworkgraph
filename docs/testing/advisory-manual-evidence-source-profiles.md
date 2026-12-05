@@ -3255,3 +3255,43 @@ and verify retain or check a separate private receipt with that
 expected digest. The entire fixed directory roster and exact input
 bytes are rechecked before returning. No additional queries or
 external requests are executed.
+
+
+#### Short fixed aliases for the local gap workflow
+
+For operator convenience, the advisory dispatcher also accepts these
+fixed short names. The long commands documented above remain available;
+the aliases load exactly the same fixed modules and forward the
+supplied arguments unchanged. They do not add confirmations, select an
+operation, open paths, or transmit data. A bare alias shows the
+downstream command's help.
+
+| Short alias | Operation |
+| --- | --- |
+| gap-chain-compare | Independently replay and compare alternatives |
+| gap-chain-report | Retain an offline comparison report |
+| gap-chain-select | Retain an explicitly selected alternative |
+| gap-chain-select-verify | Independently verify selected compact packets |
+| gap-chain-continue | Explicit full-query-backed continuation |
+| gap-chain-continue-verify | Verify retained continuation structure |
+| gap-chain-batch-export | Export unchanged standard batch files |
+| gap-checkpoint | Retain selected and appended cumulative state |
+| gap-checkpoint-verify | Verify compact checkpoint structure |
+| gap-checkpoint-replay | Replay every packet against the original full query |
+| gap-checkpoint-evidence | Project a bounded target evidence page |
+| gap-checkpoint-bundle | Retain an explicit multi-page evidence range |
+| gap-checkpoint-bundle-integrity | Check exact retained bundle offline |
+
+For example, inspect the short bundle command's existing operation
+arguments without opening any private data:
+
+```sh
+python -m evals.advisory_investigation gap-checkpoint-bundle --help
+python -m evals.advisory_investigation gap-checkpoint-bundle preview --help
+```
+
+All original required independent digests, explicit bounds, local
+confirmations and private-output requirements remain unchanged. The
+top-level `commands` and `--help` list the fixed aliases in addition
+to the canonical command names. No alias is an instruction to perform
+additional queries or execution.
