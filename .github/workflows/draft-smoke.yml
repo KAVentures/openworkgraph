@@ -283,6 +283,7 @@ jobs:
             tests/test_advisory_manual_evidence_profile_branch_review_ledger_comparison_membership.py \
             tests/test_advisory_manual_evidence_profile_branch_review_ledger_comparison_membership_tables.py \
             tests/test_advisory_manual_evidence_profile_branch_review_ledger_comparison_membership_tables_verification.py \
+            tests/test_advisory_manual_evidence_profile_branch_review_ledger_comparison_membership_tables_cohort.py \
             tests/test_task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_review_operator.py \
             tests/test_focused_test_sharding.py
       - name: Clarify scope
