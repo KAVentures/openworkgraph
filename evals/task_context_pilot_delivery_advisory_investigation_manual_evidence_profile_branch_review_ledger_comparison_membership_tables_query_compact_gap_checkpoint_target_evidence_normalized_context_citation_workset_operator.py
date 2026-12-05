@@ -61,6 +61,11 @@ def _reproduce(value, rows, predicates, checked, expected, roster, roster_pin,
     require(type(retained) is dict and matrix.pin(retained_pin)
             and retained.get(PIN) == retained_pin,
             'Independent exact citation workset digest required')
+    require(type(retained.get('claims')) is list
+            and 1 <= len(retained['claims']) <= audit.attachment.MAX_CLAIMS
+            and type(retained.get('citations')) is list
+            and 1 <= len(retained['citations']) <= workset.refs.MAX_REFERENCES,
+            'Bounded original citation workset selection required')
     claims = [row['claim_reference'] for row in retained['claims']]
     references = []
     for row in retained['citations']:
@@ -80,9 +85,12 @@ def _audit(value, rows, predicates, checked, expected, roster, roster_pin,
                          retained, retained_pin)
     checked_attachment = audit._build(value, rows, predicates, checked, expected, roster,
                                       roster_pin, raw, raw_pin, maximum)
+    body = dict(checked_attachment)
+    original_audit_pin = body.pop(audit.PIN)
     result = {
-        **checked_attachment,
+        **body,
         'format': AUDIT_FORMAT,
+        'unconstrained_citation_attachment_audit_sha256': original_audit_pin,
         'citation_workset_sha256': retained_pin,
         'exact_workset_reproduced': True,
         **workset.constrain(checked_attachment, rebuilt),
