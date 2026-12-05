@@ -128,7 +128,7 @@ def test_envelope_validation_does_not_echo_payload():
 def test_malformed_new_payload_is_retained_but_not_delivered(tmp_path):
     queue = EventOutbox(tmp_path / "queue.db")
     for value in (event("bad-time", "invalid"), event("bad-duration", duration_seconds=float("nan")),
-                  event("bad-unicode", metadata={"value": "\\ud800"})):
+                  event("bad-unicode", metadata={"value": chr(0xd800)})):
         queue.enqueue(value)
     queue.enqueue(event("good"))
     assert [row["event_id"] for row in queue.pending()] == ["good"]
