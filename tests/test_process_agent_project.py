@@ -85,9 +85,11 @@ else: raise AssertionError('tampered model accepted')
 '''
     run=subprocess.run([sys.executable,'-c',code],cwd=tmp_path,capture_output=True,text=True,timeout=20)
     assert run.returncode==0,run.stderr
-    run=subprocess.run([sys.executable,'-m','unittest','-v','test_execution','test_evaluation','test_run_queue','test_binding_rehearsal','test_execute_http','test_import_openapi','test_heldout','test_http_field_review_diff','test_http_reconciliation'],cwd=tmp_path,
-                       capture_output=True,text=True,timeout=30)
-    assert run.returncode==0,run.stdout+run.stderr
+    # Give each independent suite its own bounded deadline on slow runners.
+    for module in ('test_execution','test_evaluation','test_run_queue','test_binding_rehearsal','test_execute_http','test_import_openapi','test_heldout','test_http_field_review_diff','test_http_reconciliation'):
+        run=subprocess.run([sys.executable,'-m','unittest','-v',module],cwd=tmp_path,
+                           capture_output=True,text=True,timeout=90 if module == 'test_execute_http' else 30)
+        assert run.returncode==0,module+'\n'+run.stdout+run.stderr
 
 
 def test_synthetic_route_coverage_is_bounded_and_reports_its_limits():

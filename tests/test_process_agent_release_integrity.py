@@ -65,6 +65,9 @@ def test_export_includes_offline_manifest_verifier_and_exact_workflow_identity(t
     assert "release-manifest.json" not in manifest["files"]
     assert {"heldout.py", "test_heldout.py", "heldout-policy.example.json"} <= set(manifest["files"])
     assert result["verified_generated_file_count"] == len(manifest["files"])
+    for name in ("execute_http.py", "test_execute_http.py", "http-operations.example.json",
+                 "import_openapi.py", "test_import_openapi.py", "rehearse_http.py", "suggest_http_fields.py", "propose_http_bindings.py", "heldout.py", "test_heldout.py", "heldout-policy.example.json"):
+        assert manifest["files"][name] == hashlib.sha256((tmp_path / name).read_bytes()).hexdigest()
     assert manifest["files"]["workflow.spec.json"] == hashlib.sha256(
         (tmp_path / "workflow.spec.json").read_bytes()).hexdigest()
     assert manifest["files"]["verify_release.py"] == hashlib.sha256(
