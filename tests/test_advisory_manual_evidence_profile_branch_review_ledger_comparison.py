@@ -502,3 +502,131 @@ def test_index_preview_and_dispatcher_do_not_open_unavailable_bound_artifacts(tm
     path.write_bytes(b'changed')
     with pytest.raises(ValueError):
         comparison.index_preview(path, expected, pin('report'), confirmed=True)
+
+
+from evals import task_context_pilot_delivery_advisory_investigation_manual_evidence_profile_branch_review_ledger_comparison_dashboard_operator as dashboard
+
+
+@pytest.mark.parametrize('modes', [('baseline', 'combined'), tuple(ledger.MODES)])
+def test_comparison_dashboard_metadata_only_package_and_fixed_script(complete, modes):
+    import base64
+    import json
+    from hashlib import sha256
+    result = compare(complete, modes)
+    files, receipt = dashboard.project(result, result[comparison.PIN], dashboard.MAX_PACKAGE_BYTES)
+    assert set(files) == set(dashboard.LIMITS)
+    assert receipt['snapshot_count'] == len(modes)
+    assert receipt['pair_count'] == len(list(combinations(modes, 2)))
+    assert receipt['claim_count'] == 2
+    assert receipt['citation_count'] == 4
+    assert receipt['literal_occurrence_count'] == 7
+    assert receipt['retained_occurrence_count'] == 7
+    assert receipt['unretained_occurrence_count'] == 0
+    assert receipt['private_metadata_embedded']
+    assert not receipt['claim_quote_context_reason_and_path_text_embedded']
+    assert not receipt['review_progress_inferred']
+    assert not receipt['execution_authorized']
+    assert not receipt['external_distribution_authorized']
+    html = files[dashboard.HTML].decode('utf-8')
+    data = json.loads(html.split('<script type="application/json" id="dashboard-data">', 1)[1]
+                      .split('</script>', 1)[0])
+    assert data['report'] == result
+    assert data['report_bytes_sha256'] == sha256(comparison.canonical(result)).hexdigest()
+    script = html.split('</script><script>', 1)[1].split('</script>', 1)[0]
+    assert script == dashboard._script()
+    script_pin = base64.b64encode(sha256(script.encode()).digest()).decode('ascii')
+    assert "'sha256-" + script_pin + "'" in html
+    assert "connect-src 'none'" in html
+    assert receipt['fixed_script_bytes_sha256'] == sha256(script.encode()).hexdigest()
+    for prohibited in (b'SECRET', b'Private claim review reason', b'Private context review reason',
+                       b'An unverified statement', b'before [MASKED] after',
+                       b'Entirely omitted private artifact', b'Second retained candidate',
+                       b'private suffix'):
+        assert prohibited not in files[dashboard.HTML]
+        assert prohibited not in files[dashboard.RECEIPT]
+    with pytest.raises(ValueError):
+        dashboard.project(result, '0'*64, dashboard.MAX_PACKAGE_BYTES)
+    with pytest.raises(ValueError):
+        dashboard.project(result, result[comparison.PIN], 1)
+
+
+def test_authoritative_comparison_is_compatible_with_offline_pair_views(complete):
+    import json
+    import shutil
+    import subprocess
+    from pathlib import Path
+    node = shutil.which('node')
+    if node is None:
+        pytest.skip('Node required for cross-language comparison dashboard regression')
+    result = compare(complete, tuple(ledger.MODES))
+    files, _ = dashboard.project(result, result[comparison.PIN], dashboard.MAX_PACKAGE_BYTES)
+    html = files[dashboard.HTML].decode('utf-8')
+    data = json.loads(html.split('<script type="application/json" id="dashboard-data">', 1)[1]
+                      .split('</script>', 1)[0])
+    script_path = Path(dashboard.__file__).with_name('pilot_profile_review_ledger_comparison_dashboard.js')
+    runner = """
+const fs=require('node:fs');
+const {createHash}=require('node:crypto');
+const api=require(process.argv[1]);
+const data=JSON.parse(fs.readFileSync(0,'utf8'));
+const hash=async b=>createHash('sha256').update(b).digest('hex');
+(async()=>{
+  const report=await api.verified(data,hash);
+  const views=Object.fromEntries(['claims','citations','occurrences','evidence','sources','artifact_identity_groups']
+    .map(family=>[family,api.view(report,family,1,6,'',0,1)]));
+  const result={summary:Object.fromEntries(api.summary(report)),views,
+    pairSummary:Object.fromEntries(api.pairSummary(report,5,6)),
+    markers:api.view(report,'occurrences',1,6,'inserted marker only',0,20)};
+  process.stdout.write(api.canonical(result));
+})().catch(error=>{console.error(error.message);process.exitCode=2;});
+"""
+    completed = subprocess.run([node, '-e', runner, str(script_path)],
+        input=comparison.canonical(data), capture_output=True, check=True, timeout=30)
+    value = json.loads(completed.stdout)
+    assert value['summary']['Original snapshots'] == 6
+    assert value['summary']['Original claims'] == 2
+    assert value['summary']['Original citations'] == 4
+    assert value['summary']['Retained occurrences'] == 7
+    for family, view in value['views'].items():
+        assert view['originalCount'] == len(result[family])
+        assert view['filteredCount'] == len(result[family])
+    assert value['views']['claims']['rows'][0][3:5] == [
+        'claim review not supplied', 'requires independent verification']
+    assert value['pairSummary']['Both context dispositions supplied, same packet'] == 4
+    assert value['pairSummary']['Same packet, same context label'] == 4
+    assert value['markers']['filteredCount'] == 1
+    assert value['markers']['originalCount'] == 7
+    assert value['markers']['rows'][0][0:2] == ['T0001', '2']
+
+
+def test_retained_comparison_dashboard_replays_all_original_ledgers_and_refuses_tampering(
+        retained_comparison, tmp_path):
+    args, confirmations, _ = retained_comparison
+    value = comparison.preview(*args, confirmed=True, confirmations=confirmations)
+    path = tmp_path / 'exact-private-comparison-for-dashboard.json'
+    comparison.retain(*args, target=path, expected=value[comparison.PIN],
+                      confirmed=True, confirmations=confirmations)
+    dashboard_args = (args, path, value[comparison.PIN], dashboard.MAX_PACKAGE_BYTES)
+    with pytest.raises(ValueError):
+        dashboard.preview(*dashboard_args, confirmations=confirmations)
+    receipt = dashboard.preview(*dashboard_args, confirmed=True, confirmations=confirmations)
+    root = tmp_path / 'exact-private-comparison-dashboard'
+    with pytest.raises(ValueError):
+        dashboard.retain(*dashboard_args, target=root, expected='0'*64,
+                         confirmed=True, confirmations=confirmations)
+    assert not root.exists()
+    assert dashboard.retain(*dashboard_args, target=root, expected=receipt[dashboard.PIN],
+                            confirmed=True, confirmations=confirmations) == receipt
+    assert dashboard.retain(*dashboard_args, target=root, expected=receipt[dashboard.PIN],
+                            confirmed=True, confirmations=confirmations, verify=True) == receipt
+    assert str(tmp_path).encode() not in (root / dashboard.HTML).read_bytes()
+    with pytest.raises(ValueError):
+        dashboard.retain(*dashboard_args, target=root.parent, expected=receipt[dashboard.PIN],
+                         confirmed=True, confirmations=confirmations, verify=True)
+    (root/dashboard.HTML).write_bytes(b'changed')
+    with pytest.raises(ValueError):
+        dashboard.retain(*dashboard_args, target=root, expected=receipt[dashboard.PIN],
+                         confirmed=True, confirmations=confirmations, verify=True)
+    path.write_bytes(b'changed')
+    with pytest.raises(ValueError):
+        dashboard.preview(*dashboard_args, confirmed=True, confirmations=confirmations)
