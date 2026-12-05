@@ -293,15 +293,25 @@ class EventOutbox:
                 ).rowcount
         return deferred
 
-    def status_counts(self) -> dict[str, int]:
-        """Content-free queue counts from a single SQLite snapshot."""
+    def status_counts(self, *, include_breakdown: bool = False) -> dict[str, int]:
+        """Content-free queue counts from a single SQLite snapshot.
+
+        Preserve the original three fields for existing callers. Heartbeats
+        additionally distinguish temporary rejection from other blocked rows.
+        """
+        sql = ("SELECT (SELECT COUNT(*) FROM pending_events), "
+               "(SELECT COUNT(*) FROM pending_events WHERE blocked_reason IS NULL)")
+        if include_breakdown:
+            sql += (", (SELECT COUNT(*) FROM pending_events WHERE retry_after IS NOT NULL "
+                    "AND blocked_reason IN ('server_validation_rejected','server_payload_too_large'))")
         with self._lock, self._connect() as conn:
-            row = conn.execute(
-                "SELECT (SELECT COUNT(*) FROM pending_events), "
-                "(SELECT COUNT(*) FROM pending_events WHERE blocked_reason IS NULL)"
-            ).fetchone()
-            total, deliverable = map(int, row)
-        return {"total": total, "deliverable": deliverable, "blocked": total - deliverable}
+            row = conn.execute(sql).fetchone()
+        total, deliverable = int(row[0]), int(row[1])
+        result = {"total": total, "deliverable": deliverable, "blocked": total - deliverable}
+        if include_breakdown:
+            result["retry_deferred"] = int(row[2])
+            result["blocked_without_retry"] = result["blocked"] - result["retry_deferred"]
+        return result
 
     def blocked_count(self) -> int:
         """Rows retained locally but withheld from delivery."""
