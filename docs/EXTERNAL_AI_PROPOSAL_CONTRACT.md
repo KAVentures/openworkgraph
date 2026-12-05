@@ -122,3 +122,9 @@ tool is added. With explicit `execution_ids`:
 Proposal pins always cover the rich (100 events per run) window, so compact and
 rich calls pin the same bundle. Reviews are audited as
 `plugin.workflow_proposal.review` with the proposal digest only.
+
+## Local MCP
+
+The local `get_workflow_evidence` MCP tool accepts the same optional
+`include_proposal_request`, `proposal_json` and `evidence_sha256` arguments.
+Local bundles keep `event_ref`, so citations use `{execution_id, event_ref}`.
