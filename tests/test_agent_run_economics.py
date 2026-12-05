@@ -81,3 +81,12 @@ def test_by_model_compares_success_and_cost_without_claiming_a_controlled_test()
     assert rows["m1"]["observed_success_rate"] == 0.5 and rows["m1"]["estimated_cost_per_successful_run"] == 6.0
     assert rows["m2"]["unallocated_runs"] == 1 and rows["m2"]["estimated_cost_per_successful_run"] is None
     assert "not a controlled substitution test" in economics(traces, PRICES)["by_model_means"]
+
+
+def test_by_model_reports_retries_and_human_approvals_per_success():
+    traces = [{**_trace("success", inp=1, out=1), "approval_request_count": 2}, _trace("error", inp=1, out=1),
+              _trace("error", inp=1, out=1)]
+    [row] = economics(traces, PRICES)["by_model"]
+    assert row["unsuccessful_runs_per_success"] == 2.0 and row["human_approval_requests_per_success"] == 2.0
+    [none] = economics([_trace("error")], PRICES)["by_model"]
+    assert none["unsuccessful_runs_per_success"] is None

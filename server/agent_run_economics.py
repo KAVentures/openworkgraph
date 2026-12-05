@@ -63,7 +63,7 @@ def economics(traces: list[dict[str, Any]], prices: Any = None) -> dict[str, Any
         "input_tokens": 0, "output_tokens": 0, "cached_input_tokens": 0, "estimated_cost": 0.0})
     unpriced_models: set[str] = set()
     models: dict[str, dict[str, Any]] = defaultdict(lambda: {"runs": 0, "successful_runs": 0, "priced_runs": 0,
-                                                             "estimated_cost": 0.0})
+                                                             "estimated_cost": 0.0, "approvals": 0})
     places: dict[str, dict[str, Any]] = defaultdict(lambda: {"runs": 0, "successful_runs": 0, "priced_runs": 0,
                                                              "estimated_cost": 0.0})
     for trace in traces:
@@ -83,6 +83,8 @@ def economics(traces: list[dict[str, Any]], prices: Any = None) -> dict[str, Any
         model_row["successful_runs"] += outcome in _SUCCESS
         model_row["priced_runs"] += kind == "priced"
         model_row["estimated_cost"] += cost or 0.0
+        approvals = trace.get("approval_request_count")
+        model_row["approvals"] += approvals if isinstance(approvals, int) and approvals > 0 else 0
         place = places[str(trace.get("workspace_ref") or "unattributed")[:200]]
         place["runs"] += 1
         place["successful_runs"] += outcome in _SUCCESS
@@ -111,6 +113,10 @@ def economics(traces: list[dict[str, Any]], prices: Any = None) -> dict[str, Any
             "model": name, "runs": row["runs"], "successful_runs": row["successful_runs"],
             "observed_success_rate": round(row["successful_runs"] / row["runs"], 4) if row["runs"] else None,
             "unallocated_runs": row["runs"] - row["priced_runs"],
+            "unsuccessful_runs_per_success": (round((row["runs"] - row["successful_runs"]) / row["successful_runs"], 4)
+                                              if row["successful_runs"] else None),
+            "human_approval_requests_per_success": (round(row["approvals"] / row["successful_runs"], 4)
+                                                    if row["successful_runs"] else None),
             "estimated_cost_per_successful_run": (round(row["estimated_cost"] / row["successful_runs"], 6)
                                                   if row["successful_runs"] and row["priced_runs"] == row["runs"]
                                                   else None)})
@@ -119,7 +125,7 @@ def economics(traces: list[dict[str, Any]], prices: Any = None) -> dict[str, Any
         "by_model": by_model,
         "by_model_means": ("observed runs per model; the models did different tasks, so differences are not a "
                            "controlled substitution test. Cost per success is shown only when every run of that "
-                           "model is priced."),
+                           "model is priced. Approval requests count only where the adapter observes them."),
         "by_workspace": by_workspace,
         "by_workspace_truncated": len(places) > 50,
         "workspace_ref_means": "opaque hash of the repository or folder the agent worked in; null = not reported",
