@@ -632,6 +632,7 @@ def _clipboard_event(
         metadata["clipboard_transfer_id"] = transfer_id
     if linked_copy_event_id:
         metadata["linked_copy_event_id"] = linked_copy_event_id
+        metadata["clipboard_link_basis"] = "observed_source_generation_and_time" if raw.source_generation is not None else "observed_source_time_only"
     if link_age_seconds is not None:
         metadata["clipboard_link_age_seconds"] = round(max(0.0, float(link_age_seconds)), 3)
 
@@ -671,6 +672,7 @@ def _interaction_worker(
                 return
             if config_path is not None:
                 refresh_live_exclusions(config_path, worker_cfg, exclusion_cache)
+            source_candidate = None
             if isinstance(raw, RawClipboardAction):
                 event_id = str(uuid.uuid4())
                 transfer_id: str | None = None
@@ -679,14 +681,23 @@ def _interaction_worker(
 
                 if raw.kind in {"copy", "cut", "write"}:
                     transfer_id = str(uuid.uuid4())
-                    last_clipboard_source = {
+                    # A new source invalidates the previous one even if its
+                    # evidence cannot be persisted. Do not retain orphan links.
+                    last_clipboard_source = None
+                    source_candidate = {
                         "event_id": event_id,
                         "transfer_id": transfer_id,
                         "occurred_mono": raw.occurred_mono,
+                        "generation": raw.source_generation,
                     }
                 elif raw.kind == "paste" and last_clipboard_source is not None:
-                    age = max(0.0, raw.occurred_mono - float(last_clipboard_source["occurred_mono"]))
-                    if age <= link_max_seconds:
+                    source_time = float(last_clipboard_source["occurred_mono"])
+                    age = raw.occurred_mono - source_time
+                    # A later callback may reach the queue first, and a
+                    # full queue may drop a source. Neither permits a link
+                    # to a future or superseded source event.
+                    if (source_time > 0 and 0 <= age <= link_max_seconds
+                            and raw.source_generation == last_clipboard_source["generation"]):
                         transfer_id = str(last_clipboard_source["transfer_id"])
                         linked_copy_event_id = str(last_clipboard_source["event_id"])
                         link_age_seconds = age
@@ -706,6 +717,8 @@ def _interaction_worker(
                     # Only a rest on an identifiable, non-secure control is a hover dwell.
                     continue
             persist_event(event, outbox)
+            if source_candidate is not None:
+                last_clipboard_source = source_candidate
         except Exception:
             capture_health["interaction_worker_errors"] = capture_health.get("interaction_worker_errors", 0) + 1
         finally:
@@ -820,10 +833,20 @@ def _run_locked(config_path: Path) -> None:
     # A copy/cut shortcut changes the clipboard counter shortly afterwards; that
     # change is the shortcut's, not a separate write.
     clipboard_shortcut_until = [0.0]
+    clipboard_generation_lock = threading.Lock()
+    clipboard_source_generation = 0
 
     def enqueue_clipboard(raw: RawClipboardAction) -> None:
-        if raw.kind in {"copy", "cut"}:
-            clipboard_shortcut_until[0] = raw.occurred_mono + max(3.0, 2 * float(cfg.get("poll_seconds", 2)))
+        nonlocal clipboard_source_generation
+        # Assign before potentially slow foreground observation and before
+        # the bounded queue put. A dropped or reordered source is still a
+        # generation change, never permission to reuse an earlier source.
+        with clipboard_generation_lock:
+            if raw.kind in {"copy", "cut", "write"}:
+                clipboard_source_generation += 1
+            raw.source_generation = clipboard_source_generation
+            if raw.kind in {"copy", "cut"}:
+                clipboard_shortcut_until[0] = raw.occurred_mono + max(3.0, 2 * float(cfg.get("poll_seconds", 2)))
         raw.context = snapshot_context()
         try:
             interaction_q.put(raw, timeout=0.05)
