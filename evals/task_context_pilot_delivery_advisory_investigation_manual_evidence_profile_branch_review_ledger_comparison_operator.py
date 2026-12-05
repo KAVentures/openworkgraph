@@ -39,7 +39,8 @@ MAX_BYTES = 16 * 1024 * 1024
 MAX_OCCURRENCES = 4096
 MAX_CITATIONS = 256
 FAMILIES = ('snapshots', 'claims', 'citations', 'occurrences', 'evidence',
-            'sources', 'pairs', 'artifact_identity_groups')
+            'sources', 'pairs', 'artifact_identity_groups', 'pair_source_coverage',
+            'pair_candidate_coverage')
 CLAIM_LABELS = ('claim_review_not_supplied', *claim_review.STATES)
 SELECTION_LABELS = ('selection_not_supplied', 'not_selected', 'selected')
 CONTEXT_LABELS = ('selection_not_supplied', 'not_selected', 'context_review_not_supplied',
@@ -716,6 +717,170 @@ def _pairs(claim_rows, occurrence_rows, snapshots):
     return result
 
 
+def _intersect(left, right):
+    """Intersect canonical disjoint half-open interval unions in linear time."""
+    i = j = 0
+    shared = []
+    while i < len(left) and j < len(right):
+        a, b = left[i]
+        c, d = right[j]
+        lo, hi = max(a, c), min(b, d)
+        if lo < hi:
+            shared.append((lo, hi))
+        if b <= d:
+            i += 1
+        if d <= b:
+            j += 1
+    return provenance.interval_union(shared)
+
+
+def _overlap(left, right):
+    left_bytes = None if left is None else provenance.interval_bytes(left)
+    right_bytes = None if right is None else provenance.interval_bytes(right)
+    if left is None or right is None:
+        return {'left_distinct_byte_count': left_bytes, 'right_distinct_byte_count': right_bytes,
+                'shared_distinct_byte_count': None, 'left_only_distinct_byte_count': None,
+                'right_only_distinct_byte_count': None, 'union_distinct_byte_count': None,
+                'right_minus_left_distinct_byte_count': None,
+                'exact_interval_sets_equal': None}
+    shared = provenance.interval_bytes(_intersect(left, right))
+    union = provenance.interval_bytes(provenance.interval_union([*left, *right]))
+    require(shared <= min(left_bytes, right_bytes) and union == left_bytes + right_bytes - shared,
+            'Exact distinct interval overlap denominator required')
+    return {'left_distinct_byte_count': left_bytes, 'right_distinct_byte_count': right_bytes,
+            'shared_distinct_byte_count': shared, 'left_only_distinct_byte_count': left_bytes - shared,
+            'right_only_distinct_byte_count': right_bytes - shared, 'union_distinct_byte_count': union,
+            'right_minus_left_distinct_byte_count': right_bytes - left_bytes,
+            'exact_interval_sets_equal': left == right}
+
+
+def _selected_intervals(report, snapshot):
+    """Build selected byte interval unions from original provenance, not ledger counts."""
+    if not snapshot['value']['occurrence_selection_artifact_supplied']:
+        return None
+    from collections import defaultdict
+    source, candidate, copied, markers = (defaultdict(list) for _ in range(4))
+    for citation in report['citations']:
+        ref = citation['citation_reference']
+        artifact = citation['original_artifact_ordinal']
+        portable = citation['portable_reference']
+        for ordinal in snapshot['citations'][ref]['selected_occurrence_ordinals']:
+            occurrence = citation['occurrences'][ordinal-1]
+            candidate[portable].append((occurrence['candidate_start_byte'],
+                                        occurrence['candidate_end_byte_exclusive']))
+            for segment in occurrence['segments']:
+                interval = (segment['candidate_start_byte'], segment['candidate_end_byte_exclusive'])
+                if segment['kind'] == 'copied_source_bytes':
+                    source[artifact].append((segment['source_start_byte'], segment['source_end_byte_exclusive']))
+                    copied[portable].append(interval)
+                else:
+                    require(segment['kind'] == 'inserted_mask_marker'
+                            and segment['source_start_byte'] is None
+                            and segment['source_end_byte_exclusive'] is None,
+                            'Inserted marker must not acquire original source coordinates')
+                    markers[portable].append(interval)
+    result = {
+        'source': {row['artifact_ordinal']: provenance.interval_union(source[row['artifact_ordinal']])
+                   for row in report['source_coverage']},
+        'candidate': {row['portable_reference']: provenance.interval_union(candidate[row['portable_reference']])
+                      for row in report['candidate_coverage']},
+        'copied': {row['portable_reference']: provenance.interval_union(copied[row['portable_reference']])
+                   for row in report['candidate_coverage']},
+        'markers': {row['portable_reference']: provenance.interval_union(markers[row['portable_reference']])
+                    for row in report['candidate_coverage']},
+    }
+    for ordinal, intervals in result['source'].items():
+        require(provenance.interval_bytes(intervals) ==
+                snapshot['sources'][ordinal]['inspection_selected_distinct_source_byte_count'],
+                'Exact selected source interval union differs from original ledger')
+    for ref, intervals in result['candidate'].items():
+        row = snapshot['evidence'][ref]
+        require(provenance.interval_bytes(intervals) == row['inspection_selected_distinct_candidate_byte_count']
+                and provenance.interval_bytes(result['copied'][ref]) == row['inspection_selected_distinct_copied_byte_count']
+                and provenance.interval_bytes(result['markers'][ref]) == row['inspection_selected_distinct_marker_byte_count'],
+                'Exact selected candidate copied and marker unions differ from original ledger')
+    return result
+
+
+OVERLAP_FIELDS = ('left_distinct_byte_count', 'right_distinct_byte_count', 'shared_distinct_byte_count',
+                  'left_only_distinct_byte_count', 'right_only_distinct_byte_count',
+                  'union_distinct_byte_count', 'right_minus_left_distinct_byte_count')
+
+
+def _overlap_totals(rows, key, left_supplied, right_supplied):
+    values = [row[key] for row in rows]
+    both = left_supplied and right_supplied
+    result = {}
+    for field in OVERLAP_FIELDS:
+        active = (left_supplied if field == 'left_distinct_byte_count' else
+                  right_supplied if field == 'right_distinct_byte_count' else both)
+        require(all((value[field] is not None) == active for value in values),
+                'Exact pair coverage availability differs')
+        result[field] = sum(value[field] for value in values) if active else None
+    result['exact_interval_sets_equal'] = all(v['exact_interval_sets_equal'] for v in values) if both else None
+    return result
+
+
+def _pair_coverage(report, snapshots, pairs):
+    values = [_selected_intervals(report, item) for item in snapshots]
+    sources, candidates = [], []
+    for pair in pairs:
+        left, right = pair['left_snapshot_ordinal'], pair['right_snapshot_ordinal']
+        a, b = values[left-1], values[right-1]
+        left_active, right_active = a is not None, b is not None
+        common = {'left_snapshot_ordinal': left, 'right_snapshot_ordinal': right,
+                  'left_selection_artifact_supplied': left_active,
+                  'right_selection_artifact_supplied': right_active}
+        source_rows, candidate_rows = [], []
+        for original in report['source_coverage']:
+            ordinal = original['artifact_ordinal']
+            coverage = _overlap(None if a is None else a['source'][ordinal],
+                                None if b is None else b['source'][ordinal])
+            require(coverage['union_distinct_byte_count'] is None or
+                    coverage['union_distinct_byte_count'] <= original['retained_quote_distinct_copied_source_byte_count'],
+                    'Pair source union exceeds exact original retained quote union')
+            source_rows.append({
+                **common, 'artifact_ordinal': ordinal,
+                'original_artifact_byte_count': original['original_artifact_byte_count'],
+                'retained_quote_distinct_copied_source_byte_count': original['retained_quote_distinct_copied_source_byte_count'],
+                'selected_source_overlap': coverage,
+            })
+        for original in report['candidate_coverage']:
+            ref = original['portable_reference']
+            metrics = {name: _overlap(None if a is None else a[kind][ref],
+                                     None if b is None else b[kind][ref])
+                       for name, kind in (('selected_candidate_overlap', 'candidate'),
+                                          ('selected_copied_overlap', 'copied'),
+                                          ('selected_marker_overlap', 'markers'))}
+            total = metrics['selected_candidate_overlap']
+            copy = metrics['selected_copied_overlap']
+            marker = metrics['selected_marker_overlap']
+            for field in OVERLAP_FIELDS:
+                require(total[field] is None or total[field] == copy[field] + marker[field],
+                        'Pair candidate union must preserve copied and inserted marker partition')
+            require(total['union_distinct_byte_count'] is None or
+                    total['union_distinct_byte_count'] <= original['retained_quote_distinct_candidate_byte_count'],
+                    'Pair candidate union exceeds exact retained quote union')
+            candidate_rows.append({
+                **common, 'portable_reference': ref,
+                'candidate_text_byte_count': original['candidate_text_byte_count'],
+                'retained_quote_distinct_candidate_byte_count': original['retained_quote_distinct_candidate_byte_count'],
+                **metrics,
+            })
+        pair['selected_source_overlap'] = _overlap_totals(
+            source_rows, 'selected_source_overlap', left_active, right_active)
+        for key in ('selected_candidate_overlap', 'selected_copied_overlap', 'selected_marker_overlap'):
+            pair[key] = _overlap_totals(candidate_rows, key, left_active, right_active)
+        pair['pair_overlap_compares_exact_original_coordinates_not_equal_counts'] = True
+        pair['pair_overlap_excludes_context_expansion_bytes'] = True
+        sources.extend(source_rows)
+        candidates.extend(candidate_rows)
+    require(len(sources) == len(pairs) * report['original_artifact_count']
+            and len(candidates) == len(pairs) * report['selected_candidate_count'],
+            'Exact pair and original coverage population required')
+    return sources, candidates
+
+
 def _artifact_groups(snapshots):
     rows = []
     for artifact, key in ARTIFACTS:
@@ -759,6 +924,7 @@ def project(report, report_pin, index_pin, supplied):
     evidence = _coverage(report, snapshots, 'evidence', False)
     sources = _coverage(report, snapshots, 'sources', True)
     pairs = _pairs(claims, occurrences, snapshots)
+    pair_sources, pair_candidates = _pair_coverage(report, snapshots, pairs)
     snapshot_rows = [{
         'snapshot_ordinal': ordinal, 'ledger_sha256': item['value'][ledger.PIN],
         'mode': item['value']['mode'],
@@ -782,6 +948,7 @@ def project(report, report_pin, index_pin, supplied):
         'snapshots': snapshot_rows, 'claims': claims, 'citations': citations,
         'occurrences': occurrences, 'evidence': evidence, 'sources': sources,
         'pairs': pairs, 'artifact_identity_groups': _artifact_groups(snapshots),
+        'pair_source_coverage': pair_sources, 'pair_candidate_coverage': pair_candidates,
         'supplied_order_is_not_chronology': True,
         'comparison_requires_authoritative_source_replay': True,
         'snapshot_context_aliases_not_used_as_cross_snapshot_identity': True,
