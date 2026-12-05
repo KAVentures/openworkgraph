@@ -139,6 +139,67 @@ def _index(rows, predicates, context, kind):
     return result, len(target)
 
 
+
+def _known_packet_metadata(rows, known):
+    for row in rows.values():
+        for packet in row['supplying_packets']:
+            ordinal = packet['packet_ordinal']
+            _require(ordinal not in known or _equal(known[ordinal], packet),
+                     'Common asserted packet provenance differs across disclosed rows')
+            known[ordinal] = packet
+
+
+def _population_denominators(rows):
+    result = {}
+    for row in rows.values():
+        identity = row['population_id']
+        value = [row[field] for field in POPULATION_FIELDS]
+        _require(identity not in result or _equal(result[identity], value),
+                 'Conflicting population denominator within one disclosure')
+        result[identity] = value
+    return result
+
+
+def _combined(kind, before, after, left, right, relation, counts):
+    """Check necessary cross-disclosure consistency, including disjoint rows."""
+    known = {}
+    _known_packet_metadata(before, known)
+    _known_packet_metadata(after, known)
+    if kind == 'measurement':
+        a, b = _population_denominators(before), _population_denominators(after)
+        for identity in a.keys() & b.keys():
+            if relation == 'same_checkpoint' or a[identity][0] is not None:
+                _require(_equal(a[identity], b[identity]),
+                         'Common population denominators differ across disclosed rows')
+        old_supplied = left['target_supplied_measurement_scope_count']
+        new_supplied = right['target_supplied_measurement_scope_count']
+        old_unavailable = left['target_unavailable_measurement_scope_count']
+        new_unavailable = right['target_unavailable_measurement_scope_count']
+    else:
+        if not (left['predicate_catalog_included'] and right['predicate_catalog_included']):
+            return
+        a, b = left['catalog_scope'], right['catalog_scope']
+        old_supplied = a['supplied_target_predicate_definition_count']
+        new_supplied = b['supplied_target_predicate_definition_count']
+        old_unavailable = a['unavailable_target_predicate_definition_count']
+        new_unavailable = b['unavailable_target_predicate_definition_count']
+    supplied_before = {n for n, row in before.items() if row['status'] == 'supplied'}
+    supplied_after = {n for n, row in after.items() if row['status'] == 'supplied'}
+    missing_before = set(before)-supplied_before
+    missing_after = set(after)-supplied_after
+    # Under a same checkpoint or a forward append, a previously
+    # supplied scope remains supplied and a later unavailable scope
+    # was also unavailable before. The disclosed union must fit both
+    # denominators even when either side omitted some rows.
+    _require(len(supplied_before | supplied_after) <= new_supplied
+             and len(missing_before | missing_after) <= old_unavailable
+             and counts['common_newly_supplied'] <= new_supplied-old_supplied,
+             'Combined disclosed rows exceed compatible target availability denominators')
+    if relation == 'same_checkpoint':
+        _require(old_supplied == new_supplied and old_unavailable == new_unavailable,
+                 'Same checkpoint availability denominators differ')
+
+
 def _selected(state, filter_name):
     if filter_name == 'all':
         return True
@@ -174,6 +235,7 @@ def project(left, left_rows, left_predicates, right, right_rows, right_predicate
         counts[state] += 1
         if _selected(state, filter_name):
             filtered.append((ordinal, state, a, b))
+    _combined(kind, before, after, left, right, relation, counts)
     refs._integer(offset, 0, len(filtered))
     end = min(offset+limit, len(filtered))
     result = {
