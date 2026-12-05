@@ -45,11 +45,11 @@ async function workflowReadClipboardTransfer() {
   }
 }
 
-async function workflowWriteClipboardTransfer(value, epoch) {
+async function workflowWriteClipboardTransfer(value, epoch, page) {
   // Coordinate with the pause purge; an old copy must not restore its
   // transfer identifier after the user has ended its observation epoch.
   return serializedStorage(async () => {
-    if (!captureAllowed(epoch)) return;
+    if (!captureAllowed(epoch) || excludedBrowserPage(page)) return;
     try {
       await ext.storage.local.set({[WORKFLOW_CLIPBOARD_KEY]: value});
     } catch (_) {}
@@ -82,7 +82,7 @@ async function workflowEnrichEvent(body, epoch = browserCaptureEpoch) {
     };
     metadata.clipboard_transfer_id = transfer.transfer_id;
     metadata.clipboard_source_observed = true;
-    await workflowWriteClipboardTransfer(transfer, epoch);
+    await workflowWriteClipboardTransfer(transfer, epoch, enriched.page);
   } else if (action === "paste") {
     const transfer = await workflowReadClipboardTransfer();
     const ageMs = transfer ? Date.now() - Number(transfer.observed_at_ms || 0) : Number.POSITIVE_INFINITY;
