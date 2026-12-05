@@ -101,3 +101,19 @@ def test_gateway_lexical_search_treats_sql_wildcards_as_literals(tmp_path):
     assert [row['event_id'] for row in second['rows']] == ['literal2']
     assert [row['event_id'] for row in workflow_trace(db, organization_id='org', actor_id='alice', query='urgent!_%')['rows']] == ['special']
     assert [row['event_id'] for row in workflow_trace(db, organization_id='org', actor_id='alice', query='%')['rows']] == ['special']
+
+
+def test_gateway_sqlite_unicode_casefold_respects_actor_scope(tmp_path):
+    db = GatewayDB('sqlite:///' + str(tmp_path / 'unicode.db'))
+    db.init()
+    alice = Principal('device', 'device', 'org', 'alice', 'device', frozenset())
+    bob = Principal('device', 'device', 'org', 'bob', 'device', frozenset())
+    def event(key, title):
+        return {'event_id': key, 'observed_at': '2026-10-08T08:00:00Z',
+                'event_type': 'focus_span', 'window_title': title}
+    db.insert_events(alice, [event('swedish', 'ÖVERLÄMNING_42'), event('similar', 'ÖVERLÄMNINGX42'),
+                             event('german', 'Straße')])
+    db.insert_events(bob, [event('foreign', 'ÖVERLÄMNING_42')])
+    page = workflow_trace(db, organization_id='org', actor_id='alice', query='överlämning_42')
+    assert [row['event_id'] for row in page['rows']] == ['swedish']
+    assert [row['event_id'] for row in workflow_trace(db, organization_id='org', actor_id='alice', query='STRASSE')['rows']] == ['german']

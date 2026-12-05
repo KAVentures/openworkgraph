@@ -9,6 +9,11 @@ def literal_like_pattern(value: str) -> str:
     return '%' + value.replace('!', '!!').replace('%', '!%').replace('_', '!_') + '%'
 
 
+def casefold_evidence(value: str | None) -> str:
+    """Apply Unicode case folding to a nullable SQLite text value."""
+    return value.casefold() if isinstance(value, str) else ''
+
+
 def trace_pagination_contract(*, append_watermark: bool = False) -> dict[str, bool]:
     """Describe the time-bounded keyset cursor without promising a DB snapshot."""
     return {

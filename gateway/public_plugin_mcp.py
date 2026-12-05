@@ -529,14 +529,12 @@ def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
                 "Private title/target search requires your separate account "
                 "approval at /work-text, not only include_private_matches=true."
             )
-        # Private-looking terms are still useful for searching *visible*
-        # redacted fields (e.g. a place name such as Sollefteå). Do not
-        # pre-filter source SQL on a hidden name unless the account owner
-        # separately enabled private-name existence searches.
-        visible_only_scan = bool(
-            not include_private_matches
-            and cleaner.target_label(query, token_kind="QUERY") != query
-        )
+        # A classifier cannot reliably identify every private term, especially
+        # lower-case or multilingual names. Default searches must never use raw
+        # evidence as a query-dependent prefilter: scan the bounded authorized
+        # chronology and match only the redacted projection.
+        private_looking = cleaner.target_label(query, token_kind="QUERY") != query
+        visible_only_scan = not include_private_matches
         cursor_context = dict(key=os.environ['OWG_PLUGIN_PROFILE_KEY'], organization_id=organization_id,
                               actor_id=actor_id, query=query, private=bool(include_private_matches),
                               visible_only=visible_only_scan)
@@ -580,7 +578,7 @@ def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
         result["private_title_match_enabled"] = bool(include_private_matches)
         result["private_match_discloses_term_existence"] = bool(include_private_matches)
         result["private_query_scanned_visible_only"] = visible_only_scan
-        result["private_query_requires_opt_in"] = visible_only_scan
+        result["private_query_requires_opt_in"] = bool(private_looking and not include_private_matches)
         result["pagination_tool"] = "search_work"
         result["local_evidence_may_be_richer"] = True
         result["retrieval_notice"] = (

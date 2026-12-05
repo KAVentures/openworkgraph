@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from shared.evidence import literal_like_pattern
+from shared.evidence import casefold_evidence, literal_like_pattern
 from shared.time_utils import trace_instant_microseconds
 
 from .auth import Principal, token_hash
@@ -598,8 +598,12 @@ class GatewayDB:
             clauses.append("event_type = ?")
             params.append(event_type)
         if query:
-            like = literal_like_pattern(query)
-            clauses.append("(COALESCE(app,'') LIKE ? ESCAPE '!' OR COALESCE(window_title,'') LIKE ? ESCAPE '!' OR event_type LIKE ? ESCAPE '!' OR metadata_json LIKE ? ESCAPE '!')")
+            like = literal_like_pattern(query if self.is_postgres else query.casefold())
+            fold = 'LOWER' if self.is_postgres else 'owg_casefold'
+            operand = 'LOWER(?)' if self.is_postgres else '?'
+            clauses.append('(' + ' OR '.join(
+                f"{fold}(COALESCE({field},'')) LIKE {operand} ESCAPE '!'"
+                for field in ('app', 'window_title', 'event_type', 'metadata_json')) + ')')
             params.extend([like, like, like, like])
         if after_at:
             clauses.append(f"({instant} > {value} OR ({instant} = {value} AND event_id > ?))")
@@ -609,6 +613,7 @@ class GatewayDB:
         with self.connect() as conn:
             if not self.is_postgres:
                 conn.create_function("owg_trace_instant", 1, trace_instant_microseconds, deterministic=True)
+                conn.create_function("owg_casefold", 1, casefold_evidence, deterministic=True)
             cur = self._execute(conn, sql, tuple(params))
             rows = cur.fetchall()
             columns = [d[0] for d in cur.description] if cur.description else None

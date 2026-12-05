@@ -202,6 +202,21 @@ def test_local_lexical_search_treats_sql_wildcards_as_literals(tmp_path, monkeyp
     assert [row['event_id'] for row in mcp_trace.workflow_trace(scope='all', query='%')['rows']] == ['special']
 
 
+def test_local_unicode_casefold_search_and_app_filter(tmp_path, monkeypatch):
+    connect = _make_db(tmp_path)
+    with connect() as db:
+        db.execute('DELETE FROM events')
+        rows = [(1, 'swedish', 'ÅTGÄRDER', 'ÖVERLÄMNING_42'),
+                (2, 'similar', 'ÅTGÄRDER', 'överlämningX42'),
+                (3, 'german', 'Other', 'Straße')]
+        db.executemany("INSERT INTO events VALUES (?,?,?,?,?,'focus_span',1,'desktop','s','{}')",
+            [(i, key, f'2026-10-08T08:00:0{i}Z', app, title) for i, key, app, title in rows])
+    monkeypatch.setattr(mcp_trace, 'connect', connect)
+    page = mcp_trace.workflow_trace(scope='all', query='överlämning_42', app_name='åtgärder')
+    assert [row['event_id'] for row in page['rows']] == ['swedish']
+    assert [row['event_id'] for row in mcp_trace.workflow_trace(scope='all', query='STRASSE')['rows']] == ['german']
+
+
 def test_mcp_goal_finds_older_agreement_and_keeps_history_guard():
     code = r'''
 from mcp_server import compact

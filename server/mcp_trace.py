@@ -7,13 +7,14 @@ import re
 from datetime import datetime, timezone
 from typing import Any
 
-from shared.evidence import RAW_RICH_EVIDENCE_CONTRACT, literal_like_pattern, rich_evidence_row, trace_pagination_contract
+from shared.evidence import RAW_RICH_EVIDENCE_CONTRACT, casefold_evidence, literal_like_pattern, rich_evidence_row, trace_pagination_contract
 from shared.time_utils import trace_instant_microseconds as _trace_instant
 from .db import connect
 
 _REDACTED_TOKEN_RE = re.compile(r"^(?:PERSON|EMAIL|PHONE|PERSONNUMMER|ID)_[0-9A-F]{4,}$", re.I)
 def _install_trace_instant(conn: Any) -> None:
     conn.create_function("owg_trace_instant", 1, _trace_instant, deterministic=True)
+    conn.create_function("owg_casefold", 1, casefold_evidence, deterministic=True)
 
 
 def _encode_cursor(payload: dict[str, Any]) -> str:
@@ -49,14 +50,14 @@ def _filter_clauses(
         clauses.extend(["julianday(observed_at) <= julianday(?)", "owg_trace_instant(observed_at) <= owg_trace_instant(?)"])
         params.extend([until, until])
     if app_name:
-        clauses.append("LOWER(COALESCE(app,'')) = LOWER(?)")
+        clauses.append("owg_casefold(app) = owg_casefold(?)")
         params.append(app_name)
     if session_id:
         clauses.append("session_id = ?")
         params.append(session_id)
     if query:
-        like = literal_like_pattern(query)
-        clauses.append("(COALESCE(app,'') LIKE ? ESCAPE '!' OR COALESCE(window_title,'') LIKE ? ESCAPE '!' OR event_type LIKE ? ESCAPE '!' OR metadata_json LIKE ? ESCAPE '!')")
+        like = literal_like_pattern(query.casefold())
+        clauses.append("(owg_casefold(app) LIKE ? ESCAPE '!' OR owg_casefold(window_title) LIKE ? ESCAPE '!' OR owg_casefold(event_type) LIKE ? ESCAPE '!' OR owg_casefold(metadata_json) LIKE ? ESCAPE '!')")
         params.extend([like, like, like, like])
     return clauses, params
 

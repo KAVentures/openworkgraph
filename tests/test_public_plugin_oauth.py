@@ -834,6 +834,30 @@ def test_numeric_search_cannot_match_internal_ids_or_partial_pr_numbers(public_c
     assert result['search_coverage']['candidate_rows_scanned'] == 3
 
 
+def test_default_search_never_prefilters_raw_private_names(public_client):
+    from datetime import datetime, timedelta, timezone
+    client, mint = public_client
+    now = datetime.now(timezone.utc)
+    _insert_personal_events([
+        {'event_id': 'hidden-name', 'observed_at': (now - timedelta(seconds=2)).isoformat(),
+         'source': 'browser', 'event_type': 'browser_click', 'session_id': 's', 'app': 'Chrome',
+         'window_title': 'Contract for Zorina', 'metadata': {}},
+        {'event_id': 'unrelated', 'observed_at': (now - timedelta(seconds=1)).isoformat(),
+         'source': 'browser', 'event_type': 'browser_click', 'session_id': 's', 'app': 'ÅTGÄRD',
+         'window_title': 'Other', 'metadata': {}},
+    ])
+    def search(query):
+        reply = rpc(client, mint(), 'tools/call', {'name': 'search_work', 'arguments': {'query': query}})
+        return reply.json()['result']['structuredContent']
+    hidden = search('zorina')  # Lowercase evades some private-term classifiers.
+    absent = search('notpresentanywhere')
+    assert hidden['rows'] == absent['rows'] == []
+    assert hidden['search_coverage']['candidate_rows_scanned'] == 2
+    assert absent['search_coverage']['candidate_rows_scanned'] == 2
+    assert hidden['private_query_scanned_visible_only'] is True
+    assert [row['event_id'] for row in search('åtgärd')['rows']] == ['unrelated']
+
+
 def test_search_cursor_is_bound_to_person_query_and_privacy_mode(public_client):
     import base64
     import json

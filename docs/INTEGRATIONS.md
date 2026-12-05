@@ -72,6 +72,9 @@ Searches the rich evidence layer. Useful for finding examples around a concept/r
 Search text is treated as a literal substring: `%`, `_`, and `!` do not act
 as SQL pattern operators. Lexical matching is not a synonym or semantic search,
 and a missing match does not establish that work did not occur.
+Local and SQLite Gateway searches use Unicode case folding. PostgreSQL uses
+its database collation and lowercase rules, which can differ for some characters.
+Neither mode normalizes Unicode spellings or performs accent-insensitive matching.
 
 ### `/v1/context/current`
 Returns recent observed evidence for an authorized organization/actor/device. It deliberately does not claim an inferred current intent/task.
