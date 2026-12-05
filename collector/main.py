@@ -29,7 +29,7 @@ from .interactions import (
 from .privacy import should_exclude, title_for_mode
 from .identity import load_or_create_identity
 from .outbox import EventOutbox
-from .boundaries import document_key, is_material_change
+from .boundaries import document_key, document_boundary_candidate
 from .business_context import capture_business_context
 from .instance_lock import EXIT_ALREADY_RUNNING, CollectorLock
 from .permissions import missing as missing_permissions, sensor_permissions
@@ -338,6 +338,7 @@ def _change_key(state: dict, cfg: dict):
 def _document_tracking(state: dict, cfg: dict) -> bool:
     return (
         cfg.get("change_detection", "application_and_document") in {"application_and_document", "application"}
+        and cfg.get("window_title_mode", "full") != "none"
         and not is_browser_app(state["app"], cfg.get("browser_app_patterns"))
         and not state.get("excluded")
     )
@@ -692,14 +693,13 @@ def _run_locked(config_path: Path) -> None:
 
     current_state: dict | None = None
     current_key = None
-    current_doc = ""
     current_started_wall = ""
     current_started_mono = 0.0
     current_screenshot: str | None = None
     current_captures: list[dict] = []
     last_capture_mono = 0.0
-    # A same-app title change becomes a boundary only after it persists.
-    pending_doc = ""
+    # A same-app document or reference-coverage change is debounced.
+    pending_doc = None
     pending_count = 0
     pending_wall = ""
     pending_mono = 0.0
@@ -876,14 +876,13 @@ def _run_locked(config_path: Path) -> None:
 
     def clear_pending() -> None:
         nonlocal pending_doc, pending_count, pending_wall, pending_mono, pending_state
-        pending_doc, pending_count, pending_wall, pending_mono, pending_state = "", 0, "", 0.0, None
+        pending_doc, pending_count, pending_wall, pending_mono, pending_state = None, 0, "", 0.0, None
 
     def open_span(state: dict, key, wall: str, mono: float) -> None:
-        nonlocal current_state, current_key, current_doc, current_started_wall, current_started_mono, current_screenshot
+        nonlocal current_state, current_key, current_started_wall, current_started_mono, current_screenshot
         nonlocal current_captures, last_capture_mono
         current_state = state
         current_key = key
-        current_doc = state.get("document_key", "") if _document_tracking(state, cfg) else ""
         current_started_wall = wall
         current_started_mono = mono
         current_screenshot = None
@@ -898,10 +897,10 @@ def _run_locked(config_path: Path) -> None:
         clear_pending()
 
     def close_span() -> None:
-        nonlocal current_state, current_key, current_doc, current_started_wall, current_started_mono, current_screenshot
+        nonlocal current_state, current_key, current_started_wall, current_started_mono, current_screenshot
         nonlocal current_captures
         current_captures = []
-        current_state, current_key, current_doc = None, None, ""
+        current_state, current_key = None, None
         current_started_wall, current_started_mono, current_screenshot = "", 0.0, None
         clear_pending()
 
@@ -982,8 +981,9 @@ def _run_locked(config_path: Path) -> None:
             emit_focus(now_mono, "focus_change")
             open_span(state, key, now_wall, now_mono)
         else:
-            candidate = state.get("document_key", "") if _document_tracking(state, cfg) else ""
-            if _document_tracking(state, cfg) and is_material_change(current_doc, candidate):
+            transition = document_boundary_candidate(current_state, state) if _document_tracking(state, cfg) else None
+            if transition is not None:
+                candidate, boundary_reason = transition
                 if candidate == pending_doc:
                     pending_count += 1
                 else:
@@ -1000,12 +1000,12 @@ def _run_locked(config_path: Path) -> None:
                 except Exception:
                     pass
                 if pending_count >= needed and pending_state is not None:
-                    # The new document began when it first appeared, not when confirmed.
+                    # Boundaries begin at the first supporting observation, not confirmation.
                     boundary_mono = max(pending_mono, current_started_mono)
                     boundary_wall = pending_wall if pending_mono >= current_started_mono else current_started_wall
                     first_state = pending_state
                     if boundary_mono > current_started_mono:
-                        emit_focus(boundary_mono, "document_change")
+                        emit_focus(boundary_mono, boundary_reason)
                     # else: the new title appeared exactly when the current span
                     # began (a checkpoint), so relabel it rather than emit an
                     # empty span for the old document.
@@ -1018,7 +1018,10 @@ def _run_locked(config_path: Path) -> None:
                 emit_focus(now_mono, "periodic_checkpoint")
                 diagnostics["focus_checkpoint_count"] += 1
                 pending = (pending_doc, pending_count, pending_wall, pending_mono, pending_state)
-                open_span(current_state, current_key, now_wall, now_mono)
+                # A checkpoint may refresh the observed file version without
+                # rewriting the evidence attached to the preceding interval.
+                checkpoint_state = state if _document_tracking(state, cfg) and not pending_count else current_state
+                open_span(checkpoint_state, current_key, now_wall, now_mono)
                 pending_doc, pending_count, pending_wall, pending_mono, pending_state = pending
 
         if (current_state is not None and not away and not current_state["excluded"]
