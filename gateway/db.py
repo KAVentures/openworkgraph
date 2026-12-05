@@ -7,6 +7,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from shared.time_utils import trace_instant_microseconds
+
 from .auth import Principal, token_hash
 from .policy import DEFAULT_ORGANIZATION_POLICY, normalize_policy
 
@@ -574,8 +576,8 @@ class GatewayDB:
         # instants can have different textual spellings (Z, +00:00, fractional
         # seconds), so lexical comparison can duplicate/skip cursor rows. Parse
         # instants in the database for bounds, cursor progression, and ordering.
-        instant = "CAST(observed_at AS TIMESTAMPTZ)" if self.is_postgres else "julianday(observed_at)"
-        value = "CAST(? AS TIMESTAMPTZ)" if self.is_postgres else "julianday(?)"
+        instant = "CAST(observed_at AS TIMESTAMPTZ)" if self.is_postgres else "owg_trace_instant(observed_at)"
+        value = "CAST(? AS TIMESTAMPTZ)" if self.is_postgres else "owg_trace_instant(?)"
         if since:
             clauses.append(f"{instant} >= {value}")
             params.append(since)
@@ -604,6 +606,8 @@ class GatewayDB:
         sql = f"SELECT * FROM evidence_events WHERE {' AND '.join(clauses)} ORDER BY {instant} ASC, event_id ASC LIMIT ?"
         params.append(max(1, min(int(limit), 5001)))
         with self.connect() as conn:
+            if not self.is_postgres:
+                conn.create_function("owg_trace_instant", 1, trace_instant_microseconds, deterministic=True)
             cur = self._execute(conn, sql, tuple(params))
             rows = cur.fetchall()
             columns = [d[0] for d in cur.description] if cur.description else None
@@ -627,17 +631,19 @@ class GatewayDB:
         if device_id:
             clauses.append("device_id = ?")
             params.append(device_id)
-        instant = "CAST(observed_at AS TIMESTAMPTZ)" if self.is_postgres else "julianday(observed_at)"
+        instant = "CAST(observed_at AS TIMESTAMPTZ)" if self.is_postgres else "owg_trace_instant(observed_at)"
         if exclude_event_types:
             clauses.append("event_type NOT IN (" + ",".join("?" for _ in exclude_event_types) + ")")
             params.extend(exclude_event_types)
         if since:
-            bound = "CAST(? AS TIMESTAMPTZ)" if self.is_postgres else "julianday(?)"
+            bound = "CAST(? AS TIMESTAMPTZ)" if self.is_postgres else "owg_trace_instant(?)"
             clauses.append(f"{instant} >= {bound}")
             params.append(since)
         sql = f"SELECT * FROM evidence_events WHERE {' AND '.join(clauses)} ORDER BY {instant} DESC, event_id DESC LIMIT ?"
         params.append(max(1, min(int(limit), 500)))
         with self.connect() as conn:
+            if not self.is_postgres:
+                conn.create_function("owg_trace_instant", 1, trace_instant_microseconds, deterministic=True)
             cur = self._execute(conn, sql, tuple(params))
             rows = cur.fetchall()
             columns = [d[0] for d in cur.description] if cur.description else None

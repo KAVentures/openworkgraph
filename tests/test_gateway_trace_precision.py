@@ -1,0 +1,67 @@
+"""Hosted evidence retrieval preserves microsecond chronology on SQLite."""
+import pytest
+
+from gateway.auth import Principal
+from gateway.db import GatewayDB
+from gateway.query import _encode_cursor, workflow_trace
+
+
+def test_gateway_trace_and_recent_rows_keep_microsecond_order_and_bounds(tmp_path):
+    db = GatewayDB('sqlite:///' + str(tmp_path / 'gateway.db'))
+    db.init()
+    owner = Principal('device', 'device', 'org', 'alice', 'device', frozenset())
+    # Event IDs oppose chronology, and two equivalent timestamps use different offsets.
+    items = [('z', '2026-10-08T10:00:00+02:00'),
+             ('a', '2026-10-08T08:00:00.000001Z'),
+             ('m', '2026-10-08T08:00:00Z'),
+             ('b', '2026-10-08T08:00:00.000002Z')]
+    db.insert_events(owner, [{'event_id': event_id, 'observed_at': when,
+                              'event_type': 'focus_span', 'app': 'Test'}
+                             for event_id, when in items])
+    for matcher in (None, lambda row: True):
+        cursor, seen = None, []
+        while True:
+            page = workflow_trace(db, organization_id='org', actor_id='alice',
+                                  cursor=cursor, limit=1, row_matcher=matcher)
+            seen.extend(row['event_id'] for row in page['rows'])
+            if not page['has_more']:
+                break
+            cursor = page['next_cursor']
+        assert seen == ['m', 'z', 'a', 'b']
+    narrowed = workflow_trace(db, organization_id='org', actor_id='alice',
+                              since='2026-10-08T08:00:00.000001Z',
+                              until='2026-10-08T08:00:00.000001Z')
+    assert [row['event_id'] for row in narrowed['rows']] == ['a']
+    assert [row['event_id'] for row in db.recent_rows(organization_id='org', actor_id='alice', limit=3)] == ['z', 'a', 'b']
+    assert [row['event_id'] for row in db.recent_rows(organization_id='org', actor_id='alice',
+        since='2026-10-08T08:00:00.000001Z')] == ['a', 'b']
+    old = _encode_cursor({'snapshot_until': '2026-11-01T00:00:00Z',
+                          'after_at': '2026-10-08T08:00:00Z', 'after_event_id': 'z'})
+    with pytest.raises(ValueError, match='restart pagination'):
+        workflow_trace(db, organization_id='org', cursor=old)
+
+
+def test_paginated_mixed_offsets_match_independent_datetime_order(tmp_path):
+    from datetime import datetime, timedelta, timezone
+    import random
+    rng = random.Random(261205)
+    db = GatewayDB('sqlite:///' + str(tmp_path / 'mixed.db'))
+    db.init()
+    owner = Principal('device', 'device', 'org', 'alice', 'device', frozenset())
+    base = datetime(2026, 10, 8, tzinfo=timezone.utc)
+    records = []
+    for i in range(90):
+        moment = base + timedelta(microseconds=rng.randrange(2000))
+        offset = timezone(timedelta(hours=rng.choice([-5, 0, 2, 5])))
+        records.append((f'{89-i:03}', moment.astimezone(offset)))
+    db.insert_events(owner, [{'event_id': key, 'observed_at': instant.isoformat(),
+                              'event_type': 'focus_span'} for key, instant in records])
+    expected = [key for key, _ in sorted(records, key=lambda row: (row[1], row[0]))]
+    seen, cursor = [], None
+    while True:
+        page = workflow_trace(db, organization_id='org', actor_id='alice', cursor=cursor, limit=7)
+        seen.extend(row['event_id'] for row in page['rows'])
+        if not page['has_more']:
+            break
+        cursor = page['next_cursor']
+    assert seen == expected

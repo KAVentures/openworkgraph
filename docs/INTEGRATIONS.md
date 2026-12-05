@@ -40,7 +40,11 @@ The response is chronological and paginated:
 }
 ```
 
-Pass `next_cursor` back to continue through the same frozen result snapshot.
+Pass `next_cursor` back to continue through the same time-bounded result set.
+The bound does not freeze the database: late-arriving or deleted evidence and
+changes to retention or access can affect later pages. Restart pagination if an
+older cursor is refused after a gateway upgrade; cursors created before the
+microsecond ordering fix cannot safely be resumed under the new ordering.
 
 ## Core endpoints
 

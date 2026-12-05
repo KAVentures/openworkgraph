@@ -8,24 +8,10 @@ from datetime import datetime, timezone
 from typing import Any
 
 from shared.evidence import RAW_RICH_EVIDENCE_CONTRACT, rich_evidence_row
+from shared.time_utils import trace_instant_microseconds as _trace_instant
 from .db import connect
 
 _REDACTED_TOKEN_RE = re.compile(r"^(?:PERSON|EMAIL|PHONE|PERSONNUMMER|ID)_[0-9A-F]{4,}$", re.I)
-_EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
-
-
-def _trace_instant(value: Any) -> int | None:
-    """UTC microseconds, preserving sub-millisecond evidence ordering."""
-    try:
-        value = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
-        if value.tzinfo is None:
-            value = value.replace(tzinfo=timezone.utc)
-        delta = value.astimezone(timezone.utc) - _EPOCH
-        return (delta.days * 86400 + delta.seconds) * 1_000_000 + delta.microseconds
-    except (ValueError, TypeError, OverflowError):
-        return None
-
-
 def _install_trace_instant(conn: Any) -> None:
     conn.create_function("owg_trace_instant", 1, _trace_instant, deterministic=True)
 

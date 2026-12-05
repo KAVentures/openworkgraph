@@ -53,6 +53,8 @@ def workflow_trace(
     state = _decode_cursor(cursor or "") if cursor else {}
     if cursor and not state:
         raise ValueError("invalid workflow-trace cursor")
+    if state and state.get("version") != 2:
+        raise ValueError("obsolete workflow-trace cursor; restart pagination")
     if state:
         snapshot_until_raw = str(state.get("snapshot_until") or "")
         if not snapshot_until_raw:
@@ -132,6 +134,7 @@ def workflow_trace(
     if has_more and (visible or last_scanned):
         last = visible[-1] if visible else last_scanned
         next_cursor = _encode_cursor({
+            "version": 2,
             "snapshot_until": snapshot_until,
             "since": since or "",
             "until": until or "",

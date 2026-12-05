@@ -163,6 +163,13 @@ def test_bad_gateway_cursor_is_400_and_offset_query_is_chronological(tmp_path):
             headers={"Authorization": f"Bearer {service_token}"},
         )
         assert bad.status_code == 400
+        from gateway.query import _encode_cursor
+        legacy = _encode_cursor({'snapshot_until': '2026-10-01T00:00:00Z',
+                                 'after_at': '2026-09-22T10:00:00Z', 'after_event_id': 'e1'})
+        obsolete = client.get('/v1/workflow-trace', params={'cursor': legacy},
+                              headers={'Authorization': f'Bearer {service_token}'})
+        assert obsolete.status_code == 400
+        assert 'restart pagination' in obsolete.json()['detail']
 
 
 def test_transfers_filter_before_limit_so_noise_does_not_hide_transfer(tmp_path):

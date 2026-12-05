@@ -2,6 +2,24 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
+_EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
+
+
+def trace_instant_microseconds(value: object) -> int | None:
+    """Return an ISO timestamp as UTC microseconds, or None if malformed.
+
+    Naive legacy evidence is interpreted as UTC, matching SQLite's date
+    functions. New gateway input still requires an explicit timezone.
+    """
+    try:
+        parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=timezone.utc)
+        delta = parsed.astimezone(timezone.utc) - _EPOCH
+        return (delta.days * 86400 + delta.seconds) * 1_000_000 + delta.microseconds
+    except (ValueError, TypeError, OverflowError):
+        return None
+
 
 def normalize_timestamp(value: str) -> str:
     """Parse an ISO-8601 timestamp and return a canonical UTC string.
