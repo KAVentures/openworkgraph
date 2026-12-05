@@ -217,10 +217,10 @@ def _record_rows(
     ]
     values: list[Any] = [f"%{resource_ref}%", resource_ref]
     if since:
-        conditions.append("julianday(observed_at) >= julianday(?)")
+        conditions.append("owg_trace_instant(observed_at) >= owg_trace_instant(?)")
         values.append(since)
     if until:
-        conditions.append("julianday(observed_at) < julianday(?)")
+        conditions.append("owg_trace_instant(observed_at) < owg_trace_instant(?)")
         values.append(until)
     # One extra matching event distinguishes exactly-at-limit from truncation.
     # This does not manufacture an authoritative record identity from a subset.
@@ -228,7 +228,7 @@ def _record_rows(
         "SELECT event_id, observed_at, session_id, actor_id, event_type, "
         "source, metadata_json FROM events WHERE "
         + " AND ".join(conditions)
-        + " ORDER BY julianday(observed_at) DESC, event_id DESC LIMIT ?"
+        + " ORDER BY owg_trace_instant(observed_at) DESC, event_id DESC LIMIT ?"
     )
     return _db_rows(query, tuple(values + [limit + 1]))
 

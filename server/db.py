@@ -103,6 +103,8 @@ CREATE TABLE IF NOT EXISTS privacy_migrations (
 @contextmanager
 def connect():
     conn = sqlite3.connect(DB_PATH, timeout=10)
+    from shared.time_utils import trace_instant_microseconds
+    conn.create_function("owg_trace_instant", 1, trace_instant_microseconds, deterministic=True)
     # sqlite3 otherwise creates the database using the caller's umask,
     # often 0644, exposing a user's private observations to other local
     # accounts. Restrict the database and WAL/SHM sidecars on POSIX.

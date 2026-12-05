@@ -12,6 +12,8 @@ def _sqlite_factory(db: Path):
     def connect():
         connection = sqlite3.connect(db)
         connection.row_factory = sqlite3.Row
+        from shared.time_utils import trace_instant_microseconds
+        connection.create_function("owg_trace_instant", 1, trace_instant_microseconds, deterministic=True)
         return connection
     return connect
 

@@ -20,6 +20,8 @@ def test_historical_window_is_applied_before_newest_event_limit(monkeypatch):
     from server import procedural_memory, workflow_evidence
     conn = sqlite3.connect(":memory:")
     conn.row_factory = sqlite3.Row
+    from shared.time_utils import trace_instant_microseconds
+    conn.create_function("owg_trace_instant", 1, trace_instant_microseconds, deterministic=True)
     conn.execute("CREATE TABLE events(event_id TEXT, observed_at TEXT)")
     conn.executemany("INSERT INTO events VALUES (?, ?)", [("old-1", "2026-09-01T09:00:00+00:00"), ("old-2", "2026-09-01T09:01:00Z")] + [(f"new-{i}", "2026-10-01T09:00:00Z") for i in range(25000)])
     monkeypatch.setattr(procedural_memory, "rows", lambda sql, params=(): [dict(row) for row in conn.execute(sql, params)])

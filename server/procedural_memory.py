@@ -933,12 +933,12 @@ def load_recent_evidence(*, limit: int = _DEFAULT_EVENTS, since: str | None = No
         # desktop/browser events when reconstructing only agent executions.
         clauses.append("(source = 'agent' OR event_type GLOB 'agent_*')")
     if since:
-        clauses.append("julianday(observed_at) >= julianday(?)")
+        clauses.append("owg_trace_instant(observed_at) >= owg_trace_instant(?)")
         params.append(since)
     if until:
-        clauses.append("julianday(observed_at) < julianday(?)")
+        clauses.append("owg_trace_instant(observed_at) < owg_trace_instant(?)")
         params.append(until)
     where = " WHERE " + " AND ".join(clauses) if clauses else ""
-    raw = rows("SELECT * FROM events" + where + " ORDER BY julianday(observed_at) DESC, event_id DESC LIMIT ?", tuple(params + [page_limit]))
+    raw = rows("SELECT * FROM events" + where + " ORDER BY owg_trace_instant(observed_at) DESC, event_id DESC LIMIT ?", tuple(params + [page_limit]))
     raw.reverse()
     return raw
