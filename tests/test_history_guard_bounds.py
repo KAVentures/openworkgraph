@@ -57,3 +57,31 @@ def test_invalid_current_recording_boundary_never_reaches_evidence_endpoint():
     with pytest.raises(ToolError, match="current recording boundary"):
         runtime.secure_get("/v1/workflow-trace", {"cursor": "old-bookmark"})
     assert not calls
+
+
+def test_ai_trace_does_not_return_after_permission_changes_mid_read(monkeypatch):
+    from server import mcp_trace, secure_app
+    from shared import history_policy
+
+    lease = {"mode": "all_saved"}
+    monkeypatch.setattr(history_policy, "active_ai_history_access", lambda: dict(lease))
+    monkeypatch.setattr(history_policy, "history_generation", lambda: 1)
+
+    def trace(**_kwargs):
+        lease["mode"] = "off"
+        return {"rows": [{"event_id": "must-not-return"}]}
+
+    monkeypatch.setattr(mcp_trace, "workflow_trace", trace)
+    request = SimpleNamespace(headers={"X-OpenWorkGraph-Context": "ai"})
+    result = secure_app.get_workflow_trace(request, scope="all")
+    assert result.status_code == 403 and b"must-not-return" not in result.body
+
+
+def test_compact_trace_and_search_report_exclusive_access_end():
+    from mcp_server.compact import _search_completeness, _slim_trace
+
+    trace = {"rows": [], "scope": "all", "has_more": False,
+             "access_until_exclusive": "2026-10-08T10:00:00Z"}
+    assert _slim_trace(trace)["access_until_exclusive"] == trace["access_until_exclusive"]
+    result = _search_completeness(trace, query="invoice", scope="all", since=None, until=None)
+    assert result["window"]["access_until_exclusive"] == trace["access_until_exclusive"]

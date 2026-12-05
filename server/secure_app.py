@@ -609,6 +609,7 @@ async def local_capability_guard(request: Request, call_next):
 
 @app.get("/v1/workflow-trace")
 def get_workflow_trace(
+    request: Request,
     since: str | None = None,
     until: str | None = None,
     cursor: str | None = None,
@@ -619,12 +620,38 @@ def get_workflow_trace(
     session_id: str | None = None,
     order: str = "oldest",
 ):
-    from .mcp_trace import workflow_trace
+    from .mcp_trace import _current_recording_boundary, workflow_trace
     from .privacy_pipeline import redact_for_display
+    from copy import deepcopy
+    from shared.history_policy import active_ai_history_access, history_generation
+    from shared.time_utils import normalize_timestamp, trace_instant_microseconds
+    ai_request = str(request.headers.get("X-OpenWorkGraph-Context") or "").strip().lower() == "ai"
+    lease = None
+    marker = None
+    generation = None
+    permission_since = permission_until = None
+    if ai_request:
+        lease = deepcopy(active_ai_history_access())
+        generation = history_generation()
+        mode = str(lease.get("mode") or "off")
+        if mode == "selected_range":
+            try:
+                permission_since = normalize_timestamp(lease.get("since"))
+                permission_until = normalize_timestamp(lease.get("until"))
+                if trace_instant_microseconds(permission_since) >= trace_instant_microseconds(permission_until):
+                    raise ValueError
+            except (TypeError, ValueError, OverflowError):
+                return _json_error("Saved-history permission range is unavailable or invalid", 403)
+        elif mode != "all_saved":
+            try:
+                permission_since, marker = _current_recording_boundary()
+            except ValueError:
+                return _json_error("Current recording boundary is unavailable", 403)
     if order not in {"oldest", "newest"}:
         return _json_error("order must be oldest or newest", 422)
     try:
-        result = workflow_trace(since=since, until=until, cursor=cursor, limit=limit, scope=scope, query=query, app_name=app_name, session_id=session_id, order=order)
+        result = workflow_trace(since=since, until=until, cursor=cursor, limit=limit, scope=scope, query=query, app_name=app_name, session_id=session_id, order=order,
+                                _permission_since=permission_since, _permission_until_exclusive=permission_until)
     except ValueError as exc:
         if str(exc) == 'AI evidence search unavailable':
             return _json_error('AI evidence search is temporarily unavailable', 503)
@@ -635,6 +662,16 @@ def get_workflow_trace(
         if str(exc) == 'current recording boundary changed; restart pagination':
             return _json_error('Current recording boundary changed; restart pagination', 400)
         return _json_error("Invalid or obsolete workflow-trace cursor or date; restart pagination", 400)
+    if ai_request:
+        if active_ai_history_access() != lease or history_generation() != generation:
+            return _json_error("Saved-history access changed during the trace read; retry", 403)
+        if marker is not None:
+            try:
+                unchanged = _current_recording_boundary()[1] == marker
+            except ValueError:
+                unchanged = False
+            if not unchanged:
+                return _json_error("Recording boundary changed during the trace read; retry", 403)
     return redact_for_display(result)
 
 

@@ -106,6 +106,10 @@ becomes invalid if its local API key changes.
 For selected-range history permissions, the local MCP guard requires both valid
 range endpoints and intersects them with each request. An unavailable or invalid
 permission range blocks the read instead of widening it.
+The local trace API also enforces that history permission on AI-marked requests,
+including direct API calls and cursor continuations. A selected-range grant's
+end is exclusive and is exposed as `access_until_exclusive`; the grant and
+recording boundary are rechecked before a response is returned.
 Continuity references, work resumption and local browser-run views use the
 durable recording boundary too; their history fences compare timestamps at
 microsecond precision.

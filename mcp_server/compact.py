@@ -209,7 +209,7 @@ def _slim_trace(trace: dict[str, Any]) -> dict[str, Any]:
             key: trace.get(key)
             for key in (
                 "returned", "total", "has_more", "next_cursor", "snapshot_until", "pagination_contract", "search_coverage",
-                "scope", "since", "until", "query_applied", "app_filter",
+                "scope", "since", "until", "access_until_exclusive", "query_applied", "app_filter",
                 "data_layer", "derived_task_inference_authoritative",
             )
             if key in trace
@@ -248,7 +248,8 @@ def _search_completeness(trace: dict[str, Any], *, query: str, scope: str, since
         # The server resolves cursor filters and intersects history grants.
         # Report its effective values, not the caller's possibly stale inputs.
         "window": {"scope": trace.get("scope", scope), "since": trace.get("since", since),
-                   "until": trace.get("until", until), "snapshot_until": trace.get("snapshot_until"),
+                   "until": trace.get("until", until), "access_until_exclusive": trace.get("access_until_exclusive"),
+                   "snapshot_until": trace.get("snapshot_until"),
                    "app_filter": trace.get("app_filter"), "session_id": trace.get("session_id")},
         "matching": "lexical" if query_applied else "none_query_free_page",
         "not_searched": ["synonyms and paraphrases", "uncaptured or unsynced work", "content outside the window",

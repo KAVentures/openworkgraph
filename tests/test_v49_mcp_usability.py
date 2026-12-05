@@ -186,6 +186,37 @@ def test_trace_cursor_scope_and_recording_boundary_over_http(v49_api):
     assert continued.status_code == 200 and continued.json()["scope"] == "all"
 
 
+def test_ai_trace_http_rechecks_history_grant_and_excludes_range_end(v49_api):
+    _insert(v49_api, [_event(1, "2026-09-18T14:30:00Z"),
+                      _event(2, "2026-09-18T15:59:59.999999Z"),
+                      _event(3, "2026-09-18T16:00:00Z"),
+                      _event(4, "2026-09-18T17:00:00Z")])
+    endpoint = v49_api["base"] + "/v1/workflow-trace"
+    ai_headers = {**v49_api["headers"], "X-OpenWorkGraph-Context": "ai"}
+    def grant(mode, **kwargs):
+        code = ("from shared.history_policy import set_ai_history_access\n"
+                f"set_ai_history_access(mode={mode!r}, expires_minutes=None, **{kwargs!r})")
+        result = subprocess.run([sys.executable, "-c", code], cwd=ROOT, env=v49_api["env"],
+                                capture_output=True, text=True, timeout=15)
+        assert result.returncode == 0, result.stderr
+
+    off = httpx.get(endpoint, params={"scope": "all"}, headers=ai_headers)
+    assert off.status_code == 200, off.text
+    assert [row["event_id"] for row in off.json()["rows"]] == ["v49-2", "v49-3", "v49-4"]
+    human = httpx.get(endpoint, params={"scope": "all"}, headers=v49_api["headers"])
+    assert human.status_code == 200 and human.json()["returned"] == 4
+    grant("all_saved")
+    first = httpx.get(endpoint, params={"scope": "all", "limit": 1}, headers=ai_headers).json()
+    assert first["rows"][0]["event_id"] == "v49-1" and first["next_cursor"]
+    grant("selected_range", since="2026-09-18T15:00:00Z", until="2026-09-18T16:00:00Z")
+    second = httpx.get(endpoint, params={"cursor": first["next_cursor"], "limit": 10}, headers=ai_headers)
+    assert second.status_code == 200, second.text
+    assert [row["event_id"] for row in second.json()["rows"]] == ["v49-2"]
+    assert second.json()["access_until_exclusive"].startswith("2026-09-18T16:00:00")
+    first_selected = httpx.get(endpoint, params={"scope": "all"}, headers=ai_headers)
+    assert [row["event_id"] for row in first_selected.json()["rows"]] == ["v49-2"]
+
+
 def test_default_trace_budget_is_compact_for_one_hundred_events(v49_api):
     start = datetime(2026, 9, 18, 16, 20, tzinfo=timezone.utc)
     events = [_event(i, (start + timedelta(seconds=i)).isoformat()) for i in range(100)]

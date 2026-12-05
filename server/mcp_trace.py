@@ -173,6 +173,8 @@ def workflow_trace(
     app_name: str | None = None,
     session_id: str | None = None,
     order: str = "oldest",
+    _permission_since: str | None = None,
+    _permission_until_exclusive: str | None = None,
 ) -> dict[str, Any]:
     """Return a time-bounded page of canonical rich local evidence.
 
@@ -258,7 +260,8 @@ def workflow_trace(
                 effective_since = current_start
 
     if any(value and _trace_instant(value) is None for value in
-           (snapshot_until, effective_since, effective_until, since, until, after_at)):
+           (snapshot_until, effective_since, effective_until, since, until, after_at,
+            _permission_since, _permission_until_exclusive)):
         raise ValueError("invalid workflow-trace timestamp")
 
     # Cursor filters are bookmarks, not authorization. Intersect explicit bounds
@@ -267,6 +270,8 @@ def workflow_trace(
         return _trace_instant(value)
     if since:
         effective_since = max(filter(None, [effective_since, since]), key=instant)
+    if _permission_since:
+        effective_since = max(filter(None, [effective_since, _permission_since]), key=instant)
     if until:
         effective_until = min(filter(None, [effective_until, until]), key=instant)
 
@@ -285,6 +290,9 @@ def workflow_trace(
         app_name=None if ai_scan else effective_app,
         session_id=None if ai_scan else effective_session,
     )
+    if _permission_until_exclusive:
+        clauses.append("owg_trace_instant(observed_at) < owg_trace_instant(?)")
+        params.append(_permission_until_exclusive)
     clauses.append("id <= ?")
     params.append(max_event_row_id)
 
@@ -380,6 +388,7 @@ def workflow_trace(
         "order": effective_order,
         "since": effective_since,
         "until": effective_until,
+        **({"access_until_exclusive": _permission_until_exclusive} if _permission_until_exclusive else {}),
         "query_applied": bool(effective_query),
         "query_mode": "redacted_token" if token_query else (f"{ai_mode}_visible" if ai_scan else ("stored_evidence" if effective_query else None)),
         "app_filter": effective_app,

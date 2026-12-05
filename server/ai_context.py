@@ -62,7 +62,7 @@ _REGISTRY_CACHE: dict[str, Any] = {"key": None, "data": {}}
 _SKIP_FIELDS = {
     "event_id", "session_id", "device_id", "sensor_id", "organization_id", "actor_id",
     "schema_version", "browser_session_id", "work_session_id", "observed_at", "generated_at",
-    "run_started_at", "started_at", "ended_at", "created_at", "updated_at", "range_start",
+    "run_started_at", "started_at", "ended_at", "created_at", "updated_at", "range_start", "access_until_exclusive",
     "range_end", "hostname", "host", "page_host", "event_type", "source", "data_layer",
     "detail_level", "family_key", "execution_id", "run_id", "trace_id", "span_id",
     "evidence_event_id", "fingerprint", "sha256", "resource_ref", "file_ref",
