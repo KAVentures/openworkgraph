@@ -1,0 +1,302 @@
+[
+  {
+    "url": "https://docs.google.com/document/d/1A2b3C4d5E6f7G8h9I0jKLMNop/edit?key=PRIVATE#heading=x",
+    "expected": {
+      "provider": "google_drive",
+      "resource_kind": "document",
+      "host": "docs.google.com",
+      "resolver_locator": "document:1A2b3C4d5E6f7G8h9I0jKLMNop",
+      "resolution": "observed"
+    }
+  },
+  {
+    "url": "https://docs.google.com/spreadsheets/d/1A2b3C4d5E6f7G8h9I0jKLMNop/edit",
+    "expected": {
+      "provider": "google_drive",
+      "resource_kind": "spreadsheet",
+      "host": "docs.google.com",
+      "resolver_locator": "spreadsheet:1A2b3C4d5E6f7G8h9I0jKLMNop",
+      "resolution": "observed"
+    }
+  },
+  {
+    "url": "https://docs.google.com/presentation/d/1A2b3C4d5E6f7G8h9I0jKLMNop/edit",
+    "expected": {
+      "provider": "google_drive",
+      "resource_kind": "presentation",
+      "host": "docs.google.com",
+      "resolver_locator": "presentation:1A2b3C4d5E6f7G8h9I0jKLMNop",
+      "resolution": "observed"
+    }
+  },
+  {
+    "url": "https://drive.google.com/file/d/1A2b3C4d5E6f7G8h9I0jKLMNop/view",
+    "expected": {
+      "provider": "google_drive",
+      "resource_kind": "file",
+      "host": "drive.google.com",
+      "resolver_locator": "file:1A2b3C4d5E6f7G8h9I0jKLMNop",
+      "resolution": "observed"
+    }
+  },
+  {
+    "url": "https://GITHUB.COM:443/Example/repo/pull/42/files",
+    "expected": {
+      "provider": "github",
+      "resource_kind": "pull_request",
+      "host": "github.com",
+      "resolver_locator": "Example/repo/pull/42",
+      "resolution": "observed"
+    }
+  },
+  {
+    "url": "http://github.com:80/Example/repo/issues/42",
+    "expected": {
+      "provider": "github",
+      "resource_kind": "issue",
+      "host": "github.com",
+      "resolver_locator": "Example/repo/issues/42",
+      "resolution": "observed"
+    }
+  },
+  {
+    "url": "https://acme.atlassian.net/browse/OPS-431?comment=PRIVATE",
+    "expected": {
+      "provider": "jira",
+      "resource_kind": "issue",
+      "host": "acme.atlassian.net",
+      "resolver_locator": "OPS-431",
+      "resolution": "observed"
+    }
+  },
+  {
+    "url": "https://acme.lightning.force.com/lightning/r/Opportunity/006ABCDEF123456789/view",
+    "expected": {
+      "provider": "salesforce",
+      "resource_kind": "record",
+      "host": "acme.lightning.force.com",
+      "resolver_locator": "Opportunity:006ABCDEF123456789",
+      "resolution": "observed"
+    }
+  },
+  {
+    "url": "https://linear.app/acme/issue/ENG-42/description",
+    "expected": {
+      "provider": "linear",
+      "resource_kind": "issue",
+      "host": "linear.app",
+      "resolver_locator": "acme:ENG-42",
+      "resolution": "observed"
+    }
+  },
+  {
+    "url": "https://mail.google.com/mail/u/0/#inbox/FMfcgzQZSxExampleThread",
+    "expected": {
+      "provider": "gmail",
+      "resource_kind": "thread_locator",
+      "host": "mail.google.com",
+      "resolver_locator": "web-thread:FMfcgzQZSxExampleThread",
+      "resolution": "observed"
+    }
+  },
+  {
+    "url": "https://mail.google.com/mail/u/0/#search/synthetic+query/FMfcgzQZSxExampleThread",
+    "expected": {
+      "provider": "gmail",
+      "resource_kind": "thread_locator",
+      "host": "mail.google.com",
+      "resolver_locator": "web-thread:FMfcgzQZSxExampleThread",
+      "resolution": "observed"
+    }
+  },
+  {
+    "url": "https://dashboard.stripe.com/acct_1234567890ABCDEF/test/invoices/in_1234567890ABCDEF",
+    "expected": {
+      "provider": "stripe",
+      "resource_kind": "invoice",
+      "host": "dashboard.stripe.com",
+      "resolver_locator": "invoice:in_1234567890ABCDEF",
+      "resolution": "observed"
+    }
+  },
+  {
+    "url": "https://dashboard.stripe.com/refunds/re_1234567890ABCDEF",
+    "expected": {
+      "provider": "stripe",
+      "resource_kind": "refund",
+      "host": "dashboard.stripe.com",
+      "resolver_locator": "refund:re_1234567890ABCDEF",
+      "resolution": "observed"
+    }
+  },
+  {
+    "url": "https://chatgpt.com/c/123e4567-e89b-42d3-a456-426614174000",
+    "expected": {
+      "provider": "chatgpt",
+      "resource_kind": "conversation",
+      "host": "chatgpt.com",
+      "resolver_locator": "conversation:123e4567-e89b-42d3-a456-426614174000",
+      "resolution": "observed"
+    }
+  },
+  {
+    "url": "https://chat.openai.com/c/123E4567-E89B-42D3-A456-426614174000",
+    "expected": {
+      "provider": "chatgpt",
+      "resource_kind": "conversation",
+      "host": "chat.openai.com",
+      "resolver_locator": "conversation:123e4567-e89b-42d3-a456-426614174000",
+      "resolution": "observed"
+    }
+  },
+  {
+    "url": "https://claude.ai/chat/123e4567-e89b-42d3-a456-426614174000",
+    "expected": {
+      "provider": "claude",
+      "resource_kind": "conversation",
+      "host": "claude.ai",
+      "resolver_locator": "conversation:123e4567-e89b-42d3-a456-426614174000",
+      "resolution": "observed"
+    }
+  },
+  {
+    "url": "https://github.com:8443/Example/repo/pull/42",
+    "expected": null
+  },
+  {
+    "url": "https://github.com:/Example/repo/pull/42",
+    "expected": null
+  },
+  {
+    "url": "https://github.com:invalid/Example/repo/pull/42",
+    "expected": null
+  },
+  {
+    "url": "https://github.com:65536/Example/repo/pull/42",
+    "expected": null
+  },
+  {
+    "url": "https://user:pass@github.com/Example/repo/pull/42",
+    "expected": null
+  },
+  {
+    "url": "https://@github.com/Example/repo/pull/42",
+    "expected": null
+  },
+  {
+    "url": "https://github.com@evil.example/Example/repo/pull/42",
+    "expected": null
+  },
+  {
+    "url": "https://github.com./Example/repo/pull/42",
+    "expected": null
+  },
+  {
+    "url": "https://%67ithub.com/Example/repo/pull/42",
+    "expected": null
+  },
+  {
+    "url": "https://ｇithub.com/Example/repo/pull/42",
+    "expected": null
+  },
+  {
+    "url": "https://github.com.evil.example/Example/repo/pull/42",
+    "expected": null
+  },
+  {
+    "url": "https://github.com/Example/../Example/repo/pull/42",
+    "expected": null
+  },
+  {
+    "url": "https://github.com/Example/%2E%2e/Example/repo/pull/42",
+    "expected": null
+  },
+  {
+    "url": "https://github.com/Example/repo/pull/42/..",
+    "expected": null
+  },
+  {
+    "url": "https://github.com\\Example\\repo\\pull\\42",
+    "expected": null
+  },
+  {
+    "url": "https://git\nhub.com/Example/repo/pull/42",
+    "expected": null
+  },
+  {
+    "url": "https:///github.com/Example/repo/pull/42",
+    "expected": null
+  },
+  {
+    "url": "https://github.com/Example/repo/pull/0",
+    "expected": null
+  },
+  {
+    "url": "https://acme..atlassian.net/browse/OPS-431",
+    "expected": null
+  },
+  {
+    "url": "https://-acme.atlassian.net/browse/OPS-431",
+    "expected": null
+  },
+  {
+    "url": "https://acme-.atlassian.net/browse/OPS-431",
+    "expected": null
+  },
+  {
+    "url": "https://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.atlassian.net/browse/OPS-431",
+    "expected": null
+  },
+  {
+    "url": "https://docs.google.com/__proto__/d/1A2b3C4d5E6f7G8h9I0jKLMNop/edit",
+    "expected": null
+  },
+  {
+    "url": "https://docs.google.com/constructor/d/1A2b3C4d5E6f7G8h9I0jKLMNop/edit",
+    "expected": null
+  },
+  {
+    "url": "https://drive.google.com/document/d/1A2b3C4d5E6f7G8h9I0jKLMNop/edit",
+    "expected": null
+  },
+  {
+    "url": "https://mail.google.com/mail/u/0/#search/averylongsinglewordquery",
+    "expected": null
+  },
+  {
+    "url": "https://dashboard.stripe.com/invoices/in_1234567890ABCDEF?private=1",
+    "expected": null
+  },
+  {
+    "url": "https://invoice.stripe.com/i/acct_private/live_token",
+    "expected": null
+  },
+  {
+    "url": "https://chatgpt.com/c/123e4567-e89b-42d3-a456-426614174000?prompt=PRIVATE",
+    "expected": null
+  },
+  {
+    "url": "https://claude.ai/chat/123e4567-e89b-42d3-a456-426614174000#PRIVATE",
+    "expected": null
+  },
+  {
+    "url": "https://chatgpt.com/c/123e4567-e89b-02d3-a456-426614174000",
+    "expected": null
+  },
+  {
+    "url": "ftp://github.com/Example/repo/pull/42",
+    "expected": null
+  },
+  {
+    "url": "not a URL",
+    "expected": null
+  },
+  {
+    "url": "",
+    "expected": null
+  },
+  {
+    "url": null,
+    "expected": null
+  }
+]
