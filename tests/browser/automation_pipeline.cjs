@@ -370,6 +370,10 @@ const path=require('node:path');
    page.on('request',request=>{if(request.method()!=='GET'&&
      /(agent-project|source-check-export|project-reports)/.test(request.url()))guidedWrites++;});
    await page.locator('#owgPipelineJourney').click();
+   const journeyStages=page.locator('#owgPipelineJourneyStages');
+   await journeyStages.waitFor();
+   assert.equal(await journeyStages.locator('li').count(),7,'seven ordered journey stages');
+   assert.equal(await journeyStages.locator('li[aria-current="step"]').count()<=1,true,'at most one next step');
    const guide=page.locator('#owgPipelineJourneyGuide');
    const pilotReadiness=page.locator('#owgPipelinePilotReadiness');
    await pilotReadiness.waitFor();
@@ -1782,10 +1786,23 @@ with zipfile.ZipFile(sys.argv[1]) as z:
    assert(await page.locator('#owgPipelinePortfolioCombinedDownload').isDisabled());
    assert.equal(pagedReviewWrites,0,'combined export and invalidation must not write');
 
+   // Implementation ranking: provenance columns, unknowns and CSV export (#1663).
+   await page.locator('#owgPipelineRanking').click();
+   await page.locator('#owgPipelineRankingTable').waitFor();
+   const rankingHeaders=await page.locator('#owgPipelineRankingTable thead th').allTextContents();
+   for(const h of ['Weighted hours (calculated)','Your assumptions','Observed evidence','Shadow evaluation','AI-authored','Unknowns'])
+     assert(rankingHeaders.includes(h),'ranking column '+h);
+   assert((await page.locator('#owgPipelineRankingTable tbody tr').count())>0);
+   const [rankingCsv]=await Promise.all([page.waitForEvent('download'),page.locator('#owgPipelineRankingCsv').click()]);
+   assert.equal(rankingCsv.suggestedFilename(),'implementation-ranking.csv');
+   assert.match(await fs.readFile(await rankingCsv.path(),'utf8'),/^rank,idea_id,title,state,team,owner,calculated_priority_hours_ease_weighted,/);
+   const rankingAxe=await page.evaluate(async source=>{if(!window.axe)eval(source);return window.axe.run('#owgPipelineRankingResult');},axeSource);
+   assert.deepEqual(rankingAxe.violations.map(v=>v.id),[]);
+
    await page.setViewportSize({width:390,height:844});
    assert.equal(await page.evaluate(()=>document.body.scrollWidth>window.innerWidth),false,'no horizontal overflow at phone width');
    assert.deepEqual(errors,[]);
-   console.log('Automation pipeline acceptance passed: idea → assessment gate → stale-edit refusal → approval → reassessment clears approval → fresh review → implemented, assessment snapshots, CSV export, filters, catalog pin → exact revision reopen → tracked project ZIP/hash/manifest and repeat export → explicit source-check download with unknown source state, digest-only history and held-response guard → exact reported-spec association with unknown outcomes → combined read-only journey with digests and missing evidence, source/report drift and deletion → changed/deleted source refusal, deletion, WCAG and mobile.');
+   console.log('Automation pipeline acceptance passed: idea → assessment gate → stale-edit refusal → approval → reassessment clears approval → fresh review → implemented, assessment snapshots, CSV export, filters, catalog pin → exact revision reopen → tracked project ZIP/hash/manifest and repeat export → explicit source-check download with unknown source state, digest-only history and held-response guard → exact reported-spec association with unknown outcomes → combined read-only journey with digests and missing evidence, source/report drift and deletion → changed/deleted source refusal, deletion, implementation ranking with CSV, WCAG and mobile.');
  }finally{
    if(browser)await browser.close();server.kill('SIGTERM');
    await Promise.race([new Promise(resolve=>server.once('exit',resolve)),new Promise(resolve=>setTimeout(resolve,5000))]);
