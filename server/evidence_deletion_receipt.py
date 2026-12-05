@@ -73,7 +73,8 @@ def _outbox(path: Path, since: str, until: str) -> tuple[int, int]:
         if "pending_events" not in _tables(conn):
             return 0, 0
         count = unknown = 0
-        for event_id, payload in conn.execute("SELECT event_id, payload_json FROM pending_events"):
+        for event_id, payload in conn.execute(
+                "SELECT CAST(event_id AS BLOB), CAST(payload_json AS BLOB) FROM pending_events"):
             try:
                 event = decode_queued_event(event_id, payload)
                 count += int(event_overlaps_range(event, since, until))
