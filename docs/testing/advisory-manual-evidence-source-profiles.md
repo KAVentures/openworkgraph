@@ -2586,3 +2586,53 @@ with their independently retained packet digests. The selection receipt
 does not authorize such use, choose a further request, transfer data to
 an AI provider, or establish that a source fact is true. Original full
 query and authoritative original-source replay remain separate.
+
+
+#### Verify the selected package without the original alternative directories
+
+Use
+`manual-evidence-profile-branch-review-ledger-comparison-membership-tables-query-compact-gap-chain-select-verify`
+with `--retained-selected-chain PATH`, the independent
+`--selected-chain-package-sha256 SHA256` and fresh
+`--confirm-local-selected-gap-chain-verification`. This is a
+downstream structural integrity check, not a substitute for the
+full comparison and selection replay.
+
+The verifier first authenticates the exact canonical receipt and
+derives fixed filenames from its bounded selected packet count.
+It checks private regular-file custody, the original output byte
+budget, exact directory roster, file manifest, exact packet
+digests and canonical compact-packet structure. The original
+ordered packet prefix, target contract, initial coverage and
+original gap roster are independently reproduced from the supplied
+packet bytes.
+
+Each selected-stage group is then reconstructed from its retained
+stage-local request ordinals. The verifier derives the exact
+requested population and query scope from the current roster,
+checks that packet against the original request budget and
+reconciles the next coverage report and remaining roster. Stage
+ordinals must be contiguous, selected request ordinals must be
+increasing within each stage, and original packets cannot be
+assigned invented stage lineage. The final coverage and remaining
+roster must match both their independent digests and their exact
+retained file bytes. The target's initial, fulfilled and remaining
+scope counts and aggregate measurement deltas must reproduce.
+
+The original comparison, original batch directories and unselected
+alternatives are not opened. Their identities, chain verification
+digest and count of excluded alternative-only packet identities
+are explicitly preserved as *assertions* from the independently
+pinned selection receipt, not as newly verified facts. A
+fabricated but internally consistent independently pinned receipt
+does not authenticate the original selector or establish
+authoritative source truth. The original comparison and full-query
+and source-replay checks remain separate.
+
+Preview prints a new independently recordable standalone
+verification digest. Export and verify require an exact
+`--expected-sha256` and a disjoint private output file. All
+package bytes and exact directory membership are rechecked before
+returning. Explicit `--show-private-json` reveals the verification
+receipt. It supplies no additional retrieval or execution
+authorization, and no provider is contacted.
