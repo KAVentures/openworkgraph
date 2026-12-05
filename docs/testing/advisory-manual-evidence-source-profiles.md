@@ -3438,3 +3438,77 @@ digest unless private JSON output is explicitly requested. Export
 and verify require this digest and a disjoint private output file.
 The two input files and exact directory roster are rechecked before
 returning. No provider or source system is contacted.
+
+
+When every missing target scope is disclosed, both offline readers
+additionally reconstruct the exact canonical request chunks and
+ordinals, not just necessary grouping constraints. Completeness is
+derived only by reconciling the observed missing row count to the
+declared complete target's missing denominator. A partial range or
+filter does not establish exact missing roster membership.
+
+#### Resolve exact evidence references from an external review
+
+An external reviewer can refer to an explicitly identified normalized
+context, measurement target scope ordinal or target predicate ordinal,
+and the SHA-256 of the exact canonical expanded row. This is a
+reference to descriptive evidence, not proof of the reviewer's
+interpretation. To resolve or check a bounded reference population
+locally, use the fixed short name `gap-checkpoint-context-refs`
+(canonical command:
+`manual-evidence-profile-branch-review-ledger-comparison-membership-tables-query-compact-gap-checkpoint-target-evidence-normalized-context-references`).
+
+```sh
+python -m evals.advisory_investigation gap-checkpoint-context-refs preview \
+  --retained-normalized-context PRIVATE_CONTEXT \
+  --normalized-context-receipt-sha256 PIN_CONTEXT_RECEIPT \
+  --retained-context-integrity PRIVATE_CONTEXT_INTEGRITY \
+  --context-integrity-sha256 PIN_CONTEXT_INTEGRITY \
+  --reference measurement 7 lookup \
+  --reference predicate 2 PIN_EXACT_PREDICATE_ROW \
+  --max-reference-result-bytes 65536 \
+  --confirm-local-gap-checkpoint-context-references \
+  --show-private-json
+```
+
+All paths, pins, row ordinals and byte bounds are examples and must
+be replaced with actual independent bindings and explicit references.
+The normalized context and separately retained offline integrity
+receipt must reproduce exactly. The reference kind is
+`measurement` (original target scope ordinal) or `predicate`
+(original target query ordinal). The third argument is either the
+literal `lookup` for an unpinned reference or an independently
+recorded exact row SHA-256. A digest obtained by lookup is not
+independent evidence unless retained and checked separately.
+
+Up to 64 distinct references can be supplied in explicit order.
+Reference ordinals must belong to the original target. The result
+preserves the requested order and differentiates:
+
+- A retained supplied row, with the exact canonical expanded row,
+  byte count, row digest and all original supplying packet provenance.
+- A retained unavailable row, with its exact status and null
+  measurement/definition. Its row digest may be verified, but it does
+  not supply an unavailable numeric observation.
+- A measurement outside the context's retained range or filter, or
+  a predicate catalog not disclosed. Such a lookup returns null
+  evidence status and row data, never an unavailable observation.
+  A supplied independent digest for an omitted row is refused.
+
+A wrong independently supplied row digest refuses the entire
+reference report; it is not counted as a matched reference. Repeated
+references and out-of-target requests are refused. The complete
+report must fit the explicit byte bound; no rows are silently removed.
+The exact row digest covers the canonical expanded row, not the
+original underlying packet or authoritative source evidence.
+
+Preview prints only the report digest unless private JSON output is
+explicitly requested. Export and verify require that exact independent
+report digest and a disjoint private output file. The context and
+retained integrity receipt are rechecked after projection.
+
+OWG validates reference identities and retained data, not whether an
+external model's claim follows from them. The original bundle,
+checkpoint, source evidence and original provider are not reopened.
+Interpretation and authorization remain separate. No reference
+automatically triggers additional retrieval or an external action.
