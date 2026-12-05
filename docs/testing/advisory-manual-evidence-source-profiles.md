@@ -2488,3 +2488,101 @@ retained structural comparison, while authoritative source replay
 remains a separate requirement. Do not infer joint observations,
 reviewer agreement, chronology, completion of an individual
 branch, or authority to merge or execute from the report.
+
+
+#### Retain exactly one explicitly selected alternative chain
+
+Use
+`manual-evidence-profile-branch-review-ledger-comparison-membership-tables-query-compact-gap-chain-select`
+to create a separate private package containing the exact compact
+packets and final unresolved gaps of one explicitly selected
+alternative. This operation does not choose, rank, approve or
+execute an alternative. It does not merge or reconcile observations
+across branches to create a new combined packet population.
+
+Supply the complete original packet and alternative branch bindings,
+the comparison input byte budget, and the independently retained
+comparison path and digest, exactly as for static report creation.
+In addition supply:
+
+- `--selected-branch-ordinal`, the explicit branch number from the
+  exact retained comparison;
+- `--selected-chain-verification-sha256`, the independently
+  retained exact verification digest for that branch;
+- `--max-selected-chain-package-bytes`, a positive upper bound
+  on the complete private output package;
+- fresh `--confirm-local-gap-chain-selection`.
+
+For example, after explicitly reviewing the independently retained
+comparison and recording the exact selected chain verification digest:
+
+```sh
+python -m evals.advisory_investigation \
+  manual-evidence-profile-branch-review-ledger-comparison-membership-tables-query-compact-gap-chain-select \
+  preview \
+  --packet PRIVATE_INITIAL_A PIN_INITIAL_A \
+  --packet PRIVATE_INITIAL_B PIN_INITIAL_B \
+  --branch-batch 1 PRIVATE_ALTERNATIVE_A PIN_A \
+  --branch-batch 2 PRIVATE_ALTERNATIVE_B PIN_B \
+  --max-comparison-input-bytes 8388608 \
+  --retained-chain-comparison PRIVATE_COMPARISON_JSON \
+  --chain-comparison-sha256 PIN_COMPARISON \
+  --selected-branch-ordinal 2 \
+  --selected-chain-verification-sha256 PIN_SELECTED_CHAIN \
+  --max-selected-chain-package-bytes 8388608 \
+  --confirm-local-gap-chain-selection
+```
+
+All path and pin placeholders must be replaced with actual independent
+bindings. The two example budgets are illustrative; choose explicit
+bounds sufficient for the actual retained inputs and output.
+
+The original comparison is independently replayed in full, including
+every unselected branch. The selected branch is separately reproduced
+against the exact original ordered packet population and its independent
+chain verification digest. Both the selected ordinal and digest must
+match; an ordinal alone cannot select a different branch after the
+comparison order changes. The final coverage and remaining roster are
+independently reconstructed and compared byte-for-byte against the
+selected chain's final retained stage.
+
+The resulting private directory contains:
+
+| File | Meaning |
+| --- | --- |
+| private-selected-chain-packet-NNN.json | Exact unchanged compact packet bytes in selected final cumulative order |
+| private-selected-chain-coverage.json | Exact selected final compact coverage report |
+| private-selected-chain-remaining-gaps.json | Exact selected final unresolved target roster |
+| private-selected-chain-receipt.json | Independent package digest, full comparison and selected chain identity, packet lineage and fixed file manifest |
+
+The original packet population is always retained as an exact prefix.
+Each additional packet has the selected stage ordinal and its
+stage-local request ordinal in the receipt. An identical packet
+identity occurring in an alternative branch is not an extra selected
+packet. The receipt separately reports how many distinct new packet
+identities occur only in unselected alternatives, without including
+their bytes in the selected package. The eight-packet bound remains
+unchanged.
+
+The selected target denominator partitions exactly into initially
+missing scopes, scopes fulfilled by the selected chain and still
+missing scopes. Collective coverage in the original comparison does
+not change that selected branch's remaining-gap count. A selected
+branch may be incomplete or have exhausted its packet capacity.
+Neither condition is adjusted or hidden by selection.
+
+Preview prints the independently recordable selected-package digest.
+Export and verify require an exact `--expected-sha256` and separate
+private output directory. Original packet paths, batch roots and
+retained comparison bytes are protected and rechecked after package
+projection. The original comparison and all branches remain unchanged.
+The output is private and fixed-file custody does not promise atomic
+multi-file writes. Any interrupted output must be independently
+verified before use.
+
+The unchanged selected packet files may be used as explicit inputs to
+existing compact coverage and gap operators if separately authorized,
+with their independently retained packet digests. The selection receipt
+does not authorize such use, choose a further request, transfer data to
+an AI provider, or establish that a source fact is true. Original full
+query and authoritative original-source replay remain separate.
