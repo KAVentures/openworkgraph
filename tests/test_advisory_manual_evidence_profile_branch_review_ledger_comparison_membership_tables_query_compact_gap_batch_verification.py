@@ -3208,3 +3208,124 @@ def test_target_evidence_bundle_complete_missing_disclosure_requires_canonical_o
     altered, expected = _changed_bundle_page(files, receipt, mutate)
     with pytest.raises(ValueError, match='exact canonical request ordinals'):
         bundle_integrity.verify_files(altered, expected)
+
+
+from evals import task_context_pilot_delivery_advisory_investigation_manual_evidence_profile_branch_review_ledger_comparison_membership_tables_query_compact_gap_checkpoint_target_evidence_normalized_context_references_operator as context_refs
+
+
+def test_target_evidence_context_references_bind_exact_rows_and_distinguish_omission(normalized_context_files):
+    files, report = normalized_context_files
+    expected = report[normalized_context.RECEIPT_PIN]
+    checked = context_integrity.verify_files(files, expected)
+    context = json.loads(files[normalized_context.CONTEXT])
+    rows, predicates = normalized_context.codec.expand(context['tables'])
+    ordinal = rows[0]['target_scope_ordinal']
+    omitted = next(i for i in range(1, context['target_measurement_scope_count']+1)
+                   if i not in {row['target_scope_ordinal'] for row in rows})
+    pin = normalized_context.digest(rows[0])
+    requested = [('measurement', omitted, None), ('predicate', predicates[0]['query_ordinal'], None),
+                 ('measurement', ordinal, pin)]
+    result = context_refs.project(files, expected, checked[context_integrity.PIN],
+                                  requested, context_refs.MAX_BYTES)
+    assert result['requested_reference_count'] == 3
+    assert result['resolved_reference_count'] == 2
+    assert result['outside_context_reference_count'] == 1
+    assert result['independently_expected_row_digest_matched_count'] == 1
+    assert result['references'][0]['evidence_status'] is None
+    assert result['references'][1]['row'] == predicates[0]
+    assert result['references'][2]['row'] == rows[0]
+    assert result['references'][2]['row_sha256'] == pin
+    assert result['references'][2]['independent_row_digest_matched'] is True
+    assert all(result[field] is False for field in context_refs.FALSE_FIELDS)
+    assert result['underlying_bundle_observations_and_identities_remain_assertions']
+    assert result == context_refs.project(files, expected, checked[context_integrity.PIN],
+                                         requested, context_refs.MAX_BYTES)
+    for requests, maximum in (
+        ([('measurement', omitted, 'f'*64)], context_refs.MAX_BYTES),
+        ([('measurement', ordinal, 'f'*64)], context_refs.MAX_BYTES),
+        (requested, 1),
+    ):
+        with pytest.raises(ValueError):
+            context_refs.project(files, expected, checked[context_integrity.PIN], requests, maximum)
+
+
+def test_target_evidence_context_references_resolve_retained_unavailable_without_catalog(full_query):
+    checkpoint_bytes, value = _checkpoint_for_mode(full_query, 'pairs')
+    files, receipt = _evidence_bundle(checkpoint_bytes, value, 'unavailable', count=1, catalog=False)
+    output, report = _normalized_package(files, receipt)
+    expected = report[normalized_context.RECEIPT_PIN]
+    checked = context_integrity.verify_files(output, expected)
+    context = json.loads(output[normalized_context.CONTEXT])
+    rows, predicates = normalized_context.codec.expand(context['tables'])
+    assert predicates is None
+    ordinal = rows[0]['target_scope_ordinal']
+    query = context['target']['target_query_ordinals'][0]
+    requested = [('measurement', ordinal, normalized_context.digest(rows[0])), ('predicate', query, None)]
+    result = context_refs.project(output, expected, checked[context_integrity.PIN],
+                                  requested, context_refs.MAX_BYTES)
+    assert result['resolved_unavailable_reference_count'] == 1
+    assert result['outside_context_reference_count'] == 1
+    assert result['references'][0]['row']['measurement'] is None
+    assert result['references'][0]['independent_row_digest_matched'] is True
+    assert result['references'][1]['reference_state'] == 'predicate_catalog_not_disclosed'
+    assert result['references'][1]['evidence_status'] is None
+
+
+@pytest.fixture
+def retained_context_reference_inputs(normalized_context_files, tmp_path):
+    files, report = normalized_context_files
+    expected = report[normalized_context.RECEIPT_PIN]
+    root = tmp_path/'reference-context'
+    _write_private_package(root, files)
+    checked = context_integrity.verify_files(files, expected)
+    pin = checked[context_integrity.PIN]
+    retained = tmp_path/'reference-context-integrity.json'
+    context_integrity.retain(root, expected, target=retained, verification_pin=pin, confirmed=True)
+    context = json.loads(files[normalized_context.CONTEXT])
+    rows, _ = normalized_context.codec.expand(context['tables'])
+    requested = [('measurement', rows[0]['target_scope_ordinal'], normalized_context.digest(rows[0]))]
+    return (root, expected, pin, retained, requested, context_refs.MAX_BYTES), files
+
+
+def test_target_evidence_context_references_cli_and_private_custody(retained_context_reference_inputs, tmp_path, capsys):
+    args, files = retained_context_reference_inputs
+    root, expected, pin, retained, requested, maximum = args
+    with pytest.raises(ValueError):
+        context_refs.preview(*args)
+    result = context_refs.preview(*args, confirmed=True)
+    assert result == context_refs.project(files, expected, pin, requested, maximum)
+    target = tmp_path/'resolved-references.json'
+    with pytest.raises(ValueError):
+        context_refs.retain(*args, target=target, expected='0'*64, confirmed=True)
+    assert not target.exists()
+    assert context_refs.retain(*args, target=target, expected=result[context_refs.PIN], confirmed=True) == result
+    assert context_refs.retain(*args, target=target, expected=result[context_refs.PIN],
+                               confirmed=True, verify_existing=True) == result
+    assert str(tmp_path).encode() not in target.read_bytes()
+    argv = ['gap-checkpoint-context-refs', 'preview', '--retained-normalized-context', str(root),
+            '--normalized-context-receipt-sha256', expected, '--retained-context-integrity', str(retained),
+            '--context-integrity-sha256', pin, '--max-reference-result-bytes', str(maximum),
+            '--confirm-local-gap-checkpoint-context-references', '--show-private-json']
+    for kind, ordinal, expected_row in requested:
+        argv.extend(('--reference', kind, str(ordinal), expected_row or 'lookup'))
+    assert cli.main(argv) == 0
+    assert json.loads(capsys.readouterr().out) == result
+    for conflict in (root/'nested.json', retained):
+        with pytest.raises(ValueError):
+            context_refs.retain(*args, target=conflict, expected=result[context_refs.PIN], confirmed=True)
+
+
+@pytest.mark.parametrize('which', ['context', 'integrity'])
+def test_target_evidence_context_references_refuse_late_change(retained_context_reference_inputs, monkeypatch, which):
+    args, _ = retained_context_reference_inputs
+    path = args[0]/normalized_context.CONTEXT if which == 'context' else args[3]
+    original = context_refs._build
+
+    def change_after_projection(*inner):
+        result = original(*inner)
+        path.write_bytes(b'changed')
+        return result
+
+    monkeypatch.setattr(context_refs, '_build', change_after_projection)
+    with pytest.raises(ValueError):
+        context_refs.preview(*args, confirmed=True)
