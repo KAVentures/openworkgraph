@@ -1,6 +1,6 @@
 """Measured scale run for the generic customer REST feed (#1572 scale acceptance). Synthetic, no live provider.
 
-    python scripts/benchmark_rest_feed.py [events_per_window=2000] [windows=3] [page_size=500] [--crash]
+    python scripts/benchmark_rest_feed.py [events_per_window=2000] [windows=3] [page_size=500] [--crash] [--concurrent]
 
 Serves synthetic events through an in-process HTTP transport (no network), runs the real ingestion path into a
 temporary workspace for several advancing windows, then re-runs the last window's overlap to check deduplication.
@@ -109,6 +109,37 @@ def main(argv: list[str]) -> int:
                               confirm_retention=True, client_factory=factory)
             timings.append(time.perf_counter() - started)
             added += result["events_added"]
+        concurrency = None
+        if "--concurrent" in argv:
+            import threading
+            rest._now = lambda: now + timedelta(days=1, hours=1)  # one more window is due
+            current = rest.inventory()["profiles"][0]
+            gate, outcomes = threading.Barrier(2), []
+
+            def slow_factory(**kwargs):
+                def slow(request):
+                    time.sleep(0.2)  # keep the first run's lease held while the second starts
+                    return handler(request)
+                return httpx.Client(transport=httpx.MockTransport(slow), **kwargs)
+
+            def attempt():
+                gate.wait()
+                try:
+                    r = rest.run(current["profile_id"], current["revision"], confirm_reads=True,
+                                 confirm_retention=True, client_factory=slow_factory)
+                    outcomes.append(("ok", r["events_added"]))
+                except Exception as exc:  # noqa: BLE001 - recorded, not hidden
+                    outcomes.append(("refused", str(exc)[:80]))
+
+            threads = [threading.Thread(target=attempt) for _ in range(2)]
+            for t in threads:
+                t.start()
+            for t in threads:
+                t.join()
+            ok = [o for o in outcomes if o[0] == "ok"]
+            added += sum(o[1] for o in ok)
+            concurrency = {"simultaneous_runs": 2, "outcomes": sorted(outcomes),
+                           "exactly_one_ingested": len(ok) == 1}
         retained = workspace.list_logs()["logs"][0]["events"]
         total = sum(timings)
         peak_kb = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
@@ -118,10 +149,11 @@ def main(argv: list[str]) -> int:
             "settings": {"events_per_window": per_window, "windows": windows, "page_size": page_size},
             "events_added": added, "events_retained": retained,
             "checks": {"every_added_event_retained_once": retained == added,
-                       "no_duplicates_across_overlapping_windows": added == per_window * windows},
+                       "no_duplicates_across_overlapping_windows": added == per_window * (windows + bool(concurrency))},
             "crash_recovery": (None if recovery is None else {
                 **recovery, "partial_window_retained": recovery["events_retained_by_failed_run"] > 0,
                 "retry_completed_window_without_loss_or_duplicates": retained == added == per_window * windows}),
+            "concurrency": concurrency,
             "wall_seconds_total": round(total, 3),
             "wall_seconds_per_window": [round(t, 3) for t in timings],
             "events_per_second": round(added / total, 1) if total else None,
@@ -131,7 +163,7 @@ def main(argv: list[str]) -> int:
             "not_measured": ["real provider latency or rate limits", "network", "concurrent workers"],
         }
         print(json.dumps(report, indent=2))
-        return 0 if all(report["checks"].values()) else 1
+        return 0 if all(report["checks"].values()) and (concurrency is None or concurrency["exactly_one_ingested"]) else 1
 
 
 if __name__ == "__main__":

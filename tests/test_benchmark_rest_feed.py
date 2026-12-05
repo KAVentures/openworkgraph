@@ -31,3 +31,12 @@ def test_crash_mid_window_keeps_nothing_partial_and_retry_completes():
     crash = json.loads(out.stdout)["crash_recovery"]
     assert crash["failed_run_error"] and crash["partial_window_retained"] is False
     assert crash["retry_completed_window_without_loss_or_duplicates"] is True
+
+
+def test_two_simultaneous_runs_ingest_once():
+    out = subprocess.run([sys.executable, str(ROOT / "scripts" / "benchmark_rest_feed.py"), "40", "1", "10",
+                          "--concurrent"], capture_output=True, text=True, timeout=120, cwd=ROOT)
+    assert out.returncode == 0, out.stderr
+    report = json.loads(out.stdout)
+    assert report["concurrency"]["exactly_one_ingested"] is True
+    assert report["events_retained"] == 80
