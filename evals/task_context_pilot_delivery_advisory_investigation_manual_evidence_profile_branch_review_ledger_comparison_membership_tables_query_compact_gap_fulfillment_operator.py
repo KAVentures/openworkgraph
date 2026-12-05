@@ -64,12 +64,8 @@ def _reproduce_prior(full, full_pin, packet, expected):
     return value
 
 
-def project(plan, plan_pin, full, full_pin, prior, ordinal):
-    """Pure gap fulfillment with explicit verified prior packet population.
-
-    The caller must pass the independently replayed gap plan and original
-    full query. CLI operations additionally reread both retained chains.
-    """
+def _validate_replay(plan, plan_pin, full, full_pin, prior):
+    """Reproduce exact prior coverage, gap plan and full-query projections."""
     verifier._check(plan, plan_pin, gap.PIN, gap.FORMAT, gap.MAX_BYTES)
     require(all(plan.get(key) is False for key in gap.FALSE_FIELDS)
             and plan['request_scopes_partition_exact_explicitly_missing_targets'] is True,
@@ -90,9 +86,13 @@ def project(plan, plan_pin, full, full_pin, prior, ordinal):
                              plan['max_populations_per_request'], plan['maximum_request_count'],
                              plan['maximum_compact_packet_bytes'])
     require(canonical(reproduced) == canonical(plan), 'Exact original gap request plan differs')
-    request = _request(plan, ordinal)
     for packet, expected in prior:
         _reproduce_prior(full, full_pin, packet, expected)
+    return compared
+
+
+def _project_request(plan, full, full_pin, prior, ordinal):
+    request = _request(plan, ordinal)
     value = compact.project(full, full_pin, request['population_ids'], request['query_ordinals'],
                             request['maximum_compact_packet_bytes'])
     verify.project(value, value[compact.PIN])
@@ -101,8 +101,14 @@ def project(plan, plan_pin, full, full_pin, prior, ordinal):
     return value
 
 
-def preview(gap_args, plan_path, plan_pin, original_query_args, full_query_path,
-            full_query_pin, ordinal, *, confirmed=False, extras=()):
+def project(plan, plan_pin, full, full_pin, prior, ordinal):
+    """Pure gap fulfillment; reproduce the original plan before projecting."""
+    _validate_replay(plan, plan_pin, full, full_pin, prior)
+    return _project_request(plan, full, full_pin, prior, ordinal)
+
+
+def _load(gap_args, plan_path, plan_pin, original_query_args, full_query_path,
+          full_query_pin, *, confirmed=False, extras=()):
     require(confirmed is True and matrix.pin(plan_pin) and matrix.pin(full_query_pin),
             'Explicit local gap fulfillment confirmation and independent retained digests required')
     require(isinstance(gap_args, (list, tuple)) and len(gap_args) == 9
@@ -126,7 +132,6 @@ def preview(gap_args, plan_path, plan_pin, original_query_args, full_query_path,
     require(plan[gap.PIN] == plan_pin, 'Original exact retained gap request plan changed')
     plan_raw = canonical(plan)
     reviewop._repeat(plan_path, plan_raw, gap.MAX_BYTES)
-    _request(plan, ordinal)
     full = query.preview(*original_query_args, confirmed=True,
                          extras=[full_query_path, plan_path, coverage_path, *prior_paths, *output_paths])
     require(full[query.PIN] == full_query_pin, 'Original exact retained full query changed')
@@ -136,13 +141,24 @@ def preview(gap_args, plan_path, plan_pin, original_query_args, full_query_path,
     for path, (_, expected) in zip(prior_paths, bindings):
         packet, _ = verify._read(path, expected)
         prior.append((packet, expected))
+    def recheck():
+        for path, (packet, _) in zip(prior_paths, prior):
+            reviewop._repeat(path, canonical(packet), compact.MAX_BYTES)
+        context._read_report(coverage_path, coverage_pin, coverage.MAX_BYTES,
+                             verifier._check, coverage.PIN, coverage.FORMAT)
+        reviewop._repeat(plan_path, plan_raw, gap.MAX_BYTES)
+        reviewop._repeat(full_query_path, full_raw, query.MAX_BYTES)
+
+    return plan, full, prior, recheck
+
+
+def preview(gap_args, plan_path, plan_pin, original_query_args, full_query_path,
+            full_query_pin, ordinal, *, confirmed=False, extras=()):
+    plan, full, prior, recheck = _load(
+        gap_args, plan_path, plan_pin, original_query_args, full_query_path,
+        full_query_pin, confirmed=confirmed, extras=extras)
     result = project(plan, plan_pin, full, full_query_pin, prior, ordinal)
-    for path, (packet, _) in zip(prior_paths, prior):
-        reviewop._repeat(path, canonical(packet), compact.MAX_BYTES)
-    context._read_report(coverage_path, coverage_pin, coverage.MAX_BYTES,
-                         verifier._check, coverage.PIN, coverage.FORMAT)
-    reviewop._repeat(plan_path, plan_raw, gap.MAX_BYTES)
-    reviewop._repeat(full_query_path, full_raw, query.MAX_BYTES)
+    recheck()
     return result
 
 
