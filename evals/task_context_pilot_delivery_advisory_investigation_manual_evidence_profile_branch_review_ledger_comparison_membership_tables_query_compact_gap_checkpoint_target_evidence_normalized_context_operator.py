@@ -71,7 +71,7 @@ def _build(files, value, checked, maximum):
         'bundle_sha256': value[bundle.PIN],
         'bundle_offline_integrity_sha256': checked[integrity.PIN],
         **{key: value[key] for key in (*integrity.IDENTITIES, *integrity.DENOMINATORS,
-            'target', 'offset', 'returned_row_count', 'omitted_filtered_rows_before',
+            'target', 'final_packet_sha256s', 'offset', 'returned_row_count', 'omitted_filtered_rows_before',
             'omitted_filtered_rows_after', 'omitted_by_availability_filter_count', 'next_offset',
             'complete_filtered_target_included', 'complete_unfiltered_target_included',
             'predicate_catalog_included', 'predicate_catalog_sha256')},
