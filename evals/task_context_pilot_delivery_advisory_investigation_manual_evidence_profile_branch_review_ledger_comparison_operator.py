@@ -189,6 +189,65 @@ def required_confirmations(value, expected, report_pin):
     return tuple(flag for flag in CONFIRMATIONS if flag in active)
 
 
+INDEX_DESCRIPTION = PREFIX + '-index-description.v1'
+INDEX_DESCRIPTION_PIN = 'branch_analysis_review_ledger_comparison_index_description_sha256'
+
+
+def describe_index(value, expected, report_pin):
+    """Describe exact retained input roles, never print their private paths.
+
+    This operation validates the index and its independent full-file pin.
+    It does not open ledger, choice, packet or evidence paths, reproduce
+    the underlying source chain, or supply any confirmation automatically.
+    """
+    required = required_confirmations(value, expected, report_pin)
+    roles = {}
+    snapshots = []
+    for row in value['snapshots']:
+        paths = _paths(row)
+        for path, role, pin in paths:
+            roles.setdefault(role, set()).add((path, pin))
+        claimed, selected, reviewed = ledger.MODES[row['mode']]
+        snapshots.append({
+            'snapshot_ordinal': row['ordinal'], 'mode': row['mode'],
+            'ledger_sha256': row['ledger_sha256'],
+            'claim_review_artifact_requested': claimed,
+            'occurrence_selection_artifact_requested': selected,
+            'context_review_artifact_requested': reviewed,
+            'bound_input_count': len(paths),
+        })
+    return _seal({
+        'format': INDEX_DESCRIPTION,
+        'private_ledger_comparison_index_sha256': expected,
+        'branch_analysis_quote_provenance_sha256': report_pin,
+        'snapshot_count': len(snapshots),
+        'snapshots': snapshots,
+        'distinct_bound_input_count': sum(len(paths) for paths in roles.values()),
+        'distinct_bound_input_counts_by_role': [
+            {'role': role, 'distinct_path_digest_count': len(paths)}
+            for role, paths in sorted(roles.items())],
+        'fresh_additional_confirmation_flags': list(required),
+        'base_provenance_confirmations_also_required': True,
+        'comparison_confirmation_also_required': True,
+        'private_paths_not_disclosed': True,
+        'underlying_ledger_files_opened': False,
+        'underlying_source_chain_replayed': False,
+        'confirmation_supplied_by_index': False,
+        **dict.fromkeys(FALSE_FIELDS, False),
+    }, INDEX_DESCRIPTION_PIN)
+
+
+def index_preview(path, expected, report_pin, *, confirmed=False):
+    require(confirmed is True, 'Explicit local private index inspection required')
+    path = review._path(path)
+    raw, value = reviewop._read(path, expected, MAX_INDEX_BYTES)
+    result = describe_index(value, expected, report_pin)
+    operator._separate([path, *sorted({review._path(p) for row in value['snapshots']
+                                     for p, _, _ in _paths(row)})])
+    reviewop._repeat(path, raw, MAX_INDEX_BYTES)
+    return result
+
+
 def _confirm(value, expected, report_pin, confirmations):
     required = required_confirmations(value, expected, report_pin)
     require(isinstance(confirmations, (list, tuple))
@@ -806,6 +865,11 @@ def page(value, expected, family, offset, limit):
 def main(argv=None):
     parser = profile._Parser(description=__doc__, allow_abbrev=False)
     sub = parser.add_subparsers(dest='operation', required=True, parser_class=profile._Parser)
+    index_parser = sub.add_parser('index-preview', allow_abbrev=False)
+    ledger._path_pair(index_parser, '--ledger-comparison-index', '--ledger-comparison-index-sha256')
+    index_parser.add_argument('--quote-provenance-sha256', required=True)
+    index_parser.add_argument('--confirm-local', action='store_true', required=True)
+    index_parser.add_argument('--show-private-json', action='store_true')
     for operation in ('preview', 'export', 'verify', 'page'):
         p = sub.add_parser(operation, allow_abbrev=False)
         provenance._flags(p)
@@ -824,6 +888,12 @@ def main(argv=None):
             p.add_argument('--limit', type=int, default=20)
     a = parser.parse_args(argv)
     try:
+        if a.operation == 'index-preview':
+            result = index_preview(a.ledger_comparison_index, a.ledger_comparison_index_sha256,
+                                   a.quote_provenance_sha256, confirmed=True)
+            print(canonical(result).decode('ascii') if a.show_private_json
+                  else result[INDEX_DESCRIPTION_PIN])
+            return 0
         args = (provenance._arguments(a), a.retained_quote_provenance, a.quote_provenance_sha256,
                 a.ledger_comparison_index, a.ledger_comparison_index_sha256)
         confirmations = tuple(flag for flag in CONFIRMATIONS if getattr(a, flag[2:].replace('-', '_')))
