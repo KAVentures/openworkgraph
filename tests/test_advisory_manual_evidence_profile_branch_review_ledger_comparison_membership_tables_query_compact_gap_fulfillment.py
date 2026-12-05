@@ -231,3 +231,45 @@ def test_cli_fulfillment_returns_existing_compact_packet_format(retained_fulfill
     value = json.loads(capsys.readouterr().out)
     assert value == project(full, ['global-source'], [1, 2, 3])
     assert value['format'] == compact.FORMAT
+
+
+def test_retained_coverage_reread_detects_change_after_original_replay(retained_fulfillment):
+    args, full, prior = retained_fulfillment
+    gap_args, plan_path, plan_pin, query_args, full_path, full_pin, ordinal = args
+    plan, loaded_full, loaded_prior, recheck = fulfillment._load(
+        gap_args, plan_path, plan_pin, query_args, full_path, full_pin, confirmed=True)
+    assert loaded_full == full
+    assert loaded_prior == prior
+    assert plan[gap.PIN] == plan_pin
+    recheck()
+    # Mutate after original gap and full-query replay, immediately before
+    # final custody check. Neither the old independent digest nor a new
+    # internally consistent digest for changed content permits this change.
+    coverage_path = gap_args[1]
+    original = coverage_path.read_bytes()
+    changed = json.loads(original)
+    changed['unexpected_private_field'] = 'changed'
+    changed.pop(coverage.PIN)
+    changed[coverage.PIN] = coverage.digest(changed)
+    coverage_path.write_bytes(coverage.canonical(changed))
+    with pytest.raises(ValueError):
+        recheck()
+    coverage_path.write_bytes(original)
+    recheck()
+
+
+def test_retained_coverage_reread_passes_explicit_verifier_budget(retained_fulfillment, monkeypatch):
+    args, _, _ = retained_fulfillment
+    gap_args, plan_path, plan_pin, query_args, full_path, full_pin, ordinal = args
+    _, _, _, recheck = fulfillment._load(
+        gap_args, plan_path, plan_pin, query_args, full_path, full_pin, confirmed=True)
+    original = fulfillment.verifier._check
+    calls = []
+
+    def spy(value, expected, key, format_name, maximum):
+        calls.append((expected, key, format_name, maximum))
+        return original(value, expected, key, format_name, maximum)
+
+    monkeypatch.setattr(fulfillment.verifier, '_check', spy)
+    recheck()
+    assert calls == [(gap_args[2], coverage.PIN, coverage.FORMAT, coverage.MAX_BYTES)]
