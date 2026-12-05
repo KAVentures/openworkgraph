@@ -23,6 +23,11 @@ def heartbeat(**changes):
     ({},0,'recording_reported'),({},44,'recording_signal_stale'),({},61,'unknown'),
     ({'collector_state':'paused','capture_policy':'paused'},15,'paused_reported'),
     ({'collector_state':'stopped','capture_policy':'stopped'},15,'stopped_reported'),
+    ({'collector_state':'paused','capture_policy':'paused','collector_age_seconds':None},15,'paused_reported'),
+    ({'collector_state':'stopped','capture_policy':'stopped','collector_age_seconds':None},15,'stopped_reported'),
+    ({'collector_state':'paused','capture_policy':'recording'},15,'collector_unavailable'),
+    ({'collector_state':'paused','capture_policy':'paused'},44,'collector_unavailable'),
+    ({'collector_state':'stopped','capture_policy':'stopped','collector_age_seconds':True},0,'collector_unavailable'),
     ({'collector_state':'no_recent_collector_heartbeat'},15,'collector_unavailable'),
     ({'collector_age_seconds':True},0,'recording_signal_stale'),
     ({'capture_policy':'paused'},0,'recording_signal_stale'),
@@ -230,3 +235,26 @@ def test_report_write_fences_revocation_on_both_databases(store,monkeypatch):
     monkeypatch.setattr(db,'_execute',original)
     assert db.revoke_token('owned')
     assert db.last_recorder_heartbeat(organization_id='acme',actor_id='alice') is None
+
+
+@pytest.mark.parametrize('bad',[False,True,0,[],['unexpected'],'private input'])
+def test_non_mapping_recorder_report_is_invalid_without_echo(bad):
+    result=recorder_status(bad,enrolled_at=ENROLLED,now=NOW)
+    assert result['report_status']=='invalid_report'
+    assert result['status']=='unknown'
+    assert not result['fresh_authenticated_device_report']
+    assert 'private input' not in json.dumps(result)
+
+
+def test_paused_and_stopped_heartbeat_expiry_preserves_legacy_policy_claim():
+    for state in ('paused','stopped'):
+        raw=heartbeat(collector_state=state,capture_policy=state,collector_age_seconds=40)
+        current=recorder_status(raw,enrolled_at=ENROLLED,now=NOW)
+        assert current['status']==state+'_reported'
+        assert current['status_expires_at']==(NOW+timedelta(seconds=5)).isoformat()
+        stale=recorder_status(raw,enrolled_at=ENROLLED,now=NOW+timedelta(seconds=6))
+        assert stale['status']=='collector_unavailable'
+        legacy=recorder_status(dict(raw,collector_age_seconds=None),enrolled_at=ENROLLED,now=NOW)
+        assert legacy['status']==state+'_reported'
+        assert not legacy['collector_signal_recent']
+        assert legacy['status_expires_at']==(NOW+timedelta(seconds=60)).isoformat()
