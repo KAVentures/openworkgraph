@@ -3378,3 +3378,63 @@ permission to disclose data. It is not a prompt, execution policy,
 business recommendation, deployment artifact or source-truth proof.
 No provider is contacted. Use the original checkpoint-backed bundle
 verification and full-query replay for stronger source correspondence.
+
+
+#### Inspect a normalized context offline
+
+A reviewer with an authorized copy of the exact two-file normalized
+context directory and independently recorded receipt digest can run:
+
+```sh
+python -m evals.advisory_investigation gap-checkpoint-context-integrity preview \
+  --retained-normalized-context PRIVATE_CONTEXT \
+  --normalized-context-receipt-sha256 PIN_CONTEXT_RECEIPT \
+  --confirm-local-gap-checkpoint-normalized-context-integrity
+```
+
+The canonical long name is
+`manual-evidence-profile-branch-review-ledger-comparison-membership-tables-query-compact-gap-checkpoint-target-evidence-normalized-context-integrity`.
+The original bundle and its integrity receipt need not be available
+to this limited downstream check.
+
+The inspector checks the fixed private file roster, independently
+pinned canonical receipt, exact context digest and manifest, source
+identity references, fixed interpretation text, target scope and
+range omissions, and exact normalized table canonicality. It expands
+all retained rows and applies the same population-denominator,
+measurement arithmetic, shared-marginal and packet-reference checks
+as the original offline bundle reader. If an optional predicate
+catalog was included, its structural constraints and supplier
+relationships must agree with the expanded measurement rows.
+It independently recomputes expanded canonical row-table and
+normalized-table byte counts, plus actual context and package bytes.
+
+Both offline readers also check necessary consistency of the
+**partial** disclosed packet lineage and unresolved request grouping.
+Every asserted packet origin and stage/request ordinal must be
+compatible with at least one valid checkpoint stage shape, including
+an original prefix of at least two packets, a nonempty selected stage
+population and a nonempty appended stage population. Stage-local
+request ordinals must fit strictly increasing positions in the
+original declared request bound, even where intervening packet
+metadata is absent. The checker returns no fabricated completion.
+Observed missing requests must group identical query scopes, respect
+the explicit population capacity, and preserve canonical request
+scope order and original population chunk order. Omitted rows can
+still affect the actual request roster; this does not reconstruct
+that roster.
+
+The original bundle, original integrity receipt, original page
+bytes and supplying packets are absent. Their identities, historical
+bundle byte count and correspondence with expanded rows therefore
+remain assertions. The offline result is not proof of the original
+source, historical reviewer, freshness, permission or AI task
+outcome. Use the original bundle-backed context verify to reproduce
+the context against the original rows. Use checkpoint replay for
+stronger evidence correspondence.
+
+Preview returns only the independently recordable inspection receipt
+digest unless private JSON output is explicitly requested. Export
+and verify require this digest and a disjoint private output file.
+The two input files and exact directory roster are rechecked before
+returning. No provider or source system is contacted.
