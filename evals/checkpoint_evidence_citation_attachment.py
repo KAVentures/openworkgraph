@@ -46,8 +46,12 @@ def decode(raw, expected):
     refs._require(type(raw) is bytes and 0 < len(raw) <= MAX_RAW_BYTES
                   and refs._pin(expected) and sha256(raw).hexdigest() == expected,
                   'Independent exact original citation attachment bytes required')
-    return json.loads(raw.decode('utf-8', errors='strict'),
-                      object_pairs_hook=_pairs, parse_constant=_constant)
+    try:
+        return json.loads(raw.decode('utf-8', errors='strict'),
+                          object_pairs_hook=_pairs, parse_constant=_constant)
+    except (UnicodeError, json.JSONDecodeError, RecursionError):
+        # Do not echo fragments of the untrusted response in diagnostics.
+        raise ValueError('Malformed or excessively nested citation attachment JSON') from None
 
 
 def _roster(rows):
