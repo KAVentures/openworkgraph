@@ -3641,3 +3641,98 @@ receipts are rechecked after comparison. Neither underlying
 checkpoint, original bundle nor authoritative source is reopened.
 No additional evidence retrieval, interpretation, ranking,
 disclosure permission or provider action is performed.
+
+
+#### Audit an external citation attachment to existing claims
+
+An authorized reviewer can attach exact evidence references to a
+previously retained, human-analysis claim roster. This is a separate
+identity and availability audit: it does not create new claims,
+alter the original analysis, or evaluate semantic support. Use
+`gap-checkpoint-citation-audit` to validate the original returned
+UTF-8 JSON bytes against the exact normalized context and private
+claim roster.
+
+```sh
+python -m evals.advisory_investigation gap-checkpoint-citation-audit preview \
+  --retained-normalized-context PRIVATE_CONTEXT \
+  --normalized-context-receipt-sha256 PIN_CONTEXT_RECEIPT \
+  --retained-context-integrity PRIVATE_CONTEXT_INTEGRITY \
+  --context-integrity-sha256 PIN_CONTEXT_INTEGRITY \
+  --retained-claim-roster PRIVATE_ROSTER \
+  --claim-roster-sha256 PIN_ROSTER \
+  --citation-attachment PRIVATE_RETURN \
+  --citation-attachment-sha256 PIN_RAW_BYTES \
+  --max-audit-bytes 65536 \
+  --confirm-local-untrusted-context-citation-attachment \
+  --show-private-json
+```
+
+The exact attachment format is:
+
+```json
+{
+  "format": "owg.checkpoint-evidence-citation-attachment.v1",
+  "claim_roster_sha256": "PIN_ROSTER",
+  "normalized_context_sha256": "PIN_CONTEXT",
+  "claims": [
+    {
+      "claim_reference": "R001",
+      "private_claim_row_sha256": "PIN_CLAIM",
+      "citations": [
+        {
+          "kind": "measurement",
+          "ordinal": 7,
+          "row_sha256": "PIN_ROW",
+          "purpose": "supplied_measurement"
+        }
+      ]
+    }
+  ]
+}
+```
+
+All pins are placeholders for actual independent lowercase SHA-256
+digests. The normalized context digest is not the context receipt
+digest. Obtain row identities from the precomputed citation index
+rather than asking the reviewer to calculate or guess hashes. Bind
+the exact original returned bytes independently, before parsing;
+whitespace changes affect this raw digest.
+
+Select a nonempty subsequence of existing claim occurrences in
+original roster order, with at most 32 claims and eight citations per
+claim. At most 64 distinct references can occur across the attachment.
+Every citation supplies an original target ordinal, exact row digest,
+and one of the following availability purposes:
+
+| Reference kind | Available purpose | Unavailable purpose |
+| --- | --- | --- |
+| measurement | supplied_measurement | unavailable_measurement |
+| predicate | supplied_predicate | unavailable_predicate |
+
+An explicitly unavailable row is not a supplied observation. An
+omitted row or undisclosed predicate catalog cannot be cited as
+unavailable. Repeated references across claims must have the same
+digest and purpose; duplicates within a claim are refused. Conflicting
+digests, wrong availability purposes, incorrect claim identities,
+unknown fields, duplicate JSON keys, malformed UTF-8/JSON and
+excessive nesting refuse the entire audit. Input is bounded at 128
+KiB and 16 JSON nesting levels; the result must fit the explicit
+byte bound, capped at 256 KiB. No partial result is silently emitted.
+
+The audit retains selected occurrence identities, original claim
+kind, citation roles, exact row digests and byte counts. It reports
+attached and unattached claim counts and distinct versus repeated
+citation occurrences. It contains neither claim text nor measurement
+values. The original claim roster is checked as retained metadata;
+this does not reverify the original claim text or historical
+provider. The output explicitly denies semantic support and claim
+truth verification for every attached claim. Successful identity
+matching is not acceptance of an external interpretation.
+
+Preview prints only the digest unless private JSON output is
+requested. Export and verify require the exact preview digest and a
+disjoint private output file. All private input bytes and required
+receipts are rechecked after projection. This command neither
+authorizes disclosure nor contacts an external model, retrieves
+source evidence, or executes a proposed action.
