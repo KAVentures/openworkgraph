@@ -132,7 +132,8 @@ def register_agent_tools(mcp: Any) -> None:
         token cost per outcome and per successful run (failed runs included), with
         runs lacking usage or a price counted as unallocated, never as zero cost.
         Optional cost_assumptions ({human_review_minutes_per_approval_request,
-        human_hourly_cost, tool_and_overhead_cost_per_run}) adds a separately
+        human_hourly_cost, tool_and_overhead_cost_per_run, seat_cost_for_period,
+        seats}) adds a separately
         labelled total cost per successful run built on those assumptions.
 
         Results report observed structural counts separately from the active
