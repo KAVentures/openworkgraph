@@ -807,11 +807,13 @@ def get_goal_context(
     until: str | None = None,
     event_limit: int = 400,
     seen_event_ids: list[str] | None = None,
+    incremental: bool = False,
+    cursor: str | None = None,
 ) -> dict[str, Any]:
     """Find authorized work relevant to a goal (not verified task identity).
 
-    For incremental retrieval, pass the event IDs already received from earlier calls as seen_event_ids (at most
-    2000): new examples skip them, and ``deduplication`` counts what was skipped.
+    Set incremental=true and follow incremental_page.next_cursor with the same goal and scope to traverse
+    bounded chronological pages. Pass previously received seen_event_ids (at most 2000) to skip repeated examples.
 
     This reuses the same pure ranking/provenance function as hosted OWG, but
     the local trace transport enforces its own recording and saved-history
@@ -825,6 +827,49 @@ def get_goal_context(
     name = "get_goal_context"
     core._begin(name)
     from gateway.goal_context import build_goal_context, _goal_terms
+    if cursor and not incremental:
+        raise ToolError('goal cursor requires incremental mode')
+    if incremental:
+        from . import goal_cursor
+        from shared.time_utils import trace_instant_microseconds
+        try:
+            build_goal_context(goal, [], max_examples=_bounded(max_examples, maximum=8), seen_event_ids=seen_event_ids)
+            secret = secure_runtime.ensure_api_token()
+            context = dict(secret=secret, goal=goal, scope=scope, client=secure_runtime._client_id())
+            source_cursor = goal_cursor.open_cursor(cursor, **context) if cursor else None
+            for value in (since, until):
+                if value and trace_instant_microseconds(value) is None:
+                    raise ValueError('invalid goal date range')
+            if since and until and trace_instant_microseconds(since) >= trace_instant_microseconds(until):
+                raise ValueError('until must be after since')
+            if source_cursor:
+                state = goal_cursor.source_state(source_cursor)
+                for field, requested in (('since', since), ('until', until)):
+                    if requested and trace_instant_microseconds(requested) != trace_instant_microseconds(state.get(field)):
+                        raise ValueError('changed goal date range; restart pagination')
+            page_size = min(_bounded(event_limit, maximum=500), 200)
+            page = secure_runtime.secure_get('/v1/workflow-trace',
+                _trace_params(scope=scope, since=since, until=until, cursor=source_cursor,
+                              limit=page_size, order='oldest'))
+            rows = [row for row in list(page.get('rows') or []) if isinstance(row, dict)]
+            result = build_goal_context(goal, rows, max_examples=_bounded(max_examples, maximum=8),
+                                        source_limit_reached=bool(cursor or page.get('has_more')),
+                                        seen_event_ids=seen_event_ids)
+            next_cursor = goal_cursor.seal(page['next_cursor'], **context) if page.get('next_cursor') else None
+        except ValueError as exc:
+            raise ToolError(str(exc)) from None
+        result['incremental_page'] = {
+            'source_rows': len(rows), 'event_limit': page_size, 'has_more': bool(page.get('has_more')),
+            'next_cursor': next_cursor, 'query_free_chronological_page': True,
+            'neighborhoods_may_cross_page_boundaries': True,
+            'pagination_contract': page.get('pagination_contract'),
+        }
+        result['coverage']['all_matching_history_found'] = False
+        result['source'] = 'authorized_local_canonical_workflow_trace'
+        result['scope_used'] = scope
+        result['history_access_not_bypassed'] = True
+        result['privacy'] = 'local_secure_trace_AI_projection'
+        return core._finish(name, result)
     bounded = _bounded(event_limit, maximum=500)
     # A local goal must not silently inspect the OLDEST 400 events of a
     # multi-day history. Also search short goal keywords across the granted

@@ -88,6 +88,15 @@ Full-detail AI searches use the permitted stored representation while still
 suppressing excluded personal-chat and private-browsing content. Non-AI
 requests retain their existing stored-evidence search.
 
+Local `get_goal_context` also supports `incremental=true`: follow
+`incremental_page.next_cursor` with the same goal and scope to walk bounded,
+query-free chronological pages. The local page size is capped at 200 events.
+Omit date filters on later pages to inherit the cursor's original bounds;
+current saved-history permission is checked again for every page. Examples
+are ranked within each page, so use trace drilldown for neighborhoods crossing
+page boundaries. The encrypted cursor is local to the authenticated client and
+becomes invalid if its local API key changes.
+
 ### `/v1/context/current`
 Returns recent observed evidence for an authorized organization/actor/device. It deliberately does not claim an inferred current intent/task.
 Device filtering occurs after never-capture exclusions. The response includes
