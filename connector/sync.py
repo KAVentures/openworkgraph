@@ -13,6 +13,11 @@ from typing import Any
 import httpx
 
 from shared.discovery_scope import read_state as read_discovery_state
+from shared.evidence_deletion import (
+    DeletionStateUnavailable, event_intersects_deleted_range,
+    read_state as read_deletion_state,
+)
+from shared.conversation_deletion import read_state as read_conversation_deletion_state
 
 from .config import load_device_token, load_gateway_settings
 from .declared_policy import refresh_managed_declared_policy
@@ -180,6 +185,7 @@ def _sync_agent_session_messages(
     id_by_ref: dict[str, int] = {}
     last_local_id = cursor
     discovery = read_discovery_state(data_dir=db_path.parent)
+    deleted_conversations = read_conversation_deletion_state(root=db_path.parent)
     discovery_holds = bool(discovery.get("enabled"))
     discovery_boundary = int(discovery.get("gateway_agent_message_boundary_id") or 0)
     for local_id, message in rows:
@@ -189,6 +195,12 @@ def _sync_agent_session_messages(
         if discovery_holds and local_id > discovery_boundary:
             continue
         if state.agent_message_skipped(local_id):
+            continue
+        try:
+            if event_intersects_deleted_range(message, state=deleted_conversations):
+                continue
+        except ValueError:
+            state.set(f"agent_message_quarantine:{local_id}", "unclassifiable message time")
             continue
         ref = str(message.get("message_ref") or "")
         if not ref:
@@ -202,6 +214,8 @@ def _sync_agent_session_messages(
     acknowledged: set[str] = set()
     rejected: dict[str, str] = {}
     if prepared:
+        if read_conversation_deletion_state(root=db_path.parent) != deleted_conversations:
+            raise DeletionStateUnavailable("Conversation deletion state changed during preparation")
         acknowledged, rejected = _push_agent_message_batch_resilient(client, url, prepared)
         expected = set(id_by_ref)
         if not expected.issubset(acknowledged | set(rejected)):
@@ -455,6 +469,9 @@ def run(config_path: Path, *, once: bool = False) -> int:
                 continue
 
             try:
+                # A missing/corrupt deletion boundary is not permission to
+                # upload any local evidence. No cursor advances on this error.
+                deletion_state = read_deletion_state(root=data_dir)
                 now = time.monotonic()
                 if now - policy_fetched_at >= settings.policy_refresh_seconds:
                     # Fail closed: if the company's current policy cannot be fetched,
@@ -525,6 +542,13 @@ def run(config_path: Path, *, once: bool = False) -> int:
                         continue
                     if state.skipped(local_id):
                         continue
+                    try:
+                        if event_intersects_deleted_range(event, state=deletion_state):
+                            continue
+                    except ValueError:
+                        state.quarantine(local_id, str(event.get("event_id") or ""),
+                                         "unclassifiable stored evidence time")
+                        continue
                     item = prepare_event_for_gateway(event, policy)
                     if item is None:
                         continue
@@ -546,6 +570,8 @@ def run(config_path: Path, *, once: bool = False) -> int:
                 acknowledged: set[str] = set()
                 rejected: dict[str, str] = {}
                 if prepared:
+                    if read_deletion_state(root=data_dir) != deletion_state:
+                        raise DeletionStateUnavailable("Evidence deletion state changed during preparation")
                     acknowledged, rejected = _push_batch_resilient(client, settings.url, prepared)
                     expected = set(local_id_by_event_id)
                     processed = acknowledged | set(rejected)
