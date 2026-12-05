@@ -802,7 +802,9 @@ def get_goal_context(
     """Find authorized work relevant to a goal (not verified task identity).
 
     For incremental retrieval, pass the event IDs already received from earlier calls as seen_event_ids (at most
-    2000): new examples skip them, and ``deduplication`` counts what was skipped.
+    2000): new examples skip them, and ``deduplication`` counts what was skipped. Repeat while
+    ``more_examples.has_more``. Exceptions that share no words with the goal are never ranked: check every row in
+    ``context_budget.omitted_exception_like_rows`` with get_workflow_trace before saying none occurred.
 
     This reuses the same pure ranking/provenance function as hosted OWG, but
     the local trace transport enforces its own recording and saved-history
