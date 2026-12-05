@@ -1,14 +1,49 @@
 from __future__ import annotations
 
 import json
+import math
 import sqlite3
 import threading
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 from shared.core.sensitive_identifiers import sanitize_event_identifiers
 from shared.evidence_deletion import event_overlaps_range
 from shared.history_policy import event_kind
+
+
+_BLOCKED = "unreadable_local_payload"
+_PAGE_SIZE = 256
+
+
+def decode_queued_event(event_id: str, payload: str) -> dict[str, Any]:
+    """Decode enough of the durable envelope to establish identity and time.
+
+    This does not claim that the full event passes server validation.
+    Never include raw payload content in a corruption error.
+    """
+    try:
+        value = json.loads(payload)
+        if not isinstance(value, dict) or not isinstance(value.get("event_id"), str):
+            raise ValueError
+        if not event_id or value["event_id"] != event_id:
+            raise ValueError
+        timestamp = value.get("observed_at")
+        if not isinstance(timestamp, str):
+            raise ValueError
+        stamp = datetime.fromisoformat(timestamp.replace("Z", "+00:00"))
+        if stamp.tzinfo is None or stamp.utcoffset() is None:
+            raise ValueError
+        duration = value.get("duration_seconds", 0)
+        if duration is not None and (isinstance(duration, bool) or not math.isfinite(float(duration))):
+            raise ValueError
+        # Reject unrepresentable intervals before retention arithmetic.
+        from datetime import timedelta
+        stamp + timedelta(seconds=max(0.0, float(duration or 0)))
+        return value
+    except (ValueError, TypeError, OverflowError, RecursionError):
+        raise ValueError("Unreadable queued event envelope") from None
 
 
 class EventOutbox:
@@ -32,12 +67,21 @@ class EventOutbox:
                   payload_json TEXT NOT NULL,
                   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
                   attempts INTEGER NOT NULL DEFAULT 0,
-                  last_error TEXT
+                  last_error TEXT,
+                  blocked_reason TEXT
                 );
                 CREATE INDEX IF NOT EXISTS idx_pending_created
                   ON pending_events(created_at);
                 """
             )
+            # Existing outboxes are migrated in place. Serialize the schema
+            # check with other collector/server processes opening this store.
+            conn.execute("BEGIN IMMEDIATE")
+            columns = {row["name"] for row in conn.execute("PRAGMA table_info(pending_events)")}
+            if "blocked_reason" not in columns:
+                conn.execute("ALTER TABLE pending_events ADD COLUMN blocked_reason TEXT")
+            conn.execute("""CREATE INDEX IF NOT EXISTS idx_pending_deliverable
+                ON pending_events(created_at) WHERE blocked_reason IS NULL""")
         self._sanitize_existing_pending()
 
     def _connect(self) -> sqlite3.Connection:
@@ -46,30 +90,40 @@ class EventOutbox:
         return conn
 
     def _sanitize_existing_pending(self) -> None:
-        """One-time-on-start hardening for events queued by older versions."""
-        with self._lock, self._connect() as conn:
-            rows = conn.execute(
-                "SELECT event_id, payload_json FROM pending_events"
-            ).fetchall()
-            for row in rows:
-                try:
-                    event = json.loads(row["payload_json"])
-                    safe = sanitize_event_identifiers(event)
-                    payload = json.dumps(safe, ensure_ascii=False, separators=(",", ":"))
-                except Exception:
-                    continue
-                if payload != row["payload_json"]:
-                    conn.execute(
-                        "UPDATE pending_events SET payload_json = ? WHERE event_id = ?",
-                        (payload, row["event_id"]),
-                    )
+        """Upgrade legacy rows in bounded pages without resurrecting deleted rows."""
+        last = 0
+        while True:
+            with self._lock, self._connect() as conn:
+                conn.execute("BEGIN IMMEDIATE")
+                rows = conn.execute(
+                    "SELECT rowid, event_id, payload_json FROM pending_events "
+                    "WHERE rowid > ? AND blocked_reason IS NULL ORDER BY rowid LIMIT ?",
+                    (last, _PAGE_SIZE),
+                ).fetchall()
+                if not rows:
+                    return
+                for row in rows:
+                    try:
+                        event = decode_queued_event(row["event_id"], row["payload_json"])
+                        safe = sanitize_event_identifiers(event)
+                        payload = json.dumps(safe, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+                        decode_queued_event(row["event_id"], payload)
+                    except (ValueError, TypeError, OverflowError, RecursionError):
+                        conn.execute("UPDATE pending_events SET blocked_reason = ? WHERE rowid = ?",
+                                     (_BLOCKED, row["rowid"]))
+                        continue
+                    if payload != row["payload_json"]:
+                        conn.execute("UPDATE pending_events SET payload_json = ? WHERE rowid = ?",
+                                     (payload, row["rowid"]))
+                last = rows[-1]["rowid"]
 
     def enqueue(self, event: dict[str, Any]) -> None:
         safe = sanitize_event_identifiers(event)
         event_id = str(safe.get("event_id") or "")
         if not event_id:
             raise ValueError("outbox event requires event_id")
-        payload = json.dumps(safe, ensure_ascii=False, separators=(",", ":"))
+        payload = json.dumps(safe, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+        decode_queued_event(event_id, payload)
         with self._lock, self._connect() as conn:
             conn.execute(
                 "INSERT OR IGNORE INTO pending_events(event_id, payload_json) VALUES (?, ?)",
@@ -77,20 +131,43 @@ class EventOutbox:
             )
 
     def pending(self, limit: int = 100) -> list[dict[str, Any]]:
+        wanted = max(1, min(int(limit), 1000))
+        result = []
+        # Revalidate rows at delivery, including rows introduced after
+        # startup. A bad envelope remains on disk but cannot starve the
+        # valid queue. Cap work per call even for a massively corrupt store.
         with self._lock, self._connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
             rows = conn.execute(
-                "SELECT payload_json FROM pending_events ORDER BY created_at, rowid LIMIT ?",
-                (max(1, min(int(limit), 1000)),),
+                "SELECT rowid, event_id, payload_json FROM pending_events "
+                "WHERE blocked_reason IS NULL ORDER BY created_at, rowid LIMIT ?",
+                (wanted + _PAGE_SIZE,),
             ).fetchall()
-        return [json.loads(row["payload_json"]) for row in rows]
+            for row in rows:
+                try:
+                    event = decode_queued_event(row["event_id"], row["payload_json"])
+                    # Nonstandard JSON constants must not enter an HTTP batch.
+                    json.dumps(event, allow_nan=False)
+                except (ValueError, TypeError, OverflowError, RecursionError):
+                    conn.execute("UPDATE pending_events SET blocked_reason = ? WHERE rowid = ?",
+                                 (_BLOCKED, row["rowid"]))
+                    continue
+                result.append(event)
+                if len(result) >= wanted:
+                    break
+        return result
+
+    def blocked_count(self) -> int:
+        """Rows retained locally but withheld from delivery."""
+        with self._lock, self._connect() as conn:
+            return int(conn.execute("SELECT COUNT(*) FROM pending_events WHERE blocked_reason IS NOT NULL").fetchone()[0])
 
     def acknowledge(self, event_ids: list[str]) -> None:
         ids = [str(x) for x in event_ids if x]
         if not ids:
             return
-        placeholders = ",".join("?" for _ in ids)
         with self._lock, self._connect() as conn:
-            conn.execute(f"DELETE FROM pending_events WHERE event_id IN ({placeholders})", tuple(ids))
+            self._delete_ids(conn, ids)
 
     def _delete_ids(self, conn: sqlite3.Connection, delete_ids: list[str]) -> int:
         if not delete_ids:
@@ -111,10 +188,11 @@ class EventOutbox:
             delete_ids: list[str] = []
             for row in rows:
                 try:
-                    event = json.loads(row["payload_json"])
-                except Exception:
+                    event = decode_queued_event(row["event_id"], row["payload_json"])
+                    overlaps = event_overlaps_range(event, since, until)
+                except (ValueError, TypeError, OverflowError, RecursionError):
                     continue
-                if isinstance(event, dict) and event_overlaps_range(event, since, until):
+                if overlaps:
                     delete_ids.append(str(row["event_id"]))
             return self._delete_ids(conn, delete_ids)
 
