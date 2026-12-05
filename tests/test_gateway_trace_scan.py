@@ -270,3 +270,72 @@ def test_sqlite_gateway_sparse_pagination_preserves_actor_and_organization_scope
                for call in calls)
     assert sum(page["search_coverage"]["candidate_rows_scanned"]
                for page in (first, second, third)) == len(events)
+
+
+def test_sparse_overflow_resumes_before_first_unreturned_match():
+    db = TraceDB(800, {0, 500, 501, 799})
+    checked = []
+    def matcher(row):
+        checked.append(row["event_id"])
+        return row["window_title"] == "match"
+    def page(cursor=None):
+        return query.workflow_trace(db, organization_id="org", actor_id="actor",
+                                    cursor=cursor, limit=1, row_matcher=matcher)
+    first = page()
+    assert _ids(first) == ["event-000000"]
+    assert checked == [f"event-{i:06}" for i in range(501)]
+    assert first["search_coverage"]["candidate_rows_scanned"] == 501
+    assert query._decode_cursor(first["next_cursor"])["after_event_id"] == "event-000499"
+    checked.clear()
+    second = page(first["next_cursor"])
+    assert _ids(second) == ["event-000500"]
+    assert checked == ["event-000500", "event-000501"]
+    checked.clear()
+    third = page(second["next_cursor"])
+    assert _ids(third) == ["event-000501"]
+    assert checked == [f"event-{i:06}" for i in range(501, 800)]
+    fourth = page(third["next_cursor"])
+    assert _ids(fourth) == ["event-000799"]
+    assert not fourth["has_more"]
+
+
+def test_matcher_scope_rejects_changed_continuation_before_database_read(monkeypatch):
+    db = TraceDB(10, set(range(10)))
+    first = query.workflow_trace(db, organization_id="org", actor_id="actor",
+                                 query="", limit=1, cursor_scope="opaque-scope-1",
+                                 row_matcher=lambda row: True)
+    decoded = query._decode_cursor(first["next_cursor"])
+    assert decoded["query"] == ""
+    assert decoded["matcher_scope"] == "opaque-scope-1"
+    before = len(db.calls)
+    with pytest.raises(ValueError, match="restart without a cursor"):
+        query.workflow_trace(db, organization_id="org", actor_id="actor",
+                             cursor=first["next_cursor"], query="", cursor_scope="opaque-scope-2",
+                             row_matcher=lambda row: True)
+    assert len(db.calls) == before
+    following = query.workflow_trace(db, organization_id="org", actor_id="actor",
+                                     cursor=first["next_cursor"], query="", limit=1,
+                                     cursor_scope="opaque-scope-1", row_matcher=lambda row: True)
+    assert _ids(following) == ["event-000001"]
+    # Existing unscoped cursors are backward compatible and acquire a scope
+    # at their next successful continuation.
+    decoded.pop("matcher_scope")
+    legacy = query.workflow_trace(db, organization_id="org", actor_id="actor",
+                                  cursor=query._encode_cursor(decoded), query="", limit=1,
+                                  cursor_scope="opaque-scope-1", row_matcher=lambda row: True)
+    assert _ids(legacy) == ["event-000001"]
+    assert query._decode_cursor(legacy["next_cursor"])["matcher_scope"] == "opaque-scope-1"
+
+
+def test_overflow_at_final_scan_budget_does_not_skip_match():
+    db = TraceDB(2001, {0, 1999, 2000})
+    first = _trace(db, limit=1)
+    assert first["search_coverage"] == {
+        "candidate_rows_scanned": 2000, "scan_limit_reached": False,
+    }
+    assert query._decode_cursor(first["next_cursor"])["after_event_id"] == "event-001998"
+    second = _trace(db, limit=1, cursor=first["next_cursor"])
+    assert _ids(second) == ["event-001999"]
+    third = _trace(db, limit=1, cursor=second["next_cursor"])
+    assert _ids(third) == ["event-002000"]
+    assert not third["has_more"]
