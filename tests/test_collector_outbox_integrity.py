@@ -200,3 +200,169 @@ def test_late_repair_does_not_get_marked_as_corrupt_by_stale_read(tmp_path, monk
     assert queue.pending(1) == []
     assert queue.blocked_count() == 0
     assert [row["event_id"] for row in queue.pending(1)] == ["repaired"]
+
+
+def _mock_delivery(monkeypatch, handler):
+    import httpx
+    from collector import main
+    calls = []
+    def post(url, *, json, timeout):
+        assert url == "http://localhost:8787/v1/events"
+        assert timeout == 5
+        batch = json["events"]
+        calls.append([e["event_id"] for e in batch])
+        code, body = handler(batch)
+        return httpx.Response(code, json=body, request=httpx.Request("POST", url))
+    monkeypatch.setattr(main.httpx, "post", post)
+    return main, calls
+
+
+def _validation_error(index):
+    return {"loc": ["body", "events", index, "metadata"], "type": "value_error",
+            "input": "PRIVATE RESPONSE CONTENT"}
+
+
+def test_indexed_rejection_delivers_other_rows_and_retries_after_restart(tmp_path, monkeypatch):
+    from collector import outbox as module
+    clock = [1000]
+    monkeypatch.setattr(module.time, "time", lambda: clock[0])
+    path = tmp_path / "queue.db"
+    queue = EventOutbox(path)
+    for identity in ("good-1", "bad", "good-2"):
+        queue.enqueue(event(identity))
+    def reject(batch):
+        errors = [_validation_error(i) for i, e in enumerate(batch) if e["event_id"] == "bad"]
+        return (422, {"detail": errors}) if errors else (200, {"inserted": len(batch)})
+    main, calls = _mock_delivery(monkeypatch, reject)
+    assert main.deliver_outbox_once(queue, "http://localhost:8787") == 2
+    assert calls == [["good-1", "bad", "good-2"], ["good-1", "good-2"]]
+    assert queue.status_counts() == {"total": 1, "deliverable": 0, "blocked": 1}
+    with sqlite3.connect(path) as conn:
+        row = conn.execute("SELECT payload_json,blocked_reason,retry_after,last_error,attempts FROM pending_events").fetchone()
+    assert json.loads(row[0])["event_id"] == "bad"
+    assert row[1:] == ("server_validation_rejected", 1300, "server_validation_rejected", 1)
+    assert "PRIVATE RESPONSE CONTENT" not in str(row)
+    queue = EventOutbox(path)
+    clock[0] = 1299
+    assert queue.pending() == []
+    clock[0] = 1300
+    main, calls = _mock_delivery(monkeypatch, lambda batch: (200, {"inserted": 1}))
+    assert main.deliver_outbox_once(queue, "http://localhost:8787") == 1
+    assert calls == [["bad"]]
+    assert queue.count() == 0
+
+
+@pytest.mark.parametrize("status,body", [
+    (400, {"detail": "PRIVATE RESPONSE CONTENT"}),
+    (401, {"detail": "PRIVATE RESPONSE CONTENT"}),
+    (403, {"detail": "PRIVATE RESPONSE CONTENT"}),
+    (429, {"detail": "PRIVATE RESPONSE CONTENT"}),
+    (503, {"detail": "PRIVATE RESPONSE CONTENT"}),
+    (422, {"detail": [{"loc": ["body", "events"], "type": "too_long"}]}),
+    (422, {"detail": [_validation_error(0), {"loc": ["body"], "type": "value_error"}]}),
+    (422, {"detail": [_validation_error(True)]}),
+    (422, {"detail": [_validation_error(20)]}),
+    (422, {"detail": "PRIVATE RESPONSE CONTENT"}),
+])
+def test_ambiguous_or_transient_http_failure_does_not_defer_or_ack(tmp_path, monkeypatch, status, body):
+    path = tmp_path / "queue.db"
+    queue = EventOutbox(path)
+    queue.enqueue(event("a"))
+    queue.enqueue(event("b"))
+    main, calls = _mock_delivery(monkeypatch, lambda batch: (status, body))
+    assert main.deliver_outbox_once(queue, "http://localhost:8787") == 0
+    assert calls == [["a", "b"]]
+    assert queue.status_counts() == {"total": 2, "deliverable": 2, "blocked": 0}
+    with sqlite3.connect(path) as conn:
+        assert conn.execute("SELECT DISTINCT last_error, attempts FROM pending_events").fetchall() == [
+            ("local_delivery_http_failure", 1)]
+
+
+def test_rejection_does_not_mark_concurrently_repaired_payload(tmp_path, monkeypatch):
+    path = tmp_path / "queue.db"
+    queue = EventOutbox(path)
+    queue.enqueue(event("a", metadata={"old": True}))
+    queue.enqueue(event("b"))
+    def reject_and_repair(batch):
+        if len(batch) == 2:
+            with sqlite3.connect(path) as conn:
+                conn.execute("UPDATE pending_events SET payload_json=? WHERE event_id='a'",
+                             (json.dumps(event("a", metadata={"old": 1})),))
+            return 422, {"detail": [_validation_error(0)]}
+        return 200, {"inserted": 1}
+    main, calls = _mock_delivery(monkeypatch, reject_and_repair)
+    assert main.deliver_outbox_once(queue, "http://localhost:8787") == 1
+    assert calls == [["a", "b"], ["b"]]
+    assert queue.status_counts() == {"total": 1, "deliverable": 1, "blocked": 0}
+    assert queue.pending()[0]["metadata"] == {"old": 1}
+
+
+def test_oversize_batch_splits_in_order_and_defers_only_singleton(tmp_path, monkeypatch):
+    queue = EventOutbox(tmp_path / "queue.db")
+    for identity in ("a", "large", "b", "c"):
+        queue.enqueue(event(identity))
+    def reject_size(batch):
+        return (413, {}) if len(batch) > 1 or batch[0]["event_id"] == "large" else (200, {"inserted": 1})
+    main, calls = _mock_delivery(monkeypatch, reject_size)
+    assert main.deliver_outbox_once(queue, "http://localhost:8787") == 3
+    assert [ids[0] for ids in calls if len(ids) == 1] == ["a", "large", "b", "c"]
+    assert queue.status_counts() == {"total": 1, "deliverable": 0, "blocked": 1}
+
+
+def test_all_oversize_full_batch_makes_progress_within_request_budget(tmp_path, monkeypatch):
+    queue = EventOutbox(tmp_path / "queue.db")
+    insert_raw(queue.path, [(str(i), json.dumps(event(str(i)))) for i in range(510)])
+    main, calls = _mock_delivery(monkeypatch, lambda batch: (413, {}))
+    assert main.deliver_outbox_once(queue, "http://localhost:8787", limit=1000) == 0
+    assert len(calls) <= 12
+    assert len(calls[0]) == 500
+    assert queue.blocked_count() >= 1
+    assert queue.count() == 510
+
+
+def test_due_retries_reactivate_at_most_one_per_poll(tmp_path, monkeypatch):
+    from collector import outbox as module
+    clock = [1000]
+    monkeypatch.setattr(module.time, "time", lambda: clock[0])
+    queue = EventOutbox(tmp_path / "queue.db")
+    for identity in ("a", "b", "c"):
+        queue.enqueue(event(identity))
+    assert queue.defer_rejected(queue.pending(), "server_validation_rejected") == 3
+    queue.enqueue(event("tail"))
+    clock[0] = 1300
+    assert [e["event_id"] for e in queue.pending()] == ["a", "tail"]
+    assert queue.blocked_count() == 2
+    queue.acknowledge(["a", "tail"])
+    assert [e["event_id"] for e in queue.pending()] == ["b"]
+    assert queue.blocked_count() == 1
+
+
+def test_stop_signal_during_split_leaves_unattempted_rows_durable(tmp_path, monkeypatch):
+    from threading import Event
+    queue = EventOutbox(tmp_path / "queue.db")
+    queue.enqueue(event("a"))
+    queue.enqueue(event("b"))
+    stop = Event()
+    def stop_after_request(batch):
+        stop.set()
+        return 413, {}
+    main, calls = _mock_delivery(monkeypatch, stop_after_request)
+    assert main.deliver_outbox_once(queue, "http://localhost:8787", stop=stop) == 0
+    assert calls == [["a", "b"]]
+    assert queue.count() == 2 and queue.blocked_count() == 0
+
+
+def test_worker_survives_temporary_sqlite_failure(monkeypatch):
+    from collector import main
+    from threading import Event
+    stop = Event()
+    attempts = []
+    def deliver(*args, **kwargs):
+        attempts.append(1)
+        if len(attempts) == 1:
+            raise sqlite3.OperationalError("locked")
+        stop.set()
+        return 0
+    monkeypatch.setattr(main, "deliver_outbox_once", deliver)
+    main._delivery_worker(object(), "http://localhost:8787", stop)
+    assert len(attempts) == 2
