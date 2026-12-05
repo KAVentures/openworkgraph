@@ -92,10 +92,12 @@ def workflow_trace(
     trace_until = min(snapshot_until, until) if until else snapshot_until
 
     # A model-facing matcher can be sparse (e.g. redacted text matching).
-    # Read a modest batch instead of making one database round trip per
-    # page_limit + 1 candidates, while keeping the existing 2,000-row cap.
+    # Start with the requested page size for dense queries, then use
+    # modest batches when filtering requires more candidates. This avoids
+    # one database round trip per page_limit + 1 candidates on sparse
+    # queries while keeping the existing 2,000-row cap.
     scan_budget = 2000
-    batch_size = max(page_limit + 1, 128) if row_matcher is not None else page_limit + 1
+    batch_size = page_limit + 1
     scanned = 0
     scan_exhausted = False
     last_scanned = None
@@ -130,6 +132,7 @@ def workflow_trace(
             break
         after_at = last_scanned["observed_at"]
         after_event_id = last_scanned["event_id"]
+        batch_size = max(batch_size, 128)
 
     has_more = len(rows) > page_limit or scan_exhausted
     visible = rows[:page_limit]
