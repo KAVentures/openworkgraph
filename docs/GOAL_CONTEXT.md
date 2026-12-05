@@ -77,7 +77,12 @@ exceptions, precision and payload bytes (with a labelled bytes/4 token estimate)
 fixtures, ranking alone misses exceptions that share no words with the goal; following the omitted-exception
 list recovers them at a little over a quarter of the raw payload. Paging with `seen_event_ids` until
 `more_examples.has_more` is false does not: exceptions that share no words with the goal never match, so only the
-omitted-exception list surfaces them. The fixtures are synthetic and do not measure
+omitted-exception list surfaces them.
+
+To measure the same on your own evidence, export trace rows, mark which event ids are relevant to a goal and which
+are exceptions, and run `python -m evals.goal_context_quality --labels labels.json` (a JSON list of
+`{name, goal, rows, relevant, exceptions}`). Labels naming ids that are not in the rows are rejected. The report
+says `owner_labelled: true`; it measures retrieval against your marking, not whether the marking is right. The fixtures are synthetic and do not measure
 semantic answer quality, real client behaviour or customer data.
 
 ## Scope and future work

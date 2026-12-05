@@ -142,8 +142,30 @@ def score_scenario(scenario: dict[str, Any], *, max_examples: int = 4) -> dict[s
             "policies": policies}
 
 
-def run_benchmark() -> dict[str, Any]:
-    results = [score_scenario(s) for s in scenarios()]
+def load_labelled_scenarios(path: str) -> list[dict[str, Any]]:
+    """Read owner-labelled scenarios: a JSON list of {name, goal, rows, relevant, exceptions[, relevant_sessions]}
+    where rows are exported trace rows (event_id, observed_at, app, event_type, window_title, session_id) and
+    relevant/exceptions are event ids the owner marked. Unknown ids are an error, not a silent zero."""
+    with open(path, encoding="utf-8") as handle:
+        raw = json.load(handle)
+    if not isinstance(raw, list) or not raw:
+        raise ValueError("labels file must be a non-empty JSON list of scenarios")
+    loaded = []
+    for item in raw:
+        rows = [r for r in item.get("rows") or [] if isinstance(r, dict) and r.get("event_id")]
+        ids = {str(r["event_id"]) for r in rows}
+        relevant, exceptions = set(map(str, item.get("relevant") or [])), set(map(str, item.get("exceptions") or []))
+        if not relevant:
+            raise ValueError(f"scenario {item.get('name')!r} marks no relevant events")
+        if (relevant | exceptions) - ids:
+            raise ValueError(f"scenario {item.get('name')!r} labels ids not in its rows")
+        loaded.append({"name": str(item.get("name") or f"scenario_{len(loaded) + 1}"), "goal": str(item["goal"]),
+                       "rows": rows, "relevant": relevant, "exceptions": exceptions})
+    return loaded
+
+
+def run_benchmark(labelled: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+    results = [score_scenario(s) for s in (labelled if labelled is not None else scenarios())]
     summary: dict[str, dict[str, float | None]] = {}
     for name in results[0]["policies"]:
         def mean(key: str) -> float | None:
@@ -153,14 +175,21 @@ def run_benchmark() -> dict[str, Any]:
                                                        "relevant_session_coverage", "bytes_vs_raw")}
     return {
         "benchmark": "goal_context_quality_vs_raw",
-        "synthetic_fixtures_only": True,
+        "synthetic_fixtures_only": labelled is None,
+        "owner_labelled": labelled is not None,
         "token_estimate_method": f"utf8_bytes_of_compact_json / {CHARS_PER_TOKEN_ESTIMATE}",
         "scenarios": results,
         "mean_by_policy": summary,
         "not_measured": ["semantic correctness of answers", "real client tool-following behaviour",
-                         "production latency", "real customer data"],
+                         "production latency"] + (["real customer data"] if labelled is None else
+                                                  ["labels beyond the owner's own marking"]),
     }
 
 
 if __name__ == "__main__":
-    print(json.dumps(run_benchmark(), indent=2))
+    import argparse
+
+    parser = argparse.ArgumentParser(description="Goal-context quality vs cost against raw retrieval")
+    parser.add_argument("--labels", help="owner-labelled scenarios JSON (default: bundled synthetic fixtures)")
+    args = parser.parse_args()
+    print(json.dumps(run_benchmark(load_labelled_scenarios(args.labels) if args.labels else None), indent=2))

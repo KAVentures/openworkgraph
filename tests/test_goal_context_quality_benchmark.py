@@ -41,3 +41,26 @@ def test_paging_does_not_replace_the_omitted_exception_list():
 def test_one_busy_session_does_not_hide_the_other_sessions():
     busy = next(s for s in scenarios() if s["name"] == "one_busy_session")
     assert score_scenario(busy)["policies"]["goal_context"]["relevant_session_coverage"] == 1.0
+
+
+def test_owner_labelled_scenarios_run_and_bad_labels_are_rejected(tmp_path):
+    import json
+
+    import pytest
+
+    from evals.goal_context_quality import load_labelled_scenarios
+
+    rows = [{"event_id": "x1", "observed_at": "2026-09-30T12:00:00+00:00", "app": "SAP", "event_type": "screen_click",
+             "window_title": "Supplier invoice approval", "session_id": "s1"},
+            {"event_id": "x2", "observed_at": "2026-09-30T12:01:00+00:00", "app": "SAP", "event_type": "screen_click",
+             "window_title": "Weather", "session_id": "s1"}]
+    good = tmp_path / "labels.json"
+    good.write_text(json.dumps([{"name": "mine", "goal": "Approve a supplier invoice", "rows": rows,
+                                 "relevant": ["x1"], "exceptions": []}]))
+    report = run_benchmark(load_labelled_scenarios(str(good)))
+    assert report["owner_labelled"] is True and report["synthetic_fixtures_only"] is False
+    assert report["scenarios"][0]["policies"]["goal_context"]["relevant_recall"] == 1.0
+    bad = tmp_path / "bad.json"
+    bad.write_text(json.dumps([{"name": "typo", "goal": "Approve invoice", "rows": rows, "relevant": ["nope"]}]))
+    with pytest.raises(ValueError, match="not in its rows"):
+        load_labelled_scenarios(str(bad))
