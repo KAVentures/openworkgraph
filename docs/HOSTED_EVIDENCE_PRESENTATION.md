@@ -18,13 +18,22 @@ These rules apply to both Claude and ChatGPT over the **same OAuth-protected OWG
 
 Hosted `search_work` continuations are bound to the same signed-in person,
 exact search text and private-search mode. Pass the returned cursor back with
-those same inputs; changing them or using a cursor from before the visible-only
-scan upgrade requires a fresh search. The cursor does not embed the query or actor identifier, and
-private-search consent is checked again on every page.
+those same inputs; changing them or using a cursor from before the cursor
+encryption upgrade requires a fresh search. The encrypted cursor does not expose
+raw continuation identifiers, and private-search consent is checked again on
+every page.
 Hosted `get_goal_context` also performs lexical candidate selection and ranking
 on redacted values. Its bounded visible-evidence scans report when the cap was
 reached, so a missing candidate is not evidence that the underlying work is
 absent. Candidate-neighborhood reads remain within the requested date range.
+For a resumable chronological traversal, call `get_goal_context` with
+`incremental=true` and an `event_limit` from 1 to 200. Follow
+`incremental_page.next_cursor` with the same goal and mode; optional
+`seen_event_ids` can suppress repeated examples. Omit date filters on later
+pages to inherit the cursor's original bounds. Every page ranks only its own
+redacted evidence, so neighborhoods can cross page boundaries; use
+query-free trace drilldown for surrounding events and verify with live sources.
+Completing the cursor does not prove that uncaptured or unsynced work is absent.
 Hosted `get_workflow_trace` also uses tool-bound continuations. Repeat the
 same query on each page when a query was supplied; query-free traversals
 continue with just the cursor. A search cursor cannot be used as a trace

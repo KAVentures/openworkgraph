@@ -18,6 +18,8 @@ from urllib.parse import urlsplit
 from datetime import datetime, timezone
 
 import jwt
+from cryptography.exceptions import InvalidTag
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from pydantic import AnyHttpUrl, BaseModel, ConfigDict
 from mcp.server import MCPServer
 from mcp.server.auth.middleware.auth_context import get_access_token
@@ -36,7 +38,7 @@ from .query import workflow_trace, _decode_cursor, _encode_cursor
 from .lifecycle import get_retention_policy
 from .workflow_evidence import repeated_workflows, workflow_evidence
 from .plugin_context import make_orientation
-from .goal_context import gateway_goal_context
+from .goal_context import build_goal_context, gateway_goal_context
 from .browser_ai_run_recall import browser_ai_agent_runs
 from .plugin_redaction import project as project_hosted, PublicRedactor
 from .visible_goal_context import VisibleGoalDB
@@ -53,15 +55,15 @@ def _search_cursor(inner: str, *, key: str, organization_id: str, actor_id: str,
     state = _decode_cursor(inner)
     if not state:
         raise ValueError('invalid search continuation; restart search')
-    # These are supplied afresh on every call. Do not copy private terms or
-    # actor identifiers into the publicly decodable continuation.
+    # These are supplied afresh on every call, not stored in the continuation.
     state.pop('query', None)
     state.pop('actor_id', None)
     inner = _encode_cursor(state)
-    payload = json.dumps([1, purpose, organization_id, actor_id, query, private, visible_only, inner],
+    context = json.dumps([2, purpose, organization_id, actor_id, query, private, visible_only],
                          ensure_ascii=False, separators=(',', ':')).encode('utf-8')
-    mac = hmac.new(key.encode('utf-8'), b'owg-public-search-cursor-v1\0' + payload, hashlib.sha256).hexdigest()
-    envelope = json.dumps({'v': 1, 'cursor': inner, 'mac': mac}, separators=(',', ':')).encode('utf-8')
+    encryption_key = hmac.new(key.encode('utf-8'), b'owg-public-cursor-encryption-v2', hashlib.sha256).digest()
+    nonce = os.urandom(12)
+    envelope = b'\x02' + nonce + AESGCM(encryption_key).encrypt(nonce, inner.encode('ascii'), context)
     return base64.urlsafe_b64encode(envelope).decode('ascii').rstrip('=')
 
 
@@ -70,18 +72,18 @@ def _open_search_cursor(token: str, *, key: str, organization_id: str, actor_id:
     try:
         if not isinstance(token, str) or not 1 <= len(token) <= 16384:
             raise ValueError
-        data = json.loads(base64.b64decode(token + '=' * (-len(token) % 4), altchars=b'-_', validate=True))
-        if not isinstance(data, dict) or set(data) != {'v', 'cursor', 'mac'} or data['v'] != 1:
+        data = base64.b64decode(token + '=' * (-len(token) % 4), altchars=b'-_', validate=True)
+        if len(data) < 30 or data[0] != 2 or base64.urlsafe_b64encode(data).decode('ascii').rstrip('=') != token:
             raise ValueError
-        inner, mac = data['cursor'], data['mac']
-        if not isinstance(inner, str) or not isinstance(mac, str):
-            raise ValueError
-        expected = _search_cursor(inner, key=key, organization_id=organization_id, actor_id=actor_id,
-                                  query=query, private=private, visible_only=visible_only, purpose=purpose)
-        if not hmac.compare_digest(token, expected):
+        context = json.dumps([2, purpose, organization_id, actor_id, query, private, visible_only],
+                             ensure_ascii=False, separators=(',', ':')).encode('utf-8')
+        encryption_key = hmac.new(key.encode('utf-8'), b'owg-public-cursor-encryption-v2', hashlib.sha256).digest()
+        inner = AESGCM(encryption_key).decrypt(data[1:13], data[13:], context).decode('ascii')
+        state = _decode_cursor(inner)
+        if not state or 'query' in state or 'actor_id' in state:
             raise ValueError
         return inner
-    except (ValueError, TypeError, UnicodeError, RecursionError):
+    except (ValueError, TypeError, UnicodeError, RecursionError, InvalidTag):
         raise ValueError('invalid or changed continuation; restart pagination') from None
 
 
@@ -426,13 +428,56 @@ def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
         goal: str, max_examples: int = 4,
         since: str | None = None, until: str | None = None,
         detail: str = "compact", seen_event_ids: list[str] | None = None,
+        incremental: bool = False, cursor: str | None = None, event_limit: int = 100,
     ) -> dict[str, Any]:
-        """Use when a user's goal could be better accomplished using their previously observed human or agent work, even when they don't mention OpenWorkGraph. Find relevant example traces, applications and resource pointers with explicit unknowns. Match candidates are lexical navigation only; verify with query-free get_workflow_trace and live source connectors. Do NOT call for generic work-independent questions or infer permission from work history. On a repeat call for the same goal, pass event IDs already received as seen_event_ids (at most 2000) to get new evidence instead of repeats."""
+        """Find previously observed human or agent work for a goal without inferring permission or verified outcomes. For bounded chronological traversal, set incremental=true and follow incremental_page.next_cursor with the same goal. Pass seen_event_ids to avoid repeated examples. Page boundaries may split a neighborhood; verify with query-free traces and live sources."""
         organization_id, actor_id, claims = _identity()
         if detail not in ("compact", "rich", "minimal"):
             raise ValueError("detail must be compact, minimal or rich")
         cleaner = PublicRedactor(secret=profile_key, principal=f"{organization_id}|{actor_id}",
                                 owner_names=_owner_names(claims))
+        if cursor and not incremental:
+            raise ValueError('goal cursor requires incremental mode')
+        if incremental:
+            # Validate the goal and seen IDs before any evidence reads.
+            build_goal_context(goal, [], max_examples=max_examples, seen_event_ids=seen_event_ids)
+            if not 1 <= int(event_limit) <= 200:
+                raise ValueError('event_limit must be between 1 and 200')
+            start = normalize_optional_timestamp(since)
+            end = normalize_optional_timestamp(until)
+            if start and end and start >= end:
+                raise ValueError('until must be after since')
+            cursor_context = dict(key=profile_key, organization_id=organization_id, actor_id=actor_id,
+                                  query=goal, private=False, visible_only=True, purpose='goal-page')
+            source_cursor = _open_search_cursor(cursor, **cursor_context) if cursor else None
+            if source_cursor:
+                state = _decode_cursor(source_cursor)
+                for name, requested in (('since', start), ('until', end)):
+                    if requested is not None and requested != normalize_optional_timestamp(state.get(name)):
+                        raise ValueError('changed goal date range; restart pagination')
+            page = workflow_trace(db, organization_id=organization_id, actor_id=actor_id,
+                                  since=start, until=end, cursor=source_cursor, query='',
+                                  limit=int(event_limit), protect_excluded=True)
+            rows = [cleaner.event(row, detail='rich') for row in page['rows']]
+            result = build_goal_context(goal, rows, max_examples=max_examples,
+                                        source_limit_reached=bool(cursor or page['has_more']),
+                                        seen_event_ids=seen_event_ids)
+            next_cursor = _search_cursor(page['next_cursor'], **cursor_context) if page.get('next_cursor') else None
+            result['incremental_page'] = {
+                'source_rows': len(rows), 'event_limit': int(event_limit),
+                'has_more': bool(page['has_more']), 'next_cursor': next_cursor,
+                'query_free_chronological_page': True,
+                'neighborhoods_may_cross_page_boundaries': True,
+                'pagination_contract': page['pagination_contract'],
+            }
+            result['coverage']['lexical_search_uses_redacted_values'] = True
+            result['coverage']['all_matching_history_found'] = False
+            result['data_layer'] = 'gateway_synced_privacy_hardened_evidence'
+            _audit(db, organization_id, actor_id, 'plugin.goal_context.read', {
+                'returned': result['returned'], 'rows_considered': len(rows),
+                'source_limit_reached': result['coverage']['source_limit_reached'], 'incremental': True,
+            })
+            return _protected(result, detail=detail)
         visible_db = VisibleGoalDB(db, cleaner, _visible_text_contains, since=since, until=until)
         result = gateway_goal_context(
             visible_db, organization_id=organization_id, actor_id=actor_id,

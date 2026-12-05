@@ -960,9 +960,100 @@ def test_hosted_goal_neighborhood_stays_inside_requested_range(public_client):
     assert 'outside-range' not in str(result)
 
 
+def test_incremental_goal_context_pages_visible_history_with_bound_cursor(public_client):
+    from datetime import datetime, timedelta, timezone
+    from gateway.auth import Principal
+    from gateway.db import GatewayDB
+    import os
+    client, mint = public_client
+    now = datetime.now(timezone.utc)
+    events = [{'event_id': f'goal-page-{i}', 'observed_at': (now - timedelta(seconds=5-i)).isoformat(),
+        'source': 'browser', 'event_type': 'browser_click', 'session_id': f's{i}', 'app': 'Chrome',
+        'window_title': 'prepare invoice document', 'metadata': {}} for i in range(2)]
+    events.append({'event_id': 'excluded-page', 'observed_at': (now - timedelta(seconds=2)).isoformat(),
+        'source': 'browser', 'event_type': 'browser_click', 'session_id': 'private', 'app': 'WhatsApp',
+        'window_title': 'PRIVATE_PERSONAL_MESSAGE', 'metadata': {}})
+    _insert_personal_events(events)
+    db = GatewayDB(os.environ['OWG_GATEWAY_DATABASE_URL'])
+    outsider = Principal('device', 'foreign', 'oauth-sub:test-person', 'other', 'device', frozenset())
+    db.insert_events(outsider, [{'event_id': 'foreign-goal-page', 'observed_at': now.isoformat(),
+        'event_type': 'browser_click', 'window_title': 'prepare invoice document'}])
+    token = mint()
+    start = (now - timedelta(minutes=1)).isoformat()
+    def call(**kwargs):
+        args = {'goal': 'prepare invoice', 'incremental': True, 'event_limit': 1} | kwargs
+        return rpc(client, token, 'tools/call', {'name': 'get_goal_context', 'arguments': args}).json()['result']
+    first = call(since=start)['structuredContent']
+    assert first['examples'][0]['anchor_event_id'] == 'goal-page-0'
+    assert first['incremental_page']['has_more'] and first['incremental_page']['source_rows'] == 1
+    assert first['incremental_page']['neighborhoods_may_cross_page_boundaries'] is True
+    cursor = first['incremental_page']['next_cursor']
+    second = call(cursor=cursor, seen_event_ids=['goal-page-0'])['structuredContent']
+    assert second['examples'][0]['anchor_event_id'] == 'goal-page-1'
+    assert second['deduplication']['seen_event_ids_given'] == 1
+    third = call(cursor=second['incremental_page']['next_cursor'])['structuredContent']
+    assert third['incremental_page']['has_more'] is False
+    assert 'PRIVATE_PERSONAL_MESSAGE' not in str(third) and 'foreign-goal-page' not in str(third)
+    assert call(goal='different goal', cursor=cursor).get('isError') is True
+    assert call(cursor=cursor, since=(now - timedelta(seconds=3)).isoformat()).get('isError') is True
+    assert call(cursor=cursor, incremental=False).get('isError') is True
+    assert call(event_limit=201).get('isError') is True
+    foreign = rpc(client, mint(sub='another-person'), 'tools/call', {'name': 'get_goal_context',
+        'arguments': {'goal': 'prepare invoice', 'incremental': True, 'cursor': cursor}}).json()['result']
+    assert foreign.get('isError') is True
+
+
+def test_incremental_goal_context_rechecks_retention_between_pages(public_client):
+    from datetime import datetime, timedelta, timezone
+    from gateway.db import GatewayDB
+    from gateway.lifecycle import set_retention_policy
+    import os
+    client, mint = public_client
+    now = datetime.now(timezone.utc)
+    _insert_personal_events([{'event_id': key, 'observed_at': when.isoformat(), 'source': 'browser',
+        'event_type': 'browser_click', 'session_id': key, 'app': 'Chrome',
+        'window_title': 'prepare invoice document', 'metadata': {}} for key, when in (
+            ('old-first', now - timedelta(days=2)), ('old-second', now - timedelta(days=2, seconds=-1)),
+            ('recent', now - timedelta(hours=1)))])
+    token = mint()
+    def call(cursor=None):
+        args = {'goal': 'prepare invoice', 'incremental': True, 'event_limit': 1}
+        if cursor:
+            args['cursor'] = cursor
+        return rpc(client, token, 'tools/call', {'name': 'get_goal_context', 'arguments': args}).json()['result']['structuredContent']
+    first = call()
+    assert first['examples'][0]['anchor_event_id'] == 'old-first'
+    db = GatewayDB(os.environ['OWG_GATEWAY_DATABASE_URL'])
+    set_retention_policy(db, 'oauth-sub:test-person', 1)
+    follow = call(first['incremental_page']['next_cursor'])
+    assert follow['examples'][0]['anchor_event_id'] == 'recent'
+    assert 'old-second' not in str(follow)
+
+
+def test_incremental_goal_context_reaches_matches_beyond_first_page(public_client):
+    from datetime import datetime, timedelta, timezone
+    client, mint = public_client
+    start = datetime.now(timezone.utc) - timedelta(days=1)
+    _insert_personal_events([{'event_id': f'goal-scan-{i:03}',
+        'observed_at': (start + timedelta(seconds=i)).isoformat(), 'source': 'browser',
+        'event_type': 'browser_click', 'session_id': f's{i}', 'app': 'Chrome',
+        'window_title': 'prepare invoice document' if i == 200 else 'inbox', 'metadata': {}}
+        for i in range(201)])
+    token = mint()
+    def call(cursor=None):
+        args = {'goal': 'prepare invoice', 'incremental': True, 'event_limit': 200}
+        if cursor:
+            args['cursor'] = cursor
+        return rpc(client, token, 'tools/call', {'name': 'get_goal_context', 'arguments': args}).json()['result']['structuredContent']
+    first = call()
+    assert first['examples'] == [] and first['incremental_page']['has_more']
+    second = call(first['incremental_page']['next_cursor'])
+    assert second['examples'][0]['anchor_event_id'] == 'goal-scan-200'
+    assert second['incremental_page']['has_more'] is False
+
+
 def test_search_cursor_is_bound_to_person_query_and_privacy_mode(public_client):
     import base64
-    import json
     from datetime import datetime, timedelta, timezone
     client, mint = public_client
     now = datetime.now(timezone.utc)
@@ -978,8 +1069,10 @@ def test_search_cursor_is_bound_to_person_query_and_privacy_mode(public_client):
     first = search(mint(), 'Chrome')['structuredContent']
     assert first['has_more'] and first['next_cursor']
     cursor = first['next_cursor']
-    envelope = json.loads(base64.urlsafe_b64decode(cursor + '=' * (-len(cursor) % 4)))
-    state = plugin._decode_cursor(envelope['cursor'])
+    context = dict(key='isolated-test-profile-key', organization_id='oauth-sub:test-person',
+                   actor_id='oauth-sub:test-person', query='Chrome', private=False, visible_only=True)
+    inner = plugin._open_search_cursor(cursor, **context)
+    state = plugin._decode_cursor(inner)
     assert 'query' not in state and 'actor_id' not in state
     second = search(mint(), 'Chrome', cursor)['structuredContent']
     assert first['rows'][0]['event_id'] != second['rows'][0]['event_id']
@@ -988,10 +1081,11 @@ def test_search_cursor_is_bound_to_person_query_and_privacy_mode(public_client):
     assert search(mint(), 'Chrome', cursor[:-1] + ('A' if cursor[-1] != 'A' else 'B')).get('isError') is True
     context = dict(key='test-key', organization_id='org', actor_id='alice',
                    query='private-name', private=False, visible_only=True)
-    wrapped = plugin._search_cursor(envelope['cursor'], **context)
+    state['after_event_id'] = 'person@example.com'
+    wrapped = plugin._search_cursor(plugin._encode_cursor(state), **context)
     decoded = base64.urlsafe_b64decode(wrapped + '=' * (-len(wrapped) % 4))
-    assert b'private-name' not in decoded and b'alice' not in decoded
-    assert plugin._open_search_cursor(wrapped, **context)
+    assert b'private-name' not in decoded and b'alice' not in decoded and b'person@example.com' not in decoded
+    assert plugin._decode_cursor(plugin._open_search_cursor(wrapped, **context))['after_event_id'] == 'person@example.com'
     with pytest.raises(ValueError, match='restart pagination'):
         plugin._open_search_cursor(wrapped, **(context | {'private': True}))
 
