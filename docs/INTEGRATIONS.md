@@ -110,6 +110,9 @@ The local trace API also enforces that history permission on AI-marked requests,
 including direct API calls and cursor continuations. A selected-range grant's
 end is exclusive and is exposed as `access_until_exclusive`; the grant and
 recording boundary are rechecked before a response is returned.
+AI-marked record graph, case context, operation receipt and workflow-evidence
+requests and exports are also restricted to the active history window. Their
+permission and recording boundary are rechecked before disclosure.
 Continuity references, work resumption and local browser-run views use the
 durable recording boundary too; their history fences compare timestamps at
 microsecond precision.

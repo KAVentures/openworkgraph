@@ -297,7 +297,8 @@ with TestClient(app) as client:
 '''
     env = os.environ.copy()
     env.update({"WORKFLOW_OBSERVER_DATA": str(tmp_path / "data"), "WORKFLOW_OBSERVER_AUTH_DIR": str(tmp_path / "auth"),
-                "WORKFLOW_OBSERVER_CONFIG": str(tmp_path / "config.json")})
+                "WORKFLOW_OBSERVER_CONFIG": str(tmp_path / "config.json"),
+                "WORKFLOW_OBSERVER_RUN_STARTED_AT": "2000-01-01T00:00:00Z"})
     result = subprocess.run([sys.executable, "-c", code], cwd=ROOT, env=env, capture_output=True, text=True, timeout=180)
     assert result.returncode == 0, f"stdout={result.stdout}\nstderr={result.stderr}"
 

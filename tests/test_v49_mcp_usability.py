@@ -217,6 +217,35 @@ def test_ai_trace_http_rechecks_history_grant_and_excludes_range_end(v49_api):
     assert [row["event_id"] for row in first_selected.json()["rows"]] == ["v49-2"]
 
 
+def test_ai_record_graph_http_obeys_saved_history_grant(v49_api):
+    old_ref, new_ref = "owg:r:" + "a" * 32, "owg:r:" + "b" * 32
+    old, new = _event(1, "2026-09-18T14:30:00Z"), _event(2, "2026-09-18T15:00:00Z")
+    for row, ref in ((old, old_ref), (new, new_ref)):
+        row["metadata"]["resource_reference"] = {"resource_ref": ref, "provider": "github",
+                                                  "resource_kind": "pull_request", "host": "github.com"}
+    _insert(v49_api, [old, new])
+    endpoint = v49_api["base"] + "/v1/record-graph"
+    ai_headers = {**v49_api["headers"], "X-OpenWorkGraph-Context": "ai"}
+    def read(ref, headers):
+        response = httpx.get(endpoint, params={"resource_ref": ref}, headers=headers)
+        assert response.status_code == 200, response.text
+        return response.json()
+    assert not read(old_ref, ai_headers)["record_observed"]
+    assert read(old_ref, v49_api["headers"])["record_observed"]
+    assert read(new_ref, ai_headers)["record_observed"]
+    code = ("from shared.history_policy import set_ai_history_access\n"
+            "set_ai_history_access(mode='selected_range', since='2026-09-18T14:00:00Z', "
+            "until='2026-09-18T15:00:00Z', expires_minutes=None)")
+    changed = subprocess.run([sys.executable, "-c", code], cwd=ROOT, env=v49_api["env"],
+                             capture_output=True, text=True, timeout=15)
+    assert changed.returncode == 0, changed.stderr
+    assert read(old_ref, ai_headers)["record_observed"]
+    assert not read(new_ref, ai_headers)["record_observed"]
+    outside = httpx.get(v49_api["base"] + "/v1/workflow-evidence/export",
+                        params={"since": "2026-09-18T17:00:00Z"}, headers=ai_headers)
+    assert outside.status_code == 403, outside.text
+
+
 def test_default_trace_budget_is_compact_for_one_hundred_events(v49_api):
     start = datetime(2026, 9, 18, 16, 20, tzinfo=timezone.utc)
     events = [_event(i, (start + timedelta(seconds=i)).isoformat()) for i in range(100)]

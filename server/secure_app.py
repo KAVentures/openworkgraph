@@ -663,7 +663,8 @@ def get_workflow_trace(
             return _json_error('Current recording boundary changed; restart pagination', 400)
         return _json_error("Invalid or obsolete workflow-trace cursor or date; restart pagination", 400)
     if ai_request:
-        if active_ai_history_access() != lease or history_generation() != generation:
+        from .ai_access import ai_access_enabled
+        if not ai_access_enabled() or active_ai_history_access() != lease or history_generation() != generation:
             return _json_error("Saved-history access changed during the trace read; retry", 403)
         if marker is not None:
             try:

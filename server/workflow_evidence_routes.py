@@ -19,6 +19,7 @@ from .agent_plan_preflight import MAX_BYTES as MAX_PREFLIGHT_BYTES, AgentPreflig
 from .local_auth import dashboard_session_valid
 from .ai_context import redact_contextually
 from .secure_app import app
+from .ai_history_window import AIHistoryWindow
 from .record_graph import record_graph
 from .business_case_context import observed_business_case_context
 from .open_work_outcomes import source_operation_receipt
@@ -477,20 +478,25 @@ def get_record_state_receipt(resource_ref: str, source_type: str, confirm_source
 
 @app.get("/v1/record-graph/operation-receipt")
 def get_record_operation_receipt(
+    request: Request,
     resource_ref: str, expected_operation: str,
     since: str | None = None, until: str | None = None,
 ) -> dict[str, Any]:
     """Return only a read-only, independently source-reported operation receipt."""
     try:
-        return source_operation_receipt(
-            resource_ref, expected_operation, since=since, until=until,
+        fence = AIHistoryWindow(request, since, until)
+        result = source_operation_receipt(
+            resource_ref, expected_operation, since=fence.since, until=fence.until,
         )
+        fence.check()
+        return result
     except (TypeError, ValueError) as exc:
         raise HTTPException(status_code=422, detail=str(exc) or "invalid operation receipt request") from None
 
 
 @app.get("/v1/case-context")
 def get_observed_business_case_context(
+    request: Request,
     resource_ref: str,
     since: str | None = None,
     until: str | None = None,
@@ -498,16 +504,20 @@ def get_observed_business_case_context(
 ) -> dict[str, Any]:
     """Known-record context for the existing local AI-access/history boundary."""
     try:
-        return observed_business_case_context(
-            resource_ref, since=since, until=until,
+        fence = AIHistoryWindow(request, since, until)
+        result = observed_business_case_context(
+            resource_ref, since=fence.since, until=fence.until,
             include_source_status=include_source_status,
         )
+        fence.check()
+        return result
     except (TypeError, ValueError) as exc:
         raise HTTPException(status_code=422, detail=str(exc) or "invalid case context request") from None
 
 
 @app.get("/v1/record-graph")
 def get_record_graph(
+    request: Request,
     resource_ref: str,
     since: str | None = None,
     until: str | None = None,
@@ -520,17 +530,21 @@ def get_record_graph(
     can enable the user's GitHub opt-in by setting a query parameter.
     """
     try:
-        return record_graph(
-            resource_ref, since=since, until=until,
+        fence = AIHistoryWindow(request, since, until)
+        result = record_graph(
+            resource_ref, since=fence.since, until=fence.until,
             include_source_status=include_source_status,
             source_event_limit=source_event_limit,
         )
+        fence.check()
+        return result
     except (TypeError, ValueError) as exc:
         raise HTTPException(status_code=422, detail=str(exc) or "invalid record-graph query") from exc
 
 
 @app.get("/v1/workflow-evidence/families")
 def get_workflow_evidence_families(
+    request: Request,
     since: str | None = None,
     until: str | None = None,
     source_event_limit: int = 25_000,
@@ -547,9 +561,10 @@ def get_workflow_evidence_families(
     semantic_links: bool = False,
 ) -> dict[str, Any]:
     try:
-        return list_workflow_evidence_candidates(
-            since=since,
-            until=until,
+        fence = AIHistoryWindow(request, since, until)
+        result = list_workflow_evidence_candidates(
+            since=fence.since,
+            until=fence.until,
             source_event_limit=source_event_limit,
             min_runs=min_runs,
             limit=limit,
@@ -563,12 +578,15 @@ def get_workflow_evidence_families(
             label_topics=label_topics,
             semantic_links=semantic_links,
         )
+        fence.check()
+        return result
     except (TypeError, ValueError, WorkflowEvidenceError) as exc:
         raise HTTPException(status_code=422, detail=str(exc) or "invalid workflow-evidence query") from exc
 
 
 @app.get("/v1/workflow-evidence")
 def get_workflow_evidence(
+    request: Request,
     family_key: str = "",
     execution_ids: str = "",
     since: str | None = None,
@@ -585,16 +603,19 @@ def get_workflow_evidence(
     evidence separate from support-counted derived indexes and declares that
     observed behavior is neither policy nor permission.
     """
-    return _build(
+    fence = AIHistoryWindow(request, since, until)
+    result = _build(
         family_key=family_key,
         execution_ids=execution_ids,
-        since=since,
-        until=until,
+        since=fence.since,
+        until=fence.until,
         source_event_limit=source_event_limit,
         max_runs=max_runs,
         max_events_per_run=max_events_per_run,
         include_canonical_evidence=_bool(include_canonical_evidence),
     )
+    fence.check()
+    return result
 
 
 def _guide(bundle: dict[str, Any], representation: str) -> str:
@@ -644,6 +665,7 @@ def export_workflow_evidence(
     max_events_per_run: int = 120,
     representation: str = "redacted",
     archive: bool = True,
+    request: Request = None,
 ) -> Response:
     """Download the same evidence bundle an MCP-connected AI can request.
 
@@ -654,11 +676,12 @@ def export_workflow_evidence(
     mode = str(representation or "redacted").strip().lower()
     if mode not in {"redacted", "stored"}:
         raise HTTPException(status_code=422, detail="representation must be redacted or stored")
+    fence = AIHistoryWindow(request, since, until)
     bundle = _build(
         family_key=family_key,
         execution_ids=execution_ids,
-        since=since,
-        until=until,
+        since=fence.since,
+        until=fence.until,
         source_event_limit=source_event_limit,
         max_runs=max_runs,
         max_events_per_run=max_events_per_run,
@@ -679,6 +702,7 @@ def export_workflow_evidence(
     }
     json_bytes = (json.dumps(payload, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
     if not _bool(archive):
+        fence.check()
         return Response(
             json_bytes,
             media_type="application/json",
@@ -701,6 +725,7 @@ def export_workflow_evidence(
                 "Start with DRAFT_WITH_YOUR_AI.md, then provide WORKFLOW_EVIDENCE.json to your AI.\n"
             ).encode("utf-8"),
         )
+    fence.check()
     return Response(
         buffer.getvalue(),
         media_type="application/zip",
