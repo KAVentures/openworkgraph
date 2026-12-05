@@ -113,3 +113,35 @@ The live hosted connector can compute event freshness from the latest
 synchronized observation but **cannot assert that the desktop recorder is
 running** without a separately authenticated device heartbeat. Do not treat
 stale evidence as conclusive proof of a crash or as a live monitoring signal.
+
+### Context budget
+
+Every goal-context answer carries `context_budget`, a deterministic comparison of the ranked answer with the raw
+evidence it was chosen from, so an external AI (or a pilot measuring context cost) can see what compacting cost:
+
+- `raw_rows`, `raw_minimal_bytes` and `answer_bytes`: sizes of the compact JSON of the raw rows (minimal
+  projection) and of the answer itself. `raw_estimated_tokens` and `answer_estimated_tokens` are bytes / 4, a
+  labelled estimate, not a model tokenizer count. `answer_to_raw_ratio` is answer bytes over raw bytes.
+- `raw_rows_cited` and `raw_rows_cited_share`: how many raw rows the examples show.
+- `exception_like_rows`, `exception_like_rows_cited` and `omitted_exception_like_rows` (newest first, at most
+  10, IDs and timestamps only): rows whose event type, action, target or title mention an error, failure,
+  rejection, cancellation, timeout, bounce or revert. Detection is a lexical hint, not relevance: it lists what
+  to open with `get_workflow_trace` so compacting does not silently drop exceptions.
+
+`get_workflow_trace` pages in the default compact mode carry `page_budget`: compact and rich row bytes, the same
+labelled token estimate, their ratio, and `fields_only_in_rich` (field names only, never values), so an agent can
+judge whether a page is worth requesting again with `detail="rich"`.
+
+### Incremental, deduplicated retrieval
+
+Repeated `get_goal_context` calls on the same goal can pass `seen_event_ids` (at most 2000 event IDs the caller
+already received). New examples are never anchored on a seen event and leave seen events out, so each call adds
+evidence instead of repeating it. `deduplication` reports how many IDs were given, how many anchors and example
+events were skipped as seen, and how many seen rows were in the evidence considered. Available on the local MCP
+tool, the gateway function and the hosted public plugin (which passes opaque event IDs through unchanged, so IDs
+returned by one call can be sent back on the next).
+
+`search_work` (evidence layer) adds `completeness`: `all_lexical_matches_in_window`, `partial_more_pages` (with
+`next_cursor`) or `no_lexical_match_in_window`, the total, the searched window, and what a lexical search never
+covers (synonyms, uncaptured work, other dates, source systems). "Complete" means every lexical match in that
+window, never that the work is fully known.
