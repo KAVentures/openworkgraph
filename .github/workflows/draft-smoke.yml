@@ -319,7 +319,7 @@ jobs:
       - name: Install existing repository test dependencies
         run: python -m pip install -e ".[dev,gateway]"
       - name: Exercise bounded range, normalization, lineage, citations, comparison and routing
-        run: python -m pytest -q tests/test_checkpoint_evidence_page_ranges.py tests/test_checkpoint_evidence_context.py tests/test_checkpoint_evidence_partial_lineage.py tests/test_checkpoint_evidence_references.py tests/test_checkpoint_evidence_citation_index.py tests/test_checkpoint_evidence_context_comparison.py tests/test_advisory_investigation.py
+        run: python -m pytest -q tests/test_checkpoint_evidence_page_ranges.py tests/test_checkpoint_evidence_context.py tests/test_checkpoint_evidence_partial_lineage.py tests/test_checkpoint_evidence_references.py tests/test_checkpoint_evidence_citation_index.py tests/test_checkpoint_evidence_context_comparison.py tests/test_checkpoint_evidence_citation_attachment.py tests/test_advisory_investigation.py
       - name: Exercise changed checkpoint evidence page and bundle contracts
         run: |
           python -m pytest -q --maxfail=5 \
