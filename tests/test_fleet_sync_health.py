@@ -271,3 +271,10 @@ def test_future_success_and_corrupt_cursor_do_not_create_fresh_sync_claim(tmp_pa
         state.set('last_local_event_id',bad)
         with pytest.raises(ValueError):
             _local_sync_health(state,db_path)
+
+
+@pytest.mark.parametrize('bad_now',['not-a-clock',datetime(2026,10,23,12)])
+def test_invalid_sync_comparison_clock_is_unknown(bad_now):
+    value=sync_health(report(),enrolled_at=ENROLLED,now=bad_now)
+    assert value['report_status']=='invalid_report'
+    assert not value['fresh_authenticated_device_report']
