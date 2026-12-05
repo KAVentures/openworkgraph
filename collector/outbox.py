@@ -164,10 +164,19 @@ class EventOutbox:
                 )
         return result
 
+    def status_counts(self) -> dict[str, int]:
+        """Content-free queue counts from a single SQLite snapshot."""
+        with self._lock, self._connect() as conn:
+            row = conn.execute(
+                "SELECT (SELECT COUNT(*) FROM pending_events), "
+                "(SELECT COUNT(*) FROM pending_events WHERE blocked_reason IS NULL)"
+            ).fetchone()
+            total, deliverable = map(int, row)
+        return {"total": total, "deliverable": deliverable, "blocked": total - deliverable}
+
     def blocked_count(self) -> int:
         """Rows retained locally but withheld from delivery."""
-        with self._lock, self._connect() as conn:
-            return int(conn.execute("SELECT COUNT(*) FROM pending_events WHERE blocked_reason IS NOT NULL").fetchone()[0])
+        return self.status_counts()["blocked"]
 
     def acknowledge(self, event_ids: list[str]) -> None:
         ids = [str(x) for x in event_ids if x]
