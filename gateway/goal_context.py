@@ -182,6 +182,29 @@ def _app_transitions(rows: list[dict[str, Any]]) -> dict[str, Any]:
             "basis": "observed_adjacency_in_example", "causal_handoff_inferred": False}
 
 
+CAPTURE_GAP_SECONDS = 2 * 3600
+MAX_CAPTURE_GAPS = 10
+
+
+def _capture_gaps(rows: list[dict[str, Any]], *, min_seconds: int = CAPTURE_GAP_SECONDS,
+                  limit: int = MAX_CAPTURE_GAPS) -> dict[str, Any]:
+    """Longest silent stretches between consecutive considered rows. A gap is missing evidence (the observer may
+    have been off, paused or filtered), never proof that no work happened; it says where to look elsewhere."""
+    stamps = sorted(t for t in (_iso(row.get("observed_at")) for row in rows) if t is not None)
+    gaps = [(b - a, a, b) for a, b in zip(stamps, stamps[1:]) if (b - a).total_seconds() >= min_seconds]
+    gaps.sort(key=lambda g: g[0], reverse=True)
+    return {
+        "min_gap_seconds": min_seconds,
+        "gaps_total": len(gaps),
+        "gaps": [{"from": a.isoformat(), "until": b.isoformat(), "seconds": round(d.total_seconds(), 3)}
+                 for d, a, b in gaps[:limit]],
+        "truncated": len(gaps) > limit,
+        "silent_seconds_total": round(sum(d.total_seconds() for d, _a, _b in gaps), 3),
+        "gap_means": "no considered evidence in this window; not that no work happened",
+        "inspect_via": {"tool": "get_workflow_trace", "omit_query": True, "bounds": "from/until of a gap"},
+    }
+
+
 def _safe_event(row: dict[str, Any]) -> dict[str, Any]:
     """Minimal, still-untrusted evidence; hosted MCP applies final redaction."""
     meta = _metadata(row)
@@ -314,6 +337,7 @@ def build_goal_context(
             "complete_work_history": False,
             "no_match_proves_no_relevant_work": False,
             "local_evidence_may_be_richer": True,
+            "capture_gaps": _capture_gaps(rows),
         },
         "interpretation": {
             "matches_are_navigation_not_verified_tasks": True,
