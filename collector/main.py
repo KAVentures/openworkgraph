@@ -1059,6 +1059,8 @@ def _run_locked(config_path: Path) -> None:
             heartbeat_activity["diagnostics"] = dict(diagnostics)
             heartbeat_activity["permissions"] = dict(permissions)
             heartbeat_activity["away"] = away
+            outbox_counts = outbox.status_counts()
+            heartbeat_activity["outbox"] = outbox_counts
             post_heartbeat(
                 {
                     "device_id": cfg["device_id"],
@@ -1072,7 +1074,7 @@ def _run_locked(config_path: Path) -> None:
                     "focus_elapsed_seconds": round(max(0.0, now_mono - (away_started_mono if away else current_started_mono)), 3),
                     "activity": heartbeat_activity,
                     "keyboard_sensor": keyboard_receiving(),
-                    "outbox_pending": outbox.count(),
+                    "outbox_pending": outbox_counts["total"],
                 },
                 cfg["backend_url"],
             )
