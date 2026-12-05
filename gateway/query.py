@@ -49,12 +49,18 @@ def workflow_trace(
     event_type: str | None = None,
     row_matcher: Callable[[dict[str, Any]], bool] | None = None,
     query_guard: Callable[[str], None] | None = None,
+    cursor_scope: str | None = None,
 ) -> dict[str, Any]:
     page_limit = max(1, min(int(limit), 500))
     state = _decode_cursor(cursor or "") if cursor else {}
     if cursor and not state:
         raise ValueError("invalid workflow-trace cursor")
     if state:
+        # A caller may bind a continuation to its matcher semantics without
+        # including private terms in the cursor. Legacy cursors remain valid.
+        if cursor_scope is not None and state.get("matcher_scope") is not None:
+            if state["matcher_scope"] != cursor_scope:
+                raise ValueError("search query or match mode changed; restart without a cursor")
         snapshot_until_raw = str(state.get("snapshot_until") or "")
         if not snapshot_until_raw:
             raise ValueError("invalid workflow-trace cursor")
@@ -172,6 +178,7 @@ def workflow_trace(
             "event_type": event_type or "",
             "after_at": last.get("observed_at") or "",
             "after_event_id": last.get("event_id") or "",
+            **({"matcher_scope": cursor_scope} if cursor_scope is not None else {}),
         })
     return {
         "rows": rich,
