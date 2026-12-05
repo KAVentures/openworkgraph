@@ -16,7 +16,10 @@ import sqlite3
 from pathlib import Path
 from typing import Any
 
-from shared.evidence_deletion import event_overlaps_range, event_intersects_deleted_range, normalize_range
+from shared.evidence_deletion import (
+    event_overlaps_range, event_intersects_deleted_range,
+    local_evidence_write_lock, normalize_range,
+)
 from collector.outbox import decode_queued_event
 
 from .db import DATA_DIR, connect
@@ -151,7 +154,8 @@ def verify_range(since: str, until: str, *, include_agent_conversations: bool = 
         separate = {}
     covered["work_text"] = _work_text(start, end)
     covered["collector_outbox"], unknown_outbox = _outbox(DATA_DIR / "collector_outbox.db", since, until)
-    covered["jsonl"], unknown_jsonl = _jsonl([DATA_DIR / "events.jsonl", DATA_DIR / "events.jsonl.1"], since, until)
+    with local_evidence_write_lock(DATA_DIR):
+        covered["jsonl"], unknown_jsonl = _jsonl([DATA_DIR / "events.jsonl", DATA_DIR / "events.jsonl.1"], since, until)
     return {
         "remaining_in_deleted_stores": covered,
         "verified_clean": not any(covered.values()) and not unknown_outbox and not unknown_jsonl,
