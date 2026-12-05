@@ -30,5 +30,15 @@ is lost (recall stays 1.0) but a client sees fragments of one workflow as separa
 fragments whose concatenation matches a complete cluster, or a longer gap for runs that resume in the same apps,
 would address it; that changes task inference and is left to its owners.
 
+**Interleaved cases are absorbed, not separated.** The `interleaved` scenario pairs runs of two different
+workflows and alternates their steps in one session (6–9 such sessions per seed at `interleave_share=0.6`).
+Discovery does not split them back into two cases: across seeds 1, 2, 3 and 7, 2–6 interleaved executions were
+placed inside single-workflow clusters (`interleaved_executions_absorbed`), and seed 7 also produced one cluster that
+was mostly interleaved sessions. Recall fell to 0.25–0.75 and all-returned precision to 0.4–0.75. Part of the recall
+drop is not a discovery failure: pairing consumes runs, so some workflows keep fewer than the 4 clean runs needed to
+count as recovered. The absorption is the real gap (#264: do not merge cases merely by temporal proximity); this
+scenario is measured, not a regression floor.
+
 Synthetic data only: this measures structural discoverability, not whether a cluster is a business process.
-`tests/test_repeated_workflow_discovery_eval.py` keeps recall at 1.0 and top-4 precision at or above 0.75.
+`tests/test_repeated_workflow_discovery_eval.py` keeps recall at 1.0 and top-4 precision at or above 0.75 for every scenario except `interleaved`, whose
+absorption metrics must be reported.

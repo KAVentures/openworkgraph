@@ -44,11 +44,13 @@ SCENARIOS = {
     "variants": {"runs": 8, "noise_sessions": 0, "variant_share": 0.3},
     "noise_and_variants": {"runs": 8, "noise_sessions": 32, "variant_share": 0.3},
     "breaks": {"runs": 8, "noise_sessions": 0, "variant_share": 0.0, "break_share": 0.3},
+    # Two different cases worked at once in one session, steps alternating.
+    "interleaved": {"runs": 8, "noise_sessions": 0, "variant_share": 0.0, "interleave_share": 0.6},
 }
 
 
 def _events(seed: int, runs: int, noise_sessions: int, variant_share: float,
-            break_share: float = 0.0) -> tuple[list[dict[str, Any]], dict[str, str]]:
+            break_share: float = 0.0, interleave_share: float = 0.0) -> tuple[list[dict[str, Any]], dict[str, str]]:
     rnd = random.Random(seed)
     plan: list[tuple[str, list[str]]] = []
     for name, steps in WORKFLOWS.items():
@@ -63,6 +65,23 @@ def _events(seed: int, runs: int, noise_sessions: int, variant_share: float,
     for _ in range(noise_sessions):
         plan.append(("noise", rnd.sample(APPS, rnd.randint(2, 5))))
     rnd.shuffle(plan)
+    if interleave_share:
+        # Pair runs of different workflows and alternate their steps in one
+        # session; the session's truth label is "mixed".
+        merged, pending = [], None
+        for name, path in plan:
+            if name != "noise" and rnd.random() < interleave_share:
+                if pending and pending[0] != name:
+                    a, b = pending[1], path
+                    steps = [x for pair in zip(a, b) for x in pair] + a[len(b):] + b[len(a):]
+                    merged.append(("mixed", steps)); pending = None
+                    continue
+                if pending is None:
+                    pending = (name, path); continue
+            merged.append((name, path))
+        if pending:
+            merged.append(pending)
+        plan = merged
     events, truth, at, n = [], {}, datetime(2026, 11, 2, 8, tzinfo=timezone.utc), 0
     for index, (name, path) in enumerate(plan):
         session = f"session-{index}"
@@ -84,7 +103,7 @@ def _events(seed: int, runs: int, noise_sessions: int, variant_share: float,
 
 def score(clusters: list[dict[str, Any]], session_of: dict[str, list[str]], truth: dict[str, str],
           runs: int) -> dict[str, Any]:
-    pure, noise, recovered = 0, 0, set()
+    pure, noise, mixed, recovered = 0, 0, 0, set()
     per_workflow: Counter[str] = Counter()
     top_pure = 0
     for rank, cluster in enumerate(clusters):
@@ -95,7 +114,8 @@ def score(clusters: list[dict[str, Any]], session_of: dict[str, list[str]], trut
         top, count = labels.most_common(1)[0]
         if top == "noise" and count / total >= 0.5:
             noise += 1
-        if top not in ("noise", "unknown") and count / total >= PURITY:
+        mixed += labels.get("mixed", 0) / total >= 0.5
+        if top not in ("noise", "unknown", "mixed") and count / total >= PURITY:
             pure += 1
             per_workflow[top] += 1
             top_pure += rank < len(WORKFLOWS)
@@ -103,6 +123,12 @@ def score(clusters: list[dict[str, Any]], session_of: dict[str, list[str]], trut
                 recovered.add(top)
     returned = len(clusters)
     return {"returned_clusters": returned, "pure_clusters": pure, "noise_clusters": noise,
+            "interleaved_clusters": mixed,
+            # Interleaved two-case runs placed inside a cluster: discovery treated
+            # a mixed session as one example of a single workflow.
+            "interleaved_executions_absorbed": sum(
+                1 for c in clusters for e in c.get("execution_ids") or []
+                if any(truth.get(s) == "mixed" for s in session_of.get(e, []))),
             "precision": round(pure / returned, 3) if returned else None,
             "precision_at_planted_count": round(top_pure / min(returned, len(WORKFLOWS)), 3) if returned else None,
             "recall": round(len(recovered) / len(WORKFLOWS), 3), "recovered": sorted(recovered),
@@ -121,7 +147,8 @@ def run(seed: int = 7) -> dict[str, Any]:
         for mode, kwargs in (("default", {}), ("navigation_ranked", {"rank_by_navigation": True})):
             found = list_workflow_evidence_candidates(_raw_events=events, min_runs=2, limit=20, **kwargs)
             result[mode] = score(found["candidate_clusters"], session_of, truth, spec["runs"])
-        out["scenarios"][name] = {**spec, "events": len(events), **result}
+        out["scenarios"][name] = {**spec, "events": len(events),
+                                  "interleaved_sessions": sum(1 for v in truth.values() if v == "mixed"), **result}
     out["synthetic_only"] = True
     return out
 
