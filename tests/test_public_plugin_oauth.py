@@ -1181,3 +1181,90 @@ def test_hosted_cursor_cannot_reinstate_private_sql_filter(public_client):
     assert data["private_query_scanned_visible_only"] is True
     assert data["search_coverage"]["candidate_rows_scanned"] == 2
     assert [row["event_id"] for row in data["rows"]] == ["visible-cursor-control"]
+
+
+def test_hosted_search_matches_projected_tokens_and_ignores_hidden_sql_fields(public_client):
+    from datetime import datetime, timedelta, timezone
+    import re
+    from gateway.query import _decode_cursor
+
+    client, mint = public_client
+    token = mint()
+    now = datetime.now(timezone.utc) - timedelta(minutes=1)
+    events = [
+        {"event_id": "token-first", "observed_at": now.isoformat(),
+         "event_type": "browser_click", "app": "Chrome",
+         "window_title": "Contract for Zorina", "source": "browser"},
+        {"event_id": "hidden-only", "observed_at": (now+timedelta(seconds=1)).isoformat(),
+         "event_type": "browser_click", "app": "Chrome", "window_title": "Open contract",
+         "metadata": {"internal_note": "intentionally_no_match"}, "source": "browser"},
+        {"event_id": "token-second", "observed_at": (now+timedelta(seconds=2)).isoformat(),
+         "event_type": "browser_click", "app": "Chrome",
+         "window_title": "Contract for Zorina", "source": "browser"},
+    ]
+    _insert_personal_events(events)
+
+    def call(tool, **arguments):
+        reply = rpc(client, token, "tools/call", {"name":tool, "arguments":arguments})
+        assert reply.status_code == 200, reply.text
+        return reply.json()["result"]
+
+    trace = call("get_workflow_trace", limit=3)["structuredContent"]
+    caption = trace["rows"][0]["window_title"]
+    person_token = re.search(r"PERSON_[A-Z0-9]{10}", caption).group()
+    first = call("search_work", query=person_token, limit=1)["structuredContent"]
+    assert [row["event_id"] for row in first["rows"]] == ["token-first"]
+    assert first["rows"][0]["matched_fields"] == ["window_title"]
+    assert first["source_sql_prefilter_used"] is False
+    assert first["search_coverage"]["candidate_rows_scanned"] == 3
+    cursor = first["next_cursor"]
+    state = _decode_cursor(cursor)
+    assert state["query"] == ""
+    assert state["matcher_scope"] and person_token not in str(state)
+    second = call("search_work", query=person_token.lower(), cursor=cursor, limit=1)["structuredContent"]
+    assert [row["event_id"] for row in second["rows"]] == ["token-second"]
+    assert not second["has_more"]
+    assert call("search_work", query="contract", cursor=cursor).get("isError") is True
+
+    missing = call("search_work", query="intentionally_no_match")["structuredContent"]
+    assert missing["rows"] == []
+    assert missing["search_coverage"]["candidate_rows_scanned"] == 3
+    bounded = call("search_work", query=person_token, since=events[2]["observed_at"],
+                   until=events[2]["observed_at"])["structuredContent"]
+    assert [row["event_id"] for row in bounded["rows"]] == ["token-second"]
+
+
+def test_approved_private_search_cursor_does_not_encode_raw_query(public_client):
+    from datetime import datetime, timedelta, timezone
+    from gateway.query import _decode_cursor
+    client, mint = public_client
+    token = mint()
+    now = datetime.now(timezone.utc) - timedelta(minutes=1)
+    _insert_personal_events([
+        {"event_id": f"private-page-{i}", "observed_at": (now+timedelta(seconds=i)).isoformat(),
+         "event_type": "browser_click", "source": "browser", "app": "Chrome",
+         "window_title": "Contract for Zorina"}
+        for i in range(2)
+    ])
+    bearer = {"Authorization":f"Bearer {token}"}
+    assert client.post("/v1/plugin/private-search-enable", headers={
+        **bearer,"X-OWG-Private-Search-Consent":"private-title-search-v1",
+    }).json()["enabled"] is True
+    args = {"query":"Zorina","limit":1,"include_private_matches":True}
+    reply = rpc(client, token, "tools/call", {"name":"search_work","arguments":args})
+    first = reply.json()["result"]["structuredContent"]
+    assert [row["event_id"] for row in first["rows"]] == ["private-page-0"]
+    assert "Zorina" not in reply.text
+    state = _decode_cursor(first["next_cursor"])
+    assert state["query"] == "" and "Zorina" not in str(state)
+    args["cursor"] = first["next_cursor"]
+    # A mode change requires a fresh cursor; revoking consent independently
+    # blocks even a correctly scoped continuation.
+    changed = rpc(client, token, "tools/call", {"name":"search_work",
+        "arguments":{**args,"include_private_matches":False}})
+    assert changed.json()["result"].get("isError") is True
+    second = rpc(client, token, "tools/call", {"name":"search_work","arguments":args})
+    assert [row["event_id"] for row in second.json()["result"]["structuredContent"]["rows"]] == ["private-page-1"]
+    assert client.post("/v1/plugin/private-search-disable", headers=bearer).json()["enabled"] is False
+    revoked = rpc(client, token, "tools/call", {"name":"search_work","arguments":args})
+    assert revoked.json()["result"].get("isError") is True
