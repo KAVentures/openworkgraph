@@ -41,9 +41,14 @@ uncertain (moved head, closed or fork PR, other SHA, default branch or candidate
 is kept with a reason. It cancels nothing; recheck heads, ancestry and run status immediately before any approved
 cancellation.
 
+## Measured input
+
+The native `pytest` matrix in `tests.yml` writes a JUnit report to the runner temp directory (not the checkout)
+and uploads it as the `junit-<os>` artifact for 14 days, also when tests fail. Download those artifacts and pass
+them to the inventory script. The suite, its repeat run and the no-database-write check are unchanged.
+
 ## Not decided here
 
-- Whether CI uploads JUnit reports for the inventory, and whether to pilot sharding on isolated native jobs: both
-  change shared workflows and need maintainer approval.
+- Whether to pilot sharding on isolated native jobs changes shared workflows and needs maintainer approval.
 - Runner capacity (GitHub-hosted concurrency or larger runners) is a plan and billing decision. Untrusted PR code
   must not run on persistent self-hosted runners.
