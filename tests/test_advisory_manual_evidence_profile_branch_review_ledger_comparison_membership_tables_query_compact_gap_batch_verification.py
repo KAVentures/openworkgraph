@@ -3524,3 +3524,104 @@ def test_target_evidence_context_comparison_cross_marginals_check_disjoint_pair_
     with pytest.raises(ValueError, match='Common asserted query marginals'):
         context_comparison._cross_marginals([left], [changed])
     assert context_comparison._cross_marginals([left], [dict(changed, population_id='source-002')]) is None
+
+
+from evals import task_context_pilot_delivery_advisory_investigation_manual_evidence_profile_branch_review_ledger_comparison_membership_tables_query_compact_gap_checkpoint_target_evidence_normalized_context_citation_attachment_operator as citation_audit
+
+
+@pytest.fixture
+def retained_citation_attachment_inputs(retained_context_reference_inputs, retained_human_analysis_review, tmp_path):
+    args, files = retained_context_reference_inputs
+    root, expected, pin, retained, _, _ = args
+    _, roster = retained_human_analysis_review
+    roster_pin = roster[citation_audit.claim_review.ROSTER_PIN]
+    roster_path = tmp_path/'exact-claim-roster-for-citations.json'
+    roster_path.write_bytes(citation_audit.canonical(roster))
+    roster_path.chmod(0o600)
+    context = json.loads(files[normalized_context.CONTEXT])
+    page = citation_index.project(files, expected, pin, 'measurement', 'supplied', 0, 100,
+                                  citation_index.MAX_BYTES)
+    entry = page['references'][0]
+    claim = roster['rows'][0]
+    attachment = {
+        'format': citation_audit.attachment.FORMAT,
+        'claim_roster_sha256': roster_pin,
+        'normalized_context_sha256': context[normalized_context.PIN],
+        'claims': [{
+            'claim_reference': claim['claim_reference'],
+            'private_claim_row_sha256': claim['private_claim_row_sha256'],
+            'citations': [{'kind': entry[0], 'ordinal': entry[1], 'row_sha256': entry[3],
+                           'purpose': 'supplied_measurement'}],
+        }],
+    }
+    raw = json.dumps(attachment, indent=2).encode('utf-8')
+    path = tmp_path/'external-citation-attachment.json'
+    path.write_bytes(raw)
+    path.chmod(0o600)
+    raw_pin = sha256(raw).hexdigest()
+    return (root, expected, pin, retained, roster_path, roster_pin, path, raw_pin,
+            citation_audit.MAX_BYTES), files, roster, raw
+
+
+def test_target_evidence_citation_attachment_binds_existing_claim_roster(retained_citation_attachment_inputs):
+    args, files, roster, raw = retained_citation_attachment_inputs
+    result = citation_audit.project(files, args[1], args[2], roster, args[5], raw, args[7], args[8])
+    assert result == citation_audit.preview(*args, confirmed=True)
+    assert result['original_claim_count'] == len(roster['rows'])
+    assert result['attached_claim_count'] == 1
+    assert result['original_attachment_bytes_sha256'] == sha256(raw).hexdigest()
+    assert result['claims'][0]['private_claim_row_sha256'] == roster['rows'][0]['private_claim_row_sha256']
+    assert result['claims'][0]['citations'][0]['exact_row_digest_matched']
+    assert result['claims'][0]['citations'][0]['declared_availability_role_matched']
+    assert result['claims'][0]['semantic_support_verified'] is False
+    assert result['separate_human_semantic_review_required']
+    assert all(result[field] is False for field in citation_audit.FALSE_FIELDS)
+    assert 'Unverified external observation.' not in citation_audit.canonical(result).decode('ascii')
+    with pytest.raises(ValueError):
+        citation_audit.project(files, args[1], args[2], roster, '0'*64, raw, args[7], args[8])
+    with pytest.raises(ValueError):
+        citation_audit.project(files, args[1], args[2], roster, args[5], raw, '0'*64, args[8])
+
+
+def test_target_evidence_citation_attachment_private_retention_and_cli(retained_citation_attachment_inputs, tmp_path, capsys):
+    args, _, _, _ = retained_citation_attachment_inputs
+    with pytest.raises(ValueError):
+        citation_audit.preview(*args)
+    result = citation_audit.preview(*args, confirmed=True)
+    target = tmp_path/'citation-attachment-audit.json'
+    with pytest.raises(ValueError):
+        citation_audit.retain(*args, target=target, expected='0'*64, confirmed=True)
+    assert not target.exists()
+    assert citation_audit.retain(*args, target=target, expected=result[citation_audit.PIN],
+                                 confirmed=True) == result
+    assert citation_audit.retain(*args, target=target, expected=result[citation_audit.PIN],
+                                 confirmed=True, verify_existing=True) == result
+    root, expected, pin, retained, roster_path, roster_pin, path, raw_pin, maximum = args
+    argv = ['gap-checkpoint-citation-audit', 'preview', '--retained-normalized-context', str(root),
+            '--normalized-context-receipt-sha256', expected, '--retained-context-integrity', str(retained),
+            '--context-integrity-sha256', pin, '--retained-claim-roster', str(roster_path),
+            '--claim-roster-sha256', roster_pin, '--citation-attachment', str(path),
+            '--citation-attachment-sha256', raw_pin, '--max-audit-bytes', str(maximum),
+            '--confirm-local-untrusted-context-citation-attachment', '--show-private-json']
+    assert cli.main(argv) == 0
+    assert json.loads(capsys.readouterr().out) == result
+    for conflict in (root/'nested.json', retained, roster_path, path):
+        with pytest.raises(ValueError):
+            citation_audit.retain(*args, target=conflict, expected=result[citation_audit.PIN],
+                                  confirmed=True)
+
+
+@pytest.mark.parametrize('which', ['roster', 'attachment'])
+def test_target_evidence_citation_attachment_refuses_late_change(retained_citation_attachment_inputs, monkeypatch, which):
+    args, _, _, _ = retained_citation_attachment_inputs
+    path = args[4] if which == 'roster' else args[6]
+    original = citation_audit._build
+
+    def change_after_projection(*inner):
+        result = original(*inner)
+        path.write_bytes(b'changed')
+        return result
+
+    monkeypatch.setattr(citation_audit, '_build', change_after_projection)
+    with pytest.raises(ValueError):
+        citation_audit.preview(*args, confirmed=True)
