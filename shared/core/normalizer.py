@@ -42,14 +42,16 @@ _DOMAIN_SURFACES = (
     ("hubspot.com", "HubSpot"),
 )
 
+# Retain the previous title-only precedence for old observations.
 _TITLE_SURFACES = (
-    ("google docs", "Google Docs"), ("google sheets", "Google Sheets"),
-    ("google slides", "Google Slides"), ("google drive", "Google Drive"),
-    ("gmail", "Gmail"), ("chatgpt", "ChatGPT"), ("github", "GitHub"),
-    ("lovable", "Lovable"), ("salesforce", "Salesforce"), ("zendesk", "Zendesk"),
-    ("hubspot", "HubSpot"), ("notion", "Notion"), ("figma", "Figma"),
+    ("chatgpt", "ChatGPT"), ("lovable", "Lovable"), ("github", "GitHub"),
+    ("gmail", "Gmail"), ("google drive", "Google Drive"), ("notion", "Notion"),
     ("slack", "Slack"), ("microsoft teams", "Microsoft Teams"),
-    ("outlook", "Outlook"), ("sharepoint", "SharePoint"),
+    ("outlook", "Outlook"), ("sharepoint", "SharePoint"), ("figma", "Figma"),
+    ("linear", "Linear"), ("zendesk", "Zendesk"),
+    ("salesforce", "Salesforce"), ("hubspot", "HubSpot"),
+    ("google docs", "Google Docs"), ("google sheets", "Google Sheets"),
+    ("google slides", "Google Slides"),
 )
 
 
@@ -105,10 +107,8 @@ def safe_surface(*, app: str = "", hostname: str = "", pathname: str = "", title
     # Legacy title-only browser observations have no stronger site signal.
     # Preserve the old heuristic in that case, not as provider verification.
     for marker, label in _TITLE_SURFACES:
-        if marker in low_title:
+        if (re.search(r"\blinear\b", low_title) if marker == "linear" else marker in low_title):
             return label
-    if re.search(r"\blinear\b", low_title):
-        return "Linear"
     if app and not is_browser_app(app):
         return _clean(app, 120) or "Unknown"
     return "Browser" if is_browser_app(app) else (_clean(app, 120) or "Unknown")
