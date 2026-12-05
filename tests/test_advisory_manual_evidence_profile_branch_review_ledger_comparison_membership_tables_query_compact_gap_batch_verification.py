@@ -1383,3 +1383,255 @@ def test_standalone_selected_refuses_extra_symlink_and_nonprivate_files(standalo
         path.chmod(0o644)
         with pytest.raises(ValueError):
             selected_verification.preview(root, expected, confirmed=True)
+
+
+from evals import task_context_pilot_delivery_advisory_investigation_manual_evidence_profile_branch_review_ledger_comparison_membership_tables_query_compact_gap_chain_selection_continuation_operator as continuation
+from evals import task_context_pilot_delivery_advisory_investigation_manual_evidence_profile_branch_review_ledger_comparison_membership_tables_query_compact_gap_chain_selection_continuation_verification_operator as continuation_verification
+
+
+def _continuation_fixture(full):
+    prior, _, plan = original_plan(full)
+    first, _, _ = advance(full, prior, plan, [1])
+    second, _, _ = advance(full, prior, plan, [2])
+    _, files, receipt = selection_project([[first], [second]], prior, 1)
+    selected_pin = receipt[chain_selection.PIN]
+    verified = selected_verification.verify_files(files, selected_pin)
+    return files, selected_pin, verified[selected_verification.PIN], receipt
+
+
+def _continue(full, selected, ordinals):
+    files, selected_pin, verified_pin, _ = selected
+    return continuation.project(
+        files, selected_pin, verified_pin, full, full[continuation.query.PIN], ordinals,
+        batch.MAX_BYTES, continuation.MAX_PACKAGE_BYTES)
+
+
+def test_continuation_exact_existing_batch_and_selected_prefix(full_query):
+    selected = _continuation_fixture(full_query)
+    files, receipt = _continue(full_query, selected, [1, 2])
+    inputs = continuation._selected_inputs(*selected[:3])
+    original, _, prior, before, plan = inputs
+    exact_files, inner = batch.project(
+        plan, plan[gap.PIN], full_query, full_query[continuation.query.PIN], prior,
+        [1, 2], batch.MAX_BYTES)
+    assert set(files) == set(exact_files) | {continuation.RECEIPT}
+    assert all(files[name] == raw for name, raw in exact_files.items())
+    assert receipt['selected_prior_packet_sha256s'] == original['selected_final_packet_sha256s']
+    assert receipt['updated_packet_sha256s'][:len(prior)] == [pin for _, pin in prior]
+    assert receipt['inner_batch_sha256'] == inner[batch.PIN]
+    assert receipt['selected_prior_gap_requests_sha256'] == plan[gap.PIN]
+    assert receipt['selected_prior_coverage_sha256'] == before[coverage.PIN]
+    assert receipt['selected_current_request_ordinals'] == [1, 2]
+    assert receipt['initial_target_missing_scope_count'] == (
+        receipt['previously_fulfilled_target_scope_count'] +
+        receipt['newly_fulfilled_target_scope_count'] +
+        receipt['remaining_target_missing_scope_count'])
+    assert receipt['newly_fulfilled_target_scope_count'] == 2
+    assert receipt['updated_packet_count'] == len(prior)+2
+    assert all(receipt[field] is False for field in continuation.FALSE_FIELDS)
+    assert json.loads(files[continuation.RECEIPT]) == receipt
+    assert _continue(full_query, selected, [1, 2]) == (files, receipt)
+    checked = continuation_verification.verify_files(
+        *selected[:3], files, receipt[continuation.PIN])
+    assert checked['continuation_sha256'] == receipt[continuation.PIN]
+    assert checked['updated_packet_sha256s'] == receipt['updated_packet_sha256s']
+    assert checked['remaining_gap_requests_sha256'] == receipt['remaining_gap_requests_sha256']
+    assert checked['remaining_target_missing_scope_count'] == receipt['remaining_target_missing_scope_count']
+    assert checked['original_full_query_replay_assertion_retained_not_independently_reproduced']
+    assert all(checked[field] is False for field in continuation_verification.FALSE_FIELDS)
+
+
+def test_continuation_invalid_selection_capacity_pins_and_budgets(full_query):
+    selected = _continuation_fixture(full_query)
+    files, pin, verified, _ = selected
+    for ordinals in ([], [0], [1, 1], [2, 1], [True], [999], list(range(1, 7))):
+        with pytest.raises(ValueError):
+            _continue(full_query, selected, ordinals)
+    args = (files, pin, verified, full_query, full_query[continuation.query.PIN], [1])
+    for limits in ((1, continuation.MAX_PACKAGE_BYTES), (batch.MAX_BYTES, 1),
+                   (True, continuation.MAX_PACKAGE_BYTES), (batch.MAX_BYTES, True)):
+        with pytest.raises(ValueError):
+            continuation.project(*args, *limits)
+    for wrong in (
+        (files, '0'*64, verified, full_query, full_query[continuation.query.PIN], [1]),
+        (files, pin, '0'*64, full_query, full_query[continuation.query.PIN], [1]),
+        (files, pin, verified, full_query, '0'*64, [1]),
+    ):
+        with pytest.raises(ValueError):
+            continuation.project(*wrong, batch.MAX_BYTES, continuation.MAX_PACKAGE_BYTES)
+
+
+def test_continuation_completion_does_not_change_original_target(full_query):
+    prior, _, plan = original_plan(
+        full_query, mode='joint', ids=['global-source', 'global-candidate'],
+        ordinals=[1, 2, 3, 4], per=1)
+    first, _, _ = advance(full_query, prior, plan, [1])
+    second, _, _ = advance(full_query, prior, plan, [2])
+    _, files, receipt = selection_project([[first], [second]], prior, 1)
+    expected = receipt[chain_selection.PIN]
+    verified = selected_verification.verify_files(files, expected)
+    selected = (files, expected, verified[selected_verification.PIN], receipt)
+    package, result = _continue(full_query, selected, [1])
+    assert result['explicit_target_fully_supplied']
+    assert result['remaining_target_missing_scope_count'] == 0
+    assert result['remaining_request_count'] == 0
+    assert result['initial_target_missing_scope_count'] == 2
+    assert result['previously_fulfilled_target_scope_count'] == 1
+    assert result['newly_fulfilled_target_scope_count'] == 1
+    assert result['target'] == receipt['target']
+    assert result['remaining_packet_capacity'] > 0
+    assert continuation_verification.verify_files(
+        *selected[:3], package, result[continuation.PIN])['explicit_target_fully_supplied']
+
+
+def test_continuation_refuses_full_selected_packet_capacity(full_query):
+    prior, _, plan = original_plan(full_query)
+    first, _, _ = advance(full_query, prior, plan, [1])
+    all_six, _, _ = advance(full_query, prior, plan, [1, 2, 3, 4, 5, 6])
+    _, files, receipt = selection_project([[all_six], [first]], prior, 1)
+    expected = receipt[chain_selection.PIN]
+    verified = selected_verification.verify_files(files, expected)
+    assert receipt['selected_remaining_packet_capacity'] == 0
+    with pytest.raises(ValueError):
+        _continue(full_query, (files, expected, verified[selected_verification.PIN], receipt), [1])
+
+
+def test_continuation_wrapper_rejects_resealed_mutations_and_wrong_selected_package(full_query):
+    selected = _continuation_fixture(full_query)
+    files, receipt = _continue(full_query, selected, [1])
+    pin = receipt[continuation.PIN]
+    for name in (continuation.RECEIPT, batch.RECEIPT, batch.REMAINING, batch.COVERAGE,
+                 batch._packet_name(1)):
+        altered = dict(files)
+        altered[name] = b'{}'
+        with pytest.raises(ValueError):
+            continuation_verification.verify_files(*selected[:3], altered, pin)
+    for mutate in (
+        lambda v: v.update(extra='unexpected'),
+        lambda v: v.update(selected_package_sha256='0'*64),
+        lambda v: v.update(selected_current_request_ordinals=[2]),
+        lambda v: v.update(remaining_target_missing_scope_count=999),
+        lambda v: v.update(inner_batch_maximum_package_bytes=1),
+        lambda v: v.update(selected_chain_continuation_is_execution_authority=True),
+        lambda v: v['target'].update(maximum_compact_packet_bytes=1),
+    ):
+        changed = deepcopy(receipt)
+        mutate(changed)
+        changed.pop(continuation.PIN)
+        changed[continuation.PIN] = continuation.digest(changed)
+        altered = dict(files)
+        altered[continuation.RECEIPT] = continuation.canonical(changed)
+        with pytest.raises(ValueError):
+            continuation_verification.verify_files(
+                *selected[:3], altered, changed[continuation.PIN])
+    with pytest.raises(ValueError):
+        continuation_verification.verify_files(
+            *selected[:3], dict(files, unexpected=b'private'), pin)
+
+
+def _write_private_package(root, files):
+    root.mkdir(mode=0o700)
+    for name, raw in files.items():
+        path = root/name
+        path.write_bytes(raw)
+        path.chmod(0o600)
+
+
+@pytest.fixture
+def retained_continuation_inputs(retained_query_for_compact, tmp_path):
+    query_args, full_path, full_pin, full = retained_query_for_compact
+    selected = _continuation_fixture(full)
+    files, selected_pin, verified_pin, _ = selected
+    root = tmp_path/'continuation-selected'
+    _write_private_package(root, files)
+    verified_path = tmp_path/'continuation-selected-verification.json'
+    selected_verification.retain(
+        root, selected_pin, target=verified_path, verification_pin=verified_pin, confirmed=True)
+    return (root, selected_pin, verified_pin, verified_path, query_args,
+            full_path, full_pin, [1], batch.MAX_BYTES, continuation.MAX_PACKAGE_BYTES), selected, full
+
+
+def test_continuation_retained_replay_export_and_downstream_verify(retained_continuation_inputs, tmp_path):
+    args, selected, full = retained_continuation_inputs
+    with pytest.raises(ValueError):
+        continuation.preview(*args)
+    result = continuation.preview(*args, confirmed=True)
+    expected_files, expected = _continue(full, selected, [1])
+    assert result == expected
+    root = tmp_path/'continuation-output'
+    with pytest.raises(ValueError):
+        continuation.retain(*args, target=root, expected='0'*64, confirmed=True)
+    assert not root.exists()
+    assert continuation.retain(*args, target=root, expected=result[continuation.PIN],
+                               confirmed=True) == result
+    assert continuation.retain(*args, target=root, expected=result[continuation.PIN],
+                               confirmed=True, verify_existing=True) == result
+    assert {path.name: path.read_bytes() for path in root.iterdir()} == expected_files
+    check_args = (*args[:3], root, result[continuation.PIN])
+    checked = continuation_verification.preview(*check_args, confirmed=True)
+    assert checked == continuation_verification.verify_files(
+        *selected[:3], expected_files, result[continuation.PIN])
+    target = tmp_path/'continuation-verification.json'
+    assert continuation_verification.retain(
+        *check_args, target=target, verification_pin=checked[continuation_verification.PIN],
+        confirmed=True) == checked
+    assert continuation_verification.retain(
+        *check_args, target=target, verification_pin=checked[continuation_verification.PIN],
+        confirmed=True, verify_existing=True) == checked
+    assert str(tmp_path).encode() not in target.read_bytes()
+    for conflict in (root/'nested.json', args[0]/'nested.json', args[3], args[5]):
+        with pytest.raises(ValueError):
+            continuation.retain(*args, target=conflict, expected=result[continuation.PIN],
+                                   confirmed=True)
+    (root/batch.REMAINING).write_bytes(b'changed')
+    with pytest.raises(ValueError):
+        continuation_verification.preview(*check_args, confirmed=True)
+
+
+def test_continuation_detects_selected_input_change_after_projection(retained_continuation_inputs, monkeypatch):
+    args, _, _ = retained_continuation_inputs
+    original = continuation._project
+
+    def change_after_projection(*inner):
+        result = original(*inner)
+        (args[0]/chain_selection.REMAINING).write_bytes(b'changed')
+        return result
+
+    monkeypatch.setattr(continuation, '_project', change_after_projection)
+    with pytest.raises(ValueError):
+        continuation.preview(*args, confirmed=True)
+
+
+def test_continuation_cli_routes(retained_continuation_inputs, tmp_path, capsys):
+    args, _, _ = retained_continuation_inputs
+    root, selected_pin, verified_pin, verified_path, query_args, full_path, full_pin, ordinals, batch_max, package_max = args
+    table_root, table_pin, table_verified, spec, spec_pin = query_args
+    route = 'manual-evidence-profile-branch-review-ledger-comparison-membership-tables-query-compact-gap-chain-continue'
+    argv = ['--retained-selected-chain', str(root), '--selected-chain-package-sha256', selected_pin,
+            '--retained-selected-chain-verification', str(verified_path),
+            '--selected-chain-verification-sha256', verified_pin,
+            '--retained-selection-membership-tables', str(table_root),
+            '--selection-membership-tables-sha256', table_pin, '--verification-sha256', table_verified,
+            '--query-specification', str(spec), '--query-specification-sha256', spec_pin,
+            '--retained-query-result', str(full_path), '--query-sha256', full_pin,
+            '--max-gap-batch-package-bytes', str(batch_max),
+            '--max-continuation-package-bytes', str(package_max),
+            '--confirm-local-membership-table-verification', '--confirm-local-membership-query',
+            '--confirm-local-selected-gap-chain-verification', '--confirm-local-selected-gap-chain-continuation']
+    for ordinal in ordinals:
+        argv.extend(('--request-ordinal', str(ordinal)))
+    assert cli.main([route, 'preview', *argv]) == 0
+    pin = capsys.readouterr().out.strip()
+    output = tmp_path/'cli-continuation'
+    assert cli.main([route, 'export', *argv, '--output', str(output), '--expected-sha256', pin]) == 0
+    assert capsys.readouterr().out.strip() == pin
+    verify_route = route + '-verify'
+    check_args = ['--retained-selected-chain', str(root), '--selected-chain-package-sha256', selected_pin,
+                  '--selected-chain-verification-sha256', verified_pin,
+                  '--retained-selected-chain-continuation', str(output),
+                  '--selected-chain-continuation-sha256', pin,
+                  '--confirm-local-selected-gap-chain-continuation-verification']
+    assert cli.main([verify_route, 'preview', *check_args, '--show-private-json']) == 0
+    checked = json.loads(capsys.readouterr().out)
+    assert checked == continuation_verification.preview(
+        root, selected_pin, verified_pin, output, pin, confirmed=True)
