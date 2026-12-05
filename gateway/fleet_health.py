@@ -23,7 +23,9 @@ def recorder_status(report,*,enrolled_at,identity_linked_at=None,now=None):
         'collector_signal_recent':False,'evidence_age_used_for_status':False,
         'connector_health_checked':False,'evidence_sync_health_checked':False,
         'recording_is_proof_of_work':False}
-    if not report:return value
+    if report is None or report=={}:return value
+    if not isinstance(report,dict):
+        value['report_status']='invalid_report';return value
     try:
         received=_stamp(report.get('received_at'));enrolled=_stamp(enrolled_at)
         if identity_linked_at is not None:enrolled=max(enrolled,_stamp(identity_linked_at))
@@ -48,8 +50,18 @@ def recorder_status(report,*,enrolled_at,identity_linked_at=None,now=None):
             value.update(collector_signal_recent=recent,
                          status='recording_reported' if recent else 'recording_signal_stale')
         else:
-            value['status']={'paused':'paused_reported','stopped':'stopped_reported',
-                             'no_recent_collector_heartbeat':'collector_unavailable'}[state]
+            if state in {'paused','stopped'}:
+                # The local endpoint reports these states only when its
+                # collector signal is recent and the capture policy agrees.
+                # Preserve the reported state but do not label a contradictory
+                # or expired signal as an established current pause/stop.
+                collector_age=report.get('collector_age_seconds')
+                recent=(report.get('capture_policy')==state and type(collector_age) is int
+                        and 0<=collector_age and age+collector_age<=45)
+                value['status']=state+'_reported' if recent else 'collector_unavailable'
+                if recent:value['status_expires_at']=(received+timedelta(seconds=45-collector_age)).isoformat()
+            else:
+                value['status']='collector_unavailable'
         return value
     except (TypeError,ValueError,OverflowError):
         value['report_status']='invalid_report';return value
@@ -73,7 +85,9 @@ def sync_health(report,*,enrolled_at,identity_linked_at=None,now=None):
         'last_success_age_seconds':None,'sync_error_present':None,'problems':[],
         'fresh_authenticated_device_report':False,'evidence_content_received':False,
         'all_captured_evidence_shared_verified':False}
-    if not report:return value
+    if report is None or report=={}:return value
+    if not isinstance(report,dict):
+        value['report_status']='invalid_report';return value
     try:
         received=_stamp(report.get('received_at'));enrolled=_stamp(enrolled_at)
         if identity_linked_at is not None:enrolled=max(enrolled,_stamp(identity_linked_at))
@@ -86,9 +100,10 @@ def sync_health(report,*,enrolled_at,identity_linked_at=None,now=None):
         counts=[report.get(key) for key in ('unprocessed_local_events','quarantined_events')]
         success=report.get('last_success_age_seconds')
         error=report.get('sync_error_present')
-        if (age<0 or state not in SYNC_STATES or any(type(n) is not int or n<0 for n in counts)
-                or (success is not None and (type(success) is not int or success<0))
-                or error not in (0,1,True,False)):
+        if (age<0 or state not in SYNC_STATES
+                or any(type(n) is not int or not 0<=n<=100_000_000 for n in counts)
+                or (success is not None and (type(success) is not int or not 0<=success<=10*365*86400))
+                or type(error) not in (int,bool) or error not in (0,1)):
             raise ValueError('Invalid sync report')
         value.update(reported_at=received.isoformat(),report_age_seconds=int(age))
         if age>SYNC_REPORT_SECONDS:
@@ -102,11 +117,30 @@ def sync_health(report,*,enrolled_at,identity_linked_at=None,now=None):
         if pending>=BACKLOG_EVENTS or (pending and (since_success is None or since_success>SYNC_SUCCESS_SECONDS)):
             problems.append('backlog_reported')
         if state in {'not_started','local_only','stopped'}:problems.append('sync_not_running_reported')
+        # A report with waiting events is not a report of completed delivery.
+        # Zero waiting events with no recorded success also cannot establish
+        # that synchronization has ever succeeded. Neither is necessarily a
+        # fault; reserve problems for the existing explicit fault thresholds.
+        if problems:
+            status=problems[0]
+        elif pending or state=='syncing':
+            status='sync_pending_reported'
+        elif since_success is None:
+            status='sync_success_unknown'
+        elif since_success>SYNC_SUCCESS_SECONDS:
+            status='sync_idle_reported'
+        else:
+            status='in_sync_reported'
+        expires=received+timedelta(seconds=SYNC_REPORT_SECONDS)
+        # A current/pending status can become stale or cross the backlog
+        # threshold before the report itself expires. The cached UI must
+        # refresh rather than keep displaying the earlier classification.
+        if not problems and success is not None and since_success<=SYNC_SUCCESS_SECONDS:
+            expires=min(expires,received+timedelta(seconds=SYNC_SUCCESS_SECONDS+1-success))
         value.update(report_status='current_report',sync_state=state,unprocessed_local_events=pending,
             quarantined_events=quarantined,last_success_age_seconds=since_success,sync_error_present=error,
             problems=problems,fresh_authenticated_device_report=True,
-            status_expires_at=(received+timedelta(seconds=SYNC_REPORT_SECONDS)).isoformat(),
-            status=problems[0] if problems else 'in_sync_reported')
+            status_expires_at=expires.isoformat(),status=status)
         return value
     except (TypeError,ValueError,OverflowError):
         value['report_status']='invalid_report';return value
