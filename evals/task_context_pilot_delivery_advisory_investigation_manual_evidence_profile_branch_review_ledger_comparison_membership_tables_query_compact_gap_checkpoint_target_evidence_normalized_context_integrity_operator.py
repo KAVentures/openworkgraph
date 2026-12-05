@@ -20,6 +20,7 @@ digest = normalized.digest
 require = normalized.require
 handoff = normalized.handoff
 ranges = integrity.ranges
+partial_lineage = integrity.partial_lineage
 
 FORMAT = normalized.FORMAT + '-offline-integrity.v1'
 PIN = 'checkpoint_target_evidence_normalized_context_offline_integrity_sha256'
@@ -182,6 +183,11 @@ def _rows(value, rows, predicates):
     else:
         require(value['predicate_catalog_sha256'] is None and predicates is None
                 and value['catalog_scope'] is None, 'Omitted normalized catalog must remain null')
+    partial_lineage.check_missing_requests(
+        rows, populations, scopes, value['target']['max_populations_per_request'],
+        value['target']['maximum_request_count'])
+    partial_lineage.check_packet_lineage(
+        len(value['final_packet_sha256s']), seen, value['target']['maximum_request_count'])
     return supplied_rows, missing_rows, catalog_count
 
 
