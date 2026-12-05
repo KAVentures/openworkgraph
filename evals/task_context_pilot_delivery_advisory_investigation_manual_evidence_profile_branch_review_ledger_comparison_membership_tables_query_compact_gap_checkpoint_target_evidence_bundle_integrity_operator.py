@@ -134,7 +134,7 @@ def _population(identity):
     if match:
         matrix.integer(int(match.group(1)), 1, membership.MAX_SOURCE_ROWS)
         return 'artifact', 'source'
-    match = re.fullmatch(r'candidate-([0-9]{3})-([a-z]+)', identity)
+    match = re.fullmatch(r'candidate-([0-9]{3})-([a-z_]+)', identity)
     require(match is not None and match.group(2) in membership.KINDS[1:],
             'Exact bounded population alias required')
     matrix.integer(int(match.group(1)), 1, membership.MAX_CANDIDATE_ROWS)
@@ -150,8 +150,16 @@ def _target(value):
             and all(type(identity) is str for identity in populations)
             and len(populations) == len(set(populations)),
             'Exact distinct target population aliases required')
+    order = []
     for identity in populations:
-        _population(identity)
+        scope, kind = _population(identity)
+        if scope == 'global':
+            order.append((0, 0, membership.KINDS.index(kind)))
+        elif scope == 'artifact':
+            order.append((1, int(identity.split('-')[1]), 0))
+        else:
+            order.append((2, int(identity.split('-')[1]), membership.KINDS.index(kind)))
+    require(order == sorted(order), 'Target population aliases must preserve original order')
     require(type(ordinals) is list and 1 <= len(ordinals) <= query.MAX_QUERIES
             and all(type(n) is int and 1 <= n <= query.MAX_QUERIES for n in ordinals)
             and ordinals == sorted(set(ordinals)), 'Exact increasing target query ordinals required')
@@ -332,6 +340,7 @@ def _pages(files, value, planned, seen):
     known_denominators = {}
     last = 0
     supplied_rows = 0
+    measurement_suppliers = {}
     for ordinal, (entry, interval) in enumerate(zip(value['pages'], planned), 1):
         matrix.exact(entry, PAGE_ENTRY_FIELDS)
         matrix.integer(entry['page_ordinal'], ordinal, ordinal)
@@ -358,16 +367,20 @@ def _pages(files, value, planned, seen):
         for row in page['rows']:
             _row(row, value, populations, scopes, seen, known_denominators)
             supplied_rows += row['status'] == 'supplied'
+            if row['status'] == 'supplied':
+                ordinals = {item['packet_ordinal'] for item in row['supplying_packets']}
+                for query_ordinal in row['query_ordinals']:
+                    measurement_suppliers.setdefault(query_ordinal, set()).update(ordinals)
     missing_rows = value['returned_row_count']-supplied_rows
     require(supplied_rows <= supplied and missing_rows <= unavailable,
             'Page availability counts exceed complete target denominator')
     if value['complete_unfiltered_target_included']:
         require(supplied_rows == supplied and missing_rows == unavailable,
                 'Complete unfiltered bundle must reproduce exact supplied and unavailable counts')
-    return supplied_rows, missing_rows
+    return supplied_rows, missing_rows, measurement_suppliers
 
 
-def _catalog(raw, value, seen):
+def _catalog(raw, value, seen, measurement_suppliers):
     catalog = _pinned(raw, value['predicate_catalog_sha256'], bundle.CATALOG_PIN, bundle.CATALOG_FORMAT,
                       bundle.MAX_CATALOG_BYTES, CATALOG_FIELDS, CATALOG_TRUE, bundle.FALSE_FIELDS)
     require(all(canonical(catalog[key]) == canonical(value[key]) for key in IDENTITIES[:-1])
@@ -393,6 +406,9 @@ def _catalog(raw, value, seen):
         matrix.integer(row['query_ordinal'], ordinal, ordinal)
         suppliers = row['supplying_packets']
         _provenance(suppliers, row['supplying_packet_count'], value, seen)
+        require(measurement_suppliers.get(ordinal, set()) <=
+                {item['packet_ordinal'] for item in suppliers},
+                'Every asserted measurement supplier must supply its predicate in the catalog')
         if suppliers:
             predicate = row['predicate']
             matrix.exact(predicate, query.SPEC_FIELDS)
@@ -422,8 +438,9 @@ def verify_files(files, expected):
     size = sum(map(len, payload.values()))
     matrix.integer(value['payload_byte_count_excluding_receipt'], size, size)
     seen = {}
-    supplied_rows, missing_rows = _pages(files, value, planned, seen)
-    catalog_supplied = _catalog(files[bundle.CATALOG], value, seen) if value['predicate_catalog_included'] else None
+    supplied_rows, missing_rows, measurement_suppliers = _pages(files, value, planned, seen)
+    catalog_supplied = (_catalog(files[bundle.CATALOG], value, seen, measurement_suppliers)
+                        if value['predicate_catalog_included'] else None)
     result = {
         'format': FORMAT,
         'bundle_sha256': expected,
