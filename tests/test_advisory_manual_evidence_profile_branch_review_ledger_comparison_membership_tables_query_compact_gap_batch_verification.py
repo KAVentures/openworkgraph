@@ -2229,3 +2229,242 @@ def test_checkpoint_full_query_replay_cli_dispatch(retained_checkpoint_replay_in
             '--confirm-local-gap-checkpoint-full-query-replay']
     assert cli.main([route, 'preview', *argv, '--show-private-json']) == 0
     assert json.loads(capsys.readouterr().out) == checkpoint_replay.preview(*args, confirmed=True)
+
+
+from evals import task_context_pilot_delivery_advisory_investigation_manual_evidence_profile_branch_review_ledger_comparison_membership_tables_query_compact_gap_checkpoint_target_evidence_operator as target_evidence
+
+
+def _evidence_page(files, value, availability='all', offset=0, limit=target_evidence.MAX_PAGE_ROWS,
+                   maximum=target_evidence.MAX_PAGE_BYTES):
+    checked = checkpoint_verification.verify_files(files, value[checkpoint.PIN])
+    return target_evidence.project(files, value[checkpoint.PIN],
+                                   checked[checkpoint_verification.PIN], availability,
+                                   offset, limit, maximum)
+
+
+def _checkpoint_for_mode(full, mode):
+    prior, _, plan = original_plan(full, mode=mode)
+    assert plan['request_count'] >= 2
+    first, after_first, remaining = advance(full, prior, plan, [1])
+    other, _, _ = advance(full, prior, plan, [2])
+    _, selected_files, selected_receipt = selection_project([[first], [other]], prior, 1)
+    pin = selected_receipt[chain_selection.PIN]
+    checked = selected_verification.verify_files(selected_files, pin)
+    selected = (selected_files, pin, checked[selected_verification.PIN], selected_receipt)
+    additional, _, _ = advance(full, after_first, remaining, [1])
+    return _checkpoint_project(selected, [additional])
+
+
+@pytest.mark.parametrize('mode', ['counts', 'pairs', 'joint'])
+def test_target_evidence_matches_original_numeric_projection_and_exact_packet_suppliers(full_query, mode):
+    files, value = _checkpoint_for_mode(full_query, mode)
+    result = _evidence_page(files, value)
+    cover = json.loads(files[checkpoint.COVERAGE])
+    plan = json.loads(files[checkpoint.REMAINING])
+    assert result['measurement_mode'] == mode
+    assert result['target_measurement_scope_count'] == plan['target_measurement_scope_count']
+    assert result['target_supplied_measurement_scope_count'] == plan['target_already_available_measurement_scope_count']
+    assert result['target_unavailable_measurement_scope_count'] == plan['target_missing_measurement_scope_count']
+    assert result['returned_row_count'] == len(result['rows'])
+    assert result['next_offset'] is None
+    packets = [json.loads(files[checkpoint._packet_name(i)])
+               for i in range(1, value['final_packet_count']+1)]
+    request_index = {(identity, tuple(request['query_ordinals'])): request['request_ordinal']
+                     for request in plan['requests'] for identity in request['population_ids']}
+    expected_scopes = [(identity, scope) for identity in plan['target_population_ids']
+                       for scope in target_evidence._scopes(mode, plan['target_query_ordinals'])]
+    assert [(row['population_id'], tuple(row['query_ordinals'])) for row in result['rows']] == expected_scopes
+    assert [row['target_scope_ordinal'] for row in result['rows']] == list(range(1, len(expected_scopes)+1))
+    for row in result['rows']:
+        identity, scope = row['population_id'], tuple(row['query_ordinals'])
+        suppliers = [(i, packet) for i, packet in enumerate(packets, 1)
+                     if identity in packet['selected_population_ids']
+                     and set(scope) <= set(packet['selected_query_ordinals'])]
+        assert row['supplying_packet_count'] == len(suppliers)
+        assert [supplier['packet_ordinal'] for supplier in row['supplying_packets']] == [
+            i for i, _ in suppliers]
+        for supplier, (ordinal, packet) in zip(row['supplying_packets'], suppliers):
+            assert supplier['compact_packet_sha256'] == packet[compact.PIN]
+            assert supplier['origin'] == value['packets'][ordinal-1]['origin']
+        if not suppliers:
+            assert row['status'] != 'supplied'
+            assert row['measurement'] is None
+            assert row['first_supplied_in_retained_order'] is None
+            assert row['remaining_request_ordinal'] == request_index[(identity, scope)]
+            continue
+        assert row['status'] == 'supplied'
+        assert row['remaining_request_ordinal'] is None
+        assert row['first_supplied_in_retained_order'] == row['supplying_packets'][0]
+        # Independent exact full-query projection, not a combination
+        # of marginals or a reuse of the page's measurement object.
+        direct = compact.project(full_query, full_query[target_evidence.checkpoint.batch.query.PIN],
+                                 [identity], list(scope), compact.MAX_BYTES)
+        population = direct['populations'][0]
+        measurement = row['measurement']
+        assert row['population_retained_distinct_byte_count'] == population['retained_distinct_byte_count']
+        if mode == 'counts':
+            assert list(measurement.values()) == population['queries'][0][1:]
+        elif mode == 'pairs':
+            assert list(measurement.values()) == population['pairs'][0][2:]
+        else:
+            assert {tuple(group['matched_query_ordinals']): group['distinct_byte_count']
+                    for group in measurement['disjoint_membership_groups']} == {
+                tuple(ids): count for ids, count in population['batch_membership']}
+            assert sum(group['distinct_byte_count'] for group in measurement['disjoint_membership_groups']) == (
+                population['retained_distinct_byte_count'])
+    assert all(result[field] is False for field in target_evidence.FALSE_FIELDS)
+    assert result['missing_measurements_are_null_not_zero']
+    assert result['authoritative_original_source_replay_still_required']
+    assert result['numeric_projection_limited_to_requested_page']
+    assert result == _evidence_page(files, value)
+
+
+def test_target_evidence_pagination_preserves_global_ordinals_and_denominators(checkpoint_files):
+    files, value = checkpoint_files
+    complete = _evidence_page(files, value)
+    for availability in target_evidence.AVAILABILITY:
+        expected = [row for row in complete['rows'] if availability == 'all' or
+                    (row['status'] == 'supplied') is (availability == 'supplied')]
+        collected, offset = [], 0
+        while True:
+            page = _evidence_page(files, value, availability, offset, 2)
+            assert page['filtered_row_count'] == len(expected)
+            assert page['target_measurement_scope_count'] == complete['target_measurement_scope_count']
+            assert page['target_unavailable_measurement_scope_count'] == complete['target_unavailable_measurement_scope_count']
+            assert page['offset'] == offset
+            assert page['returned_row_count'] <= 2
+            collected.extend(page['rows'])
+            assert page['remaining_filtered_row_count'] == len(expected)-len(collected)
+            if page['next_offset'] is None:
+                break
+            assert page['next_offset'] > offset
+            offset = page['next_offset']
+        assert collected == expected
+        terminal = _evidence_page(files, value, availability, len(expected), 2)
+        assert terminal['rows'] == []
+        assert terminal['next_offset'] is None
+        assert terminal['returned_row_count'] == 0
+
+
+def test_target_evidence_numeric_work_is_bounded_to_requested_page(checkpoint_files, monkeypatch):
+    files, value = checkpoint_files
+    original = target_evidence._row
+    calls = []
+
+    def spy(*args):
+        calls.append(args[-1])
+        return original(*args)
+
+    monkeypatch.setattr(target_evidence, '_row', spy)
+    page = _evidence_page(files, value, 'all', 1, 2)
+    assert calls == [2, 3]
+    assert [row['target_scope_ordinal'] for row in page['rows']] == calls
+    assert page['target_measurement_scope_count'] > len(calls)
+
+
+def test_target_evidence_refuses_invalid_budget_bounds_filters_and_pins(checkpoint_files):
+    files, value = checkpoint_files
+    complete = _evidence_page(files, value)
+    total = complete['target_measurement_scope_count']
+    for availability, offset, limit, maximum in (
+        ('unknown', 0, 1, target_evidence.MAX_PAGE_BYTES),
+        ('all', -1, 1, target_evidence.MAX_PAGE_BYTES),
+        ('all', total+1, 1, target_evidence.MAX_PAGE_BYTES),
+        ('all', True, 1, target_evidence.MAX_PAGE_BYTES),
+        ('all', 0, 0, target_evidence.MAX_PAGE_BYTES),
+        ('all', 0, True, target_evidence.MAX_PAGE_BYTES),
+        ('all', 0, target_evidence.MAX_PAGE_ROWS+1, target_evidence.MAX_PAGE_BYTES),
+        ('all', 0, 1, 0), ('all', 0, 1, True), ('all', 0, 1, 1),
+        ('all', 0, 1, target_evidence.MAX_PAGE_BYTES+1),
+    ):
+        with pytest.raises(ValueError):
+            _evidence_page(files, value, availability, offset, limit, maximum)
+    with pytest.raises(ValueError):
+        target_evidence.project(files, value[checkpoint.PIN], '0'*64, 'all', 0, 1,
+                                target_evidence.MAX_PAGE_BYTES)
+
+
+def test_target_evidence_missing_is_distinct_from_observed_zero():
+    row = {'queries': [[1, 0, 7, 0, 2]], 'retained_distinct_byte_count': 7}
+    observed = target_evidence._numeric(row, 'counts', (1,))
+    assert observed['matched_distinct_byte_count'] == 0
+    assert observed['unmatched_distinct_byte_count'] == 7
+    assert target_evidence._missing_status(
+        {'population_supplied': False, 'supplied_query_ordinals': []}, (1,), 'counts') == 'population_not_supplied'
+    assert target_evidence._missing_status(
+        {'population_supplied': True, 'supplied_query_ordinals': [1]}, (2,), 'counts') == 'query_not_supplied_for_population'
+    assert target_evidence._missing_status(
+        {'population_supplied': True, 'supplied_query_ordinals': [1, 2]}, (1, 2), 'joint') == (
+        'queries_not_jointly_supplied_for_population')
+
+
+@pytest.fixture
+def retained_target_evidence_inputs(checkpoint_files, tmp_path):
+    files, value = checkpoint_files
+    root = tmp_path/'target-evidence-checkpoint'
+    _write_private_package(root, files)
+    checked = checkpoint_verification.verify_files(files, value[checkpoint.PIN])
+    pin = checked[checkpoint_verification.PIN]
+    retained = tmp_path/'target-evidence-structural.json'
+    checkpoint_verification.retain(
+        root, value[checkpoint.PIN], target=retained, verification_pin=pin, confirmed=True)
+    return (root, value[checkpoint.PIN], pin, retained, 'all', 0, 2,
+            target_evidence.MAX_PAGE_BYTES), files, value
+
+
+def test_target_evidence_private_retention_and_existing_verification(retained_target_evidence_inputs, tmp_path):
+    args, files, value = retained_target_evidence_inputs
+    with pytest.raises(ValueError):
+        target_evidence.preview(*args)
+    result = target_evidence.preview(*args, confirmed=True)
+    assert result == _evidence_page(files, value, 'all', 0, 2)
+    target = tmp_path/'private-target-evidence-page.json'
+    with pytest.raises(ValueError):
+        target_evidence.retain(*args, target=target, expected='0'*64, confirmed=True)
+    assert not target.exists()
+    assert target_evidence.retain(
+        *args, target=target, expected=result[target_evidence.PIN], confirmed=True) == result
+    assert target_evidence.retain(
+        *args, target=target, expected=result[target_evidence.PIN], confirmed=True,
+        verify_existing=True) == result
+    assert target.read_bytes() == target_evidence.canonical(result)
+    assert str(tmp_path).encode() not in target.read_bytes()
+    for conflict in (args[0]/'nested.json', args[3]):
+        with pytest.raises(ValueError):
+            target_evidence.retain(*args, target=conflict, expected=result[target_evidence.PIN], confirmed=True)
+    target.write_bytes(b'changed')
+    with pytest.raises(ValueError):
+        target_evidence.retain(*args, target=target, expected=result[target_evidence.PIN],
+                               confirmed=True, verify_existing=True)
+
+
+@pytest.mark.parametrize('which', ['checkpoint', 'structural'])
+def test_target_evidence_detects_late_source_change(retained_target_evidence_inputs, monkeypatch, which):
+    args, _, _ = retained_target_evidence_inputs
+    original = target_evidence.project
+    path = args[0]/checkpoint.REMAINING if which == 'checkpoint' else args[3]
+
+    def change_after_projection(*inner):
+        result = original(*inner)
+        path.write_bytes(b'changed')
+        return result
+
+    monkeypatch.setattr(target_evidence, 'project', change_after_projection)
+    with pytest.raises(ValueError):
+        target_evidence.preview(*args, confirmed=True)
+
+
+def test_target_evidence_cli_dispatch(retained_target_evidence_inputs, capsys):
+    args, _, _ = retained_target_evidence_inputs
+    root, expected, structural_pin, retained, availability, offset, limit, maximum = args
+    route = 'manual-evidence-profile-branch-review-ledger-comparison-membership-tables-query-compact-gap-checkpoint-target-evidence'
+    argv = ['--retained-gap-checkpoint', str(root), '--gap-checkpoint-sha256', expected,
+            '--retained-checkpoint-verification', str(retained),
+            '--checkpoint-verification-sha256', structural_pin,
+            '--availability', availability, '--offset', str(offset), '--limit', str(limit),
+            '--max-page-bytes', str(maximum), '--confirm-local-gap-checkpoint-target-evidence-page']
+    assert cli.main([route, 'preview', *argv]) == 0
+    result = target_evidence.preview(*args, confirmed=True)
+    assert capsys.readouterr().out.strip() == result[target_evidence.PIN]
+    assert cli.main([route, 'preview', *argv, '--show-private-json']) == 0
+    assert json.loads(capsys.readouterr().out) == result
