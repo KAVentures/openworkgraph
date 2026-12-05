@@ -465,8 +465,8 @@ def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
         return _protected(context, detail=detail)
 
     @server.tool(annotations=READ, meta=oauth_meta)
-    def search_work(query: str, limit: int = 25, detail: str = "compact", cursor: str | None = None, include_private_matches: bool = False) -> dict[str, Any]:
-        """Use to locate previously observed work when a user mentions a particular past project, document, conversation, person or resource without naming OpenWorkGraph. By default matches only redacted model-visible fields. Explicit include_private_matches=true searches original authorized title/target fields, disclosing existence of a private term despite redacted results. Never enable this implicitly. A miss is not proof of absence; verify query-free trace context."""
+    def search_work(query: str, limit: int = 25, detail: str = "compact", cursor: str | None = None, include_private_matches: bool = False, since: str | None = None, until: str | None = None) -> dict[str, Any]:
+        """Use to locate previously observed work when a user mentions a particular past project, document, conversation, person or resource without naming OpenWorkGraph. By default matches only redacted model-visible fields. Explicit include_private_matches=true searches original authorized title/target fields, disclosing existence of a private term despite redacted results. Never enable this implicitly. A miss is not proof of absence; follow has_more/next_cursor even after an empty page. Use since/until to narrow the scan. Restart without a cursor if the query or private match mode changes. Verify query-free trace context."""
         organization_id, actor_id, claims = _identity()
         cleaner = PublicRedactor(
             secret=os.environ["OWG_PLUGIN_PROFILE_KEY"],
@@ -496,6 +496,18 @@ def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
             not include_private_matches
             and cleaner.target_label(query, token_kind="QUERY") != query
         )
+        # Match the projected representation itself. SQL LIKE against the
+        # original JSON/title is neither a complete candidate set (tokens,
+        # Unicode casefold and escaped JSON differ) nor a safe coverage
+        # counter. Even an approved private search need not return its
+        # original query in a base64-encoded continuation.
+        scope = hmac.new(
+            os.environ["OWG_PLUGIN_PROFILE_KEY"].encode("utf-8"),
+            json.dumps(["hosted-search-v1", organization_id, actor_id, needle,
+                        bool(include_private_matches)], ensure_ascii=False,
+                       separators=(",", ":")).encode("utf-8"),
+            hashlib.sha256,
+        ).hexdigest()
         matched_fields: dict[str, list[str]] = {}
         pattern = re.compile((r"(?<!\d)" if needle[0].isdigit() else "")
             + re.escape(needle) + (r"(?!\d)" if needle[-1].isdigit() else ""))
@@ -524,9 +536,8 @@ def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
             return bool(fields)
         result = workflow_trace(
             db, organization_id=organization_id, actor_id=actor_id,
-            # An explicit empty filter prevents untrusted continuation state
-            # from reinstating a raw SQL query during a visible-only scan.
-            query="" if visible_only_scan else query, cursor=cursor,
+            # An explicit empty filter also clears legacy cursor SQL terms.
+            query="", cursor=cursor, cursor_scope=scope, since=since, until=until,
             limit=max(1, min(int(limit), 500)), row_matcher=visible_match,
         )
         for row in result["rows"]:
@@ -536,6 +547,11 @@ def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
         result["private_match_discloses_term_existence"] = bool(include_private_matches)
         result["private_query_scanned_visible_only"] = visible_only_scan
         result["private_query_requires_opt_in"] = visible_only_scan
+        result["source_sql_prefilter_used"] = False
+        result["search_scope"] = (
+            "approved_original_title_target_and_visible_fields" if include_private_matches
+            else "model_visible_fields"
+        )
         result["pagination_tool"] = "search_work"
         result["local_evidence_may_be_richer"] = True
         result["retrieval_notice"] = (
