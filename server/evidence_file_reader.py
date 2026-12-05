@@ -37,7 +37,11 @@ def sha256_file(path: Path) -> str:
 
 def read_file_snapshot(path: Path) -> bytes:
     """Read one bounded regular-file snapshot for both verification and parsing."""
-    with path.open("rb") as handle:
+    # Open without waiting on a FIFO that replaced the observed regular file.
+    # fstat below rejects all non-regular objects before reading any bytes.
+    flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
+    fd = os.open(path, flags)
+    with os.fdopen(fd, "rb") as handle:
         info = os.fstat(handle.fileno())
         if not stat.S_ISREG(info.st_mode):
             raise ValueError("not a regular file")

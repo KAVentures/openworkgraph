@@ -96,3 +96,16 @@ def test_file_archive_expansion_is_bounded():
         archive.writestr("word/document.xml", b"x" * (MAX_ARCHIVE_BYTES + 1))
     with pytest.raises(ValueError, match="extraction limits"):
         extract_file_bytes(buffer.getvalue(), ".docx")
+
+
+def test_file_snapshot_rejects_fifo_without_blocking(tmp_path):
+    import os
+    import pytest
+    from server.evidence_file_reader import read_file_snapshot
+
+    if not hasattr(os, "mkfifo") or not hasattr(os, "O_NONBLOCK"):
+        pytest.skip("platform does not expose POSIX FIFOs")
+    path = tmp_path / "not-a-regular-file"
+    os.mkfifo(path)
+    with pytest.raises(ValueError, match="not a regular file"):
+        read_file_snapshot(path)
