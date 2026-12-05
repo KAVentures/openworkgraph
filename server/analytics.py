@@ -28,11 +28,11 @@ def _workflow_label(e: dict[str, Any]) -> str:
 def _event_rows(limit: int = 10000, since: str | None = None) -> list[dict[str, Any]]:
     if since:
         return rows(
-            "SELECT * FROM events WHERE observed_at >= ? ORDER BY observed_at DESC LIMIT ?",
+            "SELECT * FROM events WHERE owg_trace_instant(observed_at) >= owg_trace_instant(?) ORDER BY owg_trace_instant(observed_at) DESC, id DESC LIMIT ?",
             (since, max(1, min(limit, 100000))),
         )[::-1]
     return rows(
-        "SELECT * FROM events ORDER BY observed_at DESC LIMIT ?",
+        "SELECT * FROM events ORDER BY owg_trace_instant(observed_at) DESC, id DESC LIMIT ?",
         (max(1, min(limit, 100000)),),
     )[::-1]
 
@@ -41,11 +41,11 @@ def _operational_event_rows(limit: int = 10000, since: str | None = None) -> lis
     """Read the privacy-safe operational twin, never the rich raw payload."""
     if since:
         return normalized_rows(
-            "SELECT * FROM normalized_events WHERE observed_at >= ? ORDER BY observed_at DESC LIMIT ?",
+            "SELECT * FROM normalized_events WHERE owg_trace_instant(observed_at) >= owg_trace_instant(?) ORDER BY owg_trace_instant(observed_at) DESC, id DESC LIMIT ?",
             (since, max(1, min(limit, 100000))),
         )[::-1]
     return normalized_rows(
-        "SELECT * FROM normalized_events ORDER BY observed_at DESC LIMIT ?",
+        "SELECT * FROM normalized_events ORDER BY owg_trace_instant(observed_at) DESC, id DESC LIMIT ?",
         (max(1, min(limit, 100000)),),
     )[::-1]
 

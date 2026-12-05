@@ -112,6 +112,8 @@ microsecond precision.
 The dashboard `/v1/evidence` browser also orders pages and applies date filters
 at microsecond precision. Its older pagination cursors must be restarted after
 this ordering upgrade.
+Date-selected exports and their analysis previews use the same precise bounds;
+current-run exports require an available durable recording boundary.
 On-demand observed-file reads verify and decode the same bounded byte snapshot.
 Office archive extraction is bounded separately, and the active authorization
 and observed reference are checked again after decoding.

@@ -80,13 +80,13 @@ def _query_table(table: str, *, since: str | None, until: str | None = None) -> 
     loader = _loader_for(table)
     where, params = sql_bounds(since, until)
     return loader(f"SELECT * FROM {table}" + (f" WHERE {where}" if where else "")
-                  + " ORDER BY julianday(observed_at), id", params)
+                  + " ORDER BY owg_trace_instant(observed_at), id", params)
 
 
 def _query_agent_events(*, since: str | None, until: str | None = None) -> list[dict[str, Any]]:
     where, params = sql_bounds(since, until)
     return rows("SELECT * FROM events WHERE source = ?" + (f" AND {where}" if where else "")
-                + " ORDER BY julianday(observed_at), id", ("agent", *params))
+                + " ORDER BY owg_trace_instant(observed_at), id", ("agent", *params))
 
 
 def _count_table(table: str, *, since: str | None, until: str | None = None) -> int:
@@ -197,7 +197,7 @@ def build_export_payload(*, scope: str = "current", include_raw: bool = False, s
             "version": VERSION,
             "generated_at": datetime.now(timezone.utc).isoformat(),
             "scope": scope,
-            "run_started_at": os.getenv("WORKFLOW_OBSERVER_RUN_STARTED_AT"),
+            "run_started_at": window["since"] if scope == "current" else os.getenv("WORKFLOW_OBSERVER_RUN_STARTED_AT"),
             "include_raw_local_evidence": bool(include_raw),
             "evidence_tables_truncated": False,
             "privacy_note": (

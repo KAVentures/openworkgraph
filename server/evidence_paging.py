@@ -12,7 +12,7 @@ from fastapi import HTTPException, Request
 from fastapi.responses import HTMLResponse, Response
 
 from shared.discovery_scope import event_allowed, read_state as read_discovery_state
-from . import ai_context, enterprise_app
+from . import ai_context, enterprise_app  # enterprise routes and capture wrappers register on import
 from .db import connect
 from .evidence_file_reader import (
     extract_file_bytes,
@@ -38,8 +38,6 @@ def get_paged_evidence(
     try:
         window = selection(scope, since, until)
         since, until = window["since"], window["until"]
-        if scope == "current":
-            since = enterprise_app._current_run_start()
         return query_evidence(
             scope=scope,
             since=since,

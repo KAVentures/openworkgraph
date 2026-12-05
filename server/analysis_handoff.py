@@ -26,17 +26,17 @@ def analysis_preview(request: Request, scope: str = "current", since: str | None
         available = conn.execute("SELECT COUNT(*) FROM events").fetchone()[0]
         samples = conn.execute("SELECT event_id, observed_at, app, window_title FROM events" + where
                                + (" AND " if where else " WHERE ") + "event_type='focus_span'"
-                               + " ORDER BY julianday(observed_at) DESC LIMIT 6", params).fetchall()
+                               + " ORDER BY owg_trace_instant(observed_at) DESC LIMIT 6", params).fetchall()
         bounds = conn.execute("SELECT observed_at FROM events" + where
-                              + " ORDER BY julianday(observed_at), id LIMIT 1", params).fetchone()
+                              + " ORDER BY owg_trace_instant(observed_at), id LIMIT 1", params).fetchone()
         last = conn.execute("SELECT observed_at FROM events" + where
-                            + " ORDER BY julianday(observed_at) DESC, id DESC LIMIT 1", params).fetchone()
+                            + " ORDER BY owg_trace_instant(observed_at) DESC, id DESC LIMIT 1", params).fetchone()
         last_work = conn.execute("SELECT observed_at FROM events" + where
                                 + (" AND " if where else " WHERE ")
                                 + "event_type NOT IN ('capture_gap','capture_health') AND app != 'Excluded'"
-                                + " ORDER BY julianday(observed_at) DESC, id DESC LIMIT 1", params).fetchone()
-        days = conn.execute("SELECT date(observed_at) AS day, COUNT(*) AS count FROM events" + where
-                            + " GROUP BY date(observed_at) HAVING day IS NOT NULL ORDER BY day LIMIT 32", params).fetchall()
+                                + " ORDER BY owg_trace_instant(observed_at) DESC, id DESC LIMIT 1", params).fetchone()
+        days = conn.execute("SELECT owg_trace_utc_day(observed_at) AS day, COUNT(*) AS count FROM events" + where
+                            + " GROUP BY owg_trace_utc_day(observed_at) HAVING day IS NOT NULL ORDER BY day LIMIT 32", params).fetchall()
     from .ai_context import redact_contextually
     from shared.history_policy import active_ai_history_access
     from .work_text_capture import get_policy

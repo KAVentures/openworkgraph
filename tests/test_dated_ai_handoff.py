@@ -77,6 +77,31 @@ with TestClient(app) as c:
 ''', tmp_path)
 
 
+def test_dated_export_and_preview_preserve_microseconds_and_utc_day(tmp_path):
+    run(r'''
+with TestClient(app) as c:
+    insert_events([
+      event('before','2026-10-16T23:59:59.999100Z','OUTSIDE_BEFORE_SENTINEL'),
+      event('inside','2026-10-17T01:59:59.999800+02:00','Inside selected window'),
+      event('after','2026-10-16T23:59:59.999950Z','OUTSIDE_AFTER_SENTINEL'),
+    ])
+    args=dict(scope='range',since='2026-10-16T23:59:59.999500Z',
+              until='2026-10-16T23:59:59.999900Z')
+    preview=c.get('/v1/analysis-preview',headers=D,params=args)
+    assert preview.status_code==200,preview.text
+    result=preview.json()
+    assert result['canonical_rows']==1
+    assert result['first_observed_at'].startswith('2026-10-17T01:59:59.999800')
+    chunks=result['analysis_plan']['date_chunks']
+    assert len(chunks)==1 and chunks[0]['event_rows']==1
+    assert chunks[0]['since'].startswith('2026-10-16T23:59:59.999500')
+    response=c.get('/v1/export/json',headers=H,params={**args,'include_raw':True})
+    assert response.status_code==200,response.text
+    assert [row['event_id'] for row in response.json()['raw_local_evidence']]==['inside']
+    assert 'OUTSIDE_BEFORE_SENTINEL' not in response.text and 'OUTSIDE_AFTER_SENTINEL' not in response.text
+''', tmp_path)
+
+
 def test_handoff_chunks_and_legacy_private_export_protection(tmp_path):
     run(r'''
 with TestClient(app) as c:
@@ -179,13 +204,15 @@ with TestClient(app) as c:
     next=c.get('/v1/evidence',headers=H,params=dict(args,cursor=cursor)).json()
     assert next['items'][0]['event_id']=='one'
     assert c.get('/v1/evidence',headers=H,params=dict(args,cursor=cursor,until='2026-10-17T00:00:00Z')).status_code==400
-    # Preserve the existing recorder-state boundary for legacy current-run calls,
-    # even when it differs from the launcher's process environment.
-    from unittest.mock import patch
-    with patch('server.enterprise_app._current_run_start', return_value=A):
-        current=c.get('/v1/evidence',headers=H,params={'scope':'current'}).json()
-    assert current['since']==A and current['total']==3, current
-    assert {x['event_id'] for x in current['items']}=={'one','two','after'}
+    # A newer durable recording boundary must not be widened by the environment.
+    import os
+    from pathlib import Path
+    os.environ['WORKFLOW_OBSERVER_RUN_STARTED_AT']=A
+    state=Path(os.environ['WORKFLOW_OBSERVER_DATA'])/'capture_control.json'
+    state.write_text(json.dumps({'run_started_at':B,'generation':2}))
+    current=c.get('/v1/evidence',headers=H,params={'scope':'current'}).json()
+    assert current['since']==B and current['total']==1, current
+    assert {x['event_id'] for x in current['items']}=={'after'}
 ''', tmp_path)
 
 

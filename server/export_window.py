@@ -4,7 +4,6 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Any
 import copy
-import os
 
 
 def timestamp(value: str) -> datetime:
@@ -38,7 +37,13 @@ def selection(scope: str = "current", since: str | None = None,
     elif since is not None or until is not None:
         raise ValueError("Date bounds require scope=range")
     else:
-        since = os.getenv("WORKFLOW_OBSERVER_RUN_STARTED_AT") if scope == "current" else None
+        if scope == "current":
+            from .mcp_trace import current_recording_start_or_none
+            since = current_recording_start_or_none()
+            if not since:
+                raise ValueError("Current recording boundary is unavailable")
+        else:
+            since = None
     return {"scope": scope, "since": since, "until": until,
             "bounds": "start_inclusive_end_exclusive", "timezone": "UTC",
             "event_selection": "observed_at_in_window"}
@@ -49,7 +54,7 @@ def sql_bounds(since: str | None, until: str | None, column: str = "observed_at"
     parts, params = [], []
     for bound, op in ((since, ">="), (until, "<")):
         if bound:
-            parts.append(f"julianday({column}) {op} julianday(?)")
+            parts.append(f"owg_trace_instant({column}) {op} owg_trace_instant(?)")
             params.append(bound)
     return " AND ".join(parts), tuple(params)
 
@@ -58,13 +63,13 @@ def analysis_rows(events: list[dict[str, Any]], until: str | None) -> list[dict[
     """Clip analysis copies of spans; canonical exported observations stay intact."""
     if not until:
         return events
-    end = timestamp(until).timestamp()
+    end = timestamp(until)
     out = copy.deepcopy(events)
     for event in out:
         duration = max(0.0, float(event.get("duration_seconds") or 0))
         if not duration:
             continue
-        kept = min(duration, max(0.0, end - observed_timestamp(event["observed_at"]).timestamp()))
+        kept = min(duration, max(0.0, (end - observed_timestamp(event["observed_at"])).total_seconds()))
         if kept < duration:
             event["duration_seconds"] = kept
             activity = (event.get("metadata") or {}).get("activity") or {}

@@ -21,6 +21,17 @@ def trace_instant_microseconds(value: object) -> int | None:
         return None
 
 
+def trace_utc_day(value: object) -> str | None:
+    """Return the UTC calendar day without rounding subsecond timestamps."""
+    try:
+        parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=timezone.utc)
+        return parsed.astimezone(timezone.utc).date().isoformat()
+    except (ValueError, TypeError, OverflowError):
+        return None
+
+
 def normalize_timestamp(value: str) -> str:
     """Parse an ISO-8601 timestamp and return a canonical UTC string.
 
