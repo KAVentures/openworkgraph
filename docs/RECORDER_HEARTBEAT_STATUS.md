@@ -42,3 +42,25 @@ read path, then update desktop clients to emit health reports. Until all
 components are deployed, state will remain unknown. Health reporting does not
 migrate or delete any historical evidence; do the legacy cloud-data cleanup
 only after device-first redaction is actually active.
+
+
+## Local durable queue health
+
+The native heartbeat's existing `outbox_pending` remains the total number of
+locally retained queue rows. Its additive `activity.outbox` object gives
+`total`, `deliverable` (not currently blocked) and `blocked` counts from
+one SQLite snapshot. These are counts, not content or verified successful
+server ingestion. This local detail is not included in the minimal hosted
+recorder heartbeat protocol above.
+
+Unreadable JSON, invalid stored UTF-8, inconsistent event identities, and
+unrepresentable observation intervals are isolated in the same SQLite table
+with a content-free blocked reason. Legacy schema upgrades are additive;
+blocked rows survive restart and are not acknowledged as delivered. Valid
+rows continue in queue order, with bounded scanning of unreadable prefixes.
+A row may be structurally unblocked but still fail full server validation;
+this change does not isolate HTTP-rejected batches. Older concurrently
+running collector binaries do not honor the new blocked marker, so update
+local collector/server components together. No automatic raw-payload upload,
+repair, or deletion of unclassifiable rows is performed. See
+[local evidence deletion](LOCAL_EVIDENCE_DELETION.md).
