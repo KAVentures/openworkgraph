@@ -64,3 +64,31 @@ def test_owner_labelled_scenarios_run_and_bad_labels_are_rejected(tmp_path):
     bad.write_text(json.dumps([{"name": "typo", "goal": "Approve invoice", "rows": rows, "relevant": ["nope"]}]))
     with pytest.raises(ValueError, match="not in its rows"):
         load_labelled_scenarios(str(bad))
+
+
+def test_labels_template_from_trace_pages_needs_owner_marking(tmp_path):
+    import json
+
+    import pytest
+
+    from evals.goal_context_labels_template import build_template
+    from evals.goal_context_quality import load_labelled_scenarios
+
+    page = {"rows": [
+        {"event_id": "x1", "observed_at": "2026-09-30T12:00:00+00:00", "app": "SAP", "event_type": "screen_click",
+         "window_title": "Supplier invoice approval", "session_id": "s1", "metadata": {"secret": "drop me"}},
+        {"event_id": "x2", "observed_at": "2026-09-30T12:01:00+00:00", "app": "SAP", "event_type": "screen_click",
+         "window_title": "Invoice payment failed", "session_id": "s1"}]}
+    template = build_template("Approve a supplier invoice", [page, {"trace": page}])
+    scenario = template[0]
+    assert [r["event_id"] for r in scenario["rows"]] == ["x1", "x2"]  # deduplicated across pages
+    assert "metadata" not in scenario["rows"][0]
+    assert scenario["relevant"] == [] and "x1" in scenario["suggested_relevant"]
+    assert scenario["suggested_exceptions"] == ["x2"]
+    path = tmp_path / "labels.json"
+    path.write_text(json.dumps(template))
+    with pytest.raises(ValueError, match="marks no relevant"):
+        load_labelled_scenarios(str(path))
+    scenario["relevant"] = ["x1"]
+    path.write_text(json.dumps(template))
+    assert load_labelled_scenarios(str(path))[0]["relevant"] == {"x1"}

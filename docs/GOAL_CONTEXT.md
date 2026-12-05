@@ -82,7 +82,10 @@ omitted-exception list surfaces them.
 To measure the same on your own evidence, export trace rows, mark which event ids are relevant to a goal and which
 are exceptions, and run `python -m evals.goal_context_quality --labels labels.json` (a JSON list of
 `{name, goal, rows, relevant, exceptions}`). Labels naming ids that are not in the rows are rejected. The report
-says `owner_labelled: true`; it measures retrieval against your marking, not whether the marking is right. The fixtures are synthetic and do not measure
+says `owner_labelled: true`; it measures retrieval against your marking, not whether the marking is right. To start a labels file from saved
+`get_workflow_trace` responses, run `python -m evals.goal_context_labels_template --goal "..." page1.json ... >
+labels.json`: it keeps only the fields the benchmark reads, leaves `relevant` and `exceptions` empty for you to mark,
+and adds `suggested_relevant` and `suggested_exceptions` as hints the benchmark ignores. The fixtures are synthetic and do not measure
 semantic answer quality, real client behaviour or customer data.
 
 ## Scope and future work
