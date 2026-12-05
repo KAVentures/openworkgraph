@@ -278,3 +278,13 @@ def test_examples_cover_other_sessions_before_repeating_one():
     result = build_goal_context("Prepare a customer quotation", rows, max_examples=2)
     assert {ex["anchor_event_id"] for ex in result["examples"]} >= {"b1"}
     assert result["representativeness"]["returned"]["sessions"] == 2
+
+
+def test_representativeness_days_are_counted_in_utc():
+    rows = [event("a", "Customer quotation", session_id="a"),
+            event("b", "Customer quotation", session_id="b")]
+    rows[0]["observed_at"] = "2026-10-08T23:30:00Z"
+    rows[1]["observed_at"] = "2026-10-09T01:30:00+02:00"
+    result = build_goal_context("Customer quotation", rows, max_examples=2)
+    assert result["representativeness"]["matching"]["days"] == 1
+    assert result["representativeness"]["day_timezone"] == "UTC"

@@ -45,6 +45,16 @@ def test_goal_matches_evidence_and_preserves_unfiltered_neighborhood():
     assert context["coverage"]["complete_work_history"] is False
 
 
+def test_matching_focus_anchor_is_included_with_nearby_interactions():
+    rows = [event("focus", "Supplier invoice approval", minute=1, event_type="focus_span"),
+            event("click", "Open form", minute=2, event_type="screen_click")]
+    result = build_goal_context("Supplier invoice", rows, max_examples=1)
+    example = result["examples"][0]
+    assert example["anchor_event_id"] == "focus"
+    assert [row["event_id"] for row in example["events"]] == ["focus", "click"]
+    assert not result["more_examples"]["has_more"]
+
+
 def test_generic_goal_never_invents_workflow_or_success():
     rows = [event("a", "Random window")]
     result = build_goal_context("Please help me build a system", rows)

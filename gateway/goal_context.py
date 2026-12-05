@@ -125,7 +125,8 @@ def _representativeness(scored: list[tuple[int, int]], rows: list[dict[str, Any]
     def spread(indexes: list[int]) -> dict[str, int]:
         picked = [rows[i] for i in indexes]
         return {"sessions": len({str(r.get("session_id")) for r in picked if r.get("session_id")}),
-                "days": len({str(r.get("observed_at"))[:10] for r in picked}),
+                "days": len({instant.date().isoformat() for r in picked
+                             if (instant := _iso(r.get("observed_at"))) is not None}),
                 "apps": len({str(r.get("app")) for r in picked if r.get("app")})}
     anchors = {str(ex.get("anchor_event_id")) for ex in examples}
     matching = [i for _, i in scored]
@@ -134,7 +135,8 @@ def _representativeness(scored: list[tuple[int, int]], rows: list[dict[str, Any]
     return {"matching_anchors": len(matching), "returned_anchors": len(returned),
             "matching": total, "returned": got,
             "coverage": {k: (round(got[k] / total[k], 4) if total[k] else None) for k in total},
-            "basis": "distinct_values_among_lexical_anchors", "representative_of_all_work": False}
+            "basis": "distinct_values_among_lexical_anchors", "day_timezone": "UTC",
+            "representative_of_all_work": False}
 
 
 def _more_examples(scored: list[tuple[int, int]], taken: set[int], rows: list[dict[str, Any]], seen: set[str],
@@ -284,7 +286,9 @@ def build_goal_context(
         if any(i in taken for i in indexes):
             continue
         taken.update(indexes)
-        selected = [rows[i] for i in indexes if rows[i].get("event_type") not in _NOISE]
+        # Structural noise is usually omitted, but the anchor itself must be
+        # visible: its text is the basis for this example's relevance score.
+        selected = [rows[i] for i in indexes if i == index or rows[i].get("event_type") not in _NOISE]
         if not selected:
             selected = [anchor]
         fresh = [row for row in selected if str(row.get("event_id") or "") not in seen]
