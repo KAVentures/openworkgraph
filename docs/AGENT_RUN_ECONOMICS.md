@@ -19,7 +19,7 @@ Prices are always supplied by the caller; OpenWorkGraph ships no price list. Wit
 | `by_model` | per model: runs, observed success rate, unsuccessful runs per success, human approval requests per success (where observed), cost per success (only when every run of that model is priced) |
 | `by_workspace` | per opaque `workspace_ref` (repository or folder hash; `null` = not reported): runs, successes, unallocated runs, cost |
 
-Each run also carries `usage_coverage`: how many observed model calls carried token usage, and whether its
+With #1754, each run also carries `usage_coverage`: how many observed model calls carried token usage, and whether its
 `usage_totals` are complete, a lower bound or unavailable.
 
 ## How to read it
