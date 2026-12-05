@@ -1888,6 +1888,29 @@
           finally{check.disabled=false;}
         };
         check.onclick=()=>update();source.append(check,open);box.appendChild(source);update();
+        const shadowBox=el('section');shadowBox.id='owgPipelineShadow';
+        shadowBox.appendChild(el('h4','Shadow evaluation'));
+        const sh=idea.shadow_evaluation;
+        if(sh){
+          const cats=Object.entries(sh.categories||{}).map(([k,v])=>v+' '+k.replaceAll('_',' ')).join(', ');
+          shadowBox.append(el('div',sh.matching_case_count+' of '+sh.case_count+' cases matched reviewed expectations ('+cats+').'),
+            el('div','Supplied by you and not independently verified; no source outcome was checked and nothing was executed. Evaluated '+sh.evaluated_at+'.','muted'));
+        }else shadowBox.appendChild(el('div','No shadow evaluation yet. Run evaluate.py from this process\'s agent project and attach its report.','muted'));
+        const file=document.createElement('input');file.type='file';file.accept='application/json,.json';file.id='owgPipelineShadowFile';
+        file.setAttribute('aria-label','Shadow evaluation report (JSON)');
+        const attach=button(sh?'Replace shadow evaluation':'Attach shadow evaluation','secondary');attach.id='owgPipelineShadowAttach';
+        attach.onclick=async()=>{
+          if(!file.files?.length){status.textContent='Choose a shadow evaluation report first.';return;}
+          attach.disabled=true;
+          try{
+            const report=JSON.parse(await file.files[0].text());
+            await post('/v1/automation-pipeline/'+encodeURIComponent(idea.idea_id)+'/shadow-evaluation',{report,expected_revision:idea.revision});
+            await refresh();await show(idea.idea_id);status.textContent='Shadow evaluation attached.';
+          }catch(e){status.textContent=e instanceof SyntaxError?'That file is not valid JSON.':e.message;}
+          finally{attach.disabled=false;}
+        };
+        if(!['implemented','rejected'].includes(idea.state))shadowBox.append(file,attach);
+        box.appendChild(shadowBox);
       }else if(idea.source.kind==='process_catalog'){
         box.appendChild(el('div','This source is a descriptive reference only; no saved process revision is linked.','muted'));
       }
