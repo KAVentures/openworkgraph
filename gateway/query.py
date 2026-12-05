@@ -52,15 +52,16 @@ def workflow_trace(
     cursor_scope: str | None = None,
 ) -> dict[str, Any]:
     page_limit = max(1, min(int(limit), 500))
+    if cursor_scope is not None and not actor_id:
+        raise ValueError("scoped search requires an explicit actor")
     state = _decode_cursor(cursor or "") if cursor else {}
     if cursor and not state:
         raise ValueError("invalid workflow-trace cursor")
     if state:
         # A caller may bind a continuation to its matcher semantics without
         # including private terms in the cursor. Legacy cursors remain valid.
-        if cursor_scope is not None and state.get("matcher_scope") is not None:
-            if state["matcher_scope"] != cursor_scope:
-                raise ValueError("search query or match mode changed; restart without a cursor")
+        if state.get("matcher_scope") is not None and state["matcher_scope"] != cursor_scope:
+            raise ValueError("search query or match mode changed; restart without a cursor")
         snapshot_until_raw = str(state.get("snapshot_until") or "")
         if not snapshot_until_raw:
             raise ValueError("invalid workflow-trace cursor")
@@ -172,7 +173,10 @@ def workflow_trace(
             "since": since or "",
             "until": until or "",
             "query": query or "",
-            "actor_id": actor_id or "",
+            # Scoped hosted searches always derive their actor from the
+            # authenticated request. Do not copy that identifier into a
+            # base64 navigation token.
+            "actor_id": "" if cursor_scope is not None else (actor_id or ""),
             "device_id": device_id or "",
             "session_id": session_id or "",
             "event_type": event_type or "",
