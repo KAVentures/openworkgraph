@@ -1,0 +1,152 @@
+"""Deterministic goal-context quality vs cost benchmark against unrestricted raw retrieval.
+
+Run with: python -m evals.goal_context_quality
+
+Each synthetic scenario labels which raw events are relevant to the goal and which are exceptions
+(rejections, failures, escalations). Three retrieval policies are scored on the same rows:
+
+- ``raw``: hand the model every raw row (the unrestricted baseline, recall 1 by construction).
+- ``goal_context``: only the events cited in ``build_goal_context`` examples.
+- ``goal_context_paged_until_no_more``: repeat the call with ``seen_event_ids`` while ``more_examples.has_more``.
+- ``goal_context_with_exception_drilldown``: the cited events plus the rows that
+  ``context_budget`` lists as omitted exception-like rows (what a client gets by following that list).
+
+Metrics are recall of relevant events, recall of exceptions, precision of the returned set, and the
+compact-JSON bytes and labelled token estimate of what each policy hands the model. The fixtures are
+synthetic: the scores measure this ranking policy on these fixtures, not semantic correctness or how a
+real ChatGPT/Claude client behaves.
+"""
+from __future__ import annotations
+
+import json
+from datetime import datetime, timedelta, timezone
+from typing import Any
+
+from gateway.goal_context import CHARS_PER_TOKEN_ESTIMATE, build_goal_context
+
+_BASE = datetime(2026, 9, 30, 12, 0, tzinfo=timezone.utc)
+_MINIMAL = ("event_id", "observed_at", "app", "event_type", "window_title")
+
+
+def _event(event_id: str, title: str, minute: int, *, app: str = "Google Chrome",
+           session_id: str = "s1") -> dict[str, Any]:
+    return {"event_id": event_id, "observed_at": (_BASE + timedelta(minutes=minute)).isoformat(),
+            "app": app, "event_type": "screen_click", "window_title": title,
+            "session_id": session_id, "metadata": {}}
+
+
+def _noise(prefix: str, count: int, start: int) -> list[dict[str, Any]]:
+    topics = ("Sports scores", "Weather forecast", "Music playlist", "News headlines", "Recipe ideas")
+    return [_event(f"{prefix}{i}", f"{topics[i % len(topics)]} {i}", start + i, session_id=f"n{i % 4}")
+            for i in range(count)]
+
+
+def scenarios() -> list[dict[str, Any]]:
+    """Synthetic labelled scenarios: goal, rows, relevant ids and exception ids."""
+    quotation = [
+        _event("q1", "Customer quotation preparation - Excel", 1, app="Microsoft Excel"),
+        _event("q2", "Salesforce opportunity Acme quotation", 2),
+        _event("q3", "Quotation approval request - Outlook", 3, app="Microsoft Outlook"),
+        _event("q4", "Quotation rejected by approver - Outlook", 40, app="Microsoft Outlook", session_id="s2"),
+        _event("q5", "Revised customer quotation - Excel", 42, app="Microsoft Excel", session_id="s2"),
+        # No goal terms: ranking alone misses it; the omitted-exception list is what surfaces it.
+        _event("q6", "Upload failed - Drive", 75, session_id="s3"),
+    ]
+    invoice = [
+        _event("i1", "Supplier invoice inbox - Outlook", 1, app="Microsoft Outlook"),
+        _event("i2", "Invoice matching purchase order - SAP", 2, app="SAP GUI"),
+        _event("i3", "Invoice approval - SAP", 3, app="SAP GUI"),
+        _event("i4", "Invoice mismatch escalated to procurement", 30, session_id="s2"),
+        _event("i5", "Payment failed - bank portal", 80, session_id="s3"),
+    ]
+    onboarding = [
+        _event("o1", "New hire onboarding checklist - Notion", 1),
+        _event("o2", "Onboarding laptop request - ServiceNow", 2),
+        _event("o3", "Onboarding account provisioning - Okta", 3),
+        _event("o4", "Onboarding access request denied - Okta", 20, session_id="s2"),
+    ]
+    return [
+        {"name": "customer_quotation", "goal": "Prepare a customer quotation",
+         "rows": quotation + _noise("qn", 60, 100),
+         "relevant": {r["event_id"] for r in quotation}, "exceptions": {"q4", "q6"}},
+        {"name": "supplier_invoice", "goal": "Process a supplier invoice",
+         "rows": invoice + _noise("in", 120, 100),
+         "relevant": {r["event_id"] for r in invoice}, "exceptions": {"i4", "i5"}},
+        {"name": "employee_onboarding", "goal": "Onboard a new employee",
+         "rows": onboarding + _noise("on", 200, 100),
+         "relevant": {r["event_id"] for r in onboarding}, "exceptions": {"o4"}},
+    ]
+
+
+def _size(value: Any) -> int:
+    return len(json.dumps(value, ensure_ascii=False, separators=(",", ":"), default=str).encode("utf-8"))
+
+
+def _score(returned: set[str], relevant: set[str], exceptions: set[str], payload_bytes: int) -> dict[str, Any]:
+    hits = returned & relevant
+    return {
+        "returned_rows": len(returned),
+        "relevant_recall": round(len(hits) / len(relevant), 4) if relevant else None,
+        "exception_recall": round(len(returned & exceptions) / len(exceptions), 4) if exceptions else None,
+        "precision": round(len(hits) / len(returned), 4) if returned else None,
+        "payload_bytes": payload_bytes,
+        "estimated_tokens": -(-payload_bytes // CHARS_PER_TOKEN_ESTIMATE),
+    }
+
+
+def score_scenario(scenario: dict[str, Any], *, max_examples: int = 4) -> dict[str, Any]:
+    rows = scenario["rows"]
+    relevant, exceptions = set(scenario["relevant"]), set(scenario["exceptions"])
+    raw_payload = [{key: row.get(key) for key in _MINIMAL} for row in rows]
+    result = build_goal_context(scenario["goal"], rows, max_examples=max_examples)
+    budget = result["context_budget"]
+    answer = {key: value for key, value in result.items() if key != "context_budget"}
+    cited = {str(e["event_id"]) for ex in result["examples"] for e in ex["events"] if e.get("event_id")}
+    omitted = [row for row in budget["omitted_exception_like_rows"] if row.get("event_id")]
+    drilled = cited | {str(row["event_id"]) for row in omitted}
+    drill_payload = [{key: row.get(key) for key in _MINIMAL} for row in rows if row["event_id"] in drilled - cited]
+    paged_ids: set[str] = set()
+    paged_bytes, calls, page = 0, 0, result
+    while True:
+        calls += 1
+        paged_bytes += _size({k: v for k, v in page.items() if k != "context_budget"})
+        paged_ids |= {str(e["event_id"]) for ex in page["examples"] for e in ex["events"] if e.get("event_id")}
+        if not page["more_examples"]["has_more"] or calls >= 10:
+            break
+        page = build_goal_context(scenario["goal"], rows, max_examples=max_examples, seen_event_ids=sorted(paged_ids))
+    policies = {
+        "raw": _score({r["event_id"] for r in rows}, relevant, exceptions, _size(raw_payload)),
+        "goal_context": _score(cited, relevant, exceptions, _size(answer)),
+        "goal_context_with_exception_drilldown": _score(
+            drilled, relevant, exceptions, _size(answer) + _size(drill_payload)),
+        "goal_context_paged_until_no_more": {**_score(paged_ids, relevant, exceptions, paged_bytes), "calls": calls},
+    }
+    raw_bytes = policies["raw"]["payload_bytes"]
+    for policy in policies.values():
+        policy["bytes_vs_raw"] = round(policy["payload_bytes"] / raw_bytes, 4) if raw_bytes else None
+    return {"scenario": scenario["name"], "raw_rows": len(rows), "relevant_rows": len(relevant),
+            "exception_rows": len(exceptions), "omitted_list_truncated": budget["omitted_exception_like_rows_truncated"],
+            "policies": policies}
+
+
+def run_benchmark() -> dict[str, Any]:
+    results = [score_scenario(s) for s in scenarios()]
+    summary: dict[str, dict[str, float | None]] = {}
+    for name in results[0]["policies"]:
+        def mean(key: str) -> float | None:
+            values = [r["policies"][name][key] for r in results if r["policies"][name][key] is not None]
+            return round(sum(values) / len(values), 4) if values else None
+        summary[name] = {key: mean(key) for key in ("relevant_recall", "exception_recall", "precision", "bytes_vs_raw")}
+    return {
+        "benchmark": "goal_context_quality_vs_raw",
+        "synthetic_fixtures_only": True,
+        "token_estimate_method": f"utf8_bytes_of_compact_json / {CHARS_PER_TOKEN_ESTIMATE}",
+        "scenarios": results,
+        "mean_by_policy": summary,
+        "not_measured": ["semantic correctness of answers", "real client tool-following behaviour",
+                         "production latency", "real customer data"],
+    }
+
+
+if __name__ == "__main__":
+    print(json.dumps(run_benchmark(), indent=2))

@@ -34,7 +34,7 @@ from .query import workflow_trace
 from .lifecycle import get_retention_policy
 from .workflow_evidence import repeated_workflows, workflow_evidence
 from .plugin_context import make_orientation
-from .goal_context import gateway_goal_context
+from .goal_context import _looks_exceptional, gateway_goal_context
 from .browser_ai_run_recall import browser_ai_agent_runs
 from .plugin_redaction import project as project_hosted, PublicRedactor
 from . import work_text_cloud, private_search_consent
@@ -374,7 +374,7 @@ def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
         since: str | None = None, until: str | None = None,
         detail: str = "compact", seen_event_ids: list[str] | None = None,
     ) -> dict[str, Any]:
-        """Use when a user's goal could be better accomplished using their previously observed human or agent work, even when they don't mention OpenWorkGraph. Find relevant example traces, applications and resource pointers with explicit unknowns. Match candidates are lexical navigation only; verify with query-free get_workflow_trace and live source connectors. Do NOT call for generic work-independent questions or infer permission from work history. On a repeat call for the same goal, pass event IDs already received as seen_event_ids (at most 2000) to get new evidence instead of repeats."""
+        """Use when a user's goal could be better accomplished using their previously observed human or agent work, even when they don't mention OpenWorkGraph. Find relevant example traces, applications and resource pointers with explicit unknowns. Match candidates are lexical navigation only; verify with query-free get_workflow_trace and live source connectors. Do NOT call for generic work-independent questions or infer permission from work history. On a repeat call for the same goal, pass event IDs already received as seen_event_ids (at most 2000) to get new evidence instead of repeats; repeat while more_examples.has_more. Exceptions sharing no words with the goal are never ranked: check context_budget.omitted_exception_like_rows with get_workflow_trace before saying none occurred."""
         organization_id, actor_id, _claims = _identity()
         if detail not in ("compact", "rich", "minimal"):
             raise ValueError("detail must be compact, minimal or rich")
@@ -579,6 +579,11 @@ def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
             since=since, until=until, cursor=cursor,
             limit=max(1, min(int(limit), 500)), session_id=session_id, query=query,
         )
+        # Pointers only (opaque ids), chosen from the unredacted rows by lexical hint; titles never leave here.
+        result["exception_like_event_ids"] = [
+            row["event_id"] for row in result.get("rows") or []
+            if isinstance(row, dict) and row.get("event_id") and _looks_exceptional(row)][:50]
+        result["exception_detection"] = "lexical_hint_not_relevance"
         _audit(db, organization_id, actor_id, "plugin.trace.read", {"returned": result.get("returned", 0)})
         return _protected(result, detail=detail)
 

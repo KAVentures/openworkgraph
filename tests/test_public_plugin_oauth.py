@@ -294,7 +294,7 @@ def test_conservative_graph_keeps_unrelated_raw_events_and_pair_uncertainty(publ
         'event_id': 'unlinked-middle-event',
         'observed_at': (base + timedelta(seconds=5)).isoformat(),
         'source': 'desktop', 'event_type': 'click', 'app': 'Other App',
-        'window_title': 'Unlinked operation', 'session_id': 'two-window-session',
+        'window_title': 'Unlinked operation failed', 'session_id': 'two-window-session',
         'metadata': {'action': 'click'},
     })
     _insert_personal_events(events)
@@ -320,6 +320,9 @@ def test_conservative_graph_keeps_unrelated_raw_events_and_pair_uncertainty(publ
     assert trace.status_code == 200
     rows = trace.json()['result']['structuredContent']['rows']
     assert {row['event_id'] for row in rows} == {item['event_id'] for item in events}
+    page = trace.json()['result']['structuredContent']
+    assert page['exception_detection'] == 'lexical_hint_not_relevance'
+    assert page['exception_like_event_ids'] == ['unlinked-middle-event']
 
 
 def test_overview_is_bounded_but_all_synced_evidence_is_pageable(public_client):
@@ -778,6 +781,17 @@ def test_goal_context_mcp_scopes_goal_evidence_and_does_not_invent_task_success(
     assert data["examples"][0]["outcome_verified"] is False
     assert data["fallback"]["omit_query"] is True
     assert data["privacy_representation"]["level"] == "hosted_redacted"
+    first = data["examples"][0]
+    assert first["relevance"]["basis"] == "lexical_overlap_not_semantic_relevance"
+    assert first["app_transitions"]["causal_handoff_inferred"] is False
+    assert "more_examples" in data  # empty lists (no exceptions here) are dropped by the projection
+    for move in first["app_transitions"].get("observed", []):
+        assert move["from_event_id"] != "[INVALID_REFERENCE]" and move["to_event_id"] != "[INVALID_REFERENCE]"
+    for mode in ("compact", "minimal"):
+        slim = rpc(client, mint(), "tools/call", {
+            "name": "get_goal_context", "arguments": {"goal": "Prepare customer quotation", "detail": mode}})
+        assert slim.status_code == 200 and not slim.json()["result"].get("isError"), slim.text
+        assert "secret-account" not in slim.text and "goal-foreign" not in slim.text
     seen = [e["event_id"] for x in data["examples"] for e in x["events"] if e.get("event_id")]
     again = rpc(client, mint(), "tools/call", {
         "name": "get_goal_context",
