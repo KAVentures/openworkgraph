@@ -201,12 +201,15 @@ def screenshot(event_id: str, cfg: dict | None = None) -> str | None:
 def _sanitize_existing_jsonl() -> None:
     """Rewrite legacy local evidence through the current storage sanitizer."""
     path = LOCAL_DIR / "events.jsonl"
-    tmp = path.with_name(path.name + ".tmp")
+    tmp = None
     try:
         with local_evidence_write_lock(LOCAL_DIR):
             if not path.is_file():
                 return
-            with path.open("rb") as src, tmp.open("wb") as dst:
+            import tempfile
+            fd, name = tempfile.mkstemp(prefix=path.name + "-", suffix=".tmp", dir=str(path.parent))
+            tmp = Path(name)
+            with os.fdopen(fd, "wb") as dst, path.open("rb") as src:
                 for line in src:
                     try:
                         event = json.loads(line.decode("utf-8"))
@@ -227,7 +230,8 @@ def _sanitize_existing_jsonl() -> None:
                 pass
     except Exception:
         try:
-            tmp.unlink(missing_ok=True)
+            if tmp is not None:
+                tmp.unlink(missing_ok=True)
         except OSError:
             pass
 
@@ -240,12 +244,17 @@ def append_local(event: dict) -> None:
         # Replace directly: deleting the previous file first creates an
         # unnecessary data-loss window if the rename subsequently fails.
         os.replace(path, previous)
-    with path.open("a", encoding="utf-8") as f:
+    flags = os.O_WRONLY | os.O_APPEND | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0)
+    fd = os.open(path, flags, 0o600)
+    with os.fdopen(fd, "a", encoding="utf-8") as f:
+        try:
+            if hasattr(os, "fchmod"):
+                os.fchmod(f.fileno(), 0o600)
+            else:
+                os.chmod(path, 0o600)
+        except OSError:
+            pass
         f.write(json.dumps(event, ensure_ascii=False) + "\n")
-    try:
-        os.chmod(path, 0o600)
-    except OSError:
-        pass
 
 
 def persist_event(event: dict, outbox: EventOutbox, *, health: dict[str, int] | None = None) -> None:
