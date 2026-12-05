@@ -39,12 +39,14 @@ def _mutation_lock(timeout: float):
     carries no evidence; the OS releases its advisory lock on process exit.
     Never unlink the lock file during normal use.
     """
-    with _LOCK:
+    deadline = time.monotonic() + timeout
+    if not _LOCK.acquire(timeout=max(0.0, deadline - time.monotonic())):
+        raise TimeoutError("Local resolver mutation lock unavailable")
+    try:
         lock_path = _path().with_suffix(".lock")
         flags = os.O_RDWR | os.O_CREAT | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
         fd = os.open(lock_path, flags, 0o600)
         locked = False
-        deadline = time.monotonic() + timeout
         try:
             while not locked:
                 try:
@@ -65,6 +67,8 @@ def _mutation_lock(timeout: float):
             # Closing the descriptor releases the lock, including on an
             # exception. Do not truncate or remove the shared lock inode.
             os.close(fd)
+    finally:
+        _LOCK.release()
 
 
 def _read() -> dict[str, Any]:
@@ -129,11 +133,11 @@ def _remember(bucket: str, token: str, entry: dict[str, Any]) -> None:
             refs[token] = {**entry, "updated_at": now.isoformat()}
             _trim(refs)
             _write(data)
-
     except TimeoutError:
         # Resolver enrichment is optional; do not block canonical capture.
         # A later authorized observation can restore an unresolved pointer.
         return
+
 
 def remember_resource_reference(reference: dict[str, Any], locator: str) -> None:
     token = str(reference.get("resource_ref") or "")
