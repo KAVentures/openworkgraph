@@ -2960,3 +2960,71 @@ if separately authorized. New packet generation still requires the
 existing original retained full-query replay and explicit current
 request selection. No provider is contacted by checkpoint retention
 or verification.
+
+
+#### Replay every checkpoint packet against the original full query
+
+The standalone checkpoint verifier establishes structural consistency
+but does not prove that the compact measurements reproduce from the
+original full query. Use
+`manual-evidence-profile-branch-review-ledger-comparison-membership-tables-query-compact-gap-checkpoint-full-query-replay`
+as a separate, stronger local check. Supply the checkpoint, separately
+retained structural verification receipt, independently pinned original
+table package and query specification, and independently retained
+full-query result.
+
+```sh
+python -m evals.advisory_investigation \
+  manual-evidence-profile-branch-review-ledger-comparison-membership-tables-query-compact-gap-checkpoint-full-query-replay \
+  preview \
+  --retained-gap-checkpoint PRIVATE_CHECKPOINT \
+  --gap-checkpoint-sha256 PIN_CHECKPOINT \
+  --retained-checkpoint-verification PRIVATE_CHECKPOINT_VERIFICATION \
+  --checkpoint-verification-sha256 PIN_CHECKPOINT_VERIFICATION \
+  --retained-selection-membership-tables PRIVATE_TABLE_PACKAGE \
+  --selection-membership-tables-sha256 PIN_TABLE_PACKAGE \
+  --verification-sha256 PIN_TABLE_VERIFICATION \
+  --query-specification PRIVATE_QUERY_SPEC \
+  --query-specification-sha256 PIN_QUERY_SPEC \
+  --retained-query-result PRIVATE_FULL_QUERY \
+  --query-sha256 PIN_FULL_QUERY \
+  --confirm-local-membership-table-verification \
+  --confirm-local-membership-query \
+  --confirm-local-gap-checkpoint-full-query-replay
+```
+
+All path and pin placeholders must be replaced with actual independent
+bindings. The checkpoint must first reproduce its standalone structural
+verification receipt. The original table package and original query
+specification then reproduce the exact independently pinned full query.
+The checkpoint's original full-query identity must match. Every
+checkpoint packet, including the original prefix, selected additions
+and appended additions, is reprojected from that full query at its
+exact original population scope, query ordinals and packet byte budget.
+The reproduced canonical packet bytes must match each retained file
+byte-for-byte.
+
+The operator reconstructs original, selected and final coverage and gap
+rosters from the replayed packets, checks their exact digests and
+missing-scope denominators, and requires the final reports to match
+the retained files. The receipt contains exact packet identities,
+scope and budget metadata, the three independently reconstructed
+boundary states, and reconstructed stage scopes. It does not duplicate
+the original full query or packet contents. Preview returns only its
+digest unless the operator explicitly requests private JSON display.
+
+The pure projection API accepts a supplied full-query value. It does
+not claim to have opened or replayed a table package. The filesystem
+entry point separately establishes the table and query specification
+replay and records that additional claim in the receipt. Export and
+verify require the independently recorded filesystem preview digest
+and a disjoint private destination. Checkpoint bytes, structural
+verification and retained full query are rechecked after projection.
+
+This is a measurement-reproduction check against the retained original
+table package, not authoritative original-source replay. Original
+comparison and historical batch identities remain assertions; the
+operation does not recreate those historical packages or authenticate
+their creators or timestamps. No new gaps are fulfilled, and no
+provider is contacted. Source truth and access, disclosure or
+execution authority remain independently required.
