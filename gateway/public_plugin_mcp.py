@@ -38,7 +38,7 @@ from .query import workflow_trace, _decode_cursor, _encode_cursor
 from .lifecycle import get_retention_policy
 from .workflow_evidence import repeated_workflows, workflow_evidence
 from .plugin_context import make_orientation
-from .goal_context import build_goal_context, gateway_goal_context
+from .goal_context import _looks_exceptional, build_goal_context, gateway_goal_context
 from .browser_ai_run_recall import browser_ai_agent_runs
 from .plugin_redaction import project as project_hosted, PublicRedactor
 from .visible_goal_context import VisibleGoalDB
@@ -430,7 +430,7 @@ def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
         detail: str = "compact", seen_event_ids: list[str] | None = None,
         incremental: bool = False, cursor: str | None = None, event_limit: int = 100,
     ) -> dict[str, Any]:
-        """Find previously observed human or agent work for a goal without inferring permission or verified outcomes. For bounded chronological traversal, set incremental=true and follow incremental_page.next_cursor with the same goal. Pass seen_event_ids to avoid repeated examples. Page boundaries may split a neighborhood; verify with query-free traces and live sources."""
+        """Find previously observed human or agent work for a goal without inferring permission or verified outcomes. For bounded chronological traversal, set incremental=true and follow incremental_page.next_cursor with the same goal. Pass seen_event_ids to avoid repeated examples and check more_examples.has_more. Exceptions can lack goal words: inspect context_budget.omitted_exception_like_rows and query-free traces. Page boundaries may split a neighborhood; verify with live sources."""
         organization_id, actor_id, claims = _identity()
         if detail not in ("compact", "rich", "minimal"):
             raise ValueError("detail must be compact, minimal or rich")
@@ -462,6 +462,11 @@ def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
             result = build_goal_context(goal, rows, max_examples=max_examples,
                                         source_limit_reached=bool(cursor or page['has_more']),
                                         seen_event_ids=seen_event_ids)
+            for field in ('more_examples', 'representativeness', 'context_budget'):
+                if isinstance(result.get(field), dict):
+                    result[field]['scope'] = 'current_page_only'
+            if isinstance(result.get('context_budget'), dict):
+                result['context_budget']['incremental_wrapper_excluded_from_answer_bytes'] = True
             next_cursor = _search_cursor(page['next_cursor'], **cursor_context) if page.get('next_cursor') else None
             result['incremental_page'] = {
                 'source_rows': len(rows), 'event_limit': int(event_limit),
@@ -727,6 +732,12 @@ def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
         )
         if result.get('next_cursor'):
             result['next_cursor'] = _search_cursor(result['next_cursor'], **cursor_context)
+        # Exception hints must be based on the same permitted projection as the output.
+        result["exception_like_event_ids"] = [
+            row["event_id"] for row in result.get("rows") or []
+            if isinstance(row, dict) and row.get("event_id")
+            and _looks_exceptional(cleaner.event(row, detail='rich'))][:50]
+        result["exception_detection"] = "lexical_hint_not_relevance"
         _audit(db, organization_id, actor_id, "plugin.trace.read", {"returned": result.get("returned", 0)})
         return _protected(result, detail=detail)
 

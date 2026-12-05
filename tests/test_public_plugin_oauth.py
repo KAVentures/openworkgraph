@@ -294,7 +294,7 @@ def test_conservative_graph_keeps_unrelated_raw_events_and_pair_uncertainty(publ
         'event_id': 'unlinked-middle-event',
         'observed_at': (base + timedelta(seconds=5)).isoformat(),
         'source': 'desktop', 'event_type': 'click', 'app': 'Other App',
-        'window_title': 'Unlinked operation', 'session_id': 'two-window-session',
+        'window_title': 'Unlinked operation failed', 'session_id': 'two-window-session',
         'metadata': {'action': 'click'},
     })
     _insert_personal_events(events)
@@ -320,6 +320,9 @@ def test_conservative_graph_keeps_unrelated_raw_events_and_pair_uncertainty(publ
     assert trace.status_code == 200
     rows = trace.json()['result']['structuredContent']['rows']
     assert {row['event_id'] for row in rows} == {item['event_id'] for item in events}
+    page = trace.json()['result']['structuredContent']
+    assert page['exception_detection'] == 'lexical_hint_not_relevance'
+    assert page['exception_like_event_ids'] == ['unlinked-middle-event']
 
 
 def test_overview_is_bounded_but_all_synced_evidence_is_pageable(public_client):
@@ -778,6 +781,17 @@ def test_goal_context_mcp_scopes_goal_evidence_and_does_not_invent_task_success(
     assert data["examples"][0]["outcome_verified"] is False
     assert data["fallback"]["omit_query"] is True
     assert data["privacy_representation"]["level"] == "hosted_redacted"
+    first = data["examples"][0]
+    assert first["relevance"]["basis"] == "lexical_overlap_not_semantic_relevance"
+    assert first["app_transitions"]["causal_handoff_inferred"] is False
+    assert "more_examples" in data  # empty lists (no exceptions here) are dropped by the projection
+    for move in first["app_transitions"].get("observed", []):
+        assert move["from_event_id"] != "[INVALID_REFERENCE]" and move["to_event_id"] != "[INVALID_REFERENCE]"
+    for mode in ("compact", "minimal"):
+        slim = rpc(client, mint(), "tools/call", {
+            "name": "get_goal_context", "arguments": {"goal": "Prepare customer quotation", "detail": mode}})
+        assert slim.status_code == 200 and not slim.json()["result"].get("isError"), slim.text
+        assert "secret-account" not in slim.text and "goal-foreign" not in slim.text
     seen = [e["event_id"] for x in data["examples"] for e in x["events"] if e.get("event_id")]
     again = rpc(client, mint(), "tools/call", {
         "name": "get_goal_context",
@@ -873,7 +887,7 @@ def test_hosted_tools_suppress_legacy_personal_chat_before_derivation(public_cli
     _insert_personal_events([
         {'event_id': 'legacy-private-chat', 'observed_at': (now - timedelta(seconds=2)).isoformat(),
          'source': 'browser', 'event_type': 'browser_click', 'session_id': 'private-session',
-         'app': 'Chrome', 'window_title': 'sensitive personal message',
+         'app': 'Chrome', 'window_title': 'sensitive personal message failed',
          'metadata': {'page': {'hostname': 'web.whatsapp.com'},
                       'target': {'label': 'PRIVATE_CHAT_CONTENT'},
                       'resource_reference': {'resource_ref': 'PRIVATE_CHAT_REF'}}},
@@ -893,6 +907,7 @@ def test_hosted_tools_suppress_legacy_personal_chat_before_derivation(public_cli
                    'PRIVATE_CHAT_CONTENT', 'PRIVATE_CHAT_REF', 'web.whatsapp.com'))
     trace = rpc(client, token, 'tools/call', {'name': 'get_workflow_trace', 'arguments': {'detail': 'rich'}})
     assert 'business-evidence' in trace.text and 'business support' in trace.text
+    assert 'legacy-private-chat' not in trace.json()['result']['structuredContent']['exception_like_event_ids']
     found = rpc(client, token, 'tools/call', {'name': 'search_work', 'arguments': {'query': 'sensitive'}})
     assert found.json()['result']['structuredContent']['rows'] == []
     bearer = {'Authorization': f'Bearer {token}', 'X-OWG-Private-Search-Consent': 'private-title-search-v1'}
@@ -985,6 +1000,9 @@ def test_incremental_goal_context_pages_visible_history_with_bound_cursor(public
         return rpc(client, token, 'tools/call', {'name': 'get_goal_context', 'arguments': args}).json()['result']
     first = call(since=start)['structuredContent']
     assert first['examples'][0]['anchor_event_id'] == 'goal-page-0'
+    assert first['more_examples']['scope'] == 'current_page_only'
+    assert first['representativeness']['scope'] == 'current_page_only'
+    assert first['context_budget']['incremental_wrapper_excluded_from_answer_bytes'] is True
     assert first['incremental_page']['has_more'] and first['incremental_page']['source_rows'] == 1
     assert first['incremental_page']['neighborhoods_may_cross_page_boundaries'] is True
     cursor = first['incremental_page']['next_cursor']

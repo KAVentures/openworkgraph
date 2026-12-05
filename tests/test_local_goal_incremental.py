@@ -42,6 +42,9 @@ def test_local_goal_pages_recheck_history_access_and_bind_cursor(tmp_path, monke
     first = compact.get_goal_context('prepare invoice', scope='all', incremental=True,
                                      event_limit=1, since='2026-10-08T08:00:00Z')
     assert first['examples'][0]['anchor_event_id'] == 'e1'
+    assert first['more_examples']['scope'] == 'current_page_only'
+    assert first['representativeness']['scope'] == 'current_page_only'
+    assert first['context_budget']['incremental_wrapper_excluded_from_answer_bytes'] is True
     token = first['incremental_page']['next_cursor']
     assert token and first['incremental_page']['has_more']
     decoded = base64.urlsafe_b64decode(token + '=' * (-len(token) % 4))

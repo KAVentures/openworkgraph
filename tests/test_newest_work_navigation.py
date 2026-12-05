@@ -82,6 +82,7 @@ def test_search_completeness_uses_effective_cursor_filters_and_page_scope(tmp_pa
     cursor = first["completeness"]["next_cursor"]
     final = compact.search_work(query="wrong", scope="current", limit=500, cursor=cursor)
     assert final["query"] is None and final["query_source"] == "cursor"
+    assert final['match_fields']['basis'] == 'cursor_query_not_available'
     assert final["completeness"]["state"] == "final_page_prior_pages_required"
     assert final["completeness"]["window"]["scope"] == "all"
     assert final["completeness"]["matching"] == "lexical"
