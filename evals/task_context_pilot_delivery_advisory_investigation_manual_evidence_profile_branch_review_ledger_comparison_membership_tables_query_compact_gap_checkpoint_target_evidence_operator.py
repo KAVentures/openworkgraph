@@ -59,6 +59,13 @@ def _inputs(files, expected, structural_pin):
     checked = structural.verify_files(files, expected)
     require(checked[structural.PIN] == structural_pin,
             'Exact standalone checkpoint verification digest differs')
+    return _inputs_from_verified(files, expected, checked)
+
+
+def _inputs_from_verified(files, expected, checked):
+    """Build page inputs from a freshly independently verified checkpoint."""
+    require(checked['checkpoint_sha256'] == expected,
+            'Verified checkpoint identity differs from exact requested checkpoint')
     value = structural._receipt(files[checkpoint.RECEIPT], expected)
     items = []
     for i, pin in enumerate(value['final_packet_sha256s'], 1):
@@ -238,15 +245,23 @@ def _index(inputs):
     return rows, request_index
 
 
-def _page(inputs, availability, offset, limit, maximum):
-    matrix.integer(maximum, 1, MAX_PAGE_BYTES)
-    matrix.integer(limit, 1, MAX_PAGE_ROWS)
+def _filtered_index(inputs, availability):
+    """Reuse the exact availability index for multiple pages of one scope."""
     require(availability in AVAILABILITY, 'Explicit target evidence availability filter required')
-    value, checked, cover, plan, packets = inputs
     rows, request_index = _index(inputs)
     supplied_count = sum(row[-1] for row in rows)
     filtered = [row for row in rows if availability == 'all' or
                 row[-1] is (availability == 'supplied')]
+    return rows, request_index, supplied_count, filtered
+
+
+def _page_indexed(inputs, availability, index, offset, limit, maximum):
+    """Internal page builder for a freshly computed matching private index."""
+    matrix.integer(maximum, 1, MAX_PAGE_BYTES)
+    matrix.integer(limit, 1, MAX_PAGE_ROWS)
+    require(availability in AVAILABILITY, 'Explicit target evidence availability filter required')
+    value, checked, cover, plan, packets = inputs
+    rows, request_index, supplied_count, filtered = index
     matrix.integer(offset, 0, len(filtered))
     end = min(offset+limit, len(filtered))
     page_rows = [_row(value, population, target, scope, packets, request_index, ordinal)
@@ -289,6 +304,11 @@ def _page(inputs, availability, offset, limit, maximum):
     require(len(canonical(result)) <= maximum,
             'Exact target evidence page exceeds explicit byte budget; reduce page size')
     return result
+
+
+def _page(inputs, availability, offset, limit, maximum):
+    return _page_indexed(inputs, availability, _filtered_index(inputs, availability),
+                         offset, limit, maximum)
 
 
 def project(files, expected, structural_pin, availability, offset, limit, maximum):
