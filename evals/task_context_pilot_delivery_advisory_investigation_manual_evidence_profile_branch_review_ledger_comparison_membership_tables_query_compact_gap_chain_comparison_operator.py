@@ -329,7 +329,8 @@ def _bindings(branches, prior_bindings, maximum, extras):
     return roots, paths
 
 
-def preview(branches, prior_bindings, maximum, *, confirmed=False, extras=()):
+def _material(branches, prior_bindings, maximum, *, confirmed=False, extras=()):
+    """Return independently replayed comparison, exact loaded inputs and custody recheck."""
     require(confirmed is True, 'Explicit local private chain comparison required')
     roots, paths = _bindings(branches, prior_bindings, maximum, extras)
     prior = []
@@ -348,19 +349,27 @@ def preview(branches, prior_bindings, maximum, *, confirmed=False, extras=()):
         files, limits, size = chain._load_stage(root, pin, maximum-total)
         loaded[pin] = (files, limits)
         total += size
-    result = project([[(loaded[pin][0], pin) for _, pin in stages] for stages in branches],
-                     prior, maximum)
+    bound_branches = [[(loaded[pin][0], pin) for _, pin in stages] for stages in branches]
+    result = project(bound_branches, prior, maximum)
     require(result['distinct_input_byte_count'] == total,
             'Exact distinct physical input byte accounting differs')
-    for pin, root in roots.items():
-        files, limits = loaded[pin]
-        single.clientop.ws.exact_names(root, tuple(limits))
-        for name, raw in files.items():
-            single.reviewop._repeat(root/name, raw, limits[name])
-        single.clientop.ws.exact_names(root, tuple(limits))
-    for (path, _), (packet, _) in zip(paths, prior):
-        single.reviewop._repeat(path, canonical(packet), compact.MAX_BYTES)
-    return result
+
+    def recheck():
+        for pin, root in roots.items():
+            files, limits = loaded[pin]
+            single.clientop.ws.exact_names(root, tuple(limits))
+            for name, raw in files.items():
+                single.reviewop._repeat(root/name, raw, limits[name])
+            single.clientop.ws.exact_names(root, tuple(limits))
+        for (path, _), (packet, _) in zip(paths, prior):
+            single.reviewop._repeat(path, canonical(packet), compact.MAX_BYTES)
+
+    recheck()
+    return result, bound_branches, prior, recheck
+
+
+def preview(branches, prior_bindings, maximum, *, confirmed=False, extras=()):
+    return _material(branches, prior_bindings, maximum, confirmed=confirmed, extras=extras)[0]
 
 
 def retain(branches, prior_bindings, maximum, *, target, expected,
