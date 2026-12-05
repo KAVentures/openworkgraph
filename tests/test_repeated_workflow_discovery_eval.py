@@ -41,4 +41,4 @@ def test_break_fragments_are_sometimes_flagged_never_misattributed():
             result = scenario["default"]
             assert result["fragment_flags_naming_another_workflow"] == 0, (seed, name)
         flagged += report["scenarios"]["breaks"]["default"]["fragments_flagged_with_correct_parent"]
-    assert flagged >= 4
+    assert flagged >= 8

@@ -928,21 +928,33 @@ def _flag_possible_fragments(clusters: list[dict[str, Any]], runs: list[dict[str
 
     A pause inside one run can split it into two executions; each half then
     groups with other halves as its own cluster. Flag cluster A as a possible
-    fragment of B when A's core is a strict subset of B's core and most of A's
-    members share a session with another execution. Annotation only.
+    fragment of B when, for most of A's members, the member together with the
+    other executions in its session covers B's core, and B's core strictly
+    contains A's. Annotation only.
     """
     sessions_by_id = {str(run.get("execution_id") or ""): set(run.get("_session_ids") or []) for run in runs}
-    executions_per_session: Counter[str] = Counter(
-        session for sessions in sessions_by_id.values() for session in sessions)
+    steps_by_id = {str(run.get("execution_id") or ""): set(run.get("structural_steps") or []) for run in runs}
+    by_session: dict[str, list[str]] = defaultdict(list)
+    for execution_id, sessions in sessions_by_id.items():
+        for session in sessions:
+            by_session[session].append(execution_id)
     cores = [(str(row.get("candidate_cluster_id") or ""), set(row.get("core_structural_steps") or []))
              for row in clusters]
     for row in clusters:
         own = set(row.get("core_structural_steps") or [])
         members = [str(e) for e in row.get("execution_ids") or []]
-        shared = sum(1 for e in members if any(executions_per_session[s] > 1 for s in sessions_by_id.get(e, ())))
-        parents = []
-        if len(own) >= 2 and members and shared * 2 > len(members):
-            parents = [cid for cid, core in cores if core > own]
+        votes: Counter[str] = Counter()
+        for execution_id in members:
+            siblings = {other for s in sessions_by_id.get(execution_id, ()) for other in by_session[s]} - {execution_id}
+            if not siblings:
+                continue
+            combined = steps_by_id.get(execution_id, set()).union(*(steps_by_id.get(o, set()) for o in siblings))
+            # Same-session evidence: this piece plus its neighbours rebuild a
+            # complete larger core. Pick the largest such core only.
+            covering = [(len(core), cid) for cid, core in cores if core > own and core <= combined]
+            if covering:
+                votes[max(covering)[1]] += 1
+        parents = [cid for cid, count in votes.most_common(5) if count * 2 > len(members)] if members else []
         row["possible_fragment_of"] = parents[:5]
 
 
