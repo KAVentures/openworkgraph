@@ -161,3 +161,42 @@ def test_invalid_sqlite_text_is_isolated_at_startup_and_during_delivery(tmp_path
     with sqlite3.connect(path) as conn:
         payloads = conn.execute("SELECT hex(CAST(payload_json AS BLOB)) FROM pending_events").fetchall()
     assert {row[0] for row in payloads} == {"FF", "FE", "7B7D"}
+
+
+def test_null_legacy_primary_key_cannot_permanently_starve_queue(tmp_path):
+    from server.evidence_deletion_receipt import _outbox
+
+    path = tmp_path / "queue.db"
+    queue = EventOutbox(path)
+    with sqlite3.connect(path) as conn:
+        conn.execute("INSERT INTO pending_events(event_id,payload_json) VALUES (NULL,'{}')")
+    queue.enqueue(event("valid"))
+    assert [row["event_id"] for row in queue.pending(1)] == ["valid"]
+    assert queue.status_counts() == {"total": 2, "deliverable": 1, "blocked": 1}
+    assert _outbox(path, SINCE, UNTIL) == (1, 1)
+    assert queue.prune_sessions("human", ["session"]) == 1
+    assert _outbox(path, SINCE, UNTIL) == (0, 1)
+
+
+def test_late_repair_does_not_get_marked_as_corrupt_by_stale_read(tmp_path, monkeypatch):
+    from collector import outbox as module
+
+    path = tmp_path / "queue.db"
+    queue = EventOutbox(path)
+    insert_raw(path, [("repaired", "{")])
+    actual = module.decode_queued_event
+    called = False
+
+    def repair_before_classification(event_id, payload):
+        nonlocal called
+        if not called:
+            called = True
+            with sqlite3.connect(path) as conn:
+                conn.execute("UPDATE pending_events SET payload_json=? WHERE event_id='repaired'",
+                             (json.dumps(event("repaired")),))
+        return actual(event_id, payload)
+
+    monkeypatch.setattr(module, "decode_queued_event", repair_before_classification)
+    assert queue.pending(1) == []
+    assert queue.blocked_count() == 0
+    assert [row["event_id"] for row in queue.pending(1)] == ["repaired"]
