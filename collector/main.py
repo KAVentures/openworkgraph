@@ -119,6 +119,11 @@ _LIVE_EXCLUSION_KEYS = ("excluded_apps", "excluded_title_patterns")
 _LIVE_CAPTURE_KEYS = ("screen_capture_mode", "screen_text_ocr_enabled")
 
 
+def _privacy_config_stamp(path: Path) -> tuple[int, int, int, int, int]:
+    info = path.stat()
+    return (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+
+
 def refresh_live_exclusions(config_path: Path, cfg: dict, cache: dict) -> bool:
     """Refresh only the privacy exclusions that are safe to change while running.
 
@@ -129,14 +134,17 @@ def refresh_live_exclusions(config_path: Path, cfg: dict, cache: dict) -> bool:
     only when it changed.
     """
     try:
-        stat = config_path.stat()
-        stamp = (int(stat.st_mtime_ns), int(stat.st_size))
+        stamp = _privacy_config_stamp(config_path)
     except Exception:
         return False
     if cache.get("stamp") == stamp:
         return False
     try:
         value = json.loads(config_path.read_text(encoding="utf-8"))
+        # A concurrent atomic replacement must not cache the previous
+        # contents under the new version or apply an already stale read.
+        if _privacy_config_stamp(config_path) != stamp:
+            return False
     except Exception:
         # Keep the last known-good exclusions.  Do not cache a malformed file so
         # a subsequent repaired write is picked up immediately.
@@ -145,7 +153,7 @@ def refresh_live_exclusions(config_path: Path, cfg: dict, cache: dict) -> bool:
         return False
     for key in _LIVE_EXCLUSION_KEYS:
         raw = value.get(key)
-        if isinstance(raw, list):
+        if isinstance(raw, list) and all(isinstance(item, str) for item in raw):
             cfg[key] = list(raw)
     cfg["screen_capture_mode"] = screen_capture.mode(value)
     cfg["screen_text_ocr_enabled"] = value.get("screen_text_ocr_enabled") is True
@@ -1065,11 +1073,19 @@ def _run_locked(config_path: Path) -> None:
                 emit_away(now_mono, "periodic_checkpoint")
                 away_started_wall, away_started_mono = now_wall, now_mono
 
-        w = active_window()
-        if (w.app or "Unknown") == "Unknown":
-            capture_health["active_window_unavailable"] += 1
-        state = _public_window(w, cfg)
-        key = _change_key(state, cfg)
+        if away:
+            # There is no foreground attribution during an away span.
+            # Do not perform native document, browser or window lookup
+            # just to discard it (or report a locked screen as degraded).
+            state = {"app": "Away", "window_title": "", "excluded": True,
+                     "document_key": "", "business_context": {}}
+            key = None
+        else:
+            w = active_window()
+            if (w.app or "Unknown") == "Unknown":
+                capture_health["active_window_unavailable"] += 1
+            state = _public_window(w, cfg)
+            key = _change_key(state, cfg)
 
         if away:
             pass
