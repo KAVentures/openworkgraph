@@ -372,15 +372,16 @@ def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
     def get_goal_context(
         goal: str, max_examples: int = 4,
         since: str | None = None, until: str | None = None,
-        detail: str = "compact",
+        detail: str = "compact", seen_event_ids: list[str] | None = None,
     ) -> dict[str, Any]:
-        """Use when a user's goal could be better accomplished using their previously observed human or agent work, even when they don't mention OpenWorkGraph. Find relevant example traces, applications and resource pointers with explicit unknowns. Match candidates are lexical navigation only; verify with query-free get_workflow_trace and live source connectors. Do NOT call for generic work-independent questions or infer permission from work history."""
+        """Use when a user's goal could be better accomplished using their previously observed human or agent work, even when they don't mention OpenWorkGraph. Find relevant example traces, applications and resource pointers with explicit unknowns. Match candidates are lexical navigation only; verify with query-free get_workflow_trace and live source connectors. Do NOT call for generic work-independent questions or infer permission from work history. On a repeat call for the same goal, pass event IDs already received as seen_event_ids (at most 2000) to get new evidence instead of repeats."""
         organization_id, actor_id, _claims = _identity()
         if detail not in ("compact", "rich", "minimal"):
             raise ValueError("detail must be compact, minimal or rich")
         result = gateway_goal_context(
             db, organization_id=organization_id, actor_id=actor_id,
             goal=goal, max_examples=max_examples, since=since, until=until,
+            seen_event_ids=seen_event_ids,
         )
         _audit(db, organization_id, actor_id, "plugin.goal_context.read", {
             "returned": result["returned"],

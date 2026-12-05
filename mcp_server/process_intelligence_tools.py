@@ -300,7 +300,8 @@ def register_process_intelligence_tools(mcp: Any, runtime_module: Any) -> None:
         return _get("get_process_trace_clusters", f"/v1/process-intelligence/{_log(log_id)}/trace-clusters", params)
 
     @mcp.tool(annotations=_READ_ONLY)
-    def check_process_compliance(log_id: str, rules: list[dict[str, Any]], case_type: str | None = None) -> dict[str, Any]:
+    def check_process_compliance(log_id: str, rules: list[dict[str, Any]], case_type: str | None = None,
+                                 case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
         """Check rules against the cases of a shared log and get, per rule, how many cases it applies to, how many
         violate it and the violation rate with a 95% interval. Rule forms:
         {"template": "response", "a": X, "b": Y} (every X is followed by Y), "precedence" (Y only after X),
@@ -308,13 +309,17 @@ def register_process_intelligence_tools(mcp: Any, runtime_module: Any) -> None:
         {"template": "response_within", "a", "b", "seconds"} and {"template": "existence", "a", "min", "max"}.
         Violating case IDs are included only for logs shared at the cases level; at the aggregates level a rule's
         counts are withheld when it applies to fewer than 5 cases or any count is 1 to 4. Describes the log against your
-        rules; not audit evidence. Read-only.
+        rules; not audit evidence. Read-only. case_filter (at least 5 cases) checks one group of cases.
         """
+        if case_filter is not None and (not isinstance(case_filter, dict) or not case_filter):
+            raise ToolError("case_filter must be a non-empty object")
         if not isinstance(rules, list) or not rules or any(not isinstance(r, dict) for r in rules):
             raise ToolError("rules must be a non-empty list of rule objects")
         payload: dict[str, Any] = {"rules": rules}
         if case_type is not None:
             payload["case_type"] = case_type
+        if case_filter is not None:
+            payload["case_filter"] = case_filter
         runtime_module.authorize_tool("check_process_compliance")
         try:
             result = runtime_module.secure_post(f"/v1/process-intelligence/{_log(log_id)}/compliance", payload)
@@ -324,17 +329,23 @@ def register_process_intelligence_tools(mcp: Any, runtime_module: Any) -> None:
         return runtime_module.core._finish("check_process_compliance", result)
 
     @mcp.tool(annotations=_READ_ONLY)
-    def get_process_attributes(log_id: str, top_values: int = 10, case_type: str | None = None) -> dict[str, Any]:
+    def get_process_attributes(log_id: str, top_values: int = 10, case_type: str | None = None,
+                               case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
         """The case and event attributes a shared log records (region, channel, amount, ...), to choose case filters,
         breakdowns and root-cause features: how many cases and events carry each, numeric or categorical, whether it
         stays the same within a case, quartiles for numbers, and the most frequent values with their share of cases
         and median case duration. Values in fewer than 5 cases, minimum and maximum, and values of identifier-like
         attributes are withheld. Use a value as {"attribute": "name=value"} in other tools. Aggregates only.
+        case_filter (at least 5 cases) profiles one group of cases.
         """
+        if case_filter is not None and (not isinstance(case_filter, dict) or not case_filter):
+            raise ToolError("case_filter must be a non-empty object")
         if isinstance(top_values, bool) or not isinstance(top_values, int) or not 1 <= top_values <= 50:
             raise ToolError("top_values must be a whole number from 1 to 50")
+        import json as _json
         return _get("get_process_attributes", f"/v1/process-intelligence/{_log(log_id)}/attributes",
-                    {"top_values": top_values, "case_type": case_type})
+                    {"top_values": top_values, "case_type": case_type,
+                     "case_filter": _json.dumps(case_filter, separators=(",", ":")) if case_filter else None})
 
     @mcp.tool(annotations=_READ_ONLY)
     def compare_process_logs(baseline_log_id: str, comparison_log_id: str, baseline_case_type: str | None = None,
@@ -489,17 +500,20 @@ def register_process_intelligence_tools(mcp: Any, runtime_module: Any) -> None:
     def estimate_process_automation_benefit(log_id: str, handling_minutes: list[float],
                                             automatable_share: dict[str, list[float]] | None = None,
                                             hourly_cost: float | None = None, case_type: str | None = None,
-                                            limit: int = 10) -> dict[str, Any]:
+                                            limit: int = 10,
+                                            case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
         """Hours per week (and, with hourly_cost, cost per year) that automating each top candidate activity might
         free, as low-high ranges under assumptions you state. handling_minutes is [low, high] minutes of work per
         occurrence (ask the user; a log cannot show effort). automatable_share optionally replaces the default
         [low, high] share per routing pattern: fixed, mostly_fixed, variable. Only occurrences per week are
         measured; every assumption is returned. A planning aid for people to review, not a measured saving.
-        Aggregates only.
+        Aggregates only. case_filter (at least 5 cases) estimates for one group of cases.
         """
+        if case_filter is not None and (not isinstance(case_filter, dict) or not case_filter):
+            raise ToolError("case_filter must be a non-empty object")
         payload: dict[str, Any] = {"handling_minutes": handling_minutes, "limit": limit}
         for key, value in (("automatable_share", automatable_share), ("hourly_cost", hourly_cost),
-                           ("case_type", case_type)):
+                           ("case_type", case_type), ("case_filter", case_filter)):
             if value is not None:
                 payload[key] = value
         runtime_module.authorize_tool("estimate_process_automation_benefit")
@@ -512,15 +526,18 @@ def register_process_intelligence_tools(mcp: Any, runtime_module: Any) -> None:
 
     @mcp.tool(annotations=_READ_ONLY)
     def get_process_costs(log_id: str, model: dict[str, Any] | None = None, limit: int = 20,
-                          case_type: str | None = None) -> dict[str, Any]:
+                          case_type: str | None = None, case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
         """Process cost of a shared log from the owner's saved cost model, or from prices you supply for a what-if:
         model = {"currency": "EUR", "activity_costs": {"Approve": 12.5}, "default_activity_cost": 2,
         "hourly_open_case_cost": 0.4}. Returns total, activity and holding cost, cost per case (mean, median, p90),
         cost per activity, the cost of repeated executions (an activity done again in the same case) and the
         costliest variants. The log does not record what work cost; these are the model's figures. Per-resource
         costs are not returned, activities and variants seen in fewer than 5 cases are withheld, and in prices you
-        supply such activities are priced at zero. Aggregates.
+        supply such activities are priced at zero. Aggregates. case_filter (at least 5 cases) costs one group of
+        cases.
         """
+        if case_filter is not None and (not isinstance(case_filter, dict) or not case_filter):
+            raise ToolError("case_filter must be a non-empty object")
         if model is not None and not isinstance(model, dict):
             raise ToolError("model must be an object of prices")
         if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 100:
@@ -530,6 +547,8 @@ def register_process_intelligence_tools(mcp: Any, runtime_module: Any) -> None:
             payload["model"] = model
         if case_type is not None:
             payload["case_type"] = case_type
+        if case_filter is not None:
+            payload["case_filter"] = case_filter
         runtime_module.authorize_tool("get_process_costs")
         try:
             result = runtime_module.secure_post(f"/v1/process-intelligence/{_log(log_id)}/costs", payload)
@@ -555,13 +574,18 @@ def register_process_intelligence_tools(mcp: Any, runtime_module: Any) -> None:
     @mcp.tool(annotations=_READ_ONLY)
     def predict_open_process_cases(log_id: str, end_activities: list[str], outcome: str | None = None,
                                    outcome_hours: float | None = None, outcome_activity: str | None = None,
-                                   limit: int = 25, case_type: str | None = None) -> dict[str, Any]:
+                                   limit: int = 25, case_type: str | None = None,
+                                   case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
         """Predictive monitoring for a shared log: for open cases (latest activity not one of end_activities), the
         estimated remaining time (median and 10th to 90th percentile) learned from completed cases in a comparable
         state, and optionally the risk of an outcome: "duration_over" (outcome_hours) or "contains_activity"
         (outcome_activity). A temporal backtest says how good the estimates are. Per-case estimates and case IDs
         only for logs shared at the cases level; otherwise counts and the backtest. Estimates, not commitments.
+        case_filter (at least 5 cases) learns from and predicts for one group of cases.
         """
+        if case_filter is not None and (not isinstance(case_filter, dict) or not case_filter):
+            raise ToolError("case_filter must be a non-empty object")
+        import json as _json
         ends = list(end_activities or [])
         if not 1 <= len(ends) <= 20 or any(not isinstance(a, str) or not a for a in ends):
             raise ToolError("end_activities must be 1 to 20 activity names that end a case")
@@ -571,16 +595,22 @@ def register_process_intelligence_tools(mcp: Any, runtime_module: Any) -> None:
             raise ToolError("limit must be 1 to 100")
         return _get("predict_open_process_cases", f"/v1/process-intelligence/{_log(log_id)}/open-case-predictions",
                     {"end_activity": ends, "outcome": outcome, "outcome_hours": outcome_hours,
-                     "outcome_activity": outcome_activity, "limit": limit, "case_type": case_type})
+                     "outcome_activity": outcome_activity, "limit": limit, "case_type": case_type,
+                     "case_filter": _json.dumps(case_filter, separators=(",", ":")) if case_filter else None})
 
     @mcp.tool(annotations=_READ_ONLY)
     def predict_next_process_activity(log_id: str, end_activities: list[str], history: int = 2, limit: int = 25,
-                                      case_type: str | None = None) -> dict[str, Any]:
+                                      case_type: str | None = None,
+                                      case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
         """What usually happens next in the open cases of a shared log, learned from completed cases with the same
         last 1 to 4 activities (history), with the expected next activities across all open cases and a backtest
         of how often the top guess was right. Per-case predictions and case IDs only for logs shared at the cases
-        level. Estimates from history, not instructions.
+        level. Estimates from history, not instructions. case_filter (at least 5 cases) learns from and predicts
+        for one group of cases.
         """
+        if case_filter is not None and (not isinstance(case_filter, dict) or not case_filter):
+            raise ToolError("case_filter must be a non-empty object")
+        import json as _json
         ends = list(end_activities or [])
         if not 1 <= len(ends) <= 20 or any(not isinstance(a, str) or not a for a in ends):
             raise ToolError("end_activities must be 1 to 20 activity names that end a case")
@@ -588,7 +618,8 @@ def register_process_intelligence_tools(mcp: Any, runtime_module: Any) -> None:
             if isinstance(value, bool) or not isinstance(value, int) or not low <= value <= high:
                 raise ToolError(f"{name} must be {low} to {high}")
         return _get("predict_next_process_activity", f"/v1/process-intelligence/{_log(log_id)}/open-case-next-activity",
-                    {"end_activity": ends, "history": history, "limit": limit, "case_type": case_type})
+                    {"end_activity": ends, "history": history, "limit": limit, "case_type": case_type,
+                     "case_filter": _json.dumps(case_filter, separators=(",", ":")) if case_filter else None})
 
     @mcp.tool(annotations=_READ_ONLY)
     def get_process_intervention_impact(log_id: str, intervention_at: str, metric: str = "cycle_time",
@@ -742,20 +773,25 @@ def register_process_intelligence_tools(mcp: Any, runtime_module: Any) -> None:
 
     @mcp.tool(annotations=_READ_ONLY)
     def get_process_model(log_id: str, noise: float = 0.2, activities: float = 1.0,
-                          case_type: str | None = None) -> dict[str, Any]:
+                          case_type: str | None = None, case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
         """The discovered process model of a shared log, to plan an automation or explain the process: its steps,
         decisions, loops and parallel branches with the transitions between them, the observed share of cases on
         each branch (unconfirmed rules, not business conditions), the same model as a process tree in PM4Py
         notation, and how many cases it replays. Pick noise with get_process_model_quality first; activities keeps
         the most frequent share of activities. A reviewable draft from recorded order, not the official or
-        approved process, and it authorizes nothing. Aggregates only, no case IDs or resources.
+        approved process, and it authorizes nothing. Aggregates only, no case IDs or resources. case_filter (at
+        least 5 cases) discovers the model of one group of cases.
         """
+        if case_filter is not None and (not isinstance(case_filter, dict) or not case_filter):
+            raise ToolError("case_filter must be a non-empty object")
+        import json as _json
         if isinstance(noise, bool) or not isinstance(noise, (int, float)) or not 0 <= noise < 1:
             raise ToolError("noise must be a share from 0 up to (not including) 1")
         if isinstance(activities, bool) or not isinstance(activities, (int, float)) or not 0 < activities <= 1:
             raise ToolError("activities must be a share above 0 and at most 1")
         return _get("get_process_model", f"/v1/process-intelligence/{_log(log_id)}/process-model",
-                    {"noise": float(noise), "activities": float(activities), "case_type": case_type})
+                    {"noise": float(noise), "activities": float(activities), "case_type": case_type,
+                     "case_filter": _json.dumps(case_filter, separators=(",", ":")) if case_filter else None})
 
     @mcp.tool(annotations=_READ_ONLY)
     def get_process_deviations(log_id: str, noise: float = 0.2, case_type: str | None = None,
@@ -916,16 +952,20 @@ def register_process_intelligence_tools(mcp: Any, runtime_module: Any) -> None:
         return _get("get_process_insights", f"/v1/process-intelligence/{_log(log_id)}/insights", params)
 
     @mcp.tool(annotations=_READ_ONLY)
-    def get_process_deviation_causes(log_id: str, noise: float = 0.2, case_type: str | None = None) -> dict[str, Any]:
+    def get_process_deviation_causes(log_id: str, noise: float = 0.2, case_type: str | None = None,
+                                     case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
         """Which case attributes and activities go with cases that depart from a shared log's discovered process
         model: risk differences with 95% intervals and a Bonferroni check, for the outcome "the case followed a
         path the optimal alignment found non-fitting". Use after get_process_deviations. Associations, not
-        causes. Aggregates only, no case IDs.
+        causes. Aggregates only, no case IDs. case_filter (at least 5 cases) models and explains one group.
         """
+        if case_filter is not None and (not isinstance(case_filter, dict) or not case_filter):
+            raise ToolError("case_filter must be a non-empty object")
+        import json as _json
         if isinstance(noise, bool) or not isinstance(noise, (int, float)) or not 0 <= noise < 1:
             raise ToolError("noise must be a share from 0 up to (not including) 1")
         return _get("get_process_deviation_causes", f"/v1/process-intelligence/{_log(log_id)}/model-deviation-causes",
-                    {"noise": float(noise), "case_type": case_type})
+                    {"noise": float(noise), "case_type": case_type, "case_filter": _json.dumps(case_filter, separators=(",", ":")) if case_filter else None})
 
     @mcp.tool(annotations=_READ_ONLY)
     def align_process_case(log_id: str, case_id: str, noise: float = 0.2, case_type: str | None = None) -> dict[str, Any]:
@@ -1260,19 +1300,24 @@ def register_process_intelligence_tools(mcp: Any, runtime_module: Any) -> None:
 
     @mcp.tool(annotations=_READ_ONLY)
     def get_process_cooccurrence(log_id: str, limit: int = 12, min_support: int = 5,
-                                 case_type: str | None = None) -> dict[str, Any]:
+                                 case_type: str | None = None,
+                                 case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
         """Which activities of a shared log happen in the same cases, regardless of order: for the most common
         activities, how many cases have both, the share of cases with A that also have B, and the lift (above 1
         they go together, 0 never together), plus the pairs that go together most and those that never do (often
         alternative branches). Activities in fewer than 5 cases and pair counts below 5 are withheld. Describes the
-        recorded cases, not a dependency. Aggregates only.
+        recorded cases, not a dependency. Aggregates only. case_filter (at least 5 cases) looks within one group.
         """
+        if case_filter is not None and (not isinstance(case_filter, dict) or not case_filter):
+            raise ToolError("case_filter must be a non-empty object")
+        import json as _json
         if isinstance(limit, bool) or not isinstance(limit, int) or not 2 <= limit <= 25:
             raise ToolError("limit must be 2 to 25")
         if isinstance(min_support, bool) or not isinstance(min_support, int) or min_support < 5:
             raise ToolError("min_support must be a whole number of cases from 5")
         return _get("get_process_cooccurrence", f"/v1/process-intelligence/{_log(log_id)}/co-occurrence",
-                    {"limit": limit, "min_support": min_support, "case_type": case_type})
+                    {"limit": limit, "min_support": min_support, "case_type": case_type,
+                     "case_filter": _json.dumps(case_filter, separators=(",", ":")) if case_filter else None})
 
     @mcp.tool(annotations=_READ_ONLY)
     def get_process_work_in_progress(log_id: str, bucket: str = "week", end_activities: list[str] | None = None,

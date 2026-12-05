@@ -15,9 +15,6 @@ from server import event_log_workspace as workspace
 from test_enterprise_rest_feed import config, event, page, provider, URL, ENV, TOKEN
 
 
-pytestmark=pytest.mark.skipif(os.name!="posix",reason="dedicated POSIX worker")
-
-
 @pytest.fixture
 def deployed(tmp_path,monkeypatch):
     data=tmp_path/"local"
@@ -70,6 +67,7 @@ def deployed(tmp_path,monkeypatch):
     return worker,jobs,p,calls,reads,loss
 
 
+@pytest.mark.skipif(os.name != "posix", reason="dedicated POSIX worker")
 def test_round_trip_commits_local_event_and_counts_only_gateway(deployed):
     worker,jobs,p,calls,reads,loss=deployed
     result=worker.once()
@@ -86,6 +84,7 @@ def test_round_trip_commits_local_event_and_counts_only_gateway(deployed):
         assert private not in raw
 
 
+@pytest.mark.skipif(os.name != "posix", reason="dedicated POSIX worker")
 def test_lost_completion_response_replays_exact_receipt_without_source_read(deployed):
     worker,jobs,p,calls,reads,loss=deployed
     loss["complete"]=True
@@ -103,6 +102,7 @@ def test_lost_completion_response_replays_exact_receipt_without_source_read(depl
     assert sum(path.endswith("/claim") for path,_ in calls)==1
 
 
+@pytest.mark.skipif(os.name != "posix", reason="dedicated POSIX worker")
 def test_interrupted_intent_never_reissues_source_read(deployed):
     worker,jobs,p,calls,reads,loss=deployed
     claim=jobs.claim(worker.token,Claim(profile_id=p["profile_id"],profile_revision=p["revision"],profile_sha256=worker.digest))
@@ -114,6 +114,7 @@ def test_interrupted_intent_never_reissues_source_read(deployed):
     assert jobs.inventory("customer")["jobs"][0]["paused_reason"]=="worker_uncertain"
 
 
+@pytest.mark.skipif(os.name != "posix", reason="dedicated POSIX worker")
 def test_local_conflicting_schedule_and_revision_do_not_claim(deployed):
     worker,jobs,p,calls,reads,loss=deployed
     scheduler.create("enterprise_rest_feed",p["profile_id"],interval_minutes=15,confirm_scheduled_runs=True,
@@ -125,6 +126,7 @@ def test_local_conflicting_schedule_and_revision_do_not_claim(deployed):
     assert calls==[]
 
 
+@pytest.mark.skipif(os.name != "posix", reason="dedicated POSIX worker")
 def test_recording_pause_never_reads_provider(deployed,monkeypatch):
     worker,jobs,p,calls,reads,loss=deployed
     monkeypatch.setattr(scheduler,"_recording",lambda:False)
@@ -138,3 +140,12 @@ def test_recording_pause_never_reads_provider(deployed,monkeypatch):
 def test_worker_gateway_url_rejects_unsafe_authority(value):
     with pytest.raises(WorkerError):
         base_url(value)
+
+
+@pytest.mark.skipif(os.name == "posix", reason="non-POSIX refusal contract")
+def test_unsupported_worker_host_never_claims_or_reads(deployed):
+    worker,jobs,p,calls,reads,loss=deployed
+    with pytest.raises(WorkerError,match="connector_worker_requires_posix_host"):
+        worker.once()
+    assert calls==[] and reads==[]
+    assert not worker.directory.exists()
