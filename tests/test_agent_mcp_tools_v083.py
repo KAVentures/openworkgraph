@@ -49,7 +49,6 @@ def _sample_trace_payload() -> dict:
 
 def test_agent_run_list_is_bounded_compact_and_uses_secure_finish(monkeypatch):
     fake = _FakeMCP()
-    agent_tools._REGISTERED_MCP_IDS.clear()
     calls = []
     begun = []
     finished = []
@@ -81,7 +80,6 @@ def test_agent_run_list_is_bounded_compact_and_uses_secure_finish(monkeypatch):
 
 def test_agent_trace_detail_uses_opaque_execution_id_and_bounded_event_count(monkeypatch):
     fake = _FakeMCP()
-    agent_tools._REGISTERED_MCP_IDS.clear()
     calls = []
 
     monkeypatch.setattr(agent_tools.secure_runtime, "secure_get", lambda path, params=None: calls.append((path, dict(params or {}))) or _sample_trace_payload())

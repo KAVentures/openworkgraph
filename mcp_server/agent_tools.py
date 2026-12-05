@@ -7,7 +7,6 @@ from mcp.server.mcpserver.exceptions import ToolError
 from . import secure_runtime
 
 
-_REGISTERED_MCP_IDS: set[int] = set()
 
 
 def _bounded(value: int, *, minimum: int = 1, maximum: int) -> int:
@@ -109,10 +108,10 @@ def _run_summary(execution: dict[str, Any]) -> dict[str, Any]:
 
 def register_agent_tools(mcp: Any) -> None:
     """Register agent-observability reads on one MCP server instance exactly once."""
-    marker = id(mcp)
-    if marker in _REGISTERED_MCP_IDS:
+    # Mark the server itself; id() values are reused after garbage collection.
+    if getattr(mcp, "_owg_agent_tools_registered", False):
         return
-    _REGISTERED_MCP_IDS.add(marker)
+    mcp._owg_agent_tools_registered = True
 
     core = secure_runtime.core
 
