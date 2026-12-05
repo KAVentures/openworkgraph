@@ -85,3 +85,11 @@ def test_salesforce_benchmark_ingests_every_history_row_once():
     assert out.returncode == 0, out.stderr
     report = json.loads(out.stdout)
     assert report["events_added"] == 100 and all(report["checks"].values())
+
+
+def test_hubspot_benchmark_ingests_in_window_versions_once():
+    out = subprocess.run([sys.executable, str(ROOT / "scripts" / "benchmark_hubspot_feed.py"), "5", "3", "2"],
+                         capture_output=True, text=True, timeout=180, cwd=ROOT)
+    assert out.returncode == 0, out.stderr
+    report = json.loads(out.stdout)
+    assert report["events_added"] == report["expected_events"] == 120 and all(report["checks"].values())
