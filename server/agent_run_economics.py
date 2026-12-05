@@ -168,6 +168,8 @@ def economics(traces: list[dict[str, Any]], prices: Any = None, assumptions: Any
                                                              "estimated_cost": 0.0, "approvals": 0})
     places: dict[str, dict[str, Any]] = defaultdict(lambda: {"runs": 0, "successful_runs": 0, "priced_runs": 0,
                                                              "estimated_cost": 0.0})
+    families: dict[str, dict[str, Any]] = defaultdict(lambda: {"runs": 0, "successful_runs": 0, "priced_runs": 0,
+                                                               "estimated_cost": 0.0})
     for trace in traces:
         if not isinstance(trace, dict):
             continue
@@ -187,6 +189,11 @@ def economics(traces: list[dict[str, Any]], prices: Any = None, assumptions: Any
         model_row["estimated_cost"] += cost or 0.0
         approvals = trace.get("approval_request_count")
         model_row["approvals"] += approvals if isinstance(approvals, int) and approvals > 0 else 0
+        fam = families[str(trace.get("observed_family_key") or "unattributed")[:200]]
+        fam["runs"] += 1
+        fam["successful_runs"] += outcome in _SUCCESS
+        fam["priced_runs"] += kind == "priced"
+        fam["estimated_cost"] += cost or 0.0
         place = places[str(trace.get("workspace_ref") or "unattributed")[:200]]
         place["runs"] += 1
         place["successful_runs"] += outcome in _SUCCESS
@@ -210,6 +217,14 @@ def economics(traces: list[dict[str, Any]], prices: Any = None, assumptions: Any
             "estimated_cost": round(place["estimated_cost"], 6) if place["priced_runs"] else None,
             "estimated_cost_per_successful_run": (round(place["estimated_cost"] / place["successful_runs"], 6)
                                                   if place["successful_runs"] and place["priced_runs"] else None)})
+    by_family = []
+    for key, row in sorted(families.items(), key=lambda item: (-item[1]["runs"], item[0]))[:50]:
+        by_family.append({
+            "observed_family_key": None if key == "unattributed" else key, "runs": row["runs"],
+            "successful_runs": row["successful_runs"], "unallocated_runs": row["runs"] - row["priced_runs"],
+            "estimated_cost_per_successful_run": (round(row["estimated_cost"] / row["successful_runs"], 6)
+                                                  if row["successful_runs"] and row["priced_runs"] == row["runs"]
+                                                  else None)})
     by_model = []
     for name, row in sorted(models.items(), key=lambda item: (-item[1]["runs"], item[0]))[:50]:
         by_model.append({
@@ -230,6 +245,10 @@ def economics(traces: list[dict[str, Any]], prices: Any = None, assumptions: Any
                            "controlled substitution test. Cost per success is shown only when every run of that "
                            "model is priced. Approval requests count only where the adapter observes them."),
         "by_workspace": by_workspace,
+        "by_family": by_family,
+        "by_family_truncated": len(families) > 50,
+        "by_family_means": ("observed workflow family of each run; cost per success only when every run in the "
+                            "family is priced; null family = not reported"),
         "by_workspace_truncated": len(places) > 50,
         "workspace_ref_means": "opaque hash of the repository or folder the agent worked in; null = not reported",
         "runs": runs,

@@ -134,3 +134,14 @@ def test_retry_chains_group_failures_followed_by_recovery():
     assert r["chains_recovered_after_retry"] == 1 and r["chains_still_unsuccessful"] == 3
     assert r["max_attempts_in_a_chain"] == 3 and r["runs_without_family_or_start"] == 1
     assert r["estimated_cost_of_failed_attempts_before_recovery"] == 4.0 and r["failed_attempt_cost_is"] == "complete"
+
+
+def test_by_family_cost_per_success_only_when_fully_priced():
+    from server.agent_run_economics import economics
+    u = {"input_tokens": 1_000_000, "output_tokens": 0}
+    runs = [{"observed_family_key": "a", "outcome_status": "success", "agent": {"model": "m"}, "usage_totals": u},
+            {"observed_family_key": "a", "outcome_status": "failed", "agent": {"model": "m"}, "usage_totals": u},
+            {"observed_family_key": "b", "outcome_status": "success", "agent": {"model": "x"}, "usage_totals": u}]
+    fam = {f["observed_family_key"]: f for f in economics(runs, {"m": {"input_per_million": 1, "output_per_million": 0}})["by_family"]}
+    assert fam["a"]["estimated_cost_per_successful_run"] == 2.0
+    assert fam["b"]["estimated_cost_per_successful_run"] is None and fam["b"]["unallocated_runs"] == 1
