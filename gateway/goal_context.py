@@ -238,9 +238,17 @@ def build_goal_context(
          if terms and _score(row, terms) >= 3),
         key=lambda item: (item[0], -item[1]),
     )
+    # Spread examples over sessions: the best anchor of each session first (in score order), then the rest.
+    first_in_session: list[tuple[int, int]] = []
+    later: list[tuple[int, int]] = []
+    sessions_used: set[str] = set()
+    for item in scored:
+        session = str(rows[item[1]].get("session_id") or f"row:{item[1]}")
+        (later if session in sessions_used else first_in_session).append(item)
+        sessions_used.add(session)
     examples: list[dict[str, Any]] = []
     taken: set[int] = set()
-    for negative_score, index in scored:
+    for negative_score, index in first_in_session + later:
         if len(examples) >= limit:
             break
         anchor = rows[index]

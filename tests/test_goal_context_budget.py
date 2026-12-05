@@ -210,3 +210,12 @@ def test_goal_context_reports_how_representative_the_examples_are():
     assert rep["matching"]["sessions"] == 4 and rep["returned"]["sessions"] == 1
     assert rep["coverage"]["sessions"] == 0.25 and rep["coverage"]["apps"] == 0.5
     assert rep["representative_of_all_work"] is False
+
+
+def test_examples_cover_other_sessions_before_repeating_one():
+    rows = [event("b1", "Customer quotation", minute=0, session_id="s2"),
+            event("a1", "Prepare customer quotation", minute=20, session_id="s1"),
+            event("a2", "Prepare customer quotation", minute=45, session_id="s1")]
+    result = build_goal_context("Prepare a customer quotation", rows, max_examples=2)
+    assert {ex["anchor_event_id"] for ex in result["examples"]} >= {"b1"}
+    assert result["representativeness"]["returned"]["sessions"] == 2
