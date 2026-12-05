@@ -579,7 +579,8 @@ def _interaction_event(*, raw: RawInteraction, cfg: dict, session_id: str) -> di
             metadata["target_observation_status"] = "failed"
         if raw.kind == "drag":
             metadata["destination_target_observation_status"] = "withheld"
-            if _interaction_enrichment_status(state, cfg) == status:
+            status = _interaction_enrichment_status(state, cfg)
+            if status == "matched_foreground_best_effort":
                 try:
                     destination = element_at_position(metadata["end_x"], metadata["end_y"])
                     metadata["destination_target_observation_status"] = "retained" if destination else "unavailable"
@@ -587,7 +588,8 @@ def _interaction_event(*, raw: RawInteraction, cfg: dict, session_id: str) -> di
                     metadata["destination_target_observation_status"] = "failed"
         # A target is a delayed observation, not the action's original
         # target. If focus changed during lookup, discard the enrichment.
-        status = _interaction_enrichment_status(state, cfg)
+        if status == "matched_foreground_best_effort":
+            status = _interaction_enrichment_status(state, cfg)
         if status == "matched_foreground_best_effort":
             if target:
                 metadata["target"] = target
