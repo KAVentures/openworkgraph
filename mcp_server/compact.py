@@ -249,7 +249,7 @@ def _search_completeness(trace: dict[str, Any], *, query: str, scope: str, since
 def _page_budget(rich: dict[str, Any], compact: dict[str, Any]) -> dict[str, Any]:
     """What compact mode saved on this page compared with detail='rich': compact-JSON bytes, a labelled token
     estimate (bytes / 4, not a tokenizer count) and the row fields compact mode leaves out (rich has them)."""
-    from gateway.goal_context import CHARS_PER_TOKEN_ESTIMATE
+    from gateway.goal_context import CHARS_PER_TOKEN_ESTIMATE, _looks_exceptional
 
     def size(value: Any) -> int:
         return len(json.dumps(value, ensure_ascii=False, separators=(",", ":"), default=str).encode("utf-8"))
@@ -268,6 +268,9 @@ def _page_budget(rich: dict[str, Any], compact: dict[str, Any]) -> dict[str, Any
         "fields_only_in_rich": dropped[:40],
         "fields_only_in_rich_truncated": len(dropped) > 40,
         "rich_detail_tool": "get_workflow_trace with detail='rich'",
+        "exception_like_event_ids": [row.get("event_id") for row in rich_rows
+                                     if row.get("event_id") and _looks_exceptional(row)][:50],
+        "exception_detection": "lexical_hint_not_relevance",
     }
 
 

@@ -70,6 +70,10 @@ def test_compact_trace_page_reports_what_rich_would_cost(monkeypatch):
     assert "metadata" in budget["fields_only_in_rich"]
     assert set(budget["fields_only_in_rich"]) <= {"metadata", "window_title"}
     assert "Secret customer title" not in json.dumps(budget)
+    assert budget["exception_like_event_ids"] == []
+    rows[3]["window_title"] = "Upload failed - Drive"
+    flagged = compact.get_workflow_trace(scope="all")["page_budget"]
+    assert flagged["exception_like_event_ids"] == ["e3"] and "Upload failed" not in json.dumps(flagged)
     rich = compact.get_workflow_trace(scope="all", detail="rich")
     assert "page_budget" not in rich
 
