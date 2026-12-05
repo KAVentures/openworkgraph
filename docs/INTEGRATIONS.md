@@ -109,6 +109,9 @@ permission range blocks the read instead of widening it.
 Continuity references, work resumption and local browser-run views use the
 durable recording boundary too; their history fences compare timestamps at
 microsecond precision.
+The dashboard `/v1/evidence` browser also orders pages and applies date filters
+at microsecond precision. Its older pagination cursors must be restarted after
+this ordering upgrade.
 `incremental_page.boundary_review` supplies bounded, query-free `trace_window`
 values for inspecting either side of a page boundary. These are inspection
 windows, not claims that adjacent events belong to the same task or handoff.

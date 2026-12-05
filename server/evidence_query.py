@@ -5,10 +5,12 @@ import hashlib
 import json
 from typing import Any
 
+from shared.time_utils import trace_instant_microseconds
+
 from . import db
 from .dashboard_privacy_policy import safe_dashboard_action
 
-_CURSOR_VERSION = 1
+_CURSOR_VERSION = 2
 _MAX_LIMIT = 500
 _MAX_QUERY = 200
 _MAX_SURFACE = 160
@@ -67,8 +69,8 @@ def encode_cursor(*, observed_at: str, row_id: int, fingerprint: str, offset: in
 
 def decode_cursor(cursor: str, *, fingerprint: str) -> tuple[str, int, int]:
     payload = _b64decode(cursor)
-    if int(payload.get("v") or 0) != _CURSOR_VERSION:
-        raise ValueError("Unsupported evidence cursor")
+    if payload.get("v") != _CURSOR_VERSION:
+        raise ValueError("Unsupported evidence cursor; restart pagination")
     if str(payload.get("fp") or "") != fingerprint:
         raise ValueError("Evidence cursor does not match the active filters")
     observed_at = str(payload.get("ts") or "")
@@ -77,7 +79,7 @@ def decode_cursor(cursor: str, *, fingerprint: str) -> tuple[str, int, int]:
         offset = int(payload.get("offset") or 0)
     except Exception as exc:
         raise ValueError("Invalid evidence cursor") from exc
-    if not observed_at or row_id <= 0 or offset < 0:
+    if not observed_at or trace_instant_microseconds(observed_at) is None or row_id <= 0 or offset < 0:
         raise ValueError("Invalid evidence cursor")
     return observed_at, row_id, offset
 
@@ -101,10 +103,10 @@ def _where(
         # Agent runs have their own tab; this is the human evidence view.
         clauses.append("source != 'agent'")
     if since:
-        clauses.append("julianday(observed_at) >= julianday(?)")
+        clauses.append("owg_trace_instant(observed_at) >= owg_trace_instant(?)")
         params.append(str(since))
     if until:
-        clauses.append("julianday(observed_at) < julianday(?)")
+        clauses.append("owg_trace_instant(observed_at) < owg_trace_instant(?)")
         params.append(until)
     if include_surface and surface:
         clauses.append("LOWER(surface) = LOWER(?)")
@@ -225,14 +227,14 @@ def query_evidence(
     page_clauses = list(base_clauses)
     page_params = list(base_params)
     if cursor_ts:
-        page_clauses.append("(julianday(observed_at) < julianday(?) OR (julianday(observed_at) = julianday(?) AND id < ?))")
+        page_clauses.append("(owg_trace_instant(observed_at) < owg_trace_instant(?) OR (owg_trace_instant(observed_at) = owg_trace_instant(?) AND id < ?))")
         page_params.extend([cursor_ts, cursor_ts, cursor_id])
 
     select_sql = (
         "SELECT id, event_id, observed_at, source, surface, action, resource_title, "
         "resource_locator, target_label, metadata_json FROM context_events"
         + _sql_where(page_clauses)
-        + " ORDER BY julianday(observed_at) DESC, id DESC LIMIT ?"
+        + " ORDER BY owg_trace_instant(observed_at) DESC, id DESC LIMIT ?"
     )
 
     facet_clauses, facet_params = _where(
@@ -291,7 +293,7 @@ def query_evidence(
             {"surface": str(row["surface"] or "Unknown"), "count": int(row["n"] or 0)}
             for row in facet_rows
         ],
-        "cursor_kind": "observed_at_id_keyset_v1",
+        "cursor_kind": "observed_at_id_keyset_v2",
         "source_layer": "privacy_hardened_context_events",
         "presentation_layer": "dashboard_sensitive_details_tokenized",
         "includes_agent_runs": include_agents,
