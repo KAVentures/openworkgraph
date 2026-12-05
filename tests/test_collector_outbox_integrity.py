@@ -458,3 +458,68 @@ def test_temporarily_rejected_row_remains_eligible_for_user_range_deletion(tmp_p
     clock[0] = 1300
     assert [row["event_id"] for row in queue.pending()] == ["outside"]
     assert queue.count() == 1
+
+
+def test_backward_clock_correction_reconsiders_only_one_delayed_row(tmp_path, monkeypatch):
+    from collector import outbox as module
+    clock = [100000]
+    monkeypatch.setattr(module.time, "time", lambda: clock[0])
+    queue = EventOutbox(tmp_path / "queue.db")
+    for identity in ("a", "b"):
+        queue.enqueue(event(identity))
+    assert queue.defer_rejected(queue.pending(), "server_validation_rejected") == 2
+    clock[0] = 1000
+    assert [row["event_id"] for row in queue.pending()] == ["a"]
+    assert queue.defer_rejected(queue.pending(1), "server_validation_rejected") == 1
+    # The corrected deadline on a must not be reactivated immediately.
+    assert [row["event_id"] for row in queue.pending()] == ["b"]
+    assert queue.blocked_count() == 1
+
+
+def test_blob_identity_does_not_repeat_delivery_or_delete_unrelated_text_key(tmp_path):
+    path = tmp_path / "queue.db"
+    queue = EventOutbox(path)
+    # SQLite's TEXT affinity permits a distinct BLOB primary key with the
+    # same decoded bytes. Only the text key is safely acknowledgeable.
+    with sqlite3.connect(path) as conn:
+        conn.execute("INSERT INTO pending_events(event_id,payload_json) VALUES (?,?)",
+                     (sqlite3.Binary(b"duplicate"), json.dumps(event("duplicate"))))
+        conn.execute("INSERT INTO pending_events(event_id,payload_json) VALUES (?,?)",
+                     ("duplicate", json.dumps(event("duplicate", UNTIL))))
+    assert queue.pending() == [event("duplicate", UNTIL)]
+    assert queue.blocked_count() == 1
+    # The BLOB row has a valid timestamp, so a range deletion can remove
+    # it exactly without accidentally deleting the unrelated TEXT row.
+    assert queue.prune_range(SINCE, UNTIL) == 1
+    assert queue.pending() == [event("duplicate", UNTIL)]
+    assert queue.acknowledge_sent(queue.pending()) == 1
+    assert queue.count() == 0
+
+
+def test_blob_identity_at_startup_and_paged_range_pruning(tmp_path):
+    path = tmp_path / "queue.db"
+    queue = EventOutbox(path)
+    with sqlite3.connect(path) as conn:
+        conn.execute("INSERT INTO pending_events(event_id,payload_json) VALUES (?,?)",
+                     (sqlite3.Binary(b"legacy"), json.dumps(event("legacy"))))
+        conn.executemany("INSERT INTO pending_events(event_id,payload_json) VALUES (?,?)",
+                         [(str(i), json.dumps(event(str(i), SINCE if i % 2 else UNTIL)))
+                          for i in range(1200)])
+    queue = EventOutbox(path)
+    assert queue.blocked_count() == 1
+    assert queue.prune_range(SINCE, UNTIL) == 601
+    assert queue.count() == 600
+    assert queue.blocked_count() == 0
+    assert {row["event_id"] for row in queue.pending(1000)} == {str(i) for i in range(0, 1200, 2)}
+
+
+def test_session_pruning_removes_exact_legacy_blob_row(tmp_path):
+    path = tmp_path / "queue.db"
+    queue = EventOutbox(path)
+    with sqlite3.connect(path) as conn:
+        conn.execute("INSERT INTO pending_events(event_id,payload_json) VALUES (?,?)",
+                     (sqlite3.Binary(b"duplicate"), json.dumps(event("duplicate"))))
+        conn.execute("INSERT INTO pending_events(event_id,payload_json) VALUES (?,?)",
+                     ("duplicate", json.dumps(event("duplicate", session_id="unrelated"))))
+    assert queue.prune_sessions("human", ["session"]) == 1
+    assert queue.pending() == [event("duplicate", session_id="unrelated")]
