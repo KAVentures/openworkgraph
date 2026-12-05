@@ -55,6 +55,13 @@ does not freeze edits, deletions or access changes, and hosted Gateway cursors
 do not currently pin an append watermark. Local cursors issued before the
 watermark upgrade must be restarted.
 
+For local traces, an omitted scope on a continuation inherits the scope of
+the cursor. Explicitly changing scope requires a new traversal. `current`
+starts at the durable recording-run boundary, even when an earlier `since`
+is supplied; it fails closed if that boundary is unavailable. A new recording
+run invalidates outstanding `current` cursors, including cursors issued before
+run-boundary tracking was added. Start a new traversal in either case.
+
 For a reproducible local SQLite latency probe using only synthetic data, run
 `python -m evals.trace_pagination_benchmark --events 100000 --repeats 3`.
 It uses a temporary database and reports first-page, second-page and recent

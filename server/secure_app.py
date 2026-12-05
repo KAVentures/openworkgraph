@@ -613,7 +613,7 @@ def get_workflow_trace(
     until: str | None = None,
     cursor: str | None = None,
     limit: int = 100,
-    scope: str = "current",
+    scope: str | None = None,
     query: str | None = None,
     app_name: str | None = None,
     session_id: str | None = None,
@@ -628,6 +628,12 @@ def get_workflow_trace(
     except ValueError as exc:
         if str(exc) == 'AI evidence search unavailable':
             return _json_error('AI evidence search is temporarily unavailable', 503)
+        if str(exc) == 'current recording boundary unavailable':
+            return _json_error('Current recording boundary is unavailable; start a recording or request authorized saved history', 409)
+        if str(exc) == 'changed workflow-trace scope; restart pagination':
+            return _json_error('Scope changed; use the original scope or restart pagination', 400)
+        if str(exc) == 'current recording boundary changed; restart pagination':
+            return _json_error('Current recording boundary changed; restart pagination', 400)
         return _json_error("Invalid or obsolete workflow-trace cursor or date; restart pagination", 400)
     return redact_for_display(result)
 

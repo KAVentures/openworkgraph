@@ -476,7 +476,7 @@ def send(action, seconds, **kw):
     return main.browser_event(BrowserEvent(observed_at=(start + timedelta(seconds=seconds)).isoformat(), action=action,
                                            page=page, **kw))
 send("click", 0, target={"tag": "button", "label": "Save"})
-trace = workflow_trace(since=(start - timedelta(minutes=1)).isoformat(), limit=50)
+trace = workflow_trace(scope="all", since=(start - timedelta(minutes=1)).isoformat(), limit=50)
 assert "interaction_candidates" not in trace, "Standard: no candidates are offered"
 capture_depth.save({"profile": "enhanced"})
 send("control_hover_dwell", 1, target={"tag": "button", "role": "menuitem"},
@@ -485,7 +485,7 @@ send("drag_start", 2, target={"tag": "div", "role": "button"}, metadata={"payloa
 send("drag_end", 3, target={"tag": "div", "role": "button"}, metadata={"payload_kinds": [], "completion": "incomplete"})
 for i in range(3):
     send("click", 10 + i * 0.4, target={"tag": "button", "label": "Retry"})
-trace = workflow_trace(since=(start - timedelta(minutes=1)).isoformat(), limit=50)
+trace = workflow_trace(scope="all", since=(start - timedelta(minutes=1)).isoformat(), limit=50)
 rows = {r["event_type"]: r for r in trace["rows"]}
 hover = rows["browser_control_hover_dwell"]["interaction_detail"]
 assert hover == {"signal": "hover_dwell", "basis": "observed", "inferred": False, "context_only": True,

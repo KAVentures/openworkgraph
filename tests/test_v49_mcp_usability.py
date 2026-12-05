@@ -166,6 +166,26 @@ def test_trace_snapshot_is_stable_while_new_events_arrive(v49_api):
     assert len(labels) == 8
 
 
+def test_trace_cursor_scope_and_recording_boundary_over_http(v49_api):
+    _insert(v49_api, [_event(i, f"2026-09-18T16:10:{i:02d}+00:00") for i in range(4)])
+    endpoint = v49_api["base"] + "/v1/workflow-trace"
+    headers = v49_api["headers"]
+    state = Path(v49_api["env"]["WORKFLOW_OBSERVER_DATA"]) / "capture_control.json"
+    state.write_text(json.dumps({"run_started_at": "2026-09-18T15:00:00+00:00", "generation": 1}))
+    current = httpx.get(endpoint, params={"scope": "current", "limit": 1}, headers=headers)
+    assert current.status_code == 200, current.text
+    cursor = current.json()["next_cursor"]
+    assert httpx.get(endpoint, params={"cursor": cursor, "limit": 1}, headers=headers).status_code == 200
+    changed_scope = httpx.get(endpoint, params={"cursor": cursor, "scope": "all"}, headers=headers)
+    assert changed_scope.status_code == 400
+    state.write_text(json.dumps({"run_started_at": "2026-09-18T16:10:02+00:00", "generation": 2}))
+    changed_run = httpx.get(endpoint, params={"cursor": cursor}, headers=headers)
+    assert changed_run.status_code == 400 and "boundary changed" in changed_run.text
+    history = httpx.get(endpoint, params={"scope": "all", "limit": 1}, headers=headers).json()
+    continued = httpx.get(endpoint, params={"cursor": history["next_cursor"], "limit": 1}, headers=headers)
+    assert continued.status_code == 200 and continued.json()["scope"] == "all"
+
+
 def test_default_trace_budget_is_compact_for_one_hundred_events(v49_api):
     start = datetime(2026, 9, 18, 16, 20, tzinfo=timezone.utc)
     events = [_event(i, (start + timedelta(seconds=i)).isoformat()) for i in range(100)]

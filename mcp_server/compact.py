@@ -34,7 +34,7 @@ def _trace_params(
     until: str | None = None,
     cursor: str | None = None,
     limit: int = 100,
-    scope: str = "current",
+    scope: str | None = None,
     query: str | None = None,
     app_name: str | None = None,
     session_id: str | None = None,
@@ -42,15 +42,16 @@ def _trace_params(
 ) -> dict[str, Any]:
     # The canonical trace endpoint supports only current/all. Reject typos
     # explicitly rather than returning the current session as if it were history.
-    if scope not in {"current", "all"}:
+    if scope not in {None, "current", "all"}:
         raise ToolError("scope must be current or all; to search saved history, use scope='all' with authorized since/until dates")
     if order not in {"oldest", "newest"}:
         raise ToolError("order must be oldest or newest")
     params: dict[str, Any] = {
         "limit": _bounded(limit, maximum=500),
-        "scope": scope,
         "order": order,
     }
+    if scope is not None or not cursor:
+        params["scope"] = scope or "current"
     for key, value in {
         "since": since,
         "until": until,
@@ -970,7 +971,7 @@ def search_work(
     session_id: str | None = None,
     limit: int = 100,
     cursor: str | None = None,
-    scope: str = "all",
+    scope: str | None = None,
     since: str | None = None,
     until: str | None = None,
 ) -> dict[str, Any]:
@@ -982,7 +983,7 @@ def search_work(
     name = "search_work"
     core._begin(name)
     selected = str(layer or "evidence").strip().lower()
-    if selected == "semantic" and scope not in {"current", "today", "week", "all"}:
+    if selected == "semantic" and scope not in {None, "current", "today", "week", "all"}:
         raise ToolError("scope must be current, today, week, or all")
     if selected == "evidence":
         result = secure_runtime.secure_get(
@@ -993,7 +994,7 @@ def search_work(
                 session_id=session_id,
                 cursor=cursor,
                 limit=limit,
-                scope=scope,
+                scope=scope if cursor else scope or "all",
             ) | {key: value for key, value in {"since": since, "until": until}.items() if value},
         )
         match_fields = _match_fields(result, None if cursor else query)
@@ -1003,7 +1004,7 @@ def search_work(
                                    "query_source": "cursor" if cursor else "request",
                                    "trace": result, "search_semantics": "lexical",
                                    "no_match_is_absence_proof": False,
-                                   "completeness": _search_completeness(result, query=query, scope=scope,
+                                   "completeness": _search_completeness(result, query=query, scope=scope or "all",
                                                                         since=since, until=until, cursor=cursor),
                                    "match_fields": match_fields})
     if selected == "semantic":
@@ -1013,7 +1014,7 @@ def search_work(
             raise ToolError("cursor and session_id are available only for layer=evidence")
         payload = secure_runtime.secure_get(
             "/v1/semantic-activity",
-            {"limit": _bounded(limit, maximum=200), "scope": scope},
+            {"limit": _bounded(limit, maximum=200), "scope": scope or "all"},
         )
         needle = str(query or "").strip().casefold()
         app_needle = str(app_name or "").strip().casefold()
@@ -1038,7 +1039,7 @@ def get_workflow_trace(
     until: str | None = None,
     cursor: str | None = None,
     limit: int = 40,
-    scope: str = "current",
+    scope: str | None = None,
     query: str | None = None,
     app_name: str | None = None,
     session_id: str | None = None,
@@ -1050,6 +1051,8 @@ def get_workflow_trace(
     evidence surface. Compact rows are the default to keep a normal page within a
     small model-context budget; set detail='rich' for the full authorized row.
     Follow next_cursor until has_more is false when a whole period is requested.
+    An omitted scope inherits the cursor's scope; explicitly changing scope
+    requires starting a new traversal. Current scope requires a recording boundary.
     Pages are not a database snapshot; late arrivals, deletions and access changes
     can affect the result even after all cursors have been followed.
     """

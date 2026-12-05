@@ -194,7 +194,7 @@ def test_old_local_cursor_cannot_restore_broader_history_grant(monkeypatch):
         return mcp_trace.workflow_trace(**params)
     runtime = SimpleNamespace(secure_get=get)
     install_history_guard(runtime)
-    narrowed = runtime.secure_get("/v1/workflow-trace", {"scope": "current", "cursor": first["next_cursor"]})
+    narrowed = runtime.secure_get("/v1/workflow-trace", {"scope": "all", "cursor": first["next_cursor"]})
     assert [row["event_id"] for row in narrowed["rows"]] == ["e3"]
 
 

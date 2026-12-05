@@ -17,6 +17,39 @@ def _install_trace_instant(conn: Any) -> None:
     conn.create_function("owg_casefold", 1, casefold_evidence, deterministic=True)
 
 
+def _current_recording_boundary() -> tuple[str, dict[str, Any]]:
+    """Use durable capture state; never invent a current-run boundary."""
+    try:
+        from shared.capture_control import state_path
+        path = state_path()
+        if path.exists():
+            with path.open('rb') as stream:
+                raw = stream.read(1024 * 1024 + 1)
+            if len(raw) > 1024 * 1024:
+                raise ValueError
+            data = json.loads(raw)
+            value = data.get('run_started_at') if isinstance(data, dict) else None
+            generation = data.get('generation') if isinstance(data, dict) else None
+            if generation is not None and (type(generation) is not int or generation < 1):
+                raise ValueError
+            marker = {'source': 'state', 'start': _trace_instant(value), 'generation': generation}
+            env_value = os.getenv('WORKFLOW_OBSERVER_RUN_STARTED_AT') or None
+            if env_value:
+                if _trace_instant(env_value) is None or not isinstance(value, str) or _trace_instant(value) is None:
+                    raise ValueError
+                if _trace_instant(env_value) > _trace_instant(value):
+                    value = env_value
+        else:
+            value = os.getenv('WORKFLOW_OBSERVER_RUN_STARTED_AT')
+            marker = {'source': 'environment', 'start': _trace_instant(value), 'generation': None}
+        if not isinstance(value, str) or not value or _trace_instant(value) is None:
+            raise ValueError
+        marker['effective_start'] = _trace_instant(value)
+        return value, marker
+    except (OSError, ValueError, TypeError, RecursionError):
+        raise ValueError('current recording boundary unavailable') from None
+
+
 def _encode_cursor(payload: dict[str, Any]) -> str:
     raw = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
     return base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
@@ -127,7 +160,7 @@ def workflow_trace(
     until: str | None = None,
     cursor: str | None = None,
     limit: int = 100,
-    scope: str = "current",
+    scope: str | None = None,
     query: str | None = None,
     app_name: str | None = None,
     session_id: str | None = None,
@@ -147,7 +180,10 @@ def workflow_trace(
     page_limit = max(1, min(int(limit), 500))
     if order not in {"oldest", "newest"}:
         raise ValueError("order must be oldest or newest")
+    if scope not in {None, '', 'current', 'all'}:
+        raise ValueError('scope must be current or all')
     state = _decode_cursor(cursor or "") if cursor else {}
+    current_marker = None
     # Earlier bookmarks lack the append watermark and cannot safely resume.
     if cursor and (not state or state.get("version") != 3 or not state.get("after_at")
                    or not isinstance(state.get("after_id"), int) or state["after_id"] <= 0
@@ -170,6 +206,20 @@ def workflow_trace(
         except Exception:
             after_id = 0
         effective_scope = str(state.get("scope") or "current")
+        if effective_scope not in {'current', 'all'}:
+            raise ValueError('invalid workflow-trace cursor scope')
+        if scope and scope != effective_scope:
+            raise ValueError('changed workflow-trace scope; restart pagination')
+        if effective_scope == 'current':
+            current_start, current_marker = _current_recording_boundary()
+            if state.get('current_marker') != current_marker:
+                raise ValueError('current recording boundary changed; restart pagination')
+            boundary = _trace_instant(current_start)
+            previous = _trace_instant(effective_since) if effective_since else None
+            if boundary is None:
+                raise ValueError('invalid current recording boundary')
+            if previous is None or boundary > previous:
+                raise ValueError('current recording boundary changed; restart pagination')
         # Cursor records its direction. An old cursor remains oldest-first.
         effective_order = str(state.get("order") or "oldest")
         if effective_order not in {"oldest", "newest"}:
@@ -190,8 +240,14 @@ def workflow_trace(
         after_id = 0
         effective_scope = scope if scope in {"current", "all"} else "current"
         effective_order = order
-        if effective_scope == "current" and not effective_since:
-            effective_since = os.getenv("WORKFLOW_OBSERVER_RUN_STARTED_AT") or None
+        if effective_scope == 'current':
+            current_start, current_marker = _current_recording_boundary()
+            boundary = _trace_instant(current_start)
+            requested = _trace_instant(effective_since) if effective_since else None
+            if boundary is None or (effective_since and requested is None):
+                raise ValueError('invalid current recording boundary or date')
+            if requested is None or boundary > requested:
+                effective_since = current_start
 
     if any(value and _trace_instant(value) is None for value in
            (snapshot_until, effective_since, effective_until, since, until, after_at)):
@@ -282,12 +338,15 @@ def workflow_trace(
         visible = db_rows[:page_limit]
 
     rows = [rich_evidence_row(dict(row), include_identity=False) for row in visible]
+    if effective_scope == 'current' and _current_recording_boundary()[1] != current_marker:
+        raise ValueError('current recording boundary changed; restart pagination')
     next_cursor = None
     if has_more and (visible or last_scanned):
         last = dict(last_scanned if scan_limit_reached else visible[-1])
         next_cursor = _encode_cursor({
             "version": 3,
             "max_event_row_id": max_event_row_id,
+            "current_marker": current_marker,
             "snapshot_until": snapshot_until,
             "since": effective_since or "",
             "until": effective_until or "",

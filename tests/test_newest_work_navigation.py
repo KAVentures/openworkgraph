@@ -60,6 +60,44 @@ def test_trace_oldest_default_and_newest_cursor_have_no_skips(tmp_path, monkeypa
     )
 
 
+def test_current_trace_clamps_dates_and_rejects_scope_or_run_changes(tmp_path, monkeypatch):
+    import pytest
+    connect = _make_db(tmp_path)
+    monkeypatch.setattr(mcp_trace, 'connect', connect)
+    state_dir = tmp_path / 'capture'
+    state_dir.mkdir()
+    state = state_dir / 'capture_control.json'
+    monkeypatch.setenv('WORKFLOW_OBSERVER_DATA', str(state_dir))
+    monkeypatch.setenv('WORKFLOW_OBSERVER_RUN_STARTED_AT', '2026-10-08T00:00:00Z')
+    state.write_text(json.dumps({'run_started_at': '2026-10-08T00:01:00Z', 'generation': 1}))
+    first = mcp_trace.workflow_trace(scope='current', since='2026-10-08T00:00:00Z', limit=1)
+    assert first['rows'][0]['event_id'] == 'event-0002'
+    assert first['since'] == '2026-10-08T00:01:00Z'
+    following = mcp_trace.workflow_trace(cursor=first['next_cursor'], limit=1)
+    assert following['scope'] == 'current' and following['rows'][0]['event_id'] == 'event-0003'
+    with pytest.raises(ValueError, match='scope; restart pagination'):
+        mcp_trace.workflow_trace(scope='all', cursor=first['next_cursor'])
+    old_history = mcp_trace.workflow_trace(scope='all', limit=1)
+    with pytest.raises(ValueError, match='scope; restart pagination'):
+        mcp_trace.workflow_trace(scope='current', cursor=old_history['next_cursor'])
+    assert mcp_trace.workflow_trace(cursor=old_history['next_cursor'], limit=1)['scope'] == 'all'
+    state.write_text(json.dumps({'run_started_at': '2026-10-08T00:01:00Z', 'generation': 2}))
+    with pytest.raises(ValueError, match='boundary changed; restart pagination'):
+        mcp_trace.workflow_trace(cursor=first['next_cursor'])
+    state.write_text(json.dumps({'run_started_at': '2026-10-08T00:02:00Z', 'generation': 3}))
+    with pytest.raises(ValueError, match='boundary changed; restart pagination'):
+        mcp_trace.workflow_trace(cursor=first['next_cursor'])
+    assert mcp_trace.workflow_trace(scope='current', limit=1)['rows'][0]['event_id'] == 'event-0004'
+    state.write_text('{invalid')
+    with pytest.raises(ValueError, match='boundary unavailable'):
+        mcp_trace.workflow_trace(scope='current')
+    state.unlink()
+    monkeypatch.delenv('WORKFLOW_OBSERVER_RUN_STARTED_AT')
+    with pytest.raises(ValueError, match='boundary unavailable'):
+        mcp_trace.workflow_trace(scope='current')
+    assert mcp_trace.workflow_trace(scope='all', limit=1)['rows']
+
+
 def test_newest_search_finds_old_oneflow_goal_even_after_900_events(tmp_path, monkeypatch):
     monkeypatch.setattr(mcp_trace, "connect", _make_db(tmp_path))
     oldest = mcp_trace.workflow_trace(scope="all", limit=50, order="newest")
@@ -80,7 +118,10 @@ def test_search_completeness_uses_effective_cursor_filters_and_page_scope(tmp_pa
     first = compact.search_work(query="Inbox", scope="all", limit=500)
     assert first["completeness"]["state"] == "partial_more_pages"
     cursor = first["completeness"]["next_cursor"]
-    final = compact.search_work(query="wrong", scope="current", limit=500, cursor=cursor)
+    import pytest
+    with pytest.raises(ValueError, match='scope; restart pagination'):
+        compact.search_work(query="wrong", scope="current", limit=500, cursor=cursor)
+    final = compact.search_work(query="wrong", limit=500, cursor=cursor)
     assert final["query"] is None and final["query_source"] == "cursor"
     assert final['match_fields']['basis'] == 'cursor_query_not_available'
     assert final["completeness"]["state"] == "final_page_prior_pages_required"
