@@ -413,10 +413,13 @@ def test_interaction_snapshot_is_lightweight_and_private_guard_is_not_persisted(
 @pytest.mark.parametrize("reason", ["missing", "unknown", "changed", "excluded", "stale"])
 def test_delayed_interaction_enrichment_abstains_without_current_matching_context(monkeypatch, reason):
     from collector.interactions import RawInteraction
+    from unittest.mock import Mock
     cfg = _interaction_cfg()
     monkeypatch.setattr(cm, "capture_business_context", _forbidden_native_lookup)
-    monkeypatch.setattr(cm, "element_at_position", _forbidden_native_lookup)
-    monkeypatch.setattr(cm, "_capture", _forbidden_native_lookup)
+    target = Mock(side_effect=_forbidden_native_lookup)
+    screen = Mock(side_effect=_forbidden_native_lookup)
+    monkeypatch.setattr(cm, "element_at_position", target)
+    monkeypatch.setattr(cm, "_capture", screen)
     original = ActiveWindow("Editor", "Original report")
     context = cm._interaction_snapshot(original, cfg)
     expected = "foreground_changed_or_excluded"
@@ -436,6 +439,8 @@ def test_delayed_interaction_enrichment_abstains_without_current_matching_contex
     event = cm._interaction_event(raw=RawInteraction("click", 1, 2, context=context),
                                   cfg=cfg, session_id="s")
     assert event["metadata"]["post_interaction_context_status"] == expected
+    target.assert_not_called()
+    screen.assert_not_called()
     assert "target" not in event["metadata"]
     assert not event["metadata"]["screenshot_captured_locally"]
     if reason in {"missing", "unknown"}:
@@ -456,6 +461,8 @@ def test_target_read_is_discarded_when_foreground_changes_during_enrichment(monk
     event = cm._interaction_event(raw=RawInteraction("click", 1, 2, context=context),
                                   cfg=cfg, session_id="s")
     assert event["metadata"]["post_interaction_context_status"] == "foreground_changed_or_excluded"
+    assert event["metadata"]["target_observation_status"] == "withheld"
+    assert event["metadata"]["screenshot_observation_status"] == "withheld"
     assert "target" not in event["metadata"]
     assert event["app"] == "Editor"
 
@@ -480,6 +487,8 @@ def test_worker_rechecks_live_exclusions_before_enrichment(tmp_path, monkeypatch
     cm._interaction_worker(q, cfg, "s", None, health, path)
     assert len(events) == 1 and not health
     assert events[0]["metadata"]["post_interaction_context_status"] == "foreground_changed_or_excluded"
+    assert events[0]["metadata"]["target_observation_status"] == "withheld"
+    assert events[0]["metadata"]["screenshot_observation_status"] == "withheld"
     assert "target" not in events[0]["metadata"]
     assert cfg["excluded_apps"] == []
 
@@ -551,3 +560,62 @@ def test_live_privacy_config_retains_previous_exclusions_for_malformed_list(tmp_
     assert cm.refresh_live_exclusions(path, cfg, cache)
     assert cfg["excluded_apps"] == ["Previous"]
     assert cfg["excluded_title_patterns"] == ["private"]
+
+
+def test_optional_native_enrichment_failures_do_not_erase_structural_action(monkeypatch):
+    from collector.interactions import RawInteraction
+    cfg = _interaction_cfg()
+    window = ActiveWindow("Editor", "Original")
+    context = cm._interaction_snapshot(window, cfg)
+    monkeypatch.setattr(cm, "active_window", lambda: window)
+    def failed(*args):
+        raise RuntimeError("PRIVATE NATIVE ERROR")
+    monkeypatch.setattr(cm, "element_at_position", failed)
+    monkeypatch.setattr(cm, "_capture", failed)
+    event = cm._interaction_event(raw=RawInteraction("click", 1, 2, context=context),
+                                  cfg=cfg, session_id="s")
+    assert event["event_type"] == "screen_click" and event["app"] == "Editor"
+    assert event["metadata"]["target_observation_status"] == "failed"
+    assert event["metadata"]["screenshot_observation_status"] == "failed"
+    assert not event["metadata"]["screenshot_captured_locally"]
+    assert "target" not in event["metadata"]
+    assert "PRIVATE NATIVE ERROR" not in json.dumps(event)
+
+
+def test_drag_foreground_mismatch_is_sticky_even_if_original_window_returns(monkeypatch):
+    from collector.interactions import RawInteraction
+    cfg = _interaction_cfg()
+    original = ActiveWindow("Editor", "Original")
+    context = cm._interaction_snapshot(original, cfg)
+    windows = iter([original, ActiveWindow("Other", "Changed"), original])
+    monkeypatch.setattr(cm, "active_window", lambda: next(windows))
+    calls = []
+    def target(x, y):
+        calls.append((x, y))
+        return {"role": "button", "label": "Unbound target"}
+    monkeypatch.setattr(cm, "element_at_position", target)
+    event = cm._interaction_event(raw=RawInteraction("drag", 1, 2, dx=10, dy=10, context=context),
+                                  cfg=cfg, session_id="s")
+    assert calls == [(1, 2)]
+    assert next(windows) == original  # do not re-admit enrichment after a known mismatch
+    assert event["metadata"]["post_interaction_context_status"] == "foreground_changed_or_excluded"
+    assert event["metadata"]["target_observation_status"] == "withheld"
+    assert event["metadata"]["destination_target_observation_status"] == "withheld"
+    assert "target" not in event["metadata"] and "destination_target" not in event["metadata"]
+
+
+def test_screenshot_manifest_failure_preserves_retained_structural_action(monkeypatch):
+    from collector.interactions import RawInteraction
+    cfg = _interaction_cfg(capture_ui_labels=False)
+    window = ActiveWindow("Editor", "Original")
+    context = cm._interaction_snapshot(window, cfg)
+    monkeypatch.setattr(cm, "active_window", lambda: window)
+    monkeypatch.setattr(cm, "_capture", lambda *args: "/synthetic/screen.jpg")
+    monkeypatch.setattr(cm, "take_screen_manifest", lambda event_id: {"invalid": True})
+    event = cm._interaction_event(raw=RawInteraction("click", 1, 2, context=context),
+                                  cfg=cfg, session_id="s")
+    assert event["event_type"] == "screen_click"
+    assert event["metadata"]["screenshot_observation_status"] == "manifest_unavailable"
+    assert event["metadata"]["screenshot_captured_locally"]
+    assert "screen_capture" not in event["metadata"]
+    assert event["screenshot_path"] == "/synthetic/screen.jpg"
