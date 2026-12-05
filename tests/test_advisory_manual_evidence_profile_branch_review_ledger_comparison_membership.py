@@ -220,21 +220,44 @@ def test_explicit_empty_selection_keeps_observed_zero_separate_from_missing(jour
         assert row['selected_in_every_supplied_selection_distinct_byte_count'] == 0
 
 
-def test_no_claim_response_and_unretained_matches_keep_original_denominators(material_summary):
-    original = make_journey(material_summary, outcome='declined')
+@pytest.mark.parametrize('outcome', ['declined', 'insufficient_evidence'])
+def test_no_claim_response_does_not_fabricate_distinct_review_snapshots(material_summary, outcome):
+    original = make_journey(material_summary, outcome=outcome)
     report = trace(original, 1)
     report_pin = report[provenance.PIN]
     source = original[0][3]
     base = ledger.project('baseline', report, report_pin, source)
-    reviewed = ledger.project('claims', report, report_pin, source,
-                              claim_binding=claim_binding(source, []))
-    compared = comparison.project(report, report_pin, pin('index'), [snapshot(base), snapshot(reviewed)])
+    assert base['claim_count'] == base['citation_count'] == base['literal_occurrence_count'] == 0
+    assert base['original_artifact_count'] == 3
+    assert base['selected_candidate_count'] == 2
+    # The existing review contracts require a nonempty roster. An empty
+    # synthetic review would falsely create a second distinct ledger.
+    with pytest.raises(ValueError, match='nonempty original claim roster'):
+        claim_binding(source, [])
+    with pytest.raises(ValueError, match='explicit choice per original citation'):
+        selection_binding(report, [])
+    with pytest.raises(ValueError, match='Repeated retained ledger identity'):
+        comparison.project(report, report_pin, pin('index'), [snapshot(base), snapshot(base)])
+
+
+def test_unretained_matches_do_not_acquire_membership_coordinates(journey):
+    report = trace(journey, 1)
+    report_pin = report[provenance.PIN]
+    source = journey[0][3]
+    base = ledger.project('baseline', report, report_pin, source)
+    selected = ledger.project('selection', report, report_pin, source,
+                              selection_binding=selection_binding(report, [[1], [1], [], []]))
+    compared = comparison.project(report, report_pin, pin('index'), [snapshot(base), snapshot(selected)])
     value = membership.project(report, report_pin, compared, compared[comparison.PIN])
-    assert value['claim_count'] == value['citation_count'] == value['literal_occurrence_count'] == 0
+    assert value['literal_occurrence_count'] == 7
+    assert value['retained_occurrence_count'] == 4
+    assert value['unretained_occurrence_count'] == 3
+    assert value['supplied_selection_snapshot_ordinals'] == [2]
     assert value['original_artifact_count'] == 3
     assert value['selected_candidate_count'] == 2
-    assert all(row['retained_distinct_byte_count'] == 0 and row['membership_groups'] is None
-               for row in value['populations'])
+    assert value['unretained_matches_assigned_coordinates'] is False
+    assert populations(value)['source']['retained_distinct_byte_count'] == report[
+        'retained_quote_distinct_copied_source_byte_count']
 
 
 @pytest.mark.parametrize('mutation', [
