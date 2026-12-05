@@ -17,6 +17,19 @@ _BLOCKED = "unreadable_local_payload"
 _PAGE_SIZE = 256
 
 
+def _decode_identity(event_id: str | bytes, payload: str | bytes) -> dict[str, Any]:
+    if isinstance(event_id, bytes):
+        event_id = event_id.decode("utf-8")
+    if isinstance(payload, bytes):
+        payload = payload.decode("utf-8")
+    value = json.loads(payload)
+    if not isinstance(value, dict) or not isinstance(value.get("event_id"), str):
+        raise ValueError("Unreadable queued event identity")
+    if not event_id or value["event_id"] != event_id:
+        raise ValueError("Unreadable queued event identity")
+    return value
+
+
 def decode_queued_event(event_id: str | bytes, payload: str | bytes) -> dict[str, Any]:
     """Decode enough of the durable envelope to establish identity and time.
 
@@ -24,15 +37,7 @@ def decode_queued_event(event_id: str | bytes, payload: str | bytes) -> dict[str
     Never include raw payload content in a corruption error.
     """
     try:
-        if isinstance(event_id, bytes):
-            event_id = event_id.decode("utf-8")
-        if isinstance(payload, bytes):
-            payload = payload.decode("utf-8")
-        value = json.loads(payload)
-        if not isinstance(value, dict) or not isinstance(value.get("event_id"), str):
-            raise ValueError
-        if not event_id or value["event_id"] != event_id:
-            raise ValueError
+        value = _decode_identity(event_id, payload)
         timestamp = value.get("observed_at")
         if not isinstance(timestamp, str):
             raise ValueError
@@ -154,31 +159,36 @@ class EventOutbox:
         # startup. A bad envelope remains on disk but cannot starve the
         # valid queue. Cap work per call even for a massively corrupt store.
         with self._lock, self._connect() as conn:
-            rows = conn.execute(
+            cursor = conn.execute(
                 "SELECT rowid, CAST(event_id AS BLOB) AS event_id, "
-                    "CAST(payload_json AS BLOB) AS payload_json FROM pending_events "
+                "CAST(payload_json AS BLOB) AS payload_json FROM pending_events "
                 "WHERE blocked_reason IS NULL ORDER BY created_at, rowid LIMIT ?",
                 (wanted + _PAGE_SIZE,),
-            ).fetchall()
+            )
             blocked = []
-            for row in rows:
-                try:
-                    event = decode_queued_event(row["event_id"], row["payload_json"])
-                    # Nonstandard JSON constants must not enter an HTTP batch.
-                    json.dumps(event, ensure_ascii=False, allow_nan=False).encode("utf-8")
-                except (ValueError, TypeError, OverflowError, RecursionError):
-                    blocked.append((_BLOCKED, row["rowid"], row["event_id"], row["payload_json"]))
-                    continue
-                result.append(event)
-                if len(result) >= wanted:
-                    break
+            try:
+                for row in cursor:
+                    try:
+                        event = decode_queued_event(row["event_id"], row["payload_json"])
+                        # Nonstandard JSON constants must not enter an HTTP batch.
+                        json.dumps(event, ensure_ascii=False, allow_nan=False).encode("utf-8")
+                    except (ValueError, TypeError, OverflowError, RecursionError):
+                        blocked.append((_BLOCKED, row["rowid"], row["event_id"], row["payload_json"]))
+                        continue
+                    result.append(event)
+                    if len(result) >= wanted:
+                        break
+            finally:
+                # Do not materialize the extra candidate payloads on the
+                # healthy path, and release the read before any mutation.
+                cursor.close()
             if blocked:
                 # The healthy fast path is read-only. Compare the exact
                 # inspected row when marking corruption, because another
                 # process may have deleted or replaced it since the read.
                 conn.executemany(
                     "UPDATE pending_events SET blocked_reason = ? "
-                    "WHERE rowid = ? AND CAST(event_id AS BLOB) = ? AND CAST(payload_json AS BLOB) = ? "
+                    "WHERE rowid = ? AND CAST(event_id AS BLOB) IS ? AND CAST(payload_json AS BLOB) IS ? "
                     "AND blocked_reason IS NULL",
                     blocked,
                 )
@@ -224,7 +234,7 @@ class EventOutbox:
         since, until = normalize_range(since, until)
         with self._lock, self._connect() as conn:
             rows = conn.execute("SELECT CAST(event_id AS BLOB) AS event_id, "
-                                "CAST(payload_json AS BLOB) AS payload_json FROM pending_events").fetchall()
+                                "CAST(payload_json AS BLOB) AS payload_json FROM pending_events")
             delete_ids: list[str] = []
             for row in rows:
                 try:
@@ -244,18 +254,15 @@ class EventOutbox:
             return 0
         with self._lock, self._connect() as conn:
             rows = conn.execute("SELECT CAST(event_id AS BLOB) AS event_id, "
-                                "CAST(payload_json AS BLOB) AS payload_json FROM pending_events").fetchall()
+                                "CAST(payload_json AS BLOB) AS payload_json FROM pending_events")
             delete_ids: list[str] = []
             for row in rows:
                 try:
-                    identity = row["event_id"].decode("utf-8")
-                    event = json.loads(row["payload_json"].decode("utf-8"))
+                    event = _decode_identity(row["event_id"], row["payload_json"])
                 except (ValueError, TypeError, RecursionError):
                     continue
-                if not isinstance(event, dict) or event.get("event_id") != identity:
-                    continue
                 if str(event.get("session_id") or "") in wanted and event_kind(event) == selected_kind:
-                    delete_ids.append(identity)
+                    delete_ids.append(event["event_id"])
             return self._delete_ids(conn, delete_ids)
 
     def mark_failed(self, event_ids: list[str], error: str) -> None:
