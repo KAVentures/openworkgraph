@@ -118,6 +118,31 @@ def test_incremental_calls_skip_seen_evidence():
     assert everything["examples"] == [] and everything["deduplication"]["anchors_skipped_as_seen"] == 3
 
 
+def test_paging_recovers_matching_anchor_omitted_from_a_compact_window():
+    rows = [event(str(i), "Supplier invoice" if i == 3 else "Invoice", minute=i, session_id="same")
+            for i in range(8)]
+    for row in rows:
+        row["event_type"] = "screen_click"
+    first = build_goal_context("Supplier invoice", rows, max_examples=1)
+    seen = [item["event_id"] for example in first["examples"] for item in example["events"]]
+    assert len(seen) == 7 and "7" not in seen
+    more = first["more_examples"]
+    assert more["has_more"] and more["matching_anchors_not_returned"] == 1
+    assert more["matching_anchors_omitted_inside_example_windows"] == 1
+    second = build_goal_context("Supplier invoice", rows, max_examples=1, seen_event_ids=seen)
+    assert [item["event_id"] for example in second["examples"] for item in example["events"]] == ["7"]
+    assert second["more_examples"]["has_more"] is False
+
+
+def test_unidentified_matching_anchors_require_trace_instead_of_an_infinite_cursor():
+    row = event("missing", "Supplier invoice", minute=1)
+    row.pop("event_id")
+    result = build_goal_context("Supplier invoice", [row], max_examples=1)
+    assert not result["more_examples"]["has_more"]
+    assert result["more_examples"]["matching_anchors_without_event_id"] == 1
+    assert result["more_examples"]["query_free_trace_needed_for_unidentified_anchors"] is True
+
+
 def test_seen_event_ids_are_bounded():
     import pytest
     with pytest.raises(ValueError):

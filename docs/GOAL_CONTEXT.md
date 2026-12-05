@@ -63,7 +63,10 @@ raw trace before claiming the same work item moved between apps. Each example al
 A `relevance` block shows the anchor score, which of the goal's own words it matched, which expanded terms (app
 hints, synonyms) matched and which goal words did not, so a client can judge the match rather than trust the rank.
 `more_examples` says how many matching anchors were not returned (`has_more`); pass every returned event id as
-`seen_event_ids` on the next call to page through them without repeats. `representativeness` compares the distinct
+`seen_event_ids` on the next call to page through them without repeats. Matching anchors omitted by a compact
+example window are included in this count and reported separately as
+`matching_anchors_omitted_inside_example_windows`. Anchors without event IDs cannot be deduplicated this way;
+the response reports them and directs the client to a query-free trace. `representativeness` compares the distinct
 sessions, days and apps among the returned anchors with those among all matching anchors; low coverage means the
 examples show only part of how this work was done, so ask for more or page the trace. Examples are chosen from
 different sessions first (the best match of each session in score order), then the rest.

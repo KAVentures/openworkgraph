@@ -95,3 +95,31 @@ def test_local_goal_cursor_rejects_tampering_and_oversize():
         goal_cursor.open_cursor(altered, **context)
     with pytest.raises(ValueError, match='size budget'):
         goal_cursor.seal('x' * 1200, **context)
+
+
+def test_incremental_goal_recovers_compact_window_omission_before_advancing(tmp_path, monkeypatch):
+    db_path = tmp_path / 'events.db'
+    with sqlite3.connect(db_path) as db:
+        db.execute('CREATE TABLE events (id INTEGER PRIMARY KEY, event_id TEXT, observed_at TEXT, '
+                   'app TEXT, window_title TEXT, event_type TEXT, duration_seconds REAL, '
+                   'source TEXT, session_id TEXT, metadata_json TEXT)')
+        db.executemany("INSERT INTO events VALUES (?,?,?,'App',?,'screen_click',1,'desktop','s','{}')", [
+            (i + 1, str(i), f'2026-10-08T08:00:0{i}Z', 'Supplier invoice' if i == 3 else 'Invoice')
+            for i in range(8)])
+    def connect():
+        db = sqlite3.connect(db_path)
+        db.row_factory = sqlite3.Row
+        return db
+    monkeypatch.setattr(mcp_trace, 'connect', connect)
+    monkeypatch.setattr(compact.secure_runtime, 'secure_get', lambda _path, params: mcp_trace.workflow_trace(**params))
+    monkeypatch.setattr(compact.secure_runtime, 'ensure_api_token', lambda: 'synthetic-secret')
+    monkeypatch.setattr(compact.secure_runtime, '_client_id', lambda: 'test-client')
+    monkeypatch.setattr(compact.core, '_begin', lambda _name: None)
+    monkeypatch.setattr(compact.core, '_finish', lambda _name, value: value)
+    first = compact.get_goal_context('Supplier invoice', scope='all', incremental=True, event_limit=8, max_examples=1)
+    seen = [item['event_id'] for example in first['examples'] for item in example['events']]
+    assert first['more_examples']['has_more'] and first['incremental_page']['review_page_before_advancing']
+    repeated = compact.get_goal_context('Supplier invoice', scope='all', incremental=True, event_limit=8,
+                                        max_examples=1, seen_event_ids=seen)
+    assert [item['event_id'] for example in repeated['examples'] for item in example['events']] == ['7']
+    assert not repeated['more_examples']['has_more']

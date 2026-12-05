@@ -139,11 +139,18 @@ def _representativeness(scored: list[tuple[int, int]], rows: list[dict[str, Any]
 
 def _more_examples(scored: list[tuple[int, int]], taken: set[int], rows: list[dict[str, Any]], seen: set[str],
                    examples: list[dict[str, Any]]) -> dict[str, Any]:
-    """How many matching anchors this call did not return, and how to get them: pass every returned event id as
-    seen_event_ids on the next call. Anchors inside an already-returned window are not counted."""
-    left = sum(1 for _, i in scored if i not in taken and str(rows[i].get("event_id") or "") not in seen)
-    returned = [e.get("event_id") for ex in examples for e in ex["events"] if e.get("event_id")]
+    """Count unseen matching anchors, including those omitted inside a window."""
+    returned = [str(e["event_id"]) for ex in examples for e in ex["events"] if e.get("event_id")]
+    held = seen | set(returned)
+    remaining = [(i, str(rows[i].get("event_id") or "")) for _, i in scored
+                 if str(rows[i].get("event_id") or "") not in held]
+    left = sum(bool(event_id) for _, event_id in remaining)
+    omitted_in_windows = sum(bool(event_id) and i in taken for i, event_id in remaining)
+    unpageable = sum(not event_id for _, event_id in remaining)
     return {"matching_anchors_not_returned": left, "has_more": left > 0,
+            "matching_anchors_omitted_inside_example_windows": omitted_in_windows,
+            "matching_anchors_without_event_id": unpageable,
+            "query_free_trace_needed_for_unidentified_anchors": bool(unpageable),
             "next_call": {"seen_event_ids_add": len(returned)} if left else None}
 
 
