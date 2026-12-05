@@ -3126,3 +3126,699 @@ rechecked after projection. This operation does not independently
 replay the original full query or authoritative source evidence;
 use the separate replay workflows for stronger checks. No request
 is executed and no provider is contacted.
+
+
+#### Retain an exact multi-page target evidence bundle
+
+The single-page command remains unchanged. To avoid repeatedly
+reproducing a large checkpoint for each adjacent page, use
+`manual-evidence-profile-branch-review-ledger-comparison-membership-tables-query-compact-gap-checkpoint-target-evidence-bundle`.
+The operator verifies the checkpoint once, builds one reconciled
+target availability index, and produces only the explicitly
+requested contiguous filtered row range. It preserves the exact
+existing page format and every independent page digest.
+
+```sh
+python -m evals.advisory_investigation \
+  manual-evidence-profile-branch-review-ledger-comparison-membership-tables-query-compact-gap-checkpoint-target-evidence-bundle \
+  preview \
+  --retained-gap-checkpoint PRIVATE_CHECKPOINT \
+  --gap-checkpoint-sha256 PIN_CHECKPOINT \
+  --retained-checkpoint-verification PRIVATE_CHECKPOINT_VERIFICATION \
+  --checkpoint-verification-sha256 PIN_CHECKPOINT_VERIFICATION \
+  --availability all \
+  --offset 0 \
+  --row-count 20 \
+  --page-size 5 \
+  --max-page-bytes 65536 \
+  --max-bundle-bytes 1048576 \
+  --confirm-local-gap-checkpoint-target-evidence-bundle \
+  --show-private-json
+```
+
+All path and pin placeholders must be replaced with actual independent
+bindings. The row count is exact, not a maximum; choose it using the
+single-page filtered denominator. An offset and row count that exceed
+the filtered denominator are refused, not clipped. A zero-row bundle
+is allowed only at the terminal filtered offset and retains one
+empty page. Each nonempty page contains at most the explicit page size
+(1–100 rows); no more than 32 pages are permitted. Every page must
+fit its explicit byte budget and the complete fixed package must fit
+its explicit aggregate budget. No scope or value is silently omitted
+to fit a budget.
+
+The receipt gives the complete target, filtered denominator, exact
+requested and returned row count, omitted rows before and after the
+range, rows excluded by the availability filter, and next filtered
+offset. It distinguishes complete filtered target inclusion from
+complete *unfiltered* target inclusion. A full supplied-only page
+sequence does not show all unavailable scopes. Original stable target
+scope ordinals remain unchanged across filters and page ranges.
+
+By default, the bundle contains only exact target evidence pages and
+a fixed manifest receipt. If the operator explicitly supplies
+`--include-predicate-catalog`, it additionally contains a structural
+catalog for **all original target query ordinals**, even those not
+appearing on the chosen page range. This catalog is useful when an
+authorized external reviewer needs to understand numeric query
+ordinals. Each supplied definition is copied exactly from the actual
+retained packets and includes the required/excluded selection snapshot
+ordinals and closed selection-count range. Every supplier is
+identified; definitions absent from the retained packets remain
+null. Neither the catalog nor the evidence pages contain source
+text, private reasons, raw coordinates, or local paths.
+
+The optional catalog's structural selection identifiers and
+constraints, like the page's numeric measurements, may themselves
+be sensitive. Its explicit inclusion is not authorization for
+external disclosure. Do not send the package to an external AI
+unless company-controlled policy and separate authorization permit
+it. OWG does not contact a provider or generate an interpretation.
+
+The fixed private directory contains:
+
+| File | Meaning |
+| --- | --- |
+| private-target-evidence-page-NNN.json | Exact existing evidence page bytes and page digest |
+| private-target-evidence-predicates.json | Optional explicitly requested target structural predicate catalog |
+| private-target-evidence-bundle-receipt.json | Independent receipt digest, exact fixed manifest, range and source identities |
+
+Preview prints only the digest unless private JSON output is
+explicitly requested. Export and verify require the exact preview
+digest as `--expected-sha256` and a separate private output
+directory. Verify reproduces the package from the original checkpoint
+and retained structural verification, and checks every output byte.
+The original inputs are rechecked after projection. The multi-file
+writer does not promise atomic writes; independently verify the
+directory if a write is interrupted.
+
+#### Offline integrity check of a retained target evidence bundle
+
+A downstream reviewer may have an authorized copy of the bundle
+and its independently recorded digest but not the original private
+checkpoint. Use the separate
+`manual-evidence-profile-branch-review-ledger-comparison-membership-tables-query-compact-gap-checkpoint-target-evidence-bundle-integrity`
+command for local structural checks.
+
+```sh
+python -m evals.advisory_investigation \
+  manual-evidence-profile-branch-review-ledger-comparison-membership-tables-query-compact-gap-checkpoint-target-evidence-bundle-integrity \
+  preview \
+  --retained-target-evidence-bundle PRIVATE_BUNDLE \
+  --target-evidence-bundle-sha256 PIN_BUNDLE \
+  --confirm-local-gap-checkpoint-evidence-bundle-integrity
+```
+
+It authenticates the exact independently pinned receipt, derives fixed
+filenames from bounded page count and explicit catalog inclusion,
+checks private file custody, manifests, independent page and catalog
+digests, canonical JSON, exact range continuity, feasible stable
+target ordinals, complete and omitted denominators, and consistency
+of packet references across all rows. It checks numeric count, pair
+and joint membership denominator arithmetic, the distinction between
+observed zero and missing null, and exact structural catalog shape.
+When a catalog is included, each asserted measurement supplier must
+also be a supplier of the corresponding predicate definition.
+
+The original checkpoint, supplying packets, full query, and source
+evidence are not available to this downstream operation. Therefore
+the underlying numeric observations, source identities and packet
+lineage are assertions from the independently pinned bundle, not
+independently verified facts. Even an internally consistent
+fabrication could be resealed under a different digest. Use the
+original checkpoint-backed bundle verify and full-query replay for
+stronger verification. No permission, source truth, creator identity
+or freshness follows from an integrity receipt.
+
+Preview returns the independent integrity receipt digest. Export
+and verify retain or check a separate private receipt with that
+expected digest. The entire fixed directory roster and exact input
+bytes are rechecked before returning. No additional queries or
+external requests are executed.
+
+
+#### Short fixed aliases for the local gap workflow
+
+For operator convenience, the advisory dispatcher also accepts these
+fixed short names. The long commands documented above remain available;
+the aliases load exactly the same fixed modules and forward the
+supplied arguments unchanged. They do not add confirmations, select an
+operation, open paths, or transmit data. A bare alias shows the
+downstream command's help.
+
+| Short alias | Operation |
+| --- | --- |
+| gap-chain-compare | Independently replay and compare alternatives |
+| gap-chain-report | Retain an offline comparison report |
+| gap-chain-select | Retain an explicitly selected alternative |
+| gap-chain-select-verify | Independently verify selected compact packets |
+| gap-chain-continue | Explicit full-query-backed continuation |
+| gap-chain-continue-verify | Verify retained continuation structure |
+| gap-chain-batch-export | Export unchanged standard batch files |
+| gap-checkpoint | Retain selected and appended cumulative state |
+| gap-checkpoint-verify | Verify compact checkpoint structure |
+| gap-checkpoint-replay | Replay every packet against the original full query |
+| gap-checkpoint-evidence | Project a bounded target evidence page |
+| gap-checkpoint-bundle | Retain an explicit multi-page evidence range |
+| gap-checkpoint-bundle-integrity | Check exact retained bundle offline |
+
+For example, inspect the short bundle command's existing operation
+arguments without opening any private data:
+
+```sh
+python -m evals.advisory_investigation gap-checkpoint-bundle --help
+python -m evals.advisory_investigation gap-checkpoint-bundle preview --help
+```
+
+All original required independent digests, explicit bounds, local
+confirmations and private-output requirements remain unchanged. The
+top-level `commands` and `--help` list the fixed aliases in addition
+to the canonical command names. No alias is an instruction to perform
+additional queries or execution.
+
+
+#### Normalize verified evidence for a compact reviewer context
+
+An authorized reviewer may need many measurements from one private
+bundle. The normalized context command factors repeated population
+denominators and packet provenance into explicit JSON tables rather than
+repeating them in each measurement row. The original bundle is retained
+separately as the evidence artifact. Use the fixed short name
+`gap-checkpoint-context` (canonical command:
+`manual-evidence-profile-branch-review-ledger-comparison-membership-tables-query-compact-gap-checkpoint-target-evidence-normalized-context`).
+
+```sh
+python -m evals.advisory_investigation gap-checkpoint-context preview \
+  --retained-target-evidence-bundle PRIVATE_BUNDLE \
+  --target-evidence-bundle-sha256 PIN_BUNDLE \
+  --retained-bundle-integrity PRIVATE_INTEGRITY_RECEIPT \
+  --bundle-integrity-sha256 PIN_INTEGRITY \
+  --max-context-package-bytes 1048576 \
+  --confirm-local-gap-checkpoint-normalized-evidence-context \
+  --show-private-json
+```
+
+Replace paths, independent digests and the aggregate byte limit with
+the actual authorized bindings and budget. The bundle and separately
+retained integrity receipt must reproduce exactly. This operation
+does not open the original checkpoint, full query, or source evidence.
+
+The output directory contains exactly:
+
+| File | Meaning |
+| --- | --- |
+| private-normalized-evidence-context.json | One readable JSON context with explicit column schemas, target scope, omissions, source page identities and normalized measurement tables |
+| private-normalized-evidence-context-receipt.json | Independent context digest, source bundle/integrity digests, exact manifest and descriptive byte accounting |
+
+The context retains the availability filter and complete target
+denominators. Every selected measurement row expands exactly to its
+original canonical row. Population metadata is joined by
+`population_id`; supplier metadata by `packet_ordinal`.
+The original target scope ordinal, query ordinals, measurement mode,
+availability status, numeric measurement, supplying packet order
+and remaining request ordinal are preserved. The supplier count and
+first supplier in retained order are derived from the exact list.
+
+If and only if the original bundle included its optional predicate
+catalog, the context includes those exact predicate rows and
+catalog-level scope metadata. An omitted catalog remains null; a
+missing definition or measurement is not a numeric zero. Repeated
+supplier identities are not independent observations. Overlapping
+population values must not be summed. Query scope is never enlarged,
+and no joint observation is inferred from marginal measurements.
+
+The normalizer verifies its own exact row round trip. It bounds row
+count, dictionary sizes, individual measurement/definition bytes,
+normalized and expanded bytes, and the complete output package.
+Malformed metadata, unresolved references, unused dictionary entries,
+noncanonical table encodings, conflicting denominators or packet
+lineage are refused. The pure codec does not independently establish
+the truth of numeric measurements; the operator reuses the full
+bundle integrity check before normalizing them.
+
+The receipt separately reports canonical original row-table bytes
+versus normalized table bytes, and total original bundle bytes
+versus the new context JSON bytes. A negative byte difference is
+possible for small inputs. These are exact serialized byte counts,
+not token counts, provider cost, latency, quality or evidence of
+commercial benefit. Measure those separately against the same
+authorized review task and external model.
+
+Preview emits the independent receipt digest by default. Export
+and verify require that exact `--expected-sha256` plus an explicitly
+separate private output directory. Verify reproduces the normalized
+context from the original verified bundle, and checks every output
+byte. The original bundle and integrity receipt are rechecked
+after projection. The multi-file write is not atomic; independently
+verify the complete directory following an interruption.
+
+The normalized file contains sensitive private structural identifiers
+and observations despite removing repeated metadata. It grants no
+permission to disclose data. It is not a prompt, execution policy,
+business recommendation, deployment artifact or source-truth proof.
+No provider is contacted. Use the original checkpoint-backed bundle
+verification and full-query replay for stronger source correspondence.
+
+
+#### Inspect a normalized context offline
+
+A reviewer with an authorized copy of the exact two-file normalized
+context directory and independently recorded receipt digest can run:
+
+```sh
+python -m evals.advisory_investigation gap-checkpoint-context-integrity preview \
+  --retained-normalized-context PRIVATE_CONTEXT \
+  --normalized-context-receipt-sha256 PIN_CONTEXT_RECEIPT \
+  --confirm-local-gap-checkpoint-normalized-context-integrity
+```
+
+The canonical long name is
+`manual-evidence-profile-branch-review-ledger-comparison-membership-tables-query-compact-gap-checkpoint-target-evidence-normalized-context-integrity`.
+The original bundle and its integrity receipt need not be available
+to this limited downstream check.
+
+The inspector checks the fixed private file roster, independently
+pinned canonical receipt, exact context digest and manifest, source
+identity references, fixed interpretation text, target scope and
+range omissions, and exact normalized table canonicality. It expands
+all retained rows and applies the same population-denominator,
+measurement arithmetic, shared-marginal and packet-reference checks
+as the original offline bundle reader. If an optional predicate
+catalog was included, its structural constraints and supplier
+relationships must agree with the expanded measurement rows.
+It independently recomputes expanded canonical row-table and
+normalized-table byte counts, plus actual context and package bytes.
+
+Both offline readers also check necessary consistency of the
+**partial** disclosed packet lineage and unresolved request grouping.
+Every asserted packet origin and stage/request ordinal must be
+compatible with at least one valid checkpoint stage shape, including
+an original prefix of at least two packets, a nonempty selected stage
+population and a nonempty appended stage population. Stage-local
+request ordinals must fit strictly increasing positions in the
+original declared request bound, even where intervening packet
+metadata is absent. The checker returns no fabricated completion.
+Observed missing requests must group identical query scopes, respect
+the explicit population capacity, and preserve canonical request
+scope order and original population chunk order. Omitted rows can
+still affect the actual request roster; this does not reconstruct
+that roster.
+
+The original bundle, original integrity receipt, original page
+bytes and supplying packets are absent. Their identities, historical
+bundle byte count and correspondence with expanded rows therefore
+remain assertions. The offline result is not proof of the original
+source, historical reviewer, freshness, permission or AI task
+outcome. Use the original bundle-backed context verify to reproduce
+the context against the original rows. Use checkpoint replay for
+stronger evidence correspondence.
+
+Preview returns only the independently recordable inspection receipt
+digest unless private JSON output is explicitly requested. Export
+and verify require this digest and a disjoint private output file.
+The two input files and exact directory roster are rechecked before
+returning. No provider or source system is contacted.
+
+
+When every missing target scope is disclosed, both offline readers
+additionally reconstruct the exact canonical request chunks and
+ordinals, not just necessary grouping constraints. Completeness is
+derived only by reconciling the observed missing row count to the
+declared complete target's missing denominator. A partial range or
+filter does not establish exact missing roster membership.
+
+#### Resolve exact evidence references from an external review
+
+An external reviewer can refer to an explicitly identified normalized
+context, measurement target scope ordinal or target predicate ordinal,
+and the SHA-256 of the exact canonical expanded row. This is a
+reference to descriptive evidence, not proof of the reviewer's
+interpretation. To resolve or check a bounded reference population
+locally, use the fixed short name `gap-checkpoint-context-refs`
+(canonical command:
+`manual-evidence-profile-branch-review-ledger-comparison-membership-tables-query-compact-gap-checkpoint-target-evidence-normalized-context-references`).
+
+```sh
+python -m evals.advisory_investigation gap-checkpoint-context-refs preview \
+  --retained-normalized-context PRIVATE_CONTEXT \
+  --normalized-context-receipt-sha256 PIN_CONTEXT_RECEIPT \
+  --retained-context-integrity PRIVATE_CONTEXT_INTEGRITY \
+  --context-integrity-sha256 PIN_CONTEXT_INTEGRITY \
+  --reference measurement 7 lookup \
+  --reference predicate 2 PIN_EXACT_PREDICATE_ROW \
+  --max-reference-result-bytes 65536 \
+  --confirm-local-gap-checkpoint-context-references \
+  --show-private-json
+```
+
+All paths, pins, row ordinals and byte bounds are examples and must
+be replaced with actual independent bindings and explicit references.
+The normalized context and separately retained offline integrity
+receipt must reproduce exactly. The reference kind is
+`measurement` (original target scope ordinal) or `predicate`
+(original target query ordinal). The third argument is either the
+literal `lookup` for an unpinned reference or an independently
+recorded exact row SHA-256. A digest obtained by lookup is not
+independent evidence unless retained and checked separately.
+
+Up to 64 distinct references can be supplied in explicit order.
+Reference ordinals must belong to the original target. The result
+preserves the requested order and differentiates:
+
+- A retained supplied row, with the exact canonical expanded row,
+  byte count, row digest and all original supplying packet provenance.
+- A retained unavailable row, with its exact status and null
+  measurement/definition. Its row digest may be verified, but it does
+  not supply an unavailable numeric observation.
+- A measurement outside the context's retained range or filter, or
+  a predicate catalog not disclosed. Such a lookup returns null
+  evidence status and row data, never an unavailable observation.
+  A supplied independent digest for an omitted row is refused.
+
+A wrong independently supplied row digest refuses the entire
+reference report; it is not counted as a matched reference. Repeated
+references and out-of-target requests are refused. The complete
+report must fit the explicit byte bound; no rows are silently removed.
+The exact row digest covers the canonical expanded row, not the
+original underlying packet or authoritative source evidence.
+
+Preview prints only the report digest unless private JSON output is
+explicitly requested. Export and verify require that exact independent
+report digest and a disjoint private output file. The context and
+retained integrity receipt are rechecked after projection.
+
+OWG validates reference identities and retained data, not whether an
+external model's claim follows from them. The original bundle,
+checkpoint, source evidence and original provider are not reopened.
+Interpretation and authorization remain separate. No reference
+automatically triggers additional retrieval or an external action.
+
+
+#### Precompute citation row digests for a reviewer
+
+External models should not calculate or invent SHA-256 digests.
+Use the private `gap-checkpoint-citations` command to retain bounded
+pages of precomputed row identities for the exact normalized context.
+
+```sh
+python -m evals.advisory_investigation gap-checkpoint-citations preview \
+  --retained-normalized-context PRIVATE_CONTEXT \
+  --normalized-context-receipt-sha256 PIN_CONTEXT_RECEIPT \
+  --retained-context-integrity PRIVATE_CONTEXT_INTEGRITY \
+  --context-integrity-sha256 PIN_CONTEXT_INTEGRITY \
+  --kind measurement --availability all --offset 0 --limit 50 \
+  --max-index-bytes 65536 \
+  --confirm-local-gap-checkpoint-context-citation-index \
+  --show-private-json
+```
+
+All path, pin and bound placeholders must be replaced with actual
+independent bindings. Use `measurement` or `predicate` and an
+explicit `all`, `supplied` or `unavailable` filter. Offsets are
+zero-based within the retained filtered index, not original target
+ordinals. Follow `next_offset` until null. Each page contains at
+most 100 entries with explicit columns: kind, original ordinal,
+availability status, SHA-256 of exact canonical expanded row, and
+its canonical byte count. The context receipt, context and integrity
+identities bind the index to one exact disclosure. The original
+target, retained, filtered, supplied, unavailable and omitted
+denominators remain separate.
+
+The index contains no measurement values, predicate definitions,
+raw text or local source paths. An omitted predicate catalog is
+not an unavailable predicate catalog. No digest is emitted for an
+omitted row. A reviewer should copy a digest from an explicitly
+authorized index and cite its exact context and original ordinal;
+the local operator can verify that citation using
+`gap-checkpoint-context-refs`. A resolved citation does not prove
+that a semantic claim follows from the row.
+
+Preview prints only its digest unless private JSON output is
+requested. Export and verify require the exact preview digest and
+a disjoint private output file. Context bytes and the separately
+retained integrity receipt are rechecked after projection. This is
+private metadata, not permission to transmit it to an external
+model or proof of the asserted historical source evidence.
+
+#### Compare exact incremental context disclosures
+
+Use `gap-checkpoint-context-compare` to compare two independently
+pinned normalized contexts. This is useful when an authorized
+reviewer receives different ranges or filters of one checkpoint,
+or later receives evidence from an asserted forward packet prefix.
+
+```sh
+python -m evals.advisory_investigation gap-checkpoint-context-compare preview \
+  --left-context PRIVATE_LEFT_CONTEXT \
+  --left-context-receipt-sha256 PIN_LEFT_RECEIPT \
+  --left-context-integrity-sha256 PIN_LEFT_INTEGRITY \
+  --left-retained-context-integrity PRIVATE_LEFT_INTEGRITY \
+  --right-context PRIVATE_RIGHT_CONTEXT \
+  --right-context-receipt-sha256 PIN_RIGHT_RECEIPT \
+  --right-context-integrity-sha256 PIN_RIGHT_INTEGRITY \
+  --right-retained-context-integrity PRIVATE_RIGHT_INTEGRITY \
+  --relation same_checkpoint --kind measurement --filter all \
+  --offset 0 --limit 50 --max-comparison-bytes 65536 \
+  --confirm-local-gap-checkpoint-context-comparison \
+  --show-private-json
+```
+
+Supply two disjoint private directories, their separately retained
+integrity receipts, independently recorded digests and explicit
+bounds. Choose exactly one relation:
+
+- `same_checkpoint`: the original full query, exact target,
+  checkpoint and structural verification digests, packet roster,
+  coverage and remaining roster identities, and complete target
+  denominators must agree. Any shared row must reproduce exactly.
+- `appended_packet_prefix`: the original full query and exact
+  target must agree, the checkpoint identities must differ, and
+  the right asserted final packet roster must strictly extend the
+  left exact ordered roster. Previously supplied observations and
+  known population denominators cannot regress or change; any new
+  suppliers for shared rows must belong to the appended suffix.
+  Existing supplier lineage must remain identical. This relation
+  is a check of retained assertions, not a reconstruction of actual
+  checkpoint append history.
+
+Both contexts must independently reproduce their offline integrity
+receipts. All retained rows in both reference categories are checked
+for compatibility before returning the requested page. Disjoint rows
+must agree on shared population denominators, asserted packet
+metadata and observed query marginals. The disclosed union must fit
+the declared availability denominators. Partial packet lineage
+must remain feasible across both disclosures. For the same
+checkpoint, combined missing request grouping is also checked; if
+every missing row is disclosed, its exact canonical request roster
+must reproduce.
+
+The comparison is over original target ordinals, not page-local
+positions. States are:
+
+| State | Meaning |
+| --- | --- |
+| common_exact | Same expanded row bytes on both sides |
+| common_metadata_changed | Shared retained observation with changed supplier or availability/request metadata, not a changed previously supplied numeric observation |
+| common_newly_supplied | A shared row explicitly unavailable on the left and supplied on the right |
+| left_only_disclosed | Row retained only on the left; no conclusion about its right-side availability |
+| right_only_disclosed | Row retained only on the right; no conclusion about its left-side availability |
+
+The complete target, each retained denominator, union state counts
+and number disclosed in neither context are reported separately.
+A left-only row is not a deletion or revocation; a right-only row
+is not necessarily newly observed. The output contains each
+disclosed row's original ordinal, status and canonical digest, not
+its measurement values. Use the exact source context and reference
+resolver to inspect a row. The filter can be `all`, `common`,
+`changed_common`, `left_only` or `right_only`. Follow filtered
+`next_offset` until null; each page has at most 100 entries and
+must fit its explicit byte budget.
+
+Preview prints the digest unless private JSON is requested.
+Export and verify require the exact preview digest and a disjoint
+private output file. Both context directories and integrity
+receipts are rechecked after comparison. Neither underlying
+checkpoint, original bundle nor authoritative source is reopened.
+No additional evidence retrieval, interpretation, ranking,
+disclosure permission or provider action is performed.
+
+
+#### Audit an external citation attachment to existing claims
+
+An authorized reviewer can attach exact evidence references to a
+previously retained, human-analysis claim roster. This is a separate
+identity and availability audit: it does not create new claims,
+alter the original analysis, or evaluate semantic support. Use
+`gap-checkpoint-citation-audit` to validate the original returned
+UTF-8 JSON bytes against the exact normalized context and private
+claim roster.
+
+```sh
+python -m evals.advisory_investigation gap-checkpoint-citation-audit preview \
+  --retained-normalized-context PRIVATE_CONTEXT \
+  --normalized-context-receipt-sha256 PIN_CONTEXT_RECEIPT \
+  --retained-context-integrity PRIVATE_CONTEXT_INTEGRITY \
+  --context-integrity-sha256 PIN_CONTEXT_INTEGRITY \
+  --retained-claim-roster PRIVATE_ROSTER \
+  --claim-roster-sha256 PIN_ROSTER \
+  --citation-attachment PRIVATE_RETURN \
+  --citation-attachment-sha256 PIN_RAW_BYTES \
+  --max-audit-bytes 65536 \
+  --confirm-local-untrusted-context-citation-attachment \
+  --show-private-json
+```
+
+The exact attachment format is:
+
+```json
+{
+  "format": "owg.checkpoint-evidence-citation-attachment.v1",
+  "claim_roster_sha256": "PIN_ROSTER",
+  "normalized_context_sha256": "PIN_CONTEXT",
+  "claims": [
+    {
+      "claim_reference": "R001",
+      "private_claim_row_sha256": "PIN_CLAIM",
+      "citations": [
+        {
+          "kind": "measurement",
+          "ordinal": 7,
+          "row_sha256": "PIN_ROW",
+          "purpose": "supplied_measurement"
+        }
+      ]
+    }
+  ]
+}
+```
+
+All pins are placeholders for actual independent lowercase SHA-256
+digests. The normalized context digest is not the context receipt
+digest. Obtain row identities from the precomputed citation index
+rather than asking the reviewer to calculate or guess hashes. Bind
+the exact original returned bytes independently, before parsing;
+whitespace changes affect this raw digest.
+
+Select a nonempty subsequence of existing claim occurrences in
+original roster order, with at most 32 claims and eight citations per
+claim. At most 64 distinct references can occur across the attachment.
+Every citation supplies an original target ordinal, exact row digest,
+and one of the following availability purposes:
+
+| Reference kind | Available purpose | Unavailable purpose |
+| --- | --- | --- |
+| measurement | supplied_measurement | unavailable_measurement |
+| predicate | supplied_predicate | unavailable_predicate |
+
+An explicitly unavailable row is not a supplied observation. An
+omitted row or undisclosed predicate catalog cannot be cited as
+unavailable. Repeated references across claims must have the same
+digest and purpose; duplicates within a claim are refused. Conflicting
+digests, wrong availability purposes, incorrect claim identities,
+unknown fields, duplicate JSON keys, malformed UTF-8/JSON and
+excessive nesting refuse the entire audit. Input is bounded at 128
+KiB and 16 JSON nesting levels. Numeric literals must be bounded
+nonnegative integers no greater than 1,000,000; floating-point and
+exponent notation are refused before conversion. Actual reference
+ordinals must still be positive and within the exact target. The
+result must fit the explicit byte bound, capped at 256 KiB. No
+partial result is silently emitted.
+
+The audit retains selected occurrence identities, original claim
+kind, citation roles, exact row digests and byte counts. It reports
+attached and unattached claim counts and distinct versus repeated
+citation occurrences. It contains neither claim text nor measurement
+values. The original claim roster is checked as retained metadata;
+this does not reverify the original claim text or historical
+provider. The output explicitly denies semantic support and claim
+truth verification for every attached claim. Successful identity
+matching is not acceptance of an external interpretation.
+
+Preview prints only the digest unless private JSON output is
+requested. Export and verify require the exact preview digest and a
+disjoint private output file. All private input bytes and required
+receipts are rechecked after projection. This command neither
+authorizes disclosure nor contacts an external model, retrieves
+source evidence, or executes a proposed action.
+
+
+#### Prepare an explicit citation workset and constrain a returned attachment
+
+Use `gap-checkpoint-citation-workset` to avoid manually constructing
+claim and row identities for a reviewer. Select a nonempty subsequence
+of the original claim roster, in original order, and up to 64 distinct
+retained measurement or predicate references. References must be
+explicit; there is no implicit selection of every available row.
+
+```sh
+python -m evals.advisory_investigation gap-checkpoint-citation-workset preview \
+  --retained-normalized-context PRIVATE_CONTEXT \
+  --normalized-context-receipt-sha256 PIN_CONTEXT_RECEIPT \
+  --retained-context-integrity PRIVATE_CONTEXT_INTEGRITY \
+  --context-integrity-sha256 PIN_CONTEXT_INTEGRITY \
+  --retained-claim-roster PRIVATE_ROSTER \
+  --claim-roster-sha256 PIN_ROSTER \
+  --claim R001 \
+  --reference measurement 7 lookup \
+  --reference predicate 2 PIN_EXACT_PREDICATE_ROW \
+  --max-workset-bytes 65536 \
+  --confirm-local-gap-checkpoint-citation-workset \
+  --show-private-json
+```
+
+All inputs are examples and must be replaced with actual independent
+bindings. The output contains copyable claim references and private
+claim-row digests, exact context and roster identities, attachment
+format, and selected row identities with exact availability roles.
+It does not include claim text, measurement values or predicate
+definitions. Reviewers require separately authorized access to the
+actual evidence and claims. A lookup digest is explicitly distinguished
+from a matched independently supplied digest.
+
+The original attachment JSON format remains unchanged. Copy only
+`claim_reference` and `private_claim_row_sha256` for a selected claim,
+and the four citation fields `kind`, `ordinal`, `row_sha256`,
+`purpose` for each selected citation. The selection metadata is not
+itself a completed attachment. A reviewer may return a nonempty
+subset of selected claims and citations, but never additional claims
+or rows outside the workset.
+
+Retain the workset with `export` and an independent preview digest
+(`--output` and `--expected-sha256`); use `verify` to reproduce it.
+To check the returned attachment against the retained selection,
+use the same context and roster arguments with the constrained
+audit operation:
+
+```sh
+python -m evals.advisory_investigation gap-checkpoint-citation-workset audit-preview \
+  --retained-normalized-context PRIVATE_CONTEXT \
+  --normalized-context-receipt-sha256 PIN_CONTEXT_RECEIPT \
+  --retained-context-integrity PRIVATE_CONTEXT_INTEGRITY \
+  --context-integrity-sha256 PIN_CONTEXT_INTEGRITY \
+  --retained-claim-roster PRIVATE_ROSTER \
+  --claim-roster-sha256 PIN_ROSTER \
+  --retained-citation-workset PRIVATE_WORKSET \
+  --citation-workset-sha256 PIN_WORKSET \
+  --citation-attachment PRIVATE_RETURN \
+  --citation-attachment-sha256 PIN_RAW_BYTES \
+  --max-audit-bytes 65536 \
+  --confirm-local-untrusted-context-citation-attachment \
+  --show-private-json
+```
+
+The audit reconstructs the exact original selection from the verified
+context and roster, reproduces the complete independently pinned
+workset, checks the original returned bytes and ordinary citation
+attachment audit, then checks that each returned claim and citation
+belongs to the workset. A reference can be valid within the original
+context yet be rejected because it was not selected. The extended
+receipt records the base attachment audit identity separately from
+its own digest. Use `audit-export` and `audit-verify` with the exact
+constrained preview digest and a disjoint private output file.
+All inputs are rechecked after projection.
+
+The workset is bounded at 128 KiB and the audit at 256 KiB, subject
+to the explicit lower operator-supplied budgets. No selection is
+evidence of semantic support, claim truth, disclosure permission,
+reviewer identity, or approval of an action. This remains a private,
+offline identity workflow. No provider is contacted.

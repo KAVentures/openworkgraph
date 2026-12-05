@@ -297,3 +297,31 @@ jobs:
             tests/test_focused_test_sharding.py
       - name: Clarify scope
         run: echo "Private synthetic fixtures only; no provider credentials or real-provider acceptance."
+
+
+  focused-checkpoint-evidence-bundle:
+    # Separate from the large parent PR's focused shards: validate the
+    # exact changed checkpoint/evidence slice without cancelling its CI.
+    if: github.head_ref == 'feature/1663-checkpoint-evidence-bundle'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      OWG_ADVISORY_API_KEY: ''
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Compile advisory operators and tests
+        run: python -m compileall -q evals tests
+      - name: Install existing repository test dependencies
+        run: python -m pip install -e ".[dev,gateway]"
+      - name: Exercise bounded range, normalization, lineage, citations, comparison and routing
+        run: python -m pytest -q tests/test_checkpoint_evidence_page_ranges.py tests/test_checkpoint_evidence_context.py tests/test_checkpoint_evidence_partial_lineage.py tests/test_checkpoint_evidence_references.py tests/test_checkpoint_evidence_citation_index.py tests/test_checkpoint_evidence_context_comparison.py tests/test_checkpoint_evidence_citation_attachment.py tests/test_checkpoint_evidence_citation_workset.py tests/test_advisory_investigation.py
+      - name: Exercise changed checkpoint evidence page and bundle contracts
+        run: |
+          python -m pytest -q --maxfail=5 \
+            tests/test_advisory_manual_evidence_profile_branch_review_ledger_comparison_membership_tables_query_compact_gap_batch_verification.py \
+            -k 'target_evidence'
