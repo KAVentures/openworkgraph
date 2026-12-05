@@ -49,6 +49,22 @@ with TestClient(app) as client:
     stale = client.post(url.format(idea["idea_id"]), headers=h, json={"report": report, "expected_revision": 1})
     assert stale.status_code == 409
 
+    iid = idea["idea_id"]
+    from server.automation_pipeline import EASE_QUESTIONS
+    assessed = client.post(f"/v1/automation-pipeline/{iid}/assess", headers=h, json={
+        "ease": {q: 4 for q in EASE_QUESTIONS}, "cases_per_month": 10, "minutes_per_case": 5,
+        "eligible_share": 1, "expected_revision": 2})
+    assert assessed.status_code == 200, assessed.text
+    rev = assessed.json()["revision"]
+    for to in ("assessing", "approved"):
+        moved = client.post(f"/v1/automation-pipeline/{iid}/transition", headers=h,
+                            json={"to": to, "expected_revision": rev})
+        assert moved.status_code == 200, moved.text
+        rev = moved.json()["revision"]
+    again = client.post(url.format(iid), headers=h, json={"report": report, "expected_revision": rev}).json()
+    assert again["state"] == "assessing" and again["history"][-1]["approval_invalidated"] is True
+    assert again["history"][-1]["previous_results_sha256"] == report["results_sha256"]
+
     ranking = client.get("/v1/automation-pipeline/ranking", headers=h).json()["ideas"]
     row = next(r for r in ranking if r["idea_id"] == idea["idea_id"])
     assert row["shadow_evaluation"]["case_count"] == report["case_count"]

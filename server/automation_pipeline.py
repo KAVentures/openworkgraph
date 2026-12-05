@@ -502,8 +502,8 @@ def attach_shadow_evaluation(idea_id: str, payload: Any) -> dict[str, Any]:
     The report must be a minimized, non-authorizing ``openworkgraph.shadow-evaluation.v1``
     report for the idea's exact linked process revision, and its specification hash is
     rechecked against the current export of that revision. Results stay customer
-    assertions: authenticity, expectations and source outcomes are not verified, and the
-    idea's state never changes here.
+    assertions: authenticity, expectations and source outcomes are not verified. An
+    approved idea returns to assessing, as with a new assessment.
     """
     from shared.process_shadow_review import ShadowEvaluation, inspect_shadow_report
     if not isinstance(payload, dict) or set(payload) != {"report", "expected_revision"}:
@@ -540,14 +540,20 @@ def attach_shadow_evaluation(idea_id: str, payload: Any) -> dict[str, Any]:
         if row[4] in {"implemented", "rejected"}:
             raise PipelineError(f"a {row[4]} idea cannot take a new shadow evaluation")
         body = json.loads(row[5])
+        previous = body.get("shadow_evaluation")
         body["shadow_evaluation"] = summary
         now = _now()
-        history = json.loads(row[7]) + [{"action": "shadow_evaluation_attached", "state": row[4], "at": now,
+        # Like a new assessment, new shadow evidence clears an approval that reviewed other evidence.
+        invalidated = row[4] == "approved"
+        state = "assessing" if invalidated else row[4]
+        note = (f"Shadow evaluation: {report.matching_case_count} of {report.case_count} cases matched "
+                "reviewed expectations." + (" Approval cleared; review the new evidence." if invalidated else ""))
+        history = json.loads(row[7]) + [{"action": "shadow_evaluation_attached", "state": state, "at": now,
                                          "revision": row[3] + 1, "results_sha256": report.results_sha256,
-                                         "note": f"Shadow evaluation: {report.matching_case_count} of "
-                                                 f"{report.case_count} cases matched reviewed expectations."}]
-        conn.execute("UPDATE ideas SET body = ?, history = ?, revision = revision + 1, updated_at = ? "
-                     "WHERE idea_id = ?", [json.dumps(body), json.dumps(history), now, idea_id])
+                                         "previous_results_sha256": (previous or {}).get("results_sha256"),
+                                         "approval_invalidated": invalidated, "note": note}]
+        conn.execute("UPDATE ideas SET body = ?, state = ?, history = ?, revision = revision + 1, updated_at = ? "
+                     "WHERE idea_id = ?", [json.dumps(body), state, json.dumps(history), now, idea_id])
         return _public(_get(conn, idea_id))
 
 

@@ -35,5 +35,5 @@ session, 256 KiB) records a shadow-run summary on an idea added from a saved pro
 The report must name the idea's exact process revision and its specification hash is
 rechecked against the current export. Only counts, case categories and digests are kept;
 per-case rows are not stored. The summary stays a customer-supplied, unverified
-evaluation; the idea's state does not change. The ranking lists "no shadow evaluation",
+evaluation. Attaching one to an approved idea returns it to assessing, as a new assessment does. The ranking lists "no shadow evaluation",
 unmatched cases and a missing exception case as unknowns.
