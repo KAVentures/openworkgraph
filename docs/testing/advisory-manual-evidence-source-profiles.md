@@ -1711,3 +1711,100 @@ citation roster with an explicitly empty occurrence selection.
 The tables are descriptive, not evidence that a workflow is
 complete, reviewers agree, a claim is supported, or an intervention
 is approved. They do not execute actions or transmit data.
+
+
+#### Standalone downstream verification of a private membership table package
+
+The authoritative table export described above reproduces the original
+source chain. A downstream local analyst who has been separately
+authorized to access the resulting private table package need not
+reopen the original evidence merely to check package integrity.
+
+Use `manual-evidence-profile-branch-review-ledger-comparison-membership-tables-verify`
+with `--retained-selection-membership-tables`, an independently retained
+`--selection-membership-tables-sha256`, and the fresh
+`--confirm-local-membership-table-verification`. The package receipt
+digest is the exact body digest printed by the original export, not
+the SHA-256 of the entire receipt file. Do not obtain the supposedly
+independent digest from an untrusted package itself.
+
+The verifier first authenticates the canonical receipt, then reads only
+the seven fixed private package files. It checks private regular-file
+custody, exact directory membership, all declared file sizes and
+digests, byte budgets, canonical ASCII CSV encoding, the regenerated
+fixed data dictionary, types, nullability, unique primary keys,
+canonical row ordering, and all foreign-key relationships. It
+independently recomputes every membership group's histogram, all
+population-by-snapshot rows, the supplied versus unavailable selection
+denominator, original row/global totals and copied/marker partitions.
+It re-reads the exact files before returning.
+
+Use preview for the exact verification digest, export to retain a new
+exclusive private verification JSON, or verify to reproduce the
+retained verification JSON. Export/verify require the independently
+recorded preview digest via `--expected-sha256` and an explicit
+`--output` path outside the original package. Explicit
+`--show-private-json` exposes the verification metadata. The page
+operation also requires the independent `--verification-sha256`,
+an explicit family (snapshots, populations, groups, histograms or
+by_snapshot), and bounded offset and limit. Pages use typed JSON,
+including null rather than empty strings for unavailable numeric
+values, and preserve the original global denominators.
+
+Package verification authenticates bytes against the independently
+provided receipt digest and establishes structural consistency only.
+It does not authenticate the package creator, infer authority or
+freshness, independently reconstruct original coordinate membership,
+verify the underlying source truth, or replace authoritative original
+source replay. A coordinated fabricated but internally consistent
+package is not made truthful by hashing it. The operator does not
+accept arbitrary paths or schema-defined code from the package and
+does not contact an external service. All verification results remain
+private metadata.
+
+#### Explicit local selection-cohort analysis
+
+Use `manual-evidence-profile-branch-review-ledger-comparison-membership-tables-cohort`
+to compare a deliberately chosen subset of available selection snapshots
+against the other supplied selections. It takes the original retained
+table package path and independent package receipt digest, independent
+verification digest, both fresh local verification and cohort
+confirmations, and one repeated `--chosen-snapshot-ordinal` for each
+chosen snapshot, in strictly increasing order.
+
+For example, after independently verifying a six-snapshot package,
+if selection artifacts exist for snapshots 3, 4, 5 and 6, choosing
+3 and 5 compares the retained-byte memberships of those snapshots
+against 4 and 6. Snapshots 1 and 2, whose selection artifacts are
+unavailable, are neither empty selections nor members of either
+cohort. Choosing an unavailable snapshot, repeated ordinal, empty
+cohort or unsorted ordinal sequence is refused. No cohort is
+recommended or inferred.
+
+For every original coordinate population the report includes the
+chosen membership groups and histogram, the other supplied membership
+groups and histogram, original full membership, a complete joint
+histogram of chosen and other selection counts, and the exact
+disjoint chosen-only, other-only, both and neither byte union counts.
+The joint histogram independently reproduces both marginal histograms
+and the original full histogram. The copied and inserted marker
+candidate populations retain their exact partition in each projection.
+
+If the chosen cohort contains all supplied selection snapshots,
+the other-supplied cohort is unavailable. Its selected counts,
+joint histogram and cross-cohort metrics remain null rather than
+inventing an observed empty selection. A genuinely supplied but
+empty selection is still an observed zero. The retained-byte
+denominators remain unchanged even when both supplied cohorts have
+zero selected bytes.
+
+Use preview, export, verify or page. The usual expected preview
+digest and exclusive output rules apply. Pages require
+`--cohort-sha256`, explicit `--family` (snapshots, populations or
+global_populations), bounded offset and limit, and explicit private
+JSON disclosure. The original verified table package is reread and
+rechecked for every operation. This local calculation never opens
+underlying evidence paths or reconstructs private coordinates.
+Repeated snapshot bindings are not independent reviewers, cross-cohort
+membership is not agreement or semantic evidence, and numeric
+differences are not progress, priorities, or deployment approvals.
