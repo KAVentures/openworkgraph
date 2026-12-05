@@ -1944,3 +1944,91 @@ private reasons. It is not permission to transmit any metadata
 to a provider. The operator neither calls an external AI nor
 assigns priorities, semantic support, reviewer agreement, business
 decisions, approval or execution authority.
+
+
+#### Standalone verification of compact private query packets
+
+Use
+`manual-evidence-profile-branch-review-ledger-comparison-membership-tables-query-compact-verify`
+when an authorized local analyst has a compact packet and its separately
+retained body digest but does not need to reopen the entire source-derived
+query report. Supply `--retained-compact-query`, the independent
+`--compact-query-sha256`, and the fresh
+`--confirm-local-compact-query-verification`. This opens only the
+explicitly named private packet, not any original evidence file.
+
+The verifier checks exact canonical bytes and digest, fixed fields
+and column definitions, original global denominators, selected and
+omitted query and population identities, predicate bounds and the
+positive disjoint batch membership groups. It independently computes
+selected query matched and unmatched byte counts, pair intersection,
+exclusive, either and neither counts, and selected batch union and
+intersection counts. It checks all included global and original-row
+partition relationships: complete included partitions must agree exactly;
+partial included components must remain within the included parent.
+An omitted parent or component is not an observed zero.
+
+The compact packet intentionally omits original snapshot membership
+groups. The reported original group counts can be checked for necessary
+bounds and matched/unmatched partition consistency, but cannot be
+independently reproduced from the projected query batch. The verifier
+does not reexecute predicates against original membership, authenticate
+the creator, verify freshness, authenticate omitted measurements or
+infer authority. The full retained query and authoritative original
+source replay remain separate requirements.
+
+Use preview, export or verify with the usual independent preview
+digest and exclusive private output path. Use page with the independent
+`--verification-sha256` and explicit family (populations, predicates,
+query_counts, pair_counts or batch_groups), offset, limit and private
+JSON disclosure. Typed pages expand the fixed columns into named
+fields without disclosing additional underlying data. Every page
+preserves the original and selected/omitted denominators.
+
+#### Reconcile multiple independently retained compact query packets
+
+Use
+`manual-evidence-profile-branch-review-ledger-comparison-membership-tables-query-compact-coverage`
+to reconcile between two and eight separately retained compact chunks.
+Supply one repeated `--packet PATH SHA256` for every independently
+pinned private packet, in explicit order, and
+`--confirm-local-compact-query-coverage`. Paths must remain disjoint;
+repeated packet identities and differing original query lineage or
+denominators are refused.
+
+The operator independently verifies each packet and compares every
+common predicate definition, original coordinate population identity,
+individual query measurement and jointly supplied pair measurement.
+For each shared population it also projects both exact batch partitions
+onto the common predicate subset and compares them. Agreement of
+marginal and pair counts is not sufficient to establish identical
+higher-order membership.
+
+The report retains every original population and predicate identity,
+including unavailable measurements, with the exact supplied packet
+ordinals for each observation. A missing population has unavailable
+coordinate size and retained counts, not zero. A supplied population
+with zero retained bytes remains an actual observed zero. For every
+original query pair, the report distinguishes a supplied joint
+measurement from a missing population, a missing query measurement or
+two separately supplied queries with no jointly supplied measurement.
+
+The union of available query measurements for a population has an
+observed joint batch only when at least one supplied packet contains
+that entire union. Even all available pairwise intersections do not
+generally identify a unique joint distribution. The operator refuses
+to infer that distribution. If a joint packet exists, its batch groups
+and exact selected union/intersection counts are retained with the
+supplying packet ordinals. Coverage counts measure supplied metadata
+cells, not distinct original source bytes or independent reviewers.
+
+Use preview, export, verify or page. The usual expected preview digest
+and exclusive private output rules apply. Pages require
+`--coverage-sha256`, an explicit family (packets, predicates,
+populations or packet_pairs), bounded offset and limit, and explicit
+private JSON disclosure. Each operation rereads the exact retained
+packets and checks their independently supplied digests. Packet order
+is not chronology, and a repeated measurement is not a new independent
+observation. This is a private metadata consistency and availability
+report, not authoritative original-source verification, semantic
+support, business priority or permission to transmit any data.
