@@ -1,6 +1,6 @@
 """Measured scale run for the generic customer REST feed (#1572 scale acceptance). Synthetic, no live provider.
 
-    python scripts/benchmark_rest_feed.py [events_per_window=2000] [windows=3] [page_size=500]
+    python scripts/benchmark_rest_feed.py [events_per_window=2000] [windows=3] [page_size=500] [--crash]
 
 Serves synthetic events through an in-process HTTP transport (no network), runs the real ingestion path into a
 temporary workspace for several advancing windows, then re-runs the last window's overlap to check deduplication.
@@ -27,9 +27,14 @@ ENV = "OWG_REST_TOKEN_BENCH"
 
 
 def main(argv: list[str]) -> int:
-    per_window = int(argv[0]) if argv else 2000
-    windows = int(argv[1]) if len(argv) > 1 else 3
-    page_size = int(argv[2]) if len(argv) > 2 else 500
+    argv = list(argv)
+    flags = [a for a in argv if a.startswith("--")]
+    argv = [a for a in argv if not a.startswith("--")] + flags
+    per_window = int(argv[0]) if argv and not argv[0].startswith("--") else 2000
+    numbers = [a for a in argv if not a.startswith("--")]
+    windows = int(numbers[1]) if len(numbers) > 1 else 3
+    page_size = int(numbers[2]) if len(numbers) > 2 else 500
+    crash = "--crash" in argv
     if not (1 <= per_window <= 10000 and 1 <= windows <= 7 and 1 <= page_size <= 500
             and -(-per_window // page_size) <= 20):
         raise SystemExit("events_per_window <= 10000, windows <= 7, page_size <= 500, at most 20 pages per window")
@@ -65,8 +70,13 @@ def main(argv: list[str]) -> int:
                 i += 1
             return out
 
+        failure = {"window": None, "armed": False}
+
         def handler(request):
             params = request.url.params
+            if failure["armed"] and params.get("cursor") is not None:
+                failure["armed"] = False
+                return httpx.Response(503, json={"error": "synthetic outage after the first page"})
             start, stop = rest._stamp(params["updated_since"]), rest._stamp(params["updated_before"])
             rows = records(start, stop)
             offset = int(params.get("cursor") or 0)
@@ -77,9 +87,23 @@ def main(argv: list[str]) -> int:
         def factory(**kwargs):
             return httpx.Client(transport=httpx.MockTransport(handler), **kwargs)
 
-        timings, added = [], 0
-        for _ in range(windows):
+        timings, added, recovery = [], 0, None
+        for number in range(windows):
             current = rest.inventory()["profiles"][0]
+            if crash and number == windows - 1 and -(-per_window // page_size) > 1:
+                # Fail the last window part-way (second page), then run it again as a scheduler retry would.
+                failure["armed"] = True
+                before = workspace.list_logs()["logs"][0]["events"] if workspace.list_logs()["logs"] else 0
+                try:
+                    rest.run(current["profile_id"], current["revision"], confirm_reads=True,
+                             confirm_retention=True, client_factory=factory)
+                    failed = False
+                except rest.FeedError as exc:
+                    failed = str(exc)
+                after = workspace.list_logs()["logs"][0]["events"] if workspace.list_logs()["logs"] else 0
+                current = rest.inventory()["profiles"][0]
+                recovery = {"failed_run_error": failed, "events_retained_by_failed_run": after - before}
+                rest._now = lambda: now + timedelta(hours=1)  # past any failure cooldown, same window
             started = time.perf_counter()
             result = rest.run(current["profile_id"], current["revision"], confirm_reads=True,
                               confirm_retention=True, client_factory=factory)
@@ -95,6 +119,9 @@ def main(argv: list[str]) -> int:
             "events_added": added, "events_retained": retained,
             "checks": {"every_added_event_retained_once": retained == added,
                        "no_duplicates_across_overlapping_windows": added == per_window * windows},
+            "crash_recovery": (None if recovery is None else {
+                **recovery, "partial_window_retained": recovery["events_retained_by_failed_run"] > 0,
+                "retry_completed_window_without_loss_or_duplicates": retained == added == per_window * windows}),
             "wall_seconds_total": round(total, 3),
             "wall_seconds_per_window": [round(t, 3) for t in timings],
             "events_per_second": round(added / total, 1) if total else None,

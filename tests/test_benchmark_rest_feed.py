@@ -22,3 +22,12 @@ def test_benchmark_refuses_settings_beyond_feed_limits():
     out = subprocess.run([sys.executable, str(ROOT / "scripts" / "benchmark_rest_feed.py"), "10001"],
                          capture_output=True, text=True, timeout=60, cwd=ROOT)
     assert out.returncode != 0
+
+
+def test_crash_mid_window_keeps_nothing_partial_and_retry_completes():
+    out = subprocess.run([sys.executable, str(ROOT / "scripts" / "benchmark_rest_feed.py"), "60", "2", "10", "--crash"],
+                         capture_output=True, text=True, timeout=120, cwd=ROOT)
+    assert out.returncode == 0, out.stderr
+    crash = json.loads(out.stdout)["crash_recovery"]
+    assert crash["failed_run_error"] and crash["partial_window_retained"] is False
+    assert crash["retry_completed_window_without_loss_or_duplicates"] is True
