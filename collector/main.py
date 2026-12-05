@@ -524,6 +524,8 @@ def _interaction_enrichment_status(state: dict, cfg: dict) -> str:
             return "foreground_changed_or_excluded"
     except Exception:
         return "unavailable"
+    if not 0 <= time.monotonic() - stamp <= _INTERACTION_ENRICHMENT_MAX_SECONDS:
+        return "snapshot_stale"
     return "matched_foreground_best_effort"
 
 
@@ -535,6 +537,7 @@ def _interaction_event(*, raw: RawInteraction, cfg: dict, session_id: str) -> di
         "x": round(raw.x, 1),
         "y": round(raw.y, 1),
         "context_observed_at_interaction": observed,
+        "context_observation_phase": "callback_best_effort" if observed else "unavailable",
     }
     if raw.button:
         metadata["button"] = raw.button
@@ -612,6 +615,7 @@ def _clipboard_event(
         "action": raw.kind,
         "evidence_channel": "os_clipboard_sequence" if raw.kind == "write" else "keyboard_shortcut",
         "context_observed_at_interaction": observed,
+        "context_observation_phase": "callback_best_effort" if observed else "unavailable",
         "clipboard_contents_captured": False,
         "clipboard_source_observed": bool(linked_copy_event_id) if raw.kind == "paste" else True,
         "privacy": {
@@ -659,6 +663,7 @@ def _interaction_worker(
     config_path: Path | None = None,
 ) -> None:
     last_clipboard_source: dict | None = None
+    latest_clipboard_source_time = 0.0
     # A worker has its own live-privacy view so it does not race with
     # callback/foreground updates to the shared configuration dictionary.
     worker_cfg = dict(cfg)
@@ -684,12 +689,16 @@ def _interaction_worker(
                     # A new source invalidates the previous one even if its
                     # evidence cannot be persisted. Do not retain orphan links.
                     last_clipboard_source = None
-                    source_candidate = {
-                        "event_id": event_id,
-                        "transfer_id": transfer_id,
-                        "occurred_mono": raw.occurred_mono,
-                        "generation": raw.source_generation,
-                    }
+                    if latest_clipboard_source_time < raw.occurred_mono < float("inf"):
+                        latest_clipboard_source_time = raw.occurred_mono
+                        source_candidate = {
+                            "event_id": event_id,
+                            "transfer_id": transfer_id,
+                            "occurred_mono": raw.occurred_mono,
+                            "generation": raw.source_generation,
+                        }
+                    # A late or tied source observation is ambiguous. Do not
+                    # replace a newer chronological source with an older one.
                 elif raw.kind == "paste" and last_clipboard_source is not None:
                     source_time = float(last_clipboard_source["occurred_mono"])
                     age = raw.occurred_mono - source_time
