@@ -999,22 +999,21 @@ def _flag_possible_interleaving(clusters: list[dict[str, Any]], runs: list[dict[
                     flagged.append(str(execution_id))
                     break
         # A whole cluster of interleaved runs has a core that is itself the merge of
-        # two other cores, so no member shows steps beyond its own core. Flag the
-        # cluster when two other cores, each adding at least two steps of their own,
-        # are mostly contained in it.
-        pairs = []
-        for i, (a_id, a) in enumerate(cores):
-            for b_id, b in cores[i + 1:]:
-                if own_id in (a_id, b_id) or len(a - b) < 2 or len(b - a) < 2:
-                    continue
-                if all(len(core & own) >= INTERLEAVE_CORE_SHARE * len(core) for core in (a, b)) \
-                        and len(own - a) >= 2 and len(own - b) >= 2:
-                    union = a | b
-                    pairs.append((len(union & own) / len(union), sorted([a_id, b_id])))
-        # Variants of one workflow can form several qualifying pairs; keep the pair
-        # whose combined steps this core covers best, and nothing on a tie.
-        pairs.sort(key=lambda item: -item[0])
-        best = pairs[0][1] if pairs and (len(pairs) == 1 or pairs[0][0] > pairs[1][0]) else []
+        # two or more other cores, so no member shows steps beyond its own core.
+        # Collect the other cores mostly contained in it, keep them greedily by
+        # coverage while each differs from every kept one by at least two steps
+        # on both sides (so variants of one workflow count once), and flag the
+        # cluster when two or more distinct workflows remain.
+        contained = sorted(
+            ((len(core & own) / len(core), len(core), cid, core) for cid, core in cores
+             if cid != own_id and core and len(core & own) >= INTERLEAVE_CORE_SHARE * len(core)
+             and len(own - core) >= 2),
+            key=lambda item: (-item[0], -item[1], item[2]))
+        kept: list[tuple[str, set[str]]] = []
+        for _, _, cid, core in contained:
+            if all(len(core - other) >= 2 and len(other - core) >= 2 for _, other in kept):
+                kept.append((cid, core))
+        best = sorted(cid for cid, _ in kept) if len(kept) >= 2 else []
         row["possibly_interleaved_of"] = best
         if row["possibly_interleaved_of"]:
             flagged = [str(e) for e in row.get("execution_ids") or []]

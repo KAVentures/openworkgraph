@@ -54,11 +54,13 @@ scenario is measured, not a regression floor.
 
 **Mitigation: interleaving is flagged, not regrouped.** Each candidate cluster now lists
 `possibly_interleaved_execution_ids`: members whose steps also cover at least 60% of another returned cluster's core,
-including at least two steps outside their own cluster's core. A cluster whose own core is the merge of two other
-cores (each at least 60% contained, each adding at least two steps of its own) also gets `possibly_interleaved_of`
-naming those two clusters, and all its members are flagged: such a cluster is made of interleaved sessions, so no
-member shows steps beyond its core. Across seeds 1, 2, 3, 4, 5, 7, 11, 13 and 21 every absorbed interleaved execution
-(41) was flagged and no clean execution was flagged in any scenario. The flag is a hint for choosing examples, not
+including at least two steps outside their own cluster's core. A cluster whose own core is the merge of two
+or more cores (each at least 60% contained; kept greedily by coverage so that variants of one workflow, differing by
+fewer than two steps, count once) also gets `possibly_interleaved_of` naming those clusters, and all its members are
+flagged: such a cluster is made of interleaved sessions, so no member shows steps beyond its core. The
+`interleaved_three` scenario rotates steps between three simultaneous cases. Across seeds 1, 2, 3, 4, 5, 7, 11, 13 and
+21 every absorbed interleaved execution in both scenarios (54) was flagged and no clean execution was flagged in any
+scenario. The flag is a hint for choosing examples, not
 proof of two cases; nothing is regrouped or dropped.
 
 **Missed observations degrade recall gradually.** The `missed_observation` scenario drops each recorded step with

@@ -5,7 +5,7 @@ from evals.repeated_workflow_discovery import run
 def test_planted_workflows_are_recovered_and_ranked_first():
     report = run(7)
     for name, scenario in report["scenarios"].items():
-        if name == "interleaved":
+        if name.startswith("interleaved"):
             continue  # measured, not a floor: see test below and the eval doc
         for mode in ("default", "navigation_ranked"):
             result = scenario[mode]
@@ -27,10 +27,13 @@ def test_interleaved_cases_are_measured_not_hidden():
         # direction is visible; the current values are recorded in the eval doc.
         assert {"interleaved_clusters", "interleaved_executions_absorbed"} <= set(result)
         assert result["interleaved_executions_absorbed"] <= scenario["interleaved_sessions"]
-    for seed in (1, 2, 3, 7):
-        result = run(seed)["scenarios"]["interleaved"]["default"]
-        assert result["clean_executions_flagged"] == 0
-        assert result["interleaved_absorbed_and_flagged"] == result["interleaved_executions_absorbed"] >= 2
+    for seed in (1, 2, 3, 7, 11):
+        scenarios = run(seed)["scenarios"]
+        for name in ("interleaved", "interleaved_three"):
+            result = scenarios[name]["default"]
+            assert result["clean_executions_flagged"] == 0, (seed, name)
+            assert result["interleaved_absorbed_and_flagged"] == result["interleaved_executions_absorbed"], (seed, name)
+        assert scenarios["interleaved"]["default"]["interleaved_executions_absorbed"] >= 2
 
 
 def test_cluster_made_of_two_merged_cores_is_flagged_whole():
@@ -43,7 +46,7 @@ def test_cluster_made_of_two_merged_cores_is_flagged_whole():
     runs = [{"execution_id": e, "structural_steps": c["core_structural_steps"]}
             for c in (a, b, mixed, near) for e in c["execution_ids"]]
     _flag_possible_interleaving([a, b, mixed, near], runs)
-    assert mixed["possibly_interleaved_of"] == ["a", "b"]
+    assert mixed["possibly_interleaved_of"] == ["a", "b"]  # the variant "n" of "a" counts once
     assert mixed["possibly_interleaved_execution_ids"] == ["x3", "x4"]
     # A variant adding one step to a single core is not a merge of two workflows.
     for row in (a, b, near):
@@ -77,3 +80,14 @@ def test_disjoint_same_session_halves_point_at_each_other():
     _flag_possible_fragments([first, second, other], runs)
     assert first["possible_complement_of"] == ["second"] and second["possible_complement_of"] == ["first"]
     assert other["possible_complement_of"] == [] and first["possible_fragment_of"] == []
+
+
+def test_cluster_merging_three_workflows_names_all_three():
+    from server.workflow_evidence import _flag_possible_interleaving
+    rows = [{"candidate_cluster_id": cid, "core_structural_steps": steps, "execution_ids": [cid + "1"]}
+            for cid, steps in (("a", ["a1", "a2", "a3"]), ("b", ["b1", "b2", "b3"]), ("c", ["c1", "c2", "c3"]))]
+    mixed = {"candidate_cluster_id": "m", "core_structural_steps": ["a1", "b1", "c1", "a2", "b2", "c2", "a3", "b3", "c3"],
+             "execution_ids": ["m1"]}
+    runs = [{"execution_id": r["execution_ids"][0], "structural_steps": r["core_structural_steps"]} for r in rows + [mixed]]
+    _flag_possible_interleaving(rows + [mixed], runs)
+    assert mixed["possibly_interleaved_of"] == ["a", "b", "c"] and mixed["possibly_interleaved_execution_ids"] == ["m1"]

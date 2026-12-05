@@ -46,6 +46,9 @@ SCENARIOS = {
     "breaks": {"runs": 8, "noise_sessions": 0, "variant_share": 0.0, "break_share": 0.3},
     # Two different cases worked at once in one session, steps alternating.
     "interleaved": {"runs": 8, "noise_sessions": 0, "variant_share": 0.0, "interleave_share": 0.6},
+    # Three cases worked at once, steps rotating between them.
+    "interleaved_three": {"runs": 8, "noise_sessions": 0, "variant_share": 0.0, "interleave_share": 0.6,
+                          "interleave_cases": 3},
     # The recorder missed some focus changes: each step is lost with this probability.
     "missed_observation": {"runs": 8, "noise_sessions": 0, "variant_share": 0.0, "miss_share": 0.15},
 }
@@ -53,7 +56,7 @@ SCENARIOS = {
 
 def _events(seed: int, runs: int, noise_sessions: int, variant_share: float,
             break_share: float = 0.0, interleave_share: float = 0.0,
-            miss_share: float = 0.0) -> tuple[list[dict[str, Any]], dict[str, str]]:
+            miss_share: float = 0.0, interleave_cases: int = 2) -> tuple[list[dict[str, Any]], dict[str, str]]:
     rnd = random.Random(seed)
     plan: list[tuple[str, list[str]]] = []
     for name, steps in WORKFLOWS.items():
@@ -69,21 +72,19 @@ def _events(seed: int, runs: int, noise_sessions: int, variant_share: float,
         plan.append(("noise", rnd.sample(APPS, rnd.randint(2, 5))))
     rnd.shuffle(plan)
     if interleave_share:
-        # Pair runs of different workflows and alternate their steps in one
-        # session; the session's truth label is "mixed".
-        merged, pending = [], None
+        # Group runs of `interleave_cases` different workflows and alternate their
+        # steps in one session; the session's truth label is "mixed".
+        merged, pending = [], []
         for name, path in plan:
-            if name != "noise" and rnd.random() < interleave_share:
-                if pending and pending[0] != name:
-                    a, b = pending[1], path
-                    steps = [x for pair in zip(a, b) for x in pair] + a[len(b):] + b[len(a):]
-                    merged.append(("mixed", steps)); pending = None
-                    continue
-                if pending is None:
-                    pending = (name, path); continue
+            if name != "noise" and rnd.random() < interleave_share and name not in {n for n, _ in pending}:
+                pending.append((name, path))
+                if len(pending) == interleave_cases:
+                    paths = [p for _, p in pending]
+                    steps = [p[i] for i in range(max(map(len, paths))) for p in paths if i < len(p)]
+                    merged.append(("mixed", steps)); pending = []
+                continue
             merged.append((name, path))
-        if pending:
-            merged.append(pending)
+        merged.extend(pending)
         plan = merged
     events, truth, at, n = [], {}, datetime(2026, 11, 2, 8, tzinfo=timezone.utc), 0
     for index, (name, path) in enumerate(plan):
