@@ -415,3 +415,135 @@ def test_retained_baseline_and_selection_report_do_not_require_other_review_arti
     assert selected['inspection_selected_occurrence_count'] == 1
     assert claims['recorded_claim_disposition_count'] == 1
     assert claims['occurrence_selection_artifact_supplied'] is False
+
+
+from evals import task_context_pilot_delivery_advisory_investigation_manual_evidence_profile_branch_review_ledger_dashboard_operator as dashboard
+
+
+@pytest.mark.parametrize('mode', ledger.MODES)
+def test_dashboard_metadata_only_package_and_fixed_script(complete, mode):
+    import base64
+    import json
+    args, kwargs = inputs(complete, mode)
+    value = ledger.project(*args, **kwargs)
+    files, result = dashboard.project(value, value[ledger.PIN], dashboard.MAX_PACKAGE_BYTES)
+    assert set(files) == set(dashboard.LIMITS)
+    assert result['mode'] == mode
+    assert result['available_families'] == [family for family in ledger.FAMILIES if value[family] is not None]
+    assert result['claim_count'] == 2
+    assert result['citation_count'] == 4
+    assert result['literal_occurrence_count'] == 7
+    assert result['inspection_selected_occurrence_count'] == value['inspection_selected_occurrence_count']
+    assert result['context_count'] == value['context_count']
+    assert result['private_metadata_embedded']
+    assert not result['claim_quote_context_and_reason_text_embedded']
+    assert not result['source_truth_verified']
+    assert not result['execution_authorized']
+    assert not result['external_distribution_authorized']
+    html = files[dashboard.HTML].decode('utf-8')
+    data = json.loads(html.split('<script type="application/json" id="dashboard-data">', 1)[1]
+                      .split('</script>', 1)[0])
+    assert data['ledger'] == value
+    assert data['ledger_bytes_sha256'] == sha256(ledger.canonical(value)).hexdigest()
+    script = html.split('</script><script>', 1)[1].split('</script>', 1)[0]
+    assert script == dashboard._script()
+    script_pin = base64.b64encode(sha256(script.encode()).digest()).decode('ascii')
+    assert "'sha256-" + script_pin + "'" in html
+    assert "connect-src 'none'" in html
+    assert result['fixed_script_bytes_sha256'] == sha256(script.encode()).hexdigest()
+    for prohibited in (b'SECRET', b'Private claim review reason', b'Private context review reason',
+                       b'An unverified statement', b'before [MASKED] after',
+                       b'Entirely omitted private artifact', b'Second retained candidate',
+                       b'private suffix'):
+        assert prohibited not in files[dashboard.HTML]
+        assert prohibited not in files[dashboard.RECEIPT]
+    with pytest.raises(ValueError):
+        dashboard.project(value, '0' * 64, dashboard.MAX_PACKAGE_BYTES)
+    with pytest.raises(ValueError):
+        dashboard.project(value, value[ledger.PIN], 1)
+
+
+@pytest.mark.parametrize('mode', ledger.MODES)
+def test_authoritative_python_ledger_is_compatible_with_exact_offline_dashboard(complete, mode):
+    import json
+    import shutil
+    import subprocess
+    node = shutil.which('node')
+    if node is None:
+        pytest.skip('Node required for cross-language canonical dashboard regression')
+    args, kwargs = inputs(complete, mode)
+    value = ledger.project(*args, **kwargs)
+    files, _ = dashboard.project(value, value[ledger.PIN], dashboard.MAX_PACKAGE_BYTES)
+    html = files[dashboard.HTML].decode('utf-8')
+    data = json.loads(html.split('<script type="application/json" id="dashboard-data">', 1)[1]
+                      .split('</script>', 1)[0])
+    script_path = Path(dashboard.__file__).with_name('pilot_profile_review_ledger_dashboard.js')
+    runner = """
+const fs=require('node:fs');
+const {createHash}=require('node:crypto');
+const api=require(process.argv[1]);
+const data=JSON.parse(fs.readFileSync(0,'utf8'));
+const hash=async b=>createHash('sha256').update(b).digest('hex');
+(async()=>{
+  const value=await api.verified(data,hash);
+  const views=Object.fromEntries(api.available(value).map(family=>[family,api.view(value,family,'',0,1)]));
+  const result={mode:value.mode,summary:Object.fromEntries(api.summary(value)),views,
+    hypothesis:api.view(value,'claims','hypothesis',0,20)};
+  process.stdout.write(api.canonical(result));
+})().catch(error=>{console.error(error.message);process.exitCode=2;});
+"""
+    completed = subprocess.run(
+        [node, '-e', runner, str(script_path)], input=ledger.canonical(data),
+        capture_output=True, check=True, timeout=30)
+    result = json.loads(completed.stdout)
+    assert result['mode'] == mode
+    assert result['summary']['Returned claims'] == '2'
+    assert result['summary']['Citations'] == '4'
+    assert result['summary']['Literal occurrences'] == '7'
+    assert result['summary']['Selected occurrences'] == (
+        '4' if value['occurrence_selection_artifact_supplied'] else 'Not supplied')
+    assert result['summary']['Explicitly unreviewed claims'] == (
+        '1' if value['claim_review_artifact_supplied'] else 'Not supplied')
+    assert result['summary']['Explicitly unreviewed contexts'] == (
+        '1' if value['context_review_artifact_supplied'] else 'Not supplied')
+    assert set(result['views']) == {family for family in ledger.FAMILIES if value[family] is not None}
+    for family, view in result['views'].items():
+        assert view['originalCount'] == len(value[family])
+        assert view['filteredCount'] == len(value[family])
+        assert view['limit'] == 1
+        assert view['nextOffset'] == (1 if len(value[family]) > 1 else None)
+    assert result['hypothesis']['filteredCount'] == 1
+    assert result['hypothesis']['originalCount'] == 2
+    assert result['hypothesis']['rows'][0][0] == 'R002'
+
+
+def test_retained_dashboard_replays_original_ledger_and_refuses_tampered_output(
+        retained_ledger_inputs, tmp_path):
+    args, kwargs = retained_ledger_inputs
+    args = ('combined', *args)
+    result = ledger.preview(*args, **kwargs, confirmed=True)
+    path = tmp_path / 'exact-private-ledger-for-dashboard.json'
+    ledger.retain(*args, **kwargs, target=path, expected=result[ledger.PIN], confirmed=True)
+    dashboard_args = (*args, path, result[ledger.PIN], dashboard.MAX_PACKAGE_BYTES)
+    with pytest.raises(ValueError):
+        dashboard.preview(*dashboard_args, **kwargs)
+    preview = dashboard.preview(*dashboard_args, **kwargs, confirmed=True)
+    root = tmp_path / 'exact-private-ledger-dashboard'
+    with pytest.raises(ValueError):
+        dashboard.retain(*dashboard_args, **kwargs, target=root, expected='0' * 64, confirmed=True)
+    assert not root.exists()
+    assert dashboard.retain(*dashboard_args, **kwargs, target=root,
+                            expected=preview[dashboard.PIN], confirmed=True) == preview
+    assert dashboard.retain(*dashboard_args, **kwargs, target=root,
+                            expected=preview[dashboard.PIN], confirmed=True, verify=True) == preview
+    assert str(tmp_path).encode() not in (root / dashboard.HTML).read_bytes()
+    with pytest.raises(ValueError):
+        dashboard.retain(*dashboard_args, **kwargs, target=root.parent,
+                         expected=preview[dashboard.PIN], confirmed=True, verify=True)
+    (root / dashboard.HTML).write_bytes(b'changed')
+    with pytest.raises(ValueError):
+        dashboard.retain(*dashboard_args, **kwargs, target=root,
+                         expected=preview[dashboard.PIN], confirmed=True, verify=True)
+    path.write_bytes(b'changed')
+    with pytest.raises(ValueError):
+        dashboard.preview(*dashboard_args, **kwargs, confirmed=True)
