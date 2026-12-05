@@ -1520,3 +1520,118 @@ No action, provider access, persistence or network transmission
 is available. Source truth, semantic agreement, reviewer identity,
 workflow completion, deployment authority and customer ROI remain
 outside the scope of this deterministic comparison.
+
+
+#### Author exact private comparison bindings without opening evidence
+
+The `manual-evidence-profile-branch-review-ledger-comparison-index`
+route authors the comparison index from explicit, independently
+retained snapshot descriptors. It is an optional convenience for
+operators who otherwise would construct the canonical index in Python.
+No descriptor or index is a review result, source replay, assertion
+that a bound file exists, or permission to access an artifact.
+
+For each snapshot choose its actual ledger mode and use
+`snapshot-<mode>-preview`, `snapshot-<mode>-export`, or
+`snapshot-<mode>-verify`. For example, the baseline mode requires
+`--quote-provenance-sha256`, `--retained-review-ledger`,
+`--review-ledger-sha256`, and the fresh
+`--confirm-local-index-authoring`. The other modes require their
+explicit claim, occurrence-selection and context-review bindings
+with the same path and digest names as the consolidated ledger
+operator. Context modes also require their original context budget
+and maximum packet byte budget.
+
+Preview prints the whole-file SHA-256 of the proposed canonical
+descriptor. Export to a new exclusive private `--output` with that
+independently recorded `--expected-bytes-sha256`. Verify compares
+the exact retained descriptor bytes. Explicit `--show-private-json`
+prints the metadata-only receipt, not the descriptor or its paths.
+The descriptor itself records private paths and must remain local.
+It does not assign a snapshot ordinal.
+
+After creating between two and six distinct descriptors, use
+`index-preview`, `index-export`, or `index-verify`. Supply the
+same common provenance digest, the fresh index-authoring confirmation,
+and one repeated `--snapshot-descriptor PATH SHA256` pair for each
+descriptor in the intended order. The order is explicitly supplied,
+not inferred from modification times or other chronology. Shared
+bound inputs are permitted only under identical roles and exact
+digests. Repeated ledger identities, conflicting bindings, nested
+paths, descriptor/input aliasing and output/input overlap are refused.
+
+The index preview prints the whole-file digest of the existing
+canonical comparison index format. The index export/verify operations
+require the same independent preview digest and exclusive private
+destination. The descriptor and index receipts expose only explicit
+mode, digest, population and role metadata; they exclude paths.
+The ordinary comparison route subsequently requires the complete
+original provenance inputs and every applicable fresh confirmation.
+Index authoring does not read or authenticate underlying ledger,
+choice, context packet, or original evidence files.
+
+#### Multi-snapshot exact retained-byte selection membership
+
+The `manual-evidence-profile-branch-review-ledger-comparison-membership`
+route extends pairwise overlap to the whole explicitly supplied
+snapshot population. It requires the complete original comparison
+bindings and fresh confirmations, an exact
+`--retained-ledger-comparison` path and
+`--ledger-comparison-sha256`, plus
+`--confirm-local-selection-membership`.
+
+The authoritative preview reproduces each original ledger and the
+comparison. It independently reconstructs the retained quote byte
+unions and explicitly selected intervals from original provenance.
+An interval sweep partitions each retained union by the exact set
+of supplied selection snapshot ordinals. Byte membership groups
+contain counts and snapshot ordinals only; they expose neither
+source coordinates nor underlying text.
+
+There are four separately reported coordinate populations:
+
+- Original retained copied-source byte unions, grouped by artifact.
+- Retained portable candidate byte unions, grouped by candidate.
+- Retained copied candidate bytes, without inserted mask markers.
+- Retained inserted marker candidate bytes, without original source
+  coordinates.
+
+For every population the report preserves the retained distinct
+byte denominator, the exact nonzero membership groups, a complete
+histogram from zero through the number of supplied selections,
+the union selected at least once, the intersection selected in
+every supplied selection, the retained bytes selected in no
+supplied selection, and the distinct selected bytes by snapshot.
+
+An empty supplied selection is an observed zero, while a missing
+selection artifact is not counted as empty. With no supplied
+selection artifacts, the membership groups, histogram and selected
+counts remain null even if the retained quote denominator is zero.
+An explicitly supplied selection with zero retained bytes yields
+an actual zero-valued histogram. A reused identical selection
+artifact is still only a supplied snapshot binding; its repeated
+membership is not an independent reviewer vote.
+
+Original omitted sources and uncited evidence remain visible,
+including those with zero retained quote bytes. Repeated literal
+matches and overlapping intervals contribute only their distinct
+coordinate union. Unretained occurrence matches and expanded
+surrounding-context bytes do not enter the membership population.
+The report reconciles every original pair's shared, exclusive,
+union and distinct-byte difference counts from the independently
+computed membership groups. Candidate copied and marker partitions
+are checked separately at the original row and aggregate levels.
+
+Use preview, export and verify with the usual independent preview
+digest and exclusive private destination. The page operation
+requires `--selection-membership-sha256`, explicit `--family`
+(snapshots, sources, candidates or populations), bounded offset
+and limit, and explicit private JSON disclosure. Pages preserve
+original retained and unretained occurrence counts and supplied
+versus unavailable selection denominators.
+
+The resulting counts describe retained evidence membership only.
+They do not establish human agreement, reviewer independence,
+semantic support, review progress, source truth, workflow
+completion, priority, implementation approval or execution
+authorization.
