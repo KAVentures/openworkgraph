@@ -850,8 +850,10 @@
           body.appendChild(tr);
         });
         t.append(thead,body);wrap.appendChild(t);
+        const csv=button('Download ranking (CSV)','secondary');csv.id='owgPipelineRankingCsv';
+        csv.onclick=async()=>{try{saveBlob(await (await api('/v1/automation-pipeline/ranking.csv')).blob(),'implementation-ranking.csv');}catch(e){status.textContent=e.message;}};
         rankingHost.replaceChildren(el('h4','Implementation ranking'),el('div','Order: '+r.ordering+'.','muted'),
-          r.ideas.length?wrap:el('div','No open ideas to rank.','muted'),el('p',r.interpretation,'muted'));
+          r.ideas.length?wrap:el('div','No open ideas to rank.','muted'),el('p',r.interpretation,'muted'),r.ideas.length?csv:el('span'));
       }catch(e){status.textContent=e.message;}
       finally{rankingButton.disabled=false;}
     };

@@ -37,3 +37,7 @@ rechecked against the current export. Only counts, case categories and digests a
 per-case rows are not stored. The summary stays a customer-supplied, unverified
 evaluation. Attaching one to an approved idea returns it to assessing, as a new assessment does. The ranking lists "no shadow evaluation",
 unmatched cases and a missing exception case as unknowns.
+
+`GET /v1/automation-pipeline/ranking.csv[?team=]` exports the same ranking for spreadsheet review, with
+columns prefixed `calculated_`, `assumed_`, `observed_`, `shadow_` and `ai_` so the kinds of input stay
+apart; typed text is guarded against spreadsheet formulas. The ranking view has a download button.

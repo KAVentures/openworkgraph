@@ -662,6 +662,38 @@ def export_csv(state: str | None = None) -> str:
     return out.getvalue()
 
 
+def export_ranking_csv(team: str | None = None) -> str:
+    """The implementation ranking as CSV, one column group per kind of input."""
+    import csv
+    import io
+    out = io.StringIO()
+    writer = csv.writer(out)
+    writer.writerow(["rank", "idea_id", "title", "state", "team", "owner",
+                     "calculated_priority_hours_ease_weighted", "calculated_ease_score",
+                     "calculated_modeled_hours_per_month", "assumed_cases_per_month", "assumed_minutes_per_case",
+                     "assumed_eligible_share", "assumed_budget_amount", "assumed_budget_currency",
+                     "observed_evidence_sha256", "observed_cited_events", "shadow_matching_cases", "shadow_cases",
+                     "ai_proposal_sha256", "ai_claims_verified", "unknowns"])
+    for row in implementation_ranking(team)["ideas"]:
+        d, a = row["deterministic"], row["entered_assumptions"] or {}
+        o, sh, ai = row["observed_evidence"] or {}, row["shadow_evaluation"] or {}, row["ai_authored"] or {}
+        budget = a.get("budget") or {}
+        writer.writerow([row["rank"], row["idea_id"], _cell(row["title"]), row["state"], _cell(row["team"] or ""),
+                         _cell(row["owner"] or ""), _blank(d.get("priority_hours_ease_weighted")),
+                         _blank(d.get("ease_score")), _blank(d.get("modeled_hours_per_month")),
+                         _blank(a.get("cases_per_month")), _blank(a.get("minutes_per_case")),
+                         _blank(a.get("eligible_share")), _blank(budget.get("amount")), budget.get("currency", ""),
+                         o.get("evidence_sha256") or "", _blank(o.get("distinct_cited_event_occurrences")),
+                         _blank(sh.get("matching_case_count")), _blank(sh.get("case_count")),
+                         ai.get("proposal_sha256") or "", "false" if ai else "",
+                         _cell("; ".join(row["unknowns"]))])
+    return out.getvalue()
+
+
+def _blank(value: Any) -> Any:
+    return "" if value is None else value
+
+
 def _cell(value: str) -> str:
     # Spreadsheet formula injection guard for user-entered text.
     return "'" + value if value[:1] in ("=", "+", "-", "@", "\t", "\r") else value

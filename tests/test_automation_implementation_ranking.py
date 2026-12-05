@@ -66,3 +66,28 @@ def test_ranking_route_requires_dashboard():
         ok = client.get("/v1/automation-pipeline/ranking", headers=h)
         assert ok.status_code == 200 and ok.json()["format"] == "openworkgraph.implementation-ranking.v1"
         assert client.get("/v1/automation-pipeline/ranking", params={"team": "x" * 81}, headers=h).status_code == 400
+
+
+def test_ranking_csv_keeps_column_groups_and_guards_formulas():
+    import csv, io
+    b = evidence()
+    ai = pipeline.create_from_proposal({"title": "=HYPERLINK(1)", "evidence": b, "evidence_sha256": digest(b),
+                                        "proposal": proposal(b)})
+    _assess(ai, 5, 100)
+    rows = list(csv.DictReader(io.StringIO(pipeline.export_ranking_csv())))
+    assert len(rows) == 1 and rows[0]["title"] == "'=HYPERLINK(1)" and rows[0]["rank"] == "1"
+    assert rows[0]["calculated_priority_hours_ease_weighted"] == "50.0"
+    assert rows[0]["observed_evidence_sha256"] == digest(b) and rows[0]["ai_claims_verified"] == "false"
+    assert rows[0]["shadow_cases"] == "" and "no owner" in rows[0]["unknowns"]
+
+
+def test_ranking_csv_route_requires_dashboard():
+    from fastapi.testclient import TestClient
+    from server.secure_app import app
+    from server import local_auth
+    with TestClient(app) as client:
+        assert client.get("/v1/automation-pipeline/ranking.csv").status_code in (401, 403)
+        h = {"Authorization": "OWG-Session " + local_auth.create_dashboard_session()}
+        ok = client.get("/v1/automation-pipeline/ranking.csv", headers=h)
+        assert ok.status_code == 200 and ok.text.startswith("rank,idea_id,")
+        assert "attachment" in ok.headers["content-disposition"]
