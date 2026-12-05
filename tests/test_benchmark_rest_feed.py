@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import json
+
+import pytest
 import subprocess
 import sys
 from pathlib import Path
@@ -93,3 +95,12 @@ def test_hubspot_benchmark_ingests_in_window_versions_once():
     assert out.returncode == 0, out.stderr
     report = json.loads(out.stdout)
     assert report["events_added"] == report["expected_events"] == 120 and all(report["checks"].values())
+
+
+@pytest.mark.parametrize("script", ["benchmark_google_audit_feed.py", "benchmark_slack_audit_feed.py"])
+def test_native_audit_benchmarks_ingest_each_activity_once(script):
+    out = subprocess.run([sys.executable, str(ROOT / "scripts" / script), "150", "2", "20"],
+                         capture_output=True, text=True, timeout=180, cwd=ROOT)
+    assert out.returncode == 0, out.stderr
+    report = json.loads(out.stdout)
+    assert report["events_added"] == report["expected_events"] > 0 and all(report["checks"].values())

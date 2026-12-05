@@ -10,6 +10,8 @@ python scripts/benchmark_rest_feed.py [events_per_window] [windows] [page_size] 
 python scripts/benchmark_sql_feed.py  [events_per_window] [windows] [page_size] [--postgres]
 python scripts/benchmark_salesforce_feed.py [history_rows_per_object_per_window] [windows]
 python scripts/benchmark_hubspot_feed.py [records_per_object] [versions_per_record_per_window] [windows]
+python scripts/benchmark_google_audit_feed.py [activities_per_day] [windows] [documents]
+python scripts/benchmark_slack_audit_feed.py [entries_per_day] [windows] [entities]
 ```
 
 Both print JSON with the settings, events added and retained, wall time, events per second, peak RSS, the machine
@@ -39,6 +41,8 @@ Hardware: cloud container, 4 vCPUs, Linux x86_64, Python 3.13. PostgreSQL 16 on 
 | SQL feed, SQLite | 3 × 9,500 rows, page 500 | 28,500 events in 6.4 s (≈4,460/s), peak RSS 200 MB, each row once |
 | Salesforce field history | 5 objects × 200 rows × 3 windows | 3,000 events in 3.6 s (≈820/s), peak RSS 143 MB, each row once |
 | HubSpot property history | 4 objects × 100 records × 5 versions/day × 3 windows | 6,000 events in 4.3 s (≈1,390/s), peak RSS 153 MB, each in-window version once |
+| Google Workspace audit (Reports API, Drive, document cases) | 8,000 activities/day × 3 windows, 500-row pages | 24,000 events in 8.4 s (≈2,860/s), peak RSS 204 MB, each activity once |
+| Slack Enterprise audit log (entity cases) | 8,000 entries/day × 3 windows, 500-row pages | 24,001 events in 6.8 s (≈3,550/s), peak RSS 201 MB, each entry once |
 | SQL feed, PostgreSQL TLS | 3 × 9,500 rows, page 500 | 28,500 events in 7.4 s (≈3,870/s), peak RSS 221 MB, each row once |
 
 **HubSpot limit found:** HubSpot returns a record's whole property history, and the connector counts every returned
