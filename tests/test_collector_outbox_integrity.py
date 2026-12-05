@@ -524,3 +524,26 @@ def test_session_pruning_removes_exact_legacy_blob_row(tmp_path):
                      ("duplicate", json.dumps(event("duplicate", session_id="unrelated"))))
     assert queue.prune_sessions("human", ["session"]) == 1
     assert queue.pending() == [event("duplicate", session_id="unrelated")]
+
+
+def test_queue_health_reports_retry_deferred_separately_without_changing_legacy_counts(tmp_path, monkeypatch):
+    from collector import outbox as module
+    clock = [1000]
+    monkeypatch.setattr(module.time, "time", lambda: clock[0])
+    queue = EventOutbox(tmp_path / "queue.db")
+    queue.enqueue(event("deferred"))
+    queue.enqueue(event("good"))
+    queue.enqueue(event("corrupt", "invalid"))
+    assert queue.defer_rejected([e for e in queue.pending() if e["event_id"] == "deferred"],
+                                "server_validation_rejected") == 1
+    assert queue.status_counts() == {"total": 3, "deliverable": 1, "blocked": 2}
+    assert queue.status_counts(include_breakdown=True) == {
+        "total": 3, "deliverable": 1, "blocked": 2,
+        "retry_deferred": 1, "blocked_without_retry": 1,
+    }
+    clock[0] = 1300
+    assert {e["event_id"] for e in queue.pending()} == {"deferred", "good"}
+    assert queue.status_counts(include_breakdown=True) == {
+        "total": 3, "deliverable": 2, "blocked": 1,
+        "retry_deferred": 0, "blocked_without_retry": 1,
+    }
