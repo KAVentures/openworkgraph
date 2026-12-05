@@ -836,7 +836,7 @@
       try{
         const r=await (await api('/v1/automation-pipeline/ranking')).json();
         const wrap=el('div',null,'table-wrap'),t=el('table'),head=el('tr');t.id='owgPipelineRankingTable';
-        ['#','Idea','Weighted hours (calculated)','Your assumptions','Observed evidence','AI-authored','Unknowns'].forEach(h=>{const th=el('th',h);th.scope='col';head.appendChild(th);});
+        ['#','Idea','Weighted hours (calculated)','Your assumptions','Observed evidence','Shadow evaluation','AI-authored','Unknowns'].forEach(h=>{const th=el('th',h);th.scope='col';head.appendChild(th);});
         const thead=el('thead');thead.appendChild(head);const body=el('tbody');
         r.ideas.forEach(row=>{
           const tr=el('tr'),d=row.deterministic,a=row.entered_assumptions,o=row.observed_evidence;
@@ -845,7 +845,7 @@
           const observed=o?(o.distinct_cited_event_occurrences!=null?o.distinct_cited_event_occurrences+' cited events':'Linked process'):'—';
           const unknowns=el('ul');row.unknowns.forEach(u=>unknowns.appendChild(el('li',u)));
           tr.append(el('td',String(row.rank)),th,el('td',d.priority_hours_ease_weighted==null?'Not assessed':String(d.priority_hours_ease_weighted)),
-            el('td',assumptions),el('td',observed),el('td',row.ai_authored?'Proposal (claims unverified)':'—'),
+            el('td',assumptions),el('td',observed),el('td',row.shadow_evaluation?row.shadow_evaluation.matching_case_count+' of '+row.shadow_evaluation.case_count+' matched (unverified)':'—'),el('td',row.ai_authored?'Proposal (claims unverified)':'—'),
             row.unknowns.length?(()=>{const td=el('td');td.appendChild(unknowns);return td;})():el('td','None listed'));
           body.appendChild(tr);
         });
