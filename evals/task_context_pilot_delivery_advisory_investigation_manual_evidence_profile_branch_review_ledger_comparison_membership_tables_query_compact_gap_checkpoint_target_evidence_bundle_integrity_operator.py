@@ -397,6 +397,11 @@ def _catalog(raw, value, seen, measurement_suppliers):
     require(all(canonical(catalog[key]) == canonical(value[key]) for key in IDENTITIES[:-1])
             and canonical(catalog['target_query_ordinals']) == canonical(value['target']['target_query_ordinals']),
             'Exact predicate catalog lineage and target scope required')
+    return _catalog_rows(catalog, value, seen, measurement_suppliers)
+
+
+def _catalog_rows(catalog, value, seen, measurement_suppliers):
+    """Check catalog contents after the caller validates the enclosing object."""
     supplied = catalog['supplied_selection_snapshot_ordinals']
     missing = catalog['missing_selection_snapshot_ordinals']
     require(type(supplied) is list and type(missing) is list and bool(supplied)
