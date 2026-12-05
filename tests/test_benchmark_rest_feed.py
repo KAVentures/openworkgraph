@@ -65,3 +65,15 @@ def test_sql_feed_benchmark_ingests_every_row_once():
     assert out.returncode == 0, out.stderr
     report = json.loads(out.stdout)
     assert report["events_added"] == 120 and all(report["checks"].values())
+
+
+def test_sql_feed_benchmark_on_real_postgresql_tls():
+    import os
+    import pytest
+    if not os.environ.get("OWG_SQL_TEST_ADMIN_DSN"):
+        pytest.skip("needs the TLS PostgreSQL admin DSN used by the SQL TLS CI job")
+    out = subprocess.run([sys.executable, str(ROOT / "scripts" / "benchmark_sql_feed.py"), "60", "2", "10",
+                          "--postgres"], capture_output=True, text=True, timeout=180, cwd=ROOT)
+    assert out.returncode == 0, out.stderr
+    report = json.loads(out.stdout)
+    assert report["engine"].startswith("postgresql") and all(report["checks"].values())
