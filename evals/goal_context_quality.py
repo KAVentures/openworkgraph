@@ -5,7 +5,8 @@ Run with: python -m evals.goal_context_quality
 Each synthetic scenario labels which raw events are relevant to the goal and which are exceptions
 (rejections, failures, escalations). Three retrieval policies are scored on the same rows:
 
-- ``raw``: hand the model every raw row (the unrestricted baseline, recall 1 by construction).
+- ``raw``: hand the model every raw row, core fields only (the unrestricted baseline, recall 1 by construction).
+- ``raw_all_fields``: every raw row with every field, metadata included (what unfiltered rich traces cost).
 - ``goal_context``: only the events cited in ``build_goal_context`` examples.
 - ``goal_context_paged_until_no_more``: repeat the call with ``seen_event_ids`` while ``more_examples.has_more``.
 - ``goal_context_with_exception_drilldown``: the cited events plus the rows that
@@ -32,7 +33,10 @@ def _event(event_id: str, title: str, minute: int, *, app: str = "Google Chrome"
            session_id: str = "s1") -> dict[str, Any]:
     return {"event_id": event_id, "observed_at": (_BASE + timedelta(minutes=minute)).isoformat(),
             "app": app, "event_type": "screen_click", "window_title": title,
-            "session_id": session_id, "metadata": {}}
+            "session_id": session_id,
+            # Typical structural capture metadata, so the all-fields baseline is not artificially small.
+            "metadata": {"page_host": "app.example.com", "target": {"role": "button", "label": "Open"},
+                         "capture": {"source": "browser", "sensor": "extension", "schema": 3}}}
 
 
 def _noise(prefix: str, count: int, start: int) -> list[dict[str, Any]]:
@@ -129,14 +133,18 @@ def score_scenario(scenario: dict[str, Any], *, max_examples: int = 4) -> dict[s
     sessions = {str(r["event_id"]): str(r.get("session_id")) for r in rows}
     policies = {
         "raw": _score({r["event_id"] for r in rows}, relevant, exceptions, _size(raw_payload), sessions),
+        # Every field of every row (metadata included): what a client pays when it pulls rich traces unfiltered.
+        "raw_all_fields": _score({r["event_id"] for r in rows}, relevant, exceptions, _size(rows), sessions),
         "goal_context": _score(cited, relevant, exceptions, _size(answer), sessions),
         "goal_context_with_exception_drilldown": _score(
             drilled, relevant, exceptions, _size(answer) + _size(drill_payload), sessions),
         "goal_context_paged_until_no_more": {**_score(paged_ids, relevant, exceptions, paged_bytes, sessions), "calls": calls},
     }
     raw_bytes = policies["raw"]["payload_bytes"]
+    rich_bytes = policies["raw_all_fields"]["payload_bytes"]
     for policy in policies.values():
         policy["bytes_vs_raw"] = round(policy["payload_bytes"] / raw_bytes, 4) if raw_bytes else None
+        policy["bytes_vs_raw_all_fields"] = round(policy["payload_bytes"] / rich_bytes, 4) if rich_bytes else None
     return {"scenario": scenario["name"], "raw_rows": len(rows), "relevant_rows": len(relevant),
             "exception_rows": len(exceptions), "omitted_list_truncated": budget["omitted_exception_like_rows_truncated"],
             "policies": policies}
@@ -172,7 +180,7 @@ def run_benchmark(labelled: list[dict[str, Any]] | None = None) -> dict[str, Any
             values = [r["policies"][name][key] for r in results if r["policies"][name][key] is not None]
             return round(sum(values) / len(values), 4) if values else None
         summary[name] = {key: mean(key) for key in ("relevant_recall", "exception_recall", "precision",
-                                                       "relevant_session_coverage", "bytes_vs_raw")}
+                                                       "relevant_session_coverage", "bytes_vs_raw", "bytes_vs_raw_all_fields")}
     return {
         "benchmark": "goal_context_quality_vs_raw",
         "synthetic_fixtures_only": labelled is None,
