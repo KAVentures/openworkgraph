@@ -1,0 +1,24 @@
+"""The REST feed scale benchmark runs the real ingestion path and checks overlap deduplication (#1572)."""
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def test_small_benchmark_retains_every_event_once():
+    out = subprocess.run([sys.executable, str(ROOT / "scripts" / "benchmark_rest_feed.py"), "60", "2", "10"],
+                         capture_output=True, text=True, timeout=120, cwd=ROOT)
+    assert out.returncode == 0, out.stderr
+    report = json.loads(out.stdout)
+    assert report["events_added"] == 120 and report["events_retained"] == 120
+    assert all(report["checks"].values()) and report["live_provider"] is False
+
+
+def test_benchmark_refuses_settings_beyond_feed_limits():
+    out = subprocess.run([sys.executable, str(ROOT / "scripts" / "benchmark_rest_feed.py"), "10001"],
+                         capture_output=True, text=True, timeout=60, cwd=ROOT)
+    assert out.returncode != 0

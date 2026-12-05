@@ -1,0 +1,111 @@
+"""Measured scale run for the generic customer REST feed (#1572 scale acceptance). Synthetic, no live provider.
+
+    python scripts/benchmark_rest_feed.py [events_per_window=2000] [windows=3] [page_size=500]
+
+Serves synthetic events through an in-process HTTP transport (no network), runs the real ingestion path into a
+temporary workspace for several advancing windows, then re-runs the last window's overlap to check deduplication.
+Reports wall time, events per second, peak RSS and correctness checks as JSON. Bounded by the feed's own limits
+(at most 500 per page, 20 pages and 10,000 rows per window). Numbers describe this machine only.
+"""
+from __future__ import annotations
+
+import json
+import os
+import platform
+import resource
+import sys
+import tempfile
+import time
+from datetime import timedelta
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+URL = "https://customer.example.com/events"
+ENV = "OWG_REST_TOKEN_BENCH"
+
+
+def main(argv: list[str]) -> int:
+    per_window = int(argv[0]) if argv else 2000
+    windows = int(argv[1]) if len(argv) > 1 else 3
+    page_size = int(argv[2]) if len(argv) > 2 else 500
+    if not (1 <= per_window <= 10000 and 1 <= windows <= 7 and 1 <= page_size <= 500
+            and -(-per_window // page_size) <= 20):
+        raise SystemExit("events_per_window <= 10000, windows <= 7, page_size <= 500, at most 20 pages per window")
+    with tempfile.TemporaryDirectory(prefix="owg-rest-bench-") as directory:
+        os.environ.update(WORKFLOW_OBSERVER_DATA=directory, WORKFLOW_OBSERVER_AUTH_DIR=str(Path(directory) / "auth"),
+                          OWG_REST_ALLOWED_ENDPOINTS=json.dumps([URL]), **{ENV: "synthetic-benchmark-token-123456"})
+        import httpx
+        from server import enterprise_rest_feed as rest
+        from server import event_log_workspace as workspace
+        from server import local_scheduler as scheduler
+        workspace.DATA_DIR = Path(directory)
+        scheduler.DATA_DIR = Path(directory)
+        now = rest._now()
+        since = (now - timedelta(days=windows + 1)).replace(minute=0, second=0, microsecond=0)
+        profile = rest.create({
+            "name": "Benchmark", "endpoint": URL, "credential_env": ENV, "initial_since": since.isoformat(),
+            "window_hours": 24, "overlap_minutes": 60, "page_size": page_size,
+            "mapping": {"event_id": "id", "case_id": "case", "activity": "step", "event_time": "time",
+                        "change_time": "changed", "resource": "actor"},
+            "confirm_configuration": True, "confirm_activity_labels": True})
+
+        step = timedelta(hours=24) / per_window
+
+        def records(start, stop):
+            # One fixed global timeline: overlapping windows serve the same event IDs, as a real source would.
+            first = max(0, -(-int((start - since) / step)))
+            out, i = [], first
+            while since + i * step < stop:
+                at = since + i * step
+                if at >= start:
+                    out.append({"id": f"e{i}", "case": f"case-{i // 5}", "step": f"Step {i % 7}",
+                                "time": rest._iso(at), "changed": rest._iso(at), "actor": f"user-{i % 13}"})
+                i += 1
+            return out
+
+        def handler(request):
+            params = request.url.params
+            start, stop = rest._stamp(params["updated_since"]), rest._stamp(params["updated_before"])
+            rows = records(start, stop)
+            offset = int(params.get("cursor") or 0)
+            chunk = rows[offset:offset + page_size]
+            nxt = str(offset + page_size) if offset + page_size < len(rows) else None
+            return httpx.Response(200, json={"records": chunk, "next_cursor": nxt})
+
+        def factory(**kwargs):
+            return httpx.Client(transport=httpx.MockTransport(handler), **kwargs)
+
+        timings, added = [], 0
+        for _ in range(windows):
+            current = rest.inventory()["profiles"][0]
+            started = time.perf_counter()
+            result = rest.run(current["profile_id"], current["revision"], confirm_reads=True,
+                              confirm_retention=True, client_factory=factory)
+            timings.append(time.perf_counter() - started)
+            added += result["events_added"]
+        retained = workspace.list_logs()["logs"][0]["events"]
+        total = sum(timings)
+        peak_kb = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+        report = {
+            "benchmark": "enterprise_rest_feed_scale",
+            "synthetic": True, "live_provider": False,
+            "settings": {"events_per_window": per_window, "windows": windows, "page_size": page_size},
+            "events_added": added, "events_retained": retained,
+            "checks": {"every_added_event_retained_once": retained == added,
+                       "no_duplicates_across_overlapping_windows": added == per_window * windows},
+            "wall_seconds_total": round(total, 3),
+            "wall_seconds_per_window": [round(t, 3) for t in timings],
+            "events_per_second": round(added / total, 1) if total else None,
+            "peak_rss_mb": round(peak_kb / (1024 * 1024 if sys.platform == "darwin" else 1024), 1),
+            "machine": {"python": platform.python_version(), "platform": platform.platform(),
+                        "cpus": os.cpu_count()},
+            "not_measured": ["real provider latency or rate limits", "network", "concurrent workers"],
+        }
+        print(json.dumps(report, indent=2))
+        return 0 if all(report["checks"].values()) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
