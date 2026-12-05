@@ -200,3 +200,13 @@ def test_hosted_trace_page_points_at_exception_rows_without_titles():
             "exception_like_event_ids": ["bad"], "exception_detection": "lexical_hint_not_relevance"}
     safe = project(page, secret="k" * 32, principal="org|actor", detail="compact")
     assert safe["exception_like_event_ids"] == ["bad"]
+
+
+def test_goal_context_reports_how_representative_the_examples_are():
+    rows = [event(f"q{i}", f"Customer quotation {i}", minute=i * 30, session_id=f"s{i}",
+                  app="Microsoft Excel" if i % 2 else "Salesforce") for i in range(4)]
+    rep = build_goal_context("Prepare a customer quotation", rows, max_examples=1)["representativeness"]
+    assert rep["matching_anchors"] == 4 and rep["returned_anchors"] == 1
+    assert rep["matching"]["sessions"] == 4 and rep["returned"]["sessions"] == 1
+    assert rep["coverage"]["sessions"] == 0.25 and rep["coverage"]["apps"] == 0.5
+    assert rep["representative_of_all_work"] is False

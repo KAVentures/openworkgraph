@@ -63,7 +63,9 @@ raw trace before claiming the same work item moved between apps. Each example al
 A `relevance` block shows the anchor score, which of the goal's own words it matched, which expanded terms (app
 hints, synonyms) matched and which goal words did not, so a client can judge the match rather than trust the rank.
 `more_examples` says how many matching anchors were not returned (`has_more`); pass every returned event id as
-`seen_event_ids` on the next call to page through them without repeats.
+`seen_event_ids` on the next call to page through them without repeats. `representativeness` compares the distinct
+sessions, days and apps among the returned anchors with those among all matching anchors; low coverage means the
+examples show only part of how this work was done, so ask for more or page the trace.
 
 ## Quality vs cost benchmark
 
