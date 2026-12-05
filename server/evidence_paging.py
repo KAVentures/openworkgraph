@@ -2,11 +2,13 @@ from __future__ import annotations
 
 from pathlib import Path
 from typing import Any
+import json
+import re
 
 from fastapi import HTTPException, Request
 from fastapi.responses import HTMLResponse, Response
 
-from shared.discovery_scope import read_state as read_discovery_state
+from shared.discovery_scope import event_allowed, read_state as read_discovery_state
 from . import ai_context, enterprise_app
 from .db import connect
 from .evidence_file_reader import (
@@ -83,6 +85,8 @@ async def inject_evidence_paging(request: Request, call_next):
 
 
 def _discovery_observed(file_ref: str) -> bool:
+    if not re.fullmatch(r"owg:f:[0-9a-f]{16,64}", file_ref):
+        return False
     state = read_discovery_state()
     if not state.get("enabled") or not state.get("share_approved_at"):
         return False
@@ -92,16 +96,27 @@ def _discovery_observed(file_ref: str) -> bool:
         return False
     try:
         with connect() as conn:
-            row = conn.execute(
+            rows = conn.execute(
                 """
-                SELECT 1 FROM events
-                WHERE observed_at >= ? AND observed_at < ?
-                  AND metadata_json LIKE ?
-                LIMIT 1
+                SELECT event_id, observed_at, app, window_title, metadata_json FROM events
+                WHERE owg_trace_instant(observed_at) >= owg_trace_instant(?)
+                  AND owg_trace_instant(observed_at) < owg_trace_instant(?)
+                  AND json_valid(metadata_json)
+                  AND json_extract(metadata_json, '$.file_reference.file_ref') = ?
+                  AND NOT EXISTS (SELECT 1 FROM json_each(?) excluded WHERE excluded.value = events.event_id)
+                LIMIT 1000
                 """,
-                (start, end, f"%{file_ref}%"),
-            ).fetchone()
-        return row is not None
+                (start, end, file_ref, json.dumps(state.get("excluded_event_ids") or [])),
+            ).fetchall()
+        from shared.core.private_browsing import private_browser_window
+        for row in rows:
+            event = dict(row)
+            if private_browser_window(event.get("app"), event.get("window_title")):
+                continue
+            event["metadata"] = json.loads(event.pop("metadata_json") or "{}")
+            if event_allowed(event, state=state)[0]:
+                return True
+        return False
     except Exception:
         return False
 
@@ -175,6 +190,14 @@ async def read_evidence_file(request: Request) -> dict[str, Any]:
         )
 
     text, representation = extract_file_text(path)
+    # Discovery approval, event exclusions and AI access may change while a
+    # potentially expensive file is being hashed and decoded.
+    still_allowed, current_basis = _authorized_file_read(request, file_ref)
+    if not still_allowed:
+        raise HTTPException(status_code=403, detail="File-read authorization changed during the read")
+    if resolve_file_reference(file_ref) != observed:
+        raise HTTPException(status_code=409, detail="Observed file reference changed during the read")
+    basis = current_basis
     if text is None:
         return {
             "file_ref": file_ref,
