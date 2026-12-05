@@ -1,0 +1,52 @@
+"""Contract guard for find_repeated_workflows (#247): additions are deliberate, removals are breaks."""
+from unittest import mock
+
+from evals.repeated_workflow_discovery import SCENARIOS, _events
+from mcp_server import compact
+from server.workflow_evidence import list_workflow_evidence_candidates
+
+TOP_LEVEL = {
+    "candidate_clusters", "candidate_total", "canonical_evidence_overrides_derived_indexes", "canonical_evidence_tool",
+    "coarse_families_kept_for_compatibility", "families", "legacy_detail_included",
+    "low_scoring_candidates_are_not_hidden", "navigation_ranking_applied", "needs_human_review", "next_step",
+    "preferred_candidate_basis", "quality_filter_applied", "returned", "search_semantics",
+    "source_event_rows_considered", "source_limit_reached", "task_family", "unfiltered_candidates_accessible",
+}
+CLUSTER = {
+    "authoritative", "candidate_cluster_id", "cluster_is_business_workflow_ground_truth", "coarse_family_keys",
+    "core_steps", "derived", "exact_variant_count", "execution_ids", "first_observed_at", "last_observed_at",
+    "median_duration_seconds", "navigation_rank_evidence", "navigation_rank_is_task_confidence",
+    "navigation_rank_score", "possible_complement_of", "possible_fragment_of", "possibly_interleaved_execution_ids",
+    "possibly_interleaved_of", "run_count", "variations",
+}
+STRUCTURAL_HINTS = {"possibly_interleaved_execution_ids", "possibly_interleaved_of", "possible_fragment_of",
+                    "possible_complement_of"}
+
+
+def _call():
+    events, _ = _events(7, **SCENARIOS["breaks"])
+    with mock.patch.object(compact.secure_runtime, "secure_get",
+                           lambda path, params: list_workflow_evidence_candidates(_raw_events=events, **params)), \
+            mock.patch.object(compact.core, "_begin", lambda _name: None), \
+            mock.patch.object(compact.core, "_finish", lambda _name, value: value):
+        return compact.find_repeated_workflows()
+
+
+def test_local_compact_contract_is_stable():
+    result = _call()
+    assert set(result) == TOP_LEVEL
+    assert result["candidate_clusters"]
+    for row in result["candidate_clusters"]:
+        assert set(row) == CLUSTER
+        assert row["derived"] is True and row["authoritative"] is False
+        assert row["cluster_is_business_workflow_ground_truth"] is False
+        for key in STRUCTURAL_HINTS:
+            assert isinstance(row[key], list)
+
+
+def test_hosted_allowlist_carries_the_structural_hints():
+    import inspect
+    from gateway import public_plugin_mcp
+    source = inspect.getsource(public_plugin_mcp)
+    for key in STRUCTURAL_HINTS:
+        assert f'"{key}"' in source, key
