@@ -33,7 +33,18 @@ REMAINING = 'private-remaining-gap-requests.json'
 MAX_RECEIPT_BYTES = 256 * 1024
 MAX_NEW_PACKETS = coverage.MAX_PACKETS - 2
 MAX_BYTES = MAX_NEW_PACKETS * compact.MAX_BYTES + coverage.MAX_BYTES + gap.MAX_BYTES + MAX_RECEIPT_BYTES
-FALSE_FIELDS = tuple(dict.fromkeys((*coverage.FALSE_FIELDS,
+# Standalone coverage never reads the full query. Batch fulfillment
+# does, so its receipt must not inherit those downstream-only denials.
+DOWNSTREAM_ONLY_FIELDS = frozenset((
+    'original_query_report_opened', 'original_table_package_opened',
+    'original_query_specification_opened',
+    'original_snapshot_membership_groups_reconstructed',
+    'original_membership_group_counts_independently_reproduced',
+    'omitted_population_arithmetic_verified', 'omitted_predicate_arithmetic_verified',
+    'selected_predicates_reexecuted_against_original_membership',
+))
+FALSE_FIELDS = tuple(dict.fromkeys((*(field for field in coverage.FALSE_FIELDS
+                                     if field not in DOWNSTREAM_ONLY_FIELDS),
     'request_selection_inferred',
     'request_scope_enlarged',
     'original_packet_dropped',
