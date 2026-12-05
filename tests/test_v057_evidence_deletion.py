@@ -118,3 +118,91 @@ def test_delete_route_is_registered_only_as_additive_enterprise_extension():
     assert '@app.post("/v1/evidence/delete")' in route
     assert 'gateway_recall_performed' in route
     assert 'add_tombstone(since, until)' in route
+
+
+def test_canonical_ingestion_and_deletion_serialize_both_transaction_orderings(tmp_path):
+    code = r'''
+from concurrent.futures import ThreadPoolExecutor
+from threading import Event
+from server import db, evidence_delete
+from shared import evidence_deletion, discovery_scope
+
+START = "2026-09-23T08:05:00+00:00"
+END = "2026-09-23T08:06:00+00:00"
+base = {"device_id": "d", "session_id": "s", "event_type": "focus_span",
+        "app": "Editor", "metadata": {}, "duration_seconds": 0}
+inside = dict(base, event_id="waiting-insert", observed_at="2026-09-23T08:05:20+00:00")
+db.init_db()
+
+# The request passes initial discovery preparation but waits for a writer.
+# Publish a deletion boundary before releasing the SQLite writer slot.
+prepared = Event()
+original_prepare = discovery_scope.prepare_recordable_event
+def prepare(event, **kwargs):
+    value = original_prepare(event, **kwargs)
+    if event["event_id"] == "waiting-insert":
+        prepared.set()
+    return value
+discovery_scope.prepare_recordable_event = prepare
+with ThreadPoolExecutor(max_workers=1) as pool:
+    with db.connect() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        insertion = pool.submit(db.insert_events, [inside])
+        assert prepared.wait(5)
+        evidence_deletion.add_tombstone(START, END)
+    assert insertion.result(timeout=10) == 0
+discovery_scope.prepare_recordable_event = original_prepare
+for table in ("events", "normalized_events", "context_events"):
+    assert not db.rows(f"SELECT event_id FROM {table} WHERE event_id='waiting-insert'")
+
+# A different request already owns the writer slot and has passed the
+# final boundary check. The deletion must wait and include that new row.
+start2 = "2026-09-23T09:05:00+00:00"
+end2 = "2026-09-23T09:06:00+00:00"
+racing = dict(base, event_id="writer-insert", observed_at="2026-09-23T09:05:20+00:00")
+entered, release, deletion_started = Event(), Event(), Event()
+original_insert = db._insert_event
+def slow_insert(conn, table, value):
+    if table == "events" and value["event_id"] == "writer-insert":
+        entered.set()
+        assert release.wait(10)
+    return original_insert(conn, table, value)
+db._insert_event = slow_insert
+def delete():
+    deletion_started.set()
+    return evidence_delete.delete_database_range(start2, end2)
+with ThreadPoolExecutor(max_workers=2) as pool:
+    insertion = pool.submit(db.insert_events, [racing])
+    try:
+        assert entered.wait(5)
+        evidence_deletion.add_tombstone(start2, end2)
+        deletion = pool.submit(delete)
+        assert deletion_started.wait(5)
+    finally:
+        release.set()
+    assert insertion.result(timeout=10) == 1
+    assert deletion.result(timeout=10)["deleted_events"] == 1
+db._insert_event = original_insert
+for table in ("events", "normalized_events", "context_events"):
+    assert not db.rows(f"SELECT event_id FROM {table} WHERE event_id='writer-insert'")
+assert db.insert_events([racing]) == 0
+
+# Preserve the existing clipping contract and unaffected evidence.
+crossing = dict(base, event_id="crossing", observed_at="2026-09-23T08:04:50+00:00",
+                duration_seconds=30)
+outside = dict(base, event_id="outside", observed_at=END)
+assert db.insert_events([crossing, outside]) == 2
+rows = db.rows("SELECT event_id,duration_seconds FROM events ORDER BY id")
+assert [(row["event_id"], row["duration_seconds"]) for row in rows] == [
+    ("crossing", 10.0), ("outside", 0.0)]
+'''
+    env = os.environ.copy()
+    env.update({
+        "WORKFLOW_OBSERVER_DATA": str(tmp_path / "data"),
+        "WORKFLOW_OBSERVER_AUTH_DIR": str(tmp_path / "auth"),
+        "WORKFLOW_OBSERVER_MODE": "observe",
+        "WORKFLOW_OBSERVER_RUN_STARTED_AT": "2026-09-23T08:00:00+00:00",
+    })
+    result = subprocess.run([sys.executable, "-c", code], cwd=ROOT, env=env,
+                            text=True, capture_output=True, timeout=45)
+    assert result.returncode == 0, f"stdout={result.stdout}\nstderr={result.stderr}"
