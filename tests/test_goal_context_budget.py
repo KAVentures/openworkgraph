@@ -42,6 +42,9 @@ def test_budget_is_safe_on_empty_evidence_and_truncates():
     many = [event(f"e{i}", f"Payment failed {i}", minute=i, session_id=f"s{i}") for i in range(15)]
     budget = context_budget({"examples": []}, many, max_omitted_exceptions=10)
     assert len(budget["omitted_exception_like_rows"]) == 10 and budget["omitted_exception_like_rows_truncated"]
+    assert budget["omitted_exception_like_rows_total"] == 15
+    assert budget["omitted_exception_like_oldest_listed_at"] == budget["omitted_exception_like_rows"][-1]["observed_at"]
+    assert budget["more_omitted_exceptions_via"].startswith("get_workflow_trace")
 
 
 def test_budget_does_not_echo_raw_titles():
