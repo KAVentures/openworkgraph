@@ -441,7 +441,8 @@ def register_process_intelligence_tools(mcp: Any, runtime_module: Any) -> None:
                     {"case_id": case_id, "case_type": case_type})
 
     @mcp.tool(annotations=_READ_ONLY)
-    def simulate_process_scenario(log_id: str, scenario: dict[str, Any], case_type: str | None = None) -> dict[str, Any]:
+    def simulate_process_scenario(log_id: str, scenario: dict[str, Any], case_type: str | None = None,
+                                  case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
         """What-if simulation for a shared log: a discrete-event simulation calibrated from the log (arrival rate,
         paths, median activity times, resources per activity) runs a baseline and your scenario with the same
         random numbers and reports cycle time, waiting and utilization for both and the median cycle-time change.
@@ -449,12 +450,17 @@ def register_process_intelligence_tools(mcp: Any, runtime_module: Any) -> None:
         optionally "batch" and "queue_timeout_minutes"), "paths" ([{"activities": [...], "weight": 0.7}]), "cases" (10 to 5000), "seed",
         "calendar", "pools", "priorities", "routing", "label" and "uncertainty" ({"replications": up to 20}).
         A model output under stated assumptions, not a forecast; nothing is changed. Aggregates only.
+        Optional case_filter calibrates from one group of at least 5 cases (the same keys as the other tools).
         """
         if not isinstance(scenario, dict):
             raise ToolError("scenario must be an object")
         payload: dict[str, Any] = {"scenario": scenario}
         if case_type is not None:
             payload["case_type"] = case_type
+        if case_filter is not None:
+            if not isinstance(case_filter, dict) or not case_filter:
+                raise ToolError("case_filter must be a non-empty object")
+            payload["case_filter"] = case_filter
         runtime_module.authorize_tool("simulate_process_scenario")
         try:
             result = runtime_module.secure_post(f"/v1/process-intelligence/{_log(log_id)}/simulate", payload)
@@ -465,7 +471,8 @@ def register_process_intelligence_tools(mcp: Any, runtime_module: Any) -> None:
 
     @mcp.tool(annotations=_READ_ONLY)
     def compare_process_scenarios(log_id: str, alternatives: list[dict[str, Any]], baseline: dict[str, Any] | None = None,
-                                  case_type: str | None = None) -> dict[str, Any]:
+                                  case_type: str | None = None,
+                                  case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
         """Compare 2 to 4 named what-if alternatives for a shared log side by side. All of them and the baseline
         are simulated from one calibration with the same cases and random seed, so the differences are like for
         like. Each alternative needs a distinct "label" and may override "activities", "paths", "distribution",
@@ -473,6 +480,7 @@ def register_process_intelligence_tools(mcp: Any, runtime_module: Any) -> None:
         baseline holds the shared "cases" (10 to 5000), "seed", "calendar", "activity_time_basis" and
         "arrivals_per_hour". Returns cycle time, throughput, longest waits and the change against the baseline
         for each. Does not pick a winner; a model output, not a forecast. Aggregates only.
+        Optional case_filter calibrates from one group of at least 5 cases.
         """
         if not isinstance(alternatives, list) or not 2 <= len(alternatives) <= 4:
             raise ToolError("alternatives must be a list of 2 to 4 named scenarios")
@@ -483,6 +491,10 @@ def register_process_intelligence_tools(mcp: Any, runtime_module: Any) -> None:
             payload["baseline"] = baseline
         if case_type is not None:
             payload["case_type"] = case_type
+        if case_filter is not None:
+            if not isinstance(case_filter, dict) or not case_filter:
+                raise ToolError("case_filter must be a non-empty object")
+            payload["case_filter"] = case_filter
         runtime_module.authorize_tool("compare_process_scenarios")
         try:
             result = runtime_module.secure_post(f"/v1/process-intelligence/{_log(log_id)}/compare-scenarios", payload)

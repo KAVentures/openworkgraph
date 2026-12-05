@@ -545,7 +545,8 @@ AGENT_MAX_SIMULATED_CASES = 5000
 AGENT_MAX_REPLICATIONS = 20
 
 
-def simulate(log_id: str, scenario: Any, case_type: str | None = None) -> dict[str, Any]:
+def simulate(log_id: str, scenario: Any, case_type: str | None = None,
+             case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
     """What-if simulation against the baseline calibrated from the log (aggregates level). The calibrated case
     paths are not returned (only how many there are and the share of cases they cover), so a rare path cannot
     single out a case; paths or transitions the agent supplies are echoed back. Runs are bounded for agents."""
@@ -561,16 +562,19 @@ def simulate(log_id: str, scenario: Any, case_type: str | None = None) -> dict[s
         count = spread.get("replications", 20)
         if isinstance(count, bool) or not isinstance(count, int) or count > AGENT_MAX_REPLICATIONS:
             raise EventLogWorkspaceError(f"uncertainty replications are at most {AGENT_MAX_REPLICATIONS} for agents")
-    result = sim.what_if(log_id, {"format": sim.FORMAT, **scenario}, case_type)
+    chosen = _model_case_filter(log_id, case_type, case_filter)
+    result = sim.what_if(log_id, {"format": sim.FORMAT, **scenario}, case_type, cohort=chosen)
     calibration = {k: v for k, v in result["calibration"].items() if k not in ("paths", "transitions")}
     calibration["paths_count"] = len(result["calibration"].get("paths") or [])
     shown = {k: v for k, v in result["scenario"].items()
              if k not in ("paths", "transitions") or k in scenario}
     return {**{k: v for k, v in result.items() if k not in ("log", "calibration", "scenario")}, "format": FORMAT,
-            "log_id": log_id, "calibration": calibration, "scenario": shown, "calibrated_paths_returned": False}
+            "log_id": log_id, "calibration": calibration, "scenario": shown, "calibrated_paths_returned": False,
+            **({"case_filter": chosen} if chosen is not None else {})}
 
 
-def compare_scenarios(log_id: str, baseline: Any, alternatives: Any, case_type: str | None = None) -> dict[str, Any]:
+def compare_scenarios(log_id: str, baseline: Any, alternatives: Any, case_type: str | None = None,
+                      case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
     """2-4 named what-if alternatives simulated against one calibration with the same cases and seed (aggregates
     level). Only cycle times, throughput, the longest waits and the differences come back; calibrated paths do not."""
     require(log_id, "aggregates")
@@ -582,10 +586,11 @@ def compare_scenarios(log_id: str, baseline: Any, alternatives: Any, case_type: 
     cases = baseline.get("cases", 2000)
     if isinstance(cases, bool) or not isinstance(cases, int) or not 10 <= cases <= AGENT_MAX_SIMULATED_CASES:
         raise EventLogWorkspaceError(f"cases must be a whole number from 10 to {AGENT_MAX_SIMULATED_CASES} for agents")
+    chosen = _model_case_filter(log_id, case_type, case_filter)
     result = portfolio.compare(log_id, {"format": portfolio.FORMAT, "baseline": baseline,
-                                        "alternatives": alternatives}, case_type)
+                                        "alternatives": alternatives}, case_type, cohort=chosen)
     return {**{k: v for k, v in result.items() if k != "log"}, "format": FORMAT, "log_id": log_id,
-            "calibrated_paths_returned": False}
+            "calibrated_paths_returned": False, **({"case_filter": chosen} if chosen is not None else {})}
 
 
 def automation_candidates(log_id: str, case_type: str | None = None, limit: int = 10) -> dict[str, Any]:
