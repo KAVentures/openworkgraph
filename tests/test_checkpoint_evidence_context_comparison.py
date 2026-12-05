@@ -228,3 +228,47 @@ def test_exact_budget_invalid_types_and_duplicate_rows():
             project(a, before, b, before, **params)
     with pytest.raises(ValueError):
         project(a, before+before, b, before)
+
+
+def test_disjoint_rows_must_agree_on_population_denominators_and_packet_metadata():
+    a, b = context(catalog=False), context(catalog=False)
+    before, after = [row(1, [1])], [row(2, [1])]
+    changed = deepcopy(after)
+    changed[0]['population_retained_distinct_byte_count'] = 999
+    with pytest.raises(ValueError, match='Common population denominators'):
+        project(a, before, b, changed)
+    changed = deepcopy(after)
+    changed[0]['supplying_packets'][0]['origin'] = 'selected_stage'
+    with pytest.raises(ValueError, match='Common asserted packet provenance'):
+        project(a, before, b, changed)
+    assert project(a, before, b, after)['comparison_state_counts']['common_exact'] == 0
+
+
+def test_disjoint_availability_union_cannot_exceed_declared_denominators():
+    a, b = context(catalog=False), context(catalog=False)
+    with pytest.raises(ValueError, match='Combined disclosed rows'):
+        project(a, [row(1, [1]), row(2, [1])], b, [row(3, [1]), row(4, [1])])
+    with pytest.raises(ValueError, match='Combined disclosed rows'):
+        project(a, [row(1), row(2)], b, [row(3), row(4)])
+    b = context(appended=True, catalog=False)
+    with pytest.raises(ValueError, match='Combined disclosed rows'):
+        project(a, [row(1, [1]), row(2, [1]), row(3, [1])],
+                b, [row(4, [5]), row(5, [5])], relation='appended_packet_prefix')
+    # Two explicitly witnessed new supplies contradict a global delta
+    # of one even though the disclosed union fits both denominators.
+    with pytest.raises(ValueError, match='Combined disclosed rows'):
+        project(a, [row(1), row(2)], b, [row(1, [5]), row(2, [5])],
+                relation='appended_packet_prefix')
+
+
+def test_forward_append_population_availability_can_improve_but_not_regress_across_disjoint_rows():
+    a, b = context(catalog=False), context(appended=True, catalog=False)
+    missing = row(1, status='population_not_supplied')
+    missing.update(population_retained_distinct_byte_count=None,
+                   population_original_coordinate_space_bytes=None,
+                   population_original_membership_group_count=None)
+    result = project(a, [missing], b, [row(2, [5])], relation='appended_packet_prefix')
+    assert result['comparison_state_counts']['right_only_disclosed'] == 1
+    assert result['comparison_state_counts']['common_newly_supplied'] == 0
+    with pytest.raises(ValueError, match='Common population denominators'):
+        project(a, [row(2, [1])], b, [missing], relation='appended_packet_prefix')
