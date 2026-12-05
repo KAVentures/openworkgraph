@@ -695,7 +695,7 @@
     card.appendChild(el('div','Collect automation ideas, assess how easy and valuable they look, and record decisions. Approving an idea only records your decision here: nothing is run, built or sent, and modeled hours come from the numbers you enter, not measured savings.','muted'));
     const title=input('owgPipelineTitle','text','For example: Copy approved prices into renewals');title.maxLength=200;
     const description=input('owgPipelineDescription','text','Optional details');description.maxLength=2000;
-    const source=select('owgPipelineSource',[['manual','Entered by hand'],['process_catalog','Saved process'],['event_log','Event log'],['repeated_workflow','Repeated workflow'],['communications','Communications mining']]);
+    const source=select('owgPipelineSource',[['manual','Entered by hand'],['process_catalog','Saved process'],['event_log','Event log'],['repeated_workflow','Repeated workflow'],['communications','Communications mining'],['external_ai_proposal','External AI proposal']]);
     const reference=input('owgPipelineReference','text','Optional reference');reference.maxLength=200;
     const add=button('Add idea');add.id='owgPipelineAdd';
     const row=el('div',null,'row');row.style.alignItems='end';row.append(field('Idea',title),field('Details',description),field('Found in',source),field('Reference',reference),add);
@@ -731,6 +731,34 @@
     const resumeSection=el('section');resumeSection.id='owgPipelineResumeSection';
     resumeSection.append(el('h3','Resume a previous human review'),
       field('Local review bundle (JSON, up to 64 KiB)',resumeFile),resumeButton,resumeStatus);
+
+    // AI-authored proposal -> idea. The server re-runs the structural citation
+    // review; files are read locally and sent only to this local workspace.
+    const proposalTitle=input('owgPipelineProposalTitle','text','Idea name');proposalTitle.maxLength=200;
+    const proposalEvidence=input('owgPipelineProposalEvidence','file');proposalEvidence.accept='application/json,.json';
+    const proposalFile=input('owgPipelineProposalFile','file');proposalFile.accept='application/json,.json';
+    const proposalAdd=button('Check and add idea','secondary');proposalAdd.id='owgPipelineProposalAdd';
+    const proposalStatus=el('div','Use WORKFLOW_EVIDENCE.json from an evidence export and the proposal your AI wrote from PROPOSAL_REQUEST.json. Only citation structure is checked, not whether claims are true.','muted');
+    proposalStatus.id='owgPipelineProposalStatus';proposalStatus.setAttribute('role','status');proposalStatus.setAttribute('aria-live','polite');
+    const proposalSection=document.createElement('details');proposalSection.id='owgPipelineProposalSection';
+    proposalSection.append(el('summary','Add from an AI proposal'),field('Idea',proposalTitle),
+      field('Evidence export (WORKFLOW_EVIDENCE.json)',proposalEvidence),field('AI proposal (JSON)',proposalFile),proposalAdd,proposalStatus);
+    const readJson=async(control,label)=>{
+      const file=control.files&&control.files[0];if(!file)throw new Error('Choose the '+label+'.');
+      if(file.size>16*1024*1024)throw new Error('The '+label+' is larger than 16 MiB.');
+      try{return JSON.parse(await file.text());}catch(_){throw new Error('The '+label+' is not valid JSON.');}
+    };
+    proposalAdd.onclick=async()=>{try{
+      if(!proposalTitle.value.trim())throw new Error('Name the idea.');
+      const evidence=await readJson(proposalEvidence,'evidence export');
+      const proposal=await readJson(proposalFile,'AI proposal');
+      if(!proposal||typeof proposal.evidence_sha256!=='string')throw new Error('The proposal does not name its evidence.');
+      proposalStatus.textContent='Checking citations…';
+      const idea=await post('/v1/automation-pipeline/from-proposal',{title:proposalTitle.value.trim(),evidence,evidence_sha256:proposal.evidence_sha256,proposal});
+      proposalTitle.value='';proposalEvidence.value='';proposalFile.value='';
+      await refresh();await show(idea.idea_id);
+      proposalStatus.textContent='Idea added. Citations matched the evidence; claims, policy and approvals still need human review.';
+    }catch(e){proposalStatus.textContent=e.message;}};
 
     // Explicitly requested, bounded review across currently loaded approved ideas.
     // No background polling, provider calls, project generation or decisions.
@@ -1320,7 +1348,7 @@
       }catch(e){if(generation===refreshGeneration)dependencyScheduleHost.replaceChildren(el('p',e.message,'muted'));}
       finally{dependencyScheduleButton.disabled=false;}
     };
-    card.append(row,resumeSection,auditSection,tools,planningFilters,status,counts,portfolioButton,portfolioHost,budgetScenarioButton,budgetScenarioHost,benefitOverlapButton,benefitOverlapHost,benefitReadinessButton,benefitReadinessHost,dependencyScheduleButton,dependencyScheduleHost,capacityButton,capacityHost,viewCount,list,comparison,detail);
+    card.append(row,proposalSection,resumeSection,auditSection,tools,planningFilters,status,counts,portfolioButton,portfolioHost,budgetScenarioButton,budgetScenarioHost,benefitOverlapButton,benefitOverlapHost,benefitReadinessButton,benefitReadinessHost,dependencyScheduleButton,dependencyScheduleHost,capacityButton,capacityHost,viewCount,list,comparison,detail);
     panel.appendChild(card);
 
     let latestIdeas=[],refreshGeneration=0,resumeGeneration=0,auditGeneration=0,auditPageIndex=0,auditAbort=null;

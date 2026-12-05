@@ -10,3 +10,8 @@ and creates an automation-pipeline idea with source kind
 `proposal_review` summary of digests and counts; the evidence and other
 proposal sections are not stored. The idea then follows the normal
 assess → approve → project → journey flow; nothing is authorized by creation.
+
+In the dashboard, the automation pipeline card has an **Add from an AI
+proposal** section: choose the exported `WORKFLOW_EVIDENCE.json` and the
+proposal JSON, name the idea, and choose **Check and add idea**. Files are read
+in the browser and sent only to the local workspace.
