@@ -17,7 +17,6 @@ This is a finite descriptive consistency check, not a proof of global
 joint satisfiability, source truth, independent review, or authority.
 """
 from collections import Counter, defaultdict
-from functools import lru_cache
 
 from . import task_context_pilot_delivery_advisory_investigation_manual_evidence_profile_branch_review_ledger_comparison_membership_tables_query_compact_operator as compact
 from . import task_context_pilot_delivery_advisory_investigation_manual_evidence_profile_branch_review_ledger_comparison_membership_tables_query_operator as query
@@ -83,6 +82,7 @@ class _Observations:
         require(isinstance(packets, list) and 2 <= len(packets) <= query.MAX_QUERIES,
                 'Bounded verified packet population required')
         self.rows = defaultdict(list)
+        self._cache = {}
         self.total_rows = len(identities)
         expected = {identity[0] for identity in identities}
         require(len(expected) == self.total_rows <= tabular.MAX_POPULATIONS,
@@ -114,7 +114,6 @@ class _Observations:
         masks = {subset for scope, _, _ in self.rows.get(identity, ()) for subset in _submasks(scope)}
         return sorted(masks, key=lambda mask: (mask.bit_count(), _ordinals(mask)))
 
-    @lru_cache(maxsize=4096)
     def projection(self, identity, subset):
         """Return None if no single actual packet contains the whole subset.
 
@@ -123,14 +122,20 @@ class _Observations:
         original query subsets; eviction affects cost, not correctness.
         """
         matrix.integer(subset, 1, MAX_QUERY_MASK)
+        key = (identity, subset)
+        if key in self._cache:
+            return self._cache[key]
         candidates = [counts for scope, counts, _ in self.rows.get(identity, ())
                       if scope & subset == subset]
-        if not candidates:
-            return None
-        first = _project(candidates[0], subset)
-        for candidate in candidates[1:]:
-            require(_project(candidate, subset) == first,
-                    'Cross-packet exact joint query projection differs')
+        first = None
+        if candidates:
+            first = _project(candidates[0], subset)
+            for candidate in candidates[1:]:
+                require(_project(candidate, subset) == first,
+                        'Cross-packet exact joint query projection differs')
+        if len(self._cache) >= 4096:
+            self._cache.pop(next(iter(self._cache)))
+        self._cache[key] = first
         return first
 
 
