@@ -2251,3 +2251,90 @@ exact original package and actual prior packet inputs. Explicit
 private JSON disclosure prints that receipt. Neither operation
 authorizes external distribution, dispatches requests, or
 assigns business priority or source truth.
+
+
+#### Verify successive gap batches as one explicit private chain
+
+A valid standalone batch is not necessarily a continuation of an
+earlier batch. A later batch may have selected a different target,
+changed a budget, or started from a different packet population.
+Use the separate chain verification operation to establish exact
+structural continuity across multiple independently retained batches:
+
+```text
+manual-evidence-profile-branch-review-ledger-comparison-membership-tables-query-compact-gap-chain-verify
+```
+
+Supply:
+
+- repeated `--batch PATH SHA256` in the exact intended order, with
+  each directory's independently retained original batch receipt digest;
+- repeated `--packet PATH SHA256` for the complete original ordered
+  packet population before the first batch;
+- `--max-chain-input-bytes`, a positive explicit upper bound on the
+  actual total bytes read from the initial packets and retained batch
+  files (not an estimate of tokens or unique source bytes);
+- fresh `--confirm-local-gap-chain-verification`.
+
+For example, after selecting and locally fulfilling two batches with
+their exact original retained gap plans:
+
+```sh
+python -m evals.advisory_investigation \
+  manual-evidence-profile-branch-review-ledger-comparison-membership-tables-query-compact-gap-chain-verify \
+  preview \
+  --packet PRIVATE_INITIAL_PACKET_A INDEPENDENT_PIN_A \
+  --packet PRIVATE_INITIAL_PACKET_B INDEPENDENT_PIN_B \
+  --batch PRIVATE_FIRST_BATCH INDEPENDENT_BATCH_PIN_1 \
+  --batch PRIVATE_SECOND_BATCH INDEPENDENT_BATCH_PIN_2 \
+  --max-chain-input-bytes 8388608 \
+  --confirm-local-gap-chain-verification
+```
+
+Replace the placeholder paths and digests with real independently
+recorded private bindings. The example budget is illustrative;
+choose an explicit bound sufficient for the actual retained inputs.
+
+The verifier starts with the original packet population and
+structurally reproduces every batch package through the existing
+standalone verifier. Each subsequent batch must consume precisely
+the immediately preceding remaining-roster digest, coverage digest
+and ordered cumulative packet population. Even a structurally valid
+batch is refused if its original gap roster was reauthored with
+different scope or budget controls. The verifier never treats a
+request ordinal as a stable identity across distinct rosters.
+
+Each stage contributes only exact previously missing target scopes.
+The receipt enumerates those scopes and independently reconciles the
+partition of the original missing scope population into fulfilled
+and still missing scopes. No stage can double count a fulfilled
+scope or silently drop a previous packet. At most eight total
+packets may be retained, so at most six new one-packet stages can
+follow two initial packets. A chain can legitimately stop with
+remaining gaps, including when its packet capacity is exhausted.
+That state is reported explicitly, not treated as success for the
+original evidence query as a whole.
+
+The aggregate measurement delta keeps original, newly supplied and
+remaining unavailable population/query/pair counts separate.
+Completion of the explicitly selected target does not imply
+availability of every original population, every original
+predicate, or joint observations outside the selected target.
+
+Use `preview` to print the independently recordable chain receipt
+digest. Use `export` with `--output` and `--expected-sha256` to
+retain the receipt at a separate private file, and `verify` to
+reproduce and compare it. All input directories and files and the
+output must be disjoint; no directory names or paths are accepted
+from retained metadata. Exact directory membership and input bytes
+are rechecked before a receipt is returned. The private JSON
+receipt is printed only if `--show-private-json` is supplied.
+
+The ordered sequence is explicitly supplied by the operator. It
+does not authenticate chronology, receipt creators, human reviewer
+independence, source truth, or any permission to disclose or act.
+It never opens the original full query, original table package,
+or original source evidence and cannot independently establish the
+earlier receipts' full-query replay assertions. It does not choose,
+dispatch, or execute remaining requests. All chain artifacts remain
+private and require separate authorization for distribution.
