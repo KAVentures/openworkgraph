@@ -1221,6 +1221,8 @@ def test_hosted_search_matches_projected_tokens_and_ignores_hidden_sql_fields(pu
     state = _decode_cursor(cursor)
     assert state["query"] == ""
     assert state["matcher_scope"] and person_token not in str(state)
+    assert state["actor_id"] == ""
+    assert call("get_workflow_trace", cursor=cursor).get("isError") is True
     second = call("search_work", query=person_token.lower(), cursor=cursor, limit=1)["structuredContent"]
     assert [row["event_id"] for row in second["rows"]] == ["token-second"]
     assert not second["has_more"]
