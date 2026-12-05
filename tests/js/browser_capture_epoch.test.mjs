@@ -418,3 +418,42 @@ test('heartbeat explicitly distinguishes observed, withheld, and unavailable pag
   assert.equal(h.heartbeats().at(-1).page_state, 'withheld');
   assert.deepEqual(h.heartbeats().at(-1).page, {});
 });
+
+
+test('heartbeat queued behind another post rechecks newly excluded page at dispatch', async () => {
+  const h = await setup();
+  const gate = barrier();
+  h.hooks.fetch = async (path, init, body) => {
+    if (path === '/v1/browser-heartbeat' && body?.status === 'held-first') await gate.block();
+  };
+  const first = h.run('heartbeat("held-first")');
+  await gate.waiting;
+  const second = h.run('heartbeat("queued-second")');
+  for (let i = 0; i < 3; i++) await tick();
+  h.policy.excluded_browser_host_patterns = ['github.com'];
+  await h.run('refreshWorkContext()');
+  gate.release();
+  await Promise.all([first, second]);
+  assert.equal(h.heartbeats().at(-1).status, 'queued-second');
+  assert.equal(h.heartbeats().at(-1).page_state, 'withheld');
+  assert.deepEqual(h.heartbeats().at(-1).page, {});
+});
+
+test('clipboard mutation queued behind storage refuses newly excluded source', async () => {
+  const h = await setup();
+  const gate = barrier();
+  h.hooks.set = async values => {
+    if (values[QUEUE]?.length) await gate.block();
+  };
+  const queued = h.run('enqueueBrowserEvent('+JSON.stringify(browserEvent('click', 'offline'))+')');
+  await gate.waiting;
+  const pending = h.send(browserEvent('copy', 'late-copy'));
+  for (let i = 0; i < 3; i++) await tick();
+  h.policy.excluded_browser_host_patterns = ['example.com'];
+  await h.run('refreshWorkContext()');
+  gate.release();
+  await queued;
+  assert.equal(await pending, false);
+  assert.equal(h.stored[CLIPBOARD], undefined);
+  assert.equal(h.evidence().length, 0);
+});
