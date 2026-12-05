@@ -42,6 +42,11 @@ def test_budget_is_safe_on_empty_evidence_and_truncates():
     many = [event(f"e{i}", f"Payment failed {i}", minute=i, session_id=f"s{i}") for i in range(15)]
     budget = context_budget({"examples": []}, many, max_omitted_exceptions=10)
     assert len(budget["omitted_exception_like_rows"]) == 10 and budget["omitted_exception_like_rows_truncated"]
+    assert budget["omitted_exception_like_rows_total"] == 15
+    assert budget["omitted_exception_like_oldest_listed_at"] == budget["omitted_exception_like_rows"][-1]["observed_at"]
+    via = budget["more_omitted_exceptions_via"]
+    assert via["tool"] == "get_workflow_trace" and via["omit_query"] is True
+    assert via["until"] == budget["omitted_exception_like_oldest_listed_at"]
 
 
 def test_budget_does_not_echo_raw_titles():
@@ -200,3 +205,22 @@ def test_hosted_trace_page_points_at_exception_rows_without_titles():
             "exception_like_event_ids": ["bad"], "exception_detection": "lexical_hint_not_relevance"}
     safe = project(page, secret="k" * 32, principal="org|actor", detail="compact")
     assert safe["exception_like_event_ids"] == ["bad"]
+
+
+def test_goal_context_reports_how_representative_the_examples_are():
+    rows = [event(f"q{i}", f"Customer quotation {i}", minute=i * 30, session_id=f"s{i}",
+                  app="Microsoft Excel" if i % 2 else "Salesforce") for i in range(4)]
+    rep = build_goal_context("Prepare a customer quotation", rows, max_examples=1)["representativeness"]
+    assert rep["matching_anchors"] == 4 and rep["returned_anchors"] == 1
+    assert rep["matching"]["sessions"] == 4 and rep["returned"]["sessions"] == 1
+    assert rep["coverage"]["sessions"] == 0.25 and rep["coverage"]["apps"] == 0.5
+    assert rep["representative_of_all_work"] is False
+
+
+def test_examples_cover_other_sessions_before_repeating_one():
+    rows = [event("b1", "Customer quotation", minute=0, session_id="s2"),
+            event("a1", "Prepare customer quotation", minute=20, session_id="s1"),
+            event("a2", "Prepare customer quotation", minute=45, session_id="s1")]
+    result = build_goal_context("Prepare a customer quotation", rows, max_examples=2)
+    assert {ex["anchor_event_id"] for ex in result["examples"]} >= {"b1"}
+    assert result["representativeness"]["returned"]["sessions"] == 2

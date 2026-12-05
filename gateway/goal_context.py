@@ -118,6 +118,25 @@ def _score(row: dict[str, Any], terms: set[str]) -> int:
     )
 
 
+def _representativeness(scored: list[tuple[int, int]], rows: list[dict[str, Any]],
+                        examples: list[dict[str, Any]]) -> dict[str, Any]:
+    """How much of the matching evidence the returned examples span: distinct sessions, days and apps among the
+    returned anchors against all matching anchors. Low coverage means ask for more examples or page the trace."""
+    def spread(indexes: list[int]) -> dict[str, int]:
+        picked = [rows[i] for i in indexes]
+        return {"sessions": len({str(r.get("session_id")) for r in picked if r.get("session_id")}),
+                "days": len({str(r.get("observed_at"))[:10] for r in picked}),
+                "apps": len({str(r.get("app")) for r in picked if r.get("app")})}
+    anchors = {str(ex.get("anchor_event_id")) for ex in examples}
+    matching = [i for _, i in scored]
+    returned = [i for i in matching if str(rows[i].get("event_id")) in anchors]
+    total, got = spread(matching), spread(returned)
+    return {"matching_anchors": len(matching), "returned_anchors": len(returned),
+            "matching": total, "returned": got,
+            "coverage": {k: (round(got[k] / total[k], 4) if total[k] else None) for k in total},
+            "basis": "distinct_values_among_lexical_anchors", "representative_of_all_work": False}
+
+
 def _more_examples(scored: list[tuple[int, int]], taken: set[int], rows: list[dict[str, Any]], seen: set[str],
                    examples: list[dict[str, Any]]) -> dict[str, Any]:
     """How many matching anchors this call did not return, and how to get them: pass every returned event id as
@@ -219,9 +238,17 @@ def build_goal_context(
          if terms and _score(row, terms) >= 3),
         key=lambda item: (item[0], -item[1]),
     )
+    # Spread examples over sessions: the best anchor of each session first (in score order), then the rest.
+    first_in_session: list[tuple[int, int]] = []
+    later: list[tuple[int, int]] = []
+    sessions_used: set[str] = set()
+    for item in scored:
+        session = str(rows[item[1]].get("session_id") or f"row:{item[1]}")
+        (later if session in sessions_used else first_in_session).append(item)
+        sessions_used.add(session)
     examples: list[dict[str, Any]] = []
     taken: set[int] = set()
-    for negative_score, index in scored:
+    for negative_score, index in first_in_session + later:
         if len(examples) >= limit:
             break
         anchor = rows[index]
@@ -276,6 +303,7 @@ def build_goal_context(
         "examples": examples,
         "returned": len(examples),
         "more_examples": _more_examples(scored, taken, rows, seen, examples),
+        "representativeness": _representativeness(scored, rows, examples),
         "app_surface_hints": app_hints,
         "no_relevant_match_means": "not found in searched synced evidence, not absent from local or uncaptured history",
         "coverage": {
@@ -375,6 +403,12 @@ def context_budget(result: dict[str, Any], raw_rows: list[dict[str, Any]], *,
              "event_type": row.get("event_type"), "app": row.get("app")}
             for row in omitted[:max_omitted_exceptions]],
         "omitted_exception_like_rows_truncated": len(omitted) > max_omitted_exceptions,
+        "omitted_exception_like_rows_total": len(omitted),
+        "omitted_exception_like_oldest_listed_at": (omitted[:max_omitted_exceptions][-1].get("observed_at")
+                                                     if omitted else None),
+        "more_omitted_exceptions_via": ({"tool": "get_workflow_trace", "omit_query": True,
+                                         "until": omitted[max_omitted_exceptions - 1].get("observed_at")}
+                                        if len(omitted) > max_omitted_exceptions else None),
         "raw_bytes_measure_minimal_projection": True,
         "exception_detection": "lexical_hint_not_relevance",
         "drilldown_tool": "get_workflow_trace",
