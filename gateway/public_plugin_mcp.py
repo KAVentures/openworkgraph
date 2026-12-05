@@ -593,7 +593,9 @@ def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
             return bool(fields)
         result = workflow_trace(
             db, organization_id=organization_id, actor_id=actor_id,
-            query=None if visible_only_scan else query, cursor=trace_cursor,
+            # Even owner-approved private matching must not prefilter raw
+            # never-capture content such as legacy personal-chat evidence.
+            query=None, cursor=trace_cursor,
             limit=max(1, min(int(limit), 500)), row_matcher=visible_match,
         )
         for row in result["rows"]:
@@ -604,6 +606,7 @@ def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
         result["private_title_match_enabled"] = bool(include_private_matches)
         result["private_match_discloses_term_existence"] = bool(include_private_matches)
         result["private_query_scanned_visible_only"] = visible_only_scan
+        result["raw_sql_query_prefilter_used"] = False
         result["private_query_requires_opt_in"] = bool(private_looking and not include_private_matches)
         result["pagination_tool"] = "search_work"
         result["local_evidence_may_be_richer"] = True

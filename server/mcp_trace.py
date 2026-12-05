@@ -101,7 +101,8 @@ def _ai_search_mode() -> str | None:
         return 'redacted'
 
 
-def _matches_ai_visible_evidence(row: Any, query: str | None, app_name: str | None, mode: str) -> bool:
+def _matches_ai_visible_evidence(row: Any, query: str | None, app_name: str | None,
+                                 session_id: str | None, mode: str) -> bool:
     try:
         from . import ai_context
         from shared.core.personal_chat_privacy import suppress_personal_chat_evidence
@@ -111,6 +112,8 @@ def _matches_ai_visible_evidence(row: Any, query: str | None, app_name: str | No
         rich = summarize_pointer_trajectories(suppress_private_browsing(suppress_personal_chat_evidence(rich)))
         safe = ai_context.redact_contextually(rich, ai_context.user_settings()) if mode == 'redacted' else rich
         if app_name and str(safe.get('app') or '').casefold() != app_name.casefold():
+            return False
+        if session_id and str(safe.get('session_id') or '') != session_id:
             return False
         return not query or query.casefold() in json.dumps(safe, ensure_ascii=False, sort_keys=True).casefold()
     except Exception:
@@ -207,7 +210,7 @@ def workflow_trace(
     direction = "DESC" if newest else "ASC"
     comparison = "<" if newest else ">"
     token_query = _redacted_token_query(effective_query)
-    ai_mode = _ai_search_mode() if effective_query or effective_app else None
+    ai_mode = _ai_search_mode() if effective_query or effective_app or effective_session else None
     ai_scan = ai_mode is not None
     visible_scan = token_query or ai_scan
     clauses, params = _filter_clauses(
@@ -216,7 +219,7 @@ def workflow_trace(
         until=effective_until,
         query=None if visible_scan else effective_query,
         app_name=None if ai_scan else effective_app,
-        session_id=effective_session,
+        session_id=None if ai_scan else effective_session,
     )
     clauses.append("id <= ?")
     params.append(max_event_row_id)
@@ -243,7 +246,7 @@ def workflow_trace(
         for row in candidates[:2000]:
             examined += 1
             last_scanned = row
-            matches_row = (_matches_ai_visible_evidence(row, effective_query, effective_app, ai_mode)
+            matches_row = (_matches_ai_visible_evidence(row, effective_query, effective_app, effective_session, ai_mode)
                            if ai_scan else _matches_redacted_token(row, str(effective_query)))
             if matches_row:
                 matches.append(row)

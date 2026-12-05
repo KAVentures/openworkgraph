@@ -269,6 +269,8 @@ class PublicRedactor:
         return output
 
     def event(self, raw: dict[str, Any], *, detail: str) -> dict[str, Any]:
+        from shared.core.personal_chat_privacy import suppress_personal_chat_evidence
+        raw = suppress_personal_chat_evidence(raw)
         result: dict[str, Any] = {}
         keys = _EVENT_FIELDS if detail == "rich" else (
             "event_id", "observed_at", "app", "window_title",
@@ -363,7 +365,8 @@ class PublicRedactor:
 
 def project(value: dict[str, Any], *, secret: str, principal: str, detail: str = "compact", owner_names: Iterable[str] = ()) -> dict[str, Any]:
     from shared.core.private_browsing import suppress_private_browsing
-    value = suppress_private_browsing(value)
+    from shared.core.personal_chat_privacy import suppress_personal_chat_evidence
+    value = suppress_private_browsing(suppress_personal_chat_evidence(value))
     if detail not in {"compact", "rich"}:
         raise ValueError("detail must be compact or rich")
     safe = PublicRedactor(secret=secret, principal=principal, owner_names=owner_names).visit(value, detail=detail)

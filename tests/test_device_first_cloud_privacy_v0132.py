@@ -57,6 +57,32 @@ def _event(event_id="evt-1"):
 _SECRET = "synthetic-device-scoped-secret-for-tests"
 
 
+def test_gateway_ingest_suppresses_legacy_personal_and_private_windows(tmp_path):
+    app, db = _gateway(tmp_path)
+    with TestClient(app) as client:
+        device = _enroll(client, 'org', 'device', 'alice')
+        service = _service(client, 'org')
+        personal = _event('personal')
+        personal['window_title'] = 'personal secret'
+        personal['metadata']['page']['hostname'] = 'web.whatsapp.com'
+        personal['metadata']['target']['label'] = 'PRIVATE_CHAT_CONTENT'
+        incognito = _event('incognito')
+        incognito['window_title'] = 'SECRET_PRIVATE_WINDOW - InPrivate'
+        incognito['metadata']['target']['label'] = 'PRIVATE_WINDOW_CONTENT'
+        response = client.post('/v1/evidence/batch', headers={'Authorization': f"Bearer {device['token']}"},
+                               json={'events': [personal, incognito, _event('business')]})
+        assert response.status_code == 200 and response.json()['inserted'] == 3, response.text
+        with db.connect() as conn:
+            rows = conn.execute('SELECT event_id, app, window_title, metadata_json FROM evidence_events ORDER BY event_id').fetchall()
+        stored = [dict(row) for row in rows]
+        assert all(secret not in str(stored) for secret in ('personal secret', 'PRIVATE_CHAT_CONTENT',
+                   'SECRET_PRIVATE_WINDOW', 'PRIVATE_WINDOW_CONTENT', 'web.whatsapp.com'))
+        assert {row['event_id']: row['app'] for row in stored} == {
+            'personal': 'Excluded', 'incognito': 'Excluded', 'business': 'Google Chrome'}
+        trace = client.get('/v1/workflow-trace', headers={'Authorization': f"Bearer {service['token']}"})
+        assert trace.status_code == 200 and 'PRIVATE_CHAT_CONTENT' not in trace.text
+
+
 def test_device_projection_drops_preview_body_and_sanitizes_structural_labels():
     event = _event("evt-upload-1")
     event["window_title"] = "Gmail · Katarina kommenterade avtalet"

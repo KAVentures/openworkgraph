@@ -11,6 +11,10 @@ These rules apply to both Claude and ChatGPT over the **same OAuth-protected OWG
 - Known emails become `EMAIL_…`; owner aliases become `OWNER_…`. Observed titles and target captions now **redact detected person, owner and organization spans** while preserving remaining UI text (including Swedish interface labels and PR numbers). Ambiguous single-word titlecase captions can still become opaque `TITLE_…` / `TARGET_…` tokens. Rich nested target metadata follows the same rule. `ORG_…` covers company-suffix expressions. This is deliberately more conservative than person-name dictionaries.
 - Original evidence is kept in the authorized store. By default, `search_work` scans bounded authorized chronology without a query-dependent raw SQL prefilter and matches only redacted model-visible fields. A private-term classifier cannot reliably identify all names, including lowercase and multilingual names. To use `include_private_matches=true`, the **person must first turn on private-name search on the separately authenticated `/work-text` account settings page**. The default is OFF; a model-supplied flag cannot grant permission. The owner can revoke permission at any time. Opting in discloses whether a private term appears in permitted observations even when output remains pseudonymized; enterprise/mapped accounts cannot opt in. Other fields or separately opted-in shared text need their own privacy review.
 - Redaction is a presentation transformation only. Original Gateway evidence is not rewritten or retroactively rescanned. The local application retains its existing access policies.
+- Legacy personal-chat and private-browsing events are suppressed before hosted
+  presentation and derivation. New syncs exclude personal-chat content, and
+  Gateway ingestion stores only structural evidence for such events. Existing
+  source records are not deleted by these protections.
 
 Hosted `search_work` continuations are bound to the same signed-in person,
 exact search text and private-search mode. Pass the returned cursor back with

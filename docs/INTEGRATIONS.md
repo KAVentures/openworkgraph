@@ -75,7 +75,7 @@ and a missing match does not establish that work did not occur.
 Local and SQLite Gateway searches use Unicode case folding. PostgreSQL uses
 its database collation and lowercase rules, which can differ for some characters.
 Neither mode normalizes Unicode spellings or performs accent-insensitive matching.
-For local AI requests at Redacted detail, text and app filters match the
+For local AI requests at Redacted detail, text, app and session filters match the
 redacted evidence projection instead of prefiltering stored private text. The
 scan examines at most 2,000 candidates per page; follow `next_cursor` when
 `has_more` is true even if no rows were returned. `total` is null when an exact

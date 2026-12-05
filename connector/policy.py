@@ -3,6 +3,8 @@ from __future__ import annotations
 from typing import Any
 
 from shared.core.sensitive_identifiers import sanitize_event_identifiers
+from shared.core.personal_chat_privacy import suppress_personal_chat_evidence
+from shared.core.private_browsing import suppress_private_browsing
 
 DEFAULT_LOCAL_POLICY: dict[str, Any] = {
     "share_excluded": False,
@@ -108,6 +110,12 @@ LOCAL_ONLY_EVENT_TYPES = frozenset({"away_span"})
 
 
 def prepare_event_for_gateway(event: dict[str, Any], policy: dict[str, Any]) -> dict[str, Any] | None:
+    # Never sync legacy personal-chat content, even if a policy permits
+    # excluded-event sharing. Private-browser events may only be structural.
+    event = suppress_personal_chat_evidence(event)
+    if event.get('excluded_by') == 'personal_chat_default':
+        return None
+    event = suppress_private_browsing(event)
     metadata = event.get("metadata")
     if not isinstance(metadata, dict):
         metadata = {}

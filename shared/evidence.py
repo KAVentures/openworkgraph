@@ -61,7 +61,12 @@ def rich_evidence_row(row: dict[str, Any], *, include_identity: bool = False) ->
     captured context. Local screenshot paths are intentionally never exposed.
     """
     from shared.core.private_browsing import suppress_private_browsing
+    from shared.core.personal_chat_privacy import suppress_personal_chat_evidence
     row = suppress_private_browsing(row)
+    meta = _metadata(row)
+    row = suppress_personal_chat_evidence({**row, 'metadata': meta})
+    if row.get('excluded_by') == 'personal_chat_default':
+        row['metadata'] = {'excluded': True, 'excluded_by': 'personal_chat_default'}
     meta = _metadata(row)
     page = meta.get("page") if isinstance(meta.get("page"), dict) else {}
     target = meta.get("target") if isinstance(meta.get("target"), dict) else {}

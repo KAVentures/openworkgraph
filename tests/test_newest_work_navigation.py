@@ -227,6 +227,7 @@ def test_redacted_ai_search_does_not_filter_on_hidden_raw_names(tmp_path, monkey
              (2, 'other', '2026-10-08T08:00:02Z', 'Chrome', 'open invoice'),
              (3, 'personal', '2026-10-08T08:00:03Z', 'WhatsApp', 'personal secret'),
              (4, 'private', '2026-10-08T08:00:04Z', 'Chrome', 'private secret - InPrivate')])
+        db.execute("UPDATE events SET session_id='personal-session' WHERE event_id='personal'")
     monkeypatch.setattr(mcp_trace, 'connect', connect)
     monkeypatch.setattr(ai_context, 'ai_request_active', lambda: True)
     monkeypatch.setattr(ai_context, 'effective_detail', lambda: {'detail_level': 'redacted'})
@@ -243,6 +244,7 @@ def test_redacted_ai_search_does_not_filter_on_hidden_raw_names(tmp_path, monkey
     assert mcp_trace.workflow_trace(scope='all', app_name='Anna Svensson')['rows'] == []
     assert mcp_trace.workflow_trace(scope='all', query='personal secret')['rows'] == []
     assert mcp_trace.workflow_trace(scope='all', query='private secret')['rows'] == []
+    assert mcp_trace.workflow_trace(scope='all', session_id='personal-session')['rows'] == []
     assert [row['event_id'] for row in mcp_trace.workflow_trace(scope='all', query='PERSON_TOKEN')['rows']] == ['hidden']
     import pytest
     def failed_projection(*_args):
@@ -254,6 +256,7 @@ def test_redacted_ai_search_does_not_filter_on_hidden_raw_names(tmp_path, monkey
     assert [row['event_id'] for row in mcp_trace.workflow_trace(scope='all', query='anna')['rows']] == ['hidden']
     assert mcp_trace.workflow_trace(scope='all', query='personal secret')['rows'] == []
     assert mcp_trace.workflow_trace(scope='all', query='private secret')['rows'] == []
+    assert mcp_trace.workflow_trace(scope='all', session_id='personal-session')['rows'] == []
 
 
 def test_redacted_ai_search_continues_after_empty_bounded_scan(tmp_path, monkeypatch):

@@ -866,6 +866,47 @@ def test_default_search_never_prefilters_raw_private_names(public_client):
     assert [row['event_id'] for row in trace('åtgärd')['rows']] == ['unrelated']
 
 
+def test_hosted_tools_suppress_legacy_personal_chat_before_derivation(public_client):
+    from datetime import datetime, timedelta, timezone
+    client, mint = public_client
+    now = datetime.now(timezone.utc)
+    _insert_personal_events([
+        {'event_id': 'legacy-private-chat', 'observed_at': (now - timedelta(seconds=2)).isoformat(),
+         'source': 'browser', 'event_type': 'browser_click', 'session_id': 'private-session',
+         'app': 'Chrome', 'window_title': 'sensitive personal message',
+         'metadata': {'page': {'hostname': 'web.whatsapp.com'},
+                      'target': {'label': 'PRIVATE_CHAT_CONTENT'},
+                      'resource_reference': {'resource_ref': 'PRIVATE_CHAT_REF'}}},
+        {'event_id': 'business-evidence', 'observed_at': (now - timedelta(seconds=1)).isoformat(),
+         'source': 'browser', 'event_type': 'browser_click', 'session_id': 'business-session',
+         'app': 'Slack', 'window_title': 'business support', 'metadata': {}},
+    ])
+    token = mint()
+    calls = [('get_workflow_trace', {'detail': 'rich'}),
+             ('get_current_work_context', {'detail': 'rich'}),
+             ('get_goal_context', {'goal': 'prepare unrelated work', 'detail': 'rich'}),
+             ('search_work', {'query': 'notpresent', 'detail': 'rich'})]
+    for name, args in calls:
+        response = rpc(client, token, 'tools/call', {'name': name, 'arguments': args})
+        assert response.status_code == 200 and not response.json()['result'].get('isError'), response.text
+        assert all(secret not in response.text for secret in ('sensitive personal message',
+                   'PRIVATE_CHAT_CONTENT', 'PRIVATE_CHAT_REF', 'web.whatsapp.com'))
+    trace = rpc(client, token, 'tools/call', {'name': 'get_workflow_trace', 'arguments': {'detail': 'rich'}})
+    assert 'business-evidence' in trace.text and 'business support' in trace.text
+    found = rpc(client, token, 'tools/call', {'name': 'search_work', 'arguments': {'query': 'sensitive'}})
+    assert found.json()['result']['structuredContent']['rows'] == []
+    bearer = {'Authorization': f'Bearer {token}', 'X-OWG-Private-Search-Consent': 'private-title-search-v1'}
+    assert client.post('/v1/plugin/private-search-enable', headers=bearer).json()['enabled'] is True
+    def private_search(query):
+        response = rpc(client, token, 'tools/call', {'name': 'search_work',
+            'arguments': {'query': query, 'include_private_matches': True}})
+        return response.json()['result']['structuredContent']
+    hidden, absent = private_search('sensitive'), private_search('notpresent')
+    assert hidden['rows'] == absent['rows'] == []
+    assert hidden['search_coverage']['candidate_rows_scanned'] == absent['search_coverage']['candidate_rows_scanned']
+    assert hidden['raw_sql_query_prefilter_used'] is False
+
+
 def test_goal_discovery_does_not_rank_or_probe_hidden_names(public_client, monkeypatch):
     from datetime import datetime, timedelta, timezone
     client, mint = public_client

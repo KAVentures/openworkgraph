@@ -583,6 +583,12 @@ def create_app(*, settings: GatewaySettings | None = None, db: GatewayDB | None 
             item["observed_at"] = observed_at
             item.pop("screenshot_path", None)
             item.pop("screenshot_bytes", None)
+            from shared.core.personal_chat_privacy import suppress_personal_chat_evidence
+            from shared.core.private_browsing import suppress_private_browsing
+            item = suppress_personal_chat_evidence(item)
+            if item.get('excluded_by') == 'personal_chat_default':
+                item['metadata'] = {'excluded': True, 'excluded_by': 'personal_chat_default'}
+            item = suppress_private_browsing(item)
             safe_events.append(item)
 
         inserted, acknowledged = db.insert_events(p, safe_events)

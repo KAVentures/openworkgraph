@@ -89,3 +89,24 @@ def test_legacy_ai_history_scrubbed_even_when_app_was_chrome():
     assert safe["rows"][0]["app"] == "Excluded"
     assert safe["rows"][1]["app"] == "Excluded"
     assert safe["rows"][2]["window_title"] == "Support workflow"
+
+
+def test_legacy_personal_chat_is_not_synced_or_projected():
+    import json
+    from connector.policy import prepare_event_for_gateway
+    from shared.evidence import rich_evidence_row
+    from gateway.plugin_redaction import PublicRedactor, project
+    original = {'event_id': 'e1', 'observed_at': '2026-10-14T08:00:00Z',
+        'event_type': 'focus_span', 'app': 'Chrome', 'window_title': 'private note',
+        'metadata': {'page': {'hostname': 'web.whatsapp.com'},
+                     'target': {'label': 'PERSONAL_MESSAGE_TEXT'}}}
+    assert prepare_event_for_gateway(original, {'share_excluded': True}) is None
+    legacy = {key: value for key, value in original.items() if key != 'metadata'}
+    legacy['metadata_json'] = json.dumps(original['metadata'])
+    safe = rich_evidence_row(legacy, include_identity=True)
+    assert safe['app'] == 'Excluded' and 'PERSONAL_MESSAGE_TEXT' not in str(safe)
+    cleaner = PublicRedactor(secret='synthetic', principal='alice')
+    assert 'PERSONAL_MESSAGE_TEXT' not in str(cleaner.event(original, detail='rich'))
+    assert 'PERSONAL_MESSAGE_TEXT' not in str(project({'rows': [original]}, secret='synthetic', principal='alice', detail='rich'))
+    business = original | {'app': 'Slack', 'window_title': 'Support workflow', 'metadata': {}}
+    assert prepare_event_for_gateway(business, {'share_excluded': True}) is not None
