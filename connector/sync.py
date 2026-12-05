@@ -8,7 +8,7 @@ import sqlite3
 import time
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 import httpx
 
@@ -139,9 +139,12 @@ def _push_agent_message_batch(client: httpx.Client, url: str, messages: list[dic
 
 def _push_agent_message_batch_resilient(
     client: httpx.Client, url: str, messages: list[dict[str, Any]],
+    *, before_send: Callable[[], None] | None = None,
 ) -> tuple[set[str], dict[str, str]]:
     if not messages:
         return set(), {}
+    if before_send is not None:
+        before_send()
     try:
         return _push_agent_message_batch(client, url, messages), {}
     except httpx.HTTPStatusError as exc:
@@ -155,8 +158,8 @@ def _push_agent_message_batch_resilient(
                 detail = exc.response.text
             return set(), {ref: f"HTTP {exc.response.status_code}: {detail}"[:500]}
         middle = len(messages) // 2
-        left_ok, left_bad = _push_agent_message_batch_resilient(client, url, messages[:middle])
-        right_ok, right_bad = _push_agent_message_batch_resilient(client, url, messages[middle:])
+        left_ok, left_bad = _push_agent_message_batch_resilient(client, url, messages[:middle], before_send=before_send)
+        right_ok, right_bad = _push_agent_message_batch_resilient(client, url, messages[middle:], before_send=before_send)
         return left_ok | right_ok, left_bad | right_bad
 
 
@@ -214,9 +217,13 @@ def _sync_agent_session_messages(
     acknowledged: set[str] = set()
     rejected: dict[str, str] = {}
     if prepared:
-        if read_conversation_deletion_state(root=db_path.parent) != deleted_conversations:
-            raise DeletionStateUnavailable("Conversation deletion state changed during preparation")
-        acknowledged, rejected = _push_agent_message_batch_resilient(client, url, prepared)
+        def before_send():
+            if STOP or state.get_bool("sharing_paused", False):
+                raise DeletionStateUnavailable("Sharing stopped during conversation delivery")
+            if read_conversation_deletion_state(root=db_path.parent) != deleted_conversations:
+                raise DeletionStateUnavailable("Conversation deletion state changed during preparation")
+        acknowledged, rejected = _push_agent_message_batch_resilient(
+            client, url, prepared, before_send=before_send)
         expected = set(id_by_ref)
         if not expected.issubset(acknowledged | set(rejected)):
             raise RuntimeError("Gateway did not acknowledge the complete agent-session message batch")
@@ -252,6 +259,7 @@ def _push_batch_resilient(
     client: httpx.Client,
     url: str,
     events: list[dict[str, Any]],
+    *, before_send: Callable[[], None] | None = None,
 ) -> tuple[set[str], dict[str, str]]:
     """Deliver good events even when one event is terminally invalid.
 
@@ -262,6 +270,8 @@ def _push_batch_resilient(
     """
     if not events:
         return set(), {}
+    if before_send is not None:
+        before_send()
     try:
         return _push_batch(client, url, events), {}
     except httpx.HTTPStatusError as exc:
@@ -275,8 +285,8 @@ def _push_batch_resilient(
                 detail = exc.response.text
             return set(), {event_id: f"HTTP {exc.response.status_code}: {detail}"[:500]}
         middle = len(events) // 2
-        left_ok, left_bad = _push_batch_resilient(client, url, events[:middle])
-        right_ok, right_bad = _push_batch_resilient(client, url, events[middle:])
+        left_ok, left_bad = _push_batch_resilient(client, url, events[:middle], before_send=before_send)
+        right_ok, right_bad = _push_batch_resilient(client, url, events[middle:], before_send=before_send)
         return left_ok | right_ok, left_bad | right_bad
 
 
@@ -570,9 +580,13 @@ def run(config_path: Path, *, once: bool = False) -> int:
                 acknowledged: set[str] = set()
                 rejected: dict[str, str] = {}
                 if prepared:
-                    if read_deletion_state(root=data_dir) != deletion_state:
-                        raise DeletionStateUnavailable("Evidence deletion state changed during preparation")
-                    acknowledged, rejected = _push_batch_resilient(client, settings.url, prepared)
+                    def before_send():
+                        if STOP or state.get_bool("sharing_paused", False):
+                            raise DeletionStateUnavailable("Sharing stopped during evidence delivery")
+                        if read_deletion_state(root=data_dir) != deletion_state:
+                            raise DeletionStateUnavailable("Evidence deletion state changed during preparation")
+                    acknowledged, rejected = _push_batch_resilient(
+                        client, settings.url, prepared, before_send=before_send)
                     expected = set(local_id_by_event_id)
                     processed = acknowledged | set(rejected)
                     if not expected.issubset(processed):
