@@ -38,6 +38,10 @@ def delete_database_range(since: str, until: str) -> dict[str, Any]:
     """
     normalized_since, normalized_until = normalize_range(since, until)
     with connect() as conn:
+        # Acquire the writer slot before reading candidate rows. Otherwise
+        # a concurrent ingest can race the scan or make a WAL read snapshot
+        # impossible to upgrade to a deletion transaction.
+        conn.execute("BEGIN IMMEDIATE")
         rows = conn.execute(
             "SELECT id, event_id, observed_at, duration_seconds, screenshot_path, metadata_json FROM events ORDER BY id ASC"
         ).fetchall()
