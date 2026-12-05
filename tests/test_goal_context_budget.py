@@ -118,3 +118,15 @@ def test_search_work_says_how_complete_the_search_was(monkeypatch):
     empty = compact.search_work(query="invoice")["completeness"]
     assert empty["state"] == "no_lexical_match_in_window"
     assert empty["complete_for_window_means_all_lexical_matches_only"] is True
+
+
+def test_examples_report_observed_cross_app_transitions_without_inferring_handoffs():
+    rows = [event("a", "Customer quotation draft", minute=1, app="Microsoft Excel"),
+            event("b", "Customer quotation email", minute=2, app="Microsoft Outlook"),
+            event("c", "Customer quotation record", minute=3, app="Salesforce")]
+    example = build_goal_context("Prepare a customer quotation", rows, max_examples=1)["examples"][0]
+    transitions = example["app_transitions"]
+    assert transitions["causal_handoff_inferred"] is False
+    assert transitions["apps_in_order"] == ["Microsoft Excel", "Microsoft Outlook", "Salesforce"]
+    assert [(m["from_event_id"], m["to_event_id"]) for m in transitions["observed"]] == [("a", "b"), ("b", "c")]
+    assert transitions["observed"][0]["gap_seconds"] == 60.0

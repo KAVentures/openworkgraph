@@ -53,6 +53,13 @@ unapproved local browser text are sent by this tool.
 5. Use authorized live source-system connectors to inspect actual files,
    business rules, tool capabilities and current state before implementing.
 
+## Cross-app transitions
+
+Each example carries `app_transitions`: the consecutive app changes among its events in time order
+(`from_app`, `to_app`, both event ids and the gap in seconds) plus `apps_in_order`. These are observed
+adjacencies inside one example window; `causal_handoff_inferred` is always false, so a client must check the
+raw trace before claiming the same work item moved between apps.
+
 ## Quality vs cost benchmark
 
 `python -m evals.goal_context_quality` scores three retrieval policies on labelled synthetic scenarios: every raw

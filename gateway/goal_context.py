@@ -126,6 +126,22 @@ def _iso(value: Any) -> datetime | None:
         return None
 
 
+def _app_transitions(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """Consecutive app changes among the example's events, in time order. Adjacency is observed; a causal
+    handoff (the same work item moving between apps) is not inferred."""
+    moves = []
+    for before, after in zip(rows, rows[1:]):
+        a, b = str(before.get("app") or ""), str(after.get("app") or "")
+        if a and b and a != b:
+            start, end = _iso(before.get("observed_at")), _iso(after.get("observed_at"))
+            moves.append({"from_app": a[:80], "to_app": b[:80],
+                          "from_event_id": before.get("event_id"), "to_event_id": after.get("event_id"),
+                          "gap_seconds": round((end - start).total_seconds(), 3) if start and end else None})
+    return {"observed": moves, "apps_in_order": list(dict.fromkeys(
+                str(r.get("app"))[:80] for r in rows if r.get("app"))),
+            "basis": "observed_adjacency_in_example", "causal_handoff_inferred": False}
+
+
 def _safe_event(row: dict[str, Any]) -> dict[str, Any]:
     """Minimal, still-untrusted evidence; hosted MCP applies final redaction."""
     meta = _metadata(row)
@@ -218,6 +234,7 @@ def build_goal_context(
             "match_basis": "lexical_overlap_in_observed_surfaces",
             "match_score_is_task_confidence": False,
             "events": [_safe_event(row) for row in selected],
+            "app_transitions": _app_transitions(selected),
             "raw_trace_drilldown": {
                 "tool": "get_workflow_trace",
                 "since": (anchor_at - timedelta(minutes=10)).isoformat(),
