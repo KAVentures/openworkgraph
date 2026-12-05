@@ -1140,7 +1140,7 @@ def _run_locked(config_path: Path) -> None:
             heartbeat_activity["diagnostics"] = dict(diagnostics)
             heartbeat_activity["permissions"] = dict(permissions)
             heartbeat_activity["away"] = away
-            outbox_counts = outbox.status_counts()
+            outbox_counts = outbox.status_counts(include_breakdown=True)
             heartbeat_activity["outbox"] = outbox_counts
             post_heartbeat(
                 {
