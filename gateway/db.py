@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from shared.evidence import literal_like_pattern
 from shared.time_utils import trace_instant_microseconds
 
 from .auth import Principal, token_hash
@@ -597,8 +598,8 @@ class GatewayDB:
             clauses.append("event_type = ?")
             params.append(event_type)
         if query:
-            like = f"%{query}%"
-            clauses.append("(COALESCE(app,'') LIKE ? OR COALESCE(window_title,'') LIKE ? OR event_type LIKE ? OR metadata_json LIKE ?)")
+            like = literal_like_pattern(query)
+            clauses.append("(COALESCE(app,'') LIKE ? ESCAPE '!' OR COALESCE(window_title,'') LIKE ? ESCAPE '!' OR event_type LIKE ? ESCAPE '!' OR metadata_json LIKE ? ESCAPE '!')")
             params.extend([like, like, like, like])
         if after_at:
             clauses.append(f"({instant} > {value} OR ({instant} = {value} AND event_id > ?))")

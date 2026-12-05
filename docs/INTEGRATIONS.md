@@ -69,6 +69,9 @@ Use this when fidelity matters or when the consuming AI should reconstruct a wor
 
 ### `/v1/search`
 Searches the rich evidence layer. Useful for finding examples around a concept/resource/title before requesting more surrounding evidence.
+Search text is treated as a literal substring: `%`, `_`, and `!` do not act
+as SQL pattern operators. Lexical matching is not a synonym or semantic search,
+and a missing match does not establish that work did not occur.
 
 ### `/v1/context/current`
 Returns recent observed evidence for an authorized organization/actor/device. It deliberately does not claim an inferred current intent/task.

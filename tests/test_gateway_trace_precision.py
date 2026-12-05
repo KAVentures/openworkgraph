@@ -85,3 +85,19 @@ def test_time_bound_does_not_claim_to_freeze_late_arrivals(tmp_path):
     public = project(second, secret='synthetic-key', principal='alice')
     assert public['pagination_contract']['late_arrivals_before_cursor_may_be_missed'] is True
     assert public['pagination_contract']['database_snapshot'] is False
+
+
+def test_gateway_lexical_search_treats_sql_wildcards_as_literals(tmp_path):
+    db = GatewayDB('sqlite:///' + str(tmp_path / 'literal.db'))
+    db.init()
+    owner = Principal('device', 'device', 'org', 'alice', 'device', frozenset())
+    titles = [('literal1', 'INV_42'), ('wildcard', 'INVX42'), ('literal2', 'INV_42 duplicate'),
+              ('special', 'urgent!_%'), ('other', 'urgent!Xany')]
+    db.insert_events(owner, [{'event_id': key, 'observed_at': f'2026-10-08T08:00:0{i}Z',
+        'event_type': 'focus_span', 'window_title': title} for i, (key, title) in enumerate(titles)])
+    first = workflow_trace(db, organization_id='org', actor_id='alice', query='INV_42', limit=1)
+    assert [row['event_id'] for row in first['rows']] == ['literal1']
+    second = workflow_trace(db, organization_id='org', actor_id='alice', cursor=first['next_cursor'], limit=1)
+    assert [row['event_id'] for row in second['rows']] == ['literal2']
+    assert [row['event_id'] for row in workflow_trace(db, organization_id='org', actor_id='alice', query='urgent!_%')['rows']] == ['special']
+    assert [row['event_id'] for row in workflow_trace(db, organization_id='org', actor_id='alice', query='%')['rows']] == ['special']

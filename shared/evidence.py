@@ -4,6 +4,11 @@ import json
 from typing import Any
 
 
+def literal_like_pattern(value: str) -> str:
+    """SQL LIKE substring pattern with user wildcard characters escaped."""
+    return '%' + value.replace('!', '!!').replace('%', '!%').replace('_', '!_') + '%'
+
+
 def trace_pagination_contract(*, append_watermark: bool = False) -> dict[str, bool]:
     """Describe the time-bounded keyset cursor without promising a DB snapshot."""
     return {

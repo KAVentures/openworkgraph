@@ -7,7 +7,7 @@ import re
 from datetime import datetime, timezone
 from typing import Any
 
-from shared.evidence import RAW_RICH_EVIDENCE_CONTRACT, rich_evidence_row, trace_pagination_contract
+from shared.evidence import RAW_RICH_EVIDENCE_CONTRACT, literal_like_pattern, rich_evidence_row, trace_pagination_contract
 from shared.time_utils import trace_instant_microseconds as _trace_instant
 from .db import connect
 
@@ -55,8 +55,8 @@ def _filter_clauses(
         clauses.append("session_id = ?")
         params.append(session_id)
     if query:
-        like = f"%{query}%"
-        clauses.append("(COALESCE(app,'') LIKE ? OR COALESCE(window_title,'') LIKE ? OR event_type LIKE ? OR metadata_json LIKE ?)")
+        like = literal_like_pattern(query)
+        clauses.append("(COALESCE(app,'') LIKE ? ESCAPE '!' OR COALESCE(window_title,'') LIKE ? ESCAPE '!' OR event_type LIKE ? ESCAPE '!' OR metadata_json LIKE ? ESCAPE '!')")
         params.extend([like, like, like, like])
     return clauses, params
 

@@ -184,6 +184,24 @@ def test_local_cursor_excludes_late_appends_in_both_matching_modes(tmp_path, mon
             mcp_trace.workflow_trace(scope='all', cursor=mcp_trace._encode_cursor(legacy))
 
 
+def test_local_lexical_search_treats_sql_wildcards_as_literals(tmp_path, monkeypatch):
+    connect = _make_db(tmp_path)
+    with connect() as db:
+        db.execute('DELETE FROM events')
+        rows = [(1, 'literal1', 'INV_42'), (2, 'wildcard', 'INVX42'),
+                (3, 'literal2', 'INV_42 duplicate'), (4, 'special', 'urgent!_%'),
+                (5, 'other', 'urgent!Xany')]
+        db.executemany("INSERT INTO events VALUES (?,?,?,'App',?,'focus_span',1,'desktop','s','{}')",
+            [(i, key, f'2026-10-08T08:00:0{i}Z', title) for i, key, title in rows])
+    monkeypatch.setattr(mcp_trace, 'connect', connect)
+    first = mcp_trace.workflow_trace(scope='all', query='INV_42', limit=1)
+    assert first['total'] == 2 and [row['event_id'] for row in first['rows']] == ['literal1']
+    second = mcp_trace.workflow_trace(scope='all', cursor=first['next_cursor'], limit=1)
+    assert [row['event_id'] for row in second['rows']] == ['literal2']
+    assert [row['event_id'] for row in mcp_trace.workflow_trace(scope='all', query='urgent!_%')['rows']] == ['special']
+    assert [row['event_id'] for row in mcp_trace.workflow_trace(scope='all', query='%')['rows']] == ['special']
+
+
 def test_mcp_goal_finds_older_agreement_and_keeps_history_guard():
     code = r'''
 from mcp_server import compact
