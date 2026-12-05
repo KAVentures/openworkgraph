@@ -318,6 +318,10 @@
       const note = element('p', count(mixed.length) + ' of these runs also contain most of another candidate\'s steps and may mix two cases worked at once. Prefer other runs as examples.', 'muted');
       note.id = 'owgExplorerInterleaveHint';
       host.appendChild(note);
+      const review = button('Review these runs separately', () => stageForReview(
+        mixed.slice(0, 25), 'Possibly mixed: ' + titleFor(candidate)), true);
+      review.id = 'owgExplorerInterleaveReview';
+      host.appendChild(review);
     }
     const parents = safeArray(candidate.possible_fragment_of);
     if (parents.length) {
@@ -326,6 +330,13 @@
         (parent ? ' (see “' + titleFor(parent) + '”)' : '') + '. They may not be a separate workflow.', 'muted');
       note.id = 'owgExplorerFragmentHint';
       host.appendChild(note);
+      if (parent) {
+        const review = button('Review with the complete workflow', () => stageForReview(
+          [...new Set([...safeArray(parent.execution_ids), ...safeArray(candidate.execution_ids)])].slice(0, 25),
+          titleFor(parent)), true);
+        review.id = 'owgExplorerFragmentReview';
+        host.appendChild(review);
+      }
     }
     const lanes = buildLanes(candidate);
     if (!lanes.length) {
@@ -756,6 +767,12 @@
       lane.steps[position] + '. Supported by ' + lane.count +
       ' candidate executions; up to ' + lane.ids.length +
       ' evidence references available. This is an observation, not a required step.';
+  }
+  // Hand a discovery hint to the reviewed-grouping editor. The person checks
+  // which runs belong and saves; inferred clusters and evidence are unchanged.
+  function stageForReview(executionIds, title) {
+    if (!window.owgWorkflowGroups?.stage) { status('Reviewed grouping controls unavailable. Reopen the local dashboard.'); return; }
+    window.owgWorkflowGroups.stage({execution_ids: executionIds, title, ...currentWindow});
   }
   function selectedIds(candidate, lane) {
     // An explicitly selected variant with no retained refs must not borrow
