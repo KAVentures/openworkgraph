@@ -223,3 +223,45 @@ evaluation scope and then to reviewed-evaluation-import with retained
 evaluation package and independently pinned raw proposal. Each
 operation requires fresh confirmation; no source action, approval,
 distribution or evaluator identity is inferred.
+
+## Prepare one operation without hand-writing its fresh CLI flags
+
+Profiles store only reusable source bindings, not a local operation
+or authority. The separate `manual-evidence-profile-operation-worksheet`
+route exports a blank offline authoring page for exactly one existing
+operation of a pinned profile.
+
+Preview requires --profile, --profile-sha256, --local-operation,
+--max-worksheet-bytes and --confirm-local. Export/verify additionally
+require a distinct --output and independently recorded --expected-sha256.
+Open private-operation-controls-workbench.html locally, enter the
+required controls and any optional pagination fields. Every path,
+independent digest, selection alias and explicit limit must be
+supplied by the operator. Nothing is selected automatically.
+
+The page downloads canonical private-operation-controls.json and
+computes its exact SHA-256. It contains the profile/worksheet identity,
+operation and typed fresh controls only, no source binding values,
+confirmation or disclosure preference. The Python controls helper
+can produce the same file without a browser. Keep the file private.
+
+Use `manual-evidence-profile-operation preview` with --profile,
+--profile-sha256, --local-operation, --controls, --controls-sha256
+and --confirm-local. It validates the exact current operation contract
+and returns a preflight digest; optional --show-private-json reveals
+only metadata counts and flag names. Export/verify can retain the
+text-free preflight outside the source population. No evidence is
+opened or operation dispatched by preflight.
+
+When ready, explicitly select the same operation again using
+`manual-evidence-profile-operation run` with those bindings,
+--preflight-sha256 and fresh --confirm-local. If the original
+operation requires private JSON disclosure, opt in explicitly at
+this invocation. The runner reproduces the preflight, rejects
+detached or overlapping files, and calls the existing source-bound
+profile runner exactly once. It does not use a shell, retry, advance
+to other stages, transmit data to an external provider or claim
+that any operation is completed. All original source, output and
+authorization checks remain authoritative. No confirmation is
+persisted; a preflight is not a permission token. Browser path
+checks are structural, not filesystem validation.
