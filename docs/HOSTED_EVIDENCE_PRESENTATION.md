@@ -17,6 +17,11 @@ exact search text and private-search mode. Pass the returned cursor back with
 those same inputs; changing them or using an older unbound cursor requires a
 fresh search. The cursor does not embed the query or actor identifier, and
 private-search consent is checked again on every page.
+Hosted `get_workflow_trace` also uses tool-bound continuations. Repeat the
+same query on each page when a query was supplied; query-free traversals
+continue with just the cursor. A search cursor cannot be used as a trace
+cursor, and older unbound trace cursors require a fresh traversal. This keeps
+private-name query checks effective on every request.
 
 ## Repeated workflow candidates
 

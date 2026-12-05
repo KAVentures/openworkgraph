@@ -47,7 +47,7 @@ READ = ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=
 
 
 def _search_cursor(inner: str, *, key: str, organization_id: str, actor_id: str,
-                   query: str, private: bool, visible_only: bool) -> str:
+                   query: str, private: bool, visible_only: bool, purpose: str = 'search') -> str:
     state = _decode_cursor(inner)
     if not state:
         raise ValueError('invalid search continuation; restart search')
@@ -56,7 +56,7 @@ def _search_cursor(inner: str, *, key: str, organization_id: str, actor_id: str,
     state.pop('query', None)
     state.pop('actor_id', None)
     inner = _encode_cursor(state)
-    payload = json.dumps([1, organization_id, actor_id, query, private, visible_only, inner],
+    payload = json.dumps([1, purpose, organization_id, actor_id, query, private, visible_only, inner],
                          ensure_ascii=False, separators=(',', ':')).encode('utf-8')
     mac = hmac.new(key.encode('utf-8'), b'owg-public-search-cursor-v1\0' + payload, hashlib.sha256).hexdigest()
     envelope = json.dumps({'v': 1, 'cursor': inner, 'mac': mac}, separators=(',', ':')).encode('utf-8')
@@ -64,7 +64,7 @@ def _search_cursor(inner: str, *, key: str, organization_id: str, actor_id: str,
 
 
 def _open_search_cursor(token: str, *, key: str, organization_id: str, actor_id: str,
-                        query: str, private: bool, visible_only: bool) -> str:
+                        query: str, private: bool, visible_only: bool, purpose: str = 'search') -> str:
     try:
         if not isinstance(token, str) or not 1 <= len(token) <= 16384:
             raise ValueError
@@ -75,12 +75,12 @@ def _open_search_cursor(token: str, *, key: str, organization_id: str, actor_id:
         if not isinstance(inner, str) or not isinstance(mac, str):
             raise ValueError
         expected = _search_cursor(inner, key=key, organization_id=organization_id, actor_id=actor_id,
-                                  query=query, private=private, visible_only=visible_only)
+                                  query=query, private=private, visible_only=visible_only, purpose=purpose)
         if not hmac.compare_digest(token, expected):
             raise ValueError
         return inner
     except (ValueError, TypeError, UnicodeError, RecursionError):
-        raise ValueError('invalid search continuation or changed search; restart search') from None
+        raise ValueError('invalid or changed continuation; restart pagination') from None
 
 
 def _oauth_meta(required_scope: str) -> dict[str, Any]:
@@ -620,11 +620,17 @@ def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
                 "use search_work(include_private_matches=true) explicitly "
                 "or inspect query-free raw chronology."
             )
+        cursor_context = dict(key=os.environ['OWG_PLUGIN_PROFILE_KEY'], organization_id=organization_id,
+                              actor_id=actor_id, query=query or '', private=False, visible_only=False,
+                              purpose='trace')
+        trace_cursor = _open_search_cursor(cursor, **cursor_context) if cursor else None
         result = workflow_trace(
             db, organization_id=organization_id, actor_id=actor_id,
-            since=since, until=until, cursor=cursor,
-            limit=max(1, min(int(limit), 500)), session_id=session_id, query=query,
+            since=since, until=until, cursor=trace_cursor,
+            limit=max(1, min(int(limit), 500)), session_id=session_id, query=query or '',
         )
+        if result.get('next_cursor'):
+            result['next_cursor'] = _search_cursor(result['next_cursor'], **cursor_context)
         _audit(db, organization_id, actor_id, "plugin.trace.read", {"returned": result.get("returned", 0)})
         return _protected(result, detail=detail)
 

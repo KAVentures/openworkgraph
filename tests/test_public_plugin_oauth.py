@@ -866,7 +866,7 @@ def test_search_cursor_is_bound_to_person_query_and_privacy_mode(public_client):
     decoded = base64.urlsafe_b64decode(wrapped + '=' * (-len(wrapped) % 4))
     assert b'private-name' not in decoded and b'alice' not in decoded
     assert plugin._open_search_cursor(wrapped, **context)
-    with pytest.raises(ValueError, match='restart search'):
+    with pytest.raises(ValueError, match='restart pagination'):
         plugin._open_search_cursor(wrapped, **(context | {'private': True}))
 
 
@@ -889,6 +889,33 @@ def test_private_search_continuation_rechecks_owner_consent(public_client):
     assert client.post('/v1/plugin/private-search-disable', headers=bearer).json()['enabled'] is False
     follow = rpc(client, token, 'tools/call', {'name': 'search_work', 'arguments': args | {'cursor': cursor}})
     assert follow.json()['result'].get('isError') is True
+
+
+def test_trace_cursor_cannot_smuggle_private_query_or_cross_tool_scope(public_client):
+    from datetime import datetime, timedelta, timezone
+    from gateway.query import _encode_cursor
+    client, mint = public_client
+    now = datetime.now(timezone.utc)
+    _insert_personal_events([{'event_id': f'trace-cursor-{i}',
+        'observed_at': (now - timedelta(seconds=3-i)).isoformat(),
+        'source': 'browser', 'event_type': 'browser_click', 'session_id': 's',
+        'app': 'Chrome', 'window_title': 'Contract for Zorina', 'metadata': {}} for i in range(3)])
+    token = mint()
+    def call(tool, **args):
+        return rpc(client, token, 'tools/call', {'name': tool, 'arguments': args}).json()['result']
+    forged = _encode_cursor({'version': 2, 'snapshot_until': now.isoformat(),
+        'after_at': (now - timedelta(seconds=5)).isoformat(), 'after_event_id': 'anchor',
+        'query': 'Zorina'})
+    assert call('get_workflow_trace', cursor=forged).get('isError') is True
+    assert call('get_workflow_trace', query='Zorina').get('isError') is True
+    first = call('get_workflow_trace', query='Chrome', limit=1)['structuredContent']
+    assert first['next_cursor']
+    second = call('get_workflow_trace', query='Chrome', cursor=first['next_cursor'], limit=1)
+    assert second['structuredContent']['rows'][0]['event_id'] != first['rows'][0]['event_id']
+    assert call('get_workflow_trace', cursor=first['next_cursor']).get('isError') is True
+    search = call('search_work', query='Chrome', limit=1)['structuredContent']
+    assert call('get_workflow_trace', query='Chrome', cursor=search['next_cursor']).get('isError') is True
+    assert call('search_work', query='Chrome', cursor=first['next_cursor']).get('isError') is True
 
 
 def test_context_reports_server_catalog_and_unknown_local_capture_state(public_client):
