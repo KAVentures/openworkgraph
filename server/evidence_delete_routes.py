@@ -50,6 +50,7 @@ def delete_local_evidence(request: EvidenceDeleteRequest) -> dict[str, Any]:
         was_running = bool(worker_status().get("worker_running"))
         tombstone_written = False
         completed = False
+        sync_restart_failed = False
         sync_state = None
 
         result: dict[str, Any] | None = None
@@ -127,7 +128,12 @@ def delete_local_evidence(request: EvidenceDeleteRequest) -> dict[str, Any]:
             raise HTTPException(status_code=500, detail=detail) from exc
         finally:
             if was_running and completed:
-                start_sync_worker(CONFIG_PATH)
+                try:
+                    start_sync_worker(CONFIG_PATH)
+                except Exception:
+                    # The verified local purge succeeded. A separate
+                    # worker-launch failure must not misreport deletion.
+                    sync_restart_failed = True
 
         local_ids = [int(value) for value in (result or {}).get("local_ids") or []]
         at_or_before_cursor = sum(1 for value in local_ids if value <= gateway_cursor)
@@ -146,6 +152,7 @@ def delete_local_evidence(request: EvidenceDeleteRequest) -> dict[str, Any]:
             "agent_working_detail_deleted": int(conversations["agent_working_detail"]),
             "late_delivery_suppressed": True,
             "sharing_paused_after_unverified_deletion": not completed,
+            "sync_restart_failed": sync_restart_failed,
             "history_generation": int(history_generation),
             "context_pulse_cursors_invalidated": True,
             "gateway_recall_performed": False,
