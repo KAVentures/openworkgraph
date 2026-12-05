@@ -1119,3 +1119,16 @@ def test_city_like_private_query_still_finds_model_visible_history(public_client
     assert data["private_title_match_enabled"] is False
     assert any(row["event_id"] == "city-visible-1" for row in data["rows"])
     assert "Sollefteå" in str(data["rows"])
+
+
+def test_hosted_agent_runs_economics_only_with_prices(public_client):
+    client, mint = public_client
+    plain = rpc(client, mint(), 'tools/call', {'name':'get_agent_runs','arguments':{}}).json()['result']['structuredContent']
+    assert 'economics' not in plain
+    priced = rpc(client, mint(), 'tools/call', {'name':'get_agent_runs','arguments':{
+        'token_prices': {'m1': {'input_per_million': 3, 'output_per_million': 15}}}}).json()['result']['structuredContent']
+    eco = priced['economics']
+    assert eco['runs'] == 0 and eco['allocation']['totals_are'] == 'unavailable'
+    assert eco['estimate_not_bill'] is True and eco['runs_limited_to_this_page'] is True
+    bad = rpc(client, mint(), 'tools/call', {'name':'get_agent_runs','arguments':{'token_prices': {'m1': {}}}}).json()
+    assert bad['result'].get('isError') or 'error' in bad
