@@ -1384,3 +1384,139 @@ These exact byte and count checks support a human-led external-AI
 implementation workflow. They do not prove source truth, business
 meaning, independent human agreement, implementation feasibility,
 deployment authorization, actual customer acceptance or ROI.
+
+
+### Compare independently retained private review ledgers
+
+The `manual-evidence-profile-branch-review-ledger-comparison` route
+compares two to six explicitly supplied retained ledgers for exactly
+one original quote-provenance report. It replays every ledger from
+its original retained inputs, including the separately supplied claim
+review, occurrence selection and context review artifacts required by
+that ledger's mode. Supplied order is not chronology. A different
+ledger is not necessarily a different reviewer, independent
+observation, newer judgment or improved review.
+
+Build a canonical private comparison index with
+`index(report_pin, entries)` from
+`task_context_pilot_delivery_advisory_investigation_manual_evidence_profile_branch_review_ledger_comparison_operator`.
+Each ordered entry is a six-element tuple:
+
+1. Exact ledger mode (baseline, claims, selection, claim-selection,
+   contexts or combined).
+2. Absolute canonical retained ledger path.
+3. Independently retained internal ledger report digest.
+4. Claim binding, or null: choices path, whole-file choices digest,
+   retained claim review path, internal claim review digest.
+5. Selection binding, or null: inspection choices path, whole-file
+   choices digest, retained inspection result path, internal result
+   digest.
+6. Context binding, or null: explicit context byte budget per side,
+   maximum context package bytes, retained context packet path,
+   internal packet receipt digest, context review choices path,
+   whole-file choices digest, retained context review result path,
+   internal result digest.
+
+The optional binding population must exactly match the explicit mode.
+Retain the index and independently record its whole-file SHA-256.
+The same input path may be shared across snapshots only if its
+explicit role and digest are identical. Ledger identities must be
+distinct. Shared input identities are not independent reviewers.
+All original and optional input paths and output destinations must
+be disjoint except for the explicitly shared same-role bindings.
+Absolute paths are private and are not printed in comparison output.
+
+Use `index-preview` with `--ledger-comparison-index`,
+`--ledger-comparison-index-sha256`, `--quote-provenance-sha256`
+and `--confirm-local`. With explicit `--show-private-json`, the
+description reports snapshot modes, input role counts and the
+additional fresh confirmation flags required by the index. This
+operation validates the canonical index bytes and path relationships;
+it does not open bound ledger or evidence files, replay their source
+chain, or supply any confirmation.
+
+For `preview`, `export`, `verify` and `page`, supply all original
+quote-provenance inputs and confirmations, `--retained-quote-provenance`,
+`--quote-provenance-sha256`, the exact comparison index path and
+digest, `--confirm-local-review-ledger-comparison`, and exactly the
+additional confirmation flags reported by index-preview. These
+always include `--confirm-local-review-ledger`; they additionally
+include the original human claim review, occurrence inspection,
+context retention and context review confirmations only when those
+artifacts are actually supplied. No stored index value conveys
+authority. Each ledger is reproduced and checked against its
+independently retained bytes. The report, index and retained ledger
+bytes are checked again before returning. This is not an atomic
+cross-snapshot transaction or a source-system authenticity check.
+
+The report preserves the original claim, citation, candidate,
+artifact and occurrence populations. A missing review artifact,
+explicitly unselected retained occurrence, selected occurrence with
+no supplied context review, and explicitly unreviewed context are
+different states. Unretained occurrences have counts but no invented
+labels. Context rows are joined by original citation reference and
+occurrence ordinal; local I-prefixed context aliases can change when
+a different set of occurrences is selected. Different context packet
+digests are not treated as identical contexts even if the labels match.
+
+All snapshot pairs are compared in supplied order. The pair rows
+include descriptive cross-counts for claim labels, occurrence
+selection and context labels, exact supplied artifact identity
+groups, and right-minus-left numeric differences only where both
+counts are supplied. A matching label does not prove equal private
+reasons, human agreement or completed inspection; numeric changes
+are not measured progress. No preferred snapshot is selected.
+
+For each pair, exact selected interval unions are reconstructed from
+original retained quote segments. The pair source and candidate
+coverage rows include left, right, shared, left-only, right-only,
+union and right-minus-left distinct byte counts. A zero numerical
+difference can coexist with disjoint intervals. Copied and inserted
+marker candidate byte unions are kept separate; markers have no
+original source offsets. Interval identity is checked on exact
+half-open unions within each original artifact/candidate. No
+context-expansion bytes or repeated quotations inflate coverage.
+Unavailable selection coverage remains null, rather than zero.
+All original sources and candidates remain in the denominator,
+including uncited and omitted sources.
+
+Export requires an independent preview digest and exclusive private
+output path. Verify reproduces the exact retained report. Use page
+with `--ledger-comparison-sha256`, `--family`, offset and limit,
+and explicit private JSON disclosure. Families are snapshots,
+claims, citations, occurrences, evidence, sources, pairs,
+artifact_identity_groups, pair_source_coverage and
+pair_candidate_coverage. The pair coverage populations include
+every original artifact or portable candidate for every supplied
+pair. All pages preserve global original counts.
+
+#### Offline private review snapshot comparison dashboard
+
+Use `manual-evidence-profile-branch-review-ledger-comparison-dashboard`
+with the same original comparison inputs and fresh confirmations,
+`--retained-ledger-comparison`, `--ledger-comparison-sha256`,
+an explicit `--max-ledger-comparison-dashboard-bytes` budget and
+`--confirm-local-ledger-comparison-dashboard`. The usual preview,
+export and verify operations reproduce the full original comparison
+and exact dashboard package.
+
+Open private-review-ledger-comparison-dashboard.html locally and
+explicitly confirm display permission. The browser checks the
+embedded canonical bytes and report-body digest, distinct snapshot
+identities, original retained row populations, exact state
+denominators and pair overlap arithmetic. This does not substitute
+for authoritative original source replay. The dashboard is read-only
+and embeds private metadata, not original text, private reasons
+or paths. Hide the display after use; hiding does not erase the file.
+
+Select an explicitly supplied pair, browse the original claim,
+citation, occurrence, source or candidate population, and inspect
+the exact pair source/candidate overlap rows. The pair totals
+display shared, exclusive and union source bytes and shared
+inserted marker bytes. Artifact identity groups cover all supplied
+snapshots, not only the active pair. Filters and pagination change
+only the visible rows, never global counts or retained choices.
+No action, provider access, persistence or network transmission
+is available. Source truth, semantic agreement, reviewer identity,
+workflow completion, deployment authority and customer ROI remain
+outside the scope of this deterministic comparison.
