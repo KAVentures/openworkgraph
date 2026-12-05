@@ -225,3 +225,46 @@ def test_seeded_match_density_preserves_all_ordered_results(limit, density):
     else:
         pytest.fail("Pagination did not terminate")
     assert observed == [f"event-{i:06}" for i in sorted(matches)]
+
+
+def test_sqlite_gateway_sparse_pagination_preserves_actor_and_organization_scope(tmp_path, monkeypatch):
+    from gateway.auth import Principal
+    from gateway.db import GatewayDB
+
+    db = GatewayDB(f"sqlite:///{tmp_path / 'trace.db'}")
+    db.init()
+    own = Principal("device", "token", "org", "actor", "device", frozenset())
+    other_actor = Principal("device", "other", "org", "other-actor", "other-device", frozenset())
+    other_org = Principal("device", "other-org", "other-org", "actor", "device", frozenset())
+    events = [
+        {"event_id": f"event-{i:06}", "observed_at": _timestamp(0),
+         "source": "browser", "event_type": "browser_click", "app": "Chrome",
+         "window_title": "match" if i in (1, 2001, 4001) else "other"}
+        for i in range(4201)
+    ]
+    db.insert_events(own, events)
+    db.insert_events(other_actor, [{"event_id": "foreign-actor", "observed_at": _timestamp(0),
+                                    "window_title": "match", "event_type": "focus"}])
+    db.insert_events(other_org, [{"event_id": "foreign-org", "observed_at": _timestamp(0),
+                                  "window_title": "match", "event_type": "focus"}])
+    calls = []
+    actual = db.trace_rows
+
+    def counted(**kwargs):
+        calls.append(kwargs.copy())
+        return actual(**kwargs)
+
+    monkeypatch.setattr(db, "trace_rows", counted)
+    first = _trace(db, limit=2)
+    assert _ids(first) == ["event-000001"]
+    assert len(calls) <= 17
+    assert first["search_coverage"]["candidate_rows_scanned"] == 2000
+    second = _trace(db, cursor=first["next_cursor"], limit=2)
+    third = _trace(db, cursor=second["next_cursor"], limit=2)
+    assert _ids(second) == ["event-002001"]
+    assert _ids(third) == ["event-004001"]
+    assert not third["has_more"]
+    assert all(call["organization_id"] == "org" and call["actor_id"] == "actor"
+               for call in calls)
+    assert sum(page["search_coverage"]["candidate_rows_scanned"]
+               for page in (first, second, third)) == len(events)
