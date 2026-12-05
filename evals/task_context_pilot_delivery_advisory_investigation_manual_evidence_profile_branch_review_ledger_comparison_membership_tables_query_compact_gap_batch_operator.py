@@ -132,10 +132,18 @@ def _updated_plan(plan, compared):
         plan['maximum_compact_packet_bytes'])
 
 
-def _package(plan, plan_pin, full, full_pin, prior, ordinals, maximum):
+def _assemble_expected(plan, plan_pin, full_pin, prior, before, ordinals, packets, maximum):
+    """Assemble deterministic batch bytes from exact supplied projections.
+
+    Original fulfillment calls this only after full-query replay.
+    A standalone verifier may compare these expected bytes with an
+    independently retained package; that does not reestablish the
+    original receipt's full-query replay assertion.
+    """
     matrix.integer(maximum, 1, MAX_BYTES)
-    before = fulfillment._validate_replay(plan, plan_pin, full, full_pin, prior)
     selected = _selected(plan, prior, ordinals)
+    require(isinstance(packets, (list, tuple)) and len(packets) == len(selected),
+            'Exact complete selected compact packet population required')
     original_missing = _missing_cells(plan)
     fulfilled = _request_cells(selected)
     require(fulfilled <= original_missing, 'Every selected request must bind an exact original gap')
@@ -144,9 +152,13 @@ def _package(plan, plan_pin, full, full_pin, prior, ordinals, maximum):
     new = []
     packet_rows = []
     seen = {expected for _, expected in prior}
-    for request in selected:
+    for request, packet in zip(selected, packets):
         ordinal = request['request_ordinal']
-        packet = fulfillment._project_request(plan, full, full_pin, prior, ordinal)
+        require(canonical(packet['selected_population_ids']) == canonical(request['population_ids'])
+                and canonical(packet['selected_query_ordinals']) == canonical(request['query_ordinals'])
+                and packet['maximum_packet_bytes'] == request['maximum_compact_packet_bytes']
+                and packet['branch_analysis_review_selection_membership_tables_query_sha256'] == full_pin,
+                'Fulfilled packet differs from exact original request scope or budget')
         pin = packet[compact.PIN]
         require(pin not in seen, 'Distinct new packet identity required for every selected request')
         seen.add(pin)
@@ -227,6 +239,15 @@ def _package(plan, plan_pin, full, full_pin, prior, ordinals, maximum):
     limits[RECEIPT] = MAX_RECEIPT_BYTES
     handoffop._bounded(files, limits, maximum)
     return files, limits, result
+
+
+def _package(plan, plan_pin, full, full_pin, prior, ordinals, maximum):
+    matrix.integer(maximum, 1, MAX_BYTES)
+    before = fulfillment._validate_replay(plan, plan_pin, full, full_pin, prior)
+    selected = _selected(plan, prior, ordinals)
+    packets = [fulfillment._project_request(plan, full, full_pin, prior, row['request_ordinal'])
+               for row in selected]
+    return _assemble_expected(plan, plan_pin, full_pin, prior, before, ordinals, packets, maximum)
 
 
 def project(plan, plan_pin, full, full_pin, prior, ordinals, maximum):
