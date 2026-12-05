@@ -37,7 +37,8 @@ INSPECTION_CONFIRM = (*PROVENANCE_CONFIRM, '--confirm-local-quote-inspection')
 CONTEXT_CONFIRM = (*INSPECTION_CONFIRM, '--confirm-local-quote-context-retention')
 CONTEXT_REVIEW_CONFIRM = (*CONTEXT_CONFIRM, '--confirm-local-quote-context-review')
 LEDGER_CONFIRM = '--confirm-local-review-ledger'
-CONFIRMATIONS = (*REVIEW_CONFIRM, LEDGER_CONFIRM, '--confirm-local-quote-context-review-authoring', '--confirm-local-quote-context-review', '--confirm-local-quote-provenance', '--confirm-local-quote-inspection',
+DASHBOARD_CONFIRM = '--confirm-local-review-ledger-dashboard'
+CONFIRMATIONS = (*REVIEW_CONFIRM, LEDGER_CONFIRM, DASHBOARD_CONFIRM, '--confirm-local-quote-context-review-authoring', '--confirm-local-quote-context-review', '--confirm-local-quote-provenance', '--confirm-local-quote-inspection',
                  '--confirm-local-quote-context-retention',
                  '--confirm-local-quote-inspection-authoring', '--confirm-local-excerpt-authoring',
                  '--confirm-local-mask-authoring', '--confirm-local-analysis-authoring')
@@ -92,7 +93,23 @@ def _ledger_stage(mode, controls, contexts=False, combined=False):
         '--review-ledger-sha256', families)
 
 
+def _ledger_dashboard_stage(mode, controls):
+    return Stage(
+        ROUTE + 'review-ledger-dashboard', MODULE + 'review_ledger_dashboard_operator',
+        '_' + mode.replace('-', '_') + '_flags', (*controls, LEDGER_CONFIRM, DASHBOARD_CONFIRM),
+        tuple(mode + '-' + operation for operation in ('preview', 'export', 'verify')))
+
+
 STAGES = {
+    'review-ledger-dashboard-baseline': _ledger_dashboard_stage('baseline', PROVENANCE_CONFIRM),
+    'review-ledger-dashboard-claims': _ledger_dashboard_stage(
+        'claims', (*PROVENANCE_CONFIRM, '--confirm-local-human-analysis-review')),
+    'review-ledger-dashboard-selection': _ledger_dashboard_stage('selection', INSPECTION_CONFIRM),
+    'review-ledger-dashboard-claim-selection': _ledger_dashboard_stage(
+        'claim-selection', (*INSPECTION_CONFIRM, '--confirm-local-human-analysis-review')),
+    'review-ledger-dashboard-contexts': _ledger_dashboard_stage('contexts', CONTEXT_REVIEW_CONFIRM),
+    'review-ledger-dashboard-combined': _ledger_dashboard_stage(
+        'combined', (*CONTEXT_REVIEW_CONFIRM, '--confirm-local-human-analysis-review')),
     'review-ledger-baseline': _ledger_stage('baseline', PROVENANCE_CONFIRM),
     'review-ledger-claims': _ledger_stage(
         'claims', (*PROVENANCE_CONFIRM, '--confirm-local-human-analysis-review')),
