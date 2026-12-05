@@ -61,6 +61,12 @@ member shows steps beyond its core. Across seeds 1, 2, 3, 4, 5, 7, 11, 13 and 21
 (41) was flagged and no clean execution was flagged in any scenario. The flag is a hint for choosing examples, not
 proof of two cases; nothing is regrouped or dropped.
 
+**Missed observations degrade recall gradually.** The `missed_observation` scenario drops each recorded step with
+probability 0.15 (time still passes). Across seeds 1, 2, 3, 4, 5, 7, 11, 13 and 21 every planted workflow was
+recovered with precision 1.0 and nothing was mis-flagged. Outside the regression floor, recall falls to a mean of 0.69
+(minimum 0.25) at a 0.30 miss rate and 0.39 (minimum 0.0) at 0.45, while top-4 precision stays at or above 0.75: heavy
+recorder gaps hide workflows rather than inventing wrong ones.
+
 Synthetic data only: this measures structural discoverability, not whether a cluster is a business process.
 `tests/test_repeated_workflow_discovery_eval.py` keeps recall at 1.0 and top-4 precision at or above 0.75 for every scenario except `interleaved`, whose
 absorption metrics must be reported.

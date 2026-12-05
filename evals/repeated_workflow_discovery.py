@@ -46,11 +46,14 @@ SCENARIOS = {
     "breaks": {"runs": 8, "noise_sessions": 0, "variant_share": 0.0, "break_share": 0.3},
     # Two different cases worked at once in one session, steps alternating.
     "interleaved": {"runs": 8, "noise_sessions": 0, "variant_share": 0.0, "interleave_share": 0.6},
+    # The recorder missed some focus changes: each step is lost with this probability.
+    "missed_observation": {"runs": 8, "noise_sessions": 0, "variant_share": 0.0, "miss_share": 0.15},
 }
 
 
 def _events(seed: int, runs: int, noise_sessions: int, variant_share: float,
-            break_share: float = 0.0, interleave_share: float = 0.0) -> tuple[list[dict[str, Any]], dict[str, str]]:
+            break_share: float = 0.0, interleave_share: float = 0.0,
+            miss_share: float = 0.0) -> tuple[list[dict[str, Any]], dict[str, str]]:
     rnd = random.Random(seed)
     plan: list[tuple[str, list[str]]] = []
     for name, steps in WORKFLOWS.items():
@@ -88,6 +91,9 @@ def _events(seed: int, runs: int, noise_sessions: int, variant_share: float,
         truth[session] = name
         pause_after = rnd.randrange(1, len(path)) if name != "noise" and rnd.random() < break_share else None
         for position, app in enumerate(path):
+            if miss_share and rnd.random() < miss_share:
+                at += timedelta(seconds=rnd.randint(20, 240))  # time passed; nothing was recorded
+                continue
             if position == pause_after:
                 at += timedelta(minutes=10)   # a break inside the run, same session
             # Focus spans are contiguous: the next app gains focus when this one loses it.
