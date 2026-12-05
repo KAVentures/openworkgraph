@@ -364,3 +364,27 @@ def test_url_and_direct_locator_produce_same_stable_reference():
         include_locator=True,
     )
     assert value == expected
+
+
+def test_browser_reference_does_not_bind_to_unrelated_observed_host(monkeypatch):
+    from shared.core import browser_privacy
+    remembered = []
+    monkeypatch.setattr(browser_privacy, "remember_normalized_reference",
+                        lambda *args: remembered.append(args))
+    event = _event(_reference())
+    event["metadata"]["page"] = {
+        "hostname": "another.lightning.force.com",
+        "origin": "https://another.lightning.force.com",
+        "pathname": "/",
+        "title": "Another page",
+    }
+    config = _config(business_object_references=True, resource_reference_locators=True)
+    safe = harden_browser_event(event, config)
+    assert "resource_reference" not in safe["metadata"]
+    assert not remembered
+    assert safe["metadata"]["page"]["hostname"] == "another.lightning.force.com"
+    # Missing hostname in old retained evidence is not a contradictory host.
+    event["metadata"]["page"] = {"pathname": "/", "title": "Opportunity"}
+    safe = harden_browser_event(event, config)
+    assert safe["metadata"]["resource_reference"]["host"] == _reference()["host"]
+    assert len(remembered) == 1
