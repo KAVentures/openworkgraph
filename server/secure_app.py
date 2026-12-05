@@ -623,7 +623,11 @@ def get_workflow_trace(
     from .privacy_pipeline import redact_for_display
     if order not in {"oldest", "newest"}:
         return _json_error("order must be oldest or newest", 422)
-    return redact_for_display(workflow_trace(since=since, until=until, cursor=cursor, limit=limit, scope=scope, query=query, app_name=app_name, session_id=session_id, order=order))
+    try:
+        result = workflow_trace(since=since, until=until, cursor=cursor, limit=limit, scope=scope, query=query, app_name=app_name, session_id=session_id, order=order)
+    except ValueError:
+        return _json_error("Invalid or obsolete workflow-trace cursor or date; restart pagination", 400)
+    return redact_for_display(result)
 
 
 @app.get("/v1/claude-mcpb")

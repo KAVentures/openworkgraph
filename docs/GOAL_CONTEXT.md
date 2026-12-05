@@ -150,3 +150,9 @@ so `query` is null and `query_source` is `cursor` on subsequent requests rather 
 caller-supplied query. Totals and pages describe the retained data at retrieval time, not an immutable source
 snapshot. Lexical search does not cover synonyms, uncaptured work, other dates or source systems; completeness
 never establishes that the work is fully known.
+
+Local trace pages order timestamps by their UTC instants to microsecond precision,
+with the local database row ID used for ties. Cursors issued before this ordering change
+are refused; restart the search at its first page instead of mixing old and new
+page orderings. This fixes ordering but does not freeze late-arriving or deleted
+records during pagination.

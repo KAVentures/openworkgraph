@@ -11,6 +11,23 @@ from shared.evidence import RAW_RICH_EVIDENCE_CONTRACT, rich_evidence_row
 from .db import connect
 
 _REDACTED_TOKEN_RE = re.compile(r"^(?:PERSON|EMAIL|PHONE|PERSONNUMMER|ID)_[0-9A-F]{4,}$", re.I)
+_EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
+
+
+def _trace_instant(value: Any) -> int | None:
+    """UTC microseconds, preserving sub-millisecond evidence ordering."""
+    try:
+        value = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        if value.tzinfo is None:
+            value = value.replace(tzinfo=timezone.utc)
+        delta = value.astimezone(timezone.utc) - _EPOCH
+        return (delta.days * 86400 + delta.seconds) * 1_000_000 + delta.microseconds
+    except (ValueError, TypeError, OverflowError):
+        return None
+
+
+def _install_trace_instant(conn: Any) -> None:
+    conn.create_function("owg_trace_instant", 1, _trace_instant, deterministic=True)
 
 
 def _encode_cursor(payload: dict[str, Any]) -> str:
@@ -36,14 +53,15 @@ def _filter_clauses(
     app_name: str | None,
     session_id: str | None,
 ) -> tuple[list[str], list[Any]]:
-    clauses = ["julianday(observed_at) <= julianday(?)"]
-    params: list[Any] = [snapshot_until]
+    # Keep SQLite's indexed coarse bound, then refine at microsecond precision.
+    clauses = ["julianday(observed_at) <= julianday(?)", "owg_trace_instant(observed_at) <= owg_trace_instant(?)"]
+    params: list[Any] = [snapshot_until, snapshot_until]
     if since:
-        clauses.append("julianday(observed_at) >= julianday(?)")
-        params.append(since)
+        clauses.extend(["julianday(observed_at) >= julianday(?)", "owg_trace_instant(observed_at) >= owg_trace_instant(?)"])
+        params.extend([since, since])
     if until:
-        clauses.append("julianday(observed_at) <= julianday(?)")
-        params.append(until)
+        clauses.extend(["julianday(observed_at) <= julianday(?)", "owg_trace_instant(observed_at) <= owg_trace_instant(?)"])
+        params.extend([until, until])
     if app_name:
         clauses.append("LOWER(COALESCE(app,'')) = LOWER(?)")
         params.append(app_name)
@@ -112,6 +130,12 @@ def workflow_trace(
     if order not in {"oldest", "newest"}:
         raise ValueError("order must be oldest or newest")
     state = _decode_cursor(cursor or "") if cursor else {}
+    # Old bookmarks were ordered by timestamp text, not by instant. Resuming
+    # them under the new ordering could silently skip or repeat evidence.
+    if cursor and (not state or state.get("version") != 2 or not state.get("after_at")
+                   or not isinstance(state.get("after_id"), int) or state["after_id"] <= 0
+                   or not state.get("snapshot_until")):
+        raise ValueError("invalid or obsolete workflow-trace cursor; restart pagination")
 
     if state:
         snapshot_until = str(state.get("snapshot_until") or "")
@@ -144,10 +168,14 @@ def workflow_trace(
         if effective_scope == "current" and not effective_since:
             effective_since = os.getenv("WORKFLOW_OBSERVER_RUN_STARTED_AT") or None
 
+    if any(value and _trace_instant(value) is None for value in
+           (snapshot_until, effective_since, effective_until, since, until, after_at)):
+        raise ValueError("invalid workflow-trace timestamp")
+
     # Cursor filters are bookmarks, not authorization. Intersect explicit bounds
     # on every page so a narrower/revoked MCP history grant cannot be bypassed.
     def instant(value):
-        return datetime.fromisoformat(str(value).replace("Z", "+00:00")).timestamp()
+        return _trace_instant(value)
     if since:
         effective_since = max(filter(None, [effective_since, since]), key=instant)
     if until:
@@ -171,17 +199,21 @@ def workflow_trace(
         # Scan only the already-filtered frozen snapshot, redact each candidate
         # locally, then paginate the matching canonical rows by (time,id).
         with connect() as conn:
+            _install_trace_instant(conn)
             candidates = conn.execute(
-                f"SELECT * FROM events WHERE {' AND '.join(clauses)} ORDER BY observed_at {direction}, id {direction}",
+                f"SELECT *, owg_trace_instant(observed_at) AS _trace_instant FROM events WHERE {' AND '.join(clauses)} ORDER BY julianday(observed_at) {direction}, owg_trace_instant(observed_at) {direction}, id {direction}",
                 tuple(params),
             ).fetchall()
+            after_instant = _trace_instant(after_at) if after_at else None
         matches = [row for row in candidates if _matches_redacted_token(row, str(effective_query))]
         total = len(matches)
         if after_at:
+            if after_instant is None:
+                raise ValueError("invalid workflow-trace cursor timestamp")
             matches = [
                 row for row in matches
-                if (str(row["observed_at"]) < after_at if newest else str(row["observed_at"]) > after_at)
-                or (str(row["observed_at"]) == after_at
+                if (row["_trace_instant"] < after_instant if newest else row["_trace_instant"] > after_instant)
+                or (row["_trace_instant"] == after_instant
                     and (int(row["id"]) < after_id if newest else int(row["id"]) > after_id))
             ]
         has_more = len(matches) > page_limit
@@ -190,16 +222,19 @@ def workflow_trace(
         count_clauses = list(clauses)
         count_params = list(params)
         if after_at:
-            clauses.append(f"(observed_at {comparison} ? OR (observed_at = ? AND id {comparison} ?))")
+            clauses.append(f"julianday(observed_at) {'<=' if newest else '>='} julianday(?)")
+            params.append(after_at)
+            clauses.append(f"(owg_trace_instant(observed_at) {comparison} owg_trace_instant(?) OR (owg_trace_instant(observed_at) = owg_trace_instant(?) AND id {comparison} ?))")
             params.extend([after_at, after_at, after_id])
 
         with connect() as conn:
+            _install_trace_instant(conn)
             total = int(conn.execute(
                 f"SELECT COUNT(*) FROM events WHERE {' AND '.join(count_clauses)}",
                 tuple(count_params),
             ).fetchone()[0])
             db_rows = conn.execute(
-                f"SELECT * FROM events WHERE {' AND '.join(clauses)} ORDER BY observed_at {direction}, id {direction} LIMIT ?",
+                f"SELECT * FROM events WHERE {' AND '.join(clauses)} ORDER BY julianday(observed_at) {direction}, owg_trace_instant(observed_at) {direction}, id {direction} LIMIT ?",
                 tuple(params + [page_limit + 1]),
             ).fetchall()
         has_more = len(db_rows) > page_limit
@@ -210,6 +245,7 @@ def workflow_trace(
     if has_more and visible:
         last = dict(visible[-1])
         next_cursor = _encode_cursor({
+            "version": 2,
             "snapshot_until": snapshot_until,
             "since": effective_since or "",
             "until": effective_until or "",

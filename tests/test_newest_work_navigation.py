@@ -101,6 +101,51 @@ def test_search_completeness_uses_effective_cursor_filters_and_page_scope(tmp_pa
     assert query_free["completeness"]["matching"] == "none_query_free_page"
 
 
+def test_local_trace_pages_by_instant_across_timestamp_encodings(tmp_path, monkeypatch):
+    import pytest
+    connect = _make_db(tmp_path)
+    with connect() as db:
+        db.execute("DELETE FROM events")
+        # IDs deliberately disagree with textual timestamp order and two rows
+        # denote the same instant using different offsets.
+        rows = [(1, 'a', '2026-10-08T10:00:00+02:00'),
+                (2, 'b', '2026-10-08T08:00:00Z'),
+                (3, 'c', '2026-10-08T07:59:59Z'),
+                (4, 'd', '2026-10-08T08:00:01+00:00'),
+                (5, 'e', '2026-10-08T08:00:00.000001Z')]
+        db.executemany("INSERT INTO events VALUES (?,?,?,'App','Title','focus_span',1,'desktop','s','{}')", rows)
+    monkeypatch.setattr(mcp_trace, "connect", connect)
+    for token_mode in (False, True):
+        monkeypatch.setattr(mcp_trace, "_redacted_token_query", lambda _query: token_mode)
+        monkeypatch.setattr(mcp_trace, "_matches_redacted_token", lambda _row, _query: True)
+        for order, expected in (("oldest", ['c', 'a', 'b', 'e', 'd']), ("newest", ['d', 'e', 'b', 'a', 'c'])):
+            found, cursor = [], None
+            while True:
+                page = mcp_trace.workflow_trace(scope="all", query="PERSON_ABCD" if token_mode else None,
+                                                order=order, limit=1, cursor=cursor)
+                found.extend(row['event_id'] for row in page['rows'])
+                if not page['has_more']:
+                    break
+                cursor = page['next_cursor']
+            assert found == expected
+    legacy = mcp_trace._encode_cursor({'snapshot_until': '2026-11-01T00:00:00Z',
+                                      'after_at': '2026-10-08T08:00:00Z', 'after_id': 2})
+    for cursor in (legacy, 'invalid'):
+        with pytest.raises(ValueError, match='restart pagination'):
+            mcp_trace.workflow_trace(scope='all', cursor=cursor)
+
+
+def test_trace_coarse_time_bounds_can_use_existing_instant_index(tmp_path):
+    connect = _make_db(tmp_path)
+    with connect() as db:
+        db.execute('CREATE INDEX idx_events_instant ON events(julianday(observed_at), event_id)')
+        mcp_trace._install_trace_instant(db)
+        clauses, params = mcp_trace._filter_clauses(snapshot_until='2026-10-09T00:00:00Z',
+            since='2026-10-08T00:00:00Z', until=None, query=None, app_name=None, session_id=None)
+        plan = db.execute('EXPLAIN QUERY PLAN SELECT * FROM events WHERE ' + ' AND '.join(clauses), params).fetchall()
+        assert any('idx_events_instant' in str(tuple(row)) for row in plan)
+
+
 def test_mcp_goal_finds_older_agreement_and_keeps_history_guard():
     code = r'''
 from mcp_server import compact
