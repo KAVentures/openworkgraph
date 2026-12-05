@@ -42,6 +42,20 @@ def _constant(_):
     raise ValueError('Nonfinite JSON number refused')
 
 
+def _parse_ordinal_number(value):
+    # The only numeric field in the attachment format is a bounded ordinal.
+    # Limit integer conversion work before invoking the interpreter parser.
+    refs._require(len(value) <= 7 and value.isascii() and value.isdecimal(),
+                  'Bounded nonnegative JSON integer required')
+    number = int(value)
+    refs._require(number <= 1000000, 'Bounded nonnegative JSON integer required')
+    return number
+
+
+def _parse_float(_):
+    raise ValueError('JSON floating-point number refused')
+
+
 def _bounded_depth(text):
     """Bound nesting independently of interpreter recursion configuration."""
     depth = 0
@@ -76,7 +90,8 @@ def decode(raw, expected):
         text = raw.decode('utf-8', errors='strict')
         _bounded_depth(text)
         return json.loads(text,
-                          object_pairs_hook=_pairs, parse_constant=_constant)
+                          object_pairs_hook=_pairs, parse_constant=_constant,
+                          parse_int=_parse_ordinal_number, parse_float=_parse_float)
     except (UnicodeError, json.JSONDecodeError, RecursionError):
         # Do not echo fragments of the untrusted response in diagnostics.
         raise ValueError('Malformed or excessively nested citation attachment JSON') from None
