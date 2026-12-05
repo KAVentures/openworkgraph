@@ -28,9 +28,30 @@ def _rows(payload: Any) -> list[dict[str, Any]]:
 
 def build_template(goal: str, pages: list[Any], *, name: str = "my_scenario") -> list[dict[str, Any]]:
     seen: dict[str, dict[str, Any]] = {}
+    pages_with_more = pages_without_pagination = duplicate_rows = unusable_rows = 0
     for page in pages:
-        for row in _rows(page):
-            seen.setdefault(str(row["event_id"]), {key: row.get(key) for key in _FIELDS if row.get(key) is not None})
+        envelope = page.get("trace") if isinstance(page, dict) and isinstance(page.get("trace"), dict) else page
+        if not isinstance(envelope, dict) or not isinstance(envelope.get("has_more"), bool):
+            pages_without_pagination += 1
+        elif envelope["has_more"]:
+            pages_with_more += 1
+        raw_rows = envelope.get("rows") if isinstance(envelope, dict) else envelope
+        if not isinstance(raw_rows, list):
+            raise ValueError("each saved page must contain a rows list")
+        usable = _rows(page)
+        unusable_rows += len(raw_rows) - len(usable)
+        for row in usable:
+            event_id = str(row["event_id"])
+            projected = {key: row.get(key) for key in _FIELDS if row.get(key) is not None}
+            previous = seen.get(event_id)
+            if previous is not None:
+                duplicate_rows += 1
+                if any(previous[key] != value for key, value in projected.items() if key in previous):
+                    raise ValueError("conflicting trace rows for the same event ID; review the saved pages")
+                # Preserve the first page's projection; do not silently merge
+                # fields collected under potentially different access settings.
+                continue
+            seen[event_id] = projected
     rows = sorted(seen.values(), key=lambda r: (str(r.get("observed_at")), str(r.get("event_id"))))
     if not rows:
         raise ValueError("no trace rows with event_id and observed_at in the given pages")
@@ -41,6 +62,13 @@ def build_template(goal: str, pages: list[Any], *, name: str = "my_scenario") ->
         "relevant": [], "exceptions": [],
         "suggested_relevant": cited,
         "suggested_exceptions": [str(r["event_id"]) for r in rows if _looks_exceptional(r)],
+        "input_page_coverage": {
+            "pages_supplied": len(pages), "pages_reporting_more": pages_with_more,
+            "pages_without_pagination_metadata": pages_without_pagination,
+            "duplicate_rows": duplicate_rows, "rows_missing_identity_or_timestamp": unusable_rows,
+            "page_sequence_verified": False,
+            "history_completeness_verified": False,
+        },
         "labelling_note": "Mark relevant and exceptions yourself; suggestions come from the ranking being measured.",
     }]
 

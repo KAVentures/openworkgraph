@@ -119,3 +119,56 @@ def test_all_fields_baseline_is_the_largest_and_complete():
     assert means["raw_all_fields"]["relevant_recall"] == 1.0 and means["raw_all_fields"]["bytes_vs_raw"] > 1.0
     for name in ("goal_context", "goal_context_with_exception_drilldown", "goal_context_paged_until_no_more"):
         assert means[name]["bytes_vs_raw_all_fields"] < means[name]["bytes_vs_raw"]
+
+
+def test_template_reports_unverified_input_coverage_and_rejects_conflicts(tmp_path):
+    import json
+    import pytest
+    from evals.goal_context_labels_template import build_template
+    from evals.goal_context_quality import load_labelled_scenarios
+
+    row = {"event_id": "x", "observed_at": "2026-09-30T12:00:00Z",
+           "app": "SAP", "window_title": "Invoice approval"}
+    template = build_template("Approve invoice", [
+        {"rows": [row, {"window_title": "no ID"}], "has_more": True},
+        [row],
+    ])
+    coverage = template[0]["input_page_coverage"]
+    assert coverage == {"pages_supplied": 2, "pages_reporting_more": 1,
+                        "pages_without_pagination_metadata": 1, "duplicate_rows": 1,
+                        "rows_missing_identity_or_timestamp": 1, "page_sequence_verified": False,
+                        "history_completeness_verified": False}
+    template[0]["relevant"] = ["x"]
+    path = tmp_path / "labels.json"
+    path.write_text(json.dumps(template))
+    report = run_benchmark(load_labelled_scenarios(str(path)))["scenarios"][0]
+    assert report["declared_input_page_coverage"] == coverage
+    assert report["baseline_scope"] == "supplied_rows_only_not_verified_complete_history"
+    with pytest.raises(ValueError, match="conflicting trace rows"):
+        build_template("Approve invoice", [[row], [dict(row, window_title="different")]])
+
+
+def test_label_loader_rejects_ambiguous_evidence(tmp_path):
+    import json
+    import pytest
+    from evals.goal_context_quality import load_labelled_scenarios
+
+    row = {"event_id": "x", "observed_at": "2026-09-30T12:00:00Z"}
+    scenario = {"goal": "Approve invoice", "rows": [row], "relevant": ["x"], "exceptions": []}
+    path = tmp_path / "labels.json"
+    for changed in (dict(scenario, rows=[row, row]),
+                    dict(scenario, rows=[dict(row, observed_at="2026-09-30T12:00:00")]),
+                    dict(scenario, relevant="x")):
+        path.write_text(json.dumps([changed]))
+        with pytest.raises(ValueError):
+            load_labelled_scenarios(str(path))
+
+
+def test_missing_sessions_are_not_counted_as_a_shared_session():
+    rows = [{"event_id": "x", "observed_at": "2026-09-30T12:00:00Z",
+             "window_title": "Invoice approval"}]
+    scenario = {"name": "no session", "goal": "Approve invoice", "rows": rows,
+                "relevant": {"x"}, "exceptions": set()}
+    raw = score_scenario(scenario)["policies"]["raw"]
+    assert raw["relevant_session_coverage"] is None
+    assert raw["relevant_rows_without_session_id"] == 1

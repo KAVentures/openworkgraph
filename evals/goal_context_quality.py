@@ -23,7 +23,7 @@ import json
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from gateway.goal_context import CHARS_PER_TOKEN_ESTIMATE, build_goal_context
+from gateway.goal_context import CHARS_PER_TOKEN_ESTIMATE, _iso, build_goal_context
 
 _BASE = datetime(2026, 9, 30, 12, 0, tzinfo=timezone.utc)
 _MINIMAL = ("event_id", "observed_at", "app", "event_type", "window_title")
@@ -97,10 +97,11 @@ def _size(value: Any) -> int:
 def _score(returned: set[str], relevant: set[str], exceptions: set[str], payload_bytes: int,
            sessions: dict[str, str] | None = None) -> dict[str, Any]:
     hits = returned & relevant
-    relevant_sessions = {sessions[i] for i in relevant} if sessions else set()
+    relevant_sessions = {sessions[i] for i in relevant if i in sessions} if sessions else set()
     return {
-        "relevant_session_coverage": (round(len({sessions[i] for i in hits}) / len(relevant_sessions), 4)
+        "relevant_session_coverage": (round(len({sessions[i] for i in hits if i in sessions}) / len(relevant_sessions), 4)
                                       if relevant_sessions else None),
+        "relevant_rows_without_session_id": sum(1 for i in relevant if not sessions or i not in sessions),
         "returned_rows": len(returned),
         "relevant_recall": round(len(hits) / len(relevant), 4) if relevant else None,
         "exception_recall": round(len(returned & exceptions) / len(exceptions), 4) if exceptions else None,
@@ -132,7 +133,7 @@ def score_scenario(scenario: dict[str, Any], *, max_examples: int = 4) -> dict[s
         if not page["more_examples"]["has_more"] or calls >= 10:
             break
         page = build_goal_context(scenario["goal"], rows, max_examples=max_examples, seen_event_ids=sorted(paged_ids))
-    sessions = {str(r["event_id"]): str(r.get("session_id")) for r in rows}
+    sessions = {str(r["event_id"]): str(r["session_id"]) for r in rows if r.get("session_id")}
     policies = {
         "raw": _score({r["event_id"] for r in rows}, relevant, exceptions, _size(raw_payload), sessions),
         # Every field of every row (metadata included): what a client pays when it pulls rich traces unfiltered.
@@ -153,6 +154,8 @@ def score_scenario(scenario: dict[str, Any], *, max_examples: int = 4) -> dict[s
         policy["bytes_vs_raw_all_fields"] = round(policy["payload_bytes"] / rich_bytes, 4) if rich_bytes else None
     return {"scenario": scenario["name"], "raw_rows": len(rows), "relevant_rows": len(relevant),
             "exception_rows": len(exceptions), "omitted_list_truncated": budget["omitted_exception_like_rows_truncated"],
+            "baseline_scope": "supplied_rows_only_not_verified_complete_history",
+            "declared_input_page_coverage": scenario.get("input_page_coverage"),
             "policies": policies}
 
 
@@ -166,15 +169,32 @@ def load_labelled_scenarios(path: str) -> list[dict[str, Any]]:
         raise ValueError("labels file must be a non-empty JSON list of scenarios")
     loaded = []
     for item in raw:
-        rows = [r for r in item.get("rows") or [] if isinstance(r, dict) and r.get("event_id")]
-        ids = {str(r["event_id"]) for r in rows}
-        relevant, exceptions = set(map(str, item.get("relevant") or [])), set(map(str, item.get("exceptions") or []))
+        if not isinstance(item, dict):
+            raise ValueError("each scenario must be an object")
+        rows = item.get("rows")
+        if not isinstance(rows, list) or not rows or any(
+            not isinstance(row, dict) or not isinstance(row.get("event_id"), str)
+            or not row["event_id"] or _iso(row.get("observed_at")) is None for row in rows
+        ):
+            raise ValueError(f"scenario {item.get('name')!r} requires rows with string event IDs and timezone-aware timestamps")
+        ids = {r["event_id"] for r in rows}
+        if len(ids) != len(rows):
+            raise ValueError(f"scenario {item.get('name')!r} has duplicate event IDs")
+        labels = [item.get("relevant"), item.get("exceptions", [])]
+        if any(not isinstance(group, list) or any(not isinstance(value, str) or not value for value in group)
+               for group in labels):
+            raise ValueError(f"scenario {item.get('name')!r} labels must be lists of event IDs")
+        relevant, exceptions = map(set, labels)
         if not relevant:
             raise ValueError(f"scenario {item.get('name')!r} marks no relevant events")
         if (relevant | exceptions) - ids:
             raise ValueError(f"scenario {item.get('name')!r} labels ids not in its rows")
-        loaded.append({"name": str(item.get("name") or f"scenario_{len(loaded) + 1}"), "goal": str(item["goal"]),
-                       "rows": rows, "relevant": relevant, "exceptions": exceptions})
+        goal = item.get("goal")
+        if not isinstance(goal, str) or not 4 <= len(goal.strip()) <= 500:
+            raise ValueError(f"scenario {item.get('name')!r} needs a goal of 4 to 500 characters")
+        loaded.append({"name": str(item.get("name") or f"scenario_{len(loaded) + 1}"), "goal": goal,
+                       "rows": rows, "relevant": relevant, "exceptions": exceptions,
+                       "input_page_coverage": item.get("input_page_coverage")})
     return loaded
 
 

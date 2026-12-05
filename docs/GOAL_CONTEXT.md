@@ -85,8 +85,13 @@ are exceptions, and run `python -m evals.goal_context_quality --labels labels.js
 says `owner_labelled: true`; it measures retrieval against your marking, not whether the marking is right. To start a labels file from saved
 `get_workflow_trace` responses, run `python -m evals.goal_context_labels_template --goal "..." page1.json ... >
 labels.json`: it keeps only the fields the benchmark reads, leaves `relevant` and `exceptions` empty for you to mark,
-and adds `suggested_relevant` and `suggested_exceptions` as hints the benchmark ignores. The fixtures are synthetic and do not measure
-semantic answer quality, real client behaviour or customer data.
+and adds `suggested_relevant` and `suggested_exceptions` as hints the benchmark ignores. The template reports
+pages that say more results exist, pages without pagination metadata, repeated rows and unusable rows; it cannot
+verify the page sequence or history completeness. Conflicting versions of one event must be reviewed before
+labelling. The labels loader rejects duplicate IDs and ambiguous timestamps. Benchmark recall and session
+coverage describe supplied, labelled rows only; missing session IDs are reported rather than grouped into one
+session. The bundled fixtures are synthetic and do not measure semantic answer quality, real client behaviour
+or customer data.
 
 ## Scope and future work
 
