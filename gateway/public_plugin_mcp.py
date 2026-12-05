@@ -84,6 +84,17 @@ def _open_search_cursor(token: str, *, key: str, organization_id: str, actor_id:
         raise ValueError('invalid or changed continuation; restart pagination') from None
 
 
+def _visible_text_contains(value: Any, needle: str) -> bool:
+    """Search projected values, never keys or the original evidence row."""
+    if isinstance(value, str):
+        return needle in value.casefold()
+    if isinstance(value, dict):
+        return any(_visible_text_contains(child, needle) for child in value.values())
+    if isinstance(value, (list, tuple)):
+        return any(_visible_text_contains(child, needle) for child in value)
+    return False
+
+
 def _oauth_meta(required_scope: str) -> dict[str, Any]:
     return {"securitySchemes": [{"type": "oauth2", "scopes": [required_scope]}]}
 
@@ -609,18 +620,21 @@ def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
     ) -> dict[str, Any]:
         """Canonical privacy-hardened chronology. Use query-free pagination to avoid inference misses. Private-name queries are rejected here; explicit owner-authorized name search uses search_work(include_private_matches=true)."""
         organization_id, actor_id, claims = _identity()
-        if query and PublicRedactor(
+        cleaner = PublicRedactor(
             secret=os.environ["OWG_PLUGIN_PROFILE_KEY"],
             principal=f"{organization_id}|{actor_id}",
             owner_names=_owner_names(claims),
-        ).target_label(query, token_kind="QUERY") != query:
+        )
+        if query and (not query.strip() or len(query) > 240):
+            raise ValueError('trace query must be nonempty and at most 240 characters')
+        if query and cleaner.target_label(query, token_kind="QUERY") != query:
             raise ValueError(
                 "Private-name filtering is disabled for get_workflow_trace; "
                 "use search_work(include_private_matches=true) explicitly "
                 "or inspect query-free raw chronology."
             )
         cursor_context = dict(key=os.environ['OWG_PLUGIN_PROFILE_KEY'], organization_id=organization_id,
-                              actor_id=actor_id, query=query or '', private=False, visible_only=False,
+                              actor_id=actor_id, query=query or '', private=False, visible_only=bool(query),
                               purpose='trace')
         trace_cursor = _open_search_cursor(cursor, **cursor_context) if cursor else None
         if trace_cursor:
@@ -638,10 +652,15 @@ def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
                     requested = str(requested).strip() or None
                 if requested != original:
                     raise ValueError('changed trace filter; restart pagination')
+        needle = query.casefold() if query else ''
+        def visible_trace_match(row: dict[str, Any]) -> bool:
+            safe = cleaner.event(rich_evidence_row(row, include_identity=False), detail='rich')
+            return _visible_text_contains(safe, needle)
         result = workflow_trace(
             db, organization_id=organization_id, actor_id=actor_id,
             since=since, until=until, cursor=trace_cursor,
-            limit=max(1, min(int(limit), 500)), session_id=session_id, query=query or '',
+            limit=max(1, min(int(limit), 500)), session_id=session_id, query='',
+            row_matcher=visible_trace_match if query else None,
         )
         if result.get('next_cursor'):
             result['next_cursor'] = _search_cursor(result['next_cursor'], **cursor_context)

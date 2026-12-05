@@ -25,7 +25,10 @@ private-name query checks effective on every request. Omit date and session
 filters to inherit the cursor's original values, or repeat those values; start
 a new traversal to change them. Omitting them is preferred when retention
 policy has narrowed the effective date range. Current retention and access
-policies still apply to every page.
+policies still apply to every page. Filtered trace requests scan bounded
+chronology and match redacted values; they do not prefilter raw private text.
+Follow the cursor when the candidate scan limit is reached, even if a page has
+no matching rows.
 
 ## Repeated workflow candidates
 

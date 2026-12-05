@@ -856,6 +856,14 @@ def test_default_search_never_prefilters_raw_private_names(public_client):
     assert absent['search_coverage']['candidate_rows_scanned'] == 2
     assert hidden['private_query_scanned_visible_only'] is True
     assert [row['event_id'] for row in search('åtgärd')['rows']] == ['unrelated']
+    def trace(query):
+        reply = rpc(client, mint(), 'tools/call', {'name': 'get_workflow_trace', 'arguments': {'query': query}})
+        return reply.json()['result']['structuredContent']
+    hidden_trace, absent_trace = trace('zorina'), trace('notpresentanywhere')
+    assert hidden_trace['rows'] == absent_trace['rows'] == []
+    assert hidden_trace['search_coverage']['candidate_rows_scanned'] == 2
+    assert absent_trace['search_coverage']['candidate_rows_scanned'] == 2
+    assert [row['event_id'] for row in trace('åtgärd')['rows']] == ['unrelated']
 
 
 def test_search_cursor_is_bound_to_person_query_and_privacy_mode(public_client):
@@ -947,6 +955,28 @@ def test_trace_cursor_cannot_smuggle_private_query_or_cross_tool_scope(public_cl
     assert call('get_workflow_trace', cursor=bounded['next_cursor'], session_id='other').get('isError') is True
     assert call('get_workflow_trace', cursor=bounded['next_cursor'], session_id='').get('isError') is True
     assert call('get_workflow_trace', cursor=bounded['next_cursor'], since=(now - timedelta(seconds=2)).isoformat()).get('isError') is True
+
+
+def test_filtered_trace_pages_past_empty_bounded_scan(public_client):
+    from datetime import datetime, timedelta, timezone
+    client, mint = public_client
+    start = datetime.now(timezone.utc) - timedelta(days=1)
+    _insert_personal_events([{'event_id': f'bounded-trace-{i:04}',
+        'observed_at': (start + timedelta(seconds=i)).isoformat(), 'source': 'browser',
+        'event_type': 'browser_click', 'session_id': 's', 'app': 'Chrome',
+        'window_title': 'open specialword detail' if i == 2001 else 'inbox', 'metadata': {}}
+        for i in range(2002)])
+    token = mint()
+    def trace(cursor=None):
+        args = {'query': 'specialword', 'limit': 500}
+        if cursor:
+            args['cursor'] = cursor
+        return rpc(client, token, 'tools/call', {'name': 'get_workflow_trace', 'arguments': args}).json()['result']['structuredContent']
+    first = trace()
+    assert first['rows'] == [] and first['has_more'] and first['search_coverage']['scan_limit_reached']
+    second = trace(first['next_cursor'])
+    assert [row['event_id'] for row in second['rows']] == ['bounded-trace-2001']
+    assert second['has_more'] is False
 
 
 def test_context_reports_server_catalog_and_unknown_local_capture_state(public_client):
