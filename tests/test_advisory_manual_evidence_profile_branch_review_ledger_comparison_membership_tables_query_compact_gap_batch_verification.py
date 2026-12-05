@@ -775,3 +775,82 @@ def test_comparison_cli_preview_pin_and_private_json(comparison_paths, capsys):
     assert result[chain_comparison.PIN] == pin_value
     assert result == chain_comparison.project(
         original_branches, original_packets, chain_comparison.MAX_INPUT_BYTES)
+
+
+def test_comparison_same_packet_set_different_final_order(full_query):
+    prior, _, plan = original_plan(full_query)
+    first, after_first, rest_first = advance(full_query, prior, plan, [1])
+    first_then_second, _, _ = advance(full_query, after_first, rest_first, [1])
+    second, after_second, rest_second = advance(full_query, prior, plan, [2])
+    second_then_first, _, _ = advance(full_query, after_second, rest_second, [1])
+    result = chain_comparison.project(
+        [[first, first_then_second], [second, second_then_first]],
+        prior, chain_comparison.MAX_INPUT_BYTES)
+    pair = result['pairs'][0]
+    assert pair['same_fulfilled_scope_set']
+    assert pair['same_final_packet_identity_set']
+    assert not pair['same_final_ordered_packet_population']
+    assert pair['new_packet_identity_partition']['shared_count'] == 2
+    assert pair['exact_shared_stage_identity_count'] == 0
+
+
+@pytest.mark.parametrize('mode,ordinals,scope_length', [
+    ('counts', [1, 2, 3, 4], 1),
+    ('pairs', [1, 2, 3], 2),
+    ('joint', [1, 2, 3, 4], 4),
+])
+def test_comparison_collective_scope_completion_is_not_single_branch_completion(
+        full_query, mode, ordinals, scope_length):
+    prior, _, plan = original_plan(
+        full_query, mode=mode, ids=['global-source', 'global-candidate'],
+        ordinals=ordinals, per=1)
+    count = plan['request_count']
+    assert 2 <= count <= chain_comparison.MAX_BRANCHES
+    alternatives = [[advance(full_query, prior, plan, [n])[0]]
+                    for n in range(1, count+1)]
+    report = chain_comparison.project(alternatives, prior, chain_comparison.MAX_INPUT_BYTES)
+    assert report['fulfilled_in_no_branch_count'] == 0
+    assert report['fulfilled_in_every_branch_count'] == 0
+    assert report['fulfilled_in_some_but_not_all_branches_count'] == len(batch._missing_cells(plan))
+    assert all(not row['explicit_target_fully_supplied'] for row in report['branches'])
+    assert all(len(row['query_ordinals']) == scope_length for row in report['scope_memberships'])
+    assert all(len(row['fulfilled_in_branch_ordinals']) == 1 for row in report['scope_memberships'])
+    assert report['unobserved_joint_measurement_inferred_across_branches'] is False
+    assert report['branches_merged_or_executed'] is False
+
+
+def test_membership_helper_exhaustive_small_partitions():
+    universe = {'a', 'b', 'c'}
+    subsets = [{item for index, item in enumerate(sorted(universe)) if mask & (1 << index)}
+               for mask in range(8)]
+    for left in subsets:
+        for middle in subsets:
+            for right in subsets:
+                populations = [left, middle, right]
+                groups = chain_comparison._membership(populations, universe)
+                expected = {}
+                for item in universe:
+                    key = tuple(i for i, group in enumerate(populations, 1) if item in group)
+                    expected.setdefault(key, set()).add(item)
+                assert groups == expected
+                partition = chain_comparison._partition(left, right)
+                assert partition['shared_count'] == len(left & right)
+                assert partition['union_count'] == len(left | right)
+    assert chain_comparison._membership([set(), set()], set()) == {}
+    with pytest.raises(ValueError):
+        chain_comparison._membership([{'unknown'}], universe)
+
+
+def test_comparison_dispatcher_integration(comparison_paths, capsys):
+    branches, packets, _, _ = comparison_paths
+    argv = ['manual-evidence-profile-branch-review-ledger-comparison-membership-tables-query-compact-gap-chain-compare',
+            'preview', '--max-comparison-input-bytes', str(chain_comparison.MAX_INPUT_BYTES),
+            '--confirm-local-gap-chain-comparison']
+    for index, stages in enumerate(branches, 1):
+        for path, digest in stages:
+            argv.extend(('--branch-batch', str(index), str(path), digest))
+    for path, digest in packets:
+        argv.extend(('--packet', str(path), digest))
+    assert cli.main(argv) == 0
+    assert capsys.readouterr().out.strip() == chain_comparison.preview(
+        branches, packets, chain_comparison.MAX_INPUT_BYTES, confirmed=True)[chain_comparison.PIN]
