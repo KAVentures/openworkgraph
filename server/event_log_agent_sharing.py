@@ -1168,18 +1168,24 @@ def reference_nets(log_id: str) -> dict[str, Any]:
     return {"format": FORMAT, "log_id": log_id, "nets": listed["nets"]}
 
 
-def reference_deviations(log_id: str, net_id: str, case_type: str | None = None) -> dict[str, Any]:
-    """Optimal alignments of the log on one of the owner's saved reference nets (aggregates level)."""
+def reference_deviations(log_id: str, net_id: str, case_type: str | None = None,
+                         case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Optimal alignments of the log on one of the owner's saved reference nets (aggregates level). An optional
+    case filter (at least AGENT_MIN_FILTERED_CASES cases) aligns one group only."""
     require(log_id, "aggregates")
     from . import event_log_alignments as al
     from . import event_log_reference_nets as nets
     name, xml = nets.get(log_id, net_id)
-    result = al.alignments(log_id, xml.encode(), case_type)
+    chosen = _model_case_filter(log_id, case_type, case_filter)
+    result = al.alignments(log_id, xml.encode(), case_type, cohort=chosen)
     keep = ("case_notion", "cases", "cases_excluded", "variants", "fitness", "by_month", "deviation_cost", "log_moves",
             "model_moves", "activities_not_in_net", "non_fitting_variants", "non_fitting_variants_total",
             "unaligned", "method", "caveat")
-    return {"format": FORMAT, "log_id": log_id, "net_id": net_id, "net_name": name,
-            **{k: result[k] for k in keep if k in result}}
+    out = {"format": FORMAT, "log_id": log_id, "net_id": net_id, "net_name": name,
+           **{k: result[k] for k in keep if k in result}}
+    if chosen is not None:
+        out["case_filter"] = chosen
+    return out
 
 
 def funnel(log_id: str, steps: list[str], case_type: str | None = None,

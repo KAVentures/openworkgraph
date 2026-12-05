@@ -529,9 +529,19 @@ async def agent_reference_nets(request: Request, log_id: str):
 
 @router.get("/v1/process-intelligence/{log_id}/reference-nets/{net_id}/deviations")
 async def agent_reference_deviations(request: Request, log_id: str, net_id: str,
-                                     case_type: str | None = Query(default=None, max_length=200)):
+                                     case_type: str | None = Query(default=None, max_length=200),
+                                     case_filter: str | None = Query(default=None, max_length=8192)):
     _require_agent_access(request)
-    return await _answer(sharing.reference_deviations, log_id, net_id, case_type)
+    chosen = None
+    if case_filter is not None:
+        import json
+        try:
+            chosen = json.loads(case_filter)
+        except ValueError:
+            raise HTTPException(422, "case_filter must be a JSON object") from None
+        if not isinstance(chosen, dict):
+            raise HTTPException(422, "case_filter must be a JSON object")
+    return await _answer(sharing.reference_deviations, log_id, net_id, case_type, chosen)
 
 
 @router.get("/v1/process-intelligence/{log_id}/funnel")

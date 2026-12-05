@@ -827,17 +827,24 @@ def register_process_intelligence_tools(mcp: Any, runtime_module: Any) -> None:
         return _get("list_process_reference_nets", f"/v1/process-intelligence/{_log(log_id)}/reference-nets", {})
 
     @mcp.tool(annotations=_READ_ONLY)
-    def get_process_reference_deviations(log_id: str, net_id: str, case_type: str | None = None) -> dict[str, Any]:
+    def get_process_reference_deviations(log_id: str, net_id: str, case_type: str | None = None,
+                                         case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
         """Where the recorded cases of a shared log depart from one of the owner's saved reference models, from
         optimal alignments: steps cases took that the model does not allow there, steps it requires that cases
         skipped (with case counts), alignment fitness overall and by month, and how each non-fitting variant is
         explained. A deviation is a difference from the saved model, not a verified error. Aggregates only.
+        Optional case_filter aligns one group of at least 5 cases (the same keys as the other tools).
         """
         if not isinstance(net_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", net_id):
             raise ToolError("net_id must be a reference net id from list_process_reference_nets")
+        params: dict[str, Any] = {"case_type": case_type}
+        if case_filter is not None:
+            if not isinstance(case_filter, dict) or not case_filter:
+                raise ToolError("case_filter must be a non-empty object")
+            import json as _json
+            params["case_filter"] = _json.dumps(case_filter, separators=(",", ":"))
         return _get("get_process_reference_deviations",
-                    f"/v1/process-intelligence/{_log(log_id)}/reference-nets/{net_id}/deviations",
-                    {"case_type": case_type})
+                    f"/v1/process-intelligence/{_log(log_id)}/reference-nets/{net_id}/deviations", params)
 
     @mcp.tool(annotations=_READ_ONLY)
     def get_process_funnel(log_id: str, steps: list[str], within_hours: float | None = None,
