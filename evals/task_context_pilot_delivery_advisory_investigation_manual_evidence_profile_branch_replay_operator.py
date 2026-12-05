@@ -36,7 +36,8 @@ PROVENANCE_CONFIRM = (*RETURN_CONFIRM, '--confirm-local-quote-provenance')
 INSPECTION_CONFIRM = (*PROVENANCE_CONFIRM, '--confirm-local-quote-inspection')
 CONTEXT_CONFIRM = (*INSPECTION_CONFIRM, '--confirm-local-quote-context-retention')
 CONTEXT_REVIEW_CONFIRM = (*CONTEXT_CONFIRM, '--confirm-local-quote-context-review')
-CONFIRMATIONS = (*REVIEW_CONFIRM, '--confirm-local-quote-context-review-authoring', '--confirm-local-quote-context-review', '--confirm-local-quote-provenance', '--confirm-local-quote-inspection',
+LEDGER_CONFIRM = '--confirm-local-review-ledger'
+CONFIRMATIONS = (*REVIEW_CONFIRM, LEDGER_CONFIRM, '--confirm-local-quote-context-review-authoring', '--confirm-local-quote-context-review', '--confirm-local-quote-provenance', '--confirm-local-quote-inspection',
                  '--confirm-local-quote-context-retention',
                  '--confirm-local-quote-inspection-authoring', '--confirm-local-excerpt-authoring',
                  '--confirm-local-mask-authoring', '--confirm-local-analysis-authoring')
@@ -78,7 +79,30 @@ def _path_pair(flag, digest_flag):
     return (Field(flag, 'path'), Field(digest_flag, 'pin'))
 
 
+def _ledger_stage(mode, controls, contexts=False, combined=False):
+    families = ('claims', 'citations', 'evidence', 'sources')
+    if contexts:
+        families = (*families, 'contexts')
+    if combined:
+        families = (*families, 'claim_context_disposition_counts')
+    return Stage(
+        ROUTE + 'review-ledger', MODULE + 'review_ledger_operator',
+        '_' + mode.replace('-', '_') + '_flags', (*controls, LEDGER_CONFIRM),
+        tuple(mode + '-' + operation for operation in ('preview', 'export', 'verify', 'page')),
+        '--review-ledger-sha256', families)
+
+
 STAGES = {
+    'review-ledger-baseline': _ledger_stage('baseline', PROVENANCE_CONFIRM),
+    'review-ledger-claims': _ledger_stage(
+        'claims', (*PROVENANCE_CONFIRM, '--confirm-local-human-analysis-review')),
+    'review-ledger-selection': _ledger_stage('selection', INSPECTION_CONFIRM),
+    'review-ledger-claim-selection': _ledger_stage(
+        'claim-selection', (*INSPECTION_CONFIRM, '--confirm-local-human-analysis-review')),
+    'review-ledger-contexts': _ledger_stage('contexts', CONTEXT_REVIEW_CONFIRM, contexts=True),
+    'review-ledger-combined': _ledger_stage(
+        'combined', (*CONTEXT_REVIEW_CONFIRM, '--confirm-local-human-analysis-review'),
+        contexts=True, combined=True),
     'material': _stage('material', 'material', MATERIAL_CONFIRM,
                        page_pin='--material-package-sha256', families=('requests', 'artifacts')),
     'excerpt': _stage('excerpt', 'excerpt', EXCERPT_CONFIRM,
