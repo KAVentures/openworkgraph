@@ -235,6 +235,8 @@ def build_goal_context(
             "match_score_is_task_confidence": False,
             "events": [_safe_event(row) for row in selected],
             "app_transitions": _app_transitions(selected),
+            "exception_like_event_ids": [row.get("event_id") for row in selected if _looks_exceptional(row)],
+            "exception_detection": "lexical_hint_not_relevance",
             "raw_trace_drilldown": {
                 "tool": "get_workflow_trace",
                 "since": (anchor_at - timedelta(minutes=10)).isoformat(),

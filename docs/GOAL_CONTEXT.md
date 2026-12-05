@@ -58,7 +58,8 @@ unapproved local browser text are sent by this tool.
 Each example carries `app_transitions`: the consecutive app changes among its events in time order
 (`from_app`, `to_app`, both event ids and the gap in seconds) plus `apps_in_order`. These are observed
 adjacencies inside one example window; `causal_handoff_inferred` is always false, so a client must check the
-raw trace before claiming the same work item moved between apps.
+raw trace before claiming the same work item moved between apps. Each example also lists `exception_like_event_ids`
+(errors, rejections, cancellations, reverts by lexical hint, not relevance) so a client does not skim past them.
 
 ## Quality vs cost benchmark
 

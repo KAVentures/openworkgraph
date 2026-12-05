@@ -130,3 +130,11 @@ def test_examples_report_observed_cross_app_transitions_without_inferring_handof
     assert transitions["apps_in_order"] == ["Microsoft Excel", "Microsoft Outlook", "Salesforce"]
     assert [(m["from_event_id"], m["to_event_id"]) for m in transitions["observed"]] == [("a", "b"), ("b", "c")]
     assert transitions["observed"][0]["gap_seconds"] == 60.0
+
+
+def test_examples_flag_exception_like_events_they_contain():
+    rows = [event("a", "Customer quotation draft", minute=1),
+            event("b", "Customer quotation rejected by approver", minute=2)]
+    example = build_goal_context("Prepare a customer quotation", rows, max_examples=1)["examples"][0]
+    assert example["exception_like_event_ids"] == ["b"]
+    assert example["exception_detection"] == "lexical_hint_not_relevance"
