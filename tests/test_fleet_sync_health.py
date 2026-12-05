@@ -217,7 +217,7 @@ def test_connector_counts_retained_rows_not_id_span_and_uses_safe_read_only_path
     # the filename or SQLite connection options.
     directory=tmp_path/'data # question'
     directory.mkdir()
-    db_path=directory/'work?evidence.db'
+    db_path=directory/'work#evidence.db'
     with sqlite3.connect(db_path) as conn:
         conn.execute('CREATE TABLE events (id INTEGER PRIMARY KEY, window_title TEXT)')
         conn.executemany('INSERT INTO events VALUES (?,?)',[(1,'PRIVATE TITLE'),(4,'PRIVATE TITLE'),
