@@ -10,6 +10,7 @@ def test_planted_workflows_are_recovered_and_ranked_first():
         for mode in ("default", "navigation_ranked"):
             result = scenario[mode]
             assert result["recall"] == 1.0, (name, mode, result)
+            assert result["clean_executions_flagged"] == 0, (name, mode, result)
             assert result["precision_at_planted_count"] >= 0.75, (name, mode, result)
     clean = report["scenarios"]["clean"]["default"]
     assert clean["precision"] == 1.0 and clean["clusters_per_recovered_workflow"] == 1.0
@@ -25,3 +26,7 @@ def test_interleaved_cases_are_measured_not_hidden():
         # direction is visible; the current values are recorded in the eval doc.
         assert {"interleaved_clusters", "interleaved_executions_absorbed"} <= set(result)
         assert result["interleaved_executions_absorbed"] <= scenario["interleaved_sessions"]
+    for seed in (1, 2, 3, 7):
+        result = run(seed)["scenarios"]["interleaved"]["default"]
+        assert result["clean_executions_flagged"] == 0
+        assert result["interleaved_absorbed_and_flagged"] >= 2

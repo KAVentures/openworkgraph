@@ -921,6 +921,37 @@ def _semantic_suggestions(raw: list[dict[str, Any]]) -> dict[str, Any]:
                 "unavailable": str(exc), "merged_into_canonical_evidence": False}
 
 
+
+INTERLEAVE_CORE_SHARE = 0.6
+
+
+def _flag_possible_interleaving(clusters: list[dict[str, Any]], runs: list[dict[str, Any]]) -> None:
+    """Mark cluster members that also contain most of ANOTHER cluster's core.
+
+    Discovery groups one execution into one cluster; an execution in which two
+    cases were worked alternately is then counted as a clean example of one of
+    them. This only annotates (never regroups or drops) so clients can prefer
+    unflagged examples. Structural overlap is a hint, not proof of two cases.
+    """
+    steps_by_id = {str(run.get("execution_id") or ""): set(run.get("structural_steps") or []) for run in runs}
+    cores = [(str(row.get("candidate_cluster_id") or ""), set(row.get("core_structural_steps") or []))
+             for row in clusters]
+    for row in clusters:
+        own_id, own = str(row.get("candidate_cluster_id") or ""), set(row.get("core_structural_steps") or [])
+        flagged: list[str] = []
+        for execution_id in row.get("execution_ids") or []:
+            steps = steps_by_id.get(str(execution_id), set())
+            for other_id, other in cores:
+                extra = other - own
+                if other_id == own_id or len(extra) < 2:
+                    continue
+                if len(other & steps) >= INTERLEAVE_CORE_SHARE * len(other) and len(extra & steps) >= 2:
+                    flagged.append(str(execution_id))
+                    break
+        row["possibly_interleaved_execution_ids"] = flagged
+        row["interleaving_flag_is_hint_not_proof"] = True
+
+
 def list_workflow_evidence_candidates(
     *,
     since: str | None = None,
@@ -1015,6 +1046,7 @@ def list_workflow_evidence_candidates(
             -int(row.get("execution_count") or 0),
             str(row.get("candidate_cluster_id") or ""),
         ))
+    _flag_possible_interleaving(candidate_clusters, projected_runs)
     qualifying_ids = {eid for row in candidate_clusters
                       for eid in row.get("execution_ids") or []}
     items: list[dict[str, Any]] = []

@@ -39,6 +39,13 @@ drop is not a discovery failure: pairing consumes runs, so some workflows keep f
 count as recovered. The absorption is the real gap (#264: do not merge cases merely by temporal proximity); this
 scenario is measured, not a regression floor.
 
+**Mitigation: interleaving is flagged, not regrouped.** Each candidate cluster now lists
+`possibly_interleaved_execution_ids`: members whose steps also cover at least 60% of another returned cluster's core,
+including at least two steps outside their own cluster's core. Across seeds 1, 2, 3 and 7 this flagged 10 of the
+13 absorbed interleaved executions with no clean execution flagged in any scenario. The 3 misses (seed 7) sit in the
+cluster that is itself mostly interleaved sessions, whose core already contains both workflows. The flag is a hint for
+choosing examples, not proof of two cases; nothing is regrouped or dropped.
+
 Synthetic data only: this measures structural discoverability, not whether a cluster is a business process.
 `tests/test_repeated_workflow_discovery_eval.py` keeps recall at 1.0 and top-4 precision at or above 0.75 for every scenario except `interleaved`, whose
 absorption metrics must be reported.

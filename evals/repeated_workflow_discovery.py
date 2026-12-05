@@ -129,6 +129,12 @@ def score(clusters: list[dict[str, Any]], session_of: dict[str, list[str]], trut
             "interleaved_executions_absorbed": sum(
                 1 for c in clusters for e in c.get("execution_ids") or []
                 if any(truth.get(s) == "mixed" for s in session_of.get(e, []))),
+            "interleaved_absorbed_and_flagged": sum(
+                1 for c in clusters for e in c.get("possibly_interleaved_execution_ids") or []
+                if any(truth.get(s) == "mixed" for s in session_of.get(e, []))),
+            "clean_executions_flagged": sum(
+                1 for c in clusters for e in c.get("possibly_interleaved_execution_ids") or []
+                if not any(truth.get(s) == "mixed" for s in session_of.get(e, []))),
             "precision": round(pure / returned, 3) if returned else None,
             "precision_at_planted_count": round(top_pure / min(returned, len(WORKFLOWS)), 3) if returned else None,
             "recall": round(len(recovered) / len(WORKFLOWS), 3), "recovered": sorted(recovered),
