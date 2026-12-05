@@ -314,3 +314,59 @@ def test_file_version_cache_is_bounded_and_reuses_stable_bytes(tmp_path, monkeyp
         raise AssertionError("Stable bytes should be cached")
     monkeypatch.setattr(business_context.os, "open", forbidden)
     assert business_context._file_reference(str(last))
+
+
+def _document_state(title="report.xlsx", ref="", *, fingerprint="a"*64, excluded=False):
+    from collector.boundaries import document_key
+    return {"app": "Microsoft Excel", "window_title": title, "document_key": document_key(title),
+            "excluded": excluded, "business_context": {"file_reference": {
+                "file_ref": ref, "sha256": fingerprint}} if ref else {}}
+
+
+def test_file_identity_separates_same_title_documents_and_not_new_versions():
+    from collector.boundaries import document_boundary_candidate
+
+    first, second = "owg:f:"+"1"*24, "owg:f:"+"2"*24
+    old = _document_state(ref=first)
+    assert document_boundary_candidate(old, _document_state(ref=second)) == (
+        ("file", second), "document_change")
+    assert document_boundary_candidate(old, _document_state(ref=first, fingerprint="b"*64)) is None
+    assert document_boundary_candidate(old, _document_state("report.xlsx — Edited", ref=first)) is None
+
+
+def test_reference_coverage_boundaries_do_not_assert_a_new_document():
+    from collector.boundaries import document_boundary_candidate
+
+    ref = "owg:f:"+"1"*24
+    unknown = _document_state()
+    observed = _document_state(ref=ref)
+    assert document_boundary_candidate(unknown, observed) == (("file", ref), "document_reference_observed")
+    assert document_boundary_candidate(observed, unknown) == (
+        ("reference_unavailable", "report.xlsx"), "document_reference_unavailable")
+    assert document_boundary_candidate(unknown, unknown) is None
+    assert document_boundary_candidate(observed, _document_state(ref="untrusted label")) == (
+        ("reference_unavailable", "report.xlsx"), "document_reference_unavailable")
+
+
+def test_title_only_legacy_document_boundaries_and_exclusions_are_preserved():
+    from collector.boundaries import document_boundary_candidate
+
+    old = _document_state()
+    assert document_boundary_candidate(old, _document_state("Other.xlsx")) == (
+        ("title", "other.xlsx"), "document_change")
+    assert document_boundary_candidate(old, _document_state("")) is None
+    assert document_boundary_candidate(old, _document_state("Other.xlsx", excluded=True)) is None
+    assert document_boundary_candidate(_document_state(excluded=True), old) is None
+
+
+def test_explicit_application_only_and_hidden_title_modes_do_not_track_document_boundaries():
+    from collector.main import _document_tracking
+
+    state = _document_state(ref="owg:f:"+"1"*24)
+    assert _document_tracking(state, {"change_detection": "application_and_document"})
+    assert _document_tracking(state, {"change_detection": "application"})
+    for mode in ("application_only", "application_and_title"):
+        assert not _document_tracking(state, {"change_detection": mode})
+    assert not _document_tracking(state, {"window_title_mode": "none"})
+    assert not _document_tracking(dict(state, excluded=True), {})
+    assert not _document_tracking(dict(state, app="Google Chrome"), {})
