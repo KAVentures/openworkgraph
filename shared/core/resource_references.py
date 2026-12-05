@@ -240,7 +240,7 @@ def resource_reference_from_url(
     if any(ord(ch) < 32 or ord(ch) == 127 for ch in raw_url) or "\\" in raw_url:
         return None
     try:
-        parsed = urlsplit(raw_url.strip())
+        parsed = urlsplit(raw_url.strip(" "))
         if parsed.scheme not in {"http", "https"} or not parsed.hostname:
             return None
         # Require an ASCII DNS authority; WHATWG otherwise percent-decodes
