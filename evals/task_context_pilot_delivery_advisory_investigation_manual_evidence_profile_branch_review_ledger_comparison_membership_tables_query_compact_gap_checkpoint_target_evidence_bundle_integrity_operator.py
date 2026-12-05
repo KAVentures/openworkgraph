@@ -12,6 +12,8 @@ are true. Use full checkpoint replay to establish that correspondence.
 from pathlib import Path
 import re
 
+from . import checkpoint_evidence_partial_lineage as partial_lineage
+
 from . import task_context_pilot_delivery_advisory_investigation_manual_evidence_profile_branch_review_ledger_comparison_membership_tables_query_compact_gap_checkpoint_target_evidence_bundle_operator as bundle
 
 evidence = bundle.evidence
@@ -352,6 +354,7 @@ def _pages(files, value, planned, seen):
     last = 0
     supplied_rows = 0
     measurement_suppliers = {}
+    retained_missing = []
     for ordinal, (entry, interval) in enumerate(zip(value['pages'], planned), 1):
         matrix.exact(entry, PAGE_ENTRY_FIELDS)
         matrix.integer(entry['page_ordinal'], ordinal, ordinal)
@@ -382,6 +385,11 @@ def _pages(files, value, planned, seen):
                 ordinals = {item['packet_ordinal'] for item in row['supplying_packets']}
                 for query_ordinal in row['query_ordinals']:
                     measurement_suppliers.setdefault(query_ordinal, set()).update(ordinals)
+            else:
+                retained_missing.append(row)
+    partial_lineage.check_missing_requests(
+        retained_missing, populations, scopes, value['target']['max_populations_per_request'],
+        value['target']['maximum_request_count'])
     missing_rows = value['returned_row_count']-supplied_rows
     require(supplied_rows <= supplied and missing_rows <= unavailable,
             'Page availability counts exceed complete target denominator')
@@ -457,6 +465,8 @@ def verify_files(files, expected):
     supplied_rows, missing_rows, measurement_suppliers = _pages(files, value, planned, seen)
     catalog_supplied = (_catalog(files[bundle.CATALOG], value, seen, measurement_suppliers)
                         if value['predicate_catalog_included'] else None)
+    partial_lineage.check_packet_lineage(
+        len(value['final_packet_sha256s']), seen, value['target']['maximum_request_count'])
     result = {
         'format': FORMAT,
         'bundle_sha256': expected,
