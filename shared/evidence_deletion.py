@@ -110,7 +110,7 @@ def _unique_json_object(pairs):
 def _read_interval_state(path: Path, *, prior_audit: Path | None = None) -> dict[str, Any]:
     """Distinguish a genuinely new registry from an unreadable existing one.
 
-    Never convert malformed entries to an empty allowlist of deleted times.
+    Never convert malformed entries to an empty set of deleted times.
     Keep the original file untouched; callers must stop persistence/sharing
     rather than assume deletion did not happen.
     """
@@ -123,10 +123,13 @@ def _read_interval_state(path: Path, *, prior_audit: Path | None = None) -> dict
         if path.is_symlink():
             raise ValueError("Invalid deletion registry file")
         fd = os.open(path, flags)
-        with os.fdopen(fd, "r", encoding="utf-8") as handle:
-            if not stat.S_ISREG(os.fstat(handle.fileno()).st_mode):
+        try:
+            if not stat.S_ISREG(os.fstat(fd).st_mode):
                 raise ValueError("Invalid deletion registry file")
-            value = json.load(handle, object_pairs_hook=_unique_json_object)
+            with os.fdopen(fd, "r", encoding="utf-8", closefd=False) as handle:
+                value = json.load(handle, object_pairs_hook=_unique_json_object)
+        finally:
+            os.close(fd)
         if not isinstance(value, dict) or type(value.get("version")) is not int or value["version"] != 1:
             raise ValueError("Unsupported deletion registry version")
         intervals = value.get("intervals")
@@ -161,6 +164,8 @@ def _registry_writer(path: Path, *, timeout: float = 5.0):
     """Coordinate read-modify-write across cooperating local processes."""
     path.parent.mkdir(parents=True, exist_ok=True)
     lock_path = path.with_name(path.name + ".lock")
+    if lock_path.is_symlink():
+        raise DeletionStateUnavailable("Invalid deletion registry lock")
     flags = os.O_RDWR | os.O_CREAT | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
     fd = os.open(lock_path, flags, 0o600)
     deadline = time.monotonic() + timeout
