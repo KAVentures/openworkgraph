@@ -411,3 +411,21 @@ with TestClient(app) as c:
     proc=subprocess.run([sys.executable,"-c","import sys;sys.path.insert(0,'tests');"+script],
                         cwd=Path(__file__).resolve().parents[1],env=env,capture_output=True,text=True,timeout=120)
     assert proc.returncode==0,proc.stdout+proc.stderr
+
+
+def test_sqlite_deleted_rows_are_counted_not_ingested(tmp_path,monkeypatch):
+    path=(tmp_path/"deleting.sqlite").resolve()
+    with closing(sqlite3.connect(path)) as c, c:
+        c.execute(TABLE.replace("ignored TEXT","ignored TEXT, gone INTEGER NOT NULL"))
+    install(monkeypatch,{"engine":"sqlite","path":str(path),"relation":"events",
+                         "mapping":{**MAPPING,"deleted_flag":"gone"}})
+    p=sql.create(config(page_size=500))
+    with sqlite3.connect(path) as c:
+        c.executemany("INSERT INTO events VALUES (?,?,?,?,?,?,?,?)",
+                      [row(p,"kept")+(0,),row(p,"removed",minute=31)+(1,)])
+    result=run(p)
+    assert result["events_added"]==1
+    assert result["last_result"]["source_deletions_in_window"]==1
+    assert result["last_result"]["previously_retained_events_not_removed"] is True
+    with sqlite3.connect(path) as c:
+        c.execute("INSERT INTO events VALUES (?,?,?,?,?,?,?,?)",row(p,"odd",hour=30)+(2,))
