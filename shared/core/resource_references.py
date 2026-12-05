@@ -347,14 +347,14 @@ def resource_reference_from_url(
 
     if not (provider and kind and locator):
         return None
-    sensor_ref = _sensor_resource_ref(provider, kind, host, locator)
+    # The shared validator checks the complete tuple before deriving its
+    # fingerprint. URL parsing does not need to compute the sensor HMAC twice.
     reference = normalize_resource_reference(
         {
             "provider": provider,
             "resource_kind": kind,
             "host": host,
             "resolver_locator": locator,
-            "resource_ref": sensor_ref,
         },
         include_locator=include_locator,
     )
