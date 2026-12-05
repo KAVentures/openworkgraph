@@ -28,7 +28,7 @@
       presentation: "presentation",
     };
     const prefix = parts[0];
-    if (u.hostname === "docs.google.com" && kindByPrefix[prefix] && parts[1] === "d" && SAFE_ID.test(parts[2] || "")) {
+    if (u.hostname === "docs.google.com" && Object.hasOwn(kindByPrefix, prefix) && parts[1] === "d" && SAFE_ID.test(parts[2] || "")) {
       const kind = kindByPrefix[prefix];
       return candidate("google_drive", kind, `${kind}:${parts[2]}`, u.hostname);
     }
@@ -151,7 +151,7 @@
     // URL parser preserves them; neither side should invent a resource route.
     const input = raw.trim();
     const authority = /^[a-z][a-z0-9+.-]*:\/\/([^/?#]+)([^?#]*)/i.exec(input);
-    if (!authority || authority[1].includes("@") || authority[1].includes("%")
+    if (!authority || !/^[A-Za-z0-9.-]+(?::[0-9]+)?$/.test(authority[1])
         || authority[2].split("/").some(part => /^(?:\.|%2e){1,2}$/i.test(part))) return null;
     let u;
     try {
