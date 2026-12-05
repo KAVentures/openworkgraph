@@ -7,6 +7,7 @@ underlying measurement is unavailable. This module has no network or
 repository dependencies and does not evaluate any semantic claim.
 """
 from hashlib import sha256
+import json
 import re
 
 from . import checkpoint_evidence_context as codec
@@ -111,11 +112,10 @@ def resolve(rows, predicates, target_count, target_queries, requests, maximum=MA
                 'independent_row_digest_matched': None if expected is None else True,
                 'row': row,
             }
-        used += len(codec.canonical(entry))+1
+        used += len(codec.canonical(entry))+(1 if result else 0)
         _require(used <= maximum, 'Exact evidence reference result exceeds explicit byte budget')
         result.append(entry)
     # Copy the result so a consumer cannot mutate the verified inputs.
-    import json
     raw = codec.canonical(result)
     _require(len(raw) <= maximum, 'Exact evidence reference result exceeds explicit byte budget')
     return json.loads(raw)
