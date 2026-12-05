@@ -40,6 +40,17 @@ FALSE_FIELDS = tuple(dict.fromkeys((*integrity.FALSE_FIELDS,
 )))
 
 
+README = (
+    'Read each table using its explicitly listed column names.',
+    'Join population metadata by population_id and packet provenance by packet_ordinal.',
+    'An unavailable measurement is null, never an observed zero.',
+    'Do not sum overlapping populations or infer joint measurements from marginals.',
+    'Packet order is retained order, not verified chronology.',
+    'Source packet identities and observations are assertions of the pinned source bundle.',
+    'Interpretation, source authorization and authoritative evidence replay remain separate.',
+)
+
+
 def _rows(files, value):
     rows = []
     for entry in value['pages']:
@@ -78,15 +89,7 @@ def _build(files, value, checked, maximum):
         'source_page_sha256s': [entry['page_sha256'] for entry in value['pages']],
         'catalog_scope': catalog_scope,
         'tables': tables,
-        'readme': [
-            'Read each table using its explicitly listed column names.',
-            'Join population metadata by population_id and packet provenance by packet_ordinal.',
-            'An unavailable measurement is null, never an observed zero.',
-            'Do not sum overlapping populations or infer joint measurements from marginals.',
-            'Packet order is retained order, not verified chronology.',
-            'Source packet identities and observations are assertions of the pinned source bundle.',
-            'Interpretation, source authorization and authoritative evidence replay remain separate.',
-        ],
+        'readme': list(README),
         'lossless_original_measurement_and_predicate_rows': True,
         'private_metadata_visible_in_context': True,
         'authoritative_original_source_replay_still_required': True,
