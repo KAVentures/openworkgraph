@@ -181,9 +181,13 @@ def normalize_resource_reference(
         if not _locator_valid(provider, kind, locator):
             return None
         sensor_ref = _sensor_resource_ref(provider, kind, host, locator)
-        if supplied_ref and supplied_ref != sensor_ref:
-            return None
         stored_ref = _stored_resource_ref(sensor_ref)
+        # Re-hardening an already persisted rich reference must not erase
+        # its linkage. Accept only the exact independently recomputed stored
+        # token, and only at the existing explicitly persisted boundary.
+        if supplied_ref and supplied_ref != sensor_ref:
+            if not allow_persisted or supplied_ref != stored_ref:
+                return None
     elif _SENSOR_REF_RE.fullmatch(supplied_ref):
         stored_ref = _stored_resource_ref(supplied_ref)
     elif allow_persisted and _STORED_REF_RE.fullmatch(supplied_ref):
