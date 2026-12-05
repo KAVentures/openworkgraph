@@ -28,6 +28,7 @@ from mcp.server.transport_security import TransportSecuritySettings
 from mcp_server.security import protect_observed_payload
 
 from shared.evidence import rich_evidence_row
+from shared.time_utils import normalize_optional_timestamp
 from server.procedural_memory import derive_executions
 from .db import GatewayDB
 from .settings import GatewaySettings
@@ -624,6 +625,21 @@ def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
                               actor_id=actor_id, query=query or '', private=False, visible_only=False,
                               purpose='trace')
         trace_cursor = _open_search_cursor(cursor, **cursor_context) if cursor else None
+        if trace_cursor:
+            state = _decode_cursor(trace_cursor)
+            # Omitted filters inherit the original cursor. Explicit changes
+            # require a fresh traversal; otherwise earlier matches may be lost.
+            for name, requested in (('since', since), ('until', until), ('session_id', session_id)):
+                if requested is None:
+                    continue
+                original = state.get(name) or None
+                if name in ('since', 'until'):
+                    requested = normalize_optional_timestamp(requested)
+                    original = normalize_optional_timestamp(original)
+                else:
+                    requested = str(requested).strip() or None
+                if requested != original:
+                    raise ValueError('changed trace filter; restart pagination')
         result = workflow_trace(
             db, organization_id=organization_id, actor_id=actor_id,
             since=since, until=until, cursor=trace_cursor,

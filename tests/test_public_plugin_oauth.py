@@ -916,6 +916,13 @@ def test_trace_cursor_cannot_smuggle_private_query_or_cross_tool_scope(public_cl
     search = call('search_work', query='Chrome', limit=1)['structuredContent']
     assert call('get_workflow_trace', query='Chrome', cursor=search['next_cursor']).get('isError') is True
     assert call('search_work', query='Chrome', cursor=first['next_cursor']).get('isError') is True
+    since = (now - timedelta(minutes=1)).isoformat()
+    bounded = call('get_workflow_trace', since=since, session_id='s', limit=1)['structuredContent']
+    assert bounded['next_cursor']
+    assert call('get_workflow_trace', cursor=bounded['next_cursor'], session_id='s', since=since, limit=1).get('isError') is not True
+    assert call('get_workflow_trace', cursor=bounded['next_cursor'], session_id='other').get('isError') is True
+    assert call('get_workflow_trace', cursor=bounded['next_cursor'], session_id='').get('isError') is True
+    assert call('get_workflow_trace', cursor=bounded['next_cursor'], since=(now - timedelta(seconds=2)).isoformat()).get('isError') is True
 
 
 def test_context_reports_server_catalog_and_unknown_local_capture_state(public_client):

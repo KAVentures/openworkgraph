@@ -132,7 +132,10 @@ def workflow_trace(
     rich = [rich_evidence_row(row, include_identity=True) for row in visible]
     next_cursor = None
     if has_more and (visible or last_scanned):
-        last = visible[-1] if visible else last_scanned
+        # When the scan budget is reached every match found so far is in the
+        # response, so resume after the last examined candidate. Otherwise an
+        # extra match was withheld and must remain after the visible cursor.
+        last = last_scanned if scan_exhausted else (visible[-1] if visible else last_scanned)
         next_cursor = _encode_cursor({
             "version": 2,
             "snapshot_until": snapshot_until,

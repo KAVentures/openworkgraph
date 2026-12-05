@@ -21,7 +21,11 @@ Hosted `get_workflow_trace` also uses tool-bound continuations. Repeat the
 same query on each page when a query was supplied; query-free traversals
 continue with just the cursor. A search cursor cannot be used as a trace
 cursor, and older unbound trace cursors require a fresh traversal. This keeps
-private-name query checks effective on every request.
+private-name query checks effective on every request. Omit date and session
+filters to inherit the cursor's original values, or repeat those values; start
+a new traversal to change them. Omitting them is preferred when retention
+policy has narrowed the effective date range. Current retention and access
+policies still apply to every page.
 
 ## Repeated workflow candidates
 

@@ -36,3 +36,45 @@ def test_visible_match_scan_can_page_after_a_bounded_false_positive_tail(tmp_pat
     following=workflow_trace(db,organization_id='org',actor_id='actor',cursor=page['next_cursor'],limit=20,row_matcher=matcher)
     assert [row['event_id'] for row in following['rows']]==['2001']
     assert not following['has_more']
+
+
+def test_sparse_visible_matches_resume_after_examined_candidates(tmp_path):
+    from gateway.db import GatewayDB
+    from gateway.auth import Principal
+    from gateway.query import workflow_trace
+    from datetime import datetime, timedelta, timezone
+    db = GatewayDB('sqlite:///' + str(tmp_path / 'sparse.db')); db.init()
+    owner = Principal('device', 'device', 'org', 'actor', 'device', frozenset())
+    start = datetime.now(timezone.utc) - timedelta(days=1)
+    db.insert_events(owner, [{'event_id': str(i), 'observed_at': (start + timedelta(seconds=i)).isoformat(),
+        'event_type': 'screen_click', 'app': 'Chrome', 'window_title': 'match' if i in (0, 2000) else 'noise'}
+        for i in range(2003)])
+    examined = []
+    def matches(row):
+        examined.append(row['event_id'])
+        return row['window_title'] == 'match'
+    first = workflow_trace(db, organization_id='org', actor_id='actor', limit=5, row_matcher=matches)
+    assert [row['event_id'] for row in first['rows']] == ['0']
+    assert first['search_coverage']['scan_limit_reached']
+    second = workflow_trace(db, organization_id='org', actor_id='actor', cursor=first['next_cursor'],
+                            limit=5, row_matcher=matches)
+    assert [row['event_id'] for row in second['rows']] == ['2000']
+    assert not second['has_more']
+    assert len(examined) == 2003 and len(set(examined)) == 2003
+
+
+def test_visible_page_cursor_does_not_skip_withheld_matches(tmp_path):
+    from gateway.db import GatewayDB
+    from gateway.auth import Principal
+    from gateway.query import workflow_trace
+    from datetime import datetime, timedelta, timezone
+    db = GatewayDB('sqlite:///' + str(tmp_path / 'withheld.db')); db.init()
+    owner = Principal('device', 'device', 'org', 'actor', 'device', frozenset())
+    start = datetime.now(timezone.utc) - timedelta(minutes=1)
+    db.insert_events(owner, [{'event_id': str(i), 'observed_at': (start + timedelta(seconds=i)).isoformat(),
+        'event_type': 'screen_click', 'window_title': 'match'} for i in range(3)])
+    first = workflow_trace(db, organization_id='org', actor_id='actor', limit=1, row_matcher=lambda _: True)
+    second = workflow_trace(db, organization_id='org', actor_id='actor', limit=1,
+                            cursor=first['next_cursor'], row_matcher=lambda _: True)
+    assert [row['event_id'] for row in first['rows']] == ['0']
+    assert [row['event_id'] for row in second['rows']] == ['1']
