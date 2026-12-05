@@ -32,7 +32,7 @@ PREFIX = batch.PREFIX + '-standalone-verification'
 FORMAT = PREFIX + '.v1'
 PIN = 'branch_analysis_review_selection_membership_tables_query_compact_gap_batch_verification_sha256'
 MAX_RECEIPT_BYTES = 128 * 1024
-FALSE_FIELDS = tuple(dict.fromkeys((*batch.FALSE_FIELDS,
+FALSE_FIELDS = tuple(dict.fromkeys((*coverage.FALSE_FIELDS, *batch.FALSE_FIELDS,
     'original_full_query_opened',
     'original_full_query_independently_replayed',
     'original_table_package_opened',
