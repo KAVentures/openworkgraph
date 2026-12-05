@@ -2830,3 +2830,133 @@ not perform another full query replay, generate additional packets,
 select more requests, combine alternative branches, or grant
 authority to use the standard batch. The original full-query
 replay remains a retained assertion at this downstream boundary.
+
+
+#### Retain a cumulative checkpoint from an explicitly selected chain
+
+The selected chain contains its complete independently verified compact
+packet population and current remaining gap roster. After generating and
+retaining additional standard batches, an operator may create one compact
+checkpoint with all exact packet bytes, original and selected boundaries,
+and final coverage and unresolved gaps. Use
+`manual-evidence-profile-branch-review-ledger-comparison-membership-tables-query-compact-gap-checkpoint`.
+
+Supply the independently pinned selected package and its separately
+retained standalone verification receipt. Supply one or more additional
+standard batch directories in their exact intended order, with a separate
+independent receipt digest for each. These directories may be generated
+by the existing standard batch fulfillment operator, including standard
+batch exports from a selected-chain continuation. Do not supply a
+continuation wrapper directory directly, because its extra file is not
+part of the standard batch roster.
+
+```sh
+python -m evals.advisory_investigation \
+  manual-evidence-profile-branch-review-ledger-comparison-membership-tables-query-compact-gap-checkpoint \
+  preview \
+  --retained-selected-chain PRIVATE_SELECTED_CHAIN \
+  --selected-chain-package-sha256 PIN_SELECTED_PACKAGE \
+  --selected-chain-verification-sha256 PIN_SELECTED_VERIFICATION \
+  --retained-selected-chain-verification PRIVATE_SELECTED_VERIFICATION \
+  --batch PRIVATE_ADDITIONAL_BATCH_1 PIN_ADDITIONAL_BATCH_1 \
+  --batch PRIVATE_ADDITIONAL_BATCH_2 PIN_ADDITIONAL_BATCH_2 \
+  --max-checkpoint-input-bytes 33554432 \
+  --max-checkpoint-output-bytes 16777216 \
+  --confirm-local-gap-checkpoint
+```
+
+All paths and independent pins are placeholders, and the example budgets
+must be replaced with suitable explicit bounds for the actual inputs
+and output. The checkpoint input budget counts the exact selected package
+bytes and all exact additional standard batch bytes; the separate selected
+verification receipt is bounded independently by its existing receipt
+limit. The output budget bounds the new fixed checkpoint package. No
+packet is discarded to satisfy either budget or the eight-packet cap.
+A checkpoint requires at least one additional stage; the original
+selected package remains sufficient when there are no additional stages.
+
+The first additional standard batch must consume precisely the selected
+package's final remaining roster and complete ordered packet population.
+Each later standard batch must consume precisely the preceding remaining
+roster and cumulative ordered packet population. The original target
+populations, query ordinals, measurement mode and request limits may not
+change. Additional batches must have distinct identities and cannot
+reuse an asserted original selected-stage digest.
+
+The package contains the following fixed private files:
+
+| File | Meaning |
+| --- | --- |
+| private-gap-checkpoint-packet-NNN.json | Exact unchanged compact packet bytes, in original, selected, and appended order |
+| private-gap-checkpoint-coverage.json | Exact final compact coverage |
+| private-gap-checkpoint-remaining-gaps.json | Exact final unresolved target roster |
+| private-gap-checkpoint-receipt.json | Independent checkpoint digest, original and selected boundaries, appended stage identities, packet lineage, and fixed manifest |
+
+Original and selected packet bytes remain an exact prefix. Appended
+packet stage ordinals are cumulative across the original selected and
+additional stages; request ordinals are always local to a stage's
+input roster. The receipt separately reports scopes fulfilled by the
+selected chain, scopes fulfilled by the appended batches, and final
+remaining scopes. Final target completion and packet capacity
+exhaustion with unresolved scopes remain distinct. The entire original
+query scope is not necessarily complete even if the explicit target
+has no remaining gaps.
+
+Preview returns the independently recordable checkpoint digest.
+Export and verify require that exact `--expected-sha256` and an
+explicitly separate private output directory. Original inputs remain
+unchanged and are rechecked after projection. Use the fixed existing
+package writer; an interrupted multi-file write must be independently
+verified before use. The checkpoint is neither a new branch selection
+nor permission to retrieve, transmit or execute anything.
+
+#### Independently verify a compact cumulative checkpoint
+
+Use
+`manual-evidence-profile-branch-review-ledger-comparison-membership-tables-query-compact-gap-checkpoint-verify`
+with the retained checkpoint directory and independent checkpoint
+digest, without supplying the original selected or additional
+standard batch directories.
+
+```sh
+python -m evals.advisory_investigation \
+  manual-evidence-profile-branch-review-ledger-comparison-membership-tables-query-compact-gap-checkpoint-verify \
+  preview \
+  --retained-gap-checkpoint PRIVATE_CHECKPOINT \
+  --gap-checkpoint-sha256 PIN_CHECKPOINT \
+  --confirm-local-gap-checkpoint-verification
+```
+
+This downstream operator independently checks the exact private
+directory roster, canonical receipt, packet bytes and manifest,
+ordered original and selected packet prefixes, and every stage-local
+request's exact population, query scope and budget. It reconstructs
+the original, selected, and final compact coverage and gap rosters,
+including the exact selected boundary. The original missing target
+scope partition and both aggregate measurement deltas must reproduce.
+The final coverage and remaining roster must match their retained
+bytes. Actual checkpoint file byte counts are measured; asserted
+original input package byte counts are only bounded and reconciled.
+
+The original selected package and verification receipt, original
+comparison and all original batch directories are not reopened.
+Their identities, historical input byte counts, and original
+full-query replay claims remain assertions from the independently
+pinned checkpoint, not freshly verified facts. The standalone
+verification receipt names that limitation explicitly. A consistent
+fabricated checkpoint with a newly supplied digest does not
+authenticate source truth or the original operator.
+
+Preview emits a separate independent standalone verification digest.
+Export and verify require that digest and a disjoint private output
+file. The optional explicit private JSON display reveals the
+verification receipt, including reconstructed stage scopes. Exact
+private file and directory custody is rechecked before returning.
+
+The checkpoint packet files, their independent digests, and exact
+final coverage and remaining roster can serve as explicit inputs to
+existing compact coverage, gap planning and standard batch operators
+if separately authorized. New packet generation still requires the
+existing original retained full-query replay and explicit current
+request selection. No provider is contacted by checkpoint retention
+or verification.
