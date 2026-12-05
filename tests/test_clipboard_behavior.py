@@ -78,7 +78,7 @@ def test_missing_clipboard_context_is_not_reconstructed_from_later_foreground(mo
     assert event["metadata"]["clipboard_source_observed"] is False
 
 
-def _worker_clipboard_events(monkeypatch, actions, *, fail_at=()):
+def _worker_clipboard_events(monkeypatch, actions, *, fail_at=(), link_max_seconds=30):
     import queue
     q = queue.Queue()
     for kind, at, generation in actions:
@@ -98,7 +98,7 @@ def _worker_clipboard_events(monkeypatch, actions, *, fail_at=()):
 
     monkeypatch.setattr(collector_main, "persist_event", persist)
     health = {}
-    collector_main._interaction_worker(q, {"clipboard_link_max_seconds": 30}, "session", None, health)
+    collector_main._interaction_worker(q, {"clipboard_link_max_seconds": link_max_seconds}, "session", None, health)
     assert q.unfinished_tasks == 0
     return events, health
 
@@ -157,3 +157,18 @@ def test_late_or_tied_source_does_not_replace_newer_chronological_source(monkeyp
     assert "linked_copy_event_id" not in events[2]["metadata"]
     assert "linked_copy_event_id" not in events[4]["metadata"]
     assert events[6]["metadata"]["linked_copy_event_id"] == events[5]["event_id"]
+
+
+def test_clipboard_links_require_strict_time_positive_generation_and_nonzero_window(monkeypatch):
+    cases = [
+        ([("copy", 10, 1), ("paste", 10, 1)], 30),
+        ([("copy", 10, 1), ("paste", 11, 1)], 0),
+        ([("copy", 10, None), ("paste", 11, None)], 30),
+        ([("copy", 10, 0), ("paste", 11, 0)], 30),
+        ([("copy", 10, True), ("paste", 11, True)], 30),
+    ]
+    for actions, maximum in cases:
+        events, health = _worker_clipboard_events(monkeypatch, actions, link_max_seconds=maximum)
+        assert not health
+        assert "linked_copy_event_id" not in events[-1]["metadata"]
+        assert events[-1]["metadata"]["clipboard_source_observed"] is False
