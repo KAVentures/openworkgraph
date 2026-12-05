@@ -3028,3 +3028,101 @@ operation does not recreate those historical packages or authenticate
 their creators or timestamps. No new gaps are fulfilled, and no
 provider is contacted. Source truth and access, disclosure or
 execution authority remain independently required.
+
+
+#### Inspect bounded target evidence from a verified checkpoint
+
+Use
+`manual-evidence-profile-branch-review-ledger-comparison-membership-tables-query-compact-gap-checkpoint-target-evidence`
+to obtain a compact machine-readable page of the original explicit
+target's actual observed numeric measurements, including all
+supplying packet identities, and explicit unavailable observations.
+The page is not a new query or an interpretation of the evidence.
+The full verified checkpoint remains the underlying evidence artifact.
+
+Supply the independently pinned checkpoint and separately retained
+standalone structural verification receipt, explicit availability
+filter (`all`, `supplied` or `unavailable`), zero-based filtered
+offset, bounded page row limit, explicit byte budget and fresh
+confirmation.
+
+```sh
+python -m evals.advisory_investigation \
+  manual-evidence-profile-branch-review-ledger-comparison-membership-tables-query-compact-gap-checkpoint-target-evidence \
+  preview \
+  --retained-gap-checkpoint PRIVATE_CHECKPOINT \
+  --gap-checkpoint-sha256 PIN_CHECKPOINT \
+  --retained-checkpoint-verification PRIVATE_CHECKPOINT_VERIFICATION \
+  --checkpoint-verification-sha256 PIN_CHECKPOINT_VERIFICATION \
+  --availability all \
+  --offset 0 \
+  --limit 10 \
+  --max-page-bytes 65536 \
+  --confirm-local-gap-checkpoint-target-evidence-page \
+  --show-private-json
+```
+
+All path and pin placeholders must be replaced with actual independent
+bindings. The row limit may be 1 through 100 and the byte limit must
+be 1 through 524288. The explicit byte limit applies to the complete
+canonical JSON page, including its metadata and receipt digest.
+If it does not fit, the operator refuses the page rather than
+dropping rows or silently adjusting the requested bounds.
+
+The independently pinned checkpoint and structural verification are
+reproduced before projecting evidence. The exact final coverage and
+remaining gap roster are reconciled against actual compact packets.
+The page preserves the original target population order and
+original query ordinal order. Each row has a stable one-based
+target scope ordinal independent of page filtering. Filtered offsets
+are zero-based; follow the returned `next_offset` with the same
+availability filter until it is null. A terminal empty page is valid.
+Every page reports the complete target denominator and separate
+supplied and unavailable totals, plus its filtered row denominator,
+returned count and remaining filtered count. Only the requested
+page's numeric values and supplier metadata are materialized.
+
+For counts, the numeric observation contains matched and unmatched
+distinct retained bytes and corresponding original membership-group
+counts. For pairs it contains shared, left-only, right-only, either
+and neither matched distinct byte counts, plus exact equality of
+the matched retained byte sets. For joint mode the observation
+contains the disjoint membership groups of the requested original
+query scope and the corresponding at-least-one, none and every
+matched byte counts. A joint observation is projected only from
+an actual packet that jointly supplies the complete requested
+scope. All supplying packets must agree on the exact observation.
+Pairwise counts or individual marginals are never combined to
+invent a missing joint measurement.
+
+Every unavailable observation has a null measurement, zero supplying
+packets, and the exact current remaining request ordinal. Distinguish
+population not supplied, query not supplied for a population, and
+queries not jointly supplied. An actual observed numeric zero is
+distinct from an unavailable measurement. A request ordinal is
+descriptive metadata only, not an instruction to dispatch it.
+
+Each actual supplying packet is identified by its independent
+compact packet digest, retained ordinal, original/selected/appended
+origin and stage-local request lineage. The first supplier is first
+in retained packet order, not verified historical chronology.
+The page includes coordinate-space and retained-byte denominators,
+but these populations may overlap. Do not sum counts across
+populations or treat repeated suppliers as distinct source evidence.
+
+The page includes no original source text, predicate definitions,
+local filesystem paths, or AI-generated conclusions. It contains
+private structural identifiers and observations, which may themselves
+be sensitive. Do not disclose it externally without separate
+authorization. An external AI or human reviewer may interpret
+authorized evidence using the original query definitions and source
+context separately; OWG does not infer a review conclusion.
+
+Preview prints only the digest unless private JSON display is
+explicitly requested. Export and verify require the independently
+recorded exact expected page digest and a disjoint private output
+file. The checkpoint and structural verification receipt are
+rechecked after projection. This operation does not independently
+replay the original full query or authoritative source evidence;
+use the separate replay workflows for stronger checks. No request
+is executed and no provider is contacted.
