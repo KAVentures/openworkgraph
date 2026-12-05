@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 import os
 from datetime import datetime, timedelta
 from typing import Any
@@ -244,6 +245,23 @@ def _search_completeness(trace: dict[str, Any], *, query: str, scope: str, since
                          "source systems (use their connectors)"],
         "complete_for_window_means_all_lexical_matches_only": True,
     }
+
+
+def _match_fields(trace: dict[str, Any], query: str | None) -> dict[str, Any]:
+    """Which fields of each returned row contain a query word: field names only, never values, so a client can
+    tell a title hit from an app-name hit without asking for rich detail."""
+    words = [w for w in re.findall(r"\w+", str(query or "").casefold()) if len(w) >= 2]
+    if not words:
+        return {"by_event_id": {}, "basis": "no_query"}
+    found: dict[str, list[str]] = {}
+    for row in trace.get("rows") or []:
+        if not isinstance(row, dict) or not row.get("event_id"):
+            continue
+        fields = sorted(key for key, value in row.items() if isinstance(value, str) and key != "event_id"
+                        and any(w in value.casefold() for w in words))
+        found[str(row["event_id"])] = fields
+    return {"by_event_id": found, "query_words": words, "basis": "case_insensitive_substring_in_returned_fields",
+            "empty_means_matched_in_a_field_not_returned": True}
 
 
 def _page_budget(rich: dict[str, Any], compact: dict[str, Any]) -> dict[str, Any]:
@@ -907,7 +925,8 @@ def search_work(
         return core._finish(name, {"layer": selected, "query": query, "trace": result, "search_semantics": "lexical",
                                    "no_match_is_absence_proof": False,
                                    "completeness": _search_completeness(result, query=query, scope=scope,
-                                                                        since=since, until=until)})
+                                                                        since=since, until=until),
+                                   "match_fields": _match_fields(result, query)})
     if selected == "semantic":
         if since or until:
             raise ToolError("Date filtering is available for layer=evidence")

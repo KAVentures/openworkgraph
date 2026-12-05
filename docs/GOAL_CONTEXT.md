@@ -171,4 +171,6 @@ returned by one call can be sent back on the next).
 `search_work` (evidence layer) adds `completeness`: `all_lexical_matches_in_window`, `partial_more_pages` (with
 `next_cursor`) or `no_lexical_match_in_window`, the total, the searched window, and what a lexical search never
 covers (synonyms, uncaptured work, other dates, source systems). "Complete" means every lexical match in that
-window, never that the work is fully known.
+window, never that the work is fully known. `match_fields.by_event_id` names the returned fields (never their
+values) that contain a query word, so a client can tell a title hit from an app-name hit; an empty list means the
+match was in a field compact mode does not return.

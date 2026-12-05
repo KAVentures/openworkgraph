@@ -124,6 +124,21 @@ def test_search_work_says_how_complete_the_search_was(monkeypatch):
     assert empty["complete_for_window_means_all_lexical_matches_only"] is True
 
 
+def test_search_work_names_the_fields_each_hit_matched(monkeypatch):
+    from mcp_server import compact
+
+    monkeypatch.setattr(compact.core, "_begin", lambda _name: None)
+    monkeypatch.setattr(compact.core, "_finish", lambda _name, value: value)
+    page = {"rows": [{"event_id": "t", "window_title": "Supplier invoice 42", "app": "SAP"},
+                     {"event_id": "a", "window_title": "Inbox", "app": "Invoice Hub"},
+                     {"event_id": "h", "window_title": "Inbox", "app": "Mail"}], "has_more": False, "total": 3}
+    monkeypatch.setattr(compact.secure_runtime, "secure_get", lambda _p, _q=None: page)
+    match = compact.search_work(query="invoice")["match_fields"]
+    assert match["by_event_id"] == {"t": ["window_title"], "a": ["app"], "h": []}
+    assert match["empty_means_matched_in_a_field_not_returned"] is True
+    assert "Supplier" not in repr(match)
+
+
 def test_examples_report_observed_cross_app_transitions_without_inferring_handoffs():
     rows = [event("a", "Customer quotation draft", minute=1, app="Microsoft Excel"),
             event("b", "Customer quotation email", minute=2, app="Microsoft Outlook"),
