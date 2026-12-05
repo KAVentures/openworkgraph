@@ -760,7 +760,13 @@
   function selectedIds(candidate, lane) {
     // An explicitly selected variant with no retained refs must not borrow
     // another variant's candidate-wide examples as its own evidence.
-    const ids = lane ? safeArray(lane.ids) : safeArray(candidate.execution_ids);
+    let ids = lane ? safeArray(lane.ids) : safeArray(candidate.execution_ids);
+    if (!lane) {
+      // Candidate-wide examples: list runs not flagged as possibly interleaved
+      // first. Flagged runs stay available; an explicit variant is unchanged.
+      const mixed = new Set(safeArray(candidate.possibly_interleaved_execution_ids));
+      ids = ids.filter(id => !mixed.has(id)).concat(ids.filter(id => mixed.has(id)));
+    }
     return ids.filter(id => /^execution:[a-zA-Z0-9_-]+$/.test(String(id))).slice(0, 12);
   }
   // Inspect the selected executions themselves, rather than only aggregate lanes.
