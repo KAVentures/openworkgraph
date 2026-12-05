@@ -1,15 +1,15 @@
 from __future__ import annotations
 
 import base64
-from datetime import datetime
+from datetime import datetime, timezone
 import json
-import os
 from typing import Any
 
 from fastapi import HTTPException, Request
 
 from shared.history_policy import active_ai_history_access, history_generation
 from .context_pulse import context_pulse
+from .mcp_trace import current_recording_start_or_none
 from .secure_app import app
 
 _CURSOR_ENVELOPE_VERSION = 1
@@ -44,7 +44,7 @@ def _unwrap_cursor(value: str | None, generation: int) -> tuple[str | None, bool
 def _parse(value: Any) -> datetime | None:
     try:
         parsed = datetime.fromisoformat(str(value or "").replace("Z", "+00:00"))
-        return parsed
+        return parsed.astimezone(timezone.utc) if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
     except Exception:
         return None
 
@@ -58,7 +58,7 @@ def _ai_history_filter(result: dict[str, Any], request: Request) -> None:
         result["saved_history_access"] = "all_saved"
         return
 
-    run_start = _parse(os.getenv("WORKFLOW_OBSERVER_RUN_STARTED_AT"))
+    run_start = _parse(current_recording_start_or_none())
     selected_start = _parse(access.get("since")) if mode == "selected_range" else None
     selected_end = _parse(access.get("until")) if mode == "selected_range" else None
 
@@ -140,7 +140,7 @@ def get_continuity_references(request: Request, limit: int = 24) -> dict[str, An
     with connect() as connection:
         return reference_tail(
             connection, lease=active_ai_history_access(),
-            run_started_at=os.getenv("WORKFLOW_OBSERVER_RUN_STARTED_AT"),
+            run_started_at=current_recording_start_or_none(),
             limit=limit,
         )
 
@@ -159,7 +159,7 @@ def get_work_resumption(request: Request, gap_minutes: int = 30, limit: int = 6)
     with connect() as connection:
         return resumption_candidates(
             connection, lease=active_ai_history_access(),
-            run_started_at=os.getenv("WORKFLOW_OBSERVER_RUN_STARTED_AT"),
+            run_started_at=current_recording_start_or_none(),
             gap_minutes=gap_minutes, limit=limit,
         )
 

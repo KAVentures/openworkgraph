@@ -50,6 +50,14 @@ def _current_recording_boundary() -> tuple[str, dict[str, Any]]:
         raise ValueError('current recording boundary unavailable') from None
 
 
+def current_recording_start_or_none() -> str | None:
+    """Return a validated durable current boundary, or deny current-run reads."""
+    try:
+        return _current_recording_boundary()[0]
+    except ValueError:
+        return None
+
+
 def _encode_cursor(payload: dict[str, Any]) -> str:
     raw = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
     return base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")

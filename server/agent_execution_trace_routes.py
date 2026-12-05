@@ -115,16 +115,16 @@ def get_local_browser_ai_runs(
     _require_agent_report_read(request)
     if str(request.headers.get("X-OpenWorkGraph-Context") or "").strip().lower() != "ai":
         raise HTTPException(status_code=403, detail="AI-context access required")
-    import os
     from shared.history_policy import active_ai_history_access
     from .db import connect
     from .local_browser_ai_runs import local_web_ai_runs
+    from .mcp_trace import current_recording_start_or_none
 
     with connect() as conn:
         return local_web_ai_runs(
             conn,
             lease=active_ai_history_access(),
-            run_started_at=os.getenv("WORKFLOW_OBSERVER_RUN_STARTED_AT"),
+            run_started_at=current_recording_start_or_none(),
             limit=limit, evidence_limit=evidence_limit, execution_id=execution_id,
             since=since,
         )
