@@ -33,7 +33,7 @@ FALSE_FIELDS = tuple(dict.fromkeys((*integrity.FALSE_FIELDS,
 )))
 
 
-def _build(value, rows, predicates, checked, expected, roster, roster_pin, raw, raw_pin, maximum):
+def _roster_checked(roster, roster_pin):
     claim_review._check(roster, roster_pin, claim_review.ROSTER_PIN, claim_review.ROSTER)
     require(roster['private_claim_text_excluded'] is True
             and roster['exact_quote_presence_not_semantic_support'] is True,
@@ -44,6 +44,11 @@ def _build(value, rows, predicates, checked, expected, roster, roster_pin, raw, 
     require(matrix.pin(roster['branch_followup_analysis_return_sha256'])
             and matrix.pin(roster['normalized_response_bytes_sha256']),
             'Exact asserted original claim return identity required')
+    return roster_rows
+
+
+def _build(value, rows, predicates, checked, expected, roster, roster_pin, raw, raw_pin, maximum):
+    roster_rows = _roster_checked(roster, roster_pin)
     audit = attachment.project(
         raw, raw_pin, roster_pin, value[normalized.PIN], roster_rows,
         rows, predicates, value['target_measurement_scope_count'],
@@ -88,29 +93,43 @@ def project(files, expected, integrity_pin, roster, roster_pin, raw, raw_pin, ma
     return _build(value, rows, predicates, checked, expected, roster, roster_pin, raw, raw_pin, maximum)
 
 
-def preview(root, expected, integrity_pin, retained_integrity, roster_path, roster_pin,
-            attachment_path, attachment_pin, maximum, *, confirmed=False, extras=()):
+def _material(root, expected, integrity_pin, retained_integrity, roster_path, roster_pin, *,
+              confirmed=False, extras=()):
     require(confirmed is True and matrix.pin(integrity_pin),
-            'Explicit local untrusted citation attachment audit and independent integrity pin required')
+            'Explicit local citation material inspection and independent integrity pin required')
     retained_integrity = single.review._path(retained_integrity)
     roster_path = single.review._path(roster_path)
-    attachment_path = single.review._path(attachment_path)
     value, rows, predicates, checked, recheck = integrity._material(
-        root, expected, confirmed=True, extras=[retained_integrity, roster_path, attachment_path, *extras])
+        root, expected, confirmed=True, extras=[retained_integrity, roster_path, *extras])
     require(checked[integrity.PIN] == integrity_pin,
             'Exact independently retained context integrity differs')
     integrity_raw = canonical(checked)
     single.reviewop._repeat(retained_integrity, integrity_raw, integrity.MAX_RECEIPT_BYTES)
     roster_raw = single.storage._private_bytes(roster_path, claim_review.MAX_BYTES)
     roster = normalized.verifier._json(roster_raw, claim_review.MAX_BYTES)
+    _roster_checked(roster, roster_pin)
+
+    def verify_again():
+        recheck()
+        single.reviewop._repeat(retained_integrity, integrity_raw, integrity.MAX_RECEIPT_BYTES)
+        single.reviewop._repeat(roster_path, roster_raw, claim_review.MAX_BYTES)
+
+    verify_again()
+    return value, rows, predicates, checked, roster, verify_again
+
+
+def preview(root, expected, integrity_pin, retained_integrity, roster_path, roster_pin,
+            attachment_path, attachment_pin, maximum, *, confirmed=False, extras=()):
+    require(confirmed is True, 'Explicit local untrusted citation attachment audit required')
+    attachment_path = single.review._path(attachment_path)
+    value, rows, predicates, checked, roster, recheck = _material(
+        root, expected, integrity_pin, retained_integrity, roster_path, roster_pin,
+        confirmed=True, extras=[attachment_path, *extras])
     raw = single.storage._private_bytes(attachment_path, attachment.MAX_RAW_BYTES)
     result = _build(value, rows, predicates, checked, expected, roster, roster_pin, raw, attachment_pin, maximum)
     recheck()
-    single.reviewop._repeat(retained_integrity, integrity_raw, integrity.MAX_RECEIPT_BYTES)
-    single.reviewop._repeat(roster_path, roster_raw, claim_review.MAX_BYTES)
     single.reviewop._repeat(attachment_path, raw, attachment.MAX_RAW_BYTES)
     return result
-
 
 def retain(*args, target, expected, confirmed=False, verify_existing=False):
     require(confirmed is True and matrix.pin(expected),
