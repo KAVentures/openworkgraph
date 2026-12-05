@@ -487,3 +487,291 @@ def test_chain_cli_preview_exact_pin_and_private_json(chain_paths, capsys):
     value = json.loads(capsys.readouterr().out)
     assert value[chain.PIN] == pin_value
     assert value == chain.project(stages, prior, chain.MAX_INPUT_BYTES)
+
+
+# Compare independently verified alternatives without merging their packets.
+from evals import task_context_pilot_delivery_advisory_investigation_manual_evidence_profile_branch_review_ledger_comparison_membership_tables_query_compact_gap_chain_comparison_operator as chain_comparison
+
+
+@pytest.fixture
+def alternative_chains(full_query):
+    prior, _, plan = original_plan(full_query)
+    first, after_first, remaining = advance(full_query, prior, plan, [1])
+    second_a, _, _ = advance(full_query, after_first, remaining, [1])
+    second_b, _, _ = advance(full_query, after_first, remaining, [2])
+    independent, _, _ = advance(full_query, prior, plan, [2])
+    return prior, plan, [[first, second_a], [first, second_b], [independent]]
+
+
+def test_comparison_exact_membership_and_common_prefix(alternative_chains):
+    prior, plan, branches = alternative_chains
+    result = chain_comparison.project(branches, prior, chain_comparison.MAX_INPUT_BYTES)
+    assert result['branch_count'] == 3
+    assert result['pair_count'] == 3
+    assert result['initial_gap_requests_sha256'] == plan[gap.PIN]
+    assert result['initial_missing_scope_count'] == plan['target_missing_measurement_scope_count']
+    assert result['common_stage_prefix_count'] == 0
+    assert result['distinct_stage_count'] == 4
+    assert result['stage_membership_count'] == 5
+    assert result['initial_packet_sha256s'] == [pin for _, pin in prior]
+    independently = [chain.project(stages, prior, chain.MAX_INPUT_BYTES) for stages in branches]
+    scope_sets = [
+        {(row['population_id'], tuple(row['query_ordinals']))
+         for stage in value['stages'] for row in stage['fulfilled_scopes']}
+        for value in independently]
+    original = batch._missing_cells(plan)
+    assert result['fulfilled_in_at_least_one_branch_count'] == len(set.union(*scope_sets))
+    assert result['fulfilled_in_no_branch_count'] == len(original-set.union(*scope_sets))
+    assert result['fulfilled_in_every_branch_count'] == len(set.intersection(*scope_sets))
+    assert sum(row['count'] for row in result['scope_membership_counts']) == len(original)
+    rows = {(row['population_id'], tuple(row['query_ordinals'])):
+            row['fulfilled_in_branch_ordinals'] for row in result['scope_memberships']}
+    assert set(rows) == original
+    for identity in original:
+        assert rows[identity] == [i for i, scopes in enumerate(scope_sets, 1) if identity in scopes]
+    first = result['pairs'][0]
+    assert first['left_branch_ordinal'] == 1
+    assert first['right_branch_ordinal'] == 2
+    assert first['common_stage_prefix_sha256s'] == [branches[0][0][1]]
+    assert first['common_stage_prefix_count'] == 1
+    assert first['exact_shared_stage_identity_count'] == 1
+    assert first['fulfilled_scope_partition']['shared_count'] == 1
+    assert first['fulfilled_scope_partition']['left_only_count'] == 1
+    assert first['fulfilled_scope_partition']['right_only_count'] == 1
+    assert not first['same_fulfilled_scope_set']
+    assert all(result[field] is False for field in chain_comparison.FALSE_FIELDS)
+    assert result == chain_comparison.project(branches, prior, chain_comparison.MAX_INPUT_BYTES)
+
+
+def test_comparison_prefix_branch_is_not_implicit_completion(alternative_chains):
+    prior, _, branches = alternative_chains
+    first = branches[0]
+    result = chain_comparison.project([first[:1], first], prior, chain_comparison.MAX_INPUT_BYTES)
+    pair = result['pairs'][0]
+    assert result['common_stage_prefix_sha256s'] == [first[0][1]]
+    assert pair['left_is_exact_stage_prefix_of_right']
+    assert not pair['right_is_exact_stage_prefix_of_left']
+    assert pair['fulfilled_scope_partition']['left_only_count'] == 0
+    assert pair['fulfilled_scope_partition']['right_only_count'] == 1
+    assert pair['remaining_scope_partition']['left_only_count'] == 1
+    assert pair['remaining_scope_partition']['right_only_count'] == 0
+    assert result['branches'][0]['remaining_target_missing_scope_count'] > 0
+    assert not result['branches'][0]['explicit_target_fully_supplied']
+
+
+def test_equal_scope_and_packet_set_does_not_imply_equal_stage_lineage(full_query):
+    prior, _, plan = original_plan(full_query)
+    combined, _, _ = advance(full_query, prior, plan, [1, 2])
+    first, after_first, remaining = advance(full_query, prior, plan, [1])
+    second, _, _ = advance(full_query, after_first, remaining, [1])
+    result = chain_comparison.project([[combined], [first, second]], prior,
+                                      chain_comparison.MAX_INPUT_BYTES)
+    pair = result['pairs'][0]
+    assert pair['common_stage_prefix_count'] == 0
+    assert pair['exact_shared_stage_identity_count'] == 0
+    assert pair['same_fulfilled_scope_set']
+    assert pair['same_final_packet_identity_set']
+    assert pair['same_final_ordered_packet_population']
+    assert pair['same_final_coverage_digest']
+    assert pair['same_final_remaining_roster_digest']
+    assert result['distinct_stage_count'] == 3
+    assert result['distinct_new_packet_identity_count'] == 2
+    assert result['new_packet_identity_membership_count'] == 4
+    assert result['new_packet_identity_membership_counts'] == [
+        {'branch_ordinals': [1, 2], 'count': 2}]
+
+
+def test_equal_packet_counts_are_not_equal_packet_or_scope_sets(alternative_chains):
+    prior, _, branches = alternative_chains
+    result = chain_comparison.project(branches[:2], prior, chain_comparison.MAX_INPUT_BYTES)
+    pair = result['pairs'][0]
+    assert result['branches'][0]['new_packet_count'] == result['branches'][1]['new_packet_count']
+    assert result['branches'][0]['newly_fulfilled_target_scope_count'] == (
+        result['branches'][1]['newly_fulfilled_target_scope_count'])
+    assert not pair['same_fulfilled_scope_set']
+    assert not pair['same_final_packet_identity_set']
+    assert not pair['same_final_ordered_packet_population']
+    assert pair['new_packet_identity_partition']['shared_count'] == 1
+
+
+def test_comparison_refuses_valid_but_differently_scoped_alternative(full_query):
+    prior, current, plan = original_plan(full_query)
+    first, _, _ = advance(full_query, prior, plan, [1])
+    alternative = gap.project(
+        current, current[coverage.PIN], plan['target_population_ids'],
+        plan['target_query_ordinals'], plan['target_mode'],
+        plan['max_populations_per_request']+1,
+        plan['maximum_request_count'], plan['maximum_compact_packet_bytes'])
+    second, _, _ = advance(full_query, prior, alternative, [1])
+    assert chain.project([first], prior, chain.MAX_INPUT_BYTES)
+    assert chain.project([second], prior, chain.MAX_INPUT_BYTES)
+    with pytest.raises(ValueError, match='exact original gap target'):
+        chain_comparison.project([[first], [second]], prior, chain_comparison.MAX_INPUT_BYTES)
+
+
+def test_comparison_refuses_duplicate_branches_and_conflicting_shared_pin(alternative_chains):
+    prior, _, branches = alternative_chains
+    with pytest.raises(ValueError, match='Duplicate exact stage sequence'):
+        chain_comparison.project([branches[0], branches[0]], prior, chain_comparison.MAX_INPUT_BYTES)
+    first = branches[1][0]
+    tampered = dict(first[0])
+    tampered[batch.REMAINING] = b'{}'
+    changed = [(tampered, first[1]), branches[1][1]]
+    with pytest.raises(ValueError, match='identical file bytes'):
+        chain_comparison.project([branches[0], changed], prior, chain_comparison.MAX_INPUT_BYTES)
+    with pytest.raises(ValueError):
+        chain_comparison.project(branches, prior[::-1], chain_comparison.MAX_INPUT_BYTES)
+    with pytest.raises(ValueError):
+        chain_comparison.project([branches[0]], prior, chain_comparison.MAX_INPUT_BYTES)
+    with pytest.raises(ValueError):
+        chain_comparison.project([*branches, [], [], [], []], prior, chain_comparison.MAX_INPUT_BYTES)
+
+
+def test_distinct_and_logical_byte_accounting_exact_budget(alternative_chains):
+    prior, _, branches = alternative_chains
+    original = sum(len(compact.canonical(packet)) for packet, _ in prior)
+    distinct = {pin: files for stages in branches for files, pin in stages}
+    physical = original+sum(len(raw) for files in distinct.values() for raw in files.values())
+    logical = len(branches)*original+sum(
+        len(raw) for stages in branches for files, _ in stages for raw in files.values())
+    result = chain_comparison.project(branches, prior, physical)
+    assert result['initial_packet_bytes'] == original
+    assert result['distinct_input_byte_count'] == physical
+    assert result['logical_branch_input_byte_count'] == logical
+    assert result['repeated_input_byte_membership_count'] == logical-physical
+    assert result['maximum_distinct_input_bytes'] == physical
+    assert sum(row['package_byte_count'] for row in result['stages']) == physical-original
+    for maximum in (physical-1, 0, True, chain_comparison.MAX_INPUT_BYTES+1):
+        with pytest.raises(ValueError):
+            chain_comparison.project(branches, prior, maximum)
+
+
+def test_population_membership_partitions_and_pair_denominators(alternative_chains):
+    prior, plan, branches = alternative_chains
+    result = chain_comparison.project(branches, prior, chain_comparison.MAX_INPUT_BYTES)
+    assert sum(row['initial_missing_scope_count'] for row in result['population_rows']) == (
+        result['initial_missing_scope_count'])
+    assert sum(row['fulfilled_in_no_branch_count'] for row in result['population_rows']) == (
+        result['fulfilled_in_no_branch_count'])
+    for row in result['population_rows']:
+        assert row['initial_missing_scope_count'] == sum(
+            group['count'] for group in row['branch_membership_counts'])
+    for pair in result['pairs']:
+        left = pair['fulfilled_scope_partition']
+        right = pair['remaining_scope_partition']
+        for partition in (left, right, pair['new_packet_identity_partition']):
+            assert partition['left_count'] == partition['left_only_count']+partition['shared_count']
+            assert partition['right_count'] == partition['right_only_count']+partition['shared_count']
+            assert partition['union_count'] == (
+                partition['left_only_count']+partition['right_only_count']+partition['shared_count'])
+        assert left['union_count']+right['shared_count'] == len(batch._missing_cells(plan))
+
+
+@pytest.fixture
+def comparison_paths(alternative_chains, tmp_path):
+    prior, _, branches = alternative_chains
+    roots = {}
+    bindings = []
+    for stages in branches:
+        branch_bindings = []
+        for files, expected in stages:
+            if expected not in roots:
+                root = tmp_path/('comparison-stage-%d' % len(roots))
+                root.mkdir(mode=0o700)
+                for name, raw in files.items():
+                    path = root/name
+                    path.write_bytes(raw)
+                    path.chmod(0o600)
+                roots[expected] = root
+            branch_bindings.append((roots[expected], expected))
+        bindings.append(branch_bindings)
+    packets = []
+    for index, (packet, expected) in enumerate(prior):
+        path = tmp_path/('comparison-initial-%d.json' % index)
+        path.write_bytes(compact.canonical(packet))
+        path.chmod(0o600)
+        packets.append((path, expected))
+    return bindings, packets, branches, prior
+
+
+def test_comparison_private_paths_export_and_reverify(comparison_paths, tmp_path):
+    branches, packets, original_branches, original_packets = comparison_paths
+    args = (branches, packets, chain_comparison.MAX_INPUT_BYTES)
+    with pytest.raises(ValueError):
+        chain_comparison.preview(*args)
+    result = chain_comparison.preview(*args, confirmed=True)
+    assert result == chain_comparison.project(
+        original_branches, original_packets, chain_comparison.MAX_INPUT_BYTES)
+    assert str(tmp_path).encode() not in chain_comparison.canonical(result)
+    target = tmp_path/'comparison-receipt.json'
+    with pytest.raises(ValueError):
+        chain_comparison.retain(*args, target=target, expected='0'*64, confirmed=True)
+    assert not target.exists()
+    assert chain_comparison.retain(*args, target=target, expected=result[chain_comparison.PIN],
+                                   confirmed=True) == result
+    assert chain_comparison.retain(*args, target=target, expected=result[chain_comparison.PIN],
+                                   confirmed=True, verify_existing=True) == result
+    for conflict in (branches[0][0][0]/'receipt.json', branches[1][1][0], packets[0][0]):
+        with pytest.raises(ValueError):
+            chain_comparison.retain(*args, target=conflict,
+                                    expected=result[chain_comparison.PIN], confirmed=True)
+    target.write_bytes(b'changed')
+    with pytest.raises(ValueError):
+        chain_comparison.retain(*args, target=target, expected=result[chain_comparison.PIN],
+                                confirmed=True, verify_existing=True)
+
+
+def test_same_stage_pin_cannot_be_bound_to_different_directories(comparison_paths, tmp_path):
+    branches, packets, original_branches, _ = comparison_paths
+    copied = tmp_path/'copied-stage'
+    copied.mkdir(mode=0o700)
+    for name, raw in original_branches[0][0][0].items():
+        target = copied/name
+        target.write_bytes(raw)
+        target.chmod(0o600)
+    changed = [list(branch) for branch in branches]
+    changed[1][0] = (copied, branches[1][0][1])
+    with pytest.raises(ValueError, match='same explicit directory'):
+        chain_comparison.preview(changed, packets, chain_comparison.MAX_INPUT_BYTES, confirmed=True)
+
+
+def test_comparison_custody_refuses_extra_files_and_changed_packet(comparison_paths):
+    branches, packets, _, _ = comparison_paths
+    args = (branches, packets, chain_comparison.MAX_INPUT_BYTES)
+    extra = branches[1][1][0]/'unexpected.json'
+    extra.write_bytes(b'{}')
+    with pytest.raises(ValueError):
+        chain_comparison.preview(*args, confirmed=True)
+    extra.unlink()
+    packets[0][0].write_bytes(b'changed')
+    with pytest.raises(ValueError):
+        chain_comparison.preview(*args, confirmed=True)
+
+
+@pytest.mark.parametrize('bad', [
+    [('2', 'p', 'h')],
+    [('1', 'p', 'h'), ('3', 'p', 'h')],
+    [('1', 'p', 'h'), ('2', 'p', 'h'), ('1', 'p', 'h')],
+    [('01', 'p', 'h')], [('0', 'p', 'h')], [('7', 'p', 'h')],
+])
+def test_comparison_cli_rejects_noncanonical_branch_order(bad):
+    with pytest.raises(ValueError):
+        chain_comparison._cli_branches(bad)
+
+
+def test_comparison_cli_preview_pin_and_private_json(comparison_paths, capsys):
+    branches, packets, original_branches, original_packets = comparison_paths
+    argv = ['preview', '--max-comparison-input-bytes', str(chain_comparison.MAX_INPUT_BYTES),
+            '--confirm-local-gap-chain-comparison']
+    for index, stages in enumerate(branches, 1):
+        for path, digest in stages:
+            argv.extend(('--branch-batch', str(index), str(path), digest))
+    for path, digest in packets:
+        argv.extend(('--packet', str(path), digest))
+    assert chain_comparison.main(argv) == 0
+    pin_value = capsys.readouterr().out.strip()
+    assert chain_comparison.main([*argv, '--show-private-json']) == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result[chain_comparison.PIN] == pin_value
+    assert result == chain_comparison.project(
+        original_branches, original_packets, chain_comparison.MAX_INPUT_BYTES)
