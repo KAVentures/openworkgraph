@@ -1579,10 +1579,14 @@ def test_continuation_retained_replay_export_and_downstream_verify(retained_cont
         *check_args, target=target, verification_pin=checked[continuation_verification.PIN],
         confirmed=True, verify_existing=True) == checked
     assert str(tmp_path).encode() not in target.read_bytes()
-    for conflict in (root/'nested.json', args[0]/'nested.json', args[3], args[5]):
+    for conflict in (args[0]/'nested.json', args[3], args[5]):
         with pytest.raises(ValueError):
             continuation.retain(*args, target=conflict, expected=result[continuation.PIN],
                                    confirmed=True)
+    with pytest.raises(ValueError):
+        continuation_verification.retain(
+            *check_args, target=root/'nested.json', verification_pin=checked[continuation_verification.PIN],
+            confirmed=True)
     (root/batch.REMAINING).write_bytes(b'changed')
     with pytest.raises(ValueError):
         continuation_verification.preview(*check_args, confirmed=True)
