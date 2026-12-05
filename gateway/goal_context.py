@@ -166,6 +166,13 @@ def _iso(value: Any) -> datetime | None:
         return None
 
 
+def _shift_safely(value: datetime, delta: timedelta) -> datetime:
+    try:
+        return value + delta
+    except OverflowError:
+        return (datetime.min if delta < timedelta(0) else datetime.max).replace(tzinfo=timezone.utc)
+
+
 def _app_transitions(rows: list[dict[str, Any]]) -> dict[str, Any]:
     """Consecutive app changes among the example's events, in time order. Adjacency is observed; a causal
     handoff (the same work item moving between apps) is not inferred."""
@@ -288,8 +295,8 @@ def build_goal_context(
             "exception_detection": "lexical_hint_not_relevance",
             "raw_trace_drilldown": {
                 "tool": "get_workflow_trace",
-                "since": (anchor_at - timedelta(minutes=10)).isoformat(),
-                "until": (anchor_at + timedelta(minutes=10)).isoformat(),
+                "since": _shift_safely(anchor_at, -timedelta(minutes=10)).isoformat(),
+                "until": _shift_safely(anchor_at, timedelta(minutes=10)).isoformat(),
                 "omit_query": True,
                 "reason": "Verify unfiltered surrounding evidence, including omitted actions",
             },
@@ -385,7 +392,14 @@ def context_budget(result: dict[str, Any], raw_rows: list[dict[str, Any]], *,
     with_ids = [row for row in raw if row.get("event_id")]
     exceptions = [row for row in with_ids if _looks_exceptional(row)]
     omitted = [row for row in exceptions if str(row["event_id"]) not in cited]
-    omitted.sort(key=lambda row: str(row.get("observed_at") or ""), reverse=True)
+    # ISO strings with different UTC offsets do not sort by instant. An
+    # incorrect cutoff can hide exceptions from the suggested older window.
+    omitted.sort(key=lambda row: (_iso(row.get("observed_at")) is not None,
+                                  _iso(row.get("observed_at")) or datetime.min.replace(tzinfo=timezone.utc),
+                                  str(row.get("event_id") or "")), reverse=True)
+    undated_omitted = sum(_iso(row.get("observed_at")) is None for row in omitted)
+    listed = omitted[:max_omitted_exceptions]
+    cutoff = _iso(listed[-1].get("observed_at")) if listed else None
     return {
         "raw_rows": len(raw),
         "raw_minimal_bytes": raw_bytes,
@@ -404,11 +418,12 @@ def context_budget(result: dict[str, Any], raw_rows: list[dict[str, Any]], *,
             for row in omitted[:max_omitted_exceptions]],
         "omitted_exception_like_rows_truncated": len(omitted) > max_omitted_exceptions,
         "omitted_exception_like_rows_total": len(omitted),
-        "omitted_exception_like_oldest_listed_at": (omitted[:max_omitted_exceptions][-1].get("observed_at")
-                                                     if omitted else None),
+        "undated_omitted_exception_like_rows": undated_omitted,
+        "omitted_exception_like_oldest_listed_at": (listed[-1].get("observed_at") if cutoff else None),
         "more_omitted_exceptions_via": ({"tool": "get_workflow_trace", "omit_query": True,
-                                         "until": omitted[max_omitted_exceptions - 1].get("observed_at")}
-                                        if len(omitted) > max_omitted_exceptions else None),
+                                         "until": listed[-1].get("observed_at"),
+                                         "undated_rows_not_covered": undated_omitted > 0}
+                                        if len(omitted) > max_omitted_exceptions and cutoff else None),
         "raw_bytes_measure_minimal_projection": True,
         "exception_detection": "lexical_hint_not_relevance",
         "drilldown_tool": "get_workflow_trace",

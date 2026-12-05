@@ -63,8 +63,11 @@ def page_boundary_review(rows: list[dict[str, Any]], *, has_previous: bool, has_
         result['page'] = {'available': False, 'reason': 'no_window_within_effective_bounds',
                           'continue_pages_instead': True}
     def window(which: str, anchor: datetime, row: dict[str, Any]) -> dict[str, Any]:
-        start, end = ((anchor - timedelta(minutes=10), anchor) if which == 'previous'
-                      else (anchor, anchor + timedelta(minutes=10)))
+        try:
+            other = anchor + timedelta(minutes=-10 if which == 'previous' else 10)
+        except OverflowError:
+            other = (datetime.min if which == 'previous' else datetime.max).replace(tzinfo=timezone.utc)
+        start, end = ((other, anchor) if which == 'previous' else (anchor, other))
         if lower:
             start = max(start, lower)
         if upper:

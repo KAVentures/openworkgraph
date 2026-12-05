@@ -39,3 +39,11 @@ def test_uncited_count_includes_nonmatching_and_unidentified_rows():
     rows = [{'event_id': 'a'}, {'event_id': 'b'}, {}]
     assert uncited_page_rows(rows, [{'events': [{'event_id': 'a'}]}]) == 2
     assert uncited_page_rows(rows, [{'events': None}]) == 3
+
+
+def test_boundary_windows_handle_datetime_extremes():
+    for timestamp in ('0001-01-01T00:00:00+00:00', '9999-12-31T23:59:59.999999+00:00'):
+        result = page_boundary_review([{'event_id': 'a', 'observed_at': timestamp}],
+                                      has_previous=True, has_next=True, since=None, until=None)
+        assert result['page']['available']
+        assert result['previous'] is not None and result['next'] is not None

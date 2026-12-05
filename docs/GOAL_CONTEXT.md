@@ -70,12 +70,12 @@ different sessions first (the best match of each session in score order), then t
 
 ## Quality vs cost benchmark
 
-`python -m evals.goal_context_quality` scores three retrieval policies on labelled synthetic scenarios: every raw
-row (the unrestricted baseline), only the events cited by goal-context examples, and the cited events plus the
-rows listed in `context_budget.omitted_exception_like_rows`. It reports recall of relevant events, recall of
-exceptions, precision and payload bytes (with a labelled bytes/4 token estimate) against raw. On the bundled
-fixtures, ranking alone misses exceptions that share no words with the goal; following the omitted-exception
-list recovers them at a little over a quarter of the raw payload. Paging with `seen_event_ids` until
+`python -m evals.goal_context_quality` compares minimal and rich raw rows with goal-context examples,
+exception drilldowns and repeated example pages on labelled synthetic scenarios. It reports recall of relevant
+events, recall of exceptions, precision and payload bytes (with a labelled bytes/4 token estimate) against raw.
+Goal-context costs include the full response, including coverage and budget metadata. Paging reports whether
+the ten-call limit stopped it before completion. On the bundled fixtures, ranking alone misses exceptions that
+share no words with the goal; following the omitted-exception list can recover them. Paging with `seen_event_ids` until
 `more_examples.has_more` is false does not: exceptions that share no words with the goal never match, so only the
 omitted-exception list surfaces them.
 
@@ -155,7 +155,8 @@ Every goal-context answer carries `context_budget`, a deterministic comparison o
 evidence it was chosen from, so an external AI (or a pilot measuring context cost) can see what compacting cost:
 
 - `raw_rows`, `raw_minimal_bytes` and `answer_bytes`: sizes of the compact JSON of the raw rows (minimal
-  projection) and of the answer itself. `raw_estimated_tokens` and `answer_estimated_tokens` are bytes / 4, a
+  projection) and of the answer before adding `context_budget` or transport-specific annotations. They are not
+  the full response size. `raw_estimated_tokens` and `answer_estimated_tokens` are bytes / 4, a
   labelled estimate, not a model tokenizer count. `answer_to_raw_ratio` is answer bytes over raw bytes.
 - `raw_rows_cited` and `raw_rows_cited_share`: how many raw rows the examples show.
 - `exception_like_rows`, `exception_like_rows_cited` and `omitted_exception_like_rows` (newest first, at most
@@ -163,7 +164,8 @@ evidence it was chosen from, so an external AI (or a pilot measuring context cos
   rejection, cancellation, timeout, bounce or revert. Detection is a lexical hint, not relevance: it lists what
   to open with `get_workflow_trace` so compacting does not silently drop exceptions. `omitted_exception_like_rows_total`
   counts all of them; when more than 10, `more_omitted_exceptions_via` gives the call that reaches the rest
-  (`get_workflow_trace`, no query, `until` the oldest listed time).
+  (`get_workflow_trace`, no query, `until` the oldest listed time). Undated omitted rows are counted separately;
+  a time-bounded drilldown cannot cover them.
 
 `get_workflow_trace` pages in the default compact mode carry `page_budget`: compact and rich row bytes, the same
 labelled token estimate, their ratio, and `fields_only_in_rich` (field names only, never values), so an agent can

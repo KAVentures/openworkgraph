@@ -55,6 +55,23 @@ def test_budget_does_not_echo_raw_titles():
     assert "Quotation rejected by approver" not in text and "Upload failed" not in text
 
 
+def test_exception_drilldown_cutoff_uses_instants_and_reports_undated_rows():
+    rows = [
+        {"event_id": "new", "observed_at": "2026-10-08T07:30:00Z", "window_title": "Upload failed"},
+        {"event_id": "old", "observed_at": "2026-10-08T08:00:00+02:00", "window_title": "Upload failed"},
+        {"event_id": "undated", "observed_at": "unknown", "window_title": "Upload failed"},
+    ]
+    budget = context_budget({"examples": []}, rows, max_omitted_exceptions=1)
+    assert budget["omitted_exception_like_rows"][0]["event_id"] == "new"
+    assert budget["more_omitted_exceptions_via"]["until"] == rows[0]["observed_at"]
+    assert budget["undated_omitted_exception_like_rows"] == 1
+    assert budget["more_omitted_exceptions_via"]["undated_rows_not_covered"] is True
+    undated = context_budget({"examples": []}, [rows[-1], dict(rows[-1], event_id="undated2")],
+                             max_omitted_exceptions=1)
+    assert undated["more_omitted_exceptions_via"] is None
+    assert undated["omitted_exception_like_oldest_listed_at"] is None
+
+
 def test_compact_trace_page_reports_what_rich_would_cost(monkeypatch):
     import json
 
