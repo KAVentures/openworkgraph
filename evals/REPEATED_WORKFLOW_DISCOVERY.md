@@ -37,6 +37,12 @@ their correct complete cluster, never named a different workflow, and flagged no
 earlier core-subset-only rule reached 9 of 31; requiring same-session evidence is both more precise and wider, since
 it also handles one-step fragments.
 
+When a pause splits every run of a workflow, no complete cluster exists and the halves cluster separately with
+non-overlapping cores. `possible_complement_of` then names a cluster with no shared core steps that holds a
+same-session sibling of most members. Across seeds 1, 2, 3, 4, 5, 7, 11, 13 and 21, 22 of 40 break fragments pointed
+at their workflow's largest cluster as a parent and 13 more as a complement (35 of 40), with no parent or complement
+pointer naming a different workflow in any scenario.
+
 **Interleaved cases are absorbed, not separated.** The `interleaved` scenario pairs runs of two different
 workflows and alternates their steps in one session (6–9 such sessions per seed at `interleave_share=0.6`).
 Discovery does not split them back into two cases: across seeds 1, 2, 3 and 7, 2–6 interleaved executions were

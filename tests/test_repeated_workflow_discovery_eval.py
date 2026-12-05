@@ -57,5 +57,23 @@ def test_break_fragments_are_sometimes_flagged_never_misattributed():
         for name, scenario in report["scenarios"].items():
             result = scenario["default"]
             assert result["fragment_flags_naming_another_workflow"] == 0, (seed, name)
-        flagged += report["scenarios"]["breaks"]["default"]["fragments_flagged_with_correct_parent"]
-    assert flagged >= 8
+            assert result["complement_flags_naming_another_workflow"] == 0, (seed, name)
+        breaks = report["scenarios"]["breaks"]["default"]
+        flagged += breaks["fragments_flagged_with_correct_parent"] + breaks["fragments_flagged_with_correct_complement"]
+    assert flagged >= 15
+
+
+def test_disjoint_same_session_halves_point_at_each_other():
+    from server.workflow_evidence import _flag_possible_fragments
+    first = {"candidate_cluster_id": "first", "core_structural_steps": ["a", "b"], "execution_ids": ["x1", "x2"]}
+    second = {"candidate_cluster_id": "second", "core_structural_steps": ["c"], "execution_ids": ["y1", "y2"]}
+    other = {"candidate_cluster_id": "other", "core_structural_steps": ["d", "e"], "execution_ids": ["z1", "z2"]}
+    runs = [{"execution_id": "x1", "structural_steps": ["a", "b"], "_session_ids": ["s1"]},
+            {"execution_id": "y1", "structural_steps": ["c"], "_session_ids": ["s1"]},
+            {"execution_id": "x2", "structural_steps": ["a", "b"], "_session_ids": ["s2"]},
+            {"execution_id": "y2", "structural_steps": ["c"], "_session_ids": ["s2"]},
+            {"execution_id": "z1", "structural_steps": ["d", "e"], "_session_ids": ["s3"]},
+            {"execution_id": "z2", "structural_steps": ["d", "e"], "_session_ids": ["s4"]}]
+    _flag_possible_fragments([first, second, other], runs)
+    assert first["possible_complement_of"] == ["second"] and second["possible_complement_of"] == ["first"]
+    assert other["possible_complement_of"] == [] and first["possible_fragment_of"] == []

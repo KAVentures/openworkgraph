@@ -138,6 +138,12 @@ def score(clusters: list[dict[str, Any]], session_of: dict[str, list[str]], trut
             "fragments_flagged_with_correct_parent": sum(
                 largest[label[c.get("candidate_cluster_id")]].get("candidate_cluster_id") in (c.get("possible_fragment_of") or [])
                 for c in fragments),
+            "fragments_flagged_with_correct_complement": sum(
+                largest[label[c.get("candidate_cluster_id")]].get("candidate_cluster_id") in (c.get("possible_complement_of") or [])
+                for c in fragments),
+            "complement_flags_naming_another_workflow": sum(
+                any(label.get(p) != label[c.get("candidate_cluster_id")] for p in c.get("possible_complement_of") or [])
+                for c in clusters),
             "fragment_flags_naming_another_workflow": sum(
                 any(label.get(p) != label[c.get("candidate_cluster_id")] for p in c.get("possible_fragment_of") or [])
                 for c in clusters),"returned_clusters": returned, "pure_clusters": pure, "noise_clusters": noise,

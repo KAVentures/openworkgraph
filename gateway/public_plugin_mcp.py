@@ -624,7 +624,7 @@ def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
                     "actor_kind", "derived", "authoritative",
                     "cluster_is_business_workflow_ground_truth",
                     "possibly_interleaved_execution_ids", "possible_fragment_of",
-                    "possibly_interleaved_of",
+                    "possibly_interleaved_of", "possible_complement_of",
                 }
             } for row in result.get("candidate_clusters") or []]
             result["families"] = [{

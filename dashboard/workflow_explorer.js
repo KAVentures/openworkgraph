@@ -341,6 +341,19 @@
         host.appendChild(review);
       }
     }
+    const partners = safeArray(candidate.possible_complement_of);
+    const partner = partners.length ? candidates.find(c => c.candidate_cluster_id === partners[0]) : null;
+    if (partner) {
+      const note = element('p', 'These runs often share a session with “' + titleFor(partner) +
+        '” and have no steps in common with it; the two may be halves of one paused workflow.', 'muted');
+      note.id = 'owgExplorerComplementHint';
+      host.appendChild(note);
+      const review = button('Review both halves together', () => stageForReview(
+        [...new Set([...safeArray(candidate.execution_ids), ...safeArray(partner.execution_ids)])].slice(0, 25),
+        titleFor(candidate) + ' + ' + titleFor(partner)), true);
+      review.id = 'owgExplorerComplementReview';
+      host.appendChild(review);
+    }
     const lanes = buildLanes(candidate);
     if (!lanes.length) {
       host.appendChild(element('p', 'No readable steps are available for this candidate.', 'muted'));

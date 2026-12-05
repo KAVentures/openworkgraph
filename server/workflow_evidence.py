@@ -940,6 +940,9 @@ def _flag_possible_fragments(clusters: list[dict[str, Any]], runs: list[dict[str
             by_session[session].append(execution_id)
     cores = [(str(row.get("candidate_cluster_id") or ""), set(row.get("core_structural_steps") or []))
              for row in clusters]
+    core_by_id = dict(cores)
+    cluster_of = {str(e): str(row.get("candidate_cluster_id") or "") for row in clusters
+                  for e in row.get("execution_ids") or []}
     for row in clusters:
         own = set(row.get("core_structural_steps") or [])
         members = [str(e) for e in row.get("execution_ids") or []]
@@ -956,6 +959,17 @@ def _flag_possible_fragments(clusters: list[dict[str, Any]], runs: list[dict[str
                 votes[max(covering)[1]] += 1
         parents = [cid for cid, count in votes.most_common(5) if count * 2 > len(members)] if members else []
         row["possible_fragment_of"] = parents[:5]
+        # When a pause splits every run, no complete cluster exists to point at:
+        # the halves cluster separately with non-overlapping cores. Point at a
+        # cluster holding a same-session sibling of most members instead.
+        own_id = str(row.get("candidate_cluster_id") or "")
+        partners: Counter[str] = Counter()
+        for execution_id in members:
+            siblings = {other for s in sessions_by_id.get(execution_id, ()) for other in by_session[s]} - {execution_id}
+            partners.update({cluster_of[o] for o in siblings if o in cluster_of} - {own_id})
+        row["possible_complement_of"] = [
+            cid for cid, count in partners.most_common(5)
+            if count * 2 > len(members) and own and not (core_by_id[cid] & own) and cid not in parents][:5] if members else []
 
 
 INTERLEAVE_CORE_SHARE = 0.6
