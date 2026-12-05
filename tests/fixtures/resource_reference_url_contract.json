@@ -298,5 +298,39 @@
   {
     "url": null,
     "expected": null
+  },
+  {
+    "url": "﻿http://github.com:80/Example/repo/issues/42",
+    "expected": null
+  },
+  {
+    "url": " http://github.com:80/Example/repo/issues/42",
+    "expected": null
+  },
+  {
+    "url": "​http://github.com:80/Example/repo/issues/42",
+    "expected": null
+  },
+  {
+    "url": "http://github.com:80/Example/repo/issues/42﻿",
+    "expected": null
+  },
+  {
+    "url": "http://github.com:80/Example/repo/issues/42 ",
+    "expected": null
+  },
+  {
+    "url": "http://github.com:80/Example/repo/issues/42​",
+    "expected": null
+  },
+  {
+    "url": " http://github.com:80/Example/repo/issues/42 ",
+    "expected": {
+      "provider": "github",
+      "resource_kind": "issue",
+      "host": "github.com",
+      "resolver_locator": "Example/repo/issues/42",
+      "resolution": "observed"
+    }
   }
 ]
