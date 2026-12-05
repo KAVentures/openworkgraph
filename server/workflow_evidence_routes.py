@@ -710,8 +710,11 @@ from .local_process_catalog import knowledge as _knowledge, catalog as _catalog
 
 
 @app.get("/v1/workflow-knowledge")
-def get_workflow_knowledge(workflow_id: str = "", limit: int = 50) -> dict[str, Any]:
-    return _knowledge.list("local", workflow_id, limit)
+def get_workflow_knowledge(workflow_id: str = "", limit: int = 50, include_changes: bool = False) -> dict[str, Any]:
+    result = _knowledge.list("local", workflow_id, limit)
+    if include_changes and workflow_id:
+        result["changes"] = _knowledge.changes("local", workflow_id)
+    return result
 
 
 @app.post("/v1/workflow-knowledge")

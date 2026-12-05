@@ -152,14 +152,19 @@ def register_workflow_evidence_tools(mcp: Any, runtime_module: Any) -> None:
         return runtime_module.core._finish("get_workflow_evidence", result)
 
     @mcp.tool(annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False))
-    def get_workflow_knowledge(workflow_id: str = "", limit: int = 50) -> dict[str, Any]:
+    def get_workflow_knowledge(workflow_id: str = "", limit: int = 50, include_changes: bool = False) -> dict[str, Any]:
         """Read portable user-reviewed procedures and decision rules before asking again.
 
         Knowledge is explicitly supplied, not captured evidence or execution
         permission. Check unresolved questions and evidence dates before reuse.
+        With a workflow_id, include_changes=true adds field-level diffs between
+        recent revisions; confirm any policy_relevant change with the person.
         """
         runtime_module.authorize_tool("get_workflow_knowledge")
-        return runtime_module.core._finish_reviewed_knowledge("get_workflow_knowledge", runtime_module.secure_get("/v1/workflow-knowledge", {"workflow_id": workflow_id, "limit": limit}))
+        params: dict[str, Any] = {"workflow_id": workflow_id, "limit": limit}
+        if include_changes:
+            params["include_changes"] = "true"
+        return runtime_module.core._finish_reviewed_knowledge("get_workflow_knowledge", runtime_module.secure_get("/v1/workflow-knowledge", params))
 
     @mcp.tool(annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False))
     def save_workflow_knowledge(

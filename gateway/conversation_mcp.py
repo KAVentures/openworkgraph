@@ -138,10 +138,15 @@ file reads, unshared chat transcripts, or organization-wide reads are provided."
         return json.dumps([p.organization_id, p.actor_id], separators=(",", ":"))
 
     @mcp.tool()
-    def get_workflow_knowledge(workflow_id: str = "", limit: int = 50) -> dict[str, Any]:
-        """Read this person's explicitly reviewed procedures; these are not observed facts."""
+    def get_workflow_knowledge(workflow_id: str = "", limit: int = 50, include_changes: bool = False) -> dict[str, Any]:
+        """Read this person's explicitly reviewed procedures; these are not observed facts.
+
+        With a workflow_id, include_changes=true adds field-level diffs between recent revisions;
+        confirm any policy_relevant change with the person before relying on it."""
         p = person()
         result = store.list(owner(p), workflow_id, limit)
+        if include_changes and workflow_id:
+            result["changes"] = store.changes(owner(p), workflow_id)
         db.audit(organization_id=p.organization_id, principal_id=p.audit_id, action="mcp.knowledge.read", details={"returned": result["returned"]})
         return protect_reviewed_knowledge_payload(result)
 
