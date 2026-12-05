@@ -383,10 +383,13 @@ def test_actual_owg_validation_handler_can_isolate_multiple_pages_of_rejections(
     accepted = []
     calls = []
 
-    @app.post("/v1/events")
-    def ingest(batch: EventBatch):
+    def ingest(batch):
         accepted.extend(e.event_id for e in batch.events)
         return {"inserted": len(batch.events)}
+    # This file uses postponed annotations; bind the actual locally
+    # imported model before FastAPI inspects the route.
+    ingest.__annotations__["batch"] = EventBatch
+    app.post("/v1/events")(ingest)
 
     queue = EventOutbox(tmp_path / "queue.db")
     for i in range(45):
