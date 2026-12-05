@@ -3512,3 +3512,132 @@ external model's claim follows from them. The original bundle,
 checkpoint, source evidence and original provider are not reopened.
 Interpretation and authorization remain separate. No reference
 automatically triggers additional retrieval or an external action.
+
+
+#### Precompute citation row digests for a reviewer
+
+External models should not calculate or invent SHA-256 digests.
+Use the private `gap-checkpoint-citations` command to retain bounded
+pages of precomputed row identities for the exact normalized context.
+
+```sh
+python -m evals.advisory_investigation gap-checkpoint-citations preview \
+  --retained-normalized-context PRIVATE_CONTEXT \
+  --normalized-context-receipt-sha256 PIN_CONTEXT_RECEIPT \
+  --retained-context-integrity PRIVATE_CONTEXT_INTEGRITY \
+  --context-integrity-sha256 PIN_CONTEXT_INTEGRITY \
+  --kind measurement --availability all --offset 0 --limit 50 \
+  --max-index-bytes 65536 \
+  --confirm-local-gap-checkpoint-context-citation-index \
+  --show-private-json
+```
+
+All path, pin and bound placeholders must be replaced with actual
+independent bindings. Use `measurement` or `predicate` and an
+explicit `all`, `supplied` or `unavailable` filter. Offsets are
+zero-based within the retained filtered index, not original target
+ordinals. Follow `next_offset` until null. Each page contains at
+most 100 entries with explicit columns: kind, original ordinal,
+availability status, SHA-256 of exact canonical expanded row, and
+its canonical byte count. The context receipt, context and integrity
+identities bind the index to one exact disclosure. The original
+target, retained, filtered, supplied, unavailable and omitted
+denominators remain separate.
+
+The index contains no measurement values, predicate definitions,
+raw text or local source paths. An omitted predicate catalog is
+not an unavailable predicate catalog. No digest is emitted for an
+omitted row. A reviewer should copy a digest from an explicitly
+authorized index and cite its exact context and original ordinal;
+the local operator can verify that citation using
+`gap-checkpoint-context-refs`. A resolved citation does not prove
+that a semantic claim follows from the row.
+
+Preview prints only its digest unless private JSON output is
+requested. Export and verify require the exact preview digest and
+a disjoint private output file. Context bytes and the separately
+retained integrity receipt are rechecked after projection. This is
+private metadata, not permission to transmit it to an external
+model or proof of the asserted historical source evidence.
+
+#### Compare exact incremental context disclosures
+
+Use `gap-checkpoint-context-compare` to compare two independently
+pinned normalized contexts. This is useful when an authorized
+reviewer receives different ranges or filters of one checkpoint,
+or later receives evidence from an asserted forward packet prefix.
+
+```sh
+python -m evals.advisory_investigation gap-checkpoint-context-compare preview \
+  --left-context PRIVATE_LEFT_CONTEXT \
+  --left-context-receipt-sha256 PIN_LEFT_RECEIPT \
+  --left-context-integrity-sha256 PIN_LEFT_INTEGRITY \
+  --left-retained-context-integrity PRIVATE_LEFT_INTEGRITY \
+  --right-context PRIVATE_RIGHT_CONTEXT \
+  --right-context-receipt-sha256 PIN_RIGHT_RECEIPT \
+  --right-context-integrity-sha256 PIN_RIGHT_INTEGRITY \
+  --right-retained-context-integrity PRIVATE_RIGHT_INTEGRITY \
+  --relation same_checkpoint --kind measurement --filter all \
+  --offset 0 --limit 50 --max-comparison-bytes 65536 \
+  --confirm-local-gap-checkpoint-context-comparison \
+  --show-private-json
+```
+
+Supply two disjoint private directories, their separately retained
+integrity receipts, independently recorded digests and explicit
+bounds. Choose exactly one relation:
+
+- `same_checkpoint`: the original full query, exact target,
+  checkpoint and structural verification digests, packet roster,
+  coverage and remaining roster identities, and complete target
+  denominators must agree. Any shared row must reproduce exactly.
+- `appended_packet_prefix`: the original full query and exact
+  target must agree, the checkpoint identities must differ, and
+  the right asserted final packet roster must strictly extend the
+  left exact ordered roster. Previously supplied observations and
+  known population denominators cannot regress or change; any new
+  suppliers for shared rows must belong to the appended suffix.
+  Existing supplier lineage must remain identical. This relation
+  is a check of retained assertions, not a reconstruction of actual
+  checkpoint append history.
+
+Both contexts must independently reproduce their offline integrity
+receipts. All retained rows in both reference categories are checked
+for compatibility before returning the requested page. Disjoint rows
+must agree on shared population denominators, asserted packet
+metadata and observed query marginals. The disclosed union must fit
+the declared availability denominators. Partial packet lineage
+must remain feasible across both disclosures. For the same
+checkpoint, combined missing request grouping is also checked; if
+every missing row is disclosed, its exact canonical request roster
+must reproduce.
+
+The comparison is over original target ordinals, not page-local
+positions. States are:
+
+| State | Meaning |
+| --- | --- |
+| common_exact | Same expanded row bytes on both sides |
+| common_metadata_changed | Shared retained observation with changed supplier or availability/request metadata, not a changed previously supplied numeric observation |
+| common_newly_supplied | A shared row explicitly unavailable on the left and supplied on the right |
+| left_only_disclosed | Row retained only on the left; no conclusion about its right-side availability |
+| right_only_disclosed | Row retained only on the right; no conclusion about its left-side availability |
+
+The complete target, each retained denominator, union state counts
+and number disclosed in neither context are reported separately.
+A left-only row is not a deletion or revocation; a right-only row
+is not necessarily newly observed. The output contains each
+disclosed row's original ordinal, status and canonical digest, not
+its measurement values. Use the exact source context and reference
+resolver to inspect a row. The filter can be `all`, `common`,
+`changed_common`, `left_only` or `right_only`. Follow filtered
+`next_offset` until null; each page has at most 100 entries and
+must fit its explicit byte budget.
+
+Preview prints the digest unless private JSON is requested.
+Export and verify require the exact preview digest and a disjoint
+private output file. Both context directories and integrity
+receipts are rechecked after comparison. Neither underlying
+checkpoint, original bundle nor authoritative source is reopened.
+No additional evidence retrieval, interpretation, ranking,
+disclosure permission or provider action is performed.
