@@ -10,6 +10,27 @@ recreate it, and unsent rows are marked never to be shared with a Gateway.
 Evidence already synchronized to an organization Gateway is not recalled; see
 [data lifecycle](DATA_LIFECYCLE.md) for Gateway retention and purge.
 
+## Concurrent ingestion
+
+Canonical and derived event insertion rechecks deletion tombstones after
+acquiring the SQLite write transaction. The canonical deletion scan also
+acquires its write transaction before reading candidates. This prevents
+an earlier capture-control check from authorizing insertion of evidence
+that was deleted before the insertion transaction began. If insertion
+wins the writer slot first, subsequent deletion sees its committed rows.
+The existing clipping rule for spans crossing a deleted interval remains
+in effect.
+
+Queue range and session pruning uses exact SQLite row identities, in
+bounded pages within a write transaction. This avoids conflating legacy
+BLOB keys with distinct text keys containing the same decoded bytes.
+Temporarily rejected events remain eligible for user-authorized deletion;
+follow-up delivery and acknowledgement recheck the exact queued envelope.
+
+These guarantees concern the local canonical event database and queue;
+they are not an atomic transaction across every local store, nor proof
+that remote copies or already in-flight network requests were recalled.
+
 ## AI conversation messages
 
 The confirmation includes **Also delete AI conversation messages and agent
