@@ -705,7 +705,8 @@ def _interaction_worker(
                     # A later callback may reach the queue first, and a
                     # full queue may drop a source. Neither permits a link
                     # to a future or superseded source event.
-                    if (source_time > 0 and 0 <= age <= link_max_seconds
+                    if (source_time > 0 and 0 < age <= link_max_seconds
+                            and type(raw.source_generation) is int and raw.source_generation > 0
                             and raw.source_generation == last_clipboard_source["generation"]):
                         transfer_id = str(last_clipboard_source["transfer_id"])
                         linked_copy_event_id = str(last_clipboard_source["event_id"])
