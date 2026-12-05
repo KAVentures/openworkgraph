@@ -304,8 +304,13 @@ def test_shared_python_and_browser_resource_url_contract():
             assert value is None, repr(case["url"])
             continue
         assert value is not None, repr(case["url"])
-        assert re.fullmatch(r"owg:r:[0-9a-f]{32}", value.pop("resource_ref"))
-        assert value == expected, repr(case["url"])
+        assert re.fullmatch(r"owg:r:[0-9a-f]{32}", value["resource_ref"])
+        # The browser fingerprints this exact locator tuple, while native
+        # URL capture derives it locally. Both must produce the same token.
+        browser_candidate = dict(expected)
+        browser_candidate["resource_ref"] = _sensor_ref(browser_candidate)
+        assert normalize_resource_reference(browser_candidate, include_locator=True) == value
+        assert {k: v for k, v in value.items() if k != "resource_ref"} == expected, repr(case["url"])
 
 
 @pytest.mark.parametrize("provider,kind,host,locator", [
