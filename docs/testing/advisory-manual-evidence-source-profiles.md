@@ -2436,3 +2436,55 @@ does not establish source truth, reviewer agreement, preferred
 branch, completion chronology, disclosure permission, or deployment
 authority. No source, original query, external provider, or
 retained operation is executed by comparison.
+
+
+#### Create a static private alternative-chain report
+
+Use
+`manual-evidence-profile-branch-review-ledger-comparison-membership-tables-query-compact-gap-chain-report`
+to create a human-readable report of an exact retained alternative
+comparison without loading the complete JSON into a browser script
+or external service. Supply the same complete branch and original
+packet bindings and input byte budget as the comparison command.
+Also supply the independently retained
+`--retained-chain-comparison PATH`,
+`--chain-comparison-sha256 SHA256`, an explicit
+`--max-report-package-bytes`, and fresh
+`--confirm-local-gap-chain-comparison-report`.
+
+The export independently reproduces all declared branches and the
+comparison, checks the retained comparison's exact canonical bytes
+and independent digest, and only then renders the private report.
+The original retained comparison is rechecked before returning.
+Output paths must be disjoint from all retained input directories,
+packet files and the comparison receipt.
+
+The private output directory contains exactly:
+
+- `private-gap-chain-comparison.html`: a static read-only report
+  with original target and coverage denominators, branch summaries,
+  pairwise set partitions, lineage identities and exact scope,
+  packet and stage membership tables.
+- `private-gap-chain-comparison-report-receipt.json`: the exact
+  HTML byte digest, comparison lineage, fixed file manifest,
+  and explicit nonauthorization and verification boundaries.
+
+Preview prints the independently recordable report receipt digest.
+Export and verify require an exact `--expected-sha256` and separate
+private output directory. Both the HTML and receipt are bounded;
+a too-small package budget is refused instead of truncating the
+report or silently removing scopes.
+
+The HTML has no script, external resource, form, input control,
+provider request or active operation. All displayed values are
+escaped as text. It uses a restrictive content security policy.
+Opening the file immediately displays private structural metadata;
+there is no browser-side authorization or integrity check. Treat it
+as a private retained artifact, not a public handoff. Reproduce
+the package through the local verify command before relying on
+its exact bytes. Static rendering by itself does not independently
+replay source inputs; the export/verify path does reproduce the
+retained structural comparison, while authoritative source replay
+remains a separate requirement. Do not infer joint observations,
+reviewer agreement, chronology, completion of an individual
+branch, or authority to merge or execute from the report.
