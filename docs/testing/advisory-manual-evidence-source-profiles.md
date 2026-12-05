@@ -3717,8 +3717,12 @@ digest and purpose; duplicates within a claim are refused. Conflicting
 digests, wrong availability purposes, incorrect claim identities,
 unknown fields, duplicate JSON keys, malformed UTF-8/JSON and
 excessive nesting refuse the entire audit. Input is bounded at 128
-KiB and 16 JSON nesting levels; the result must fit the explicit
-byte bound, capped at 256 KiB. No partial result is silently emitted.
+KiB and 16 JSON nesting levels. Numeric literals must be bounded
+nonnegative integers no greater than 1,000,000; floating-point and
+exponent notation are refused before conversion. Actual reference
+ordinals must still be positive and within the exact target. The
+result must fit the explicit byte bound, capped at 256 KiB. No
+partial result is silently emitted.
 
 The audit retains selected occurrence identities, original claim
 kind, citation roles, exact row digests and byte counts. It reports
