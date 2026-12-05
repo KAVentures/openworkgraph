@@ -17,6 +17,7 @@ from itertools import combinations
 from pathlib import Path
 
 from . import task_context_pilot_delivery_advisory_investigation_manual_evidence_profile_branch_review_ledger_comparison_membership_tables_query_compact_verification_operator as verify
+from . import task_context_pilot_delivery_advisory_investigation_manual_evidence_profile_branch_review_ledger_comparison_membership_tables_query_compact_partition_checks as partitions
 from . import task_context_pilot_delivery_advisory_investigation_manual_evidence_profile_branch_review_ledger_comparison_membership_tables_query_compact_operator as compact
 from . import task_context_pilot_delivery_advisory_investigation_manual_evidence_profile_branch_review_ledger_comparison_membership_tables_query_operator as query
 from . import task_context_pilot_delivery_advisory_investigation_manual_evidence_profile_branch_review_ledger_comparison_membership_tables_verification_operator as verifier
@@ -272,6 +273,7 @@ def project(items):
     predicates = _predicate_rows(packets, count)
     pairs = [_pair_check(a, b) for a, b in combinations(packets, 2)]
     rows = [_population(identity, packets, count) for identity in identities]
+    partition_checks = partitions.check(packets, identities, first['global_denominators'])
     return _seal({
         'format': FORMAT, **{key: first[key] for key in COMMON_FIELDS},
         'packet_count': len(packets), 'packet_pair_count': len(pairs),
@@ -291,6 +293,7 @@ def project(items):
             for scope in ('global', 'artifact', 'candidate')],
         'each_packet_independently_pinned_and_structurally_verified': True,
         'common_packet_measurements_reconciled': True,
+        'cross_packet_partition_checks': partition_checks,
         'missing_measurements_are_unavailable_not_zero': True,
         'joint_batch_requires_single_jointly_supplied_packet': True,
         'measurement_counts_are_not_distinct_source_byte_counts': True,
