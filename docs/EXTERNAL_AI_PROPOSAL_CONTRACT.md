@@ -78,3 +78,17 @@ and stale pins, no captured/claim text in the report, and exclusive CLI
 output. Fixtures match the existing workflow evidence export shape; actual
 authenticated export and target-client acceptance still need integration
 validation.
+
+## Local workspace integration
+
+The workflow-evidence export archive (`GET /v1/workflow-evidence/export`) now
+includes `PROPOSAL_REQUEST.json` (the `prepare` output pinned to that exact
+`WORKFLOW_EVIDENCE.json`) whenever at least one run was selected. Give both
+files to the external AI.
+
+`POST /v1/workflow-evidence/proposal-review` runs the same structural `review`
+in the local workspace. It requires a local dashboard session (an API bearer
+token is refused), accepts JSON
+`{"evidence": ..., "evidence_sha256": ..., "proposal": ...}` up to 16 MiB,
+rejects duplicate keys and extra fields, stores nothing and authorizes nothing.
+A refusal returns 422 with the reason.
