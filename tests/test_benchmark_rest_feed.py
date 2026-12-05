@@ -77,3 +77,11 @@ def test_sql_feed_benchmark_on_real_postgresql_tls():
     assert out.returncode == 0, out.stderr
     report = json.loads(out.stdout)
     assert report["engine"].startswith("postgresql") and all(report["checks"].values())
+
+
+def test_salesforce_benchmark_ingests_every_history_row_once():
+    out = subprocess.run([sys.executable, str(ROOT / "scripts" / "benchmark_salesforce_feed.py"), "10", "2"],
+                         capture_output=True, text=True, timeout=180, cwd=ROOT)
+    assert out.returncode == 0, out.stderr
+    report = json.loads(out.stdout)
+    assert report["events_added"] == 100 and all(report["checks"].values())
