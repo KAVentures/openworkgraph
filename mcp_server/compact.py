@@ -1170,6 +1170,7 @@ def find_repeated_workflows(
             "last_observed_at": row.get("last_observed_at"),
             "execution_ids": list(row.get("execution_ids") or [])[:10],
             "possibly_interleaved_execution_ids": list(row.get("possibly_interleaved_execution_ids") or [])[:10],
+            "possible_fragment_of": list(row.get("possible_fragment_of") or [])[:5],
             "derived": True,
             "authoritative": False,
             "cluster_is_business_workflow_ground_truth": False,

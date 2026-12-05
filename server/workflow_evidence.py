@@ -922,6 +922,30 @@ def _semantic_suggestions(raw: list[dict[str, Any]]) -> dict[str, Any]:
 
 
 
+
+def _flag_possible_fragments(clusters: list[dict[str, Any]], runs: list[dict[str, Any]]) -> None:
+    """Point a cluster at larger clusters it may be a piece of.
+
+    A pause inside one run can split it into two executions; each half then
+    groups with other halves as its own cluster. Flag cluster A as a possible
+    fragment of B when A's core is a strict subset of B's core and most of A's
+    members share a session with another execution. Annotation only.
+    """
+    sessions_by_id = {str(run.get("execution_id") or ""): set(run.get("_session_ids") or []) for run in runs}
+    executions_per_session: Counter[str] = Counter(
+        session for sessions in sessions_by_id.values() for session in sessions)
+    cores = [(str(row.get("candidate_cluster_id") or ""), set(row.get("core_structural_steps") or []))
+             for row in clusters]
+    for row in clusters:
+        own = set(row.get("core_structural_steps") or [])
+        members = [str(e) for e in row.get("execution_ids") or []]
+        shared = sum(1 for e in members if any(executions_per_session[s] > 1 for s in sessions_by_id.get(e, ())))
+        parents = []
+        if len(own) >= 2 and members and shared * 2 > len(members):
+            parents = [cid for cid, core in cores if core > own]
+        row["possible_fragment_of"] = parents[:5]
+
+
 INTERLEAVE_CORE_SHARE = 0.6
 
 
@@ -1047,6 +1071,7 @@ def list_workflow_evidence_candidates(
             str(row.get("candidate_cluster_id") or ""),
         ))
     _flag_possible_interleaving(candidate_clusters, projected_runs)
+    _flag_possible_fragments(candidate_clusters, projected_runs)
     qualifying_ids = {eid for row in candidate_clusters
                       for eid in row.get("execution_ids") or []}
     items: list[dict[str, Any]] = []

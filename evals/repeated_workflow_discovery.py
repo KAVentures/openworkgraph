@@ -122,7 +122,25 @@ def score(clusters: list[dict[str, Any]], session_of: dict[str, list[str]], trut
             if count >= COVERAGE * runs:
                 recovered.add(top)
     returned = len(clusters)
-    return {"returned_clusters": returned, "pure_clusters": pure, "noise_clusters": noise,
+    label = {}
+    for cluster in clusters:
+        counts = Counter(truth.get(s, "unknown") for e in cluster.get("execution_ids") or [] for s in session_of.get(e, []))
+        label[cluster.get("candidate_cluster_id")] = counts.most_common(1)[0][0] if counts else "unknown"
+    largest: dict[str, dict[str, Any]] = {}
+    for cluster in clusters:
+        name = label[cluster.get("candidate_cluster_id")]
+        if name not in largest or len(cluster.get("core_structural_steps") or []) > len(largest[name].get("core_structural_steps") or []):
+            largest[name] = cluster
+    fragments = [c for c in clusters if c is not largest[label[c.get("candidate_cluster_id")]]
+                 and label[c.get("candidate_cluster_id")] not in ("noise", "unknown", "mixed")]
+    return {
+            "fragment_clusters": len(fragments),
+            "fragments_flagged_with_correct_parent": sum(
+                largest[label[c.get("candidate_cluster_id")]].get("candidate_cluster_id") in (c.get("possible_fragment_of") or [])
+                for c in fragments),
+            "fragment_flags_naming_another_workflow": sum(
+                any(label.get(p) != label[c.get("candidate_cluster_id")] for p in c.get("possible_fragment_of") or [])
+                for c in clusters),"returned_clusters": returned, "pure_clusters": pure, "noise_clusters": noise,
             "interleaved_clusters": mixed,
             # Interleaved two-case runs placed inside a cluster: discovery treated
             # a mixed session as one example of a single workflow.

@@ -30,6 +30,12 @@ is lost (recall stays 1.0) but a client sees fragments of one workflow as separa
 fragments whose concatenation matches a complete cluster, or a longer gap for runs that resume in the same apps,
 would address it; that changes task inference and is left to its owners.
 
+**Mitigation: fragments are pointed at, not joined.** Each candidate cluster lists `possible_fragment_of`: larger
+clusters whose core strictly contains its own (at least two steps), when most of its members share a session with
+another execution. Across seeds 1, 2, 3, 7, 11 and 23 it pointed 9 of 31 break fragments at their correct complete
+cluster, never named a different workflow, and flagged nothing in any other scenario. Coverage is low by design:
+single-step fragment cores (for example only Outlook) belong to several workflows and are not flagged.
+
 **Interleaved cases are absorbed, not separated.** The `interleaved` scenario pairs runs of two different
 workflows and alternates their steps in one session (6–9 such sessions per seed at `interleave_share=0.6`).
 Discovery does not split them back into two cases: across seeds 1, 2, 3 and 7, 2–6 interleaved executions were
