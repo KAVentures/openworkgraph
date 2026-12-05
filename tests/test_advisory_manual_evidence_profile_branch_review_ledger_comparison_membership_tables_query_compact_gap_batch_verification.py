@@ -3509,3 +3509,18 @@ def test_target_evidence_context_comparison_refuses_late_change(retained_context
     monkeypatch.setattr(context_comparison, '_build', change_after_projection)
     with pytest.raises(ValueError):
         context_comparison.preview(*args, confirmed=True)
+
+
+def test_target_evidence_context_comparison_cross_marginals_check_disjoint_pair_scopes():
+    left = {'status': 'supplied', 'population_id': 'source-001',
+            'measurement_mode': 'pairs', 'query_ordinals': [1, 2],
+            'population_retained_distinct_byte_count': 10,
+            'population_original_membership_group_count': 4,
+            'measurement': dict(zip(target_evidence.PAIR_FIELDS, [1, 2, 3, 6, 4, False]))}
+    right = dict(left, query_ordinals=[1, 3],
+                 measurement=dict(zip(target_evidence.PAIR_FIELDS, [2, 1, 1, 4, 6, False])))
+    assert context_comparison._cross_marginals([left], [right]) is None
+    changed = dict(right, measurement=dict(zip(target_evidence.PAIR_FIELDS, [2, 2, 1, 5, 5, False])))
+    with pytest.raises(ValueError, match='Common asserted query marginals'):
+        context_comparison._cross_marginals([left], [changed])
+    assert context_comparison._cross_marginals([left], [dict(changed, population_id='source-002')]) is None
