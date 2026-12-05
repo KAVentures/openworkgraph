@@ -76,6 +76,27 @@ async function fixture(){
       supplied_order_is_not_chronology:true,numeric_difference_is_not_progress:true,
       right_minus_left_counts:{inspection_selected_occurrence_count:i===0?null:0,recorded_context_disposition_count:i===0?null:1}});
   }
+  const pair_source_coverage=[],pair_candidate_coverage=[];
+  function overlap(left,right){
+    const both=left!==null&&right!==null,shared=both?Math.min(left,right):null;
+    return {left_distinct_byte_count:left,right_distinct_byte_count:right,shared_distinct_byte_count:shared,
+      left_only_distinct_byte_count:both?left-shared:null,right_only_distinct_byte_count:both?right-shared:null,
+      union_distinct_byte_count:both?left+right-shared:null,right_minus_left_distinct_byte_count:both?right-left:null,
+      exact_interval_sets_equal:both?left===right:null};
+  }
+  for(const pair of pairs){
+    const l=pair.left_snapshot_ordinal,r=pair.right_snapshot_ordinal;
+    const left=l!==1,right=r!==1,common={left_snapshot_ordinal:l,right_snapshot_ordinal:r,
+      left_selection_artifact_supplied:left,right_selection_artifact_supplied:right};
+    pair.selected_source_overlap=overlap(left?0:null,right?0:null);
+    pair.selected_candidate_overlap=overlap(left?8:null,right?8:null);
+    pair.selected_copied_overlap=overlap(left?0:null,right?0:null);
+    pair.selected_marker_overlap=overlap(left?8:null,right?8:null);
+    pair_source_coverage.push({...common,artifact_ordinal:1,selected_source_overlap:{...pair.selected_source_overlap}});
+    pair_candidate_coverage.push({...common,portable_reference:"A001",
+      selected_candidate_overlap:{...pair.selected_candidate_overlap},selected_copied_overlap:{...pair.selected_copied_overlap},
+      selected_marker_overlap:{...pair.selected_marker_overlap}});
+  }
   const artifact_identity_groups=[];
   for(const [artifact,key] of Object.entries(artifacts)){
     const groups=new Map();
@@ -88,7 +109,7 @@ async function fixture(){
     portable_request_bytes_sha256:pin("a"),normalized_response_bytes_sha256:pin("b"),
     snapshot_count:3,pair_count:3,claim_count:1,citation_count:1,literal_occurrence_count:3,
     retained_occurrence_count:2,unretained_occurrence_count:1,original_artifact_count:1,selected_candidate_count:1,
-    snapshots,claims,citations,occurrences,sources,evidence,pairs,artifact_identity_groups,
+    snapshots,claims,citations,occurrences,sources,evidence,pairs,artifact_identity_groups,pair_source_coverage,pair_candidate_coverage,
     execution_authorized:false,external_distribution_authorized:false,reviewer_consensus_inferred:false,
     chronological_order_verified:false,review_progress_inferred:false,comparison_is_authorization:false,
     private_claim_quote_context_reason_and_path_text_excluded:true,comparison_requires_authoritative_source_replay:true};
@@ -121,6 +142,9 @@ test("filters and pagination preserve original denominator and do not infer miss
   assert.equal(api.view(r,"sources",1,2).rows[0][5],"0");
   assert.equal(api.view(r,"sources",1,2).rows[0][6],"Not supplied");
   assert.equal(api.view(r,"sources",2,3).rows[0][6],"0");
+  assert.deepEqual(api.view(r,"pair_source_coverage",1,2).rows[0],["1","Not supplied","0","Not supplied","Not supplied","Not supplied","Not supplied","Not comparable"]);
+  assert.deepEqual(api.view(r,"pair_candidate_coverage",2,3).rows[0],["A001","8","8","8","0","0","8","Yes"]);
+  assert.equal(Object.fromEntries(api.pairSummary(r,2,3))["Shared inserted marker bytes"],"8");
   assert.equal(api.view(r,"citations",1,2).rows[0][6],"Not supplied");
   assert.equal(api.view(r,"citations",1,2).rows[0][7],"2");
   for(const args of [["occurrences",2,1],["unknown",1,2],["claims",1,2,"",0,101]])
@@ -146,6 +170,8 @@ test("resealed inconsistent original state, packet, selection, and pair metadata
     r=>r.pairs[0].claim_label_cross_counts[0].count=2,
     r=>r.sources[0].snapshot_coverage[0].inspection_selected_distinct_source_byte_count=0,
     r=>r.artifact_identity_groups[0].snapshot_ordinals.push(2),
+    r=>r.pairs[2].selected_source_overlap.shared_distinct_byte_count=1,
+    r=>r.pair_candidate_coverage[2].selected_marker_overlap.union_distinct_byte_count=9,
   ]){
     const data=await fixture();change(data.report);await seal(data);
     await assert.rejects(api.verified(data,hash));
