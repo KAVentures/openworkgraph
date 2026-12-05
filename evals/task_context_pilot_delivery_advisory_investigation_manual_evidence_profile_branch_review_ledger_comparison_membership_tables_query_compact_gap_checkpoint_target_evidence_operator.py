@@ -209,36 +209,48 @@ def _row(value, population, target, scope, packets, request_index, ordinal):
     }
 
 
-def _rows(inputs):
-    value, _, cover, plan, packets = inputs
+def _index(inputs):
+    """Enumerate availability before projecting only the requested page.
+
+    Structural verification checks the complete checkpoint; the page
+    itself need not repeatedly materialize all joint numeric groups
+    or supplying-packet metadata merely to count filtered rows.
+    """
+    value, _, cover, plan, _ = inputs
     populations = {row['population_id']: row for row in cover['populations']}
     request_index = _request_index(plan)
-    scopes = _scopes(value['target']['target_mode'], value['target']['target_query_ordinals'])
+    mode = value['target']['target_mode']
+    scopes = _scopes(mode, value['target']['target_query_ordinals'])
     rows = []
     for target in plan['targets']:
         identity = target['population_id']
         population = populations[identity]
         for scope in scopes:
-            rows.append(_row(value, population, target, scope, packets, request_index, len(rows)+1))
-    missing = sum(row['status'] != 'supplied' for row in rows)
+            supplied = bool(_supplier_ordinals(target, mode, scope))
+            require(supplied is ((identity, scope) not in request_index),
+                    'Exact indexed target availability and missing roster must reconcile')
+            rows.append((len(rows)+1, population, target, scope, supplied))
+    missing = sum(not row[-1] for row in rows)
     require(len(rows) == plan['target_measurement_scope_count']
             and missing == len(request_index) == plan['target_missing_measurement_scope_count']
             == value['remaining_target_missing_scope_count'],
             'Exact target evidence row denominator and missing scope partition required')
-    return rows
+    return rows, request_index
 
 
 def _page(inputs, availability, offset, limit, maximum):
     matrix.integer(maximum, 1, MAX_PAGE_BYTES)
     matrix.integer(limit, 1, MAX_PAGE_ROWS)
     require(availability in AVAILABILITY, 'Explicit target evidence availability filter required')
-    value, checked, cover, plan, _ = inputs
-    rows = _rows(inputs)
-    supplied_count = sum(row['status'] == 'supplied' for row in rows)
+    value, checked, cover, plan, packets = inputs
+    rows, request_index = _index(inputs)
+    supplied_count = sum(row[-1] for row in rows)
     filtered = [row for row in rows if availability == 'all' or
-                (row['status'] == 'supplied') is (availability == 'supplied')]
+                row[-1] is (availability == 'supplied')]
     matrix.integer(offset, 0, len(filtered))
     end = min(offset+limit, len(filtered))
+    page_rows = [_row(value, population, target, scope, packets, request_index, ordinal)
+                 for ordinal, population, target, scope, _ in filtered[offset:end]]
     result = {
         'format': FORMAT,
         'checkpoint_sha256': value[checkpoint.PIN],
@@ -260,10 +272,11 @@ def _page(inputs, availability, offset, limit, maximum):
         'next_offset': end if end < len(filtered) else None,
         'remaining_packet_capacity': value['remaining_packet_capacity'],
         'maximum_page_bytes': maximum,
-        'rows': filtered[offset:end],
+        'rows': page_rows,
         'exact_checkpoint_independently_structurally_verified': True,
         'all_supplier_packet_identities_reconciled': True,
         'measurement_rows_in_original_target_order_not_priority_order': True,
+        'numeric_projection_limited_to_requested_page': True,
         'first_supplied_refers_to_retained_packet_order_not_chronology': True,
         'missing_measurements_are_null_not_zero': True,
         'joint_measurements_require_an_actual_jointly_supplied_packet': True,
