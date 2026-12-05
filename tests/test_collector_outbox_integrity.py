@@ -469,8 +469,9 @@ def test_backward_clock_correction_reconsiders_only_one_delayed_row(tmp_path, mo
         queue.enqueue(event(identity))
     assert queue.defer_rejected(queue.pending(), "server_validation_rejected") == 2
     clock[0] = 1000
-    assert [row["event_id"] for row in queue.pending()] == ["a"]
-    assert queue.defer_rejected(queue.pending(1), "server_validation_rejected") == 1
+    first = queue.pending()
+    assert [row["event_id"] for row in first] == ["a"]
+    assert queue.defer_rejected(first, "server_validation_rejected") == 1
     # The corrected deadline on a must not be reactivated immediately.
     assert [row["event_id"] for row in queue.pending()] == ["b"]
     assert queue.blocked_count() == 1
