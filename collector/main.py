@@ -288,6 +288,10 @@ def deliver_outbox_once(outbox: EventOutbox, backend_url: str, *, limit: int = 1
     requests_left = 12
     while work and requests_left and not (stop is not None and stop.is_set()):
         current = work.pop()
+        if requests_left != 12:
+            current = outbox.still_deliverable(current)
+            if not current:
+                continue
         requests_left -= 1
         ids = [str(e["event_id"]) for e in current]
         try:
@@ -324,8 +328,7 @@ def deliver_outbox_once(outbox: EventOutbox, backend_url: str, *, limit: int = 1
             # any event based on these responses or persist their bodies.
             outbox.mark_failed(ids, "local_delivery_http_failure")
             break
-        outbox.acknowledge(ids)
-        delivered += len(current)
+        delivered += outbox.acknowledge_sent(current)
     return delivered
 
 
