@@ -68,3 +68,14 @@ print(json.dumps([ok.status_code, ok.json().get("activities"), bad.status_code])
     assert out.returncode == 0, out.stderr[-2000:]
     status, activities, bad = json.loads(out.stdout.strip().splitlines()[-1])
     assert status == 200 and activities["only_after"] == ["Audit"] and bad == 422
+
+
+def test_brief_of_one_group():
+    log_id = _log()
+    everyone = sharing.brief(log_id)
+    eu = sharing.brief(log_id, case_filter={"resource": "eu"})
+    assert eu["case_filter"] == {"resource": "eu"} and "case_filter" not in everyone
+    assert eu["cases"] == 20 and everyone["cases"] == 40
+    assert "next_tools_case_filter" in eu
+    with pytest.raises(workspace.EventLogWorkspaceError):
+        sharing.brief(log_id, case_filter={"case_ids": ["c0"]})

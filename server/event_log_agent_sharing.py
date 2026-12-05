@@ -385,27 +385,34 @@ def compare_cohorts(log_id: str, first: Any, second: Any, case_type: str | None 
             "format": FORMAT, "log_id": log_id}
 
 
-def brief(log_id: str, case_type: str | None = None, sla_hours: float | None = None) -> dict[str, Any]:
+def brief(log_id: str, case_type: str | None = None, sla_hours: float | None = None,
+          case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
     """One bounded briefing for an agent starting on a log: the overview, how well the discovered model fits
     at its best noise level, where cases depart from it, how many cases stand out, and which tools to call
-    next. Every part is aggregates level; a part that cannot be computed is reported, not skipped silently."""
-    result: dict[str, Any] = {"format": FORMAT, "log_id": log_id, **overview(log_id, case_type, sla_hours)}
+    next. Every part is aggregates level; a part that cannot be computed is reported, not skipped silently.
+    With case_filter (at least AGENT_MIN_FILTERED_CASES cases) every part describes that group only."""
+    chosen = _model_case_filter(log_id, case_type, case_filter)
+    head = (overview_for_cases(log_id, chosen, case_type, sla_hours) if chosen
+            else overview(log_id, case_type, sla_hours))
+    result: dict[str, Any] = {"format": FORMAT, "log_id": log_id, **head}
+    if chosen:
+        result["case_filter"] = chosen
     parts_unavailable: dict[str, str] = {}
     try:
-        quality = model_quality(log_id, case_type, levels="0,0.1,0.2,0.3")
+        quality = model_quality(log_id, case_type, levels="0,0.1,0.2,0.3", case_filter=chosen)
         best = quality.get("best_f_score_noise")
         level = next((lv for lv in quality["levels"] if lv["noise"] == best), None)
         result["model"] = {"best_noise": best, **({k: level[k] for k in ("fitness", "precision", "f_score",
                            "generalization", "simplicity", "places", "transitions")} if level else {})}
         if best is not None:
-            dev = model_deviations(log_id, case_type, best)
+            dev = model_deviations(log_id, case_type, best, case_filter=chosen)
             result["adherence"] = {"alignment_fitness": dev["fitness"]["log"],
                                    "fitting_case_share": dev["fitness"]["fitting_case_share"],
                                    "extra_steps": dev["log_moves"][:5], "skipped_steps": dev["model_moves"][:5]}
     except EventLogWorkspaceError as exc:
         parts_unavailable["model"] = str(exc)
     try:
-        unusual = unusual_cases(log_id, case_type, limit=1)
+        unusual = unusual_cases(log_id, case_type, limit=1, case_filter=chosen)
         result["unusual"] = {"cases": unusual["unusual_cases"], "share": unusual["unusual_share"],
                              "by_signal": unusual["by_signal"]}
     except EventLogWorkspaceError as exc:
@@ -430,6 +437,9 @@ def brief(log_id: str, case_type: str | None = None, sla_hours: float | None = N
         {"tool": "get_unusual_process_cases", "for": "the cases that stand out and why"},
         {"tool": "get_process_drift", "for": "whether the process changed around the owner's change markers"},
     ]
+    if chosen:
+        result["next_tools_case_filter"] = ("pass the same case_filter to the next tools to stay within this group; "
+                                            "the stray-date warning and change markers describe the whole log")
     result["interpretation"] = ("A starting summary of recorded events, not a diagnosis. Model figures describe a "
                                 "draft discovered from this log; deviations and outliers are not errors.")
     return result
