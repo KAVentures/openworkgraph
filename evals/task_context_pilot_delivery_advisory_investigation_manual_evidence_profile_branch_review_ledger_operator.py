@@ -563,7 +563,7 @@ def _read_binding(binding, module, key, repeat):
 
 
 def preview(mode, provenance_args, report_path, report_pin, *,
-            claim=None, selection=None, contexts=None, confirmed=False, target=None):
+            claim=None, selection=None, contexts=None, confirmed=False, target=None, extras=()):
     require(confirmed is True, 'Explicit private local consolidated review ledger confirmation required')
     _mode(mode, claim, selection, contexts)
     require(isinstance(provenance_args, (tuple, list)) and len(provenance_args) == 4
@@ -572,7 +572,8 @@ def preview(mode, provenance_args, report_path, report_pin, *,
     claim = None if claim is None else _bindings(claim, 4, (0, 2), (1, 3))
     selection = None if selection is None else _bindings(selection, 4, (0, 2), (1, 3))
     contexts = None if contexts is None else _bindings(contexts, 8, (2, 4, 6), (3, 5, 7))
-    protected = [report_path]
+    extras = list(map(review._path, extras))
+    protected = [report_path, *extras]
     for binding in (claim, selection):
         if binding is not None:
             protected.extend((binding[0], binding[2]))
@@ -584,7 +585,7 @@ def preview(mode, provenance_args, report_path, report_pin, *,
         target = review._path(target)
         protected.append(target)
     operator._separate(protected)
-    extras = ([] if target is None else [target]) + ([] if claim is None else [claim[0], claim[2]])
+    extras = [*extras, *([] if target is None else [target]), *([] if claim is None else [claim[0], claim[2]])]
     exact_report = exact_selection = None
     context_snapshot = None
     if contexts is not None:
