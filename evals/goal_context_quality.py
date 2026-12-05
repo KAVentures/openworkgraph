@@ -116,7 +116,9 @@ def score_scenario(scenario: dict[str, Any], *, max_examples: int = 4) -> dict[s
     raw_payload = [{key: row.get(key) for key in _MINIMAL} for row in rows]
     result = build_goal_context(scenario["goal"], rows, max_examples=max_examples)
     budget = result["context_budget"]
-    answer = {key: value for key, value in result.items() if key != "context_budget"}
+    # The client receives the entire response, including coverage and budget
+    # metadata. Excluding these fields understates the real context cost.
+    answer = result
     cited = {str(e["event_id"]) for ex in result["examples"] for e in ex["events"] if e.get("event_id")}
     omitted = [row for row in budget["omitted_exception_like_rows"] if row.get("event_id")]
     drilled = cited | {str(row["event_id"]) for row in omitted}
@@ -125,7 +127,7 @@ def score_scenario(scenario: dict[str, Any], *, max_examples: int = 4) -> dict[s
     paged_bytes, calls, page = 0, 0, result
     while True:
         calls += 1
-        paged_bytes += _size({k: v for k, v in page.items() if k != "context_budget"})
+        paged_bytes += _size(page)
         paged_ids |= {str(e["event_id"]) for ex in page["examples"] for e in ex["events"] if e.get("event_id")}
         if not page["more_examples"]["has_more"] or calls >= 10:
             break
@@ -138,7 +140,11 @@ def score_scenario(scenario: dict[str, Any], *, max_examples: int = 4) -> dict[s
         "goal_context": _score(cited, relevant, exceptions, _size(answer), sessions),
         "goal_context_with_exception_drilldown": _score(
             drilled, relevant, exceptions, _size(answer) + _size(drill_payload), sessions),
-        "goal_context_paged_until_no_more": {**_score(paged_ids, relevant, exceptions, paged_bytes, sessions), "calls": calls},
+        "goal_context_paged_until_no_more": {
+            **_score(paged_ids, relevant, exceptions, paged_bytes, sessions), "calls": calls,
+            "traversal_complete": not page["more_examples"]["has_more"],
+            "call_limit": 10,
+        },
     }
     raw_bytes = policies["raw"]["payload_bytes"]
     rich_bytes = policies["raw_all_fields"]["payload_bytes"]

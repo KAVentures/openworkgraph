@@ -38,6 +38,25 @@ def test_paging_does_not_replace_the_omitted_exception_list():
     assert paged["exception_recall"] < policies["goal_context_with_exception_drilldown"]["exception_recall"]
 
 
+def test_benchmark_counts_full_response_and_reports_the_page_cap():
+    import json
+
+    from evals.goal_context_quality import _event
+    from gateway.goal_context import build_goal_context
+
+    rows = [_event(str(i), "Customer quotation", i * 30, session_id=str(i)) for i in range(30)]
+    scenario = {"name": "long", "goal": "customer quotation", "rows": rows,
+                "relevant": {r["event_id"] for r in rows}, "exceptions": set()}
+    policies = score_scenario(scenario, max_examples=1)["policies"]
+    response = build_goal_context(scenario["goal"], rows, max_examples=1)
+    actual_bytes = len(json.dumps(response, ensure_ascii=False, separators=(",", ":"), default=str).encode("utf-8"))
+    assert policies["goal_context"]["payload_bytes"] == actual_bytes
+    paged = policies["goal_context_paged_until_no_more"]
+    assert paged["calls"] == paged["call_limit"] == 10
+    assert paged["traversal_complete"] is False
+    assert paged["relevant_recall"] < 1
+
+
 def test_one_busy_session_does_not_hide_the_other_sessions():
     busy = next(s for s in scenarios() if s["name"] == "one_busy_session")
     assert score_scenario(busy)["policies"]["goal_context"]["relevant_session_coverage"] == 1.0
