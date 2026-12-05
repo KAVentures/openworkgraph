@@ -1792,6 +1792,28 @@ with zipfile.ZipFile(sys.argv[1]) as z:
    assert(await page.locator('#owgPipelinePortfolioCombinedDownload').isDisabled());
    assert.equal(pagedReviewWrites,0,'combined export and invalidation must not write');
 
+   // AI proposal -> idea: the server re-runs the citation review on the uploaded files.
+   const fixture=spawnSync(python,['-c',[
+     'import json,sys; sys.path.insert(0,"tests")',
+     'from test_external_ai_proposal import evidence, proposal',
+     'b=evidence(); print(json.dumps({"evidence":b,"proposal":proposal(b)}))'].join('\n')],{encoding:'utf8'});
+   assert.equal(fixture.status,0,fixture.stderr);
+   const {evidence:proposalEvidence,proposal:aiProposal}=JSON.parse(fixture.stdout);
+   const jsonFile=(name,value)=>({name,mimeType:'application/json',buffer:Buffer.from(JSON.stringify(value))});
+   await page.locator('#owgPipelineProposalSection summary').click();
+   await page.locator('#owgPipelineProposalTitle').fill('Proposal idea');
+   await page.locator('#owgPipelineProposalEvidence').setInputFiles(jsonFile('WORKFLOW_EVIDENCE.json',proposalEvidence));
+   await page.locator('#owgPipelineProposalFile').setInputFiles(jsonFile('proposal.json',{...aiProposal,evidence_sha256:'0'.repeat(64)}));
+   await page.locator('#owgPipelineProposalAdd').click();
+   await page.locator('#owgPipelineProposalStatus').filter({hasText:'proposal review refused'}).waitFor();
+   await page.locator('#owgPipelineProposalFile').setInputFiles(jsonFile('proposal.json',aiProposal));
+   await page.locator('#owgPipelineProposalAdd').click();
+   await page.locator('#owgPipelineProposalStatus').filter({hasText:'Idea added.'}).waitFor();
+   const proposalReview=page.locator('#owgPipelineProposalReview');
+   await proposalReview.waitFor();
+   assert.match(await proposalReview.textContent(),/Citation check passed: 1 cited events/);
+   assert.match(await proposalReview.textContent(),/Claims, policy and approvals are not verified/);
+
    // Implementation ranking: provenance columns, unknowns and CSV export (#1663).
    await page.locator('#owgPipelineRanking').click();
    await page.locator('#owgPipelineRankingTable').waitFor();
@@ -1808,7 +1830,7 @@ with zipfile.ZipFile(sys.argv[1]) as z:
    await page.setViewportSize({width:390,height:844});
    assert.equal(await page.evaluate(()=>document.body.scrollWidth>window.innerWidth),false,'no horizontal overflow at phone width');
    assert.deepEqual(errors,[]);
-   console.log('Automation pipeline acceptance passed: idea → assessment gate → stale-edit refusal → approval → reassessment clears approval → fresh review → implemented, assessment snapshots, CSV export, filters, catalog pin → exact revision reopen → tracked project ZIP/hash/manifest and repeat export → explicit source-check download with unknown source state, digest-only history and held-response guard → exact reported-spec association with unknown outcomes → combined read-only journey with digests and missing evidence, source/report drift and deletion → changed/deleted source refusal, deletion, implementation ranking with CSV, WCAG and mobile.');
+   console.log('Automation pipeline acceptance passed: idea → assessment gate → stale-edit refusal → approval → reassessment clears approval → fresh review → implemented, assessment snapshots, CSV export, filters, catalog pin → exact revision reopen → tracked project ZIP/hash/manifest and repeat export → explicit source-check download with unknown source state, digest-only history and held-response guard → exact reported-spec association with unknown outcomes → combined read-only journey with digests and missing evidence, source/report drift and deletion → changed/deleted source refusal, deletion, AI proposal upload with citation re-check, implementation ranking with CSV, WCAG and mobile.');
  }finally{
    if(browser)await browser.close();server.kill('SIGTERM');
    await Promise.race([new Promise(resolve=>server.once('exit',resolve)),new Promise(resolve=>setTimeout(resolve,5000))]);
