@@ -53,6 +53,16 @@ unapproved local browser text are sent by this tool.
 5. Use authorized live source-system connectors to inspect actual files,
    business rules, tool capabilities and current state before implementing.
 
+## Quality vs cost benchmark
+
+`python -m evals.goal_context_quality` scores three retrieval policies on labelled synthetic scenarios: every raw
+row (the unrestricted baseline), only the events cited by goal-context examples, and the cited events plus the
+rows listed in `context_budget.omitted_exception_like_rows`. It reports recall of relevant events, recall of
+exceptions, precision and payload bytes (with a labelled bytes/4 token estimate) against raw. On the bundled
+fixtures, ranking alone misses exceptions that share no words with the goal; following the omitted-exception
+list recovers them at roughly a fifth of the raw payload. The fixtures are synthetic and do not measure
+semantic answer quality, real client behaviour or customer data.
+
 ## Scope and future work
 
 This PR **does not** build an automation agent, a learned playbook store, an
