@@ -456,3 +456,49 @@ def test_retained_comparison_replays_every_ledger_and_protects_original_sources(
     entries[0][1].write_bytes(b'changed')
     with pytest.raises(ValueError):
         comparison.preview(*args, confirmed=True, confirmations=confirmations)
+
+
+def test_index_description_discloses_only_required_confirmation_and_role_counts(tmp_path):
+    value = synthetic_index(tmp_path, tuple(ledger.MODES))
+    expected = comparison.digest(value)
+    description = comparison.describe_index(value, expected, pin('report'))
+    assert description['snapshot_count'] == 6
+    assert description['fresh_additional_confirmation_flags'] == list(comparison.CONFIRMATIONS)
+    assert description['distinct_bound_input_count'] == 13
+    assert {row['role']: row['distinct_path_digest_count']
+            for row in description['distinct_bound_input_counts_by_role']} == {
+        'ledger': 6, 'claim_choices': 1, 'claim_review': 1, 'inspection_choices': 1,
+        'inspection_result': 1, 'context_packet': 1, 'context_choices': 1, 'context_review': 1,
+    }
+    assert [row['bound_input_count'] for row in description['snapshots']] == [1, 3, 3, 5, 6, 8]
+    assert description['base_provenance_confirmations_also_required']
+    assert description['comparison_confirmation_also_required']
+    assert description['underlying_ledger_files_opened'] is False
+    assert description['underlying_source_chain_replayed'] is False
+    assert description['confirmation_supplied_by_index'] is False
+    assert str(tmp_path).encode() not in comparison.canonical(description)
+    assert all(description[field] is False for field in comparison.FALSE_FIELDS)
+
+
+def test_index_preview_and_dispatcher_do_not_open_unavailable_bound_artifacts(tmp_path, capsys):
+    import json
+    from evals import advisory_investigation as cli
+    value = synthetic_index(tmp_path)
+    path, expected = save(tmp_path / 'exact-private-index.json', value)
+    with pytest.raises(ValueError):
+        comparison.index_preview(path, expected, pin('report'))
+    result = comparison.index_preview(path, expected, pin('report'), confirmed=True)
+    assert result == comparison.describe_index(value, expected, pin('report'))
+    argv = ['manual-evidence-profile-branch-review-ledger-comparison', 'index-preview',
+            '--ledger-comparison-index', str(path), '--ledger-comparison-index-sha256', expected,
+            '--quote-provenance-sha256', pin('report'), '--confirm-local']
+    assert cli.main(argv) == 0
+    assert capsys.readouterr().out.strip() == result[comparison.INDEX_DESCRIPTION_PIN]
+    assert cli.main([*argv, '--show-private-json']) == 0
+    assert json.loads(capsys.readouterr().out) == result
+    assert not any((tmp_path / ('ledger-%s.json' % i)).exists() for i in range(2))
+    with pytest.raises(ValueError):
+        comparison.index_preview(path, '0'*64, pin('report'), confirmed=True)
+    path.write_bytes(b'changed')
+    with pytest.raises(ValueError):
+        comparison.index_preview(path, expected, pin('report'), confirmed=True)
