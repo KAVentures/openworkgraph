@@ -3740,3 +3740,85 @@ disjoint private output file. All private input bytes and required
 receipts are rechecked after projection. This command neither
 authorizes disclosure nor contacts an external model, retrieves
 source evidence, or executes a proposed action.
+
+
+#### Prepare an explicit citation workset and constrain a returned attachment
+
+Use `gap-checkpoint-citation-workset` to avoid manually constructing
+claim and row identities for a reviewer. Select a nonempty subsequence
+of the original claim roster, in original order, and up to 64 distinct
+retained measurement or predicate references. References must be
+explicit; there is no implicit selection of every available row.
+
+```sh
+python -m evals.advisory_investigation gap-checkpoint-citation-workset preview \
+  --retained-normalized-context PRIVATE_CONTEXT \
+  --normalized-context-receipt-sha256 PIN_CONTEXT_RECEIPT \
+  --retained-context-integrity PRIVATE_CONTEXT_INTEGRITY \
+  --context-integrity-sha256 PIN_CONTEXT_INTEGRITY \
+  --retained-claim-roster PRIVATE_ROSTER \
+  --claim-roster-sha256 PIN_ROSTER \
+  --claim R001 \
+  --reference measurement 7 lookup \
+  --reference predicate 2 PIN_EXACT_PREDICATE_ROW \
+  --max-workset-bytes 65536 \
+  --confirm-local-gap-checkpoint-citation-workset \
+  --show-private-json
+```
+
+All inputs are examples and must be replaced with actual independent
+bindings. The output contains copyable claim references and private
+claim-row digests, exact context and roster identities, attachment
+format, and selected row identities with exact availability roles.
+It does not include claim text, measurement values or predicate
+definitions. Reviewers require separately authorized access to the
+actual evidence and claims. A lookup digest is explicitly distinguished
+from a matched independently supplied digest.
+
+The original attachment JSON format remains unchanged. Copy only
+`claim_reference` and `private_claim_row_sha256` for a selected claim,
+and the four citation fields `kind`, `ordinal`, `row_sha256`,
+`purpose` for each selected citation. The selection metadata is not
+itself a completed attachment. A reviewer may return a nonempty
+subset of selected claims and citations, but never additional claims
+or rows outside the workset.
+
+Retain the workset with `export` and an independent preview digest
+(`--output` and `--expected-sha256`); use `verify` to reproduce it.
+To check the returned attachment against the retained selection,
+use the same context and roster arguments with the constrained
+audit operation:
+
+```sh
+python -m evals.advisory_investigation gap-checkpoint-citation-workset audit-preview \
+  --retained-normalized-context PRIVATE_CONTEXT \
+  --normalized-context-receipt-sha256 PIN_CONTEXT_RECEIPT \
+  --retained-context-integrity PRIVATE_CONTEXT_INTEGRITY \
+  --context-integrity-sha256 PIN_CONTEXT_INTEGRITY \
+  --retained-claim-roster PRIVATE_ROSTER \
+  --claim-roster-sha256 PIN_ROSTER \
+  --retained-citation-workset PRIVATE_WORKSET \
+  --citation-workset-sha256 PIN_WORKSET \
+  --citation-attachment PRIVATE_RETURN \
+  --citation-attachment-sha256 PIN_RAW_BYTES \
+  --max-audit-bytes 65536 \
+  --confirm-local-untrusted-context-citation-attachment \
+  --show-private-json
+```
+
+The audit reconstructs the exact original selection from the verified
+context and roster, reproduces the complete independently pinned
+workset, checks the original returned bytes and ordinary citation
+attachment audit, then checks that each returned claim and citation
+belongs to the workset. A reference can be valid within the original
+context yet be rejected because it was not selected. The extended
+receipt records the base attachment audit identity separately from
+its own digest. Use `audit-export` and `audit-verify` with the exact
+constrained preview digest and a disjoint private output file.
+All inputs are rechecked after projection.
+
+The workset is bounded at 128 KiB and the audit at 256 KiB, subject
+to the explicit lower operator-supplied budgets. No selection is
+evidence of semantic support, claim truth, disclosure permission,
+reviewer identity, or approval of an action. This remains a private,
+offline identity workflow. No provider is contacted.
