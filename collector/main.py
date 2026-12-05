@@ -264,10 +264,19 @@ def _rejected_event_indexes(response: httpx.Response, count: int) -> set[int]:
         indexes = set()
         for error in detail:
             loc = error.get("loc") if isinstance(error, dict) else None
-            if (not isinstance(loc, list) or len(loc) < 3 or loc[:2] != ["body", "events"]
-                    or type(loc[2]) is not int or not 0 <= loc[2] < count):
+            if not isinstance(loc, list) or len(loc) < 3 or loc[:2] != ["body", "events"]:
                 return set()
-            indexes.add(loc[2])
+            index = loc[2]
+            # OWG's safe_validation_error stringifies every location
+            # component; upstream FastAPI returns integer indexes.
+            if isinstance(index, str) and 1 <= len(index) <= 3 and index.isascii() and index.isdecimal():
+                parsed = int(index)
+                if str(parsed) != index:
+                    return set()
+                index = parsed
+            if type(index) is not int or not 0 <= index < count:
+                return set()
+            indexes.add(index)
         return indexes
     except (ValueError, TypeError, AttributeError, RecursionError):
         return set()
