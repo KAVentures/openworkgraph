@@ -145,3 +145,21 @@ def test_by_family_cost_per_success_only_when_fully_priced():
     fam = {f["observed_family_key"]: f for f in economics(runs, {"m": {"input_per_million": 1, "output_per_million": 0}})["by_family"]}
     assert fam["a"]["estimated_cost_per_successful_run"] == 2.0
     assert fam["b"]["estimated_cost_per_successful_run"] is None and fam["b"]["unallocated_runs"] == 1
+
+
+def test_model_comparison_only_within_family_and_with_enough_runs():
+    from server.agent_run_economics import economics
+    u = {"input_tokens": 1_000_000, "output_tokens": 0}
+    runs = ([{"observed_family_key": "f", "outcome_status": "success", "agent": {"model": "a"}, "usage_totals": u}] * 5
+            + [{"observed_family_key": "f", "outcome_status": s, "agent": {"model": "b"}, "usage_totals": u}
+               for s in ("success", "failed", "failed", "success", "failed")]
+            + [{"observed_family_key": "f", "outcome_status": "success", "agent": {"model": "c"}, "usage_totals": u}]
+            + [{"observed_family_key": "g", "outcome_status": "success", "agent": {"model": "a"}, "usage_totals": u}] * 5)
+    out = economics(runs, {"a": {"input_per_million": 1, "output_per_million": 0},
+                           "b": {"input_per_million": 1, "output_per_million": 0}})
+    comp = out["model_comparison_by_family"]
+    assert [c["observed_family_key"] for c in comp] == ["f"]
+    rows = {r["model"]: r for r in comp[0]["models"]}
+    assert rows["a"]["observed_success_rate"] == 1.0 and rows["a"]["estimated_cost_per_successful_run"] == 1.0
+    assert rows["b"]["observed_success_rate"] == 0.4 and rows["b"]["estimated_cost_per_successful_run"] == 2.5
+    assert comp[0]["models_with_too_few_runs"] == ["c"] and "not a controlled" in out["model_comparison_means"]

@@ -39,3 +39,7 @@ With #1754, each run also carries `usage_coverage`: how many observed model call
 ## Retries
 
 `retries` groups runs of the same observed family in the same workspace into attempt chains: a run that starts within 6 h of an unsuccessful run is counted as a retry. It reports chains, retry runs, chains recovered after a retry, chains still unsuccessful, and the estimated token cost of failed attempts before a recovery (`complete`, `lower_bound` or `unavailable`). This is a heuristic from observed structure; two different intents in one family can be miscounted.
+
+## Model comparison by family
+
+`model_comparison_by_family` compares models only inside one observed workflow family and only when each has at least 5 runs: observed success rate and estimated cost per success. It is observational, not a controlled substitution test, and is not a recommendation.

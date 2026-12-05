@@ -157,6 +157,41 @@ def retry_chains(traces: list[dict[str, Any]], prices: dict[str, dict[str, float
     }
 
 
+MIN_RUNS_TO_COMPARE = 5
+
+
+def model_comparison_by_family(traces: list[dict[str, Any]], prices: dict[str, dict[str, float]]) -> list[dict[str, Any]]:
+    """Within one observed family, compare models that each have enough runs. Observational, not a controlled test."""
+    cells: dict[str, dict[str, dict[str, Any]]] = defaultdict(lambda: defaultdict(
+        lambda: {"runs": 0, "successful_runs": 0, "priced_runs": 0, "estimated_cost": 0.0}))
+    for trace in traces:
+        family = trace.get("observed_family_key")
+        if not family:
+            continue
+        model = str((trace.get("agent") or {}).get("model") or "unknown")[:200]
+        kind, cost, _ = _run_cost(trace, prices)
+        cell = cells[str(family)[:200]][model]
+        cell["runs"] += 1
+        cell["successful_runs"] += str(trace.get("outcome_status") or "").casefold() in _SUCCESS
+        cell["priced_runs"] += kind == "priced"
+        cell["estimated_cost"] += cost or 0.0
+    out = []
+    for family, models in sorted(cells.items()):
+        eligible = {m: c for m, c in models.items() if c["runs"] >= MIN_RUNS_TO_COMPARE and m != "unknown"}
+        if len(eligible) < 2:
+            continue
+        rows = []
+        for model, c in sorted(eligible.items()):
+            rows.append({"model": model, "runs": c["runs"],
+                         "observed_success_rate": round(c["successful_runs"] / c["runs"], 4),
+                         "estimated_cost_per_successful_run": (round(c["estimated_cost"] / c["successful_runs"], 6)
+                                                               if c["successful_runs"] and c["priced_runs"] == c["runs"]
+                                                               else None)})
+        out.append({"observed_family_key": family, "models": rows,
+                    "models_with_too_few_runs": sorted(m for m in models if m not in eligible)[:20]})
+    return out[:50]
+
+
 def economics(traces: list[dict[str, Any]], prices: Any = None, assumptions: Any = None) -> dict[str, Any]:
     chosen = _prices(prices)
     assumed = _assumptions(assumptions)
@@ -264,6 +299,10 @@ def economics(traces: list[dict[str, Any]], prices: Any = None, assumptions: Any
             "totals_are": ("complete_for_observed_runs" if complete else "lower_bound" if priced
                            else "unavailable"),
         },
+        "model_comparison_by_family": model_comparison_by_family([t for t in traces if isinstance(t, dict)], chosen),
+        "model_comparison_means": (f"models compared only within one observed family and only with at least "
+                                   f"{MIN_RUNS_TO_COMPARE} runs each; observational, not a controlled substitution "
+                                   "test: task difficulty, time and people may differ. Not a recommendation."),
         "retries": retry_chains([t for t in traces if isinstance(t, dict)], chosen),
         "with_assumptions": _with_assumptions(assumed, runs, successes, approvals_total,
                                               round(total, 6) if priced else None),
