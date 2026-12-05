@@ -185,7 +185,7 @@ def _rows(value, rows, predicates):
                 and value['catalog_scope'] is None, 'Omitted normalized catalog must remain null')
     partial_lineage.check_missing_requests(
         rows, populations, scopes, value['target']['max_populations_per_request'],
-        value['target']['maximum_request_count'])
+        value['target']['maximum_request_count'], complete=missing_rows == unavailable)
     partial_lineage.check_packet_lineage(
         len(value['final_packet_sha256s']), seen, value['target']['maximum_request_count'])
     return supplied_rows, missing_rows, catalog_count
