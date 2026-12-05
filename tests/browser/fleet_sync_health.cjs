@@ -24,9 +24,12 @@ const {spawn}=require('node:child_process'),{tmpdir}=require('node:os'),path=req
   await api('POST','/v1/admin/auth/bootstrap',{bootstrap_token:token,email:'owner@acme.se',display_name:'Owned admin'});
   const employee=await api('POST','/v1/admin/employees/acme',{email:'operator@acme.se',display_name:'=SUM(1,2)',teams:['support']});
   const invitation=await api('POST','/v1/admin/employees/acme/'+employee.employee_id+'/invites',{
-   organization_name:'Owned Company',gateway_url:'https://gw.acme.test',max_devices:5});
+   organization_name:'Owned Company',gateway_url:'https://gw.acme.test',max_devices:7});
   const reports={
-   current:{sync_state:'connected',unprocessed_local_events:2,quarantined_events:0,last_success_age_seconds:4,sync_error_present:false},
+   current:{sync_state:'connected',unprocessed_local_events:0,quarantined_events:0,last_success_age_seconds:4,sync_error_present:false},
+   pending:{sync_state:'connected',unprocessed_local_events:2,quarantined_events:0,last_success_age_seconds:4,sync_error_present:false},
+   unconfirmed:{sync_state:'connected',unprocessed_local_events:0,quarantined_events:0,last_success_age_seconds:null,sync_error_present:false},
+   idle:{sync_state:'connected',unprocessed_local_events:0,quarantined_events:0,last_success_age_seconds:901,sync_error_present:false},
    backlog:{sync_state:'syncing',unprocessed_local_events:700,quarantined_events:0,last_success_age_seconds:4,sync_error_present:false},
    errors:{sync_state:'error',unprocessed_local_events:9,quarantined_events:1,last_success_age_seconds:1200,sync_error_present:true},
    missing:null,
@@ -44,18 +47,18 @@ const {spawn}=require('node:child_process'),{tmpdir}=require('node:os'),path=req
   const stat=page.locator('#stats .stat').filter({hasText:'Sync problems reported'});
   await stat.waitFor();assert.equal((await stat.locator('b').textContent()).trim(),'2');
   await page.locator('nav button[data-tab=people]').click();
-  for(const label of ['Sync reported current','Sync backlog reported','Sync errors reported','Sync status unknown']){
+  for(const label of ['Sync reported current','Sync pending reported','No successful sync reported','Idle or older sync success reported','Sync backlog reported','Sync errors reported','Sync status unknown']){
    await page.locator('#ppl .pill').filter({hasText:new RegExp('^'+label+'$')}).waitFor();
   }
-  assert.equal(await page.locator('#fleetRows tr').count(),4);
+  assert.equal(await page.locator('#fleetRows tr').count(),7);
   await page.locator('#fleetFilter').selectOption('problems');
   assert.equal(await page.locator('#fleetRows tr').count(),2);
-  assert.match(await page.locator('#fleetSummary').textContent(),/^2 of 4/);
+  assert.match(await page.locator('#fleetSummary').textContent(),/^2 of 7/);
   const [fleetCsv]=await Promise.all([page.waitForEvent('download'),page.locator('#fleetDownload').click()]);
   const fleetCsvText=await fs.readFile(await fleetCsv.path(),'utf8');
   assert.equal(fleetCsv.suggestedFilename(),'owg-fleet-inventory.csv');
   assert.equal(fleetCsvText.trim().split('\r\n').length,3,'only the two shown computers export');
-  assert.match(fleetCsvText,/"problems","2","4"/);
+  assert.match(fleetCsvText,/"problems","2","7"/);
   assert.ok(fleetCsvText.includes('"\'=SUM(1,2)"'),'formula prefix neutralized before CSV quoting');
   assert.match(fleetCsvText,/"owned-backlog"/);assert.match(fleetCsvText,/"700","0"/);
   assert.doesNotMatch(fleetCsvText,/"owned-current"/);
@@ -67,38 +70,38 @@ const {spawn}=require('node:child_process'),{tmpdir}=require('node:os'),path=req
   assert.equal(await page.locator('#fleetDownload').isDisabled(),true);
   await page.locator('#fleetSearch').fill('support');
   await page.locator('#fleetFilter').selectOption('unknown');
-  assert.match(await page.locator('#fleetSummary').textContent(),/^4 of 4/);
+  assert.match(await page.locator('#fleetSummary').textContent(),/^7 of 7/);
   await page.locator('#fleetFilter').selectOption('unlinked');
-  assert.match(await page.locator('#fleetSummary').textContent(),/^0 of 4/);
+  assert.match(await page.locator('#fleetSummary').textContent(),/^0 of 7/);
   await page.locator('#fleetSearch').fill('');
   await page.locator('#fleetFilter').selectOption('all');
   const refreshed=page.waitForResponse(r=>r.url().endsWith('/v1/admin/people/acme'));
   await page.locator('#fleetRefresh').click();await refreshed;
   const text=await page.locator('#ppl').textContent();
-  assert.match(text,/700 waiting, 0 rejected/);assert.match(text,/9 waiting, 1 rejected/);
+  assert.match(text,/2 waiting, 0 rejected/);assert.match(text,/700 waiting, 0 rejected/);assert.match(text,/9 waiting, 1 rejected/);
   // Recorder badges are unaffected: these devices sent no recorder heartbeat.
-  assert.equal(await page.locator('#ppl .pill').filter({hasText:/^Recorder status unknown$/}).count(),4);
+  assert.equal(await page.locator('#ppl .pill').filter({hasText:/^Recorder status unknown$/}).count(),7);
   const beforeExpiry=await page.evaluate(()=>Date.now());
   await page.clock.fastForward(121000);
-  assert.equal(await page.locator('#ppl .pill').filter({hasText:'Sync status needs refresh'}).count(),3);
+  assert.equal(await page.locator('#ppl .pill').filter({hasText:'Sync status needs refresh'}).count(),6);
   assert.equal(await page.locator('#ppl .pill').filter({hasText:'Recorder status needs refresh'}).count(),0);
   await page.locator('#fleetFilter').selectOption('problems');
-  assert.match(await page.locator('#fleetSummary').textContent(),/^0 of 4/,'expired problems leave the reported-problems filter');
+  assert.match(await page.locator('#fleetSummary').textContent(),/^0 of 7/,'expired problems leave the reported-problems filter');
   await page.clock.setSystemTime(beforeExpiry);
   await page.locator('#fleetSearch').fill('owned-');
-  assert.match(await page.locator('#fleetSummary').textContent(),/^0 of 4/,'clock rollback cannot revive expired problem claims');
+  assert.match(await page.locator('#fleetSummary').textContent(),/^0 of 7/,'clock rollback cannot revive expired problem claims');
   await page.locator('#fleetFilter').selectOption('all');
   assert.equal(await page.locator('#fleetRows .pill').filter({hasText:/^Sync reported current$/}).count(),0);
   assert.equal(await page.locator('#fleetRows .pill').filter({hasText:/^Sync errors reported$/}).count(),0);
   const [expiredCsv]=await Promise.all([page.waitForEvent('download'),page.locator('#fleetDownload').click()]);
   const expiredCsvText=await fs.readFile(await expiredCsv.path(),'utf8');
-  assert.doesNotMatch(expiredCsvText,/"700"|"sync_error_reported"|"in_sync_reported"/,'expired claims and their counts do not export as fresh after rollback');
+  assert.doesNotMatch(expiredCsvText,/"700"|"sync_error_reported"|"in_sync_reported"|"sync_pending_reported"|"sync_success_unknown"|"sync_idle_reported"/,'expired claims and their counts do not export as fresh after rollback');
 
   // A new authenticated fetch can establish fresh claims again.
   const freshAgain=page.waitForResponse(r=>r.url().endsWith('/v1/admin/people/acme'));
   await page.locator('#fleetRefresh').click();await freshAgain;
   await page.locator('#fleetFilter').selectOption('problems');
-  await page.waitForFunction(()=>document.querySelector('#fleetSummary').textContent.startsWith('2 of 4'));
+  await page.waitForFunction(()=>document.querySelector('#fleetSummary').textContent.startsWith('2 of 7'));
   const after=await api('GET','/v1/admin/people/acme');
   assert(after.employees[0].devices.every(d=>d.events===0));
   // A response started by an old session cannot restore its roster after logout.
