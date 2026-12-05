@@ -62,6 +62,9 @@ raw trace before claiming the same work item moved between apps. Each example al
 (errors, rejections, cancellations, reverts by lexical hint, not relevance) so a client does not skim past them.
 A `relevance` block shows the anchor score, which of the goal's own words it matched, which expanded terms (app
 hints, synonyms) matched and which goal words did not, so a client can judge the match rather than trust the rank.
+`score_by_field` gives the numeric contribution of each matching field without echoing its value. When
+`score_may_use_fields_omitted_from_compact_event` is true, inspect the query-free rich trace before judging why
+the example matched.
 The matching anchor itself is included in the example even when it is a focus event that would otherwise be
 omitted as structural noise.
 `more_examples` says how many matching anchors were not returned (`has_more`); pass every returned event id as

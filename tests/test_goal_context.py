@@ -55,6 +55,18 @@ def test_matching_focus_anchor_is_included_with_nearby_interactions():
     assert not result["more_examples"]["has_more"]
 
 
+def test_goal_match_explains_compact_omitted_metadata_without_echoing_it():
+    row = event("page", "Open", metadata={"page": {"title": "Supplier invoice PRIVATE_PAGE_DETAIL"}})
+    result = build_goal_context("Supplier invoice", [row], max_examples=1)
+    example = result["examples"][0]
+    relevance = example["relevance"]
+    assert relevance["score_by_field"] == {"page_title_or_surface": 4}
+    assert relevance["anchor_score"] == sum(relevance["score_by_field"].values())
+    assert relevance["score_may_use_fields_omitted_from_compact_event"] is True
+    assert "PRIVATE_PAGE_DETAIL" not in str(result)
+    assert example["raw_trace_drilldown"]["omit_query"] is True
+
+
 def test_generic_goal_never_invents_workflow_or_success():
     rows = [event("a", "Random window")]
     result = build_goal_context("Please help me build a system", rows)

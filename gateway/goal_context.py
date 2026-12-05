@@ -100,22 +100,27 @@ def _match(goal_terms: set[str], value: Any) -> int:
     ))
 
 
-def _score(row: dict[str, Any], terms: set[str]) -> int:
+def _score_components(row: dict[str, Any], terms: set[str]) -> dict[str, int]:
     meta = _metadata(row)
     target = meta.get("target") if isinstance(meta.get("target"), dict) else {}
     page = meta.get("page") if isinstance(meta.get("page"), dict) else {}
     resource = meta.get("resource_reference") if isinstance(meta.get("resource_reference"), dict) else {}
     # Generic app switches alone must not create a goal match.
-    return (
-        4 * _match(terms, row.get("window_title"))
-        + 3 * _match(terms, target.get("title") or target.get("label") or row.get("target_label"))
-        + 2 * _match(terms, page.get("title") or page.get("surface"))
-        + 3 * _match(terms, row.get("page_host") or page.get("hostname"))
-        + 2 * _match(terms, " ".join(str(resource.get(key) or "")
-                                    for key in ("provider", "resource_kind", "host")))
-        + 2 * _match(terms, meta.get("operation"))
-        + _match(terms, row.get("app"))
-    )
+    parts = {
+        "window_title": 4 * _match(terms, row.get("window_title")),
+        "target_label": 3 * _match(terms, target.get("title") or target.get("label") or row.get("target_label")),
+        "page_title_or_surface": 2 * _match(terms, page.get("title") or page.get("surface")),
+        "page_host": 3 * _match(terms, row.get("page_host") or page.get("hostname")),
+        "resource_identity": 2 * _match(terms, " ".join(str(resource.get(key) or "")
+                                                        for key in ("provider", "resource_kind", "host"))),
+        "operation": 2 * _match(terms, meta.get("operation")),
+        "app": _match(terms, row.get("app")),
+    }
+    return {key: value for key, value in parts.items() if value}
+
+
+def _score(row: dict[str, Any], terms: set[str]) -> int:
+    return sum(_score_components(row, terms).values())
 
 
 def _representativeness(scored: list[tuple[int, int]], rows: list[dict[str, Any]],
@@ -159,11 +164,19 @@ def _more_examples(scored: list[tuple[int, int]], taken: set[int], rows: list[di
 def _relevance(row: dict[str, Any], terms: set[str], score: int, base_terms: set[str]) -> dict[str, Any]:
     """Which of the goal's own words the anchor matched, so a client can judge the match instead of trusting
     a rank. Expanded terms (app hints, synonyms) count toward the score but are reported separately."""
-    surfaces = " ".join(str(value) for value in _safe_event(row).values() if isinstance(value, str))
+    compact = _safe_event(row)
+    surfaces = " ".join(str(value) for value in compact.values() if isinstance(value, str))
     matched = sorted(term for term in terms if _match({term}, surfaces))
+    components = _score_components(row, terms)
     return {"anchor_score": score, "matched_goal_words": [t for t in matched if t in base_terms],
             "matched_expanded_terms": [t for t in matched if t not in base_terms],
             "unmatched_goal_words": sorted(base_terms - set(matched)),
+            "score_by_field": components,
+            "score_may_use_fields_omitted_from_compact_event": bool(
+                {"page_title_or_surface", "resource_identity"} & components.keys()
+                or ("page_host" in components and not compact.get("page_host"))
+                or ("target_label" in components and len(str(compact.get("target_label") or "")) >= 180)
+                or ("operation" in components and len(str(compact.get("action") or "")) >= 100)),
             "basis": "lexical_overlap_not_semantic_relevance"}
 
 
