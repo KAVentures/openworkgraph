@@ -166,3 +166,63 @@ def test_bounded_row_and_dictionary_sizes_and_json_numbers():
     changed[0]['measurement']['matched'] = float('nan')
     with pytest.raises(ValueError):
         codec.pack(changed)
+
+
+@pytest.mark.parametrize('mutate', [
+    lambda v: v['packets'][0].__setitem__(1, 'f'*10000),
+    lambda v: v['packets'][0].__setitem__(2, 'unknown'),
+    lambda v: v['packets'][0].__setitem__(3, 1),
+    lambda v: v['populations'][0].__setitem__(2, 'unknown'),
+    lambda v: v['populations'][0].__setitem__(4, 17),
+    lambda v: v['populations'][0].__setitem__(5, 18),
+    lambda v: v['measurements'][0].__setitem__(2, [1, 1]),
+    lambda v: v['measurements'][0].__setitem__(4, 'population_not_supplied'),
+    lambda v: v['measurements'][1].__setitem__(5, {'matched': 0}),
+    lambda v: v['measurements'][0].__setitem__(7, 1),
+    lambda v: v['predicates'][0][2].update(query_ordinal=8),
+])
+def test_expansion_refuses_invalid_metadata_and_availability(mutate):
+    value = codec.pack(_observations(), [_predicate(1, [1, 3])])
+    mutate(value)
+    with pytest.raises(ValueError):
+        codec.expand(value)
+
+
+def test_normalized_values_do_not_share_mutable_measurements_or_predicates():
+    rows = _observations()
+    predicates = [_predicate(1, [1, 3])]
+    value = codec.pack(rows, predicates)
+    expected = deepcopy(value)
+    rows[0]['measurement']['matched'] = 1
+    predicates[0]['predicate']['required_snapshot_ordinals'].append(2)
+    assert value == expected
+    expanded, expanded_predicates = codec.expand(value)
+    expanded[0]['measurement']['matched'] = 2
+    expanded_predicates[0]['predicate']['required_snapshot_ordinals'].append(3)
+    assert value == expected
+
+
+def test_expanded_bytes_and_individual_measurements_are_bounded(monkeypatch):
+    rows = _observations()
+    value = codec.pack(rows)
+    monkeypatch.setattr(codec, 'MAX_EXPANDED_BYTES', 128)
+    with pytest.raises(ValueError, match='Expanded evidence'):
+        codec.pack(rows)
+    with pytest.raises(ValueError, match='Expanded evidence'):
+        codec.expand(value)
+    monkeypatch.setattr(codec, 'MAX_EXPANDED_BYTES', 32*1024*1024)
+    monkeypatch.setattr(codec, 'MAX_MEASUREMENT_BYTES', 1)
+    with pytest.raises(ValueError, match='supplied measurement'):
+        codec.pack(rows)
+
+
+def test_unsupplied_population_and_zero_denominator_remain_distinct():
+    missing = _row(1, 'source-001', [1], 'counts', [], None)
+    missing.update(status='population_not_supplied', population_retained_distinct_byte_count=None,
+                   population_original_coordinate_space_bytes=None,
+                   population_original_membership_group_count=None)
+    empty = _row(2, 'source-002', [1], 'counts', [1], {'matched': 0})
+    empty.update(population_retained_distinct_byte_count=0,
+                 population_original_coordinate_space_bytes=0,
+                 population_original_membership_group_count=0)
+    assert codec.expand(codec.pack([missing, empty])) == ([missing, empty], None)
