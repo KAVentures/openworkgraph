@@ -418,3 +418,62 @@ def test_macos_document_lookup_rejects_late_focus_or_title_change(monkeypatch):
             AXUIElementCopyAttributeValue=attribute))
         assert business_context._mac_ax_document("Microsoft Excel", "report.xlsx") == ""
         assert ("AXDocument" in calls) is (changed != "initial_title")
+
+
+def test_resolver_coalesces_identical_observations_but_refreshes_changes_and_deletions(tmp_path, monkeypatch):
+    from server import local_reference_lookup as lookup
+
+    monkeypatch.setenv("WORKFLOW_OBSERVER_DATA", str(tmp_path))
+    actual_write = lookup._write
+    writes = []
+    def count_write(value):
+        writes.append(1)
+        actual_write(value)
+    monkeypatch.setattr(lookup, "_write", count_write)
+
+    file_ref = "owg:f:"+"1"*24
+    resource_ref = {"resource_ref":"owg:r:"+"2"*32, "provider":"github",
+                    "resource_kind":"issue", "host":"github.com"}
+    def remember_file(digest="a"*64):
+        lookup.remember_file_reference(file_ref, path=str(tmp_path/"report.xlsx"),
+                                       sha256=digest, size=1, mtime_ns=1)
+    for _ in range(50):
+        remember_file()
+        lookup.remember_resource_reference(resource_ref,"example/repo/issues/1")
+    assert len(writes)==2
+    assert lookup.resolve_file_reference(file_ref)["sha256"]=="a"*64
+    remember_file("b"*64)
+    assert len(writes)==3
+    assert lookup.resolve_file_reference(file_ref)["sha256"]=="b"*64
+    lookup.remember_resource_reference(resource_ref,"example/repo/issues/2")
+    assert len(writes)==4
+    assert lookup.resolve_resource_reference(resource_ref["resource_ref"])["resolver_locator"]=="example/repo/issues/2"
+    assert lookup.forget_references({file_ref,resource_ref["resource_ref"]})==2
+    assert lookup.resolve_file_reference(file_ref) is None
+    assert lookup.resolve_resource_reference(resource_ref["resource_ref"]) is None
+    remember_file("b"*64)
+    lookup.remember_resource_reference(resource_ref,"example/repo/issues/2")
+    assert len(writes)==7
+
+
+def test_resolver_unchanged_entries_refresh_after_interval_or_invalid_timestamp(tmp_path, monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    from server import local_reference_lookup as lookup
+
+    monkeypatch.setenv("WORKFLOW_OBSERVER_DATA", str(tmp_path))
+    ref="owg:f:"+"3"*24
+    def remember():
+        lookup.remember_file_reference(ref,path=str(tmp_path/"report.xlsx"),sha256="c"*64,size=1,mtime_ns=1)
+    remember()
+    for timestamp in (
+        (datetime.now(timezone.utc)-timedelta(seconds=lookup._REFRESH_SECONDS+1)).isoformat(),
+        (datetime.now(timezone.utc)+timedelta(days=1)).isoformat(),
+        "invalid",
+    ):
+        state=lookup._read()
+        state["files"][ref]["updated_at"]=timestamp
+        lookup._write(state)
+        remember()
+        result=lookup.resolve_file_reference(ref)
+        assert result["updated_at"]!=timestamp
+        assert result["sha256"]=="c"*64
