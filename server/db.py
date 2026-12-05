@@ -595,16 +595,31 @@ def insert_events(events: Iterable[dict[str, Any]]) -> int:
         prepared = prepare_discovery_event(dict(raw), state=discovery_state)
         if prepared is not None:
             prepared_events.append(cap_event_title_surfaces(prepared))
-    events = prepared_events
-    try:
-        # Learn "Name <email>" links first, so every event (including the one that
-        # revealed the link) gets the same person token when titles are protected.
-        from .privacy_pipeline import learn_persistent_identities
-
-        learn_persistent_identities(events)
-    except Exception:
-        pass
+    from shared.evidence_deletion import (
+        prepare_recordable_event as prepare_not_deleted,
+        read_state as read_deletion_state,
+    )
     with connect() as conn:
+        # Serialize the final deletion check with range deletion's write
+        # transaction. A request may have passed the earlier capture-control
+        # filter before the user deleted its evidence. Check again only after
+        # acquiring the SQLite writer slot, before identity learning or any
+        # canonical/derived insertion.
+        conn.execute("BEGIN IMMEDIATE")
+        deletion_state = read_deletion_state()
+        events = []
+        for prepared in prepared_events:
+            retained = prepare_not_deleted(prepared, state=deletion_state)
+            if retained is not None:
+                events.append(retained)
+        try:
+            # Learn "Name <email>" links first, so every event (including the one
+            # that revealed the link) gets the same person token.
+            from .privacy_pipeline import learn_persistent_identities
+
+            learn_persistent_identities(events)
+        except Exception:
+            pass
         for raw in events:
             e = sanitize_event_identifiers(dict(raw))
             e = protect_titles_at_rest(e)
