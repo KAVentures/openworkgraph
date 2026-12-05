@@ -32,11 +32,11 @@ _FILE_HASH_CACHE: dict[tuple[str, int, int, int, int, int], str] = {}
 _PRIVATE = re.compile(r"\b(?:incognito|inprivate|private browsing|private window)\b", re.I)
 
 
-def _mac_ax_document() -> str:
-    """Read the focused window's document pointer using approved Accessibility.
+def _mac_ax_document(expected_app: str, expected_title: str) -> str:
+    """Read the observed foreground window's document pointer via Accessibility.
 
     No Apple Events, control values, browser URLs or message selection are read.
-    Missing approval/attributes simply leave the optional file pointer absent.
+    Refuse a pointer if the foreground identity changed during the lookup.
     """
     try:
         from AppKit import NSWorkspace  # type: ignore
@@ -44,15 +44,36 @@ def _mac_ax_document() -> str:
 
         if not AX.AXIsProcessTrusted():
             return ""
-        current = NSWorkspace.sharedWorkspace().frontmostApplication()
-        if current is None:
+        workspace = NSWorkspace.sharedWorkspace()
+        current = workspace.frontmostApplication()
+        if current is None or str(current.localizedName() or "Unknown") != expected_app:
             return ""
-        root = AX.AXUIElementCreateApplication(int(current.processIdentifier()))
-        status, window = AX.AXUIElementCopyAttributeValue(root, "AXFocusedWindow", None)
-        if status != 0 or window is None:
+        pid = int(current.processIdentifier())
+        root = AX.AXUIElementCreateApplication(pid)
+
+        def focused_title():
+            status, window = AX.AXUIElementCopyAttributeValue(root, "AXFocusedWindow", None)
+            if status != 0 or window is None:
+                return None, ""
+            status, value = AX.AXUIElementCopyAttributeValue(window, "AXTitle", None)
+            title = str(value).strip()[:240] if status == 0 and value is not None else ""
+            return window, title
+
+        window, title = focused_title()
+        if window is None or title != expected_title:
             return ""
         status, value = AX.AXUIElementCopyAttributeValue(window, "AXDocument", None)
-        return str(value or "") if status == 0 else ""
+        if status != 0 or not value:
+            return ""
+        # Re-observe the same app, focused window and title. An unrelated
+        # foreground document must not be attributed to the earlier snapshot.
+        latest = workspace.frontmostApplication()
+        if latest is None or int(latest.processIdentifier()) != pid:
+            return ""
+        after_window, after_title = focused_title()
+        if after_window != window or after_title != title:
+            return ""
+        return str(value)
     except Exception:
         return ""
 
@@ -335,7 +356,7 @@ def capture_business_context(app: str, title: str) -> dict[str, Any]:
             if platform.system() == "Windows":
                 path = _windows_office_path(key[0])
             elif platform.system() == "Darwin":
-                path = _file_path_from_document(_mac_ax_document())
+                path = _file_path_from_document(_mac_ax_document(*key))
             else:
                 path = ""
             if path:
