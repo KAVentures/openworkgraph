@@ -2636,3 +2636,137 @@ package bytes and exact directory membership are rechecked before
 returning. Explicit `--show-private-json` reveals the verification
 receipt. It supplies no additional retrieval or execution
 authorization, and no provider is contacted.
+
+
+#### Continue a selected chain from its exact remaining gap roster
+
+After explicitly selecting a chain and independently verifying its
+retained package, the operator may decide to fulfill further requests
+from that chain's exact remaining gap roster. Use
+`manual-evidence-profile-branch-review-ledger-comparison-membership-tables-query-compact-gap-chain-continue`.
+This command does not select requests automatically, change the target
+or merge alternatives. It performs another local full-query replay and
+retains a new, separately pinned continuation package.
+
+Supply the selected package directory and its independent receipt
+digest, its separately retained standalone verification receipt path
+and independent verification digest, the original independently
+verified table package, original query specification and independently
+retained full query. Supply strictly increasing repeated
+`--request-ordinal` values from the *selected package's current
+remaining roster*, not from the original comparison or an earlier stage.
+Also supply explicit inner-batch and complete-continuation byte budgets
+and all fresh local confirmations.
+
+```sh
+python -m evals.advisory_investigation \
+  manual-evidence-profile-branch-review-ledger-comparison-membership-tables-query-compact-gap-chain-continue \
+  preview \
+  --retained-selected-chain PRIVATE_SELECTED_CHAIN \
+  --selected-chain-package-sha256 PIN_SELECTED_PACKAGE \
+  --retained-selected-chain-verification PRIVATE_SELECTED_VERIFICATION \
+  --selected-chain-verification-sha256 PIN_SELECTED_VERIFICATION \
+  --retained-selection-membership-tables PRIVATE_TABLE_PACKAGE \
+  --selection-membership-tables-sha256 PIN_TABLE_PACKAGE \
+  --verification-sha256 PIN_TABLE_VERIFICATION \
+  --query-specification PRIVATE_QUERY_SPEC \
+  --query-specification-sha256 PIN_QUERY_SPEC \
+  --retained-query-result PRIVATE_FULL_QUERY \
+  --query-sha256 PIN_FULL_QUERY \
+  --request-ordinal 1 \
+  --max-gap-batch-package-bytes 8388608 \
+  --max-continuation-package-bytes 9437184 \
+  --confirm-local-membership-table-verification \
+  --confirm-local-membership-query \
+  --confirm-local-selected-gap-chain-verification \
+  --confirm-local-selected-gap-chain-continuation
+```
+
+All paths and independent pins are placeholders. The byte budgets
+are illustrative; choose explicit bounds for the actual output.
+The original comparison and other alternative directories are not
+opened, nor does their receipt identity authorize another action.
+
+The selected package's exact files, packet order, initial and final
+coverage, remaining gap roster, reconstructed stage scopes and
+standalone verification receipt must reproduce first. Invalid
+current request ordinals and exhausted packet capacity are refused
+before the original table/query replay. The full query must bind
+the same independently pinned original query. The existing batch
+operator reexecutes every prior compact packet projection against
+that query, including every packet from the selected chain. It
+creates only the explicitly selected current request projections,
+using their original population/query scopes and per-packet budgets.
+
+The continuation retains the standard batch files (unchanged
+bytes and filenames) plus
+`private-selected-chain-continuation-receipt.json`. This wrapper
+binds the selected package, standalone selected-package verification,
+exact selected prior packet prefix, new packet identities, exact
+current gap roster and the standard inner batch receipt and
+standalone verification digest. The wrapper's file manifest
+covers the complete standard batch file population, including its
+original batch receipt. The complete continuation has its own
+independent byte budget. The wrapper is an additional file, so
+the complete directory is not itself a standard batch directory.
+
+The original target missing-scope denominator partitions into
+scopes fulfilled before continuation, newly fulfilled scopes and
+still missing scopes. No alternative-only packet can be inserted
+because it has similar scope; independently generated packets
+are limited to exactly the selected current requests. The eight-
+packet bound applies to the selected prior plus new packets. The
+receipt distinguishes explicit target completion from packet
+capacity exhaustion with remaining gaps.
+
+Use preview, export and verify with the normal independently pinned
+expected receipt digest and separate private output directory.
+Selected package inputs, the separate verification receipt and
+retained full query bytes are rechecked after projection. Original
+inputs are never overwritten. The standard batch's full-query
+replay assertion is not authoritative original-source verification.
+No provider is contacted, no external distribution or execution
+permission is supplied, and remaining gaps are never automatically
+fulfilled.
+
+#### Independently verify selected-chain continuation custody
+
+Use
+`manual-evidence-profile-branch-review-ledger-comparison-membership-tables-query-compact-gap-chain-continue-verify`
+with both retained package directories, independent selected
+package and selected-package verification digests, the independent
+continuation digest and fresh explicit local confirmation.
+
+```sh
+python -m evals.advisory_investigation \
+  manual-evidence-profile-branch-review-ledger-comparison-membership-tables-query-compact-gap-chain-continue-verify \
+  preview \
+  --retained-selected-chain PRIVATE_SELECTED_CHAIN \
+  --selected-chain-package-sha256 PIN_SELECTED_PACKAGE \
+  --selected-chain-verification-sha256 PIN_SELECTED_VERIFICATION \
+  --retained-selected-chain-continuation PRIVATE_CONTINUATION \
+  --selected-chain-continuation-sha256 PIN_CONTINUATION \
+  --confirm-local-selected-gap-chain-continuation-verification
+```
+
+The verifier reconstructs the selected package's exact packet
+population and final roster, authenticates the original continuation
+receipt, and derives the fixed file roster from the independently
+pinned standard batch receipt. It independently verifies the
+standard inner batch against the selected packet population, then
+reproduces the complete continuation wrapper and every expected file
+byte. It checks both the inner and complete package budgets and
+the original target/remaining-scope partition. Private file and
+directory custody is rechecked before a receipt is returned.
+
+The original table package, full query, original comparison and
+other alternatives are not opened by this downstream verification.
+The original full-query replay claim is explicitly retained as an
+assertion rather than independently reproduced. Integrity and
+structural reconciliation do not authenticate the original operator,
+prove source truth, or grant permission.
+
+Export and verify retain a separate standalone verification receipt
+with its independently recorded expected digest and a disjoint
+private destination. The optional explicit private JSON display
+reveals the receipt; the default output is only its digest.
