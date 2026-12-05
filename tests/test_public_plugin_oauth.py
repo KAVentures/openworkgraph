@@ -294,7 +294,7 @@ def test_conservative_graph_keeps_unrelated_raw_events_and_pair_uncertainty(publ
         'event_id': 'unlinked-middle-event',
         'observed_at': (base + timedelta(seconds=5)).isoformat(),
         'source': 'desktop', 'event_type': 'click', 'app': 'Other App',
-        'window_title': 'Unlinked operation', 'session_id': 'two-window-session',
+        'window_title': 'Unlinked operation failed', 'session_id': 'two-window-session',
         'metadata': {'action': 'click'},
     })
     _insert_personal_events(events)
@@ -320,7 +320,9 @@ def test_conservative_graph_keeps_unrelated_raw_events_and_pair_uncertainty(publ
     assert trace.status_code == 200
     rows = trace.json()['result']['structuredContent']['rows']
     assert {row['event_id'] for row in rows} == {item['event_id'] for item in events}
-    assert trace.json()['result']['structuredContent']['exception_detection'] == 'lexical_hint_not_relevance'
+    page = trace.json()['result']['structuredContent']
+    assert page['exception_detection'] == 'lexical_hint_not_relevance'
+    assert page['exception_like_event_ids'] == ['unlinked-middle-event']
 
 
 def test_overview_is_bounded_but_all_synced_evidence_is_pageable(public_client):
