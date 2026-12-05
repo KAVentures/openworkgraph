@@ -88,6 +88,7 @@ class WorkTextCloudBatch(BaseModel):
 
 class SearchRequest(BaseModel):
     query: str
+    cursor: str | None = None
     since: str | None = None
     until: str | None = None
     actor_id: str | None = None
@@ -175,6 +176,7 @@ def create_app(*, settings: GatewaySettings | None = None, db: GatewayDB | None 
 
     def trace_or_400(**kwargs: Any) -> dict[str, Any]:
         try:
+            kwargs['protect_excluded'] = True
             return workflow_trace(db, **kwargs)
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -813,6 +815,7 @@ def create_app(*, settings: GatewaySettings | None = None, db: GatewayDB | None 
             organization_id=p.organization_id,
             since=request.since,
             until=request.until,
+            cursor=request.cursor,
             limit=request.limit,
             query=request.query,
             actor_id=actor_id,

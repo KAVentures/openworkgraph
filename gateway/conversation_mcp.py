@@ -79,7 +79,8 @@ file reads, unshared chat transcripts, or organization-wide reads are provided."
         return p
 
     def trace(p, **params):
-        result = workflow_trace(db, organization_id=p.organization_id, actor_id=p.actor_id, **params)
+        result = workflow_trace(db, organization_id=p.organization_id, actor_id=p.actor_id,
+                                protect_excluded=True, **params)
         db.audit(organization_id=p.organization_id, principal_id=p.audit_id, action="mcp.evidence.read",
                  details={"actor_id": p.actor_id, "returned": result.get("returned", 0)})
         return protect_observed_payload(result)

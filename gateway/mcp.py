@@ -43,9 +43,12 @@ def get_workflow_trace(since: str | None = None, until: str | None = None, curso
 
 
 @mcp.tool(annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False))
-def search_work_history(query: str, limit: int = 100) -> dict[str, Any]:
+def search_work_history(query: str, limit: int = 100, cursor: str | None = None) -> dict[str, Any]:
     """Use when a request refers to a past work item, person, project, phrase, resource, or prior handling. Search privacy-hardened observed work evidence; observed evidence remains canonical."""
-    return _post("/v1/search", {"query": query, "limit": max(1, min(int(limit), 500))})
+    payload = {"query": query, "limit": max(1, min(int(limit), 500))}
+    if cursor:
+        payload["cursor"] = cursor
+    return _post("/v1/search", payload)
 
 
 @mcp.tool(annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False))

@@ -83,6 +83,72 @@ def test_gateway_ingest_suppresses_legacy_personal_and_private_windows(tmp_path)
         assert trace.status_code == 200 and 'PRIVATE_CHAT_CONTENT' not in trace.text
 
 
+def test_rest_search_filters_legacy_exclusions_before_matching_and_paginates(tmp_path):
+    from gateway.auth import Principal
+    app, db = _gateway(tmp_path)
+    with TestClient(app) as client:
+        service = _service(client, 'org')
+        private_device = Principal('device', 'private', 'org', 'alice', 'private-device', frozenset())
+        work_device = Principal('device', 'work', 'org', 'alice', 'work-device', frozenset())
+        personal = _event('legacy-personal')
+        personal['window_title'] = 'personal secret phrase'
+        personal['session_id'] = 'personal-session'
+        personal['metadata']['page']['hostname'] = 'web.whatsapp.com'
+        db.insert_events(private_device, [personal])  # Simulate a pre-upgrade retained row.
+        first, second = _event('work-1'), _event('work-2')
+        first['window_title'] = second['window_title'] = 'open invoice'
+        second['observed_at'] = '2026-10-13T08:00:01Z'
+        db.insert_events(work_device, [first, second])
+        headers = {'Authorization': f"Bearer {service['token']}"}
+        def trace(**params):
+            response = client.get('/v1/workflow-trace', headers=headers, params=params)
+            assert response.status_code == 200, response.text
+            return response.json()
+        hidden, absent = trace(query='personal secret phrase'), trace(query='notpresentanywhere')
+        assert hidden['rows'] == absent['rows'] == []
+        assert hidden['search_coverage']['candidate_rows_scanned'] == absent['search_coverage']['candidate_rows_scanned'] == 3
+        assert trace(session_id='personal-session')['rows'] == []
+        assert trace(device_id='private-device')['rows'] == []
+        page = client.post('/v1/search', headers=headers, json={'query': 'invoice', 'limit': 1}).json()
+        assert [row['event_id'] for row in page['rows']] == ['work-1'] and page['has_more']
+        follow = client.post('/v1/search', headers=headers,
+                             json={'query': 'invoice', 'limit': 1, 'cursor': page['next_cursor']}).json()
+        assert [row['event_id'] for row in follow['rows']] == ['work-2']
+        changed = client.post('/v1/search', headers=headers,
+                              json={'query': 'different', 'limit': 1, 'cursor': page['next_cursor']})
+        assert changed.status_code == 400 and 'restart pagination' in changed.text
+
+
+def test_rest_search_can_continue_after_empty_bounded_scan(tmp_path):
+    from datetime import datetime, timedelta, timezone
+    from gateway.auth import Principal
+    app, db = _gateway(tmp_path)
+    with TestClient(app) as client:
+        service = _service(client, 'org')
+        device = Principal('device', 'work', 'org', 'alice', 'work-device', frozenset())
+        start = datetime(2026, 10, 13, tzinfo=timezone.utc)
+        db.insert_events(device, [{'event_id': f'e{i:04}',
+            'observed_at': (start + timedelta(seconds=i)).isoformat(), 'event_type': 'focus_span',
+            'window_title': 'open invoice' if i == 2001 else 'noise'} for i in range(2002)])
+        headers = {'Authorization': f"Bearer {service['token']}"}
+        first = client.post('/v1/search', headers=headers, json={'query': 'invoice', 'limit': 500})
+        assert first.status_code == 200, first.text
+        page = first.json()
+        assert page['rows'] == [] and page['has_more'] and page['search_coverage']['scan_limit_reached']
+        second = client.post('/v1/search', headers=headers,
+                             json={'query': 'invoice', 'limit': 500, 'cursor': page['next_cursor']})
+        assert second.status_code == 200, second.text
+        assert [row['event_id'] for row in second.json()['rows']] == ['e2001']
+
+
+def test_gateway_mcp_search_forwards_continuation(monkeypatch):
+    from gateway import mcp
+    calls = []
+    monkeypatch.setattr(mcp, '_post', lambda path, body: calls.append((path, body)) or {'rows': []})
+    mcp.search_work_history('invoice', limit=12, cursor='opaque-cursor')
+    assert calls == [('/v1/search', {'query': 'invoice', 'limit': 12, 'cursor': 'opaque-cursor'})]
+
+
 def test_device_projection_drops_preview_body_and_sanitizes_structural_labels():
     event = _event("evt-upload-1")
     event["window_title"] = "Gmail · Katarina kommenterade avtalet"

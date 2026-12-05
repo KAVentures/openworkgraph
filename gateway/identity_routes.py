@@ -596,7 +596,7 @@ def install_identity(
 
         who = me(authorization)
         try:
-            payload = workflow_trace(db, organization_id=who["organization_id"], actor_id=who["actor_id"], cursor=cursor, limit=limit)
+            payload = workflow_trace(db, organization_id=who["organization_id"], actor_id=who["actor_id"], cursor=cursor, limit=limit, protect_excluded=True)
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         db.audit(

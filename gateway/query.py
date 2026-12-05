@@ -48,6 +48,7 @@ def workflow_trace(
     session_id: str | None = None,
     event_type: str | None = None,
     row_matcher: Callable[[dict[str, Any]], bool] | None = None,
+    protect_excluded: bool = False,
 ) -> dict[str, Any]:
     page_limit = max(1, min(int(limit), 500))
     state = _decode_cursor(cursor or "") if cursor else {}
@@ -55,7 +56,17 @@ def workflow_trace(
         raise ValueError("invalid workflow-trace cursor")
     if state and state.get("version") != 2:
         raise ValueError("obsolete workflow-trace cursor; restart pagination")
+    if protect_excluded and not state:
+        # Match the cursor's canonical filter handling on the first page too.
+        query = str(query).strip() if query is not None else None
+        device_id = str(device_id).strip() if device_id is not None else None
+        session_id = str(session_id).strip() if session_id is not None else None
     if state:
+        if protect_excluded:
+            for name, requested in (('query', query), ('device_id', device_id), ('session_id', session_id)):
+                original = str(state.get(name) or '').strip() or None
+                if requested is not None and (str(requested).strip() or None) != original:
+                    raise ValueError('changed evidence filter; restart pagination')
         snapshot_until_raw = str(state.get("snapshot_until") or "")
         if not snapshot_until_raw:
             raise ValueError("invalid workflow-trace cursor")
@@ -93,16 +104,37 @@ def workflow_trace(
 
     trace_until = min(snapshot_until, until) if until else snapshot_until
 
+    # Raw SQL text/session/device filters can reveal the content or linkage of
+    # legacy never-capture rows even when the returned event is suppressed.
+    # Public boundaries match those filters only after the shared projection.
+    sql_query, sql_session, sql_device = query, session_id, device_id
+    if protect_excluded and (query or session_id or device_id):
+        prior_matcher = row_matcher
+        def permitted_match(row: dict[str, Any]) -> bool:
+            safe = rich_evidence_row(row, include_identity=True)
+            if session_id and str(safe.get('session_id') or '') != session_id:
+                return False
+            if device_id and str(safe.get('device_id') or '') != device_id:
+                return False
+            if query:
+                values = (safe.get('app') or '', safe.get('window_title') or '', safe.get('event_type') or '',
+                          json.dumps(safe.get('metadata') or {}, ensure_ascii=False, sort_keys=True))
+                if not any(query.casefold() in str(value).casefold() for value in values):
+                    return False
+            return prior_matcher(row) if prior_matcher is not None else True
+        row_matcher = permitted_match
+        sql_query = sql_session = sql_device = None
+
     rows = db.trace_rows(
         organization_id=organization_id,
         since=since,
         until=trace_until,
         after_at=after_at,
         after_event_id=after_event_id,
-        query=query,
+        query=sql_query,
         actor_id=actor_id,
-        device_id=device_id,
-        session_id=session_id,
+        device_id=sql_device,
+        session_id=sql_session,
         event_type=event_type,
         limit=page_limit + 1,
     )
@@ -117,8 +149,8 @@ def workflow_trace(
             candidates = db.trace_rows(
                 organization_id=organization_id, since=since, until=trace_until,
                 after_at=last["observed_at"], after_event_id=last["event_id"],
-                query=query, actor_id=actor_id, device_id=device_id,
-                session_id=session_id, event_type=event_type,
+                query=sql_query, actor_id=actor_id, device_id=sql_device,
+                session_id=sql_session, event_type=event_type,
                 limit=min(page_limit + 1, 2000 - scanned),
             )
             scanned += len(candidates)

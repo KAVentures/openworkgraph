@@ -596,7 +596,7 @@ def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
             # Even owner-approved private matching must not prefilter raw
             # never-capture content such as legacy personal-chat evidence.
             query=None, cursor=trace_cursor,
-            limit=max(1, min(int(limit), 500)), row_matcher=visible_match,
+            limit=max(1, min(int(limit), 500)), row_matcher=visible_match, protect_excluded=True,
         )
         for row in result["rows"]:
             row["matched_fields"] = matched_fields[str(row["event_id"])]
@@ -678,7 +678,7 @@ def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
             db, organization_id=organization_id, actor_id=actor_id,
             since=since, until=until, cursor=trace_cursor,
             limit=max(1, min(int(limit), 500)), session_id=session_id, query='',
-            row_matcher=visible_trace_match if query else None,
+            row_matcher=visible_trace_match if query else None, protect_excluded=True,
         )
         if result.get('next_cursor'):
             result['next_cursor'] = _search_cursor(result['next_cursor'], **cursor_context)

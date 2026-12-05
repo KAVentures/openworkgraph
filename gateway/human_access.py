@@ -542,6 +542,7 @@ def install_human_access(
                 cursor=cursor,
                 query=query,
                 limit=limit,
+                protect_excluded=True,
             )
         except PermissionError as exc:
             raise HTTPException(status_code=403, detail=str(exc)) from exc
@@ -617,6 +618,7 @@ def install_human_access(
                 until=until,
                 cursor=cursor,
                 limit=limit,
+                protect_excluded=True,
             )
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc

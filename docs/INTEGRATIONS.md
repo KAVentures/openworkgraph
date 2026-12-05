@@ -69,6 +69,10 @@ Use this when fidelity matters or when the consuming AI should reconstruct a wor
 
 ### `/v1/search`
 Searches the rich evidence layer. Useful for finding examples around a concept/resource/title before requesting more surrounding evidence.
+The POST body accepts `cursor`: repeat the original query and pass the returned
+`next_cursor` to continue. Filtering occurs on permitted evidence, including
+for legacy never-capture rows. Candidate scans are bounded, so an empty page
+with `has_more=true` still requires continuation for complete traversal.
 Search text is treated as a literal substring: `%`, `_`, and `!` do not act
 as SQL pattern operators. Lexical matching is not a synonym or semantic search,
 and a missing match does not establish that work did not occur.
