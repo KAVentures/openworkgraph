@@ -630,3 +630,111 @@ def test_retained_comparison_dashboard_replays_all_original_ledgers_and_refuses_
     path.write_bytes(b'changed')
     with pytest.raises(ValueError):
         dashboard.preview(*dashboard_args, confirmed=True, confirmations=confirmations)
+
+
+@pytest.mark.parametrize('left,right,expected', [
+    ([], [], []),
+    ([[0, 3]], [[3, 5]], []),
+    ([[0, 3]], [[1, 4]], [[1, 3]]),
+    ([[0, 5]], [[1, 2], [3, 4]], [[1, 2], [3, 4]]),
+    ([[0, 3], [5, 9]], [[2, 7]], [[2, 3], [5, 7]]),
+    ([[0, 3], [5, 9]], [[0, 3], [5, 9]], [[0, 3], [5, 9]]),
+])
+def test_exact_half_open_interval_intersection_does_not_double_count(left, right, expected):
+    assert comparison._intersect(left, right) == expected
+    assert comparison._intersect(right, left) == expected
+    value = comparison._overlap(left, right)
+    assert value['shared_distinct_byte_count'] == provenance.interval_bytes(expected)
+    assert value['union_distinct_byte_count'] == (
+        value['left_distinct_byte_count'] + value['right_distinct_byte_count']
+        - value['shared_distinct_byte_count'])
+    assert value['left_only_distinct_byte_count'] + value['shared_distinct_byte_count'] == value['left_distinct_byte_count']
+    assert value['right_only_distinct_byte_count'] + value['shared_distinct_byte_count'] == value['right_distinct_byte_count']
+    assert value['exact_interval_sets_equal'] is (left == right)
+
+
+def test_missing_selection_is_not_zero_overlap():
+    missing = comparison._overlap(None, [])
+    assert missing['left_distinct_byte_count'] is None
+    assert missing['right_distinct_byte_count'] == 0
+    assert missing['shared_distinct_byte_count'] is None
+    assert missing['union_distinct_byte_count'] is None
+    assert missing['exact_interval_sets_equal'] is None
+    empty = comparison._overlap([], [])
+    assert empty['shared_distinct_byte_count'] == 0
+    assert empty['union_distinct_byte_count'] == 0
+    assert empty['exact_interval_sets_equal'] is True
+
+
+@pytest.mark.parametrize('right_ordinal,shared,union', [(1, 2, 2), (2, 1, 3), (3, 0, 4)])
+def test_equal_selected_byte_counts_can_have_different_exact_source_coverage(journey, right_ordinal, shared, union):
+    report = trace(journey)
+    source = journey[0][3]
+    left = ledger.project('selection', report, report[provenance.PIN], source,
+                          selection_binding=selection_binding(report, [[], [], [1], []]))
+    right = ledger.project('claim-selection', report, report[provenance.PIN], source,
+                           selection_binding=selection_binding(report, [[], [], [right_ordinal], []]),
+                           claim_binding=claim_binding(source, ['declined', 'unreviewed']))
+    result = comparison.project(report, report[provenance.PIN], pin('index'),
+                                [snapshot(left), snapshot(right)])
+    pair = result['pairs'][0]
+    value = pair['selected_source_overlap']
+    assert value['left_distinct_byte_count'] == value['right_distinct_byte_count'] == 2
+    assert value['right_minus_left_distinct_byte_count'] == 0
+    assert value['shared_distinct_byte_count'] == shared
+    assert value['left_only_distinct_byte_count'] == value['right_only_distinct_byte_count'] == 2-shared
+    assert value['union_distinct_byte_count'] == union
+    assert value['exact_interval_sets_equal'] is (right_ordinal == 1)
+    assert pair['selected_candidate_overlap'] == pair['selected_copied_overlap'] == value
+    assert pair['selected_marker_overlap']['union_distinct_byte_count'] == 0
+    assert pair['pair_overlap_compares_exact_original_coordinates_not_equal_counts']
+    assert pair['pair_overlap_excludes_context_expansion_bytes']
+    assert len(result['pair_source_coverage']) == 3
+    assert len(result['pair_candidate_coverage']) == 2
+    assert result['pair_source_coverage'][0]['selected_source_overlap']['union_distinct_byte_count'] == 0
+    assert result['pair_source_coverage'][1]['selected_source_overlap'] == value
+    assert result['pair_candidate_coverage'][0]['selected_candidate_overlap'] == value
+
+
+def test_overlap_keeps_copied_source_and_inserted_marker_unions_separate(complete, journey):
+    left = ledger_for(complete, 'combined')
+    right = alternate(complete, journey, [[1, 2], [1], [], []],
+                      ['declined', 'no_further_check_requested', 'requires_separate_claim_review'])
+    value = comparison.project(complete[0], complete[1], pin('index'),
+                               [snapshot(left), snapshot(right)])
+    pair = value['pairs'][0]
+    copied = pair['selected_source_overlap']
+    assert copied['left_distinct_byte_count'] == len(b'before  after')+3
+    assert copied['right_distinct_byte_count'] == len(b'before  after')+8
+    assert copied['shared_distinct_byte_count'] == len(b'before  after')
+    assert copied['left_only_distinct_byte_count'] == 3
+    assert copied['right_only_distinct_byte_count'] == 8
+    assert copied['union_distinct_byte_count'] == len(b'before  after')+11
+    marker = pair['selected_marker_overlap']
+    assert marker['left_distinct_byte_count'] == marker['right_distinct_byte_count'] == 8
+    assert marker['shared_distinct_byte_count'] == marker['union_distinct_byte_count'] == 8
+    assert marker['exact_interval_sets_equal'] is True
+    assert pair['selected_copied_overlap'] == copied
+    for field in comparison.OVERLAP_FIELDS:
+        assert pair['selected_candidate_overlap'][field] == copied[field]+marker[field]
+
+
+def test_pair_coverage_retains_all_original_artifacts_even_when_selection_unsupplied(complete):
+    value = compare(complete, tuple(ledger.MODES))
+    assert len(value['pair_source_coverage']) == 15*3
+    assert len(value['pair_candidate_coverage']) == 15*2
+    first = value['pairs'][0]
+    assert all(x is None for x in first['selected_source_overlap'].values())
+    baseline_combined = next(row for row in value['pairs']
+                             if row['left_snapshot_ordinal'] == 1 and row['right_snapshot_ordinal'] == 6)
+    metrics = baseline_combined['selected_source_overlap']
+    assert metrics['left_distinct_byte_count'] is None
+    assert metrics['right_distinct_byte_count'] > 0
+    assert metrics['shared_distinct_byte_count'] is None
+    assert metrics['right_only_distinct_byte_count'] is None
+    assert metrics['exact_interval_sets_equal'] is None
+    omitted = next(row for row in value['pair_source_coverage']
+                   if row['left_snapshot_ordinal'] == 1 and row['right_snapshot_ordinal'] == 6
+                   and row['artifact_ordinal'] == 1)
+    assert omitted['selected_source_overlap']['right_distinct_byte_count'] == 0
+    assert omitted['selected_source_overlap']['union_distinct_byte_count'] is None
