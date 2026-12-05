@@ -23,10 +23,13 @@ def report(**changes):
 
 
 @pytest.mark.parametrize('changes,elapsed,status',[
-    ({},0,'in_sync_reported'),
-    ({'unprocessed_local_events':0,'last_success_age_seconds':None},0,'in_sync_reported'),
+    ({},0,'sync_pending_reported'),
+    ({'unprocessed_local_events':0},0,'in_sync_reported'),
+    ({'unprocessed_local_events':0,'sync_state':'syncing'},0,'sync_pending_reported'),
+    ({'unprocessed_local_events':0,'last_success_age_seconds':901},0,'sync_idle_reported'),
+    ({'unprocessed_local_events':0,'last_success_age_seconds':None},0,'sync_success_unknown'),
     ({'unprocessed_local_events':500},0,'backlog_reported'),
-    ({'last_success_age_seconds':899},0,'in_sync_reported'),
+    ({'last_success_age_seconds':899},0,'sync_pending_reported'),
     ({'last_success_age_seconds':899},5,'backlog_reported'),  # receipt age also ages the claim
     ({'last_success_age_seconds':None},0,'backlog_reported'),
     ({'sync_error_present':1},0,'sync_error_reported'),
@@ -37,6 +40,9 @@ def report(**changes):
     ({'sync_state':'PRIVATE_INPUT'},0,'unknown'),
     ({'unprocessed_local_events':-1},0,'unknown'),
     ({'unprocessed_local_events':True},0,'unknown'),
+    ({'unprocessed_local_events':100_000_001},0,'unknown'),
+    ({'last_success_age_seconds':10*365*86400+1},0,'unknown'),
+    ({'sync_error_present':0.0},0,'unknown'),
     ({'received_at':(NOW+timedelta(seconds=1)).isoformat()},0,'unknown'),
     ({'received_at':(NOW-timedelta(hours=2)).isoformat()},0,'unknown'),
     ({'received_at':'bad PRIVATE_INPUT'},0,'unknown'),
@@ -49,7 +55,8 @@ def test_only_fresh_valid_reports_produce_bounded_statuses(changes,elapsed,statu
     assert 'PRIVATE_INPUT' not in json.dumps(result)
     if status!='unknown':
         assert result['report_status']=='current_report' and result['fresh_authenticated_device_report'] is True
-        assert result['status_expires_at']==(NOW+timedelta(seconds=120)).isoformat()
+        expiry=2 if changes.get('last_success_age_seconds')==899 and elapsed==0 else 120
+        assert result['status_expires_at']==(NOW+timedelta(seconds=expiry)).isoformat()
 
 
 def test_every_problem_is_listed_and_missing_or_reassigned_reports_are_unknown():
@@ -172,3 +179,32 @@ def test_connector_posts_counts_and_tolerates_an_older_gateway(tmp_path):
         assert _report_sync_health(client,'https://old.gw',state,tmp_path/'missing.db') is False
     assert [path for path,_ in seen]==['/v1/device/sync-health']*2
     assert seen[0][1]['sync_state']=='connected' and seen[0][1]['unprocessed_local_events']==0
+
+
+@pytest.mark.parametrize('bad',[False,True,0,[],['unexpected'], 'private input'])
+def test_non_mapping_sync_report_is_invalid_without_echo(bad):
+    result=sync_health(bad,enrolled_at=ENROLLED,now=NOW)
+    assert result['report_status']=='invalid_report'
+    assert result['status']=='unknown'
+    assert not result['fresh_authenticated_device_report']
+    assert 'private input' not in json.dumps(result)
+
+
+def test_pending_and_idle_are_not_faults_but_not_current_delivery():
+    for changes,status in [
+        ({'unprocessed_local_events':1},'sync_pending_reported'),
+        ({'unprocessed_local_events':0,'last_success_age_seconds':None},'sync_success_unknown'),
+        ({'unprocessed_local_events':0,'last_success_age_seconds':901},'sync_idle_reported'),
+    ]:
+        result=sync_health(report(**changes),enrolled_at=ENROLLED,now=NOW)
+        assert result['status']==status and result['problems']==[]
+        assert not result['all_captured_evidence_shared_verified']
+
+
+def test_sync_expiry_precedes_threshold_transition():
+    for pending,after in [(0,'sync_idle_reported'),(1,'backlog_reported')]:
+        raw=report(unprocessed_local_events=pending,last_success_age_seconds=900)
+        initial=sync_health(raw,enrolled_at=ENROLLED,now=NOW)
+        assert initial['status_expires_at']==(NOW+timedelta(seconds=1)).isoformat()
+        next_status=sync_health(raw,enrolled_at=ENROLLED,now=NOW+timedelta(seconds=1))
+        assert next_status['status']==after
