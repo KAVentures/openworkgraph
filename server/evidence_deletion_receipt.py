@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from shared.evidence_deletion import event_overlaps_range, normalize_range
+from collector.outbox import decode_queued_event
 
 from .db import DATA_DIR, connect
 
@@ -64,21 +65,21 @@ def _run_memory(conn: sqlite3.Connection, start: datetime, end: datetime) -> int
     return count
 
 
-def _outbox(path: Path, since: str, until: str) -> int:
+def _outbox(path: Path, since: str, until: str) -> tuple[int, int]:
+    """Count known overlap and rows whose overlap cannot be determined."""
     if not path.is_file():
-        return 0
-    with sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=10) as conn:
+        return 0, 0
+    with sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=10) as conn:
         if "pending_events" not in _tables(conn):
-            return 0
-        count = 0
-        for (payload,) in conn.execute("SELECT payload_json FROM pending_events"):
+            return 0, 0
+        count = unknown = 0
+        for event_id, payload in conn.execute("SELECT event_id, payload_json FROM pending_events"):
             try:
-                event = json.loads(payload)
-            except (TypeError, ValueError):
-                continue
-            if isinstance(event, dict) and event_overlaps_range(event, since, until):
-                count += 1
-        return count
+                event = decode_queued_event(event_id, payload)
+                count += int(event_overlaps_range(event, since, until))
+            except (TypeError, ValueError, OverflowError, RecursionError):
+                unknown += 1
+        return count, unknown
 
 
 def _jsonl(paths: list[Path], since: str, until: str) -> int:
@@ -140,11 +141,12 @@ def verify_range(since: str, until: str, *, include_agent_conversations: bool = 
         covered.update(separate)
         separate = {}
     covered["work_text"] = _work_text(start, end)
-    covered["collector_outbox"] = _outbox(DATA_DIR / "collector_outbox.db", since, until)
+    covered["collector_outbox"], unknown_outbox = _outbox(DATA_DIR / "collector_outbox.db", since, until)
     covered["jsonl"] = _jsonl([DATA_DIR / "events.jsonl", DATA_DIR / "events.jsonl.1"], since, until)
     return {
         "remaining_in_deleted_stores": covered,
-        "verified_clean": not any(covered.values()),
+        "verified_clean": not any(covered.values()) and not unknown_outbox,
+        "unclassifiable_collector_outbox_rows": unknown_outbox,
         "remaining_in_separately_deleted_stores": separate,
         "agent_conversations_included": include_agent_conversations,
         "separately_deleted_stores_note": (
