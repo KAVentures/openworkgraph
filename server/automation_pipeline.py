@@ -50,7 +50,8 @@ class _Strict(BaseModel):
 
 
 class Source(_Strict):
-    kind: Literal["manual", "process_catalog", "event_log", "repeated_workflow", "communications"] = "manual"
+    kind: Literal["manual", "process_catalog", "event_log", "repeated_workflow", "communications",
+                  "external_ai_proposal"] = "manual"
     reference: str = Field(default="", max_length=200)
 
 
@@ -196,7 +197,35 @@ def create_from_process(payload: Any) -> dict[str, Any]:
     return _create(idea, ref.model_dump())
 
 
-def _create(idea: NewIdea, process_reference: dict[str, Any] | None = None) -> dict[str, Any]:
+def create_from_proposal(payload: Any) -> dict[str, Any]:
+    """Add an idea from an external AI proposal after re-running its structural review.
+
+    The client supplies the pinned evidence export and the proposal; a review
+    result asserted by the client is never accepted. Only digests and counts are
+    retained, not the evidence or the proposal text beyond the goal summary.
+    """
+    from shared import external_ai_proposal
+    if not isinstance(payload, dict) or set(payload) != {"title", "evidence", "evidence_sha256", "proposal"}:
+        raise PipelineError("send exactly title, evidence, evidence_sha256 and proposal")
+    try:
+        review = external_ai_proposal.review(payload["evidence"], payload["evidence_sha256"], payload["proposal"])
+    except (ValueError, TypeError, KeyError, RecursionError, OverflowError) as exc:
+        raise PipelineError(f"proposal review refused: {exc}") from None
+    goal = " ".join(entry["text"].strip() for entry in payload["proposal"]["sections"]["goal"])
+    idea = _validate(NewIdea, {
+        "title": str(payload["title"])[:200], "description": goal[:2000],
+        "source": {"kind": "external_ai_proposal",
+                   "reference": f"proposal:{review['proposal_sha256'][:16]}@evidence:{review['evidence_sha256'][:16]}"},
+    })
+    summary = {key: review[key] for key in (
+        "proposal_sha256", "evidence_sha256", "review_sha256", "entry_counts", "limited_excerpt_coverage",
+        "distinct_cited_event_occurrences", "unreferenced_execution_count", "semantic_claims_verified",
+        "policy_verified", "human_review_required")}
+    return _create(idea, extra={"proposal_review": summary})
+
+
+def _create(idea: NewIdea, process_reference: dict[str, Any] | None = None,
+            extra: dict[str, Any] | None = None) -> dict[str, Any]:
     if not idea.title.strip():
         raise PipelineError("title must not be blank")
     with _LOCK, closing(_connect()) as conn, conn:
@@ -207,6 +236,7 @@ def _create(idea: NewIdea, process_reference: dict[str, Any] | None = None) -> d
         body = idea.model_dump()
         if process_reference is not None:
             body["process_reference"] = process_reference
+        body.update(extra or {})
         conn.execute("INSERT INTO ideas VALUES (?, ?, ?, 1, 'idea', ?, NULL, ?)",
                      [idea_id, now, now, json.dumps(body), json.dumps(history)])
         return _public(_get(conn, idea_id))

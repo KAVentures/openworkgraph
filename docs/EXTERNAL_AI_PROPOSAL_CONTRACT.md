@@ -78,3 +78,14 @@ and stale pins, no captured/claim text in the report, and exclusive CLI
 output. Fixtures match the existing workflow evidence export shape; actual
 authenticated export and target-client acceptance still need integration
 validation.
+
+## Tracking a reviewed proposal as an automation idea
+
+`POST /v1/automation-pipeline/from-proposal` (local dashboard session, JSON up
+to 16 MiB) takes `{"title", "evidence", "evidence_sha256", "proposal"}`, re-runs
+the structural review server-side (a client-asserted review is never accepted)
+and creates an automation-pipeline idea with source kind
+`external_ai_proposal`. The idea keeps the goal text as its description and a
+`proposal_review` summary of digests and counts; the evidence and other
+proposal sections are not stored. The idea then follows the normal
+assess → approve → project → journey flow; nothing is authorized by creation.
