@@ -482,13 +482,13 @@ def project(report, report_pin, compared, compared_pin):
 
 
 def preview(args, retained_comparison_path, compared_pin, *, confirmed=False, confirmations=(),
-            target=None):
+            target=None, extras=()):
     require(confirmed is True and matrix.pin(compared_pin),
             'Explicit private local membership confirmation and independent comparison digest required')
     require(isinstance(args, (tuple, list)) and len(args) == 5,
             'Complete original comparison replay arguments required')
     path = review._path(retained_comparison_path)
-    extras = [path] + ([] if target is None else [review._path(target)])
+    extras = [path, *map(review._path, extras)] + ([] if target is None else [review._path(target)])
     compared = comparison.preview(*args, confirmed=True, confirmations=confirmations, extras=extras)
     require(compared[comparison.PIN] == compared_pin, 'Original exact retained comparison changed')
     raw = canonical(compared)
