@@ -134,10 +134,11 @@ def test_macos_native_document_reference_needs_only_accessibility(tmp_path, monk
     calls = []
     def attribute(obj, key, unused):
         calls.append(key)
-        return (0, 'focused-window') if key == 'AXFocusedWindow' else (0, document.as_uri())
+        return (0, {'AXFocusedWindow':'focused-window','AXTitle':'Invoice Acme Q4','AXDocument':document.as_uri()}[key])
     monkeypatch.setitem(sys.modules, 'AppKit', types.SimpleNamespace(
         NSWorkspace=types.SimpleNamespace(sharedWorkspace=lambda: types.SimpleNamespace(
-            frontmostApplication=lambda: types.SimpleNamespace(processIdentifier=lambda: 42)))))
+            frontmostApplication=lambda: types.SimpleNamespace(processIdentifier=lambda: 42,
+                localizedName=lambda: 'Microsoft Excel')))))
     ax = types.SimpleNamespace(AXIsProcessTrusted=lambda: True,
                               AXUIElementCreateApplication=lambda pid: ('app',pid),
                               AXUIElementCopyAttributeValue=attribute)
@@ -150,7 +151,7 @@ def test_macos_native_document_reference_needs_only_accessibility(tmp_path, monk
     captured=business_context.capture_business_context('Microsoft Excel','Invoice Acme Q4')
     assert captured['file_reference']['path'] == str(document.resolve())
     assert captured['file_reference']['contents_stored'] is False
-    assert calls == ['AXFocusedWindow', 'AXDocument']
+    assert calls == ['AXFocusedWindow', 'AXTitle', 'AXDocument', 'AXFocusedWindow', 'AXTitle']
     ax.AXIsProcessTrusted=lambda: False
     calls.clear(); business_context._CACHE.clear()
     assert business_context.capture_business_context('Microsoft Excel','Invoice Acme Q4') == {}
@@ -276,7 +277,7 @@ def test_native_same_title_documents_are_observed_independently(tmp_path, monkey
         path.write_bytes(body)
     pointers = iter([str(first), str(second), ""])
     monkeypatch.setattr(business_context.platform, "system", lambda: "Darwin")
-    monkeypatch.setattr(business_context, "_mac_ax_document", lambda: next(pointers))
+    monkeypatch.setattr(business_context, "_mac_ax_document", lambda *_: next(pointers))
     monkeypatch.setattr(business_context, "remember_file_reference", lambda *a, **kw: None)
     business_context._CACHE.clear()
     business_context._FILE_HASH_CACHE.clear()
@@ -370,3 +371,50 @@ def test_explicit_application_only_and_hidden_title_modes_do_not_track_document_
     assert not _document_tracking(state, {"window_title_mode": "none"})
     assert not _document_tracking(dict(state, excluded=True), {})
     assert not _document_tracking(dict(state, app="Google Chrome"), {})
+
+
+def test_macos_document_lookup_refuses_foreground_mismatch_before_reading_pointer(monkeypatch):
+    import sys
+    import types
+    from collector import business_context
+
+    calls = []
+    current = types.SimpleNamespace(processIdentifier=lambda: 42, localizedName=lambda: "Other App")
+    monkeypatch.setitem(sys.modules, "AppKit", types.SimpleNamespace(
+        NSWorkspace=types.SimpleNamespace(sharedWorkspace=lambda: types.SimpleNamespace(
+            frontmostApplication=lambda: current))))
+    monkeypatch.setitem(sys.modules, "ApplicationServices", types.SimpleNamespace(
+        AXIsProcessTrusted=lambda: True,
+        AXUIElementCreateApplication=lambda pid: calls.append(pid)))
+    assert business_context._mac_ax_document("Microsoft Excel", "report.xlsx") == ""
+    assert not calls
+
+
+def test_macos_document_lookup_rejects_late_focus_or_title_change(monkeypatch):
+    import sys
+    import types
+    from collector import business_context
+
+    for changed in ("process", "window", "title", "initial_title"):
+        calls = []
+        first = types.SimpleNamespace(processIdentifier=lambda: 42, localizedName=lambda: "Microsoft Excel")
+        second = types.SimpleNamespace(processIdentifier=lambda: 43, localizedName=lambda: "Other App")
+        foreground = iter([first, second if changed == "process" else first])
+        windows = iter(["first", "second" if changed == "window" else "first"])
+        titles = iter(["other" if changed == "initial_title" else "report.xlsx",
+                       "other" if changed == "title" else "report.xlsx"])
+        def attribute(obj, key, unused):
+            calls.append(key)
+            if key == "AXFocusedWindow":
+                return 0, next(windows)
+            if key == "AXTitle":
+                return 0, next(titles)
+            return 0, "file:///synthetic/report.xlsx"
+        monkeypatch.setitem(sys.modules, "AppKit", types.SimpleNamespace(
+            NSWorkspace=types.SimpleNamespace(sharedWorkspace=lambda: types.SimpleNamespace(
+                frontmostApplication=lambda: next(foreground)))))
+        monkeypatch.setitem(sys.modules, "ApplicationServices", types.SimpleNamespace(
+            AXIsProcessTrusted=lambda: True, AXUIElementCreateApplication=lambda pid: ("app", pid),
+            AXUIElementCopyAttributeValue=attribute))
+        assert business_context._mac_ax_document("Microsoft Excel", "report.xlsx") == ""
+        assert ("AXDocument" in calls) is (changed != "initial_title")
