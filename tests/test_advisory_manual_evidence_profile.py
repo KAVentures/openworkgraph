@@ -1472,3 +1472,59 @@ def test_profile_catalog_dispatcher_help(capsys):
         cli.main(['manual-evidence-profile-catalog', '--help'])
     assert exc.value.code == 0
     assert 'usage:' in capsys.readouterr().out.lower()
+
+
+def test_operation_worksheet_browser_python_canonical_parity_for_current_registry(tmp_path):
+    """Cross-language integration; all real contracts, one bounded Node process."""
+    import json
+    import shutil
+    import subprocess
+
+    from evals import task_context_pilot_delivery_advisory_investigation_manual_evidence_profile_operation_operator as operation
+
+    node = shutil.which('node')
+    if node is None:
+        pytest.skip('Node is required for browser/Python parity')
+    root = Path(__file__).resolve().parents[1]
+    cases = []
+    for stage, spec in op.STAGES.items():
+        value = op.profile(stage, _values(stage, tmp_path))
+        pin = op.digest(value)
+        for name in spec.operations:
+            fresh = _fresh(stage, name, tmp_path)
+            if name == 'page':
+                fresh.update({'--offset': 0, '--limit': 100})
+            blank = operation.worksheet(value, pin, name)
+            browser_values = {}
+            for flag, scalar in fresh.items():
+                browser_values[flag] = '\n'.join(scalar) if isinstance(scalar, list) else str(scalar)
+            expected = operation.controls(value, pin, name, fresh)
+            cases.append({'worksheet': blank, 'browser_values': browser_values,
+                          'expected': operation.canonical(expected).decode('ascii'),
+                          'expected_sha256': operation.digest(expected)})
+    assert len(cases) == sum(len(spec.operations) for spec in op.STAGES.values())
+    script = """
+const fs=require('node:fs');
+const {createHash}=require('node:crypto');
+const {prepare}=require(process.argv[1]);
+const hasher=async bytes=>createHash('sha256').update(bytes).digest('hex');
+(async()=>{
+  const cases=JSON.parse(fs.readFileSync(0,'utf8'));
+  const failures=[];
+  for(const item of cases){
+    const result=await prepare(item.worksheet,item.browser_values,hasher);
+    if(!result.ok||new TextDecoder().decode(result.bytes)!==item.expected||
+      result.digest!==item.expected_sha256){
+      failures.push({stage:item.worksheet.stage,operation:item.worksheet.local_operation});
+    }
+  }
+  process.stdout.write(JSON.stringify({checked:cases.length,failures}));
+})().catch(()=>process.exitCode=2);
+"""
+    result = subprocess.run(
+        [node, '-e', script, str(root/'evals'/'pilot_manual_evidence_operation_worksheet.js')],
+        input=json.dumps(cases), text=True, capture_output=True, timeout=60, check=True,
+        cwd=root,
+    )
+    report = json.loads(result.stdout)
+    assert report == {'checked': len(cases), 'failures': []}
