@@ -179,15 +179,17 @@ function applyBrowserContext(observation) {
     const {epoch, ordinal, fresh} = observation;
     if (epoch !== browserCaptureEpoch || ordinal < browserContextAppliedOrdinal) return null;
     browserContextAppliedOrdinal = ordinal;
+    const completeExclusions = Array.isArray(fresh?.excluded_browser_host_patterns) &&
+      Array.isArray(fresh?.excluded_title_patterns);
     const values = {
-      openworkgraph_work_text_capture_v1: fresh?.work_text_capture === true,
+      openworkgraph_work_text_capture_v1: fresh?.work_text_capture === true && completeExclusions,
       openworkgraph_capture_depth_v1: fresh?.capture_depth && typeof fresh.capture_depth === "object" ? fresh.capture_depth : null
     };
     let context = null;
     if (fresh) {
       // A partial/older server response is not permission to clear saved
       // Never record lists. Only an explicit complete list pair replaces them.
-      if (Array.isArray(fresh.excluded_browser_host_patterns) && Array.isArray(fresh.excluded_title_patterns)) {
+      if (completeExclusions) {
         const exclusions = {
           hosts: fresh.excluded_browser_host_patterns.slice(0, 100),
           titles: fresh.excluded_title_patterns.slice(0, 100)
@@ -209,7 +211,7 @@ function applyBrowserContext(observation) {
       cachedWorkContext = context;
       cachedWorkContextAt = Date.now();
     }
-    return {fresh, context};
+    return {fresh, context, ordinal};
   });
   browserContextPolicyTail = next.catch(() => {});
   return next;
@@ -394,13 +396,24 @@ async function heartbeat(status = "connected", epoch = browserCaptureEpoch) {
   const work = paused ? null : await refreshWorkContext(epoch);
   if (epoch !== browserCaptureEpoch) return;
   let page = {};
+  // A deliberately withheld page is not a transient tabs.query failure.
+  // Never send the reason (private/excluded/non-web); just prevent stale
+  // active-tab inference on the server.
+  let pageState = paused ? "withheld" : "unavailable";
   try {
     const tabs = paused ? [] : await ext.tabs.query({active: true, lastFocusedWindow: true});
     if (epoch !== browserCaptureEpoch) return;
     const tab = Array.isArray(tabs) ? tabs[0] : null;
-    const safe = safeUrl(tab?.url || "");
-    if (safe && !tab?.incognito && !excludedBrowserPage({...safe, title: String(tab?.title || "").slice(0, 240)}))
-      page = {...safe, title: String(tab?.title || "").slice(0, 240)};
+    if (tab) {
+      const safe = safeUrl(tab.url || "");
+      const title = String(tab.title || "").slice(0, 240);
+      if (safe && !tab.incognito && !excludedBrowserPage({...safe, title})) {
+        page = {...safe, title};
+        pageState = "observed";
+      } else {
+        pageState = "withheld";
+      }
+    }
   } catch (_) {}
   if (epoch !== browserCaptureEpoch) return;
   const body = {
@@ -410,6 +423,7 @@ async function heartbeat(status = "connected", epoch = browserCaptureEpoch) {
     sensor_version: SENSOR_VERSION,
     browser_session_id: BROWSER_RUNTIME_ID,
     work_session_id: paused ? "" : String(work?.work_session_id || cachedWorkContext?.work_session_id || ""),
+    page_state: pageState,
     page,
   };
   // An active-tab heartbeat contains evidence too. Include it in the
@@ -492,7 +506,8 @@ async function deliverWorkTextSnapshot(message, sender, epoch = browserCaptureEp
   const applied = await applyBrowserContext(await readBrowserContext(epoch));
   const fresh = applied?.fresh;
   const on = workTextAllowedByLiveContext(fresh, source, sender.tab.title);
-  if (!on || !captureAllowed(epoch) || excludedBrowserPage({...source, title: sender.tab.title})) return;
+  if (!on || !captureAllowed(epoch) || applied?.ordinal !== browserContextAppliedOrdinal ||
+      excludedBrowserPage({...source, title: sender.tab.title})) return;
   // A keyed page identity keeps same-host documents distinct without sending
   // their URL, query, fragment or provider locator to cloud storage.
   const parsed = globalThis.OpenWorkGraphResourceReferences?.parse?.(sender.tab.url || '');
@@ -504,7 +519,8 @@ async function deliverWorkTextSnapshot(message, sender, epoch = browserCaptureEp
     {name: 'HMAC', hash: 'SHA-256'}, false, ['sign']);
   const signature = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(identity));
   const pageIdentity = Array.from(new Uint8Array(signature)).map(x => x.toString(16).padStart(2, '0')).join('');
-  if (!captureAllowed(epoch) || excludedBrowserPage({...source, title: sender.tab.title})) return;
+  if (!captureAllowed(epoch) || applied?.ordinal !== browserContextAppliedOrdinal ||
+      excludedBrowserPage({...source, title: sender.tab.title})) return;
   await evidencePost("/v1/work-text/ingest", {
     hostname: source.hostname,
     pathname: source.pathname,
