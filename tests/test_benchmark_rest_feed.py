@@ -40,3 +40,11 @@ def test_two_simultaneous_runs_ingest_once():
     report = json.loads(out.stdout)
     assert report["concurrency"]["exactly_one_ingested"] is True
     assert report["events_retained"] == 80
+
+
+def test_parallel_profiles_all_ingest_their_window():
+    out = subprocess.run([sys.executable, str(ROOT / "scripts" / "benchmark_rest_feed.py"), "30", "1", "10",
+                          "--profiles=3"], capture_output=True, text=True, timeout=120, cwd=ROOT)
+    assert out.returncode == 0, out.stderr
+    parallel = json.loads(out.stdout)["parallel_profiles"]
+    assert parallel["all_succeeded"] and parallel["events_added"] == 90 and parallel["events_retained_all_logs"] == 120

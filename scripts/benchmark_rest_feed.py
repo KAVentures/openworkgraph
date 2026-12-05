@@ -1,6 +1,6 @@
 """Measured scale run for the generic customer REST feed (#1572 scale acceptance). Synthetic, no live provider.
 
-    python scripts/benchmark_rest_feed.py [events_per_window=2000] [windows=3] [page_size=500] [--crash] [--concurrent]
+    python scripts/benchmark_rest_feed.py [events_per_window=2000] [windows=3] [page_size=500] [--crash] [--concurrent] [--profiles=N]
 
 Serves synthetic events through an in-process HTTP transport (no network), runs the real ingestion path into a
 temporary workspace for several advancing windows, then re-runs the last window's overlap to check deduplication.
@@ -140,7 +140,40 @@ def main(argv: list[str]) -> int:
             added += sum(o[1] for o in ok)
             concurrency = {"simultaneous_runs": 2, "outcomes": sorted(outcomes),
                            "exactly_one_ingested": len(ok) == 1}
-        retained = workspace.list_logs()["logs"][0]["events"]
+        retained = workspace.list_logs()["logs"][0]["events"]  # only the benchmark profile's log exists yet
+        parallel = None
+        count = next((int(a.split("=", 1)[1]) for a in argv if a.startswith("--profiles=")), 0)
+        if count:
+            import threading
+            if not 2 <= count <= 19:
+                raise SystemExit("--profiles=N takes 2..19 (the feed allows 20 profiles, one is in use)")
+            extra = [rest.create({**profile["config"], "name": f"Parallel {i}", "credential_env": ENV,
+                                  "confirm_configuration": True, "confirm_activity_labels": True})
+                     for i in range(count)]
+            results = []
+
+            def ingest(p):
+                try:
+                    r = rest.run(p["profile_id"], p["revision"], confirm_reads=True, confirm_retention=True,
+                                 client_factory=factory)
+                    results.append(r["events_added"])
+                except Exception as exc:  # noqa: BLE001 - recorded
+                    results.append(str(exc)[:80])
+
+            started = time.perf_counter()
+            threads = [threading.Thread(target=ingest, args=(p,)) for p in extra]
+            for t in threads:
+                t.start()
+            for t in threads:
+                t.join()
+            seconds = time.perf_counter() - started
+            done = [r for r in results if isinstance(r, int)]
+            retained_all = sum(log["events"] for log in workspace.list_logs()["logs"])
+            parallel = {"profiles": count, "events_retained_all_logs": retained_all, "succeeded": len(done), "failed": [r for r in results if not isinstance(r, int)],
+                        "events_added": sum(done), "wall_seconds": round(seconds, 3),
+                        "events_per_second": round(sum(done) / seconds, 1) if seconds else None,
+                        "all_succeeded": len(done) == count and all(r == per_window for r in done)}
+            parallel["all_succeeded"] = parallel["all_succeeded"] and retained_all >= sum(done) + per_window * windows
         total = sum(timings)
         peak_kb = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
         report = {
@@ -154,6 +187,7 @@ def main(argv: list[str]) -> int:
                 **recovery, "partial_window_retained": recovery["events_retained_by_failed_run"] > 0,
                 "retry_completed_window_without_loss_or_duplicates": retained == added == per_window * windows}),
             "concurrency": concurrency,
+            "parallel_profiles": parallel,
             "wall_seconds_total": round(total, 3),
             "wall_seconds_per_window": [round(t, 3) for t in timings],
             "events_per_second": round(added / total, 1) if total else None,
@@ -163,7 +197,8 @@ def main(argv: list[str]) -> int:
             "not_measured": ["real provider latency or rate limits", "network", "concurrent workers"],
         }
         print(json.dumps(report, indent=2))
-        return 0 if all(report["checks"].values()) and (concurrency is None or concurrency["exactly_one_ingested"]) else 1
+        return 0 if all(report["checks"].values()) and (concurrency is None or concurrency["exactly_one_ingested"]) \
+            and (parallel is None or parallel["all_succeeded"]) else 1
 
 
 if __name__ == "__main__":
