@@ -314,8 +314,11 @@
       Number(candidate.cluster_quality || 0).toFixed(2) + ' (not task confidence)', 'muted'));
     // Structural hints from discovery; never proof, never regrouping.
     const mixed = safeArray(candidate.possibly_interleaved_execution_ids);
+    const mixedOf = safeArray(candidate.possibly_interleaved_of);
     if (mixed.length) {
-      const note = element('p', count(mixed.length) + ' of these runs also contain most of another candidate\'s steps and may mix two cases worked at once. Prefer other runs as examples.', 'muted');
+      const note = element('p', mixedOf.length === 2
+        ? 'This whole candidate combines the steps of two other candidates and may be cases worked at the same time. Prefer runs of those candidates as examples.'
+        : count(mixed.length) + ' of these runs also contain most of another candidate\'s steps and may mix two cases worked at once. Prefer other runs as examples.', 'muted');
       note.id = 'owgExplorerInterleaveHint';
       host.appendChild(note);
       const review = button('Review these runs separately', () => stageForReview(

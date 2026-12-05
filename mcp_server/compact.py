@@ -1110,7 +1110,8 @@ def find_repeated_workflows(
     deterministic, optional-step-tolerant navigation candidates with readable core
     steps and explicit variants. They are not semantic ground truth. Select
     execution_ids and inspect canonical evidence before inferring intent or workflow
-    meaning. Prefer examples not listed in possibly_interleaved_execution_ids: those
+    meaning. possibly_interleaved_of names two other candidates whose steps this
+    whole candidate mixes. Prefer examples not listed in possibly_interleaved_execution_ids: those
     runs may mix two cases worked at the same time. The default response is compact for AI clients; include_legacy=True
     returns the older duplicated compatibility projections when required.
     """
@@ -1171,6 +1172,7 @@ def find_repeated_workflows(
             "execution_ids": list(row.get("execution_ids") or [])[:10],
             "possibly_interleaved_execution_ids": list(row.get("possibly_interleaved_execution_ids") or [])[:10],
             "possible_fragment_of": list(row.get("possible_fragment_of") or [])[:5],
+            "possibly_interleaved_of": list(row.get("possibly_interleaved_of") or [])[:2],
             "derived": True,
             "authoritative": False,
             "cluster_is_business_workflow_ground_truth": False,
