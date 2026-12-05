@@ -1808,3 +1808,84 @@ underlying evidence paths or reconstructs private coordinates.
 Repeated snapshot bindings are not independent reviewers, cross-cohort
 membership is not agreement or semantic evidence, and numeric
 differences are not progress, priorities, or deployment approvals.
+
+
+#### Bounded private membership predicate queries
+
+Use `manual-evidence-profile-branch-review-ledger-comparison-membership-tables-query`
+to compute exact membership-set predicates over the retained private
+table package. This is a fixed descriptive query interface, not SQL,
+arbitrary Python, a semantic search, or an instruction to inspect
+underlying evidence. It does not expose original private coordinates.
+
+The specification is bound to the exact table package receipt digest,
+the exact independently verified downstream verification digest, and
+the actual available selection snapshot ordinals. Author it using
+`spec-preview`, `spec-export`, or `spec-verify`, with the retained
+table package path, `--selection-membership-tables-sha256`,
+`--verification-sha256`, both fresh local verification and query
+specification confirmations, and between one and eight repeated
+`--predicate REQUIRED EXCLUDED MIN MAX` arguments.
+
+Each predicate uses fixed ordinal-set labels, such as `s3_s5` or
+`none`, and canonical bounded integer minimum and maximum selection
+counts. REQUIRED means every named supplied snapshot must be present
+in a retained membership group. EXCLUDED means none of those named
+supplied snapshots may be present. MIN and MAX constrain the total
+number of selected available snapshots, inclusively. For example, in
+a package with available selection snapshots 3, 4, 5 and 6:
+
+- `--predicate s3_s5 s4 2 3` selects retained bytes present in both
+  3 and 5, absent from 4, with a total membership count of 2 or 3.
+- `--predicate none none 0 0` selects retained bytes present in
+  no available selection snapshot.
+- `--predicate none none 0 4` selects the entire retained union.
+
+Unavailable snapshot ordinals cannot appear in required or excluded
+sets. Repeated ordinals, conflicting required and excluded sets,
+infeasible count bounds, repeated exact predicates, and an unavailable
+selection population are refused. Distinct predicate definitions may
+still be logically equivalent or match the same retained bytes; the
+interface never treats them as independent observations.
+
+Specification preview prints its canonical whole-file digest.
+Export requires an independent expected digest and a new exclusive
+private output file; verify reproduces the exact bytes. Explicit
+`--show-private-json` prints only the fixed specification metadata.
+The specification records predicates, not a recommendation to use them.
+
+For execution use preview, export, verify or page, with the original
+retained package path and independent receipt and verification pins,
+`--query-specification`, `--query-specification-sha256`, and fresh
+local verification and query confirmations. Each operation rereads
+and checks the original fixed package and exact query specification.
+The output remains a private, metadata-only result.
+
+For every original coordinate population (including omitted sources,
+uncited candidates, and zero retained-byte rows), the result preserves:
+
+- Original complete retained membership.
+- Each predicate's matched and unmatched groups, complete histograms,
+  selected-byte counts by supplied snapshot and distinct denominators.
+- Pairwise shared, exclusive, either and neither matched byte counts
+  and exact retained matched-set equality.
+- A disjoint batch-membership partition by the exact matching query
+  ordinals, including bytes matched by no query.
+
+Global totals are reconciled against the original coordinate rows.
+The copied and inserted marker candidate partitions are separately
+checked. Matched and unmatched counts sum to the original retained
+denominator. Summing overlapping predicates' matches is not a valid
+union; use the explicit batch or pairwise overlap fields.
+
+Pages require the independently recorded `--query-sha256`, an
+explicit family (queries, populations or global_populations), bounded
+offset and limit, and explicit private JSON disclosure. Large pages
+that exceed the fixed byte budget are refused; request fewer rows.
+The result preserves all original denominators, including unavailable
+selection snapshots and unretained occurrence counts.
+
+This interface provides exact descriptive arithmetic that an external
+AI or authorized human can interpret separately. It does not verify
+source truth, semantic support, reviewer agreement, business priority,
+workflow completion, implementation approval or execution authority.
