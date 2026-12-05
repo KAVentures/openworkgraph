@@ -72,7 +72,9 @@ row (the unrestricted baseline), only the events cited by goal-context examples,
 rows listed in `context_budget.omitted_exception_like_rows`. It reports recall of relevant events, recall of
 exceptions, precision and payload bytes (with a labelled bytes/4 token estimate) against raw. On the bundled
 fixtures, ranking alone misses exceptions that share no words with the goal; following the omitted-exception
-list recovers them at a little over a quarter of the raw payload. The fixtures are synthetic and do not measure
+list recovers them at a little over a quarter of the raw payload. Paging with `seen_event_ids` until
+`more_examples.has_more` is false does not: exceptions that share no words with the goal never match, so only the
+omitted-exception list surfaces them. The fixtures are synthetic and do not measure
 semantic answer quality, real client behaviour or customer data.
 
 ## Scope and future work

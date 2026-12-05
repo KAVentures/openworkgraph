@@ -24,3 +24,11 @@ def test_benchmark_is_deterministic_and_labels_its_limits():
     assert first["mean_by_policy"] == second["mean_by_policy"]
     assert first["synthetic_fixtures_only"] is True
     assert "real customer data" in first["not_measured"]
+
+
+def test_paging_does_not_replace_the_omitted_exception_list():
+    quotation = next(s for s in scenarios() if s["name"] == "customer_quotation")
+    policies = score_scenario(quotation)["policies"]
+    paged = policies["goal_context_paged_until_no_more"]
+    assert paged["calls"] >= 1
+    assert paged["exception_recall"] < policies["goal_context_with_exception_drilldown"]["exception_recall"]

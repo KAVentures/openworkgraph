@@ -7,6 +7,7 @@ Each synthetic scenario labels which raw events are relevant to the goal and whi
 
 - ``raw``: hand the model every raw row (the unrestricted baseline, recall 1 by construction).
 - ``goal_context``: only the events cited in ``build_goal_context`` examples.
+- ``goal_context_paged_until_no_more``: repeat the call with ``seen_event_ids`` while ``more_examples.has_more``.
 - ``goal_context_with_exception_drilldown``: the cited events plus the rows that
   ``context_budget`` lists as omitted exception-like rows (what a client gets by following that list).
 
@@ -104,11 +105,21 @@ def score_scenario(scenario: dict[str, Any], *, max_examples: int = 4) -> dict[s
     omitted = [row for row in budget["omitted_exception_like_rows"] if row.get("event_id")]
     drilled = cited | {str(row["event_id"]) for row in omitted}
     drill_payload = [{key: row.get(key) for key in _MINIMAL} for row in rows if row["event_id"] in drilled - cited]
+    paged_ids: set[str] = set()
+    paged_bytes, calls, page = 0, 0, result
+    while True:
+        calls += 1
+        paged_bytes += _size({k: v for k, v in page.items() if k != "context_budget"})
+        paged_ids |= {str(e["event_id"]) for ex in page["examples"] for e in ex["events"] if e.get("event_id")}
+        if not page["more_examples"]["has_more"] or calls >= 10:
+            break
+        page = build_goal_context(scenario["goal"], rows, max_examples=max_examples, seen_event_ids=sorted(paged_ids))
     policies = {
         "raw": _score({r["event_id"] for r in rows}, relevant, exceptions, _size(raw_payload)),
         "goal_context": _score(cited, relevant, exceptions, _size(answer)),
         "goal_context_with_exception_drilldown": _score(
             drilled, relevant, exceptions, _size(answer) + _size(drill_payload)),
+        "goal_context_paged_until_no_more": {**_score(paged_ids, relevant, exceptions, paged_bytes), "calls": calls},
     }
     raw_bytes = policies["raw"]["payload_bytes"]
     for policy in policies.values():
