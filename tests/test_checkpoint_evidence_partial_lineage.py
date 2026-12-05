@@ -145,7 +145,7 @@ def test_all_small_gap_rosters_and_sparse_observed_subsets():
             rows = _complete_requests(populations, scopes, missing, per)
             partial = [row for row in rows if rng.choice((True, False))]
             rng.shuffle(partial)
-            lineage.check_missing_requests(rows, populations, scopes, per, 512)
+            lineage.check_missing_requests(rows, populations, scopes, per, 512, complete=True)
             lineage.check_missing_requests(partial, populations, scopes, per, 512)
             checked += 2
     assert checked == 32768
@@ -165,3 +165,22 @@ def test_all_small_gap_rosters_and_sparse_observed_subsets():
 def test_missing_request_groups_refuse_impossible_observations(rows, per):
     with pytest.raises(ValueError):
         lineage.check_missing_requests(rows, ['a', 'b', 'c'], [(1,), (2,)], per, 512)
+
+
+def test_complete_missing_roster_must_reproduce_exact_chunking_and_ordinals():
+    populations, scopes = ['a', 'b', 'c'], [(1,), (2,)]
+    for rows in (
+        [_missing('a', (1,), 2)],
+        [_missing('a', (1,), 1), _missing('b', (1,), 2)],
+        [_missing('a', (1,), 1), _missing('b', (2,), 3)],
+    ):
+        # Each could be feasible as a partial disclosure, but not as
+        # the complete declared population of missing cells.
+        lineage.check_missing_requests(rows, populations, scopes, 2, 512)
+        with pytest.raises(ValueError, match='exact canonical request ordinals'):
+            lineage.check_missing_requests(rows, populations, scopes, 2, 512, complete=True)
+    rows = [_missing('a', (1,), 1), _missing('c', (1,), 1), _missing('b', (2,), 2)]
+    lineage.check_missing_requests(rows, populations, scopes, 2, 512, complete=True)
+    lineage.check_missing_requests([], populations, scopes, 2, 512, complete=True)
+    with pytest.raises(ValueError):
+        lineage.check_missing_requests(rows, populations, scopes, 2, 512, complete=1)
