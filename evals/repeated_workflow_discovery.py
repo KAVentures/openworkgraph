@@ -1,0 +1,125 @@
+"""Deterministic precision/recall audit of repeated-workflow discovery on planted synthetic workflows.
+
+Run with: python -m evals.repeated_workflow_discovery [seed]
+
+Each scenario plants several multi-app workflows, each repeated in its own sessions, and optionally adds noise
+sessions (random app sequences) and variant runs (one step skipped or an unrelated app inserted). Discovery runs on
+the raw events exactly as ``find_repeated_workflows`` would, and each returned candidate cluster is scored against
+the planted ground truth through the sessions its executions came from.
+
+- recall: share of planted workflows recovered by at least one cluster that is >= PURITY pure and holds
+  >= COVERAGE of that workflow's runs;
+- precision: share of returned clusters that are >= PURITY pure for a single planted workflow;
+- precision_at_planted_count: precision among the first N returned clusters, N = planted workflows;
+- noise_clusters: returned clusters made mostly of noise sessions;
+- clusters_per_recovered_workflow: fragmentation (1.0 = one cluster per workflow).
+
+Synthetic data only. It measures structural discoverability, not semantic correctness or real-world precision.
+"""
+from __future__ import annotations
+
+import json
+import random
+import sys
+from collections import Counter
+from datetime import datetime, timedelta, timezone
+from typing import Any
+
+from server.procedural_memory import derive_executions
+from server.workflow_evidence import list_workflow_evidence_candidates
+
+PURITY = 0.8
+COVERAGE = 0.5
+APPS = ["Outlook", "Excel", "Fortnox", "Zendesk", "Slack", "Jira", "Salesforce", "Teams", "SAP GUI", "Word",
+        "Chrome", "HubSpot", "Notion", "Confluence", "ServiceNow"]
+WORKFLOWS = {
+    "invoice": ["Outlook", "Excel", "Fortnox", "Outlook"],
+    "ticket": ["Zendesk", "Slack", "Jira"],
+    "renewal": ["Salesforce", "Word", "Outlook", "Salesforce"],
+    "purchase": ["ServiceNow", "SAP GUI", "Teams"],
+}
+SCENARIOS = {
+    "clean": {"runs": 8, "noise_sessions": 0, "variant_share": 0.0},
+    "noise": {"runs": 8, "noise_sessions": 32, "variant_share": 0.0},
+    "variants": {"runs": 8, "noise_sessions": 0, "variant_share": 0.3},
+    "noise_and_variants": {"runs": 8, "noise_sessions": 32, "variant_share": 0.3},
+}
+
+
+def _events(seed: int, runs: int, noise_sessions: int, variant_share: float) -> tuple[list[dict[str, Any]], dict[str, str]]:
+    rnd = random.Random(seed)
+    plan: list[tuple[str, list[str]]] = []
+    for name, steps in WORKFLOWS.items():
+        for _ in range(runs):
+            path = list(steps)
+            if rnd.random() < variant_share:
+                if rnd.random() < 0.5 and len(path) > 3:
+                    path.pop(rnd.randrange(1, len(path) - 1))
+                else:
+                    path.insert(rnd.randrange(1, len(path)), rnd.choice([a for a in APPS if a not in steps]))
+            plan.append((name, path))
+    for _ in range(noise_sessions):
+        plan.append(("noise", rnd.sample(APPS, rnd.randint(2, 5))))
+    rnd.shuffle(plan)
+    events, truth, at, n = [], {}, datetime(2026, 11, 2, 8, tzinfo=timezone.utc), 0
+    for index, (name, path) in enumerate(plan):
+        session = f"session-{index}"
+        truth[session] = name
+        for app in path:
+            # Focus spans are contiguous: the next app gains focus when this one loses it.
+            seconds = rnd.randint(20, 240)
+            events.append({"event_id": f"e{n}", "observed_at": at.isoformat(), "session_id": session, "app": app,
+                           "window_title": f"{app} window", "event_type": "focus_span", "source": "desktop",
+                           "device_id": "device", "duration_seconds": seconds, "metadata": {}})
+            n += 1
+            at += timedelta(seconds=seconds)
+        at += timedelta(minutes=rnd.randint(30, 90))
+    return events, truth
+
+
+def score(clusters: list[dict[str, Any]], session_of: dict[str, list[str]], truth: dict[str, str],
+          runs: int) -> dict[str, Any]:
+    pure, noise, recovered = 0, 0, set()
+    per_workflow: Counter[str] = Counter()
+    top_pure = 0
+    for rank, cluster in enumerate(clusters):
+        labels = Counter(truth.get(s, "unknown") for e in cluster.get("execution_ids") or [] for s in session_of.get(e, []))
+        total = sum(labels.values())
+        if not total:
+            continue
+        top, count = labels.most_common(1)[0]
+        if top == "noise" and count / total >= 0.5:
+            noise += 1
+        if top not in ("noise", "unknown") and count / total >= PURITY:
+            pure += 1
+            per_workflow[top] += 1
+            top_pure += rank < len(WORKFLOWS)
+            if count >= COVERAGE * runs:
+                recovered.add(top)
+    returned = len(clusters)
+    return {"returned_clusters": returned, "pure_clusters": pure, "noise_clusters": noise,
+            "precision": round(pure / returned, 3) if returned else None,
+            "precision_at_planted_count": round(top_pure / min(returned, len(WORKFLOWS)), 3) if returned else None,
+            "recall": round(len(recovered) / len(WORKFLOWS), 3), "recovered": sorted(recovered),
+            "clusters_per_recovered_workflow": (round(sum(per_workflow[w] for w in recovered) / len(recovered), 2)
+                                                if recovered else None)}
+
+
+def run(seed: int = 7) -> dict[str, Any]:
+    out: dict[str, Any] = {"format": "openworkgraph.repeated-workflow-discovery-eval.v1", "seed": seed,
+                           "planted_workflows": len(WORKFLOWS), "purity_threshold": PURITY,
+                           "coverage_threshold": COVERAGE, "scenarios": {}}
+    for name, spec in SCENARIOS.items():
+        events, truth = _events(seed, **spec)
+        session_of = {e["execution_id"]: list(e.get("_session_ids") or []) for e in derive_executions(events)}
+        result = {}
+        for mode, kwargs in (("default", {}), ("navigation_ranked", {"rank_by_navigation": True})):
+            found = list_workflow_evidence_candidates(_raw_events=events, min_runs=2, limit=20, **kwargs)
+            result[mode] = score(found["candidate_clusters"], session_of, truth, spec["runs"])
+        out["scenarios"][name] = {**spec, "events": len(events), **result}
+    out["synthetic_only"] = True
+    return out
+
+
+if __name__ == "__main__":
+    print(json.dumps(run(int(sys.argv[1]) if len(sys.argv) > 1 else 7), indent=2))
