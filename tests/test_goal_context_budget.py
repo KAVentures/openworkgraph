@@ -157,3 +157,18 @@ def test_goal_context_says_when_more_examples_exist_and_paging_reaches_them():
     second = build_goal_context("Prepare a customer quotation", rows, max_examples=2, seen_event_ids=seen)
     assert second["returned"] == 2 and not second["more_examples"]["has_more"]
     assert not {e["event_id"] for ex in second["examples"] for e in ex["events"]} & set(seen)
+
+
+def test_hosted_projection_keeps_new_goal_context_ids_opaque():
+    from gateway.plugin_redaction import project
+
+    rows = [event("a", "Customer quotation draft", minute=1, app="Microsoft Excel"),
+            event("b", "Customer quotation rejected", minute=2, app="Microsoft Outlook")]
+    result = build_goal_context("Prepare a customer quotation", rows, max_examples=1)
+    safe = project(result, secret="k" * 32, principal="org|actor", detail="compact")
+    example = safe["examples"][0]
+    assert example["exception_like_event_ids"] == ["b"]
+    assert [(m["from_event_id"], m["to_event_id"]) for m in example["app_transitions"]["observed"]] == [("a", "b")]
+    bad = {"examples": [{"exception_like_event_ids": ["not an id!"]}]}
+    assert project(bad, secret="k" * 32, principal="org|actor")["examples"][0]["exception_like_event_ids"] == [
+        "[INVALID_REFERENCE]"]
