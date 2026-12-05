@@ -5,7 +5,7 @@
 Writes synthetic rows to a temporary SQLite file on one fixed timeline, ingests several advancing 24 h windows
 (60 min overlap) through the real SQL feed path, and reports wall time, events per second, peak RSS and two
 checks: every added event retained once, and every source row ingested exactly once across overlapping windows.
-describe this machine only; PostgreSQL over TLS is not measured here.
+Numbers describe this machine only; PostgreSQL over TLS is not measured here.
 """
 from __future__ import annotations
 
