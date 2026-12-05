@@ -355,6 +355,12 @@ const path=require('node:path');
    await page.getByRole('button',{name:'Add saved revision to automation pipeline',exact:true}).click();
    await page.locator('#owgPipelineDetail h3').filter({hasText:'Saved renewal review'}).waitFor();
    await page.locator('#owgPipelineProcessStatus').filter({hasText:'Current saved revision'}).waitFor();
+   // A process-linked idea offers a shadow evaluation upload; nothing is attached yet.
+   const shadow=page.locator('#owgPipelineShadow');
+   assert.match(await shadow.textContent(),/No shadow evaluation yet/);
+   assert.equal(await shadow.locator('#owgPipelineShadowFile').getAttribute('accept'),'application/json,.json');
+   await shadow.locator('#owgPipelineShadowAttach').click();
+   await page.locator('#owgPipelineStatus').filter({hasText:'Choose a shadow evaluation report first.'}).waitFor();
    assert.match(await page.locator('#owgPipelineDetail').textContent(),/Review the selected renewal/);
    assert.doesNotMatch(await page.locator('#owgPipelineDetail').textContent(),/UNSAVED/);
    const linked=(await page.evaluate(async()=> (await fetch('/v1/automation-pipeline')).json())).ideas[0];
