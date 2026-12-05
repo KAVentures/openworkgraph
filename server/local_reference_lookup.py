@@ -12,6 +12,7 @@ from typing import Any
 
 _LOCK = threading.RLock()
 _MAX_ITEMS = 5000
+_REFRESH_SECONDS = 60
 
 
 def _data_dir() -> Path:
@@ -63,40 +64,53 @@ def _trim(rows: dict[str, Any]) -> None:
         rows.pop(key, None)
 
 
+def _remember(bucket: str, token: str, entry: dict[str, Any]) -> None:
+    """Refresh identical lookup entries at bounded intervals.
+
+    updated_at is resolver maintenance/eviction metadata, never a work
+    observation timestamp. Read the current store every time so deletion
+    and changes to a reference are not masked by a process-local cache.
+    """
+    with _LOCK:
+        data = _read()
+        refs = data.setdefault(bucket, {})
+        now = datetime.now(timezone.utc)
+        previous = refs.get(token)
+        if isinstance(previous, dict) and all(previous.get(k) == v for k, v in entry.items()):
+            try:
+                stamp = datetime.fromisoformat(str(previous.get("updated_at") or "").replace("Z", "+00:00"))
+                age = (now - stamp).total_seconds() if stamp.tzinfo is not None else -1
+                if 0 <= age < _REFRESH_SECONDS:
+                    return
+            except (TypeError, ValueError, OverflowError):
+                pass
+        refs[token] = {**entry, "updated_at": now.isoformat()}
+        _trim(refs)
+        _write(data)
+
+
 def remember_resource_reference(reference: dict[str, Any], locator: str) -> None:
     token = str(reference.get("resource_ref") or "")
     locator = str(locator or "").strip()
     if not token.startswith("owg:r:") or not locator:
         return
-    with _LOCK:
-        data = _read()
-        refs = data.setdefault("resources", {})
-        refs[token] = {
-            "provider": str(reference.get("provider") or ""),
-            "resource_kind": str(reference.get("resource_kind") or ""),
-            "host": str(reference.get("host") or ""),
-            "resolver_locator": locator[:320],
-            "updated_at": datetime.now(timezone.utc).isoformat(),
-        }
-        _trim(refs)
-        _write(data)
+    _remember("resources", token, {
+        "provider": str(reference.get("provider") or ""),
+        "resource_kind": str(reference.get("resource_kind") or ""),
+        "host": str(reference.get("host") or ""),
+        "resolver_locator": locator[:320],
+    })
 
 
 def remember_file_reference(reference: str, *, path: str, sha256: str, size: int, mtime_ns: int) -> None:
     if not str(reference).startswith("owg:f:") or not path or not sha256:
         return
-    with _LOCK:
-        data = _read()
-        refs = data.setdefault("files", {})
-        refs[str(reference)] = {
-            "path": str(path),
-            "sha256": str(sha256).lower(),
-            "size": max(0, int(size)),
-            "mtime_ns": max(0, int(mtime_ns)),
-            "updated_at": datetime.now(timezone.utc).isoformat(),
-        }
-        _trim(refs)
-        _write(data)
+    _remember("files", str(reference), {
+        "path": str(path),
+        "sha256": str(sha256).lower(),
+        "size": max(0, int(size)),
+        "mtime_ns": max(0, int(mtime_ns)),
+    })
 
 
 def resolve_resource_reference(reference: str) -> dict[str, Any] | None:
