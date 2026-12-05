@@ -7,6 +7,7 @@ persistent synthetic memory, mutation, or new capture is introduced.
 """
 from __future__ import annotations
 
+import json
 import re
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -154,10 +155,20 @@ def build_goal_context(
     *,
     max_examples: int = 4,
     source_limit_reached: bool = False,
+    seen_event_ids: list[str] | None = None,
 ) -> dict[str, Any]:
-    """Rank observed event neighborhoods, retaining query-free trace fallback."""
+    """Rank observed event neighborhoods, retaining query-free trace fallback.
+
+    seen_event_ids (incremental retrieval): events the caller already holds from earlier calls. An example is not
+    anchored on a seen event, and seen events are left out of new examples, so repeated calls add evidence instead
+    of repeating it. What was skipped is counted in ``deduplication``."""
     if not isinstance(goal, str) or not 4 <= len(goal.strip()) <= 500:
         raise ValueError("goal must be 4-500 characters")
+    if seen_event_ids is not None and (not isinstance(seen_event_ids, list) or len(seen_event_ids) > MAX_SEEN_EVENT_IDS
+                                       or any(not isinstance(v, str) or not 0 < len(v) <= 200 for v in seen_event_ids)):
+        raise ValueError(f"seen_event_ids must be at most {MAX_SEEN_EVENT_IDS} event IDs")
+    seen = set(seen_event_ids or [])
+    anchors_skipped = events_omitted = 0
     limit = max(1, min(int(max_examples), 8))
     terms, app_hints = _goal_terms(goal)
     rows = sorted(
@@ -177,6 +188,9 @@ def build_goal_context(
         if len(examples) >= limit:
             break
         anchor = rows[index]
+        if str(anchor.get("event_id") or "") in seen:
+            anchors_skipped += 1
+            continue
         anchor_at = _iso(anchor["observed_at"])
         assert anchor_at is not None
         # Nearby events can show a handoff, but are not declared one task.
@@ -195,7 +209,9 @@ def build_goal_context(
         selected = [rows[i] for i in indexes if rows[i].get("event_type") not in _NOISE]
         if not selected:
             selected = [anchor]
-        selected = selected[:7]
+        fresh = [row for row in selected if str(row.get("event_id") or "") not in seen]
+        events_omitted += len(selected) - len(fresh)
+        selected = (fresh or [anchor])[:7]
         examples.append({
             "anchor_event_id": anchor.get("event_id"),
             "anchor_observed_at": anchor.get("observed_at"),
@@ -212,7 +228,7 @@ def build_goal_context(
             "task_identity_confirmed": False,
             "outcome_verified": False,
         })
-    return {
+    result = {
         "status": ("possible_matches" if examples else
                    "no_synced_evidence" if not rows else
                    "insufficient_goal_terms" if not terms else "no_relevant_match"),
@@ -255,10 +271,78 @@ def build_goal_context(
             "Use source-system connectors for contents, business rules, current state and actions",
         ],
     }
+    if seen_event_ids is not None:
+        result["deduplication"] = {
+            "seen_event_ids_given": len(seen),
+            "anchors_skipped_as_seen": anchors_skipped,
+            "events_omitted_as_seen": events_omitted,
+            "seen_rows_in_considered_evidence": sum(1 for row in rows if str(row.get("event_id") or "") in seen),
+            "pass_returned_event_ids_next_call": True,
+        }
+    result["context_budget"] = context_budget(result, rows)
+    return result
+
+
+CHARS_PER_TOKEN_ESTIMATE = 4
+MAX_SEEN_EVENT_IDS = 2000
+_EXCEPTION = re.compile(r"\b(error|errors|fail|failed|failure|reject|rejected|exception|cancel|cancelled|canceled|"
+                        r"denied|declined|timeout|timed out|bounce|bounced|undo|revert|reverted)\b", re.I)
+_EXCEPTION_FIELDS = ("event_type", "action", "target_label", "window_title")
+
+
+def _size(value: Any) -> int:
+    return len(json.dumps(value, ensure_ascii=False, separators=(",", ":"), default=str).encode("utf-8"))
+
+
+def _looks_exceptional(row: dict[str, Any]) -> bool:
+    safe = _safe_event(row)
+    return any(_EXCEPTION.search(str(safe.get(key) or "")) for key in _EXCEPTION_FIELDS)
+
+
+def context_budget(result: dict[str, Any], raw_rows: list[dict[str, Any]], *,
+                   max_omitted_exceptions: int = 10) -> dict[str, Any]:
+    """How much smaller the ranked answer is than the raw evidence it was chosen from, which raw rows it cites,
+    and which exception-like rows (errors, rejections, cancellations, reverts) it left out.
+
+    Deterministic sizes only: bytes are measured on compact JSON, tokens are a labelled estimate
+    (bytes / CHARS_PER_TOKEN_ESTIMATE), not a model tokenizer count. Exception detection is a lexical hint over the
+    same minimal fields the answer exposes; it never decides relevance, it only lists what to drill into."""
+    raw = [row for row in raw_rows if isinstance(row, dict)]
+    raw_bytes = _size([_safe_event(row) for row in raw])
+    answer_bytes = _size({k: v for k, v in result.items() if k != "context_budget"})
+    cited = {str(event.get("event_id")) for example in result.get("examples") or []
+             for event in example.get("events") or [] if event.get("event_id")}
+    with_ids = [row for row in raw if row.get("event_id")]
+    exceptions = [row for row in with_ids if _looks_exceptional(row)]
+    omitted = [row for row in exceptions if str(row["event_id"]) not in cited]
+    omitted.sort(key=lambda row: str(row.get("observed_at") or ""), reverse=True)
+    return {
+        "raw_rows": len(raw),
+        "raw_minimal_bytes": raw_bytes,
+        "answer_bytes": answer_bytes,
+        "raw_estimated_tokens": -(-raw_bytes // CHARS_PER_TOKEN_ESTIMATE),
+        "answer_estimated_tokens": -(-answer_bytes // CHARS_PER_TOKEN_ESTIMATE),
+        "token_estimate_method": f"utf8_bytes_of_compact_json / {CHARS_PER_TOKEN_ESTIMATE}",
+        "answer_to_raw_ratio": round(answer_bytes / raw_bytes, 4) if raw_bytes else None,
+        "raw_rows_cited": len(cited),
+        "raw_rows_cited_share": round(len(cited) / len(with_ids), 4) if with_ids else None,
+        "exception_like_rows": len(exceptions),
+        "exception_like_rows_cited": len(exceptions) - len(omitted),
+        "omitted_exception_like_rows": [
+            {"event_id": row.get("event_id"), "observed_at": row.get("observed_at"),
+             "event_type": row.get("event_type"), "app": row.get("app")}
+            for row in omitted[:max_omitted_exceptions]],
+        "omitted_exception_like_rows_truncated": len(omitted) > max_omitted_exceptions,
+        "raw_bytes_measure_minimal_projection": True,
+        "exception_detection": "lexical_hint_not_relevance",
+        "drilldown_tool": "get_workflow_trace",
+    }
+
 
 def gateway_goal_context(
     db: Any, *, organization_id: str, actor_id: str, goal: str,
     max_examples: int = 4, since: str | None = None, until: str | None = None,
+    seen_event_ids: list[str] | None = None,
 ) -> dict[str, Any]:
     """Actor-scoped bounded recall: recent tail + dated lexical lookups.
 
@@ -355,6 +439,7 @@ def gateway_goal_context(
         goal, list(rows_by_id.values()),
         max_examples=max_examples,
         source_limit_reached=source_limit_reached,
+        seen_event_ids=seen_event_ids,
     )
     # Expand only a handful of candidate windows. This preserves neighboring
     # unfiltered chronology when a lexical result itself lacks enough detail.
@@ -376,6 +461,7 @@ def gateway_goal_context(
     result = build_goal_context(
         goal, list(rows_by_id.values()),
         max_examples=max_examples, source_limit_reached=source_limit_reached,
+        seen_event_ids=seen_event_ids,
     )
     result["coverage"]["sampling"] = "most_recent_500_plus_four_bounded_full_history_lexical_probes"
     result["coverage"]["lexical_rows_scanned"] = lexical_rows_scanned

@@ -1,0 +1,120 @@
+"""Goal context reports how much smaller it is than the raw evidence, and which exceptions it left out."""
+from __future__ import annotations
+
+from gateway.goal_context import CHARS_PER_TOKEN_ESTIMATE, build_goal_context, context_budget
+from tests.test_goal_context import event
+
+
+def _rows():
+    rows = [event("quote", "Customer quotation preparation", minute=1),
+            event("crm", "Salesforce record", minute=2),
+            event("rejected", "Quotation rejected by approver", minute=40, session_id="s2"),
+            event("failed", "Upload failed - Drive", minute=45, session_id="s3")]
+    rows += [event(f"noise{i}", f"Sports weather {i}", minute=10 + i, session_id="s9") for i in range(20)]
+    return rows
+
+
+def test_budget_measures_sizes_citations_and_omitted_exceptions():
+    rows = _rows()
+    result = build_goal_context("Prepare a customer quotation", rows, max_examples=1)
+    budget = result["context_budget"]
+    assert budget["raw_rows"] == 24
+    assert budget["raw_minimal_bytes"] > 0 and budget["answer_bytes"] > 0
+    assert budget["answer_to_raw_ratio"] == round(budget["answer_bytes"] / budget["raw_minimal_bytes"], 4)
+    assert budget["raw_estimated_tokens"] == -(-budget["raw_minimal_bytes"] // CHARS_PER_TOKEN_ESTIMATE)
+    cited = {e["event_id"] for ex in result["examples"] for e in ex["events"]}
+    assert budget["raw_rows_cited"] == len(cited)
+    assert budget["raw_rows_cited_share"] == round(len(cited) / 24, 4)
+    assert budget["exception_like_rows"] == 2
+    omitted = {row["event_id"] for row in budget["omitted_exception_like_rows"]}
+    assert omitted == {"rejected", "failed"} - cited
+    assert budget["exception_like_rows_cited"] == 2 - len(omitted)
+    # Newest omitted exception first.
+    if len(omitted) == 2:
+        assert [r["event_id"] for r in budget["omitted_exception_like_rows"]] == ["failed", "rejected"]
+
+
+def test_budget_is_safe_on_empty_evidence_and_truncates():
+    empty = build_goal_context("Prepare a customer quotation", [])
+    assert empty["context_budget"]["raw_rows"] == 0
+    assert empty["context_budget"]["raw_minimal_bytes"] == 2  # "[]"
+    assert empty["context_budget"]["raw_rows_cited_share"] is None
+    many = [event(f"e{i}", f"Payment failed {i}", minute=i, session_id=f"s{i}") for i in range(15)]
+    budget = context_budget({"examples": []}, many, max_omitted_exceptions=10)
+    assert len(budget["omitted_exception_like_rows"]) == 10 and budget["omitted_exception_like_rows_truncated"]
+
+
+def test_budget_does_not_echo_raw_titles():
+    result = build_goal_context("Prepare a customer quotation", _rows())
+    text = repr(result["context_budget"])
+    assert "Quotation rejected by approver" not in text and "Upload failed" not in text
+
+
+def test_compact_trace_page_reports_what_rich_would_cost(monkeypatch):
+    import json
+
+    from mcp_server import compact
+
+    monkeypatch.setattr(compact.core, "_begin", lambda _name: None)
+    monkeypatch.setattr(compact.core, "_finish", lambda _name, value: value)
+    rows = [{"event_id": f"e{i}", "observed_at": f"2026-09-30T12:00:{i:02d}Z", "app": "Chrome",
+             "event_type": "focus_span", "window_title": "Secret customer title",
+             "metadata": {"verbose": "x" * 500}} for i in range(10)]
+    monkeypatch.setattr(compact.secure_runtime, "secure_get",
+                        lambda _path, _params=None: {"rows": rows, "returned": 10, "has_more": False})
+    page = compact.get_workflow_trace(scope="all")
+    budget = page["page_budget"]
+    assert budget["compact_row_bytes"] < budget["rich_row_bytes"]
+    assert budget["compact_to_rich_ratio"] < 0.5
+    # Whether compact keeps window titles depends on the platform's title policy; metadata is always rich-only.
+    assert "metadata" in budget["fields_only_in_rich"]
+    assert set(budget["fields_only_in_rich"]) <= {"metadata", "window_title"}
+    assert "Secret customer title" not in json.dumps(budget)
+    rich = compact.get_workflow_trace(scope="all", detail="rich")
+    assert "page_budget" not in rich
+
+
+def test_incremental_calls_skip_seen_evidence():
+    rows = [event("q1", "Customer quotation draft", minute=1, session_id="a"),
+            event("q1n", "Salesforce record", minute=2, session_id="a"),
+            event("q2", "Customer quotation revision", minute=30, session_id="b"),
+            event("q3", "Customer quotation approved", minute=50, session_id="c")]
+    first = build_goal_context("Prepare a customer quotation", rows, max_examples=1)
+    got = [e["event_id"] for ex in first["examples"] for e in ex["events"]]
+    assert "deduplication" not in first
+    second = build_goal_context("Prepare a customer quotation", rows, max_examples=1, seen_event_ids=got)
+    again = [e["event_id"] for ex in second["examples"] for e in ex["events"]]
+    assert again and not set(again) & set(got)
+    dedup = second["deduplication"]
+    assert dedup["seen_event_ids_given"] == len(set(got)) and dedup["anchors_skipped_as_seen"] >= 1
+    everything = build_goal_context("Prepare a customer quotation", rows,
+                                    seen_event_ids=[r["event_id"] for r in rows])
+    assert everything["examples"] == [] and everything["deduplication"]["anchors_skipped_as_seen"] == 3
+
+
+def test_seen_event_ids_are_bounded():
+    import pytest
+    with pytest.raises(ValueError):
+        build_goal_context("Prepare a customer quotation", [], seen_event_ids=["x"] * 2001)
+    with pytest.raises(ValueError):
+        build_goal_context("Prepare a customer quotation", [], seen_event_ids=[""])
+
+
+def test_search_work_says_how_complete_the_search_was(monkeypatch):
+    from mcp_server import compact
+
+    monkeypatch.setattr(compact.core, "_begin", lambda _name: None)
+    monkeypatch.setattr(compact.core, "_finish", lambda _name, value: value)
+    pages = iter([
+        {"rows": [{"event_id": "a"}], "has_more": True, "next_cursor": "c2", "total": 3},
+        {"rows": [{"event_id": "b"}], "has_more": False, "total": 1},
+        {"rows": [], "has_more": False, "total": 0},
+    ])
+    monkeypatch.setattr(compact.secure_runtime, "secure_get", lambda _p, _q=None: next(pages))
+    first = compact.search_work(query="invoice", since="2026-01-01")["completeness"]
+    assert first["state"] == "partial_more_pages" and first["next_cursor"] == "c2" and first["total_matches"] == 3
+    assert first["window"]["since"] == "2026-01-01" and first["matching"] == "lexical"
+    assert compact.search_work(query="invoice")["completeness"]["state"] == "all_lexical_matches_in_window"
+    empty = compact.search_work(query="invoice")["completeness"]
+    assert empty["state"] == "no_lexical_match_in_window"
+    assert empty["complete_for_window_means_all_lexical_matches_only"] is True
