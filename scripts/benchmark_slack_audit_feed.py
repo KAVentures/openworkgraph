@@ -12,7 +12,10 @@ from __future__ import annotations
 import json
 import os
 import platform
-import resource
+try:
+    import resource
+except ImportError:  # Windows
+    resource = None
 import sys
 import tempfile
 import time
@@ -99,7 +102,7 @@ def main(argv: list[str]) -> int:
                        "every_entry_up_to_final_checkpoint_ingested_once": added == expected},
             "wall_seconds_total": round(total, 3), "wall_seconds_per_window": [round(t, 3) for t in timings],
             "events_per_second": round(added / total, 1) if total else None,
-            "peak_rss_mb": round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+            "peak_rss_mb": round((resource.getrusage(resource.RUSAGE_SELF).ru_maxrss if resource else 0)
                                  / (1024 * 1024 if sys.platform == "darwin" else 1024), 1),
             "machine": {"python": platform.python_version(), "platform": platform.platform(), "cpus": os.cpu_count()},
             "not_measured": ["Slack API latency and tier rate limits", "network"],

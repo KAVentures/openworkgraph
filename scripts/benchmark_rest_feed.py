@@ -12,7 +12,10 @@ from __future__ import annotations
 import json
 import os
 import platform
-import resource
+try:
+    import resource
+except ImportError:  # Windows
+    resource = None
 import sys
 import tempfile
 import time
@@ -216,7 +219,7 @@ def main(argv: list[str]) -> int:
                         "all_succeeded": len(done) == count and all(r == per_window for r in done)}
             parallel["all_succeeded"] = parallel["all_succeeded"] and retained_all >= sum(done) + per_window * windows
         total = sum(timings)
-        peak_kb = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+        peak_kb = (resource.getrusage(resource.RUSAGE_SELF).ru_maxrss if resource else 0)
         report = {
             "benchmark": "enterprise_rest_feed_scale",
             "synthetic": True, "live_provider": False,

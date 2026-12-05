@@ -15,7 +15,10 @@ from __future__ import annotations
 import json
 import os
 import platform
-import resource
+try:
+    import resource
+except ImportError:  # Windows
+    resource = None
 import sqlite3
 import sys
 import tempfile
@@ -131,7 +134,7 @@ def _run(rest, sql, workspace, windows, per_window, page_size, total_rows, postg
             added += result["events_added"]
         retained = workspace.list_logs()["logs"][0]["events"]
         total = sum(timings)
-        peak_kb = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+        peak_kb = (resource.getrusage(resource.RUSAGE_SELF).ru_maxrss if resource else 0)
         report = {
             "benchmark": "enterprise_sql_feed_scale", "synthetic": True,
             "engine": "postgresql_tls_verify_full_localhost" if postgres else "sqlite",
