@@ -152,3 +152,36 @@ def test_bad_roster_and_exact_output_budget():
     assert project(maximum=size) == value
     with pytest.raises(ValueError):
         project(maximum=size-1)
+
+
+def test_maximum_occurrences_deduplicate_exact_citations_and_reject_distinct_overflow():
+    rows = [{'target_scope_ordinal': i, 'status': 'supplied', 'measurement': {'matched': i}}
+            for i in range(1, 73)]
+    claim_rows = [{'claim_reference': 'R%03d' % i, 'private_claim_row_sha256': pin(i),
+                   'kind': 'hypothesis'} for i in range(1, 33)]
+    value = {'format': attach.FORMAT, 'claim_roster_sha256': pin(90),
+             'normalized_context_sha256': pin(91), 'claims': [
+                 {'claim_reference': claim['claim_reference'],
+                  'private_claim_row_sha256': claim['private_claim_row_sha256'],
+                  'citations': [cite('measurement', row['target_scope_ordinal'], row,
+                                     'supplied_measurement') for row in rows[:8]]}
+                 for claim in claim_rows]}
+    raw = codec.canonical(value)
+    output = attach.project(raw, sha256(raw).hexdigest(), pin(90), pin(91), claim_rows,
+                            rows, None, 72, [1])
+    assert output['citation_occurrence_count'] == 256
+    assert output['distinct_citation_count'] == 8
+    for i, claim in enumerate(value['claims'][:9]):
+        claim['citations'] = [cite('measurement', row['target_scope_ordinal'], row,
+                                   'supplied_measurement') for row in rows[i*8:(i+1)*8]]
+    raw = codec.canonical(value)
+    with pytest.raises(ValueError, match='Distinct citation population'):
+        attach.project(raw, sha256(raw).hexdigest(), pin(90), pin(91), claim_rows,
+                       rows, None, 72, [1])
+
+
+def test_excessive_json_nesting_does_not_echo_private_input():
+    raw = b'['*2000+b'"private captured text"'+b']'*2000
+    with pytest.raises(ValueError, match='Malformed or excessively nested') as exc:
+        project(raw=raw)
+    assert 'private captured text' not in str(exc.value)
