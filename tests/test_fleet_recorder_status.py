@@ -284,3 +284,17 @@ def test_device_history_and_current_actor_evidence_have_distinct_scopes(store):
     assert value['actor_last_evidence_at']==(NOW-timedelta(days=2)).isoformat()
     assert value['evidence_scope']=='device_history_all_actors'
     assert value['actor_evidence_scope']=='current_actor_device_history'
+
+
+@pytest.mark.parametrize('bad_now',['not-a-clock',datetime(2026,10,22,12)])
+def test_invalid_comparison_clock_is_unknown(bad_now):
+    value=recorder_status(heartbeat(),enrolled_at=ENROLLED,now=bad_now)
+    assert value['report_status']=='invalid_report'
+    assert not value['fresh_authenticated_device_report']
+
+
+def test_oversized_collector_age_cannot_make_current_status_invalid_after_publication():
+    result=recorder_status(heartbeat(collector_age_seconds=10**1000),enrolled_at=ENROLLED,now=NOW)
+    assert result['status']=='recording_signal_stale'
+    assert result['fresh_authenticated_device_report']
+    assert not result['collector_signal_recent']
