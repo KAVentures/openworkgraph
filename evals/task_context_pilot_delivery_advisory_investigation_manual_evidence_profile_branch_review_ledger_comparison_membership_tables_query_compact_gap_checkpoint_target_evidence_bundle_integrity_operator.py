@@ -254,15 +254,20 @@ def _numeric(row, retained, groups):
     if mode == 'counts':
         matrix.exact(measurement, evidence.COUNT_FIELDS)
         a, b = [matrix.integer(measurement[key], 0, retained) for key in evidence.COUNT_FIELDS[:2]]
-        c, d = [matrix.integer(measurement[key], 0, groups) for key in evidence.COUNT_FIELDS[2:]]
+        c = matrix.integer(measurement[evidence.COUNT_FIELDS[2]], int(a > 0), min(a, groups))
+        d = matrix.integer(measurement[evidence.COUNT_FIELDS[3]], int(b > 0), min(b, groups))
         require(a+b == retained and c+d == groups, 'Exact query measurement denominators differ')
+        return {row['query_ordinals'][0]: a}
     elif mode == 'pairs':
         matrix.exact(measurement, evidence.PAIR_FIELDS)
         both, left, right, either, neither = [
             matrix.integer(measurement[key], 0, retained) for key in evidence.PAIR_FIELDS[:-1]]
         require(both+left+right == either and either+neither == retained
+                and sum(n > 0 for n in (both, left, right, neither)) <= groups
                 and measurement[evidence.PAIR_FIELDS[-1]] is (left == right == 0),
                 'Exact pair measurement denominators differ')
+        a, b = row['query_ordinals']
+        return {a: both+left, b: both+right}
     else:
         matrix.exact(measurement, ('disjoint_membership_groups',
                                    'matched_at_least_one_distinct_byte_count',
@@ -270,7 +275,7 @@ def _numeric(row, retained, groups):
                                    'matched_every_distinct_byte_count'))
         scope = tuple(row['query_ordinals'])
         supplied = measurement['disjoint_membership_groups']
-        require(type(supplied) is list and len(supplied) <= 2**len(scope),
+        require(type(supplied) is list and len(supplied) <= min(2**len(scope), groups),
                 'Exact bounded joint membership groups required')
         counts = {}
         for group in supplied:
@@ -279,7 +284,7 @@ def _numeric(row, retained, groups):
             require(type(ids) is list and all(type(n) is int for n in ids)
                     and ids == sorted(set(ids)) and set(ids) <= set(scope)
                     and tuple(ids) not in counts, 'Exact distinct joint membership subset required')
-            counts[tuple(ids)] = matrix.integer(group['distinct_byte_count'], 0, retained)
+            counts[tuple(ids)] = matrix.integer(group['distinct_byte_count'], 1, retained)
         require(list(counts) == sorted(counts, key=lambda ids: (len(ids), ids))
                 and sum(counts.values()) == retained, 'Exact joint membership denominator differs')
         matrix.integer(measurement['matched_at_least_one_distinct_byte_count'],
@@ -287,9 +292,10 @@ def _numeric(row, retained, groups):
         matrix.integer(measurement['matched_none_distinct_byte_count'], counts.get((), 0), counts.get((), 0))
         matrix.integer(measurement['matched_every_distinct_byte_count'],
                        counts.get(scope, 0), counts.get(scope, 0))
+        return {n: sum(size for ids, size in counts.items() if n in ids) for n in scope}
 
 
-def _row(row, value, populations, scopes, seen, known_denominators):
+def _row(row, value, populations, scopes, seen, known_denominators, known_marginals):
     matrix.exact(row, ROW_FIELDS)
     ordinal = matrix.integer(row['target_scope_ordinal'], 1, value['target_measurement_scope_count'])
     i, j = divmod(ordinal-1, len(scopes))
@@ -309,7 +315,7 @@ def _row(row, value, populations, scopes, seen, known_denominators):
                 'Unavailable population denominator must remain null')
     else:
         matrix.integer(retained, 0, tabular.MAX_COUNT)
-        matrix.integer(groups, 0, 2**membership.MAX_SNAPSHOTS)
+        matrix.integer(groups, int(retained > 0), min(retained, 2**membership.MAX_SNAPSHOTS))
         if kind[0] == 'global':
             require(coordinates is None, 'Global coordinate size must remain unavailable')
         else:
@@ -323,7 +329,11 @@ def _row(row, value, populations, scopes, seen, known_denominators):
     if status == 'supplied':
         require(bool(suppliers) and canonical(row['first_supplied_in_retained_order']) == canonical(suppliers[0])
                 and row['remaining_request_ordinal'] is None, 'Exact supplied row provenance required')
-        _numeric(row, retained, groups)
+        for query_ordinal, matched in _numeric(row, retained, groups).items():
+            key = identity, query_ordinal
+            require(key not in known_marginals or known_marginals[key] == matched,
+                    'Common asserted query marginals conflict across retained rows')
+            known_marginals[key] = matched
     else:
         require(not suppliers and row['first_supplied_in_retained_order'] is None
                 and row['measurement'] is None, 'Unavailable measurement may not carry supplying packets')
@@ -338,6 +348,7 @@ def _pages(files, value, planned, seen):
     unavailable = value['target_unavailable_measurement_scope_count']
     total = value['filtered_row_count']
     known_denominators = {}
+    known_marginals = {}
     last = 0
     supplied_rows = 0
     measurement_suppliers = {}
@@ -365,7 +376,7 @@ def _pages(files, value, planned, seen):
         }
         require(canonical(entry) == canonical(expected_entry), 'Exact page entry does not reproduce')
         for row in page['rows']:
-            _row(row, value, populations, scopes, seen, known_denominators)
+            _row(row, value, populations, scopes, seen, known_denominators, known_marginals)
             supplied_rows += row['status'] == 'supplied'
             if row['status'] == 'supplied':
                 ordinals = {item['packet_ordinal'] for item in row['supplying_packets']}
