@@ -4,6 +4,7 @@ import argparse
 import json
 import os
 import signal
+import sqlite3
 import time
 import uuid
 import queue
@@ -247,28 +248,94 @@ def persist_event(event: dict, outbox: EventOutbox) -> None:
     outbox.enqueue(safe)
 
 
-def deliver_outbox_once(outbox: EventOutbox, backend_url: str, *, limit: int = 100) -> int:
-    batch = outbox.pending(limit)
+def _rejected_event_indexes(response: httpx.Response, count: int) -> set[int]:
+    """Accept only explicit per-event FastAPI validation locations.
+
+    Envelope errors, malformed replies, and mixed event/global errors are
+    not sufficient to withhold particular evidence. Never persist the
+    response details (they can contain the original private input).
+    """
+    try:
+        if len(response.content) > 1024 * 1024:
+            return set()
+        detail = response.json().get("detail")
+        if not isinstance(detail, list) or not detail or len(detail) > 4096:
+            return set()
+        indexes = set()
+        for error in detail:
+            loc = error.get("loc") if isinstance(error, dict) else None
+            if (not isinstance(loc, list) or len(loc) < 3 or loc[:2] != ["body", "events"]
+                    or type(loc[2]) is not int or not 0 <= loc[2] < count):
+                return set()
+            indexes.add(loc[2])
+        return indexes
+    except (ValueError, TypeError, AttributeError, RecursionError):
+        return set()
+
+
+def deliver_outbox_once(outbox: EventOutbox, backend_url: str, *, limit: int = 100,
+                        stop: threading.Event | None = None) -> int:
+    # The local API accepts at most 500 observations per request. A
+    # successful response acknowledges the envelope (including duplicates
+    # and policy-filtered observations), not proof of stored work evidence.
+    batch = outbox.pending(min(500, limit))
     if not batch:
         return 0
-    ids = [str(e.get("event_id") or "") for e in batch]
-    try:
-        httpx.post(
-            f"{backend_url.rstrip('/')}/v1/events",
-            json={"events": batch},
-            timeout=5,
-        ).raise_for_status()
+    delivered = 0
+    work = [batch]
+    requests_left = 8
+    while work and requests_left and not (stop is not None and stop.is_set()):
+        current = work.pop()
+        requests_left -= 1
+        ids = [str(e["event_id"]) for e in current]
+        try:
+            response = httpx.post(
+                f"{backend_url.rstrip('/')}/v1/events",
+                json={"events": current},
+                timeout=5,
+            )
+        except (httpx.HTTPError, OSError, ValueError, TypeError):
+            outbox.mark_failed(ids, "local_delivery_request_failed")
+            break
+        if response.status_code == 422:
+            rejected = _rejected_event_indexes(response, len(current))
+            if rejected:
+                outbox.defer_rejected([e for i, e in enumerate(current) if i in rejected],
+                                      "server_validation_rejected")
+                remaining = [e for i, e in enumerate(current) if i not in rejected]
+                if remaining:
+                    work.append(remaining)
+                continue
+        if response.status_code == 413:
+            if len(current) == 1:
+                outbox.defer_rejected(current, "server_payload_too_large")
+            else:
+                middle = len(current) // 2
+                # Stack order preserves chronological delivery when splitting.
+                work.extend((current[middle:], current[:middle]))
+            continue
+        try:
+            response.raise_for_status()
+        except httpx.HTTPError:
+            # Authorization, server, ambiguous validation and rate-limit
+            # failures remain ordinary retries. Do not isolate/acknowledge
+            # any event based on these responses or persist their bodies.
+            outbox.mark_failed(ids, "local_delivery_http_failure")
+            break
         outbox.acknowledge(ids)
-        return len(batch)
-    except Exception as exc:
-        outbox.mark_failed(ids, str(exc))
-        return 0
+        delivered += len(current)
+    return delivered
 
 
 def _delivery_worker(outbox: EventOutbox, backend_url: str, stop: threading.Event) -> None:
     delay = 0.25
     while not stop.is_set():
-        delivered = deliver_outbox_once(outbox, backend_url)
+        try:
+            delivered = deliver_outbox_once(outbox, backend_url, stop=stop)
+        except (OSError, sqlite3.Error):
+            # A temporarily unavailable local store must not terminate the
+            # sole delivery worker. The durable queue remains authoritative.
+            delivered = 0
         if delivered:
             delay = 0.1
             continue
@@ -1128,13 +1195,16 @@ def _run_locked(config_path: Path) -> None:
             permissions=permissions,
         ), outbox)
 
-    for _ in range(5):
-        if outbox.count() == 0:
-            break
-        if not deliver_outbox_once(outbox, cfg["backend_url"], limit=200):
-            break
+    # Do not race a second sender against the existing worker. If its
+    # request is still in flight, leave the durable rows for next launch.
     delivery_stop.set()
     delivery.join(timeout=1)
+    if not delivery.is_alive():
+        for _ in range(5):
+            if outbox.count() == 0:
+                break
+            if not deliver_outbox_once(outbox, cfg["backend_url"], limit=200):
+                break
     print(f"Collector stopped. {outbox.count()} event(s) remain queued for next launch. capture_health={capture_health}")
 
 
