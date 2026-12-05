@@ -595,6 +595,8 @@ def insert_events(events: Iterable[dict[str, Any]]) -> int:
         prepared = prepare_discovery_event(dict(raw), state=discovery_state)
         if prepared is not None:
             prepared_events.append(cap_event_title_surfaces(prepared))
+    if not prepared_events:
+        return 0
     from shared.evidence_deletion import (
         prepare_recordable_event as prepare_not_deleted,
         read_state as read_deletion_state,
@@ -607,11 +609,15 @@ def insert_events(events: Iterable[dict[str, Any]]) -> int:
         # canonical/derived insertion.
         conn.execute("BEGIN IMMEDIATE")
         deletion_state = read_deletion_state()
-        events = []
-        for prepared in prepared_events:
-            retained = prepare_not_deleted(prepared, state=deletion_state)
-            if retained is not None:
-                events.append(retained)
+        events = prepared_events
+        if deletion_state["intervals"]:
+            events = []
+            for prepared in prepared_events:
+                retained = prepare_not_deleted(prepared, state=deletion_state)
+                if retained is not None:
+                    events.append(retained)
+        if not events:
+            return 0
         try:
             # Learn "Name <email>" links first, so every event (including the one
             # that revealed the link) gets the same person token.
