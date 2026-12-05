@@ -572,7 +572,7 @@ const data=JSON.parse(fs.readFileSync(0,'utf8'));
 const hash=async b=>createHash('sha256').update(b).digest('hex');
 (async()=>{
   const report=await api.verified(data,hash);
-  const views=Object.fromEntries(['claims','citations','occurrences','evidence','sources','artifact_identity_groups']
+  const views=Object.fromEntries(['claims','citations','occurrences','evidence','sources','artifact_identity_groups','pair_source_coverage','pair_candidate_coverage']
     .map(family=>[family,api.view(report,family,1,6,'',0,1)]));
   const result={summary:Object.fromEntries(api.summary(report)),views,
     pairSummary:Object.fromEntries(api.pairSummary(report,5,6)),
@@ -588,12 +588,22 @@ const hash=async b=>createHash('sha256').update(b).digest('hex');
     assert value['summary']['Original citations'] == 4
     assert value['summary']['Retained occurrences'] == 7
     for family, view in value['views'].items():
-        assert view['originalCount'] == len(result[family])
-        assert view['filteredCount'] == len(result[family])
+        original_count = len(result[family])
+        if family in ('pair_source_coverage', 'pair_candidate_coverage'):
+            original_count = sum(row['left_snapshot_ordinal'] == 1 and row['right_snapshot_ordinal'] == 6
+                                 for row in result[family])
+        assert view['originalCount'] == original_count
+        assert view['filteredCount'] == original_count
     assert value['views']['claims']['rows'][0][3:5] == [
         'claim review not supplied', 'requires independent verification']
     assert value['pairSummary']['Both context dispositions supplied, same packet'] == 4
     assert value['pairSummary']['Same packet, same context label'] == 4
+    assert value['pairSummary']['Shared distinct source bytes'] == str(
+        result['snapshots'][5]['inspection_selected_distinct_source_byte_count'])
+    assert value['pairSummary']['Left-only distinct source bytes'] == '0'
+    assert value['pairSummary']['Right-only distinct source bytes'] == '0'
+    assert value['pairSummary']['Shared inserted marker bytes'] == '8'
+    assert value['views']['pair_source_coverage']['rows'][0][1:3] == ['Not supplied', '0']
     assert value['markers']['filteredCount'] == 1
     assert value['markers']['originalCount'] == 7
     assert value['markers']['rows'][0][0:2] == ['T0001', '2']
