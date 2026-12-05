@@ -105,12 +105,14 @@ def workflow_trace(
     # queries while keeping the existing 2,000-row cap.
     scan_budget = 2000
     batch_size = page_limit + 1
+    fetched = 0
     scanned = 0
     scan_exhausted = False
     last_scanned = None
+    overflow_match = False
     rows = []
     while True:
-        requested = min(batch_size, scan_budget - scanned)
+        requested = min(batch_size, scan_budget - fetched)
         candidates = db.trace_rows(
             organization_id=organization_id,
             since=since,
@@ -124,16 +126,24 @@ def workflow_trace(
             event_type=event_type,
             limit=requested,
         )
-        scanned += len(candidates)
-        if candidates:
-            last_scanned = candidates[-1]
+        fetched += len(candidates)
         if row_matcher is None:
             rows = candidates
             break
-        rows.extend(row for row in candidates if row_matcher(row))
-        if len(rows) > page_limit or len(candidates) < requested:
+        for row in candidates:
+            scanned += 1
+            if row_matcher(row):
+                if len(rows) == page_limit:
+                    # Do not evaluate the rest of the fetched batch. The
+                    # first extra match must be reconsidered on the next
+                    # page; the inspected nonmatching prefix need not be.
+                    overflow_match = True
+                    break
+                rows.append(row)
+            last_scanned = row
+        if overflow_match or len(candidates) < requested:
             break
-        if scanned >= scan_budget:
+        if fetched >= scan_budget:
             # There may be further matches, even if this page is empty.
             scan_exhausted = True
             break
@@ -141,17 +151,16 @@ def workflow_trace(
         after_event_id = last_scanned["event_id"]
         batch_size = max(batch_size, 128)
 
-    has_more = len(rows) > page_limit or scan_exhausted
+    has_more = len(rows) > page_limit or overflow_match or scan_exhausted
     visible = rows[:page_limit]
     rich = [rich_evidence_row(row, include_identity=True) for row in visible]
     next_cursor = None
     if has_more and (visible or last_scanned):
-        # When the scan cap is the only reason for a next page, every
-        # matched candidate has already been returned. Resume after the
-        # last inspected candidate, not the last match; otherwise sparse
-        # queries repeatedly scan a potentially long nonmatching suffix.
-        # If there is a known extra match, preserve it for the next page.
-        last = last_scanned if scan_exhausted else visible[-1]
+        # For a matcher, resume before the first unreturned match, or
+        # after the final inspected candidate when the scan budget ran
+        # out. Never skip an unexamined candidate or a known match.
+        # Query-free pagination retains its original last-visible anchor.
+        last = last_scanned if row_matcher is not None else visible[-1]
         next_cursor = _encode_cursor({
             "snapshot_until": snapshot_until,
             "since": since or "",
