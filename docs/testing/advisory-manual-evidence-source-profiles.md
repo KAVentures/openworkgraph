@@ -2032,3 +2032,126 @@ is not chronology, and a repeated measurement is not a new independent
 observation. This is a private metadata consistency and availability
 report, not authoritative original-source verification, semantic
 support, business priority or permission to transmit any data.
+
+
+#### Cross-packet consistency of original coordinate partitions
+
+Compact coverage now additionally checks additive relationships across
+separately supplied packets. A global parent and its original artifact
+or candidate component rows need not appear in the same packet.
+For every included parent, the operator checks the sum of retained
+bytes in included components against the parent. It requires equality
+only when all original components are supplied. It also checks
+original material coordinate sizes and the shared portable candidate
+coordinate size across separately supplied copied and marker rows.
+
+For every nonempty query subset jointly observed in an actual parent
+packet, the operator projects that parent's observed disjoint batch
+groups onto the subset. Each component is eligible for that check only
+if one actual component packet jointly supplies the same subset.
+The exact group counts from disjoint eligible components must not
+exceed the parent counts. Equality is checked only if every original
+component jointly supplies the subset. A zero-byte component whose
+joint subset was not supplied remains unavailable for that joint check.
+
+The coverage report records the number of original and supplied
+components, the complete versus partial retained-byte checks, the
+number of observed parent subsets, the complete and partial joint
+checks, and the number of observed parent subsets without any
+component observation. It records the largest checked complete and
+partial joint subset sizes. These checks cover all observed parent
+subsets and do not reconstruct a joint distribution from separate
+marginals. Distinct original membership-group cardinalities are not
+summed as if they were coordinate byte counts. The consistency checks
+are necessary observed-subset constraints, not proof of global joint
+satisfiability, source truth, or independent reviewer agreement.
+
+#### Explicit gap requests from retained compact coverage
+
+Use
+`manual-evidence-profile-branch-review-ledger-comparison-membership-tables-query-compact-gap-requests`
+to create a bounded, metadata-only request roster. Supply the original
+two to eight repeated `--packet PATH SHA256` bindings, an independently
+retained `--retained-compact-coverage` and
+`--compact-coverage-sha256`, and the fresh
+`--confirm-local-compact-gap-requests`. Each invocation reproduces
+and checks the exact original coverage, including cross-packet
+partition constraints.
+
+Choose the precise original `--target-population-id` values
+(up to 128, unique and in original order) and increasing
+`--target-query-ordinal` values. Choose one `--target-mode`:
+
+- `counts`: request only each unavailable individual query measurement.
+- `pairs`: request each unavailable jointly supplied pair among the
+  chosen queries. At least two query ordinals are required.
+- `joint`: request the exact chosen query subset for each population
+  lacking a single packet containing that entire subset.
+
+Availability is derived from actual packet scopes, not from an
+assumption about the values. A complete target creates no requests.
+Pairwise coverage does not remove a missing higher-order joint
+request, and a jointly supplied target subset does not require the
+entire union of all other supplied queries to be available.
+
+Specify `--max-populations-per-request` (1 to 32),
+`--max-request-count` (1 to 512), and
+`--max-compact-packet-bytes` (1 to 524288). The roster groups
+identical missing query scopes in canonical original population
+order and splits only on the explicit per-request population bound.
+It refuses a roster above the explicit request-count or fixed
+metadata budget rather than silently dropping gaps. The per-request
+byte budget is checked against actual packet bytes during fulfillment,
+not guessed from a provider token count.
+
+The roster preserves original, target and nontarget denominators;
+actual supplying packet ordinals; unavailable individual, pair and
+joint observations; and exact scope for each request. When a requested
+pair or joint batch necessarily repeats already supplied counts,
+those repeated measurements are separately counted. Counts across
+requests may overlap and are not unique evidence bytes.
+
+Use preview, export, verify or page. The usual expected preview
+digest, independent input pins, and exclusive output destination
+rules apply. For pages use `--gap-requests-sha256`, family
+`targets` or `requests`, bounded offset and limit, and explicit
+private JSON disclosure. This roster is not an instruction to
+automatically fetch all missing evidence, a ranking, proof that
+original evidence remains accessible, or permission to transmit it.
+
+#### Fulfill one exact retained gap request locally
+
+Use
+`manual-evidence-profile-branch-review-ledger-comparison-membership-tables-query-compact-gap-fulfillment`
+to fulfill one request only. Supply the same complete original gap
+bindings and explicit target/budget flags, the exact retained
+`--retained-gap-requests` and independently recorded
+`--gap-requests-sha256`, and an explicit `--request-ordinal`.
+Also supply the original independently verified table package,
+verification digest, query specification and independently retained
+full query result, with all fresh local verification, query, gap
+and fulfillment confirmations. No request is selected automatically.
+
+Fulfillment replays the original coverage and gap plan, independently
+reproduces the full query from its original table package and exact
+query specification, and compares every previously supplied compact
+packet byte-for-byte against the corresponding full-query projection.
+An internally consistent but fabricated compact packet is refused if
+it does not reproduce from that original full query. All retained
+input paths and any output path must be disjoint; retained exact
+bytes are rechecked.
+
+The new packet uses the existing compact query schema and the
+request's exact population IDs, query ordinals and byte budget.
+There is no silent widening or truncation. Preview prints the compact
+packet digest; export and verify use the usual independently recorded
+expected digest and exclusive output rules. Explicit private JSON
+disclosure prints the exact packet. The output can subsequently be
+included in a new explicitly chosen coverage set, subject to the
+coverage operator's existing eight-packet bound.
+
+These operations do not dispatch requests to an external provider
+or reopen original sensitive evidence. They reproduce the independently
+verified private table package and full query, not authoritative
+original-source truth. All metadata remains private until separately
+authorized for use or distribution.
