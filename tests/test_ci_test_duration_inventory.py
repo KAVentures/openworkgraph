@@ -54,3 +54,19 @@ def test_cli_writes_json(tmp_path, capsys):
     out = tmp_path / "plan.json"
     assert inv.main([_report(tmp_path), "--shards", "2", "--json", str(out)]) == 0
     assert "inventory_equal=True" in capsys.readouterr().out and out.exists()
+
+
+def test_shard_runner_covers_every_file_once(tmp_path):
+    spec = importlib.util.spec_from_file_location(
+        "run_shard", Path(__file__).resolve().parents[1] / "scripts" / "run_test_shard.py")
+    runner = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(runner)
+    plan = inv.inventory([_report(tmp_path)], 2)
+    repo = ["tests/test_a.py", "tests/test_b.py", "tests/test_c.py", "tests/test_new.py"]  # d gone, new unplanned
+    assert runner.shard_files(plan, 1, repo) == ["tests/test_a.py", "tests/test_new.py"]
+    assert runner.shard_files(plan, 2, repo) == ["tests/test_b.py", "tests/test_c.py"]
+    assert runner.all_shards_cover(plan, repo)
+    with pytest.raises(ValueError):
+        runner.shard_files(plan, 3, repo)
+    with pytest.raises(ValueError):
+        runner.shard_files({**plan, "verification": {"inventory_equal": False}}, 1, repo)

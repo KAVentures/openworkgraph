@@ -29,6 +29,11 @@ onto the lightest shard, deterministic). The plan is verified before it is print
 shard, none missing or duplicated. Files no report measured are listed as `unmeasured_files`, not guessed. The
 output never claims a speed-up; measure real sharded runs (wall time, queue time, runner minutes) before doing so.
 
+To run one shard of a verified plan (for a sharding pilot), use
+`python scripts/run_test_shard.py plan.json <n> [-- pytest args]`. It refuses an unverified plan, checks that the
+shards cover every current test file exactly once, and puts files the plan never measured (or that are new) in
+shard 1, so a sharded run never leaves a test file out.
+
 ### Dry-run supersession plan
 
 ```
