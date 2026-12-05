@@ -365,6 +365,34 @@ def inventory(doc,chosen):
             "business_tool_calls":False,"provider_contract_verified":False,"execution_authorized":False}
 
 
+def optional_fields_report(doc,chosen,path,method):
+    """Check each optional field individually against the actual compiler."""
+    report=inventory(doc,chosen)
+    entries=[row for row in report["operations"] if row["path"]==path and row["method"]==method]
+    require(len(entries)==1,"unknown_operation")
+    alternative=entries[0].get("optional_omission_candidate")
+    require(isinstance(alternative,dict),"optional_omission_not_available")
+    omitted=alternative["omissions"]
+    require(len(omitted)<=100,"optional_field_diagnostic_budget")
+    rows=[]
+    for field in omitted:
+        location,name=field["location"],field["name"]
+        row={"location":location,"name":name}
+        try:
+            operation=compile_operation(doc,chosen,path,method,omit_optional=True,
+                                        include_optional={(location,name)})
+            argument=location+"_"+name
+            row.update(status="individually_supported",reason=None,argument=argument,
+                       argument_type=operation["fields"][argument])
+        except ImplementationError as exc:
+            row.update(status="unsupported",reason=str(exc),argument=None,argument_type=None)
+        rows.append(row)
+    return {"format":"openworkgraph.openapi-optional-fields.v1","openapi_sha256":report["openapi_sha256"],
+            "origin":chosen,"path":path,"method":method,"fields":rows,
+            "combined_selection_verified":False,"provider_contract_verified":False,
+            "business_tool_calls":False,"execution_authorized":False}
+
+
 def propose(spec,doc,chosen,selection):
     require(isinstance(selection,list) and 1<=len(selection)<=MAX_OPERATIONS,"selection_budget")
     report=inventory(doc,chosen)
@@ -486,10 +514,11 @@ def write_new(path,value):
 def main(argv=None):
     p=argparse.ArgumentParser(description=__doc__)
     sub=p.add_subparsers(dest="command",required=True)
-    i=sub.add_parser("inspect");pr=sub.add_parser("propose");ap=sub.add_parser("approve");cp=sub.add_parser("compare")
-    for cmd in (i,pr,ap,cp):
+    i=sub.add_parser("inspect");pr=sub.add_parser("propose");ap=sub.add_parser("approve");cp=sub.add_parser("compare");opt=sub.add_parser("optional-fields")
+    for cmd in (i,pr,ap,cp,opt):
         cmd.add_argument("--openapi",required=True);cmd.add_argument("--out",required=True)
-    for cmd in (i,pr):cmd.add_argument("--origin",required=True)
+    for cmd in (i,pr,opt):cmd.add_argument("--origin",required=True)
+    opt.add_argument("--path",required=True);opt.add_argument("--method",required=True)
     for cmd in (pr,ap,cp):cmd.add_argument("--spec",default=str(Path(__file__).parent/"workflow.spec.json"))
     pr.add_argument("--selection",required=True)
     cp.add_argument("--previous-operations",required=True);cp.add_argument("--previous-operations-sha256",required=True)
@@ -503,6 +532,7 @@ def main(argv=None):
     try:
         doc=load_document(args.openapi)
         if args.command=="inspect":result=inventory(doc,args.origin)
+        elif args.command=="optional-fields":result=optional_fields_report(doc,args.origin,args.path,args.method)
         elif args.command=="propose":
             spec=load_object(args.spec,MAX_BYTES);selection=load_object(args.selection)
             require(set(selection)=={"operations"},"invalid_selection")

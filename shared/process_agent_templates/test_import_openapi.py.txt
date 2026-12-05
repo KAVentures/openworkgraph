@@ -8,7 +8,7 @@ import unittest
 from unittest.mock import patch
 
 from execute import ImplementationError,digest
-from import_openapi import read_document,inventory,propose,approve,compare,main
+from import_openapi import read_document,inventory,propose,approve,compare,optional_fields_report,main
 
 ORIGIN="https://customer.example"
 SPEC={"workflow_id":"fixture","revision":1,"content_sha256":"a"*64}
@@ -43,6 +43,53 @@ def selection(*methods):
 
 
 class OpenAPIProposalTests(unittest.TestCase):
+    def test_optional_field_diagnostics_use_compiler_and_preserve_scope(self):
+        doc=fixture()
+        params=doc['paths'][PATH]['get']['parameters']
+        params[0]['required']=False
+        params.extend([{**param('mode','query'), 'required':False},
+                       {**param('unsafe','query'), 'required':False, 'schema':{'type':'string','enum':['PRIVATE_VALUE']}}])
+        report=optional_fields_report(doc,ORIGIN,PATH,'get')
+        fields={row['name']:row for row in report['fields']}
+        self.assertEqual(fields['verbose']['argument_type'],'boolean')
+        self.assertEqual(fields['mode']['argument'],'query_mode')
+        self.assertEqual(fields['unsafe']['reason'],'scalar_constraints_not_representable')
+        self.assertFalse(report['combined_selection_verified'])
+        self.assertNotIn('PRIVATE_VALUE',json.dumps(report))
+        self.assertNotIn('PRIVATE_SCHEMA_DESCRIPTION',json.dumps(report))
+        self.assertEqual(report['openapi_sha256'],digest(doc))
+        proposal=propose(SPEC,doc,ORIGIN,[{'path':PATH,'method':'get','omit_optional':True,
+            'optional_fields':[{'location':'query','name':'mode'}]}])
+        self.assertEqual(proposal['operations']['operations'][0]['fields']['query_mode'],'string')
+        doc['paths']['/cases/me']={'get':{'operationId':'other','responses':response()}}
+        with self.assertRaises(ImplementationError):optional_fields_report(doc,ORIGIN,PATH,'get')
+
+    def test_optional_body_diagnostics_and_cli(self):
+        doc=fixture()
+        doc['components']['schemas']['Update']['required']=['status']
+        with tempfile.TemporaryDirectory() as root:
+            source=Path(root)/'api.json';source.write_text(json.dumps(doc))
+            output=Path(root)/'fields.json'
+            args=['optional-fields','--openapi',str(source),'--origin',ORIGIN,
+                  '--path',PATH,'--method','patch','--out',str(output)]
+            self.assertEqual(main(args),0)
+            report=json.loads(output.read_text())
+            self.assertEqual(report['fields'],[{'location':'body','name':'priority',
+                'status':'individually_supported','reason':None,'argument':'body_priority','argument_type':'integer'}])
+            with self.assertRaises(SystemExit):main(args)
+            self.assertFalse(report['execution_authorized'])
+
+    def test_individual_support_does_not_assert_combined_support(self):
+        doc=fixture()
+        doc['paths'][PATH]['get']['parameters']=[
+            {**param('q'+str(i),'query'),'required':False} for i in range(30)]
+        report=optional_fields_report(doc,ORIGIN,PATH,'get')
+        self.assertTrue(all(row['status']=='individually_supported' for row in report['fields']))
+        self.assertFalse(report['combined_selection_verified'])
+        with self.assertRaises(ImplementationError):
+            propose(SPEC,doc,ORIGIN,[{'path':PATH,'method':'get','omit_optional':True,
+                'optional_fields':[{'location':'query','name':'q'+str(i)} for i in range(30)]}])
+
     def test_inventory_and_disabled_proposal(self):
         doc=fixture();r=inventory(doc,ORIGIN)
         self.assertEqual(r["candidate_count"],2)

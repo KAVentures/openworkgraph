@@ -29,6 +29,20 @@ It remains unsupported under the default strict selection. Optional path paramet
 semantics are never omitted. The transport supplies its own headers, so it
 cannot guarantee an optional header is absent on the wire.
 
+To check which omitted fields can be included individually, run:
+
+```sh
+python import_openapi.py optional-fields --openapi api.json \
+  --origin https://customer.example --path '/cases/{case_id}' \
+  --method patch --out optional-fields.json
+```
+
+The report pins the local description and gives each field's proposed runtime
+argument and type or a fixed refusal reason. It checks each field separately;
+combinations can still exceed limits or conflict. Run `propose` with the
+exact chosen combination and review its inclusion and omission lists. This
+offline diagnostic does not verify provider behavior or authorize execution.
+
 ## 2. Select operations and build a disabled proposal
 
 For example, selection.json:
