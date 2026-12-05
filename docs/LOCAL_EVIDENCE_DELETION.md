@@ -36,5 +36,17 @@ contains no event IDs, titles, URLs or message text. The dashboard shows
 whether the deletion verified clean, how many conversation records were
 deleted or kept, and the receipt prefix.
 
+### Unclassifiable queued evidence
+
+A local outbox row with an unreadable identity or timestamp cannot be assigned
+to a time range reliably. Such rows remain in the original SQLite outbox
+rather than being acknowledged or deleted on a guess. The verifier reports
+`unclassifiable_collector_outbox_rows` separately from confirmed overlap;
+a nonzero count prevents `verified_clean` even if all known overlap counts
+are zero. A valid range or session deletion still removes identifiable
+matching rows, including blocked rows where the relevant scope can be
+established. An explicit full local evidence deletion is the way to remove
+an unreadable outbox without relying on range attribution.
+
 Tests: `tests/test_v057_evidence_deletion.py`,
 `tests/test_evidence_deletion_receipt.py` and `tests/js/evidence_delete.test.mjs`.
