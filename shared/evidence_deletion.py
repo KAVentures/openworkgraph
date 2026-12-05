@@ -3,6 +3,7 @@ from __future__ import annotations
 import copy
 from contextlib import contextmanager
 import json
+import math
 import os
 import tempfile
 import stat
@@ -245,6 +246,36 @@ def timestamp_is_deleted(observed_at: str | None, *, state: dict[str, Any] | Non
         start = _parse(str(item.get("since") or ""))
         end = _parse(str(item.get("until") or ""))
         if start is not None and end is not None and start <= observed < end:
+            return True
+    return False
+
+
+def event_intersects_deleted_range(event: dict[str, Any], *, state: dict[str, Any]) -> bool:
+    """Check a previously stored event before export or synchronization.
+
+    Unlike ingestion clipping, an already retained event overlapping a
+    tombstone must not be sent: its metadata may describe the deleted
+    interval. Unclassifiable observations cannot be established as outside
+    the range. Fail closed without treating them as successfully exported.
+    """
+    intervals = state["intervals"]
+    if not intervals:
+        return False
+    observed = _parse(event.get("observed_at"))
+    if observed is None:
+        raise ValueError("Unclassifiable stored evidence time")
+    try:
+        duration = float(event.get("duration_seconds") or 0)
+        if not math.isfinite(duration) or duration < 0:
+            raise ValueError
+        finish = observed + timedelta(seconds=duration)
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise ValueError("Unclassifiable stored evidence interval") from exc
+    for item in intervals:
+        start, end = _parse(item["since"]), _parse(item["until"])
+        if start is None or end is None or end <= start:
+            raise DeletionStateUnavailable("Invalid deletion interval")
+        if (start <= observed < end if duration == 0 else observed < end and finish > start):
             return True
     return False
 
