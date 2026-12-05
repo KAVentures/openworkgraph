@@ -86,7 +86,13 @@ def check_page(page, expected_range, total, availability, supplied, unavailable,
     last = _integer(previous_scope_ordinal, 0, supplied+unavailable)
     for position, row in enumerate(rows):
         ordinal = _integer(row['target_scope_ordinal'], last+1, supplied+unavailable)
-        if availability == 'all' and ordinal != start+position+1:
+        filtered_ordinal = start+position+1
+        # Even without the omitted rows, a filtered ordinal must be
+        # feasible given the declared complete target denominator and
+        # the number of filtered rows before and after this one.
+        if not filtered_ordinal <= ordinal <= supplied+unavailable-(total-filtered_ordinal):
+            raise ValueError('Filtered target ordinal is impossible for declared denominators')
+        if availability == 'all' and ordinal != filtered_ordinal:
             raise ValueError('Unfiltered page must retain exact target ordinal')
         status = row['status']
         if status not in ('supplied', 'population_not_supplied',
