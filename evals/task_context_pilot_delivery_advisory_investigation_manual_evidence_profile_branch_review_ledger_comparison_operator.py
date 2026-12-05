@@ -862,6 +862,22 @@ def page(value, expected, family, offset, limit):
     }, PAGE_PIN)
 
 
+def _flags(p):
+    provenance._flags(p)
+    ledger._path_pair(p, '--retained-quote-provenance', '--quote-provenance-sha256')
+    ledger._path_pair(p, '--ledger-comparison-index', '--ledger-comparison-index-sha256')
+    p.add_argument('--confirm-local-review-ledger-comparison', action='store_true', required=True)
+    for flag in CONFIRMATIONS:
+        p.add_argument(flag, action='store_true')
+
+
+def _arguments(a):
+    args = (provenance._arguments(a), a.retained_quote_provenance, a.quote_provenance_sha256,
+            a.ledger_comparison_index, a.ledger_comparison_index_sha256)
+    confirmations = tuple(flag for flag in CONFIRMATIONS if getattr(a, flag[2:].replace('-', '_')))
+    return args, confirmations
+
+
 def main(argv=None):
     parser = profile._Parser(description=__doc__, allow_abbrev=False)
     sub = parser.add_subparsers(dest='operation', required=True, parser_class=profile._Parser)
@@ -872,12 +888,7 @@ def main(argv=None):
     index_parser.add_argument('--show-private-json', action='store_true')
     for operation in ('preview', 'export', 'verify', 'page'):
         p = sub.add_parser(operation, allow_abbrev=False)
-        provenance._flags(p)
-        ledger._path_pair(p, '--retained-quote-provenance', '--quote-provenance-sha256')
-        ledger._path_pair(p, '--ledger-comparison-index', '--ledger-comparison-index-sha256')
-        p.add_argument('--confirm-local-review-ledger-comparison', action='store_true', required=True)
-        for flag in CONFIRMATIONS:
-            p.add_argument(flag, action='store_true')
+        _flags(p)
         if operation in ('export', 'verify'):
             p.add_argument('--output', type=Path, required=True)
             p.add_argument('--expected-sha256', required=True)
@@ -894,9 +905,7 @@ def main(argv=None):
             print(canonical(result).decode('ascii') if a.show_private_json
                   else result[INDEX_DESCRIPTION_PIN])
             return 0
-        args = (provenance._arguments(a), a.retained_quote_provenance, a.quote_provenance_sha256,
-                a.ledger_comparison_index, a.ledger_comparison_index_sha256)
-        confirmations = tuple(flag for flag in CONFIRMATIONS if getattr(a, flag[2:].replace('-', '_')))
+        args, confirmations = _arguments(a)
         if a.operation in ('export', 'verify'):
             result = retain(*args, target=a.output, expected=a.expected_sha256,
                             verify=a.operation == 'verify', confirmed=True, confirmations=confirmations)
