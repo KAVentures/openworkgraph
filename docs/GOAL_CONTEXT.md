@@ -154,8 +154,8 @@ evidence it was chosen from, so an external AI (or a pilot measuring context cos
   10, IDs and timestamps only): rows whose event type, action, target or title mention an error, failure,
   rejection, cancellation, timeout, bounce or revert. Detection is a lexical hint, not relevance: it lists what
   to open with `get_workflow_trace` so compacting does not silently drop exceptions. `omitted_exception_like_rows_total`
-  counts all of them; when more than 10, page `get_workflow_trace` without a query up to
-  `omitted_exception_like_oldest_listed_at` to reach the rest.
+  counts all of them; when more than 10, `more_omitted_exceptions_via` gives the call that reaches the rest
+  (`get_workflow_trace`, no query, `until` the oldest listed time).
 
 `get_workflow_trace` pages in the default compact mode carry `page_budget`: compact and rich row bytes, the same
 labelled token estimate, their ratio, and `fields_only_in_rich` (field names only, never values), so an agent can

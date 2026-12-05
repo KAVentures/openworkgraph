@@ -406,7 +406,8 @@ def context_budget(result: dict[str, Any], raw_rows: list[dict[str, Any]], *,
         "omitted_exception_like_rows_total": len(omitted),
         "omitted_exception_like_oldest_listed_at": (omitted[:max_omitted_exceptions][-1].get("observed_at")
                                                      if omitted else None),
-        "more_omitted_exceptions_via": ("get_workflow_trace without query, until the oldest listed time"
+        "more_omitted_exceptions_via": ({"tool": "get_workflow_trace", "omit_query": True,
+                                         "until": omitted[max_omitted_exceptions - 1].get("observed_at")}
                                         if len(omitted) > max_omitted_exceptions else None),
         "raw_bytes_measure_minimal_projection": True,
         "exception_detection": "lexical_hint_not_relevance",

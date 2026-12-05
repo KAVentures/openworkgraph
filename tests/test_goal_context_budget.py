@@ -44,7 +44,9 @@ def test_budget_is_safe_on_empty_evidence_and_truncates():
     assert len(budget["omitted_exception_like_rows"]) == 10 and budget["omitted_exception_like_rows_truncated"]
     assert budget["omitted_exception_like_rows_total"] == 15
     assert budget["omitted_exception_like_oldest_listed_at"] == budget["omitted_exception_like_rows"][-1]["observed_at"]
-    assert budget["more_omitted_exceptions_via"].startswith("get_workflow_trace")
+    via = budget["more_omitted_exceptions_via"]
+    assert via["tool"] == "get_workflow_trace" and via["omit_query"] is True
+    assert via["until"] == budget["omitted_exception_like_oldest_listed_at"]
 
 
 def test_budget_does_not_echo_raw_titles():
