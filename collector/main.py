@@ -36,6 +36,10 @@ from .instance_lock import EXIT_ALREADY_RUNNING, CollectorLock
 from .permissions import missing as missing_permissions, sensor_permissions
 from shared.core.browser_utils import is_browser_app, normalized_browser_title
 from shared.core.sensitive_identifiers import sanitize_event_identifiers
+from shared.evidence_deletion import (
+    DeletionStateUnavailable, event_intersects_deleted_range,
+    local_evidence_write_lock, read_state as read_deletion_state,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 LOCAL_DIR = Path(os.getenv("WORKFLOW_OBSERVER_DATA", ROOT / "data"))
@@ -197,55 +201,71 @@ def screenshot(event_id: str, cfg: dict | None = None) -> str | None:
 def _sanitize_existing_jsonl() -> None:
     """Rewrite legacy local evidence through the current storage sanitizer."""
     path = LOCAL_DIR / "events.jsonl"
-    if not path.exists() or not path.is_file():
-        return
     tmp = path.with_name(path.name + ".tmp")
     try:
-        with path.open("r", encoding="utf-8", errors="replace") as src, tmp.open("w", encoding="utf-8") as dst:
-            for line in src:
-                try:
-                    event = json.loads(line)
-                    safe = sanitize_event_identifiers(event)
-                    dst.write(json.dumps(safe, ensure_ascii=False) + "\n")
-                except Exception:
-                    continue
-        os.replace(tmp, path)
-        try:
-            os.chmod(path, 0o600)
-        except Exception:
-            pass
+        with local_evidence_write_lock(LOCAL_DIR):
+            if not path.is_file():
+                return
+            with path.open("rb") as src, tmp.open("wb") as dst:
+                for line in src:
+                    try:
+                        event = json.loads(line.decode("utf-8"))
+                        if not isinstance(event, dict):
+                            raise ValueError("Invalid auxiliary event")
+                        safe = sanitize_event_identifiers(event)
+                        dst.write((json.dumps(safe, ensure_ascii=False) + "\n").encode("utf-8"))
+                    except (ValueError, TypeError, RecursionError, OverflowError):
+                        # Unclassifiable pre-existing bytes must remain visible
+                        # to deletion verification; never upload them as events.
+                        dst.write(line)
+                dst.flush()
+                os.fsync(dst.fileno())
+            os.replace(tmp, path)
+            try:
+                os.chmod(path, 0o600)
+            except OSError:
+                pass
     except Exception:
         try:
             tmp.unlink(missing_ok=True)
-        except Exception:
+        except OSError:
             pass
 
 
 def append_local(event: dict) -> None:
+    """Append/rotate the auxiliary file while the caller owns its writer lock."""
     path = LOCAL_DIR / "events.jsonl"
     if path.exists() and path.stat().st_size >= MAX_JSONL_BYTES:
         previous = LOCAL_DIR / "events.jsonl.1"
-        try:
-            previous.unlink(missing_ok=True)
-        except Exception:
-            pass
-        try:
-            path.replace(previous)
-        except Exception:
-            pass
+        # Replace directly: deleting the previous file first creates an
+        # unnecessary data-loss window if the rename subsequently fails.
+        os.replace(path, previous)
     with path.open("a", encoding="utf-8") as f:
         f.write(json.dumps(event, ensure_ascii=False) + "\n")
     try:
         os.chmod(path, 0o600)
-    except Exception:
+    except OSError:
         pass
 
 
-def persist_event(event: dict, outbox: EventOutbox) -> None:
-    """Sanitize once, then write the same safe evidence to every local sink."""
-    safe = sanitize_event_identifiers(event)
-    append_local(safe)
-    outbox.enqueue(safe)
+def persist_event(event: dict, outbox: EventOutbox, *, health: dict[str, int] | None = None) -> None:
+    """Persist authorized observations without racing a local deletion rewrite."""
+    try:
+        safe = sanitize_event_identifiers(event)
+        with local_evidence_write_lock(LOCAL_DIR):
+            deletion_state = read_deletion_state(root=LOCAL_DIR)
+            if event_intersects_deleted_range(safe, state=deletion_state):
+                # Deletion removes overlapping raw observations; unlike
+                # canonical ingestion, do not synthesize a truncated raw copy.
+                return
+            # The durable delivery queue is authoritative. An auxiliary-file
+            # failure must not discard an otherwise deliverable event.
+            outbox.enqueue(safe)
+            append_local(safe)
+    except (DeletionStateUnavailable, OSError, sqlite3.Error, ValueError, RecursionError, OverflowError):
+        if health is None:
+            raise
+        health["persistence_errors"] = health.get("persistence_errors", 0) + 1
 
 
 def _rejected_event_indexes(response: httpx.Response, count: int) -> set[int]:
@@ -530,6 +550,7 @@ DEGRADATION_KEYS = (
     "interaction_queue_dropped",
     "clipboard_queue_dropped",
     "active_window_unavailable",
+    "persistence_errors",
 )
 HEALTH_REPEAT_SECONDS = 600.0
 
@@ -725,7 +746,7 @@ def _interaction_worker(
                 if raw.kind == "hover_dwell" and not interactive_target((event.get("metadata") or {}).get("target")):
                     # Only a rest on an identifiable, non-secure control is a hover dwell.
                     continue
-            persist_event(event, outbox)
+            persist_event(event, outbox, health=capture_health)
         except Exception:
             capture_health["interaction_worker_errors"] = capture_health.get("interaction_worker_errors", 0) + 1
         finally:
@@ -942,7 +963,7 @@ def _run_locked(config_path: Path) -> None:
             activity=activity,
             boundary_reason=reason,
             screen_captures=current_captures,
-        ), outbox)
+        ), outbox, health=capture_health)
 
     def emit_away(end_mono: float, reason: str) -> None:
         persist_event(_away_span_event(
@@ -953,7 +974,7 @@ def _run_locked(config_path: Path) -> None:
             reason=away_reason,
             idle_source=away_idle_source,
             boundary_reason=reason,
-        ), outbox)
+        ), outbox, health=capture_health)
 
     def clear_pending() -> None:
         nonlocal pending_doc, pending_count, pending_wall, pending_mono, pending_state
@@ -1021,7 +1042,7 @@ def _run_locked(config_path: Path) -> None:
                         duration_seconds=gap_duration,
                         cfg=cfg,
                         session_id=session_id,
-                    ), outbox)
+                    ), outbox, health=capture_health)
                     diagnostics["capture_gap_count"] += 1
                 close_span()
 
@@ -1174,7 +1195,7 @@ def _run_locked(config_path: Path) -> None:
                     session_id=session_id,
                     diagnostics=diagnostics,
                     permissions=permissions,
-                ), outbox)
+                ), outbox, health=capture_health)
                 last_health_evidence = dict(capture_health)
                 last_health_permissions = missing_now
                 last_health_evidence_at = now_mono
@@ -1207,7 +1228,7 @@ def _run_locked(config_path: Path) -> None:
             session_id=session_id,
             diagnostics=diagnostics,
             permissions=permissions,
-        ), outbox)
+        ), outbox, health=capture_health)
 
     # Do not race a second sender against the existing worker. If its
     # request is still in flight, leave the durable rows for next launch.
