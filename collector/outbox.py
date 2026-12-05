@@ -17,13 +17,17 @@ _BLOCKED = "unreadable_local_payload"
 _PAGE_SIZE = 256
 
 
-def decode_queued_event(event_id: str, payload: str) -> dict[str, Any]:
+def decode_queued_event(event_id: str | bytes, payload: str | bytes) -> dict[str, Any]:
     """Decode enough of the durable envelope to establish identity and time.
 
     This does not claim that the full event passes server validation.
     Never include raw payload content in a corruption error.
     """
     try:
+        if isinstance(event_id, bytes):
+            event_id = event_id.decode("utf-8")
+        if isinstance(payload, bytes):
+            payload = payload.decode("utf-8")
         value = json.loads(payload)
         if not isinstance(value, dict) or not isinstance(value.get("event_id"), str):
             raise ValueError
@@ -95,7 +99,8 @@ class EventOutbox:
             with self._lock, self._connect() as conn:
                 conn.execute("BEGIN IMMEDIATE")
                 rows = conn.execute(
-                    "SELECT rowid, event_id, payload_json FROM pending_events "
+                    "SELECT rowid, CAST(event_id AS BLOB) AS event_id, "
+                    "CAST(payload_json AS BLOB) AS payload_json FROM pending_events "
                     "WHERE rowid > ? AND blocked_reason IS NULL ORDER BY rowid LIMIT ?",
                     (last, _PAGE_SIZE),
                 ).fetchall()
@@ -107,11 +112,12 @@ class EventOutbox:
                         safe = sanitize_event_identifiers(event)
                         payload = json.dumps(safe, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
                         decode_queued_event(row["event_id"], payload)
+                        encoded = payload.encode("utf-8")
                     except (ValueError, TypeError, OverflowError, RecursionError):
                         conn.execute("UPDATE pending_events SET blocked_reason = ? WHERE rowid = ?",
                                      (_BLOCKED, row["rowid"]))
                         continue
-                    if payload != row["payload_json"]:
+                    if encoded != row["payload_json"]:
                         conn.execute("UPDATE pending_events SET payload_json = ? WHERE rowid = ?",
                                      (payload, row["rowid"]))
                 last = rows[-1]["rowid"]
@@ -121,12 +127,24 @@ class EventOutbox:
         event_id = str(safe.get("event_id") or "")
         if not event_id:
             raise ValueError("outbox event requires event_id")
-        payload = json.dumps(safe, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
-        decode_queued_event(event_id, payload)
+        # Preserve the historical enqueue contract: an otherwise
+        # serializable observation with an invalid envelope is retained
+        # locally, not allowed to poison the delivery worker or make the
+        # foreground recorder stop.
+        payload = json.dumps(safe, ensure_ascii=False, separators=(",", ":"))
+        blocked = None
+        try:
+            decode_queued_event(event_id, payload)
+            json.dumps(safe, ensure_ascii=False, allow_nan=False).encode("utf-8")
+        except (ValueError, TypeError, OverflowError, RecursionError):
+            blocked = _BLOCKED
+            # SQLite TEXT requires encodable Unicode. Escaping also keeps
+            # otherwise unreadable Unicode values available for diagnosis.
+            payload = json.dumps(safe, ensure_ascii=True, separators=(",", ":"))
         with self._lock, self._connect() as conn:
             conn.execute(
-                "INSERT OR IGNORE INTO pending_events(event_id, payload_json) VALUES (?, ?)",
-                (event_id, payload),
+                "INSERT OR IGNORE INTO pending_events(event_id, payload_json, blocked_reason) VALUES (?, ?, ?)",
+                (event_id, payload, blocked),
             )
 
     def pending(self, limit: int = 100) -> list[dict[str, Any]]:
@@ -137,7 +155,8 @@ class EventOutbox:
         # valid queue. Cap work per call even for a massively corrupt store.
         with self._lock, self._connect() as conn:
             rows = conn.execute(
-                "SELECT rowid, event_id, payload_json FROM pending_events "
+                "SELECT rowid, CAST(event_id AS BLOB) AS event_id, "
+                    "CAST(payload_json AS BLOB) AS payload_json FROM pending_events "
                 "WHERE blocked_reason IS NULL ORDER BY created_at, rowid LIMIT ?",
                 (wanted + _PAGE_SIZE,),
             ).fetchall()
@@ -146,7 +165,7 @@ class EventOutbox:
                 try:
                     event = decode_queued_event(row["event_id"], row["payload_json"])
                     # Nonstandard JSON constants must not enter an HTTP batch.
-                    json.dumps(event, allow_nan=False)
+                    json.dumps(event, ensure_ascii=False, allow_nan=False).encode("utf-8")
                 except (ValueError, TypeError, OverflowError, RecursionError):
                     blocked.append((_BLOCKED, row["rowid"], row["event_id"], row["payload_json"]))
                     continue
@@ -159,7 +178,8 @@ class EventOutbox:
                 # process may have deleted or replaced it since the read.
                 conn.executemany(
                     "UPDATE pending_events SET blocked_reason = ? "
-                    "WHERE rowid = ? AND event_id = ? AND payload_json = ? AND blocked_reason IS NULL",
+                    "WHERE rowid = ? AND CAST(event_id AS BLOB) = ? AND CAST(payload_json AS BLOB) = ? "
+                    "AND blocked_reason IS NULL",
                     blocked,
                 )
         return result
@@ -203,7 +223,8 @@ class EventOutbox:
         """Remove queued evidence that overlaps a durable local deletion range."""
         since, until = normalize_range(since, until)
         with self._lock, self._connect() as conn:
-            rows = conn.execute("SELECT event_id, payload_json FROM pending_events").fetchall()
+            rows = conn.execute("SELECT CAST(event_id AS BLOB) AS event_id, "
+                                "CAST(payload_json AS BLOB) AS payload_json FROM pending_events").fetchall()
             delete_ids: list[str] = []
             for row in rows:
                 try:
@@ -212,7 +233,7 @@ class EventOutbox:
                 except (ValueError, TypeError, OverflowError, RecursionError):
                     continue
                 if overlaps:
-                    delete_ids.append(str(row["event_id"]))
+                    delete_ids.append(event["event_id"])
             return self._delete_ids(conn, delete_ids)
 
     def prune_sessions(self, kind: str, session_ids: list[str]) -> int:
@@ -222,17 +243,19 @@ class EventOutbox:
         if not wanted:
             return 0
         with self._lock, self._connect() as conn:
-            rows = conn.execute("SELECT event_id, payload_json FROM pending_events").fetchall()
+            rows = conn.execute("SELECT CAST(event_id AS BLOB) AS event_id, "
+                                "CAST(payload_json AS BLOB) AS payload_json FROM pending_events").fetchall()
             delete_ids: list[str] = []
             for row in rows:
                 try:
-                    event = json.loads(row["payload_json"])
-                except Exception:
+                    identity = row["event_id"].decode("utf-8")
+                    event = json.loads(row["payload_json"].decode("utf-8"))
+                except (ValueError, TypeError, RecursionError):
                     continue
-                if not isinstance(event, dict):
+                if not isinstance(event, dict) or event.get("event_id") != identity:
                     continue
                 if str(event.get("session_id") or "") in wanted and event_kind(event) == selected_kind:
-                    delete_ids.append(str(row["event_id"]))
+                    delete_ids.append(identity)
             return self._delete_ids(conn, delete_ids)
 
     def mark_failed(self, event_ids: list[str], error: str) -> None:
