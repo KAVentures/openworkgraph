@@ -289,6 +289,92 @@ def _optional_counts(row, selected, reviewed):
     return chosen
 
 
+def _recheck_group(row, original_citations, selected_pairs, context_rows, selected, reviewed):
+    """Conserve original and optional membership counts at every group boundary."""
+    expected = {
+        'citation_count': len(original_citations),
+        'literal_occurrence_count': sum(c['literal_occurrence_count'] for c in original_citations),
+        'retained_occurrence_count': sum(c['retained_occurrence_count'] for c in original_citations),
+        'unretained_occurrence_count': sum(c['omitted_occurrence_count'] for c in original_citations),
+    }
+    _same(row, expected, tuple(expected))
+    refs = {c['citation_reference'] for c in original_citations}
+    if 'citation_references' in row:
+        require(row['citation_references'] == [c['citation_reference'] for c in original_citations],
+                'Exact original ordered group citation identities required')
+    kind_counts = Counter(occ['kind'] for citation in original_citations for occ in citation['occurrences'])
+    require(row['retained_occurrence_kind_counts'] == {kind: kind_counts[kind] for kind in provenance.KINDS},
+            'Exact complete retained occurrence kind denominator required')
+    if selected:
+        subset = [occ for citation, occ in selected_pairs if citation['citation_reference'] in refs]
+        kinds = Counter(occ['kind'] for occ in subset)
+        require(row['inspection_selected_occurrence_count'] == len(subset)
+                and row['selected_occurrence_kind_counts'] == {kind: kinds[kind] for kind in provenance.KINDS},
+                'Exact complete selected occurrence group and kind denominator required')
+    else:
+        require(row['selected_occurrence_kind_counts'] is None,
+                'Missing selection artifact must not imply zero selected kinds')
+    if reviewed:
+        subset = [item for item in context_rows.values() if item['citation_reference'] in refs]
+        states = Counter(item['context_review_state'] for item in subset)
+        require(row['context_count'] == len(subset)
+                and row['context_review_disposition_counts'] == {state: states[state] for state in context_review.STATES}
+                and row['explicitly_unreviewed_context_count'] == states['unreviewed']
+                and row['recorded_context_disposition_count'] == len(subset) - states['unreviewed'],
+                'Exact context disposition population and labels required')
+
+
+def _recheck_partitions(report, value, claims, citations, evidence, sources, contexts,
+                        claimed, selected, reviewed):
+    from collections import defaultdict
+    by_claim, by_evidence, by_source = defaultdict(list), defaultdict(list), defaultdict(list)
+    selected_pairs = []
+    for original in report['citations']:
+        ref = original['citation_reference']
+        by_claim[original['claim_reference']].append(original)
+        by_evidence[original['portable_reference']].append(original)
+        by_source[original['original_artifact_ordinal']].append(original)
+        if selected:
+            selected_pairs.extend((original, original['occurrences'][n-1])
+                                  for n in citations[ref]['selected_occurrence_ordinals'])
+        _recheck_group(citations[ref], [original], selected_pairs, contexts, selected, reviewed)
+    _recheck_group(value, report['citations'], selected_pairs, contexts, selected, reviewed)
+    for population, grouped in ((claims, by_claim), (evidence, by_evidence), (sources, by_source)):
+        for ref, row in population.items():
+            _recheck_group(row, grouped[ref], selected_pairs, contexts, selected, reviewed)
+    if claimed:
+        counts = Counter(row['claim_review_state'] for row in claims.values())
+        require(value['claim_review_disposition_counts'] == {state: counts[state] for state in claim_review.STATES}
+                and value['explicitly_unreviewed_claim_count'] == counts['unreviewed']
+                and value['recorded_claim_disposition_count'] == len(claims) - counts['unreviewed']
+                and all(row['claim_private_reason_recorded'] is (row['claim_review_state'] != 'unreviewed')
+                        for row in claims.values()),
+                'Exact complete claim review disposition and reason-presence denominator required')
+    else:
+        require(all(value[key] is None for key in ('claim_review_disposition_counts',
+                    'explicitly_unreviewed_claim_count', 'recorded_claim_disposition_count'))
+                and all(row['claim_private_reason_recorded'] is None for row in claims.values()),
+                'Missing claim review artifact must remain unavailable')
+    if selected:
+        require(len(selected_pairs) <= inspection.MAX_SELECTED_OCCURRENCES,
+                'Original selected occurrence population exceeds inspection budget')
+        source_coverage, candidate_coverage = inspection._coverage(report, selected_pairs)
+        for original in source_coverage:
+            _same(sources[original['artifact_ordinal']], original, SOURCE_OPTIONAL)
+        for original in candidate_coverage:
+            _same(evidence[original['portable_reference']], original, CANDIDATE_OPTIONAL)
+        require(value['inspection_selected_distinct_source_byte_count'] ==
+                sum(row['inspection_selected_distinct_source_byte_count'] for row in source_coverage),
+                'Exact selected distinct source byte union required')
+    else:
+        require(value['inspection_selected_distinct_source_byte_count'] is None,
+                'Missing selection coverage must not imply zero distinct source bytes')
+    if reviewed:
+        require(all(row['context_private_reason_recorded'] is (row['context_review_state'] != 'unreviewed')
+                    for row in contexts.values()),
+                'Exact context review reason-presence metadata required')
+
+
 def _snapshot(report, report_pin, value, expected):
     ledger._check(value, expected, ledger.PIN, ledger.FORMAT)
     require(value['mode'] in ledger.MODES
@@ -378,6 +464,8 @@ def _snapshot(report, report_pin, value, expected):
                 'Every selected occurrence requires its exact supplied context disposition')
     else:
         require(value['contexts'] is None, 'Missing context review artifact must not invent rows')
+    _recheck_partitions(report, value, claims, citations, evidence, sources, contexts,
+                        claimed, selected, reviewed)
     return {'value': value, 'claims': claims, 'citations': citations, 'evidence': evidence,
             'sources': sources, 'contexts': contexts}
 
