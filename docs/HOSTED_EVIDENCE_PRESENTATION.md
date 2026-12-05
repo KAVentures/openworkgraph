@@ -17,6 +17,10 @@ exact search text and private-search mode. Pass the returned cursor back with
 those same inputs; changing them or using a cursor from before the visible-only
 scan upgrade requires a fresh search. The cursor does not embed the query or actor identifier, and
 private-search consent is checked again on every page.
+Hosted `get_goal_context` also performs lexical candidate selection and ranking
+on redacted values. Its bounded visible-evidence scans report when the cap was
+reached, so a missing candidate is not evidence that the underlying work is
+absent. Candidate-neighborhood reads remain within the requested date range.
 Hosted `get_workflow_trace` also uses tool-bound continuations. Repeat the
 same query on each page when a query was supplied; query-free traversals
 continue with just the cursor. A search cursor cannot be used as a trace

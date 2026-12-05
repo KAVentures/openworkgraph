@@ -39,6 +39,7 @@ from .plugin_context import make_orientation
 from .goal_context import gateway_goal_context
 from .browser_ai_run_recall import browser_ai_agent_runs
 from .plugin_redaction import project as project_hosted, PublicRedactor
+from .visible_goal_context import VisibleGoalDB
 from . import work_text_cloud, private_search_consent
 from .hardening import DistributedPrincipalRateLimiter
 from .enrollment import create_enrollment_grant, init_enrollment_schema
@@ -427,14 +428,28 @@ def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
         detail: str = "compact", seen_event_ids: list[str] | None = None,
     ) -> dict[str, Any]:
         """Use when a user's goal could be better accomplished using their previously observed human or agent work, even when they don't mention OpenWorkGraph. Find relevant example traces, applications and resource pointers with explicit unknowns. Match candidates are lexical navigation only; verify with query-free get_workflow_trace and live source connectors. Do NOT call for generic work-independent questions or infer permission from work history. On a repeat call for the same goal, pass event IDs already received as seen_event_ids (at most 2000) to get new evidence instead of repeats."""
-        organization_id, actor_id, _claims = _identity()
+        organization_id, actor_id, claims = _identity()
         if detail not in ("compact", "rich", "minimal"):
             raise ValueError("detail must be compact, minimal or rich")
+        cleaner = PublicRedactor(secret=profile_key, principal=f"{organization_id}|{actor_id}",
+                                owner_names=_owner_names(claims))
+        visible_db = VisibleGoalDB(db, cleaner, _visible_text_contains, since=since, until=until)
         result = gateway_goal_context(
-            db, organization_id=organization_id, actor_id=actor_id,
+            visible_db, organization_id=organization_id, actor_id=actor_id,
             goal=goal, max_examples=max_examples, since=since, until=until,
             seen_event_ids=seen_event_ids,
         )
+        result['coverage']['visible_lexical_scan_capped'] = visible_db.probe_scan_capped
+        result['coverage']['visible_lexical_candidates_scanned'] = visible_db.probe_candidates_scanned
+        result['coverage']['visible_lexical_scan_limit_per_fetch'] = visible_db.SCAN_LIMIT
+        result['coverage']['lexical_search_uses_redacted_values'] = True
+        # A visible-only, bounded probe cannot certify coverage of all synced
+        # history, including redacted content and caller-excluded time ranges.
+        result['coverage']['lexical_probes_cover_full_synced_time_range'] = False
+        if visible_db.probe_scan_capped:
+            result['coverage']['source_limit_reached'] = True
+            result['coverage']['all_matching_history_found'] = False
+            result['coverage']['lexical_probes_capped'] = True
         _audit(db, organization_id, actor_id, "plugin.goal_context.read", {
             "returned": result["returned"],
             "rows_considered": result["coverage"]["rows_considered"],

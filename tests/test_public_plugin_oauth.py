@@ -866,6 +866,59 @@ def test_default_search_never_prefilters_raw_private_names(public_client):
     assert [row['event_id'] for row in trace('åtgärd')['rows']] == ['unrelated']
 
 
+def test_goal_discovery_does_not_rank_or_probe_hidden_names(public_client, monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    client, mint = public_client
+    now = datetime.now(timezone.utc)
+    _insert_personal_events([
+        {'event_id': 'hidden-goal', 'observed_at': (now - timedelta(seconds=2)).isoformat(),
+         'source': 'browser', 'event_type': 'browser_click', 'session_id': 's', 'app': 'Chrome',
+         'window_title': 'Contract for Zorina', 'metadata': {}},
+        {'event_id': 'visible-goal', 'observed_at': (now - timedelta(seconds=1)).isoformat(),
+         'source': 'browser', 'event_type': 'browser_click', 'session_id': 't', 'app': 'Chrome',
+         'window_title': 'prepare invoice document', 'metadata': {}},
+    ])
+    def goal(text):
+        response = rpc(client, mint(), 'tools/call', {'name': 'get_goal_context', 'arguments': {'goal': text}})
+        assert response.status_code == 200 and not response.json()['result'].get('isError'), response.text
+        return response.json()['result']['structuredContent']
+    hidden, absent = goal('find zorina'), goal('find absentword')
+    assert hidden['examples'] == absent['examples'] == []
+    assert hidden['coverage']['rows_considered'] == absent['coverage']['rows_considered']
+    assert hidden['coverage']['visible_lexical_candidates_scanned'] == absent['coverage']['visible_lexical_candidates_scanned']
+    assert hidden['coverage']['lexical_search_uses_redacted_values'] is True
+    assert goal('prepare invoice')['examples']
+    monkeypatch.setattr(plugin.VisibleGoalDB, 'SCAN_LIMIT', 1)
+    capped = goal('find absentword')['coverage']
+    assert capped['visible_lexical_scan_capped'] is True
+    assert capped['source_limit_reached'] is True
+    assert capped['lexical_probes_capped'] is True
+    assert capped['lexical_probes_cover_full_synced_time_range'] is False
+
+
+def test_hosted_goal_neighborhood_stays_inside_requested_range(public_client):
+    from datetime import datetime, timedelta, timezone
+    client, mint = public_client
+    now = datetime.now(timezone.utc)
+    inside = now - timedelta(minutes=3)
+    outside = inside - timedelta(minutes=2)
+    _insert_personal_events([
+        {'event_id': 'outside-range', 'observed_at': outside.isoformat(), 'source': 'browser',
+         'event_type': 'browser_click', 'session_id': 's', 'app': 'Chrome',
+         'window_title': 'outside detail', 'metadata': {}},
+        {'event_id': 'inside-range', 'observed_at': inside.isoformat(), 'source': 'browser',
+         'event_type': 'browser_click', 'session_id': 's', 'app': 'Chrome',
+         'window_title': 'prepare invoice document', 'metadata': {}},
+    ])
+    args = {'goal': 'prepare invoice', 'since': (inside - timedelta(seconds=30)).isoformat(),
+            'until': (inside + timedelta(seconds=30)).isoformat(), 'detail': 'rich'}
+    response = rpc(client, mint(), 'tools/call', {'name': 'get_goal_context', 'arguments': args})
+    assert response.status_code == 200 and not response.json()['result'].get('isError'), response.text
+    result = response.json()['result']['structuredContent']
+    assert result['examples'] and 'inside-range' in str(result)
+    assert 'outside-range' not in str(result)
+
+
 def test_search_cursor_is_bound_to_person_query_and_privacy_mode(public_client):
     import base64
     import json
