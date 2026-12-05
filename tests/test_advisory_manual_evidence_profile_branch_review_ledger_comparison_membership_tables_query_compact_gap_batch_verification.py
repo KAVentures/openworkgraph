@@ -2057,3 +2057,175 @@ def test_checkpoint_cli_routes(retained_checkpoint_inputs, tmp_path, capsys):
                      '--gap-checkpoint-sha256', pin, '--confirm-local-gap-checkpoint-verification',
                      '--show-private-json']) == 0
     assert json.loads(capsys.readouterr().out) == checkpoint_verification.preview(output, pin, confirmed=True)
+
+
+from evals import task_context_pilot_delivery_advisory_investigation_manual_evidence_profile_branch_review_ledger_comparison_membership_tables_query_compact_gap_checkpoint_full_query_replay_operator as checkpoint_replay
+
+
+def test_checkpoint_full_query_replay_reproduces_every_packet_and_boundary(full_query, checkpoint_files):
+    files, value = checkpoint_files
+    expected = value[checkpoint.PIN]
+    checked = checkpoint_verification.verify_files(files, expected)
+    structural_pin = checked[checkpoint_verification.PIN]
+    full_pin = full_query[checkpoint_replay.query.PIN]
+    result = checkpoint_replay.project(files, expected, structural_pin, full_query, full_pin)
+    assert result['checkpoint_sha256'] == expected
+    assert result['checkpoint_structural_verification_sha256'] == structural_pin
+    assert result['full_query_sha256'] == full_pin
+    assert result['full_query_bytes_sha256'] == checkpoint_replay.digest(full_query)
+    assert result['full_query_byte_count'] == len(checkpoint_replay.canonical(full_query))
+    assert result['packet_count'] == value['final_packet_count']
+    assert result['reproduced_packet_byte_count'] == sum(
+        len(files[checkpoint._packet_name(i)]) for i in range(1, value['final_packet_count']+1))
+    for ordinal, row in enumerate(result['reproduced_packets'], 1):
+        packet = json.loads(files[checkpoint._packet_name(ordinal)])
+        assert row['packet_ordinal'] == ordinal
+        assert row['compact_packet_sha256'] == packet[compact.PIN]
+        assert row['compact_packet_bytes_sha256'] == compact.digest(packet)
+        assert row['selected_population_ids'] == packet['selected_population_ids']
+        assert row['selected_query_ordinals'] == packet['selected_query_ordinals']
+        assert row['maximum_packet_bytes'] == packet['maximum_packet_bytes']
+        assert row['origin'] == value['packets'][ordinal-1]['origin']
+    assert [row['boundary'] for row in result['boundary_states']] == ['original', 'selected', 'final']
+    for row in result['boundary_states']:
+        boundary = row['boundary']
+        assert row['coverage_sha256'] == value[boundary+'_coverage_sha256']
+        assert row['gap_requests_sha256'] == value[boundary+'_gap_requests_sha256']
+        count = value[boundary+'_packet_count']
+        assert row['packet_count'] == count
+    assert result['reconstructed_stage_scopes'] == checked['reconstructed_stage_scopes']
+    assert result['all_checkpoint_packet_projections_independently_reproduced_from_supplied_full_query']
+    assert 'original_table_and_query_specification_replayed_locally' not in result
+    assert all(result[field] is False for field in checkpoint_replay.FALSE_FIELDS)
+    assert result['authoritative_original_source_replay_still_required']
+    assert result == checkpoint_replay.project(files, expected, structural_pin, full_query, full_pin)
+
+
+def test_checkpoint_full_query_replay_does_not_skip_original_or_selected_packets(
+        full_query, checkpoint_files, monkeypatch):
+    files, value = checkpoint_files
+    expected = value[checkpoint.PIN]
+    checked = checkpoint_verification.verify_files(files, expected)
+    structural_pin = checked[checkpoint_verification.PIN]
+    full_pin = full_query[checkpoint_replay.query.PIN]
+    original = checkpoint_replay.fulfillment._reproduce_prior
+    calls = []
+
+    def spy(full, pin, packet, expected):
+        calls.append(expected)
+        return original(full, pin, packet, expected)
+
+    monkeypatch.setattr(checkpoint_replay.fulfillment, '_reproduce_prior', spy)
+    checkpoint_replay.project(files, expected, structural_pin, full_query, full_pin)
+    assert calls == value['final_packet_sha256s']
+
+
+def test_checkpoint_full_query_replay_refuses_wrong_pins_and_changed_full_query(full_query, checkpoint_files):
+    files, value = checkpoint_files
+    expected = value[checkpoint.PIN]
+    checked = checkpoint_verification.verify_files(files, expected)
+    structural_pin = checked[checkpoint_verification.PIN]
+    full_pin = full_query[checkpoint_replay.query.PIN]
+    for args in (
+        (files, '0'*64, structural_pin, full_query, full_pin),
+        (files, expected, '0'*64, full_query, full_pin),
+        (files, expected, structural_pin, full_query, '0'*64),
+    ):
+        with pytest.raises(ValueError):
+            checkpoint_replay.project(*args)
+    changed = deepcopy(full_query)
+    changed['unexpected_field'] = 'changed'
+    with pytest.raises(ValueError):
+        checkpoint_replay.project(files, expected, structural_pin, changed, full_pin)
+    changed.pop(checkpoint_replay.query.PIN)
+    changed[checkpoint_replay.query.PIN] = checkpoint_replay.digest(changed)
+    with pytest.raises(ValueError):
+        checkpoint_replay.project(files, expected, structural_pin, changed,
+                                  changed[checkpoint_replay.query.PIN])
+
+
+@pytest.fixture
+def retained_checkpoint_replay_inputs(retained_query_for_compact, tmp_path):
+    query_args, full_path, full_pin, full = retained_query_for_compact
+    selected = _continuation_fixture(full)
+    _, _, prior, _, plan = continuation._selected_inputs(*selected[:3])
+    first, after_first, remaining = advance(full, prior, plan, [1])
+    second, _, _ = advance(full, after_first, remaining, [1])
+    files, value = _checkpoint_project(selected, [first, second])
+    expected = value[checkpoint.PIN]
+    root = tmp_path/'checkpoint-full-replay'
+    _write_private_package(root, files)
+    checked = checkpoint_verification.verify_files(files, expected)
+    structural_pin = checked[checkpoint_verification.PIN]
+    retained = tmp_path/'checkpoint-structural-verification.json'
+    checkpoint_verification.retain(
+        root, expected, target=retained, verification_pin=structural_pin, confirmed=True)
+    return (root, expected, structural_pin, retained, query_args, full_path, full_pin), files, full
+
+
+def test_checkpoint_file_replay_has_explicit_table_replay_claim_and_custody(
+        retained_checkpoint_replay_inputs, tmp_path):
+    args, files, full = retained_checkpoint_replay_inputs
+    root, expected, structural_pin, retained, query_args, full_path, full_pin = args
+    with pytest.raises(ValueError):
+        checkpoint_replay.preview(*args)
+    result = checkpoint_replay.preview(*args, confirmed=True)
+    pure = checkpoint_replay.project(files, expected, structural_pin, full, full_pin)
+    assert result['original_table_and_query_specification_replayed_locally'] is True
+    assert result[checkpoint_replay.PIN] != pure[checkpoint_replay.PIN]
+    assert {key: value for key, value in result.items()
+            if key not in (checkpoint_replay.PIN, 'original_table_and_query_specification_replayed_locally')} == {
+        key: value for key, value in pure.items() if key != checkpoint_replay.PIN}
+    target = tmp_path/'checkpoint-full-query-replay.json'
+    with pytest.raises(ValueError):
+        checkpoint_replay.retain(*args, target=target, expected='0'*64, confirmed=True)
+    assert not target.exists()
+    assert checkpoint_replay.retain(
+        *args, target=target, expected=result[checkpoint_replay.PIN], confirmed=True) == result
+    assert checkpoint_replay.retain(
+        *args, target=target, expected=result[checkpoint_replay.PIN],
+        confirmed=True, verify_existing=True) == result
+    assert str(tmp_path).encode() not in target.read_bytes()
+    for conflict in (root/'nested.json', retained, full_path, query_args[3], query_args[0]/'nested.json'):
+        with pytest.raises(ValueError):
+            checkpoint_replay.retain(
+                *args, target=conflict, expected=result[checkpoint_replay.PIN], confirmed=True)
+    retained.write_bytes(b'changed')
+    with pytest.raises(ValueError):
+        checkpoint_replay.preview(*args, confirmed=True)
+
+
+@pytest.mark.parametrize('which', ['checkpoint', 'structural', 'full_query'])
+def test_checkpoint_full_query_replay_detects_late_source_change(
+        retained_checkpoint_replay_inputs, monkeypatch, which):
+    args, _, _ = retained_checkpoint_replay_inputs
+    original = checkpoint_replay._project
+    path = {'checkpoint': args[0]/checkpoint.REMAINING,
+            'structural': args[3], 'full_query': args[5]}[which]
+
+    def change_after_projection(*inner):
+        result = original(*inner)
+        path.write_bytes(b'changed')
+        return result
+
+    monkeypatch.setattr(checkpoint_replay, '_project', change_after_projection)
+    with pytest.raises(ValueError):
+        checkpoint_replay.preview(*args, confirmed=True)
+
+
+def test_checkpoint_full_query_replay_cli_dispatch(retained_checkpoint_replay_inputs, capsys):
+    args, _, _ = retained_checkpoint_replay_inputs
+    root, expected, structural_pin, retained, query_args, full_path, full_pin = args
+    table_root, table_pin, table_verified, spec, spec_pin = query_args
+    route = 'manual-evidence-profile-branch-review-ledger-comparison-membership-tables-query-compact-gap-checkpoint-full-query-replay'
+    argv = ['--retained-gap-checkpoint', str(root), '--gap-checkpoint-sha256', expected,
+            '--retained-checkpoint-verification', str(retained),
+            '--checkpoint-verification-sha256', structural_pin,
+            '--retained-selection-membership-tables', str(table_root),
+            '--selection-membership-tables-sha256', table_pin, '--verification-sha256', table_verified,
+            '--query-specification', str(spec), '--query-specification-sha256', spec_pin,
+            '--retained-query-result', str(full_path), '--query-sha256', full_pin,
+            '--confirm-local-membership-table-verification', '--confirm-local-membership-query',
+            '--confirm-local-gap-checkpoint-full-query-replay']
+    assert cli.main([route, 'preview', *argv, '--show-private-json']) == 0
+    assert json.loads(capsys.readouterr().out) == checkpoint_replay.preview(*args, confirmed=True)
