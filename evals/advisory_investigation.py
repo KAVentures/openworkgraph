@@ -207,6 +207,23 @@ COMMANDS = (
 _GROUPS = ('Local review', 'Advisory exchange', 'Opt-in external client', 'Pilot evaluation')
 _BY_NAME = {command.name: command for command in COMMANDS}
 
+# Fixed aliases keep the existing canonical registry and module bindings intact.
+ALIASES = {
+    'gap-checkpoint': 'manual-evidence-profile-branch-review-ledger-comparison-membership-tables-query-compact-gap-checkpoint',
+    'gap-checkpoint-verify': 'manual-evidence-profile-branch-review-ledger-comparison-membership-tables-query-compact-gap-checkpoint-verify',
+    'gap-checkpoint-replay': 'manual-evidence-profile-branch-review-ledger-comparison-membership-tables-query-compact-gap-checkpoint-full-query-replay',
+    'gap-checkpoint-evidence': 'manual-evidence-profile-branch-review-ledger-comparison-membership-tables-query-compact-gap-checkpoint-target-evidence',
+    'gap-checkpoint-bundle': 'manual-evidence-profile-branch-review-ledger-comparison-membership-tables-query-compact-gap-checkpoint-target-evidence-bundle',
+    'gap-checkpoint-bundle-integrity': 'manual-evidence-profile-branch-review-ledger-comparison-membership-tables-query-compact-gap-checkpoint-target-evidence-bundle-integrity',
+    'gap-chain-select': 'manual-evidence-profile-branch-review-ledger-comparison-membership-tables-query-compact-gap-chain-select',
+    'gap-chain-select-verify': 'manual-evidence-profile-branch-review-ledger-comparison-membership-tables-query-compact-gap-chain-select-verify',
+    'gap-chain-continue': 'manual-evidence-profile-branch-review-ledger-comparison-membership-tables-query-compact-gap-chain-continue',
+    'gap-chain-continue-verify': 'manual-evidence-profile-branch-review-ledger-comparison-membership-tables-query-compact-gap-chain-continue-verify',
+    'gap-chain-batch-export': 'manual-evidence-profile-branch-review-ledger-comparison-membership-tables-query-compact-gap-chain-continue-batch-export',
+    'gap-chain-compare': 'manual-evidence-profile-branch-review-ledger-comparison-membership-tables-query-compact-gap-chain-compare',
+    'gap-chain-report': 'manual-evidence-profile-branch-review-ledger-comparison-membership-tables-query-compact-gap-chain-report',
+}
+
 
 def help_text():
     lines = ['Usage: python -m evals.advisory_investigation COMMAND [OPERATION AND OPTIONS]', '',
@@ -219,6 +236,10 @@ def help_text():
             if command.group == group:
                 lines.append(f'  {command.name:<16} {command.description}')
         lines.append('')
+    lines.append('Short private gap workflow aliases (same confirmations and digests):')
+    for alias, name in ALIASES.items():
+        lines.append(f'  {alias:<30} {_BY_NAME[name].description}')
+    lines.append('')
     lines.extend(['External transmission is available only through the explicit client send operation.',
                   'The client requires separate exact disclosure and transmission confirmations.',
                   'Do not include provider credentials in command-line arguments.',
@@ -232,9 +253,9 @@ def main(argv=None):
         print(help_text())
         return 0
     if values == ['commands']:
-        print('\n'.join(command.name for command in COMMANDS))
+        print('\n'.join([*(command.name for command in COMMANDS), *ALIASES]))
         return 0
-    command = _BY_NAME.get(values[0])
+    command = _BY_NAME.get(ALIASES.get(values[0], values[0]))
     if command is None:
         # Do not echo arbitrary arguments, including accidental credentials
         # or private source paths, in the top-level error message.
