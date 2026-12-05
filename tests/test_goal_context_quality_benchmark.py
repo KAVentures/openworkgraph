@@ -92,3 +92,11 @@ def test_labels_template_from_trace_pages_needs_owner_marking(tmp_path):
     scenario["relevant"] = ["x1"]
     path.write_text(json.dumps(template))
     assert load_labelled_scenarios(str(path))[0]["relevant"] == {"x1"}
+
+
+def test_all_fields_baseline_is_the_largest_and_complete():
+    from evals.goal_context_quality import run_benchmark
+    means = run_benchmark()["mean_by_policy"]
+    assert means["raw_all_fields"]["relevant_recall"] == 1.0 and means["raw_all_fields"]["bytes_vs_raw"] > 1.0
+    for name in ("goal_context", "goal_context_with_exception_drilldown", "goal_context_paged_until_no_more"):
+        assert means[name]["bytes_vs_raw_all_fields"] < means[name]["bytes_vs_raw"]
