@@ -136,6 +136,70 @@ def _onboard(gw, config):
     return result
 
 
+def test_real_sync_skips_legacy_personal_chat_and_advances_checkpoint(tmp_path, monkeypatch):
+    from connector import sync
+    config, data, app = _fixture(tmp_path, monkeypatch)
+    with TestClient(app) as gw:
+        bridge = _InProcessGatewayClient
+        bridge.gateway = gw
+        monkeypatch.setattr(httpx, 'Client', bridge)
+        _onboard(gw, config)
+        reader = _reader(gw, 'org-a')
+        now = datetime.now(timezone.utc).isoformat()
+        with sqlite3.connect(data / 'workflow_observer.db') as conn:
+            conn.executemany('INSERT INTO events VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)', [
+                (4, 'legacy-personal', now, '1.0', 'desktop', 'sensor', 'sensor', 's',
+                 'WhatsApp', 'PRIVATE_PERSONAL_MESSAGE', 'focus_span', 1, '{}'),
+                (5, 'new-work', now, '1.0', 'desktop', 'sensor', 'sensor', 's',
+                 'Slack', 'support workflow', 'focus_span', 1, '{}'),
+            ])
+        class RetryBridge(_InProcessGatewayClient):
+            gateway = gw
+            def _request(self, method, url, **kwargs):
+                if method == 'post' and url.endswith('/v1/evidence/batch'):
+                    assert 'PRIVATE_PERSONAL_MESSAGE' not in json.dumps(kwargs.get('json'))
+                    return httpx.Response(503, request=httpx.Request('POST', url))
+                return super()._request(method, url, **kwargs)
+        monkeypatch.setattr(httpx, 'Client', RetryBridge)
+        with pytest.raises(httpx.HTTPStatusError):
+            sync.run(config, once=True)
+        assert SyncState(data / 'gateway_sync_state.db').get_int('last_local_event_id') == 3
+        assert gw.get('/v1/workflow-trace', headers=reader).json()['rows'] == []
+        monkeypatch.setattr(httpx, 'Client', bridge)
+        assert sync.run(config, once=True) == 1
+        state = SyncState(data / 'gateway_sync_state.db')
+        assert state.get_int('last_local_event_id') == 5
+        trace = gw.get('/v1/workflow-trace', headers=reader)
+        assert trace.status_code == 200 and [row['event_id'] for row in trace.json()['rows']] == ['new-work']
+        assert 'PRIVATE_PERSONAL_MESSAGE' not in trace.text
+        assert sync.run(config, once=True) == 0
+        assert state.get_int('last_local_event_id') == 5
+
+
+def test_real_backfill_excludes_legacy_personal_chat_before_preview(tmp_path, monkeypatch):
+    config, data, app = _fixture(tmp_path, monkeypatch)
+    with sqlite3.connect(data / 'workflow_observer.db') as conn:
+        conn.execute("UPDATE events SET app='WhatsApp', window_title='PRIVATE_PERSONAL_MESSAGE' WHERE id=1")
+    with TestClient(app) as gw:
+        bridge = _InProcessGatewayClient
+        bridge.gateway = gw
+        monkeypatch.setattr(httpx, 'Client', bridge)
+        _onboard(gw, config)
+        reader = _reader(gw, 'org-a')
+        monkeypatch.setenv('OWG_ENABLE_HISTORY_BACKFILL', 'true')
+        since = (datetime.now(timezone.utc) - timedelta(days=3)).isoformat()
+        until = (datetime.now(timezone.utc) - timedelta(days=1)).isoformat()
+        preview = history_backfill.preview(config, since, until)
+        assert (preview['scanned'], preview['eligible'], preview['excluded']) == (3, 1, 2)
+        receipt = history_backfill.confirm(config, since, until,
+            confirmation_token=preview['confirmation_token'], explicit_confirmation=history_backfill._CONFIRMATION)
+        assert receipt['acknowledged'] == 1
+        trace = gw.get('/v1/workflow-trace', headers=reader)
+        assert [row['event_id'] for row in trace.json()['rows']] == ['historic-2']
+        assert 'PRIVATE_PERSONAL_MESSAGE' not in trace.text
+        assert SyncState(data / 'gateway_sync_state.db').get_int('last_local_event_id') == 3
+
+
 def test_real_gateway_opt_in_redaction_scope_revoke_and_no_forward_cursor_rewind(tmp_path, monkeypatch):
     config, data, app = _fixture(tmp_path, monkeypatch)
     with TestClient(app) as gw:
