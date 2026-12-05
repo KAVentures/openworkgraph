@@ -4,10 +4,11 @@ import json
 from typing import Any
 
 
-def trace_pagination_contract() -> dict[str, bool]:
+def trace_pagination_contract(*, append_watermark: bool = False) -> dict[str, bool]:
     """Describe the time-bounded keyset cursor without promising a DB snapshot."""
     return {
         "observed_time_upper_bound": True,
+        "later_appends_excluded_when_cursor_unchanged": append_watermark,
         "database_snapshot": False,
         "late_arrivals_before_cursor_may_be_missed": True,
         "retention_or_access_changes_may_change_results": True,

@@ -149,6 +149,41 @@ def test_trace_coarse_time_bounds_can_use_existing_instant_index(tmp_path):
         assert any('idx_events_instant' in str(tuple(row)) for row in plan)
 
 
+def test_local_cursor_excludes_late_appends_in_both_matching_modes(tmp_path, monkeypatch):
+    import pytest
+    connect = _make_db(tmp_path)
+    with connect() as db:
+        db.execute('DELETE FROM events')
+        db.executemany("INSERT INTO events VALUES (?,?,?,'App','Title','focus_span',1,'desktop','s','{}')",
+                       [(1, 'first', '2026-10-08T08:00:02Z'),
+                        (2, 'last', '2026-10-08T08:00:04Z')])
+    monkeypatch.setattr(mcp_trace, 'connect', connect)
+    for token_mode in (False, True):
+        monkeypatch.setattr(mcp_trace, '_redacted_token_query', lambda _q: token_mode)
+        monkeypatch.setattr(mcp_trace, '_matches_redacted_token', lambda _row, _q: True)
+        first = mcp_trace.workflow_trace(scope='all', query='PERSON_ABCD' if token_mode else None, limit=1)
+        assert first['pagination_contract']['later_appends_excluded_when_cursor_unchanged'] is True
+        watermark = mcp_trace._decode_cursor(first['next_cursor'])['max_event_row_id']
+        with connect() as db:
+            db.executemany("INSERT INTO events VALUES (?,?,?,'App','Title','focus_span',1,'desktop','s','{}')",
+                           [(watermark + 1, 'late_before_' + str(token_mode), '2026-10-08T08:00:01Z'),
+                            (watermark + 2, 'late_after_' + str(token_mode), '2026-10-08T08:00:03Z')])
+        second = mcp_trace.workflow_trace(scope='all', cursor=first['next_cursor'], limit=20)
+        assert not {'late_before_' + str(token_mode), 'late_after_' + str(token_mode)} & {
+            row['event_id'] for row in second['rows']}
+        assert second['total'] == first['total']
+        fresh = mcp_trace.workflow_trace(scope='all', query='PERSON_ABCD' if token_mode else None, limit=20)
+        assert {'late_before_' + str(token_mode), 'late_after_' + str(token_mode)} <= {
+            row['event_id'] for row in fresh['rows']}
+        # Remove new rows before testing the other matching mode.
+        with connect() as db:
+            db.execute('DELETE FROM events WHERE id > ?', (watermark,))
+        legacy = mcp_trace._decode_cursor(first['next_cursor'])
+        legacy['version'] = 2
+        with pytest.raises(ValueError, match='restart pagination'):
+            mcp_trace.workflow_trace(scope='all', cursor=mcp_trace._encode_cursor(legacy))
+
+
 def test_mcp_goal_finds_older_agreement_and_keeps_history_guard():
     code = r'''
 from mcp_server import compact

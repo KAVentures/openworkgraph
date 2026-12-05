@@ -48,6 +48,12 @@ microsecond ordering fix cannot safely be resumed under the new ordering.
 Trace responses expose these limits in `pagination_contract`, including the
 possibility that a late arrival before the cursor is missed. This contract is
 also present in compact MCP and the hosted privacy projection.
+Local trace cursors additionally pin the largest local event row ID at the
+first page; events appended later are excluded from that traversal when the
+cursor is passed back unchanged. Start a new traversal to include them. This
+does not freeze edits, deletions or access changes, and hosted Gateway cursors
+do not currently pin an append watermark. Local cursors issued before the
+watermark upgrade must be restarted.
 
 For a reproducible local SQLite latency probe using only synthetic data, run
 `python -m evals.trace_pagination_benchmark --events 100000 --repeats 3`.

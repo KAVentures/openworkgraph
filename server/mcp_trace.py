@@ -116,14 +116,16 @@ def workflow_trace(
     if order not in {"oldest", "newest"}:
         raise ValueError("order must be oldest or newest")
     state = _decode_cursor(cursor or "") if cursor else {}
-    # Old bookmarks were ordered by timestamp text, not by instant. Resuming
-    # them under the new ordering could silently skip or repeat evidence.
-    if cursor and (not state or state.get("version") != 2 or not state.get("after_at")
+    # Earlier bookmarks lack the append watermark and cannot safely resume.
+    if cursor and (not state or state.get("version") != 3 or not state.get("after_at")
                    or not isinstance(state.get("after_id"), int) or state["after_id"] <= 0
+                   or type(state.get("max_event_row_id")) is not int or state["max_event_row_id"] < 0
+                   or state["after_id"] > state["max_event_row_id"]
                    or not state.get("snapshot_until")):
         raise ValueError("invalid or obsolete workflow-trace cursor; restart pagination")
 
     if state:
+        max_event_row_id = state["max_event_row_id"]
         snapshot_until = str(state.get("snapshot_until") or "")
         effective_since = str(state.get("since") or "") or None
         effective_until = str(state.get("until") or "") or None
@@ -141,6 +143,11 @@ def workflow_trace(
         if effective_order not in {"oldest", "newest"}:
             raise ValueError("invalid workflow-trace order cursor")
     else:
+        # events.id is AUTOINCREMENT in the local store. Capture the maximum
+        # before fetching the first page so later appends cannot join this
+        # page sequence, even if their observed timestamp is backdated.
+        with connect() as conn:
+            max_event_row_id = int(conn.execute("SELECT COALESCE(MAX(id), 0) FROM events").fetchone()[0])
         snapshot_until = until or datetime.now(timezone.utc).isoformat()
         effective_since = since
         effective_until = until
@@ -179,6 +186,8 @@ def workflow_trace(
         app_name=effective_app,
         session_id=effective_session,
     )
+    clauses.append("id <= ?")
+    params.append(max_event_row_id)
 
     if token_query:
         # Pseudonyms are presentation-time values, so SQL cannot match them.
@@ -231,7 +240,8 @@ def workflow_trace(
     if has_more and visible:
         last = dict(visible[-1])
         next_cursor = _encode_cursor({
-            "version": 2,
+            "version": 3,
+            "max_event_row_id": max_event_row_id,
             "snapshot_until": snapshot_until,
             "since": effective_since or "",
             "until": effective_until or "",
@@ -251,7 +261,7 @@ def workflow_trace(
         "has_more": has_more,
         "next_cursor": next_cursor,
         "snapshot_until": snapshot_until,
-        "pagination_contract": trace_pagination_contract(),
+        "pagination_contract": trace_pagination_contract(append_watermark=True),
         "scope": effective_scope,
         "order": effective_order,
         "since": effective_since,
