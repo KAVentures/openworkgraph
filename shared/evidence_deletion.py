@@ -188,6 +188,15 @@ def _registry_writer(path: Path, *, timeout: float = 5.0):
         os.close(fd)
 
 
+def local_evidence_write_lock(root: Path):
+    """Serialize recorder auxiliary-file append/rotation with range rewriting.
+
+    The canonical SQLite transaction remains separate. Current-version
+    recorder and deletion workers must use this lock for the JSONL pair.
+    """
+    return _registry_writer(Path(root) / "events.jsonl")
+
+
 def _write_interval_state(path: Path, value: dict[str, Any]) -> dict[str, Any]:
     path.parent.mkdir(parents=True, exist_ok=True)
     payload = json.dumps(value, ensure_ascii=False, indent=2) + "\n"
