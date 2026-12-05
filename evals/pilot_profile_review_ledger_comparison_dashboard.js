@@ -23,7 +23,7 @@
     context_packet:"branch_quote_inspection_packet_sha256",
     context_review:"branch_quote_context_review_sha256"
   };
-  const families=["claims","citations","occurrences","evidence","sources","artifact_identity_groups"];
+  const families=["claims","citations","occurrences","evidence","sources","artifact_identity_groups","pair_source_coverage","pair_candidate_coverage"];
   const ascii=x=>JSON.stringify(x).replace(/[\u007f-\uffff]/g,c=>"\\u"+c.charCodeAt(0).toString(16).padStart(4,"0"));
   function canonical(x){
     if(x===null)return "null";
@@ -62,6 +62,55 @@
       assert(allowed.includes(row.left_label)&&allowed.includes(row.right_label)&&!seen.has(key)&&
         expected.get(key)===row.count,"Exact original pair state denominator differs");
       seen.add(key);
+    }
+  }
+  const overlapFields=["left_distinct_byte_count","right_distinct_byte_count","shared_distinct_byte_count",
+    "left_only_distinct_byte_count","right_only_distinct_byte_count","union_distinct_byte_count","right_minus_left_distinct_byte_count"];
+  function overlap(value,left,right){
+    assert(exact(value,[...overlapFields,"exact_interval_sets_equal"]),"Exact distinct overlap metadata required");
+    for(const key of overlapFields){
+      const active=key==="left_distinct_byte_count"?left:key==="right_distinct_byte_count"?right:left&&right;
+      assert(active?integer(value[key],key==="right_minus_left_distinct_byte_count"?-134217728:0,134217728):value[key]===null,
+        "Exact overlap availability or bounded distinct byte count required");
+    }
+    if(left&&right){
+      assert(value.shared_distinct_byte_count<=Math.min(value.left_distinct_byte_count,value.right_distinct_byte_count)&&
+        value.left_only_distinct_byte_count===value.left_distinct_byte_count-value.shared_distinct_byte_count&&
+        value.right_only_distinct_byte_count===value.right_distinct_byte_count-value.shared_distinct_byte_count&&
+        value.union_distinct_byte_count===value.left_distinct_byte_count+value.right_distinct_byte_count-value.shared_distinct_byte_count&&
+        value.right_minus_left_distinct_byte_count===value.right_distinct_byte_count-value.left_distinct_byte_count&&
+        value.exact_interval_sets_equal===(value.left_only_distinct_byte_count===0&&value.right_only_distinct_byte_count===0),
+        "Exact overlap distinct byte accounting differs");
+    }else assert(value.exact_interval_sets_equal===null,"Unavailable overlap cannot imply equal interval sets");
+  }
+  function validateCoverage(report,pair){
+    const l=pair.left_snapshot_ordinal,r=pair.right_snapshot_ordinal;
+    const left=report.snapshots[l-1].occurrence_selection_artifact_supplied,right=report.snapshots[r-1].occurrence_selection_artifact_supplied;
+    for(const [family,base,identity,keys] of [
+      ["pair_source_coverage","sources","artifact_ordinal",["selected_source_overlap"]],
+      ["pair_candidate_coverage","evidence","portable_reference",["selected_candidate_overlap","selected_copied_overlap","selected_marker_overlap"]]
+    ]){
+      const rows=report[family].filter(row=>row.left_snapshot_ordinal===l&&row.right_snapshot_ordinal===r);
+      assert(rows.length===report[base].length,"Exact original pair coverage population required");
+      for(let i=0;i<rows.length;i++){
+        const row=rows[i];
+        assert(row[identity]===report[base][i][identity]&&row.left_selection_artifact_supplied===left&&
+          row.right_selection_artifact_supplied===right,"Exact pair coverage population and availability differ");
+        for(const key of keys)overlap(row[key],left,right);
+        if(family==="pair_candidate_coverage")for(const key of overlapFields){
+          const value=row.selected_candidate_overlap[key];
+          assert(value===null||value===row.selected_copied_overlap[key]+row.selected_marker_overlap[key],
+            "Exact copied and marker overlap partition differs");
+        }
+      }
+      for(const key of keys){
+        overlap(pair[key],left,right);
+        for(const field of overlapFields)
+          if(pair[key][field]!==null)assert(pair[key][field]===rows.reduce((n,row)=>n+row[key][field],0),
+            "Exact pair aggregate distinct byte count differs");
+        if(left&&right)assert(pair[key].exact_interval_sets_equal===rows.every(row=>row[key].exact_interval_sets_equal),
+          "Exact aggregate interval identity differs");
+      }
     }
   }
   function validateData(data){
@@ -167,6 +216,8 @@
           "Exact optional context disposition population required");
       }
     }
+    array(r.pair_source_coverage,r.pair_count*r.original_artifact_count);
+    array(r.pair_candidate_coverage,r.pair_count*r.selected_candidate_count);
     let k=0;
     for(let i=0;i<n;i++)for(let j=i+1;j<n;j++){
       const pair=array(r.pairs,r.pair_count)[k++];
@@ -192,6 +243,7 @@
         pair.same_packet_same_context_label_count===equalLabel&&
         pair.same_packet_different_context_label_count===same-equalLabel,
         "Exact context packet and label denominators differ");
+      validateCoverage(r,pair);
     }
     assert(Array.isArray(r.artifact_identity_groups),"Exact artifact identity groups required");
     for(const [artifact,key] of Object.entries(artifactKeys)){
@@ -252,6 +304,16 @@
             label(x),label(y),x===null||y===null?"Not supplied":y-x];
         })};
     }
+    if(family==="pair_source_coverage"||family==="pair_candidate_coverage"){
+      const source=family==="pair_source_coverage",key=source?"selected_source_overlap":"selected_candidate_overlap";
+      return {columns:[source?"Artifact":"Evidence","Left selected bytes","Right selected bytes","Shared bytes",
+        "Left-only bytes","Right-only bytes","Union bytes","Exact interval sets equal"],
+        rows:report[family].filter(row=>row.left_snapshot_ordinal===left&&row.right_snapshot_ordinal===right).map(row=>{
+          const x=row[key];
+          return [source?row.artifact_ordinal:row.portable_reference,...overlapFields.slice(0,6).map(field=>label(x[field])),
+            x.exact_interval_sets_equal===null?"Not comparable":x.exact_interval_sets_equal?"Yes":"No"];
+        })};
+    }
     return {columns:["Artifact","Supplied","Snapshot ordinals"],
       rows:report.artifact_identity_groups.map(row=>[label(row.artifact),row.artifact_supplied?"Supplied":"Not supplied",row.snapshot_ordinals.join(", ")])};
   }
@@ -277,6 +339,11 @@
       ["Both context dispositions supplied, different packets",p.both_context_dispositions_supplied_different_packet_count],
       ["Same packet, same context label",p.same_packet_same_context_label_count],
       ["Same packet, different context labels",p.same_packet_different_context_label_count],
+      ["Shared distinct source bytes",label(p.selected_source_overlap.shared_distinct_byte_count)],
+      ["Left-only distinct source bytes",label(p.selected_source_overlap.left_only_distinct_byte_count)],
+      ["Right-only distinct source bytes",label(p.selected_source_overlap.right_only_distinct_byte_count)],
+      ["Union distinct source bytes",label(p.selected_source_overlap.union_distinct_byte_count)],
+      ["Shared inserted marker bytes",label(p.selected_marker_overlap.shared_distinct_byte_count)],
       ...Object.entries(p.right_minus_left_counts).map(([key,value])=>["Right minus left: "+label(key),label(value)])];
   }
   function mount(document){
