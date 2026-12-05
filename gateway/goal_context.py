@@ -118,6 +118,16 @@ def _score(row: dict[str, Any], terms: set[str]) -> int:
     )
 
 
+def _more_examples(scored: list[tuple[int, int]], taken: set[int], rows: list[dict[str, Any]], seen: set[str],
+                   examples: list[dict[str, Any]]) -> dict[str, Any]:
+    """How many matching anchors this call did not return, and how to get them: pass every returned event id as
+    seen_event_ids on the next call. Anchors inside an already-returned window are not counted."""
+    left = sum(1 for _, i in scored if i not in taken and str(rows[i].get("event_id") or "") not in seen)
+    returned = [e.get("event_id") for ex in examples for e in ex["events"] if e.get("event_id")]
+    return {"matching_anchors_not_returned": left, "has_more": left > 0,
+            "next_call": {"seen_event_ids_add": len(returned)} if left else None}
+
+
 def _relevance(row: dict[str, Any], terms: set[str], score: int, base_terms: set[str]) -> dict[str, Any]:
     """Which of the goal's own words the anchor matched, so a client can judge the match instead of trusting
     a rank. Expanded terms (app hints, synonyms) count toward the score but are reported separately."""
@@ -265,6 +275,7 @@ def build_goal_context(
                    "insufficient_goal_terms" if not terms else "no_relevant_match"),
         "examples": examples,
         "returned": len(examples),
+        "more_examples": _more_examples(scored, taken, rows, seen, examples),
         "app_surface_hints": app_hints,
         "no_relevant_match_means": "not found in searched synced evidence, not absent from local or uncaptured history",
         "coverage": {

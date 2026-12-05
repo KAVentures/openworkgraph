@@ -62,6 +62,8 @@ raw trace before claiming the same work item moved between apps. Each example al
 (errors, rejections, cancellations, reverts by lexical hint, not relevance) so a client does not skim past them.
 A `relevance` block shows the anchor score, which of the goal's own words it matched, which expanded terms (app
 hints, synonyms) matched and which goal words did not, so a client can judge the match rather than trust the rank.
+`more_examples` says how many matching anchors were not returned (`has_more`); pass every returned event id as
+`seen_event_ids` on the next call to page through them without repeats.
 
 ## Quality vs cost benchmark
 

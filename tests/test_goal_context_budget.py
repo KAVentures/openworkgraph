@@ -147,3 +147,13 @@ def test_examples_report_which_goal_words_matched():
     assert "prepare" in relevance["unmatched_goal_words"]
     assert relevance["anchor_score"] >= 3
     assert relevance["basis"] == "lexical_overlap_not_semantic_relevance"
+
+
+def test_goal_context_says_when_more_examples_exist_and_paging_reaches_them():
+    rows = [event(f"q{i}", f"Customer quotation {i}", minute=i * 30, session_id=f"s{i}") for i in range(4)]
+    first = build_goal_context("Prepare a customer quotation", rows, max_examples=2)
+    assert first["more_examples"]["has_more"] and first["more_examples"]["matching_anchors_not_returned"] == 2
+    seen = [e["event_id"] for ex in first["examples"] for e in ex["events"]]
+    second = build_goal_context("Prepare a customer quotation", rows, max_examples=2, seen_event_ids=seen)
+    assert second["returned"] == 2 and not second["more_examples"]["has_more"]
+    assert not {e["event_id"] for ex in second["examples"] for e in ex["events"]} & set(seen)
