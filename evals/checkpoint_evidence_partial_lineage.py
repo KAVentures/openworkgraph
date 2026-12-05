@@ -97,14 +97,17 @@ def check_packet_lineage(total, observed, maximum=MAX_REQUESTS):
     raise ValueError('Asserted partial packet provenance cannot fit a valid checkpoint lineage')
 
 
-def check_missing_requests(rows, populations, scopes, per_request, max_requests):
+def check_missing_requests(rows, populations, scopes, per_request, max_requests, *, complete=False):
     """Check only necessary gap grouping/order constraints on disclosed rows.
 
     The real gap planner groups identical missing query scopes in
     canonical scope order, then chunks original-order populations.
     Omitted rows can change group sizes and request ordinals. Never
-    infer omitted request membership or assume any range is complete.
+    infer omitted request membership. Only when the caller has independently
+    reconciled the complete missing-scope denominator may it explicitly
+    request exact canonical request ordinal reconstruction.
     """
+    _require(type(complete) is bool, 'Explicit complete missing scope flag required')
     _integer(per_request, 1, 32)
     _integer(max_requests, 1, MAX_REQUESTS)
     _require(type(populations) is list and len(set(populations)) == len(populations),
@@ -141,3 +144,18 @@ def check_missing_requests(rows, populations, scopes, per_request, max_requests)
             _require(min(members) > previous_member,
                      'Asserted missing request population chunks are interleaved')
         previous_scope, previous_member = rank, max(members)
+
+    if complete:
+        # The complete set of missing cells determines the exact
+        # canonical request grouping; partial disclosures do not.
+        expected = {}
+        next_ordinal = 0
+        for scope in sorted(scope_order, key=scope_order.get):
+            members = sorted(order[identity] for identity, cell in seen if cell == scope)
+            for offset in range(0, len(members), per_request):
+                next_ordinal += 1
+                expected[next_ordinal] = (scope, members[offset:offset+per_request])
+        actual = {ordinal: (scope, sorted(members))
+                  for ordinal, (scope, members) in by_request.items()}
+        _require(next_ordinal <= max_requests and actual == expected,
+                 'Complete missing scope population must reproduce exact canonical request ordinals')
