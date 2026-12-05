@@ -106,3 +106,19 @@ rebuilds the actor-scoped bundle from synced events, so a citation to an event
 the caller cannot read, or a changed selection, is refused (422 for review
 failures, 400 for an unknown selection). Each review is audited as
 `workflow_evidence.proposal_review` with the proposal digest only.
+
+## Hosted plugin (ChatGPT / Claude)
+
+The hosted `get_workflow_evidence` tool takes three optional arguments; no new
+tool is added. With explicit `execution_ids`:
+
+1. `include_proposal_request=true` returns `proposal_request`. Hosted responses
+   expose `event_id`, so its `citation_shape` is `{execution_id, event_id}`.
+2. Calling again with the same `execution_ids`/`since`/`until` plus
+   `proposal_json` and `evidence_sha256` returns the structural review. The
+   server rebuilds the evidence, translates `event_id` citations to canonical
+   refs, and refuses citations outside that rebuilt, actor-scoped bundle.
+
+Proposal pins always cover the rich (100 events per run) window, so compact and
+rich calls pin the same bundle. Reviews are audited as
+`plugin.workflow_proposal.review` with the proposal digest only.
