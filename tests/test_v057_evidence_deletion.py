@@ -464,3 +464,72 @@ with TestClient(app) as client:
     result = subprocess.run([sys.executable, "-c", code], cwd=ROOT, env=env,
                             text=True, capture_output=True, timeout=60)
     assert result.returncode == 0, f"stdout={result.stdout}\nstderr={result.stderr}"
+
+
+@pytest.mark.parametrize("channel", ["events", "messages"])
+def test_split_gateway_delivery_rechecks_deletion_before_every_request(tmp_path, monkeypatch, channel):
+    import httpx
+    from connector import sync
+    from shared import conversation_deletion
+    monkeypatch.setenv("WORKFLOW_OBSERVER_DATA", str(tmp_path))
+    module = evidence_deletion if channel == "events" else conversation_deletion
+    snapshot = module.read_state()
+    calls = []
+    def push(client, url, items):
+        calls.append(items)
+        # Simulate a deletion during a request that then receives a batch
+        # validation rejection. No subsequent split request may be sent.
+        module.add_tombstone(_REGISTRY_START, _REGISTRY_END)
+        response = httpx.Response(422, request=httpx.Request("POST", url))
+        response.raise_for_status()
+    def before_send():
+        if module.read_state() != snapshot:
+            raise evidence_deletion.DeletionStateUnavailable("Deletion state changed")
+    if channel == "events":
+        monkeypatch.setattr(sync, "_push_batch", push)
+        deliver = sync._push_batch_resilient
+        items = [{"event_id": "a"}, {"event_id": "b"}]
+    else:
+        monkeypatch.setattr(sync, "_push_agent_message_batch", push)
+        deliver = sync._push_agent_message_batch_resilient
+        items = [{"message_ref": "a"}, {"message_ref": "b"}]
+    with pytest.raises(evidence_deletion.DeletionStateUnavailable, match="state changed"):
+        deliver(object(), "https://synthetic.invalid", items, before_send=before_send)
+    assert calls == [items]
+
+
+def test_gateway_message_cursor_excludes_only_opted_in_conversation_tombstones(tmp_path, monkeypatch):
+    from connector import sync
+    from connector.state import SyncState
+    from shared import conversation_deletion
+    monkeypatch.setenv("WORKFLOW_OBSERVER_DATA", str(tmp_path))
+    monkeypatch.setattr(sync, "STOP", False)
+    state = SyncState(tmp_path/"sync.db")
+    evidence_deletion.add_tombstone(_REGISTRY_START, _REGISTRY_END)
+    rows = [(1, {"message_ref":"a","observed_at":_REGISTRY_START}),
+            (2, {"message_ref":"b","observed_at":_REGISTRY_END})]
+    monkeypatch.setattr(sync, "_read_local_agent_message_rows",
+                        lambda db, cursor, limit: [(i,m) for i,m in rows if i>cursor])
+    monkeypatch.setattr(sync, "read_discovery_state", lambda **kwargs: {})
+    transmitted = []
+    def send(client, url, messages):
+        transmitted.extend(m["message_ref"] for m in messages)
+        return {m["message_ref"] for m in messages}
+    monkeypatch.setattr(sync, "_push_agent_message_batch", send)
+    kwargs = {"url":"https://synthetic.invalid", "db_path":tmp_path/"workflow_observer.db",
+              "state":state, "policy":{"allow_agent_session_messages":True}, "batch_size":100}
+    assert sync._sync_agent_session_messages(object(), **kwargs) == 2
+    assert transmitted == ["a","b"]
+    state.set_int("last_local_agent_message_id",0)
+    transmitted.clear()
+    conversation_deletion.add_tombstone(_REGISTRY_START, _REGISTRY_END)
+    assert sync._sync_agent_session_messages(object(), **kwargs) == 1
+    assert transmitted == ["b"]
+    assert state.get_int("last_local_agent_message_id",0) == 2
+    state.set_int("last_local_agent_message_id",0)
+    transmitted.clear()
+    conversation_deletion.state_path().write_bytes(b"{")
+    with pytest.raises(evidence_deletion.DeletionStateUnavailable):
+        sync._sync_agent_session_messages(object(), **kwargs)
+    assert transmitted == []
+    assert state.get_int("last_local_agent_message_id",0) == 0
