@@ -1635,3 +1635,79 @@ They do not establish human agreement, reviewer independence,
 semantic support, review progress, source truth, workflow
 completion, priority, implementation approval or execution
 authorization.
+
+
+#### Fixed private relational tables for local membership analysis
+
+Use the `manual-evidence-profile-branch-review-ledger-comparison-membership-tables`
+route to retain a deterministic local CSV package rather than manually
+flattening the nested membership JSON. It requires all original
+comparison and membership inputs and fresh confirmations, an exact
+`--retained-selection-membership` path and
+`--selection-membership-sha256`, an explicit
+`--max-selection-membership-table-bytes` package budget, and
+`--confirm-local-selection-membership-tables`.
+
+Preview reproduces the original retained source chain, all supplied
+ledgers, comparison and membership report, then prints the exact
+package receipt digest. Export requires a new exclusive private
+directory with `--output` and independently recorded
+`--expected-sha256`; verify reproduces the original package and
+compares every retained file. Explicit `--show-private-json`
+prints the metadata-only package receipt.
+
+The package contains five fixed ASCII CSV tables, a canonical JSON
+data dictionary and a canonical JSON receipt:
+
+| File | Population |
+| --- | --- |
+| private-selection-snapshots.csv | All supplied snapshots and selection availability |
+| private-selection-populations.csv | Four global coordinate populations and all source/candidate rows |
+| private-selection-membership-groups.csv | Positive exact membership groups within each coordinate population |
+| private-selection-histograms.csv | Complete observed selection-count histogram, including zeros |
+| private-selection-population-by-snapshot.csv | Every population by every supplied snapshot, including unavailable rows |
+| private-selection-table-dictionary.json | Field types, nullability, primary keys, relations and original denominators |
+| private-selection-table-receipt.json | Exact file sizes and SHA-256 digests, row counts, lineage and nonauthorization flags |
+
+Each table has a fixed header, LF line endings and comma separators.
+The population table is the parent for the group, histogram and
+population-by-snapshot tables. The snapshot table is the other
+parent of population-by-snapshot. Use generated population IDs
+and snapshot ordinals to join rows; do not join by position after
+sorting or filtering. The dictionary declares all keys and types.
+Global rows duplicate the aggregate of the applicable original row
+populations; do not sum global and row scopes together. Copied and
+marker candidate rows partition the candidate population, not
+additional independent evidence.
+
+A blank nullable numeric field means unavailable, not zero.
+A numeric zero is an observed count. The group label `none`
+represents retained bytes selected in no supplied selection,
+while `s1_s3` represents selection by supplied snapshot ordinals
+one and three. These labels are fixed text rather than bare
+hyphenated numbers that spreadsheet software might parse as dates.
+If no selection artifact was supplied, the group and histogram
+tables have headers only, and the population-by-snapshot table
+preserves unavailable counts. Import digests, labels and identifiers
+as text and count columns as integers; automatic spreadsheet
+type inference may otherwise change their presentation.
+
+The exporter permits only bounded counts, exact digests, generated
+identifiers and fixed enum labels. It does not copy arbitrary
+user-supplied strings or source paths into CSV cells. It independently
+checks the membership group partition, histogram, selected counts
+by snapshot and original coordinate-population totals. Source text,
+source coordinates, claim text, quote text and private reasons
+are not exported. The package still contains private metadata and
+must not be distributed without separate authorization.
+
+A declined or insufficient-evidence return with no claims does not
+create a second synthetic ledger simply to enable comparison:
+the original claim and occurrence review contracts require nonempty
+rosters. A single baseline remains available, and repeated identical
+ledger identities are refused. This is distinct from a nonempty
+citation roster with an explicitly empty occurrence selection.
+
+The tables are descriptive, not evidence that a workflow is
+complete, reviewers agree, a claim is supported, or an intervention
+is approved. They do not execute actions or transmit data.
