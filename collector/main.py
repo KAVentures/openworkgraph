@@ -303,7 +303,7 @@ def _identity_fields(cfg: dict, *, source: str = "desktop") -> dict:
     }
 
 
-def _public_window(w, cfg: dict) -> dict:
+def _public_window(w, cfg: dict, *, include_business_context: bool = True) -> dict:
     excluded = should_exclude(
         w.app,
         w.title,
@@ -321,7 +321,7 @@ def _public_window(w, cfg: dict) -> dict:
         "document_key": "" if excluded or mode == "none" else document_key(w.title),
         # Additive local business context. Excluded windows never invoke native
         # app/browser automation, and no email/file/page contents are read.
-        "business_context": {} if excluded else capture_business_context(w.app or "", w.title or ""),
+        "business_context": {} if excluded or not include_business_context else capture_business_context(w.app or "", w.title or ""),
     }
 
 
@@ -484,14 +484,57 @@ def _capture_health_event(
     }
 
 
+# Delayed enrichment is only best effort. Never inspect a later foreground
+# window to reconstruct a missing interaction-time snapshot.
+_INTERACTION_ENRICHMENT_MAX_SECONDS = 2.0
+
+
+def _interaction_snapshot(w, cfg: dict) -> dict:
+    state = _public_window(w, cfg, include_business_context=False)
+    # This guard is transient and never included in an evidence event. An
+    # empty title cannot distinguish windows, and an excluded window must
+    # never acquire an enrichment guard.
+    if not state["excluded"] and state["app"] != "Unknown" and w.title:
+        state["_foreground_guard"] = (state["app"], title_for_mode(w.title, "hash"))
+        state["_snapshot_mono"] = time.monotonic()
+    return state
+
+
+def _interaction_state(context) -> tuple[dict, bool]:
+    if (isinstance(context, dict) and isinstance(context.get("app"), str)
+            and context["app"] and context["app"] != "Unknown"
+            and isinstance(context.get("window_title"), str)
+            and type(context.get("excluded")) is bool):
+        return context, True
+    # Retain the structural action but do not claim a later application or
+    # allow additional target/screen inspection without an observed context.
+    return {"app": "Unknown", "window_title": "", "excluded": True}, False
+
+
+def _interaction_enrichment_status(state: dict, cfg: dict) -> str:
+    if state["excluded"] or not state.get("_foreground_guard"):
+        return "unavailable"
+    stamp = state.get("_snapshot_mono")
+    if type(stamp) not in (int, float) or not 0 <= time.monotonic() - stamp <= _INTERACTION_ENRICHMENT_MAX_SECONDS:
+        return "snapshot_stale"
+    try:
+        w = active_window()
+        if (not w.title or should_exclude(w.app, w.title, cfg["excluded_apps"], cfg["excluded_title_patterns"])
+                or (w.app, title_for_mode(w.title, "hash")) != state["_foreground_guard"]):
+            return "foreground_changed_or_excluded"
+    except Exception:
+        return "unavailable"
+    return "matched_foreground_best_effort"
+
+
 def _interaction_event(*, raw: RawInteraction, cfg: dict, session_id: str) -> dict:
-    state = dict(raw.context) if isinstance(raw.context, dict) else _public_window(active_window(), cfg)
+    state, observed = _interaction_state(raw.context)
     metadata: dict = {
         "source": "desktop",
         "action": raw.kind,
         "x": round(raw.x, 1),
         "y": round(raw.y, 1),
-        "context_observed_at_interaction": bool(raw.context),
+        "context_observed_at_interaction": observed,
     }
     if raw.button:
         metadata["button"] = raw.button
@@ -509,21 +552,31 @@ def _interaction_event(*, raw: RawInteraction, cfg: dict, session_id: str) -> di
         metadata.update(end_x=round(raw.x + (raw.dx or 0.0), 1), end_y=round(raw.y + (raw.dy or 0.0), 1),
                         completion="complete", payload_kinds=[])
 
-    if not state["excluded"] and cfg.get("capture_ui_labels", True) and raw.kind != "pointer_trajectory":
+    want_target = cfg.get("capture_ui_labels", True) and raw.kind != "pointer_trajectory"
+    want_screen = (cfg.get("interaction_screenshots_enabled") or screen_capture.full_mode(cfg)) and not high_fidelity
+    status = _interaction_enrichment_status(state, cfg) if want_target or want_screen else "not_requested"
+    if want_target and status == "matched_foreground_best_effort":
         target = element_at_position(raw.x, raw.y)
-        if target:
-            metadata["target"] = target
-            metadata["target_observation_phase"] = "post_interaction_best_effort"
-        if raw.kind == "drag":
+        destination = None
+        if raw.kind == "drag" and _interaction_enrichment_status(state, cfg) == status:
             destination = element_at_position(metadata["end_x"], metadata["end_y"])
+        # A target is a delayed observation, not the action's original
+        # target. If focus changed during lookup, discard the enrichment.
+        status = _interaction_enrichment_status(state, cfg)
+        if status == "matched_foreground_best_effort":
+            if target:
+                metadata["target"] = target
+                metadata["target_observation_phase"] = "post_interaction_best_effort"
             if destination:
                 metadata["destination_target"] = destination
 
     event_id = str(uuid.uuid4())
     shot = None
-    if (cfg.get("interaction_screenshots_enabled") or screen_capture.full_mode(cfg)) and not state["excluded"] \
-            and not high_fidelity:
+    if want_screen and status == "matched_foreground_best_effort":
+        # The same guard applies before the optional screen capture; it is
+        # not proof of an atomic window/screen snapshot.
         shot = _capture(event_id, cfg)
+    metadata["post_interaction_context_status"] = status
 
     return {
         "event_id": event_id,
@@ -553,12 +606,12 @@ def _clipboard_event(
     linked_copy_event_id: str | None = None,
     link_age_seconds: float | None = None,
 ) -> dict:
-    state = dict(raw.context) if isinstance(raw.context, dict) else _public_window(active_window(), cfg)
+    state, observed = _interaction_state(raw.context)
     metadata: dict = {
         "source": "desktop",
         "action": raw.kind,
         "evidence_channel": "os_clipboard_sequence" if raw.kind == "write" else "keyboard_shortcut",
-        "context_observed_at_interaction": bool(raw.context),
+        "context_observed_at_interaction": observed,
         "clipboard_contents_captured": False,
         "clipboard_source_observed": bool(linked_copy_event_id) if raw.kind == "paste" else True,
         "privacy": {
@@ -602,8 +655,13 @@ def _interaction_worker(
     session_id: str,
     outbox: EventOutbox,
     capture_health: dict[str, int],
+    config_path: Path | None = None,
 ) -> None:
     last_clipboard_source: dict | None = None
+    # A worker has its own live-privacy view so it does not race with
+    # callback/foreground updates to the shared configuration dictionary.
+    worker_cfg = dict(cfg)
+    exclusion_cache: dict = {}
     link_max_seconds = max(0.0, float(cfg.get("clipboard_link_max_seconds", 7200)))
 
     while True:
@@ -611,6 +669,8 @@ def _interaction_worker(
         try:
             if raw is None:
                 return
+            if config_path is not None:
+                refresh_live_exclusions(config_path, worker_cfg, exclusion_cache)
             if isinstance(raw, RawClipboardAction):
                 event_id = str(uuid.uuid4())
                 transfer_id: str | None = None
@@ -633,7 +693,7 @@ def _interaction_worker(
 
                 event = _clipboard_event(
                     raw=raw,
-                    cfg=cfg,
+                    cfg=worker_cfg,
                     session_id=session_id,
                     event_id=event_id,
                     transfer_id=transfer_id,
@@ -641,7 +701,7 @@ def _interaction_worker(
                     link_age_seconds=link_age_seconds,
                 )
             else:
-                event = _interaction_event(raw=raw, cfg=cfg, session_id=session_id)
+                event = _interaction_event(raw=raw, cfg=worker_cfg, session_id=session_id)
                 if raw.kind == "hover_dwell" and not interactive_target((event.get("metadata") or {}).get("target")):
                     # Only a rest on an identifiable, non-secure control is a hover dwell.
                     continue
@@ -733,15 +793,20 @@ def _run_locked(config_path: Path) -> None:
     interaction_q: "queue.Queue[RawInteraction | RawClipboardAction | None]" = queue.Queue(maxsize=5000)
     worker = threading.Thread(
         target=_interaction_worker,
-        args=(interaction_q, cfg, session_id, outbox, capture_health),
+        args=(interaction_q, cfg, session_id, outbox, capture_health, config_path),
         daemon=True,
     )
     worker.start()
 
     def snapshot_context() -> dict | None:
         try:
-            return _live_public_window(config_path, cfg, live_exclusion_state)
+            refresh_live_exclusions(config_path, cfg, live_exclusion_state)
+            state = _interaction_snapshot(active_window(), cfg)
+            if state["app"] == "Unknown":
+                capture_health["active_window_unavailable"] += 1
+            return state
         except Exception:
+            capture_health["active_window_unavailable"] += 1
             return None
 
     def enqueue_interaction(raw: RawInteraction) -> None:
