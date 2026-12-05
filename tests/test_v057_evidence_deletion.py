@@ -346,3 +346,121 @@ def test_registry_lock_timeout_leaves_existing_state_untouched(tmp_path, monkeyp
         finally:
             release.set()
         future.result(timeout=5)
+
+
+def test_auxiliary_rewrite_preserves_unclassifiable_bytes_and_reports_uncertainty(tmp_path, monkeypatch):
+    from server import evidence_delete, evidence_deletion_receipt
+    monkeypatch.setattr(evidence_delete, "DATA_DIR", tmp_path)
+    path = tmp_path / "events.jsonl"
+    rotated = tmp_path / "events.jsonl.1"
+    inside = json.dumps({"event_id": "inside", "observed_at": _REGISTRY_START}).encode() + b"\n"
+    outside = json.dumps({"event_id": "outside", "observed_at": _REGISTRY_END}).encode() + b"\n"
+    malformed = b'{"missing":true}\n{"broken":\n\xff\n'
+    path.write_bytes(inside + malformed + outside)
+    rotated.write_bytes(inside + outside)
+    assert evidence_deletion_receipt._jsonl([path, rotated], _REGISTRY_START, _REGISTRY_END) == (2, 3)
+    assert evidence_delete.rewrite_jsonl_range(_REGISTRY_START, _REGISTRY_END) == 2
+    assert path.read_bytes() == malformed + outside
+    assert rotated.read_bytes() == outside
+    assert evidence_deletion_receipt._jsonl([path, rotated], _REGISTRY_START, _REGISTRY_END) == (0, 3)
+
+
+def test_recorder_respects_deletion_and_retains_queue_when_auxiliary_write_fails(tmp_path, monkeypatch):
+    from collector import main
+    from collector.outbox import EventOutbox
+    monkeypatch.setenv("WORKFLOW_OBSERVER_DATA", str(tmp_path))
+    monkeypatch.setattr(main, "LOCAL_DIR", tmp_path)
+    queue = EventOutbox(tmp_path / "queue.db")
+    evidence_deletion.add_tombstone(_REGISTRY_START, _REGISTRY_END)
+    health = {}
+    base = {"device_id": "d", "session_id": "s", "event_type": "focus_span",
+            "app": "Editor", "metadata": {}, "duration_seconds": 0}
+    inside = dict(base, event_id="inside", observed_at=_REGISTRY_START)
+    crossing = dict(base, event_id="crossing", observed_at="2026-09-23T08:04:50+00:00", duration_seconds=30)
+    outside = dict(base, event_id="outside", observed_at=_REGISTRY_END)
+    for event in (inside, crossing, outside):
+        main.persist_event(event, queue, health=health)
+    assert health == {}
+    assert [row["event_id"] for row in queue.pending()] == ["outside"]
+    assert [json.loads(line)["event_id"] for line in (tmp_path/"events.jsonl").read_text().splitlines()] == ["outside"]
+
+    path = evidence_deletion.state_path()
+    saved = path.read_bytes()
+    path.write_bytes(b"{")
+    main.persist_event(dict(outside, event_id="uncertain"), queue, health=health)
+    assert health == {"persistence_errors": 1}
+    assert [row["event_id"] for row in queue.pending()] == ["outside"]
+    path.write_bytes(saved)
+    def disk_error(event):
+        raise OSError("synthetic disk error")
+    monkeypatch.setattr(main, "append_local", disk_error)
+    main.persist_event(dict(outside, event_id="queued-only"), queue, health=health)
+    assert health == {"persistence_errors": 2}
+    assert [row["event_id"] for row in queue.pending()] == ["outside", "queued-only"]
+
+
+def test_recorder_startup_sanitization_does_not_erase_unknown_auxiliary_lines(tmp_path, monkeypatch):
+    from collector import main
+    monkeypatch.setattr(main, "LOCAL_DIR", tmp_path)
+    raw = b'{"event_id":"valid","observed_at":"2026-09-23T08:06:00+00:00"}\n{\n\xff\n'
+    path = tmp_path / "events.jsonl"
+    path.write_bytes(raw)
+    main._sanitize_existing_jsonl()
+    lines = path.read_bytes().splitlines(keepends=True)
+    assert json.loads(lines[0])["event_id"] == "valid"
+    assert lines[1:] == [b"{\n", b"\xff\n"]
+
+
+def test_corrupt_registry_or_unclassifiable_auxiliary_evidence_never_claims_verified_deletion(tmp_path):
+    code = r'''
+import os
+from pathlib import Path
+from fastapi.testclient import TestClient
+from server.db import init_db, insert_events
+from server.local_auth import ensure_api_token
+from connector.state import SyncState
+from shared import evidence_deletion
+from server.enterprise_app import app
+import server.evidence_delete_routes
+DATA=Path(os.environ["WORKFLOW_OBSERVER_DATA"])
+init_db()
+body={"since":"2026-09-23T08:05:00+00:00","until":"2026-09-23T08:06:00+00:00"}
+state=SyncState(DATA/"gateway_sync_state.db")
+path=evidence_deletion.state_path()
+bad=b'{"private":"SYNTHETIC PRIVATE CONTENT"'
+path.write_bytes(bad)
+headers={"Authorization":f"Bearer {ensure_api_token()}"}
+with TestClient(app) as client:
+    failed=client.post("/v1/evidence/delete",headers=headers,json=body)
+    assert failed.status_code==500,failed.text
+    assert "No successful deletion is claimed" in failed.text
+    assert "SYNTHETIC PRIVATE CONTENT" not in failed.text
+    assert state.get_bool("sharing_paused")
+    assert path.read_bytes()==bad
+    try:
+        insert_events([{"event_id":"late","observed_at":body["since"],"device_id":"d",
+                        "session_id":"s","event_type":"focus_span","metadata":{}}])
+    except evidence_deletion.DeletionStateUnavailable:
+        pass
+    else:
+        raise AssertionError("Corrupt registry must not authorize insertion")
+    # Simulate an operator restoring a known-good empty registry for this
+    # fresh synthetic installation, then exercise receipt uncertainty.
+    path.write_text('{"version":1,"intervals":[]}')
+    state.set_bool("sharing_paused",False)
+    (DATA/"events.jsonl").write_bytes(b"{\n\xff\n")
+    result=client.post("/v1/evidence/delete",headers=headers,json=body)
+    assert result.status_code==200,result.text
+    value=result.json()
+    assert value["verification"]["verified_clean"] is False
+    assert value["verification"]["unclassifiable_collector_jsonl_rows"]==2
+    assert value["sharing_paused_after_unverified_deletion"] is True
+    assert state.get_bool("sharing_paused")
+    assert (DATA/"events.jsonl").read_bytes()==b"{\n\xff\n"
+'''
+    env = {**os.environ, "WORKFLOW_OBSERVER_DATA": str(tmp_path/"data"),
+           "WORKFLOW_OBSERVER_AUTH_DIR": str(tmp_path/"auth"),
+           "WORKFLOW_OBSERVER_MODE": "observe"}
+    result = subprocess.run([sys.executable, "-c", code], cwd=ROOT, env=env,
+                            text=True, capture_output=True, timeout=60)
+    assert result.returncode == 0, f"stdout={result.stdout}\nstderr={result.stderr}"
