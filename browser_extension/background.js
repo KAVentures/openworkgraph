@@ -139,10 +139,21 @@ async function postDirect(path, body) {
 }
 
 // Pause waits for already-started evidence requests before reporting completion.
-async function evidencePost(path, body, epoch = browserCaptureEpoch) {
+async function evidencePost(path, body, epoch = browserCaptureEpoch, policyOrdinal = null) {
   await browserPauseReady;
   if (browserPaused) return false;
   if (!captureAllowed(epoch)) return false;
+  // Recheck at the actual dispatch boundary, not just before an awaited
+  // call. A queued heartbeat may outlive an exclusion-policy update.
+  if (path === "/v1/browser-heartbeat") {
+    if (body.page_state === "observed" && excludedBrowserPage(body.page)) {
+      body = {...body, page_state: "withheld", page: {}};
+    }
+  } else if (path === "/v1/work-text/ingest") {
+    if (policyOrdinal !== browserContextAppliedOrdinal || excludedBrowserPage(body)) return false;
+  } else if (excludedBrowserPage(body.page)) {
+    return false;
+  }
   const request = postDirect(path, body);
   evidencePosts.add(request);
   try { return await request; }
@@ -352,7 +363,8 @@ async function flushBrowserQueueOnce(epoch) {
         else remaining.push(item);
       }
       remaining.push(...queue.slice(200));
-      await ext.storage.local.set({[QUEUE_KEY]: !captureAllowed(epoch) ? [] : remaining.map(sanitizeBrowserEvent)});
+      await ext.storage.local.set({[QUEUE_KEY]: !captureAllowed(epoch) ? [] :
+        remaining.map(sanitizeBrowserEvent).filter(item => !excludedBrowserPage(item.page))});
       return delivered;
     } catch (_) {
       return 0;
@@ -532,7 +544,7 @@ async function deliverWorkTextSnapshot(message, sender, epoch = browserCaptureEp
     ...(fresh?.signal_settings?.business_object_references === true && parsed ? {
       resource_reference: parsed
     } : {}),
-  }, epoch);
+  }, epoch, applied.ordinal);
 }
 
 // A changed Never record list also scrubs previously queued, unsent evidence.
