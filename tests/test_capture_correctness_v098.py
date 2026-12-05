@@ -482,3 +482,72 @@ def test_worker_rechecks_live_exclusions_before_enrichment(tmp_path, monkeypatch
     assert events[0]["metadata"]["post_interaction_context_status"] == "foreground_changed_or_excluded"
     assert "target" not in events[0]["metadata"]
     assert cfg["excluded_apps"] == []
+
+
+def test_away_interval_skips_native_business_lookup_and_locked_window_degradation(tmp_path, monkeypatch):
+    calls = []
+    def world(t):
+        return ("Unknown" if 10 <= t < 30 else "Word", "Report.docx", 0.0, 10 <= t < 30)
+    def business(t, app, title):
+        calls.append(t)
+        return {}
+    events, heartbeats = drive(tmp_path, monkeypatch, world, end=40, business_context=business)
+    assert calls == list(range(0, 10, 2)) + list(range(30, 40, 2))
+    assert [(seconds(e), e["duration_seconds"]) for e in spans(events, "away_span")] == [(10, 20)]
+    assert not spans(events, "capture_health")
+    assert all(h["activity"]["capture_health"]["active_window_unavailable"] == 0 for h in heartbeats)
+    assert_no_overlap_and_no_hole(events, 40)
+
+
+def test_live_privacy_config_detects_same_size_same_mtime_atomic_replacement(tmp_path):
+    import os
+    path = tmp_path / "config.json"
+    replacement = tmp_path / "replacement.json"
+    original = json.dumps({"excluded_apps": ["First"], "excluded_title_patterns": []})
+    updated = json.dumps({"excluded_apps": ["Other"], "excluded_title_patterns": []})
+    assert len(original) == len(updated)
+    path.write_text(original)
+    cfg, cache = {}, {}
+    assert cm.refresh_live_exclusions(path, cfg, cache)
+    assert cfg["excluded_apps"] == ["First"]
+    info = path.stat()
+    replacement.write_text(updated)
+    os.utime(replacement, ns=(info.st_atime_ns, info.st_mtime_ns))
+    os.replace(replacement, path)
+    assert path.stat().st_mtime_ns == info.st_mtime_ns
+    assert path.stat().st_size == info.st_size
+    assert cm.refresh_live_exclusions(path, cfg, cache)
+    assert cfg["excluded_apps"] == ["Other"]
+    assert not cm.refresh_live_exclusions(path, cfg, cache)
+
+
+def test_live_privacy_config_does_not_apply_a_version_replaced_during_read(tmp_path, monkeypatch):
+    import os
+    path = tmp_path / "config.json"
+    replacement = tmp_path / "replacement.json"
+    path.write_text(json.dumps({"excluded_apps": ["First"]}))
+    replacement.write_text(json.dumps({"excluded_apps": ["Other"]}))
+    original_read = Path.read_text
+    changed = False
+    def read_then_replace(self, *args, **kwargs):
+        nonlocal changed
+        value = original_read(self, *args, **kwargs)
+        if self == path and not changed:
+            os.replace(replacement, path)
+            changed = True
+        return value
+    monkeypatch.setattr(Path, "read_text", read_then_replace)
+    cfg, cache = {"excluded_apps": ["Previous"]}, {}
+    assert not cm.refresh_live_exclusions(path, cfg, cache)
+    assert cfg["excluded_apps"] == ["Previous"] and "stamp" not in cache
+    assert cm.refresh_live_exclusions(path, cfg, cache)
+    assert cfg["excluded_apps"] == ["Other"]
+
+
+def test_live_privacy_config_retains_previous_exclusions_for_malformed_list(tmp_path):
+    path = tmp_path / "config.json"
+    path.write_text(json.dumps({"excluded_apps": ["Other", 123], "excluded_title_patterns": ["private"]}))
+    cfg, cache = {"excluded_apps": ["Previous"], "excluded_title_patterns": []}, {}
+    assert cm.refresh_live_exclusions(path, cfg, cache)
+    assert cfg["excluded_apps"] == ["Previous"]
+    assert cfg["excluded_title_patterns"] == ["private"]
