@@ -212,6 +212,52 @@ class EventOutbox:
                 )
         return result
 
+    @staticmethod
+    def _matching_sent_ids(conn: sqlite3.Connection, events: list[dict[str, Any]]) -> list[str]:
+        """Match exact current deliverable envelopes without trusting stale IDs."""
+        def canonical(value):
+            return json.dumps(value, sort_keys=True, ensure_ascii=True,
+                              separators=(",", ":"), allow_nan=False)
+
+        expected = {}
+        for event in events:
+            identity = event.get("event_id")
+            if isinstance(identity, str) and identity:
+                expected[identity] = canonical(event)
+        matched = set()
+        identities = list(expected)
+        for offset in range(0, len(identities), 500):
+            chunk = identities[offset : offset + 500]
+            placeholders = ",".join("?" for _ in chunk)
+            rows = conn.execute(
+                f"SELECT CAST(event_id AS BLOB) AS event_id, CAST(payload_json AS BLOB) AS payload_json "
+                f"FROM pending_events WHERE blocked_reason IS NULL AND event_id IN ({placeholders})",
+                chunk,
+            )
+            for row in rows:
+                try:
+                    identity = row["event_id"].decode("utf-8")
+                    current = decode_queued_event(identity, row["payload_json"])
+                    # Canonical JSON distinguishes booleans from integers
+                    # and ignores only serialization formatting.
+                    if canonical(current) == expected[identity]:
+                        matched.add(identity)
+                except (ValueError, TypeError, KeyError, OverflowError, RecursionError):
+                    continue
+        return [identity for identity in identities if identity in matched]
+
+    def still_deliverable(self, events: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """Recheck snapshots before follow-up requests after a rejection/split."""
+        with self._lock, self._connect() as conn:
+            matched = set(self._matching_sent_ids(conn, events))
+        return [event for event in events if event.get("event_id") in matched]
+
+    def acknowledge_sent(self, events: list[dict[str, Any]]) -> int:
+        """Acknowledge only exact envelopes still present after the HTTP call."""
+        with self._lock, self._connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            return self._delete_ids(conn, self._matching_sent_ids(conn, events), deliverable_only=True)
+
     def defer_rejected(self, events: list[dict[str, Any]], reason: str) -> int:
         """Temporarily withhold exact rejected envelopes, never delete them.
 
@@ -225,29 +271,14 @@ class EventOutbox:
         deferred = 0
         with self._lock, self._connect() as conn:
             conn.execute("BEGIN IMMEDIATE")
-            for event in events:
-                identity = event.get("event_id")
-                row = conn.execute(
-                    "SELECT CAST(payload_json AS BLOB) AS payload_json FROM pending_events "
-                    "WHERE event_id = ? AND blocked_reason IS NULL", (identity,),
-                ).fetchone()
-                if row is None:
-                    continue
-                try:
-                    current = decode_queued_event(identity, row["payload_json"])
-                    # Canonical JSON comparison distinguishes booleans from
-                    # integers and ignores only serialization formatting.
-                    canonical = lambda obj: json.dumps(obj, sort_keys=True, ensure_ascii=True,
-                                                       separators=(",", ":"), allow_nan=False)
-                    if canonical(current) != canonical(event):
-                        continue
-                except (ValueError, TypeError, OverflowError, RecursionError):
-                    continue
+            identities = self._matching_sent_ids(conn, events)
+            retry_after = int(time.time()) + _RETRY_SECONDS
+            for identity in identities:
                 deferred += conn.execute(
                     "UPDATE pending_events SET blocked_reason = ?, retry_after = ?, "
                     "attempts = attempts + 1, last_error = ? WHERE event_id = ? "
                     "AND blocked_reason IS NULL",
-                    (reason, int(time.time()) + _RETRY_SECONDS, reason, identity),
+                    (reason, retry_after, reason, identity),
                 ).rowcount
         return deferred
 
