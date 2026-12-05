@@ -307,7 +307,15 @@ def test_matcher_scope_rejects_changed_continuation_before_database_read(monkeyp
     decoded = query._decode_cursor(first["next_cursor"])
     assert decoded["query"] == ""
     assert decoded["matcher_scope"] == "opaque-scope-1"
+    assert decoded["actor_id"] == ""
     before = len(db.calls)
+    with pytest.raises(ValueError, match="explicit actor"):
+        query.workflow_trace(db, organization_id="org", cursor_scope="opaque-scope-1",
+                             cursor=first["next_cursor"], row_matcher=lambda row: True)
+    with pytest.raises(ValueError, match="restart without a cursor"):
+        query.workflow_trace(db, organization_id="org", actor_id="actor",
+                             cursor=first["next_cursor"])
+    assert len(db.calls) == before
     with pytest.raises(ValueError, match="restart without a cursor"):
         query.workflow_trace(db, organization_id="org", actor_id="actor",
                              cursor=first["next_cursor"], query="", cursor_scope="opaque-scope-2",
