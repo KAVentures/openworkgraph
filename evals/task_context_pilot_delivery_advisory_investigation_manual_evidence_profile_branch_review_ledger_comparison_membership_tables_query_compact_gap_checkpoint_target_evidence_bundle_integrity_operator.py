@@ -389,7 +389,7 @@ def _pages(files, value, planned, seen):
                 retained_missing.append(row)
     partial_lineage.check_missing_requests(
         retained_missing, populations, scopes, value['target']['max_populations_per_request'],
-        value['target']['maximum_request_count'])
+        value['target']['maximum_request_count'], complete=len(retained_missing) == unavailable)
     missing_rows = value['returned_row_count']-supplied_rows
     require(supplied_rows <= supplied and missing_rows <= unavailable,
             'Page availability counts exceed complete target denominator')
