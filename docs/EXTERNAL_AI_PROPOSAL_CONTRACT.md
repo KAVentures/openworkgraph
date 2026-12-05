@@ -92,3 +92,17 @@ token is refused), accepts JSON
 `{"evidence": ..., "evidence_sha256": ..., "proposal": ...}` up to 16 MiB,
 rejects duplicate keys and extra fields, stores nothing and authorizes nothing.
 A refusal returns 422 with the reason.
+
+## Gateway (organization) integration
+
+`GET /v1/workflow-evidence?execution_ids=...&include_proposal_request=true`
+adds `proposal_request` (the `prepare` output). Its `evidence_sha256` pins the
+bundle as it was before that key was attached.
+
+`POST /v1/workflow-evidence/proposal-review` (scope `evidence:read`) takes
+`{"execution_ids", "since"?, "until"?, "max_events_per_run"?, "evidence_sha256",
+"proposal", "actor_id"?}`. The caller never supplies evidence: the gateway
+rebuilds the actor-scoped bundle from synced events, so a citation to an event
+the caller cannot read, or a changed selection, is refused (422 for review
+failures, 400 for an unknown selection). Each review is audited as
+`workflow_evidence.proposal_review` with the proposal digest only.

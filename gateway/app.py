@@ -117,6 +117,17 @@ def _required_event_fields(event: dict[str, Any]) -> str | None:
     return None
 
 
+class ProposalReviewRequest(BaseModel):
+    execution_ids: str = Field(min_length=1, max_length=5_000)
+    since: str | None = None
+    until: str | None = None
+    max_events_per_run: int = Field(default=100, ge=1, le=160)
+    evidence_sha256: str = Field(min_length=64, max_length=64)
+    proposal: dict[str, Any]
+    actor_id: str | None = None
+    model_config = {"extra": "forbid"}
+
+
 def create_app(*, settings: GatewaySettings | None = None, db: GatewayDB | None = None) -> FastAPI:
     settings = settings or GatewaySettings.from_env()
     db = db or GatewayDB(settings.database_url)
@@ -897,6 +908,7 @@ def create_app(*, settings: GatewaySettings | None = None, db: GatewayDB | None 
         max_runs: int = Query(default=12, ge=1, le=25),
         max_events_per_run: int = Query(default=100, ge=1, le=160),
         actor_id: str | None = None,
+        include_proposal_request: bool = False,
         p: Principal = Depends(principal),
     ) -> dict[str, Any]:
         require(p, "evidence:read")
@@ -921,6 +933,41 @@ def create_app(*, settings: GatewaySettings | None = None, db: GatewayDB | None 
             principal_id=p.token_id,
             action="workflow_evidence.selected.read",
             details={"selected": result.get("selector", {}).get("selected_execution_count", 0), "actor_id": actor_id or ""},
+        )
+        if include_proposal_request and result.get("canonical_evidence"):
+            # Pin is computed before this key is attached, matching what
+            # POST /v1/workflow-evidence/proposal-review rebuilds.
+            from shared import external_ai_proposal
+            result["proposal_request"] = external_ai_proposal.prepare(result)
+        return result
+
+    @app.post("/v1/workflow-evidence/proposal-review")
+    def review_workflow_proposal(body: ProposalReviewRequest, p: Principal = Depends(principal)) -> dict[str, Any]:
+        """Review an external AI proposal against evidence rebuilt from this gateway.
+
+        The caller names the selection, never supplies the evidence, so cited
+        events must exist in the actor-scoped synced store. Structural review
+        only; nothing is stored or authorized.
+        """
+        from shared import external_ai_proposal
+
+        require(p, "evidence:read")
+        actor_id = effective_actor(p, body.actor_id)
+        try:
+            bundle = workflow_evidence(
+                db, organization_id=p.organization_id, actor_id=actor_id,
+                execution_ids=body.execution_ids, since=body.since, until=body.until,
+                max_runs=25, max_events_per_run=body.max_events_per_run,
+            )
+            result = external_ai_proposal.review(bundle, body.evidence_sha256, body.proposal)
+        except WorkflowEvidenceError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except (ValueError, TypeError, KeyError, RecursionError, OverflowError) as exc:
+            raise HTTPException(status_code=422, detail=f"proposal review refused: {exc}") from None
+        db.audit(
+            organization_id=p.organization_id, principal_id=p.token_id,
+            action="workflow_evidence.proposal_review",
+            details={"proposal_sha256": result["proposal_sha256"], "actor_id": actor_id or ""},
         )
         return result
 
