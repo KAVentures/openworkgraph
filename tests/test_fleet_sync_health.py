@@ -208,3 +208,66 @@ def test_sync_expiry_precedes_threshold_transition():
         assert initial['status_expires_at']==(NOW+timedelta(seconds=1)).isoformat()
         next_status=sync_health(raw,enrolled_at=ENROLLED,now=NOW+timedelta(seconds=1))
         assert next_status['status']==after
+
+
+def test_connector_counts_retained_rows_not_id_span_and_uses_safe_read_only_path(tmp_path):
+    from connector.state import SyncState
+    from connector.sync import _local_sync_health
+    # URI delimiters in a user-selected data directory must not change
+    # the filename or SQLite connection options.
+    directory=tmp_path/'data # question'
+    directory.mkdir()
+    db_path=directory/'work?evidence.db'
+    with sqlite3.connect(db_path) as conn:
+        conn.execute('CREATE TABLE events (id INTEGER PRIMARY KEY, window_title TEXT)')
+        conn.executemany('INSERT INTO events VALUES (?,?)',[(1,'PRIVATE TITLE'),(4,'PRIVATE TITLE'),
+            (50,'PRIVATE TITLE'),(10000,'PRIVATE TITLE')])
+    state=SyncState(tmp_path/'sync.db')
+    state.set_int('last_local_event_id',4)
+    state.set('status','connected')
+    assert _local_sync_health(state,db_path)['unprocessed_local_events']==2
+    with sqlite3.connect(db_path) as conn:
+        conn.execute('DELETE FROM events WHERE id=50')
+    assert _local_sync_health(state,db_path)['unprocessed_local_events']==1
+    state.set_int('last_local_event_id',10000)
+    assert _local_sync_health(state,db_path)['unprocessed_local_events']==0
+
+
+@pytest.mark.parametrize('bad_store',['missing','wrong_schema','corrupt'])
+def test_unreadable_previous_store_never_posts_invented_zero(tmp_path,bad_store):
+    import httpx
+    from connector.state import SyncState
+    from connector.sync import _report_sync_health
+    db_path=tmp_path/'evidence.db'
+    if bad_store=='wrong_schema':
+        with sqlite3.connect(db_path) as conn:
+            conn.execute('CREATE TABLE unrelated (id INTEGER PRIMARY KEY)')
+    elif bad_store=='corrupt':
+        db_path.write_bytes(b'not a sqlite database')
+    state=SyncState(tmp_path/'state.db')
+    state.set_int('last_local_event_id',4)
+    state.set('status','connected')
+    seen=[]
+    def handler(request):
+        seen.append(request)
+        return httpx.Response(200,json={'status':'accepted'})
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        with pytest.raises((sqlite3.Error,FileNotFoundError)):
+            _report_sync_health(client,'https://gateway.example',state,db_path)
+    assert not seen
+
+
+def test_future_success_and_corrupt_cursor_do_not_create_fresh_sync_claim(tmp_path):
+    from connector.state import SyncState
+    from connector.sync import _local_sync_health
+    db_path=tmp_path/'evidence.db'
+    with sqlite3.connect(db_path) as conn:
+        conn.execute('CREATE TABLE events (id INTEGER PRIMARY KEY)')
+    state=SyncState(tmp_path/'state.db')
+    state.set('last_success_at',(datetime.now(timezone.utc)+timedelta(days=1)).isoformat())
+    state.set('status','connected')
+    assert _local_sync_health(state,db_path)['last_success_age_seconds'] is None
+    for bad in ('invalid','-1',str(2**63)):
+        state.set('last_local_event_id',bad)
+        with pytest.raises(ValueError):
+            _local_sync_health(state,db_path)
