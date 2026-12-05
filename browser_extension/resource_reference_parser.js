@@ -149,7 +149,7 @@
     if (typeof raw !== "string" || !raw || raw.length > 16384 || /[\x00-\x1f\x7f\\]/.test(raw)) return null;
     // Inspect the input path before WHATWG URL resolves dot segments. Python's
     // URL parser preserves them; neither side should invent a resource route.
-    const input = raw.trim();
+    const input = raw.replace(/^ +| +$/g, "");
     const authority = /^[a-z][a-z0-9+.-]*:\/\/([^/?#]+)([^?#]*)/i.exec(input);
     if (!authority || !/^[A-Za-z0-9.-]+(?::[0-9]+)?$/.test(authority[1])
         || authority[2].split("/").some(part => /^(?:\.|%2e){1,2}$/i.test(part))) return null;
