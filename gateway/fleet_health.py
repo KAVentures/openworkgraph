@@ -56,9 +56,13 @@ def recorder_status(report,*,enrolled_at,identity_linked_at=None,now=None):
                 # Preserve the reported state but do not label a contradictory
                 # or expired signal as an established current pause/stop.
                 collector_age=report.get('collector_age_seconds')
+                # Older enrolled clients report a policy-only pause/stop
+                # with no heartbeat age; retain that explicit device claim.
+                # It does not verify a live collector.
+                policy_only=report.get('capture_policy')==state and collector_age is None
                 recent=(report.get('capture_policy')==state and type(collector_age) is int
                         and 0<=collector_age and age+collector_age<=45)
-                value['status']=state+'_reported' if recent else 'collector_unavailable'
+                value['status']=state+'_reported' if recent or policy_only else 'collector_unavailable'
                 if recent:value['status_expires_at']=(received+timedelta(seconds=45-collector_age)).isoformat()
             else:
                 value['status']='collector_unavailable'
