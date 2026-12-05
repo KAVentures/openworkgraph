@@ -233,11 +233,13 @@ def test_sqlite_gateway_sparse_pagination_preserves_actor_and_organization_scope
 
     db = GatewayDB(f"sqlite:///{tmp_path / 'trace.db'}")
     db.init()
-    own = Principal("device", "token", "org", "actor", "device", frozenset())
-    other_actor = Principal("device", "other", "org", "other-actor", "other-device", frozenset())
-    other_org = Principal("device", "other-org", "other-org", "actor", "device", frozenset())
+    own = Principal("token", "device", "org", "actor", "device", frozenset())
+    other_actor = Principal("other", "device", "org", "other-actor", "other-device", frozenset())
+    other_org = Principal("other-org", "device", "other-org", "actor", "device", frozenset())
+    spellings = ("2026-01-01T00:00:00Z", "2025-12-31T19:00:00-05:00",
+                 "2026-01-01T00:00:00.000000+00:00")
     events = [
-        {"event_id": f"event-{i:06}", "observed_at": _timestamp(0),
+        {"event_id": f"event-{i:06}", "observed_at": spellings[i % len(spellings)],
          "source": "browser", "event_type": "browser_click", "app": "Chrome",
          "window_title": "match" if i in (1, 2001, 4001) else "other"}
         for i in range(4201)
