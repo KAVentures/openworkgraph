@@ -198,3 +198,30 @@ def test_query_guard_accepts_valid_continuation_and_explicit_empty_override():
     assert guarded == ["safe", "safe"]
     assert db.calls[-1]["query"] is None
     assert _ids(cleared) == ["event-000004", "event-000005"]
+
+
+@pytest.mark.parametrize("limit", [1, 2, 5, 25, 127, 500])
+@pytest.mark.parametrize("density", [0.001, 0.02, 0.5, 1.0])
+def test_seeded_match_density_preserves_all_ordered_results(limit, density):
+    import random
+    rng = random.Random(1663 + limit)
+    total = 4300 if density < 0.5 else 600
+    matches = {i for i in range(total) if rng.random() < density}
+    db = TraceDB(total, matches, same_time=True)
+    cursor = None
+    cursors = set()
+    observed = []
+    for _ in range(total + 5):
+        page = _trace(db, cursor=cursor, limit=limit)
+        observed.extend(_ids(page))
+        assert page["returned"] <= limit
+        assert page["search_coverage"]["candidate_rows_scanned"] <= 2000
+        if not page["has_more"]:
+            assert page["next_cursor"] is None
+            break
+        cursor = page["next_cursor"]
+        assert cursor not in cursors
+        cursors.add(cursor)
+    else:
+        pytest.fail("Pagination did not terminate")
+    assert observed == [f"event-{i:06}" for i in sorted(matches)]
