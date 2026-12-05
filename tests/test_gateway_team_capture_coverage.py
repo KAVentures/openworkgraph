@@ -73,3 +73,12 @@ def test_partial_weeks_and_human_scopes(tmp_path):
     lead = client.get(human, headers=_headers("aggregate-manager"), params=WINDOW).json()
     assert [t["team_id"] for t in lead["teams"]] == ["engineering"]
     client.__exit__(None, None, None)
+
+
+def test_team_patterns_carry_their_coverage(tmp_path):
+    app, client = _seeded(tmp_path)
+    report = client.get("/v1/admin/team-insights/acme", headers=ADMIN, params=WINDOW).json()
+    teams = {t["team_id"]: t for t in report["teams"]}
+    assert teams["engineering"]["capture_coverage"] == {"coverage": "representative", "contributing_share": 0.8}
+    assert teams["finance"]["capture_coverage"]["coverage"] == "thin"
+    client.__exit__(None, None, None)
