@@ -231,7 +231,7 @@ def build_agent_starter(packet: Any) -> bytes:
         "integrations/n8n.workflow.json is an inactive n8n import with unmapped steps;\n"
         "integrations/ai-sdk/ is a Vercel AI SDK starter whose tools refuse to run until mapped;\n"
         ".claude/skills/ is a Claude Code skill and chatgpt/ holds ChatGPT agent instructions,\n"
-        "both fixed text that points at workflow.spec.json.\n\n"
+        "both fixed text that points at workflow.spec.json; mcp/README.md connects OWG evidence.\n\n"
         "Nothing in this ZIP executes business actions or grants an agent access.\n"
     )
     agent_instructions = (
@@ -323,6 +323,20 @@ def build_agent_starter(packet: Any) -> bytes:
         "without explicit authorization from the user's company. Verify outcomes in the source system rather than\n"
         "trusting your own output. Say clearly what is still unknown.\n"
     )
+    mcp_readme = (
+        "# Connect an MCP client to OpenWorkGraph evidence\n\n"
+        "The skill and agent instructions in this package work without OpenWorkGraph. Connecting it lets the\n"
+        "implementing agent check real past examples and exceptions for each step. Read-only; it grants no\n"
+        "business permission.\n\n"
+        "- Local (the person's own computer, from an OpenWorkGraph checkout):\n"
+        "  `python integrations/agents/owg_connect.py bootstrap --self --local --name <agent-name>` returns a\n"
+        "  stdio MCP descriptor for the agent to register with its own MCP mechanism.\n"
+        "- Company Gateway: the per-person endpoint `https://<your-gateway>/mcp`, signed in with your\n"
+        "  company's identity provider. Only evidence the signed-in person may read is returned.\n\n"
+        "Verify the connection by calling get_current_work_context. Useful tools for this package:\n"
+        "get_goal_context (examples for the goal), get_workflow_trace (raw chronological evidence),\n"
+        "find_repeated_workflows and get_workflow_evidence (variants and exceptions).\n"
+    )
     files = {
         "README.md": readme,
         "AGENTS.md": agent_instructions,
@@ -334,6 +348,7 @@ def build_agent_starter(packet: Any) -> bytes:
         **design_files(workflow),
         ".claude/skills/reviewed-workflow-implementation/SKILL.md": claude_skill,
         "chatgpt/agent-instructions.md": chatgpt_instructions,
+        "mcp/README.md": mcp_readme,
     }
     memory = BytesIO()
     with ZipFile(memory, mode="w", compression=ZIP_DEFLATED) as archive:

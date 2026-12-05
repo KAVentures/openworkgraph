@@ -81,6 +81,7 @@ def test_zip_is_deterministic_minimal_and_not_an_executable_business_agent():
             "integrations/ai-sdk/agent.ts", "integrations/ai-sdk/package.json",
             "integrations/ai-sdk/tsconfig.json",
             ".claude/skills/reviewed-workflow-implementation/SKILL.md", "chatgpt/agent-instructions.md",
+            "mcp/README.md",
         ]
         assert all(not name.startswith("/") and ".." not in name for name in names)
         spec = json.loads(archive.read("workflow.spec.json"))
