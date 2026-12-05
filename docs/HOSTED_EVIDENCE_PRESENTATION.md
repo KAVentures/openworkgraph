@@ -36,6 +36,14 @@ query-free trace drilldown for surrounding events and verify with live sources.
 `incremental_page.boundary_review` supplies query-free `trace_window` values
 clipped to the effective date range for inspecting the adjoining evidence.
 The windows do not assert that the events are the same task or a handoff.
+If `more_examples.has_more` is true, review the page window or repeat the same
+page with returned event IDs added to `seen_event_ids` before advancing. A
+first-page repeat starts a new traversal, and any review window is a new read;
+both can differ if evidence or permissions change. Equal-time events can make
+the review window overlap adjacent pages, so deduplicate by event ID.
+`uncited_source_rows` counts page events absent from returned examples; it is
+not a relevance judgment. Review the page window to inspect those observations,
+including exceptions that do not contain goal words.
 Completing the cursor does not prove that uncaptured or unsynced work is absent.
 Hosted `get_workflow_trace` also uses tool-bound continuations. Repeat the
 same query on each page when a query was supplied; query-free traversals

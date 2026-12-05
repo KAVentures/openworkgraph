@@ -99,6 +99,13 @@ becomes invalid if its local API key changes.
 `incremental_page.boundary_review` supplies bounded, query-free `trace_window`
 values for inspecting either side of a page boundary. These are inspection
 windows, not claims that adjacent events belong to the same task or handoff.
+When a page reports more matching examples than it returned, its `page` review
+window can expose the remaining authorized evidence before advancing. Clients
+can also repeat the same input page with returned IDs in `seen_event_ids`;
+first-page repeats and review windows are new reads and may differ. Equal-time
+events can overlap adjacent pages, so deduplicate by event ID.
+`uncited_source_rows` counts unshown page events without asserting that they
+are relevant; the page review can reveal exceptions with no goal-word match.
 
 ### `/v1/context/current`
 Returns recent observed evidence for an authorized organization/actor/device. It deliberately does not claim an inferred current intent/task.

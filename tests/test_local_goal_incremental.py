@@ -51,6 +51,18 @@ def test_local_goal_pages_recheck_history_access_and_bind_cursor(tmp_path, monke
     assert boundary['available'] and boundary['omit_query']
     trace = compact.get_workflow_trace(**boundary['trace_window'])
     assert {'e1', 'e2'} <= {row['event_id'] for row in trace['rows']}
+    compact_page = compact.get_goal_context('prepare invoice', scope='all', incremental=True,
+        event_limit=3, max_examples=1, since='2026-10-08T08:00:00Z', until='2026-10-08T08:00:04Z')
+    assert compact_page['more_examples']['has_more'] and compact_page['incremental_page']['review_page_before_advancing']
+    assert compact_page['more_examples']['next_call']['omit_cursor_for_first_page'] is True
+    seen = [event['event_id'] for example in compact_page['examples'] for event in example['events']]
+    repeated = compact.get_goal_context('prepare invoice', scope='all', incremental=True,
+        event_limit=3, max_examples=1, since='2026-10-08T08:00:00Z', until='2026-10-08T08:00:04Z',
+        seen_event_ids=seen)
+    assert repeated['examples'] and repeated['examples'][0]['anchor_event_id'] not in seen
+    page_review = compact_page['incremental_page']['boundary_review']['page']
+    page_trace = compact.get_workflow_trace(**page_review['trace_window'])
+    assert {row['event_id'] for row in page_trace['rows']} == {'e1', 'e2', 'e3'}
     decoded = base64.urlsafe_b64decode(token + '=' * (-len(token) % 4))
     assert b'prepare invoice' not in decoded and b'2026-10-08' not in decoded
     lease.update(mode='selected_range', since='2026-10-08T08:00:03Z', until='2026-10-08T08:00:04Z')

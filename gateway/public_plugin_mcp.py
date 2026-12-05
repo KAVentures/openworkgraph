@@ -30,7 +30,7 @@ from mcp.server.transport_security import TransportSecuritySettings
 from mcp_server.security import protect_observed_payload
 
 from shared.evidence import rich_evidence_row
-from shared.goal_page_boundaries import page_boundary_review
+from shared.goal_page_boundaries import page_boundary_review, uncited_page_rows
 from shared.time_utils import normalize_optional_timestamp
 from server.procedural_memory import derive_executions
 from .db import GatewayDB
@@ -468,15 +468,26 @@ def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
                     result[field]['scope'] = 'current_page_only'
             if isinstance(result.get('context_budget'), dict):
                 result['context_budget']['incremental_wrapper_excluded_from_answer_bytes'] = True
+                result['context_budget']['page_annotations_excluded_from_answer_bytes'] = True
+            more = result.get('more_examples')
+            if isinstance(more, dict) and isinstance(more.get('next_call'), dict):
+                more['next_call'].update({
+                    'repeat_current_page': True, 'reuse_input_cursor': bool(cursor),
+                    'omit_cursor_for_first_page': not bool(cursor), 'reuse_event_limit': True,
+                    'repeat_first_page_date_bounds': not bool(cursor), 'new_read_may_differ': True,
+                })
             next_cursor = _search_cursor(page['next_cursor'], **cursor_context) if page.get('next_cursor') else None
+            uncited = uncited_page_rows(rows, result.get('examples') or [])
             result['incremental_page'] = {
                 'source_rows': len(rows), 'event_limit': int(event_limit),
+                'uncited_source_rows': uncited,
                 'has_more': bool(page['has_more']), 'next_cursor': next_cursor,
                 'query_free_chronological_page': True,
                 'neighborhoods_may_cross_page_boundaries': True,
                 'pagination_contract': page['pagination_contract'],
                 'boundary_review': page_boundary_review(rows, has_previous=bool(cursor),
                     has_next=bool(page['has_more']), since=page.get('since'), until=page.get('until')),
+                'review_page_before_advancing': bool(uncited),
             }
             result['coverage']['lexical_search_uses_redacted_values'] = True
             result['coverage']['all_matching_history_found'] = False

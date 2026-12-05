@@ -1070,9 +1070,36 @@ def test_incremental_goal_context_reaches_matches_beyond_first_page(public_clien
         return rpc(client, token, 'tools/call', {'name': 'get_goal_context', 'arguments': args}).json()['result']['structuredContent']
     first = call()
     assert first['examples'] == [] and first['incremental_page']['has_more']
+    assert first['incremental_page']['uncited_source_rows'] == 200
+    assert first['incremental_page']['review_page_before_advancing'] is True
     second = call(first['incremental_page']['next_cursor'])
     assert second['examples'][0]['anchor_event_id'] == 'goal-scan-200'
     assert second['incremental_page']['has_more'] is False
+
+
+def test_incremental_goal_page_review_reaches_unreturned_examples(public_client):
+    from datetime import datetime, timedelta, timezone
+    client, mint = public_client
+    now = datetime.now(timezone.utc)
+    _insert_personal_events([{'event_id': f'page-review-{i}',
+        'observed_at': (now - timedelta(seconds=5-i)).isoformat(), 'source': 'browser',
+        'event_type': 'browser_click', 'session_id': f's{i}', 'app': 'Chrome',
+        'window_title': 'prepare invoice document', 'metadata': {}} for i in range(5)])
+    token = mint()
+    args = {'goal': 'prepare invoice', 'incremental': True, 'event_limit': 5, 'max_examples': 1}
+    response = rpc(client, token, 'tools/call', {'name': 'get_goal_context', 'arguments': args})
+    result = response.json()['result']['structuredContent']
+    assert result['more_examples']['has_more'] and result['incremental_page']['review_page_before_advancing']
+    assert result['more_examples']['next_call']['omit_cursor_for_first_page'] is True
+    seen = [event['event_id'] for example in result['examples'] for event in example['events']]
+    again = rpc(client, token, 'tools/call', {'name': 'get_goal_context',
+        'arguments': args | {'seen_event_ids': seen}}).json()['result']['structuredContent']
+    assert again['examples'] and again['examples'][0]['anchor_event_id'] not in seen
+    review = result['incremental_page']['boundary_review']['page']
+    assert review['available'] and review['omit_query'] and review['follow_next_cursor']
+    trace = rpc(client, token, 'tools/call', {'name': 'get_workflow_trace',
+        'arguments': review['trace_window']}).json()['result']['structuredContent']
+    assert {row['event_id'] for row in trace['rows']} == {f'page-review-{i}' for i in range(5)}
 
 
 def test_search_cursor_is_bound_to_person_query_and_privacy_mode(public_client):

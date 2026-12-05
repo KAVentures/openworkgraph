@@ -854,7 +854,7 @@ def get_goal_context(
         raise ToolError('goal cursor requires incremental mode')
     if incremental:
         from . import goal_cursor
-        from shared.goal_page_boundaries import page_boundary_review
+        from shared.goal_page_boundaries import page_boundary_review, uncited_page_rows
         from shared.time_utils import trace_instant_microseconds
         try:
             build_goal_context(goal, [], max_examples=_bounded(max_examples, maximum=8), seen_event_ids=seen_event_ids)
@@ -884,17 +884,28 @@ def get_goal_context(
                     result[field]['scope'] = 'current_page_only'
             if isinstance(result.get('context_budget'), dict):
                 result['context_budget']['incremental_wrapper_excluded_from_answer_bytes'] = True
+                result['context_budget']['page_annotations_excluded_from_answer_bytes'] = True
+            more = result.get('more_examples')
+            if isinstance(more, dict) and isinstance(more.get('next_call'), dict):
+                more['next_call'].update({
+                    'repeat_current_page': True, 'reuse_input_cursor': bool(cursor),
+                    'omit_cursor_for_first_page': not bool(cursor), 'reuse_event_limit': True,
+                    'repeat_first_page_date_bounds': not bool(cursor), 'new_read_may_differ': True,
+                })
             next_cursor = goal_cursor.seal(page['next_cursor'], **context) if page.get('next_cursor') else None
         except ValueError as exc:
             raise ToolError(str(exc)) from None
+        uncited = uncited_page_rows(rows, result.get('examples') or [])
         result['incremental_page'] = {
             'source_rows': len(rows), 'event_limit': page_size, 'has_more': bool(page.get('has_more')),
+            'uncited_source_rows': uncited,
             'next_cursor': next_cursor, 'query_free_chronological_page': True,
             'neighborhoods_may_cross_page_boundaries': True,
             'pagination_contract': page.get('pagination_contract'),
             'boundary_review': page_boundary_review(rows, has_previous=bool(cursor),
                 has_next=bool(page.get('has_more')), since=page.get('since'),
                 until=page.get('until') or page.get('snapshot_until'), scope=scope),
+            'review_page_before_advancing': bool(uncited),
         }
         result['coverage']['all_matching_history_found'] = False
         result['source'] = 'authorized_local_canonical_workflow_trace'
