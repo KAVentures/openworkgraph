@@ -438,19 +438,23 @@ def get_record_state_receipt(resource_ref: str, source_type: str, confirm_source
         raise HTTPException(status_code=422,detail='Choose an observed reference and supported source type') from None
     # This route is used directly by customer runtimes, without MCP's range
     # wrapper. Enforce the user's existing disclosure lease on the server.
-    import os
     from datetime import datetime,timezone
+    from copy import deepcopy
     from .ai_access import ai_access_enabled
     from shared.history_policy import active_ai_history_access
-    from shared.capture_control import read_state
+    from .mcp_trace import _current_recording_boundary
     if not ai_access_enabled():
         raise HTTPException(status_code=403,detail='AI access is off')
-    lease=active_ai_history_access();mode=lease.get('mode');window={}
+    lease=deepcopy(active_ai_history_access());mode=lease.get('mode');window={};current_marker=None
     if mode!='all_saved':
         if mode=='selected_range':
             window={'since':lease.get('since'),'until':lease.get('until')}
         else:
-            window={'since':read_state().get('run_started_at') or os.getenv('WORKFLOW_OBSERVER_RUN_STARTED_AT')}
+            try:
+                current_start,current_marker=_current_recording_boundary()
+            except ValueError:
+                raise HTTPException(status_code=403,detail='No valid permitted evidence window is available') from None
+            window={'since':current_start}
         try:
             stamps=[datetime.fromisoformat(str(value or '').replace('Z','+00:00')) for value in window.values()]
             if any(stamp.tzinfo is None for stamp in stamps):raise ValueError()
@@ -458,7 +462,17 @@ def get_record_state_receipt(resource_ref: str, source_type: str, confirm_source
             window={key:stamp.astimezone(timezone.utc).isoformat() for key,stamp in zip(window,stamps)}
         except (ValueError,TypeError,OverflowError):
             raise HTTPException(status_code=403,detail='No valid permitted evidence window is available') from None
-    return JSONResponse(current_source_state_receipt(selection,evidence_window=window),headers={'Cache-Control':'no-store'})
+    result=current_source_state_receipt(selection,evidence_window=window)
+    if not ai_access_enabled() or active_ai_history_access()!=lease:
+        raise HTTPException(status_code=403,detail='AI history access changed during the source read')
+    if current_marker is not None:
+        try:
+            unchanged=_current_recording_boundary()[1]==current_marker
+        except ValueError:
+            unchanged=False
+        if not unchanged:
+            raise HTTPException(status_code=403,detail='Recording boundary changed during the source read')
+    return JSONResponse(result,headers={'Cache-Control':'no-store'})
 
 
 @app.get("/v1/record-graph/operation-receipt")

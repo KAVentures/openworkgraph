@@ -55,3 +55,61 @@ def test_continuity_and_browser_routes_use_validated_current_start(tmp_path, mon
         state.write_text("invalid")
         assert read(_request())["run_started_at"] is None
         state.write_text(json.dumps({"run_started_at": "2026-10-08T09:00:00Z", "generation": 2}))
+
+
+def test_source_receipt_requires_valid_durable_current_boundary(tmp_path, monkeypatch):
+    import pytest
+    from fastapi import HTTPException
+    from server import ai_access, process_source_rule_checks, workflow_evidence_routes
+    from shared import history_policy
+
+    monkeypatch.setenv("WORKFLOW_OBSERVER_DATA", str(tmp_path))
+    monkeypatch.setenv("WORKFLOW_OBSERVER_RUN_STARTED_AT", "2026-10-08T08:00:00Z")
+    state = tmp_path / "capture_control.json"
+    state.write_text(json.dumps({"run_started_at": "2026-10-08T09:00:00Z", "generation": 2}))
+    monkeypatch.setattr(ai_access, "ai_access_enabled", lambda: True)
+    monkeypatch.setattr(history_policy, "active_ai_history_access", lambda: {"mode": "off"})
+    calls = []
+    monkeypatch.setattr(process_source_rule_checks, "current_source_state_receipt",
+                        lambda _selection, **kw: calls.append(kw) or {"ok": True})
+    ref = "owg:r:" + "a" * 32
+    workflow_evidence_routes.get_record_state_receipt(ref, "stripe_invoice", True)
+    assert calls == [{"evidence_window": {"since": "2026-10-08T09:00:00+00:00"}}]
+    state.write_text("invalid")
+    with pytest.raises(HTTPException) as error:
+        workflow_evidence_routes.get_record_state_receipt(ref, "stripe_invoice", True)
+    assert error.value.status_code == 403 and len(calls) == 1
+
+
+def test_source_receipt_does_not_return_after_consent_or_run_changes(tmp_path, monkeypatch):
+    import pytest
+    from fastapi import HTTPException
+    from server import ai_access, process_source_rule_checks, workflow_evidence_routes
+    from shared import history_policy
+
+    monkeypatch.setenv("WORKFLOW_OBSERVER_DATA", str(tmp_path))
+    monkeypatch.setenv("WORKFLOW_OBSERVER_RUN_STARTED_AT", "2026-10-08T08:00:00Z")
+    state = tmp_path / "capture_control.json"
+    state.write_text(json.dumps({"run_started_at": "2026-10-08T09:00:00Z", "generation": 2}))
+    monkeypatch.setattr(ai_access, "ai_access_enabled", lambda: True)
+    lease = {"mode": "selected_range", "since": "2026-10-08T08:00:00Z", "until": "2026-10-08T09:00:00Z"}
+    monkeypatch.setattr(history_policy, "active_ai_history_access", lambda: lease)
+
+    def revoke(*_args, **_kw):
+        lease["mode"] = "off"
+        return {"sensitive": "must not return"}
+
+    monkeypatch.setattr(process_source_rule_checks, "current_source_state_receipt", revoke)
+    ref = "owg:r:" + "a" * 32
+    with pytest.raises(HTTPException) as error:
+        workflow_evidence_routes.get_record_state_receipt(ref, "stripe_invoice", True)
+    assert error.value.status_code == 403 and "history access changed" in error.value.detail
+
+    def new_run(*_args, **_kw):
+        state.write_text(json.dumps({"run_started_at": "2026-10-08T09:00:00Z", "generation": 3}))
+        return {"sensitive": "must not return"}
+
+    monkeypatch.setattr(process_source_rule_checks, "current_source_state_receipt", new_run)
+    with pytest.raises(HTTPException) as error:
+        workflow_evidence_routes.get_record_state_receipt(ref, "stripe_invoice", True)
+    assert error.value.status_code == 403 and "boundary changed" in error.value.detail
