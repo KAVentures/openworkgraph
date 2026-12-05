@@ -3625,3 +3625,130 @@ def test_target_evidence_citation_attachment_refuses_late_change(retained_citati
     monkeypatch.setattr(citation_audit, '_build', change_after_projection)
     with pytest.raises(ValueError):
         citation_audit.preview(*args, confirmed=True)
+
+
+from evals import task_context_pilot_delivery_advisory_investigation_manual_evidence_profile_branch_review_ledger_comparison_membership_tables_query_compact_gap_checkpoint_target_evidence_normalized_context_citation_workset_operator as citation_workset
+
+
+@pytest.fixture
+def retained_citation_workset_inputs(retained_citation_attachment_inputs, tmp_path):
+    args, files, roster, raw = retained_citation_attachment_inputs
+    declaration = json.loads(raw)
+    claim = declaration['claims'][0]
+    citation = claim['citations'][0]
+    claims = [claim['claim_reference']]
+    references = [(citation['kind'], citation['ordinal'], citation['row_sha256'])]
+    params = (*args[:6], claims, references, citation_workset.workset.MAX_BYTES)
+    result = citation_workset.project(files, args[1], args[2], roster, args[5],
+                                      claims, references, citation_workset.workset.MAX_BYTES)
+    retained = tmp_path/'citation-workset.json'
+    citation_workset.retain(*params, target=retained, expected=result[citation_workset.PIN],
+                            confirmed=True)
+    audit_params = (*args[:6], retained, result[citation_workset.PIN], *args[6:])
+    return params, audit_params, files, roster, raw, result
+
+
+def test_target_evidence_citation_workset_prepare_and_constrained_audit(retained_citation_workset_inputs):
+    params, audit_params, files, roster, raw, result = retained_citation_workset_inputs
+    with pytest.raises(ValueError):
+        citation_workset.preview(*params)
+    assert citation_workset.preview(*params, confirmed=True) == result
+    assert result['selected_claim_count'] == 1
+    assert result['selected_distinct_citation_count'] == 1
+    assert result['citations'][0]['independent_row_digest_matched'] is True
+    assert result['claim_text_included'] is False
+    assert result['measurement_values_included'] is False
+    assert result['external_disclosure_authorized'] is False
+    checked = citation_workset.project_audit(
+        files, params[1], params[2], roster, params[5], result, result[citation_workset.PIN],
+        raw, audit_params[9], audit_params[10])
+    assert checked == citation_workset.preview_audit(*audit_params, confirmed=True)
+    assert checked['exact_workset_reproduced'] is True
+    assert checked['all_attached_claims_within_selected_workset'] is True
+    assert checked['all_attached_citations_within_selected_workset'] is True
+    assert checked['citation_workset_sha256'] == result[citation_workset.PIN]
+    assert checked['unconstrained_citation_attachment_audit_sha256'] == citation_audit.project(
+        files, params[1], params[2], roster, params[5], raw, audit_params[9], audit_params[10])[citation_audit.PIN]
+    for field in ('claim_truth_verified', 'semantic_support_verified'):
+        assert checked['claims'][0][field] is False
+    assert checked['workset_selection_authorizes_external_disclosure'] is False
+    forged = dict(result, selected_claim_count=2)
+    with pytest.raises(ValueError):
+        citation_workset.project_audit(files, params[1], params[2], roster, params[5],
+            forged, result[citation_workset.PIN], raw, audit_params[9], audit_params[10])
+    with pytest.raises(ValueError):
+        citation_workset.project_audit(files, params[1], params[2], roster, params[5],
+            result, '0'*64, raw, audit_params[9], audit_params[10])
+
+
+def test_target_evidence_citation_workset_refuses_unselected_valid_citation(retained_citation_workset_inputs):
+    params, audit_params, files, roster, raw, result = retained_citation_workset_inputs
+    context = json.loads(files[normalized_context.CONTEXT])
+    rows, _ = normalized_context.codec.expand(context['tables'])
+    selected = result['citations'][0]['ordinal']
+    alternatives = [row for row in rows if row['target_scope_ordinal'] != selected]
+    assert alternatives, 'Fixture must retain at least two distinct measurement scopes'
+    row = alternatives[0]
+    alternative = citation_workset.project(files, params[1], params[2], roster, params[5],
+        params[6], [('measurement', row['target_scope_ordinal'], None)], params[8])
+    # The original attachment is independently valid against the full
+    # context but cannot cite outside the independently selected workset.
+    assert citation_audit.project(files, params[1], params[2], roster, params[5],
+                                  raw, audit_params[9], audit_params[10])['attached_claim_count'] == 1
+    with pytest.raises(ValueError, match='outside selected citation workset'):
+        citation_workset.project_audit(files, params[1], params[2], roster, params[5],
+            alternative, alternative[citation_workset.PIN], raw, audit_params[9], audit_params[10])
+
+
+def test_target_evidence_citation_workset_cli_and_private_custody(retained_citation_workset_inputs, tmp_path, capsys):
+    params, audit_params, _, _, _, result = retained_citation_workset_inputs
+    root, expected, pin, retained, roster_path, roster_pin, claims, references, maximum = params
+    common = ['--retained-normalized-context', str(root),
+              '--normalized-context-receipt-sha256', expected, '--retained-context-integrity', str(retained),
+              '--context-integrity-sha256', pin, '--retained-claim-roster', str(roster_path),
+              '--claim-roster-sha256', roster_pin, '--show-private-json']
+    argv = ['gap-checkpoint-citation-workset', 'preview', *common, '--max-workset-bytes', str(maximum),
+            '--confirm-local-gap-checkpoint-citation-workset']
+    for claim in claims:
+        argv.extend(('--claim', claim))
+    for kind, ordinal, row_pin in references:
+        argv.extend(('--reference', kind, str(ordinal), row_pin or 'lookup'))
+    assert cli.main(argv) == 0
+    assert json.loads(capsys.readouterr().out) == result
+    checked = citation_workset.preview_audit(*audit_params, confirmed=True)
+    target = tmp_path/'constrained-citation-audit.json'
+    with pytest.raises(ValueError):
+        citation_workset.retain(*audit_params, target=target, expected='0'*64,
+                                confirmed=True, constrained_audit=True)
+    assert not target.exists()
+    assert citation_workset.retain(*audit_params, target=target, expected=checked[citation_workset.AUDIT_PIN],
+                                    confirmed=True, constrained_audit=True) == checked
+    assert citation_workset.retain(*audit_params, target=target, expected=checked[citation_workset.AUDIT_PIN],
+                                    confirmed=True, verify_existing=True, constrained_audit=True) == checked
+    workset_path, workset_pin, attachment_path, attachment_pin, max_audit = audit_params[6:]
+    argv = ['gap-checkpoint-citation-workset', 'audit-preview', *common,
+            '--retained-citation-workset', str(workset_path), '--citation-workset-sha256', workset_pin,
+            '--citation-attachment', str(attachment_path), '--citation-attachment-sha256', attachment_pin,
+            '--max-audit-bytes', str(max_audit), '--confirm-local-untrusted-context-citation-attachment']
+    assert cli.main(argv) == 0
+    assert json.loads(capsys.readouterr().out) == checked
+    for conflict in (root/'nested.json', retained, roster_path, workset_path, attachment_path):
+        with pytest.raises(ValueError):
+            citation_workset.retain(*audit_params, target=conflict, expected=checked[citation_workset.AUDIT_PIN],
+                                    confirmed=True, constrained_audit=True)
+
+
+@pytest.mark.parametrize('which', ['workset', 'attachment'])
+def test_target_evidence_citation_workset_audit_refuses_late_change(retained_citation_workset_inputs, monkeypatch, which):
+    _, args, _, _, _, _ = retained_citation_workset_inputs
+    path = args[6] if which == 'workset' else args[8]
+    original = citation_workset._audit
+
+    def change_after_projection(*inner):
+        result = original(*inner)
+        path.write_bytes(b'changed')
+        return result
+
+    monkeypatch.setattr(citation_workset, '_audit', change_after_projection)
+    with pytest.raises(ValueError):
+        citation_workset.preview_audit(*args, confirmed=True)
