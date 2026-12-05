@@ -262,6 +262,9 @@ def test_indexed_rejection_delivers_other_rows_and_retries_after_restart(tmp_pat
     (422, {"detail": [_validation_error(0), {"loc": ["body"], "type": "value_error"}]}),
     (422, {"detail": [_validation_error(True)]}),
     (422, {"detail": [_validation_error(20)]}),
+    (422, {"detail": [_validation_error("01")]}),
+    (422, {"detail": [_validation_error("١")]}),
+    (422, {"detail": [_validation_error("1.0")]}),
     (422, {"detail": "PRIVATE RESPONSE CONTENT"}),
 ])
 def test_ambiguous_or_transient_http_failure_does_not_defer_or_ack(tmp_path, monkeypatch, status, body):
@@ -366,3 +369,89 @@ def test_worker_survives_temporary_sqlite_failure(monkeypatch):
     monkeypatch.setattr(main, "deliver_outbox_once", deliver)
     main._delivery_worker(object(), "http://localhost:8787", stop)
     assert len(attempts) == 2
+
+
+def test_actual_owg_validation_handler_can_isolate_multiple_pages_of_rejections(tmp_path, monkeypatch):
+    from fastapi import FastAPI
+    from fastapi.exceptions import RequestValidationError
+    from fastapi.testclient import TestClient
+    from server.main import EventBatch, safe_validation_error
+    from collector import main
+
+    app = FastAPI()
+    app.add_exception_handler(RequestValidationError, safe_validation_error)
+    accepted = []
+    calls = []
+
+    @app.post("/v1/events")
+    def ingest(batch: EventBatch):
+        accepted.extend(e.event_id for e in batch.events)
+        return {"inserted": len(batch.events)}
+
+    queue = EventOutbox(tmp_path / "queue.db")
+    for i in range(45):
+        queue.enqueue(event(f"bad-{i}", duration_seconds=-1))
+    for i in range(4):
+        queue.enqueue(event(f"good-{i}"))
+    with TestClient(app) as client:
+        def post(url, *, json, timeout):
+            response = client.post("/v1/events", json=json)
+            calls.append(response.status_code)
+            if response.status_code == 422:
+                assert isinstance(response.json()["detail"][0]["loc"][2], str)
+                assert "input" not in response.json()["detail"][0]
+            return response
+        monkeypatch.setattr(main.httpx, "post", post)
+        assert main.deliver_outbox_once(queue, "http://localhost:8787") == 4
+    assert calls == [422, 422, 422, 200]
+    assert accepted == [f"good-{i}" for i in range(4)]
+    assert queue.status_counts() == {"total": 45, "deliverable": 0, "blocked": 45}
+
+
+def test_followup_split_does_not_send_rows_removed_or_repaired_during_request(tmp_path, monkeypatch):
+    path = tmp_path / "queue.db"
+    queue = EventOutbox(path)
+    for identity in ("a", "removed", "repaired", "b"):
+        queue.enqueue(event(identity))
+    def split_and_mutate(batch):
+        if len(batch) == 4:
+            with sqlite3.connect(path) as conn:
+                conn.execute("DELETE FROM pending_events WHERE event_id='removed'")
+                conn.execute("UPDATE pending_events SET payload_json=? WHERE event_id='repaired'",
+                             (json.dumps(event("repaired", metadata={"changed": True})),))
+            return 413, {}
+        return 200, {"inserted": len(batch)}
+    main, calls = _mock_delivery(monkeypatch, split_and_mutate)
+    assert main.deliver_outbox_once(queue, "http://localhost:8787") == 2
+    assert calls == [["a", "removed", "repaired", "b"], ["a"], ["b"]]
+    assert queue.pending() == [event("repaired", metadata={"changed": True})]
+
+
+def test_success_does_not_acknowledge_concurrent_replacement(tmp_path, monkeypatch):
+    path = tmp_path / "queue.db"
+    queue = EventOutbox(path)
+    queue.enqueue(event("a"))
+    queue.enqueue(event("b"))
+    def replace_before_ack(batch):
+        with sqlite3.connect(path) as conn:
+            conn.execute("UPDATE pending_events SET payload_json=? WHERE event_id='a'",
+                         (json.dumps(event("a", metadata={"changed": True})),))
+        return 200, {"inserted": 2}
+    main, calls = _mock_delivery(monkeypatch, replace_before_ack)
+    assert main.deliver_outbox_once(queue, "http://localhost:8787") == 1
+    assert calls == [["a", "b"]]
+    assert queue.pending() == [event("a", metadata={"changed": True})]
+
+
+def test_temporarily_rejected_row_remains_eligible_for_user_range_deletion(tmp_path, monkeypatch):
+    from collector import outbox as module
+    clock = [1000]
+    monkeypatch.setattr(module.time, "time", lambda: clock[0])
+    queue = EventOutbox(tmp_path / "queue.db")
+    queue.enqueue(event("inside"))
+    queue.enqueue(event("outside", UNTIL))
+    assert queue.defer_rejected(queue.pending(), "server_validation_rejected") == 2
+    assert queue.prune_range(SINCE, UNTIL) == 1
+    clock[0] = 1300
+    assert [row["event_id"] for row in queue.pending()] == ["outside"]
+    assert queue.count() == 1
