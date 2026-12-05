@@ -594,7 +594,7 @@ def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
         include_low_specificity: bool = True,
         detail: str = "compact",
     ) -> dict[str, Any]:
-        """Use when a user asks about their usual or repeated real work, or how to improve or automate an observed process. Returns ranked candidate patterns (including low-specificity patterns by default), not verified business workflows. Inspect raw chronology, including across applications, before drawing conclusions. Prefer examples not listed in possibly_interleaved_execution_ids; those runs may mix two cases worked at once."""
+        """Use when a user asks about their usual or repeated real work, or how to improve or automate an observed process. Returns ranked candidate patterns (including low-specificity patterns by default), not verified business workflows. Inspect raw chronology, including across applications, before drawing conclusions. Prefer examples not listed in possibly_interleaved_execution_ids; those runs may mix two cases worked at once. possibly_interleaved_of names the candidates a wholly mixed candidate combines; possible_fragment_of and possible_complement_of point at the rest of a run split by a pause. These are structural hints, not proof."""
         organization_id, actor_id, _claims = _identity()
         result = repeated_workflows(
             db, organization_id=organization_id, actor_id=actor_id,
