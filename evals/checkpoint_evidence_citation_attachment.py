@@ -15,6 +15,7 @@ from . import checkpoint_evidence_references as refs
 
 FORMAT = 'owg.checkpoint-evidence-citation-attachment.v1'
 MAX_RAW_BYTES = 128 * 1024
+MAX_JSON_DEPTH = 16
 MAX_RESULT_BYTES = 256 * 1024
 MAX_CLAIMS = 32
 MAX_CITATIONS_PER_CLAIM = 8
@@ -41,13 +42,40 @@ def _constant(_):
     raise ValueError('Nonfinite JSON number refused')
 
 
+def _bounded_depth(text):
+    """Bound nesting independently of interpreter recursion configuration."""
+    depth = 0
+    in_string = False
+    escaped = False
+    for character in text:
+        if in_string:
+            if escaped:
+                escaped = False
+            elif character == '\\':
+                escaped = True
+            elif character == '"':
+                in_string = False
+        elif character == '"':
+            in_string = True
+        elif character in '[{':
+            depth += 1
+            refs._require(depth <= MAX_JSON_DEPTH,
+                          'Malformed or excessively nested citation attachment JSON')
+        elif character in ']}':
+            depth -= 1
+            refs._require(depth >= 0,
+                          'Malformed or excessively nested citation attachment JSON')
+
+
 def decode(raw, expected):
     """Bind the exact original formatted UTF-8 bytes before parsing."""
     refs._require(type(raw) is bytes and 0 < len(raw) <= MAX_RAW_BYTES
                   and refs._pin(expected) and sha256(raw).hexdigest() == expected,
                   'Independent exact original citation attachment bytes required')
     try:
-        return json.loads(raw.decode('utf-8', errors='strict'),
+        text = raw.decode('utf-8', errors='strict')
+        _bounded_depth(text)
+        return json.loads(text,
                           object_pairs_hook=_pairs, parse_constant=_constant)
     except (UnicodeError, json.JSONDecodeError, RecursionError):
         # Do not echo fragments of the untrusted response in diagnostics.
