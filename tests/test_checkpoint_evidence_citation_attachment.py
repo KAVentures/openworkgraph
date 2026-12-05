@@ -185,3 +185,20 @@ def test_excessive_json_nesting_does_not_echo_private_input():
     with pytest.raises(ValueError, match='Malformed or excessively nested') as exc:
         project(raw=raw)
     assert 'private captured text' not in str(exc.value)
+
+
+def test_depth_guard_counts_structure_not_escaped_string_characters():
+    text = ('[{"' + '\\' + '}]') * 100
+    raw = codec.canonical({'text': text})
+    assert attach.decode(raw, sha256(raw).hexdigest()) == {'text': text}
+    raw = b'['*attach.MAX_JSON_DEPTH+b'0'+b']'*attach.MAX_JSON_DEPTH
+    assert attach.decode(raw, sha256(raw).hexdigest()) is not None
+    raw = b'['+raw+b']'
+    with pytest.raises(ValueError, match='Malformed or excessively nested'):
+        attach.decode(raw, sha256(raw).hexdigest())
+
+
+@pytest.mark.parametrize('raw', [b']', b'{"a": [}', b'{"a": "unterminated', b'{"a": [1]'])
+def test_depth_guard_does_not_replace_json_syntax_validation(raw):
+    with pytest.raises(ValueError, match='Malformed or excessively nested'):
+        attach.decode(raw, sha256(raw).hexdigest())
