@@ -45,6 +45,14 @@ The bound does not freeze the database: late-arriving or deleted evidence and
 changes to retention or access can affect later pages. Restart pagination if an
 older cursor is refused after a gateway upgrade; cursors created before the
 microsecond ordering fix cannot safely be resumed under the new ordering.
+Trace responses expose these limits in `pagination_contract`, including the
+possibility that a late arrival before the cursor is missed. This contract is
+also present in compact MCP and the hosted privacy projection.
+
+For a reproducible local SQLite latency probe using only synthetic data, run
+`python -m evals.trace_pagination_benchmark --events 100000 --repeats 3`.
+It uses a temporary database and reports first-page, second-page and recent
+retrieval times. These measurements do not establish production performance.
 
 ## Core endpoints
 

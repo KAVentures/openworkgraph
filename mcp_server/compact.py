@@ -206,7 +206,7 @@ def _slim_trace(trace: dict[str, Any]) -> dict[str, Any]:
         **{
             key: trace.get(key)
             for key in (
-                "returned", "total", "has_more", "next_cursor", "snapshot_until",
+                "returned", "total", "has_more", "next_cursor", "snapshot_until", "pagination_contract",
                 "scope", "since", "until", "query_applied", "app_filter",
                 "data_layer", "derived_task_inference_authoritative",
             )
@@ -952,12 +952,14 @@ def get_workflow_trace(
     session_id: str | None = None,
     detail: str = "compact",
 ) -> dict[str, Any]:
-    """Return canonical chronological workflow evidence with stable pagination.
+    """Return canonical chronological workflow evidence with time-bounded pagination.
 
     Use this first to reconstruct what happened. This is the primary Context MCP
     evidence surface. Compact rows are the default to keep a normal page within a
     small model-context budget; set detail='rich' for the full authorized row.
     Follow next_cursor until has_more is false when a whole period is requested.
+    Pages are not a database snapshot; late arrivals, deletions and access changes
+    can affect the result even after all cursors have been followed.
     """
     selected = str(detail or "compact").strip().lower()
     if selected not in {"compact", "rich"}:

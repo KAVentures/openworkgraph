@@ -257,7 +257,7 @@ def company_workflow_summary(max_events: int = 10000) -> dict[str, Any]:
 
 @mcp.tool()
 def search_work_observations(query: str = "", app_name: str | None = None, limit: int = 100, cursor: str | None = None) -> dict[str, Any]:
-    """Search compact rich observed events by text/app, with stable pagination."""
+    """Search observed events by text/app with time-bounded pagination."""
     name = "search_work_observations"; _begin(name)
     return _finish(name, _get("/v1/workflow-trace", _trace_params(query=query or None, app_name=app_name, cursor=cursor, limit=limit, scope="all")))
 

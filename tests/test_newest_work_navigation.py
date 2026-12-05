@@ -88,6 +88,9 @@ def test_search_completeness_uses_effective_cursor_filters_and_page_scope(tmp_pa
     assert final["completeness"]["total_matches"] == 899
     assert len(first["trace"]["rows"]) + len(final["trace"]["rows"]) == 899
     assert final["completeness"]["window"]["snapshot_until"] == first["trace"]["snapshot_until"]
+    assert final['trace']['pagination_contract']['database_snapshot'] is False
+    compact_page = compact.get_workflow_trace(scope='all', limit=1)
+    assert compact_page['pagination_contract']['late_arrivals_before_cursor_may_be_missed'] is True
     narrowed = compact.search_work(scope="all", cursor=cursor, limit=500,
                                    since="2026-10-08T04:11:00+00:00")
     assert narrowed["completeness"]["window"]["since"] == "2026-10-08T04:11:00+00:00"

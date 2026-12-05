@@ -5,7 +5,7 @@ import json
 from datetime import datetime, timezone
 from typing import Any, Callable
 
-from shared.evidence import RAW_RICH_EVIDENCE_CONTRACT, rich_evidence_row
+from shared.evidence import RAW_RICH_EVIDENCE_CONTRACT, rich_evidence_row, trace_pagination_contract
 from shared.time_utils import normalize_optional_timestamp, normalize_timestamp
 from .db import GatewayDB
 from .lifecycle import effective_since
@@ -152,6 +152,7 @@ def workflow_trace(
         "has_more": has_more,
         "next_cursor": next_cursor,
         "snapshot_until": snapshot_until,
+        "pagination_contract": trace_pagination_contract(),
         "data_layer": "privacy_hardened_raw_rich_evidence",
         "evidence_contract": dict(RAW_RICH_EVIDENCE_CONTRACT),
         "derived_task_inference_authoritative": False,

@@ -4,6 +4,17 @@ import json
 from typing import Any
 
 
+def trace_pagination_contract() -> dict[str, bool]:
+    """Describe the time-bounded keyset cursor without promising a DB snapshot."""
+    return {
+        "observed_time_upper_bound": True,
+        "database_snapshot": False,
+        "late_arrivals_before_cursor_may_be_missed": True,
+        "retention_or_access_changes_may_change_results": True,
+        "deletions_or_updates_may_change_results": True,
+    }
+
+
 def _metadata(row: dict[str, Any]) -> dict[str, Any]:
     value = row.get("metadata")
     if isinstance(value, dict):

@@ -7,7 +7,7 @@ import re
 from datetime import datetime, timezone
 from typing import Any
 
-from shared.evidence import RAW_RICH_EVIDENCE_CONTRACT, rich_evidence_row
+from shared.evidence import RAW_RICH_EVIDENCE_CONTRACT, rich_evidence_row, trace_pagination_contract
 from shared.time_utils import trace_instant_microseconds as _trace_instant
 from .db import connect
 
@@ -101,7 +101,7 @@ def workflow_trace(
     session_id: str | None = None,
     order: str = "oldest",
 ) -> dict[str, Any]:
-    """Return a stable page of canonical rich local evidence.
+    """Return a time-bounded page of canonical rich local evidence.
 
     The event metadata is intentionally preserved so an AI can reconstruct work
     directly from observed evidence rather than being limited by OpenWorkGraph's
@@ -182,7 +182,7 @@ def workflow_trace(
 
     if token_query:
         # Pseudonyms are presentation-time values, so SQL cannot match them.
-        # Scan only the already-filtered frozen snapshot, redact each candidate
+        # Scan the already-filtered time-bounded evidence, redact each candidate
         # locally, then paginate the matching canonical rows by (time,id).
         with connect() as conn:
             _install_trace_instant(conn)
@@ -251,6 +251,7 @@ def workflow_trace(
         "has_more": has_more,
         "next_cursor": next_cursor,
         "snapshot_until": snapshot_until,
+        "pagination_contract": trace_pagination_contract(),
         "scope": effective_scope,
         "order": effective_order,
         "since": effective_since,

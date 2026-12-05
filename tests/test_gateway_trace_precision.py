@@ -65,3 +65,23 @@ def test_paginated_mixed_offsets_match_independent_datetime_order(tmp_path):
             break
         cursor = page['next_cursor']
     assert seen == expected
+
+
+def test_time_bound_does_not_claim_to_freeze_late_arrivals(tmp_path):
+    from gateway.plugin_redaction import project
+    db = GatewayDB('sqlite:///' + str(tmp_path / 'late.db'))
+    db.init()
+    owner = Principal('device', 'device', 'org', 'alice', 'device', frozenset())
+    def event(key, second):
+        return {'event_id': key, 'observed_at': f'2026-10-08T08:00:0{second}Z',
+                'event_type': 'focus_span'}
+    db.insert_events(owner, [event('first', 2), event('last', 4)])
+    first = workflow_trace(db, organization_id='org', actor_id='alice', limit=1)
+    assert first['pagination_contract']['database_snapshot'] is False
+    db.insert_events(owner, [event('late', 1)])
+    second = workflow_trace(db, organization_id='org', actor_id='alice',
+                            cursor=first['next_cursor'], limit=1)
+    assert [row['event_id'] for row in second['rows']] == ['last']
+    public = project(second, secret='synthetic-key', principal='alice')
+    assert public['pagination_contract']['late_arrivals_before_cursor_may_be_missed'] is True
+    assert public['pagination_contract']['database_snapshot'] is False
