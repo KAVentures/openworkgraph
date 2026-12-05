@@ -101,16 +101,27 @@ function sanitizeBrowserEvent(body) {
   return out;
 }
 
+// Background startup, navigation and heartbeat can request identity at once.
+// Share initialization so the first worker run cannot create several sensor
+// identities for the same installation. A failed storage attempt can retry.
+let sensorIdentityPending = null;
 async function sensorId() {
-  try {
-    const stored = await ext.storage.local.get(IDENTITY_KEY);
-    if (stored?.[IDENTITY_KEY]) return String(stored[IDENTITY_KEY]);
-    const id = `browser:${uuid()}`;
-    await ext.storage.local.set({[IDENTITY_KEY]: id});
-    return id;
-  } catch (_) {
-    return `browser:${BROWSER_RUNTIME_ID}`;
+  if (!sensorIdentityPending) {
+    sensorIdentityPending = (async () => {
+      try {
+        const stored = await ext.storage.local.get(IDENTITY_KEY);
+        if (stored?.[IDENTITY_KEY]) return String(stored[IDENTITY_KEY]);
+        const id = `browser:${uuid()}`;
+        await ext.storage.local.set({[IDENTITY_KEY]: id});
+        return id;
+      } catch (_) {
+        return `browser:${BROWSER_RUNTIME_ID}`;
+      }
+    })();
   }
+  const pending = sensorIdentityPending;
+  try { return await pending; }
+  finally { if (sensorIdentityPending === pending) sensorIdentityPending = null; }
 }
 
 async function postDirect(path, body) {
@@ -270,7 +281,22 @@ async function enqueueBrowserEvent(body, epoch = browserCaptureEpoch) {
   });
 }
 
-async function flushBrowserQueue(epoch = browserCaptureEpoch) {
+let queueFlush = null;
+function flushBrowserQueue(epoch = browserCaptureEpoch) {
+  // Many successful live events can arrive while a single offline replay
+  // is draining. Coalesce requests within the same capture generation.
+  if (epoch !== browserCaptureEpoch) return Promise.resolve(0);
+  if (queueFlush?.epoch === epoch) return queueFlush.promise;
+  const entry = {epoch, promise: null};
+  const pending = flushBrowserQueueOnce(epoch);
+  entry.promise = pending.finally(() => {
+    if (queueFlush === entry) queueFlush = null;
+  });
+  queueFlush = entry;
+  return entry.promise;
+}
+
+async function flushBrowserQueueOnce(epoch) {
   await browserPauseReady;
   // Unsent evidence must not replay before the Never record policy is loaded.
   await globalThis.OWGBrowserExclusions?.ready;
@@ -328,6 +354,7 @@ async function sendBrowserEvent(body, epoch = browserCaptureEpoch) {
   return false;
 }
 
+let heartbeatTail = Promise.resolve();
 async function heartbeat(status = "connected", epoch = browserCaptureEpoch) {
   await browserPauseReady;
   if (epoch !== browserCaptureEpoch) return;
@@ -357,8 +384,15 @@ async function heartbeat(status = "connected", epoch = browserCaptureEpoch) {
   };
   // An active-tab heartbeat contains evidence too. Include it in the
   // same pause completion barrier as structural and work-text posts.
-  if (paused) await postDirect("/v1/browser-heartbeat", body);
-  else await evidencePost("/v1/browser-heartbeat", body, epoch);
+  // Serialize delivery so a slow paused status cannot overwrite a more
+  // recent resumed status. Stale prepared heartbeats never start a post.
+  const next = heartbeatTail.then(async () => {
+    if (epoch !== browserCaptureEpoch) return;
+    if (paused) await postDirect("/v1/browser-heartbeat", body);
+    else await evidencePost("/v1/browser-heartbeat", body, epoch);
+  });
+  heartbeatTail = next.catch(() => {});
+  await next;
 }
 
 async function emitTab(tab, action, extra = {}, urlOverride = null, epoch = browserCaptureEpoch) {
@@ -380,9 +414,11 @@ function shouldEmitNav(tabId, url, kind) {
   const now = Date.now();
   const prev = recentNav.get(key) || 0;
   if (now - prev < 800) return false;
+  recentNav.delete(key);
   recentNav.set(key, now);
   if (recentNav.size > 300) {
     for (const [k, at] of recentNav) if (now - at > 30000) recentNav.delete(k);
+    while (recentNav.size > 300) recentNav.delete(recentNav.keys().next().value);
   }
   return true;
 }
