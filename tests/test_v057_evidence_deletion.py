@@ -6,6 +6,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 from shared import capture_control, evidence_deletion
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -206,3 +208,141 @@ assert [(row["event_id"], row["duration_seconds"]) for row in rows] == [
     result = subprocess.run([sys.executable, "-c", code], cwd=ROOT, env=env,
                             text=True, capture_output=True, timeout=45)
     assert result.returncode == 0, f"stdout={result.stdout}\nstderr={result.stderr}"
+
+
+_REGISTRY_START = "2026-09-23T08:05:00+00:00"
+_REGISTRY_END = "2026-09-23T08:06:00+00:00"
+
+
+@pytest.mark.parametrize("registry_name", ["evidence", "conversation"])
+@pytest.mark.parametrize("bad", [
+    b"{", b"null", b"[]", b"{}", b'{"version":2,"intervals":[]}',
+    b'{"version":true,"intervals":[]}', b'{"version":1,"intervals":null}',
+    b'{"version":1,"intervals":[{}]}',
+    b'{"version":1,"intervals":[{"since":"bad","until":"2026-09-23T08:06:00+00:00"}]}',
+    b'{"version":1,"intervals":[],"intervals":[]}', b"\xff",
+])
+def test_unreadable_deletion_registry_is_never_an_empty_registry(tmp_path, monkeypatch, registry_name, bad):
+    from shared import conversation_deletion
+    monkeypatch.setenv("WORKFLOW_OBSERVER_DATA", str(tmp_path))
+    module = evidence_deletion if registry_name == "evidence" else conversation_deletion
+    path = module.state_path()
+    assert module.read_state() == {"version": 1, "intervals": []}
+    path.write_bytes(bad)
+    with pytest.raises(evidence_deletion.DeletionStateUnavailable):
+        module.read_state()
+    with pytest.raises(evidence_deletion.DeletionStateUnavailable):
+        module.add_tombstone(_REGISTRY_START, _REGISTRY_END)
+    assert path.read_bytes() == bad
+
+
+def test_missing_evidence_registry_with_prior_audit_is_not_initialized_again(tmp_path, monkeypatch):
+    monkeypatch.setenv("WORKFLOW_OBSERVER_DATA", str(tmp_path))
+    evidence_deletion.audit_path().write_text('{"deleted_events":1}\n')
+    assert not evidence_deletion.state_path().exists()
+    with pytest.raises(evidence_deletion.DeletionStateUnavailable, match="missing despite prior audit"):
+        evidence_deletion.read_state()
+    with pytest.raises(evidence_deletion.DeletionStateUnavailable):
+        evidence_deletion.add_tombstone(_REGISTRY_START, _REGISTRY_END)
+    assert not evidence_deletion.state_path().exists()
+
+
+def test_explicit_root_does_not_accidentally_read_another_installation(tmp_path, monkeypatch):
+    from shared import conversation_deletion
+    local, other = tmp_path / "local", tmp_path / "other"
+    monkeypatch.setenv("WORKFLOW_OBSERVER_DATA", str(local))
+    evidence_deletion.add_tombstone(_REGISTRY_START, _REGISTRY_END)
+    conversation_deletion.add_tombstone(_REGISTRY_START, _REGISTRY_END)
+    assert evidence_deletion.read_state(root=other)["intervals"] == []
+    assert conversation_deletion.read_state(root=other)["intervals"] == []
+    assert evidence_deletion.timestamp_is_deleted(_REGISTRY_START)
+    assert conversation_deletion.is_deleted(_REGISTRY_START)
+
+
+def test_overlapping_stored_evidence_is_not_clipped_for_export():
+    state = {"intervals": [{"since": _REGISTRY_START, "until": _REGISTRY_END}]}
+    crossing = {"observed_at": "2026-09-23T08:04:50+00:00", "duration_seconds": 30}
+    assert evidence_deletion.event_intersects_deleted_range(crossing, state=state)
+    clipped = evidence_deletion.prepare_recordable_event(crossing, state=state)
+    assert clipped["duration_seconds"] == 10
+    assert not evidence_deletion.event_intersects_deleted_range(clipped, state=state)
+    assert not evidence_deletion.event_intersects_deleted_range({"observed_at": _REGISTRY_END}, state=state)
+    assert evidence_deletion.event_intersects_deleted_range({"observed_at": _REGISTRY_START}, state=state)
+    for malformed in ({"observed_at": "unknown"}, {"observed_at": _REGISTRY_END, "duration_seconds": float("inf")},
+                      {"observed_at": _REGISTRY_END, "duration_seconds": -1}):
+        with pytest.raises(ValueError):
+            evidence_deletion.event_intersects_deleted_range(malformed, state=state)
+
+
+@pytest.mark.parametrize("registry_name", ["evidence", "conversation"])
+def test_concurrent_registry_mutations_preserve_every_disjoint_interval(tmp_path, registry_name):
+    code = r'''
+import sys, time
+from datetime import datetime, timedelta, timezone
+from shared import evidence_deletion as e, conversation_deletion as c
+module = e if sys.argv[1] == "evidence" else c
+offset = int(sys.argv[2])
+actual = e._read_interval_state
+def slow_read(*args, **kwargs):
+    value = actual(*args, **kwargs)
+    time.sleep(.015)
+    return value
+e._read_interval_state = slow_read
+c._read_interval_state = slow_read
+base = datetime(2026, 9, 23, tzinfo=timezone.utc)
+for i in range(offset, offset + 10):
+    start = base + timedelta(minutes=2*i)
+    module.add_tombstone(start.isoformat(), (start+timedelta(minutes=1)).isoformat())
+'''
+    from shared import conversation_deletion
+    env = {**os.environ, "WORKFLOW_OBSERVER_DATA": str(tmp_path)}
+    children = []
+    try:
+        for offset in (0, 10):
+            children.append(subprocess.Popen([sys.executable, "-c", code, registry_name, str(offset)],
+                cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE))
+        for child in children:
+            out, err = child.communicate(timeout=25)
+            assert child.returncode == 0, (out, err)
+    finally:
+        for child in children:
+            if child.poll() is None:
+                child.kill()
+                child.communicate()
+    module = evidence_deletion if registry_name == "evidence" else conversation_deletion
+    state = module.read_state(root=tmp_path)
+    assert len(state["intervals"]) == 20
+    assert state["intervals"][0]["since"] == "2026-09-23T00:00:00+00:00"
+    assert state["intervals"][-1]["until"] == "2026-09-23T00:39:00+00:00"
+
+
+def test_registry_read_rejects_nonregular_files(tmp_path, monkeypatch):
+    monkeypatch.setenv("WORKFLOW_OBSERVER_DATA", str(tmp_path))
+    evidence_deletion.state_path().mkdir()
+    with pytest.raises(evidence_deletion.DeletionStateUnavailable):
+        evidence_deletion.read_state()
+
+
+def test_registry_lock_timeout_leaves_existing_state_untouched(tmp_path, monkeypatch):
+    from threading import Event
+    from concurrent.futures import ThreadPoolExecutor
+    monkeypatch.setenv("WORKFLOW_OBSERVER_DATA", str(tmp_path))
+    evidence_deletion.add_tombstone(_REGISTRY_START, _REGISTRY_END)
+    path = evidence_deletion.state_path()
+    before = path.read_bytes()
+    entered, release = Event(), Event()
+    def hold():
+        with evidence_deletion._registry_writer(path):
+            entered.set()
+            assert release.wait(5)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        future = pool.submit(hold)
+        try:
+            assert entered.wait(5)
+            with pytest.raises(evidence_deletion.DeletionStateUnavailable, match="lock unavailable"):
+                with evidence_deletion._registry_writer(path, timeout=.05):
+                    pytest.fail("contended registry lock was acquired")
+            assert path.read_bytes() == before
+        finally:
+            release.set()
+        future.result(timeout=5)
