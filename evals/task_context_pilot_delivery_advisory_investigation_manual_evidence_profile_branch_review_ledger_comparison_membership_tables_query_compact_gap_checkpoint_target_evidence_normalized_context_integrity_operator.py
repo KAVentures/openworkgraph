@@ -215,7 +215,8 @@ def _account(receipt, raw, tables, rows, predicates):
             'Asserted source bundle too small to contain expanded row tables')
 
 
-def verify_files(files, expected):
+def _checked(files, expected):
+    """Return exact verified context and expanded rows with the integrity receipt."""
     require(type(files) is dict and set(files) == set(LIMITS)
             and all(type(raw) is bytes for raw in files.values()),
             'Exact fixed normalized context package bytes required')
@@ -259,10 +260,14 @@ def verify_files(files, expected):
     result[PIN] = digest(result)
     require(len(canonical(result)) <= MAX_RECEIPT_BYTES,
             'Private offline normalized integrity receipt exceeds byte budget')
-    return result
+    return value, rows, predicates, result
 
 
-def preview(root, expected, *, confirmed=False, extras=()):
+def verify_files(files, expected):
+    return _checked(files, expected)[3]
+
+
+def _material(root, expected, *, confirmed=False, extras=()):
     require(confirmed is True, 'Explicit local offline normalized context inspection required')
     root = single.clientop._root(Path(root), verify=True)
     single.operator._separate([root, *map(single.review._path, extras)])
@@ -273,12 +278,20 @@ def preview(root, expected, *, confirmed=False, extras=()):
     require(allowance > 0, 'No remaining normalized context byte capacity')
     files = {normalized.RECEIPT: receipt_raw,
              normalized.CONTEXT: single.storage._private_bytes(root/normalized.CONTEXT, allowance)}
-    result = verify_files(files, expected)
-    single.clientop.ws.exact_names(root, tuple(LIMITS))
-    for name, raw in files.items():
-        single.reviewop._repeat(root/name, raw, LIMITS[name])
-    single.clientop.ws.exact_names(root, tuple(LIMITS))
-    return result
+    value, rows, predicates, result = _checked(files, expected)
+
+    def recheck():
+        single.clientop.ws.exact_names(root, tuple(LIMITS))
+        for name, raw in files.items():
+            single.reviewop._repeat(root/name, raw, LIMITS[name])
+        single.clientop.ws.exact_names(root, tuple(LIMITS))
+
+    recheck()
+    return value, rows, predicates, result, recheck
+
+
+def preview(root, expected, *, confirmed=False, extras=()):
+    return _material(root, expected, confirmed=confirmed, extras=extras)[3]
 
 
 def retain(root, expected, *, target, verification_pin, confirmed=False, verify_existing=False):
