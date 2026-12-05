@@ -1,6 +1,7 @@
 # CI throughput: operating rules and tools (#1712)
 
-Coverage is never reduced to go faster. These rules keep the Actions queue bounded while every required
+Coverage is never reduced to go faster. Which jobs run on draft vs ready PRs is described in
+[CI_DRAFT_RUNNER_POLICY.md](CI_DRAFT_RUNNER_POLICY.md). These rules keep the Actions queue bounded while every required
 workflow still runs on the exact tree that merges.
 
 ## Operating rules
