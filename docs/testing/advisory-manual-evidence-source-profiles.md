@@ -2338,3 +2338,101 @@ or original source evidence and cannot independently establish the
 earlier receipts' full-query replay assertions. It does not choose,
 dispatch, or execute remaining requests. All chain artifacts remain
 private and require separate authorization for distribution.
+
+
+#### Compare alternative exact gap retrieval chains
+
+Use
+`manual-evidence-profile-branch-review-ledger-comparison-membership-tables-query-compact-gap-chain-compare`
+when there are two to six explicitly retained alternative chains
+for the same original compact gap roster. For example, an operator
+may have fulfilled different sets of requests, or may have retained
+the same final packet population through different batch boundaries.
+
+Supply the complete original `--packet PATH SHA256` bindings once,
+in their exact original order. Use repeated
+`--branch-batch BRANCH PATH SHA256` bindings for each branch's
+ordered batch packages. Branch ordinals start at 1, are contiguous
+and must appear in ascending branch order. Within a branch, the
+batch sequence is the explicit intended order. A common stage can
+be reused across branches only with the same independently
+recorded receipt pin and exact same private directory binding.
+
+```sh
+python -m evals.advisory_investigation \
+  manual-evidence-profile-branch-review-ledger-comparison-membership-tables-query-compact-gap-chain-compare \
+  preview \
+  --packet PRIVATE_INITIAL_A PIN_INITIAL_A \
+  --packet PRIVATE_INITIAL_B PIN_INITIAL_B \
+  --branch-batch 1 PRIVATE_SHARED_BATCH PIN_SHARED \
+  --branch-batch 1 PRIVATE_ALTERNATIVE_A PIN_A \
+  --branch-batch 2 PRIVATE_SHARED_BATCH PIN_SHARED \
+  --branch-batch 2 PRIVATE_ALTERNATIVE_B PIN_B \
+  --max-comparison-input-bytes 8388608 \
+  --confirm-local-gap-chain-comparison
+```
+
+Replace every path and pin placeholder with the independently
+retained private input. Choose the aggregate byte budget according
+to the actual retained inputs; the maximum is 64 MiB. Shared
+stages and the original packet population are counted once
+in the distinct input budget. The receipt separately reports
+logical branch input bytes, counting each branch's memberships,
+and the difference. These values are retained file byte counts,
+not deduplicated source content, provider tokens, or execution cost.
+Every branch independently obeys the existing chain packet and
+input bounds. The comparison never bypasses the eight-packet
+limit by merging branches.
+
+Every branch is structurally verified from the same original
+packet population. The exact initial gap roster digest, original
+query identity, initial coverage, target and budget contract,
+and original missing-scope population must match. A valid but
+differently scoped branch is rejected. Two identical ordered stage
+sequences are not distinct alternatives. A prefix of another
+branch is accepted as an explicit alternative observation; it
+does not establish chronology or reviewer independence.
+
+The receipt distinguishes:
+
+| Field family | Meaning |
+| --- | --- |
+| Common stage prefix | Identical initial ordered batch receipt identities |
+| Shared stage identity | Exact retained stage digest, regardless of its position |
+| Scope membership | Which branch fulfilled each originally missing population/query scope |
+| Packet identity membership | Which branch contains each exact newly supplied packet digest |
+| Pair partitions | Shared, left-only, right-only and union counts for exact sets |
+| Final ordered packet population | Exact equality of cumulative packet digest sequences |
+| Final coverage and remaining roster | Equality of their independent canonical report digests |
+
+A measurement scope is identified by the original population and
+the original query ordinals, not by a stage-local request ordinal.
+The scope membership table includes scopes that no branch
+fulfilled. All originally missing scopes partition exactly into
+fulfilled by no branch, by every branch, or by some but not all.
+Population-level summaries retain the same denominator. Pairwise
+remaining-scope partitions are computed separately from fulfilled
+scope partitions.
+
+Equal counts do not imply equal scope sets, equal scope sets
+do not establish equal packet content, and equal final ordered
+packet populations do not imply identical intermediate batch
+lineage. Even where all branches collectively fulfill all requested
+scopes, that is not evidence that one branch supplied all
+measurements, or that a new combined packet population is valid.
+No unobserved joint observation is inferred from separate branches.
+
+Use preview, export or verify with the normal private output
+and independently recorded expected receipt digest. Output paths
+must be disjoint from all retained input directories and files.
+An exact shared directory can occur more than once in the declared
+branch membership, but distinct stage directories cannot overlap.
+The receipt prints only its digest unless explicitly requested via
+`--show-private-json`. All metadata and its scope identifiers remain
+private.
+
+This operation compares structurally verified observations. It
+does not establish source truth, reviewer agreement, preferred
+branch, completion chronology, disclosure permission, or deployment
+authority. No source, original query, external provider, or
+retained operation is executed by comparison.
