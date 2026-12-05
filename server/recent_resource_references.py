@@ -11,6 +11,8 @@ import json
 import re
 from typing import Any
 
+from shared.time_utils import trace_instant_microseconds
+
 _RESOURCE = re.compile(r"^owg:r:[0-9a-f]{32}$")
 _FILE = re.compile(r"^owg:f:[0-9a-f]{16,64}$")
 
@@ -36,14 +38,14 @@ def lease_window(
     args: list[Any] = []
     current = _date(run_started_at)
     if current:
-        allowed.append("julianday(observed_at) >= julianday(?)")
+        allowed.append("owg_trace_instant(observed_at) >= owg_trace_instant(?)")
         args.append(current)
     if mode == "all_saved":
         return mode, "1=1", []
     if mode == "selected_range":
         since, until = _date(lease.get("since")), _date(lease.get("until"))
         if since and until and since < until:
-            allowed.append("(julianday(observed_at) >= julianday(?) AND julianday(observed_at) < julianday(?))")
+            allowed.append("(owg_trace_instant(observed_at) >= owg_trace_instant(?) AND owg_trace_instant(observed_at) < owg_trace_instant(?))")
             args.extend((since, until))
     elif mode != "off":
         mode = "off"
@@ -95,6 +97,7 @@ def reference_tail(
     if where is None:
         return {"recent_evidence": [], "returned": 0, "saved_history_access": mode,
                 "history_access_limited": True, "references_are_observed_only": True}
+    connection.create_function("owg_trace_instant", 1, trace_instant_microseconds, deterministic=True)
     bounded = max(1, min(100, int(limit)))
     sql = (
         "SELECT event_id, observed_at, metadata_json FROM events "

@@ -69,3 +69,14 @@ def test_selected_range_and_requested_since_must_both_allow_event():
     narrow = local_web_ai_runs(c, lease=lease, run_started_at=None,
                                since="2026-10-13T08:10:30Z")
     assert narrow["executions"] == []  # no observed start in narrowed window
+
+
+def test_current_and_selected_bounds_keep_microsecond_precision():
+    c = _database()
+    c.execute("UPDATE events SET observed_at = ? WHERE event_id = 'start'", ("2026-10-13T08:10:00.000100Z",))
+    c.execute("UPDATE events SET observed_at = ? WHERE event_id = 'finish'", ("2026-10-13T08:10:00.000200Z",))
+    current = local_web_ai_runs(c, lease={"mode": "off"}, run_started_at="2026-10-13T08:10:00.000150Z")
+    assert current["executions"] == []
+    selected = local_web_ai_runs(c, lease={"mode": "selected_range", "since": "2026-10-13T08:10:00.000050Z",
+                                          "until": "2026-10-13T08:10:00.000150Z"}, run_started_at=None)
+    assert selected["evidence_rows_considered"] == 1

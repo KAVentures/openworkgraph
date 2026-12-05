@@ -11,6 +11,7 @@ import json
 from typing import Any
 
 from gateway.browser_ai_run_recall import browser_ai_agent_runs
+from shared.time_utils import trace_instant_microseconds
 
 
 def _utc(value: Any) -> str | None:
@@ -35,14 +36,14 @@ def local_web_ai_runs(
     params: list[Any] = []
     current = _utc(run_started_at)
     if current:
-        fences.append("julianday(observed_at) >= julianday(?)")
+        fences.append("owg_trace_instant(observed_at) >= owg_trace_instant(?)")
         params.append(current)
     if mode == "all_saved":
         fences, params = ["1=1"], []
     elif mode == "selected_range":
         grant_since, grant_until = _utc(lease.get("since")), _utc(lease.get("until"))
         if grant_since and grant_until and grant_since < grant_until:
-            fences.append("(julianday(observed_at) >= julianday(?) AND julianday(observed_at) < julianday(?))")
+            fences.append("(owg_trace_instant(observed_at) >= owg_trace_instant(?) AND owg_trace_instant(observed_at) < owg_trace_instant(?))")
             params.extend((grant_since, grant_until))
     elif mode != "off":
         mode = "off"
@@ -55,9 +56,10 @@ def local_web_ai_runs(
     requested_since = _utc(since) if since else None
     if since and not requested_since:
         raise ValueError("since must be timezone-aware ISO-8601")
-    extra_clause = " AND julianday(observed_at) >= julianday(?)" if requested_since else ""
+    extra_clause = " AND owg_trace_instant(observed_at) >= owg_trace_instant(?)" if requested_since else ""
     if requested_since:
         params.append(requested_since)
+    connection.create_function("owg_trace_instant", 1, trace_instant_microseconds, deterministic=True)
     rows = connection.execute(
         "SELECT event_id, observed_at, source, session_id, event_type, metadata_json "
         "FROM events WHERE source='browser_extension' AND "

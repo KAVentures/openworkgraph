@@ -186,6 +186,8 @@ def resumption_candidates(
     activity_budget: int = MAX_ACTIVITY_ROWS,
 ) -> dict[str, Any]:
     """Return earlier sessions that share stable pointers with the latest one."""
+    from shared.time_utils import trace_instant_microseconds
+    connection.create_function("owg_trace_instant", 1, trace_instant_microseconds, deterministic=True)
     gap_minutes = max(MIN_GAP_MINUTES, min(MAX_GAP_MINUTES, int(gap_minutes)))
     limit = max(1, min(20, int(limit)))
     activity_budget = max(100, min(MAX_ACTIVITY_ROWS, int(activity_budget)))

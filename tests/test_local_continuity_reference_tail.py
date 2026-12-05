@@ -73,3 +73,14 @@ def test_all_saved_does_not_retain_arbitrary_metadata():
     assert "resolver_locator" not in str(result)
     assert "message_body" not in str(result)
     assert "host" in str(result)
+
+
+def test_history_window_respects_submillisecond_boundaries():
+    db = _database()
+    db.execute("UPDATE events SET observed_at = ? WHERE event_id = 'old'", ("2026-10-12T10:00:00.000100Z",))
+    db.execute("UPDATE events SET observed_at = ? WHERE event_id = 'new'", ("2026-10-12T10:00:00.000200Z",))
+    result = reference_tail(db, lease={"mode": "off"}, run_started_at="2026-10-12T10:00:00.000150Z")
+    assert [row["event_id"] for row in result["recent_evidence"]] == ["new"]
+    selected = reference_tail(db, lease={"mode": "selected_range", "since": "2026-10-12T10:00:00.000050Z",
+                                         "until": "2026-10-12T10:00:00.000150Z"}, run_started_at=None)
+    assert [row["event_id"] for row in selected["recent_evidence"]] == ["old"]

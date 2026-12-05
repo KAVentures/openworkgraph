@@ -106,6 +106,9 @@ becomes invalid if its local API key changes.
 For selected-range history permissions, the local MCP guard requires both valid
 range endpoints and intersects them with each request. An unavailable or invalid
 permission range blocks the read instead of widening it.
+Continuity references, work resumption and local browser-run views use the
+durable recording boundary too; their history fences compare timestamps at
+microsecond precision.
 `incremental_page.boundary_review` supplies bounded, query-free `trace_window`
 values for inspecting either side of a page boundary. These are inspection
 windows, not claims that adjacent events belong to the same task or handoff.
