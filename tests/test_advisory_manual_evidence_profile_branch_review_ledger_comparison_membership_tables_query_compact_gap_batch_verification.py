@@ -3394,3 +3394,118 @@ def test_target_evidence_context_citation_index_private_retention_and_cli(retain
     with pytest.raises(ValueError):
         citation_index.retain(*params, target=root/'nested.json', expected=page[citation_index.PIN],
                               confirmed=True)
+
+
+from evals import task_context_pilot_delivery_advisory_investigation_manual_evidence_profile_branch_review_ledger_comparison_membership_tables_query_compact_gap_checkpoint_target_evidence_normalized_context_comparison_operator as context_comparison
+
+
+def _comparison_binding(files, report):
+    expected = report[normalized_context.RECEIPT_PIN]
+    checked = context_integrity.verify_files(files, expected)
+    return files, expected, checked[context_integrity.PIN]
+
+
+def test_target_evidence_context_comparison_same_checkpoint_overlapping_disclosure(checkpoint_files):
+    files, value = checkpoint_files
+    left = _normalized_package(*_evidence_bundle(files, value, offset=0, count=3, catalog=False))
+    right = _normalized_package(*_evidence_bundle(files, value, offset=2, count=3, catalog=True))
+    args = (*_comparison_binding(*left), *_comparison_binding(*right), 'same_checkpoint')
+    result = context_comparison.project(*args, 'measurement', 'all', 0, 100, context_comparison.MAX_BYTES)
+    assert result['comparison_state_counts'] == {
+        'common_exact': 1, 'common_metadata_changed': 0, 'common_newly_supplied': 0,
+        'left_only_disclosed': 2, 'right_only_disclosed': 2}
+    assert [row[0] for row in result['references']] == [1, 2, 3, 4, 5]
+    assert result['not_disclosed_in_either_context_count'] == value['target']['target_measurement_scope_count']-5
+    assert all(result[field] is False for field in context_comparison.FALSE_FIELDS)
+    assert result['references'][0][3] is None
+    assert result['references'][-1][2] is None
+    predicates = context_comparison.project(*args, 'predicate', 'all', 0, 100, context_comparison.MAX_BYTES)
+    assert predicates['comparison_state_counts']['right_only_disclosed'] == len(value['target']['target_query_ordinals'])
+    assert predicates['left_predicate_catalog_included'] is False
+    assert predicates['right_predicate_catalog_included'] is True
+
+
+def test_target_evidence_context_comparison_forward_exact_packet_prefix(checkpoint_inputs):
+    selected, stages, _, _ = checkpoint_inputs
+    left_checkpoint, before = _checkpoint_project(selected, stages[:1])
+    right_checkpoint, after = _checkpoint_project(selected, stages)
+    left = _normalized_package(*_evidence_bundle(left_checkpoint, before, catalog=True))
+    right = _normalized_package(*_evidence_bundle(right_checkpoint, after, catalog=True))
+    args = (*_comparison_binding(*left), *_comparison_binding(*right), 'appended_packet_prefix')
+    result = context_comparison.project(*args, 'measurement', 'all', 0, 100, context_comparison.MAX_BYTES)
+    assert result['comparison_state_counts']['left_only_disclosed'] == 0
+    assert result['comparison_state_counts']['right_only_disclosed'] == 0
+    assert result['comparison_state_counts']['common_newly_supplied'] == (
+        before['remaining_target_missing_scope_count']-after['remaining_target_missing_scope_count'])
+    assert result['not_disclosed_in_either_context_count'] == 0
+    assert result['right_packet_count'] > result['left_packet_count']
+    assert result['checkpoint_append_history_independently_replayed'] is False
+    assert result['asserted_packet_roster_relation_not_authoritative_history']
+    changed = context_comparison.project(*args, 'measurement', 'changed_common', 0, 100, context_comparison.MAX_BYTES)
+    assert all(row[1] in ('common_metadata_changed', 'common_newly_supplied') for row in changed['references'])
+    with pytest.raises(ValueError):
+        context_comparison.project(*_comparison_binding(*right), *_comparison_binding(*left),
+            'appended_packet_prefix', 'measurement', 'all', 0, 100, context_comparison.MAX_BYTES)
+
+
+@pytest.fixture
+def retained_context_comparison_inputs(checkpoint_files, tmp_path):
+    files, value = checkpoint_files
+    bindings = []
+    for side, offset in (('left', 0), ('right', 2)):
+        output, report = _normalized_package(*_evidence_bundle(files, value, offset=offset, count=3))
+        root = tmp_path/(side+'-context')
+        _write_private_package(root, output)
+        expected = report[normalized_context.RECEIPT_PIN]
+        checked = context_integrity.verify_files(output, expected)
+        pin = checked[context_integrity.PIN]
+        retained = tmp_path/(side+'-context-integrity.json')
+        context_integrity.retain(root, expected, target=retained, verification_pin=pin, confirmed=True)
+        bindings.extend((root, expected, pin, retained))
+    return (*bindings, 'same_checkpoint', 'measurement', 'all', 0, 100, context_comparison.MAX_BYTES)
+
+
+def test_target_evidence_context_comparison_private_retention_and_cli(retained_context_comparison_inputs, tmp_path, capsys):
+    args = retained_context_comparison_inputs
+    with pytest.raises(ValueError):
+        context_comparison.preview(*args)
+    result = context_comparison.preview(*args, confirmed=True)
+    target = tmp_path/'context-comparison.json'
+    with pytest.raises(ValueError):
+        context_comparison.retain(*args, target=target, expected='0'*64, confirmed=True)
+    assert not target.exists()
+    assert context_comparison.retain(*args, target=target, expected=result[context_comparison.PIN],
+                                      confirmed=True) == result
+    assert context_comparison.retain(*args, target=target, expected=result[context_comparison.PIN],
+                                      confirmed=True, verify_existing=True) == result
+    for conflict in (args[0]/'nested.json', args[7]):
+        with pytest.raises(ValueError):
+            context_comparison.retain(*args, target=conflict, expected=result[context_comparison.PIN],
+                                      confirmed=True)
+    argv = ['gap-checkpoint-context-compare', 'preview']
+    for side, index in (('left', 0), ('right', 4)):
+        root, expected, pin, retained = args[index:index+4]
+        argv.extend(('--'+side+'-context', str(root), '--'+side+'-context-receipt-sha256', expected,
+                     '--'+side+'-context-integrity-sha256', pin, '--'+side+'-retained-context-integrity',
+                     str(retained)))
+    argv.extend(('--relation', 'same_checkpoint', '--kind', 'measurement', '--filter', 'all',
+                 '--offset', '0', '--limit', '100', '--max-comparison-bytes', str(context_comparison.MAX_BYTES),
+                 '--confirm-local-gap-checkpoint-context-comparison', '--show-private-json'))
+    assert cli.main(argv) == 0
+    assert json.loads(capsys.readouterr().out) == result
+
+
+@pytest.mark.parametrize('which', ['left_context', 'right_integrity'])
+def test_target_evidence_context_comparison_refuses_late_change(retained_context_comparison_inputs, monkeypatch, which):
+    args = retained_context_comparison_inputs
+    path = args[0]/normalized_context.CONTEXT if which == 'left_context' else args[7]
+    original = context_comparison._build
+
+    def change_after_projection(*inner):
+        result = original(*inner)
+        path.write_bytes(b'changed')
+        return result
+
+    monkeypatch.setattr(context_comparison, '_build', change_after_projection)
+    with pytest.raises(ValueError):
+        context_comparison.preview(*args, confirmed=True)
