@@ -3295,3 +3295,86 @@ confirmations and private-output requirements remain unchanged. The
 top-level `commands` and `--help` list the fixed aliases in addition
 to the canonical command names. No alias is an instruction to perform
 additional queries or execution.
+
+
+#### Normalize verified evidence for a compact reviewer context
+
+An authorized reviewer may need many measurements from one private
+bundle. The normalized context command factors repeated population
+denominators and packet provenance into explicit JSON tables rather than
+repeating them in each measurement row. The original bundle is retained
+separately as the evidence artifact. Use the fixed short name
+`gap-checkpoint-context` (canonical command:
+`manual-evidence-profile-branch-review-ledger-comparison-membership-tables-query-compact-gap-checkpoint-target-evidence-normalized-context`).
+
+```sh
+python -m evals.advisory_investigation gap-checkpoint-context preview \
+  --retained-target-evidence-bundle PRIVATE_BUNDLE \
+  --target-evidence-bundle-sha256 PIN_BUNDLE \
+  --retained-bundle-integrity PRIVATE_INTEGRITY_RECEIPT \
+  --bundle-integrity-sha256 PIN_INTEGRITY \
+  --max-context-package-bytes 1048576 \
+  --confirm-local-gap-checkpoint-normalized-evidence-context \
+  --show-private-json
+```
+
+Replace paths, independent digests and the aggregate byte limit with
+the actual authorized bindings and budget. The bundle and separately
+retained integrity receipt must reproduce exactly. This operation
+does not open the original checkpoint, full query, or source evidence.
+
+The output directory contains exactly:
+
+| File | Meaning |
+| --- | --- |
+| private-normalized-evidence-context.json | One readable JSON context with explicit column schemas, target scope, omissions, source page identities and normalized measurement tables |
+| private-normalized-evidence-context-receipt.json | Independent context digest, source bundle/integrity digests, exact manifest and descriptive byte accounting |
+
+The context retains the availability filter and complete target
+denominators. Every selected measurement row expands exactly to its
+original canonical row. Population metadata is joined by
+`population_id`; supplier metadata by `packet_ordinal`.
+The original target scope ordinal, query ordinals, measurement mode,
+availability status, numeric measurement, supplying packet order
+and remaining request ordinal are preserved. The supplier count and
+first supplier in retained order are derived from the exact list.
+
+If and only if the original bundle included its optional predicate
+catalog, the context includes those exact predicate rows and
+catalog-level scope metadata. An omitted catalog remains null; a
+missing definition or measurement is not a numeric zero. Repeated
+supplier identities are not independent observations. Overlapping
+population values must not be summed. Query scope is never enlarged,
+and no joint observation is inferred from marginal measurements.
+
+The normalizer verifies its own exact row round trip. It bounds row
+count, dictionary sizes, individual measurement/definition bytes,
+normalized and expanded bytes, and the complete output package.
+Malformed metadata, unresolved references, unused dictionary entries,
+noncanonical table encodings, conflicting denominators or packet
+lineage are refused. The pure codec does not independently establish
+the truth of numeric measurements; the operator reuses the full
+bundle integrity check before normalizing them.
+
+The receipt separately reports canonical original row-table bytes
+versus normalized table bytes, and total original bundle bytes
+versus the new context JSON bytes. A negative byte difference is
+possible for small inputs. These are exact serialized byte counts,
+not token counts, provider cost, latency, quality or evidence of
+commercial benefit. Measure those separately against the same
+authorized review task and external model.
+
+Preview emits the independent receipt digest by default. Export
+and verify require that exact `--expected-sha256` plus an explicitly
+separate private output directory. Verify reproduces the normalized
+context from the original verified bundle, and checks every output
+byte. The original bundle and integrity receipt are rechecked
+after projection. The multi-file write is not atomic; independently
+verify the complete directory following an interruption.
+
+The normalized file contains sensitive private structural identifiers
+and observations despite removing repeated metadata. It grants no
+permission to disclose data. It is not a prompt, execution policy,
+business recommendation, deployment artifact or source-truth proof.
+No provider is contacted. Use the original checkpoint-backed bundle
+verification and full-query replay for stronger source correspondence.
