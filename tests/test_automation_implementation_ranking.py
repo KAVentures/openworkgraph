@@ -1,0 +1,68 @@
+"""Implementation ranking keeps deterministic values, assumptions, evidence and AI content apart (#1663)."""
+import pytest
+
+from server import automation_pipeline as pipeline
+from shared.external_ai_proposal import digest
+from test_external_ai_proposal import evidence, proposal
+
+
+@pytest.fixture(autouse=True)
+def _data(tmp_path, monkeypatch):
+    monkeypatch.setattr(pipeline, "DATA_DIR", tmp_path)
+
+
+def _assess(idea, ease, cases, minutes=30, **extra):
+    return pipeline.assess(idea["idea_id"], {
+        "ease": {q: ease for q in pipeline.EASE_QUESTIONS}, "cases_per_month": cases,
+        "minutes_per_case": minutes, "eligible_share": 1, "expected_revision": idea["revision"], **extra})
+
+
+def test_ranking_orders_by_weighted_hours_and_separates_provenance():
+    b = evidence()
+    ai = pipeline.create_from_proposal({"title": "AI idea", "evidence": b, "evidence_sha256": digest(b),
+                                        "proposal": proposal(b)})
+    ai = _assess(ai, 5, 100)                       # 50 h, ease 100 -> 50
+    manual = _assess(pipeline.create({"title": "Manual"}), 3, 400)  # 200 h, ease 50 -> 100
+    manual = pipeline.plan(manual["idea_id"], {"owner": "Ana", "team": "Finance", "expected_revision": manual["revision"],
+                                               "budget": {"amount": 1000, "currency": "EUR"}})
+    pipeline.create({"title": "Unassessed"})
+    gone = pipeline.create({"title": "Rejected"})
+    pipeline.transition(gone["idea_id"], {"to": "rejected", "expected_revision": 1})
+
+    out = pipeline.implementation_ranking()
+    assert [r["title"] for r in out["ideas"]] == ["Manual", "AI idea", "Unassessed"]
+    assert [r["rank"] for r in out["ideas"]] == [1, 2, 3]
+    top, second, last = out["ideas"]
+    assert top["deterministic"]["priority_hours_ease_weighted"] == 100
+    assert top["entered_assumptions"]["budget"]["currency"] == "EUR"
+    assert top["ai_authored"] is None and "not linked to observed evidence" in top["unknowns"]
+    assert second["ai_authored"]["semantic_claims_verified"] is False
+    assert second["observed_evidence"]["evidence_sha256"] == digest(b)
+    assert "no owner" in second["unknowns"] and "no cost estimate or budget entered" in second["unknowns"]
+    assert last["deterministic"]["priority_hours_ease_weighted"] is None and last["entered_assumptions"] is None
+    assert out["savings_claimed"] is False and out["approval_authorizes_execution"] is False
+
+    assert [r["title"] for r in pipeline.implementation_ranking("Finance")["ideas"]] == ["Manual"]
+
+
+def test_budget_without_assessment_and_unfinished_dependency_are_reported():
+    dep = pipeline.create({"title": "Dependency"})
+    idea = pipeline.create({"title": "Blocked"})
+    idea = pipeline.plan(idea["idea_id"], {"depends_on": [dep["idea_id"]], "expected_revision": 1,
+                                           "budget": {"amount": 5, "currency": "USD"}})
+    row = next(r for r in pipeline.implementation_ranking()["ideas"] if r["title"] == "Blocked")
+    assert row["entered_assumptions"] == {"budget": {"amount": 5, "currency": "USD", "basis": "estimate"}}
+    assert row["deterministic"]["unfinished_dependencies"] == [dep["idea_id"]]
+    assert "waiting on 1 unfinished dependency" in row["unknowns"]
+
+
+def test_ranking_route_requires_dashboard():
+    from fastapi.testclient import TestClient
+    from server.secure_app import app
+    from server import local_auth
+    with TestClient(app) as client:
+        assert client.get("/v1/automation-pipeline/ranking").status_code in (401, 403)
+        h = {"Authorization": "OWG-Session " + local_auth.create_dashboard_session()}
+        ok = client.get("/v1/automation-pipeline/ranking", headers=h)
+        assert ok.status_code == 200 and ok.json()["format"] == "openworkgraph.implementation-ranking.v1"
+        assert client.get("/v1/automation-pipeline/ranking", params={"team": "x" * 81}, headers=h).status_code == 400

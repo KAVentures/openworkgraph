@@ -496,6 +496,81 @@ def portfolio() -> dict[str, Any]:
                                "hours come from entered assumptions and are not measured savings.")}
 
 
+def implementation_ranking(team: str | None = None) -> dict[str, Any]:
+    """Rank open ideas for implementation, keeping every input's provenance explicit (#1663).
+
+    Ordering is deterministic: assessed ideas by modeled hours x ease, then unassessed
+    ideas. Each entry separates deterministic calculations, the reviewer's entered
+    assumptions, observed evidence references and AI-authored content, and lists the
+    unknowns a reviewer still has to resolve. Nothing here is a measured saving.
+    """
+    with _LOCK, closing(_connect()) as conn:
+        ideas = [_public(row) for row in conn.execute("SELECT * FROM ideas ORDER BY idea_id").fetchall()]
+    by_id = {i["idea_id"]: i for i in ideas}
+    ranked = []
+    for idea in ideas:
+        planning = idea.get("planning") or {}
+        if idea["state"] in {"rejected", "implemented"} or (team is not None and (planning.get("team") or "") != team):
+            continue
+        assessment, scored, review = idea["assessment"], idea["score"], idea.get("proposal_review")
+        unknowns = []
+        if not assessment:
+            unknowns.append("no ease or impact assessment entered")
+        elif assessment.get("compliance_review_needed"):
+            unknowns.append("compliance review needed")
+        if not planning.get("budget"):
+            unknowns.append("no cost estimate or budget entered")
+        if not planning.get("owner"):
+            unknowns.append("no owner")
+        waiting = [d for d in planning.get("depends_on") or []
+                   if d not in by_id or by_id[d]["state"] != "implemented"]
+        if waiting:
+            unknowns.append(f"waiting on {len(waiting)} unfinished dependenc{'y' if len(waiting) == 1 else 'ies'}")
+        source_kind = (idea.get("source") or {}).get("kind")
+        if not review and not idea.get("process_reference") and source_kind == "manual":
+            unknowns.append("not linked to observed evidence")
+        attention = (review or {}).get("review_attention") or {}
+        for key, label in (("sections_without_cited_evidence", "proposal sections without cited evidence"),
+                           ("sections_only_unknown", "proposal sections stated only as unknown"),
+                           ("unreferenced_execution_ids", "observed runs the proposal did not reference")):
+            if attention.get(key):
+                unknowns.append(f"{label}: {len(attention[key])}")
+        entered = ({k: assessment[k] for k in ("cases_per_month", "minutes_per_case", "eligible_share",
+                                                "compliance_review_needed")} if assessment else {})
+        if planning.get("budget"):
+            entered["budget"] = planning["budget"]
+        priority = (round(scored["modeled_hours_per_month"] * scored["ease_score"] / 100, 2) if scored else None)
+        ranked.append({
+            "idea_id": idea["idea_id"], "title": idea["title"], "state": idea["state"],
+            "team": planning.get("team") or None, "owner": planning.get("owner") or None,
+            "deterministic": {"priority_hours_ease_weighted": priority,
+                              **({k: scored[k] for k in ("ease_score", "modeled_hours_per_month", "quadrant")}
+                                 if scored else {}),
+                              "unfinished_dependencies": waiting},
+            "entered_assumptions": entered or None,
+            "observed_evidence": ({"evidence_sha256": review.get("evidence_sha256"),
+                                   "distinct_cited_event_occurrences": review.get("distinct_cited_event_occurrences"),
+                                   "unreferenced_execution_count": review.get("unreferenced_execution_count")}
+                                  if review else ({"process_reference": idea["process_reference"]}
+                                                  if idea.get("process_reference") else None)),
+            "ai_authored": ({"proposal_sha256": review.get("proposal_sha256"), "goal_summary": idea["description"],
+                             "semantic_claims_verified": False, "policy_verified": False} if review else None),
+            "unknowns": unknowns,
+        })
+    ranked.sort(key=lambda r: (r["deterministic"]["priority_hours_ease_weighted"] is None,
+                               -(r["deterministic"]["priority_hours_ease_weighted"] or 0),
+                               len(r["unknowns"]), r["idea_id"]))
+    for position, row in enumerate(ranked, 1):
+        row["rank"] = position
+    return {"format": "openworkgraph.implementation-ranking.v1", "team": team, "ideas": ranked,
+            "ordering": "modeled hours per month x ease score / 100, descending; unassessed ideas last; "
+                        "ties by fewer unknowns",
+            "savings_claimed": False, "approval_authorizes_execution": False,
+            "interpretation": ("Deterministic values are calculated from entered assumptions, not measured. "
+                               "AI-authored content is checked for structure and citations only; its claims "
+                               "and policy are not verified. Resolve listed unknowns before approving.")}
+
+
 def export_csv(state: str | None = None) -> str:
     import csv
     import io
@@ -521,4 +596,4 @@ def _cell(value: str) -> str:
     return "'" + value if value[:1] in ("=", "+", "-", "@", "\t", "\r") else value
 
 
-__all__ = ["assess", "create", "delete", "export_csv", "get", "pipeline", "plan", "portfolio", "score", "transition"]
+__all__ = ["assess", "create", "delete", "export_csv", "get", "implementation_ranking", "pipeline", "plan", "portfolio", "score", "transition"]

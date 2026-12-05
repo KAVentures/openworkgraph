@@ -15,3 +15,14 @@ In the dashboard, the automation pipeline card has an **Add from an AI
 proposal** section: choose the exported `WORKFLOW_EVIDENCE.json` and the
 proposal JSON, name the idea, and choose **Check and add idea**. Files are read
 in the browser and sent only to the local workspace.
+
+## Implementation ranking
+
+`GET /v1/automation-pipeline/ranking[?team=]` (dashboard session) ranks open ideas by
+modeled hours per month × ease score / 100; unassessed ideas come last. Each entry keeps
+four kinds of input apart: `deterministic` (calculated values), `entered_assumptions`
+(the reviewer's inputs and budget), `observed_evidence` (pinned evidence digest and cited
+event counts, or a linked process) and `ai_authored` (proposal digest and goal summary,
+never marked verified). `unknowns` lists what a reviewer still has to resolve: missing
+assessment, budget or owner, compliance review, unfinished dependencies, no evidence link,
+and the proposal's review-attention findings. No savings are claimed and ranking authorizes nothing.

@@ -70,6 +70,14 @@ def export_pipeline(request: Request, state: str | None = Query(default=None, ma
         "Cache-Control": "no-store", "Content-Disposition": 'attachment; filename="automation-pipeline.csv"'})
 
 
+@router.get("/v1/automation-pipeline/ranking")
+def implementation_ranking(request: Request, team: str | None = None):
+    _require_dashboard(request)
+    if team is not None and len(team) > 80:
+        raise HTTPException(status_code=400, detail="team must be at most 80 characters")
+    return _respond(lambda: pipeline.implementation_ranking(team))
+
+
 @router.get("/v1/automation-pipeline/portfolio")
 def portfolio_rollup(request: Request):
     _require_dashboard(request)

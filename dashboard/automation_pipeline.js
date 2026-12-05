@@ -829,6 +829,32 @@
       }catch(e){status.textContent=e.message;}
       finally{portfolioButton.disabled=false;}
     };
+    const rankingButton=button('Rank open ideas for implementation','secondary');rankingButton.id='owgPipelineRanking';
+    const rankingHost=el('div');rankingHost.id='owgPipelineRankingResult';
+    rankingButton.onclick=async()=>{
+      rankingButton.disabled=true;
+      try{
+        const r=await (await api('/v1/automation-pipeline/ranking')).json();
+        const wrap=el('div',null,'table-wrap'),t=el('table'),head=el('tr');t.id='owgPipelineRankingTable';
+        ['#','Idea','Weighted hours (calculated)','Your assumptions','Observed evidence','AI-authored','Unknowns'].forEach(h=>{const th=el('th',h);th.scope='col';head.appendChild(th);});
+        const thead=el('thead');thead.appendChild(head);const body=el('tbody');
+        r.ideas.forEach(row=>{
+          const tr=el('tr'),d=row.deterministic,a=row.entered_assumptions,o=row.observed_evidence;
+          const th=el('th',row.title);th.scope='row';
+          const assumptions=a?[a.cases_per_month!=null?a.cases_per_month+' cases × '+a.minutes_per_case+' min × '+a.eligible_share:'',a.budget?a.budget.amount.toLocaleString()+' '+a.budget.currency:''].filter(Boolean).join('; '):'—';
+          const observed=o?(o.distinct_cited_event_occurrences!=null?o.distinct_cited_event_occurrences+' cited events':'Linked process'):'—';
+          const unknowns=el('ul');row.unknowns.forEach(u=>unknowns.appendChild(el('li',u)));
+          tr.append(el('td',String(row.rank)),th,el('td',d.priority_hours_ease_weighted==null?'Not assessed':String(d.priority_hours_ease_weighted)),
+            el('td',assumptions),el('td',observed),el('td',row.ai_authored?'Proposal (claims unverified)':'—'),
+            row.unknowns.length?(()=>{const td=el('td');td.appendChild(unknowns);return td;})():el('td','None listed'));
+          body.appendChild(tr);
+        });
+        t.append(thead,body);wrap.appendChild(t);
+        rankingHost.replaceChildren(el('h4','Implementation ranking'),el('div','Order: '+r.ordering+'.','muted'),
+          r.ideas.length?wrap:el('div','No open ideas to rank.','muted'),el('p',r.interpretation,'muted'));
+      }catch(e){status.textContent=e.message;}
+      finally{rankingButton.disabled=false;}
+    };
     const budgetScenarioButton=button('Plan a budget-constrained portfolio','secondary');
     budgetScenarioButton.id='owgPipelineBudgetScenario';
     const budgetScenarioHost=el('div');budgetScenarioHost.id='owgPipelineBudgetScenarioResult';
@@ -1348,7 +1374,7 @@
       }catch(e){if(generation===refreshGeneration)dependencyScheduleHost.replaceChildren(el('p',e.message,'muted'));}
       finally{dependencyScheduleButton.disabled=false;}
     };
-    card.append(row,proposalSection,resumeSection,auditSection,tools,planningFilters,status,counts,portfolioButton,portfolioHost,budgetScenarioButton,budgetScenarioHost,benefitOverlapButton,benefitOverlapHost,benefitReadinessButton,benefitReadinessHost,dependencyScheduleButton,dependencyScheduleHost,capacityButton,capacityHost,viewCount,list,comparison,detail);
+    card.append(row,proposalSection,resumeSection,auditSection,tools,planningFilters,status,counts,portfolioButton,portfolioHost,rankingButton,rankingHost,budgetScenarioButton,budgetScenarioHost,benefitOverlapButton,benefitOverlapHost,benefitReadinessButton,benefitReadinessHost,dependencyScheduleButton,dependencyScheduleHost,capacityButton,capacityHost,viewCount,list,comparison,detail);
     panel.appendChild(card);
 
     let latestIdeas=[],refreshGeneration=0,resumeGeneration=0,auditGeneration=0,auditPageIndex=0,auditAbort=null;
