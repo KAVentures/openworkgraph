@@ -35,7 +35,245 @@ jobs:
           for path in dashboard/*.js browser_extension/*.js gateway/*.js tests/browser/*.cjs .github/scripts/*.cjs; do
             node --check "$path"
           done
+      - name: Offline human clarification worksheet JavaScript regressions
+        if: (github.head_ref == 'feature/1663-pilot-clarification-human-review' || github.head_ref == 'feature/1663-pilot-clarification-progress-history' || github.head_ref == 'feature/1663-pilot-clarification-source-history' || github.head_ref == 'feature/1663-pilot-clarification-trace-reauthor' || github.head_ref == 'feature/1663-pilot-clarification-trace-lineage' || github.head_ref == 'feature/1663-pilot-clarification-lineage-review' || github.head_ref == 'feature/1663-pilot-clarification-refresh-custody' || github.head_ref == 'feature/1663-pilot-append-evidence-handoff' || github.head_ref == 'feature/1663-pilot-comparison-review-workbench' || github.head_ref == 'feature/1663-pilot-manual-evidence-collection')
+        run: node --test tests/browser/pilot_clarification_worksheet.test.cjs tests/browser/pilot_comparison_review_workbench.test.cjs
+      - name: Offline advisory workbench JavaScript regressions
+        if: github.head_ref == 'feature/1663-pilot-advisory-batch-review'
+        run: node --test tests/browser/pilot_evidence_client_workbench.test.cjs
       - name: Clarify scope
         run: |
           echo "Draft syntax only. Ready-for-review triggers all six full CI workflows."
           echo "This is not a substitute for native, browser, package or scale acceptance."
+
+  focused-advisory:
+    # Keep the scoped review regressions running on this ready PR as well;
+    # full repository workflows remain unchanged and required independently.
+    if: github.head_ref == 'feature/1663-pilot-advisory-batch-review' || github.head_ref == 'feature/1663-customer-pilot-review-continuity' || (github.event.pull_request.draft == true && (github.head_ref == 'feature/1663-advisory-status-continuity' || github.head_ref == 'feature/1663-advisory-pilot-decision'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      OWG_ADVISORY_API_KEY: ''
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Compile the advisory pilot and tests
+        run: python -m compileall -q evals tests
+      - name: Install existing repository test dependencies
+        run: python -m pip install -e ".[dev,gateway]"
+      - name: Run existing standalone advisory and trial regressions
+        run: |
+          python -m pytest -q --maxfail=3 \
+            tests/test_advisory_investigation.py \
+            tests/test_task_context_pilot_delivery_advisory_review_client.py \
+            tests/test_task_context_pilot_delivery_advisory_review_client_metrics.py \
+            tests/test_task_context_pilot_delivery_advisory_review_comparison.py \
+            tests/test_task_context_pilot_delivery_advisory_trial_matrix.py \
+            tests/test_task_context_pilot_delivery_advisory_trial_query.py \
+            tests/test_task_context_pilot_delivery_advisory_trial_adjudication.py \
+            tests/test_task_context_pilot_delivery_advisory_trial_agreement.py \
+            tests/test_task_context_pilot_delivery_advisory_trial_resolution.py \
+            tests/test_task_context_pilot_delivery_advisory_trial_policy.py \
+            tests/test_task_context_pilot_delivery_advisory_trial_economics.py \
+            tests/test_task_context_pilot_delivery_advisory_trial_brief.py \
+            tests/test_task_context_pilot_delivery_advisory_trial_brief_render.py \
+            tests/test_task_context_pilot_delivery_advisory_trial_brief_revision.py \
+            tests/test_task_context_pilot_delivery_advisory_investigation_worklist_trial_brief_revision_operator.py \
+            tests/test_task_context_pilot_delivery_advisory_trial_review_manifest.py \
+            tests/test_task_context_pilot_delivery_advisory_investigation_pilot_review_package_inspect.py \
+            tests/test_task_context_pilot_delivery_advisory_investigation_pilot_review_manifest_operator.py \
+            tests/test_task_context_pilot_delivery_advisory_investigation_pilot_author_operator.py \
+            tests/test_advisory_pilot_operator_journey.py \
+            tests/test_task_context_pilot_delivery_advisory_investigation_pilot_review_package_review_operator.py \
+            tests/test_task_context_pilot_delivery_advisory_customer_pilot.py \
+            tests/test_task_context_pilot_delivery_advisory_customer_pilot_assessment.py \
+            tests/test_task_context_pilot_delivery_advisory_customer_pilot_custody.py \
+            tests/test_task_context_pilot_delivery_advisory_investigation_customer_pilot_operator.py \
+            tests/test_task_context_pilot_delivery_advisory_customer_pilot_outcome_bridge.py \
+            tests/test_task_context_pilot_delivery_advisory_investigation_customer_pilot_outcome_bridge_operator.py \
+            tests/test_task_context_pilot_delivery_advisory_customer_pilot_acceptance.py \
+            tests/test_task_context_pilot_delivery_advisory_investigation_customer_pilot_acceptance_operator.py \
+            tests/test_task_context_pilot_delivery_advisory_customer_pilot_design.py \
+            tests/test_task_context_pilot_delivery_advisory_customer_pilot_review.py \
+            tests/test_task_context_pilot_delivery_advisory_customer_pilot_cost_ledger.py \
+            tests/test_task_context_pilot_delivery_advisory_investigation_customer_pilot_cost_ledger_operator.py \
+            tests/test_task_context_pilot_delivery_advisory_customer_pilot_joint_economics.py \
+            tests/test_task_context_pilot_delivery_advisory_investigation_customer_pilot_joint_economics_operator.py \
+            tests/test_task_context_pilot_delivery_advisory_customer_pilot_package_manifest.py \
+            tests/test_task_context_pilot_delivery_advisory_investigation_customer_pilot_package_operator.py \
+            tests/test_task_context_pilot_delivery_advisory_customer_pilot_joint_evidence.py \
+            tests/test_task_context_pilot_delivery_advisory_investigation_customer_pilot_joint_evidence_operator.py \
+            tests/test_task_context_pilot_delivery_advisory_investigation_customer_pilot_package_inspect_operator.py \
+            tests/test_task_context_pilot_delivery_advisory_customer_pilot_package_evidence.py \
+            tests/test_task_context_pilot_delivery_advisory_customer_pilot_telemetry.py \
+            tests/test_task_context_pilot_delivery_advisory_investigation_customer_pilot_telemetry_operator.py \
+            tests/test_task_context_pilot_delivery_advisory_customer_pilot_trial_usage.py \
+            tests/test_task_context_pilot_delivery_advisory_investigation_customer_pilot_trial_usage_operator.py \
+            tests/test_task_context_pilot_delivery_advisory_investigation_customer_pilot_telemetry_binding_operator.py \
+            tests/test_task_context_pilot_delivery_advisory_investigation_customer_pilot_package_telemetry.py \
+            tests/test_advisory_customer_pilot_operator_journey.py \
+            tests/test_task_context_pilot_delivery_advisory_investigation_customer_pilot_trial_usage_binding_operator.py \
+            tests/test_task_context_pilot_delivery_advisory_investigation_customer_pilot_telemetry_derivatives.py \
+            tests/test_task_context_pilot_delivery_advisory_customer_pilot_telemetry_query.py \
+            tests/test_task_context_pilot_delivery_advisory_investigation_customer_pilot_telemetry_query_operator.py \
+            tests/test_task_context_pilot_delivery_advisory_customer_pilot_telemetry_revision.py \
+            tests/test_task_context_pilot_delivery_advisory_investigation_customer_pilot_telemetry_revision_operator.py \
+            tests/test_task_context_pilot_delivery_advisory_investigation_customer_pilot_telemetry_revision_history.py \
+            tests/test_task_context_pilot_delivery_advisory_investigation_customer_pilot_telemetry_history_import.py \
+            tests/test_task_context_pilot_delivery_advisory_investigation_customer_pilot_dashboard_operator.py \
+            tests/test_task_context_pilot_delivery_advisory_investigation_customer_pilot_continuity_operator.py \
+            tests/test_task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_operator.py \
+            tests/test_task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_view_operator.py \
+            tests/test_task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_review_history_operator.py \
+            tests/test_task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_author_operator.py \
+            tests/test_task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_revision_operator.py \
+            tests/test_task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_exchange_operator.py \
+            tests/test_task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_return_operator.py \
+            tests/test_task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_intake_operator.py \
+            tests/test_task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_intake_history_operator.py \
+            tests/test_task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_intake_decision_operator.py \
+            tests/test_task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_assignment_operator.py \
+            tests/test_advisory_customer_pilot_followup_exchange_journey.py \
+            tests/test_task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_operator.py \
+            tests/test_task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_queue_operator.py \
+            tests/test_task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_revision_operator.py \
+            tests/test_task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_operator.py
+      - name: Run retained trial and adjudication integration round trips
+        run: |
+          python -m pytest -q --maxfail=3 \
+            tests/test_task_context_pilot_delivery_advisory_investigation_worklist_trial_operator.py::test_frozen_trials_include_interrupted_and_unpinned_results \
+            tests/test_task_context_pilot_delivery_advisory_investigation_worklist_trial_query_operator.py::test_fast_and_source_reproduced_queries_have_distinct_provenance \
+            tests/test_task_context_pilot_delivery_advisory_investigation_worklist_trial_adjudication_operator.py::test_pinned_trial_human_review_round_trip \
+            tests/test_task_context_pilot_delivery_advisory_investigation_worklist_trial_agreement_operator.py::test_separate_reviewers_reproduce_common_preparation \
+            tests/test_task_context_pilot_delivery_advisory_investigation_worklist_trial_resolution_operator.py::test_explicit_resolution_retains_original_reviewer_declarations \
+            tests/test_task_context_pilot_delivery_advisory_investigation_worklist_trial_policy_operator.py::test_private_pilot_criteria_round_trip \
+            tests/test_task_context_pilot_delivery_advisory_investigation_worklist_trial_economics_operator.py::test_private_economics_round_trip \
+            tests/test_task_context_pilot_delivery_advisory_investigation_worklist_trial_brief_operator.py::test_private_brief_and_disposition_round_trip \
+            tests/test_task_context_pilot_delivery_advisory_investigation_worklist_trial_brief_render_operator.py::test_private_offline_html_round_trip \
+            tests/test_task_context_pilot_delivery_advisory_investigation_pilot_review_package.py::test_single_reproduction_private_package_round_trip \
+            tests/test_task_context_pilot_delivery_advisory_investigation_pilot_review_manifest_integration.py::test_manifest_preflight_checks_top_level_bindings_not_transitive_evidence \
+            tests/test_task_context_pilot_delivery_advisory_investigation_pilot_review_package_review_integration.py::test_original_package_and_sources_remain_unchanged_after_review
+      - name: Clarify scope
+        run: |
+          echo "Focused pilot checks use mocked responses only. No provider credentials are configured."
+          echo "This is not full repository CI, real-provider acceptance, or production readiness."
+
+  focused-advisory-batch:
+    if: github.head_ref == 'feature/1663-pilot-advisory-batch-review'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      OWG_ADVISORY_API_KEY: ''
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Compile the advisory pilot and tests
+        run: python -m compileall -q evals tests
+      - name: Install existing repository test dependencies
+        run: python -m pip install -e ".[dev,gateway]"
+      - name: Run batch, client and human question review regressions
+        run: |
+          python -m pytest -q --maxfail=3 \
+            tests/test_task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_batch_operator.py \
+            tests/test_task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_question_review_operator.py \
+            tests/test_task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_batch_history_operator.py \
+            tests/test_task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_client_operator.py \
+            tests/test_task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_client_workbench_operator.py
+      - name: Clarify scope
+        run: echo "Private synthetic fixtures only; no provider credentials or real-provider acceptance."
+
+  focused-advisory-sources:
+    if: github.head_ref == 'feature/1663-pilot-advisory-batch-review'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      OWG_ADVISORY_API_KEY: ''
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Compile the advisory pilot and tests
+        run: python -m compileall -q evals tests
+      - name: Install existing repository test dependencies
+        run: python -m pip install -e ".[dev,gateway]"
+      - name: Run exact source drilldown and navigation regressions
+        run: |
+          python -m pytest -q --maxfail=3 \
+            tests/test_task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_source_drilldown_operator.py \
+            tests/test_task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_question_drilldown_operator.py \
+            tests/test_task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_source_query_operator.py
+      - name: Clarify scope
+        run: echo "Private synthetic fixtures only; no provider credentials or real-provider acceptance."
+
+  focused-advisory-supplement:
+    if: github.head_ref == 'feature/1663-pilot-advisory-batch-review' || (github.head_ref == 'feature/1663-pilot-clarification-human-review' || github.head_ref == 'feature/1663-pilot-clarification-progress-history' || github.head_ref == 'feature/1663-pilot-clarification-source-history' || github.head_ref == 'feature/1663-pilot-clarification-trace-reauthor' || github.head_ref == 'feature/1663-pilot-clarification-trace-lineage' || github.head_ref == 'feature/1663-pilot-clarification-lineage-review' || github.head_ref == 'feature/1663-pilot-clarification-refresh-custody' || github.head_ref == 'feature/1663-pilot-append-evidence-handoff' || github.head_ref == 'feature/1663-pilot-comparison-review-workbench' || github.head_ref == 'feature/1663-pilot-manual-evidence-collection')
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      OWG_ADVISORY_API_KEY: ''
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Compile the advisory pilot and tests
+        run: python -m compileall -q evals tests
+      - name: Install existing repository test dependencies
+        run: python -m pip install -e ".[dev,gateway]"
+      - name: Run incremental supplement and clarification regressions
+        run: |
+          python -m pytest -q --maxfail=3 \
+            tests/test_task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_source_supplement_operator.py \
+            tests/test_task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_supplement_response_operator.py
+      - name: Clarify scope
+        run: echo "Private synthetic fixtures only; no provider credentials or real-provider acceptance."
+
+  focused-clarification-review:
+    if: (github.head_ref == 'feature/1663-pilot-clarification-human-review' || github.head_ref == 'feature/1663-pilot-clarification-progress-history' || github.head_ref == 'feature/1663-pilot-clarification-source-history' || github.head_ref == 'feature/1663-pilot-clarification-trace-reauthor' || github.head_ref == 'feature/1663-pilot-clarification-trace-lineage' || github.head_ref == 'feature/1663-pilot-clarification-lineage-review' || github.head_ref == 'feature/1663-pilot-clarification-refresh-custody' || github.head_ref == 'feature/1663-pilot-append-evidence-handoff' || github.head_ref == 'feature/1663-pilot-comparison-review-workbench' || github.head_ref == 'feature/1663-pilot-manual-evidence-collection')
+    # This focused suite exceeded its single-runner time budget even
+    # without any reported test failures. Deterministically partition
+    # the complete collected node-id set; do not skip test coverage.
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        shard: [0, 1, 2, 3]
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      OWG_ADVISORY_API_KEY: ''
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Compile the advisory pilot and tests
+        run: python -m compileall -q evals tests
+      - name: Install existing repository test dependencies
+        run: python -m pip install -e ".[dev,gateway]"
+      - name: Install standard JSON Schema validator for structured-output regressions
+        run: python -m pip install 'jsonschema>=4.18,<5'
+      - name: Run exact human clarification review and worksheet regressions
+        run: |
+          python -m pytest -q --maxfail=3 -p scripts.pytest_shard \
+            --owg-shard-count=4 --owg-shard-index=${{ matrix.shard }} \
+            tests/test_advisory_append_handoff_comparison.py \
+            tests/test_task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_review_operator.py \
+            tests/test_focused_test_sharding.py
+      - name: Clarify scope
+        run: echo "Private synthetic fixtures only; no provider credentials or real-provider acceptance."
