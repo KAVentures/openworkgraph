@@ -86,3 +86,59 @@ def test_fixed_labels_never_copy_arbitrary_modifiers_and_target_values_are_not_i
     assert context["target_label"] == "Send private customer message"
     assert "secret" not in repr(context)
     assert "secret" not in repr(normalize_event(event))
+
+
+@pytest.mark.parametrize("host,title,expected", [
+    ("mail.google.com", "GitHub pull request notification", "Gmail"),
+    ("dashboard.stripe.com", "Invoice from Salesforce", "Stripe"),
+    ("acme.zendesk.com", "ChatGPT support discussion", "Zendesk"),
+    ("acme.atlassian.net", "Confluence note linked in Jira", "Jira"),
+    ("support.customer.internal", "Github repository notification", "support.customer.internal"),
+    ("notlovable.dev", "Lovable clone", "notlovable.dev"),
+    ("notslack.com", "", "notslack.com"),
+    ("notsalesforce.com", "Salesforce", "notsalesforce.com"),
+    ("notforce.com", "", "notforce.com"),
+    ("notfigma.com", "", "notfigma.com"),
+    ("notlinear.app", "Linear", "notlinear.app"),
+    ("nothubspot.com", "HubSpot", "nothubspot.com"),
+    ("notsharepoint.com", "", "notsharepoint.com"),
+    ("notnotion.so", "", "notnotion.so"),
+    ("notatlassian.net", "Jira", "notatlassian.net"),
+    ("www.github.com", "Gmail", "GitHub"),
+    ("DASHBOARD.STRIPE.COM.", "ChatGPT", "Stripe"),
+])
+def test_observed_site_identity_precedes_unrelated_title_and_suffix_lookalikes(host, title, expected):
+    from shared.core.normalizer import safe_surface
+    event = _event({"label": "Save"})
+    event["metadata"]["page"] = {"hostname": host, "title": title, "pathname": "/jira/issue/1"}
+    assert safe_surface(app="Chrome", hostname=host, title=title, pathname="/jira/issue/1") == expected
+    assert normalize_event(event)["app"] == expected
+    assert contextualize_event(event)["surface"] == expected
+
+
+@pytest.mark.parametrize("path,title,expected", [
+    ("/document/d/example", "Google Sheets link", "Google Docs"),
+    ("/spreadsheets/d/example", "Google Docs title", "Google Sheets"),
+    ("/presentation/d/example", "Google Forms", "Google Slides"),
+    ("/forms/d/example", "Google Docs", "Google Forms"),
+    ("/documentary", "", "Google Workspace"),
+    ("/", "Google Sheets", "Google Sheets"),
+])
+def test_workspace_observed_route_precedes_title(path, title, expected):
+    from shared.core.normalizer import safe_surface
+    assert safe_surface(app="Chrome", hostname="docs.google.com", pathname=path, title=title) == expected
+
+
+def test_legacy_title_only_heuristic_and_native_app_fallback_remain_available():
+    from shared.core.normalizer import safe_surface
+    for title, expected in [
+        ("Gmail - Inbox", "Gmail"),
+        ("ChatGPT discussion of Google Docs", "ChatGPT"),
+        ("Lovable GitHub link", "Lovable"),
+        ("Linear task", "Linear"),
+        ("nonlinear regression", "Browser"),
+        ("Google Docs draft", "Google Docs"),
+        ("Unknown title", "Browser"),
+    ]:
+        assert safe_surface(app="Chrome", title=title) == expected
+    assert safe_surface(app="Native Inventory Tool", title="Quarterly report") == "Native Inventory Tool"
