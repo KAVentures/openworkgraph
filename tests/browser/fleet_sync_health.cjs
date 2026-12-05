@@ -23,8 +23,6 @@ const {spawn}=require('node:child_process'),{tmpdir}=require('node:os'),path=req
   }assert(ready,'Owned Gateway not ready: '+logs);
   await api('POST','/v1/admin/auth/bootstrap',{bootstrap_token:token,email:'owner@acme.se',display_name:'Owned admin'});
   const employee=await api('POST','/v1/admin/employees/acme',{email:'operator@acme.se',display_name:'=SUM(1,2)',teams:['support']});
-  const invitation=await api('POST','/v1/admin/employees/acme/'+employee.employee_id+'/invites',{
-   organization_name:'Owned Company',gateway_url:'https://gw.acme.test',max_devices:7});
   const reports={
    current:{sync_state:'connected',unprocessed_local_events:0,quarantined_events:0,last_success_age_seconds:4,sync_error_present:false},
    pending:{sync_state:'connected',unprocessed_local_events:2,quarantined_events:0,last_success_age_seconds:4,sync_error_present:false},
@@ -35,6 +33,10 @@ const {spawn}=require('node:child_process'),{tmpdir}=require('node:os'),path=req
    missing:null,
   };
   for(const [name,body] of Object.entries(reports)){
+   // Invitations are single-use credentials, even when the employee may
+   // enroll several devices. Issue a fresh invitation for each device.
+   const invitation=await api('POST','/v1/admin/employees/acme/'+employee.employee_id+'/invites',{
+    organization_name:'Owned Company',gateway_url:'https://gw.acme.test',max_devices:7});
    const device=await api('POST','/v1/devices/enroll',{organization_id:'acme',device_id:'owned-'+name},invitation.token);
    if(body)assert.equal((await api('POST','/v1/device/sync-health',body,device.token)).contents_received,false);
   }
