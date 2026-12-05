@@ -2,17 +2,21 @@ from __future__ import annotations
 
 """Local-only resolver dictionary for observed business and file references."""
 
+from contextlib import contextmanager
 from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
 import tempfile
 import threading
+import time
 from typing import Any
 
 _LOCK = threading.RLock()
 _MAX_ITEMS = 5000
 _REFRESH_SECONDS = 60
+_REMEMBER_LOCK_SECONDS = 0.25
+_FORGET_LOCK_SECONDS = 5.0
 
 
 def _data_dir() -> Path:
@@ -24,6 +28,43 @@ def _data_dir() -> Path:
 
 def _path() -> Path:
     return _data_dir() / ".local_reference_lookup.json"
+
+
+
+@contextmanager
+def _mutation_lock(timeout: float):
+    """Serialize JSON read-modify-write across current collector/server processes.
+
+    Readers still see an atomically replaced complete file. The lock file
+    carries no evidence; the OS releases its advisory lock on process exit.
+    Never unlink the lock file during normal use.
+    """
+    with _LOCK:
+        lock_path = _path().with_suffix(".lock")
+        flags = os.O_RDWR | os.O_CREAT | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
+        fd = os.open(lock_path, flags, 0o600)
+        locked = False
+        deadline = time.monotonic() + timeout
+        try:
+            while not locked:
+                try:
+                    if os.name == "nt":
+                        import msvcrt
+                        os.lseek(fd, 0, os.SEEK_SET)
+                        msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+                    else:
+                        import fcntl
+                        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    locked = True
+                except OSError as exc:
+                    if time.monotonic() >= deadline:
+                        raise TimeoutError("Local resolver mutation lock unavailable") from exc
+                    time.sleep(min(0.01, max(0.0, deadline - time.monotonic())))
+            yield
+        finally:
+            # Closing the descriptor releases the lock, including on an
+            # exception. Do not truncate or remove the shared lock inode.
+            os.close(fd)
 
 
 def _read() -> dict[str, Any]:
@@ -71,23 +112,28 @@ def _remember(bucket: str, token: str, entry: dict[str, Any]) -> None:
     observation timestamp. Read the current store every time so deletion
     and changes to a reference are not masked by a process-local cache.
     """
-    with _LOCK:
-        data = _read()
-        refs = data.setdefault(bucket, {})
-        now = datetime.now(timezone.utc)
-        previous = refs.get(token)
-        if isinstance(previous, dict) and all(previous.get(k) == v for k, v in entry.items()):
-            try:
-                stamp = datetime.fromisoformat(str(previous.get("updated_at") or "").replace("Z", "+00:00"))
-                age = (now - stamp).total_seconds() if stamp.tzinfo is not None else -1
-                if 0 <= age < _REFRESH_SECONDS:
-                    return
-            except (TypeError, ValueError, OverflowError):
-                pass
-        refs[token] = {**entry, "updated_at": now.isoformat()}
-        _trim(refs)
-        _write(data)
+    try:
+        with _mutation_lock(_REMEMBER_LOCK_SECONDS):
+            data = _read()
+            refs = data.setdefault(bucket, {})
+            now = datetime.now(timezone.utc)
+            previous = refs.get(token)
+            if isinstance(previous, dict) and all(previous.get(k) == v for k, v in entry.items()):
+                try:
+                    stamp = datetime.fromisoformat(str(previous.get("updated_at") or "").replace("Z", "+00:00"))
+                    age = (now - stamp).total_seconds() if stamp.tzinfo is not None else -1
+                    if 0 <= age < _REFRESH_SECONDS:
+                        return
+                except (TypeError, ValueError, OverflowError):
+                    pass
+            refs[token] = {**entry, "updated_at": now.isoformat()}
+            _trim(refs)
+            _write(data)
 
+    except TimeoutError:
+        # Resolver enrichment is optional; do not block canonical capture.
+        # A later authorized observation can restore an unresolved pointer.
+        return
 
 def remember_resource_reference(reference: dict[str, Any], locator: str) -> None:
     token = str(reference.get("resource_ref") or "")
@@ -172,7 +218,7 @@ def forget_references(references: set[str] | list[str] | tuple[str, ...]) -> int
     if not wanted:
         return 0
     removed = 0
-    with _LOCK:
+    with _mutation_lock(_FORGET_LOCK_SECONDS):
         data = _read()
         for bucket in ("resources", "files"):
             refs = data.get(bucket)
