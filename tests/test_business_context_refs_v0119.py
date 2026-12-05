@@ -190,3 +190,127 @@ def test_local_reference_lookup_can_forget_resolvers(tmp_path, monkeypatch):
     assert resolve_resource_reference(token)
     assert forget_references({token}) == 1
     assert resolve_resource_reference(token) is None
+
+
+def test_file_fingerprint_rejects_replacement_between_stat_and_open(tmp_path, monkeypatch):
+    from collector import business_context
+    import os
+
+    document = tmp_path / "report.xlsx"
+    replacement = tmp_path / "replacement.xlsx"
+    document.write_bytes(b"first")
+    replacement.write_bytes(b"other")
+    original_open = os.open
+    real = document.resolve()
+    observed = []
+
+    def replace_before_open(path, flags, *args, **kwargs):
+        if str(path) == str(real):
+            os.replace(replacement, document)
+        return original_open(path, flags, *args, **kwargs)
+
+    monkeypatch.setattr(business_context, "remember_file_reference", lambda *a, **kw: observed.append(kw))
+    business_context._FILE_HASH_CACHE.clear()
+    monkeypatch.setattr(business_context.os, "open", replace_before_open)
+    assert business_context._file_reference(str(document)) is None
+    assert observed == []
+
+
+def test_file_fingerprint_rejects_inplace_mutation_during_read(tmp_path, monkeypatch):
+    from collector import business_context
+    import os
+
+    document = tmp_path / "report.xlsx"
+    document.write_bytes(b"x" * (1024 * 1024 + 8))
+    original_read = os.read
+    observed = []
+    calls = 0
+
+    def mutate_after_read(fd, size):
+        nonlocal calls
+        chunk = original_read(fd, size)
+        if calls == 0:
+            with document.open("ab") as handle:
+                handle.write(b"changed")
+        calls += 1
+        return chunk
+
+    business_context._FILE_HASH_CACHE.clear()
+    monkeypatch.setattr(business_context, "remember_file_reference", lambda *a, **kw: observed.append(kw))
+    monkeypatch.setattr(business_context.os, "read", mutate_after_read)
+    assert business_context._file_reference(str(document)) is None
+    assert observed == []
+    assert not business_context._FILE_HASH_CACHE
+
+
+def test_same_size_timestamp_replacement_invalidates_fingerprint_cache(tmp_path, monkeypatch):
+    from collector import business_context
+    import hashlib
+    import os
+
+    document = tmp_path / "report.xlsx"
+    document.write_bytes(b"first")
+    business_context._FILE_HASH_CACHE.clear()
+    monkeypatch.setattr(business_context, "remember_file_reference", lambda *a, **kw: None)
+    first = business_context._file_reference(str(document))
+    old = document.stat()
+    replacement = tmp_path / "replacement.xlsx"
+    replacement.write_bytes(b"other")
+    os.utime(replacement, ns=(old.st_atime_ns, old.st_mtime_ns))
+    os.replace(replacement, document)
+    second = business_context._file_reference(str(document))
+    assert first and second
+    assert first["file_ref"] == second["file_ref"]
+    assert first["sha256"] == hashlib.sha256(b"first").hexdigest()
+    assert second["sha256"] == hashlib.sha256(b"other").hexdigest()
+
+
+def test_native_same_title_documents_are_observed_independently(tmp_path, monkeypatch):
+    from collector import business_context
+    import hashlib
+
+    first = tmp_path / "first" / "report.xlsx"
+    second = tmp_path / "second" / "report.xlsx"
+    for path, body in [(first, b"one"), (second, b"two")]:
+        path.parent.mkdir()
+        path.write_bytes(body)
+    pointers = iter([str(first), str(second), ""])
+    monkeypatch.setattr(business_context.platform, "system", lambda: "Darwin")
+    monkeypatch.setattr(business_context, "_mac_ax_document", lambda: next(pointers))
+    monkeypatch.setattr(business_context, "remember_file_reference", lambda *a, **kw: None)
+    business_context._CACHE.clear()
+    business_context._FILE_HASH_CACHE.clear()
+    for path, body in [(first, b"one"), (second, b"two")]:
+        value = business_context.capture_business_context("Microsoft Excel", "report.xlsx")
+        assert value["file_reference"]["path"] == str(path.resolve())
+        assert value["file_reference"]["sha256"] == hashlib.sha256(body).hexdigest()
+    assert business_context.capture_business_context("Microsoft Excel", "report.xlsx") == {}
+
+
+def test_file_reference_rejects_explicit_network_paths_without_stat(tmp_path, monkeypatch):
+    from collector import business_context
+
+    def forbidden(*args, **kwargs):
+        raise AssertionError("Explicit network path must not be resolved or opened")
+
+    monkeypatch.setattr(business_context.Path, "resolve", forbidden)
+    assert business_context._file_reference("//remote-host/share/report.xlsx") is None
+    assert business_context._file_reference(r"\\remote-host\share\report.xlsx") is None
+
+
+def test_file_version_cache_is_bounded_and_reuses_stable_bytes(tmp_path, monkeypatch):
+    from collector import business_context
+    import os
+
+    business_context._FILE_HASH_CACHE.clear()
+    monkeypatch.setattr(business_context, "remember_file_reference", lambda *a, **kw: None)
+    for i in range(40):
+        document = tmp_path / f"report-{i}.xlsx"
+        document.write_bytes(str(i).encode("ascii"))
+        assert business_context._file_reference(str(document))
+    assert len(business_context._FILE_HASH_CACHE) == 32
+    last = tmp_path / "report-39.xlsx"
+    def forbidden(*args, **kwargs):
+        raise AssertionError("Stable bytes should be cached")
+    monkeypatch.setattr(business_context.os, "open", forbidden)
+    assert business_context._file_reference(str(last))
