@@ -7,7 +7,7 @@ secure local API transport so old and new MCP tools cannot bypass a user's saved
 history choice merely because a particular endpoint predates History settings.
 """
 
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any
 
 from mcp.server.mcpserver.exceptions import ToolError
@@ -44,7 +44,7 @@ _SCOPE_PATHS = {
 def _parse(value: Any) -> datetime | None:
     try:
         parsed = datetime.fromisoformat(str(value or "").replace("Z", "+00:00"))
-        return parsed
+        return parsed.astimezone(timezone.utc) if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
     except Exception:
         return None
 
@@ -101,8 +101,16 @@ def install_history_guard(runtime_module: Any) -> None:
         if mode == "all_saved":
             return result
         if mode == "selected_range":
-            result["since"] = _iso_max(str(result.get("since") or "") or None, str(lease.get("since") or "") or None)
-            result["until"] = _iso_min(str(result.get("until") or "") or None, str(lease.get("until") or "") or None)
+            allowed_since = str(lease.get("since") or "") or None
+            allowed_until = str(lease.get("until") or "") or None
+            allowed_start, allowed_end = _parse(allowed_since), _parse(allowed_until)
+            if allowed_start is None or allowed_end is None or allowed_end <= allowed_start:
+                raise ToolError("The saved-history permission range is unavailable or invalid; access remains restricted.")
+            for name in ("since", "until"):
+                if result.get(name) and _parse(result[name]) is None:
+                    raise ToolError("The requested history range contains an invalid date.")
+            result["since"] = _iso_max(str(result.get("since") or "") or None, allowed_since)
+            result["until"] = _iso_min(str(result.get("until") or "") or None, allowed_until)
             start, end = _parse(result.get("since")), _parse(result.get("until"))
             if start is not None and end is not None and end <= start:
                 raise ToolError("The requested history range is outside the saved-history range you allowed.")
@@ -110,8 +118,10 @@ def install_history_guard(runtime_module: Any) -> None:
         if not use_current_when_off:
             raise ToolError("Saved-history AI access is OFF. Grant a date range in OpenWorkGraph History first.")
         start = current_start()
-        if not start:
+        if not start or _parse(start) is None:
             raise ToolError("OpenWorkGraph could not establish the current recording boundary; saved-history access remains off.")
+        if result.get("since") and _parse(result["since"]) is None:
+            raise ToolError("The requested history range contains an invalid date.")
         result["since"] = _iso_max(str(result.get("since") or "") or None, start)
         return result
 
