@@ -202,3 +202,17 @@ def test_depth_guard_counts_structure_not_escaped_string_characters():
 def test_depth_guard_does_not_replace_json_syntax_validation(raw):
     with pytest.raises(ValueError, match='Malformed or excessively nested'):
         attach.decode(raw, sha256(raw).hexdigest())
+
+
+@pytest.mark.parametrize('literal', [b'1.0', b'1e0', b'1e9999', b'-1', b'1000001', b'9'*10000])
+def test_ordinal_parser_rejects_noninteger_or_unbounded_literals_without_echo(literal):
+    raw = b'{"ordinal":'+literal+b'}'
+    with pytest.raises(ValueError) as exc:
+        attach.decode(raw, sha256(raw).hexdigest())
+    assert str(exc.value) in ('Bounded nonnegative JSON integer required',
+                              'JSON floating-point number refused')
+
+
+def test_maximum_bounded_ordinal_parses_exactly():
+    raw = b'{"ordinal":1000000}'
+    assert attach.decode(raw, sha256(raw).hexdigest()) == {'ordinal': 1000000}
