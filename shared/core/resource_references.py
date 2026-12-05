@@ -239,7 +239,10 @@ def resource_reference_from_url(
         parsed = urlsplit(raw_url.strip())
         if parsed.scheme not in {"http", "https"} or not parsed.hostname:
             return None
-        if parsed.username is not None or parsed.password is not None:
+        # Require an ASCII DNS authority; WHATWG otherwise percent-decodes
+        # or IDNA-normalizes host text that Python interprets differently.
+        if (not re.fullmatch(r"[A-Za-z0-9.-]+(?::[0-9]+)?", parsed.netloc)
+                or parsed.username is not None or parsed.password is not None):
             return None
         default_port = 443 if parsed.scheme == "https" else 80
         if parsed.port not in (None, default_port):
