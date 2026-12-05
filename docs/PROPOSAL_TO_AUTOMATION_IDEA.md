@@ -26,3 +26,14 @@ event counts, or a linked process) and `ai_authored` (proposal digest and goal s
 never marked verified). `unknowns` lists what a reviewer still has to resolve: missing
 assessment, budget or owner, compliance review, unfinished dependencies, no evidence link,
 and the proposal's review-attention findings. No savings are claimed and ranking authorizes nothing.
+
+## Shadow evaluation on a process-linked idea
+
+`POST /v1/automation-pipeline/{idea_id}/shadow-evaluation` with
+`{"report": <openworkgraph.shadow-evaluation.v1>, "expected_revision": n}` (dashboard
+session, 256 KiB) records a shadow-run summary on an idea added from a saved process.
+The report must name the idea's exact process revision and its specification hash is
+rechecked against the current export. Only counts, case categories and digests are kept;
+per-case rows are not stored. The summary stays a customer-supplied, unverified
+evaluation; the idea's state does not change. The ranking lists "no shadow evaluation",
+unmatched cases and a missing exception case as unknowns.

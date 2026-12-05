@@ -496,6 +496,61 @@ def portfolio() -> dict[str, Any]:
                                "hours come from entered assumptions and are not measured savings.")}
 
 
+def attach_shadow_evaluation(idea_id: str, payload: Any) -> dict[str, Any]:
+    """Record a shadow-evaluation summary for an idea linked to a saved process (#1663).
+
+    The report must be a minimized, non-authorizing ``openworkgraph.shadow-evaluation.v1``
+    report for the idea's exact linked process revision, and its specification hash is
+    rechecked against the current export of that revision. Results stay customer
+    assertions: authenticity, expectations and source outcomes are not verified, and the
+    idea's state never changes here.
+    """
+    from shared.process_shadow_review import ShadowEvaluation, inspect_shadow_report
+    if not isinstance(payload, dict) or set(payload) != {"report", "expected_revision"}:
+        raise PipelineError("send exactly report and expected_revision")
+    expected = payload["expected_revision"]
+    if type(expected) is not int or expected < 1:
+        raise PipelineError("expected_revision: must be a positive integer")
+    report = _validate(ShadowEvaluation, payload["report"])
+    with _LOCK, closing(_connect()) as conn:
+        row = _get(conn, idea_id)
+    reference = json.loads(row[5]).get("process_reference")
+    if not reference:
+        raise PipelineError("only ideas added from a saved process can carry a shadow evaluation")
+    if report.process_reference.model_dump() != reference:
+        raise PipelineError("the report is for a different process revision than this idea")
+    try:
+        packet = _catalog().export(reference["workflow_id"], reference["revision"])
+        inspect_shadow_report(packet, report, latest_revision=reference["revision"])
+    except LookupError:
+        raise PipelineError("the linked process revision is unavailable") from None
+    except ValueError:
+        raise PipelineError("the report does not match the linked process specification") from None
+    summary = {"spec_sha256": report.spec_sha256, "suite_sha256": report.suite_sha256,
+               "results_sha256": report.results_sha256, "evaluated_at": report.evaluated_at,
+               "case_count": report.case_count, "matching_case_count": report.matching_case_count,
+               "categories": {c: sum(1 for r in report.cases if r.category == c)
+                              for c in ("normal", "exception", "missing_facts")},
+               "reason_counts": dict(report.reason_counts), "review_required": report.review_required,
+               "report_origin": "customer_supplied_unverified_evaluation",
+               "source_outcomes_verified": False, "execution_authorized": False}
+    with _LOCK, closing(_connect()) as conn, conn:
+        row = _get(conn, idea_id)
+        _check_revision(row, expected)
+        if row[4] in {"implemented", "rejected"}:
+            raise PipelineError(f"a {row[4]} idea cannot take a new shadow evaluation")
+        body = json.loads(row[5])
+        body["shadow_evaluation"] = summary
+        now = _now()
+        history = json.loads(row[7]) + [{"action": "shadow_evaluation_attached", "state": row[4], "at": now,
+                                         "revision": row[3] + 1, "results_sha256": report.results_sha256,
+                                         "note": f"Shadow evaluation: {report.matching_case_count} of "
+                                                 f"{report.case_count} cases matched reviewed expectations."}]
+        conn.execute("UPDATE ideas SET body = ?, history = ?, revision = revision + 1, updated_at = ? "
+                     "WHERE idea_id = ?", [json.dumps(body), json.dumps(history), now, idea_id])
+        return _public(_get(conn, idea_id))
+
+
 def implementation_ranking(team: str | None = None) -> dict[str, Any]:
     """Rank open ideas for implementation, keeping every input's provenance explicit (#1663).
 
@@ -526,6 +581,14 @@ def implementation_ranking(team: str | None = None) -> dict[str, Any]:
                    if d not in by_id or by_id[d]["state"] != "implemented"]
         if waiting:
             unknowns.append(f"waiting on {len(waiting)} unfinished dependenc{'y' if len(waiting) == 1 else 'ies'}")
+        shadow = idea.get("shadow_evaluation")
+        if idea.get("process_reference") and not shadow:
+            unknowns.append("no shadow evaluation against the linked process")
+        elif shadow and shadow["matching_case_count"] < shadow["case_count"]:
+            unknowns.append(f"shadow evaluation: {shadow['case_count'] - shadow['matching_case_count']} of "
+                            f"{shadow['case_count']} cases did not match reviewed expectations")
+        if shadow and not shadow["categories"]["exception"]:
+            unknowns.append("shadow evaluation has no exception cases")
         source_kind = (idea.get("source") or {}).get("kind")
         if not review and not idea.get("process_reference") and source_kind == "manual":
             unknowns.append("not linked to observed evidence")
@@ -553,6 +616,8 @@ def implementation_ranking(team: str | None = None) -> dict[str, Any]:
                                    "unreferenced_execution_count": review.get("unreferenced_execution_count")}
                                   if review else ({"process_reference": idea["process_reference"]}
                                                   if idea.get("process_reference") else None)),
+            "shadow_evaluation": ({k: shadow[k] for k in ("case_count", "matching_case_count", "categories",
+                                                            "results_sha256", "report_origin")} if shadow else None),
             "ai_authored": ({"proposal_sha256": review.get("proposal_sha256"), "goal_summary": idea["description"],
                              "semantic_claims_verified": False, "policy_verified": False} if review else None),
             "unknowns": unknowns,
@@ -596,4 +661,4 @@ def _cell(value: str) -> str:
     return "'" + value if value[:1] in ("=", "+", "-", "@", "\t", "\r") else value
 
 
-__all__ = ["assess", "create", "delete", "export_csv", "get", "implementation_ranking", "pipeline", "plan", "portfolio", "score", "transition"]
+__all__ = ["assess", "create", "delete", "export_csv", "attach_shadow_evaluation", "get", "implementation_ranking", "pipeline", "plan", "portfolio", "score", "transition"]

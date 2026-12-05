@@ -28,15 +28,15 @@ def _require_dashboard(request: Request) -> None:
         raise HTTPException(403, "Local dashboard session required for the automation pipeline")
 
 
-async def _json(request: Request) -> Any:
+async def _json(request: Request, limit: int = 32768) -> Any:
     if not str(request.headers.get("content-type") or "").startswith("application/json"):
         raise HTTPException(415, "request must be JSON")
     body = await request.body()
-    if len(body) > 32768:
+    if len(body) > limit:
         raise HTTPException(413, "request is too large")
     try:
         return json.loads(body)
-    except ValueError:
+    except (ValueError, RecursionError):
         raise HTTPException(422, "request is not valid JSON") from None
 
 
@@ -159,22 +159,20 @@ async def create_idea(request: Request):
 async def create_idea_from_proposal(request: Request):
     """Track a structurally reviewed external AI proposal as an idea (16 MiB body)."""
     _require_dashboard(request)
-    if not str(request.headers.get("content-type") or "").startswith("application/json"):
-        raise HTTPException(415, "request must be JSON")
-    body = await request.body()
-    if len(body) > 16 * 1024 * 1024:
-        raise HTTPException(413, "request is too large")
-    try:
-        payload = json.loads(body)
-    except (ValueError, RecursionError):
-        raise HTTPException(422, "request is not valid JSON") from None
-    return _respond(pipeline.create_from_proposal, payload)
+    return _respond(pipeline.create_from_proposal, await _json(request, 16 * 1024 * 1024))
 
 
 @router.post("/v1/automation-pipeline/from-process")
 async def create_idea_from_process(request: Request):
     _require_dashboard(request)
     return _respond(pipeline.create_from_process, await _json(request))
+
+
+@router.post("/v1/automation-pipeline/{idea_id}/shadow-evaluation")
+async def attach_idea_shadow_evaluation(request: Request, idea_id: str):
+    _require_dashboard(request)
+    payload = await _json(request, 262144)
+    return _respond(pipeline.attach_shadow_evaluation, idea_id, payload)
 
 
 @router.post("/v1/automation-pipeline/{idea_id}/agent-project")
