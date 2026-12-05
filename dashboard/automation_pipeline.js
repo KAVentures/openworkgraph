@@ -2386,6 +2386,12 @@
           const data=await (await api('/v1/automation-pipeline/'+encodeURIComponent(idea.idea_id)+'/journey')).json();
           if(generation!==detailGeneration||(resume&&!resume.valid()))return;
           journeyHost.replaceChildren(el('h4','Evidence journey'));
+          if(Array.isArray(data.stages)){
+            const steps=el('ol');steps.id='owgPipelineJourneyStages';
+            data.stages.forEach(step=>{const li=el('li',(step.done?'✓ ':'○ ')+step.label+' — '+step.detail);
+              if(step.key===data.next_stage){li.setAttribute('aria-current','step');li.style.fontWeight='600';}steps.appendChild(li);});
+            journeyHost.append(steps,el('div',data.next_stage?'Next open step is highlighted. Steps record local actions only; they do not verify outcomes or authorize execution.':'Every step has a local record. Outcomes are still not verified here.','muted'));
+          }
           const stages=el('ol');
           if(data.dataset_origins?.length){
             data.dataset_origins.forEach(item=>{

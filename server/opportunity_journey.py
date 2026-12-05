@@ -57,8 +57,10 @@ def journey(idea_id: str) -> dict:
             origins = discovery.origins(record)
         except Exception:
             origin_check_available = False
+    stages = journey_stages(idea, items)
     return {'format': 'openworkgraph.opportunity-journey.v1',
             'idea': {key: idea[key] for key in ('idea_id', 'revision', 'state')},
+            'stages': stages, 'next_stage': next((s['key'] for s in stages if not s['done']), None),
             'process_status': pipeline._process_status(idea.get('process_reference')),
             'projects': items, 'projects_truncated': len(projects) > MAX_PROJECTS_PER_IDEA,
             'max_projects': MAX_PROJECTS_PER_IDEA, 'snapshot_is_atomic_across_stores': False,
@@ -69,3 +71,40 @@ def journey(idea_id: str) -> dict:
             'local_log_check_mode': 'bounded_fingerprint_or_explicit_unknown', 'artifact_execution_verified': False,
             'reported_run_case_identity_verified': False, 'business_outcomes_verified': False,
             'execution_authorized': False}
+
+
+def journey_stages(idea: dict, projects: list[dict]) -> list[dict]:
+    """Ordered observe -> review -> shadow -> approve -> deploy -> verify checklist (#1663).
+
+    Each stage reports only what local records show. ``done`` never means verified
+    business value, and stages are not gates: the reviewer decides what to do next.
+    """
+    review, shadow = idea.get('proposal_review'), idea.get('shadow_evaluation')
+    evidence = bool(review or idea.get('process_reference'))
+    reported = [r for p in projects for r in p['reported_specifications']]
+    exported = sum(p['source_check_exports']['count'] for p in projects)
+    approved = idea['state'] in {'approved', 'implemented'}
+
+    def stage(key, label, done, detail):
+        return {'key': key, 'label': label, 'done': bool(done), 'detail': detail}
+
+    return [
+        stage('evidence', 'Linked to observed work', evidence,
+              'From a reviewed AI proposal' if review else 'From a saved process revision'
+              if idea.get('process_reference') else 'Not linked to observed evidence'),
+        stage('assessment', 'Ease and impact assessed', idea.get('assessment'),
+              'Assessed' if idea.get('assessment') else 'No assessment entered'),
+        stage('shadow', 'Shadow evaluation attached', shadow,
+              f"{shadow['matching_case_count']} of {shadow['case_count']} cases matched (unverified)" if shadow
+              else 'Needs an idea linked to a saved process' if not idea.get('process_reference')
+              else 'No shadow evaluation yet'),
+        stage('approval', 'Approved by a reviewer', approved,
+              'Recorded decision; it does not authorize execution' if approved else f"State: {idea['state']}"),
+        stage('project', 'Agent project exported', projects,
+              f'{len(projects)} project(s) exported' if projects else 'No agent project exported'),
+        stage('deployment', 'Deployment reports linked', reported,
+              f'{len(reported)} reported specification(s) linked' if reported else 'No deployment report linked'),
+        stage('outcome', 'Source check exported', exported,
+              f'{exported} source check export(s); outcomes are not verified here' if exported
+              else 'No source check exported'),
+    ]

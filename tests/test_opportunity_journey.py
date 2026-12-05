@@ -45,6 +45,11 @@ def test_connected_read_is_minimized_read_only_and_does_not_infer_outcomes(prepa
                 'artifact_execution_verified', 'reported_run_case_identity_verified',
                 'business_outcomes_verified', 'execution_authorized', 'snapshot_is_atomic_across_stores'):
         assert result[key] is False
+    stages = {s['key']: s['done'] for s in result['stages']}
+    assert stages == {'evidence': True, 'assessment': bool(pipeline.get(idea['idea_id'])['assessment']),
+                      'shadow': False, 'approval': idea['state'] in {'approved', 'implemented'},
+                      'project': True, 'deployment': True, 'outcome': True}
+    assert result['next_stage'] == next(k for k, done in stages.items() if not done)
     serialized = json.dumps(result)
     for private in ('PRIVATE_UNRELATED_REPORT', unrelated['deployment']['deployment_id'], 'CLIENT_ASSERTION',
                     'provider_reported_state', 'operation_verified', 'resource_ref'):
@@ -145,3 +150,11 @@ with TestClient(app) as c:
     r = subprocess.run([sys.executable, '-c', code], cwd=Path(__file__).resolve().parents[1],
                        env=env, capture_output=True, text=True, timeout=120)
     assert r.returncode == 0, r.stdout + r.stderr
+
+
+def test_stages_for_a_bare_manual_idea_start_at_evidence():
+    stages = journey.journey_stages({'state': 'idea', 'assessment': None, 'source': {'kind': 'manual'}}, [])
+    assert [s['key'] for s in stages] == ['evidence', 'assessment', 'shadow', 'approval', 'project',
+                                          'deployment', 'outcome']
+    assert not any(s['done'] for s in stages)
+    assert stages[2]['detail'] == 'Needs an idea linked to a saved process'
