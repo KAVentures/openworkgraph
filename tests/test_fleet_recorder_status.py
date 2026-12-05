@@ -258,3 +258,29 @@ def test_paused_and_stopped_heartbeat_expiry_preserves_legacy_policy_claim():
         assert legacy['status']==state+'_reported'
         assert not legacy['collector_signal_recent']
         assert legacy['status_expires_at']==(NOW+timedelta(seconds=60)).isoformat()
+
+
+def test_device_history_and_current_actor_evidence_have_distinct_scopes(store):
+    db=store.db
+    init_employee_schema(db)
+    for token,org,actor in [('old','acme','previous'),('current','acme','current'),('foreign','other','current')]:
+        db.put_token(token_id=token,token=token,token_type='device',organization_id=org,
+            actor_id=actor,device_id='reused-device',scopes={'evidence:write'},replace_device=token=='current')
+        db.insert_events(db.authenticate(token),[
+            {'event_id':token+'-1','observed_at':NOW.isoformat(),'event_type':'focus'},
+        ])
+    # The current identity's latest received event is deliberately older
+    # than device history. Foreign organizations must not affect either.
+    with db.connect() as conn:
+        for event,at in [('old-1',NOW),('current-1',NOW-timedelta(days=2)),
+                         ('foreign-1',NOW+timedelta(days=1))]:
+            db._execute(conn,'UPDATE evidence_events SET ingested_at = ? WHERE event_id = ?',
+                        (at.isoformat(),event))
+    devices=people_and_devices(db,'acme')['unlinked_devices']
+    assert len(devices)==1 and devices[0]['actor_id']=='current'
+    value=devices[0]
+    assert value['events']==2 and value['last_evidence_at']==NOW.isoformat()
+    assert value['actor_evidence_events']==1
+    assert value['actor_last_evidence_at']==(NOW-timedelta(days=2)).isoformat()
+    assert value['evidence_scope']=='device_history_all_actors'
+    assert value['actor_evidence_scope']=='current_actor_device_history'
