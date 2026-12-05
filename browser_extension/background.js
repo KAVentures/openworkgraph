@@ -7,6 +7,7 @@ const IDENTITY_KEY = "openworkgraph_sensor_id";
 const QUEUE_KEY = "openworkgraph_pending_browser_events";
 const WORK_CONTEXT_KEY = "openworkgraph_work_context";
 const BROWSER_PAUSE_KEY = "openworkgraph_browser_paused_v1";
+const WORKFLOW_CLIPBOARD_KEY = "openworkgraph_last_clipboard_transfer_v2";
 const EXCLUSIONS_KEY = "openworkgraph_work_text_exclusions_v1";
 const LOCAL_SITE_EXCLUSIONS_KEY = "openworkgraph_browser_site_exclusions_v1";
 function excludedBrowserPage(page) {
@@ -19,6 +20,12 @@ let cachedWorkContextAt = 0;
 // Browser-only pause is separate from desktop capture and sharing choices.
 // Fail closed until the persisted state has loaded, including worker restarts.
 let browserPaused = true;
+// Every transition invalidates work that has not yet crossed the final send
+// gate. A boolean alone cannot detect pause -> resume during an await.
+let browserCaptureEpoch = 0;
+function captureAllowed(epoch) {
+  return !browserPaused && epoch === browserCaptureEpoch;
+}
 const evidencePosts = new Set();
 const browserPauseReady = ext.storage.local.get(BROWSER_PAUSE_KEY)
   .then(saved => { browserPaused = saved?.[BROWSER_PAUSE_KEY] === true; })
@@ -121,9 +128,10 @@ async function postDirect(path, body) {
 }
 
 // Pause waits for already-started evidence requests before reporting completion.
-async function evidencePost(path, body) {
+async function evidencePost(path, body, epoch = browserCaptureEpoch) {
   await browserPauseReady;
   if (browserPaused) return false;
+  if (!captureAllowed(epoch)) return false;
   const request = postDirect(path, body);
   evidencePosts.add(request);
   try { return await request; }
@@ -140,8 +148,9 @@ async function getJson(path) {
   }
 }
 
-async function refreshWorkContext() {
+async function refreshWorkContext(epoch = browserCaptureEpoch) {
   const fresh = await getJson("/v1/browser-context");
+  if (epoch !== browserCaptureEpoch) return null;
   if (!fresh) {
     try { await ext.storage.local.set({openworkgraph_work_text_capture_v1: false, openworkgraph_capture_depth_v1: null}); } catch (_) {}
     return null;
@@ -173,9 +182,9 @@ async function refreshWorkContext() {
   return context;
 }
 
-async function captureWorkContext() {
+async function captureWorkContext(epoch = browserCaptureEpoch) {
   if (cachedWorkContext && Date.now() - cachedWorkContextAt < 5000) return cachedWorkContext;
-  const fresh = await refreshWorkContext();
+  const fresh = await refreshWorkContext(epoch);
   if (fresh) return fresh;
   if (cachedWorkContext) return cachedWorkContext;
   try {
@@ -201,14 +210,23 @@ function setBrowserPaused(nextPaused) {
     await browserPauseReady;
     if (nextPaused) {
       browserPaused = true; // Gate new evidence before touching storage.
+      browserCaptureEpoch += 1;
       await ext.storage.local.set({[BROWSER_PAUSE_KEY]: true});
       await Promise.allSettled([...evidencePosts]);
       await serializedStorage(async () => {
-        await ext.storage.local.set({[QUEUE_KEY]: []});
+        await ext.storage.local.set({[QUEUE_KEY]: [], [WORKFLOW_CLIPBOARD_KEY]: null});
       });
       recentNav.clear();
-    } else {
+    } else if (browserPaused) {
+      // If an earlier pause could not finish purging storage, retry the
+      // purge before reopening capture. Never link clipboard evidence
+      // across an explicitly unobserved interval.
+      await serializedStorage(async () => {
+        await ext.storage.local.set({[QUEUE_KEY]: [], [WORKFLOW_CLIPBOARD_KEY]: null});
+      });
       await ext.storage.local.set({[BROWSER_PAUSE_KEY]: false});
+      browserCaptureEpoch += 1;
+      recentNav.clear();
       browserPaused = false;
     }
     await updatePauseBadge();
@@ -228,7 +246,7 @@ async function sanitizePendingBrowserQueue() {
       const queue = Array.isArray(stored?.[QUEUE_KEY]) ? stored[QUEUE_KEY] : [];
       const sanitized = browserPaused ? [] : queue.map(sanitizeBrowserEvent)
         .filter(item => !excludedBrowserPage(item.page)).slice(-5000);
-      await ext.storage.local.set({[QUEUE_KEY]: sanitized});
+      await ext.storage.local.set(browserPaused ? {[QUEUE_KEY]: [], [WORKFLOW_CLIPBOARD_KEY]: null} : {[QUEUE_KEY]: sanitized});
       return sanitized.length;
     } catch (_) {
       return 0;
@@ -236,15 +254,15 @@ async function sanitizePendingBrowserQueue() {
   });
 }
 
-async function enqueueBrowserEvent(body) {
+async function enqueueBrowserEvent(body, epoch = browserCaptureEpoch) {
   await browserPauseReady;
   return serializedStorage(async () => {
-    if (browserPaused) return;
+    if (!captureAllowed(epoch)) return;
     try {
       const stored = await ext.storage.local.get(QUEUE_KEY);
       const queue = Array.isArray(stored?.[QUEUE_KEY]) ? stored[QUEUE_KEY].map(sanitizeBrowserEvent) : [];
       const safeBody = sanitizeBrowserEvent(body);
-      if (excludedBrowserPage(safeBody.page)) return;
+      if (!captureAllowed(epoch) || excludedBrowserPage(safeBody.page)) return;
       if (!queue.some(x => x?.event_id === safeBody.event_id)) queue.push(safeBody);
       const bounded = queue.slice(-5000);
       await ext.storage.local.set({[QUEUE_KEY]: bounded});
@@ -252,16 +270,17 @@ async function enqueueBrowserEvent(body) {
   });
 }
 
-async function flushBrowserQueue() {
+async function flushBrowserQueue(epoch = browserCaptureEpoch) {
   await browserPauseReady;
   // Unsent evidence must not replay before the Never record policy is loaded.
   await globalThis.OWGBrowserExclusions?.ready;
   return serializedStorage(async () => {
-    if (browserPaused) return 0;
+    if (!captureAllowed(epoch)) return 0;
     try {
       const stored = await ext.storage.local.get(QUEUE_KEY);
       const queue = Array.isArray(stored?.[QUEUE_KEY]) ? stored[QUEUE_KEY].map(sanitizeBrowserEvent)
         .filter(item => !excludedBrowserPage(item.page)) : [];
+      if (!captureAllowed(epoch)) return 0;
       if (!queue.length) {
         await ext.storage.local.set({[QUEUE_KEY]: []});
         return 0;
@@ -269,13 +288,13 @@ async function flushBrowserQueue() {
       const remaining = [];
       let delivered = 0;
       for (const item of queue.slice(0, 200)) {
-        if (browserPaused) break;
+        if (!captureAllowed(epoch)) break;
         if (excludedBrowserPage(item.page)) continue;
-        if (await evidencePost("/v1/browser-events", item)) delivered += 1;
+        if (await evidencePost("/v1/browser-events", item, epoch)) delivered += 1;
         else remaining.push(item);
       }
       remaining.push(...queue.slice(200));
-      await ext.storage.local.set({[QUEUE_KEY]: browserPaused ? [] : remaining.map(sanitizeBrowserEvent)});
+      await ext.storage.local.set({[QUEUE_KEY]: !captureAllowed(epoch) ? [] : remaining.map(sanitizeBrowserEvent)});
       return delivered;
     } catch (_) {
       return 0;
@@ -283,12 +302,12 @@ async function flushBrowserQueue() {
   });
 }
 
-async function sendBrowserEvent(body) {
+async function sendBrowserEvent(body, epoch = browserCaptureEpoch) {
   await browserPauseReady;
   await globalThis.OWGBrowserExclusions?.ready;
-  if (browserPaused || excludedBrowserPage(body.page)) return false;
-  const work = await captureWorkContext();
-  if (browserPaused || excludedBrowserPage(body.page)) return false;
+  if (!captureAllowed(epoch) || excludedBrowserPage(body.page)) return false;
+  const work = await captureWorkContext(epoch);
+  if (!captureAllowed(epoch) || excludedBrowserPage(body.page)) return false;
   const enriched = sanitizeBrowserEvent({
     ...body,
     event_id: body.event_id || uuid(),
@@ -300,39 +319,50 @@ async function sendBrowserEvent(body) {
     device_id: body.device_id ?? work.device_id ?? "",
     work_session_id: body.work_session_id ?? work.work_session_id ?? "",
   });
-  if (await evidencePost("/v1/browser-events", enriched)) {
-    flushBrowserQueue();
+  if (!captureAllowed(epoch) || excludedBrowserPage(enriched.page)) return false;
+  if (await evidencePost("/v1/browser-events", enriched, epoch)) {
+    if (captureAllowed(epoch)) flushBrowserQueue(epoch);
     return true;
   }
-  if (!browserPaused) await enqueueBrowserEvent(enriched);
+  if (captureAllowed(epoch)) await enqueueBrowserEvent(enriched, epoch);
   return false;
 }
 
-async function heartbeat(status = "connected") {
+async function heartbeat(status = "connected", epoch = browserCaptureEpoch) {
   await browserPauseReady;
+  if (epoch !== browserCaptureEpoch) return;
+  const paused = browserPaused;
   const id = await sensorId();
-  const work = browserPaused ? null : await refreshWorkContext();
+  if (epoch !== browserCaptureEpoch) return;
+  const work = paused ? null : await refreshWorkContext(epoch);
+  if (epoch !== browserCaptureEpoch) return;
   let page = {};
   try {
-    const tabs = browserPaused ? [] : await ext.tabs.query({active: true, lastFocusedWindow: true});
+    const tabs = paused ? [] : await ext.tabs.query({active: true, lastFocusedWindow: true});
+    if (epoch !== browserCaptureEpoch) return;
     const tab = Array.isArray(tabs) ? tabs[0] : null;
     const safe = safeUrl(tab?.url || "");
-    if (safe && !excludedBrowserPage({...safe, title: String(tab?.title || "").slice(0, 240)}))
+    if (safe && !tab?.incognito && !excludedBrowserPage({...safe, title: String(tab?.title || "").slice(0, 240)}))
       page = {...safe, title: String(tab?.title || "").slice(0, 240)};
   } catch (_) {}
-  await postDirect("/v1/browser-heartbeat", {
+  if (epoch !== browserCaptureEpoch) return;
+  const body = {
     observed_at: new Date().toISOString(),
-    status: browserPaused ? "paused" : status,
+    status: paused ? "paused" : status,
     sensor_id: id,
     sensor_version: SENSOR_VERSION,
     browser_session_id: BROWSER_RUNTIME_ID,
-    work_session_id: browserPaused ? "" : String(work?.work_session_id || cachedWorkContext?.work_session_id || ""),
+    work_session_id: paused ? "" : String(work?.work_session_id || cachedWorkContext?.work_session_id || ""),
     page,
-  });
+  };
+  // An active-tab heartbeat contains evidence too. Include it in the
+  // same pause completion barrier as structural and work-text posts.
+  if (paused) await postDirect("/v1/browser-heartbeat", body);
+  else await evidencePost("/v1/browser-heartbeat", body, epoch);
 }
 
-async function emitTab(tab, action, extra = {}, urlOverride = null) {
-  if (!tab && !urlOverride) return;
+async function emitTab(tab, action, extra = {}, urlOverride = null, epoch = browserCaptureEpoch) {
+  if (!captureAllowed(epoch) || tab?.incognito || (!tab && !urlOverride)) return;
   const page = safeUrl(urlOverride || tab?.url);
   if (!page) return;
   await sendBrowserEvent({
@@ -341,7 +371,7 @@ async function emitTab(tab, action, extra = {}, urlOverride = null) {
     page: {...page, title: String(tab?.title || "").slice(0, 240)},
     target: {},
     metadata: {tab_id: tab?.id ?? extra.tab_id ?? null, window_id: tab?.windowId ?? null, ...extra}
-  });
+  }, epoch);
 }
 
 function shouldEmitNav(tabId, url, kind) {
@@ -379,10 +409,10 @@ function workTextAllowedByLiveContext(fresh, page, title) {
 
 // A distinct non-queued channel for optional work text; structural telemetry
 // never transports page bodies or draft values. The server rechecks consent.
-async function deliverWorkTextSnapshot(message, sender) {
+async function deliverWorkTextSnapshot(message, sender, epoch = browserCaptureEpoch) {
   await browserPauseReady;
   await globalThis.OWGBrowserExclusions?.ready;
-  if (browserPaused || sender?.frameId !== 0 || !sender?.tab?.active) return;
+  if (!captureAllowed(epoch) || sender?.frameId !== 0 || !sender?.tab?.active || sender.tab.incognito) return;
   const source = safeUrl(sender.tab.url || "");
   if (!source || source.hostname !== String(message.hostname || "").toLowerCase()) return;
   if (excludedBrowserPage({...source, title: sender.tab.title})) return;
@@ -390,6 +420,7 @@ async function deliverWorkTextSnapshot(message, sender) {
   if (!["page", "draft"].includes(message.kind) ||
       typeof message.text !== "string" || !message.text.length || message.text.length > 4000) return;
   const fresh = await getJson("/v1/browser-context"); // live opt-in, never cached on send
+  if (!captureAllowed(epoch)) return;
   const on = workTextAllowedByLiveContext(fresh, source, sender.tab.title);
   try { await ext.storage.local.set({
     openworkgraph_work_text_capture_v1: fresh?.work_text_capture === true,
@@ -398,19 +429,19 @@ async function deliverWorkTextSnapshot(message, sender) {
       titles: Array.isArray(fresh?.excluded_title_patterns) ? fresh.excluded_title_patterns.slice(0,100) : []
     }
   }); } catch (_) {}
-  if (!on || browserPaused || excludedBrowserPage({...source, title: sender.tab.title})) return;
+  if (!on || !captureAllowed(epoch) || excludedBrowserPage({...source, title: sender.tab.title})) return;
   // A keyed page identity keeps same-host documents distinct without sending
   // their URL, query, fragment or provider locator to cloud storage.
   const parsed = globalThis.OpenWorkGraphResourceReferences?.parse?.(sender.tab.url || '');
   const secret = await globalThis.OWGBrowserAuth?.pairingSecret?.();
-  if (!secret) return;
+  if (!secret || !captureAllowed(epoch)) return;
   const rawPath = new URL(sender.tab.url).pathname;
   const identity = source.hostname + '|' + rawPath + '|' + (parsed?.resolver_locator || '');
   const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(secret),
     {name: 'HMAC', hash: 'SHA-256'}, false, ['sign']);
   const signature = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(identity));
   const pageIdentity = Array.from(new Uint8Array(signature)).map(x => x.toString(16).padStart(2, '0')).join('');
-  if (browserPaused || excludedBrowserPage({...source, title: sender.tab.title})) return;
+  if (!captureAllowed(epoch) || excludedBrowserPage({...source, title: sender.tab.title})) return;
   await evidencePost("/v1/work-text/ingest", {
     hostname: source.hostname,
     pathname: source.pathname,
@@ -422,7 +453,7 @@ async function deliverWorkTextSnapshot(message, sender) {
     ...(fresh?.signal_settings?.business_object_references === true && parsed ? {
       resource_reference: parsed
     } : {}),
-  });
+  }, epoch);
 }
 
 // A changed Never record list also scrubs previously queued, unsent evidence.
@@ -450,7 +481,7 @@ ext.runtime.onMessage.addListener((message, sender, sendResponse) => {
     deliverWorkTextSnapshot(message, sender).catch(() => {});
     return;
   }
-  if (!message || message.type !== "workflow_observer_event") return;
+  if (!message || message.type !== "workflow_observer_event" || sender?.tab?.incognito) return;
   const topFrame = message.metadata?.top_frame !== false;
   const pageSource = topFrame ? (message.page?.url || sender.tab?.url || "") : (sender.tab?.url || "");
   const page = safeUrl(pageSource);
@@ -469,59 +500,77 @@ ext.runtime.onMessage.addListener((message, sender, sendResponse) => {
 });
 
 ext.tabs.onActivated.addListener(async ({tabId}) => {
-  try { await emitTab(await ext.tabs.get(tabId), "tab_activated"); } catch (_) {}
+  const epoch = browserCaptureEpoch;
+  await browserPauseReady;
+  if (!captureAllowed(epoch)) return;
+  try { await emitTab(await ext.tabs.get(tabId), "tab_activated", {}, null, epoch); } catch (_) {}
 });
 
 ext.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
+  const epoch = browserCaptureEpoch;
+  await browserPauseReady;
+  if (!captureAllowed(epoch) || tab?.incognito) return;
   const candidate = changeInfo.url || (changeInfo.status === "loading" ? tab?.url : null);
   if (!candidate || !safeUrl(candidate)) return;
   if (!shouldEmitNav(tabId, candidate, "tabs")) return;
-  await emitTab(tab, "navigation_started", {trigger: "tabs.onUpdated", update_status: changeInfo.status || null}, candidate);
+  await emitTab(tab, "navigation_started", {trigger: "tabs.onUpdated", update_status: changeInfo.status || null}, candidate, epoch);
 });
 
 if (ext.webNavigation?.onBeforeNavigate) {
   ext.webNavigation.onBeforeNavigate.addListener(async (details) => {
+    const epoch = browserCaptureEpoch;
+    await browserPauseReady;
+    if (!captureAllowed(epoch)) return;
     if (details.frameId !== 0 || !safeUrl(details.url)) return;
     if (!shouldEmitNav(details.tabId, details.url, "before")) return;
     try {
-      await emitTab(await ext.tabs.get(details.tabId), "navigation_requested", {trigger: "webNavigation.onBeforeNavigate"}, details.url);
+      await emitTab(await ext.tabs.get(details.tabId), "navigation_requested", {trigger: "webNavigation.onBeforeNavigate"}, details.url, epoch);
     } catch (_) {
-      await emitTab({id: details.tabId}, "navigation_requested", {trigger: "webNavigation.onBeforeNavigate", tab_id: details.tabId}, details.url);
+      await emitTab({id: details.tabId}, "navigation_requested", {trigger: "webNavigation.onBeforeNavigate", tab_id: details.tabId}, details.url, epoch);
     }
   });
 }
 
 if (ext.webNavigation?.onCommitted) {
   ext.webNavigation.onCommitted.addListener(async (details) => {
+    const epoch = browserCaptureEpoch;
+    await browserPauseReady;
+    if (!captureAllowed(epoch)) return;
     if (details.frameId !== 0 || !safeUrl(details.url)) return;
     if (!shouldEmitNav(details.tabId, details.url, "committed")) return;
     try {
       await emitTab(await ext.tabs.get(details.tabId), "navigation_committed", {
         trigger: "webNavigation.onCommitted",
         transition_type: details.transitionType || null,
-      }, details.url);
+      }, details.url, epoch);
     } catch (_) {
       await emitTab({id: details.tabId}, "navigation_committed", {
         trigger: "webNavigation.onCommitted",
         transition_type: details.transitionType || null,
-      }, details.url);
+      }, details.url, epoch);
     }
   });
 }
 
 if (ext.webNavigation?.onCompleted) {
   ext.webNavigation.onCompleted.addListener(async (details) => {
+    const epoch = browserCaptureEpoch;
+    await browserPauseReady;
+    if (!captureAllowed(epoch)) return;
     if (details.frameId !== 0 || !safeUrl(details.url)) return;
     if (!shouldEmitNav(details.tabId, details.url, "completed")) return;
-    try { await emitTab(await ext.tabs.get(details.tabId), "navigation_completed", {trigger: "webNavigation.onCompleted"}, details.url); } catch (_) {}
+    try { await emitTab(await ext.tabs.get(details.tabId), "navigation_completed", {trigger: "webNavigation.onCompleted"}, details.url, epoch); } catch (_) {}
   });
 }
 
 if (ext.webNavigation?.onHistoryStateUpdated) {
   ext.webNavigation.onHistoryStateUpdated.addListener(async (details) => {
+    const epoch = browserCaptureEpoch;
+    await browserPauseReady;
+    if (!captureAllowed(epoch)) return;
     if (details.frameId !== 0 || !safeUrl(details.url)) return;
     if (!shouldEmitNav(details.tabId, details.url, "history")) return;
-    try { await emitTab(await ext.tabs.get(details.tabId), "navigation", {trigger: "history_state"}, details.url); } catch (_) {}
+    try { await emitTab(await ext.tabs.get(details.tabId), "navigation", {trigger: "history_state"}, details.url, epoch); } catch (_) {}
   });
 }
 
