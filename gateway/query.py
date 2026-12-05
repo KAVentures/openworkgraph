@@ -48,6 +48,7 @@ def workflow_trace(
     session_id: str | None = None,
     event_type: str | None = None,
     row_matcher: Callable[[dict[str, Any]], bool] | None = None,
+    query_guard: Callable[[str], None] | None = None,
 ) -> dict[str, Any]:
     page_limit = max(1, min(int(limit), 500))
     state = _decode_cursor(cursor or "") if cursor else {}
@@ -82,6 +83,12 @@ def workflow_trace(
     if state:
         since = normalize_optional_timestamp(since)
         until = normalize_optional_timestamp(until)
+
+    # Cursor state is caller-controlled. Any caller with a privacy policy
+    # on query terms must validate the effective filter, including inherited
+    # continuation terms, before a database read or retention lookup.
+    if query and query_guard is not None:
+        query_guard(query)
 
     # Retention is a server-side visibility floor, not caller-controlled state.
     # Re-apply it on every page so a policy tightened during pagination cannot be
