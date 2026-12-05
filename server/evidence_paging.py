@@ -2,8 +2,11 @@ from __future__ import annotations
 
 from pathlib import Path
 from typing import Any
+import hashlib
 import json
 import re
+import zipfile
+from xml.etree import ElementTree
 
 from fastapi import HTTPException, Request
 from fastapi.responses import HTMLResponse, Response
@@ -12,9 +15,8 @@ from shared.discovery_scope import event_allowed, read_state as read_discovery_s
 from . import ai_context, enterprise_app
 from .db import connect
 from .evidence_file_reader import (
-    MAX_FILE_BYTES,
-    extract_file_text,
-    sha256_file,
+    extract_file_bytes,
+    read_file_snapshot,
     truncate_text,
 )
 from .evidence_query import query_evidence
@@ -161,25 +163,17 @@ async def read_evidence_file(request: Request) -> dict[str, Any]:
 
     path = Path(str(observed.get("path") or "")).expanduser()
     try:
-        stat = path.stat()
-    except OSError as exc:
+        snapshot = read_file_snapshot(path)
+    except OverflowError as exc:
+        raise HTTPException(status_code=413, detail="file is larger than the on-demand read limit") from exc
+    except (OSError, ValueError) as exc:
         raise HTTPException(
             status_code=404,
-            detail="the observed file no longer exists",
+            detail="the observed file is unavailable or is not a regular file",
         ) from exc
-    if not path.is_file():
-        raise HTTPException(
-            status_code=404,
-            detail="the observed path is no longer a file",
-        )
-    if stat.st_size > MAX_FILE_BYTES:
-        raise HTTPException(
-            status_code=413,
-            detail="file is larger than the on-demand read limit",
-        )
 
     expected = str(observed.get("sha256") or "").lower()
-    actual = sha256_file(path)
+    actual = hashlib.sha256(snapshot).hexdigest()
     if not expected or actual != expected:
         raise HTTPException(
             status_code=409,
@@ -189,7 +183,11 @@ async def read_evidence_file(request: Request) -> dict[str, Any]:
             ),
         )
 
-    text, representation = extract_file_text(path)
+    try:
+        text, representation = extract_file_bytes(snapshot, path.suffix)
+    except (ValueError, KeyError, OSError, RuntimeError, NotImplementedError, EOFError,
+            zipfile.BadZipFile, ElementTree.ParseError) as exc:
+        raise HTTPException(status_code=422, detail="The observed file could not be safely decoded") from exc
     # Discovery approval, event exclusions and AI access may change while a
     # potentially expensive file is being hashed and decoded.
     still_allowed, current_basis = _authorized_file_read(request, file_ref)
@@ -203,7 +201,7 @@ async def read_evidence_file(request: Request) -> dict[str, Any]:
             "file_ref": file_ref,
             "path": str(path),
             "sha256": actual,
-            "size": int(stat.st_size),
+            "size": len(snapshot),
             "authorization_basis": basis,
             "representation": representation,
             "content": None,
@@ -218,7 +216,7 @@ async def read_evidence_file(request: Request) -> dict[str, Any]:
         "file_ref": file_ref,
         "path": str(path),
         "sha256": actual,
-        "size": int(stat.st_size),
+        "size": len(snapshot),
         "authorization_basis": basis,
         "representation": representation,
         "content": content,

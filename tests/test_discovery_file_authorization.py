@@ -57,3 +57,42 @@ def test_file_read_rechecks_authorization_after_decoding(tmp_path, monkeypatch):
     with pytest.raises(HTTPException) as error:
         asyncio.run(evidence_paging.read_evidence_file(Request()))
     assert error.value.status_code == 403
+
+
+def test_file_handoff_decodes_the_same_bytes_it_verified(tmp_path, monkeypatch):
+    import asyncio
+    import hashlib
+    from server.evidence_file_reader import extract_file_bytes
+
+    path = tmp_path / "document.txt"
+    path.write_text("verified evidence")
+    observed = {"path": str(path), "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
+    monkeypatch.setattr(evidence_paging, "_authorized_file_read", lambda *_: (True, "approved_discovery"))
+    monkeypatch.setattr(evidence_paging, "resolve_file_reference", lambda _ref: observed)
+
+    def replace_before_decode(data, suffix):
+        path.write_text("different unverified contents")
+        return extract_file_bytes(data, suffix)
+
+    monkeypatch.setattr(evidence_paging, "extract_file_bytes", replace_before_decode)
+
+    class Request:
+        async def json(self):
+            return {"file_ref": REF}
+
+    result = asyncio.run(evidence_paging.read_evidence_file(Request()))
+    assert result["content"] == "verified evidence"
+    assert result["sha256"] == observed["sha256"]
+
+
+def test_file_archive_expansion_is_bounded():
+    import io
+    import zipfile
+    import pytest
+    from server.evidence_file_reader import MAX_ARCHIVE_BYTES, extract_file_bytes
+
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("word/document.xml", b"x" * (MAX_ARCHIVE_BYTES + 1))
+    with pytest.raises(ValueError, match="extraction limits"):
+        extract_file_bytes(buffer.getvalue(), ".docx")

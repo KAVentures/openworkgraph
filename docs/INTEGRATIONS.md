@@ -112,6 +112,9 @@ microsecond precision.
 The dashboard `/v1/evidence` browser also orders pages and applies date filters
 at microsecond precision. Its older pagination cursors must be restarted after
 this ordering upgrade.
+On-demand observed-file reads verify and decode the same bounded byte snapshot.
+Office archive extraction is bounded separately, and the active authorization
+and observed reference are checked again after decoding.
 `incremental_page.boundary_review` supplies bounded, query-free `trace_window`
 values for inspecting either side of a page boundary. These are inspection
 windows, not claims that adjacent events belong to the same task or handoff.

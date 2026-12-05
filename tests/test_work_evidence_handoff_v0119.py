@@ -74,7 +74,7 @@ def test_observed_tools_inventory_is_deterministic_and_has_api_caveat():
 
 
 def test_xlsx_on_demand_extraction_reads_cells_without_copying_file(tmp_path):
-    from server.evidence_file_reader import extract_file_text
+    from server.evidence_file_reader import extract_file_bytes, extract_file_text
 
     path = tmp_path / "Rates.xlsx"
     with zipfile.ZipFile(path, "w") as archive:
@@ -102,6 +102,7 @@ def test_xlsx_on_demand_extraction_reads_cells_without_copying_file(tmp_path):
     assert "[Sheet: Rates]" in text
     assert "A1\tRate" in text
     assert "B1\t4.25" in text
+    assert extract_file_bytes(path.read_bytes(), path.suffix) == (text, representation)
 
 
 def test_claude_plugin_marketplace_files_are_self_contained():
