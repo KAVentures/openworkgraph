@@ -3163,3 +3163,48 @@ def test_target_evidence_normalized_offline_private_files_and_cli(normalized_con
     (root/normalized_context.CONTEXT).write_bytes(b'{}')
     with pytest.raises(ValueError):
         context_integrity.preview(root, expected, confirmed=True)
+
+
+def test_target_evidence_bundle_offline_rejects_consistently_resealed_impossible_packet_origin(checkpoint_files):
+    checkpoint_bytes, value = checkpoint_files
+    files, receipt = _evidence_bundle(checkpoint_bytes, value, 'supplied', count=1, size=1, catalog=False)
+
+    def mutate(page):
+        row = page['rows'][0]
+        supplier = next(item for item in row['supplying_packets'] if item['packet_ordinal'] <= 2)
+        supplier.update(origin='appended_stage', stage_ordinal=2, stage_request_ordinal=1)
+        row['first_supplied_in_retained_order'] = deepcopy(row['supplying_packets'][0])
+
+    altered, expected = _changed_bundle_page(files, receipt, mutate)
+    with pytest.raises(ValueError, match='cannot fit a valid checkpoint lineage'):
+        bundle_integrity.verify_files(altered, expected)
+
+
+def test_target_evidence_normalized_offline_rejects_consistently_resealed_impossible_packet_origin(normalized_context_files):
+    files, report = normalized_context_files
+
+    def mutate(value):
+        row = next(item for item in value['tables']['packets'] if item[0] <= 2)
+        row[2:] = ['appended_stage', 2, 1]
+
+    altered, expected = _reseal_normalized(files, report, mutate_context=mutate)
+    with pytest.raises(ValueError, match='cannot fit a valid checkpoint lineage'):
+        context_integrity.verify_files(altered, expected)
+
+
+def test_target_evidence_bundle_complete_missing_disclosure_requires_canonical_ordinals(full_query):
+    checkpoint_bytes, value = _checkpoint_for_mode(full_query, 'pairs')
+    files, receipt = _evidence_bundle(checkpoint_bytes, value, 'unavailable', size=100)
+    assert receipt['complete_filtered_target_included']
+    assert receipt['returned_row_count'] > 1
+
+    def mutate(page):
+        # Shift every asserted request by one, preserving grouping and
+        # relative order. This would be possible for partial rows, but
+        # not for the complete missing population.
+        for row in page['rows']:
+            row['remaining_request_ordinal'] += 1
+
+    altered, expected = _changed_bundle_page(files, receipt, mutate)
+    with pytest.raises(ValueError, match='exact canonical request ordinals'):
+        bundle_integrity.verify_files(altered, expected)
