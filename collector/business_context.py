@@ -14,6 +14,7 @@ import hashlib
 import os
 import platform
 import re
+import stat as statmod
 import threading
 import time
 from pathlib import Path
@@ -27,7 +28,7 @@ from server.local_reference_lookup import remember_file_reference
 
 _CACHE_LOCK = threading.RLock()
 _CACHE: dict[tuple[str, str], tuple[float, dict[str, Any]]] = {}
-_FILE_HASH_CACHE: dict[tuple[str, int, int], str] = {}
+_FILE_HASH_CACHE: dict[tuple[str, int, int, int, int, int], str] = {}
 _PRIVATE = re.compile(r"\b(?:incognito|inprivate|private browsing|private window)\b", re.I)
 
 
@@ -76,46 +77,99 @@ def _file_path_from_document(value: str) -> str:
     return raw if raw and os.path.isabs(raw) else ""
 
 
+def _file_version(info: os.stat_result) -> tuple[int, int, int, int, int]:
+    """Identity and change indicators, not a proof of immutable file bytes."""
+    if not statmod.S_ISREG(info.st_mode):
+        raise ValueError("Document pointer is not a regular file")
+    return (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+
+
+def _require_file_version(path: str, expected: tuple[int, int, int, int, int]) -> None:
+    if _file_version(os.stat(path, follow_symlinks=False)) != expected:
+        raise ValueError("Document pointer changed during observation")
+
+
 def _sha256_file(path: str, stat: os.stat_result) -> str:
-    key = (path, int(stat.st_mtime_ns), int(stat.st_size))
-    cached = _FILE_HASH_CACHE.get(key)
+    version = _file_version(stat)
+    key = (path, *version)
+    with _CACHE_LOCK:
+        cached = _FILE_HASH_CACHE.get(key)
     if cached:
+        _require_file_version(path, version)
         return cached
-    digest = hashlib.sha256()
-    with open(path, "rb") as handle:
-        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+
+    # A resolved name can still be replaced between stat and open. On
+    # platforms supporting them, no-follow/nonblocking flags also prevent
+    # a substituted symlink or FIFO from causing an unintended read/block.
+    flags = os.O_RDONLY | getattr(os, "O_BINARY", 0)
+    flags |= getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    fd = os.open(path, flags)
+    try:
+        if _file_version(os.fstat(fd)) != version:
+            raise ValueError("Document changed before fingerprinting")
+        digest = hashlib.sha256()
+        remaining = version[2]
+        while remaining:
+            chunk = os.read(fd, min(1024 * 1024, remaining))
+            if not chunk:
+                raise ValueError("Document truncated during fingerprinting")
             digest.update(chunk)
-    value = digest.hexdigest()
-    _FILE_HASH_CACHE.clear()
-    _FILE_HASH_CACHE[key] = value
+            remaining -= len(chunk)
+        if os.read(fd, 1) or _file_version(os.fstat(fd)) != version:
+            raise ValueError("Document changed during fingerprinting")
+        _require_file_version(path, version)
+        value = digest.hexdigest()
+    finally:
+        os.close(fd)
+    with _CACHE_LOCK:
+        # Keep a modest bounded cache for alternating documents. Versions
+        # include inode/creation-change time as well as size/mtime.
+        if len(_FILE_HASH_CACHE) >= 32:
+            _FILE_HASH_CACHE.pop(next(iter(_FILE_HASH_CACHE)))
+        _FILE_HASH_CACHE[key] = value
     return value
+
+
+def _is_explicit_network_path(path: str) -> bool:
+    # Reject UNC/device namespace paths before resolving/opening them.
+    # This cannot identify every remotely backed mounted filesystem.
+    return path.startswith(("//", "\\\\"))
 
 
 def _file_reference(path: str) -> dict[str, Any] | None:
     try:
-        canonical = str(Path(path).expanduser().resolve(strict=True))
-        if not Path(canonical).is_file():
+        candidate = Path(path).expanduser()
+        if not candidate.is_absolute() or _is_explicit_network_path(str(candidate)):
             return None
-        stat = os.stat(canonical)
+        canonical = str(candidate.resolve(strict=True))
+        if _is_explicit_network_path(canonical):
+            return None
+        stat = os.stat(canonical, follow_symlinks=False)
+        version = _file_version(stat)
         fingerprint = _sha256_file(canonical, stat)
-    except Exception:
+        # Also recheck the original document pointer, including a symlink
+        # or parent directory that could have changed during fingerprinting.
+        if str(candidate.resolve(strict=True)) != canonical:
+            return None
+        _require_file_version(canonical, version)
+        ref = "owg:f:" + hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:24]
+        remember_file_reference(
+            ref,
+            path=canonical,
+            sha256=fingerprint,
+            size=stat.st_size,
+            mtime_ns=stat.st_mtime_ns,
+        )
+        return {
+            "file_ref": ref,
+            "path": canonical,
+            "sha256": fingerprint,
+            "size": int(stat.st_size),
+            "mtime_ns": int(stat.st_mtime_ns),
+            "contents_stored": False,
+        }
+    except (OSError, ValueError, TypeError, RuntimeError, OverflowError):
         return None
-    ref = "owg:f:" + hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:24]
-    remember_file_reference(
-        ref,
-        path=canonical,
-        sha256=fingerprint,
-        size=stat.st_size,
-        mtime_ns=stat.st_mtime_ns,
-    )
-    return {
-        "file_ref": ref,
-        "path": canonical,
-        "sha256": fingerprint,
-        "size": int(stat.st_size),
-        "mtime_ns": int(stat.st_mtime_ns),
-        "contents_stored": False,
-    }
 
 
 def _windows_active_object(progid: str):
@@ -260,19 +314,24 @@ def _browser_context(app: str, title: str) -> dict[str, Any]:
 def capture_business_context(app: str, title: str) -> dict[str, Any]:
     key = (str(app or ""), str(title or ""))
     now = time.monotonic()
-    with _CACHE_LOCK:
-        cached = _CACHE.get(key)
-        if cached and now - cached[0] < 1.25:
-            return dict(cached[1])
+    # Native file and message pointers are not identified by a window
+    # title: two workbooks/messages may have identical display titles.
+    # Re-observe their pointer each time; only stable file bytes are cached.
+    browser = is_browser_app(key[0])
+    if browser:
+        with _CACHE_LOCK:
+            cached = _CACHE.get(key)
+            if cached and now - cached[0] < 1.25:
+                return dict(cached[1])
 
     low = key[0].casefold()
     result: dict[str, Any] = {}
     try:
-        if is_browser_app(key[0]):
+        if browser:
             result = _browser_context(*key)
         elif "outlook" in low and platform.system() == "Windows":
             result["message_reference"] = _windows_outlook_selection()
-        if not is_browser_app(key[0]) and not result.get("message_reference"):
+        if not browser and not result.get("message_reference"):
             if platform.system() == "Windows":
                 path = _windows_office_path(key[0])
             elif platform.system() == "Darwin":
@@ -291,9 +350,10 @@ def capture_business_context(app: str, title: str) -> dict[str, Any]:
         for key, value in result.items()
         if value not in (None, "", {}, [])
     }
-    with _CACHE_LOCK:
-        _CACHE.clear()
-        _CACHE[key] = (now, result)
+    if browser:
+        with _CACHE_LOCK:
+            _CACHE.clear()
+            _CACHE[key] = (now, result)
     return dict(result)
 
 
