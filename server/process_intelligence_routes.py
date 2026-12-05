@@ -661,9 +661,19 @@ async def agent_brief(request: Request, log_id: str, sla_hours: float | None = Q
 @router.get("/v1/process-intelligence/{log_id}/model-change")
 async def agent_model_change(request: Request, log_id: str, split: str | None = Query(default=None, max_length=64),
                              noise: float = Query(default=0.2, ge=0, lt=1),
-                             case_type: str | None = Query(default=None, max_length=200)):
+                             case_type: str | None = Query(default=None, max_length=200),
+                             case_filter: str | None = Query(default=None, max_length=8192)):
     _require_agent_access(request)
-    return await _answer(sharing.model_change, log_id, case_type, split, noise)
+    chosen = None
+    if case_filter is not None:
+        import json
+        try:
+            chosen = json.loads(case_filter)
+        except ValueError:
+            raise HTTPException(422, "case_filter must be a JSON object") from None
+        if not isinstance(chosen, dict):
+            raise HTTPException(422, "case_filter must be a JSON object")
+    return await _answer(sharing.model_change, log_id, case_type, split, noise, chosen)
 
 
 @router.get("/v1/process-intelligence/{log_id}/model-comparison")

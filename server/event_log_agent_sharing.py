@@ -1301,14 +1301,17 @@ def case_alignment(log_id: str, case_id: str, case_type: str | None = None, nois
 
 
 def model_change(log_id: str, case_type: str | None = None, split: str | None = None,
-                 noise: float = 0.2) -> dict[str, Any]:
-    """How the discovered model changed between two periods (aggregates level)."""
+                 noise: float = 0.2, case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
+    """How the discovered model changed between two periods (aggregates level). With case_filter, both periods
+    are taken from that group of at least AGENT_MIN_FILTERED_CASES cases."""
     require(log_id, "aggregates")
     from . import event_log_model_change as mc
+    cohort = _model_case_filter(log_id, case_type, case_filter)
     fit = _fitting_activities(log_id, case_type)
     return {**mc.model_change(log_id, case_type, split=split, noise=max(0.0, min(float(noise), 0.95)),
-                              activities=fit["share"]),
-            "model_activities": fit, "format": FORMAT, "log_id": log_id}
+                              activities=fit["share"], cohort=cohort),
+            "model_activities": fit, **({"case_filter": cohort} if cohort else {}), "format": FORMAT,
+            "log_id": log_id}
 
 
 def model_comparison(log_id: str, group_a: str, group_b: str, case_type: str | None = None,

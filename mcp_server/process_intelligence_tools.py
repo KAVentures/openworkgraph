@@ -983,16 +983,24 @@ def register_process_intelligence_tools(mcp: Any, runtime_module: Any) -> None:
 
     @mcp.tool(annotations=_READ_ONLY)
     def get_process_model_change(log_id: str, split: str | None = None, noise: float = 0.2,
-                                 case_type: str | None = None) -> dict[str, Any]:
+                                 case_type: str | None = None,
+                                 case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
         """How a shared log's discovered process model differs before and after a date (ISO; default: the median
         case start): which activity orderings changed (footprint relations), which activities appear in only one
         period, and how well each period's cases fit the other period's model. Use after concept drift to see what
-        changed. Drafts from recorded events, not causes. Aggregates only.
+        changed. Drafts from recorded events, not causes. Aggregates only. Optional case_filter (the same keys as
+        the other tools, no start-date keys: the periods come from the split) compares the periods within one group
+        of at least 5 cases.
         """
         if isinstance(noise, bool) or not isinstance(noise, (int, float)) or not 0 <= noise < 1:
             raise ToolError("noise must be a share from 0 up to (not including) 1")
-        return _get("get_process_model_change", f"/v1/process-intelligence/{_log(log_id)}/model-change",
-                    {"split": split, "noise": float(noise), "case_type": case_type})
+        params: dict[str, Any] = {"split": split, "noise": float(noise), "case_type": case_type}
+        if case_filter is not None:
+            if not isinstance(case_filter, dict) or not case_filter:
+                raise ToolError("case_filter must be a non-empty object")
+            import json as _json
+            params["case_filter"] = _json.dumps(case_filter, separators=(",", ":"))
+        return _get("get_process_model_change", f"/v1/process-intelligence/{_log(log_id)}/model-change", params)
 
     @mcp.tool(annotations=_READ_ONLY)
     def compare_process_models(log_id: str, group_a: str, group_b: str, noise: float = 0.2,
