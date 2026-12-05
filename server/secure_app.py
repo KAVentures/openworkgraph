@@ -625,7 +625,9 @@ def get_workflow_trace(
         return _json_error("order must be oldest or newest", 422)
     try:
         result = workflow_trace(since=since, until=until, cursor=cursor, limit=limit, scope=scope, query=query, app_name=app_name, session_id=session_id, order=order)
-    except ValueError:
+    except ValueError as exc:
+        if str(exc) == 'AI evidence search unavailable':
+            return _json_error('AI evidence search is temporarily unavailable', 503)
         return _json_error("Invalid or obsolete workflow-trace cursor or date; restart pagination", 400)
     return redact_for_display(result)
 

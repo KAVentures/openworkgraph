@@ -206,7 +206,7 @@ def _slim_trace(trace: dict[str, Any]) -> dict[str, Any]:
         **{
             key: trace.get(key)
             for key in (
-                "returned", "total", "has_more", "next_cursor", "snapshot_until", "pagination_contract",
+                "returned", "total", "has_more", "next_cursor", "snapshot_until", "pagination_contract", "search_coverage",
                 "scope", "since", "until", "query_applied", "app_filter",
                 "data_layer", "derived_task_inference_authoritative",
             )

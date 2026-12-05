@@ -217,6 +217,66 @@ def test_local_unicode_casefold_search_and_app_filter(tmp_path, monkeypatch):
     assert [row['event_id'] for row in mcp_trace.workflow_trace(scope='all', query='STRASSE')['rows']] == ['german']
 
 
+def test_redacted_ai_search_does_not_filter_on_hidden_raw_names(tmp_path, monkeypatch):
+    from server import ai_context
+    connect = _make_db(tmp_path)
+    with connect() as db:
+        db.execute('DELETE FROM events')
+        db.executemany("INSERT INTO events VALUES (?,?,? ,?,?,'focus_span',1,'desktop','s','{}')",
+            [(1, 'hidden', '2026-10-08T08:00:01Z', 'Anna Svensson', 'Contract for Anna Svensson'),
+             (2, 'other', '2026-10-08T08:00:02Z', 'Chrome', 'open invoice'),
+             (3, 'personal', '2026-10-08T08:00:03Z', 'WhatsApp', 'personal secret'),
+             (4, 'private', '2026-10-08T08:00:04Z', 'Chrome', 'private secret - InPrivate')])
+    monkeypatch.setattr(mcp_trace, 'connect', connect)
+    monkeypatch.setattr(ai_context, 'ai_request_active', lambda: True)
+    monkeypatch.setattr(ai_context, 'effective_detail', lambda: {'detail_level': 'redacted'})
+    monkeypatch.setattr(ai_context, 'user_settings', lambda: {})
+    def redact(value, _settings):
+        import json
+        return json.loads(json.dumps(value).replace('Anna Svensson', 'PERSON_TOKEN'))
+    monkeypatch.setattr(ai_context, 'redact_contextually', redact)
+    hidden = mcp_trace.workflow_trace(scope='all', query='anna')
+    absent = mcp_trace.workflow_trace(scope='all', query='notpresent')
+    assert hidden['rows'] == absent['rows'] == []
+    assert hidden['search_coverage']['candidate_rows_scanned'] == absent['search_coverage']['candidate_rows_scanned'] == 4
+    assert hidden['query_mode'] == 'redacted_visible'
+    assert mcp_trace.workflow_trace(scope='all', app_name='Anna Svensson')['rows'] == []
+    assert mcp_trace.workflow_trace(scope='all', query='personal secret')['rows'] == []
+    assert mcp_trace.workflow_trace(scope='all', query='private secret')['rows'] == []
+    assert [row['event_id'] for row in mcp_trace.workflow_trace(scope='all', query='PERSON_TOKEN')['rows']] == ['hidden']
+    import pytest
+    def failed_projection(*_args):
+        raise RuntimeError('private diagnostic must not escape')
+    monkeypatch.setattr(ai_context, 'redact_contextually', failed_projection)
+    with pytest.raises(ValueError, match='AI evidence search unavailable'):
+        mcp_trace.workflow_trace(scope='all', query='anna')
+    monkeypatch.setattr(ai_context, 'effective_detail', lambda: {'detail_level': 'full'})
+    assert [row['event_id'] for row in mcp_trace.workflow_trace(scope='all', query='anna')['rows']] == ['hidden']
+    assert mcp_trace.workflow_trace(scope='all', query='personal secret')['rows'] == []
+    assert mcp_trace.workflow_trace(scope='all', query='private secret')['rows'] == []
+
+
+def test_redacted_ai_search_continues_after_empty_bounded_scan(tmp_path, monkeypatch):
+    from server import ai_context
+    connect = _make_db(tmp_path)
+    with connect() as db:
+        db.execute('DELETE FROM events')
+        db.executemany("INSERT INTO events VALUES (?,?,?,'App',?,'focus_span',1,'desktop','s','{}')",
+            [(i + 1, f'e{i}', (datetime(2026, 10, 8, tzinfo=timezone.utc) + timedelta(seconds=i)).isoformat(),
+              'open needle' if i == 2001 else 'noise') for i in range(2002)])
+    monkeypatch.setattr(mcp_trace, 'connect', connect)
+    monkeypatch.setattr(ai_context, 'ai_request_active', lambda: True)
+    monkeypatch.setattr(ai_context, 'effective_detail', lambda: {'detail_level': 'redacted'})
+    monkeypatch.setattr(ai_context, 'user_settings', lambda: {})
+    monkeypatch.setattr(ai_context, 'redact_contextually', lambda value, _settings: value)
+    first = mcp_trace.workflow_trace(scope='all', query='needle', limit=10)
+    assert first['rows'] == [] and first['has_more'] and first['total'] is None
+    assert first['search_coverage']['scan_limit_reached'] is True
+    second = mcp_trace.workflow_trace(scope='all', cursor=first['next_cursor'], limit=10)
+    assert [row['event_id'] for row in second['rows']] == ['e2001']
+    assert not second['has_more'] and second['total'] is None
+
+
 def test_mcp_goal_finds_older_agreement_and_keeps_history_guard():
     code = r'''
 from mcp_server import compact

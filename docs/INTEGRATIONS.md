@@ -75,6 +75,14 @@ and a missing match does not establish that work did not occur.
 Local and SQLite Gateway searches use Unicode case folding. PostgreSQL uses
 its database collation and lowercase rules, which can differ for some characters.
 Neither mode normalizes Unicode spellings or performs accent-insensitive matching.
+For local AI requests at Redacted detail, text and app filters match the
+redacted evidence projection instead of prefiltering stored private text. The
+scan examines at most 2,000 candidates per page; follow `next_cursor` when
+`has_more` is true even if no rows were returned. `total` is null when an exact
+whole-result count is unavailable, and `search_coverage` reports the scan limit.
+Full-detail AI searches use the permitted stored representation while still
+suppressing excluded personal-chat and private-browsing content. Non-AI
+requests retain their existing stored-evidence search.
 
 ### `/v1/context/current`
 Returns recent observed evidence for an authorized organization/actor/device. It deliberately does not claim an inferred current intent/task.

@@ -90,6 +90,34 @@ def _matches_redacted_token(row: Any, token: str) -> bool:
         return False
 
 
+def _ai_search_mode() -> str | None:
+    """Fail closed if AI context detail cannot be established."""
+    try:
+        from . import ai_context
+        if not ai_context.ai_request_active():
+            return None
+        return 'full' if ai_context.effective_detail()['detail_level'] == ai_context.DETAIL_FULL else 'redacted'
+    except Exception:
+        return 'redacted'
+
+
+def _matches_ai_visible_evidence(row: Any, query: str | None, app_name: str | None, mode: str) -> bool:
+    try:
+        from . import ai_context
+        from shared.core.personal_chat_privacy import suppress_personal_chat_evidence
+        from shared.core.private_browsing import suppress_private_browsing
+        from .privacy_pipeline import summarize_pointer_trajectories
+        rich = rich_evidence_row(dict(row), include_identity=False)
+        rich = summarize_pointer_trajectories(suppress_private_browsing(suppress_personal_chat_evidence(rich)))
+        safe = ai_context.redact_contextually(rich, ai_context.user_settings()) if mode == 'redacted' else rich
+        if app_name and str(safe.get('app') or '').casefold() != app_name.casefold():
+            return False
+        return not query or query.casefold() in json.dumps(safe, ensure_ascii=False, sort_keys=True).casefold()
+    except Exception:
+        # A failed projection is not evidence that the query had no matches.
+        raise ValueError('AI evidence search unavailable') from None
+
+
 def workflow_trace(
     *,
     since: str | None = None,
@@ -179,41 +207,55 @@ def workflow_trace(
     direction = "DESC" if newest else "ASC"
     comparison = "<" if newest else ">"
     token_query = _redacted_token_query(effective_query)
+    ai_mode = _ai_search_mode() if effective_query or effective_app else None
+    ai_scan = ai_mode is not None
+    visible_scan = token_query or ai_scan
     clauses, params = _filter_clauses(
         snapshot_until=snapshot_until,
         since=effective_since,
         until=effective_until,
-        query=None if token_query else effective_query,
-        app_name=effective_app,
+        query=None if visible_scan else effective_query,
+        app_name=None if ai_scan else effective_app,
         session_id=effective_session,
     )
     clauses.append("id <= ?")
     params.append(max_event_row_id)
 
-    if token_query:
-        # Pseudonyms are presentation-time values, so SQL cannot match them.
-        # Scan the already-filtered time-bounded evidence, redact each candidate
-        # locally, then paginate the matching canonical rows by (time,id).
+    search_coverage = None
+    last_scanned = None
+    scan_limit_reached = False
+    if visible_scan:
+        # Bound unfiltered scans and match only the redacted projection. The
+        # time bound and original append watermark still apply on every page.
+        if after_at:
+            clauses.append(f"julianday(observed_at) {'<=' if newest else '>='} julianday(?)")
+            params.append(after_at)
+            clauses.append(f"(owg_trace_instant(observed_at) {comparison} owg_trace_instant(?) OR (owg_trace_instant(observed_at) = owg_trace_instant(?) AND id {comparison} ?))")
+            params.extend([after_at, after_at, after_id])
         with connect() as conn:
             _install_trace_instant(conn)
             candidates = conn.execute(
-                f"SELECT *, owg_trace_instant(observed_at) AS _trace_instant FROM events WHERE {' AND '.join(clauses)} ORDER BY julianday(observed_at) {direction}, owg_trace_instant(observed_at) {direction}, id {direction}",
-                tuple(params),
+                f"SELECT * FROM events WHERE {' AND '.join(clauses)} ORDER BY julianday(observed_at) {direction}, owg_trace_instant(observed_at) {direction}, id {direction} LIMIT ?",
+                tuple(params + [2001]),
             ).fetchall()
-            after_instant = _trace_instant(after_at) if after_at else None
-        matches = [row for row in candidates if _matches_redacted_token(row, str(effective_query))]
-        total = len(matches)
-        if after_at:
-            if after_instant is None:
-                raise ValueError("invalid workflow-trace cursor timestamp")
-            matches = [
-                row for row in matches
-                if (row["_trace_instant"] < after_instant if newest else row["_trace_instant"] > after_instant)
-                or (row["_trace_instant"] == after_instant
-                    and (int(row["id"]) < after_id if newest else int(row["id"]) > after_id))
-            ]
-        has_more = len(matches) > page_limit
+        matches = []
+        examined = 0
+        for row in candidates[:2000]:
+            examined += 1
+            last_scanned = row
+            matches_row = (_matches_ai_visible_evidence(row, effective_query, effective_app, ai_mode)
+                           if ai_scan else _matches_redacted_token(row, str(effective_query)))
+            if matches_row:
+                matches.append(row)
+                if len(matches) > page_limit:
+                    break
+        scan_limit_reached = examined == 2000 and len(candidates) > 2000 and len(matches) <= page_limit
+        has_more = len(matches) > page_limit or scan_limit_reached
         visible = matches[:page_limit]
+        total = len(matches) if not after_at and not has_more else None
+        search_coverage = {'candidate_rows_scanned': examined, 'scan_limit_reached': scan_limit_reached,
+                           'matching_uses_visible_values': True, 'matching_uses_redacted_values': ai_mode != 'full',
+                           'total_is_exact': total is not None}
     else:
         count_clauses = list(clauses)
         count_params = list(params)
@@ -238,8 +280,8 @@ def workflow_trace(
 
     rows = [rich_evidence_row(dict(row), include_identity=False) for row in visible]
     next_cursor = None
-    if has_more and visible:
-        last = dict(visible[-1])
+    if has_more and (visible or last_scanned):
+        last = dict(last_scanned if scan_limit_reached else visible[-1])
         next_cursor = _encode_cursor({
             "version": 3,
             "max_event_row_id": max_event_row_id,
@@ -263,12 +305,13 @@ def workflow_trace(
         "next_cursor": next_cursor,
         "snapshot_until": snapshot_until,
         "pagination_contract": trace_pagination_contract(append_watermark=True),
+        "search_coverage": search_coverage,
         "scope": effective_scope,
         "order": effective_order,
         "since": effective_since,
         "until": effective_until,
         "query_applied": bool(effective_query),
-        "query_mode": "redacted_token" if token_query else ("stored_evidence" if effective_query else None),
+        "query_mode": "redacted_token" if token_query else (f"{ai_mode}_visible" if ai_scan else ("stored_evidence" if effective_query else None)),
         "app_filter": effective_app,
         "session_id": effective_session,
         "data_layer": "privacy_hardened_raw_rich_evidence",
