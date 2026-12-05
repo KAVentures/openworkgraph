@@ -72,3 +72,12 @@ def test_costs_are_attributed_to_workspaces_or_left_unattributed():
     rows = {row["workspace_ref"]: row for row in economics([a, a_fail, loose], PRICES)["by_workspace"]}
     assert rows["ws_a"]["estimated_cost"] == 6.0 and rows["ws_a"]["estimated_cost_per_successful_run"] == 6.0
     assert rows[None]["unallocated_runs"] == 1 and rows[None]["estimated_cost"] is None
+
+
+def test_by_model_compares_success_and_cost_without_claiming_a_controlled_test():
+    traces = [_trace("success", inp=1_000_000, out=0), _trace("error", inp=1_000_000, out=0),
+              _trace("success", model="m2", inp=10, out=10)]
+    rows = {r["model"]: r for r in economics(traces, PRICES)["by_model"]}
+    assert rows["m1"]["observed_success_rate"] == 0.5 and rows["m1"]["estimated_cost_per_successful_run"] == 6.0
+    assert rows["m2"]["unallocated_runs"] == 1 and rows["m2"]["estimated_cost_per_successful_run"] is None
+    assert "not a controlled substitution test" in economics(traces, PRICES)["by_model_means"]

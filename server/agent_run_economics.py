@@ -62,6 +62,8 @@ def economics(traces: list[dict[str, Any]], prices: Any = None) -> dict[str, Any
         "runs": 0, "priced_runs": 0, "no_usage_runs": 0, "unpriced_model_runs": 0,
         "input_tokens": 0, "output_tokens": 0, "cached_input_tokens": 0, "estimated_cost": 0.0})
     unpriced_models: set[str] = set()
+    models: dict[str, dict[str, Any]] = defaultdict(lambda: {"runs": 0, "successful_runs": 0, "priced_runs": 0,
+                                                             "estimated_cost": 0.0})
     places: dict[str, dict[str, Any]] = defaultdict(lambda: {"runs": 0, "successful_runs": 0, "priced_runs": 0,
                                                              "estimated_cost": 0.0})
     for trace in traces:
@@ -76,6 +78,11 @@ def economics(traces: list[dict[str, Any]], prices: Any = None) -> dict[str, Any
             group[key] += value
         if cost is not None:
             group["estimated_cost"] += cost
+        model_row = models[str((trace.get("agent") or {}).get("model") or "unknown")[:200]]
+        model_row["runs"] += 1
+        model_row["successful_runs"] += outcome in _SUCCESS
+        model_row["priced_runs"] += kind == "priced"
+        model_row["estimated_cost"] += cost or 0.0
         place = places[str(trace.get("workspace_ref") or "unattributed")[:200]]
         place["runs"] += 1
         place["successful_runs"] += outcome in _SUCCESS
@@ -98,8 +105,21 @@ def economics(traces: list[dict[str, Any]], prices: Any = None) -> dict[str, Any
             "estimated_cost": round(place["estimated_cost"], 6) if place["priced_runs"] else None,
             "estimated_cost_per_successful_run": (round(place["estimated_cost"] / place["successful_runs"], 6)
                                                   if place["successful_runs"] and place["priced_runs"] else None)})
+    by_model = []
+    for name, row in sorted(models.items(), key=lambda item: (-item[1]["runs"], item[0]))[:50]:
+        by_model.append({
+            "model": name, "runs": row["runs"], "successful_runs": row["successful_runs"],
+            "observed_success_rate": round(row["successful_runs"] / row["runs"], 4) if row["runs"] else None,
+            "unallocated_runs": row["runs"] - row["priced_runs"],
+            "estimated_cost_per_successful_run": (round(row["estimated_cost"] / row["successful_runs"], 6)
+                                                  if row["successful_runs"] and row["priced_runs"] == row["runs"]
+                                                  else None)})
     return {
         "format": FORMAT,
+        "by_model": by_model,
+        "by_model_means": ("observed runs per model; the models did different tasks, so differences are not a "
+                           "controlled substitution test. Cost per success is shown only when every run of that "
+                           "model is priced."),
         "by_workspace": by_workspace,
         "by_workspace_truncated": len(places) > 50,
         "workspace_ref_means": "opaque hash of the repository or folder the agent worked in; null = not reported",
