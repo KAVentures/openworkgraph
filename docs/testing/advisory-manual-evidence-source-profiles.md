@@ -3126,3 +3126,132 @@ rechecked after projection. This operation does not independently
 replay the original full query or authoritative source evidence;
 use the separate replay workflows for stronger checks. No request
 is executed and no provider is contacted.
+
+
+#### Retain an exact multi-page target evidence bundle
+
+The single-page command remains unchanged. To avoid repeatedly
+reproducing a large checkpoint for each adjacent page, use
+`manual-evidence-profile-branch-review-ledger-comparison-membership-tables-query-compact-gap-checkpoint-target-evidence-bundle`.
+The operator verifies the checkpoint once, builds one reconciled
+target availability index, and produces only the explicitly
+requested contiguous filtered row range. It preserves the exact
+existing page format and every independent page digest.
+
+```sh
+python -m evals.advisory_investigation \
+  manual-evidence-profile-branch-review-ledger-comparison-membership-tables-query-compact-gap-checkpoint-target-evidence-bundle \
+  preview \
+  --retained-gap-checkpoint PRIVATE_CHECKPOINT \
+  --gap-checkpoint-sha256 PIN_CHECKPOINT \
+  --retained-checkpoint-verification PRIVATE_CHECKPOINT_VERIFICATION \
+  --checkpoint-verification-sha256 PIN_CHECKPOINT_VERIFICATION \
+  --availability all \
+  --offset 0 \
+  --row-count 20 \
+  --page-size 5 \
+  --max-page-bytes 65536 \
+  --max-bundle-bytes 1048576 \
+  --confirm-local-gap-checkpoint-target-evidence-bundle \
+  --show-private-json
+```
+
+All path and pin placeholders must be replaced with actual independent
+bindings. The row count is exact, not a maximum; choose it using the
+single-page filtered denominator. An offset and row count that exceed
+the filtered denominator are refused, not clipped. A zero-row bundle
+is allowed only at the terminal filtered offset and retains one
+empty page. Each nonempty page contains at most the explicit page size
+(1–100 rows); no more than 32 pages are permitted. Every page must
+fit its explicit byte budget and the complete fixed package must fit
+its explicit aggregate budget. No scope or value is silently omitted
+to fit a budget.
+
+The receipt gives the complete target, filtered denominator, exact
+requested and returned row count, omitted rows before and after the
+range, rows excluded by the availability filter, and next filtered
+offset. It distinguishes complete filtered target inclusion from
+complete *unfiltered* target inclusion. A full supplied-only page
+sequence does not show all unavailable scopes. Original stable target
+scope ordinals remain unchanged across filters and page ranges.
+
+By default, the bundle contains only exact target evidence pages and
+a fixed manifest receipt. If the operator explicitly supplies
+`--include-predicate-catalog`, it additionally contains a structural
+catalog for **all original target query ordinals**, even those not
+appearing on the chosen page range. This catalog is useful when an
+authorized external reviewer needs to understand numeric query
+ordinals. Each supplied definition is copied exactly from the actual
+retained packets and includes the required/excluded selection snapshot
+ordinals and closed selection-count range. Every supplier is
+identified; definitions absent from the retained packets remain
+null. Neither the catalog nor the evidence pages contain source
+text, private reasons, raw coordinates, or local paths.
+
+The optional catalog's structural selection identifiers and
+constraints, like the page's numeric measurements, may themselves
+be sensitive. Its explicit inclusion is not authorization for
+external disclosure. Do not send the package to an external AI
+unless company-controlled policy and separate authorization permit
+it. OWG does not contact a provider or generate an interpretation.
+
+The fixed private directory contains:
+
+| File | Meaning |
+| --- | --- |
+| private-target-evidence-page-NNN.json | Exact existing evidence page bytes and page digest |
+| private-target-evidence-predicates.json | Optional explicitly requested target structural predicate catalog |
+| private-target-evidence-bundle-receipt.json | Independent receipt digest, exact fixed manifest, range and source identities |
+
+Preview prints only the digest unless private JSON output is
+explicitly requested. Export and verify require the exact preview
+digest as `--expected-sha256` and a separate private output
+directory. Verify reproduces the package from the original checkpoint
+and retained structural verification, and checks every output byte.
+The original inputs are rechecked after projection. The multi-file
+writer does not promise atomic writes; independently verify the
+directory if a write is interrupted.
+
+#### Offline integrity check of a retained target evidence bundle
+
+A downstream reviewer may have an authorized copy of the bundle
+and its independently recorded digest but not the original private
+checkpoint. Use the separate
+`manual-evidence-profile-branch-review-ledger-comparison-membership-tables-query-compact-gap-checkpoint-target-evidence-bundle-integrity`
+command for local structural checks.
+
+```sh
+python -m evals.advisory_investigation \
+  manual-evidence-profile-branch-review-ledger-comparison-membership-tables-query-compact-gap-checkpoint-target-evidence-bundle-integrity \
+  preview \
+  --retained-target-evidence-bundle PRIVATE_BUNDLE \
+  --target-evidence-bundle-sha256 PIN_BUNDLE \
+  --confirm-local-gap-checkpoint-evidence-bundle-integrity
+```
+
+It authenticates the exact independently pinned receipt, derives fixed
+filenames from bounded page count and explicit catalog inclusion,
+checks private file custody, manifests, independent page and catalog
+digests, canonical JSON, exact range continuity, feasible stable
+target ordinals, complete and omitted denominators, and consistency
+of packet references across all rows. It checks numeric count, pair
+and joint membership denominator arithmetic, the distinction between
+observed zero and missing null, and exact structural catalog shape.
+When a catalog is included, each asserted measurement supplier must
+also be a supplier of the corresponding predicate definition.
+
+The original checkpoint, supplying packets, full query, and source
+evidence are not available to this downstream operation. Therefore
+the underlying numeric observations, source identities and packet
+lineage are assertions from the independently pinned bundle, not
+independently verified facts. Even an internally consistent
+fabrication could be resealed under a different digest. Use the
+original checkpoint-backed bundle verify and full-query replay for
+stronger verification. No permission, source truth, creator identity
+or freshness follows from an integrity receipt.
+
+Preview returns the independent integrity receipt digest. Export
+and verify retain or check a separate private receipt with that
+expected digest. The entire fixed directory roster and exact input
+bytes are rechecked before returning. No additional queries or
+external requests are executed.
