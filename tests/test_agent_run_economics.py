@@ -63,3 +63,12 @@ def test_get_agent_runs_adds_economics_only_with_prices(monkeypatch):
     assert eco["estimated_cost_per_successful_run"] == 3.0 and eco["allocation"]["unallocated_runs"] == 1
     with pytest.raises(agent_tools.ToolError):
         fake.tools["get_agent_runs"](token_prices={"m1": {}})
+
+
+def test_costs_are_attributed_to_workspaces_or_left_unattributed():
+    a = {**_trace("success", inp=1_000_000, out=0), "workspace_ref": "ws_a"}
+    a_fail = {**_trace("error", inp=1_000_000, out=0), "workspace_ref": "ws_a"}
+    loose = _trace("success")
+    rows = {row["workspace_ref"]: row for row in economics([a, a_fail, loose], PRICES)["by_workspace"]}
+    assert rows["ws_a"]["estimated_cost"] == 6.0 and rows["ws_a"]["estimated_cost_per_successful_run"] == 6.0
+    assert rows[None]["unallocated_runs"] == 1 and rows[None]["estimated_cost"] is None

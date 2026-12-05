@@ -62,6 +62,8 @@ def economics(traces: list[dict[str, Any]], prices: Any = None) -> dict[str, Any
         "runs": 0, "priced_runs": 0, "no_usage_runs": 0, "unpriced_model_runs": 0,
         "input_tokens": 0, "output_tokens": 0, "cached_input_tokens": 0, "estimated_cost": 0.0})
     unpriced_models: set[str] = set()
+    places: dict[str, dict[str, Any]] = defaultdict(lambda: {"runs": 0, "successful_runs": 0, "priced_runs": 0,
+                                                             "estimated_cost": 0.0})
     for trace in traces:
         if not isinstance(trace, dict):
             continue
@@ -74,6 +76,11 @@ def economics(traces: list[dict[str, Any]], prices: Any = None) -> dict[str, Any
             group[key] += value
         if cost is not None:
             group["estimated_cost"] += cost
+        place = places[str(trace.get("workspace_ref") or "unattributed")[:200]]
+        place["runs"] += 1
+        place["successful_runs"] += outcome in _SUCCESS
+        place["priced_runs"] += kind == "priced"
+        place["estimated_cost"] += cost or 0.0
         if kind == "unpriced_model":
             unpriced_models.add(str((trace.get("agent") or {}).get("model") or "unknown")[:200])
     runs = sum(g["runs"] for g in groups.values())
@@ -83,8 +90,19 @@ def economics(traces: list[dict[str, Any]], prices: Any = None) -> dict[str, Any
     complete = runs > 0 and priced == runs
     for g in groups.values():
         g["estimated_cost"] = round(g["estimated_cost"], 6)
+    by_workspace = []
+    for ref, place in sorted(places.items(), key=lambda item: -item[1]["estimated_cost"])[:50]:
+        by_workspace.append({
+            "workspace_ref": None if ref == "unattributed" else ref, "runs": place["runs"],
+            "successful_runs": place["successful_runs"], "unallocated_runs": place["runs"] - place["priced_runs"],
+            "estimated_cost": round(place["estimated_cost"], 6) if place["priced_runs"] else None,
+            "estimated_cost_per_successful_run": (round(place["estimated_cost"] / place["successful_runs"], 6)
+                                                  if place["successful_runs"] and place["priced_runs"] else None)})
     return {
         "format": FORMAT,
+        "by_workspace": by_workspace,
+        "by_workspace_truncated": len(places) > 50,
+        "workspace_ref_means": "opaque hash of the repository or folder the agent worked in; null = not reported",
         "runs": runs,
         "successful_runs": successes,
         "by_outcome": dict(sorted(groups.items())),
