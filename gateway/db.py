@@ -628,6 +628,8 @@ class GatewayDB:
         limit: int = 50,
         exclude_event_types: tuple[str, ...] = (),
         since: str | None = None,
+        before_at: str | None = None,
+        before_event_id: str | None = None,
     ) -> list[dict[str, Any]]:
         clauses = ["organization_id = ?"]
         params: list[Any] = [organization_id]
@@ -645,6 +647,10 @@ class GatewayDB:
             bound = "CAST(? AS TIMESTAMPTZ)" if self.is_postgres else "owg_trace_instant(?)"
             clauses.append(f"{instant} >= {bound}")
             params.append(since)
+        if before_at:
+            bound = "CAST(? AS TIMESTAMPTZ)" if self.is_postgres else "owg_trace_instant(?)"
+            clauses.append(f"({instant} < {bound} OR ({instant} = {bound} AND event_id < ?))")
+            params.extend([before_at, before_at, before_event_id or ''])
         sql = f"SELECT * FROM evidence_events WHERE {' AND '.join(clauses)} ORDER BY {instant} DESC, event_id DESC LIMIT ?"
         params.append(max(1, min(int(limit), 500)))
         with self.connect() as conn:

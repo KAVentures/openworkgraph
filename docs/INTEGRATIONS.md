@@ -90,6 +90,9 @@ requests retain their existing stored-evidence search.
 
 ### `/v1/context/current`
 Returns recent observed evidence for an authorized organization/actor/device. It deliberately does not claim an inferred current intent/task.
+Device filtering occurs after never-capture exclusions. The response includes
+bounded-scan coverage and directs clients to `/v1/workflow-trace` for history;
+an empty capped recent scan does not prove that no matching work exists.
 
 ### `/v1/transfers`
 Returns observed copy/cut/paste linkage grouped by transfer ID. Clipboard contents are never returned because OpenWorkGraph does not capture them.

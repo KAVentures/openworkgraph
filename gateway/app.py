@@ -840,18 +840,11 @@ def create_app(*, settings: GatewaySettings | None = None, db: GatewayDB | None 
     ) -> dict[str, Any]:
         require(p, "context:read")
         actor_id = effective_actor(p, actor_id)
-        recent = db.recent_rows(organization_id=p.organization_id, actor_id=actor_id, device_id=device_id, limit=limit)
         cutoff = get_retention_policy(db, p.organization_id).get("cutoff")
-        if cutoff:
-            retained: list[dict[str, Any]] = []
-            for row in recent:
-                try:
-                    if normalize_timestamp(str(row.get("observed_at") or "")) >= cutoff:
-                        retained.append(row)
-                except ValueError:
-                    continue
-            recent = retained
-        rows = [rich_evidence_row(row, include_identity=True) for row in recent]
+        from .visible_recent import visible_recent
+        selection = visible_recent(db, organization_id=p.organization_id, actor_id=actor_id,
+                                   device_id=device_id, since=cutoff, limit=limit)
+        rows = selection['rows']
         db.audit(
             organization_id=p.organization_id,
             principal_id=p.token_id,
@@ -861,6 +854,7 @@ def create_app(*, settings: GatewaySettings | None = None, db: GatewayDB | None 
         return {
             "rows": rows,
             "returned": len(rows),
+            "coverage": selection['coverage'],
             "data_layer": "privacy_hardened_raw_rich_evidence",
             "evidence_contract": dict(RAW_RICH_EVIDENCE_CONTRACT),
             "interpretation": "Recent observed evidence only. The Gateway does not assert a task name, workflow family, productivity score, or inferred intent.",

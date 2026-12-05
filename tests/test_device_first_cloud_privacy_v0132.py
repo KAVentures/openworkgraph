@@ -149,6 +149,40 @@ def test_gateway_mcp_search_forwards_continuation(monkeypatch):
     assert calls == [('/v1/search', {'query': 'invoice', 'limit': 12, 'cursor': 'opaque-cursor'})]
 
 
+def test_current_context_filters_devices_after_exclusion_and_scans_older_evidence(tmp_path):
+    from datetime import datetime, timedelta, timezone
+    from gateway.auth import Principal
+    app, db = _gateway(tmp_path)
+    with TestClient(app) as client:
+        response = client.post('/v1/admin/integration-tokens', headers={'Authorization': 'Bearer admin-secret'},
+                               json={'organization_id': 'org', 'scopes': ['context:read'], 'label': 'context'})
+        assert response.status_code == 200
+        headers = {'Authorization': f"Bearer {response.json()['token']}"}
+        private_device = Principal('device', 'private', 'org', 'alice', 'private-device', frozenset())
+        work_device = Principal('device', 'work', 'org', 'alice', 'work-device', frozenset())
+        other_device = Principal('device', 'other', 'org', 'alice', 'other-device', frozenset())
+        private = _event('legacy-private')
+        private['metadata']['page']['hostname'] = 'web.whatsapp.com'
+        private['window_title'] = 'hidden personal content'
+        db.insert_events(private_device, [private])
+        db.insert_events(work_device, [_event('older-work')])
+        start = datetime(2026, 10, 13, 9, tzinfo=timezone.utc)
+        db.insert_events(other_device, [{'event_id': f'noise-{i:04}',
+            'observed_at': (start + timedelta(seconds=i)).isoformat(), 'event_type': 'focus_span',
+            'app': 'Slack', 'window_title': 'other work'} for i in range(300)])
+        def context(device):
+            r = client.get('/v1/context/current', headers=headers, params={'device_id': device, 'limit': 1})
+            assert r.status_code == 200, r.text
+            return r.json()
+        hidden, absent = context('private-device'), context('missing-device')
+        assert hidden['rows'] == absent['rows'] == []
+        assert hidden['coverage']['candidates_scanned'] == absent['coverage']['candidates_scanned'] == 302
+        work = context('work-device')
+        assert [row['event_id'] for row in work['rows']] == ['older-work']
+        assert work['coverage']['candidates_scanned'] > 250
+        assert work['coverage']['device_filter_applied_after_exclusions'] is True
+
+
 def test_device_projection_drops_preview_body_and_sanitizes_structural_labels():
     event = _event("evt-upload-1")
     event["window_title"] = "Gmail · Katarina kommenterade avtalet"
