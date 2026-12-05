@@ -59,6 +59,13 @@ def _inputs(files, expected, structural_pin):
     checked = structural.verify_files(files, expected)
     require(checked[structural.PIN] == structural_pin,
             'Exact standalone checkpoint verification digest differs')
+    return _inputs_from_verified(files, expected, checked)
+
+
+def _inputs_from_verified(files, expected, checked):
+    """Build page inputs from a freshly independently verified checkpoint."""
+    require(checked['checkpoint_sha256'] == expected,
+            'Verified checkpoint identity differs from exact requested checkpoint')
     value = structural._receipt(files[checkpoint.RECEIPT], expected)
     items = []
     for i, pin in enumerate(value['final_packet_sha256s'], 1):
