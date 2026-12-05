@@ -1191,3 +1191,195 @@ def test_selection_cli_dispatch(selection_inputs, capsys):
     receipt = json.loads(capsys.readouterr().out)
     assert receipt[chain_selection.PIN] == pin_value
     assert receipt == chain_selection.preview(*selection_inputs, confirmed=True)
+
+
+from evals import task_context_pilot_delivery_advisory_investigation_manual_evidence_profile_branch_review_ledger_comparison_membership_tables_query_compact_gap_chain_selection_verification_operator as selected_verification
+
+
+@pytest.mark.parametrize('ordinal', [1, 2, 3])
+def test_standalone_selected_verification_reconstructs_stage_scopes(alternative_chains, ordinal):
+    prior, plan, branches = alternative_chains
+    comparison, files, receipt = selection_project(branches, prior, ordinal)
+    result = selected_verification.verify_files(files, receipt[chain_selection.PIN])
+    report = chain.project(branches[ordinal-1], prior, chain.MAX_INPUT_BYTES)
+    assert result['selected_package_sha256'] == receipt[chain_selection.PIN]
+    assert result['selected_final_packet_sha256s'] == receipt['selected_final_packet_sha256s']
+    assert result['initial_packet_sha256s'] == receipt['initial_packet_sha256s']
+    assert result['initial_gap_requests_sha256'] == plan[gap.PIN]
+    assert result['selected_final_gap_requests_sha256'] == report['final_gap_requests_sha256']
+    assert result['selected_final_coverage_sha256'] == report['final_coverage_sha256']
+    assert result['selected_remaining_target_missing_scope_count'] == report['remaining_target_missing_scope_count']
+    assert result['selected_fulfilled_target_scope_count'] == report['newly_fulfilled_target_scope_count']
+    assert result['package_byte_count'] == sum(map(len, files.values()))
+    assert result['asserted_original_comparison_sha256'] == comparison[chain_comparison.PIN]
+    assert result['asserted_selected_chain_verification_sha256'] == report[chain.PIN]
+    for stage, original in zip(result['reconstructed_stage_scopes'], report['stages']):
+        assert stage['stage_ordinal'] == original['stage_ordinal']
+        assert stage['input_gap_requests_sha256'] == original['input_gap_requests_sha256']
+        assert stage['output_gap_requests_sha256'] == original['output_gap_requests_sha256']
+        assert stage['selected_request_ordinals'] == original['selected_stage_request_ordinals']
+        assert stage['previous_packet_count'] == original['previous_packet_count']
+        assert stage['updated_packet_count'] == original['updated_packet_count']
+        assert stage['fulfilled_scope_count'] == original['newly_fulfilled_scope_count']
+        assert stage['remaining_scope_count'] == original['remaining_target_missing_scope_count']
+    assert all(result[field] is False for field in selected_verification.FALSE_FIELDS)
+    assert result['original_comparison_and_batch_lineage_remain_receipt_assertions']
+    assert result == selected_verification.verify_files(files, receipt[chain_selection.PIN])
+
+
+def _reseal_selected(files, receipt):
+    changed = deepcopy(receipt)
+    changed['files'] = chain_selection.handoff._manifest({
+        name: raw for name, raw in files.items() if name != chain_selection.RECEIPT})
+    changed.pop(chain_selection.PIN)
+    changed[chain_selection.PIN] = chain_selection.digest(changed)
+    files[chain_selection.RECEIPT] = chain_selection.canonical(changed)
+    return files, changed[chain_selection.PIN]
+
+
+@pytest.fixture
+def selected_files(alternative_chains):
+    prior, _, branches = alternative_chains
+    _, files, receipt = selection_project(branches, prior, 1)
+    return files, receipt
+
+
+@pytest.mark.parametrize('mutate', [
+    lambda v: v.update(extra='unexpected'),
+    lambda v: v.update(format='different'),
+    lambda v: v.update(selected_branch_ordinal=True),
+    lambda v: v.update(selected_new_packet_count=1),
+    lambda v: v.update(selected_stage_count=1),
+    lambda v: v.update(selected_remaining_packet_capacity=0),
+    lambda v: v.update(selected_remaining_target_missing_scope_count=999),
+    lambda v: v.update(selected_explicit_target_fully_supplied=True),
+    lambda v: v.update(selected_packet_capacity_exhausted_with_target_gaps=True),
+    lambda v: v.update(initial_gap_requests_sha256='0'*64),
+    lambda v: v.update(selected_final_coverage_sha256='0'*64),
+    lambda v: v.update(selected_final_gap_requests_sha256='0'*64),
+    lambda v: v.update(selection_is_approval=True),
+    lambda v: v['packets'][0].update(selected_stage_ordinal=1),
+    lambda v: v['packets'][0].update(name='../elsewhere.json'),
+    lambda v: v['packets'][2].update(selected_stage_request_ordinal=2),
+    lambda v: v['packets'][3].update(selected_stage_ordinal=1),
+    lambda v: v['target'].update(maximum_compact_packet_bytes=1),
+])
+def test_standalone_selected_refuses_resealed_wrong_derivable_metadata(selected_files, mutate):
+    files, receipt = selected_files
+    changed = dict(files)
+    receipt = deepcopy(receipt)
+    mutate(receipt)
+    changed, expected = _reseal_selected(changed, receipt)
+    with pytest.raises(ValueError):
+        selected_verification.verify_files(changed, expected)
+
+
+@pytest.mark.parametrize('filename', [
+    chain_selection.COVERAGE, chain_selection.REMAINING,
+    chain_selection.RECEIPT, 'private-selected-chain-packet-001.json',
+])
+def test_standalone_selected_refuses_changed_file(selected_files, filename):
+    files, receipt = selected_files
+    changed = dict(files)
+    changed[filename] = b'{}'
+    with pytest.raises(ValueError):
+        selected_verification.verify_files(changed, receipt[chain_selection.PIN])
+
+
+def test_standalone_selected_refuses_missing_extra_and_wrong_pin(selected_files):
+    files, receipt = selected_files
+    with pytest.raises(ValueError):
+        selected_verification.verify_files(files, '0'*64)
+    with pytest.raises(ValueError):
+        selected_verification.verify_files(dict(files, extra=b'private'), receipt[chain_selection.PIN])
+    changed = dict(files)
+    changed.pop(chain_selection.REMAINING)
+    with pytest.raises(ValueError):
+        selected_verification.verify_files(changed, receipt[chain_selection.PIN])
+
+
+def test_standalone_retains_unreproduced_lineage_as_assertions_not_facts(selected_files):
+    files, receipt = selected_files
+    changed = dict(files)
+    receipt = deepcopy(receipt)
+    receipt['comparison_sha256'] = 'f'*64
+    receipt['selected_chain_verification_sha256'] = 'e'*64
+    receipt['selected_stage_sha256s'] = ['d'*64, 'c'*64]
+    changed, expected = _reseal_selected(changed, receipt)
+    result = selected_verification.verify_files(changed, expected)
+    # A separately pinned altered receipt is not a trusted source of
+    # actual original comparison or batch identity. These fields are
+    # copied explicitly as assertions, never reverified.
+    assert result['asserted_original_comparison_sha256'] == 'f'*64
+    assert result['asserted_selected_chain_verification_sha256'] == 'e'*64
+    assert result['original_comparison_replayed'] is False
+    assert result['original_batch_receipt_digests_independently_reproduced'] is False
+    assert result['original_chain_verification_digest_independently_reproduced'] is False
+
+
+@pytest.fixture
+def standalone_selected_paths(selected_files, tmp_path):
+    files, receipt = selected_files
+    root = tmp_path/'standalone-selected'
+    root.mkdir(mode=0o700)
+    for name, raw in files.items():
+        path = root/name
+        path.write_bytes(raw)
+        path.chmod(0o600)
+    return root, receipt[chain_selection.PIN], files
+
+
+def test_standalone_selected_private_custody_and_cli(standalone_selected_paths, tmp_path, capsys):
+    root, expected, files = standalone_selected_paths
+    with pytest.raises(ValueError):
+        selected_verification.preview(root, expected)
+    result = selected_verification.preview(root, expected, confirmed=True)
+    assert result == selected_verification.verify_files(files, expected)
+    assert str(tmp_path).encode() not in selected_verification.canonical(result)
+    route = 'manual-evidence-profile-branch-review-ledger-comparison-membership-tables-query-compact-gap-chain-select-verify'
+    argv = ['--retained-selected-chain', str(root), '--selected-chain-package-sha256', expected,
+            '--confirm-local-selected-gap-chain-verification']
+    assert cli.main([route, 'preview', *argv]) == 0
+    assert capsys.readouterr().out.strip() == result[selected_verification.PIN]
+    target = tmp_path/'standalone-selected-verification.json'
+    with pytest.raises(ValueError):
+        selected_verification.retain(root, expected, target=target, verification_pin='0'*64, confirmed=True)
+    assert not target.exists()
+    assert selected_verification.retain(
+        root, expected, target=target, verification_pin=result[selected_verification.PIN],
+        confirmed=True) == result
+    assert selected_verification.retain(
+        root, expected, target=target, verification_pin=result[selected_verification.PIN],
+        confirmed=True, verify_existing=True) == result
+    with pytest.raises(ValueError):
+        selected_verification.retain(
+            root, expected, target=root/'nested.json', verification_pin=result[selected_verification.PIN],
+            confirmed=True)
+    target.write_bytes(b'changed')
+    with pytest.raises(ValueError):
+        selected_verification.retain(
+            root, expected, target=target, verification_pin=result[selected_verification.PIN],
+            confirmed=True, verify_existing=True)
+
+
+def test_standalone_selected_refuses_extra_symlink_and_nonprivate_files(standalone_selected_paths, tmp_path):
+    root, expected, files = standalone_selected_paths
+    extra = root/'unexpected.json'
+    extra.write_bytes(b'{}')
+    with pytest.raises(ValueError):
+        selected_verification.preview(root, expected, confirmed=True)
+    extra.unlink()
+    path = root/chain_selection.COVERAGE
+    outside = tmp_path/'outside.json'
+    outside.write_bytes(files[chain_selection.COVERAGE])
+    outside.chmod(0o600)
+    path.unlink()
+    path.symlink_to(outside)
+    with pytest.raises(ValueError):
+        selected_verification.preview(root, expected, confirmed=True)
+    path.unlink()
+    path.write_bytes(files[chain_selection.COVERAGE])
+    if os.name == 'posix':
+        path.chmod(0o644)
+        with pytest.raises(ValueError):
+            selected_verification.preview(root, expected, confirmed=True)
