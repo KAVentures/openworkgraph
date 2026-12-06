@@ -471,6 +471,7 @@ def test_sqlite_instant_indexes_upgrade_legacy_rows_and_support_both_scan_direct
     with db.connect() as conn:
         conn.execute("DROP INDEX idx_gateway_org_instant")
         conn.execute("DROP INDEX idx_gateway_org_actor_instant")
+        conn.execute("DROP INDEX idx_gateway_org_actor_agent_instant")
     events = [{"event_id":f"event-{i:06}", "observed_at":spellings[i%3],
                "event_type":"focus", "app":"Editor"} for i in range(600)]
     db.insert_events(own, events)
@@ -539,3 +540,63 @@ def test_workflow_loader_does_not_widen_retention_on_later_pages(monkeypatch):
     assert coverage["effective_since"] == cutoff
     assert coverage["run_boundaries_may_be_incomplete"]
     assert not coverage["source_limit_reached"]
+
+
+def test_agent_selection_mode_cannot_be_inherited_from_cursor():
+    db = TraceDB(3)
+    targeted = query.workflow_trace(db, organization_id="org", actor_id="actor",
+                                    agent_only=True, limit=1)
+    assert query._decode_cursor(targeted["next_cursor"])["agent_only"] is True
+    before = len(db.calls)
+    with pytest.raises(ValueError, match="selection changed"):
+        _trace(db, cursor=targeted["next_cursor"], matcher=False)
+    assert len(db.calls) == before
+
+
+def test_sqlite_agent_recall_keeps_exact_lifecycle_and_reference_candidates(tmp_path):
+    from gateway.auth import Principal
+    from gateway.db import GatewayDB, SQLITE_OBSERVED_INSTANT, AGENT_RECALL_PREDICATE
+    from gateway.workflow_evidence import load_gateway_evidence_window
+    db = GatewayDB(f"sqlite:///{tmp_path / 'agent.db'}")
+    db.init()
+    own = Principal("token", "device", "org", "actor", "device", frozenset())
+    other = Principal("other", "device", "org", "other", "other", frozenset())
+    foreign = Principal("foreign", "device", "foreign", "actor", "device", frozenset())
+    kinds = [
+        ("agent", "custom_native_event"),
+        ("desktop", "agent_tool_call"),
+        ("browser_extension", "browser_agent_run_started"),
+        ("browser_extension", "browser_resource_reference_observed"),
+        ("desktop", "browser_agent_run_started"),
+        ("desktop", "agentXtool_call"),
+        ("browser_extension", "browser_agentXrun_started"),
+        ("browser_extension", "browser_click"),
+    ]
+    events = [{"event_id":f"event-{i:06}", "observed_at":_timestamp(i),
+               "source":source, "event_type":kind, "app":"Editor"}
+              for i,(source,kind) in enumerate(kinds)]
+    db.insert_events(own, events)
+    db.insert_events(other, [dict(events[0], event_id="other")])
+    db.insert_events(foreign, [dict(events[0], event_id="foreign")])
+    db.insert_events(own, [{"event_id":f"ordinary-{i:06}", "observed_at":_timestamp(i+100),
+                           "source":"desktop","event_type":"focus_span"} for i in range(1200)])
+    rows, coverage = load_gateway_evidence_window(
+        db, organization_id="org", actor_id="actor", since=None, until=None,
+        limit=10, recent_first=True, agent_only=True,
+    )
+    assert [row["event_id"] for row in rows] == [f"event-{i:06}" for i in range(4)]
+    assert not coverage["source_limit_reached"]
+    assert coverage["ordinary_work_events_intentionally_excluded"] is True
+    assert coverage["evidence_selection"] == "agent_lifecycle_and_browser_references"
+    # The all-evidence query is unchanged and does not inherit agent selection.
+    all_rows = db.trace_rows(organization_id="org",actor_id="actor",limit=10,descending=True)
+    assert all(row["event_id"].startswith("ordinary-") for row in all_rows)
+    with db.connect() as conn:
+        sql = f"""SELECT event_id FROM evidence_events
+            WHERE organization_id=? AND actor_id=? AND {AGENT_RECALL_PREDICATE}
+            AND {SQLITE_OBSERVED_INSTANT} <= julianday(?)
+            ORDER BY {SQLITE_OBSERVED_INSTANT} DESC, event_id DESC LIMIT 10"""
+        plan = " ".join(str(row[3]) for row in conn.execute(
+            "EXPLAIN QUERY PLAN "+sql, ("org","actor",_timestamp(2000))))
+        assert "idx_gateway_org_actor_agent_instant" in plan
+        assert "TEMP B-TREE" not in plan
