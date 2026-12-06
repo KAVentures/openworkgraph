@@ -34,11 +34,17 @@ ACCEPTED = {
         "slack", "message", "message:C0456FGHIJ:1700000000.123456"),
     "https://teams.microsoft.com/l/message/19%3AabcDEF0123456789%40thread.tacv2/1700000000123?tenantId=SECRET": (
         "teams", "message", "message:19:abcDEF0123456789@thread.tacv2:1700000000123"),
+    "https://acme.sharepoint.com/:w:/r/sites/HR/_layouts/15/Doc.aspx?sourcedoc=%7B0A1B2C3D-4E5F-6071-8293-A4B5C6D7E8F9%7D&file=Plan.docx&action=edit": ("sharepoint", "document", "document:0a1b2c3d-4e5f-6071-8293-a4b5c6d7e8f9"),
+    "https://acme-my.sharepoint.com/personal/jane/_layouts/15/Doc.aspx?sourcedoc={0a1b2c3d-4e5f-6071-8293-a4b5c6d7e8f9}": ("sharepoint", "document", "document:0a1b2c3d-4e5f-6071-8293-a4b5c6d7e8f9"),
     "https://teams.microsoft.com/l/message/19:abcDEF0123456789@thread.tacv2/1700000000123": ("teams", "message", "message:19:abcDEF0123456789@thread.tacv2:1700000000123"),
     "https://teams.microsoft.com/l/channel/19%3AabcDEF0123456789%40thread.tacv2/Pricing%20Escalations": ("teams", "channel", "channel:19:abcDEF0123456789@thread.tacv2"),
 }
 REJECTED = [
     "https://teams.microsoft.com/l/message/19%3Ashort%40thread.tacv2/1700000000123",
+    "https://acme.sharepoint.com/sites/HR/_layouts/15/Doc.aspx?sourcedoc=notaguid",
+    "https://acme.sharepoint.com/sites/HR/_layouts/15/Doc.aspx?sourcedoc=%7B0A1B2C3D-4E5F-6071-8293-A4B5C6D7E8F9%7D&sourcedoc=%7B0A1B2C3D-4E5F-6071-8293-A4B5C6D7E8F0%7D",
+    "https://acme.sharepoint.com.evil.io/_layouts/15/Doc.aspx?sourcedoc=%7B0A1B2C3D-4E5F-6071-8293-A4B5C6D7E8F9%7D",
+    "https://acme.sharepoint.com/sites/HR/Shared%20Documents/Plan.docx",
     "https://teams.microsoft.com/l/meetup-join/19%3AabcDEF0123456789%40thread.tacv2/0",
     "https://teams.microsoft.com/l/message/19%3AabcDEF0123456789%40thread.tacv2/abc",
     "https://teams.microsoft.com.evil.io/l/channel/19%3AabcDEF0123456789%40thread.tacv2/x",

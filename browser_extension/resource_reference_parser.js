@@ -222,6 +222,20 @@
     return null;
   }
 
+  const SHAREPOINT_HOST = /^[a-z0-9-]{1,63}(?:-my)?\.sharepoint\.com$/;
+  function parseSharePoint(u) {
+    const host = u.hostname.toLowerCase();
+    if (!SHAREPOINT_HOST.test(host)) return null;
+    const parts = u.pathname.split("/").filter(Boolean);
+    if (!parts.length || parts[parts.length - 1].toLowerCase() !== "doc.aspx") return null;
+    // Only the sourcedoc GUID (a file identifier, not content) is read.
+    const values = u.searchParams.getAll("sourcedoc");
+    const guid = values.length === 1 ? values[0].replace(/^\{|\}$/g, "").toLowerCase() : "";
+    const locator = "document:" + guid;
+    return /^document:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(locator)
+      ? candidate("sharepoint", "document", locator, host) : null;
+  }
+
   function parseSlack(u) {
     const host = u.hostname.toLowerCase();
     const parts = u.pathname.split("/").filter(Boolean);
@@ -274,7 +288,7 @@
         || !u.hostname.split(".").every(label => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label))) return null;
     return parseGoogleWorkspace(u) || parseGmail(u) || parseGithub(u) || parseStripe(u) || parseSalesforce(u) || parseJira(u) || parseLinear(u) || parseAIConversation(u)
       || parseHubspot(u) || parseZendesk(u) || parseServicenow(u)
-      || parseNotion(u) || parseAsana(u) || parseOutlook(u) || parseSlack(u) || parseTeams(u);
+      || parseNotion(u) || parseAsana(u) || parseOutlook(u) || parseSlack(u) || parseTeams(u) || parseSharePoint(u);
   }
 
   const api = {parse};

@@ -37,6 +37,7 @@ _ALLOWED_KINDS: dict[str, set[str]] = {
     "outlook": {"message"},
     "slack": {"channel", "message"},
     "teams": {"channel", "message"},
+    "sharepoint": {"document"},
 }
 
 _SENSOR_REF_RE = re.compile(r"^owg:e:[0-9a-f]{24}$")
@@ -67,6 +68,8 @@ _SLACK_MESSAGE_RE = re.compile(r"^message:[CDG][A-Z0-9]{8,12}:[0-9]{10}\.[0-9]{6
 _TEAMS_THREAD = r"19:[A-Za-z0-9_.-]{10,200}@thread\.(?:tacv2|skype|v2)"
 _TEAMS_CHANNEL_RE = re.compile(r"^channel:" + _TEAMS_THREAD + r"$")
 _TEAMS_MESSAGE_RE = re.compile(r"^message:" + _TEAMS_THREAD + r":[1-9][0-9]{9,19}$")
+_SHAREPOINT_HOST_RE = re.compile(r"^[a-z0-9-]{1,63}(?:-my)?\.sharepoint\.com$")
+_SHAREPOINT_RE = re.compile(r"^document:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 _LINEAR_RE = re.compile(r"^[A-Za-z0-9_-]{1,100}:[A-Z][A-Z0-9]{1,20}-[1-9][0-9]{0,10}$")
 
 _SENSOR_NAMESPACE = "openworkgraph-resource-reference-sensor-v1:"
@@ -107,6 +110,8 @@ def _host_allowed(provider: str, host: str) -> bool:
         return host == "app.asana.com"
     if provider == "outlook":
         return host in _OUTLOOK_HOSTS
+    if provider == "sharepoint":
+        return bool(_SHAREPOINT_HOST_RE.fullmatch(host))
     if provider == "teams":
         return host in {"teams.microsoft.com", "teams.cloud.microsoft"}
     if provider == "slack":
@@ -162,6 +167,8 @@ def _locator_valid(provider: str, kind: str, locator: str) -> bool:
         return bool(_TEAMS_MESSAGE_RE.fullmatch(locator))
     if provider == "slack" and kind == "channel":
         return bool(_SLACK_CHANNEL_RE.fullmatch(locator))
+    if provider == "sharepoint" and kind == "document":
+        return bool(_SHAREPOINT_RE.fullmatch(locator))
     if provider == "slack" and kind == "message":
         return bool(_SLACK_MESSAGE_RE.fullmatch(locator))
     return False
@@ -459,6 +466,14 @@ def resource_reference_from_url(
             candidate = f"channel:{thread}"
             if _TEAMS_CHANNEL_RE.fullmatch(candidate):
                 provider, kind, locator = "teams", "channel", candidate
+    elif _SHAREPOINT_HOST_RE.fullmatch(host) and parts and parts[-1].lower() == "doc.aspx":
+        # Office web documents: only the sourcedoc GUID (a file identifier, not
+        # content) is read from the query; every other parameter is ignored.
+        from urllib.parse import parse_qs
+        values = parse_qs(parsed.query).get("sourcedoc") or []
+        guid = values[0].strip("{}").lower() if len(values) == 1 else ""
+        if _SHAREPOINT_RE.fullmatch("document:" + guid):
+            provider, kind, locator = "sharepoint", "document", "document:" + guid
     elif host == "app.slack.com" and len(parts) >= 3 and parts[0] == "client":
         candidate = f"channel:{parts[1]}:{parts[2]}"
         if _SLACK_CHANNEL_RE.fullmatch(candidate):
