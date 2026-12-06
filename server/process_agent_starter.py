@@ -7,6 +7,7 @@ business permissions are created here.
 """
 from __future__ import annotations
 
+import hashlib
 from io import BytesIO
 import json
 import re
@@ -231,7 +232,8 @@ def build_agent_starter(packet: Any) -> bytes:
         "integrations/n8n.workflow.json is an inactive n8n import with unmapped steps;\n"
         "integrations/ai-sdk/ is a Vercel AI SDK starter whose tools refuse to run until mapped;\n"
         ".claude/skills/ is a Claude Code skill and chatgpt/ holds ChatGPT agent instructions,\n"
-        "both fixed text that points at workflow.spec.json; mcp/README.md connects OWG evidence.\n\n"
+        "both fixed text that points at workflow.spec.json; mcp/README.md connects OWG evidence.\n"
+        "RELEASE.md gives the package version and how to record, verify and roll back a deployment.\n\n"
         "Nothing in this ZIP executes business actions or grants an agent access.\n"
     )
     agent_instructions = (
@@ -350,6 +352,7 @@ def build_agent_starter(packet: Any) -> bytes:
         "chatgpt/agent-instructions.md": chatgpt_instructions,
         "mcp/README.md": mcp_readme,
     }
+    files.update(_release_files(files))
     memory = BytesIO()
     with ZipFile(memory, mode="w", compression=ZIP_DEFLATED) as archive:
         for name, value in files.items():
@@ -358,6 +361,34 @@ def build_agent_starter(packet: Any) -> bytes:
             info.external_attr = 0o644 << 16
             archive.writestr(info, value)
     return memory.getvalue()
+
+
+def _release_files(files: dict[str, str]) -> dict[str, str]:
+    """Content-addressed version, rollback notes and a SHA-256 manifest for the package.
+
+    The version is derived from the package content, so the same reviewed proposal always
+    yields the same version and any change yields a new one. A deployment records it so the
+    person can tell which reviewed package an agent runs and roll back to a previous one.
+    """
+    digests = {name: hashlib.sha256(text.encode("utf-8")).hexdigest() for name, text in sorted(files.items())}
+    version = hashlib.sha256("".join(f"{name}\0{d}\n" for name, d in digests.items()).encode()).hexdigest()[:16]
+    release = (
+        "# Versioning and rollback\n\n"
+        f"Package version: `{version}` (derived from the content of this package; any change gives a new version).\n\n"
+        "Exporting this package does not deploy it. When you install it in a client (a Claude Code skill\n"
+        "directory, a ChatGPT agent's instructions, an MCP client's configuration), record:\n\n"
+        "- the package version above, who approved the deployment and when;\n"
+        "- the client and where it was installed;\n"
+        "- the previous package version it replaces, if any.\n\n"
+        "Check integrity before installing: `sha256sum -c MANIFEST.sha256` (or `shasum -a 256 -c`).\n"
+        "The check fails for files you have since edited; that is expected once you start mapping steps.\n\n"
+        "Roll back by removing the installed skill directory or agent instructions, or by reinstalling the\n"
+        "previous package version you recorded. Rolling back an agent does not undo actions it already took\n"
+        "in source systems; check those in the source systems themselves.\n"
+    )
+    digests["RELEASE.md"] = hashlib.sha256(release.encode("utf-8")).hexdigest()
+    manifest = "".join(f"{digest}  {name}\n" for name, digest in sorted(digests.items()))
+    return {"RELEASE.md": release, "MANIFEST.sha256": manifest}
 
 
 __all__ = ["build_agent_starter", "AgentStarterError", "MAX_REQUEST_BYTES"]
