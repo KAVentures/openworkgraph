@@ -89,7 +89,7 @@ def _load(*, limit: int, since: str | None, until: str | None) -> list[dict[str,
 
 def _public_execution(execution: dict[str, Any]) -> dict[str, Any]:
     keys = (
-        "execution_id", "actor_kind", "family_key", "family_basis", "started_at", "ended_at",
+        "execution_id", "actor_kind", "family_key", "family_basis", "started_at", "ended_at", "chronology_ordering",
         "duration_seconds", "outcome_status", "outcome_basis",
         "intermediate_failure_count", "later_successful_tool_call_observed",
         "recovered_failure_observed", "recovery_is_run_success",

@@ -9,10 +9,10 @@ only when the native structural evidence says so.
 """
 
 from collections import Counter, defaultdict
-from datetime import datetime
 import hashlib
 import re
 from typing import Any, Iterable
+from shared.time_utils import trace_instant_microseconds
 
 from mcp_server.security import _looks_instruction_like
 
@@ -98,10 +98,8 @@ def _hash(prefix: str, value: Any, *, size: int = 16) -> str:
 
 
 def _ts(value: Any) -> float | None:
-    try:
-        return datetime.fromisoformat(str(value or "").replace("Z", "+00:00")).timestamp()
-    except Exception:
-        return None
+    instant = trace_instant_microseconds(value)
+    return instant / 1_000_000 if instant is not None else None
 
 
 def _meta(event: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
@@ -554,6 +552,13 @@ def derive_executions(
 
     for (actor, native_run), events in agent_groups.items():
         events.sort(key=lambda e: str(e.get("observed_at") or ""))
+        # Preserve the ID derived by older versions from string ordering, but
+        # derive observed steps and windows from actual instants when possible.
+        legacy_start = events[0].get("observed_at")
+        times = [trace_instant_microseconds(event.get("observed_at")) for event in events]
+        chronology_complete = all(instant is not None for instant in times)
+        if chronology_complete:
+            events = [event for _instant, event in sorted(zip(times, events), key=lambda pair: pair[0])]
         steps: list[str] = []
         for event in events:
             token = _agent_step(event)
@@ -574,12 +579,13 @@ def derive_executions(
         first_meta, _first_trace = _meta(events[0])
         observation_level = str(first_meta.get("observation_level") or "unknown")
         output.append({
-            "execution_id": _execution_id("agent", f"{actor}|{native_run}", start),
+            "execution_id": _execution_id("agent", f"{actor}|{native_run}", legacy_start),
             "actor_kind": "agent",
             "family_key": family_key,
             "family_basis": family_basis,
             "started_at": start,
             "ended_at": end,
+            "chronology_ordering": "utc_instant" if chronology_complete else "legacy_order_unparseable_timestamp",
             "duration_seconds": round(duration, 3),
             "outcome_status": outcome,
             "outcome_basis": outcome_basis,
@@ -623,13 +629,16 @@ def derive_executions(
         live = {run_key(item["_run_material"]) for item in output if item.get("_run_material")}
         output.extend(dict(item) for item in memory if item.get("_run_key") not in live)
 
-    output.sort(key=lambda item: str(item.get("started_at") or ""), reverse=True)
+    output.sort(key=lambda item: (
+        (instant := trace_instant_microseconds(item.get("started_at"))) is not None,
+        instant if instant is not None else 0,
+    ), reverse=True)
     return output
 
 
 def _public_execution(execution: dict[str, Any]) -> dict[str, Any]:
     return {key: execution.get(key) for key in (
-        "execution_id", "actor_kind", "family_key", "family_basis", "started_at", "ended_at",
+        "execution_id", "actor_kind", "family_key", "family_basis", "started_at", "ended_at", "chronology_ordering",
         "duration_seconds", "outcome_status", "outcome_basis",
         "intermediate_failure_count", "later_successful_tool_call_observed",
         "recovered_failure_observed", "recovery_is_run_success",

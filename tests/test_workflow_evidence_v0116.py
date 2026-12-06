@@ -511,3 +511,31 @@ def test_workflow_naive_legacy_timestamp_is_utc_independent_of_host_timezone(mon
         else:
             monkeypatch.setenv('TZ', previous)
         time.tzset()
+
+
+def test_mixed_offset_agent_run_keeps_identifier_and_returns_its_evidence(monkeypatch):
+    from server import procedural_memory, workflow_evidence
+    from server.agent_execution_traces import agent_execution_traces
+    from shared.agent_evidence import agent_event_to_evidence
+    monkeypatch.setattr(procedural_memory, 'candidate_tasks', lambda **_kwargs: {'tasks': []})
+    common = {'agent_name':'Agent', 'run_id':'r1', 'trace_id':'t1'}
+    raw = [
+        agent_event_to_evidence({**common, 'event_id':'start', 'observed_at':'2026-10-01T12:00:00+02:00',
+                                 'operation':'run_started', 'status':'running'}),
+        agent_event_to_evidence({**common, 'event_id':'tool', 'observed_at':'2026-10-01T10:01:00Z',
+                                 'operation':'tool_call', 'status':'success', 'tool_name':'search',
+                                 'tool_category':'search'}),
+        agent_event_to_evidence({**common, 'event_id':'end', 'observed_at':'2026-10-01T10:02:00Z',
+                                 'operation':'run_finished', 'status':'success'}),
+    ]
+    run = procedural_memory.derive_executions(raw)[0]
+    trace = agent_execution_traces(raw)['executions'][0]
+    assert run['execution_id'] == trace['execution_id']
+    assert run['started_at'] == raw[0]['observed_at']
+    assert run['ended_at'] == raw[2]['observed_at']
+    assert run['duration_seconds'] == 120.0
+    assert run['chronology_ordering'] == 'utc_instant'
+    bundle = workflow_evidence.build_workflow_evidence(execution_ids=run['execution_id'], _raw_events=raw)
+    canonical = bundle['canonical_evidence'][0]
+    assert canonical['observed_event_count'] == 3
+    assert [event['event_ref'] for event in canonical['events']] == [workflow_evidence._event_ref(row['event_id']) for row in raw]
