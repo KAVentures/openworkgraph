@@ -133,3 +133,27 @@ test('heartbeat sends sanitized active-tab identity, not the full URL', async ()
   assert.equal(JSON.stringify(hb.body).includes('session=SECRET'), false);
   assert.equal(JSON.stringify(hb.body).includes('#fragment'), false);
 });
+
+test('URL-shaped tab titles never reach the retry queue with query or raw path', async () => {
+  const {context} = makeContext();
+  const source = fs.readFileSync(new URL('../../browser_extension/background.js', import.meta.url), 'utf8');
+  vm.runInContext(source, context);
+  for (const title of [
+    'acme.sharepoint.com/:w:/r/sites/HR/_layouts/15/Doc.aspx?sourcedoc=%7BABC%7D&file=Layoff.docx',
+    'https://acme.sharepoint.com/:w:/r/sites/HR/_layouts/15/Doc.aspx?sourcedoc=%7BABC%7D',
+  ]) {
+    const event = plain(vm.runInContext(`sanitizeBrowserEvent(${JSON.stringify({page: {
+      origin: 'https://acme.sharepoint.com', hostname: 'acme.sharepoint.com',
+      pathname: '/:w:/r/sites/HR/_layouts/15/Doc.aspx', title}})})`, context));
+    assert.equal(event.page.title.includes('sourcedoc'), false);
+    assert.equal(event.page.title.includes('Layoff'), false);
+    assert.ok(event.page.title.startsWith('acme.sharepoint.com/'));
+  }
+  const www = plain(vm.runInContext(`sanitizeBrowserEvent(${JSON.stringify({page: {
+    origin: 'https://www.dropbox.com', hostname: 'www.dropbox.com', pathname: '/s/a1b2c3d4e5f6g7h/Board.pdf',
+    title: 'dropbox.com/s/a1b2c3d4e5f6g7h/Board.pdf?dl=0'}})})`, context));
+  assert.equal(www.page.title.includes('dl=0'), false);
+  const real = plain(vm.runInContext(`sanitizeBrowserEvent(${JSON.stringify({page: {
+    origin: 'https://acme.sharepoint.com', hostname: 'acme.sharepoint.com', pathname: '/', title: 'Q3 plan.docx'}})})`, context));
+  assert.equal(real.page.title, 'Q3 plan.docx');
+});

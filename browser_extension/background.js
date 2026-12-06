@@ -84,12 +84,35 @@ function sanitizeMetadata(value, key = "") {
   return value;
 }
 
+// Until a document sets its title, browsers report the URL (often without the
+// scheme and leading "www.") as the tab title. Such a title would carry the
+// query string and unsanitized path into the on-disk retry queue, so it is
+// replaced by the sanitized host + path. Mirrors _url_as_title on the server.
+function urlTitle(title, hostname, pathname) {
+  const text = String(title || "").trim();
+  const host = String(hostname || "").trim().toLowerCase();
+  if (!text || !host) return title;
+  const low = text.toLowerCase();
+  const hosts = host.startsWith("www.") ? [host, host.slice(4)] : [host];
+  for (const name of hosts) {
+    for (const prefix of ["https://", "http://", ""]) {
+      const start = prefix + name;
+      if (low.startsWith(start) && ["", "/", "?", "#", ":"].includes(low.charAt(start.length))) {
+        return host + (pathname && pathname !== "/" ? pathname : "");
+      }
+    }
+  }
+  return title;
+}
+
 function sanitizeBrowserEvent(body) {
   const out = {...(body || {})};
   const page = out.page || {};
   const rawPage = page.origin ? `${page.origin}${page.pathname || "/"}` : "";
   const safePage = safeUrl(rawPage) || (page.hostname ? {origin: page.origin || "", hostname: String(page.hostname), pathname: sanitizePathname(page.pathname || "/")} : null);
-  out.page = safePage ? {...safePage, title: String(page.title || "").slice(0, 240)} : {};
+  out.page = safePage
+    ? {...safePage, title: String(urlTitle(page.title, safePage.hostname, safePage.pathname) || "").slice(0, 240)}
+    : {};
   out.metadata = sanitizeMetadata(out.metadata || {});
   return out;
 }
