@@ -1683,12 +1683,25 @@ def get_agent_runs(
     core._begin(name)
     from shared.time_utils import trace_instant_microseconds
     def browser_bound_confirmed(payload: dict[str, Any]) -> bool:
-        if not until:
+        if not since and not until:
             return True
-        requested = trace_instant_microseconds(until)
-        applied = trace_instant_microseconds(payload.get("until"))
-        return (requested is not None and requested == applied and
-                payload.get("time_bounds") == "start_inclusive_end_exclusive")
+        if payload.get("time_bounds") != "start_inclusive_end_exclusive":
+            return False
+        # A more restrictive applied bound is safe, e.g. after grant clipping.
+        for field, requested_value in (("since", since), ("until", until)):
+            if not requested_value:
+                continue
+            requested = trace_instant_microseconds(requested_value)
+            applied = trace_instant_microseconds(payload.get(field))
+            if requested is None or applied is None:
+                return False
+            if (field == "since" and applied < requested) or (field == "until" and applied > requested):
+                return False
+        return True
+    def propagate_access_denial(exc: Exception) -> None:
+        response = getattr(exc, "response", None)
+        if getattr(response, "status_code", None) in {401, 403}:
+            raise exc
     opaque_id = str(execution_id or "").strip().lower()
     params: dict[str, Any] = {
         "family_key": str(family_key or ""),
@@ -1731,8 +1744,8 @@ def get_agent_runs(
                     "missing_run_proves_absence": False,
                 }
                 return core._finish(name, web)
-        except Exception:
-            pass
+        except Exception as exc:
+            propagate_access_denial(exc)
         native["lookup_coverage"] = {
             "native_source_limit_reached": native_limit,
             "browser_source_status": web_status,
@@ -1763,7 +1776,8 @@ def get_agent_runs(
                     web_source_limit_reached = projection["evidence_limit_reached"]
             else:
                 web_retrieval_status = "unsupported_time_bound"
-        except Exception:
+        except Exception as exc:
+            propagate_access_denial(exc)
             # Compatibility with older local installs; an empty Web run list
             # must NOT be interpreted as evidence that no Web work occurred.
             web_available = False

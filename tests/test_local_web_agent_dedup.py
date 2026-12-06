@@ -213,3 +213,62 @@ def test_browser_end_confirmation_accepts_equivalent_offset(monkeypatch):
     result = compact.get_agent_runs(until="2026-10-08T10:00:00Z")
     assert result["web_ai_lifecycle_retrieval_available"] is True
     assert [item["execution_id"] for item in result["executions"]] == ["execution:web"]
+
+
+def test_older_browser_endpoint_cannot_silently_ignore_requested_start(monkeypatch):
+    from mcp_server import compact
+    monkeypatch.setattr(compact.core, '_begin', lambda *_: None)
+    monkeypatch.setattr(compact.core, '_finish', lambda _name, value: value)
+    def get(path, _params):
+        if path == '/v1/agent-execution-traces':
+            return {'executions': []}
+        return {'executions': [{'execution_id':'execution:old-web'}]}
+    monkeypatch.setattr(compact.secure_runtime, 'secure_get', get)
+    listed = compact.get_agent_runs(since='2026-10-08T10:00:00Z')
+    assert listed['executions'] == []
+    assert listed['web_ai_lifecycle_retrieval_status'] == 'unsupported_time_bound'
+    detail = compact.get_agent_runs(execution_id='execution:old-web', since='2026-10-08T10:00:00Z')
+    assert detail['executions'] == []
+    assert detail['lookup_coverage']['browser_source_status'] == 'unsupported_time_bound'
+
+
+def test_browser_bounds_accept_narrower_window_but_reject_wider(monkeypatch):
+    from mcp_server import compact
+    monkeypatch.setattr(compact.core, '_begin', lambda *_: None)
+    monkeypatch.setattr(compact.core, '_finish', lambda _name, value: value)
+    payload = {'executions':[{'execution_id':'execution:web'}],
+               'since':'2026-10-08T09:30:00Z', 'until':'2026-10-08T10:30:00Z',
+               'time_bounds':'start_inclusive_end_exclusive'}
+    monkeypatch.setattr(compact.secure_runtime, 'secure_get',
+                        lambda path, _params: {'executions':[]} if path == '/v1/agent-execution-traces' else payload)
+    def query():
+        return compact.get_agent_runs(since='2026-10-08T09:00:00Z', until='2026-10-08T11:00:00Z')
+    assert query()['web_ai_lifecycle_retrieval_available'] is True
+    payload['since'] = '2026-10-08T08:59:59Z'
+    assert query()['web_ai_lifecycle_retrieval_status'] == 'unsupported_time_bound'
+    payload['since'] = '2026-10-08T09:30:00Z'
+    payload['until'] = '2026-10-08T11:00:01Z'
+    assert query()['web_ai_lifecycle_retrieval_status'] == 'unsupported_time_bound'
+
+
+def test_browser_access_denial_does_not_return_stale_native_results(monkeypatch):
+    import httpx
+    import pytest
+    from mcp_server import compact
+    monkeypatch.setattr(compact.core, '_begin', lambda *_: None)
+    monkeypatch.setattr(compact.core, '_finish', lambda _name, value: value)
+    def get(path, _params):
+        if path == '/v1/agent-execution-traces':
+            return {'executions': [{'execution_id':'execution:native'}]}
+        request = httpx.Request('GET', 'http://localhost/v1/browser-ai-runs')
+        raise httpx.HTTPStatusError('access changed', request=request,
+                                    response=httpx.Response(403, request=request))
+    monkeypatch.setattr(compact.secure_runtime, 'secure_get', get)
+    with pytest.raises(httpx.HTTPStatusError) as error:
+        compact.get_agent_runs()
+    assert error.value.response.status_code == 403
+    native_empty = lambda path, params: {'executions': []} if path == '/v1/agent-execution-traces' else get(path, params)
+    monkeypatch.setattr(compact.secure_runtime, 'secure_get', native_empty)
+    with pytest.raises(httpx.HTTPStatusError) as error:
+        compact.get_agent_runs(execution_id='execution:missing')
+    assert error.value.response.status_code == 403
