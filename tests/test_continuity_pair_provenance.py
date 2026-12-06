@@ -382,7 +382,8 @@ def test_long_context_terms_do_not_generate_unbounded_hints():
 ])
 def test_incomplete_or_same_event_witness_cannot_upgrade_pair_candidate(event_a, event_b, basis):
     result = build_continuity_context([
-        row(A, event_a, 0, "Alpha", "tab"), row(B, event_b, 20, "Alpha", "tab"),
+        row(A, event_a, 0, "Alpha", "tab"),
+        row(B, event_b, 0 if basis == "same_event_id" else 20, "Alpha", "tab"),
     ])
     edge, = result["resource_relations"]
     assert edge["relation"] == "temporal_proximity"
