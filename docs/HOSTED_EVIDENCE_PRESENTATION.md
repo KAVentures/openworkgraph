@@ -112,13 +112,39 @@ Existing `detail="compact"` and `detail="rich"` remain supported. Compact now om
 
 ## Historical goal search and coverage
 
-`get_goal_context` samples the latest 500 actor-scoped synced rows plus up to four lexical probes over the **full permitted synced time range**. Each lexical probe pages up to 300 matching events, with a shared budget of at most 800 matching rows across probes; this is still bounded and does **not** guarantee recall. The response explicitly includes:
+`get_goal_context` samples the latest 500 actor-scoped synced rows **within
+the requested observation window**, plus up to four lexical probes inside
+that same window. With no requested dates, probes may cover the permitted
+synced time range. Each probe pages up to 300 matching events, with a shared
+budget of at most 800 matching rows. These are row-return budgets, not a
+claim of bounded database work or complete semantic recall.
 
-- `recent_tail_capped`, `lexical_probes_capped`, and `source_limit_reached`;
-- `lexical_search_indexed=false` (the current LIKE search does not have a dedicated full-text index);
-- `all_matching_history_found=false` and `complete_work_history=false`.
+The first chronological page establishes the common observed-time ceiling
+if the caller omitted an end date. Each retrieval phase respects the
+strictest retention floor observed so far, discards accumulated evidence
+that a later cutoff invalidates, and rechecks the policy before final
+assembly. Neighboring query-free evidence and suggested example
+drilldowns are clipped to the same window. The common ceiling is not a
+transactional snapshot and cannot prevent later arrivals or a policy
+change after the last check.
 
-Every goal-context response also includes up to ten query-free recent raw events even when inferred or lexical examples are empty. A missing result cannot prove the work never happened. For older or uncertain cases, perform date-bounded, query-free `get_workflow_trace` pagination or use a connected source-system search. Do not silently infer that the 500-event recent tail is the entire historical record.
+The response reports the requested and effective windows, recent rows
+considered, rows invalidated by a later observed retention floor, actual
+keywords searched, and exact evidence-page overflow. Gap estimates remain
+sampled-evidence gaps, not verified recorder outages.
+
+Every goal-context response also includes up to ten query-free recent raw
+events from the permitted window, even when lexical examples are empty.
+The context budget counts distinct evidence IDs cited across both
+examples and recent raw observations, and counts the complete assembled
+payload before hosted presentation/redaction, excluding budget metadata.
+Estimated tokens remain a byte-based approximation, not the actual
+provider tokenizer count. Exception-like drilldown suggestions retain
+the effective lower bound.
+
+A missing result cannot prove the work never happened. For older or
+uncertain cases, perform explicit date-bounded query-free trace
+pagination or use a connected source-system search.
 
 ## Release gate
 
