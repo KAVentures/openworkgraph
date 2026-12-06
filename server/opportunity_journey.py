@@ -60,6 +60,9 @@ def journey(idea_id: str) -> dict:
             origin_check_available = False
     stages = journey_stages(idea, items)
     comparison = baseline_comparison(idea, items)
+    if idea.get('superseded_by'):
+        evidence_stage = next(s for s in stages if s['key'] == 'evidence')
+        evidence_stage['detail'] += '; a newer AI proposal revises this idea'
     if comparison['runs_on_unapproved_spec']:
         # The stage stays done (runs were reported), but its detail must not read as all-clear.
         runs_stage = next(s for s in stages if s['key'] == 'runs')

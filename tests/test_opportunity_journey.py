@@ -244,3 +244,12 @@ def test_runs_stage_detail_notes_runs_on_an_unapproved_spec(prepared, monkeypatc
                         lambda i, p: dict(real(i, p), runs_on_unapproved_spec=2))
     stage = next(s for s in journey.journey(idea['idea_id'])['stages'] if s['key'] == 'runs')
     assert stage['detail'].endswith('; 2 declared a specification other than the one approved')
+
+
+
+def test_evidence_stage_notes_a_newer_revision(prepared, monkeypatch):
+    _, _, idea, _, _ = prepared
+    real = journey.pipeline._public
+    monkeypatch.setattr(journey.pipeline, '_public', lambda row: dict(real(row), superseded_by='idea_' + '1' * 16))
+    stage = next(s for s in journey.journey(idea['idea_id'])['stages'] if s['key'] == 'evidence')
+    assert stage['detail'].endswith('; a newer AI proposal revises this idea')
