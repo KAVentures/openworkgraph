@@ -24,6 +24,7 @@ _APP_NAMES = {
     "google sheets": "Sheets", "google docs": "Docs",
     "google drive": "Drive", "salesforce": "Salesforce",
     "notion": "Notion", "figma": "Figma", "cursor": "Cursor",
+    "hubspot": "HubSpot", "zendesk": "Zendesk", "servicenow": "ServiceNow", "asana": "Asana",
     "vscode": "VS Code", "visual studio code": "VS Code",
     "chatgpt": "ChatGPT", "claude": "Claude",
     "browser": "Browser", "chrome": "Browser", "google chrome": "Browser",

@@ -21,6 +21,7 @@ _STOP_TOKENS = {
     "excel", "word", "powerpoint", "drive", "sheet", "sheets", "document",
     "documents", "window", "page", "home", "inbox", "draft", "drafts",
     "github", "jira", "linear", "claude", "chatgpt", "codex", "cursor",
+    "hubspot", "zendesk", "servicenow", "asana",
     "renewal", "pricing", "price", "customer", "account", "contract", "quote",
     "invoice", "issue", "ticket", "project", "review", "update", "request",
     "order", "report", "task", "case",
