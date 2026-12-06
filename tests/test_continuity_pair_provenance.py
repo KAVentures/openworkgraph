@@ -434,3 +434,90 @@ def test_multiple_resource_pointers_on_one_event_are_preserved_not_merged():
     assert edge["witness_basis"] == "same_event_id"
     assert edge["evidence_event_ids"] == ["event"]
     assert all(len(candidate["resource_refs"]) == 1 for candidate in result["candidates"])
+
+
+
+def test_candidate_helper_keeps_list_contract_and_nontransitive_groups():
+    from mcp_server.continuity import _candidate_sets
+
+    resources = [{"resource_ref": ref} for ref in (A, B, "owg:r:c")]
+    relations = [
+        {"left_resource_ref": A, "right_resource_ref": B, "confidence": 0.75,
+         "association_status": "possible", "_merge_candidate": True},
+        {"left_resource_ref": B, "right_resource_ref": "owg:r:c", "confidence": 0.75,
+         "association_status": "possible", "_merge_candidate": True},
+    ]
+    candidates = _candidate_sets(resources, relations, [])
+    assert isinstance(candidates, list)
+    assert {tuple(candidate["resource_refs"]) for candidate in candidates} == {
+        (A, B), (B, "owg:r:c"),
+    }
+
+
+def test_sparse_rich_tail_is_supplemented_with_new_references_only():
+    from copy import deepcopy
+    from mcp_server.continuity import supplement_reference_tail
+
+    rich = [row(A, "rich", 200, "Confidential rich title", "tab")]
+    original = deepcopy(rich)
+    repeat = row(A, "repeat", 300, "Repeat")
+    second = row(B, "second", 100, "Do not copy this title")
+    second["metadata"]["resource_reference"]["resolver_locator"] = "never-copy-locator"
+    second["metadata"]["message_body"] = "never-copy-body"
+    third = row("owg:r:c", "third", 90, "Third")
+    added = supplement_reference_tail(rich, [repeat, third, second], max_resources=2)
+    assert rich == original
+    assert len(added) == 1
+    assert added[0]["event_id"] == "second"
+    assert set(added[0]) == {"event_id", "observed_at", "metadata"}
+    assert "never-copy" not in str(added)
+    assert "Do not copy" not in str(added)
+    graph = build_continuity_context(rich + added)
+    assert {resource["resource_ref"] for resource in graph["resources"]} == {A, B}
+    assert graph["coverage"]["resource_occurrences"] == 2
+
+
+def test_supplement_preserves_new_pointer_from_event_already_present():
+    from mcp_server.continuity import supplement_reference_tail
+
+    original = row(A, "same-event", 100, "Alpha")
+    supplemental = row(A, "same-event", 100, "Alpha")
+    supplemental["metadata"]["file_reference"] = {"file_ref": "owg:f:file", "path": "/private/file"}
+    added = supplement_reference_tail([original], [supplemental], max_resources=2)
+    assert added[0]["metadata"] == {"file_reference": {"file_ref": "owg:f:file"}}
+    graph = build_continuity_context([original] + added)
+    assert len(graph["resources"]) == 2
+    assert graph["resource_relations"][0]["witness_basis"] == "same_event_id"
+
+
+def test_invalid_timestamp_does_not_fill_reference_slots():
+    from mcp_server.continuity import observed_resource_refs, supplement_reference_tail
+
+    invalid = row(A, "bad", 200, "Alpha")
+    invalid["observed_at"] = "not-a-time"
+    assert observed_resource_refs([invalid]) == set()
+    assert supplement_reference_tail([], [invalid], max_resources=2) == []
+    good = row(A, "good", 100, "Alpha")
+    added = supplement_reference_tail([invalid], [good], max_resources=1)
+    assert added[0]["event_id"] == "good"
+
+
+def test_reference_supplement_respects_capacity_and_never_mutates_input():
+    from mcp_server.continuity import supplement_reference_tail
+
+    a, b = row(A, "a", 0, "Alpha"), row(B, "b", 20, "Beta")
+    assert supplement_reference_tail([a], [b], max_resources=1) == []
+    assert supplement_reference_tail([a, b], [], max_resources=24) == []
+
+
+def test_agent_since_uses_earliest_valid_timestamp_not_first_row():
+    from mcp_server.continuity import continuity_agent_since
+
+    invalid = row(A, "invalid", 0, "Alpha")
+    invalid["observed_at"] = "not-a-time"
+    naive = row(A, "naive", 0, "Alpha")
+    naive["observed_at"] = "2026-01-01T00:00:00"
+    recent = row(A, "recent", 3600, "Alpha")
+    older = row(B, "older", 600, "Beta")
+    assert continuity_agent_since([recent, invalid, naive, older]) == BASE.isoformat()
+    assert continuity_agent_since([invalid, naive]) is None
