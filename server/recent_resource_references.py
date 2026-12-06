@@ -13,6 +13,9 @@ from typing import Any
 
 _RESOURCE = re.compile(r"^owg:r:[0-9a-f]{32}$")
 _FILE = re.compile(r"^owg:f:[0-9a-f]{16,64}$")
+_MAX_SCAN_ROWS = 1600
+_MIN_SCAN_ROWS = 256
+_MAX_EVENT_ID = 200
 
 
 def _date(value: Any) -> str | None:
@@ -84,40 +87,94 @@ POINTER_FILTER = (
 )
 
 
+def _pointer_ids(metadata: dict[str, Any]) -> set[str]:
+    return {
+        value[field]
+        for key, field in (("resource_reference", "resource_ref"), ("file_reference", "file_ref"))
+        if isinstance(value := metadata.get(key), dict) and value.get(field)
+    }
+
+
 def reference_tail(
     connection: Any, *,
     lease: dict[str, Any],
     run_started_at: str | None = None,
     limit: int = 24,
 ) -> dict[str, Any]:
-    """Retrieve only permitted resource pointers; fail closed on unknown grants."""
+    """Retrieve a bounded, diverse tail of permitted opaque references.
+
+    Repeated observations of one record must not starve other records. Scan
+    a bounded recent candidate window, prefer rows introducing distinct
+    pointers, then fill spare output slots with recent repeated observations.
+    Neither the scan nor the output is a complete history.
+    """
     mode, where, args = lease_window(lease, run_started_at)
+    bounded = max(1, min(100, int(limit)))
+    scan_budget = min(_MAX_SCAN_ROWS, max(_MIN_SCAN_ROWS, bounded * 16))
+    coverage = {
+        "reference_scan_budget": scan_budget,
+        "reference_rows_examined": 0,
+        "reference_rows_invalid": 0,
+        "reference_rows_without_exact_event_id": 0,
+        "reference_rows_unexamined": False,
+        "reference_scan_budget_reached": False,
+        "distinct_references_returned": 0,
+        "reference_tail_is_complete_history": False,
+    }
     if where is None:
         return {"recent_evidence": [], "returned": 0, "saved_history_access": mode,
-                "history_access_limited": True, "references_are_observed_only": True}
-    bounded = max(1, min(100, int(limit)))
+                "history_access_limited": True, "references_are_observed_only": True, **coverage}
     sql = (
         "SELECT event_id, observed_at, metadata_json FROM events "
         f"WHERE {POINTER_FILTER} AND ({where}) "
         "ORDER BY julianday(observed_at) DESC, id DESC LIMIT ?"
     )
-    rows = connection.execute(sql, tuple(args + [bounded])).fetchall()
-    evidence: list[dict[str, Any]] = []
-    for row in rows:
+    rows = connection.execute(sql, tuple(args + [scan_budget + 1])).fetchall()
+    preferred: list[tuple[int, dict[str, Any]]] = []
+    repeats: list[tuple[int, dict[str, Any]]] = []
+    seen_refs: set[str] = set()
+    for index, row in enumerate(rows[:scan_budget]):
+        coverage["reference_rows_examined"] += 1
         data = dict(row)
         sanitized = sanitized_pointers(data.get("metadata_json"))
-        if sanitized:
-            evidence.append({
-                "event_id": str(data.get("event_id") or "")[:120],
-                "observed_at": str(data.get("observed_at") or "")[:80],
-                "metadata": sanitized,
-            })
+        observed_at = str(data.get("observed_at") or "")
+        if not sanitized or len(observed_at) > 80 or _date(observed_at) is None:
+            coverage["reference_rows_invalid"] += 1
+            continue
+        event_id = str(data.get("event_id") or "")
+        if not event_id or len(event_id) > _MAX_EVENT_ID:
+            # Never turn a truncated identifier into a seemingly exact citation.
+            coverage["reference_rows_without_exact_event_id"] += 1
+            event_id = ""
+        evidence = {
+            "event_id": event_id,
+            "observed_at": observed_at,
+            "metadata": sanitized,
+        }
+        refs = _pointer_ids(sanitized)
+        if refs - seen_refs:
+            preferred.append((index, evidence))
+            seen_refs.update(refs)
+            if len(preferred) == bounded:
+                break
+        elif len(repeats) < bounded:
+            repeats.append((index, evidence))
+    selected = preferred + repeats[:bounded - len(preferred)]
+    evidence_rows = [item for _, item in sorted(selected, key=lambda pair: pair[0])]
+    coverage["reference_rows_unexamined"] = coverage["reference_rows_examined"] < len(rows)
+    coverage["reference_scan_budget_reached"] = (
+        len(rows) > scan_budget and coverage["reference_rows_examined"] == scan_budget
+    )
+    coverage["distinct_references_returned"] = len({
+        ref for row in evidence_rows for ref in _pointer_ids(row["metadata"])
+    })
     return {
-        "recent_evidence": evidence,
-        "returned": len(evidence),
+        "recent_evidence": evidence_rows,
+        "returned": len(evidence_rows),
         "saved_history_access": mode,
         "history_access_limited": mode != "all_saved",
         "references_are_observed_only": True,
+        **coverage,
     }
 
 
