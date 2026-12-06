@@ -10,6 +10,8 @@ def test_bundle_covers_selected_runs_and_reports_sizes():
         for row in scenario["clusters"]:
             assert row["own_event_coverage"] == 1.0
             assert row["runs_with_steps_listed"] == row["runs_selected"] and row["truncated_runs"] == 0
+            # Exceptions are not lost: every run off the common variant reaches the bundle.
+            assert row["off_variant_runs"]["proposal_bundle"] == row["off_variant_runs"]["compact_row"]
             sizes = row["bytes"]
             # Recorded, not a target: compact is smaller than raw, the bundle larger (see the eval doc).
             assert sizes["compact"] < sizes["raw_selected"] < sizes["proposal_bundle"]

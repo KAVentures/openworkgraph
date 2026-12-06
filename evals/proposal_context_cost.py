@@ -69,6 +69,11 @@ def measure(events: list[dict[str, Any]], clusters: int) -> dict[str, Any]:
                and executions[e]["started_at"] <= ev["observed_at"] <= executions[e]["ended_at"]}
         sent = {row.get("event_id") for item in bundle.get("canonical_evidence") or [] for row in item.get("events") or []}
         listed = {row["execution_id"]: row.get("steps") for row in bundle["executions"]}
+        # Exceptions: selected runs whose step sequence differs from the most common one in the
+        # bundle, against the compact row's own count of runs off the most common variant.
+        paths = [json.dumps(listed.get(e), sort_keys=True, default=str) for e in selected]
+        common = max(set(paths), key=paths.count) if paths else None
+        off_in_bundle = sum(1 for p in paths if p != common)
         rows.append({
             "runs_selected": len(selected),
             "bytes": {"compact": _bytes(compact_row), "proposal_bundle": _bytes(bundle) + _bytes(request),
@@ -76,6 +81,8 @@ def measure(events: list[dict[str, Any]], clusters: int) -> dict[str, Any]:
                       "raw_selected": _bytes(raw_selected), "raw_all": raw_all},
             "own_event_coverage": round(len(own & sent) / len(own), 3) if own else None,
             "runs_with_steps_listed": sum(1 for e in selected if listed.get(e)),
+            "off_variant_runs": {"compact_row": compact_row.get("runs_off_most_common_variant"),
+                                 "proposal_bundle": off_in_bundle},
             "truncated_runs": sum(1 for item in bundle.get("canonical_evidence") or [] if item.get("events_truncated")),
             "source_limit_reached": bundle["provenance"]["source_limit_reached"],
         })

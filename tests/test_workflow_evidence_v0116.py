@@ -446,3 +446,20 @@ def test_clipboard_rank_and_bundle_agree_on_direction_and_capture_scope():
     module._rank_clipboard_evidence(rows, [run])
     assert run["cross_surface_clipboard_observed"] is True
     assert len(module._clipboard_transfers({run["execution_id"]: rows})) == 1
+
+
+def test_bounded_family_selection_keeps_every_step_variant():
+    from server import workflow_evidence as module
+    common = [_execution(f"execution:{n:016x}", f"s{n}", ["mail", "crm", "sheet"]) for n in range(10)]
+    rare = _execution("execution:" + "e" * 16, "se", ["mail", "crm", "approval", "sheet"])
+    skipped = _execution("execution:" + "f" * 16, "sf", ["mail", "sheet"])
+    family = common + [rare] + common[:0] + [skipped]
+    selected = module._variant_covering(family, 4)
+    assert len(selected) == 4 and rare in selected and skipped in selected
+    assert [family.index(item) for item in selected] == sorted(family.index(item) for item in selected)
+    assert module._variant_covering(family, 50) == family
+    coverage = module._family_coverage(family, "family:demo", selected)
+    assert coverage == {"family_run_count": 12, "family_step_variant_count": 3, "step_variants_included": 3,
+                        "selection_strategy": "every_step_variant_first_then_observed_order"}
+    # With fewer slots than variants, the most common variant comes first, then rarer ones by first occurrence.
+    assert module._variant_covering(family, 2) == [common[0], rare]

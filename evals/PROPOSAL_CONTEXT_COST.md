@@ -16,6 +16,8 @@ Results across seeds 1, 2, 3, 7 and 11 (UTF-8 JSON bytes):
 
 - Coverage is complete: every event of every selected run appears in the bundle, every
   run lists its steps, and no run was truncated.
+- Exceptions are kept: in every cluster, the runs off the most common step variant counted
+  by the compact row (`runs_off_most_common_variant`) all reach the bundle (`off_variant_runs`).
 - The compact row is 17–30% of the raw events of its runs.
 - **The proposal bundle is 6.0–6.6 times the size of the raw events it covers**, and on
   the clean scenario 1.5 times the size of the whole raw window. Each event carries an
@@ -34,3 +36,9 @@ proposal contract accepts it unchanged. `proposal_bundle_slim` measures it:
 
 Which representation yields better proposals needs a model-in-the-loop comparison, which
 this eval does not run (no model is called). The default bundle is unchanged. Synthetic data only.
+
+When a family holds more runs than `max_runs`, `get_workflow_evidence` with a `family_key` no
+longer takes just the first runs, which could drop every exception: it keeps one run of each
+distinct step variant first (most common first, then rarer ones), fills the rest in observed
+order, and reports `family_run_count`, `family_step_variant_count`, `step_variants_included`
+and `selection_strategy` in the selector.

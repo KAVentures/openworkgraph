@@ -124,7 +124,52 @@ def _select_executions(
     matched = [item for item in executions if str(item.get("family_key") or "").lower() == key]
     if not matched:
         raise WorkflowEvidenceError("workflow family was not found in the permitted evidence range")
-    return matched[:bounded]
+    return _variant_covering(matched, bounded)
+
+
+def _step_variant(execution: dict[str, Any]) -> tuple[str, ...]:
+    return tuple(str(step) for step in execution.get("steps") or [])
+
+
+def _variant_covering(matched: list[dict[str, Any]], bounded: int) -> list[dict[str, Any]]:
+    """Bounded runs that keep at least one run of every observed step variant where possible.
+
+    Taking only the first runs can drop every exception. When the family is larger than
+    the bound, one run per distinct step sequence is taken first (most common variant
+    first, then rarer ones by first occurrence), and the rest is filled in observed order.
+    Output keeps the observed order.
+    """
+    if len(matched) <= bounded:
+        return matched
+    counts: dict[tuple[str, ...], int] = {}
+    first: dict[tuple[str, ...], int] = {}
+    for index, item in enumerate(matched):
+        variant = _step_variant(item)
+        counts[variant] = counts.get(variant, 0) + 1
+        first.setdefault(variant, index)
+    order = sorted(first, key=lambda v: (-counts[v], first[v]))
+    chosen = {first[order[0]]}
+    for variant in sorted(order[1:], key=lambda v: first[v]):
+        if len(chosen) >= bounded:
+            break
+        chosen.add(first[variant])
+    for index in range(len(matched)):
+        if len(chosen) >= bounded:
+            break
+        chosen.add(index)
+    return [matched[index] for index in sorted(chosen)]
+
+
+def _family_coverage(executions: list[dict[str, Any]], family_key: str,
+                     selected: list[dict[str, Any]]) -> dict[str, Any]:
+    key = str(family_key or "").strip().lower()
+    matched = [item for item in executions if str(item.get("family_key") or "").lower() == key]
+    variants = {_step_variant(item) for item in matched}
+    included = {_step_variant(item) for item in selected}
+    return {"family_run_count": len(matched), "family_step_variant_count": len(variants),
+            "step_variants_included": len(variants & included),
+            "selection_strategy": "every_step_variant_first_then_observed_order" if len(matched) > len(selected)
+            else "all_family_runs"}
 
 
 def _event_matches_execution(event: dict[str, Any], execution: dict[str, Any]) -> bool:
@@ -815,6 +860,8 @@ def build_workflow_evidence(
         "family_keys_present": family_keys,
         "family_selection_is_ground_truth": False,
     }
+    if not ids:
+        selector.update(_family_coverage(executions, family_key, selected))
     durations = [float(execution.get("duration_seconds") or 0.0) for execution in selected]
     bundle: dict[str, Any] = {
         "format": FORMAT,
