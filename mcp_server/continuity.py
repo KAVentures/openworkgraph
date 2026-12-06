@@ -455,6 +455,11 @@ def build_continuity_context(
         "authoritative": False,
         "derived": True,
         "purpose": "cross_app_and_cross_agent_work_continuity",
+        **({"omitted_resources_guidance": (
+            f"{observed_distinct - len(resources)} older observed resource(s) are not listed here. "
+            "Page get_workflow_trace without a query, or use search_work, before concluding "
+            "that earlier work did not involve another resource."
+        )} if observed_distinct > len(resources) else {}),
     }
 
 

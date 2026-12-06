@@ -28,3 +28,11 @@ def test_untruncated_graph_says_so():
     coverage = build_continuity_context([_row(i) for i in range(4)])["coverage"]
     assert coverage["distinct_stable_resources_observed"] == 4
     assert coverage["resources_truncated"] is False and coverage["older_resources_omitted"] == 0
+
+
+def test_truncated_graph_tells_the_ai_how_to_reach_older_resources():
+    context = build_continuity_context([_row(i) for i in range(15)], max_resources=12)
+    guidance = context["omitted_resources_guidance"]
+    assert guidance.startswith("3 older observed resource(s)")
+    assert "get_workflow_trace" in guidance
+    assert "omitted_resources_guidance" not in build_continuity_context([_row(1)])
