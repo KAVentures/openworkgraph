@@ -349,6 +349,7 @@ def context_pulse(
     lookback_days: int = 30,
     recent_detail: str = "compact",
     source_event_budget: int = _MAX_FINDING_SOURCE_EVENTS,
+    recent_scope: tuple[str, list[Any]] | None = None,
 ) -> dict[str, Any]:
     """Return one incremental factual update and an opaque bookmark for the next check."""
     recent_detail = "rich" if str(recent_detail or "").strip().lower() == "rich" else "compact"
@@ -386,20 +387,27 @@ def context_pulse(
     snapshot_context_max_id = pending_context_snapshot or current_context_max_id
     snapshot_at = pending_snapshot_at or datetime.now(timezone.utc).isoformat()
 
+    scope_sql, scope_args = recent_scope if recent_scope is not None else ("1=1", [])
     if bootstrap:
         with connect() as conn:
+            if recent_scope is not None:
+                from shared.time_utils import trace_instant_microseconds
+                conn.create_function("owg_trace_instant", 1, trace_instant_microseconds, deterministic=True)
             db_rows = conn.execute(
-                "SELECT * FROM events WHERE id <= ? ORDER BY id DESC LIMIT ?",
-                (snapshot_max_id, page_limit),
+                f"SELECT * FROM events WHERE id <= ? AND ({scope_sql}) ORDER BY id DESC LIMIT ?",
+                (snapshot_max_id, *scope_args, page_limit),
             ).fetchall()
         visible = list(reversed(db_rows))
         has_more = False
         recent_mode = "bootstrap_tail"
     else:
         with connect() as conn:
+            if recent_scope is not None:
+                from shared.time_utils import trace_instant_microseconds
+                conn.create_function("owg_trace_instant", 1, trace_instant_microseconds, deterministic=True)
             db_rows = conn.execute(
-                "SELECT * FROM events WHERE id > ? AND id <= ? ORDER BY id ASC LIMIT ?",
-                (last_event_id, snapshot_max_id, page_limit + 1),
+                f"SELECT * FROM events WHERE id > ? AND id <= ? AND ({scope_sql}) ORDER BY id ASC LIMIT ?",
+                (last_event_id, snapshot_max_id, *scope_args, page_limit + 1),
             ).fetchall()
         has_more = len(db_rows) > page_limit
         visible = db_rows[:page_limit]

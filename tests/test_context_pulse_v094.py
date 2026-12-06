@@ -386,3 +386,62 @@ def test_context_pulse_mcp_and_route_default_to_ten_findings():
     assert "finding_limit: int = 10" in route
     assert "finding_limit: int = 10" in compact
     assert "reserve one slot per available category" in compact
+
+
+def test_pulse_scopes_before_paginating_and_keeps_arrival_watermarks(tmp_path):
+    _run(r'''
+from server.db import init_db, insert_events
+from server.context_pulse import context_pulse
+from server.recent_resource_references import lease_window
+init_db()
+def event(eid, when):
+    return {'event_id':eid, 'observed_at':when, 'device_id':'d', 'session_id':'s',
+            'app':'Editor', 'window_title':'Editor', 'event_type':'ui_click',
+            'duration_seconds':0, 'metadata':{}}
+def add(eid, day):
+    assert insert_events([event(eid, f'2025-01-{day:02d}T12:00:00+00:00')]) == 1
+_, where, args = lease_window({'mode':'selected_range', 'since':'2025-01-10T00:00:00+00:00', 'until':'2025-01-20T00:00:00+00:00'})
+scope=(where,args)
+add('allowed-old', 12)
+add('restricted-new', 25)
+first=context_pulse(recent_limit=1, finding_limit=0, recent_scope=scope)
+assert [x['event_id'] for x in first['recent_evidence']] == ['allowed-old']
+add('restricted-a', 2)
+add('allowed-a', 13)
+add('restricted-b', 3)
+add('allowed-b', 14)
+page=context_pulse(cursor=first['next_cursor'],recent_limit=1,finding_limit=0,recent_scope=scope)
+assert [x['event_id'] for x in page['recent_evidence']] == ['allowed-a']
+assert page['recent_has_more'] is True
+page=context_pulse(cursor=page['next_cursor'],recent_limit=1,finding_limit=0,recent_scope=scope)
+assert [x['event_id'] for x in page['recent_evidence']] == ['allowed-b']
+assert page['recent_has_more'] is False
+page=context_pulse(cursor=page['next_cursor'],recent_limit=1,finding_limit=0,recent_scope=scope)
+assert page['recent_evidence'] == []
+''', tmp_path)
+
+
+def test_ai_pulse_rejects_grant_change_during_read(tmp_path):
+    _run(r'''
+from fastapi import HTTPException
+from starlette.requests import Request
+from server import context_pulse_routes as routes, ai_access
+request = Request({'type':'http', 'method':'GET', 'path':'/v1/context-pulse',
+                   'headers':[(b'x-openworkgraph-context',b'ai')]})
+lease = {'mode':'selected_range', 'since':'2025-01-10T00:00:00+00:00', 'until':'2025-01-20T00:00:00+00:00'}
+routes.active_ai_history_access = lambda: dict(lease)
+routes.history_generation = lambda: 1
+routes.current_recording_start_or_none = lambda: None
+ai_access.ai_access_enabled = lambda: True
+def pulse(**kwargs):
+    assert kwargs['finding_limit'] == 0
+    assert kwargs['recent_scope'][0] != '1=1'
+    lease['mode'] = 'off'
+    return {'next_cursor':'cursor', 'recent_evidence':[], 'findings':[]}
+routes.context_pulse = pulse
+try:
+    routes.get_context_pulse(request)
+    raise AssertionError('changed grant must prevent disclosure')
+except HTTPException as exc:
+    assert exc.status_code == 403
+''', tmp_path)

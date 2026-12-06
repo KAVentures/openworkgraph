@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import base64
+from copy import deepcopy
 from datetime import datetime, timezone
 import json
 from typing import Any
@@ -105,6 +106,16 @@ def get_context_pulse(
     evidence cannot remain hidden in stale finding-version state.
     """
     generation = history_generation()
+    ai = str(request.headers.get("X-OpenWorkGraph-Context") or "").strip().lower() == "ai"
+    lease = deepcopy(active_ai_history_access()) if ai else None
+    run_start = current_recording_start_or_none() if ai else None
+    recent_scope = None
+    if ai:
+        from .recent_resource_references import lease_window
+        mode, where, args = lease_window(lease, run_start)
+        recent_scope = (where or "0=1", args)
+        if mode != "all_saved":
+            finding_limit = 0
     inner, invalidated = _unwrap_cursor(cursor, generation)
     try:
         result = context_pulse(
@@ -114,6 +125,7 @@ def get_context_pulse(
             lookback_days=lookback_days,
             recent_detail=recent_detail,
             source_event_budget=source_event_budget,
+            recent_scope=recent_scope,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -123,6 +135,12 @@ def get_context_pulse(
     if invalidated:
         result["cursor_notice"] = "Saved history changed; this Pulse restarted from a safe baseline."
     _ai_history_filter(result, request)
+    if ai:
+        from .ai_access import ai_access_enabled
+        if (not ai_access_enabled() or active_ai_history_access() != lease
+                or history_generation() != generation
+                or current_recording_start_or_none() != run_start):
+            raise HTTPException(status_code=403, detail="AI history access changed during the read")
     return result
 
 
