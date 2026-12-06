@@ -29,6 +29,11 @@ _ALLOWED_KINDS: dict[str, set[str]] = {
     "linear": {"issue"},
     "chatgpt": {"conversation"},
     "claude": {"conversation"},
+    "hubspot": {"record"},
+    "zendesk": {"ticket"},
+    "servicenow": {"record"},
+    "notion": {"page"},
+    "asana": {"task"},
 }
 
 _SENSOR_REF_RE = re.compile(r"^owg:e:[0-9a-f]{24}$")
@@ -43,6 +48,14 @@ _ISSUE_KEY_RE = re.compile(r"^[A-Z][A-Z0-9]{1,20}-[1-9][0-9]{0,10}$")
 _SALESFORCE_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_]{0,79}:[A-Za-z0-9]{15}(?:[A-Za-z0-9]{3})?$")
 _GITHUB_RE = re.compile(r"^[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}/(?:pull|issues)/[1-9][0-9]{0,9}$")
 _STRIPE_ID_RE = re.compile(r"^(?:invoice:in_|refund:re_)[A-Za-z0-9]{10,90}$")
+_HUBSPOT_HOST_RE = re.compile(r"^app(?:-[a-z0-9]{1,20})?\.hubspot\.com$")
+# portal:objectTypeId:recordId; legacy contact/company/deal/ticket routes map to the same type IDs.
+_HUBSPOT_RE = re.compile(r"^[1-9][0-9]{0,11}:[0-9]{1,2}-[0-9]{1,12}:[1-9][0-9]{0,19}$")
+_HUBSPOT_LEGACY_TYPES = {"contact": "0-1", "company": "0-2", "deal": "0-3", "ticket": "0-5"}
+_ZENDESK_RE = re.compile(r"^ticket:[1-9][0-9]{0,15}$")
+_SERVICENOW_RE = re.compile(r"^[a-z][a-z0-9_]{0,79}:[0-9a-f]{32}$")
+_NOTION_RE = re.compile(r"^page:[0-9a-f]{32}$")
+_ASANA_RE = re.compile(r"^task:[1-9][0-9]{0,19}$")
 _LINEAR_RE = re.compile(r"^[A-Za-z0-9_-]{1,100}:[A-Z][A-Z0-9]{1,20}-[1-9][0-9]{0,10}$")
 
 _SENSOR_NAMESPACE = "openworkgraph-resource-reference-sensor-v1:"
@@ -71,6 +84,16 @@ def _host_allowed(provider: str, host: str) -> bool:
         return host in {"chatgpt.com", "chat.openai.com"}
     if provider == "claude":
         return host == "claude.ai"
+    if provider == "hubspot":
+        return bool(_HUBSPOT_HOST_RE.fullmatch(host))
+    if provider == "zendesk":
+        return host.endswith(".zendesk.com") and host.count(".") == 2
+    if provider == "servicenow":
+        return host.endswith(".service-now.com") and host.count(".") == 2
+    if provider == "notion":
+        return host in {"www.notion.so", "notion.so"}
+    if provider == "asana":
+        return host == "app.asana.com"
     return False
 
 
@@ -103,6 +126,16 @@ def _locator_valid(provider: str, kind: str, locator: str) -> bool:
         return bool(_LINEAR_RE.fullmatch(locator))
     if provider in {"chatgpt", "claude"} and kind == "conversation":
         return bool(_CONVERSATION_RE.fullmatch(locator))
+    if provider == "hubspot" and kind == "record":
+        return bool(_HUBSPOT_RE.fullmatch(locator))
+    if provider == "zendesk" and kind == "ticket":
+        return bool(_ZENDESK_RE.fullmatch(locator))
+    if provider == "servicenow" and kind == "record":
+        return bool(_SERVICENOW_RE.fullmatch(locator))
+    if provider == "notion" and kind == "page":
+        return bool(_NOTION_RE.fullmatch(locator))
+    if provider == "asana" and kind == "task":
+        return bool(_ASANA_RE.fullmatch(locator))
     return False
 
 
@@ -329,6 +362,41 @@ def resource_reference_from_url(
         ):
             provider, kind = ("claude" if host == "claude.ai" else "chatgpt"), "conversation"
             locator = "conversation:" + parts[1].lower()
+    elif _HUBSPOT_HOST_RE.fullmatch(host) and len(parts) >= 4 and parts[0] == "contacts":
+        portal = parts[1]
+        if len(parts) >= 5 and parts[2] == "record":
+            object_type, record_id = parts[3], parts[4]
+        else:
+            object_type, record_id = _HUBSPOT_LEGACY_TYPES.get(parts[2], ""), parts[3]
+        candidate = f"{portal}:{object_type}:{record_id}"
+        if object_type and _HUBSPOT_RE.fullmatch(candidate):
+            provider, kind, locator = "hubspot", "record", candidate
+    elif host.endswith(".zendesk.com") and len(parts) >= 3 and parts[:2] == ["agent", "tickets"]:
+        candidate = "ticket:" + parts[2]
+        if _ZENDESK_RE.fullmatch(candidate):
+            provider, kind, locator = "zendesk", "ticket", candidate
+    elif host.endswith(".service-now.com") and len(parts) >= 5 and parts[0] == "now" and "record" in parts:
+        # Workspace routes only (/now/<workspace...>/record/<table>/<sys_id>); classic
+        # nav_to.do?uri=... carries the record in the query and is not parsed.
+        index = parts.index("record")
+        if index + 2 < len(parts):
+            candidate = f"{parts[index + 1]}:{parts[index + 2].lower()}"
+            if _SERVICENOW_RE.fullmatch(candidate):
+                provider, kind, locator = "servicenow", "record", candidate
+    elif host in {"www.notion.so", "notion.so"} and 1 <= len(parts) <= 2:
+        # The slug carries the page title; only the trailing page ID is kept.
+        match = re.fullmatch(r"(?:.*-)?([0-9a-f]{32})", parts[-1])
+        if match:
+            provider, kind, locator = "notion", "page", "page:" + match.group(1)
+    elif host == "app.asana.com" and parts:
+        task = ""
+        if parts[0] == "0" and len(parts) >= 3:
+            task = parts[2]
+        elif parts[0] == "1" and "task" in parts:
+            index = parts.index("task")
+            task = parts[index + 1] if index + 1 < len(parts) else ""
+        if re.fullmatch(r"[1-9][0-9]{0,19}", task):
+            provider, kind, locator = "asana", "task", "task:" + task
     elif host == "mail.google.com":
         fragment = str(parsed.fragment or "").lstrip("#")
         fragments = [part for part in fragment.split("/") if part]
