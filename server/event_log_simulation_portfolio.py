@@ -110,7 +110,8 @@ def _difference(left: dict, right: dict) -> dict:
     }
 
 
-def compare(log_id: str, spec: Any, case_type: str | None = None) -> dict[str, Any]:
+def compare(log_id: str, spec: Any, case_type: str | None = None,
+            cohort: dict[str, Any] | None = None) -> dict[str, Any]:
     """Calibrate once, then simulate baseline and 2–4 alternatives with one seed.
 
     No shared source log is uploaded or mutated; this is the existing local
@@ -120,7 +121,7 @@ def compare(log_id: str, spec: Any, case_type: str | None = None) -> dict[str, A
     common, variants = _validate(spec)
     measured_gamma = common.get("distribution") == variability.DISTRIBUTION or any(
         item.get("distribution") == variability.DISTRIBUTION for item in variants)
-    base = simulation.calibrate(log_id, case_type, measure_variability=True) if measured_gamma else simulation.calibrate(log_id, case_type)
+    base = simulation.calibrate(log_id, case_type, measure_variability=True, cohort=cohort) if measured_gamma else simulation.calibrate(log_id, case_type, cohort=cohort)
     if not base["paths"]:
         raise EventLogWorkspaceError("No complete calibrated paths support this comparison")
     if base["arrivals_per_hour"] is None and "arrivals_per_hour" not in common:

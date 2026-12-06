@@ -1171,6 +1171,27 @@ def test_hosted_workflow_evidence_proposal_request_and_review_round_trip(public_
     assert call('get_workflow_evidence', {'include_proposal_request': True}).get('isError') is True
 
 
+def test_hosted_search_skips_seen_event_ids(public_client):
+    from datetime import datetime, timedelta, timezone
+    from gateway.auth import Principal
+    from gateway.db import GatewayDB
+    import os
+    client, mint = public_client
+    db = GatewayDB(os.environ['OWG_GATEWAY_DATABASE_URL'])
+    org = 'oauth-sub:test-person'
+    p = Principal('device', 'device', org, org, 'device', frozenset())
+    now = datetime.now(timezone.utc)
+    db.insert_events(p, [dict(event_id=f'inv-{i}', observed_at=(now-timedelta(minutes=5-i)).isoformat(),
+        app='Chrome', source='browser', event_type='screen_click', window_title=f'Invoice review {i}',
+        metadata={}) for i in range(3)])
+    first = rpc(client, mint(), 'tools/call', {'name':'search_work','arguments':{'query':'invoice'}}).json()['result']['structuredContent']
+    assert {r['event_id'] for r in first['rows']} == {'inv-0', 'inv-1', 'inv-2'} and 'deduplication' not in first
+    again = rpc(client, mint(), 'tools/call', {'name':'search_work','arguments':{
+        'query':'invoice', 'seen_event_ids':['inv-0', 'inv-2']}}).json()['result']['structuredContent']
+    assert [r['event_id'] for r in again['rows']] == ['inv-1']
+    assert again['deduplication'] == {'seen_event_ids_given': 2, 'rows_skipped_as_seen': 2}
+
+
 def test_hosted_cursor_cannot_reinstate_private_sql_filter(public_client):
     from datetime import datetime, timedelta, timezone
     from gateway.query import _encode_cursor

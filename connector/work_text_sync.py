@@ -21,6 +21,7 @@ def process_cloud_text(client: Any, *, url: str, state: SyncState,
     from server import work_text_capture as wt
     from server.ai_access import ai_access_enabled
     from shared.capture_control import read_state
+    from shared.evidence_deletion import read_state as read_deletion_state
     current = time.monotonic() if now is None else float(now)
     policy = wt.get_policy()
     allowed = bool(
@@ -75,6 +76,7 @@ def process_cloud_text(client: Any, *, url: str, state: SyncState,
         return 0
     _NEXT_SCAN = current + 10.0
     try:
+        deletion_state = read_deletion_state()
         snapshot = wt.cloud_sync_snapshot()
         items = snapshot["items"]
         refs = [x["ref"] for x in items]
@@ -101,6 +103,8 @@ def process_cloud_text(client: Any, *, url: str, state: SyncState,
                 and ai_access_enabled()
                 and read_state().get("state") == "recording"):
             return 0
+        if read_deletion_state() != deletion_state:
+            return 0  # re-snapshot after deletion before sending any text
         response = client.post(f"{url}/v1/device/work-text-sync", json={
             "items": batch,
             "active_refs": refs,

@@ -237,9 +237,12 @@ def insert_visible_messages(session: str, messages: Iterable[dict[str, Any]]) ->
     if not policy.get("capture_visible_messages") or not _SESSION_REF_RE.fullmatch(str(session or "")):
         return 0
     from shared.conversation_deletion import is_deleted, read_state as deleted_conversations
-    deleted = deleted_conversations()
     inserted = 0
     with connect() as conn:
+        # The conversation-deletion scan uses the same canonical writer
+        # slot. Read its tombstones only after acquiring this transaction.
+        conn.execute("BEGIN IMMEDIATE")
+        deleted = deleted_conversations()
         current = conn.execute(
             "SELECT COUNT(*) FROM agent_session_messages WHERE session_ref = ?", (session,)
         ).fetchone()
