@@ -1859,6 +1859,7 @@
           addButton.disabled=risks.querySelectorAll('[data-risk]').length>=10;};
         const addButton=button('Add risk','secondary');addButton.id='owgPlanRiskAdd';addButton.onclick=()=>addRisk(null);
         risks.appendChild(addButton);(p.risks||[]).forEach(addRisk);
+        section.owgEnsureRiskRows=count=>{while(riskSeq<count&&riskSeq<10)addRisk(null);};
         const save=button('Save planning','secondary');save.id='owgPlanSave';
         const planStatus=el('div',null,'muted');planStatus.id='owgPlanStatus';planStatus.setAttribute('role','status');planStatus.setAttribute('aria-live','polite');
         save.onclick=async()=>{
@@ -3416,6 +3417,8 @@
       const draft=planningDrafts.get(idea.idea_id);
       if(draft&&draft.revision!==idea.revision)planningDrafts.delete(idea.idea_id);  // saved elsewhere: the server's values win
       else if(draft&&fresh){
+        const riskRows=Math.max(0,...Object.keys(draft.values).map(id=>/^owgPlanRisk_(\d+)_description$/.exec(id)).filter(Boolean).map(m=>Number(m[1])+1));
+        if(riskRows&&fresh.owgEnsureRiskRows)fresh.owgEnsureRiskRows(riskRows);
         for(const [id,value] of Object.entries(draft.values)){
           const twin=fresh.querySelector('#'+CSS.escape(id));if(!twin)continue;
           if(twin.type==='checkbox')twin.checked=Boolean(value);else twin.value=String(value);

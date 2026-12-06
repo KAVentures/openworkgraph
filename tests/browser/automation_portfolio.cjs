@@ -53,6 +53,9 @@ const path=require('node:path');
    await page.locator('#owgPlanQuarter').fill('2027-Q1');await page.locator('#owgPlanBudget').fill('12000');
    await page.locator('#owgPlanCurrency').fill('eur');
    await planning.getByLabel(/Clean vendor master/).check();
+   await page.locator('#owgPlanRiskAdd').click();
+   await page.locator('#owgPlanRisk_0_description').fill('Vendor data is stale');
+   await page.locator('#owgPlanRisk_0_impact').selectOption('high');
    // A re-render of the same idea (as after a list refresh) keeps unsaved planning edits.
    const ideaId=await page.evaluate(async token=>{const r=await fetch('/v1/automation-pipeline',{headers:{Authorization:'OWG-Session '+token}});
      return (await r.json()).ideas.find(i=>i.title==='Auto-match invoices').idea_id;},session);
@@ -75,6 +78,8 @@ const path=require('node:path');
    await page.locator('#owgPipelineDetail h3',{hasText:'Auto-match invoices'}).waitFor();
    assert.equal(await page.locator('#owgPlanOwner').inputValue(),'Sam');
    assert.equal(await page.locator('#owgPlanCurrency').inputValue(),'eur');
+   assert.equal(await page.locator('#owgPlanRisk_0_description').inputValue(),'Vendor data is stale','unsaved risk rows are kept');
+   assert.equal(await page.locator('#owgPlanRisk_0_impact').inputValue(),'high');
    assert(await page.locator('#owgPipelinePlanning').getByLabel(/Clean vendor master/).isChecked());
    await page.locator('#owgPlanSave').click();
    await page.locator('#owgPlanStatus').filter({hasText:'Planning saved.'}).waitFor();
