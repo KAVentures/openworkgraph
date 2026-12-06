@@ -97,6 +97,7 @@ def _run_summary(execution: dict[str, Any]) -> dict[str, Any]:
             "telemetry_depth",
             "models_observed",
             "usage_totals",
+            "usage_coverage",
             "derived",
             "authoritative",
         )
