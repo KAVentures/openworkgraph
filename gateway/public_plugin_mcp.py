@@ -672,7 +672,7 @@ def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
             align = result.get("structural_alignment") or {}
             result = {
                 key: result[key] for key in (
-                    "selector", "timing", "resource_types", "agent_history",
+                    "selector", "timing", "resource_types", "case_reference_coverage", "agent_history",
                     "provenance", "canonical_evidence", "interpretation_contract",
                     "needs_human_review", "authoritative", "agent_workflow_map",
                 ) if key in result

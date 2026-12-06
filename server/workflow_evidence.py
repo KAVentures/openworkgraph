@@ -620,6 +620,20 @@ def _resource_types(per_run_events: dict[str, list[dict[str, Any]]]) -> list[dic
     return rows
 
 
+def _case_reference_coverage(per_run_events: dict[str, list[dict[str, Any]]]) -> dict[str, Any]:
+    """Which selected runs carry no exact resource reference, so a missing case link is surfaced, not guessed."""
+    missing = sorted(
+        execution_id for execution_id, events in per_run_events.items()
+        if not any(isinstance((e.get("metadata") or {}).get("resource_reference"), dict)
+                   and (e["metadata"]["resource_reference"].get("resource_ref")
+                        or e["metadata"]["resource_reference"].get("provider"))
+                   for e in events if isinstance(e.get("metadata"), dict))
+    )
+    return {"runs_total": len(per_run_events), "runs_with_resource_reference": len(per_run_events) - len(missing),
+            "execution_ids_without_resource_reference": missing[:50],
+            "missing_reference_means_no_case": False}
+
+
 def _clipboard_transfers(per_run_events: dict[str, list[dict[str, Any]]]) -> list[dict[str, Any]]:
     grouped: dict[tuple[str, str], dict[str, Any]] = {}
     for execution_id, events in per_run_events.items():
@@ -907,6 +921,7 @@ def build_workflow_evidence(
             "common_path_claimed": False,
         },
         "resource_types": _resource_types(per_run_events),
+        "case_reference_coverage": _case_reference_coverage(per_run_events),
         "data_movement": {
             "clipboard_transfers": _clipboard_transfers(per_run_events),
             "clipboard_transfers_by_destination": _clipboard_by_destination(

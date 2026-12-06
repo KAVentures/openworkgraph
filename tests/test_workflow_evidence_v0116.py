@@ -534,3 +534,13 @@ def test_family_selection_pages_incrementally_by_excluding_received_runs():
     everything = ",".join(e["execution_id"] for e in derive_executions(events) if e.get("family_key") == family)
     with pytest.raises(WorkflowEvidenceError, match="excluded"):
         build_workflow_evidence(family_key=family, exclude_execution_ids=everything, _raw_events=events)
+
+
+def test_case_reference_coverage_names_runs_without_an_exact_reference():
+    from server.workflow_evidence import _case_reference_coverage
+    linked = {"metadata": {"resource_reference": {"resource_ref": "owg:r:case", "provider": "crm"}}}
+    coverage = _case_reference_coverage({"execution:b": [{"metadata": {}}], "execution:a": [{}, linked],
+                                         "execution:c": [{"metadata": {"resource_reference": "not-a-dict"}}]})
+    assert coverage == {"runs_total": 3, "runs_with_resource_reference": 1,
+                        "execution_ids_without_resource_reference": ["execution:b", "execution:c"],
+                        "missing_reference_means_no_case": False}
