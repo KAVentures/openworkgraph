@@ -183,7 +183,9 @@
     if (u.hostname.toLowerCase() !== "app.asana.com") return null;
     const parts = u.pathname.split("/").filter(Boolean);
     let task = "";
-    if (parts[0] === "0" && parts.length >= 3) task = parts[2];
+    const reserved = ["home", "inbox", "portfolio", "portfolios", "search", "goals", "goal",
+      "my-tasks", "reporting", "dashboard", "team", "profile", "workload"];
+    if (parts[0] === "0" && parts.length >= 3 && !reserved.includes(parts[1])) task = parts[2];
     else if (parts[0] === "1" && parts.includes("task")) task = parts[parts.indexOf("task") + 1] || "";
     return /^[1-9][0-9]{0,19}$/.test(task) ? candidate("asana", "task", "task:" + task, "app.asana.com") : null;
   }

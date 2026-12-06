@@ -82,8 +82,10 @@ _TITLE_SLUG_ROUTES = tuple(
     for host, path, replacement in (
         (r"(?:www\.)?figma\.com", r"^/(file|design|board|proto|slides|deck)/[^/]+(/.+)?$",
          lambda m: f"/{m.group(1)}/:id" + ("/:title" if m.group(2) else "")),
-        (r"[a-z0-9-]+\.atlassian\.net", r"^/wiki/spaces/[^/]+/pages/[^/]+(?:/.*)?$",
-         "/wiki/spaces/:space/pages/:id/:title"),
+        (r"[a-z0-9-]+\.atlassian\.net", r"^/wiki/spaces/[^/]+(?:/([a-z]+)(/.+)?)?/?$",
+         lambda m: "/wiki/spaces/:space" + (f"/{m.group(1)}" if m.group(1) else "")
+         + ("/:id" if m.group(2) and m.group(1) == "pages" and m.group(2).count("/") == 1 else "")
+         + ("/:id/:title" if m.group(2) and (m.group(1) != "pages" or m.group(2).count("/") > 1) else "")),
         (r"trello\.com", r"^/(b|c)/[^/]+(/.+)?$",
          lambda m: f"/{m.group(1)}/:id" + ("/:title" if m.group(2) else "")),
         (r"miro\.com", r"^/app/board/[^/]+", "/app/board/:id"),
@@ -158,7 +160,9 @@ def minimize_known_resource_path(hostname: str, pathname: str) -> str:
         return re.sub(r"/task/[^/]+", "/task/:id", path)
     if host in {"outlook.office.com", "outlook.office365.com", "outlook.live.com"}:
         path = re.sub(r"^(/mail/(?:[^/]+/)*?id/)[^/]+", r"\1:id", path, count=1)
-        return re.sub(r"^/mail/deeplink/read/[^/]+", "/mail/deeplink/read/:id", path, count=1)
+        path = re.sub(r"^/mail/deeplink/read/[^/]+", "/mail/deeplink/read/:id", path, count=1)
+        path = re.sub(r"^(/calendar/(?:[^/]+/)*?item/)[^/]+", r"\1:id", path, count=1)
+        return re.sub(r"^(/calendar/deeplink/[a-z]+/)[^/]+", r"\1:id", path, count=1)
     if host in {"teams.microsoft.com", "teams.cloud.microsoft"}:
         # /l/channel/<thread>/<channel name>: both the ID and the name are masked.
         path = re.sub(r"^/l/(message|channel)/[^/]+(?:/[^/]+)?", r"/l/\1/:thread/:id", path, count=1)
@@ -168,7 +172,9 @@ def minimize_known_resource_path(hostname: str, pathname: str) -> str:
         # Keep only the route shape: thread/user_profile tails carry IDs too.
         return re.sub(r"^/client/[^/]+(?:/[^/]+)?(?:/.*)?$", "/client/:team/:channel", path, count=1)
     if host.endswith(".slack.com"):
-        return re.sub(r"^/archives/[^/]+/[^/]+", "/archives/:channel/:id", path, count=1)
+        path = re.sub(r"^/archives/[^/]+/[^/]+", "/archives/:channel/:id", path, count=1)
+        path = re.sub(r"^/archives/(?!:channel)[^/]+", "/archives/:channel", path, count=1)
+        return re.sub(r"^/team/[^/]+", "/team/:user", path, count=1)
     if host in {"www.dropbox.com", "dropbox.com"}:
         # Shared links are capability tokens; /home paths are folder and file names.
         path = re.sub(r"^/(s|sh|scl/f[io])/.+$", r"/\1/:link", path, count=1)
@@ -186,16 +192,19 @@ def minimize_known_resource_path(hostname: str, pathname: str) -> str:
         if match:
             return f"/{match.group(1)}/{match.group(2)}/:link"
         parts = [part for part in path.split("/") if part]
-        if len(parts) >= 2 and parts[0] in {"sites", "teams", "personal"}:
-            tail = parts[2:]
-            if any(part.casefold() in {"_layouts", "_api", "_vti_bin"} for part in tail[:1]):
-                return "/" + "/".join([parts[0], ":site", *tail])
-            ext = ""
-            if tail:
-                found = re.search(r"\.([A-Za-z0-9]{1,8})$", tail[-1])
-                ext = "." + found.group(1).lower() if found else ""
-            return "/" + "/".join([parts[0], ":site", *([":path" + ext] if tail else [])])
-        return path
+        if not parts:
+            return path
+        scoped = len(parts) >= 2 and parts[0].casefold() in {"sites", "teams", "personal"}
+        head = [parts[0].casefold(), ":site"] if scoped else []
+        tail = parts[2:] if scoped else parts
+        if tail and tail[0].casefold() in {"_layouts", "_api", "_vti_bin"}:
+            return "/" + "/".join([*head, *tail])
+        ext = ""
+        if tail:
+            found = re.search(r"\.([A-Za-z0-9]{1,8})$", tail[-1])
+            ext = "." + found.group(1).lower() if found else ""
+        # Root-site libraries and any other route: keep only the shape.
+        return "/" + "/".join([*head, *([":path" + ext] if tail else [])])
     if host == "linear.app":
         return re.sub(
             r"^/([^/]+)/issue/[^/]+",

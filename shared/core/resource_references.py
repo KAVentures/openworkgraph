@@ -66,6 +66,9 @@ _ZENDESK_RE = re.compile(r"^ticket:[1-9][0-9]{0,15}$")
 _SERVICENOW_RE = re.compile(r"^[a-z][a-z0-9_]{0,79}:[0-9a-f]{32}$")
 _NOTION_RE = re.compile(r"^page:[0-9a-f]{32}$")
 _ASANA_RE = re.compile(r"^task:[1-9][0-9]{0,19}$")
+# /0/<reserved>/<id> routes are not tasks (home, inbox, portfolios, ...).
+_ASANA_RESERVED = frozenset({"home", "inbox", "portfolio", "portfolios", "search", "goals", "goal",
+                             "my-tasks", "reporting", "dashboard", "team", "profile", "workload"})
 _OUTLOOK_HOSTS = {"outlook.office.com", "outlook.office365.com", "outlook.live.com"}
 # Exchange item IDs as they appear in the path (base64url-like, percent-encoded padding).
 _OUTLOOK_RE = re.compile(r"^message:[A-Za-z0-9_%-]{20,400}$")
@@ -470,7 +473,7 @@ def resource_reference_from_url(
             provider, kind, locator = "notion", "page", "page:" + match.group(1)
     elif host == "app.asana.com" and parts:
         task = ""
-        if parts[0] == "0" and len(parts) >= 3:
+        if parts[0] == "0" and len(parts) >= 3 and parts[1] not in _ASANA_RESERVED:
             task = parts[2]
         elif parts[0] == "1" and "task" in parts:
             index = parts.index("task")
@@ -502,8 +505,8 @@ def resource_reference_from_url(
         # Office web documents: only the sourcedoc GUID (a file identifier, not
         # content) is read from the query; every other parameter is ignored.
         from urllib.parse import parse_qs
-        values = parse_qs(parsed.query).get("sourcedoc") or []
-        guid = values[0].strip("{}").lower() if len(values) == 1 else ""
+        values = parse_qs(parsed.query, keep_blank_values=True).get("sourcedoc") or []
+        guid = re.sub(r"^\{|\}$", "", values[0]).lower() if len(values) == 1 else ""
         if _SHAREPOINT_RE.fullmatch("document:" + guid):
             provider, kind, locator = "sharepoint", "document", "document:" + guid
     elif (host in {"www.figma.com", "figma.com"} and len(parts) >= 2
@@ -528,7 +531,7 @@ def resource_reference_from_url(
     elif host == "onedrive.live.com" and len(parts) == 1 and parts[0].lower() in {"edit.aspx", "view.aspx", "edit", "view"}:
         # Only the resid file identifier is read; every other parameter is ignored.
         from urllib.parse import parse_qs
-        values = parse_qs(parsed.query).get("resid") or []
+        values = parse_qs(parsed.query, keep_blank_values=True).get("resid") or []
         candidate = "document:" + (values[0].lower() if len(values) == 1 else "")
         if _ONEDRIVE_RE.fullmatch(candidate):
             provider, kind, locator = "onedrive", "document", candidate

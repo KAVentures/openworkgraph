@@ -54,6 +54,11 @@ REJECTED = [
     "https://acme.sharepoint.com/sites/HR/_layouts/15/Doc.aspx?sourcedoc=%7B0A1B2C3D-4E5F-6071-8293-A4B5C6D7E8F9%7D&sourcedoc=%7B0A1B2C3D-4E5F-6071-8293-A4B5C6D7E8F0%7D",
     "https://acme.sharepoint.com.evil.io/_layouts/15/Doc.aspx?sourcedoc=%7B0A1B2C3D-4E5F-6071-8293-A4B5C6D7E8F9%7D",
     "https://acme.sharepoint.com/sites/HR/Shared%20Documents/Plan.docx",
+    "https://app.asana.com/0/home/1201234567890",
+    "https://app.asana.com/0/inbox/1201234567890/1",
+    "https://acme.sharepoint.com/_layouts/15/Doc.aspx?sourcedoc=&sourcedoc=%7B0A1B2C3D-4E5F-6071-8293-A4B5C6D7E8F9%7D",
+    "https://acme.sharepoint.com/_layouts/15/Doc.aspx?sourcedoc=%7B%7B0A1B2C3D-4E5F-6071-8293-A4B5C6D7E8F9%7D%7D",
+    "https://onedrive.live.com/edit.aspx?resid=&resid=ABCDEF0123456789!1",
     "https://www.figma.com/files/recent",
     "https://figma.com.evil.io/file/AbCdEf1234567890",
     "https://trello.com/c/short",
@@ -319,3 +324,26 @@ def test_title_placeholder_only_when_a_slug_was_present():
 def test_document_providers_have_surface_labels(provider, kind, label):
     from server.workflow_evidence import _resource_surface
     assert _resource_surface({"provider": provider, "resource_kind": kind}) == label
+
+
+@pytest.mark.parametrize("host,path,expected", [
+    ("acme.sharepoint.com", "/Shared Documents/Q3 Layoff Plan.xlsx", "/:path.xlsx"),
+    ("acme.sharepoint.com", "/Sites/Finance/Shared Documents/Salary review.docx", "/sites/:site/:path.docx"),
+    ("acme.atlassian.net", "/wiki/spaces/HR/blog/2026/05/01/123456/Layoff+Announcement",
+     "/wiki/spaces/:space/blog/:id/:title"),
+    ("acme.atlassian.net", "/wiki/spaces/HR/pages/123456789", "/wiki/spaces/:space/pages/:id"),
+    ("acme.atlassian.net", "/wiki/spaces/HR", "/wiki/spaces/:space"),
+    ("acme.slack.com", "/archives/C0456FGHIJ", "/archives/:channel"),
+    ("acme.slack.com", "/team/U0123ABCD", "/team/:user"),
+    ("outlook.office.com", "/calendar/item/AAMkADAwATM0MDAA", "/calendar/item/:id"),
+    ("outlook.office.com", "/calendar/deeplink/read/AAMkADAwATM0MDAA", "/calendar/deeplink/read/:id"),
+])
+def test_second_review_routes_are_masked(host, path, expected):
+    assert minimize_known_resource_path(host, path) == expected
+
+
+def test_goal_hints_cover_new_providers():
+    from gateway.goal_context import _APP_HINTS
+    assert "confluence" in _APP_HINTS["wiki"]
+    assert "freshdesk" in _APP_HINTS["ticket"]
+    assert "pipedrive" in _APP_HINTS["deal"]
