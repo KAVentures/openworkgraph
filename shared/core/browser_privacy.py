@@ -101,6 +101,17 @@ _TITLE_SLUG_ROUTES = tuple(
         (r"app\.clickup\.com", r"^/t/[^/]+", "/t/:id"),
         (r"(?:[a-z0-9-]+\.)?gitlab\.com", r"/-/(merge_requests|issues)/[0-9]+", r"/-/\1/:id"),
         (r"bitbucket\.org", r"^/([^/]+)/([^/]+)/(pull-requests|issues)/[0-9]+", r"/\1/\2/\3/:id"),
+        # Meeting codes work as join links.
+        (r"meet\.google\.com", r"^/[a-z]{3}-[a-z]{4}-[a-z]{3}(?=/|$)", "/:meeting"),
+        (r"docs\.google\.com", r"^/forms/d/(e/)?[^/]+", r"/forms/d/\1:id"),
+        # Customer, payment and other object IDs (cus_, pi_, ch_, in_, sub_, ...).
+        (r"dashboard\.stripe\.com", r"/[a-z]{2,6}_[A-Za-z0-9]{8,}(?=/|$)", "/:id"),
+        # Scheduling pages are named after people.
+        (r"calendly\.com", r"^/[^/]+", "/:person"),
+        (r"[a-z0-9-]+\.atlassian\.net", r"^(/jira/servicedesk/projects/)[^/]+(/.*)?$",
+         lambda m: m.group(1) + ":project" + re.sub(r"/[A-Z][A-Z0-9]{1,20}-[0-9]+(?=/|$)", "/:id", m.group(2) or "")),
+        (r"[a-z0-9-]+\.atlassian\.net", r"^(/jira/software/projects/)[^/]+", r"\1:project"),
+        (r"[a-z0-9-]+\.(?:my)?workday\.com", r"\$[0-9]+", "$:id"),
     )
 )
 
@@ -118,7 +129,7 @@ def minimize_known_resource_path(hostname: str, pathname: str) -> str:
     path = sanitize_pathname(pathname)
     for host_re, path_re, replacement in _TITLE_SLUG_ROUTES:
         if host_re.fullmatch(host):
-            path = path_re.sub(replacement, path, count=1)
+            path = path_re.sub(replacement, path)
 
     if host == "docs.google.com":
         return re.sub(

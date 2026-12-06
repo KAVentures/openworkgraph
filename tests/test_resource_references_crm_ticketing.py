@@ -396,3 +396,19 @@ def test_url_title_without_www_prefix_is_replaced():
 ])
 def test_people_capability_and_record_routes_are_masked(host, path, expected):
     assert minimize_known_resource_path(host, path) == expected
+
+
+@pytest.mark.parametrize("host,path,expected", [
+    ("meet.google.com", "/abc-defg-hij", "/:meeting"),
+    ("docs.google.com", "/forms/d/e/1FAIpQLSdAbCdEf/viewform", "/forms/d/e/:id/viewform"),
+    ("dashboard.stripe.com", "/customers/cus_AbCdEfGhIjKlMn", "/customers/:id"),
+    ("dashboard.stripe.com", "/test/payments/pi_3AbCdEfGhIjKlMnOp", "/test/payments/:id"),
+    ("calendly.com", "/anna-svensson/30min", "/:person/30min"),
+    ("acme.atlassian.net", "/jira/servicedesk/projects/HR/queues/custom/1/HR-77",
+     "/jira/servicedesk/projects/:project/queues/custom/1/:id"),
+    ("acme.atlassian.net", "/jira/software/projects/HRX/boards/12", "/jira/software/projects/:project/boards/12"),
+    ("acme.workday.com", "/acme/d/inst/247$12345/rel-task/2997$1234.htmld",
+     "/acme/d/inst/247$:id/rel-task/2997$:id.htmld"),
+])
+def test_meeting_payment_scheduling_and_service_desk_routes_are_masked(host, path, expected):
+    assert minimize_known_resource_path(host, path) == expected
