@@ -77,6 +77,7 @@ export function mountCrossPacketContinuation(host,{core,getBasis,getBusy,post,lo
  const choose=el('select'),openConsent=el('input'),stageConsent=el('input'),open=button('Open exact matched saved opportunity'),
   stage=button('Transfer exact matched proposal to new shadow skill draft'),save=button('Download last continuation check'),
   current=el('div'),msg=el('p','Reconcile the current saved portfolio before continuing a matched opportunity.');
+ choose.setAttribute('aria-label','Matched saved opportunity to continue');
  openConsent.type=stageConsent.type='checkbox';msg.setAttribute('role','status');msg.setAttribute('aria-live','polite');
  // Null distinguishes initial render from an empty reconciliation basis.
  let snapshot=null,receipt=null,epoch=0,busy=false,disposed=false;
