@@ -810,13 +810,15 @@
       portfolioButton.disabled=true;
       try{
         const r=await (await api('/v1/automation-pipeline/portfolio')).json();
-        const money=b=>Object.entries(b).map(([k,v])=>{const [cur,basis]=k.split(':');return v.toLocaleString()+' '+cur+(basis==='approved_budget'?' approved':' estimated');}).join('; ')||'—';
+        const budgets=row=>{const lo=row.budgets||{},hi=row.budgets_high||{};return Object.keys(lo).length?Object.entries(lo).map(([k,v])=>{const [cur,basis]=k.split(':');
+          return v.toLocaleString()+(hi[k]!=null&&hi[k]!==v?'–'+hi[k].toLocaleString():'')+' '+cur+(basis==='approved_budget'?' approved':' estimated');}).join('; '):'—';};
+        const value=row=>Object.entries(row.modeled_monthly_value||{}).map(([c,v])=>v.toLocaleString()+' '+c).join('; ')||'—';
         const table=(key,label,rows)=>{
           const wrap=el('div',null,'table-wrap'),t=el('table'),head=el('tr');t.id='owgPipelinePortfolio_'+key;
-          [label,'Ideas','Open','Approved','Implemented','Budgets (per currency)','Modeled hours / month'].forEach(h=>{const th=el('th',h);th.scope='col';head.appendChild(th);});
+          [label,'Ideas','Open','Approved','Implemented','Budgets (per currency)','Modeled hours / month','Modeled value / month (calculated)','Open high-impact risks'].forEach(h=>{const th=el('th',h);th.scope='col';head.appendChild(th);});
           const thead=el('thead');thead.appendChild(head);const body=el('tbody');
           rows.forEach(row=>{const tr=el('tr');const th=el('th',row[key]||'Not set');th.scope='row';tr.appendChild(th);
-            const s=row.states;[row.ideas,s.idea+s.assessing+s.on_hold,s.approved,s.implemented,money(row.budgets),row.modeled_hours_per_month].forEach(v=>tr.appendChild(el('td',String(v))));body.appendChild(tr);});
+            const s=row.states;[row.ideas,s.idea+s.assessing+s.on_hold,s.approved,s.implemented,budgets(row),row.modeled_hours_per_month,value(row),row.high_impact_risks??0].forEach(v=>tr.appendChild(el('td',String(v))));body.appendChild(tr);});
           t.append(thead,body);wrap.appendChild(t);return wrap;
         };
         const blocked=el('ul');blocked.id='owgPipelineBlocked';

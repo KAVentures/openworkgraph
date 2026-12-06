@@ -91,6 +91,7 @@ const path=require('node:path');
    const team=page.locator('#owgPipelinePortfolio_team');await team.waitFor();
    const rows=await team.locator('tbody tr').allTextContents();
    assert(rows.some(r=>r.startsWith('Accounts payable')&&r.includes('12,000 EUR estimated')),JSON.stringify(rows));
+   assert.deepEqual((await team.locator('thead th').allTextContents()).slice(-2),['Modeled value / month (calculated)','Open high-impact risks']);
    assert(rows.some(r=>r.startsWith('Not set')),JSON.stringify(rows));
    assert.match(await page.locator('#owgPipelineBlocked').textContent(),/Auto-match invoices waits on Clean vendor master \(Idea\)/);
    assert.match(await page.locator('#owgPipelinePortfolioResult').textContent(),/Open ideas by target quarter: 2027-Q1: 1\. 1 ideas have no planning yet\./);

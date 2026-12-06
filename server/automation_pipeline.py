@@ -531,13 +531,25 @@ def portfolio() -> dict[str, Any]:
         for idea in ideas:
             label = (idea.get("planning") or {}).get(key) or ""
             row = rows.setdefault(label, {key: label or None, "ideas": 0, "states": {s: 0 for s in STATES},
-                                          "budgets": {}, "modeled_hours_per_month": 0.0})
+                                          "budgets": {}, "budgets_high": {}, "modeled_monthly_value": {},
+                                          "high_impact_risks": 0, "modeled_hours_per_month": 0.0})
             row["ideas"] += 1
             row["states"][idea["state"]] += 1
             budget = (idea.get("planning") or {}).get("budget")
             if budget and idea["state"] != "rejected":
                 slot = budget["currency"] + ":" + budget["basis"]
                 row["budgets"][slot] = round(row["budgets"].get(slot, 0) + budget["amount"], 2)
+                # Upper end of ranged costs; single amounts count at their amount.
+                row["budgets_high"][slot] = round(row["budgets_high"].get(slot, 0)
+                                                  + (budget.get("amount_high") or budget["amount"]), 2)
+            planning = idea.get("planning") or {}
+            hourly = planning.get("hourly_cost")
+            if hourly and idea["score"] and idea["state"] != "rejected":
+                value = row["modeled_monthly_value"]
+                value[hourly["currency"]] = round(value.get(hourly["currency"], 0)
+                                                  + idea["score"]["modeled_hours_per_month"] * hourly["amount"], 2)
+            if idea["state"] not in {"rejected", "implemented"}:
+                row["high_impact_risks"] += sum(1 for r in planning.get("risks") or [] if r["impact"] == "high")
             if idea["score"] and idea["state"] not in {"rejected"}:
                 row["modeled_hours_per_month"] = round(row["modeled_hours_per_month"]
                                                        + idea["score"]["modeled_hours_per_month"], 2)
@@ -567,8 +579,9 @@ def portfolio() -> dict[str, Any]:
             "budgets_converted_between_currencies": False, "savings_claimed": False,
             "owners_are_typed_labels": True, "approval_authorizes_execution": False,
             "interpretation": ("Owners and teams are labels typed by reviewers. Budgets are entered estimates or "
-                               "approved budgets, totalled per currency only; rejected ideas are excluded. Modeled "
-                               "hours come from entered assumptions and are not measured savings.")}
+                               "approved budgets, totalled per currency only (budgets_high adds the upper end of ranges); rejected "
+                               "ideas are excluded. Modeled hours and monthly value come from entered assumptions and "
+                               "are not measured savings. High-impact risks count open ideas only.")}
 
 
 def attach_shadow_evaluation(idea_id: str, payload: Any) -> dict[str, Any]:

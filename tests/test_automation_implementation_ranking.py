@@ -224,3 +224,17 @@ def test_baseline_from_one_contributor_is_listed_as_an_unknown():
                                          "proposal": proposal(b)})
     assert two["proposal_review"]["observed_human_baseline"]["distinct_contributors"] == 2
     assert "person-0" not in str(two)
+
+
+def test_team_rollup_adds_cost_upper_ends_modeled_value_and_open_high_risks():
+    a = _assess(pipeline.create({"title": "A"}), 5, 60)  # 30 modeled hours / month
+    pipeline.plan(a["idea_id"], {"expected_revision": a["revision"], "team": "Finance",
+                                 "budget": {"amount": 1000, "amount_high": 3000, "currency": "EUR"},
+                                 "hourly_cost": {"amount": 50, "currency": "EUR"},
+                                 "risks": [{"description": "x", "likelihood": "low", "impact": "high"}]})
+    b = pipeline.create({"title": "B"})
+    pipeline.plan(b["idea_id"], {"expected_revision": b["revision"], "team": "Finance",
+                                 "budget": {"amount": 500, "currency": "EUR"}})
+    finance = next(r for r in pipeline.portfolio()["by_team"] if r["team"] == "Finance")
+    assert finance["budgets"] == {"EUR:estimate": 1500} and finance["budgets_high"] == {"EUR:estimate": 3500}
+    assert finance["modeled_monthly_value"] == {"EUR": 1500} and finance["high_impact_risks"] == 1
