@@ -291,3 +291,21 @@ def test_exact_scope_sql_matches_randomized_datetime_oracle():
         expected = {i for i, instant in enumerate(times)
                     if start <= instant < end or instant >= current}
         assert actual == expected
+
+
+
+def test_restricted_lease_never_emits_a_rounded_authorization_predicate():
+    import pytest
+    from server.recent_resource_references import lease_window
+
+    db = _database()
+    grant = {"mode": "selected_range", "since": "2026-10-12T00:00:00Z",
+             "until": "2026-10-13T00:00:00Z"}
+    mode, condition, args = lease_window(grant)
+    assert mode == "selected_range"
+    assert "owg_history_utc" in condition
+    assert "julianday" not in condition
+    with pytest.raises(sqlite3.OperationalError, match="no such function"):
+        db.execute("SELECT event_id FROM events WHERE " + condition, args).fetchall()
+    assert lease_window(grant, connection=db) == (mode, condition, args)
+    assert [row[0] for row in db.execute("SELECT event_id FROM events WHERE " + condition, args)] == ["old"]
