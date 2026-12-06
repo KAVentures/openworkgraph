@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import json
 
+import pytest
+
 import server.procedural_memory as pm
 
 
@@ -279,3 +281,82 @@ def test_intermediate_agent_failure_is_not_promoted_to_failed_run_without_termin
     assert execution["last_observed_event_is_successful_tool_call"] is True
     assert execution["observed_end_state"] == "successful_tool_call_observed_at_trace_end"
     assert pm.failure_patterns(raw)["patterns"] == []
+
+
+@pytest.mark.parametrize("mode", ["unsplit","host","idle"])
+@pytest.mark.parametrize("mixed_offsets", [False, True])
+def test_shared_human_execution_windows_preserve_legacy_partition_and_feedback_ids(mode, mixed_offsets):
+    from datetime import datetime, timedelta, timezone
+    from server import procedural_feedback
+
+    base = datetime(2026,9,21,12,tzinfo=timezone.utc)
+    times = (0, 20, 20.001, 50, 180, 185)
+    raw = []
+    for i, seconds in enumerate(times):
+        when = base + timedelta(seconds=seconds)
+        if mixed_offsets and i % 2:
+            when = when.astimezone(timezone(timedelta(hours=-5)))
+        raw.append({"event_id":f"event-{i}","session_id":"s1",
+                    "observed_at":when.isoformat(),"event_type":"focus_span",
+                    "app":"Gmail" if i < 3 else "GitHub","duration_seconds":10.0,
+                    "metadata":{}})
+    raw.append({"event_id":"outside","session_id":"other","observed_at":base.isoformat(),
+                "event_type":"focus_span","app":"Other"})
+    raw.append({"event_id":"bad-time","session_id":"s1","observed_at":"invalid",
+                "event_type":"focus_span","app":"Other"})
+    task = {"task_id":"task-original","session_id":"s1","started_at":base.isoformat(),
+            "ended_at":(base+timedelta(seconds=185)).isoformat(),
+            "elapsed_seconds":185,"completion_observed":True,"anchor_event_ids":["event-5"]}
+    data = {"tasks":[task]}
+    session = sorted([row for row in raw if row["session_id"]=="s1"],
+                     key=lambda row:str(row.get("observed_at") or ""))
+    parts = pm.split_human_execution_windows(task,session,mode=mode) if mode!="unsplit" else [task]
+    expected = [(part,pm._task_window_events(part,session,None)) for part in parts]
+    options = dict(split_human_hosts=mode=="host",split_human_idle=mode=="idle")
+    got = list(pm._human_execution_windows(raw,data,**options))
+    assert got == expected
+    assert all(got_row is expected_row
+               for (_,got_rows),(_,expected_rows) in zip(got,expected)
+               for got_row,expected_row in zip(got_rows,expected_rows))
+    structural = [run for run in pm.derive_executions(raw,_task_data=data,**options)
+                  if run["actor_kind"]=="human"]
+    readable = procedural_feedback._human_runs(raw,_task_data=data,**options)
+    assert len(structural)==len(readable)
+    assert {run["execution_id"]:run["steps"] for run in structural} == {
+        run["execution_id"]:run["structural_steps"] for run in readable
+    }
+    assert {run["execution_id"]:run["outcome_status"] for run in structural} == {
+        run["execution_id"]:run["outcome_status"] for run in readable
+    }
+    assert task["completion_observed"] is True
+    assert task["anchor_event_ids"] == ["event-5"]
+
+
+@pytest.mark.parametrize("mode", ["host","idle"])
+def test_partitioning_many_tasks_does_not_reparse_whole_session_per_task(monkeypatch,mode):
+    from datetime import datetime, timedelta, timezone
+    base = datetime(2026,9,21,12,tzinfo=timezone.utc)
+    def at(i):
+        return (base+timedelta(seconds=i)).isoformat()
+    raw = [{"event_id":f"e{i}","session_id":"s","observed_at":at(i),
+            "event_type":"focus_span","app":"Gmail" if i%2 else "GitHub"}
+           for i in range(5000)]
+    tasks = [{"task_id":str(i),"session_id":"s","started_at":at(i*40),
+              "ended_at":at(i*40+5),"elapsed_seconds":5}
+             for i in range(100)]
+    calls = 0
+    original = pm._ts
+    def counted(value):
+        nonlocal calls
+        calls += 1
+        return original(value)
+    monkeypatch.setattr(pm,"_ts",counted)
+    parts = list(pm._human_execution_windows(
+        raw,{"tasks":tasks},split_human_hosts=mode=="host",split_human_idle=mode=="idle"))
+    assert parts
+    # One timestamp index plus bounded partition work, not 100 full
+    # 5,000-event scans. Use a deterministic work-count gate, not timing.
+    assert calls < 12000
+    assert {row["event_id"] for _,events in parts for row in events} == {
+        f"e{i*40+j}" for i in range(100) for j in range(6)
+    }
