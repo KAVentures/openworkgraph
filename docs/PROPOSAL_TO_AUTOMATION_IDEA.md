@@ -114,3 +114,14 @@ structure. The result counts related runs and those that followed a step sequenc
 never saw, with up to 20 of their execution IDs. Drift is a prompt to re-review: the review,
 approval and idea are unchanged, and no drift does not prove the process is unchanged. The
 proposal review panel has a **Check for evidence drift since review** button.
+
+## Revising an idea from a newer proposal
+
+When drift or review calls for a new proposal, send it to `from-proposal` with
+`"supersedes": {"idea_id": ..., "expected_revision": n}`. The new idea goes through the same
+citation review, starts unassessed and records `supersedes` (the earlier idea and its proposal
+digest). The earlier idea keeps its state, assessment and any approval; it only gains
+`superseded_by` and a history note, so a revision never changes a decision silently. An idea can
+be revised once, unless its revision is deleted; revise the latest idea instead. The ranking lists
+a superseded idea as an unknown. In the dashboard, **Add a revised proposal for this idea** fills
+the proposal section for this.
