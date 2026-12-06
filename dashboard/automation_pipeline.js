@@ -695,7 +695,7 @@
     card.appendChild(el('div','Collect automation ideas, assess how easy and valuable they look, and record decisions. Approving an idea only records your decision here: nothing is run, built or sent, and modeled hours come from the numbers you enter, not measured savings.','muted'));
     const title=input('owgPipelineTitle','text','For example: Copy approved prices into renewals');title.maxLength=200;
     const description=input('owgPipelineDescription','text','Optional details');description.maxLength=2000;
-    const source=select('owgPipelineSource',[['manual','Entered by hand'],['process_catalog','Saved process'],['event_log','Event log'],['repeated_workflow','Repeated workflow'],['communications','Communications mining']]);
+    const source=select('owgPipelineSource',[['manual','Entered by hand'],['process_catalog','Saved process'],['event_log','Event log'],['repeated_workflow','Repeated workflow'],['communications','Communications mining'],['external_ai_proposal','External AI proposal']]);
     const reference=input('owgPipelineReference','text','Optional reference');reference.maxLength=200;
     const add=button('Add idea');add.id='owgPipelineAdd';
     const row=el('div',null,'row');row.style.alignItems='end';row.append(field('Idea',title),field('Details',description),field('Found in',source),field('Reference',reference),add);
@@ -731,6 +731,46 @@
     const resumeSection=el('section');resumeSection.id='owgPipelineResumeSection';
     resumeSection.append(el('h3','Resume a previous human review'),
       field('Local review bundle (JSON, up to 64 KiB)',resumeFile),resumeButton,resumeStatus);
+
+    // AI-authored proposal -> idea. The server re-runs the structural citation
+    // review; files are read locally and sent only to this local workspace.
+    const proposalTitle=input('owgPipelineProposalTitle','text','Idea name');proposalTitle.maxLength=200;
+    const proposalEvidence=input('owgPipelineProposalEvidence','file');proposalEvidence.accept='application/json,.json';
+    const proposalFile=input('owgPipelineProposalFile','file');proposalFile.accept='application/json,.json';
+    const proposalAdd=button('Check and add idea','secondary');proposalAdd.id='owgPipelineProposalAdd';
+    const proposalStatus=el('div','Use WORKFLOW_EVIDENCE.json from an evidence export and the proposal your AI wrote from PROPOSAL_REQUEST.json. Only citation structure is checked, not whether claims are true.','muted');
+    proposalStatus.id='owgPipelineProposalStatus';proposalStatus.setAttribute('role','status');proposalStatus.setAttribute('aria-live','polite');
+    const proposalSection=document.createElement('details');proposalSection.id='owgPipelineProposalSection';
+    // A revised proposal for an existing idea: set from that idea's review panel, cleared here.
+    let proposalRevises=null;
+    const revisesLine=el('div');revisesLine.id='owgPipelineProposalRevises';revisesLine.hidden=true;
+    const revisesText=el('span');const revisesClear=button('Add as a new idea instead','secondary');revisesClear.id='owgPipelineProposalRevisesClear';
+    revisesClear.onclick=()=>{proposalRevises=null;revisesLine.hidden=true;};
+    revisesLine.append(revisesText,revisesClear);
+    const setProposalRevises=idea=>{
+      proposalRevises={idea_id:idea.idea_id,expected_revision:idea.revision};
+      revisesText.textContent='Revises “'+idea.title+'”. Its decision stays as it is; the new idea needs its own review. ';
+      revisesLine.hidden=false;proposalSection.open=true;proposalTitle.value=idea.title;proposalTitle.focus();
+    };
+    proposalSection.append(el('summary','Add from an AI proposal'),revisesLine,field('Idea',proposalTitle),
+      field('Evidence export (WORKFLOW_EVIDENCE.json)',proposalEvidence),field('AI proposal (JSON)',proposalFile),proposalAdd,proposalStatus);
+    const readJson=async(control,label)=>{
+      const file=control.files&&control.files[0];if(!file)throw new Error('Choose the '+label+'.');
+      if(file.size>16*1024*1024)throw new Error('The '+label+' is larger than 16 MiB.');
+      try{return JSON.parse(await file.text());}catch(_){throw new Error('The '+label+' is not valid JSON.');}
+    };
+    proposalAdd.onclick=async()=>{try{
+      if(!proposalTitle.value.trim())throw new Error('Name the idea.');
+      const evidence=await readJson(proposalEvidence,'evidence export');
+      const proposal=await readJson(proposalFile,'AI proposal');
+      if(!proposal||typeof proposal.evidence_sha256!=='string')throw new Error('The proposal does not name its evidence.');
+      proposalStatus.textContent='Checking citations…';
+      const idea=await post('/v1/automation-pipeline/from-proposal',{title:proposalTitle.value.trim(),evidence,evidence_sha256:proposal.evidence_sha256,proposal,
+        ...(proposalRevises?{supersedes:proposalRevises}:{})});
+      proposalTitle.value='';proposalEvidence.value='';proposalFile.value='';proposalRevises=null;revisesLine.hidden=true;
+      await refresh();await show(idea.idea_id);
+      proposalStatus.textContent='Idea added. Citations matched the evidence; claims, policy and approvals still need human review.';
+    }catch(e){proposalStatus.textContent=e.message;}};
 
     // Explicitly requested, bounded review across currently loaded approved ideas.
     // No background polling, provider calls, project generation or decisions.
@@ -782,13 +822,15 @@
       portfolioButton.disabled=true;
       try{
         const r=await (await api('/v1/automation-pipeline/portfolio')).json();
-        const money=b=>Object.entries(b).map(([k,v])=>{const [cur,basis]=k.split(':');return v.toLocaleString()+' '+cur+(basis==='approved_budget'?' approved':' estimated');}).join('; ')||'—';
+        const budgets=row=>{const lo=row.budgets||{},hi=row.budgets_high||{};return Object.keys(lo).length?Object.entries(lo).map(([k,v])=>{const [cur,basis]=k.split(':');
+          return v.toLocaleString()+(hi[k]!=null&&hi[k]!==v?'–'+hi[k].toLocaleString():'')+' '+cur+(basis==='approved_budget'?' approved':' estimated');}).join('; '):'—';};
+        const value=row=>Object.entries(row.modeled_monthly_value||{}).map(([c,v])=>v.toLocaleString()+' '+c).join('; ')||'—';
         const table=(key,label,rows)=>{
           const wrap=el('div',null,'table-wrap'),t=el('table'),head=el('tr');t.id='owgPipelinePortfolio_'+key;
-          [label,'Ideas','Open','Approved','Implemented','Budgets (per currency)','Modeled hours / month'].forEach(h=>{const th=el('th',h);th.scope='col';head.appendChild(th);});
+          [label,'Ideas','Open','Approved','Implemented','Budgets (per currency)','Modeled hours / month','Modeled value / month (calculated)','Open high-impact risks'].forEach(h=>{const th=el('th',h);th.scope='col';head.appendChild(th);});
           const thead=el('thead');thead.appendChild(head);const body=el('tbody');
           rows.forEach(row=>{const tr=el('tr');const th=el('th',row[key]||'Not set');th.scope='row';tr.appendChild(th);
-            const s=row.states;[row.ideas,s.idea+s.assessing+s.on_hold,s.approved,s.implemented,money(row.budgets),row.modeled_hours_per_month].forEach(v=>tr.appendChild(el('td',String(v))));body.appendChild(tr);});
+            const s=row.states;[row.ideas,s.idea+s.assessing+s.on_hold,s.approved,s.implemented,budgets(row),row.modeled_hours_per_month,value(row),row.high_impact_risks??0].forEach(v=>tr.appendChild(el('td',String(v))));body.appendChild(tr);});
           t.append(thead,body);wrap.appendChild(t);return wrap;
         };
         const blocked=el('ul');blocked.id='owgPipelineBlocked';
@@ -800,6 +842,59 @@
           el('p',r.interpretation,'muted'));
       }catch(e){status.textContent=e.message;}
       finally{portfolioButton.disabled=false;}
+    };
+    const driftAllButton=button('Check evidence drift for AI-proposal ideas','secondary');driftAllButton.id='owgPipelineDriftAll';
+    const driftAllHost=el('div');driftAllHost.id='owgPipelineDriftAllResult';
+    driftAllButton.onclick=async()=>{
+      driftAllButton.disabled=true;
+      try{
+        const r=await (await api('/v1/automation-pipeline/evidence-drift')).json();
+        const list=el('ul');
+        r.ideas.forEach(row=>{
+          const li=el('li',row.checkable===false?row.title+': cannot be checked; the reviewed evidence has no timezone-aware end time ':row.title+': '+row.related_runs+' related runs after '+row.observed_after+'; '+row.runs_with_new_step_sequence+' with '+row.new_step_sequence_count+' step sequence(s) the review never saw ');
+          const open=button('Open idea','secondary');open.setAttribute('aria-label','Open idea '+row.title);
+          open.onclick=()=>show(row.idea_id).catch(e=>{status.textContent=e.message;});
+          li.appendChild(open);list.appendChild(li);
+        });
+        driftAllHost.replaceChildren(el('h4','Evidence drift'),
+          r.ideas.length?list:el('div','No AI-proposal idea has a stored evidence fingerprint.','muted'),
+          el('div',r.source_event_rows_considered+' local event rows considered'+(r.source_limit_reached?' (limit reached; older rows not read)':'')+'. Drift is a prompt to re-review; no drift does not prove the process is unchanged.','muted'));
+      }catch(e){status.textContent=e.message;}
+      finally{driftAllButton.disabled=false;}
+    };
+    const rankingButton=button('Rank open ideas for implementation','secondary');rankingButton.id='owgPipelineRanking';
+    const rankingHost=el('div');rankingHost.id='owgPipelineRankingResult';
+    const rankingOrder=el('select');rankingOrder.id='owgPipelineRankingOrder';rankingOrder.setAttribute('aria-label','Ranking order');
+    [['weighted_hours','By weighted hours'],['payback','By shortest payback'],['modeled_value','By modeled monthly value']].forEach(([v,l])=>{const o=el('option',l);o.value=v;rankingOrder.appendChild(o);});
+    rankingButton.onclick=async()=>{
+      rankingButton.disabled=true;
+      try{
+        const r=await (await api('/v1/automation-pipeline/ranking?order='+encodeURIComponent(rankingOrder.value))).json();
+        const wrap=el('div',null,'table-wrap'),t=el('table'),head=el('tr');t.id='owgPipelineRankingTable';
+        ['#','Idea','Weighted hours (calculated)','Cost, value and payback (calculated)','Your assumptions','Observed evidence','Shadow evaluation','AI-authored','Unknowns'].forEach(h=>{const th=el('th',h);th.scope='col';head.appendChild(th);});
+        const thead=el('thead');thead.appendChild(head);const body=el('tbody');
+        r.ideas.forEach(row=>{
+          const tr=el('tr'),d=row.deterministic,a=row.entered_assumptions,o=row.observed_evidence;
+          const th=el('th',row.title);th.scope='row';
+          const assumptions=a?[a.cases_per_month!=null?a.cases_per_month+' cases × '+a.minutes_per_case+' min × '+a.eligible_share:'',a.budget?a.budget.amount.toLocaleString()+(a.budget.amount_high!=null?'–'+a.budget.amount_high.toLocaleString():'')+' '+a.budget.currency:'',a.hourly_cost?a.hourly_cost.amount.toLocaleString()+' '+a.hourly_cost.currency+' per hour':'',a.risks?a.risks.length+' risk(s): '+a.risks.map(r=>r.description+' ('+r.impact+' impact)').join(', '):''].filter(Boolean).join('; '):'—';
+          const observed=o?(o.distinct_cited_event_occurrences!=null?o.distinct_cited_event_occurrences+' cited events'+(o.human_baseline?'; human runs: median '+o.human_baseline.median_minutes_per_run+' min ('+o.human_baseline.human_run_count+' runs, '+o.human_baseline.min_minutes+'–'+o.human_baseline.max_minutes+' min'+(o.human_baseline.distinct_contributors?', '+o.human_baseline.distinct_contributors+' '+(o.human_baseline.distinct_contributors===1?'person or device':'people or devices'):'')+', membership inferred)':''):'Linked process'):'—';
+          const range=(lo,hi)=>lo===hi?lo.toLocaleString():lo.toLocaleString()+'–'+hi.toLocaleString();
+          const economics=[d.cost_range?'Cost '+range(d.cost_range.low,d.cost_range.high)+' '+d.cost_range.currency:'',
+            d.modeled_monthly_value?'Modeled value '+d.modeled_monthly_value.amount.toLocaleString()+' '+d.modeled_monthly_value.currency+' / month':'',
+            d.payback_months_range?'Payback '+range(d.payback_months_range.low,d.payback_months_range.high)+' months':''].filter(Boolean).join('; ')||'—';
+          const unknowns=el('ul');row.unknowns.forEach(u=>unknowns.appendChild(el('li',u)));
+          tr.append(el('td',String(row.rank)),th,el('td',d.priority_hours_ease_weighted==null?'Not assessed':String(d.priority_hours_ease_weighted)),
+            el('td',economics),el('td',assumptions),el('td',observed),el('td',row.shadow_evaluation?row.shadow_evaluation.matching_case_count+' of '+row.shadow_evaluation.case_count+' matched (unverified)':'—'),el('td',row.ai_authored?'Proposal (claims unverified)':'—'),
+            row.unknowns.length?(()=>{const td=el('td');td.appendChild(unknowns);return td;})():el('td','None listed'));
+          body.appendChild(tr);
+        });
+        t.append(thead,body);wrap.appendChild(t);
+        const csv=button('Download ranking (CSV)','secondary');csv.id='owgPipelineRankingCsv';const order=r.order;
+        csv.onclick=async()=>{try{saveBlob(await (await api('/v1/automation-pipeline/ranking.csv?order='+encodeURIComponent(order))).blob(),'implementation-ranking.csv');}catch(e){status.textContent=e.message;}};
+        rankingHost.replaceChildren(el('h4','Implementation ranking'),el('div','Order: '+r.ordering+'.','muted'),
+          r.ideas.length?wrap:el('div','No open ideas to rank.','muted'),el('p',r.interpretation,'muted'),r.ideas.length?csv:el('span'));
+      }catch(e){status.textContent=e.message;}
+      finally{rankingButton.disabled=false;}
     };
     const budgetScenarioButton=button('Plan a budget-constrained portfolio','secondary');
     budgetScenarioButton.id='owgPipelineBudgetScenario';
@@ -820,7 +915,8 @@
         const limit=el('input');limit.type='number';limit.min='0';limit.max='1000000000000';limit.step='any';limit.id='owgBudgetLimit';
         const max=el('input');max.type='number';max.min='1';max.max='18';max.value='18';max.id='owgBudgetMax';
         const labelled=(label,node)=>{const wrapper=el('label',label+' ');wrapper.append(node);return wrapper;};
-        const controls=el('div',null,'row');controls.append(labelled('Currency',currency),labelled('Budget basis',basis),labelled('Budget limit',limit),labelled('Maximum selected ideas',max));
+        const costEnd=select('owgBudgetCostEnd',[['low','Low end (or single amount)'],['high','Upper end where a range was entered']]);
+        const controls=el('div',null,'row');controls.append(labelled('Currency',currency),labelled('Budget basis',basis),labelled('Cost ranges',costEnd),labelled('Budget limit',limit),labelled('Maximum selected ideas',max));
         const sensitivity=el('input');sensitivity.type='checkbox';sensitivity.id='owgBudgetSensitivity';sensitivity.checked=false;
         const sensitivityTargets=el('input');sensitivityTargets.type='text';sensitivityTargets.id='owgBudgetPriorityTargets';sensitivityTargets.maxLength=80;sensitivityTargets.placeholder='50, 100, 150';sensitivityTargets.disabled=true;
         controls.append(labelled('Include within-budget tie-break sensitivity',sensitivity),labelled('Optional within-budget priority targets (comma-separated)',sensitivityTargets));
@@ -836,7 +932,7 @@
         const run=button('Evaluate exact portfolio combinations','secondary'),download=button('Download scenario report','secondary');download.disabled=true;
         let attempt=0,report=null;const controlsById=new Map();
         function invalidate(){attempt++;report=null;download.disabled=true;out.replaceChildren();status.textContent='Review inputs and evaluate again.';run.disabled=false;}
-        for(const control of [currency,basis,limit,max,sensitivity,sensitivityTargets])control.addEventListener('input',invalidate);
+        for(const control of [currency,basis,costEnd,limit,max,sensitivity,sensitivityTargets])control.addEventListener('input',invalidate);costEnd.addEventListener('change',invalidate);
         sensitivity.onchange=()=>{sensitivityTargets.disabled=!sensitivity.checked;invalidate();};
         const query=el('input');query.type='search';query.placeholder='Find opportunity by name or ID';query.setAttribute('aria-label','Find opportunities');
         function renderChoices(){
@@ -895,7 +991,7 @@
           run.disabled=true;status.textContent='Evaluating all bounded candidate subsets…';
           try{
             const data=await(await api('/v1/automation-pipeline/budget-scenario',{method:'POST',headers:{'Content-Type':'application/json'},
-              body:JSON.stringify({snapshot_sha256:inv.snapshot_sha256,currency:currency.value,budget_basis:basis.value,budget_limit:Number(limit.value),max_selected:Number(max.value),candidates,...(frontierReview?{frontier_review:frontierReview}:{}),...(sensitivity.checked?{include_sensitivity:true,priority_targets:parts.map(Number)}:{})})})).json();
+              body:JSON.stringify({snapshot_sha256:inv.snapshot_sha256,currency:currency.value,budget_basis:basis.value,...(costEnd.value==='high'?{cost_end:'high'}:{}),budget_limit:Number(limit.value),max_selected:Number(max.value),candidates,...(frontierReview?{frontier_review:frontierReview}:{}),...(sensitivity.checked?{include_sensitivity:true,priority_targets:parts.map(Number)}:{})})})).json();
             if(!active()||k!==attempt)return;
             if(data.snapshot_sha256!==inv.snapshot_sha256)throw Error('Unexpected portfolio snapshot.');
             report=data;download.disabled=false;status.textContent=data.feasible_subsets+' feasible subsets of '+data.subsets_considered+' examined.';
@@ -1320,7 +1416,7 @@
       }catch(e){if(generation===refreshGeneration)dependencyScheduleHost.replaceChildren(el('p',e.message,'muted'));}
       finally{dependencyScheduleButton.disabled=false;}
     };
-    card.append(row,resumeSection,auditSection,tools,planningFilters,status,counts,portfolioButton,portfolioHost,budgetScenarioButton,budgetScenarioHost,benefitOverlapButton,benefitOverlapHost,benefitReadinessButton,benefitReadinessHost,dependencyScheduleButton,dependencyScheduleHost,capacityButton,capacityHost,viewCount,list,comparison,detail);
+    card.append(row,proposalSection,resumeSection,auditSection,tools,planningFilters,status,counts,portfolioButton,portfolioHost,rankingOrder,rankingButton,rankingHost,driftAllButton,driftAllHost,budgetScenarioButton,budgetScenarioHost,benefitOverlapButton,benefitOverlapHost,benefitReadinessButton,benefitReadinessHost,dependencyScheduleButton,dependencyScheduleHost,capacityButton,capacityHost,viewCount,list,comparison,detail);
     panel.appendChild(card);
 
     let latestIdeas=[],refreshGeneration=0,resumeGeneration=0,auditGeneration=0,auditPageIndex=0,auditAbort=null;
@@ -1763,7 +1859,7 @@
         section.dataset.ideaId=idea.idea_id;section.dataset.revision=String(idea.revision);
         const remember=()=>{section.dataset.dirty='true';const values={};
           section.querySelectorAll('input,select').forEach(node=>{if(node.id)values[node.id]=node.type==='checkbox'?node.checked:node.value;});
-          planningDrafts.set(idea.idea_id,{revision:idea.revision,values});};
+          planningDrafts.set(idea.idea_id,{revision:idea.revision,values,removedRisks:section.owgRemovedRisks?section.owgRemovedRisks():[]});};
         section.addEventListener('input',remember);section.addEventListener('change',remember);
         section.appendChild(el('h4','Planning'));
         const owner=input('owgPlanOwner','text','Who looks after it');owner.maxLength=80;owner.value=p.owner||'';
@@ -1771,6 +1867,9 @@
         const quarter=input('owgPlanQuarter','text','2027-Q1');quarter.value=p.target_quarter||'';quarter.pattern='\\d{4}-Q[1-4]';
         const amount=input('owgPlanBudget','number','Amount');amount.min='0';amount.step='any';amount.value=p.budget?String(p.budget.amount):'';
         const currency=input('owgPlanCurrency','text','EUR');currency.maxLength=3;currency.value=p.budget?p.budget.currency:'';
+        const amountHigh=input('owgPlanBudgetHigh','number','Optional upper end');amountHigh.min='0';amountHigh.step='any';amountHigh.value=p.budget&&p.budget.amount_high!=null?String(p.budget.amount_high):'';
+        const hourly=input('owgPlanHourly','number','Loaded cost per hour');hourly.min='0';hourly.step='any';hourly.value=p.hourly_cost?String(p.hourly_cost.amount):'';
+        const hourlyCurrency=input('owgPlanHourlyCurrency','text','EUR');hourlyCurrency.maxLength=3;hourlyCurrency.value=p.hourly_cost?p.hourly_cost.currency:'';
         const basis=select('owgPlanBasis',[['estimate','Estimate'],['approved_budget','Approved budget']]);basis.value=p.budget?p.budget.basis:'estimate';
         const deps=el('fieldset');deps.id='owgPlanDepends';deps.appendChild(el('legend','Depends on'));
         const others=latestIdeas.filter(i=>i.idea_id!==idea.idea_id);
@@ -1779,21 +1878,87 @@
         (p.depends_on||[]).filter(d=>!others.some(o=>o.idea_id===d)).forEach(d=>{const box2=input('owgPlanDep_'+d,'checkbox');box2.value=d;box2.checked=true;
           const label=el('label',' '+d+' (not in this list view)');label.htmlFor=box2.id;const line=el('div');line.append(box2,label);deps.appendChild(line);});
         if(!deps.querySelector('input'))deps.appendChild(el('div','No other ideas to depend on.','muted'));
+        const risks=el('fieldset');risks.id='owgPlanRisks';risks.appendChild(el('legend','Risks (your judgment, at most 10)'));
+        const levels=[['low','Low'],['medium','Medium'],['high','High']];let riskSeq=0;const removedRisks=new Set();
+        const addRisk=r=>{const n=riskSeq++,line=el('div',null,'row');line.dataset.risk='true';line.style.alignItems='end';
+          const d=input('owgPlanRisk_'+n+'_description','text','What could go wrong');d.maxLength=300;d.value=r?.description||'';
+          const l=select('owgPlanRisk_'+n+'_likelihood',levels);l.value=r?.likelihood||'medium';
+          const i=select('owgPlanRisk_'+n+'_impact',levels);i.value=r?.impact||'medium';
+          const m=input('owgPlanRisk_'+n+'_mitigation','text','Optional');m.maxLength=300;m.value=r?.mitigation||'';
+          const remove=button('Remove risk','secondary');remove.onclick=()=>{line.remove();removedRisks.add(n);addButton.disabled=false;remember();};line.dataset.riskIndex=String(n);
+          line.append(field('Risk',d),field('Likelihood',l),field('Impact',i),field('Mitigation',m),remove);risks.insertBefore(line,addButton);
+          addButton.disabled=risks.querySelectorAll('[data-risk]').length>=10;};
+        const addButton=button('Add risk','secondary');addButton.id='owgPlanRiskAdd';addButton.onclick=()=>addRisk(null);
+        risks.appendChild(addButton);(p.risks||[]).forEach(addRisk);
+        section.owgEnsureRiskRows=(count,removed)=>{while(riskSeq<count&&riskSeq<10)addRisk(null);
+          (removed||[]).forEach(n=>{const line=risks.querySelector('[data-risk-index="'+n+'"]');if(line){line.remove();removedRisks.add(n);}});
+          addButton.disabled=risks.querySelectorAll('[data-risk]').length>=10;};
+        section.owgRemovedRisks=()=>[...removedRisks];
         const save=button('Save planning','secondary');save.id='owgPlanSave';
         const planStatus=el('div',null,'muted');planStatus.id='owgPlanStatus';planStatus.setAttribute('role','status');planStatus.setAttribute('aria-live','polite');
         save.onclick=async()=>{
           const body={owner:owner.value,team:team.value,target_quarter:quarter.value.trim(),expected_revision:idea.revision,
-            depends_on:[...deps.querySelectorAll('input:checked')].map(i=>i.value)};
+            depends_on:[...deps.querySelectorAll('input:checked')].map(i=>i.value),
+            risks:[...risks.querySelectorAll('[data-risk]')].map(line=>{const [d,l,i,m]=line.querySelectorAll('input,select');
+              return {description:d.value,likelihood:l.value,impact:i.value,mitigation:m.value};}).filter(r=>r.description.trim())};
           if(amount.value!=='')body.budget={amount:Number(amount.value),currency:currency.value.trim().toUpperCase(),basis:basis.value};
+          if(amount.value!==''&&amountHigh.value!=='')body.budget.amount_high=Number(amountHigh.value);
+          if(hourly.value!=='')body.hourly_cost={amount:Number(hourly.value),currency:(hourlyCurrency.value.trim()||currency.value.trim()).toUpperCase()};
           save.disabled=true;
           try{await post('/v1/automation-pipeline/'+encodeURIComponent(idea.idea_id)+'/planning',body);planningDrafts.delete(idea.idea_id);await refresh();await show(idea.idea_id);
             document.getElementById('owgPlanStatus').textContent='Planning saved. Owners and teams are labels; they grant no access.';}
           catch(e){planStatus.textContent=e.message;save.disabled=false;}
         };
         const grid=el('div',null,'row');grid.style.alignItems='end';
-        grid.append(field('Owner',owner),field('Team',team),field('Target quarter',quarter),field('Budget',amount),field('Currency (ISO code)',currency),field('Budget basis',basis));
-        section.append(grid,deps,save,planStatus,el('div','Budgets keep their currency and are never converted. An idea can be marked implemented only after the ideas it depends on.','muted'));
+        grid.append(field('Owner',owner),field('Team',team),field('Target quarter',quarter),field('Budget',amount),field('Budget upper end (optional)',amountHigh),field('Currency (ISO code)',currency),field('Budget basis',basis),
+          field('Hourly cost of the human work (optional)',hourly),field('Hourly cost currency',hourlyCurrency));
+        section.append(grid,deps,risks,save,planStatus,el('div','Budgets keep their currency and are never converted. An idea can be marked implemented only after the ideas it depends on.','muted'));
         box.appendChild(section);
+      }
+      if(idea.proposal_review){
+        const r=idea.proposal_review,att=r.review_attention||{};
+        const box2=el('section');box2.id='owgPipelineProposalReview';
+        const counts=Object.entries(r.entry_counts||{}).map(([k,v])=>v+' '+k).join(', ');
+        box2.append(el('h3','From an AI proposal'),
+          el('div','Citation check passed: '+(r.distinct_cited_event_occurrences||0)+' cited events; entries: '+(counts||'none')+'.'),
+          el('div','Claims, policy and approvals are not verified; a person must review the proposal itself.','muted'));
+        if(r.limited_excerpt_coverage)box2.append(el('div','The evidence excerpt was limited; the proposal had to record unknowns.','muted'));
+        const list=(label,items)=>{if(Array.isArray(items)&&items.length)box2.append(el('div',label+': '+items.map(x=>String(x).replaceAll('_',' ')).join(', ')));};
+        list('Sections with no cited evidence',att.sections_without_cited_evidence);
+        list('Sections with only open questions',att.sections_only_unknown);
+        list('Selected runs never cited',att.unreferenced_execution_ids);
+        list('Selected runs with no exact record reference',att.runs_without_record_reference);
+        if(att.observed_step_variants_not_addressed)box2.append(el('div',att.observed_step_variants_not_addressed+' different step sequences were observed, but the proposal states no variants or exceptions.'));
+        box2.append(el('div','Proposal '+String(r.proposal_sha256||'').slice(0,16)+' · evidence '+String(r.evidence_sha256||'').slice(0,16),'muted'));
+        if(idea.supersedes)box2.append(el('div','Revises an earlier idea from proposal '+String(idea.supersedes.proposal_sha256||'').slice(0,16)+'.','muted'));
+        if(idea.superseded_by)box2.append(el('div','A newer proposal revises this idea. This decision is unchanged; review the newer idea before relying on either.'));
+        else{
+          const revise=button('Add a revised proposal for this idea','secondary');revise.id='owgPipelineProposalRevise';
+          revise.onclick=()=>setProposalRevises(idea);box2.append(revise);
+        }
+        if(r.evidence_fingerprint){
+          // Later local runs against the reviewed evidence: a prompt to re-review, never a change to the review.
+          const driftOut=el('div');driftOut.id='owgPipelineDriftResult';driftOut.setAttribute('aria-live','polite');
+          const driftButton=button('Check for evidence drift since review','secondary');driftButton.id='owgPipelineDriftCheck';
+          driftButton.onclick=async()=>{
+            const ticket=generation;driftButton.disabled=true;driftOut.textContent='Checking local evidence…';
+            try{
+              const d=await (await api('/v1/automation-pipeline/'+encodeURIComponent(idea.idea_id)+'/evidence-drift')).json();
+              if(ticket!==detailGeneration)return;
+              driftOut.textContent=d.related_runs+' related run(s) observed since the reviewed evidence; '+
+                (d.runs_with_new_step_sequence?d.runs_with_new_step_sequence+' followed '+d.new_step_sequence_count+' step sequence(s) the review never saw. Consider re-reviewing the proposal.':'none followed a new step sequence.')+
+                (d.source_limit_reached?' Source event limit reached: later work may be missing.':'')+' No drift does not prove the process is unchanged.';
+              if(d.new_step_sequence_execution_ids?.length){
+                // Hand these to the external AI as execution_ids for get_workflow_evidence, then add a revised proposal.
+                const ids=el('code',d.new_step_sequence_execution_ids.join(','));ids.id='owgPipelineDriftIds';
+                driftOut.append(el('div','Runs to give your AI as execution_ids:'),ids);
+              }
+            }catch(error){if(ticket===detailGeneration)driftOut.textContent=error.message;}
+            finally{driftButton.disabled=false;}
+          };
+          box2.append(driftButton,driftOut);
+        }
+        box.appendChild(box2);
       }
       if(idea.process_reference){
         const ref=idea.process_reference;
@@ -1819,8 +1984,57 @@
           finally{check.disabled=false;}
         };
         check.onclick=()=>update();source.append(check,open);box.appendChild(source);update();
-      }else if(idea.source.kind==='process_catalog'){
-        box.appendChild(el('div','This source is a descriptive reference only; no saved process revision is linked.','muted'));
+        const shadowBox=el('section');shadowBox.id='owgPipelineShadow';
+        shadowBox.appendChild(el('h4','Shadow evaluation'));
+        const sh=idea.shadow_evaluation;
+        if(sh){
+          const cats=Object.entries(sh.categories||{}).map(([k,v])=>v+' '+k.replaceAll('_',' ')).join(', ');
+          shadowBox.append(el('div',sh.matching_case_count+' of '+sh.case_count+' cases matched reviewed expectations ('+cats+').'),
+            el('div','Supplied by you and not independently verified; no source outcome was checked and nothing was executed. Evaluated '+sh.evaluated_at+'.','muted'));
+        }else shadowBox.appendChild(el('div','No shadow evaluation yet. Run evaluate.py from this process\'s agent project and attach its report.','muted'));
+        const file=document.createElement('input');file.type='file';file.accept='application/json,.json';file.id='owgPipelineShadowFile';
+        file.setAttribute('aria-label','Shadow evaluation report (JSON)');
+        const attach=button(sh?'Replace shadow evaluation':'Attach shadow evaluation','secondary');attach.id='owgPipelineShadowAttach';
+        attach.onclick=async()=>{
+          if(!file.files?.length){status.textContent='Choose a shadow evaluation report first.';return;}
+          attach.disabled=true;
+          try{
+            const report=JSON.parse(await file.files[0].text());
+            await post('/v1/automation-pipeline/'+encodeURIComponent(idea.idea_id)+'/shadow-evaluation',{report,expected_revision:idea.revision});
+            await refresh();await show(idea.idea_id);status.textContent='Shadow evaluation attached.';
+          }catch(e){status.textContent=e instanceof SyntaxError?'That file is not valid JSON.':e.message;}
+          finally{attach.disabled=false;}
+        };
+        if(!['implemented','rejected'].includes(idea.state))shadowBox.append(file,attach);
+        box.appendChild(shadowBox);
+      }else{
+        if(idea.source.kind==='process_catalog')
+          box.appendChild(el('div','This source is a descriptive reference only; no saved process revision is linked.','muted'));
+        if(!['implemented','rejected'].includes(idea.state)){
+          // Link once to a saved process so the idea can take a shadow evaluation and export a project.
+          const linkBox=el('section');linkBox.id='owgPipelineProcessLink';
+          linkBox.append(el('h4','Saved process'),el('div','Not linked. Once you have designed and saved this process, link its exact revision here to attach shadow evaluations and export an agent project. A link is set once; linking clears an earlier approval.','muted'));
+          const choose=button('Choose a saved process','secondary');choose.id='owgPipelineProcessLinkLoad';
+          const linkStatus=el('div',null,'muted');linkStatus.setAttribute('role','status');linkStatus.setAttribute('aria-live','polite');
+          choose.onclick=async()=>{
+            choose.disabled=true;linkStatus.textContent='Loading saved processes…';
+            try{
+              const data=await(await api('/v1/process-catalog?limit=100')).json();
+              if(!data.processes.length){linkStatus.textContent='No saved processes yet. Save one in the process catalog first.';return;}
+              const pick=select('owgPipelineProcessLinkPick',data.processes.map(p=>[JSON.stringify({workflow_id:p.workflow_id,revision:p.revision,content_sha256:p.content_sha256}),p.title+' · revision '+p.revision]));
+              const link=button('Link this revision','secondary');link.id='owgPipelineProcessLinkSave';
+              link.onclick=async()=>{
+                link.disabled=true;
+                try{await post('/v1/automation-pipeline/'+encodeURIComponent(idea.idea_id)+'/process-link',{...JSON.parse(pick.value),expected_revision:idea.revision});
+                  await refresh();await show(idea.idea_id);status.textContent='Linked to the saved process.';}
+                catch(e){linkStatus.textContent=e.message;link.disabled=false;}
+              };
+              choose.replaceWith(field('Saved process revision',pick),link);
+              linkStatus.textContent=data.has_more?'Showing the first 100 saved processes.':'';
+            }catch(e){linkStatus.textContent=e.message;choose.disabled=false;}
+          };
+          linkBox.append(choose,linkStatus);box.appendChild(linkBox);
+        }
       }
       if(['approved','implemented'].includes(idea.state)){
         const value=el('section');value.id='owgPipelineRealized';value.setAttribute('aria-label','Realized value');
@@ -2294,6 +2508,32 @@
           const data=await (await api('/v1/automation-pipeline/'+encodeURIComponent(idea.idea_id)+'/journey')).json();
           if(generation!==detailGeneration||(resume&&!resume.valid()))return;
           journeyHost.replaceChildren(el('h4','Evidence journey'));
+          if(Array.isArray(data.stages)){
+            const steps=el('ol');steps.id='owgPipelineJourneyStages';
+            data.stages.forEach(step=>{const li=el('li',(step.done?'✓ ':'○ ')+step.label+' — '+step.detail);
+              if(step.key===data.next_stage){li.setAttribute('aria-current','step');li.style.fontWeight='600';}steps.appendChild(li);});
+            journeyHost.append(steps,el('div',data.next_stage?'Next open step is highlighted. Steps record local actions only; they do not verify outcomes or authorize execution.':'Every step has a local record. Outcomes are still not verified here.','muted'));
+          }
+          if(data.baseline_comparison){
+            const b=data.baseline_comparison,h=b.human,au=b.automation,box=el('div');box.id='owgPipelineJourneyBaseline';
+            const pct=v=>v==null?'—':Math.round(v*100)+'%';
+            const humanText=h.observed_median_minutes_per_run!=null?'Observed human runs: median '+h.observed_median_minutes_per_run+' min ('+h.observed_human_run_count+' runs, membership inferred)':
+              h.entered_minutes_per_case!=null?'No observed human runs; your assumption: '+h.entered_minutes_per_case+' min per case':'No human baseline';
+            const autoText=au.reported_run_count?au.reported_run_count+' reported runs: '+pct(au.succeeded_share)+' succeeded, '+pct(au.handed_to_human_share)+' handed to a human'+
+              (au.median_reported_minutes_per_run!=null?', median '+au.median_reported_minutes_per_run+' min':au.median_unavailable_reason?' ('+au.median_unavailable_reason+')':''):'No reported runs for a matching specification';
+            const list=el('ul');list.append(el('li',humanText),el('li','Automation (reported, not verified): '+autoText));
+            if(b.reported_minus_human_minutes!=null)list.appendChild(el('li','Reported minus '+b.human_reference+' human minutes: '+(b.reported_minus_human_minutes>0?'+':'')+b.reported_minus_human_minutes));
+            b.unknowns.forEach(u=>list.appendChild(el('li','Unknown: '+u)));
+            box.append(el('h5','Human baseline and reported runs'),list,el('div','Different cases and different clocks; this is a side-by-side, not a measured saving.','muted'));
+            journeyHost.appendChild(box);
+          }
+          if(data.timeline){
+            // Elapsed calendar time for pilot comparison; it says nothing about how much work went in.
+            const t=data.timeline,hours=v=>v==null?'not yet':v+' h';
+            const line=el('div','Elapsed since the idea was added: approval '+hours(t.hours_to_first_approval)+' · first project '+hours(t.hours_to_first_project)+
+              ' · first reported run '+hours(t.hours_to_first_reported_run)+'. Calendar time, not implementation effort.','muted');
+            line.id='owgPipelineJourneyTimeline';journeyHost.appendChild(line);
+          }
           const stages=el('ol');
           if(data.dataset_origins?.length){
             data.dataset_origins.forEach(item=>{
@@ -2435,6 +2675,21 @@
           ideaAction.onclick=()=>navigate(box.querySelector('#owgPipelineAssess')?'owgPipelineAssess':'owgPipelineNote',
             'Idea assessment or decision');
           guide.appendChild(ideaAction);
+          if(data.next_stage==='shadow'&&box.querySelector('#owgPipelineShadowFile')){
+            // Shadow evidence is what an approval pins; point at the attach control rather than approving without it.
+            const shadowAction=button('Attach a shadow evaluation','secondary');shadowAction.id='owgPipelineJourneyShadow';
+            shadowAction.onclick=()=>navigate('owgPipelineShadowFile','Shadow evaluation');
+            guide.append(el('p','No shadow evaluation yet. Run the exported specification on past cases in draft mode, then attach its report.','muted'),shadowAction);
+          }
+          if(data.next_stage==='runs'){
+            // Linked reports exist but no run declared this specification yet: the agent has not been seen running.
+            const runsAction=button('Import a run report in automation monitoring','secondary');runsAction.id='owgPipelineJourneyImportRuns';
+            runsAction.onclick=()=>{if(generation!==detailGeneration)return;const card=document.getElementById('owgMonitorCard');
+              if(!card){guideStatus.textContent='Automation monitoring is unavailable.';return;}
+              card.scrollIntoView?.({block:'start'});document.getElementById('owgMonitorImport')?.focus?.();
+              guideStatus.textContent='Opened automation monitoring. Import the run report the deployed agent wrote; nothing was run or verified here.';};
+            guide.append(el('p','No run has reported this specification yet. Run the agent on authorized cases, then import its run report.','muted'),runsAction);
+          }
           if(data.dataset_origins?.some(origin=>origin.status!=='current')||!data.dataset_origins?.length)
             guide.appendChild(el('p','Source snapshot coverage is missing, changed or unverified. This journey cannot certify original data completeness.','muted'));
           guide.appendChild(guideStatus);journeyHost.appendChild(guide);
@@ -3235,6 +3490,8 @@
           };
           appendAssessment(h.assessment,'Saved assessment');
           if(h.previous_assessment)appendAssessment(h.previous_assessment,'Previous assessment');
+          if('shadow_evaluation_at_approval' in h){const sh=h.shadow_evaluation_at_approval;
+            details.appendChild(el('div',sh?'Shadow evaluation at approval: '+sh.matching_case_count+' of '+sh.case_count+' cases matched (unverified)'+(sh.spec_sha256?' · spec '+String(sh.spec_sha256).slice(0,12):''):'Approved without a shadow evaluation.'));}
           item.appendChild(details);
         }
         history.appendChild(item);
@@ -3248,6 +3505,8 @@
       const draft=planningDrafts.get(idea.idea_id);
       if(draft&&draft.revision!==idea.revision)planningDrafts.delete(idea.idea_id);  // saved elsewhere: the server's values win
       else if(draft&&fresh){
+        const riskRows=Math.max(0,...Object.keys(draft.values).map(id=>/^owgPlanRisk_(\d+)_description$/.exec(id)).filter(Boolean).map(m=>Number(m[1])+1));
+        if(fresh.owgEnsureRiskRows)fresh.owgEnsureRiskRows(riskRows,draft.removedRisks);
         for(const [id,value] of Object.entries(draft.values)){
           const twin=fresh.querySelector('#'+CSS.escape(id));if(!twin)continue;
           if(twin.type==='checkbox')twin.checked=Boolean(value);else twin.value=String(value);
