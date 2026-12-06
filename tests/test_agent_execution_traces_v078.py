@@ -109,3 +109,17 @@ def test_partial_run_exposes_successful_trace_end_without_claiming_run_success()
     assert execution["last_tool_status"] == "success"
     assert execution["last_observed_event_is_successful_tool_call"] is True
     assert execution["observed_end_state"] == "successful_tool_call_observed_at_trace_end"
+
+
+def test_execution_list_limit_reports_omitted_observed_runs():
+    first = agent_event_to_evidence({'agent_name':'Agent', 'event_id':'a',
+        'observed_at':'2026-10-10T00:00:00Z', 'run_id':'r1', 'trace_id':'t1',
+        'operation':'run_started', 'status':'running'})
+    second = agent_event_to_evidence({'agent_name':'Agent', 'event_id':'b',
+        'observed_at':'2026-10-10T01:00:00Z', 'run_id':'r2', 'trace_id':'t2',
+        'operation':'run_started', 'status':'running'})
+    limited = agent_execution_traces([first, second], limit=1)
+    assert limited['agent_execution_count_considered'] == 2
+    assert limited['returned'] == 1 and limited['result_limit_reached'] is True
+    complete = agent_execution_traces([first, second], limit=2)
+    assert complete['result_limit_reached'] is False

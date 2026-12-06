@@ -575,6 +575,7 @@ def agent_execution_traces(
         "executions": traces,
         "returned": len(traces),
         "agent_execution_count_considered": considered,
+        "result_limit_reached": considered > len(traces),
         "max_events_per_execution": event_limit,
         "coverage_semantics": {
             "true_means": "at_least_one_matching_structural_signal_was_observed",

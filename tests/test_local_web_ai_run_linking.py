@@ -105,3 +105,21 @@ def test_browser_run_source_limit_orders_submillisecond_events(monkeypatch):
     result = module.local_web_ai_runs(c, lease={"mode": "all_saved"}, run_started_at=None, evidence_limit=1)
     assert [row["event_id"] for row in captured] == ["start"]
     assert result["evidence_limit_reached"] is True
+
+
+def test_browser_run_result_limit_is_separate_from_evidence_scan_limit(monkeypatch):
+    from server import local_browser_ai_runs as module
+    c = _database()
+    monkeypatch.setattr(module, 'browser_ai_agent_runs', lambda _rows, **_kw: [
+        {'execution_id':'execution:one'}, {'execution_id':'execution:two'},
+    ])
+    result = module.local_web_ai_runs(c, lease={'mode':'all_saved'}, run_started_at=None,
+                                      limit=1, evidence_limit=100)
+    assert result['evidence_limit_reached'] is False
+    assert result['browser_execution_count_considered'] == 2
+    assert result['result_limit_reached'] is True
+    assert result['returned'] == 1
+    exact = module.local_web_ai_runs(c, lease={'mode':'all_saved'}, run_started_at=None,
+                                     execution_id='execution:two', limit=1)
+    assert exact['browser_execution_count_considered'] == 1
+    assert exact['result_limit_reached'] is False

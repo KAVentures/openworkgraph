@@ -272,3 +272,27 @@ def test_browser_access_denial_does_not_return_stale_native_results(monkeypatch)
     with pytest.raises(httpx.HTTPStatusError) as error:
         compact.get_agent_runs(execution_id='execution:missing')
     assert error.value.response.status_code == 403
+
+
+def test_merged_run_list_reports_each_source_result_limit_and_unknowns(monkeypatch):
+    from mcp_server import compact
+    monkeypatch.setattr(compact.core, '_begin', lambda *_: None)
+    monkeypatch.setattr(compact.core, '_finish', lambda _name, value: value)
+    native = {'executions':[{'execution_id':'execution:native'}],
+              'agent_execution_count_considered':2, 'source_limit_reached':False}
+    browser = {'executions':[{'execution_id':'execution:web'}], 'evidence_limit_reached':False,
+               'browser_execution_count_considered':2, 'result_limit_reached':True}
+    monkeypatch.setattr(compact.secure_runtime, 'secure_get',
+                        lambda path, _params: native if path == '/v1/agent-execution-traces' else browser)
+    result = compact.get_agent_runs(limit=2)
+    assert result['combined_merge_limit_applied'] is False
+    assert result['native_result_limit_reached'] is True
+    assert result['web_ai_lifecycle_result_limit_reached'] is True
+    assert result['run_list_limit_or_source_incomplete'] is True
+    native['agent_execution_count_considered'] = 1
+    browser.update(browser_execution_count_considered=1, result_limit_reached=False)
+    assert compact.get_agent_runs(limit=2)['run_list_limit_or_source_incomplete'] is False
+    del browser['result_limit_reached']
+    result = compact.get_agent_runs(limit=2)
+    assert result['web_ai_lifecycle_result_limit_reached'] is None
+    assert result['run_list_limit_or_source_incomplete'] is True

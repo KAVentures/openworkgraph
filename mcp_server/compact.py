@@ -1769,6 +1769,8 @@ def get_agent_runs(
     web_available = False
     web_retrieval_status = "not_requested_for_family_filter" if family_key else "unavailable"
     web_source_limit_reached: bool | None = None
+    web_result_limit_reached: bool | None = None
+    web_considered: int | None = None
     if not family_key:
         try:
             projection = secure_runtime.secure_get("/v1/browser-ai-runs", {
@@ -1784,6 +1786,10 @@ def get_agent_runs(
                 web_retrieval_status = "available"
                 if isinstance(projection.get("evidence_limit_reached"), bool):
                     web_source_limit_reached = projection["evidence_limit_reached"]
+                if isinstance(projection.get("result_limit_reached"), bool):
+                    web_result_limit_reached = projection["result_limit_reached"]
+                if type(projection.get("browser_execution_count_considered")) is int:
+                    web_considered = projection["browser_execution_count_considered"]
             else:
                 web_retrieval_status = "unsupported_time_bound"
         except Exception as exc:
@@ -1810,6 +1816,10 @@ def get_agent_runs(
     combined = sorted(
         candidates, key=run_order, reverse=True,
     )[:_bounded(limit, maximum=100)]
+    native_considered = result.get("agent_execution_count_considered")
+    native_result_limit_reached = (
+        native_considered > len(native) if type(native_considered) is int else None
+    )
     compact = {
         **{key: value for key, value in result.items() if key != "executions"},
         "executions": combined,
@@ -1817,7 +1827,19 @@ def get_agent_runs(
         "web_ai_lifecycle_retrieval_available": web_available,
         "web_ai_lifecycle_retrieval_status": web_retrieval_status,
         "web_ai_lifecycle_source_limit_reached": web_source_limit_reached,
+        "web_ai_lifecycle_result_limit_reached": web_result_limit_reached,
+        "web_ai_lifecycle_count_considered": web_considered,
+        "native_result_limit_reached": native_result_limit_reached,
+        "browser_lifecycles_excluded_by_family_filter": bool(family_key),
         "combined_merge_limit_applied": len(candidates) > len(combined),
+        "run_list_limit_or_source_incomplete": (
+            result.get("source_limit_reached") is not False or native_result_limit_reached is not False
+            or bool(family_key)
+            or (not family_key and (not web_available or web_source_limit_reached is not False
+                                    or web_result_limit_reached is not False))
+            or len(candidates) > len(combined)
+        ),
+        "run_list_coverage_scope": "Reconstructed observed runs only; uncaptured work and browser runs without an observed start may be absent.",
         "duplicate_native_web_projections_suppressed": len(native) - len(matched_native),
         "browser_projection_merge_basis": "unique_exact_opaque_browser_run_reference",
         "browser_projection_merge_preserves_native_summary": True,

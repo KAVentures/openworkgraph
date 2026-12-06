@@ -59,6 +59,7 @@ def local_web_ai_runs(
     if not fences:
         return {"executions": [], "returned": 0, "source": "browser_ai_lifecycle",
                 "history_access_limited": True, "outcome_is_verified": False,
+                "browser_execution_count_considered": 0, "result_limit_reached": False,
                 "since": requested_since, "until": requested_until,
                 "time_bounds": "start_inclusive_end_exclusive"}
     page = max(1, min(50000, int(evidence_limit)))
@@ -92,10 +93,13 @@ def local_web_ai_runs(
     summaries = browser_ai_agent_runs(events, include_local_correlation=True)
     if execution_id:
         summaries = [s for s in summaries if s.get("execution_id") == execution_id]
+    considered = len(summaries)
     summaries = summaries[:max(1, min(100, int(limit)))]
     return {
         "executions": summaries,
         "returned": len(summaries),
+        "browser_execution_count_considered": considered,
+        "result_limit_reached": considered > len(summaries),
         "source": "browser_ai_lifecycle",
         "since": requested_since,
         "until": requested_until,
