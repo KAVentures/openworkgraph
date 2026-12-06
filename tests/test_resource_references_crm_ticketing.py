@@ -141,3 +141,9 @@ def test_browser_event_hardening_keeps_opaque_reference_and_masks_path():
     assert rich["metadata"]["resource_reference"]["resolver_locator"] == "ticket:4521"
     off = harden_browser_event(event, {})
     assert "resource_reference" not in off["metadata"]
+
+
+def test_goal_hints_point_crm_and_ticket_words_at_the_new_systems():
+    from gateway.goal_context import _goal_terms
+    _terms, hints = _goal_terms("update the CRM deal after the support ticket")
+    assert {"salesforce", "hubspot", "zendesk", "servicenow"} <= set(hints)
