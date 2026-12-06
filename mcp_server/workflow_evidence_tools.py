@@ -108,6 +108,7 @@ def register_workflow_evidence_tools(mcp: Any, runtime_module: Any) -> None:
         max_runs: int = 12,
         max_events_per_run: int = 100,
         omit_derived_indexes: bool = False,
+        exclude_execution_ids: str = "",
     ) -> dict[str, Any]:
         """Get the evidence bundle to draft a skill/procedure from observed work.
 
@@ -126,7 +127,9 @@ def register_workflow_evidence_tools(mcp: Any, runtime_module: Any) -> None:
         canonical drill-down when a material conclusion needs more evidence.
         Set omit_derived_indexes=true for a smaller bundle (no timing, structural
         support counts or agent map) when reasoning from the canonical events, for
-        example for an implementation proposal.
+        example for an implementation proposal. With a family_key, pass the
+        execution_ids you already received as exclude_execution_ids to get the next
+        runs; selector.family_runs_not_yet_returned says how many remain.
         """
         runtime_module.authorize_tool("get_workflow_evidence")
         params: dict[str, Any] = {
@@ -139,6 +142,8 @@ def register_workflow_evidence_tools(mcp: Any, runtime_module: Any) -> None:
         }
         if omit_derived_indexes is True:
             params["omit_derived_indexes"] = True
+        if str(exclude_execution_ids or "").strip():
+            params["exclude_execution_ids"] = str(exclude_execution_ids).strip()
         if since not in (None, ""):
             params["since"] = since
         if until not in (None, ""):

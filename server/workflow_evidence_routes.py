@@ -46,6 +46,7 @@ def _build(
     max_events_per_run: int,
     include_canonical_evidence: bool,
     omit_derived_indexes: bool = False,
+    exclude_execution_ids: str = "",
 ) -> dict[str, Any]:
     try:
         return build_workflow_evidence(
@@ -58,6 +59,7 @@ def _build(
             max_events_per_run=max_events_per_run,
             include_canonical_evidence=include_canonical_evidence,
             omit_derived_indexes=omit_derived_indexes,
+            exclude_execution_ids=exclude_execution_ids,
         )
     except (TypeError, ValueError, WorkflowEvidenceError) as exc:
         raise HTTPException(status_code=422, detail=str(exc) or "invalid workflow-evidence query") from exc
@@ -566,6 +568,7 @@ def get_workflow_evidence(
     max_events_per_run: int = 100,
     include_canonical_evidence: bool = True,
     omit_derived_indexes: bool = False,
+    exclude_execution_ids: str = "",
 ) -> dict[str, Any]:
     """Return one descriptive bundle for an external AI to turn into a skill/procedure.
 
@@ -584,6 +587,7 @@ def get_workflow_evidence(
         max_events_per_run=max_events_per_run,
         include_canonical_evidence=_bool(include_canonical_evidence),
         omit_derived_indexes=_bool(omit_derived_indexes),
+        exclude_execution_ids=exclude_execution_ids,
     )
 
 

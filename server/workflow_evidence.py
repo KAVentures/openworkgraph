@@ -110,6 +110,7 @@ def _select_executions(
     family_key: str,
     execution_ids: list[str],
     max_runs: int,
+    exclude_execution_ids: frozenset[str] = frozenset(),
 ) -> list[dict[str, Any]]:
     bounded = max(1, min(int(max_runs), MAX_RUNS))
     if execution_ids:
@@ -124,7 +125,10 @@ def _select_executions(
     matched = [item for item in executions if str(item.get("family_key") or "").lower() == key]
     if not matched:
         raise WorkflowEvidenceError("workflow family was not found in the permitted evidence range")
-    return _variant_covering(matched, bounded)
+    remaining = [item for item in matched if str(item.get("execution_id") or "").lower() not in exclude_execution_ids]
+    if not remaining:
+        raise WorkflowEvidenceError("every run of this workflow family in the permitted range was excluded")
+    return _variant_covering(remaining, bounded)
 
 
 def _step_variant(execution: dict[str, Any]) -> tuple[str, ...]:
@@ -815,9 +819,14 @@ def build_workflow_evidence(
     partition_host_switches: bool = False,
     partition_idle_gaps: bool = False,
     omit_derived_indexes: bool = False,
+    exclude_execution_ids: str | Iterable[str] | None = None,
     _raw_events: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     ids = _parse_execution_ids(execution_ids)
+    # Incremental retrieval: runs the client already received are skipped in a family selection.
+    excluded = frozenset(_parse_execution_ids(exclude_execution_ids))
+    if excluded and ids:
+        raise WorkflowEvidenceError("exclude_execution_ids applies only to a family_key selection")
     raw = _load(limit=source_event_limit, since=since, until=until) if _raw_events is None else _raw_events
     executions = (derive_executions(raw, split_human_hosts=partition_host_switches,
                                    split_human_idle=partition_idle_gaps)
@@ -828,6 +837,7 @@ def build_workflow_evidence(
         family_key=family_key,
         execution_ids=ids,
         max_runs=max_runs,
+        exclude_execution_ids=excluded,
     )
     per_run_events = {
         str(execution.get("execution_id") or ""): _events_for_execution(raw, execution)
@@ -862,6 +872,10 @@ def build_workflow_evidence(
     }
     if not ids:
         selector.update(_family_coverage(executions, family_key, selected))
+        family_ids = {str(e.get("execution_id") or "").lower() for e in executions
+                      if str(e.get("family_key") or "").lower() == str(family_key or "").strip().lower()}
+        selector["excluded_execution_count"] = len(excluded & family_ids)
+        selector["family_runs_not_yet_returned"] = max(0, len(family_ids - excluded) - len(selected))
     durations = [float(execution.get("duration_seconds") or 0.0) for execution in selected]
     bundle: dict[str, Any] = {
         "format": FORMAT,

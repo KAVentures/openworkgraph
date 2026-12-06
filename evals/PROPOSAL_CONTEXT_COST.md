@@ -42,3 +42,8 @@ longer takes just the first runs, which could drop every exception: it keeps one
 distinct step variant first (most common first, then rarer ones), fills the rest in observed
 order, and reports `family_run_count`, `family_step_variant_count`, `step_variants_included`
 and `selection_strategy` in the selector.
+
+Retrieval can also be incremental: with a `family_key`, passing the execution IDs already
+received as `exclude_execution_ids` returns the next runs (still keeping each remaining step
+variant first), and `selector.family_runs_not_yet_returned` says how many remain. Available on
+`GET /v1/workflow-evidence`, the local `get_workflow_evidence` MCP tool and the hosted tool.

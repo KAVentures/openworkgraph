@@ -645,8 +645,9 @@ def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
         execution_ids: str = "", family_key: str = "",
         since: str | None = None, until: str | None = None,
         max_runs: int = 3, detail: str = "compact", omit_derived_indexes: bool = False,
+        exclude_execution_ids: str = "",
     ) -> dict[str, Any]:
-        """Use after repeated-work discovery to understand, improve, or automate observed work. Prefer explicit execution_ids. Return selected evidence plus support-counted alignment; ask for business rules the evidence does not establish. omit_derived_indexes=true drops timing, structural alignment and the agent map for a smaller rich bundle."""
+        """Use after repeated-work discovery to understand, improve, or automate observed work. Prefer explicit execution_ids. Return selected evidence plus support-counted alignment; ask for business rules the evidence does not establish. omit_derived_indexes=true drops timing, structural alignment and the agent map for a smaller rich bundle. With family_key, pass already-received execution_ids as exclude_execution_ids for the next runs."""
         organization_id, actor_id, _claims = _identity()
         result = workflow_evidence(
             db, organization_id=organization_id, actor_id=actor_id,
@@ -654,6 +655,7 @@ def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
             since=since, until=until, max_runs=max(1, min(int(max_runs), 25)),
             max_events_per_run=100 if detail == "rich" else 12,
             omit_derived_indexes=omit_derived_indexes is True,
+            exclude_execution_ids=str(exclude_execution_ids or ""),
         )
         _audit(db, organization_id, actor_id, "plugin.workflow_evidence.read", {"selected": result.get("selector", {}).get("selected_execution_count", 0)})
         if detail != "rich":

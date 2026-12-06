@@ -495,3 +495,25 @@ def test_gateway_passes_omit_derived_indexes_through(monkeypatch):
     assert seen["omit_derived_indexes"] is True
     gw.workflow_evidence(None, organization_id="org", actor_id="me", family_key="f")
     assert seen["omit_derived_indexes"] is False
+
+
+def test_family_selection_pages_incrementally_by_excluding_received_runs():
+    from evals.repeated_workflow_discovery import _events, SCENARIOS
+    from server.workflow_evidence import build_workflow_evidence, WorkflowEvidenceError
+    from server.procedural_memory import derive_executions
+    events, _ = _events(7, **SCENARIOS["clean"])
+    family = max({e.get("family_key") for e in derive_executions(events) if e.get("family_key")},
+                 key=lambda k: sum(1 for e in derive_executions(events) if e.get("family_key") == k))
+    first = build_workflow_evidence(family_key=family, max_runs=3, _raw_events=events)
+    total = first["selector"]["family_run_count"]
+    seen = [e["execution_id"] for e in first["executions"]]
+    assert first["selector"]["family_runs_not_yet_returned"] == total - 3
+    second = build_workflow_evidence(family_key=family, max_runs=3, exclude_execution_ids=",".join(seen), _raw_events=events)
+    assert not set(seen) & {e["execution_id"] for e in second["executions"]}
+    assert second["selector"]["excluded_execution_count"] == 3
+    assert second["selector"]["family_runs_not_yet_returned"] == max(0, total - 6)
+    with pytest.raises(WorkflowEvidenceError):
+        build_workflow_evidence(execution_ids=seen[0], exclude_execution_ids=seen[1], _raw_events=events)
+    everything = ",".join(e["execution_id"] for e in derive_executions(events) if e.get("family_key") == family)
+    with pytest.raises(WorkflowEvidenceError, match="excluded"):
+        build_workflow_evidence(family_key=family, exclude_execution_ids=everything, _raw_events=events)
