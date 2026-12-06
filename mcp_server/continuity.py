@@ -33,11 +33,22 @@ _MAX_RELATIONS = 24
 _MAX_CANDIDATES = 12
 _MAX_RESOURCE_EVENT_IDS = 12
 _MAX_RESOURCE_APPS = 6
+_MAX_HINT_TERM = 80
+_MAX_TAB_ID = 160
 
 
 def _bounded(value: Any, limit: int = _MAX_HINT) -> str:
     text = str(value or "").strip()
     return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
+
+
+def _identity_token(value: Any) -> str:
+    """Identity is exact; truncation or whitespace normalization can create collisions."""
+    if not isinstance(value, str) or not 0 < len(value) <= _MAX_TAB_ID:
+        return ""
+    if any(char.isspace() or ord(char) < 32 or ord(char) == 127 for char in value):
+        return ""
+    return value
 
 
 def _ts(value: Any) -> datetime | None:
@@ -110,7 +121,12 @@ def _hint_tokens(item: dict[str, Any]) -> set[str]:
     ]
     tokens: set[str] = set()
     for value in values:
-        for raw in _TOKEN_RE.findall(str(value or "")):
+        for match in _TOKEN_RE.finditer(str(value or "")):
+            raw = match.group()
+            # Do not publish arbitrarily long "terms" or truncate them into
+            # false identity matches. finditer avoids materializing all tokens.
+            if len(raw) > _MAX_HINT_TERM:
+                continue
             token = raw.casefold()
             if token in _STOP_TOKENS:
                 continue
@@ -160,7 +176,8 @@ def _resource_rows(recent_evidence: list[dict[str, Any]]) -> tuple[list[dict[str
                 "app": _bounded(item.get("app"), 120),
                 "display_hint": _bounded(item.get("window_title") or item.get("target_label"), _MAX_HINT),
                 "tokens": tokens,
-                "tab_context_id": _bounded(item.get("tab_context_id"), 160),
+                "tab_context_id": _identity_token(item.get("tab_context_id")),
+                "browser_session_id": _identity_token(item.get("browser_session_id")),
             })
     rows.sort(key=lambda row: row["observed_at"])
     return rows, nonresolvable_messages, invalid_resource_timestamps
@@ -234,7 +251,11 @@ def _pair_relation(left: dict[str, Any], right: dict[str, Any]) -> dict[str, Any
     )
     if gap > _MAX_RELATION_GAP:
         return None
-    same_tab = bool(left["tab_context_id"] and left["tab_context_id"] == right["tab_context_id"])
+    left_session, right_session = left.get("browser_session_id"), right.get("browser_session_id")
+    same_tab = bool(
+        left["tab_context_id"] and left["tab_context_id"] == right["tab_context_id"]
+        and not (left_session and right_session and left_session != right_session)
+    )
     shared_terms = sorted(left["tokens"] & right["tokens"])
     if same_tab and shared_terms:
         kind, score, status, merge = "same_tab_and_shared_context", 0.88, "possible", True
@@ -259,6 +280,21 @@ def _pair_relation(left: dict[str, Any], right: dict[str, Any]) -> dict[str, Any
     }
     if shared_terms:
         relation["shared_context_terms"] = shared_terms[:4]
+    witness_basis = (
+        "missing_event_id" if not left["event_id"] or not right["event_id"]
+        else ("same_event_id" if left["event_id"] == right["event_id"] else "")
+    )
+    if witness_basis:
+        # Without two independently citable events, lexical and tab hints
+        # cannot support a pair candidate. Retain only close temporal evidence.
+        if gap > 120:
+            return None
+        relation.update(
+            relation="temporal_proximity", confidence=0.35,
+            association_status="ambiguous", _merge_candidate=False,
+            witness_basis=witness_basis,
+        )
+        relation.pop("shared_context_terms", None)
     return relation
 
 
