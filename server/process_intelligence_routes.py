@@ -243,12 +243,14 @@ async def agent_simulate(request: Request, log_id: str):
     """POST because a scenario is a JSON object. Body: {"scenario": {...}, "case_type": optional text}."""
     _require_agent_access(request)
     spec = await _json_body(request, "scenario", strict=True, limit=65536)
-    if not isinstance(spec, dict) or "scenario" not in spec or set(spec) - {"scenario", "case_type"}:
-        raise HTTPException(422, 'send {"scenario": {...}} with optional case_type')
+    if not isinstance(spec, dict) or "scenario" not in spec or set(spec) - {"scenario", "case_type", "case_filter"}:
+        raise HTTPException(422, 'send {"scenario": {...}} with optional case_type and case_filter')
     case_type = spec.get("case_type")
     if case_type is not None and (not isinstance(case_type, str) or not 0 < len(case_type) <= 200):
         raise HTTPException(422, "case_type must be a short text")
-    return await _answer(sharing.simulate, log_id, spec["scenario"], case_type)
+    if spec.get("case_filter") is not None and not isinstance(spec["case_filter"], dict):
+        raise HTTPException(422, "case_filter must be an object")
+    return await _answer(sharing.simulate, log_id, spec["scenario"], case_type, spec.get("case_filter"))
 
 
 @router.post("/v1/process-intelligence/{log_id}/compare-scenarios")
@@ -256,12 +258,15 @@ async def agent_compare_scenarios(request: Request, log_id: str):
     """Body: {"alternatives": [2-4 named scenarios], "baseline"?: shared settings, "case_type"?: text}."""
     _require_agent_access(request)
     spec = await _json_body(request, "scenario comparison", strict=True, limit=65536)
-    if not isinstance(spec, dict) or "alternatives" not in spec or set(spec) - {"alternatives", "baseline", "case_type"}:
-        raise HTTPException(422, 'send {"alternatives": [...]} with optional baseline and case_type')
+    if not isinstance(spec, dict) or "alternatives" not in spec or set(spec) - {"alternatives", "baseline", "case_type", "case_filter"}:
+        raise HTTPException(422, 'send {"alternatives": [...]} with optional baseline, case_type and case_filter')
     case_type = spec.get("case_type")
     if case_type is not None and (not isinstance(case_type, str) or not 0 < len(case_type) <= 200):
         raise HTTPException(422, "case_type must be a short text")
-    return await _answer(sharing.compare_scenarios, log_id, spec.get("baseline"), spec["alternatives"], case_type)
+    if spec.get("case_filter") is not None and not isinstance(spec["case_filter"], dict):
+        raise HTTPException(422, "case_filter must be an object")
+    return await _answer(sharing.compare_scenarios, log_id, spec.get("baseline"), spec["alternatives"], case_type,
+                         spec.get("case_filter"))
 
 
 @router.get("/v1/process-intelligence/{log_id}/automation-candidates")
@@ -549,9 +554,19 @@ async def agent_reference_nets(request: Request, log_id: str):
 
 @router.get("/v1/process-intelligence/{log_id}/reference-nets/{net_id}/deviations")
 async def agent_reference_deviations(request: Request, log_id: str, net_id: str,
-                                     case_type: str | None = Query(default=None, max_length=200)):
+                                     case_type: str | None = Query(default=None, max_length=200),
+                                     case_filter: str | None = Query(default=None, max_length=8192)):
     _require_agent_access(request)
-    return await _answer(sharing.reference_deviations, log_id, net_id, case_type)
+    chosen = None
+    if case_filter is not None:
+        import json
+        try:
+            chosen = json.loads(case_filter)
+        except ValueError:
+            raise HTTPException(422, "case_filter must be a JSON object") from None
+        if not isinstance(chosen, dict):
+            raise HTTPException(422, "case_filter must be a JSON object")
+    return await _answer(sharing.reference_deviations, log_id, net_id, case_type, chosen)
 
 
 @router.get("/v1/process-intelligence/{log_id}/funnel")
@@ -673,17 +688,37 @@ async def agent_case_alignment(request: Request, log_id: str, case_id: str = Que
 
 @router.get("/v1/process-intelligence/{log_id}/brief")
 async def agent_brief(request: Request, log_id: str, sla_hours: float | None = Query(default=None, gt=0),
-                      case_type: str | None = Query(default=None, max_length=200)):
+                      case_type: str | None = Query(default=None, max_length=200),
+                      case_filter: str | None = Query(default=None, max_length=8192)):
     _require_agent_access(request)
-    return await _answer(sharing.brief, log_id, case_type, sla_hours)
+    chosen = None
+    if case_filter is not None:
+        import json
+        try:
+            chosen = json.loads(case_filter)
+        except ValueError:
+            raise HTTPException(422, "case_filter must be a JSON object") from None
+        if not isinstance(chosen, dict):
+            raise HTTPException(422, "case_filter must be a JSON object")
+    return await _answer(sharing.brief, log_id, case_type, sla_hours, chosen)
 
 
 @router.get("/v1/process-intelligence/{log_id}/model-change")
 async def agent_model_change(request: Request, log_id: str, split: str | None = Query(default=None, max_length=64),
                              noise: float = Query(default=0.2, ge=0, lt=1),
-                             case_type: str | None = Query(default=None, max_length=200)):
+                             case_type: str | None = Query(default=None, max_length=200),
+                             case_filter: str | None = Query(default=None, max_length=8192)):
     _require_agent_access(request)
-    return await _answer(sharing.model_change, log_id, case_type, split, noise)
+    chosen = None
+    if case_filter is not None:
+        import json
+        try:
+            chosen = json.loads(case_filter)
+        except ValueError:
+            raise HTTPException(422, "case_filter must be a JSON object") from None
+        if not isinstance(chosen, dict):
+            raise HTTPException(422, "case_filter must be a JSON object")
+    return await _answer(sharing.model_change, log_id, case_type, split, noise, chosen)
 
 
 @router.get("/v1/process-intelligence/{log_id}/model-comparison")

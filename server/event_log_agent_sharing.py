@@ -385,27 +385,34 @@ def compare_cohorts(log_id: str, first: Any, second: Any, case_type: str | None 
             "format": FORMAT, "log_id": log_id}
 
 
-def brief(log_id: str, case_type: str | None = None, sla_hours: float | None = None) -> dict[str, Any]:
+def brief(log_id: str, case_type: str | None = None, sla_hours: float | None = None,
+          case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
     """One bounded briefing for an agent starting on a log: the overview, how well the discovered model fits
     at its best noise level, where cases depart from it, how many cases stand out, and which tools to call
-    next. Every part is aggregates level; a part that cannot be computed is reported, not skipped silently."""
-    result: dict[str, Any] = {"format": FORMAT, "log_id": log_id, **overview(log_id, case_type, sla_hours)}
+    next. Every part is aggregates level; a part that cannot be computed is reported, not skipped silently.
+    With case_filter (at least AGENT_MIN_FILTERED_CASES cases) every part describes that group only."""
+    chosen = _model_case_filter(log_id, case_type, case_filter)
+    head = (overview_for_cases(log_id, chosen, case_type, sla_hours) if chosen
+            else overview(log_id, case_type, sla_hours))
+    result: dict[str, Any] = {"format": FORMAT, "log_id": log_id, **head}
+    if chosen:
+        result["case_filter"] = chosen
     parts_unavailable: dict[str, str] = {}
     try:
-        quality = model_quality(log_id, case_type, levels="0,0.1,0.2,0.3")
+        quality = model_quality(log_id, case_type, levels="0,0.1,0.2,0.3", case_filter=chosen)
         best = quality.get("best_f_score_noise")
         level = next((lv for lv in quality["levels"] if lv["noise"] == best), None)
         result["model"] = {"best_noise": best, **({k: level[k] for k in ("fitness", "precision", "f_score",
                            "generalization", "simplicity", "places", "transitions")} if level else {})}
         if best is not None:
-            dev = model_deviations(log_id, case_type, best)
+            dev = model_deviations(log_id, case_type, best, case_filter=chosen)
             result["adherence"] = {"alignment_fitness": dev["fitness"]["log"],
                                    "fitting_case_share": dev["fitness"]["fitting_case_share"],
                                    "extra_steps": dev["log_moves"][:5], "skipped_steps": dev["model_moves"][:5]}
     except EventLogWorkspaceError as exc:
         parts_unavailable["model"] = str(exc)
     try:
-        unusual = unusual_cases(log_id, case_type, limit=1)
+        unusual = unusual_cases(log_id, case_type, limit=1, case_filter=chosen)
         result["unusual"] = {"cases": unusual["unusual_cases"], "share": unusual["unusual_share"],
                              "by_signal": unusual["by_signal"]}
     except EventLogWorkspaceError as exc:
@@ -430,6 +437,9 @@ def brief(log_id: str, case_type: str | None = None, sla_hours: float | None = N
         {"tool": "get_unusual_process_cases", "for": "the cases that stand out and why"},
         {"tool": "get_process_drift", "for": "whether the process changed around the owner's change markers"},
     ]
+    if chosen:
+        result["next_tools_case_filter"] = ("pass the same case_filter to the next tools to stay within this group; "
+                                            "the stray-date warning and change markers describe the whole log")
     result["interpretation"] = ("A starting summary of recorded events, not a diagnosis. Model figures describe a "
                                 "draft discovered from this log; deviations and outliers are not errors.")
     return result
@@ -535,7 +545,8 @@ AGENT_MAX_SIMULATED_CASES = 5000
 AGENT_MAX_REPLICATIONS = 20
 
 
-def simulate(log_id: str, scenario: Any, case_type: str | None = None) -> dict[str, Any]:
+def simulate(log_id: str, scenario: Any, case_type: str | None = None,
+             case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
     """What-if simulation against the baseline calibrated from the log (aggregates level). The calibrated case
     paths are not returned (only how many there are and the share of cases they cover), so a rare path cannot
     single out a case; paths or transitions the agent supplies are echoed back. Runs are bounded for agents."""
@@ -551,16 +562,19 @@ def simulate(log_id: str, scenario: Any, case_type: str | None = None) -> dict[s
         count = spread.get("replications", 20)
         if isinstance(count, bool) or not isinstance(count, int) or count > AGENT_MAX_REPLICATIONS:
             raise EventLogWorkspaceError(f"uncertainty replications are at most {AGENT_MAX_REPLICATIONS} for agents")
-    result = sim.what_if(log_id, {"format": sim.FORMAT, **scenario}, case_type)
+    chosen = _model_case_filter(log_id, case_type, case_filter)
+    result = sim.what_if(log_id, {"format": sim.FORMAT, **scenario}, case_type, cohort=chosen)
     calibration = {k: v for k, v in result["calibration"].items() if k not in ("paths", "transitions")}
     calibration["paths_count"] = len(result["calibration"].get("paths") or [])
     shown = {k: v for k, v in result["scenario"].items()
              if k not in ("paths", "transitions") or k in scenario}
     return {**{k: v for k, v in result.items() if k not in ("log", "calibration", "scenario")}, "format": FORMAT,
-            "log_id": log_id, "calibration": calibration, "scenario": shown, "calibrated_paths_returned": False}
+            "log_id": log_id, "calibration": calibration, "scenario": shown, "calibrated_paths_returned": False,
+            **({"case_filter": chosen} if chosen is not None else {})}
 
 
-def compare_scenarios(log_id: str, baseline: Any, alternatives: Any, case_type: str | None = None) -> dict[str, Any]:
+def compare_scenarios(log_id: str, baseline: Any, alternatives: Any, case_type: str | None = None,
+                      case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
     """2-4 named what-if alternatives simulated against one calibration with the same cases and seed (aggregates
     level). Only cycle times, throughput, the longest waits and the differences come back; calibrated paths do not."""
     require(log_id, "aggregates")
@@ -572,10 +586,11 @@ def compare_scenarios(log_id: str, baseline: Any, alternatives: Any, case_type: 
     cases = baseline.get("cases", 2000)
     if isinstance(cases, bool) or not isinstance(cases, int) or not 10 <= cases <= AGENT_MAX_SIMULATED_CASES:
         raise EventLogWorkspaceError(f"cases must be a whole number from 10 to {AGENT_MAX_SIMULATED_CASES} for agents")
+    chosen = _model_case_filter(log_id, case_type, case_filter)
     result = portfolio.compare(log_id, {"format": portfolio.FORMAT, "baseline": baseline,
-                                        "alternatives": alternatives}, case_type)
+                                        "alternatives": alternatives}, case_type, cohort=chosen)
     return {**{k: v for k, v in result.items() if k != "log"}, "format": FORMAT, "log_id": log_id,
-            "calibrated_paths_returned": False}
+            "calibrated_paths_returned": False, **({"case_filter": chosen} if chosen is not None else {})}
 
 
 def _require_case_filter(log_id: str, case_type: str | None, case_filter: Any) -> None:
@@ -1174,18 +1189,24 @@ def reference_nets(log_id: str) -> dict[str, Any]:
     return {"format": FORMAT, "log_id": log_id, "nets": listed["nets"]}
 
 
-def reference_deviations(log_id: str, net_id: str, case_type: str | None = None) -> dict[str, Any]:
-    """Optimal alignments of the log on one of the owner's saved reference nets (aggregates level)."""
+def reference_deviations(log_id: str, net_id: str, case_type: str | None = None,
+                         case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Optimal alignments of the log on one of the owner's saved reference nets (aggregates level). An optional
+    case filter (at least AGENT_MIN_FILTERED_CASES cases) aligns one group only."""
     require(log_id, "aggregates")
     from . import event_log_alignments as al
     from . import event_log_reference_nets as nets
     name, xml = nets.get(log_id, net_id)
-    result = al.alignments(log_id, xml.encode(), case_type)
+    chosen = _model_case_filter(log_id, case_type, case_filter)
+    result = al.alignments(log_id, xml.encode(), case_type, cohort=chosen)
     keep = ("case_notion", "cases", "cases_excluded", "variants", "fitness", "by_month", "deviation_cost", "log_moves",
             "model_moves", "activities_not_in_net", "non_fitting_variants", "non_fitting_variants_total",
             "unaligned", "method", "caveat")
-    return {"format": FORMAT, "log_id": log_id, "net_id": net_id, "net_name": name,
-            **{k: result[k] for k in keep if k in result}}
+    out = {"format": FORMAT, "log_id": log_id, "net_id": net_id, "net_name": name,
+           **{k: result[k] for k in keep if k in result}}
+    if chosen is not None:
+        out["case_filter"] = chosen
+    return out
 
 
 def funnel(log_id: str, steps: list[str], case_type: str | None = None,
@@ -1317,14 +1338,17 @@ def case_alignment(log_id: str, case_id: str, case_type: str | None = None, nois
 
 
 def model_change(log_id: str, case_type: str | None = None, split: str | None = None,
-                 noise: float = 0.2) -> dict[str, Any]:
-    """How the discovered model changed between two periods (aggregates level)."""
+                 noise: float = 0.2, case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
+    """How the discovered model changed between two periods (aggregates level). With case_filter, both periods
+    are taken from that group of at least AGENT_MIN_FILTERED_CASES cases."""
     require(log_id, "aggregates")
     from . import event_log_model_change as mc
+    cohort = _model_case_filter(log_id, case_type, case_filter)
     fit = _fitting_activities(log_id, case_type)
     return {**mc.model_change(log_id, case_type, split=split, noise=max(0.0, min(float(noise), 0.95)),
-                              activities=fit["share"]),
-            "model_activities": fit, "format": FORMAT, "log_id": log_id}
+                              activities=fit["share"], cohort=cohort),
+            "model_activities": fit, **({"case_filter": cohort} if cohort else {}), "format": FORMAT,
+            "log_id": log_id}
 
 
 def model_comparison(log_id: str, group_a: str, group_b: str, case_type: str | None = None,

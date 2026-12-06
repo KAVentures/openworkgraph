@@ -8,11 +8,16 @@ import sqlite3
 import time
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 import httpx
 
 from shared.discovery_scope import read_state as read_discovery_state
+from shared.evidence_deletion import (
+    DeletionStateUnavailable, event_intersects_deleted_range,
+    read_state as read_deletion_state,
+)
+from shared.conversation_deletion import read_state as read_conversation_deletion_state
 
 from .config import load_device_token, load_gateway_settings
 from .declared_policy import refresh_managed_declared_policy
@@ -134,9 +139,12 @@ def _push_agent_message_batch(client: httpx.Client, url: str, messages: list[dic
 
 def _push_agent_message_batch_resilient(
     client: httpx.Client, url: str, messages: list[dict[str, Any]],
+    *, before_send: Callable[[], None] | None = None,
 ) -> tuple[set[str], dict[str, str]]:
     if not messages:
         return set(), {}
+    if before_send is not None:
+        before_send()
     try:
         return _push_agent_message_batch(client, url, messages), {}
     except httpx.HTTPStatusError as exc:
@@ -150,8 +158,8 @@ def _push_agent_message_batch_resilient(
                 detail = exc.response.text
             return set(), {ref: f"HTTP {exc.response.status_code}: {detail}"[:500]}
         middle = len(messages) // 2
-        left_ok, left_bad = _push_agent_message_batch_resilient(client, url, messages[:middle])
-        right_ok, right_bad = _push_agent_message_batch_resilient(client, url, messages[middle:])
+        left_ok, left_bad = _push_agent_message_batch_resilient(client, url, messages[:middle], before_send=before_send)
+        right_ok, right_bad = _push_agent_message_batch_resilient(client, url, messages[middle:], before_send=before_send)
         return left_ok | right_ok, left_bad | right_bad
 
 
@@ -180,6 +188,7 @@ def _sync_agent_session_messages(
     id_by_ref: dict[str, int] = {}
     last_local_id = cursor
     discovery = read_discovery_state(data_dir=db_path.parent)
+    deleted_conversations = read_conversation_deletion_state(root=db_path.parent)
     discovery_holds = bool(discovery.get("enabled"))
     discovery_boundary = int(discovery.get("gateway_agent_message_boundary_id") or 0)
     for local_id, message in rows:
@@ -189,6 +198,12 @@ def _sync_agent_session_messages(
         if discovery_holds and local_id > discovery_boundary:
             continue
         if state.agent_message_skipped(local_id):
+            continue
+        try:
+            if event_intersects_deleted_range(message, state=deleted_conversations):
+                continue
+        except ValueError:
+            state.set(f"agent_message_quarantine:{local_id}", "unclassifiable message time")
             continue
         ref = str(message.get("message_ref") or "")
         if not ref:
@@ -202,7 +217,13 @@ def _sync_agent_session_messages(
     acknowledged: set[str] = set()
     rejected: dict[str, str] = {}
     if prepared:
-        acknowledged, rejected = _push_agent_message_batch_resilient(client, url, prepared)
+        def before_send():
+            if STOP or state.get_bool("sharing_paused", False):
+                raise DeletionStateUnavailable("Sharing stopped during conversation delivery")
+            if read_conversation_deletion_state(root=db_path.parent) != deleted_conversations:
+                raise DeletionStateUnavailable("Conversation deletion state changed during preparation")
+        acknowledged, rejected = _push_agent_message_batch_resilient(
+            client, url, prepared, before_send=before_send)
         expected = set(id_by_ref)
         if not expected.issubset(acknowledged | set(rejected)):
             raise RuntimeError("Gateway did not acknowledge the complete agent-session message batch")
@@ -238,6 +259,7 @@ def _push_batch_resilient(
     client: httpx.Client,
     url: str,
     events: list[dict[str, Any]],
+    *, before_send: Callable[[], None] | None = None,
 ) -> tuple[set[str], dict[str, str]]:
     """Deliver good events even when one event is terminally invalid.
 
@@ -248,6 +270,8 @@ def _push_batch_resilient(
     """
     if not events:
         return set(), {}
+    if before_send is not None:
+        before_send()
     try:
         return _push_batch(client, url, events), {}
     except httpx.HTTPStatusError as exc:
@@ -261,8 +285,8 @@ def _push_batch_resilient(
                 detail = exc.response.text
             return set(), {event_id: f"HTTP {exc.response.status_code}: {detail}"[:500]}
         middle = len(events) // 2
-        left_ok, left_bad = _push_batch_resilient(client, url, events[:middle])
-        right_ok, right_bad = _push_batch_resilient(client, url, events[middle:])
+        left_ok, left_bad = _push_batch_resilient(client, url, events[:middle], before_send=before_send)
+        right_ok, right_bad = _push_batch_resilient(client, url, events[middle:], before_send=before_send)
         return left_ok | right_ok, left_bad | right_bad
 
 
@@ -348,25 +372,40 @@ _SYNC_HEALTH_STATES = {"connected", "syncing", "error", "not_started", "local_on
 
 def _local_sync_health(state: SyncState, db_path: Path) -> dict[str, Any]:
     """Counts only: never error text, event IDs, titles or other evidence content."""
-    newest = 0
+    # Count retained rows beyond the cursor, not the numerical ID span.
+    # Retention/deletion can create gaps; those are not waiting events.
+    # Never send an invented zero after a failed read. The best-effort
+    # reporting loop already records only the exception type locally, and
+    # the Gateway's previous authenticated report expires naturally.
+    cursor = int(state.get("last_local_event_id", "0"))
+    if not 0 <= cursor <= 2**63-1:
+        raise ValueError("Invalid local evidence sync cursor")
+    pending = 0
     if db_path.exists():
+        conn = sqlite3.connect(db_path.resolve().as_uri() + "?mode=ro", uri=True, timeout=5)
         try:
-            with sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=5) as conn:
-                row = conn.execute("SELECT COALESCE(MAX(id), 0) FROM events").fetchone()
-                newest = int(row[0] if row else 0)
-        except sqlite3.Error:
-            newest = 0
+            row = conn.execute(
+                "SELECT COUNT(*) FROM (SELECT id FROM events WHERE id > ? LIMIT 100000000)",
+                (cursor,),
+            ).fetchone()
+            pending = int(row[0])
+        finally:
+            conn.close()
+    elif cursor or state.get("last_success_at", ""):
+        raise FileNotFoundError("Previously used local evidence store is unavailable")
     success_age = None
     try:
         last = datetime.fromisoformat(str(state.get("last_success_at", "")).replace("Z", "+00:00"))
-        if last.tzinfo is not None:
-            success_age = max(0, int((datetime.now(timezone.utc) - last).total_seconds()))
-    except ValueError:
+        if last.tzinfo is not None and last.utcoffset() is not None:
+            elapsed = (datetime.now(timezone.utc) - last).total_seconds()
+            if elapsed >= 0:
+                success_age = int(elapsed)
+    except (ValueError, OverflowError):
         success_age = None
     status = state.get("status", "not_started")
     return {
         "sync_state": status if status in _SYNC_HEALTH_STATES else "error",
-        "unprocessed_local_events": min(100_000_000, max(0, newest - state.get_int("last_local_event_id", 0))),
+        "unprocessed_local_events": pending,
         "quarantined_events": min(100_000_000, max(0, state.quarantine_count())),
         "last_success_age_seconds": None if success_age is None else min(success_age, 10 * 365 * 86400),
         "sync_error_present": bool(state.get("last_error", "")),
@@ -455,6 +494,9 @@ def run(config_path: Path, *, once: bool = False) -> int:
                 continue
 
             try:
+                # A missing/corrupt deletion boundary is not permission to
+                # upload any local evidence. No cursor advances on this error.
+                deletion_state = read_deletion_state(root=data_dir)
                 now = time.monotonic()
                 if now - policy_fetched_at >= settings.policy_refresh_seconds:
                     # Fail closed: if the company's current policy cannot be fetched,
@@ -525,6 +567,13 @@ def run(config_path: Path, *, once: bool = False) -> int:
                         continue
                     if state.skipped(local_id):
                         continue
+                    try:
+                        if event_intersects_deleted_range(event, state=deletion_state):
+                            continue
+                    except ValueError:
+                        state.quarantine(local_id, str(event.get("event_id") or ""),
+                                         "unclassifiable stored evidence time")
+                        continue
                     item = prepare_event_for_gateway(event, policy)
                     if item is None:
                         continue
@@ -546,7 +595,13 @@ def run(config_path: Path, *, once: bool = False) -> int:
                 acknowledged: set[str] = set()
                 rejected: dict[str, str] = {}
                 if prepared:
-                    acknowledged, rejected = _push_batch_resilient(client, settings.url, prepared)
+                    def before_send():
+                        if STOP or state.get_bool("sharing_paused", False):
+                            raise DeletionStateUnavailable("Sharing stopped during evidence delivery")
+                        if read_deletion_state(root=data_dir) != deletion_state:
+                            raise DeletionStateUnavailable("Evidence deletion state changed during preparation")
+                    acknowledged, rejected = _push_batch_resilient(
+                        client, settings.url, prepared, before_send=before_send)
                     expected = set(local_id_by_event_id)
                     processed = acknowledged | set(rejected)
                     if not expected.issubset(processed):

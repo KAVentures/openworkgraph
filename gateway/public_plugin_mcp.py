@@ -34,7 +34,7 @@ from .query import workflow_trace
 from .lifecycle import get_retention_policy
 from .workflow_evidence import repeated_workflows, workflow_evidence
 from .plugin_context import make_orientation
-from .goal_context import gateway_goal_context
+from .goal_context import _looks_exceptional, gateway_goal_context
 from .browser_ai_run_recall import browser_ai_agent_runs
 from .plugin_redaction import project as project_hosted, PublicRedactor
 from . import work_text_cloud, private_search_consent
@@ -372,15 +372,16 @@ def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
     def get_goal_context(
         goal: str, max_examples: int = 4,
         since: str | None = None, until: str | None = None,
-        detail: str = "compact",
+        detail: str = "compact", seen_event_ids: list[str] | None = None,
     ) -> dict[str, Any]:
-        """Use when a user's goal could be better accomplished using their previously observed human or agent work, even when they don't mention OpenWorkGraph. Find relevant example traces, applications and resource pointers with explicit unknowns. Match candidates are lexical navigation only; verify with query-free get_workflow_trace and live source connectors. Do NOT call for generic work-independent questions or infer permission from work history."""
+        """Use when a user's goal could be better accomplished using their previously observed human or agent work, even when they don't mention OpenWorkGraph. Find relevant example traces, applications and resource pointers with explicit unknowns. Match candidates are lexical navigation only; verify with query-free get_workflow_trace and live source connectors. Do NOT call for generic work-independent questions or infer permission from work history. On a repeat call for the same goal, pass event IDs already received as seen_event_ids (at most 2000) to get new evidence instead of repeats; repeat while more_examples.has_more. Exceptions sharing no words with the goal are never ranked: check context_budget.omitted_exception_like_rows with get_workflow_trace before saying none occurred."""
         organization_id, actor_id, _claims = _identity()
         if detail not in ("compact", "rich", "minimal"):
             raise ValueError("detail must be compact, minimal or rich")
         result = gateway_goal_context(
             db, organization_id=organization_id, actor_id=actor_id,
             goal=goal, max_examples=max_examples, since=since, until=until,
+            seen_event_ids=seen_event_ids,
         )
         _audit(db, organization_id, actor_id, "plugin.goal_context.read", {
             "returned": result["returned"],
@@ -464,9 +465,16 @@ def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
         return _protected(context, detail=detail)
 
     @server.tool(annotations=READ, meta=oauth_meta)
-    def search_work(query: str, limit: int = 25, detail: str = "compact", cursor: str | None = None, include_private_matches: bool = False) -> dict[str, Any]:
-        """Use to locate previously observed work when a user mentions a particular past project, document, conversation, person or resource without naming OpenWorkGraph. By default matches only redacted model-visible fields. Explicit include_private_matches=true searches original authorized title/target fields, disclosing existence of a private term despite redacted results. Never enable this implicitly. A miss is not proof of absence; verify query-free trace context."""
+    def search_work(query: str, limit: int = 25, detail: str = "compact", cursor: str | None = None, include_private_matches: bool = False,
+                    seen_event_ids: list[str] | None = None) -> dict[str, Any]:
+        """Use to locate previously observed work when a user mentions a particular past project, document, conversation, person or resource without naming OpenWorkGraph. By default matches only redacted model-visible fields. Explicit include_private_matches=true searches original authorized title/target fields, disclosing existence of a private term despite redacted results. Never enable this implicitly. A miss is not proof of absence; verify query-free trace context. On a repeat search pass event IDs already received as seen_event_ids (at most 2000) to get only new matches."""
         organization_id, actor_id, claims = _identity()
+        if seen_event_ids is not None and (
+                not isinstance(seen_event_ids, list) or len(seen_event_ids) > 2000
+                or not all(isinstance(i, str) and 0 < len(i) <= 200 for i in seen_event_ids)):
+            raise ValueError("seen_event_ids must be a list of at most 2000 event ID strings")
+        seen = set(seen_event_ids or ())
+        skipped_seen = 0
         cleaner = PublicRedactor(
             secret=os.environ["OWG_PLUGIN_PROFILE_KEY"],
             principal=f"{organization_id}|{actor_id}",
@@ -499,6 +507,10 @@ def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
         pattern = re.compile((r"(?<!\d)" if needle[0].isdigit() else "")
             + re.escape(needle) + (r"(?!\d)" if needle[-1].isdigit() else ""))
         def visible_match(row: dict[str, Any]) -> bool:
+            nonlocal skipped_seen
+            if seen and str(row.get("event_id") or "") in seen:
+                skipped_seen += 1
+                return False
             original = rich_evidence_row(row, include_identity=False)
             safe = cleaner.event(original, detail="rich")
             values = {key: str(safe.get(key) or "").casefold()
@@ -523,7 +535,9 @@ def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
             return bool(fields)
         result = workflow_trace(
             db, organization_id=organization_id, actor_id=actor_id,
-            query=None if visible_only_scan else query, cursor=cursor,
+            # An explicit empty filter prevents untrusted continuation state
+            # from reinstating a raw SQL query during a visible-only scan.
+            query="" if visible_only_scan else query, cursor=cursor,
             limit=max(1, min(int(limit), 500)), row_matcher=visible_match,
         )
         for row in result["rows"]:
@@ -534,6 +548,8 @@ def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
         result["private_query_scanned_visible_only"] = visible_only_scan
         result["private_query_requires_opt_in"] = visible_only_scan
         result["pagination_tool"] = "search_work"
+        if seen_event_ids is not None:
+            result["deduplication"] = {"seen_event_ids_given": len(seen), "rows_skipped_as_seen": skipped_seen}
         result["local_evidence_may_be_richer"] = True
         result["retrieval_notice"] = (
             "This is a lexical match over synced privacy-hardened evidence, not "
@@ -563,21 +579,28 @@ def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
     ) -> dict[str, Any]:
         """Canonical privacy-hardened chronology. Use query-free pagination to avoid inference misses. Private-name queries are rejected here; explicit owner-authorized name search uses search_work(include_private_matches=true)."""
         organization_id, actor_id, claims = _identity()
-        if query and PublicRedactor(
-            secret=os.environ["OWG_PLUGIN_PROFILE_KEY"],
-            principal=f"{organization_id}|{actor_id}",
-            owner_names=_owner_names(claims),
-        ).target_label(query, token_kind="QUERY") != query:
-            raise ValueError(
-                "Private-name filtering is disabled for get_workflow_trace; "
-                "use search_work(include_private_matches=true) explicitly "
-                "or inspect query-free raw chronology."
-            )
+        def guard_query(effective_query: str) -> None:
+            if PublicRedactor(
+                secret=os.environ["OWG_PLUGIN_PROFILE_KEY"],
+                principal=f"{organization_id}|{actor_id}",
+                owner_names=_owner_names(claims),
+            ).target_label(effective_query, token_kind="QUERY") != effective_query:
+                raise ValueError(
+                    "Private-name filtering is disabled for get_workflow_trace; "
+                    "use search_work(include_private_matches=true) explicitly "
+                    "or inspect query-free raw chronology."
+                )
         result = workflow_trace(
             db, organization_id=organization_id, actor_id=actor_id,
             since=since, until=until, cursor=cursor,
             limit=max(1, min(int(limit), 500)), session_id=session_id, query=query,
+            query_guard=guard_query,
         )
+        # Pointers only (opaque ids), chosen from the unredacted rows by lexical hint; titles never leave here.
+        result["exception_like_event_ids"] = [
+            row["event_id"] for row in result.get("rows") or []
+            if isinstance(row, dict) and row.get("event_id") and _looks_exceptional(row)][:50]
+        result["exception_detection"] = "lexical_hint_not_relevance"
         _audit(db, organization_id, actor_id, "plugin.trace.read", {"returned": result.get("returned", 0)})
         return _protected(result, detail=detail)
 
