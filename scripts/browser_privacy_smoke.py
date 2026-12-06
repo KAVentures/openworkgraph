@@ -48,6 +48,7 @@ FORBIDDEN = [
     "Layoff", "jane-doe", "C0456FGHIJ", "0a1b2c3d", "AbCd1234", "123456789",
     "1201234567890", "sourcedoc", "Salary", "Finance", "Board%20minutes", "a1b2c3d4e5f6g7h",
     "Merger", "AbCdEf1234567890", "node-id",
+    "Svensson", "anna.svensson@example.com", "70 123 45 67",
 ]
 
 DRIVER = r"""
@@ -56,8 +57,11 @@ const [ext, urls, profile] = [process.argv[2], JSON.parse(process.argv[3]), proc
 (async () => {
   const ctx = await chromium.launchPersistentContext(profile, {channel: 'chromium', headless: true,
     args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`]});
+  // Every page loads with a title carrying personal data, as real mail and CRM
+  // pages do; title protection must tokenize it before storage.
   await ctx.route(/^https:\/\//, r => r.fulfill({status: 200, contentType: 'text/html',
-    body: '<html><head><title>Work item</title></head><body><p>content</p></body></html>'}));
+    body: '<html><head><title>Re: Offer for Anna Svensson anna.svensson@example.com +46 70 123 45 67</title>'
+      + '</head><body><p>content</p></body></html>'}));
   if (!ctx.serviceWorkers().length) await ctx.waitForEvent('serviceworker', {timeout: 15000});
   await new Promise(r => setTimeout(r, 3000));
   const page = await ctx.newPage();
