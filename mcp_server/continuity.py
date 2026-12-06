@@ -122,9 +122,10 @@ def _hint_tokens(item: dict[str, Any]) -> set[str]:
     return tokens
 
 
-def _resource_rows(recent_evidence: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], int]:
+def _resource_rows(recent_evidence: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], int, int]:
     rows: list[dict[str, Any]] = []
     nonresolvable_messages = 0
+    invalid_resource_timestamps = 0
     for item in recent_evidence:
         if not isinstance(item, dict):
             continue
@@ -138,6 +139,7 @@ def _resource_rows(recent_evidence: list[dict[str, Any]]) -> tuple[list[dict[str
             continue
         observed = _ts(item.get("observed_at"))
         if observed is None:
+            invalid_resource_timestamps += 1
             continue
         try:
             duration = float(item.get("duration_seconds") or 0)
@@ -159,7 +161,7 @@ def _resource_rows(recent_evidence: list[dict[str, Any]]) -> tuple[list[dict[str
                 "tab_context_id": _bounded(item.get("tab_context_id"), 160),
             })
     rows.sort(key=lambda row: row["observed_at"])
-    return rows, nonresolvable_messages
+    return rows, nonresolvable_messages, invalid_resource_timestamps
 
 
 def _summarize_resources(rows: list[dict[str, Any]], max_resources: int) -> list[dict[str, Any]]:
@@ -334,6 +336,16 @@ def _agent_summary(execution: dict[str, Any]) -> dict[str, Any] | None:
     return {k: v for k, v in out.items() if v not in (None, "", [], {})}
 
 
+def _agent_interval(agent: dict[str, Any]) -> tuple[datetime, datetime, str] | None:
+    start = _ts(agent.get("started_at"))
+    end = _ts(agent.get("ended_at"))
+    if start is None:
+        return None
+    if end is None or end < start:
+        return start, start, "start_only"
+    return start, end, "reported_start_and_end"
+
+
 def _agent_relations(
     resources: list[dict[str, Any]],
     internal: dict[str, dict[str, Any]],
@@ -344,14 +356,11 @@ def _agent_relations(
     agents = agents[:_MAX_AGENT_RUNS]
     relations: list[dict[str, Any]] = []
     for agent in agents:
-        start = _ts(agent.get("started_at"))
-        end = _ts(agent.get("ended_at"))
-        if start is None:
+        interval = _agent_interval(agent)
+        if interval is None:
             continue
         # A reversed or missing end cannot establish a run interval.
-        interval_basis = "reported_start_and_end" if end is not None and end >= start else "start_only"
-        if interval_basis == "start_only":
-            end = start
+        start, end, interval_basis = interval
         for resource in resources:
             ref = str(resource.get("resource_ref") or "")
             observations = (internal.get(ref) or {}).get("observations") or []
@@ -457,7 +466,7 @@ def build_continuity_context(
     """Build a bounded continuity graph from already-authorized AI context."""
     max_resources = max(1, min(int(max_resources), 24))
     evidence = [item for item in recent_evidence if isinstance(item, dict)]
-    rows, nonresolvable_messages = _resource_rows(evidence)
+    rows, nonresolvable_messages, invalid_resource_timestamps = _resource_rows(evidence)
     resources = _summarize_resources(rows, max_resources)
     refs = {str(item.get("resource_ref") or "") for item in resources}
     internal = _resource_internal(rows, refs)
@@ -472,9 +481,11 @@ def build_continuity_context(
         if when:
             observed_items.append((when, {"kind": "resource", "resource_ref": resource.get("resource_ref"), "observed_at": resource.get("last_seen")}))
     for agent in agents:
-        when = _ts(agent.get("ended_at") or agent.get("started_at"))
-        if when:
-            observed_items.append((when, {"kind": "agent_run", "execution_id": agent.get("execution_id"), "observed_at": (agent.get("ended_at") or agent.get("started_at"))}))
+        interval = _agent_interval(agent)
+        if interval is not None:
+            _, when, basis = interval
+            timestamp = agent.get("ended_at") if basis == "reported_start_and_end" else agent.get("started_at")
+            observed_items.append((when, {"kind": "agent_run", "execution_id": agent.get("execution_id"), "observed_at": timestamp}))
     last_observed = max(observed_items, key=lambda item: item[0])[1] if observed_items else None
 
     return {
@@ -497,7 +508,9 @@ def build_continuity_context(
             # Counts describe this authorized input only, not the full store.
             "distinct_stable_resources_in_input": distinct_resource_count,
             "resources_omitted_by_limit": distinct_resource_count - len(resources),
-            "eligible_agent_runs_in_input": eligible_agent_count,
+            "agent_runs_with_valid_ids_in_input": eligible_agent_count,
+            "resource_rows_with_invalid_timestamp": invalid_resource_timestamps,
+            "returned_agent_runs_without_valid_start": sum(_agent_interval(agent) is None for agent in agents),
             "agent_runs_omitted_by_limit": eligible_agent_count - len(agents),
             "resource_relations_omitted_by_limit": max(0, len(resource_relations) - _MAX_RELATIONS),
             "resource_agent_relations_omitted_by_limit": max(0, len(agent_relations) - _MAX_RELATIONS),
