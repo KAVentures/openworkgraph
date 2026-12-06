@@ -331,6 +331,13 @@ def test_a_revised_proposal_links_both_ideas_and_leaves_the_earlier_decision_alo
     ranked = {row["idea_id"]: row for row in pipeline.implementation_ranking()["ideas"]}
     assert any("newer AI proposal revises" in u for u in ranked[first["idea_id"]]["unknowns"])
     assert not any("newer AI proposal revises" in u for u in ranked[second["idea_id"]]["unknowns"])
+    dependent = pipeline.create({"title": "Builds on V1"})
+    pipeline.plan(dependent["idea_id"], {"owner": "", "team": "", "depends_on": [first["idea_id"]],
+                                         "expected_revision": dependent["revision"]})
+    ranked = {row["idea_id"]: row for row in pipeline.implementation_ranking()["ideas"]}
+    assert "depends on 1 idea(s) a newer AI proposal revises; check the dependency still holds" in ranked[dependent["idea_id"]]["unknowns"]
+    pipeline.plan(dependent["idea_id"], {"owner": "", "team": "", "depends_on": [],
+                                         "expected_revision": pipeline.get(dependent["idea_id"])["revision"]})
     with pytest.raises(pipeline.PipelineError, match="already has a revision"):
         pipeline.create_from_proposal(dict(request, supersedes={"idea_id": first["idea_id"],
                                                                 "expected_revision": earlier["revision"]}))

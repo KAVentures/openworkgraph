@@ -865,6 +865,9 @@ def implementation_ranking(team: str | None = None, order: str = "weighted_hours
                    if d not in by_id or by_id[d]["state"] != "implemented"]
         if waiting:
             unknowns.append(f"waiting on {len(waiting)} unfinished dependenc{'y' if len(waiting) == 1 else 'ies'}")
+        revised = [d for d in planning.get("depends_on") or [] if by_id.get(d, {}).get("superseded_by")]
+        if revised:
+            unknowns.append(f"depends on {len(revised)} idea(s) a newer AI proposal revises; check the dependency still holds")
         shadow = idea.get("shadow_evaluation")
         if idea.get("process_reference") and not shadow:
             unknowns.append("no shadow evaluation against the linked process")
