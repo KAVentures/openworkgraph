@@ -1,10 +1,14 @@
 from __future__ import annotations
 
 import copy
+from contextlib import contextmanager
 import json
+import math
 import os
 import tempfile
+import stat
 import threading
+import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -90,22 +94,118 @@ def _coalesce(intervals: list[dict[str, Any]]) -> list[dict[str, str]]:
     ]
 
 
-def _read_unlocked() -> dict[str, Any]:
+class DeletionStateUnavailable(RuntimeError):
+    """The persisted deletion boundary cannot be safely established."""
+
+
+def _unique_json_object(pairs):
+    value = {}
+    for key, child in pairs:
+        if key in value:
+            raise ValueError("Duplicate deletion registry field")
+        value[key] = child
+    return value
+
+
+def _read_interval_state(path: Path, *, prior_audit: Path | None = None) -> dict[str, Any]:
+    """Distinguish a genuinely new registry from an unreadable existing one.
+
+    Never convert malformed entries to an empty set of deleted times.
+    Keep the original file untouched; callers must stop persistence/sharing
+    rather than assume deletion did not happen.
+    """
     try:
-        value = json.loads(state_path().read_text(encoding="utf-8"))
-        if not isinstance(value, dict):
-            raise ValueError("deletion state must be an object")
-    except Exception:
-        value = {"version": 1, "intervals": []}
-    intervals = value.get("intervals") if isinstance(value.get("intervals"), list) else []
-    return {"version": 1, "intervals": _coalesce(intervals)}
+        # Refuse non-regular files (including dangling symlinks and FIFOs).
+        # O_NONBLOCK/O_NOFOLLOW further protect the check-to-open window on
+        # platforms that expose them.
+        flags = os.O_RDONLY | getattr(os, "O_BINARY", 0)
+        flags |= getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+        if path.is_symlink():
+            raise ValueError("Invalid deletion registry file")
+        fd = os.open(path, flags)
+        try:
+            if not stat.S_ISREG(os.fstat(fd).st_mode):
+                raise ValueError("Invalid deletion registry file")
+            with os.fdopen(fd, "r", encoding="utf-8", closefd=False) as handle:
+                value = json.load(handle, object_pairs_hook=_unique_json_object)
+        finally:
+            os.close(fd)
+        if not isinstance(value, dict) or type(value.get("version")) is not int or value["version"] != 1:
+            raise ValueError("Unsupported deletion registry version")
+        intervals = value.get("intervals")
+        if not isinstance(intervals, list):
+            raise ValueError("Invalid deletion interval list")
+        for item in intervals:
+            if not isinstance(item, dict):
+                raise ValueError("Invalid deletion interval")
+            start = _parse(item.get("since")) if isinstance(item.get("since"), str) else None
+            end = _parse(item.get("until")) if isinstance(item.get("until"), str) else None
+            if start is None or end is None or end <= start:
+                raise ValueError("Invalid deletion interval")
+        return {"version": 1, "intervals": _coalesce(intervals)}
+    except FileNotFoundError as exc:
+        # An audit is evidence that the missing ordinary registry may have
+        # contained prior deletion boundaries. Do not start it over silently.
+        if prior_audit is not None:
+            try:
+                if prior_audit.stat().st_size:
+                    raise DeletionStateUnavailable("Deletion registry missing despite prior audit") from exc
+            except FileNotFoundError:
+                pass
+            except OSError as audit_error:
+                raise DeletionStateUnavailable("Deletion audit unavailable") from audit_error
+        return {"version": 1, "intervals": []}
+    except (OSError, ValueError, TypeError, RecursionError, OverflowError) as exc:
+        raise DeletionStateUnavailable("Deletion registry unavailable or invalid") from exc
 
 
-def _write_unlocked(value: dict[str, Any]) -> dict[str, Any]:
-    path = state_path()
+@contextmanager
+def _registry_writer(path: Path, *, timeout: float = 5.0):
+    """Coordinate read-modify-write across cooperating local processes."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    lock_path = path.with_name(path.name + ".lock")
+    if lock_path.is_symlink():
+        raise DeletionStateUnavailable("Invalid deletion registry lock")
+    flags = os.O_RDWR | os.O_CREAT | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
+    fd = os.open(lock_path, flags, 0o600)
+    deadline = time.monotonic() + timeout
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise DeletionStateUnavailable("Deletion registry lock is not a regular file")
+        while True:
+            try:
+                if os.name == "nt":
+                    import msvcrt
+                    os.lseek(fd, 0, os.SEEK_SET)
+                    msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+                else:
+                    import fcntl
+                    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except OSError as exc:
+                if time.monotonic() >= deadline:
+                    raise DeletionStateUnavailable("Deletion registry lock unavailable") from exc
+                time.sleep(min(0.01, max(0.0, deadline - time.monotonic())))
+        yield
+    finally:
+        # Descriptor close releases the advisory lock. Never unlink the
+        # lock inode during ordinary operation.
+        os.close(fd)
+
+
+def local_evidence_write_lock(root: Path):
+    """Serialize recorder auxiliary-file append/rotation with range rewriting.
+
+    The canonical SQLite transaction remains separate. Current-version
+    recorder and deletion workers must use this lock for the JSONL pair.
+    """
+    return _registry_writer(Path(root) / "events.jsonl")
+
+
+def _write_interval_state(path: Path, value: dict[str, Any]) -> dict[str, Any]:
     path.parent.mkdir(parents=True, exist_ok=True)
     payload = json.dumps(value, ensure_ascii=False, indent=2) + "\n"
-    fd, tmp_name = tempfile.mkstemp(prefix="evidence-deletions-", suffix=".tmp", dir=str(path.parent))
+    fd, tmp_name = tempfile.mkstemp(prefix=path.name + "-", suffix=".tmp", dir=str(path.parent))
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
             handle.write(payload)
@@ -114,42 +214,82 @@ def _write_unlocked(value: dict[str, Any]) -> dict[str, Any]:
         os.replace(tmp_name, path)
         try:
             os.chmod(path, 0o600)
-        except Exception:
+        except OSError:
             pass
+        # Persist the directory entry where supported; Windows does not
+        # expose portable directory fsync through Python.
+        if os.name == "posix" and hasattr(os, "O_DIRECTORY"):
+            directory_fd = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                os.fsync(directory_fd)
+            finally:
+                os.close(directory_fd)
     finally:
         try:
-            if os.path.exists(tmp_name):
-                os.unlink(tmp_name)
-        except Exception:
+            os.unlink(tmp_name)
+        except FileNotFoundError:
             pass
     return copy.deepcopy(value)
 
 
-def read_state() -> dict[str, Any]:
+def read_state(*, root: Path | None = None) -> dict[str, Any]:
     with _LOCK:
-        return _read_unlocked()
+        path = state_path() if root is None else Path(root) / "evidence_deletions.json"
+        return _read_interval_state(path, prior_audit=path.with_name("evidence_deletion_audit.jsonl"))
 
 
 def add_tombstone(since: str, until: str) -> dict[str, Any]:
     normalized_since, normalized_until = normalize_range(since, until)
     with _LOCK:
-        value = _read_unlocked()
-        value["intervals"] = _coalesce([
-            *(value.get("intervals") or []),
-            {"since": normalized_since, "until": normalized_until, "reason": "user_deleted"},
-        ])
-        return _write_unlocked(value)
+        path = state_path()
+        with _registry_writer(path):
+            value = _read_interval_state(path, prior_audit=audit_path())
+            value["intervals"] = _coalesce([
+                *value["intervals"],
+                {"since": normalized_since, "until": normalized_until, "reason": "user_deleted"},
+            ])
+            return _write_interval_state(path, value)
 
 
 def timestamp_is_deleted(observed_at: str | None, *, state: dict[str, Any] | None = None) -> bool:
     observed = _parse(observed_at)
     if observed is None:
         return False
-    value = state or read_state()
+    value = state if state is not None else read_state()
     for item in value.get("intervals") or []:
         start = _parse(str(item.get("since") or ""))
         end = _parse(str(item.get("until") or ""))
         if start is not None and end is not None and start <= observed < end:
+            return True
+    return False
+
+
+def event_intersects_deleted_range(event: dict[str, Any], *, state: dict[str, Any]) -> bool:
+    """Check a previously stored event before export or synchronization.
+
+    Unlike ingestion clipping, an already retained event overlapping a
+    tombstone must not be sent: its metadata may describe the deleted
+    interval. Unclassifiable observations cannot be established as outside
+    the range. Fail closed without treating them as successfully exported.
+    """
+    intervals = state["intervals"]
+    if not intervals:
+        return False
+    observed = _parse(event.get("observed_at"))
+    if observed is None:
+        raise ValueError("Unclassifiable stored evidence time")
+    try:
+        duration = float(event.get("duration_seconds") or 0)
+        if not math.isfinite(duration) or duration < 0:
+            raise ValueError
+        finish = observed + timedelta(seconds=duration)
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise ValueError("Unclassifiable stored evidence interval") from exc
+    for item in intervals:
+        start, end = _parse(item["since"]), _parse(item["until"])
+        if start is None or end is None or end <= start:
+            raise DeletionStateUnavailable("Invalid deletion interval")
+        if (start <= observed < end if duration == 0 else observed < end and finish > start):
             return True
     return False
 
@@ -162,7 +302,7 @@ def prepare_recordable_event(event: dict[str, Any], *, state: dict[str, Any] | N
     first deletion boundary. We intentionally do not synthesize a post-deletion
     tail because doing so could reconstruct evidence the user asked to remove.
     """
-    value = state or read_state()
+    value = state if state is not None else read_state()
     start = _parse(str(event.get("observed_at") or ""))
     if start is None:
         return dict(event)

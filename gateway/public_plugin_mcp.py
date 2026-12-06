@@ -465,9 +465,16 @@ def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
         return _protected(context, detail=detail)
 
     @server.tool(annotations=READ, meta=oauth_meta)
-    def search_work(query: str, limit: int = 25, detail: str = "compact", cursor: str | None = None, include_private_matches: bool = False, since: str | None = None, until: str | None = None) -> dict[str, Any]:
-        """Use to locate previously observed work when a user mentions a particular past project, document, conversation, person or resource without naming OpenWorkGraph. By default matches only redacted model-visible fields. Explicit include_private_matches=true searches original authorized title/target fields, disclosing existence of a private term despite redacted results. Never enable this implicitly. A miss is not proof of absence; follow has_more/next_cursor even after an empty page. Use since/until to narrow the scan. Restart without a cursor if the query or private match mode changes. Verify query-free trace context."""
+    def search_work(query: str, limit: int = 25, detail: str = "compact", cursor: str | None = None, include_private_matches: bool = False, since: str | None = None, until: str | None = None,
+                    seen_event_ids: list[str] | None = None) -> dict[str, Any]:
+        """Use to locate previously observed work when a user mentions a particular past project, document, conversation, person or resource without naming OpenWorkGraph. By default matches only redacted model-visible fields. Explicit include_private_matches=true searches original authorized title/target fields, disclosing existence of a private term despite redacted results. Never enable this implicitly. A miss is not proof of absence; follow has_more/next_cursor even after an empty page. Use since/until to narrow the scan. Restart without a cursor if the query or private match mode changes. Verify query-free trace context. On repeat searches pass already received event IDs as seen_event_ids (at most 2000)."""
         organization_id, actor_id, claims = _identity()
+        if seen_event_ids is not None and (
+                not isinstance(seen_event_ids, list) or len(seen_event_ids) > 2000
+                or not all(isinstance(i, str) and 0 < len(i) <= 200 for i in seen_event_ids)):
+            raise ValueError("seen_event_ids must be a list of at most 2000 event ID strings")
+        seen = set(seen_event_ids or ())
+        skipped_seen = 0
         cleaner = PublicRedactor(
             secret=os.environ["OWG_PLUGIN_PROFILE_KEY"],
             principal=f"{organization_id}|{actor_id}",
@@ -512,6 +519,10 @@ def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
         pattern = re.compile((r"(?<!\d)" if needle[0].isdigit() else "")
             + re.escape(needle) + (r"(?!\d)" if needle[-1].isdigit() else ""))
         def visible_match(row: dict[str, Any]) -> bool:
+            nonlocal skipped_seen
+            if seen and str(row.get("event_id") or "") in seen:
+                skipped_seen += 1
+                return False
             original = rich_evidence_row(row, include_identity=False)
             safe = cleaner.event(original, detail="rich")
             values = {key: str(safe.get(key) or "").casefold()
@@ -553,6 +564,8 @@ def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
             else "model_visible_fields"
         )
         result["pagination_tool"] = "search_work"
+        if seen_event_ids is not None:
+            result["deduplication"] = {"seen_event_ids_given": len(seen), "rows_skipped_as_seen": skipped_seen}
         result["local_evidence_may_be_richer"] = True
         result["retrieval_notice"] = (
             "This is a lexical match over synced privacy-hardened evidence, not "

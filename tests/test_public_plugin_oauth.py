@@ -1135,6 +1135,27 @@ def test_city_like_private_query_still_finds_model_visible_history(public_client
     assert "Sollefteå" in str(data["rows"])
 
 
+def test_hosted_search_skips_seen_event_ids(public_client):
+    from datetime import datetime, timedelta, timezone
+    from gateway.auth import Principal
+    from gateway.db import GatewayDB
+    import os
+    client, mint = public_client
+    db = GatewayDB(os.environ['OWG_GATEWAY_DATABASE_URL'])
+    org = 'oauth-sub:test-person'
+    p = Principal('device', 'device', org, org, 'device', frozenset())
+    now = datetime.now(timezone.utc)
+    db.insert_events(p, [dict(event_id=f'inv-{i}', observed_at=(now-timedelta(minutes=5-i)).isoformat(),
+        app='Chrome', source='browser', event_type='screen_click', window_title=f'Invoice review {i}',
+        metadata={}) for i in range(3)])
+    first = rpc(client, mint(), 'tools/call', {'name':'search_work','arguments':{'query':'invoice'}}).json()['result']['structuredContent']
+    assert {r['event_id'] for r in first['rows']} == {'inv-0', 'inv-1', 'inv-2'} and 'deduplication' not in first
+    again = rpc(client, mint(), 'tools/call', {'name':'search_work','arguments':{
+        'query':'invoice', 'seen_event_ids':['inv-0', 'inv-2']}}).json()['result']['structuredContent']
+    assert [r['event_id'] for r in again['rows']] == ['inv-1']
+    assert again['deduplication'] == {'seen_event_ids_given': 2, 'rows_skipped_as_seen': 2}
+
+
 def test_hosted_cursor_cannot_reinstate_private_sql_filter(public_client):
     from datetime import datetime, timedelta, timezone
     from gateway.query import _encode_cursor
@@ -1330,3 +1351,33 @@ def test_agent_run_recall_selects_recent_evidence_before_deriving_runs(public_cl
     assert entire["coverage"]["source_event_rows_considered"] == 652
     assert entire["coverage"]["derived_runs_found"] == 2
     assert entire["coverage"]["derived_runs_omitted_by_output_limit"] == 1
+
+
+def test_scoped_hosted_search_combines_date_bounds_cursor_and_seen_events(public_client):
+    from datetime import datetime, timedelta, timezone
+    client, mint = public_client
+    token = mint()
+    now = datetime.now(timezone.utc) - timedelta(minutes=5)
+    events = [
+        {"event_id": f"scoped-seen-{i}", "observed_at": (now+timedelta(seconds=i)).isoformat(),
+         "event_type": "focus_span", "app": "Invoice Editor", "window_title": "Invoice review"}
+        for i in range(5)
+    ]
+    _insert_personal_events(events)
+    def search(**kwargs):
+        reply = rpc(client, token, "tools/call", {"name":"search_work","arguments":{
+            "query":"invoice","limit":1,**kwargs}})
+        assert reply.status_code == 200, reply.text
+        result = reply.json()["result"]
+        assert not result.get("isError"), reply.text
+        return result["structuredContent"]
+    first = search(since=events[1]["observed_at"], until=events[3]["observed_at"],
+                   seen_event_ids=["scoped-seen-1"])
+    assert [row["event_id"] for row in first["rows"]] == ["scoped-seen-2"]
+    assert first["has_more"]
+    assert first["deduplication"]["rows_skipped_as_seen"] == 1
+    second = search(cursor=first["next_cursor"],
+                    seen_event_ids=["scoped-seen-1","scoped-seen-2"])
+    assert [row["event_id"] for row in second["rows"]] == ["scoped-seen-3"]
+    assert not second["has_more"]
+    assert second["source_sql_prefilter_used"] is False
