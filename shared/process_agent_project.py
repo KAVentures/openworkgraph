@@ -162,6 +162,9 @@ def _client_entry_points() -> dict[str, str]:
         "- Codex and other agents that read AGENTS.md: point them at this README and the rules in\n"
         "  `clients/chatgpt/agent-instructions.md`.\n\n"
         "Check that the client actually loads the skill or instructions before relying on it.\n"
+        "Where OpenWorkGraph observes Claude Code on the same computer, its agent runs\n"
+        "(get_agent_runs) count invocations of this skill by its fixed name under\n"
+        "work_summary.owg_skills; no count means no invocation was observed, not that none happened.\n"
     )
     return {"clients/README.md": readme,
             "clients/claude-code/reviewed-process-runtime/SKILL.md": skill,
