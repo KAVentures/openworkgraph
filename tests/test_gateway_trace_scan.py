@@ -455,3 +455,53 @@ def test_sqlite_descending_trace_keeps_same_instant_order_and_actor_scope(tmp_pa
     )
     assert [row["event_id"] for row in rows] == [f"event-{i:06}" for i in range(199,1200)]
     assert coverage["earlier_events_omitted_by_limit"]
+
+
+def test_sqlite_instant_indexes_upgrade_legacy_rows_and_support_both_scan_directions(tmp_path):
+    import sqlite3
+    from gateway.auth import Principal
+    from gateway.db import GatewayDB, SQLITE_OBSERVED_INSTANT
+    db = GatewayDB(f"sqlite:///{tmp_path / 'index.db'}")
+    db.init()
+    own = Principal("token", "device", "org", "actor", "device", frozenset())
+    other = Principal("other", "device", "org", "other", "other", frozenset())
+    spellings = ("2026-01-01T00:00:00Z", "2025-12-31T19:00:00-05:00",
+                 "2026-01-01T00:00:00.000000+00:00")
+    # Emulate an existing unindexed installation, including values that
+    # SQLite's date functions would otherwise interpret dynamically.
+    with db.connect() as conn:
+        conn.execute("DROP INDEX idx_gateway_org_instant")
+        conn.execute("DROP INDEX idx_gateway_org_actor_instant")
+    events = [{"event_id":f"event-{i:06}", "observed_at":spellings[i%3],
+               "event_type":"focus", "app":"Editor"} for i in range(600)]
+    db.insert_events(own, events)
+    db.insert_events(other, [{"event_id":"other","observed_at":spellings[0]}])
+    db.insert_events(own, [{"event_id":"legacy-now","observed_at":"now"},
+                           {"event_id":"legacy-invalid","observed_at":"invalid"}])
+    db.init()
+    db.init()  # idempotent on an already upgraded installation
+    with db.connect() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM evidence_events").fetchone()[0] == 603
+        # Both chronological orders use the same expression index.
+        for actor in (None, "actor"):
+            for direction in ("ASC", "DESC"):
+                sql = "SELECT event_id FROM evidence_events WHERE organization_id=?"
+                params = ["org"]
+                if actor:
+                    sql += " AND actor_id=?"
+                    params.append(actor)
+                sql += f" AND {SQLITE_OBSERVED_INSTANT} <= julianday(?) ORDER BY {SQLITE_OBSERVED_INSTANT} {direction}, event_id {direction} LIMIT 20"
+                params.append(spellings[0])
+                plan = " ".join(str(row[3]) for row in conn.execute("EXPLAIN QUERY PLAN "+sql, params))
+                expected = "idx_gateway_org_actor_instant" if actor else "idx_gateway_org_instant"
+                assert expected in plan
+                assert "TEMP B-TREE" not in plan
+    for descending in (False, True):
+        rows = db.trace_rows(organization_id="org",actor_id="actor",
+                             until=spellings[0],limit=20,descending=descending)
+        expected = list(range(580,600))[::-1] if descending else list(range(20))
+        assert [row["event_id"] for row in rows] == [f"event-{i:06}" for i in expected]
+    # New malformed direct-storage rows do not break deterministic indexes.
+    db.insert_events(own, [{"event_id":"legacy-now-2","observed_at":"now"}])
+    with db.connect() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM evidence_events").fetchone()[0] == 604
