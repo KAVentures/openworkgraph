@@ -35,6 +35,7 @@ _ALLOWED_KINDS: dict[str, set[str]] = {
     "notion": {"page"},
     "asana": {"task"},
     "outlook": {"message"},
+    "slack": {"channel", "message"},
 }
 
 _SENSOR_REF_RE = re.compile(r"^owg:e:[0-9a-f]{24}$")
@@ -60,6 +61,8 @@ _ASANA_RE = re.compile(r"^task:[1-9][0-9]{0,19}$")
 _OUTLOOK_HOSTS = {"outlook.office.com", "outlook.office365.com", "outlook.live.com"}
 # Exchange item IDs as they appear in the path (base64url-like, percent-encoded padding).
 _OUTLOOK_RE = re.compile(r"^message:[A-Za-z0-9_%-]{20,400}$")
+_SLACK_CHANNEL_RE = re.compile(r"^channel:T[A-Z0-9]{8,12}:[CDG][A-Z0-9]{8,12}$")
+_SLACK_MESSAGE_RE = re.compile(r"^message:[CDG][A-Z0-9]{8,12}:[0-9]{10}\.[0-9]{6}$")
 _LINEAR_RE = re.compile(r"^[A-Za-z0-9_-]{1,100}:[A-Z][A-Z0-9]{1,20}-[1-9][0-9]{0,10}$")
 
 _SENSOR_NAMESPACE = "openworkgraph-resource-reference-sensor-v1:"
@@ -100,6 +103,9 @@ def _host_allowed(provider: str, host: str) -> bool:
         return host == "app.asana.com"
     if provider == "outlook":
         return host in _OUTLOOK_HOSTS
+    if provider == "slack":
+        return host == "app.slack.com" or (host.endswith(".slack.com") and host.count(".") == 2
+                                           and host != "api.slack.com")
     return False
 
 
@@ -144,6 +150,10 @@ def _locator_valid(provider: str, kind: str, locator: str) -> bool:
         return bool(_ASANA_RE.fullmatch(locator))
     if provider == "outlook" and kind == "message":
         return bool(_OUTLOOK_RE.fullmatch(locator))
+    if provider == "slack" and kind == "channel":
+        return bool(_SLACK_CHANNEL_RE.fullmatch(locator))
+    if provider == "slack" and kind == "message":
+        return bool(_SLACK_MESSAGE_RE.fullmatch(locator))
     return False
 
 
@@ -414,6 +424,15 @@ def resource_reference_from_url(
             item = parts[3]
         if item and _OUTLOOK_RE.fullmatch("message:" + item):
             provider, kind, locator = "outlook", "message", "message:" + item
+    elif host == "app.slack.com" and len(parts) >= 3 and parts[0] == "client":
+        candidate = f"channel:{parts[1]}:{parts[2]}"
+        if _SLACK_CHANNEL_RE.fullmatch(candidate):
+            provider, kind, locator = "slack", "channel", candidate
+    elif (host.endswith(".slack.com") and host.count(".") == 2 and host not in {"app.slack.com", "api.slack.com"}
+          and len(parts) == 3 and parts[0] == "archives" and re.fullmatch(r"p[0-9]{16}", parts[2])):
+        candidate = f"message:{parts[1]}:{parts[2][1:11]}.{parts[2][11:]}"
+        if _SLACK_MESSAGE_RE.fullmatch(candidate):
+            provider, kind, locator = "slack", "message", candidate
     elif host == "mail.google.com":
         fragment = str(parsed.fragment or "").lstrip("#")
         fragments = [part for part in fragment.split("/") if part]

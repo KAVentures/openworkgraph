@@ -202,6 +202,20 @@
     return candidate("outlook", "message", "message:" + item, host);
   }
 
+  function parseSlack(u) {
+    const host = u.hostname.toLowerCase();
+    const parts = u.pathname.split("/").filter(Boolean);
+    if (host === "app.slack.com") {
+      if (parts.length < 3 || parts[0] !== "client") return null;
+      const locator = `channel:${parts[1]}:${parts[2]}`;
+      return /^channel:T[A-Z0-9]{8,12}:[CDG][A-Z0-9]{8,12}$/.test(locator) ? candidate("slack", "channel", locator, host) : null;
+    }
+    if (!host.endsWith(".slack.com") || host.split(".").length !== 3 || host === "api.slack.com") return null;
+    if (parts.length !== 3 || parts[0] !== "archives" || !/^p[0-9]{16}$/.test(parts[2])) return null;
+    const locator = `message:${parts[1]}:${parts[2].slice(1, 11)}.${parts[2].slice(11)}`;
+    return /^message:[CDG][A-Z0-9]{8,12}:[0-9]{10}\.[0-9]{6}$/.test(locator) ? candidate("slack", "message", locator, host) : null;
+  }
+
   // AI conversations are resources, not message text. The validated object
   // identifier stays in the local-only resolver; only a keyed opaque
   // resource_ref is allowed into ordinary synced evidence.
@@ -240,7 +254,7 @@
         || !u.hostname.split(".").every(label => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label))) return null;
     return parseGoogleWorkspace(u) || parseGmail(u) || parseGithub(u) || parseStripe(u) || parseSalesforce(u) || parseJira(u) || parseLinear(u) || parseAIConversation(u)
       || parseHubspot(u) || parseZendesk(u) || parseServicenow(u)
-      || parseNotion(u) || parseAsana(u) || parseOutlook(u);
+      || parseNotion(u) || parseAsana(u) || parseOutlook(u) || parseSlack(u);
   }
 
   const api = {parse};
