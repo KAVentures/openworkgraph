@@ -80,10 +80,12 @@ def sanitize_pathname(pathname: str) -> str:
 _TITLE_SLUG_ROUTES = tuple(
     (re.compile(host), re.compile(path), replacement)
     for host, path, replacement in (
-        (r"(?:www\.)?figma\.com", r"^/(file|design|board|proto|slides|deck)/[^/]+(?:/.*)?$", r"/\1/:id/:title"),
+        (r"(?:www\.)?figma\.com", r"^/(file|design|board|proto|slides|deck)/[^/]+(/.+)?$",
+         lambda m: f"/{m.group(1)}/:id" + ("/:title" if m.group(2) else "")),
         (r"[a-z0-9-]+\.atlassian\.net", r"^/wiki/spaces/[^/]+/pages/[^/]+(?:/.*)?$",
          "/wiki/spaces/:space/pages/:id/:title"),
-        (r"trello\.com", r"^/(b|c)/[^/]+(?:/.*)?$", r"/\1/:id/:title"),
+        (r"trello\.com", r"^/(b|c)/[^/]+(/.+)?$",
+         lambda m: f"/{m.group(1)}/:id" + ("/:title" if m.group(2) else "")),
         (r"miro\.com", r"^/app/board/[^/]+", "/app/board/:id"),
         (r"airtable\.com", r"^/app[A-Za-z0-9]+(?:/.*)?$", "/:base/:path"),
         (r"[a-z0-9-]+\.freshdesk\.com", r"^/a/tickets/[^/]+", "/a/tickets/:id"),

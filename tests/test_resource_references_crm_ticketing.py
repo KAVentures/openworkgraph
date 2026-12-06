@@ -278,3 +278,8 @@ def test_title_slug_routes_mask_id_and_title(host, path, expected):
 def test_masked_routes_still_name_their_work_surface(host, path, label):
     from shared.core.normalizer import safe_surface
     assert safe_surface(hostname=host, pathname=path) == label
+
+
+def test_title_placeholder_only_when_a_slug_was_present():
+    assert minimize_known_resource_path("www.figma.com", "/file/AbCdEf123") == "/file/:id"
+    assert minimize_known_resource_path("trello.com", "/b/AbCd1234") == "/b/:id"
