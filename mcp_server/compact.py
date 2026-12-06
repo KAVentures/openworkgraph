@@ -879,7 +879,7 @@ def get_goal_context(
         raise ToolError("scope must be current or all")
     name = "get_goal_context"
     core._begin(name)
-    from gateway.goal_context import build_goal_context, _goal_terms
+    from gateway.goal_context import build_goal_context, _goal_terms, _terms
     if cursor and not incremental:
         raise ToolError('goal cursor requires incremental mode')
     if incremental:
@@ -949,8 +949,14 @@ def get_goal_context(
     # history so a busy morning does not bury an older relevant agreement.
     # Use the existing server-side history gate for EVERY query.
     terms, _hints = _goal_terms(goal)
-    specific = sorted((word for word in terms if len(word) >= 4),
-                      key=lambda word: (-len(word), word))[:2]
+    # Prefer the caller's substantive words before inferred surface and
+    # translation hints. Generic navigation verbs should not crowd out a
+    # customer or project name from a small lexical probe budget.
+    navigation_words = {"continue", "continuing", "resume", "resuming", "locate", "search", "retrieve", "review"}
+    explicit = {word for word in _terms(goal) if len(word) >= 4 and word not in navigation_words}
+    specific = (sorted(explicit, key=lambda word: (-len(word), word))
+                + sorted((word for word in terms - explicit if len(word) >= 4 and word not in navigation_words),
+                         key=lambda word: (-len(word), word)))[:4]
     sample = secure_runtime.secure_get(
         "/v1/workflow-trace",
         _trace_params(scope=scope, since=since, until=until,
@@ -959,6 +965,7 @@ def get_goal_context(
     evidence = [row for row in list(sample.get("rows") or [])
                 if isinstance(row, dict)]
     seen = {str(row.get("event_id") or "") for row in evidence}
+    recent_ids = set(seen)
     incomplete = bool(sample.get("has_more"))
     for term in specific:
         targeted = secure_runtime.secure_get(
@@ -975,6 +982,45 @@ def get_goal_context(
                 evidence.append(row)
                 seen.add(event_id)
     try:
+        # A keyword hit is an anchor, not a workflow. Fetch a small unfiltered
+        # neighborhood for older hits so intervening actions and exceptions
+        # that do not contain the keyword can still be inspected.
+        from shared.time_utils import trace_instant_microseconds
+        initial = build_goal_context(
+            goal, evidence, max_examples=_bounded(max_examples, maximum=8),
+            source_limit_reached=incomplete, seen_event_ids=seen_event_ids,
+        )
+        expanded = 0
+        for example in initial.get("examples") or []:
+            if str(example.get("anchor_event_id") or "") in recent_ids:
+                continue
+            anchor = example.get("anchor_observed_at")
+            try:
+                when = datetime.fromisoformat(str(anchor).replace("Z", "+00:00"))
+                if when.tzinfo is None:
+                    continue
+                start = (when - timedelta(minutes=3)).isoformat()
+                end = (when + timedelta(minutes=3)).isoformat()
+                if since and trace_instant_microseconds(since) > trace_instant_microseconds(start):
+                    start = since
+                if until and trace_instant_microseconds(until) < trace_instant_microseconds(end):
+                    end = until
+                if trace_instant_microseconds(start) > trace_instant_microseconds(end):
+                    continue
+            except (TypeError, ValueError, OverflowError):
+                continue
+            window = secure_runtime.secure_get(
+                "/v1/workflow-trace", _trace_params(scope=scope, since=start, until=end,
+                                                      limit=100, order="oldest"))
+            expanded += 1
+            incomplete = incomplete or bool(window.get("has_more"))
+            for row in list(window.get("rows") or []):
+                if not isinstance(row, dict):
+                    continue
+                event_id = str(row.get("event_id") or "")
+                if event_id and event_id not in seen:
+                    evidence.append(row)
+                    seen.add(event_id)
         result = build_goal_context(
             goal, evidence, max_examples=_bounded(max_examples, maximum=8),
             source_limit_reached=incomplete, seen_event_ids=seen_event_ids,
@@ -983,6 +1029,7 @@ def get_goal_context(
         raise ToolError(str(exc)) from None
     result["retrieval_strategy"] = "newest_first_plus_authorized_keyword_windows"
     result["keyword_windows_tried"] = len(specific)
+    result["unfiltered_anchor_windows_fetched"] = expanded
     result["coverage"]["rows_considered"] = len(evidence)
     result["source"] = "authorized_local_canonical_workflow_trace"
     result["scope_used"] = scope

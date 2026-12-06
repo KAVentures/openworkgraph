@@ -76,3 +76,43 @@ except ToolError as exc:
     result = subprocess.run([sys.executable, "-c", code], cwd=ROOT,
                             capture_output=True, text=True, timeout=35)
     assert result.returncode == 0, result.stderr
+
+
+def test_local_goal_recall_expands_older_anchor_with_query_free_context():
+    code = r'''
+from mcp_server import compact
+from datetime import datetime
+compact.core._begin = lambda *_: None
+compact.core._finish = lambda _name, result: result
+calls = []
+anchor = {'event_id':'anchor', 'observed_at':'2026-10-14T07:15:00Z',
+          'session_id':'s1', 'window_title':'Medlink contract',
+          'app':'Google Docs', 'event_type':'browser_navigation'}
+exception = {'event_id':'exception', 'observed_at':'2026-10-14T07:16:00Z',
+             'session_id':'s1', 'window_title':'Approval rejected',
+             'app':'Google Docs', 'event_type':'browser_click'}
+def get(path, params=None):
+    assert path == '/v1/workflow-trace'
+    calls.append(params)
+    if params.get('query'):
+        return {'rows':[anchor] if params['query'] == 'medlink' else [], 'has_more':False}
+    if params.get('order') == 'oldest':
+        assert params['scope'] == 'all' and 'query' not in params
+        assert datetime.fromisoformat(params['since']) >= datetime.fromisoformat('2026-10-14T07:14:00+00:00')
+        assert datetime.fromisoformat(params['until']) <= datetime.fromisoformat('2026-10-14T07:17:00+00:00')
+        return {'rows':[anchor,exception], 'has_more':True}
+    return {'rows':[{'event_id':'recent', 'observed_at':'2026-10-15T08:00:00Z',
+                     'session_id':'recent', 'window_title':'Unrelated',
+                     'app':'Editor', 'event_type':'browser_click'}], 'has_more':True}
+compact.secure_runtime.secure_get = get
+result = compact.get_goal_context(goal='Continue Medlink contract', scope='all',
+    since='2026-10-14T07:14:00+00:00', until='2026-10-14T07:17:00+00:00')
+assert any(p.get('query') == 'medlink' for p in calls)
+assert not any(p.get('query') == 'continue' for p in calls)
+assert result['unfiltered_anchor_windows_fetched'] == 1
+assert result['coverage']['source_limit_reached'] is True
+assert any(e['event_id'] == 'exception' for x in result['examples'] for e in x['events'])
+'''
+    result = subprocess.run([sys.executable, '-c', code], cwd=ROOT,
+                            capture_output=True, text=True, timeout=35)
+    assert result.returncode == 0, result.stderr
