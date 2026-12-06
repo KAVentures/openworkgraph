@@ -236,6 +236,16 @@
       ? candidate("sharepoint", "document", locator, host) : null;
   }
 
+  function parseConfluence(u) {
+    const host = u.hostname.toLowerCase();
+    if (!host.endsWith(".atlassian.net") || host.split(".").length !== 3) return null;
+    const parts = u.pathname.split("/").filter(Boolean);
+    // Only the numeric page ID is kept; the space key and title slug are not.
+    if (parts.length < 5 || parts[0] !== "wiki" || parts[1] !== "spaces" || parts[3] !== "pages"
+        || !/^[1-9][0-9]{0,19}$/.test(parts[4])) return null;
+    return candidate("confluence", "page", "page:" + parts[4], host);
+  }
+
   function parseOneDrive(u) {
     if (u.hostname.toLowerCase() !== "onedrive.live.com") return null;
     const parts = u.pathname.split("/").filter(Boolean);
@@ -299,7 +309,7 @@
         || !u.hostname.split(".").every(label => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label))) return null;
     return parseGoogleWorkspace(u) || parseGmail(u) || parseGithub(u) || parseStripe(u) || parseSalesforce(u) || parseJira(u) || parseLinear(u) || parseAIConversation(u)
       || parseHubspot(u) || parseZendesk(u) || parseServicenow(u)
-      || parseNotion(u) || parseAsana(u) || parseOutlook(u) || parseSlack(u) || parseTeams(u) || parseSharePoint(u) || parseOneDrive(u);
+      || parseNotion(u) || parseAsana(u) || parseOutlook(u) || parseSlack(u) || parseTeams(u) || parseSharePoint(u) || parseOneDrive(u) || parseConfluence(u);
   }
 
   const api = {parse};

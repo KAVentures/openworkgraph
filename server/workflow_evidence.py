@@ -192,6 +192,12 @@ def _resource_surface(reference: dict[str, Any]) -> str:
         return "Slack"
     if provider == "teams":
         return "Microsoft Teams"
+    if provider == "sharepoint":
+        return "SharePoint"
+    if provider == "onedrive":
+        return "OneDrive"
+    if provider == "confluence":
+        return "Confluence"
     if provider == "google_drive":
         if kind == "spreadsheet":
             return "Google Sheets"
