@@ -302,9 +302,13 @@ def _url_as_title(title: str, hostname: str, pathname: str) -> str:
     if not text or not host:
         return title
     low = text.lower()
-    for prefix in ("https://", "http://", ""):
-        if low.startswith(prefix + host) and low[len(prefix + host):len(prefix + host) + 1] in {"", "/", "?", "#", ":"}:
-            return host + (pathname if pathname and pathname != "/" else "")
+    # Chrome shows the URL without scheme and without a leading "www.".
+    hosts = {host, host[4:]} if host.startswith("www.") else {host}
+    for name in hosts:
+        for prefix in ("https://", "http://", ""):
+            start = prefix + name
+            if low.startswith(start) and low[len(start):len(start) + 1] in {"", "/", "?", "#", ":"}:
+                return host + (pathname if pathname and pathname != "/" else "")
     return title
 
 

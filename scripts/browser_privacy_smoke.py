@@ -1,0 +1,118 @@
+"""Real-browser privacy smoke test for the OWG browser extension.
+
+Starts the local server (``server.secure_app``) on 127.0.0.1:8787 with a fresh
+temporary data directory, pairs an unpacked copy of the extension through the
+normal ``pairing.json`` bundle, drives Chromium (Playwright) through provider
+URLs and then scans every column of every table for strings that must never be
+stored (title slugs, IDs, query values).
+
+Page responses are stubbed by the browser, so provider sites are never contacted.
+This validates the extension -> server -> storage path in a real browser; it is
+not a substitute for testing against real provider pages.
+
+    python scripts/browser_privacy_smoke.py
+Exit code 0 = events stored and no sensitive string found.
+"""
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.request
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+
+CASES = [
+    "https://acme.atlassian.net/wiki/spaces/HR/pages/123456789/Layoff+Plan",
+    "https://trello.com/c/AbCd1234/57-fire-jane-doe",
+    "https://acme.sharepoint.com/:w:/r/sites/HR/_layouts/15/Doc.aspx"
+    "?sourcedoc=%7B0A1B2C3D-4E5F-6071-8293-A4B5C6D7E8F9%7D&file=Layoff.docx",
+    "https://acme.sharepoint.com/sites/Finance/Shared%20Documents/Salary%20review.docx",
+    "https://acme.slack.com/archives/C0456FGHIJ/p1700000000123456",
+    "https://app.asana.com/0/home/1201234567890",
+    "https://www.dropbox.com/s/a1b2c3d4e5f6g7h/Board%20minutes.pdf",
+    "https://www.figma.com/design/AbCdEf1234567890/Merger-Deck?node-id=1-2",
+]
+FORBIDDEN = [
+    "Layoff", "jane-doe", "C0456FGHIJ", "0a1b2c3d", "AbCd1234", "123456789",
+    "1201234567890", "sourcedoc", "Salary", "Finance", "Board%20minutes", "a1b2c3d4e5f6g7h",
+    "Merger", "AbCdEf1234567890", "node-id",
+]
+
+DRIVER = r"""
+const { chromium } = require('playwright');
+const [ext, urls, profile] = [process.argv[2], JSON.parse(process.argv[3]), process.argv[4]];
+(async () => {
+  const ctx = await chromium.launchPersistentContext(profile, {channel: 'chromium', headless: true,
+    args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`]});
+  await ctx.route(/^https:\/\//, r => r.fulfill({status: 200, contentType: 'text/html',
+    body: '<html><head><title>Work item</title></head><body><p>content</p></body></html>'}));
+  if (!ctx.serviceWorkers().length) await ctx.waitForEvent('serviceworker', {timeout: 15000});
+  await new Promise(r => setTimeout(r, 3000));
+  const page = await ctx.newPage();
+  for (const u of urls) { await page.goto(u, {waitUntil: 'load'}); await new Promise(r => setTimeout(r, 2500)); }
+  await new Promise(r => setTimeout(r, 4000));
+  await ctx.close();
+})().catch(e => { console.error(e.message); process.exit(1); });
+"""
+
+
+def _wait_health(timeout: float = 60) -> None:
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        try:
+            with urllib.request.urlopen("http://127.0.0.1:8787/health", timeout=2):
+                return
+        except Exception:
+            time.sleep(0.5)
+    raise SystemExit("local server did not become healthy")
+
+
+def main() -> int:
+    work = Path(tempfile.mkdtemp(prefix="owg-browser-smoke-"))
+    data, ext, profile = work / "data", work / "ext", work / "profile"
+    env = dict(os.environ, WORKFLOW_OBSERVER_DATA=str(data), WORKFLOW_OBSERVER_AUTH_DIR=str(data / "auth"),
+               PYTHONPATH=str(ROOT))
+    shutil.copytree(ROOT / "browser_extension", ext, ignore=shutil.ignore_patterns("pairing.json"))
+    subprocess.run([sys.executable, "-c", "from pathlib import Path; import sys;"
+                    "from server.local_auth import write_browser_pairing_bundle as w;"
+                    "sys.exit(0 if w(Path(sys.argv[1])) else 1)", str(ext)], env=env, check=True, cwd=ROOT)
+    server = subprocess.Popen([sys.executable, "-m", "uvicorn", "server.secure_app:app", "--host", "127.0.0.1",
+                               "--port", "8787"], env=env, cwd=ROOT,
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        _wait_health()
+        driver = work / "drive.js"
+        driver.write_text(DRIVER, encoding="utf-8")
+        subprocess.run(["node", str(driver), str(ext), json.dumps(CASES), str(profile)], check=True,
+                       cwd=work, timeout=300)
+    finally:
+        server.terminate()
+        server.wait(timeout=30)
+    db = sqlite3.connect(data / "workflow_observer.db")
+    stored = db.execute("select count(*) from events").fetchone()[0]
+    leaks = []
+    for (table,) in db.execute("select name from sqlite_master where type='table'").fetchall():
+        for column in [row[1] for row in db.execute(f"pragma table_info('{table}')")]:
+            for needle in FORBIDDEN:
+                try:
+                    count = db.execute(f"select count(*) from '{table}' where cast(\"{column}\" as text) like ?",
+                                       (f"%{needle}%",)).fetchone()[0]
+                except sqlite3.Error:
+                    continue
+                if count:
+                    leaks.append((table, column, needle, count))
+    titles = sorted({row[0] for row in db.execute("select window_title from events")})
+    print(json.dumps({"events_stored": stored, "leaks": leaks, "window_titles": titles}, indent=2))
+    shutil.rmtree(work, ignore_errors=True)
+    return 0 if stored and not leaks else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

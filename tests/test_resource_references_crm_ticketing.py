@@ -374,3 +374,12 @@ def test_real_titles_are_not_rewritten():
              "metadata": {"page": {"hostname": "acme.atlassian.net", "pathname": "/wiki/spaces/HR",
                                    "title": "Q3 plan - Confluence"}}}
     assert harden_browser_event(event, {})["window_title"] == "Q3 plan - Confluence"
+
+
+def test_url_title_without_www_prefix_is_replaced():
+    from shared.core.browser_privacy import harden_browser_event
+    title = "figma.com/design/AbCdEf1234567890/Merger-Deck?node-id=1-2"
+    event = {"app": "Google Chrome", "window_title": title, "metadata": {"page": {
+        "hostname": "www.figma.com", "pathname": "/design/AbCdEf1234567890/Merger-Deck", "title": title}}}
+    out = harden_browser_event(event, {})
+    assert "Merger" not in json.dumps(out) and out["window_title"] == "www.figma.com/design/:id/:title"
