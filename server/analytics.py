@@ -174,16 +174,28 @@ def _effort_surface(e: dict[str, Any], browser_context: dict[str, list[tuple[flo
     # focus; this avoids incorrectly assigning a subsequent fast navigation.
     page = None
     if start is not None and end is not None:
-        inside = [(ts, p) for ts, p in candidates if start - 1.0 <= ts <= end + 0.75]
-        if inside:
-            # Prefer title similarity when available, otherwise earliest event.
+        # _browser_context_by_session provides a stable timestamp-sorted
+        # index. Seek directly to the permitted span instead of scanning
+        # unrelated page observations for every foreground event.
+        lo = bisect_left(candidates, start - 1.0, key=lambda item: item[0])
+        hi = bisect_right(candidates, end + 0.75, key=lambda item: item[0])
+        if lo < hi:
+            # Preserve the earliest exact-title match, otherwise the first
+            # observation in the window, including stable equal-time ties.
+            page = candidates[lo][1]
             title_low = title.lower()
-            matched = [x for x in inside if str(x[1].get("title") or "").lower() == title_low and title_low]
-            page = (matched[0] if matched else inside[0])[1]
+            if title_low:
+                for index in range(lo, hi):
+                    candidate = candidates[index][1]
+                    if str(candidate.get("title") or "").lower() == title_low:
+                        page = candidate
+                        break
         else:
-            prior = [(ts, p) for ts, p in candidates if ts <= start and start - ts <= 8.0]
-            if prior:
-                page = prior[-1][1]
+            prior_index = bisect_right(candidates, start, key=lambda item: item[0]) - 1
+            if prior_index >= 0:
+                stamp, candidate = candidates[prior_index]
+                if start - stamp <= 8.0:
+                    page = candidate
 
     if page:
         surface = _friendly_browser_surface(
