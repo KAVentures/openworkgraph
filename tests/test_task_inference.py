@@ -246,3 +246,27 @@ def test_repeated_email_family_uses_completed_actions_not_navigation(monkeypatch
     assert p["observed_count"] == 2
     assert p["repeat_basis"] == "completed_task_execution"
     assert "send" in p["action_skeleton"]
+
+
+def test_agent_lifecycle_telemetry_does_not_change_human_task_inference():
+    from copy import deepcopy
+    from server import context_layers
+    human = [
+        _focus('2026-01-01T00:00:00Z', 'GitHub', 60, keys=65, engaged=35),
+        _browser('2026-01-01T00:00:35Z', 'github.com', '/new', 'click', 'Create repository', 'GitHub'),
+    ]
+    native = _browser('2026-01-01T00:00:15Z', 'chatgpt.com', '/chat', 'click', 'Send message', 'ChatGPT')
+    native['source'] = 'agent'
+    browser_lifecycle = deepcopy(native)
+    browser_lifecycle.update(source='browser_extension', event_type='browser_agent_run_started',
+                             observed_at='2026-01-01T00:00:20Z')
+    agent_tail = {'session_id':'s1', 'observed_at':'2026-01-01T01:00:00Z',
+                  'source':'agent', 'event_type':'agent_run_finished', 'metadata':{}}
+    mixed = human + [native, browser_lifecycle, agent_tail]
+    baseline = analytics.candidate_tasks(_raw_events=human)
+    result = analytics.candidate_tasks(_raw_events=mixed)
+    assert result['tasks'] == baseline['tasks']
+    assert result['patterns'] == baseline['patterns']
+    assert result['inference']['agent_telemetry_excluded_from_human_task_inference'] is True
+    assert context_layers.factual_context_timeline(_raw_events=mixed) == context_layers.factual_context_timeline(_raw_events=human)
+    assert context_layers.agent_turns(_raw_events=mixed) == context_layers.agent_turns(_raw_events=human)

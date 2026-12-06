@@ -13,6 +13,7 @@ from typing import Any
 from .db import rows, normalized_rows, table_revision
 from shared.core.normalizer import normalize_event, safe_surface
 from shared.core.browser_utils import is_browser_app
+from shared.evidence import is_agent_evidence
 
 
 def _workflow_label(e: dict[str, Any]) -> str:
@@ -710,7 +711,7 @@ def candidate_tasks(
     span without assigning the entire focus span to both tasks.
     """
     raw_events = list(_raw_events) if _raw_events is not None else _event_rows(limit, since=since)
-    events = [normalize_event(e) for e in raw_events]
+    events = [normalize_event(e) for e in raw_events if not is_agent_evidence(e)]
     if not events:
         return {
             "tasks": [],
@@ -721,6 +722,7 @@ def candidate_tasks(
                 "max_task_seconds": max_task_seconds,
                 "labels_are_suggestions": True,
                 "subspan_effort_is_estimated": True,
+                "agent_telemetry_excluded_from_human_task_inference": True,
             },
         }
 
@@ -903,6 +905,7 @@ def candidate_tasks(
             "passive_navigation_does_not_start_new_task": True,
             "duplicate_cross_sensor_actions_are_deduplicated": True,
             "subspan_effort_is_estimated": True,
+            "agent_telemetry_excluded_from_human_task_inference": True,
         },
     }
 

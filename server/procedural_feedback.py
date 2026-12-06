@@ -143,6 +143,7 @@ def _safe_event_action(event: dict[str, Any]) -> str:
 
 
 def _semantic_steps(task: dict[str, Any], session_events: list[dict[str, Any]]) -> list[str]:
+    from shared.evidence import is_agent_evidence
     start = memory._ts(task.get("started_at"))
     end = memory._ts(task.get("ended_at"))
     if start is None or end is None:
@@ -151,7 +152,7 @@ def _semantic_steps(task: dict[str, Any], session_events: list[dict[str, Any]]) 
     out: list[str] = []
     last_browser_surface = ""
     for event in session_events:
-        if str(event.get("source") or "") == "agent" or str(event.get("event_type") or "").startswith("agent_"):
+        if is_agent_evidence(event):
             continue
         when = memory._ts(event.get("observed_at"))
         if when is None or when < start - 0.001 or when > end + 0.001:
@@ -184,13 +185,14 @@ def _semantic_steps(task: dict[str, Any], session_events: list[dict[str, Any]]) 
 
 
 def _window_event_refs(task: dict[str, Any], session_events: list[dict[str, Any]]) -> list[str]:
+    from shared.evidence import is_agent_evidence
     start = memory._ts(task.get("started_at"))
     end = memory._ts(task.get("ended_at"))
     refs: list[str] = []
     seen: set[str] = set()
     agent_event_ids = {
         str(event.get("event_id") or "") for event in session_events
-        if str(event.get("source") or "") == "agent" or str(event.get("event_type") or "").startswith("agent_")
+        if is_agent_evidence(event)
     }
     for value in list(task.get("anchor_event_ids") or []):
         if str(value or "") in agent_event_ids:
@@ -202,7 +204,7 @@ def _window_event_refs(task: dict[str, Any], session_events: list[dict[str, Any]
     if start is None or end is None:
         return refs[:8]
     for event in session_events:
-        if str(event.get("source") or "") == "agent" or str(event.get("event_type") or "").startswith("agent_"):
+        if is_agent_evidence(event):
             continue
         when = memory._ts(event.get("observed_at"))
         if when is None or when < start - 0.001 or when > end + 0.001:

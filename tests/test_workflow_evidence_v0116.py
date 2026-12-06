@@ -673,4 +673,6 @@ def test_human_workflow_does_not_absorb_agent_events_from_same_session():
     agent['source'] = 'agent'
     legacy_agent = _event('legacy', 's1', '2026-10-01T10:03:00Z', 'agent_tool_call', 'Agent')
     legacy_agent['source'] = 'desktop'
-    assert [row['event_id'] for row in module._events_for_execution([human, agent, legacy_agent], execution)] == ['human']
+    browser_run = _event('web', 's1', '2026-10-01T10:04:00Z', 'browser_agent_run_started', 'Browser')
+    browser_run['source'] = 'browser_extension'
+    assert [row['event_id'] for row in module._events_for_execution([human, agent, legacy_agent, browser_run], execution)] == ['human']

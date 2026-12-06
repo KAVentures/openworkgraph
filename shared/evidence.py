@@ -4,6 +4,12 @@ import json
 from typing import Any
 
 
+def is_agent_evidence(event: dict[str, Any]) -> bool:
+    """Whether a canonical event is agent telemetry rather than a human action."""
+    return (str(event.get("source") or "") == "agent"
+            or str(event.get("event_type") or "").startswith(("agent_", "browser_agent_")))
+
+
 def literal_like_pattern(value: str) -> str:
     """SQL LIKE substring pattern with user wildcard characters escaped."""
     return '%' + value.replace('!', '!!').replace('%', '!%').replace('_', '!_') + '%'

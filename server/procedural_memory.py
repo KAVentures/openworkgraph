@@ -13,6 +13,7 @@ import hashlib
 import re
 from typing import Any, Iterable
 from shared.time_utils import trace_instant_microseconds
+from shared.evidence import is_agent_evidence
 
 from mcp_server.security import _looks_instruction_like
 
@@ -211,7 +212,7 @@ def _human_steps(task: dict[str, Any], session_events: list[dict[str, Any]]) -> 
         return []
     out: list[str] = []
     for event in session_events:
-        if str(event.get("source") or "") == "agent" or str(event.get("event_type") or "").startswith("agent_"):
+        if is_agent_evidence(event):
             continue
         when = _ts(event.get("observed_at"))
         if when is None or when < start - 0.001 or when > end + 0.001:

@@ -16,6 +16,7 @@ import re
 import statistics
 from typing import Any, Iterable
 from shared.time_utils import trace_instant_microseconds
+from shared.evidence import is_agent_evidence
 
 from . import analytics
 from shared.agent_workflow_map import build_agent_workflow_map
@@ -165,8 +166,7 @@ def _event_matches_execution(event: dict[str, Any], execution: dict[str, Any]) -
     if execution.get("actor_kind") != "agent":
         # A session/time overlap is only a human-execution candidate. Do not
         # fold an instrumented agent action into it as if a person performed it.
-        return (str(event.get("source") or "") != "agent"
-                and not str(event.get("event_type") or "").startswith("agent_"))
+        return not is_agent_evidence(event)
     identity = _agent_run_identity(execution)
     if identity is None:
         return False

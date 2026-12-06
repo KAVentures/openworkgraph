@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 import hashlib
 import re
 from typing import Any
+from shared.evidence import is_agent_evidence
 
 from . import analytics
 
@@ -87,7 +88,7 @@ def _semantic_events(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [
         e
         for e in events
-        if str(e.get("event_type") or "").startswith(("browser_", "screen_"))
+        if not is_agent_evidence(e) and str(e.get("event_type") or "").startswith(("browser_", "screen_"))
     ]
 
 
@@ -281,6 +282,7 @@ def factual_context_timeline(
         if _raw_events is not None
         else analytics._event_rows(limit, since=since)
     )
+    raw_events = [event for event in raw_events if not is_agent_evidence(event)]
     browser_context = analytics._browser_context_by_session(raw_events)
 
     semantic_by_session: dict[str, list[tuple[float, dict[str, Any]]]] = defaultdict(list)
@@ -603,7 +605,7 @@ def candidate_tasks(
         max_task_seconds=max_task_seconds,
         _raw_events=raw_events,
     )
-    raw_by_session = _events_by_session(raw_events)
+    raw_by_session = _events_by_session([event for event in raw_events if not is_agent_evidence(event)])
     turns = agent_turns(limit=limit, since=since, _raw_events=raw_events)
 
     chronological = sorted(
