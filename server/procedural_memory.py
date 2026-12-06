@@ -380,6 +380,7 @@ def _execution_surface(event: dict[str, Any]) -> str:
 def split_human_execution_windows(
     task: dict[str, Any], session_events: list[dict[str, Any]],
     *, mode: str = "host", idle_gap_seconds: float = 75.0,
+    _time_index: list[float] | None = None,
 ) -> list[dict[str, Any]]:
     """Split heuristic windows on host switches (legacy) or real idle gaps.
 
@@ -390,11 +391,7 @@ def split_human_execution_windows(
     start, end = _ts(task.get("started_at")), _ts(task.get("ended_at"))
     if start is None or end is None:
         return [task]
-    events = [
-        event for event in session_events
-        if (when := _ts(event.get("observed_at"))) is not None
-        and start - 0.001 <= when <= end + 0.001
-    ]
+    events = _task_window_events(task, session_events, _time_index)
     if len(events) < 2:
         return [task]
     if mode not in {"host", "idle"}:
@@ -487,60 +484,90 @@ def _task_window_events(
             and start - .001 <= when <= end + .001]
 
 
+def _human_execution_windows(
+    raw_events: list[dict[str, Any]],
+    task_data: dict[str, Any],
+    *,
+    split_human_hosts: bool = False,
+    split_human_idle: bool = False,
+) -> Iterable[tuple[dict[str, Any], list[dict[str, Any]]]]:
+    """One indexed partition/window path for structural and readable runs.
+
+    Keep the legacy string sort and inclusive bounds. If timestamp spellings
+    are not chronologically ordered, the existing scan fallback is used.
+    """
+    candidates = task_data.get("tasks") or []
+    if not candidates:
+        return
+    by_session: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for event in raw_events:
+        by_session[str(event.get("session_id") or "")].append(event)
+    for events in by_session.values():
+        events.sort(key=lambda event: str(event.get("observed_at") or ""))
+    time_indexes = {sid: _window_time_index(events)
+                    for sid, events in by_session.items()}
+    for candidate in candidates:
+        if not isinstance(candidate, dict):
+            continue
+        sid = str(candidate.get("session_id") or "")
+        session_events = by_session.get(sid, [])
+        time_index = time_indexes.get(sid)
+        tasks = (
+            split_human_execution_windows(
+                candidate, session_events, mode="idle" if split_human_idle else "host",
+                _time_index=time_index,
+            )
+            if split_human_hosts or split_human_idle else [candidate]
+        )
+        for task in tasks:
+            # Select from the same complete session index, not just the
+            # parent partition: preserve the historical inclusive edges.
+            yield task, _task_window_events(task, session_events, time_index)
+
+
 def derive_executions(
     raw_events: list[dict[str, Any]], *, split_human_hosts: bool = False,
     split_human_idle: bool = False,
     _task_data: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     """Build privacy-minimized human and agent executions from canonical evidence."""
-    by_session: dict[str, list[dict[str, Any]]] = defaultdict(list)
-    for event in raw_events:
-        by_session[str(event.get("session_id") or "")].append(event)
-    for events in by_session.values():
-        events.sort(key=lambda e: str(e.get("observed_at") or ""))
-    time_indexes = {sid: _window_time_index(events)
-                    for sid, events in by_session.items()}
-
     output: list[dict[str, Any]] = []
     task_data = (_task_data if _task_data is not None else
                  candidate_tasks(limit=max(1, len(raw_events)), _raw_events=raw_events))
-    for candidate in task_data.get("tasks") or []:
-        session_id = str(candidate.get("session_id") or "")
-        for task in (split_human_execution_windows(candidate, by_session.get(session_id, []),
-                       mode="idle" if split_human_idle else "host")
-                     if (split_human_hosts or split_human_idle) else [candidate]):
-            steps = _human_steps(
-                task, _task_window_events(task, by_session.get(session_id, []),
-                                          time_indexes.get(session_id))
-            )
-            if not steps:
-                continue
-            family_key, family_basis = _human_family(task, steps)
-            observed_completion = bool(task.get("completion_observed"))
-            output.append({
-                "execution_id": _execution_id("human", task.get("task_id") or session_id, task.get("started_at")),
-                "actor_kind": "human",
-                "family_key": family_key,
-                "family_basis": family_basis,
-                "started_at": task.get("started_at"),
-                "ended_at": task.get("ended_at"),
-                "duration_seconds": round(float(task.get("elapsed_seconds") or 0), 3),
-                "outcome_status": "observed_completion" if observed_completion else "unknown",
-                "outcome_basis": "strong_completion_anchor" if observed_completion else "no_strong_completion_anchor",
-                "positive_example": observed_completion,
-                "explicit_failure": False,
-                "steps": steps[:_MAX_STEPS],
-                "observation_level": "human_observed",
-                "evidence_refs": [_event_ref(value) for value in list(task.get("anchor_event_ids") or [])[:12]],
-                "evidence_window": _time_window(task),
-                "derived": True,
-                "authoritative": False,
-                "needs_review": True,
-                "_approval_points": [],
-                "_run_material": f"human|{task.get('task_id') or session_id}",
-                "_session_ids": [session_id] if session_id else [],
-            })
-    
+    for task, window_events in _human_execution_windows(
+        raw_events, task_data, split_human_hosts=split_human_hosts,
+        split_human_idle=split_human_idle,
+    ):
+        session_id = str(task.get("session_id") or "")
+        steps = _human_steps(task, window_events)
+        if not steps:
+            continue
+        family_key, family_basis = _human_family(task, steps)
+        observed_completion = bool(task.get("completion_observed"))
+        output.append({
+            "execution_id": _execution_id("human", task.get("task_id") or session_id, task.get("started_at")),
+            "actor_kind": "human",
+            "family_key": family_key,
+            "family_basis": family_basis,
+            "started_at": task.get("started_at"),
+            "ended_at": task.get("ended_at"),
+            "duration_seconds": round(float(task.get("elapsed_seconds") or 0), 3),
+            "outcome_status": "observed_completion" if observed_completion else "unknown",
+            "outcome_basis": "strong_completion_anchor" if observed_completion else "no_strong_completion_anchor",
+            "positive_example": observed_completion,
+            "explicit_failure": False,
+            "steps": steps[:_MAX_STEPS],
+            "observation_level": "human_observed",
+            "evidence_refs": [_event_ref(value) for value in list(task.get("anchor_event_ids") or [])[:12]],
+            "evidence_window": _time_window(task),
+            "derived": True,
+            "authoritative": False,
+            "needs_review": True,
+            "_approval_points": [],
+            "_run_material": f"human|{task.get('task_id') or session_id}",
+            "_session_ids": [session_id] if session_id else [],
+        })
+
     agent_groups: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
     for event in raw_events:
         if str(event.get("source") or "") != "agent" and not str(event.get("event_type") or "").startswith("agent_"):
