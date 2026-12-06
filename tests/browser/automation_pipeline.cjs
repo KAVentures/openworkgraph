@@ -1076,6 +1076,8 @@ with zipfile.ZipFile(sys.argv[1]) as z:
    await resumed.locator('#owgPipelineProcessStatus').filter({hasText:'Current saved revision'}).waitFor();
    await resumed.locator('#owgPipelineJourney').click();
    await resumed.locator('#owgPipelineJourneyGuide').waitFor();
+   assert.match(await resumed.locator('#owgPipelineJourneyStages').textContent(),/✓ Runs reported for a matching specification — 1 reported run\(s\)/);
+   assert.equal(await resumed.locator('#owgPipelineJourneyImportRuns').count(),0,'no run-import prompt once a run is reported');
    await resumed.locator('#owgPipelineJourneyProject').selectOption(manifest.project_id);
    await resumed.locator('#owgPipelineJourneyArtifact').getByText(/Matching reported specification/).waitFor();
    const [resumedDownload]=await Promise.all([resumed.waitForEvent('download'),
