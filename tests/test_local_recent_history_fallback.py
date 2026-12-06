@@ -108,3 +108,54 @@ assert second['previous_work_access'] == 'unknown'
     child = subprocess.run([sys.executable, "-c", script], cwd=ROOT, text=True,
                            capture_output=True, timeout=30)
     assert child.returncode == 0, child.stderr
+
+
+def test_unavailable_recording_boundary_still_allows_granted_history():
+    script = r'''
+import httpx
+from mcp_server import compact
+calls = []
+def error(status, detail):
+    request = httpx.Request('GET', 'http://localhost/v1/workflow-trace')
+    response = httpx.Response(status, json={'detail':detail}, request=request)
+    return httpx.HTTPStatusError('failed', request=request, response=response)
+def get(path, params=None):
+    params = params or {}
+    if path == '/v1/workflow-trace':
+        calls.append(params)
+        if params.get('scope') == 'current':
+            raise error(409, 'Current recording boundary is unavailable; start a recording or request authorized saved history')
+        if 'until' not in params:
+            return {'scope':'all', 'rows':[]}
+        return {'scope':'all', 'rows':[{'event_id':'previous'}], 'returned':1}
+    if path == '/v1/history/ai-access':
+        return {'access':{'mode':'selected_range', 'since':'2026-10-01T00:00:00Z', 'until':'2026-10-15T00:00:00Z'}}
+    if path == '/v1/context-pulse':
+        return {'recent_evidence':[]}
+    if path == '/v1/tasks':
+        return {'tasks':[], 'patterns':[]}
+    if path == '/v1/semantic-activity':
+        return {'events':[]}
+    raise RuntimeError('unavailable optional source')
+compact.secure_runtime.secure_get = get
+compact.core._begin = lambda *_: None
+compact.core._finish = lambda _name, value: value
+result = compact.get_current_work_context()
+assert result['current_session_source_status'] == 'recording_boundary_unavailable'
+assert result['scope_used'] == 'authorized_saved_history'
+assert result['trace']['rows'][0]['event_id'] == 'previous'
+assert calls[-1]['since'] == '2026-10-01T00:00:00Z'
+# Authentication failures and unrelated conflicts must not trigger fallback.
+for status, detail in ((403, 'AI access denied'), (409, 'another conflict')):
+    def fail(*_args, **_kwargs):
+        raise error(status, detail)
+    compact.secure_runtime.secure_get = fail
+    try:
+        compact.get_current_work_context()
+        raise AssertionError('unexpected fallback')
+    except httpx.HTTPStatusError as exc:
+        assert exc.response.status_code == status
+'''
+    child = subprocess.run([sys.executable, "-c", script], cwd=ROOT, text=True,
+                           capture_output=True, timeout=30)
+    assert child.returncode == 0, child.stderr

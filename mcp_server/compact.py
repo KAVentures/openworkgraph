@@ -520,14 +520,29 @@ def get_current_work_context(
     """
     name = "get_current_work_context"
     core._begin(name)
-    trace = secure_runtime.secure_get(
-        "/v1/workflow-trace",
-        # A previous page can be an authorized saved-history fallback. Let
-        # the trace endpoint recover its original scope from the bookmark;
-        # it independently rechecks and intersects the live history grant.
-        _trace_params(cursor=cursor, limit=limit,
-                      scope=None if cursor else "current", order="newest"),
-    )
+    current_source_status = "available"
+    try:
+        trace = secure_runtime.secure_get(
+            "/v1/workflow-trace",
+            # A previous page can be an authorized saved-history fallback. Let
+            # the trace endpoint recover its original scope from the bookmark;
+            # it independently rechecks and intersects the live history grant.
+            _trace_params(cursor=cursor, limit=limit,
+                          scope=None if cursor else "current", order="newest"),
+        )
+    except Exception as exc:
+        response = getattr(exc, "response", None)
+        try:
+            detail = response.json().get("detail") if response is not None else None
+        except (ValueError, AttributeError):
+            detail = None
+        if (cursor or getattr(response, "status_code", None) != 409
+                or detail != "Current recording boundary is unavailable; start a recording or request authorized saved history"):
+            raise
+        # A missing recording boundary says nothing about saved-history access.
+        # The subsequent all-scope reads still go through the local grant gate.
+        trace = {"rows": [], "returned": 0}
+        current_source_status = "recording_boundary_unavailable"
     continuing_history = bool(cursor and trace.get("scope") == "all")
     scope_used = "authorized_saved_history" if continuing_history else "current"
     fallback_hint = "Continuing the authorized saved-history evidence page." if continuing_history else None
@@ -544,7 +559,11 @@ def get_current_work_context(
                 if list(today.get("rows") or []):
                     trace = today
                     scope_used = "today"
-                    fallback_hint = "Current session was empty; showing the latest authorized work from today."
+                    fallback_hint = (
+                        "Current recording boundary is unavailable; showing authorized work from today."
+                        if current_source_status != "available" else
+                        "Current session was empty; showing the latest authorized work from today."
+                    )
             except Exception as exc:
                 if _history_access_problem(exc):
                     fallback_hint = "Current session is empty; earlier work requires an explicit saved-history grant."
@@ -599,7 +618,9 @@ def get_current_work_context(
                 )
         elif not list(trace.get("rows") or []):
             fallback_hint = (
-                "Current work is empty. Older work was not checked because saved-history "
+                ("The current recording boundary is unavailable. "
+                 if current_source_status != "available" else "Current work is empty. ")
+                + "Older work was not checked because saved-history "
                 "AI access is off. To resume a previous day, grant access under History."
             )
 
@@ -799,6 +820,7 @@ def get_current_work_context(
             else _slim_trace(previous_trace)
         ),
         "previous_work_access": saved_history_mode,
+        "current_session_source_status": current_source_status,
         "previous_work_covers_only_authorized_history": True,
         "task_hints": task_hints,
         "repeated_patterns": repeated_patterns,
