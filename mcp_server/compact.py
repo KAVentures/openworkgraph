@@ -676,12 +676,19 @@ def get_current_work_context(
     # activity long after a resource was first observed. Recover only opaque
     # references through the dedicated locally authenticated, consent-scoped
     # endpoint. This returns no message bodies, arbitrary metadata or URLs.
+    reference_coverage: dict[str, Any] | None = None
     if not any(extract_resource_pointers(row) for row in continuity_evidence):
         try:
             reference_tail = secure_runtime.secure_get(
                 "/v1/continuity-references",
                 {"limit": max(24, min(100, int(limit) * 6))},
             )
+            reference_coverage = {
+                key: reference_tail.get(key)
+                for key in ("source_rows_scanned", "source_scan_limit", "source_scan_limit_reached",
+                            "more_matching_references", "older_references_may_be_omitted")
+                if key in reference_tail
+            }
             tail_rows = [
                 item for item in list(reference_tail.get("recent_evidence") or [])
                 if isinstance(item, dict)
@@ -743,6 +750,8 @@ def get_current_work_context(
         continuity_context["source_notice"] = continuity_source_notice
     continuity_context["coverage"]["stable_reference_capture_is_best_effort"] = True
     continuity_context["coverage"]["zero_resources_proves_no_relevant_work"] = False
+    if reference_coverage is not None:
+        continuity_context["coverage"]["reference_fallback"] = reference_coverage
     # Earlier sessions (including previous days inside the saved-history grant)
     # that share stable pointers with the latest one. Pointer overlap only;
     # elapsed time never creates or strengthens a candidate.

@@ -15,6 +15,7 @@ from shared.time_utils import trace_instant_microseconds
 
 _RESOURCE = re.compile(r"^owg:r:[0-9a-f]{32}$")
 _FILE = re.compile(r"^owg:f:[0-9a-f]{16,64}$")
+_REFERENCE_SCAN_LIMIT = 1000
 
 
 def _date(value: Any) -> str | None:
@@ -58,7 +59,7 @@ def sanitized_pointers(metadata_json: Any) -> dict[str, Any]:
     """Project one row's metadata to opaque resource/file pointers only."""
     try:
         meta = json.loads(str(metadata_json or "{}"))
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, RecursionError):
         return {}
     if not isinstance(meta, dict):
         return {}
@@ -102,14 +103,20 @@ def reference_tail(
     sql = (
         "SELECT event_id, observed_at, metadata_json FROM events "
         f"WHERE {POINTER_FILTER} AND ({where}) "
-        "ORDER BY julianday(observed_at) DESC, id DESC LIMIT ?"
+        "ORDER BY owg_trace_instant(observed_at) DESC, id DESC LIMIT ?"
     )
-    rows = connection.execute(sql, tuple(args + [bounded])).fetchall()
+    rows = connection.execute(sql, tuple(args + [_REFERENCE_SCAN_LIMIT + 1])).fetchall()
     evidence: list[dict[str, Any]] = []
-    for row in rows:
+    scanned = 0
+    more_matching = False
+    for row in rows[:_REFERENCE_SCAN_LIMIT]:
+        scanned += 1
         data = dict(row)
         sanitized = sanitized_pointers(data.get("metadata_json"))
         if sanitized:
+            if len(evidence) >= bounded:
+                more_matching = True
+                break
             evidence.append({
                 "event_id": str(data.get("event_id") or "")[:120],
                 "observed_at": str(data.get("observed_at") or "")[:80],
@@ -121,6 +128,11 @@ def reference_tail(
         "saved_history_access": mode,
         "history_access_limited": mode != "all_saved",
         "references_are_observed_only": True,
+        "source_rows_scanned": scanned,
+        "source_scan_limit": _REFERENCE_SCAN_LIMIT,
+        "source_scan_limit_reached": scanned == _REFERENCE_SCAN_LIMIT and len(rows) > _REFERENCE_SCAN_LIMIT,
+        "more_matching_references": more_matching,
+        "older_references_may_be_omitted": bool(more_matching or (scanned == _REFERENCE_SCAN_LIMIT and len(rows) > _REFERENCE_SCAN_LIMIT)),
     }
 
 

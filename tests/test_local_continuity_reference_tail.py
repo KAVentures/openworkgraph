@@ -84,3 +84,40 @@ def test_history_window_respects_submillisecond_boundaries():
     selected = reference_tail(db, lease={"mode": "selected_range", "since": "2026-10-12T10:00:00.000050Z",
                                          "until": "2026-10-12T10:00:00.000150Z"}, run_started_at=None)
     assert [row["event_id"] for row in selected["recent_evidence"]] == ["old"]
+
+
+def test_invalid_recent_pointer_rows_do_not_hide_older_valid_reference():
+    db = _database()
+    db.executemany('INSERT INTO events VALUES (?,?,?,?,?)', [
+        (100+i, f'invalid-{i}', f'2026-10-15T10:{i//60:02d}:{i%60:02d}Z', 'desktop',
+         json.dumps({'resource_reference': {'resource_ref': 'invalid', 'text': 'PRIVATE'}}))
+        for i in range(50)
+    ])
+    result = reference_tail(db, lease={'mode':'all_saved'}, limit=1)
+    assert [row['event_id'] for row in result['recent_evidence']] == ['new']
+    assert result['source_rows_scanned'] == 52
+    assert result['more_matching_references'] is True
+    assert result['older_references_may_be_omitted'] is True
+    assert 'PRIVATE' not in str(result)
+
+
+def test_reference_scan_is_bounded_and_reports_unexamined_candidates():
+    db = _database()
+    db.executemany('INSERT INTO events VALUES (?,?,?,?,?)', [
+        (100+i, f'invalid-{i}', f'2026-10-15T{i//3600:02d}:{(i//60)%60:02d}:{i%60:02d}Z', 'desktop',
+         json.dumps({'file_reference': {'file_ref': 'invalid'}}))
+        for i in range(1001)
+    ])
+    result = reference_tail(db, lease={'mode':'all_saved'}, limit=1)
+    assert result['recent_evidence'] == []
+    assert result['source_rows_scanned'] == result['source_scan_limit'] == 1000
+    assert result['source_scan_limit_reached'] is True
+    assert result['older_references_may_be_omitted'] is True
+
+
+def test_reference_tail_orders_submillisecond_instants_chronologically():
+    db = _database()
+    db.execute("UPDATE events SET observed_at = '2026-10-12T10:00:00.000200Z' WHERE event_id = 'old'")
+    db.execute("UPDATE events SET observed_at = '2026-10-12T10:00:00.000100Z' WHERE event_id = 'new'")
+    result = reference_tail(db, lease={'mode':'all_saved'}, limit=1)
+    assert [row['event_id'] for row in result['recent_evidence']] == ['old']
