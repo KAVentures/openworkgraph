@@ -409,6 +409,7 @@ def context_budget(result: dict[str, Any], raw_rows: list[dict[str, Any]], *,
     Deterministic sizes only: bytes are measured on compact JSON, tokens are a labelled estimate
     (bytes / CHARS_PER_TOKEN_ESTIMATE), not a model tokenizer count. Exception detection is a lexical hint over the
     same minimal fields the answer exposes; it never decides relevance, it only lists what to drill into."""
+    max_omitted_exceptions = max(0, int(max_omitted_exceptions))
     raw = [row for row in raw_rows if isinstance(row, dict)]
     raw_bytes = _size([_safe_event(row) for row in raw])
     answer_bytes = _size({k: v for k, v in result.items() if k != "context_budget"})
@@ -451,7 +452,7 @@ def context_budget(result: dict[str, Any], raw_rows: list[dict[str, Any]], *,
         "omitted_exception_like_rows_truncated": len(omitted) > max_omitted_exceptions,
         "omitted_exception_like_rows_total": len(omitted),
         "omitted_exception_like_oldest_listed_at": (omitted[:max_omitted_exceptions][-1].get("observed_at")
-                                                     if omitted else None),
+                                                     if omitted and max_omitted_exceptions else None),
         "more_omitted_exceptions_via": more_exceptions,
         "raw_bytes_measure_minimal_projection": True,
         "exception_detection": "lexical_hint_not_relevance",
