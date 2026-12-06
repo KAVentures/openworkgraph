@@ -55,7 +55,11 @@ def drive(tmp_path, monkeypatch, world, *, end: float, permissions=None, config=
     monkeypatch.setattr(cm, "LOCAL_DIR", tmp_path)
     monkeypatch.setattr(cm, "time", fake_time)
     monkeypatch.setattr(cm, "datetime", FakeDatetime)
-    monkeypatch.setattr(cm, "persist_event", lambda event, _outbox, *, health=None: events.append(event))
+    def persist_test_event(event, _outbox, *, health=None):
+        events.append(event)
+        return True  # Simulate a successful durable enqueue, matching persist_event’s bool contract.
+
+    monkeypatch.setattr(cm, "persist_event", persist_test_event)
     monkeypatch.setattr(cm, "post_heartbeat", lambda status, _url: heartbeats.append(status))
     monkeypatch.setattr(cm, "active_window", lambda: ActiveWindow(*world(clock.t)[:2]))
     monkeypatch.setattr(cm, "system_idle_seconds", lambda: world(clock.t)[2])
