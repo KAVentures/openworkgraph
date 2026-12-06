@@ -564,10 +564,11 @@ def test_single_instant_workflow_drilldown_is_nonempty_and_preserves_scope(monke
             return lambda func: func
         def prompt(self, *_args, **_kwargs):
             return lambda func: func
+    calls = []
     class Runtime:
         core = SimpleNamespace(_finish=lambda _name, value: value)
         authorize_tool = staticmethod(lambda _name: None)
-        secure_get = staticmethod(lambda _path, _params: {'canonical_evidence':[excerpt]})
+        secure_get = staticmethod(lambda _path, params: calls.append(dict(params)) or {'canonical_evidence':[excerpt]})
     mcp = FakeMCP()
     register_workflow_evidence_tools(mcp, Runtime())
     result = mcp.tools['get_workflow_evidence'](execution_ids=execution['execution_id'])
@@ -575,3 +576,8 @@ def test_single_instant_workflow_drilldown_is_nonempty_and_preserves_scope(monke
     assert returned['scope'] == 'all'
     assert returned['source_permissions_rechecked_on_drilldown'] is True
     assert returned['since'] == execution['started_at']
+    assert calls[-1]['source_event_limit'] == 25_000
+    mcp.tools['get_workflow_evidence'](execution_ids=execution['execution_id'], source_event_limit=60_000)
+    assert calls[-1]['source_event_limit'] == 60_000
+    mcp.tools['get_workflow_evidence'](execution_ids=execution['execution_id'], source_event_limit=200_000)
+    assert calls[-1]['source_event_limit'] == 100_000
