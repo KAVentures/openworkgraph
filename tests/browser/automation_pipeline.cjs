@@ -436,6 +436,10 @@ const path=require('node:path');
    const linkedBeforeExport=await page.evaluate(async id=>(await fetch('/v1/automation-pipeline/'+id)).json(),linked.idea_id);
    await page.locator('#owgPipelineJourney').click();
    await guide.locator('#owgPipelineJourneyExport').waitFor();
+   // Approved without shadow evidence: the guide points at the upload, and following it writes nothing.
+   await guide.locator('#owgPipelineJourneyShadow').click();
+   assert.equal(await page.evaluate(()=>document.activeElement?.id),'owgPipelineShadowFile');
+   assert.equal(guidedWrites,0);
    assert(await guide.locator('#owgPipelineJourneyExport').isEnabled());
    await guide.locator('#owgPipelineJourneyExport').click();
    assert.equal(await page.evaluate(()=>document.activeElement?.id),'owgPipelineProjectDownload');
