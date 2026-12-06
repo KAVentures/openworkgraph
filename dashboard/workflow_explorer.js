@@ -1537,6 +1537,11 @@
       output.replaceChildren();
       output.appendChild(element('h4', 'Evidence for ' +
         count(bundle.selector && bundle.selector.selected_execution_count) + ' selected executions'));
+      const refs = bundle.case_reference_coverage;
+      if (refs && count(refs.runs_total) > count(refs.runs_with_resource_reference)) {
+        output.appendChild(element('p', (count(refs.runs_total) - count(refs.runs_with_resource_reference)) + ' of ' +
+          count(refs.runs_total) + ' runs carry no exact record reference; their case link is unknown, not absent.', 'muted'));
+      }
       const rows = safeArray(bundle.structural_alignment && bundle.structural_alignment.high_support_steps);
       if (rows.length) {
         const list = element('ul');
