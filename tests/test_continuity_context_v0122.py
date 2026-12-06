@@ -185,3 +185,20 @@ def test_redacted_ai_context_preserves_opaque_refs_but_redacts_text(tmp_path, mo
     # A resolver locator is not an opaque protected ref and remains subject to
     # contextual/structured redaction.
     assert result["resolver_locator"] != ""
+
+
+def test_ambiguous_pointer_token_is_not_merged_across_providers():
+    from mcp_server.continuity import build_continuity_context
+    ref = 'owg:r:' + 'a' * 32
+    safe_ref = 'owg:r:' + 'b' * 32
+    def row(eid, token, provider, kind):
+        return {'event_id':eid, 'observed_at':'2026-10-14T10:00:00Z',
+                'metadata':{'resource_reference':{'resource_ref':token,
+                    'provider':provider, 'resource_kind':kind}}}
+    result = build_continuity_context([
+        row('a', ref, 'gmail', 'message'), row('b', ref, 'github', 'issue'),
+        row('c', safe_ref, 'github', 'issue'),
+    ])
+    assert [resource['resource_ref'] for resource in result['resources']] == [safe_ref]
+    assert result['coverage']['ambiguous_resource_references_excluded'] == 1
+    assert all(ref not in str(candidate) for candidate in result['candidates'])

@@ -399,6 +399,17 @@ def build_continuity_context(
     max_resources = max(1, min(int(max_resources), 24))
     evidence = [item for item in recent_evidence if isinstance(item, dict)]
     rows, nonresolvable_messages = _resource_rows(evidence)
+    # A token alone is not a globally unique identity when its provider or
+    # kind differs (or is missing). The public graph currently addresses nodes
+    # by token, so quarantine ambiguous tokens rather than merge their history.
+    identities: dict[str, set[tuple[str, str]]] = defaultdict(set)
+    for row in rows:
+        pointer = row["pointer"]
+        ref = str(pointer.get("resource_ref") or "")
+        identities[ref].add((str(pointer.get("provider") or "").casefold(),
+                             str(pointer.get("resource_kind") or "").casefold()))
+    ambiguous_refs = {ref for ref, values in identities.items() if len(values) > 1}
+    rows = [row for row in rows if str(row["pointer"].get("resource_ref") or "") not in ambiguous_refs]
     resources = _summarize_resources(rows, max_resources)
     refs = {str(item.get("resource_ref") or "") for item in resources}
     internal = _resource_internal(rows, refs)
@@ -431,6 +442,7 @@ def build_continuity_context(
         "coverage": {
             "recent_evidence_rows_considered": len(evidence),
             "resource_occurrences": len(rows),
+            "ambiguous_resource_references_excluded": len(ambiguous_refs),
             "distinct_stable_resources": len(resources),
             "agent_runs_considered": len(agents),
             "nonresolvable_message_references_observed": nonresolvable_messages,

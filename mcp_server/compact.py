@@ -673,50 +673,50 @@ def get_current_work_context(
                 "An empty result does not prove that no relevant prior work exists."
             )
 
-    # The general recent-evidence tail can be saturated by clicks/focus
-    # activity long after a resource was first observed. Recover only opaque
-    # references through the dedicated locally authenticated, consent-scoped
-    # endpoint. This returns no message bodies, arbitrary metadata or URLs.
+    # Even a nonempty recent tail can be dominated by one resource. Supplement
+    # it with the independently consent-scoped, deduplicated reference tail.
+    # This endpoint returns no message bodies, arbitrary metadata or URLs.
     reference_coverage: dict[str, Any] | None = None
-    if not any(extract_resource_pointers(row) for row in continuity_evidence):
-        try:
-            reference_tail = secure_runtime.secure_get(
-                "/v1/continuity-references",
-                {"limit": max(24, min(100, int(limit) * 6))},
+    try:
+        reference_tail = secure_runtime.secure_get(
+            "/v1/continuity-references",
+            {"limit": max(24, min(100, int(limit) * 6))},
+        )
+        reference_coverage = {
+            key: reference_tail.get(key)
+            for key in ("source_rows_scanned", "source_scan_limit", "source_scan_limit_reached",
+                        "duplicate_reference_rows_omitted", "reference_deduplication",
+                        "more_matching_references", "older_references_may_be_omitted",
+                        "snapshot_at", "future_dated_pointer_rows_excluded")
+            if key in reference_tail
+        }
+        tail_rows = [
+            item for item in list(reference_tail.get("recent_evidence") or [])
+            if isinstance(item, dict)
+        ]
+        seen_event_ids = {
+            str(item.get("event_id") or "") for item in continuity_evidence
+        }
+        continuity_evidence.extend(
+            item for item in tail_rows
+            if str(item.get("event_id") or "") not in seen_event_ids
+        )
+        if tail_rows and continuity_source_status != "available":
+            continuity_source_status = "partial_reference_only"
+            continuity_source_notice = (
+                "Only previously observed, permission-scoped resource "
+                "pointers were available; no task identity was inferred."
             )
-            reference_coverage = {
-                key: reference_tail.get(key)
-                for key in ("source_rows_scanned", "source_scan_limit", "source_scan_limit_reached",
-                            "duplicate_reference_rows_omitted", "reference_deduplication",
-                            "more_matching_references", "older_references_may_be_omitted",
-                            "snapshot_at", "future_dated_pointer_rows_excluded")
-                if key in reference_tail
-            }
-            tail_rows = [
-                item for item in list(reference_tail.get("recent_evidence") or [])
-                if isinstance(item, dict)
-            ]
-            seen_event_ids = {
-                str(item.get("event_id") or "") for item in continuity_evidence
-            }
-            continuity_evidence.extend(
-                item for item in tail_rows
-                if str(item.get("event_id") or "") not in seen_event_ids
+    except Exception as exc:
+        # A revoked grant must not return previously fetched evidence. Other
+        # failures leave the original tail available with explicit uncertainty.
+        if getattr(getattr(exc, "response", None), "status_code", None) in {401, 403}:
+            raise
+        if continuity_source_status == "available":
+            continuity_source_notice = (
+                "The additional reference lookup was unavailable; other "
+                "relevant resources may be missing."
             )
-            if tail_rows and continuity_source_status != "available":
-                continuity_source_status = "partial_reference_only"
-                continuity_source_notice = (
-                    "Only previously observed, permission-scoped resource "
-                    "pointers were available; no task identity was inferred."
-                )
-        except Exception:
-            # Preserve the rest of the current-work overview; a reference
-            # lookup failure is not evidence that no files or threads exist.
-            if continuity_source_status == "available":
-                continuity_source_notice = (
-                    "Reference-only fallback could not be checked; an empty "
-                    "resource list does not prove no relevant resource exists."
-                )
 
     agent_executions: list[dict[str, Any]] = []
     if continuity_evidence:

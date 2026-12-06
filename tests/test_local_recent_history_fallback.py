@@ -159,3 +159,50 @@ for status, detail in ((403, 'AI access denied'), (409, 'another conflict')):
     child = subprocess.run([sys.executable, "-c", script], cwd=ROOT, text=True,
                            capture_output=True, timeout=30)
     assert child.returncode == 0, child.stderr
+
+
+def test_current_work_supplements_nonempty_recent_resources_with_reference_tail():
+    script = r'''
+from mcp_server import compact
+compact.core._begin = lambda *_: None
+compact.core._finish = lambda _name, value: value
+ref_a = 'owg:r:' + 'a' * 32
+ref_b = 'owg:r:' + 'b' * 32
+def row(eid, at, ref):
+    return {'event_id':eid, 'observed_at':at, 'metadata':{'resource_reference':{
+        'resource_ref':ref, 'provider':'github', 'resource_kind':'issue'}}}
+recent = row('recent', '2026-10-14T10:00:00Z', ref_a)
+older = row('older', '2026-10-13T10:00:00Z', ref_b)
+calls = []
+def get(path, params=None):
+    calls.append(path)
+    if path == '/v1/workflow-trace':
+        return {'rows':[recent], 'scope':'current'}
+    if path == '/v1/history/ai-access':
+        return {'access':{'mode':'off'}}
+    if path == '/v1/context-pulse':
+        return {'recent_evidence':[recent]}
+    if path == '/v1/continuity-references':
+        return {'recent_evidence':[recent, older], 'source_rows_scanned':2,
+                'older_references_may_be_omitted':False}
+    if path == '/v1/agent-execution-traces':
+        return {'executions':[]}
+    if path == '/v1/tasks':
+        return {'tasks':[], 'patterns':[]}
+    if path == '/v1/semantic-activity':
+        return {'events':[]}
+    if path == '/v1/work-resumption':
+        return {'candidates':[]}
+    raise AssertionError(path)
+compact.secure_runtime.secure_get = get
+result = compact.get_current_work_context()
+context = result['continuity_context']
+assert '/v1/continuity-references' in calls
+assert {r['resource_ref'] for r in context['resources']} == {ref_a, ref_b}
+assert context['coverage']['recent_evidence_rows_considered'] == 2
+assert context['coverage']['reference_fallback']['source_rows_scanned'] == 2
+assert all(r['observation_count'] == 1 for r in context['resources'])
+'''
+    child = subprocess.run([sys.executable, '-c', script], cwd=ROOT, text=True,
+                           capture_output=True, timeout=30)
+    assert child.returncode == 0, child.stderr
