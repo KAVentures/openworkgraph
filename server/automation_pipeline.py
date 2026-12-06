@@ -303,6 +303,24 @@ def evidence_drift(idea_id: str) -> dict[str, Any]:
     return drift(pinned)
 
 
+def evidence_drift_all() -> dict[str, Any]:
+    """Drift for every current (not superseded) idea reviewed from an AI proposal, from one evidence read."""
+    from .automation_evidence_drift import drift_many
+    pinned = {idea["idea_id"]: idea["proposal_review"]["evidence_fingerprint"] for idea in pipeline()["ideas"]
+              if (idea.get("proposal_review") or {}).get("evidence_fingerprint") and not idea.get("superseded_by")}
+    results = drift_many(pinned)
+    titles = {idea["idea_id"]: idea["title"] for idea in pipeline()["ideas"]}
+    rows = [{"idea_id": key, "title": titles.get(key, ""), **{k: value[k] for k in (
+        "related_runs", "runs_with_new_step_sequence", "new_step_sequence_count",
+        "new_step_sequence_execution_ids", "observed_after")}} for key, value in results.items()]
+    rows.sort(key=lambda row: (-row["runs_with_new_step_sequence"], -row["related_runs"], row["title"]))
+    first = next(iter(results.values()), {})
+    return {"format": "openworkgraph.evidence-drift-summary.v1", "ideas": rows, "checked_ideas": len(rows),
+            "source_event_rows_considered": first.get("source_event_rows_considered", 0),
+            "source_limit_reached": first.get("source_limit_reached", False),
+            "no_drift_proves_unchanged_process": False, "review_changed": False, "policy_changed": False}
+
+
 def _review_attention(review: dict[str, Any], bundle: dict[str, Any], proposal: dict[str, Any]) -> dict[str, Any]:
     """Structural points a reviewer should look at first; none of them judges the proposal's claims.
 

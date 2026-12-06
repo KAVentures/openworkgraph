@@ -67,3 +67,39 @@ def test_a_changed_sequence_under_a_new_family_key_is_still_related(monkeypatch)
     monkeypatch.setattr(workflow_evidence, "derive_executions", lambda raw: [changed, unrelated])
     result = drift_module.drift(pinned, _raw_events=[{}])
     assert result["related_runs"] == 1 and result["new_step_sequence_execution_ids"] == ["run-x"]
+
+
+def test_drift_many_derives_once_and_keeps_each_cutoff(monkeypatch):
+    calls = []
+    later = [_run("run-c", "2026-11-03T10:00:00Z", "2026-11-03T10:10:00Z", ["mail", "crm"]),
+             _run("run-d", "2026-11-08T09:00:00Z", "2026-11-08T09:30:00Z", ["mail", "approval", "crm"])]
+    monkeypatch.setattr(workflow_evidence, "derive_executions", lambda raw: calls.append(1) or later)
+    early = drift_module.fingerprint({"executions": PINNED})            # latest run ends Nov 3, 09:12
+    late = dict(early, latest_run_ended_at="2026-11-05T00:00:00Z")      # same runs, reviewed later
+    result = drift_module.drift_many({"early": early, "late": late}, _raw_events=[{}])
+    assert calls == [1]
+    assert result["early"]["related_runs"] == 2 and result["late"]["related_runs"] == 1
+    assert result["late"]["new_step_sequence_execution_ids"] == ["run-d"]
+
+
+def test_pipeline_drift_summary_skips_superseded_ideas(monkeypatch, tmp_path):
+    monkeypatch.setattr(pipeline, "DATA_DIR", tmp_path)
+    b = evidence()
+    b["executions"] = PINNED
+    first = pipeline.create_from_proposal({"title": "V1", "evidence": b, "evidence_sha256": digest(b),
+                                           "proposal": proposal(b)})
+    second = pipeline.create_from_proposal({"title": "V2", "evidence": b, "evidence_sha256": digest(b),
+                                            "proposal": proposal(b), "supersedes": {
+                                                "idea_id": first["idea_id"], "expected_revision": first["revision"]}})
+    seen = {}
+    def fake(pinned_by_id, **kw):
+        seen.update(pinned_by_id)
+        return {key: {"related_runs": 1, "runs_with_new_step_sequence": 0, "new_step_sequence_count": 0,
+                      "new_step_sequence_execution_ids": [], "observed_after": value["latest_run_ended_at"],
+                      "source_event_rows_considered": 5, "source_limit_reached": False}
+                for key, value in pinned_by_id.items()}
+    monkeypatch.setattr(drift_module, "drift_many", fake)
+    summary = pipeline.evidence_drift_all()
+    assert list(seen) == [second["idea_id"]]
+    assert summary["checked_ideas"] == 1 and summary["ideas"][0]["title"] == "V2"
+    assert summary["source_event_rows_considered"] == 5 and summary["policy_changed"] is False

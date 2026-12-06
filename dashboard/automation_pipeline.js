@@ -843,6 +843,20 @@
       }catch(e){status.textContent=e.message;}
       finally{portfolioButton.disabled=false;}
     };
+    const driftAllButton=button('Check evidence drift for AI-proposal ideas','secondary');driftAllButton.id='owgPipelineDriftAll';
+    const driftAllHost=el('div');driftAllHost.id='owgPipelineDriftAllResult';
+    driftAllButton.onclick=async()=>{
+      driftAllButton.disabled=true;
+      try{
+        const r=await (await api('/v1/automation-pipeline/evidence-drift')).json();
+        const list=el('ul');
+        r.ideas.forEach(row=>list.appendChild(el('li',row.title+': '+row.related_runs+' related runs after '+row.observed_after+'; '+row.runs_with_new_step_sequence+' with '+row.new_step_sequence_count+' step sequence(s) the review never saw')));
+        driftAllHost.replaceChildren(el('h4','Evidence drift'),
+          r.ideas.length?list:el('div','No AI-proposal idea has a stored evidence fingerprint.','muted'),
+          el('div',r.source_event_rows_considered+' local event rows considered'+(r.source_limit_reached?' (limit reached; older rows not read)':'')+'. Drift is a prompt to re-review; no drift does not prove the process is unchanged.','muted'));
+      }catch(e){status.textContent=e.message;}
+      finally{driftAllButton.disabled=false;}
+    };
     const rankingButton=button('Rank open ideas for implementation','secondary');rankingButton.id='owgPipelineRanking';
     const rankingHost=el('div');rankingHost.id='owgPipelineRankingResult';
     const rankingOrder=el('select');rankingOrder.id='owgPipelineRankingOrder';rankingOrder.setAttribute('aria-label','Ranking order');
@@ -1397,7 +1411,7 @@
       }catch(e){if(generation===refreshGeneration)dependencyScheduleHost.replaceChildren(el('p',e.message,'muted'));}
       finally{dependencyScheduleButton.disabled=false;}
     };
-    card.append(row,proposalSection,resumeSection,auditSection,tools,planningFilters,status,counts,portfolioButton,portfolioHost,rankingOrder,rankingButton,rankingHost,budgetScenarioButton,budgetScenarioHost,benefitOverlapButton,benefitOverlapHost,benefitReadinessButton,benefitReadinessHost,dependencyScheduleButton,dependencyScheduleHost,capacityButton,capacityHost,viewCount,list,comparison,detail);
+    card.append(row,proposalSection,resumeSection,auditSection,tools,planningFilters,status,counts,portfolioButton,portfolioHost,rankingOrder,rankingButton,rankingHost,driftAllButton,driftAllHost,budgetScenarioButton,budgetScenarioHost,benefitOverlapButton,benefitOverlapHost,benefitReadinessButton,benefitReadinessHost,dependencyScheduleButton,dependencyScheduleHost,capacityButton,capacityHost,viewCount,list,comparison,detail);
     panel.appendChild(card);
 
     let latestIdeas=[],refreshGeneration=0,resumeGeneration=0,auditGeneration=0,auditPageIndex=0,auditAbort=null;

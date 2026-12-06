@@ -58,10 +58,29 @@ def _ts(value: Any) -> float | None:
 
 def drift(pinned: dict[str, Any], *, _raw_events: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     """Related runs observed after the pinned evidence, and their step sequences the review never saw."""
+    return drift_many({"_": pinned}, _raw_events=_raw_events)["_"]
+
+
+def drift_many(pinned_by_id: dict[str, dict[str, Any]], *,
+               _raw_events: list[dict[str, Any]] | None = None) -> dict[str, dict[str, Any]]:
+    """Drift for several fingerprints from one load and one derivation of local evidence.
+
+    Evidence is read once from the earliest fingerprint's latest run onward, so each idea sees
+    the same source rows; each still only counts runs that started after its own latest run.
+    """
     from .workflow_evidence import _load, derive_executions
+    if not pinned_by_id:
+        return {}
+    since = min((str(p["latest_run_ended_at"]) for p in pinned_by_id.values()), key=lambda v: _ts(v) or 0)
+    raw = _load(limit=SOURCE_EVENT_LIMIT, since=since, until=None) if _raw_events is None else _raw_events
+    executions = derive_executions(raw)
+    checked_at = datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+    return {key: _compare(pinned, executions, len(raw), checked_at) for key, pinned in pinned_by_id.items()}
+
+
+def _compare(pinned: dict[str, Any], executions: list[dict[str, Any]], rows: int, checked_at: str) -> dict[str, Any]:
     since = str(pinned["latest_run_ended_at"])
     cutoff = _ts(since)
-    raw = _load(limit=SOURCE_EVENT_LIMIT, since=since, until=None) if _raw_events is None else _raw_events
     families, known = set(pinned["family_keys"]), set(pinned["step_variant_sha256"])
     reviewed = [set(tokens) for tokens in pinned.get("step_variant_tokens") or []]
 
@@ -71,20 +90,20 @@ def drift(pinned: dict[str, Any], *, _raw_events: list[dict[str, Any]] | None = 
         tokens = set(_step_tokens(run.get("steps")))
         return any(_overlap(tokens, other) >= MIN_STEP_OVERLAP for other in reviewed)
 
-    later = [run for run in derive_executions(raw)
+    later = [run for run in executions
              if (_ts(run.get("started_at")) or 0) > (cutoff or 0) and related(run)]
     novel = [run for run in later if run.get("steps") and _variant_digest(run["steps"]) not in known]
     return {
         "format": "openworkgraph.evidence-drift.v1",
-        "checked_at": datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z"),
+        "checked_at": checked_at,
         "observed_after": since,
         "related_runs": len(later),
         "minimum_step_overlap": MIN_STEP_OVERLAP,
         "runs_with_new_step_sequence": len(novel),
         "new_step_sequence_count": len({_variant_digest(run["steps"]) for run in novel}),
         "new_step_sequence_execution_ids": sorted(str(run.get("execution_id")) for run in novel)[:MAX_IDS],
-        "source_event_rows_considered": len(raw),
-        "source_limit_reached": len(raw) >= SOURCE_EVENT_LIMIT,
+        "source_event_rows_considered": rows,
+        "source_limit_reached": rows >= SOURCE_EVENT_LIMIT,
         "relatedness_is_derived": True,
         "no_drift_proves_unchanged_process": False,
         "review_changed": False,
