@@ -154,3 +154,108 @@ def test_goal_matches_target_label_and_page_surface_without_title():
     })]
     result = build_goal_context("Review contract", rows)
     assert result["returned"] == 1
+
+
+def test_goal_context_selects_recent_tail_inside_historical_requested_window(tmp_path):
+    db = GatewayDB(f"sqlite:///{tmp_path / 'historical.db'}")
+    db.init()
+    own = Principal("token", "device", "org", "actor", "device", frozenset())
+    other = Principal("other", "device", "org", "other", "other", frozenset())
+    start = datetime.now(timezone.utc) - timedelta(days=2)
+    end = start + timedelta(minutes=5)
+    def row(identity, when, title, app="Editor"):
+        return {"event_id":identity,"observed_at":when.isoformat(),
+                "event_type":"screen_click","app":app,"session_id":"same",
+                "window_title":title}
+    db.insert_events(own, [
+        row("outside-before", start-timedelta(seconds=10), "Customer quotation confidential before"),
+        row("inside-anchor", start+timedelta(seconds=30), "Customer quotation review"),
+        row("inside-neighbor", start+timedelta(seconds=45), "Salesforce record", "CRM"),
+        row("inside-last", end-timedelta(seconds=15), "Query-free attachment"),
+        row("outside-after", end+timedelta(seconds=5), "Customer quotation confidential after"),
+    ] + [row(f"newer-{i}",end+timedelta(minutes=10,seconds=i),"Newer activity")
+         for i in range(600)])
+    db.insert_events(other, [row("foreign",start+timedelta(seconds=35),"Customer quotation foreign")])
+    result = gateway_goal_context(db, organization_id="org",actor_id="actor",
+                                  goal="Review customer quotation",since=start.isoformat(),until=end.isoformat())
+    assert result["status"] == "possible_matches"
+    assert result["coverage"]["recent_tail_rows_considered"] == 3
+    assert result["coverage"]["recent_tail_capped"] is False
+    assert result["coverage"]["rows_considered"] == 3
+    assert result["coverage"]["lexical_probes_cover_full_synced_time_range"] is False
+    assert [row["event_id"] for row in result["recent_raw_evidence"]] == [
+        "inside-last","inside-neighbor","inside-anchor"]
+    assert {row["event_id"] for ex in result["examples"] for row in ex["events"]} >= {
+        "inside-anchor","inside-neighbor"}
+    for forbidden in ("outside-before","outside-after","newer-","foreign","confidential"):
+        assert forbidden not in str(result)
+    for ex in result["examples"]:
+        drill = ex["raw_trace_drilldown"]
+        assert datetime.fromisoformat(drill["since"]) >= start
+        assert datetime.fromisoformat(drill["until"]) <= end
+
+
+def test_goal_context_rechecks_retention_and_discards_prior_phase_rows(monkeypatch):
+    from gateway import query, lifecycle
+    start = datetime(2026,1,1,tzinfo=timezone.utc)
+    cutoff = start+timedelta(minutes=2)
+    rows = [
+        {"event_id":"expired","observed_at":start.isoformat(),"event_type":"screen_click",
+         "app":"Editor","window_title":"Customer quotation draft","session_id":"s"},
+        {"event_id":"retained","observed_at":cutoff.isoformat(),"event_type":"screen_click",
+         "app":"CRM","window_title":"Customer quotation review","session_id":"s"},
+    ]
+    calls = []
+    def trace(db, **kwargs):
+        calls.append(kwargs)
+        if len(calls) == 1:
+            return {"rows":list(reversed(rows)),"has_more":False,
+                    "effective_since":None,"snapshot_until":(start+timedelta(minutes=10)).isoformat()}
+        return {"rows":[rows[1]],"has_more":False,"effective_since":cutoff.isoformat(),
+                "snapshot_until":kwargs["until"]}
+    monkeypatch.setattr(query,"workflow_trace",trace)
+    monkeypatch.setattr(lifecycle,"get_retention_policy",lambda db, org:{"cutoff":cutoff.isoformat()})
+    result = gateway_goal_context(object(),organization_id="org",actor_id="actor",
+                                  goal="Review customer quotation")
+    assert result["coverage"]["rows_omitted_after_retention_floor_change"] == 1
+    assert result["coverage"]["effective_window"]["since"] == cutoff.isoformat()
+    assert result["coverage"]["rows_considered"] == 1
+    assert [row["event_id"] for row in result["recent_raw_evidence"]] == ["retained"]
+    assert "expired" not in str(result)
+    assert all(call["organization_id"]=="org" and call["actor_id"]=="actor" for call in calls)
+    assert all(datetime.fromisoformat(call["since"]) >= cutoff for call in calls[2:])
+
+
+def test_goal_context_final_retention_lookup_can_remove_all_prepared_evidence(monkeypatch):
+    from gateway import query,lifecycle
+    start = datetime(2026,1,1,tzinfo=timezone.utc)
+    cutoff = start+timedelta(hours=1)
+    row = {"event_id":"expired-anchor","observed_at":start.isoformat(),
+           "event_type":"screen_click","app":"Editor","window_title":"Customer quotation"}
+    monkeypatch.setattr(query,"workflow_trace",lambda db,**kwargs:{
+        "rows":[row],"has_more":False,"effective_since":None,
+        "snapshot_until":(start+timedelta(minutes=10)).isoformat()})
+    monkeypatch.setattr(lifecycle,"get_retention_policy",lambda db,org:{"cutoff":cutoff.isoformat()})
+    result = gateway_goal_context(object(),organization_id="org",actor_id="actor",
+                                  goal="Review customer quotation")
+    assert result["status"] == "no_synced_evidence"
+    assert result["examples"] == []
+    assert result["recent_raw_evidence"] == []
+    assert result["coverage"]["rows_omitted_after_retention_floor_change"] == 1
+    assert "expired-anchor" not in str(result)
+
+
+@pytest.mark.parametrize("arguments", [
+    {"seen_event_ids":[""]}, {"seen_event_ids":["a"]*2001},
+    {"seen_event_ids":"event"}, {"max_examples":"not-a-number"},
+    {"since":"not-a-date"}, {"since":"2026-01-02T00:00:00Z","until":"2026-01-01T00:00:00Z"},
+])
+def test_goal_context_validates_arguments_before_evidence_or_policy_lookup(monkeypatch,arguments):
+    from gateway import query,lifecycle
+    def forbidden(*args,**kwargs):
+        pytest.fail("Invalid goal request reached the evidence database")
+    monkeypatch.setattr(query,"workflow_trace",forbidden)
+    monkeypatch.setattr(lifecycle,"get_retention_policy",forbidden)
+    with pytest.raises(ValueError):
+        gateway_goal_context(object(),organization_id="org",actor_id="actor",
+                             goal="Review customer quotation",**arguments)

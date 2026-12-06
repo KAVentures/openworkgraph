@@ -9,14 +9,88 @@ These rules apply to both Claude and ChatGPT over the **same OAuth-protected OWG
 - `get_profile.id` stays a stable opaque account identifier. `get_profile.name` is an `OWNER_…` token when identity name hints are available; `get_profile.email` is `null` (not a fabricated email address).
 - The public redactor uses identity hints from the *validated* OAuth token, solely to detect the owner in observed text. This never changes permission checks or actor/tenant scoping.
 - Known emails become `EMAIL_…`; owner aliases become `OWNER_…`. Observed titles and target captions now **redact detected person, owner and organization spans** while preserving remaining UI text (including Swedish interface labels and PR numbers). Ambiguous single-word titlecase captions can still become opaque `TITLE_…` / `TARGET_…` tokens. Rich nested target metadata follows the same rule. `ORG_…` covers company-suffix expressions. This is deliberately more conservative than person-name dictionaries.
-- Original evidence is kept in the authorized store. `search_work` matches redacted model-visible fields by default. Potentially private search terms are scanned against **visible-only** observations without filtering private raw SQL, so location/company-looking terms are not rejected wholesale. To use `include_private_matches=true`, the **person must first turn on private-name search on the separately authenticated `/work-text` account settings page**. The default is OFF; a model-supplied flag cannot grant permission. The owner can revoke permission at any time. Opting in discloses whether a private term appears in permitted observations even when output remains pseudonymized; enterprise/mapped accounts cannot opt in. Other fields or separately opted-in shared text need their own privacy review.
+- Original evidence is kept in the authorized store. `search_work` matches redacted model-visible fields by default. Default searches scan **visible-only** observations without filtering private raw SQL, so location/company-looking terms and generated redaction tokens are not rejected wholesale. To use `include_private_matches=true`, the **person must first turn on private-name search on the separately authenticated `/work-text` account settings page**. The default is OFF; a model-supplied flag cannot grant permission. The owner can revoke permission at any time. Opting in discloses whether a private term appears in permitted observations even when output remains pseudonymized; enterprise/mapped accounts cannot opt in. Other fields or separately opted-in shared text need their own privacy review.
 - Redaction is a presentation transformation only. Original Gateway evidence is not rewritten or retroactively rescanned. The local application retains its existing access policies.
 
 ## Bounded search continuation
 
-Hosted search cursors are opaque navigation hints, not authorization or query-policy evidence. Every effective raw trace query, including a query inherited from a continuation cursor, passes the current private-name restriction before accessing evidence. A visible-only search explicitly disables raw SQL prefiltering; a cursor cannot reinstate it.
+Hosted search cursors are navigation hints, not authorization or query-policy evidence. Every effective raw trace query, including a query inherited from a continuation cursor, passes the current private-name restriction before accessing evidence. Hosted `search_work` never SQL-prefilters original titles or metadata, even for an explicitly approved private search. The matcher applies lexical matching to projected fields (and the permitted original title/target in approved private mode). This avoids losing generated pseudonyms or Unicode case-folded matches and avoids reporting candidate counts based on hidden raw fields. It is not a semantic search.
 
-Sparse matcher-backed pages may contain fewer matches than requested, including zero, while `has_more` remains true. Follow the returned cursor to continue scanning; when the 2,000-candidate scan bound is reached and all matches have been returned, continuation advances past the last examined candidate rather than rescanning the nonmatching suffix. Dense and query-free pages retain the small initial read. The candidate scan count is not a completeness or recorder-health guarantee.
+New search continuations carry a keyed, account-scoped fingerprint of the normalized query and match mode, not the original search term or authenticated actor identifier. Always resubmit the same search term and mode; restart without a cursor if the query, match mode or desired date range changes, or when switching to query-free trace retrieval. Existing unscoped cursors remain readable, but cannot reinstate a raw SQL prefilter. Scope fingerprints are consistency checks, not signed authorization tokens; the current request must independently authenticate and pass consent and retention checks. Other navigation metadata (including event anchors) remains in the encoded cursor.
+
+Use the optional `since` and `until` arguments to narrow the chronological candidate scan, especially for large histories. Sparse matcher-backed pages may contain fewer matches than requested, including zero, while `has_more` remains true. Follow the returned cursor to continue scanning. Each page fetches at most 2,000 candidate rows; matching stops at the first unreturned match, and continuation resumes immediately before it, after any already examined nonmatches. When the scan cap is reached, continuation advances past the final examined candidate. Dense and query-free pages retain their small initial read. The coverage count describes matcher evaluations, not all database work, and can include a match reconsidered on the next page. Removing the raw SQL prefilter trades selectivity for correct and privacy-preserving candidate selection; date bounds and pagination remain important. The candidate scan count is not a completeness or recorder-health guarantee.
+
+## Recent agent recall and evidence-window coverage
+
+`get_agent_runs` now selects the **latest bounded agent-specific observations**
+rather than deriving runs from the first historical page and sorting those
+results afterward. Native candidates match the existing native derivation
+contract (`source=agent` or the literal `agent_` event-type prefix). Browser
+candidates require the browser-extension source and the literal
+`browser_agent_` prefix or `browser_resource_reference_observed`, preserving
+the observed tab/runtime/session reference association. This is a conservative
+candidate selection, not verified task membership; browser resource observations
+from other providers may still consume part of the budget. The maximum event
+budget applies to this selected slice, not all desktop events.
+
+Selected rows are restored to chronological order before existing derivation.
+A browser run without an observed start remains unreported rather than being
+invented from a finish/error. A finish does not establish business success.
+Private-window suppression and authenticated actor/organization scope still
+apply. Use query-free raw trace for surrounding ordinary work. The response
+reports the selection order/type, actual considered rows, whether older rows
+were omitted by the budget, the effective time bounds, derived runs found and
+runs omitted by the output limit. A complete selected slice does not establish
+complete work history or verified run boundaries.
+
+The shared bounded loader preserves the established oldest-first selection for
+workflow discovery and execution-reference resolution. Their coverage now
+identifies later evidence omitted by the limit (instead of implying a recent
+tail), and distinguishes exactly filling the limit from actually having more
+permitted rows. Date narrowing and retention apply on each page. The loader
+does not widen the strictest retention floor it observed and discards accumulated
+rows invalidated by a later observed cutoff. A changing database is not a
+transactional snapshot: `snapshot_until` is an observed-time ceiling, and
+late-arriving events or a policy change after the final check may affect a
+subsequent read.
+
+## SQLite chronological indexing
+
+SQLite Gateway initialization adds expression indexes matching the actual
+instant comparison used by trace/recent reads: organization/time/event ID,
+organization/actor/time/event ID, and an actor-scoped partial index for the
+agent recall candidate predicate. Forward and reverse keyset queries reuse
+these indexes; cursor direction/selection is caller-controlled and cannot be
+inherited from a cursor. The inclusive instant range lets the optimizer seek
+toward the anchor, while the strict event-ID tie-breaker preserves equal-time
+progression. A date-prefix guard prevents SQLite dynamic values such as
+`now` from making the expression indexes nondeterministic. Malformed legacy
+rows remain stored; those without a usable ISO date are excluded from bounded
+chronological traces. Valid ISO values retain the existing SQLite Julian-day
+precision and equivalent-offset comparison; this is not a submillisecond
+timestamp migration.
+
+Indexes are additive and idempotent, but first startup on an existing large
+database builds them and adds storage and write cost. PostgreSQL retains its
+existing timestamp-cast path; no PostgreSQL index migration or deployed
+performance claim is made here.
+
+Controlled local SQLite fixture (actual trace SQL excerpt and loader,
+minimal in-memory schema, synthetic observations, not a production benchmark):
+
+| Operation | Baseline | Indexed/targeted |
+|---|---:|---:|
+| 10,000 authorized rows, ascending, 20 pages (200,000 stored rows) | 2,292 ms | 31 ms |
+| Same selection size, reverse chronological | 2,920 ms | 42 ms |
+| Targeted 100-observation agent recall, with 100,000 later ordinary rows | 34.0 ms without partial index | 1.7 ms with partial index |
+| Insert 102,000 fixture rows, all three new indexes | 457 ms without indexes | 637 ms with indexes |
+
+The chronology benchmark isolates the two general expression indexes using
+the same seek query and retains all expected authorized rows. The agent recall
+fixture returns zero runs from the broad newest-100 slice and 50 observed
+browser runs from the targeted slice. These are isolated local medians, not
+measurements of installed recorders, PostgreSQL, network latency or production
+HTTP ingestion.
 
 ## Repeated workflow candidates
 
@@ -38,13 +112,39 @@ Existing `detail="compact"` and `detail="rich"` remain supported. Compact now om
 
 ## Historical goal search and coverage
 
-`get_goal_context` samples the latest 500 actor-scoped synced rows plus up to four lexical probes over the **full permitted synced time range**. Each lexical probe pages up to 300 matching events, with a shared budget of at most 800 matching rows across probes; this is still bounded and does **not** guarantee recall. The response explicitly includes:
+`get_goal_context` samples the latest 500 actor-scoped synced rows **within
+the requested observation window**, plus up to four lexical probes inside
+that same window. With no requested dates, probes may cover the permitted
+synced time range. Each probe pages up to 300 matching events, with a shared
+budget of at most 800 matching rows. These are row-return budgets, not a
+claim of bounded database work or complete semantic recall.
 
-- `recent_tail_capped`, `lexical_probes_capped`, and `source_limit_reached`;
-- `lexical_search_indexed=false` (the current LIKE search does not have a dedicated full-text index);
-- `all_matching_history_found=false` and `complete_work_history=false`.
+The first chronological page establishes the common observed-time ceiling
+if the caller omitted an end date. Each retrieval phase respects the
+strictest retention floor observed so far, discards accumulated evidence
+that a later cutoff invalidates, and rechecks the policy before final
+assembly. Neighboring query-free evidence and suggested example
+drilldowns are clipped to the same window. The common ceiling is not a
+transactional snapshot and cannot prevent later arrivals or a policy
+change after the last check.
 
-Every goal-context response also includes up to ten query-free recent raw events even when inferred or lexical examples are empty. A missing result cannot prove the work never happened. For older or uncertain cases, perform date-bounded, query-free `get_workflow_trace` pagination or use a connected source-system search. Do not silently infer that the 500-event recent tail is the entire historical record.
+The response reports the requested and effective windows, recent rows
+considered, rows invalidated by a later observed retention floor, actual
+keywords searched, and exact evidence-page overflow. Gap estimates remain
+sampled-evidence gaps, not verified recorder outages.
+
+Every goal-context response also includes up to ten query-free recent raw
+events from the permitted window, even when lexical examples are empty.
+The context budget counts distinct evidence IDs cited across both
+examples and recent raw observations, and counts the complete assembled
+payload before hosted presentation/redaction, excluding budget metadata.
+Estimated tokens remain a byte-based approximation, not the actual
+provider tokenizer count. Exception-like drilldown suggestions retain
+the effective lower bound.
+
+A missing result cannot prove the work never happened. For older or
+uncertain cases, perform explicit date-bounded query-free trace
+pagination or use a connected source-system search.
 
 ## Release gate
 
