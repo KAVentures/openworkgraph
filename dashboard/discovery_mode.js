@@ -325,7 +325,16 @@
           method:'POST', headers:{'Content-Type':'application/json'},
           body:JSON.stringify({confirm:'DELETE DISCOVERY'})
         });
-        window.toast?.(`Deleted ${Number(result.deleted_event_rows || 0)} Discovery evidence rows.`);
+        const d = result.deletion || {};
+        const extra = [
+          d.screenshots_removed ? `${Number(d.screenshots_removed)} screenshots` : '',
+          d.deleted_work_text_snapshots ? `${Number(d.deleted_work_text_snapshots)} work-text snapshots` : '',
+          d.jsonl_events_removed || d.collector_outbox_events_removed
+            ? `${Number(d.jsonl_events_removed || 0) + Number(d.collector_outbox_events_removed || 0)} collector copies` : '',
+        ].filter(Boolean).join(', ');
+        const checked = d.verification && d.verification.verified_clean === false
+          ? ' Some stores could not be confirmed clean; run the deletion again from Evidence.' : '';
+        window.toast?.(`Deleted ${Number(result.deleted_event_rows || 0)} Discovery evidence rows${extra ? ' and ' + extra : ''}.${checked}`);
         window.closeModal?.();
         await refresh();
       } catch (error) { window.toast?.(error.message); }
