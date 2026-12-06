@@ -75,6 +75,24 @@ def sanitize_pathname(pathname: str) -> str:
     return result
 
 
+# Routes whose object ID is followed by a human-readable title slug (or whose
+# whole tail is IDs). Both the ID and the slug are masked; the route shape stays.
+_TITLE_SLUG_ROUTES = tuple(
+    (re.compile(host), re.compile(path), replacement)
+    for host, path, replacement in (
+        (r"(?:www\.)?figma\.com", r"^/(file|design|board|proto|slides|deck)/[^/]+(?:/.*)?$", r"/\1/:id/:title"),
+        (r"[a-z0-9-]+\.atlassian\.net", r"^/wiki/spaces/[^/]+/pages/[^/]+(?:/.*)?$",
+         "/wiki/spaces/:space/pages/:id/:title"),
+        (r"trello\.com", r"^/(b|c)/[^/]+(?:/.*)?$", r"/\1/:id/:title"),
+        (r"miro\.com", r"^/app/board/[^/]+", "/app/board/:id"),
+        (r"airtable\.com", r"^/app[A-Za-z0-9]+(?:/.*)?$", "/:base/:path"),
+        (r"[a-z0-9-]+\.freshdesk\.com", r"^/a/tickets/[^/]+", "/a/tickets/:id"),
+        (r"[a-z0-9-]+\.pipedrive\.com", r"^/(deal|person|organization|lead)/[^/]+", r"/\1/:id"),
+        (r"(?:www\.)?canva\.com", r"^/design/[^/]+(?:/[^/]+(?=/))?", "/design/:id"),
+    )
+)
+
+
 def minimize_known_resource_path(hostname: str, pathname: str) -> str:
     """Hide allowlisted SaaS object IDs while preserving useful route structure.
 
@@ -86,6 +104,9 @@ def minimize_known_resource_path(hostname: str, pathname: str) -> str:
     """
     host = str(hostname or "").strip().lower()
     path = sanitize_pathname(pathname)
+    for host_re, path_re, replacement in _TITLE_SLUG_ROUTES:
+        if host_re.fullmatch(host):
+            path = path_re.sub(replacement, path, count=1)
 
     if host == "docs.google.com":
         return re.sub(

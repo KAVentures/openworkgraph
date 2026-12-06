@@ -248,3 +248,18 @@ def test_sharepoint_and_onedrive_paths_keep_route_shape_only(host, path, expecte
 ])
 def test_file_sharing_links_and_folders_are_masked(host, path, expected):
     assert minimize_known_resource_path(host, path) == expected
+
+
+@pytest.mark.parametrize("host,path,expected", [
+    ("www.figma.com", "/design/AbCdEf123/Acme-Merger-Deck", "/design/:id/:title"),
+    ("acme.atlassian.net", "/wiki/spaces/HR/pages/123456789/Layoff+Plan+2027", "/wiki/spaces/:space/pages/:id/:title"),
+    ("acme.atlassian.net", "/browse/HR-1", "/browse/:id"),
+    ("trello.com", "/c/AbCd1234/57-fire-jane-doe", "/c/:id/:title"),
+    ("miro.com", "/app/board/uXjVN1a2b3c=/", "/app/board/:id/"),
+    ("airtable.com", "/appAbCdEf123/tblXyZ123/viwQq", "/:base/:path"),
+    ("acme.freshdesk.com", "/a/tickets/4521", "/a/tickets/:id"),
+    ("acme.pipedrive.com", "/deal/4521", "/deal/:id"),
+    ("www.canva.com", "/design/DAFxyz123/edit", "/design/:id/edit"),
+])
+def test_title_slug_routes_mask_id_and_title(host, path, expected):
+    assert minimize_known_resource_path(host, path) == expected
