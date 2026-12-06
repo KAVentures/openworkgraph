@@ -267,6 +267,7 @@ const path=require('node:path');
    await page.locator('#owgPipelineStatus').filter({hasText:'Moved to Approved.'}).waitFor();
    const history=await page.locator('#owgPipelineDetail ol').textContent();
    assert.match(history,/Idea.*Assessing.*On hold.*Assessing.*Approved.*Owner agreed/s);
+   assert.match(history,/Approved without a shadow evaluation\./);
    assert.match(await page.locator('#owgPipelineCard').textContent(),/nothing is run, built or sent/);
 
    const [csv]=await Promise.all([page.waitForEvent('download'),page.locator('#owgPipelineCsv').click()]);
