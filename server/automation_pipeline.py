@@ -682,7 +682,29 @@ def _ranking_economics(budget: dict | None, hourly: dict | None, scored: dict | 
     return out
 
 
-def implementation_ranking(team: str | None = None) -> dict[str, Any]:
+RANKING_ORDERS = {
+    "weighted_hours": "modeled hours per month x ease score / 100, descending; unassessed ideas last",
+    "payback": "upper payback months, ascending; ideas without a calculable payback last",
+    "modeled_value": "modeled monthly value, descending within each currency (currencies listed alphabetically, "
+                     "never converted); ideas without a value last",
+}
+
+
+def _ranking_key(order: str, row: dict[str, Any]) -> tuple:
+    d = row["deterministic"]
+    if order == "payback":
+        payback = d.get("payback_months_range")
+        primary: tuple = (payback is None, payback["high"] if payback else 0)
+    elif order == "modeled_value":
+        value = d.get("modeled_monthly_value")
+        primary = (value is None, value["currency"] if value else "", -(value["amount"] if value else 0))
+    else:
+        weighted = d["priority_hours_ease_weighted"]
+        primary = (weighted is None, -(weighted or 0))
+    return (*primary, len(row["unknowns"]), row["idea_id"])
+
+
+def implementation_ranking(team: str | None = None, order: str = "weighted_hours") -> dict[str, Any]:
     """Rank open ideas for implementation, keeping every input's provenance explicit (#1663).
 
     Ordering is deterministic: assessed ideas by modeled hours x ease, then unassessed
@@ -690,6 +712,8 @@ def implementation_ranking(team: str | None = None) -> dict[str, Any]:
     assumptions, observed evidence references and AI-authored content, and lists the
     unknowns a reviewer still has to resolve. Nothing here is a measured saving.
     """
+    if order not in RANKING_ORDERS:
+        raise PipelineError("order must be one of: " + ", ".join(RANKING_ORDERS))
     with _LOCK, closing(_connect()) as conn:
         ideas = [_public(row) for row in conn.execute("SELECT * FROM ideas ORDER BY idea_id").fetchall()]
     by_id = {i["idea_id"]: i for i in ideas}
@@ -763,14 +787,11 @@ def implementation_ranking(team: str | None = None) -> dict[str, Any]:
                              "semantic_claims_verified": False, "policy_verified": False} if review else None),
             "unknowns": unknowns,
         })
-    ranked.sort(key=lambda r: (r["deterministic"]["priority_hours_ease_weighted"] is None,
-                               -(r["deterministic"]["priority_hours_ease_weighted"] or 0),
-                               len(r["unknowns"]), r["idea_id"]))
+    ranked.sort(key=lambda r: _ranking_key(order, r))
     for position, row in enumerate(ranked, 1):
         row["rank"] = position
-    return {"format": "openworkgraph.implementation-ranking.v1", "team": team, "ideas": ranked,
-            "ordering": "modeled hours per month x ease score / 100, descending; unassessed ideas last; "
-                        "ties by fewer unknowns",
+    return {"format": "openworkgraph.implementation-ranking.v1", "team": team, "ideas": ranked, "order": order,
+            "ordering": RANKING_ORDERS[order] + "; ties by fewer unknowns",
             "savings_claimed": False, "approval_authorizes_execution": False,
             "interpretation": ("Deterministic values are calculated from entered assumptions, not measured. "
                                "AI-authored content is checked for structure and citations only; its claims "
@@ -797,7 +818,7 @@ def export_csv(state: str | None = None) -> str:
     return out.getvalue()
 
 
-def export_ranking_csv(team: str | None = None) -> str:
+def export_ranking_csv(team: str | None = None, order: str = "weighted_hours") -> str:
     """The implementation ranking as CSV, one column group per kind of input."""
     import csv
     import io
@@ -811,7 +832,7 @@ def export_ranking_csv(team: str | None = None) -> str:
                      "calculated_modeled_monthly_value", "calculated_payback_months_low",
                      "calculated_payback_months_high", "observed_evidence_sha256", "observed_cited_events", "shadow_matching_cases", "shadow_cases",
                      "ai_proposal_sha256", "ai_claims_verified", "unknowns"])
-    for row in implementation_ranking(team)["ideas"]:
+    for row in implementation_ranking(team, order)["ideas"]:
         d, a = row["deterministic"], row["entered_assumptions"] or {}
         o, sh, ai = row["observed_evidence"] or {}, row["shadow_evaluation"] or {}, row["ai_authored"] or {}
         budget, hourly = a.get("budget") or {}, a.get("hourly_cost") or {}

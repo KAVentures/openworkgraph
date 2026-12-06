@@ -18,8 +18,11 @@ in the browser and sent only to the local workspace.
 
 ## Implementation ranking
 
-`GET /v1/automation-pipeline/ranking[?team=]` (dashboard session) ranks open ideas by
-modeled hours per month × ease score / 100; unassessed ideas come last. Each entry keeps
+`GET /v1/automation-pipeline/ranking[?team=][&order=]` (dashboard session) ranks open ideas by
+modeled hours per month × ease score / 100; unassessed ideas come last. `order=payback` ranks by
+the upper payback months (shortest first) and `order=modeled_value` by modeled monthly value within
+each currency (values in different currencies are never compared); ideas without the needed inputs
+come last, and ties go to fewer unknowns. The CSV export takes the same `order`. Each entry keeps
 four kinds of input apart: `deterministic` (calculated values), `entered_assumptions`
 (the reviewer's inputs and budget), `observed_evidence` (pinned evidence digest and cited
 event counts, or a linked process) and `ai_authored` (proposal digest and goal summary,

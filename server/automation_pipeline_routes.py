@@ -71,18 +71,24 @@ def export_pipeline(request: Request, state: str | None = Query(default=None, ma
 
 
 @router.get("/v1/automation-pipeline/ranking.csv")
-def export_implementation_ranking(request: Request, team: str | None = Query(default=None, max_length=80)):
+def export_implementation_ranking(request: Request, team: str | None = Query(default=None, max_length=80),
+                                  order: str = Query(default="weighted_hours", max_length=20)):
     _require_dashboard(request)
-    return Response(pipeline.export_ranking_csv(team), media_type="text/csv", headers={
+    try:
+        body = pipeline.export_ranking_csv(team, order)
+    except pipeline.PipelineError as exc:
+        raise HTTPException(422, str(exc)) from None
+    return Response(body, media_type="text/csv", headers={
         "Cache-Control": "no-store", "Content-Disposition": 'attachment; filename="implementation-ranking.csv"'})
 
 
 @router.get("/v1/automation-pipeline/ranking")
-def implementation_ranking(request: Request, team: str | None = None):
+def implementation_ranking(request: Request, team: str | None = None,
+                           order: str = Query(default="weighted_hours", max_length=20)):
     _require_dashboard(request)
     if team is not None and len(team) > 80:
         raise HTTPException(status_code=400, detail="team must be at most 80 characters")
-    return _respond(lambda: pipeline.implementation_ranking(team))
+    return _respond(lambda: pipeline.implementation_ranking(team, order))
 
 
 @router.get("/v1/automation-pipeline/portfolio")

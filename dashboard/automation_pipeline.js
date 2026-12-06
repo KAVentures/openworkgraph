@@ -831,10 +831,12 @@
     };
     const rankingButton=button('Rank open ideas for implementation','secondary');rankingButton.id='owgPipelineRanking';
     const rankingHost=el('div');rankingHost.id='owgPipelineRankingResult';
+    const rankingOrder=el('select');rankingOrder.id='owgPipelineRankingOrder';rankingOrder.setAttribute('aria-label','Ranking order');
+    [['weighted_hours','By weighted hours'],['payback','By shortest payback'],['modeled_value','By modeled monthly value']].forEach(([v,l])=>{const o=el('option',l);o.value=v;rankingOrder.appendChild(o);});
     rankingButton.onclick=async()=>{
       rankingButton.disabled=true;
       try{
-        const r=await (await api('/v1/automation-pipeline/ranking')).json();
+        const r=await (await api('/v1/automation-pipeline/ranking?order='+encodeURIComponent(rankingOrder.value))).json();
         const wrap=el('div',null,'table-wrap'),t=el('table'),head=el('tr');t.id='owgPipelineRankingTable';
         ['#','Idea','Weighted hours (calculated)','Cost, value and payback (calculated)','Your assumptions','Observed evidence','Shadow evaluation','AI-authored','Unknowns'].forEach(h=>{const th=el('th',h);th.scope='col';head.appendChild(th);});
         const thead=el('thead');thead.appendChild(head);const body=el('tbody');
@@ -854,8 +856,8 @@
           body.appendChild(tr);
         });
         t.append(thead,body);wrap.appendChild(t);
-        const csv=button('Download ranking (CSV)','secondary');csv.id='owgPipelineRankingCsv';
-        csv.onclick=async()=>{try{saveBlob(await (await api('/v1/automation-pipeline/ranking.csv')).blob(),'implementation-ranking.csv');}catch(e){status.textContent=e.message;}};
+        const csv=button('Download ranking (CSV)','secondary');csv.id='owgPipelineRankingCsv';const order=r.order;
+        csv.onclick=async()=>{try{saveBlob(await (await api('/v1/automation-pipeline/ranking.csv?order='+encodeURIComponent(order))).blob(),'implementation-ranking.csv');}catch(e){status.textContent=e.message;}};
         rankingHost.replaceChildren(el('h4','Implementation ranking'),el('div','Order: '+r.ordering+'.','muted'),
           r.ideas.length?wrap:el('div','No open ideas to rank.','muted'),el('p',r.interpretation,'muted'),r.ideas.length?csv:el('span'));
       }catch(e){status.textContent=e.message;}
@@ -1380,7 +1382,7 @@
       }catch(e){if(generation===refreshGeneration)dependencyScheduleHost.replaceChildren(el('p',e.message,'muted'));}
       finally{dependencyScheduleButton.disabled=false;}
     };
-    card.append(row,proposalSection,resumeSection,auditSection,tools,planningFilters,status,counts,portfolioButton,portfolioHost,rankingButton,rankingHost,budgetScenarioButton,budgetScenarioHost,benefitOverlapButton,benefitOverlapHost,benefitReadinessButton,benefitReadinessHost,dependencyScheduleButton,dependencyScheduleHost,capacityButton,capacityHost,viewCount,list,comparison,detail);
+    card.append(row,proposalSection,resumeSection,auditSection,tools,planningFilters,status,counts,portfolioButton,portfolioHost,rankingOrder,rankingButton,rankingHost,budgetScenarioButton,budgetScenarioHost,benefitOverlapButton,benefitOverlapHost,benefitReadinessButton,benefitReadinessHost,dependencyScheduleButton,dependencyScheduleHost,capacityButton,capacityHost,viewCount,list,comparison,detail);
     panel.appendChild(card);
 
     let latestIdeas=[],refreshGeneration=0,resumeGeneration=0,auditGeneration=0,auditPageIndex=0,auditAbort=null;

@@ -1843,6 +1843,10 @@ with zipfile.ZipFile(sys.argv[1]) as z:
    const [rankingCsv]=await Promise.all([page.waitForEvent('download'),page.locator('#owgPipelineRankingCsv').click()]);
    assert.equal(rankingCsv.suggestedFilename(),'implementation-ranking.csv');
    assert.match(await fs.readFile(await rankingCsv.path(),'utf8'),/^rank,idea_id,title,state,team,owner,calculated_priority_hours_ease_weighted,/);
+   await page.locator('#owgPipelineRankingOrder').selectOption('payback');
+   const [byPayback]=await Promise.all([page.waitForResponse(r=>r.url().includes('/ranking?order=payback')&&r.ok()),page.locator('#owgPipelineRanking').click()]);
+   assert.equal((await byPayback.json()).order,'payback');
+   await page.locator('#owgPipelineRankingResult').getByText(/upper payback months, ascending/).waitFor();
    const rankingAxe=await page.evaluate(async source=>{if(!window.axe)eval(source);return window.axe.run('#owgPipelineRankingResult');},axeSource);
    assert.deepEqual(rankingAxe.violations.map(v=>v.id),[]);
 

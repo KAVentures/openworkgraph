@@ -161,3 +161,25 @@ def test_agent_runs_and_unusable_windows_give_no_baseline():
     assert "observed_human_baseline" not in idea["proposal_review"]
     idea = _assess(idea, 5, 100, minutes=60)
     assert not any("observed median" in u for u in pipeline.implementation_ranking()["ideas"][0]["unknowns"])
+
+
+def test_alternative_orders_by_payback_and_value_without_converting_currencies():
+    def planned(title, cases, hourly, budget, currency="EUR"):
+        idea = _assess(pipeline.create({"title": title}), 5, cases)
+        return pipeline.plan(idea["idea_id"], {"expected_revision": idea["revision"],
+                                               "hourly_cost": {"amount": hourly, "currency": currency},
+                                               "budget": {"amount": budget, "currency": currency}})
+    planned("Big but slow payback", 400, 50, 100000)   # 200 h -> 10000/month, 10 months
+    planned("Small quick payback", 60, 50, 1500)       # 30 h -> 1500/month, 1 month
+    planned("Dollars", 120, 40, 100, currency="USD")   # 60 h -> 2400 USD/month
+    pipeline.create({"title": "Unplanned"})
+    titles = lambda order: [r["title"] for r in pipeline.implementation_ranking(order=order)["ideas"]]
+    assert titles("weighted_hours")[0] == "Big but slow payback"
+    assert titles("payback")[:2] == ["Dollars", "Small quick payback"] and titles("payback")[-1] == "Unplanned"
+    # Values are grouped by currency, never compared across currencies.
+    assert titles("modeled_value") == ["Big but slow payback", "Small quick payback", "Dollars", "Unplanned"]
+    out = pipeline.implementation_ranking(order="payback")
+    assert out["order"] == "payback" and "ascending" in out["ordering"]
+    with pytest.raises(pipeline.PipelineError):
+        pipeline.implementation_ranking(order="savings")
+    assert pipeline.export_ranking_csv(order="payback").splitlines()[1].split(",")[2] == "Dollars"
