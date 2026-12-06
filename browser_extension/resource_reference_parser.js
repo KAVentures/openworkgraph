@@ -202,6 +202,26 @@
     return candidate("outlook", "message", "message:" + item, host);
   }
 
+  const TEAMS_THREAD = "19:[A-Za-z0-9_.-]{10,200}@thread\\.(?:tacv2|skype|v2)";
+  function parseTeams(u) {
+    const host = u.hostname.toLowerCase();
+    if (host !== "teams.microsoft.com" && host !== "teams.cloud.microsoft") return null;
+    const parts = u.pathname.split("/").filter(Boolean);
+    if (parts.length < 3 || parts[0] !== "l") return null;
+    let thread;
+    try { thread = decodeURIComponent(parts[2]); } catch (_) { return null; }
+    if (parts[1] === "message" && parts.length >= 4) {
+      const locator = `message:${thread}:${parts[3]}`;
+      return new RegExp(`^message:${TEAMS_THREAD}:[1-9][0-9]{9,19}$`).test(locator) ? candidate("teams", "message", locator, host) : null;
+    }
+    if (parts[1] === "channel") {
+      // The trailing segment is the channel display name; never kept.
+      const locator = `channel:${thread}`;
+      return new RegExp(`^channel:${TEAMS_THREAD}$`).test(locator) ? candidate("teams", "channel", locator, host) : null;
+    }
+    return null;
+  }
+
   function parseSlack(u) {
     const host = u.hostname.toLowerCase();
     const parts = u.pathname.split("/").filter(Boolean);
@@ -254,7 +274,7 @@
         || !u.hostname.split(".").every(label => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label))) return null;
     return parseGoogleWorkspace(u) || parseGmail(u) || parseGithub(u) || parseStripe(u) || parseSalesforce(u) || parseJira(u) || parseLinear(u) || parseAIConversation(u)
       || parseHubspot(u) || parseZendesk(u) || parseServicenow(u)
-      || parseNotion(u) || parseAsana(u) || parseOutlook(u) || parseSlack(u);
+      || parseNotion(u) || parseAsana(u) || parseOutlook(u) || parseSlack(u) || parseTeams(u);
   }
 
   const api = {parse};

@@ -190,6 +190,8 @@ def _resource_surface(reference: dict[str, Any]) -> str:
         return "Outlook"
     if provider == "slack":
         return "Slack"
+    if provider == "teams":
+        return "Microsoft Teams"
     if provider == "google_drive":
         if kind == "spreadsheet":
             return "Google Sheets"

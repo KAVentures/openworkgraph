@@ -131,6 +131,9 @@ def minimize_known_resource_path(hostname: str, pathname: str) -> str:
     if host in {"outlook.office.com", "outlook.office365.com", "outlook.live.com"}:
         path = re.sub(r"^(/mail/(?:[^/]+/)*?id/)[^/]+", r"\1:id", path, count=1)
         return re.sub(r"^/mail/deeplink/read/[^/]+", "/mail/deeplink/read/:id", path, count=1)
+    if host in {"teams.microsoft.com", "teams.cloud.microsoft"}:
+        # /l/channel/<thread>/<channel name>: both the ID and the name are masked.
+        return re.sub(r"^/l/(message|channel)/[^/]+(?:/[^/]+)?", r"/l/\1/:thread/:id", path, count=1)
     if host == "app.slack.com":
         return re.sub(r"^/client/[^/]+/[^/]+", "/client/:team/:channel", path, count=1)
     if host.endswith(".slack.com"):

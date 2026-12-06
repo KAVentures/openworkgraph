@@ -32,8 +32,16 @@ ACCEPTED = {
         "slack", "channel", "channel:T0123ABCDE:C0456FGHIJ"),
     "https://acme.slack.com/archives/C0456FGHIJ/p1700000000123456?thread_ts=SECRET": (
         "slack", "message", "message:C0456FGHIJ:1700000000.123456"),
+    "https://teams.microsoft.com/l/message/19%3AabcDEF0123456789%40thread.tacv2/1700000000123?tenantId=SECRET": (
+        "teams", "message", "message:19:abcDEF0123456789@thread.tacv2:1700000000123"),
+    "https://teams.microsoft.com/l/message/19:abcDEF0123456789@thread.tacv2/1700000000123": ("teams", "message", "message:19:abcDEF0123456789@thread.tacv2:1700000000123"),
+    "https://teams.microsoft.com/l/channel/19%3AabcDEF0123456789%40thread.tacv2/Pricing%20Escalations": ("teams", "channel", "channel:19:abcDEF0123456789@thread.tacv2"),
 }
 REJECTED = [
+    "https://teams.microsoft.com/l/message/19%3Ashort%40thread.tacv2/1700000000123",
+    "https://teams.microsoft.com/l/meetup-join/19%3AabcDEF0123456789%40thread.tacv2/0",
+    "https://teams.microsoft.com/l/message/19%3AabcDEF0123456789%40thread.tacv2/abc",
+    "https://teams.microsoft.com.evil.io/l/channel/19%3AabcDEF0123456789%40thread.tacv2/x",
     "https://app.slack.com/client/T0123ABCDE",
     "https://api.slack.com/archives/C0456FGHIJ/p1700000000123456",
     "https://acme.slack.com/archives/C0456FGHIJ",
@@ -104,6 +112,8 @@ def test_privacy_modes_mask_record_identifiers_in_paths():
     assert minimize_known_resource_path("acme.slack.com", "/archives/C0456FGHIJ/p1700000000123456") == \
         "/archives/:channel/:id"
     assert minimize_known_resource_path("app.slack.com", "/client/T0123ABCDE/C0456FGHIJ") == "/client/:team/:channel"
+    assert minimize_known_resource_path("teams.microsoft.com", "/l/channel/19%3AabcDEF0123456789%40thread.tacv2/Pricing%20Escalations") == \
+        "/l/channel/:thread/:id"
     assert minimize_known_resource_path("acme.zendesk.com", "/agent/tickets/4521") == "/agent/tickets/:id"
     assert minimize_known_resource_path("acme.service-now.com", f"/now/sow/record/incident/{SYS_ID}") == \
         "/now/sow/record/incident/:id"

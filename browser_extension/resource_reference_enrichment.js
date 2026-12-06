@@ -39,6 +39,7 @@
     if (provider === "servicenow") return host.endsWith(".service-now.com") && host.split(".").length === 3;
     if (provider === "notion") return host === "www.notion.so" || host === "notion.so";
     if (provider === "asana") return host === "app.asana.com";
+    if (provider === "teams") return host === "teams.microsoft.com" || host === "teams.cloud.microsoft";
     if (provider === "slack") return host === "app.slack.com" || (host.endsWith(".slack.com") && host.split(".").length === 3 && host !== "api.slack.com");
     if (provider === "outlook") return host === "outlook.office.com" || host === "outlook.office365.com" || host === "outlook.live.com";
     return false;

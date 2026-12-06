@@ -36,6 +36,7 @@ _ALLOWED_KINDS: dict[str, set[str]] = {
     "asana": {"task"},
     "outlook": {"message"},
     "slack": {"channel", "message"},
+    "teams": {"channel", "message"},
 }
 
 _SENSOR_REF_RE = re.compile(r"^owg:e:[0-9a-f]{24}$")
@@ -63,6 +64,9 @@ _OUTLOOK_HOSTS = {"outlook.office.com", "outlook.office365.com", "outlook.live.c
 _OUTLOOK_RE = re.compile(r"^message:[A-Za-z0-9_%-]{20,400}$")
 _SLACK_CHANNEL_RE = re.compile(r"^channel:T[A-Z0-9]{8,12}:[CDG][A-Z0-9]{8,12}$")
 _SLACK_MESSAGE_RE = re.compile(r"^message:[CDG][A-Z0-9]{8,12}:[0-9]{10}\.[0-9]{6}$")
+_TEAMS_THREAD = r"19:[A-Za-z0-9_.-]{10,200}@thread\.(?:tacv2|skype|v2)"
+_TEAMS_CHANNEL_RE = re.compile(r"^channel:" + _TEAMS_THREAD + r"$")
+_TEAMS_MESSAGE_RE = re.compile(r"^message:" + _TEAMS_THREAD + r":[1-9][0-9]{9,19}$")
 _LINEAR_RE = re.compile(r"^[A-Za-z0-9_-]{1,100}:[A-Z][A-Z0-9]{1,20}-[1-9][0-9]{0,10}$")
 
 _SENSOR_NAMESPACE = "openworkgraph-resource-reference-sensor-v1:"
@@ -103,6 +107,8 @@ def _host_allowed(provider: str, host: str) -> bool:
         return host == "app.asana.com"
     if provider == "outlook":
         return host in _OUTLOOK_HOSTS
+    if provider == "teams":
+        return host in {"teams.microsoft.com", "teams.cloud.microsoft"}
     if provider == "slack":
         return host == "app.slack.com" or (host.endswith(".slack.com") and host.count(".") == 2
                                            and host != "api.slack.com")
@@ -150,6 +156,10 @@ def _locator_valid(provider: str, kind: str, locator: str) -> bool:
         return bool(_ASANA_RE.fullmatch(locator))
     if provider == "outlook" and kind == "message":
         return bool(_OUTLOOK_RE.fullmatch(locator))
+    if provider == "teams" and kind == "channel":
+        return bool(_TEAMS_CHANNEL_RE.fullmatch(locator))
+    if provider == "teams" and kind == "message":
+        return bool(_TEAMS_MESSAGE_RE.fullmatch(locator))
     if provider == "slack" and kind == "channel":
         return bool(_SLACK_CHANNEL_RE.fullmatch(locator))
     if provider == "slack" and kind == "message":
@@ -424,6 +434,18 @@ def resource_reference_from_url(
             item = parts[3]
         if item and _OUTLOOK_RE.fullmatch("message:" + item):
             provider, kind, locator = "outlook", "message", "message:" + item
+    elif host in {"teams.microsoft.com", "teams.cloud.microsoft"} and len(parts) >= 3 and parts[0] == "l":
+        from urllib.parse import unquote
+        thread = unquote(parts[2])
+        if parts[1] == "message" and len(parts) >= 4:
+            candidate = f"message:{thread}:{parts[3]}"
+            if _TEAMS_MESSAGE_RE.fullmatch(candidate):
+                provider, kind, locator = "teams", "message", candidate
+        elif parts[1] == "channel":
+            # The trailing segment is the channel display name; never kept.
+            candidate = f"channel:{thread}"
+            if _TEAMS_CHANNEL_RE.fullmatch(candidate):
+                provider, kind, locator = "teams", "channel", candidate
     elif host == "app.slack.com" and len(parts) >= 3 and parts[0] == "client":
         candidate = f"channel:{parts[1]}:{parts[2]}"
         if _SLACK_CHANNEL_RE.fullmatch(candidate):
