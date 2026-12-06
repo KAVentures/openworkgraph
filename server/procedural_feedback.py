@@ -151,6 +151,8 @@ def _semantic_steps(task: dict[str, Any], session_events: list[dict[str, Any]]) 
     out: list[str] = []
     last_browser_surface = ""
     for event in session_events:
+        if str(event.get("source") or "") == "agent" or str(event.get("event_type") or "").startswith("agent_"):
+            continue
         when = memory._ts(event.get("observed_at"))
         if when is None or when < start - 0.001 or when > end + 0.001:
             continue
@@ -186,7 +188,13 @@ def _window_event_refs(task: dict[str, Any], session_events: list[dict[str, Any]
     end = memory._ts(task.get("ended_at"))
     refs: list[str] = []
     seen: set[str] = set()
+    agent_event_ids = {
+        str(event.get("event_id") or "") for event in session_events
+        if str(event.get("source") or "") == "agent" or str(event.get("event_type") or "").startswith("agent_")
+    }
     for value in list(task.get("anchor_event_ids") or []):
+        if str(value or "") in agent_event_ids:
+            continue
         ref = memory._event_ref(value)
         if ref and ref not in seen:
             seen.add(ref)
@@ -194,6 +202,8 @@ def _window_event_refs(task: dict[str, Any], session_events: list[dict[str, Any]
     if start is None or end is None:
         return refs[:8]
     for event in session_events:
+        if str(event.get("source") or "") == "agent" or str(event.get("event_type") or "").startswith("agent_"):
+            continue
         when = memory._ts(event.get("observed_at"))
         if when is None or when < start - 0.001 or when > end + 0.001:
             continue

@@ -211,6 +211,8 @@ def _human_steps(task: dict[str, Any], session_events: list[dict[str, Any]]) -> 
         return []
     out: list[str] = []
     for event in session_events:
+        if str(event.get("source") or "") == "agent" or str(event.get("event_type") or "").startswith("agent_"):
+            continue
         when = _ts(event.get("observed_at"))
         if when is None or when < start - 0.001 or when > end + 0.001:
             continue

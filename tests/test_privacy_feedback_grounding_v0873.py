@@ -171,3 +171,22 @@ def test_new_compact_entrypoints_apply_hardening():
     for path in ("mcp_server/compact_stdio.py", "mcp_server/compact_http_app.py"):
         source = (ROOT / path).read_text(encoding="utf-8")
         assert "apply_compact_hardening" in source
+
+
+def test_human_feedback_excludes_agent_steps_and_agent_evidence_refs():
+    from server import procedural_feedback, procedural_memory
+    task = {'started_at':'2026-09-26T10:00:00Z', 'ended_at':'2026-09-26T10:05:00Z',
+            'anchor_event_ids':['agent-event', 'human-event']}
+    human = {'event_id':'human-event', 'session_id':'s', 'observed_at':'2026-09-26T10:01:00Z',
+             'source':'desktop', 'event_type':'screen_click', 'app':'Gmail', 'metadata':{}}
+    agent = {'event_id':'agent-event', 'session_id':'s', 'observed_at':'2026-09-26T10:02:00Z',
+             'source':'agent', 'event_type':'screen_click', 'app':'Slack', 'metadata':{}}
+    legacy = {'event_id':'legacy-event', 'session_id':'s', 'observed_at':'2026-09-26T10:03:00Z',
+              'source':'desktop', 'event_type':'agent_tool_call', 'app':'Slack', 'metadata':{}}
+    events = [human, agent, legacy]
+    structural = procedural_memory._human_steps(task, events)
+    semantic = procedural_feedback._semantic_steps(task, events)
+    refs = procedural_feedback._window_event_refs(task, events)
+    assert procedural_memory._surface_key('Slack') not in structural
+    assert all('Slack' not in step for step in semantic)
+    assert refs == [procedural_memory._event_ref('human-event')]
