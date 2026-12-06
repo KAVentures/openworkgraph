@@ -334,7 +334,8 @@ def test_shared_human_execution_windows_preserve_legacy_partition_and_feedback_i
 
 
 @pytest.mark.parametrize("mode", ["host","idle"])
-def test_partitioning_many_tasks_does_not_reparse_whole_session_per_task(monkeypatch,mode):
+@pytest.mark.parametrize("legacy_timestamps", [False, True])
+def test_partitioning_many_tasks_does_not_reparse_whole_session_per_task(monkeypatch,mode,legacy_timestamps):
     from datetime import datetime, timedelta, timezone
     base = datetime(2026,9,21,12,tzinfo=timezone.utc)
     def at(i):
@@ -342,6 +343,12 @@ def test_partitioning_many_tasks_does_not_reparse_whole_session_per_task(monkeyp
     raw = [{"event_id":f"e{i}","session_id":"s","observed_at":at(i),
             "event_type":"focus_span","app":"Gmail" if i%2 else "GitHub"}
            for i in range(5000)]
+    if legacy_timestamps:
+        for i,row in enumerate(raw):
+            if i%2:
+                row["observed_at"] = (base+timedelta(seconds=i)).astimezone(
+                    timezone(timedelta(hours=-5))).isoformat()
+        raw.append({"event_id":"invalid","session_id":"s","observed_at":"not-a-time"})
     tasks = [{"task_id":str(i),"session_id":"s","started_at":at(i*40),
               "ended_at":at(i*40+5),"elapsed_seconds":5}
              for i in range(100)]
@@ -361,3 +368,24 @@ def test_partitioning_many_tasks_does_not_reparse_whole_session_per_task(monkeyp
     assert {row["event_id"] for _,events in parts for row in events} == {
         f"e{i*40+j}" for i in range(100) for j in range(6)
     }
+
+
+def test_legacy_time_index_preserves_invalid_bound_and_equal_instant_semantics():
+    events = [
+        {"event_id":"bad","observed_at":"not-a-date"},
+        {"event_id":"last","observed_at":"2026-09-21T14:00:02+02:00"},
+        {"event_id":"tie-a","observed_at":"2026-09-21T07:00:01-05:00"},
+        {"event_id":"tie-b","observed_at":"2026-09-21T12:00:01Z"},
+        {"event_id":"first","observed_at":"2026-09-21T12:00:00Z"},
+    ]
+    assert pm._window_time_index(events) is None
+    index = pm._window_time_index(events,preserve_legacy_order=True)
+    for task in (
+        {"started_at":"2026-09-21T12:00:01Z","ended_at":"2026-09-21T12:00:02Z"},
+        {"started_at":"2026-09-21T12:00:01Z","ended_at":"2026-09-21T12:00:01Z"},
+        {"started_at":"2026-09-21T12:00:02Z","ended_at":"2026-09-21T12:00:00Z"},
+        {"started_at":"invalid","ended_at":"2026-09-21T12:00:02Z"},
+    ):
+        expected = pm._task_window_events(task,events,None)
+        assert pm._task_window_events(task,events,index)==expected
+        assert all(got is want for got,want in zip(pm._task_window_events(task,events,index),expected))
