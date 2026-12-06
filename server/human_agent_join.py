@@ -18,6 +18,7 @@ human evidence in a window, the fields say so rather than implying zero.
 """
 
 from collections import defaultdict
+from bisect import bisect_left
 from datetime import datetime, timedelta
 from itertools import groupby
 import math
@@ -84,14 +85,37 @@ def _human_spans(raw_events: list[dict[str, Any]]) -> list[tuple[float, float, s
     return spans
 
 
-def _window(spans: list[tuple[float, float, str, float | None]], start: float, end: float) -> dict[str, Any] | None:
+class _SpanIndex:
+    """Block index over start-sorted spans, preserving long overlaps."""
+
+    BLOCK_SIZE = 128
+
+    def __init__(self, spans: list[tuple[float, float, str, float | None]]) -> None:
+        self.spans = spans
+        self.starts = [span[0] for span in spans]
+        self.max_ends = [max(span[1] for span in spans[i:i + self.BLOCK_SIZE])
+                         for i in range(0, len(spans), self.BLOCK_SIZE)]
+
+    def overlapping(self, start: float, end: float):
+        right = bisect_left(self.starts, end)
+        for block in range((right + self.BLOCK_SIZE - 1) // self.BLOCK_SIZE):
+            if self.max_ends[block] <= start:
+                continue
+            begin = block * self.BLOCK_SIZE
+            for span in self.spans[begin:min(begin + self.BLOCK_SIZE, right)]:
+                if span[1] > start:
+                    yield span
+
+
+def _window(spans: list[tuple[float, float, str, float | None]], start: float, end: float,
+            *, index: _SpanIndex | None = None) -> dict[str, Any] | None:
     if end <= start:
         return None
     by_category: dict[str, float] = defaultdict(float)
     engaged = away = observed = overlap_seconds = engagement_unknown = 0.0
     boundaries: list[tuple[float, int, int, str, float | None]] = []
     original_bounds: dict[int, tuple[float, float]] = {}
-    for s, e, category, fraction in spans:
+    for s, e, category, fraction in index.overlapping(start, end) if index is not None else spans:
         if e <= start:
             continue
         if s >= end:
@@ -160,6 +184,7 @@ def human_context(groups: list[list[dict[str, Any]]], raw_events: list[dict[str,
     from .context_execution_linkage import _meta
 
     spans = _human_spans(raw_events)
+    span_index = _SpanIndex(spans)
     runs: list[tuple[int, str, float, float, dict[str, Any] | None]] = []
     children: set[int] = set()
     for index, events in enumerate(groups):
@@ -186,16 +211,17 @@ def human_context(groups: list[list[dict[str, Any]]], raw_events: list[dict[str,
     out: dict[int, dict[str, Any]] = {}
     for session_runs in by_session.values():
         session_runs.sort(key=lambda r: r[2])
+        eligible = [(run[2], position, run) for position, run in enumerate(session_runs) if run[0] not in children]
+        eligible_keys = [(at, position) for at, position, _run in eligible]
         for position, (index, _sid, start, end, _between) in enumerate(session_runs):
             context: dict[str, Any] = {}
-            during = _window(spans, start, end) if spans else None
+            during = _window(spans, start, end, index=span_index) if spans else None
             if during is not None:
                 context["during"] = during
-            following = None if index in children else next(
-                (r for r in session_runs[position + 1:] if r[2] >= end and r[0] not in children), None
-            )
+            next_index = bisect_left(eligible_keys, (end, position + 1))
+            following = None if index in children or next_index >= len(eligible) else eligible[next_index][2]
             if following is not None and following[2] - end <= MAX_AFTER_SECONDS:
-                after = (_window(spans, end, following[2]) if spans else None) or {}
+                after = (_window(spans, end, following[2], index=span_index) if spans else None) or {}
                 after["gap_seconds"] = round(following[2] - end, 1)
                 if following[4]:
                     after["between_turns"] = following[4]

@@ -341,3 +341,23 @@ def test_partial_span_engagement_is_labeled_as_prorated():
     full = _window(_human_spans([human]), start, start + 100)
     assert full['engaged_seconds'] == 50.0
     assert 'engaged_seconds_prorated_from_partial_spans' not in full
+
+
+def test_indexed_span_queries_preserve_long_overlaps_and_uncertainty():
+    from server.human_agent_join import _SpanIndex, _window
+    spans = [(float(i * 3), float(i * 3 + 2), 'editor', .5) for i in range(5000)]
+    spans.insert(0, (0.0, 20_000.0, 'away', 0.0))
+    spans.sort(key=lambda span: (span[0], span[1], span[2]))
+    index = _SpanIndex(spans)
+    for start, end in [(0.0, 10.0), (6000.0, 6020.0), (14990.0, 15020.0), (20001.0, 20002.0)]:
+        expected = [span for span in spans if span[0] < end and span[1] > start]
+        assert list(index.overlapping(start, end)) == expected
+        assert _window(spans, start, end, index=index) == _window(spans, start, end)
+
+
+def test_adjacent_simultaneous_zero_duration_runs_choose_the_next_run():
+    from server.human_agent_join import human_context
+    runs = [[_agent('turn-1', 'run_started', 0)], [_agent('turn-2', 'run_started', 0)]]
+    result = human_context(runs, [])
+    assert result[0]['after']['gap_seconds'] == 0
+    assert 1 not in result
