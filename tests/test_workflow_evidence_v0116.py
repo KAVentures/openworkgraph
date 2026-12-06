@@ -676,3 +676,25 @@ def test_human_workflow_does_not_absorb_agent_events_from_same_session():
     browser_run = _event('web', 's1', '2026-10-01T10:04:00Z', 'browser_agent_run_started', 'Browser')
     browser_run['source'] = 'browser_extension'
     assert [row['event_id'] for row in module._events_for_execution([human, agent, legacy_agent, browser_run], execution)] == ['human']
+
+
+def test_workflow_coverage_reports_human_task_cap_even_when_source_is_complete():
+    from datetime import datetime, timedelta, timezone
+    from server import procedural_memory, workflow_evidence
+    base = datetime(2026, 10, 1, tzinfo=timezone.utc)
+    raw = [{'event_id':f'e{i}', 'observed_at':(base + timedelta(minutes=5*i)).isoformat(),
+            'session_id':'s', 'source':'desktop', 'app':'Gmail', 'event_type':'focus_span',
+            'duration_seconds':60, 'metadata':{'activity':{'engaged_seconds':50}}}
+           for i in range(251)]
+    executions = procedural_memory.derive_executions(raw)
+    assert len(executions) == 250
+    assert executions.task_coverage['base_tasks_total'] == 251
+    bundle = workflow_evidence.build_workflow_evidence(
+        execution_ids=executions[0]['execution_id'], _raw_events=raw, source_event_limit=10_000)
+    assert bundle['provenance']['source_limit_reached'] is False
+    assert bundle['provenance']['human_task_inference_coverage']['additional_tasks_may_be_omitted'] is True
+    assert bundle['agent_workflow_map']['human_task_inference_may_have_omitted_examples'] is True
+    assert any('task inference limits' in q for q in bundle['agent_workflow_map']['unresolved_questions'])
+    discovery = workflow_evidence.list_workflow_evidence_candidates(_raw_events=raw, source_event_limit=10_000)
+    assert discovery['source_limit_reached'] is False
+    assert discovery['human_task_inference_coverage']['base_tasks_truncated'] is True

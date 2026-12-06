@@ -716,6 +716,10 @@ def candidate_tasks(
         return {
             "tasks": [],
             "patterns": [],
+            "tasks_total": 0,
+            "tasks_truncated": False,
+            "patterns_total": 0,
+            "patterns_truncated": False,
             "inference": {
                 "type": "heuristic_candidate_v3",
                 "gap_seconds": gap_seconds,
@@ -894,6 +898,10 @@ def candidate_tasks(
     return {
         "tasks": tasks[:250],
         "patterns": patterns[:80],
+        "tasks_total": len(tasks),
+        "tasks_truncated": len(tasks) > 250,
+        "patterns_total": len(patterns),
+        "patterns_truncated": len(patterns) > 80,
         "inference": {
             "type": "heuristic_candidate_v3",
             "gap_seconds": gap_seconds,

@@ -627,6 +627,16 @@ def candidate_tasks(
     return {
         "tasks": enhanced[:250],
         "patterns": list(base.get("patterns") or [])[:80],
+        "task_coverage": {
+            "base_tasks_total": base.get("tasks_total") if type(base.get("tasks_total")) is int else None,
+            "base_tasks_truncated": base.get("tasks_truncated") if isinstance(base.get("tasks_truncated"), bool) else None,
+            "tasks_considered_after_merge": len(enhanced),
+            "tasks_returned": min(len(enhanced), 250),
+            "additional_tasks_may_be_omitted": (
+                bool(base.get("tasks_truncated") or len(enhanced) > 250)
+                if isinstance(base.get("tasks_truncated"), bool) else None
+            ),
+        },
         "agent_turns": turns[-500:],
         "factual_context": factual_context_timeline(
             limit=limit, since=since, _raw_events=raw_events

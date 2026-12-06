@@ -828,6 +828,9 @@ def build_workflow_evidence(
                                    split_human_idle=partition_idle_gaps)
                   if (partition_host_switches or partition_idle_gaps)
                   else derive_executions(raw))
+    task_coverage = getattr(executions, "task_coverage", None)
+    task_truncated = (task_coverage.get("additional_tasks_may_be_omitted")
+                      if isinstance(task_coverage, dict) else None)
     selected = _select_executions(
         executions,
         family_key=family_key,
@@ -869,7 +872,11 @@ def build_workflow_evidence(
         "matching_execution_count_in_loaded_evidence": matching_count,
         "max_runs": bounded_runs,
         "matching_executions_omitted_by_run_limit": max(0, matching_count - len(selected)),
-        "selection_complete_within_loaded_evidence": matching_count == len(selected),
+        "selection_complete_within_derived_executions": matching_count == len(selected),
+        "selection_complete_within_loaded_evidence": (
+            True if ids else False if matching_count != len(selected) or task_truncated is True
+            else True if task_truncated is False else None
+        ),
         "family_keys_present": family_keys,
         "family_selection_is_ground_truth": False,
     }
@@ -924,6 +931,7 @@ def build_workflow_evidence(
             "source_event_rows_considered": len(raw),
             "source_event_limit": max(1, min(int(source_event_limit), MAX_SOURCE_EVENTS)),
             "source_limit_reached": len(raw) >= max(1, min(int(source_event_limit), MAX_SOURCE_EVENTS)),
+            "human_task_inference_coverage": task_coverage,
             "requested_window": {"since": since, "until": until},
             "coverage_note": "A reached source limit may omit earlier events or partial runs; narrow the dates and inspect the canonical trace before claiming completeness.",
             "selected_execution_ids": [str(execution.get("execution_id") or "") for execution in selected],
@@ -1023,6 +1031,7 @@ def list_workflow_evidence_candidates(
             split_human_idle=partition_idle_gaps)
             if (partition_host_switches or partition_idle_gaps)
             else derive_executions(raw))
+    task_coverage = getattr(executions, "task_coverage", None)
     execution_id_counts = Counter(str(item.get("execution_id") or "").lower()
                                   for item in executions if item.get("execution_id"))
     ambiguous_ids = {value for value, count in execution_id_counts.items() if count > 1}
@@ -1177,6 +1186,7 @@ def list_workflow_evidence_candidates(
         "families_total": len(items),
         "minimum_runs": threshold,
         "source_event_rows_considered": len(raw),
+        "human_task_inference_coverage": task_coverage,
         "ambiguous_execution_ids_excluded": len(ambiguous_ids),
         "ambiguous_executions_excluded": ambiguous_count,
         "source_limit_reached": len(raw) >= max(1, min(int(source_event_limit), MAX_SOURCE_EVENTS)),

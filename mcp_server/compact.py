@@ -1428,6 +1428,7 @@ def find_repeated_workflows(
         "navigation_ranking_applied": not include_low_specificity,
         "low_scoring_candidates_are_not_hidden": True,
         "source_event_rows_considered": result.get("source_event_rows_considered"),
+        "human_task_inference_coverage": result.get("human_task_inference_coverage"),
         "ambiguous_execution_ids_excluded": result.get("ambiguous_execution_ids_excluded"),
         "ambiguous_executions_excluded": result.get("ambiguous_executions_excluded"),
         "source_limit_reached": result.get("source_limit_reached"),

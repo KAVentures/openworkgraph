@@ -98,6 +98,11 @@ def build_agent_workflow_map(bundle: dict[str, Any]) -> dict[str, Any]:
         source_truncated = None
     selected = max(0, int(selector.get("selected_execution_count") or 0))
     selected_explicitly = selector.get("selection_mode") == "explicit_executions"
+    task_coverage = provenance.get("human_task_inference_coverage")
+    task_truncated = (task_coverage.get("additional_tasks_may_be_omitted")
+                      if isinstance(task_coverage, dict) else None)
+    if not isinstance(task_truncated, bool):
+        task_truncated = None
     omitted = selector.get("matching_executions_omitted_by_run_limit")
     omitted = omitted if type(omitted) is int and omitted >= 0 else None
     excerpts = bundle.get("canonical_evidence")
@@ -120,6 +125,8 @@ def build_agent_workflow_map(bundle: dict[str, Any]) -> dict[str, Any]:
         questions.append("Can more independent examples be observed before generalizing?")
     if source_truncated:
         questions.append("Can the evidence window be narrowed to avoid the source limit and missing earlier work?")
+    if task_truncated:
+        questions.append("Can the evidence window be narrowed to inspect human examples omitted by task inference limits?")
     if omitted:
         questions.append("Can the omitted matching examples be reviewed before generalizing this workflow?")
     if excerpt_truncated:
@@ -134,6 +141,7 @@ def build_agent_workflow_map(bundle: dict[str, Any]) -> dict[str, Any]:
         "selected_execution_count": selected,
         "selection_mode": selector.get("selection_mode"),
         "source_event_limit_reached": source_truncated,
+        "human_task_inference_may_have_omitted_examples": task_truncated,
         "matching_executions_omitted_by_run_limit": omitted,
         "canonical_evidence_included": included,
         "canonical_excerpts_truncated": excerpt_truncated,

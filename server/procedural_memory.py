@@ -26,6 +26,16 @@ _MAX_EVENTS = 100_000
 _DEFAULT_EVENTS = 25_000
 _MAX_STEPS = 48
 _EXPLICIT_FAILURES = frozenset({"error", "denied", "cancelled"})
+
+
+class _ExecutionList(list):
+    """List-compatible executions with internal human-task scan coverage."""
+
+    def __init__(self, values: list[dict[str, Any]], task_coverage: Any) -> None:
+        super().__init__(values)
+        self.task_coverage = dict(task_coverage) if isinstance(task_coverage, dict) else None
+
+
 _AGENT_TERMINAL = frozenset({"success", "error", "denied", "cancelled", "unknown"})
 _HUMAN_FAMILY_PREFIXES = frozenset({"email", "github"})
 _SAFE_AGENT_OPS = frozenset({
@@ -638,7 +648,7 @@ def derive_executions(
         (instant := trace_instant_microseconds(item.get("started_at"))) is not None,
         instant if instant is not None else 0,
     ), reverse=True)
-    return output
+    return _ExecutionList(output, task_data.get("task_coverage"))
 
 
 def _public_execution(execution: dict[str, Any]) -> dict[str, Any]:
