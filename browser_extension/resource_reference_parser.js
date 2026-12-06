@@ -236,6 +236,17 @@
       ? candidate("sharepoint", "document", locator, host) : null;
   }
 
+  function parseOneDrive(u) {
+    if (u.hostname.toLowerCase() !== "onedrive.live.com") return null;
+    const parts = u.pathname.split("/").filter(Boolean);
+    if (parts.length !== 1 || !["edit.aspx", "view.aspx", "edit", "view"].includes(parts[0].toLowerCase())) return null;
+    // Only the resid file identifier is read.
+    const values = u.searchParams.getAll("resid");
+    const locator = "document:" + (values.length === 1 ? values[0].toLowerCase() : "");
+    return /^document:[0-9a-f]{16}![1-9][0-9]{0,11}$/.test(locator)
+      ? candidate("onedrive", "document", locator, "onedrive.live.com") : null;
+  }
+
   function parseSlack(u) {
     const host = u.hostname.toLowerCase();
     const parts = u.pathname.split("/").filter(Boolean);
@@ -288,7 +299,7 @@
         || !u.hostname.split(".").every(label => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label))) return null;
     return parseGoogleWorkspace(u) || parseGmail(u) || parseGithub(u) || parseStripe(u) || parseSalesforce(u) || parseJira(u) || parseLinear(u) || parseAIConversation(u)
       || parseHubspot(u) || parseZendesk(u) || parseServicenow(u)
-      || parseNotion(u) || parseAsana(u) || parseOutlook(u) || parseSlack(u) || parseTeams(u) || parseSharePoint(u);
+      || parseNotion(u) || parseAsana(u) || parseOutlook(u) || parseSlack(u) || parseTeams(u) || parseSharePoint(u) || parseOneDrive(u);
   }
 
   const api = {parse};

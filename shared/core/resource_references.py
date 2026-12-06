@@ -38,6 +38,7 @@ _ALLOWED_KINDS: dict[str, set[str]] = {
     "slack": {"channel", "message"},
     "teams": {"channel", "message"},
     "sharepoint": {"document"},
+    "onedrive": {"document"},
 }
 
 _SENSOR_REF_RE = re.compile(r"^owg:e:[0-9a-f]{24}$")
@@ -70,6 +71,8 @@ _TEAMS_CHANNEL_RE = re.compile(r"^channel:" + _TEAMS_THREAD + r"$")
 _TEAMS_MESSAGE_RE = re.compile(r"^message:" + _TEAMS_THREAD + r":[1-9][0-9]{9,19}$")
 _SHAREPOINT_HOST_RE = re.compile(r"^[a-z0-9-]{1,63}(?:-my)?\.sharepoint\.com$")
 _SHAREPOINT_RE = re.compile(r"^document:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+# OneDrive personal item IDs: <16-hex drive id>!<item number>.
+_ONEDRIVE_RE = re.compile(r"^document:[0-9a-f]{16}![1-9][0-9]{0,11}$")
 _LINEAR_RE = re.compile(r"^[A-Za-z0-9_-]{1,100}:[A-Z][A-Z0-9]{1,20}-[1-9][0-9]{0,10}$")
 
 _SENSOR_NAMESPACE = "openworkgraph-resource-reference-sensor-v1:"
@@ -110,6 +113,8 @@ def _host_allowed(provider: str, host: str) -> bool:
         return host == "app.asana.com"
     if provider == "outlook":
         return host in _OUTLOOK_HOSTS
+    if provider == "onedrive":
+        return host == "onedrive.live.com"
     if provider == "sharepoint":
         return bool(_SHAREPOINT_HOST_RE.fullmatch(host))
     if provider == "teams":
@@ -167,6 +172,8 @@ def _locator_valid(provider: str, kind: str, locator: str) -> bool:
         return bool(_TEAMS_MESSAGE_RE.fullmatch(locator))
     if provider == "slack" and kind == "channel":
         return bool(_SLACK_CHANNEL_RE.fullmatch(locator))
+    if provider == "onedrive" and kind == "document":
+        return bool(_ONEDRIVE_RE.fullmatch(locator))
     if provider == "sharepoint" and kind == "document":
         return bool(_SHAREPOINT_RE.fullmatch(locator))
     if provider == "slack" and kind == "message":
@@ -474,6 +481,13 @@ def resource_reference_from_url(
         guid = values[0].strip("{}").lower() if len(values) == 1 else ""
         if _SHAREPOINT_RE.fullmatch("document:" + guid):
             provider, kind, locator = "sharepoint", "document", "document:" + guid
+    elif host == "onedrive.live.com" and len(parts) == 1 and parts[0].lower() in {"edit.aspx", "view.aspx", "edit", "view"}:
+        # Only the resid file identifier is read; every other parameter is ignored.
+        from urllib.parse import parse_qs
+        values = parse_qs(parsed.query).get("resid") or []
+        candidate = "document:" + (values[0].lower() if len(values) == 1 else "")
+        if _ONEDRIVE_RE.fullmatch(candidate):
+            provider, kind, locator = "onedrive", "document", candidate
     elif host == "app.slack.com" and len(parts) >= 3 and parts[0] == "client":
         candidate = f"channel:{parts[1]}:{parts[2]}"
         if _SLACK_CHANNEL_RE.fullmatch(candidate):
