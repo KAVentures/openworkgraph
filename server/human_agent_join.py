@@ -1,8 +1,9 @@
 from __future__ import annotations
 
-"""Join human work to agent runs: what the person did during and after each run.
+"""Describe human capture temporally overlapping agent runs.
 
-Both streams are already in the local store; this only lines them up in time.
+Both streams are already in the local store; temporal overlap does not prove
+that the same person initiated an agent run or that the activities are related.
 
 * ``during``: while the agent ran, how much the person was engaged, away, and
   in which *kind* of app (terminal, editor, browser, communication, AI
@@ -47,9 +48,9 @@ def app_category(app: Any) -> str:
 def _ts(value: Any) -> float | None:
     try:
         parsed = datetime.fromisoformat(str(value or "").replace("Z", "+00:00"))
-    except Exception:
+        return parsed.timestamp() if parsed.tzinfo else None
+    except (ValueError, TypeError, OverflowError, OSError):
         return None
-    return parsed.timestamp() if parsed.tzinfo else None
 
 
 def _human_spans(raw_events: list[dict[str, Any]]) -> list[tuple[float, float, str, float | None]]:
@@ -89,6 +90,7 @@ def _window(spans: list[tuple[float, float, str, float | None]], start: float, e
     by_category: dict[str, float] = defaultdict(float)
     engaged = away = observed = overlap_seconds = engagement_unknown = 0.0
     boundaries: list[tuple[float, int, int, str, float | None]] = []
+    original_bounds: dict[int, tuple[float, float]] = {}
     for s, e, category, fraction in spans:
         if e <= start:
             continue
@@ -98,11 +100,13 @@ def _window(spans: list[tuple[float, float, str, float | None]], start: float, e
         if right <= left:
             continue
         identity = len(boundaries) // 2
+        original_bounds[identity] = (s, e)
         boundaries.extend(((left, 1, identity, category, fraction),
                            (right, -1, identity, category, fraction)))
-    active: dict[int, tuple[str, float | None]] = {}
+    active: dict[int, tuple[str, float | None, float, float]] = {}
     prior: float | None = None
     known_focus = False
+    prorated = False
     boundaries.sort(key=lambda item: (item[0], item[1], item[2]))
     for when, changes in groupby(boundaries, key=lambda item: item[0]):
         if prior is not None and when > prior and active:
@@ -113,7 +117,7 @@ def _window(spans: list[tuple[float, float, str, float | None]], start: float, e
                 # allocate this interval. Do not double-count or guess.
                 overlap_seconds += duration
             else:
-                category, fraction = next(iter(active.values()))
+                category, fraction, span_start, span_end = next(iter(active.values()))
                 if category == "away":
                     away += duration
                 elif fraction is None:
@@ -122,9 +126,12 @@ def _window(spans: list[tuple[float, float, str, float | None]], start: float, e
                     known_focus = True
                     engaged += duration * fraction
                     by_category[category] += duration * fraction
+                    if 0 < fraction < 1 and (prior > span_start or when < span_end):
+                        prorated = True
         for _at, kind, identity, category, fraction in changes:
             if kind == 1:
-                active[identity] = (category, fraction)
+                original_start, original_end = original_bounds[identity]
+                active[identity] = (category, fraction, original_start, original_end)
             else:
                 active.pop(identity, None)
         prior = when
@@ -143,6 +150,8 @@ def _window(spans: list[tuple[float, float, str, float | None]], start: float, e
             "activity_totals_incomplete": True,
             "uncertain_intervals_excluded_from_totals": True,
         })
+    if prorated:
+        result["engaged_seconds_prorated_from_partial_spans"] = True
     return result
 
 
@@ -154,9 +163,10 @@ def human_context(groups: list[list[dict[str, Any]]], raw_events: list[dict[str,
     runs: list[tuple[int, str, float, float, dict[str, Any] | None]] = []
     children: set[int] = set()
     for index, events in enumerate(groups):
-        start, end = _ts(events[0].get("observed_at")), _ts(events[-1].get("observed_at"))
-        if start is None or end is None:
+        times = [_ts(event.get("observed_at")) for event in events]
+        if not times or any(value is None for value in times):
             continue
+        start, end = min(times), max(times)
         _first_meta, first_trace = _meta(events[0])
         run_id = str(first_trace.get("run_id") or "")
         if ":sub:" in run_id or run_id.startswith("sub:"):
@@ -191,6 +201,11 @@ def human_context(groups: list[list[dict[str, Any]]], raw_events: list[dict[str,
                     after["between_turns"] = following[4]
                 context["after"] = after
             if context:
+                context["association"] = {
+                    "basis": "temporal_overlap_in_local_evidence",
+                    "same_person_or_task_verified": False,
+                    "activity_proves_agent_supervision": False,
+                }
                 out[index] = context
     return out
 

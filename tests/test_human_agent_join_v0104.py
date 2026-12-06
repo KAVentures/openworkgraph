@@ -314,3 +314,30 @@ def test_unknown_engagement_and_fully_overlapping_capture_are_not_zero():
     assert overlap['engaged_seconds'] is None and overlap['away_seconds'] is None
     assert overlap['overlapping_capture_seconds'] == 60.0
     assert overlap['by_category'] == {}
+
+
+def test_human_join_uses_instant_bounds_for_mixed_timezone_run():
+    from server.agent_execution_traces import agent_execution_traces
+    start = agent_event_to_evidence({'agent_name':'Agent', 'event_id':'start',
+        'observed_at':'2026-09-28T12:00:00+02:00', 'run_id':'r', 'trace_id':'t',
+        'operation':'run_started', 'status':'running'})
+    end = agent_event_to_evidence({'agent_name':'Agent', 'event_id':'end',
+        'observed_at':'2026-09-28T10:01:00Z', 'run_id':'r', 'trace_id':'t',
+        'operation':'run_finished', 'status':'success'})
+    human = _human('Visual Studio Code', 0, 60)
+    run = agent_execution_traces([start, end, human])['executions'][0]
+    assert run['human_context']['during']['engaged_seconds'] == 60.0
+    assert run['human_context']['association']['same_person_or_task_verified'] is False
+    assert run['human_context']['association']['activity_proves_agent_supervision'] is False
+
+
+def test_partial_span_engagement_is_labeled_as_prorated():
+    from server.human_agent_join import _human_spans, _window
+    human = _human('Visual Studio Code', 0, 100, engaged=50)
+    start = T0.timestamp()
+    result = _window(_human_spans([human]), start, start + 50)
+    assert result['engaged_seconds'] == 25.0
+    assert result['engaged_seconds_prorated_from_partial_spans'] is True
+    full = _window(_human_spans([human]), start, start + 100)
+    assert full['engaged_seconds'] == 50.0
+    assert 'engaged_seconds_prorated_from_partial_spans' not in full
