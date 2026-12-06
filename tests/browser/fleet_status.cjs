@@ -27,13 +27,13 @@ const {spawn}=require('node:child_process'),{tmpdir}=require('node:os'),path=req
   for(const state of ['recording','paused','stopped','no_recent_collector_heartbeat','missing']){
    const device=await api('POST','/v1/devices/enroll',{organization_id:'acme',device_id:'owned-'+state},invitation.token);
    if(state!=='missing')await api('POST','/v1/device/recorder-heartbeat',{
-    collector_state:state,local_capture_policy:state==='recording'?'recording':'paused',
+    collector_state:state,local_capture_policy:state==='no_recent_collector_heartbeat'?'unknown':state,
     collector_heartbeat_age_seconds:state==='recording'?0:null},device.token);
   }
   const before=await api('GET','/v1/admin/people/acme');
   assert.equal(before.employees[0].devices.length,5);
   assert.equal(before.employees[0].devices.filter(d=>d.recorder_status.fresh_authenticated_device_report).length,4);
-  assert(before.employees[0].devices.every(d=>d.events===0));
+  assert(before.employees[0].devices.every(d=>d.events===0&&d.actor_evidence_events===0&&d.actor_last_evidence_at===null));
   browser=await chromium.launch({...(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE?{executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE}:{}),headless:true,args:['--no-sandbox']});
   const page=await browser.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
   await page.clock.install();
@@ -47,6 +47,8 @@ const {spawn}=require('node:child_process'),{tmpdir}=require('node:os'),path=req
    await page.locator('#ppl .pill').filter({hasText:new RegExp('^'+label+'$')}).waitFor();
   }
   assert.equal(await page.locator('#ppl .dev').count(),5);
+  assert.match(await page.locator('#ppl').textContent(),/Current identity: 0 events/);
+  assert.match(await page.locator('#ppl').textContent(),/Device history \(all identities\): 0 events/);
   await page.clock.fastForward(61000);
   assert.equal(await page.locator('#ppl .pill.ok').filter({hasText:'Recording reported'}).count(),0);
   assert.equal(await page.locator('#ppl .pill').filter({hasText:'Recorder status needs refresh'}).count(),4);
