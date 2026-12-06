@@ -654,12 +654,19 @@ def test_invalid_agent_identity_is_disclosed_without_returning_run(execution_id)
 
 def test_selected_pairs_are_present_in_top_level_bounded_graph():
     refs = [f"owg:r:synthetic{i:04d}" for i in range(24)]
+    # Eight strongly linked resources alone generate 28 higher-ranked
+    # edges. Eight disjoint weaker pairs must still appear in the graph
+    # because the candidate coverage selector chooses them.
     result = build_continuity_context([
-        row(ref, f"event-{i}", i, "Alpha", "tab")
+        row(ref, f"event-{i}", i,
+            "Alpha" if i < 8 else f"DistinctPair{(i - 8) // 2}",
+            "tab" if i < 8 else "")
         for i, ref in enumerate(refs)
     ], max_resources=24)
     assert len(result["resource_relations"]) == 24
     assert len(result["candidates"]) == 12
+    assert sum(candidate["association_confidence"] == 0.75
+               for candidate in result["candidates"]) == 8
     visible = {
         (edge["left_resource_ref"], edge["right_resource_ref"]): edge
         for edge in result["resource_relations"]
