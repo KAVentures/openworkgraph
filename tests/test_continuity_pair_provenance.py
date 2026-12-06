@@ -649,3 +649,59 @@ def test_invalid_agent_identity_is_disclosed_without_returning_run(execution_id)
     result = build_continuity_context([], [run])
     assert result["agent_runs"] == []
     assert result["coverage"]["agent_input_rows_without_valid_execution_id"] == 1
+
+
+
+def test_selected_pairs_are_present_in_top_level_bounded_graph():
+    refs = [f"owg:r:synthetic{i:04d}" for i in range(24)]
+    result = build_continuity_context([
+        row(ref, f"event-{i}", i, "Alpha", "tab")
+        for i, ref in enumerate(refs)
+    ], max_resources=24)
+    assert len(result["resource_relations"]) == 24
+    assert len(result["candidates"]) == 12
+    visible = {
+        (edge["left_resource_ref"], edge["right_resource_ref"]): edge
+        for edge in result["resource_relations"]
+    }
+    for candidate in result["candidates"]:
+        pair = tuple(candidate["resource_refs"])
+        assert pair in visible
+        evidence, = candidate["association_evidence"]
+        assert evidence["evidence_event_ids"] == visible[pair]["evidence_event_ids"]
+        assert evidence["gap_seconds"] == visible[pair]["gap_seconds"]
+    assert result["coverage"]["resource_relations_omitted_by_limit"] == 276 - 24
+
+
+def test_agent_edge_budget_represents_distinct_resources_and_executions():
+    refs = [f"owg:r:synthetic{i:04d}" for i in range(24)]
+    result = build_continuity_context([
+        row(ref, f"event-{i}", i, "Alpha", "tab")
+        for i, ref in enumerate(refs)
+    ], [agent(i, 0, 60) for i in range(12)], max_resources=24)
+    edges = result["resource_agent_relations"]
+    assert len(edges) == 24
+    assert {edge["resource_ref"] for edge in edges} == set(refs)
+    assert len({edge["execution_id"] for edge in edges}) == 12
+    assert result["coverage"]["resources_with_returned_agent_relations"] == 24
+    assert result["coverage"]["agent_runs_with_returned_resource_relations"] == 12
+    assert result["coverage"]["resource_agent_relations_omitted_by_limit"] == 288 - 24
+    visible = {(edge["resource_ref"], edge["execution_id"]) for edge in edges}
+    for candidate in result["candidates"]:
+        for execution_id in candidate["agent_execution_ids"]:
+            assert any((ref, execution_id) in visible for ref in candidate["resource_refs"])
+
+
+def test_graph_edge_selection_preserves_rank_for_small_graphs():
+    from mcp_server.continuity import _visible_agent_relations, _visible_resource_relations
+
+    resource_edges = [
+        {"left_resource_ref": A, "right_resource_ref": B},
+        {"left_resource_ref": B, "right_resource_ref": "owg:r:c"},
+    ]
+    assert _visible_resource_relations(resource_edges, [([B, "owg:r:c"], resource_edges[1])]) == resource_edges
+    agent_edges = [
+        {"resource_ref": A, "execution_id": "execution:1"},
+        {"resource_ref": B, "execution_id": "execution:2"},
+    ]
+    assert _visible_agent_relations(agent_edges) == agent_edges
