@@ -705,3 +705,46 @@ def test_graph_edge_selection_preserves_rank_for_small_graphs():
         {"resource_ref": B, "execution_id": "execution:2"},
     ]
     assert _visible_agent_relations(agent_edges) == agent_edges
+
+
+
+def test_agent_run_budget_prioritizes_latest_placeable_executions():
+    runs = [agent(i, i, i + 1) for i in range(12)]
+    invalid = agent(100)
+    invalid["started_at"] = "invalid"
+    runs.insert(0, invalid)
+    latest = agent(101, 1000, 1001)
+    runs.append(latest)
+    result = build_continuity_context([], runs)
+    assert len(result["agent_runs"]) == 12
+    assert result["agent_runs"][0]["execution_id"] == latest["execution_id"]
+    assert invalid["execution_id"] not in {run["execution_id"] for run in result["agent_runs"]}
+    assert result["coverage"]["eligible_agent_runs_without_valid_start"] == 1
+    assert result["coverage"]["returned_agent_runs_without_valid_start"] == 0
+    assert result["coverage"]["agent_runs_omitted_by_limit"] == 2
+    assert result["last_observed"]["execution_id"] == latest["execution_id"]
+    assert result["last_observed"]["timestamp_basis"] == "reported_start_and_end"
+
+
+def test_latest_resource_observation_has_its_own_citation():
+    result = build_continuity_context([
+        row(A, "old", 0, "Alpha"),
+        row(A, "latest", 20, ""),
+    ])
+    resource, = result["resources"]
+    assert resource["display_hint_event_id"] == "old"
+    assert resource["last_seen_event_id"] == "latest"
+    assert result["last_observed"]["evidence_event_id"] == "latest"
+    assert result["last_observed"]["timestamp_basis"] == "latest_resource_observation"
+    assert result["coverage"]["last_observed_scope"] == "returned_resource_and_agent_observations_only"
+
+
+def test_latest_resource_tie_prefers_citable_event_without_borrowing_old_id():
+    result = build_continuity_context([
+        row(A, "old", 0, "Alpha"),
+        row(A, "", 20, "Beta"),
+        row(A, "latest", 20, "Gamma"),
+    ])
+    assert result["last_observed"]["evidence_event_id"] == "latest"
+    without_citation = build_continuity_context([row(A, "old", 0, "Alpha"), row(A, "", 20, "Beta")])
+    assert without_citation["last_observed"]["evidence_event_id"] is None
