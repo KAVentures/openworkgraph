@@ -137,7 +137,7 @@ def baseline_comparison(idea: dict, projects: list[dict]) -> dict:
 
 
 def journey_stages(idea: dict, projects: list[dict]) -> list[dict]:
-    """Ordered observe -> review -> shadow -> approve -> deploy -> verify checklist (#1663).
+    """Ordered observe -> review -> shadow -> approve -> deploy -> run -> verify checklist (#1663).
 
     Each stage reports only what local records show. ``done`` never means verified
     business value, and stages are not gates: the reviewer decides what to do next.
@@ -147,6 +147,8 @@ def journey_stages(idea: dict, projects: list[dict]) -> list[dict]:
     reported = [r for p in projects for r in p['reported_specifications']]
     exported = sum(p['source_check_exports']['count'] for p in projects)
     approved = idea['state'] in {'approved', 'implemented'}
+    runs = sum(r.get('runs_reporting_specification_count') or 0 for r in reported
+               if r.get('status') == 'matching_reported_specification')
 
     def stage(key, label, done, detail):
         return {'key': key, 'label': label, 'done': bool(done), 'detail': detail}
@@ -167,6 +169,9 @@ def journey_stages(idea: dict, projects: list[dict]) -> list[dict]:
               f'{len(projects)} project(s) exported' if projects else 'No agent project exported'),
         stage('deployment', 'Deployment reports linked', reported,
               f'{len(reported)} reported specification(s) linked' if reported else 'No deployment report linked'),
+        stage('runs', 'Runs reported for a matching specification', runs,
+              f'{runs} reported run(s); reported by the automation, not verified' if runs
+              else 'No runs reported for a linked matching specification'),
         stage('outcome', 'Source check exported', exported,
               f'{exported} source check export(s); outcomes are not verified here' if exported
               else 'No source check exported'),

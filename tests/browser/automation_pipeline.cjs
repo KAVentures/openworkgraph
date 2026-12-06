@@ -378,7 +378,7 @@ const path=require('node:path');
    await page.locator('#owgPipelineJourney').click();
    const journeyStages=page.locator('#owgPipelineJourneyStages');
    await journeyStages.waitFor();
-   assert.equal(await journeyStages.locator('li').count(),7,'seven ordered journey stages');
+   assert.equal(await journeyStages.locator('li').count(),8,'eight ordered journey stages');
    assert.equal(await journeyStages.locator('li[aria-current="step"]').count()<=1,true,'at most one next step');
    assert.match(await page.locator('#owgPipelineJourneyBaseline').textContent(),/Automation \(reported, not verified\).*not a measured saving/s);
    const guide=page.locator('#owgPipelineJourneyGuide');

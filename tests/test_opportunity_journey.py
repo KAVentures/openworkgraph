@@ -48,7 +48,7 @@ def test_connected_read_is_minimized_read_only_and_does_not_infer_outcomes(prepa
     stages = {s['key']: s['done'] for s in result['stages']}
     assert stages == {'evidence': True, 'assessment': bool(pipeline.get(idea['idea_id'])['assessment']),
                       'shadow': False, 'approval': idea['state'] in {'approved', 'implemented'},
-                      'project': True, 'deployment': True, 'outcome': True}
+                      'project': True, 'deployment': True, 'runs': True, 'outcome': True}
     assert result['next_stage'] == next(k for k, done in stages.items() if not done)
     serialized = json.dumps(result)
     for private in ('PRIVATE_UNRELATED_REPORT', unrelated['deployment']['deployment_id'], 'CLIENT_ASSERTION',
@@ -155,7 +155,7 @@ with TestClient(app) as c:
 def test_stages_for_a_bare_manual_idea_start_at_evidence():
     stages = journey.journey_stages({'state': 'idea', 'assessment': None, 'source': {'kind': 'manual'}}, [])
     assert [s['key'] for s in stages] == ['evidence', 'assessment', 'shadow', 'approval', 'project',
-                                          'deployment', 'outcome']
+                                          'deployment', 'runs', 'outcome']
     assert not any(s['done'] for s in stages)
     assert stages[2]['detail'] == 'Needs an idea linked to a saved process'
 
