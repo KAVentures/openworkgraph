@@ -158,3 +158,46 @@ def test_stages_for_a_bare_manual_idea_start_at_evidence():
                                           'deployment', 'outcome']
     assert not any(s['done'] for s in stages)
     assert stages[2]['detail'] == 'Needs an idea linked to a saved process'
+
+
+def test_baseline_comparison_sets_reported_runs_beside_the_human_baseline(prepared):
+    _, _, idea, artifact, spec = prepared
+    empty = journey.journey(idea['idea_id'])['baseline_comparison']
+    assert empty['automation']['reported_run_count'] == 0
+    assert 'no reported runs for a matching specification' in empty['unknowns']
+    dep = deployment(spec)
+    more = report(monitoring.spec_digest(spec))
+    more['runs'] = [dict(more['runs'][0], run_id=f'run_{n}', status=status,
+                         finished_at=f'2024-03-01T10:{minutes:02d}:00Z')
+                    for n, (status, minutes) in enumerate([('succeeded', 3), ('handed_to_human', 9), ('failed', 2)])]
+    monitoring.import_report(more, dep)
+    legacy = report()  # an unhashed run is never counted for this specification
+    legacy['runs'][0].update(run_id='unhashed', finished_at='2024-03-01T12:00:00Z')
+    monitoring.import_report(legacy, dep)
+    current = pipeline.get(idea['idea_id'])
+    links.link(idea['idea_id'], body(current, artifact, dep))
+    result = journey.journey(idea['idea_id'])['baseline_comparison']
+    automation = result['automation']
+    assert automation['reported_run_count'] == 4
+    assert automation['status_counts']['handed_to_human'] == 1
+    assert automation['succeeded_share'] == 0.5 and automation['handed_to_human_share'] == 0.25
+    assert automation['median_reported_minutes_per_run'] == 2.5  # 1, 2, 3 and 9 minutes
+    entered = (current['assessment'] or {}).get('minutes_per_case')
+    assert result['human']['entered_minutes_per_case'] == entered
+    if entered is None:
+        assert result['reported_minus_human_minutes'] is None and result['human_reference'] is None
+    else:
+        assert result['human_reference'] == 'entered'
+        assert result['reported_minus_human_minutes'] == round(2.5 - entered, 1)
+    assert 'runs handed to a human still take human time that is not reported here' in result['unknowns']
+    for key in ('same_cases_compared', 'durations_measured_by_owg', 'savings_claimed'):
+        assert result[key] is False
+
+
+def test_baseline_comparison_prefers_the_observed_human_median():
+    idea = {'proposal_review': {'observed_human_baseline': {'median_minutes_per_run': 12.0, 'human_run_count': 5}},
+            'assessment': {'minutes_per_case': 30}}
+    result = journey.baseline_comparison(idea, [])
+    assert result['human_reference'] == 'observed'
+    assert result['human'] == {'observed_median_minutes_per_run': 12.0, 'observed_human_run_count': 5,
+                               'entered_minutes_per_case': 30}

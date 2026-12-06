@@ -4,6 +4,7 @@ import json
 
 from . import automation_pipeline as pipeline
 from . import project_report_links as reports
+from . import automation_monitoring as monitoring
 from .opportunity_projects import MAX_PROJECTS_PER_IDEA
 from . import process_discovery_provenance as discovery
 
@@ -58,10 +59,12 @@ def journey(idea_id: str) -> dict:
         except Exception:
             origin_check_available = False
     stages = journey_stages(idea, items)
+    comparison = baseline_comparison(idea, items)
     return {'format': 'openworkgraph.opportunity-journey.v1',
             'idea': {key: idea[key] for key in ('idea_id', 'revision', 'state')},
             'stages': stages, 'next_stage': next((s['key'] for s in stages if not s['done']), None),
             'process_status': pipeline._process_status(idea.get('process_reference')),
+            'baseline_comparison': comparison,
             'projects': items, 'projects_truncated': len(projects) > MAX_PROJECTS_PER_IDEA,
             'max_projects': MAX_PROJECTS_PER_IDEA, 'snapshot_is_atomic_across_stores': False,
             'dataset_cohort_origin_linked': bool(origins), 'dataset_origins': origins,
@@ -71,6 +74,66 @@ def journey(idea_id: str) -> dict:
             'local_log_check_mode': 'bounded_fingerprint_or_explicit_unknown', 'artifact_execution_verified': False,
             'reported_run_case_identity_verified': False, 'business_outcomes_verified': False,
             'execution_authorized': False}
+
+
+def baseline_comparison(idea: dict, projects: list[dict]) -> dict:
+    """Human baseline beside the runs reported for this idea's exported projects (#1663, item 16).
+
+    Only linked deployments whose specification matches the project count, and only runs
+    whose own report declared that specification. The human side is the observed trace-window
+    median from the pinned evidence and the reviewer's entered minutes per case. The two
+    sides are different cases and different clocks: this is a side-by-side, not a saving.
+    """
+    review, assessment = idea.get('proposal_review') or {}, idea.get('assessment') or {}
+    observed = review.get('observed_human_baseline')
+    human = {'observed_median_minutes_per_run': observed['median_minutes_per_run'] if observed else None,
+             'observed_human_run_count': observed['human_run_count'] if observed else None,
+             'entered_minutes_per_case': assessment.get('minutes_per_case')}
+    counts, durations, matched, per_spec = {}, [], 0, {}
+    for project in projects:
+        deployments = [r['deployment_id'] for r in project['reported_specifications']
+                       if r['status'] == 'matching_reported_specification']
+        if deployments:
+            per_spec.setdefault(project['spec_sha256'], set()).update(deployments)
+    unavailable = False
+    for spec, deployments in sorted(per_spec.items()):
+        try:
+            summary = monitoring.reported_run_summary(sorted(deployments), spec)
+        except Exception:
+            unavailable = True
+            continue
+        matched += summary['run_count']
+        for status, n in summary['status_counts'].items():
+            counts[status] = counts.get(status, 0) + n
+        if summary['median_duration_seconds'] is not None:
+            durations.append((summary['finished_with_duration_count'], summary['median_duration_seconds']))
+    finished = sum(counts.get(s, 0) for s in ('succeeded', 'failed', 'handed_to_human', 'cancelled'))
+    # Medians of separate specifications cannot be merged exactly; report one only when a single one exists.
+    median_minutes = round(durations[0][1] / 60, 1) if len(durations) == 1 else None
+    automation = {'reported_run_count': matched, 'status_counts': counts,
+                  'handed_to_human_share': round(counts.get('handed_to_human', 0) / finished, 3) if finished else None,
+                  'succeeded_share': round(counts.get('succeeded', 0) / finished, 3) if finished else None,
+                  'median_reported_minutes_per_run': median_minutes,
+                  'median_unavailable_reason': (None if median_minutes is not None or not durations
+                                                else 'runs span several specifications; see each deployment')}
+    reference = (human['observed_median_minutes_per_run'] if human['observed_median_minutes_per_run'] is not None
+                 else human['entered_minutes_per_case'])
+    unknowns = []
+    if reference is None:
+        unknowns.append('no human baseline: no observed human runs and no entered minutes per case')
+    if not matched:
+        unknowns.append('no reported runs for a matching specification')
+    if counts.get('handed_to_human'):
+        unknowns.append('runs handed to a human still take human time that is not reported here')
+    if unavailable:
+        unknowns.append('monitoring store unavailable for some deployments')
+    return {'human': human, 'automation': automation,
+            'reported_minus_human_minutes': (round(median_minutes - reference, 1)
+                                             if median_minutes is not None and reference is not None else None),
+            'human_reference': ('observed' if human['observed_median_minutes_per_run'] is not None else
+                                'entered' if human['entered_minutes_per_case'] is not None else None),
+            'unknowns': unknowns, 'same_cases_compared': False, 'durations_measured_by_owg': False,
+            'savings_claimed': False}
 
 
 def journey_stages(idea: dict, projects: list[dict]) -> list[dict]:

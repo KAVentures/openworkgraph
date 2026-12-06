@@ -2432,6 +2432,19 @@
               if(step.key===data.next_stage){li.setAttribute('aria-current','step');li.style.fontWeight='600';}steps.appendChild(li);});
             journeyHost.append(steps,el('div',data.next_stage?'Next open step is highlighted. Steps record local actions only; they do not verify outcomes or authorize execution.':'Every step has a local record. Outcomes are still not verified here.','muted'));
           }
+          if(data.baseline_comparison){
+            const b=data.baseline_comparison,h=b.human,au=b.automation,box=el('div');box.id='owgPipelineJourneyBaseline';
+            const pct=v=>v==null?'—':Math.round(v*100)+'%';
+            const humanText=h.observed_median_minutes_per_run!=null?'Observed human runs: median '+h.observed_median_minutes_per_run+' min ('+h.observed_human_run_count+' runs, membership inferred)':
+              h.entered_minutes_per_case!=null?'No observed human runs; your assumption: '+h.entered_minutes_per_case+' min per case':'No human baseline';
+            const autoText=au.reported_run_count?au.reported_run_count+' reported runs: '+pct(au.succeeded_share)+' succeeded, '+pct(au.handed_to_human_share)+' handed to a human'+
+              (au.median_reported_minutes_per_run!=null?', median '+au.median_reported_minutes_per_run+' min':au.median_unavailable_reason?' ('+au.median_unavailable_reason+')':''):'No reported runs for a matching specification';
+            const list=el('ul');list.append(el('li',humanText),el('li','Automation (reported, not verified): '+autoText));
+            if(b.reported_minus_human_minutes!=null)list.appendChild(el('li','Reported minus '+b.human_reference+' human minutes: '+(b.reported_minus_human_minutes>0?'+':'')+b.reported_minus_human_minutes));
+            b.unknowns.forEach(u=>list.appendChild(el('li','Unknown: '+u)));
+            box.append(el('h5','Human baseline and reported runs'),list,el('div','Different cases and different clocks; this is a side-by-side, not a measured saving.','muted'));
+            journeyHost.appendChild(box);
+          }
           const stages=el('ol');
           if(data.dataset_origins?.length){
             data.dataset_origins.forEach(item=>{

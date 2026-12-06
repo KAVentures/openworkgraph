@@ -380,6 +380,7 @@ const path=require('node:path');
    await journeyStages.waitFor();
    assert.equal(await journeyStages.locator('li').count(),7,'seven ordered journey stages');
    assert.equal(await journeyStages.locator('li[aria-current="step"]').count()<=1,true,'at most one next step');
+   assert.match(await page.locator('#owgPipelineJourneyBaseline').textContent(),/Automation \(reported, not verified\).*not a measured saving/s);
    const guide=page.locator('#owgPipelineJourneyGuide');
    const pilotReadiness=page.locator('#owgPipelinePilotReadiness');
    await pilotReadiness.waitFor();

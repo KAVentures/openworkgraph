@@ -67,3 +67,15 @@ agent project. Once a person has designed and saved the process in the process c
 revision is resolved from the local catalog, so a changed or unknown revision is refused. A link
 is set once; a different process is a new idea. Linking an approved idea returns it to
 assessing, like a new assessment or shadow evaluation.
+
+## Human baseline beside reported runs
+
+The idea journey (`GET /v1/automation-pipeline/{id}/journey`) includes `baseline_comparison`.
+The human side is the observed median of human runs from the pinned evidence (membership
+inferred) or, without one, the reviewer's entered minutes per case. The automation side counts
+only runs whose own report declared the specification of a linked, matching project: status
+counts, succeeded and handed-to-human shares, and the median reported duration (given only
+when one specification is involved, since medians cannot be merged). `reported_minus_human_minutes`
+is a side-by-side difference over different cases and clocks; `same_cases_compared`,
+`durations_measured_by_owg` and `savings_claimed` are always false, and handed-to-human runs
+are listed as an unknown because their human time is not reported.
