@@ -61,6 +61,9 @@ with TestClient(app) as client:
                             json={"to": to, "expected_revision": rev})
         assert moved.status_code == 200, moved.text
         rev = moved.json()["revision"]
+    recorded = moved.json()["history"][-1]["shadow_evaluation_at_approval"]
+    assert recorded == {"results_sha256": report["results_sha256"], "case_count": report["case_count"],
+                        "matching_case_count": report["matching_case_count"]}
     again = client.post(url.format(iid), headers=h, json={"report": report, "expected_revision": rev}).json()
     assert again["state"] == "assessing" and again["history"][-1]["approval_invalidated"] is True
     assert again["history"][-1]["previous_results_sha256"] == report["results_sha256"]

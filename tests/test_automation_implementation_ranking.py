@@ -287,3 +287,11 @@ def test_review_attention_is_computed_from_the_rechecked_review():
                                                "proposal": p})
     assert addressed["proposal_review"]["review_attention"]["observed_step_variants_not_addressed"] == 0
     assert "PRIVATE" not in str(addressed["proposal_review"])
+
+
+def test_approval_history_records_the_shadow_evidence_present():
+    idea = _assess(pipeline.create({"title": "No shadow"}), 5, 10)
+    if idea["state"] == "idea":
+        idea = pipeline.transition(idea["idea_id"], {"to": "assessing", "expected_revision": idea["revision"]})
+    approved = pipeline.transition(idea["idea_id"], {"to": "approved", "expected_revision": idea["revision"]})
+    assert approved["history"][-1]["shadow_evaluation_at_approval"] is None

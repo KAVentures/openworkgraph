@@ -498,6 +498,11 @@ def transition(idea_id: str, payload: Any) -> dict[str, Any]:
             entry.update(revision=row[3] + 1, assessment=json.loads(row[6]))
             if reference is not None:
                 entry["process_reference"] = reference
+            # Record what shadow evidence the reviewer approved with; approval is not gated on it.
+            shadow = json.loads(row[5]).get("shadow_evaluation")
+            entry["shadow_evaluation_at_approval"] = ({k: shadow[k] for k in ("results_sha256", "case_count",
+                                                                              "matching_case_count")}
+                                                      if shadow else None)
         history = json.loads(row[7]) + [entry]
         conn.execute("UPDATE ideas SET state = ?, history = ?, revision = revision + 1, updated_at = ? WHERE idea_id = ?",
                      [move.to, json.dumps(history[-100:]), now, row[0]])
