@@ -12,9 +12,11 @@ import hmac
 import json
 import re
 import sqlite3
+from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request, Response
+from fastapi.responses import FileResponse
 
 from .open_work_case_graph import project_declared_case_graph, project_declared_case_change_impact
 from .open_work_case_dossier import admitted_case_dossier_snapshot, compose_reviewed_case_dossier
@@ -94,6 +96,14 @@ from .open_work_case_declarations import (
 )
 
 router = APIRouter()
+_DEPENDENCY_SCRIPT = Path(__file__).resolve().parents[1] / "dashboard" / "open_work_dependencies.js"
+
+
+@router.get("/open_work_dependencies.js")
+def dependency_script() -> FileResponse:
+    # Referenced by dashboard/index.html; without this route the reviewed
+    # dependency panel never loads.
+    return FileResponse(_DEPENDENCY_SCRIPT, media_type="application/javascript", headers={"Cache-Control": "no-store"})
 _MAX_BODY = 4096
 
 
