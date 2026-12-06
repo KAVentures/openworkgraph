@@ -93,9 +93,21 @@ def build_agent_workflow_map(bundle: dict[str, Any]) -> dict[str, Any]:
     executions = provenance.get("selected_execution_ids") or []
     if not isinstance(executions, list):
         executions = []
-    source_truncated = bool(provenance.get("source_limit_reached"))
+    source_truncated = provenance.get("source_limit_reached")
+    if not isinstance(source_truncated, bool):
+        source_truncated = None
     selected = max(0, int(selector.get("selected_execution_count") or 0))
     selected_explicitly = selector.get("selection_mode") == "explicit_executions"
+    omitted = selector.get("matching_executions_omitted_by_run_limit")
+    omitted = omitted if type(omitted) is int and omitted >= 0 else None
+    excerpts = bundle.get("canonical_evidence")
+    included = bundle.get("canonical_evidence_included")
+    included = included if isinstance(included, bool) else None
+    excerpt_truncated: int | None = None
+    if included is True and isinstance(excerpts, list) and all(
+        isinstance(row, dict) and isinstance(row.get("events_truncated"), bool) for row in excerpts
+    ) and len(excerpts) == selected:
+        excerpt_truncated = sum(1 for row in excerpts if row["events_truncated"])
 
     questions = [
         "What business outcome should the agent achieve, and what begins this task?",
@@ -108,6 +120,10 @@ def build_agent_workflow_map(bundle: dict[str, Any]) -> dict[str, Any]:
         questions.append("Can more independent examples be observed before generalizing?")
     if source_truncated:
         questions.append("Can the evidence window be narrowed to avoid the source limit and missing earlier work?")
+    if omitted:
+        questions.append("Can the omitted matching examples be reviewed before generalizing this workflow?")
+    if excerpt_truncated:
+        questions.append("Can the truncated examples be inspected in the canonical trace for omitted steps and exceptions?")
     if not selected_explicitly:
         questions.append("Do these derived-family runs actually belong to the same business workflow?")
 
@@ -118,6 +134,9 @@ def build_agent_workflow_map(bundle: dict[str, Any]) -> dict[str, Any]:
         "selected_execution_count": selected,
         "selection_mode": selector.get("selection_mode"),
         "source_event_limit_reached": source_truncated,
+        "matching_executions_omitted_by_run_limit": omitted,
+        "canonical_evidence_included": included,
+        "canonical_excerpts_truncated": excerpt_truncated,
         "coverage_complete": False,  # OWG cannot prove unobserved steps do not exist.
         "observed_sequence_candidates": core,
         "observed_variations_or_missing_capture": variations,
@@ -125,6 +144,7 @@ def build_agent_workflow_map(bundle: dict[str, Any]) -> dict[str, Any]:
             alignment.get("structural_sequence_variants")
         ),
         "evidence_execution_ids": [str(item) for item in executions[:MAX_IDS]],
+        "evidence_execution_ids_truncated": len(executions) > MAX_IDS,
         "evidence_drilldown_tool": "get_workflow_trace",
         "agent_use": {
             "map": "Identify the likely workflow from the observed sequence and inspect canonical examples where intent or order matters.",

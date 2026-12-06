@@ -94,3 +94,16 @@ def test_map_is_bounded_and_invalid_row_values_are_ignored():
     result = build_agent_workflow_map(data)
     assert len(result["observed_sequence_candidates"]) <= 24
     assert all(row["observed_not_required"] for row in result["observed_sequence_candidates"])
+
+
+def test_map_does_not_invent_complete_coverage_when_metadata_is_missing():
+    data = _bundle()
+    del data['provenance']['source_limit_reached']
+    result = build_agent_workflow_map(data)
+    assert result['source_event_limit_reached'] is None
+    assert result['matching_executions_omitted_by_run_limit'] is None
+    assert result['canonical_evidence_included'] is None
+    assert result['canonical_excerpts_truncated'] is None
+    assert result['coverage_complete'] is False
+    data['provenance']['selected_execution_ids'] = [f'execution:{i:016x}' for i in range(11)]
+    assert build_agent_workflow_map(data)['evidence_execution_ids_truncated'] is True

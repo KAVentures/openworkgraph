@@ -581,3 +581,15 @@ def test_single_instant_workflow_drilldown_is_nonempty_and_preserves_scope(monke
     assert calls[-1]['source_event_limit'] == 60_000
     mcp.tools['get_workflow_evidence'](execution_ids=execution['execution_id'], source_event_limit=200_000)
     assert calls[-1]['source_event_limit'] == 100_000
+
+
+def test_workflow_map_preserves_selected_run_and_excerpt_limits(monkeypatch):
+    module = _install_fixture(monkeypatch)
+    bundle = module.build_workflow_evidence(family_key='family:demo', max_runs=2,
+                                            max_events_per_run=1)
+    workflow_map = bundle['agent_workflow_map']
+    assert workflow_map['matching_executions_omitted_by_run_limit'] == 1
+    assert workflow_map['canonical_evidence_included'] is True
+    assert workflow_map['canonical_excerpts_truncated'] == 1
+    assert any('omitted matching examples' in q for q in workflow_map['unresolved_questions'])
+    assert any('truncated examples' in q for q in workflow_map['unresolved_questions'])
