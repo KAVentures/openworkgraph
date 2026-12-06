@@ -29,6 +29,7 @@ def load_gateway_evidence_window(
     until: str | None,
     limit: int,
     recent_first: bool = False,
+    agent_only: bool = False,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """Bounded chronological evidence and honest coverage of the selected slice.
 
@@ -53,6 +54,7 @@ def load_gateway_evidence_window(
             cursor=cursor,
             limit=min(500, bounded - len(rows)),
             **({"descending": True} if recent_first else {}),
+            **({"agent_only": True} if agent_only else {}),
         )
         page_rows = [item for item in page.get("rows", []) if isinstance(item, dict)]
         page_floor = page.get("effective_since")
@@ -84,6 +86,8 @@ def load_gateway_evidence_window(
         "source_event_limit": bounded,
         "source_limit_reached": has_more,
         "selection_order": "newest_first" if recent_first else "oldest_first",
+        "evidence_selection": "agent_lifecycle_and_browser_references" if agent_only else "all_evidence",
+        "ordinary_work_events_intentionally_excluded": agent_only,
         "earlier_events_omitted_by_limit": bool(has_more and recent_first),
         "later_events_omitted_by_limit": bool(has_more and not recent_first),
         "first_considered_at": rows[0].get("observed_at") if rows else None,
@@ -93,6 +97,7 @@ def load_gateway_evidence_window(
         "rows_omitted_after_retention_floor_change": omitted_after_floor_change,
         "complete_work_history": False,
         "run_boundaries_may_be_incomplete": bool(has_more or since or until or effective_floor),
+        "run_boundaries_verified": False,
     }
     return rows, coverage
 
