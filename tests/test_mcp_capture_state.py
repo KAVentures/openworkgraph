@@ -48,3 +48,30 @@ def test_only_sensor_state_is_exposed(monkeypatch):
     assert set(state) <= {"desktop", "desktop_capture_control", "desktop_last_seen_age_seconds", "browser",
                           "browser_last_seen_age_seconds", "status", "notice", "missing_is_not_absence",
                           "local_recorder_state", "desktop_collector_heartbeat_verified"}
+
+
+def test_context_pulse_carries_capture_status():
+    import subprocess, sys
+    from pathlib import Path
+    script = r'''
+from mcp_server import compact
+from mcp_server.compact_hardening import apply_compact_hardening
+apply_compact_hardening(compact)
+compact.core._begin = lambda *_: None
+compact.core._finish = lambda name, x: x
+def secure_get(path, params=None):
+    if path == "/v1/context-pulse":
+        return {"recent": []}
+    assert path == "/v1/capture-coverage"
+    return {"desktop_sensor": {"connection": "stopped", "capture_control": "stopped"},
+            "browser_sensor": {"connection": "connected"}}
+compact.secure_runtime.secure_get = secure_get
+pulse = compact.get_context_pulse()
+assert pulse["recent"] == []
+assert pulse["capture_status"]["status"] == "partial"
+assert pulse["capture_status"]["local_recorder_state"] == "stopped"
+print("ok")
+'''
+    root = Path(__file__).resolve().parents[1]
+    done = subprocess.run([sys.executable, "-c", script], cwd=root, text=True, capture_output=True, timeout=60)
+    assert done.returncode == 0 and done.stdout.strip() == "ok", done.stderr

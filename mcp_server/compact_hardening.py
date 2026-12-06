@@ -146,10 +146,11 @@ def apply_compact_hardening(compact_module: ModuleType) -> None:
         }
         if cursor not in (None, ""):
             params["cursor"] = cursor
-        return compact_module.core._finish(
-            name,
-            compact_module.secure_runtime.secure_get("/v1/context-pulse", params),
-        )
+        pulse = compact_module.secure_runtime.secure_get("/v1/context-pulse", params)
+        if isinstance(pulse, dict):
+            # An empty "since last check" is only meaningful while the recorders are on.
+            pulse["capture_status"] = compact_module._capture_status()
+        return compact_module.core._finish(name, pulse)
 
     compact_module.get_context_pulse = get_context_pulse
     compact_module._V0873_HARDENING_APPLIED = True
