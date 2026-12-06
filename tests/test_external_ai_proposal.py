@@ -83,3 +83,11 @@ def test_cli_exclusive_and_duplicate_json(tmp_path):
     (tmp_path/'p').write_text('{"format":"x","format":"y"}')
     with pytest.raises(SystemExit) as e: main(command[:-1]+[str(tmp_path/'new')])
     assert e.value.code==2 and not (tmp_path/'new').exists()
+
+
+def test_request_names_runs_without_a_record_reference():
+    b = evidence()
+    b['canonical_evidence'][0]['events'][0]['metadata']['resource_reference'] = {'resource_ref': 'owg:r:case'}
+    request = prepare(b)
+    assert request['runs_without_record_reference'] == ['run-b']
+    assert 'runs_without_record_reference' in request['instructions']

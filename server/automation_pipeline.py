@@ -327,14 +327,8 @@ def _review_attention(review: dict[str, Any], bundle: dict[str, Any], proposal: 
                     for entry in sections.get(name) or [] if isinstance(entry, dict))
     attention["observed_step_variants_not_addressed"] = len(paths) if len(paths) > 1 and not addressed else 0
     # Runs whose excerpted events carry no exact record reference: their case link is unknown.
-    def has_reference(event: Any) -> bool:
-        meta = event.get("metadata") if isinstance(event, dict) else None
-        ref = meta.get("resource_reference") if isinstance(meta, dict) else None
-        return isinstance(ref, dict) and bool(ref.get("resource_ref") or ref.get("provider"))
-    attention["runs_without_record_reference"] = sorted(
-        str(row.get("execution_id")) for row in bundle.get("canonical_evidence") or []
-        if isinstance(row, dict) and row.get("execution_id") and row.get("events")
-        and not any(has_reference(event) for event in row["events"]))
+    from shared.external_ai_proposal import runs_without_record_reference
+    attention["runs_without_record_reference"] = runs_without_record_reference(bundle)
     return attention
 
 
