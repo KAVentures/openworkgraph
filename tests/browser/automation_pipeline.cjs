@@ -1814,9 +1814,21 @@ with zipfile.ZipFile(sys.argv[1]) as z:
    assert.match(await proposalReview.textContent(),/Citation check passed: 1 cited events/);
    assert.match(await proposalReview.textContent(),/Claims, policy and approvals are not verified/);
 
+   // Planning: a cost range and an hourly cost of the human work feed the ranking.
+   await page.locator('#owgPipelinePlanning').waitFor();
+   await page.locator('#owgPlanBudget').fill('1000');
+   await page.locator('#owgPlanBudgetHigh').fill('3000');
+   await page.locator('#owgPlanCurrency').fill('eur');
+   await page.locator('#owgPlanHourly').fill('50');
+   await page.locator('#owgPlanSave').click();
+   await page.locator('#owgPlanStatus').filter({hasText:'Planning saved.'}).waitFor();
+
    // Implementation ranking: provenance columns, unknowns and CSV export (#1663).
    await page.locator('#owgPipelineRanking').click();
    await page.locator('#owgPipelineRankingTable').waitFor();
+   const plannedRow=page.locator('#owgPipelineRankingTable tbody tr').filter({hasText:'Cost 1,000–3,000 EUR'});
+   await plannedRow.waitFor();
+   assert.match(await plannedRow.textContent(),/50 EUR per hour/);
    const rankingHeaders=await page.locator('#owgPipelineRankingTable thead th').allTextContents();
    for(const h of ['Weighted hours (calculated)','Cost, value and payback (calculated)','Your assumptions','Observed evidence','Shadow evaluation','AI-authored','Unknowns'])
      assert(rankingHeaders.includes(h),'ranking column '+h);
