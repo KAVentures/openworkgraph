@@ -73,3 +73,113 @@ def test_all_saved_does_not_retain_arbitrary_metadata():
     assert "resolver_locator" not in str(result)
     assert "message_body" not in str(result)
     assert "host" in str(result)
+
+
+
+def _insert_reference_rows(db, rows):
+    db.execute("DELETE FROM events")
+    db.executemany("INSERT INTO events VALUES (?, ?, ?, ?, ?)", [
+        (index, event_id, observed_at, "browser_extension", json.dumps(metadata))
+        for index, (event_id, observed_at, metadata) in enumerate(rows, start=1)
+    ])
+
+
+def _pointer(ref):
+    return {"resource_reference": {"resource_ref": ref, "provider": "github"}}
+
+
+def test_reference_tail_prioritizes_distinct_records_over_replayed_observations():
+    db = _database()
+    rows = [("older-record", "2026-10-12T10:00:00Z", _pointer(REF_B))]
+    rows += [(f"repeat-{i}", "2026-10-14T10:00:00Z", _pointer(REF_A)) for i in range(200)]
+    _insert_reference_rows(db, rows)
+    result = reference_tail(db, lease={"mode": "all_saved"}, limit=2)
+    assert [row["event_id"] for row in result["recent_evidence"]] == ["repeat-199", "older-record"]
+    assert result["distinct_references_returned"] == 2
+    assert result["reference_rows_examined"] == 201
+    assert result["reference_rows_unexamined"] is False
+    assert result["reference_tail_is_complete_history"] is False
+
+
+def test_reference_tail_preserves_recent_repeats_when_no_other_distinct_records():
+    db = _database()
+    _insert_reference_rows(db, [
+        (f"event-{i}", "2026-10-14T10:00:00Z", _pointer(REF_A)) for i in range(5)
+    ])
+    result = reference_tail(db, lease={"mode": "all_saved"}, limit=3)
+    assert [row["event_id"] for row in result["recent_evidence"]] == ["event-4", "event-3", "event-2"]
+    assert result["distinct_references_returned"] == 1
+    assert result["returned"] == 3
+
+
+def test_reference_scan_exhaustion_is_explicit():
+    db = _database()
+    rows = [("older-record", "2026-10-12T10:00:00Z", _pointer(REF_B))]
+    rows += [(f"repeat-{i}", "2026-10-14T10:00:00Z", _pointer(REF_A)) for i in range(300)]
+    _insert_reference_rows(db, rows)
+    result = reference_tail(db, lease={"mode": "all_saved"}, limit=2)
+    assert result["reference_rows_examined"] == result["reference_scan_budget"] == 256
+    assert result["reference_scan_budget_reached"] is True
+    assert result["reference_rows_unexamined"] is True
+    assert result["distinct_references_returned"] == 1
+    assert "older-record" not in str(result)
+
+
+def test_reference_scan_stops_when_distinct_budget_is_satisfied():
+    db = _database()
+    _insert_reference_rows(db, [
+        ("older", "2026-10-12T10:00:00Z", _pointer(REF_A)),
+        ("middle", "2026-10-13T10:00:00Z", _pointer(REF_A)),
+        ("latest", "2026-10-14T10:00:00Z", _pointer(REF_B)),
+    ])
+    result = reference_tail(db, lease={"mode": "all_saved"}, limit=2)
+    assert result["reference_rows_examined"] == 2
+    assert result["reference_rows_unexamined"] is True
+    assert result["reference_scan_budget_reached"] is False
+    assert result["distinct_references_returned"] == 2
+
+
+def test_reference_scan_does_not_count_or_disclose_disallowed_rows():
+    db = _database()
+    _insert_reference_rows(db, [
+        ("forbidden", "2026-10-12T10:00:00Z", _pointer(REF_B)),
+        ("allowed", "2026-10-14T10:00:00Z", _pointer(REF_A)),
+    ])
+    result = reference_tail(db, lease={"mode": "off"},
+                            run_started_at="2026-10-14T00:00:00Z", limit=2)
+    assert result["reference_rows_examined"] == 1
+    assert result["distinct_references_returned"] == 1
+    assert result["reference_rows_unexamined"] is False
+    assert REF_B not in str(result)
+    assert "forbidden" not in str(result)
+
+
+def test_invalid_pointer_rows_and_oversize_event_ids_do_not_masquerade_as_exact_evidence():
+    db = _database()
+    long_event = "x" * 201
+    _insert_reference_rows(db, [
+        ("old", "2026-10-12T10:00:00Z", _pointer(REF_A)),
+        (long_event, "2026-10-13T10:00:00Z", _pointer(REF_B)),
+        ("bad-pointer", "2026-10-14T10:00:00Z", _pointer("secret-invalid-reference")),
+    ])
+    result = reference_tail(db, lease={"mode": "all_saved"}, limit=2)
+    assert result["reference_rows_invalid"] == 1
+    assert result["reference_rows_without_exact_event_id"] == 1
+    assert [row["event_id"] for row in result["recent_evidence"]] == ["", "old"]
+    assert "secret-invalid-reference" not in str(result)
+    assert "x" * 120 not in str(result)
+
+
+def test_reference_row_with_both_pointers_preserves_them_without_raw_metadata():
+    db = _database()
+    file_ref = "owg:f:" + "f" * 24
+    _insert_reference_rows(db, [
+        ("event", "2026-10-14T10:00:00Z", {
+            **_pointer(REF_A), "file_reference": {"file_ref": file_ref, "path": "/private/file"},
+            "window_title": "private text",
+        }),
+    ])
+    result = reference_tail(db, lease={"mode": "all_saved"}, limit=1)
+    assert result["distinct_references_returned"] == 2
+    assert result["recent_evidence"][0]["metadata"]["file_reference"] == {"file_ref": file_ref}
+    assert "private" not in str(result)
