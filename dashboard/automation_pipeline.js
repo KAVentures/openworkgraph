@@ -843,7 +843,7 @@
         r.ideas.forEach(row=>{
           const tr=el('tr'),d=row.deterministic,a=row.entered_assumptions,o=row.observed_evidence;
           const th=el('th',row.title);th.scope='row';
-          const assumptions=a?[a.cases_per_month!=null?a.cases_per_month+' cases × '+a.minutes_per_case+' min × '+a.eligible_share:'',a.budget?a.budget.amount.toLocaleString()+(a.budget.amount_high!=null?'–'+a.budget.amount_high.toLocaleString():'')+' '+a.budget.currency:'',a.hourly_cost?a.hourly_cost.amount.toLocaleString()+' '+a.hourly_cost.currency+' per hour':''].filter(Boolean).join('; '):'—';
+          const assumptions=a?[a.cases_per_month!=null?a.cases_per_month+' cases × '+a.minutes_per_case+' min × '+a.eligible_share:'',a.budget?a.budget.amount.toLocaleString()+(a.budget.amount_high!=null?'–'+a.budget.amount_high.toLocaleString():'')+' '+a.budget.currency:'',a.hourly_cost?a.hourly_cost.amount.toLocaleString()+' '+a.hourly_cost.currency+' per hour':'',a.risks?a.risks.length+' risk(s): '+a.risks.map(r=>r.description+' ('+r.impact+' impact)').join(', '):''].filter(Boolean).join('; '):'—';
           const observed=o?(o.distinct_cited_event_occurrences!=null?o.distinct_cited_event_occurrences+' cited events'+(o.human_baseline?'; human runs: median '+o.human_baseline.median_minutes_per_run+' min ('+o.human_baseline.human_run_count+' runs, '+o.human_baseline.min_minutes+'–'+o.human_baseline.max_minutes+' min, membership inferred)':''):'Linked process'):'—';
           const range=(lo,hi)=>lo===hi?lo.toLocaleString():lo.toLocaleString()+'–'+hi.toLocaleString();
           const economics=[d.cost_range?'Cost '+range(d.cost_range.low,d.cost_range.high)+' '+d.cost_range.currency:'',
@@ -1844,11 +1844,25 @@
         (p.depends_on||[]).filter(d=>!others.some(o=>o.idea_id===d)).forEach(d=>{const box2=input('owgPlanDep_'+d,'checkbox');box2.value=d;box2.checked=true;
           const label=el('label',' '+d+' (not in this list view)');label.htmlFor=box2.id;const line=el('div');line.append(box2,label);deps.appendChild(line);});
         if(!deps.querySelector('input'))deps.appendChild(el('div','No other ideas to depend on.','muted'));
+        const risks=el('fieldset');risks.id='owgPlanRisks';risks.appendChild(el('legend','Risks (your judgment, at most 10)'));
+        const levels=[['low','Low'],['medium','Medium'],['high','High']];let riskSeq=0;
+        const addRisk=r=>{const n=riskSeq++,line=el('div',null,'row');line.dataset.risk='true';line.style.alignItems='end';
+          const d=input('owgPlanRisk_'+n+'_description','text','What could go wrong');d.maxLength=300;d.value=r?.description||'';
+          const l=select('owgPlanRisk_'+n+'_likelihood',levels);l.value=r?.likelihood||'medium';
+          const i=select('owgPlanRisk_'+n+'_impact',levels);i.value=r?.impact||'medium';
+          const m=input('owgPlanRisk_'+n+'_mitigation','text','Optional');m.maxLength=300;m.value=r?.mitigation||'';
+          const remove=button('Remove risk','secondary');remove.onclick=()=>{line.remove();addButton.disabled=false;};
+          line.append(field('Risk',d),field('Likelihood',l),field('Impact',i),field('Mitigation',m),remove);risks.insertBefore(line,addButton);
+          addButton.disabled=risks.querySelectorAll('[data-risk]').length>=10;};
+        const addButton=button('Add risk','secondary');addButton.id='owgPlanRiskAdd';addButton.onclick=()=>addRisk(null);
+        risks.appendChild(addButton);(p.risks||[]).forEach(addRisk);
         const save=button('Save planning','secondary');save.id='owgPlanSave';
         const planStatus=el('div',null,'muted');planStatus.id='owgPlanStatus';planStatus.setAttribute('role','status');planStatus.setAttribute('aria-live','polite');
         save.onclick=async()=>{
           const body={owner:owner.value,team:team.value,target_quarter:quarter.value.trim(),expected_revision:idea.revision,
-            depends_on:[...deps.querySelectorAll('input:checked')].map(i=>i.value)};
+            depends_on:[...deps.querySelectorAll('input:checked')].map(i=>i.value),
+            risks:[...risks.querySelectorAll('[data-risk]')].map(line=>{const [d,l,i,m]=line.querySelectorAll('input,select');
+              return {description:d.value,likelihood:l.value,impact:i.value,mitigation:m.value};}).filter(r=>r.description.trim())};
           if(amount.value!=='')body.budget={amount:Number(amount.value),currency:currency.value.trim().toUpperCase(),basis:basis.value};
           if(amount.value!==''&&amountHigh.value!=='')body.budget.amount_high=Number(amountHigh.value);
           if(hourly.value!=='')body.hourly_cost={amount:Number(hourly.value),currency:(hourlyCurrency.value.trim()||currency.value.trim()).toUpperCase()};
@@ -1860,7 +1874,7 @@
         const grid=el('div',null,'row');grid.style.alignItems='end';
         grid.append(field('Owner',owner),field('Team',team),field('Target quarter',quarter),field('Budget',amount),field('Budget upper end (optional)',amountHigh),field('Currency (ISO code)',currency),field('Budget basis',basis),
           field('Hourly cost of the human work (optional)',hourly),field('Hourly cost currency',hourlyCurrency));
-        section.append(grid,deps,save,planStatus,el('div','Budgets keep their currency and are never converted. An idea can be marked implemented only after the ideas it depends on.','muted'));
+        section.append(grid,deps,risks,save,planStatus,el('div','Budgets keep their currency and are never converted. An idea can be marked implemented only after the ideas it depends on.','muted'));
         box.appendChild(section);
       }
       if(idea.proposal_review){

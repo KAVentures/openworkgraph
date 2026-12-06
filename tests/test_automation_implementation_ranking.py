@@ -183,3 +183,24 @@ def test_alternative_orders_by_payback_and_value_without_converting_currencies()
     with pytest.raises(pipeline.PipelineError):
         pipeline.implementation_ranking(order="savings")
     assert pipeline.export_ranking_csv(order="payback").splitlines()[1].split(",")[2] == "Dollars"
+
+
+def test_reviewer_entered_risks_are_assumptions_and_unmitigated_high_impact_is_unknown():
+    idea = pipeline.create({"title": "Risky"})
+    risks = [{"description": " Wrong refund amount ", "likelihood": "medium", "impact": "high"},
+             {"description": "Slow vendor API", "likelihood": "high", "impact": "low", "mitigation": "Retry queue"}]
+    planned = pipeline.plan(idea["idea_id"], {"expected_revision": idea["revision"], "risks": risks})
+    assert planned["planning"]["risks"][0] == {"description": "Wrong refund amount", "likelihood": "medium",
+                                               "impact": "high", "mitigation": ""}
+    row = pipeline.implementation_ranking()["ideas"][0]
+    assert row["entered_assumptions"]["risks"] == planned["planning"]["risks"]
+    assert "1 high-impact risk without a mitigation" in row["unknowns"]
+    csv_row = pipeline.export_ranking_csv().splitlines()[1]
+    assert "Slow vendor API (high likelihood, low impact; mitigation: Retry queue)" in csv_row
+    # Plans without risks keep their original shape; blank or unknown levels are refused.
+    plain = pipeline.plan(idea["idea_id"], {"expected_revision": planned["revision"]})
+    assert "risks" not in plain["planning"]
+    for bad in ({"description": "  ", "likelihood": "low", "impact": "low"},
+                {"description": "x", "likelihood": "certain", "impact": "low"}):
+        with pytest.raises(pipeline.PipelineError):
+            pipeline.plan(idea["idea_id"], {"expected_revision": plain["revision"], "risks": [bad]})

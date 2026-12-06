@@ -97,6 +97,14 @@ class HourlyCost(_Strict):
     currency: str = Field(pattern=r"^[A-Z]{3}$")
 
 
+class Risk(_Strict):
+    """A reviewer-entered risk; levels are judgments, not calculations."""
+    description: str = Field(min_length=1, max_length=300)
+    likelihood: Literal["low", "medium", "high"]
+    impact: Literal["low", "medium", "high"]
+    mitigation: str = Field(default="", max_length=300)
+
+
 class Planning(_Strict):
     owner: str = Field(default="", max_length=80)
     team: str = Field(default="", max_length=80)
@@ -104,6 +112,7 @@ class Planning(_Strict):
     hourly_cost: HourlyCost | None = None
     target_quarter: str = Field(default="", pattern=r"^(|\d{4}-Q[1-4])$")
     depends_on: list[Annotated[str, Field(pattern=r"^idea_[0-9a-f]{16}$")]] = Field(default_factory=list, max_length=20)
+    risks: list[Risk] = Field(default_factory=list, max_length=10)
     expected_revision: StrictInt = Field(ge=1)
 
 
@@ -398,6 +407,12 @@ def plan(idea_id: str, payload: Any) -> dict[str, Any]:
             del data["budget"]["amount_high"]  # keep single-amount budgets in their original shape
         if data["hourly_cost"] is None:
             del data["hourly_cost"]
+        if not data["risks"]:
+            del data["risks"]  # keep plans without risks in their original shape
+        elif any(not r["description"].strip() for r in data["risks"]):
+            raise PipelineError("a risk needs a description")
+        for risk in data.get("risks", []):
+            risk["description"], risk["mitigation"] = risk["description"].strip(), risk["mitigation"].strip()
         body = json.loads(row[5])
         previous = body.get("planning")
         body["planning"] = data
@@ -732,6 +747,10 @@ def implementation_ranking(team: str | None = None, order: str = "weighted_hours
             unknowns.append("no cost estimate or budget entered")
         if not planning.get("owner"):
             unknowns.append("no owner")
+        risks = planning.get("risks") or []
+        unmitigated = [r for r in risks if r["impact"] == "high" and not r["mitigation"]]
+        if unmitigated:
+            unknowns.append(f"{len(unmitigated)} high-impact risk{'' if len(unmitigated) == 1 else 's'} without a mitigation")
         waiting = [d for d in planning.get("depends_on") or []
                    if d not in by_id or by_id[d]["state"] != "implemented"]
         if waiting:
@@ -765,6 +784,8 @@ def implementation_ranking(team: str | None = None, order: str = "weighted_hours
             entered["budget"] = planning["budget"]
         if planning.get("hourly_cost"):
             entered["hourly_cost"] = planning["hourly_cost"]
+        if risks:
+            entered["risks"] = risks
         priority = (round(scored["modeled_hours_per_month"] * scored["ease_score"] / 100, 2) if scored else None)
         economics = _ranking_economics(planning.get("budget"), planning.get("hourly_cost"), scored, unknowns)
         ranked.append({
@@ -831,7 +852,7 @@ def export_ranking_csv(team: str | None = None, order: str = "weighted_hours") -
                      "assumed_budget_currency", "assumed_hourly_cost", "assumed_hourly_cost_currency",
                      "calculated_modeled_monthly_value", "calculated_payback_months_low",
                      "calculated_payback_months_high", "observed_evidence_sha256", "observed_cited_events", "shadow_matching_cases", "shadow_cases",
-                     "ai_proposal_sha256", "ai_claims_verified", "unknowns"])
+                     "ai_proposal_sha256", "ai_claims_verified", "assumed_risks", "unknowns"])
     for row in implementation_ranking(team, order)["ideas"]:
         d, a = row["deterministic"], row["entered_assumptions"] or {}
         o, sh, ai = row["observed_evidence"] or {}, row["shadow_evaluation"] or {}, row["ai_authored"] or {}
@@ -848,6 +869,9 @@ def export_ranking_csv(team: str | None = None, order: str = "weighted_hours") -
                          o.get("evidence_sha256") or "", _blank(o.get("distinct_cited_event_occurrences")),
                          _blank(sh.get("matching_case_count")), _blank(sh.get("case_count")),
                          ai.get("proposal_sha256") or "", "false" if ai else "",
+                         _cell("; ".join(f"{r['description']} ({r['likelihood']} likelihood, {r['impact']} impact"
+                                         + (f"; mitigation: {r['mitigation']}" if r["mitigation"] else "") + ")"
+                                         for r in a.get("risks") or [])),
                          _cell("; ".join(row["unknowns"]))])
     return out.getvalue()
 

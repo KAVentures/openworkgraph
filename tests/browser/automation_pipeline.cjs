@@ -1821,6 +1821,9 @@ with zipfile.ZipFile(sys.argv[1]) as z:
    await page.locator('#owgPlanBudgetHigh').fill('3000');
    await page.locator('#owgPlanCurrency').fill('eur');
    await page.locator('#owgPlanHourly').fill('50');
+   await page.locator('#owgPlanRiskAdd').click();
+   await page.locator('#owgPlanRisk_0_description').fill('Wrong refund amount');
+   await page.locator('#owgPlanRisk_0_impact').selectOption('high');
    await page.locator('#owgPlanSave').click();
    await page.locator('#owgPlanStatus').filter({hasText:'Planning saved.'}).waitFor();
 
@@ -1837,6 +1840,7 @@ with zipfile.ZipFile(sys.argv[1]) as z:
    const plannedRow=page.locator('#owgPipelineRankingTable tbody tr').filter({hasText:'Cost 1,000–3,000 EUR'});
    await plannedRow.waitFor();
    assert.match(await plannedRow.textContent(),/50 EUR per hour/);
+   assert.match(await plannedRow.textContent(),/1 risk\(s\): Wrong refund amount \(high impact\).*1 high-impact risk without a mitigation/s);
    const rankingHeaders=await page.locator('#owgPipelineRankingTable thead th').allTextContents();
    for(const h of ['Weighted hours (calculated)','Cost, value and payback (calculated)','Your assumptions','Observed evidence','Shadow evaluation','AI-authored','Unknowns'])
      assert(rankingHeaders.includes(h),'ranking column '+h);

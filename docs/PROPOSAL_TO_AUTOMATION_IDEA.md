@@ -22,7 +22,12 @@ in the browser and sent only to the local workspace.
 modeled hours per month × ease score / 100; unassessed ideas come last. `order=payback` ranks by
 the upper payback months (shortest first) and `order=modeled_value` by modeled monthly value within
 each currency (values in different currencies are never compared); ideas without the needed inputs
-come last, and ties go to fewer unknowns. The CSV export takes the same `order`. Each entry keeps
+come last, and ties go to fewer unknowns. The CSV export takes the same `order`.
+
+Planning takes up to ten reviewer-entered `risks` (description, likelihood and impact of
+low/medium/high, optional mitigation). They appear in `entered_assumptions` and the CSV
+`assumed_risks` column as judgments, never as calculations; a high-impact risk without a
+mitigation is listed as an unknown. Each entry keeps
 four kinds of input apart: `deterministic` (calculated values), `entered_assumptions`
 (the reviewer's inputs and budget), `observed_evidence` (pinned evidence digest and cited
 event counts, or a linked process) and `ai_authored` (proposal digest and goal summary,
