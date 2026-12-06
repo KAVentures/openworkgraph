@@ -93,6 +93,14 @@ _TITLE_SLUG_ROUTES = tuple(
         (r"[a-z0-9-]+\.freshdesk\.com", r"^/a/tickets/[^/]+", "/a/tickets/:id"),
         (r"[a-z0-9-]+\.pipedrive\.com", r"^/(deal|person|organization|lead)/[^/]+", r"/\1/:id"),
         (r"(?:www\.)?canva\.com", r"^/design/[^/]+(?:/[^/]+(?=/))?", "/design/:id"),
+        # Profile slugs are people's names; thread IDs identify conversations.
+        (r"(?:www\.)?linkedin\.com", r"^/(in|company|messaging/thread)/[^/]+", r"/\1/:id"),
+        # Recording share links are capability URLs.
+        (r"(?:[a-z0-9-]+\.)?zoom\.us", r"^/rec/(share|play)/.+$", r"/rec/\1/:link"),
+        (r"[a-z0-9-]+\.my\.salesforce\.com", r"^/[A-Za-z0-9]{15}(?:[A-Za-z0-9]{3})?(?=/|$)", "/:id"),
+        (r"app\.clickup\.com", r"^/t/[^/]+", "/t/:id"),
+        (r"(?:[a-z0-9-]+\.)?gitlab\.com", r"/-/(merge_requests|issues)/[0-9]+", r"/-/\1/:id"),
+        (r"bitbucket\.org", r"^/([^/]+)/([^/]+)/(pull-requests|issues)/[0-9]+", r"/\1/\2/\3/:id"),
     )
 )
 

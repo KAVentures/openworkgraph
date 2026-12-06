@@ -383,3 +383,16 @@ def test_url_title_without_www_prefix_is_replaced():
         "hostname": "www.figma.com", "pathname": "/design/AbCdEf1234567890/Merger-Deck", "title": title}}}
     out = harden_browser_event(event, {})
     assert "Merger" not in json.dumps(out) and out["window_title"] == "www.figma.com/design/:id/:title"
+
+
+@pytest.mark.parametrize("host,path,expected", [
+    ("www.linkedin.com", "/in/anna-svensson-123abc/", "/in/:id/"),
+    ("www.linkedin.com", "/messaging/thread/2-YWJjZGVmZ2hpams=/", "/messaging/thread/:id/"),
+    ("acme.zoom.us", "/rec/share/AbCdEfGhIjKlMnOp", "/rec/share/:link"),
+    ("acme.my.salesforce.com", "/0015g00000AbCdE", "/:id"),
+    ("app.clickup.com", "/t/86abc123", "/t/:id"),
+    ("gitlab.com", "/acme/secret-project/-/issues/42", "/acme/secret-project/-/issues/:id"),
+    ("bitbucket.org", "/acme/secret-repo/pull-requests/42", "/acme/secret-repo/pull-requests/:id"),
+])
+def test_people_capability_and_record_routes_are_masked(host, path, expected):
+    assert minimize_known_resource_path(host, path) == expected
