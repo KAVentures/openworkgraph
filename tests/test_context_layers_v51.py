@@ -356,3 +356,93 @@ def test_context_xlsx_preserves_v050_ai_and_evidence_sheets():
         "RAW local evidence",
     ):
         assert f'name="{sheet}"' in workbook_xml
+
+
+def test_indexed_task_window_preserves_scan_semantics_and_reference_identity():
+    import random
+    from datetime import datetime, timedelta, timezone
+
+    rng = random.Random(1663)
+    start = datetime(2026, 9, 21, 12, tzinfo=timezone.utc)
+    events = []
+    offsets = (timezone.utc, timezone(timedelta(hours=2)), timezone(timedelta(hours=-5)))
+    for index in range(500):
+        when = start + timedelta(milliseconds=rng.randrange(2000))
+        event = {"session_id": f"s{index%3}", "event_id": f"e{index}",
+                 "observed_at": when.astimezone(offsets[index%3]).isoformat()}
+        events.append(event)
+    events.append({"session_id":"s0","event_id":"invalid","observed_at":"not-a-time"})
+    rng.shuffle(events)
+    by_session = context_layers._events_by_session(events)
+    for index in range(200):
+        a,b = sorted((rng.randrange(2200),rng.randrange(2200)))
+        task = {"session_id":f"s{index%4}",
+                "started_at":(start+timedelta(milliseconds=a)).isoformat(),
+                "ended_at":(start+timedelta(milliseconds=b)).isoformat()}
+        lower,upper = (context_layers._parse_ts(task[key]) for key in ("started_at","ended_at"))
+        expected = [row for stamp,row in by_session.get(task["session_id"], [])
+                    if lower-0.001 <= stamp <= upper+0.001]
+        actual = context_layers._raw_events_in_window(by_session,task)
+        assert [row["event_id"] for row in actual] == [row["event_id"] for row in expected]
+        assert all(got is want for got,want in zip(actual,expected))
+
+
+def test_turn_index_preserves_original_order_with_offsets_and_session_boundaries():
+    turns = [
+        {"session_id":"s1","agent_turn_id":"first","evidence_event_id":"a",
+         "submitted_at":"2026-09-21T14:00:02+02:00"},
+        {"session_id":"other","agent_turn_id":"foreign","evidence_event_id":"b",
+         "submitted_at":"2026-09-21T12:00:01Z"},
+        {"session_id":"s1","agent_turn_id":"second","evidence_event_id":"c",
+         "submitted_at":"2026-09-21T12:00:01Z"},
+        {"session_id":"s1","agent_turn_id":"invalid","evidence_event_id":"d","submitted_at":"bad"},
+        {"session_id":"s1","agent_turn_id":"tie","evidence_event_id":"e",
+         "submitted_at":"2026-09-21T07:00:01-05:00"},
+    ]
+    task = {"session_id":"s1","started_at":"2026-09-21T12:00:01Z",
+            "ended_at":"2026-09-21T12:00:02Z"}
+    index = context_layers._turn_index(turns)
+    result = context_layers._decorate_task(task,{},turns,turns_by_session=index)
+    assert result["agent_turn_count"] == 3
+    assert result["agent_turn_ids"] == ["first","second","tie"]
+    assert result["anchor_event_ids"] == ["a","c","e"]
+    assert result == context_layers._decorate_task(task,{},turns)
+    assert "agent_turn_ids" not in task
+
+
+def test_agent_turn_does_not_consider_action_at_same_instant_as_next_submit():
+    sample = [
+        _browser("2026-09-21T12:00:00Z","lovable.dev","click","Send message",
+                 event_id="first",title="Fixture | Lovable"),
+        _browser("2026-09-21T12:00:01Z","lovable.dev","click","Preview",
+                 event_id="same-time",title="Fixture | Lovable"),
+        _browser("2026-09-21T14:00:01+02:00","lovable.dev","click","Send follow-up",
+                 event_id="second",title="Fixture | Lovable"),
+        _browser("2026-09-21T12:00:02Z","lovable.dev","click","Preview",
+                 event_id="after",title="Fixture | Lovable"),
+    ]
+    result = {turn["evidence_event_id"]:turn for turn in context_layers.agent_turns(_raw_events=sample)}
+    assert set(result) == {"first","second"}
+    assert result["first"]["next_user_action_event_id"] == ""
+    assert result["first"]["next_user_action_at"] is None
+    assert result["second"]["next_user_action_event_id"] == "after"
+
+
+def test_session_window_queries_do_not_iterate_the_unrelated_prefix_or_suffix(monkeypatch):
+    from datetime import datetime, timedelta, timezone
+
+    class IndexedOnly(list):
+        def __iter__(self):
+            raise AssertionError("Indexed window must not scan the full session")
+
+    start = datetime(2026,9,21,12,tzinfo=timezone.utc)
+    stamp = start.timestamp()
+    values = IndexedOnly([(stamp+i,{"event_id":str(i)}) for i in range(10_000)])
+    task = {"session_id":"s","started_at":(start+timedelta(seconds=5000)).isoformat(),
+            "ended_at":(start+timedelta(seconds=5003)).isoformat(),
+            "boundary":{"end_reason":"explicit_completion"}}
+    by_session = {"s":values}
+    assert [row["event_id"] for row in context_layers._raw_events_in_window(by_session,task)] == [
+        "5000","5001","5002","5003"]
+    monkeypatch.setattr(context_layers,"_is_agent_submit",lambda row:row["event_id"]=="5004")
+    assert context_layers._task_boundary_is_agent_submit(task,by_session)
