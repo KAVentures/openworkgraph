@@ -11,6 +11,15 @@ from .auth import Principal, token_hash
 from .policy import DEFAULT_ORGANIZATION_POLICY, normalize_policy
 
 
+# The date prefix keeps SQLite's special dynamic input ("now") out of
+# deterministic expression indexes, including on legacy malformed rows.
+# Valid ISO timestamps retain the existing SQLite instant semantics.
+SQLITE_OBSERVED_INSTANT = (
+    "CASE WHEN observed_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]*' "
+    "THEN julianday(observed_at) END"
+)
+
+
 SQLITE_SCHEMA = """
 PRAGMA journal_mode=WAL;
 CREATE TABLE IF NOT EXISTS evidence_events (
@@ -105,6 +114,16 @@ CREATE TABLE IF NOT EXISTS audit_log (
 );
 CREATE INDEX IF NOT EXISTS idx_gateway_audit_org_time ON audit_log(organization_id, observed_at);
 """
+
+# Keep the expression byte-for-byte identical to the trace/recent query.
+# Both indexes support forward and reverse scans without rewriting evidence.
+SQLITE_SCHEMA += f"""
+CREATE INDEX IF NOT EXISTS idx_gateway_org_instant
+    ON evidence_events(organization_id, ({SQLITE_OBSERVED_INSTANT}), event_id);
+CREATE INDEX IF NOT EXISTS idx_gateway_org_actor_instant
+    ON evidence_events(organization_id, actor_id, ({SQLITE_OBSERVED_INSTANT}), event_id);
+"""
+
 
 POSTGRES_SCHEMA = """
 CREATE TABLE IF NOT EXISTS evidence_events (
@@ -575,7 +594,7 @@ class GatewayDB:
         # instants can have different textual spellings (Z, +00:00, fractional
         # seconds), so lexical comparison can duplicate/skip cursor rows. Parse
         # instants in the database for bounds, cursor progression, and ordering.
-        instant = "CAST(observed_at AS TIMESTAMPTZ)" if self.is_postgres else "julianday(observed_at)"
+        instant = "CAST(observed_at AS TIMESTAMPTZ)" if self.is_postgres else SQLITE_OBSERVED_INSTANT
         value = "CAST(? AS TIMESTAMPTZ)" if self.is_postgres else "julianday(?)"
         if since:
             clauses.append(f"{instant} >= {value}")
@@ -629,7 +648,7 @@ class GatewayDB:
         if device_id:
             clauses.append("device_id = ?")
             params.append(device_id)
-        instant = "CAST(observed_at AS TIMESTAMPTZ)" if self.is_postgres else "julianday(observed_at)"
+        instant = "CAST(observed_at AS TIMESTAMPTZ)" if self.is_postgres else SQLITE_OBSERVED_INSTANT
         if exclude_event_types:
             clauses.append("event_type NOT IN (" + ",".join("?" for _ in exclude_event_types) + ")")
             params.extend(exclude_event_types)
