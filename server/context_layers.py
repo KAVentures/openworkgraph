@@ -5,7 +5,7 @@ from collections import Counter, defaultdict
 from datetime import datetime, timezone
 import hashlib
 import re
-from typing import Any
+from typing import Any, TypeVar
 
 from . import analytics
 
@@ -197,6 +197,18 @@ def _events_by_session(
     return out
 
 
+_TimedValue = TypeVar("_TimedValue")
+
+
+def _timed_window(
+    values: list[tuple[float, _TimedValue]], lower: float, upper: float,
+) -> list[tuple[float, _TimedValue]]:
+    """Inclusive slice over the stable, chronological session index."""
+    lo = bisect_left(values, lower, key=lambda item: item[0])
+    hi = bisect_right(values, upper, key=lambda item: item[0])
+    return values[lo:hi]
+
+
 def agent_turns(
     limit: int = 100000,
     since: str | None = None,
@@ -217,14 +229,16 @@ def agent_turns(
         for pos, idx in enumerate(submit_indexes):
             _ts, e = timed[idx]
             surface = _semantic_surface(e)
-            next_submit_ts = (
-                timed[submit_indexes[pos + 1]][0]
-                if pos + 1 < len(submit_indexes)
-                else None
+            next_submit_index = (
+                submit_indexes[pos + 1] if pos + 1 < len(submit_indexes) else len(timed)
             )
+            next_submit_ts = timed[next_submit_index][0] if next_submit_index < len(timed) else None
             next_user_action_at = None
             next_user_action_id = ""
-            for later_ts, later in timed[idx + 1 :]:
+            # Do not allocate a copy of the remaining session for every
+            # turn. Each interval ends at the next observed submission.
+            for later_index in range(idx + 1, next_submit_index):
+                later_ts, later = timed[later_index]
                 if next_submit_ts is not None and later_ts >= next_submit_ts:
                     break
                 action = _semantic_action(later).lower()
@@ -382,7 +396,7 @@ def _task_boundary_is_agent_submit(
     sid = str(task.get("session_id") or "")
     return any(
         abs(ts - end_ts) <= 1.25 and _is_agent_submit(e)
-        for ts, e in raw_by_session.get(sid, [])
+        for ts, e in _timed_window(raw_by_session.get(sid, []), end_ts - 1.25, end_ts + 1.25)
     )
 
 
@@ -395,11 +409,9 @@ def _raw_events_in_window(
     if start is None or end is None:
         return []
     sid = str(task.get("session_id") or "")
-    return [
-        e
-        for ts, e in raw_by_session.get(sid, [])
-        if start - 0.001 <= ts <= end + 0.001
-    ]
+    return [event for _, event in _timed_window(
+        raw_by_session.get(sid, []), start - 0.001, end + 0.001
+    )]
 
 
 def _best_context_label(events: list[dict[str, Any]], primary_surface: str) -> str:
@@ -539,10 +551,26 @@ def _outcomes(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return out
 
 
+def _turn_index(
+    turns: list[dict[str, Any]],
+) -> dict[str, list[tuple[float, tuple[int, dict[str, Any]]]]]:
+    """Index by session/time while retaining the caller's original turn order."""
+    result: dict[str, list[tuple[float, tuple[int, dict[str, Any]]]]] = defaultdict(list)
+    for position, turn in enumerate(turns):
+        stamp = _parse_ts(turn.get("submitted_at"))
+        if stamp is not None:
+            result[str(turn.get("session_id") or "")].append((stamp, (position, turn)))
+    for values in result.values():
+        values.sort(key=lambda item: item[0])
+    return result
+
+
 def _decorate_task(
     task: dict[str, Any],
     raw_by_session: dict[str, list[tuple[float, dict[str, Any]]]],
     turns: list[dict[str, Any]],
+    *,
+    turns_by_session: dict[str, list[tuple[float, tuple[int, dict[str, Any]]]]] | None = None,
 ) -> dict[str, Any]:
     out = dict(task)
     events = _raw_events_in_window(raw_by_session, out)
@@ -552,12 +580,14 @@ def _decorate_task(
     end = _parse_ts(out.get("ended_at"))
     turn_rows: list[dict[str, Any]] = []
     if start is not None and end is not None:
-        for turn in turns:
-            if str(turn.get("session_id") or "") != str(out.get("session_id") or ""):
-                continue
-            ts = _parse_ts(turn.get("submitted_at"))
-            if ts is not None and start - 0.001 <= ts <= end + 0.001:
-                turn_rows.append(turn)
+        index = turns_by_session if turns_by_session is not None else _turn_index(turns)
+        selected = _timed_window(index.get(str(out.get("session_id") or ""), []),
+                                 start - 0.001, end + 0.001)
+        # Mixed timestamp offsets may differ from textual order. Keep the
+        # exact historical output ordering and identifiers, not a new order.
+        turn_rows = [turn for _, turn in sorted(
+            (value for _, value in selected), key=lambda value: value[0]
+        )]
 
     out["outcomes"] = outcomes
     out["agent_turn_count"] = len(turn_rows)
@@ -619,7 +649,9 @@ def candidate_tasks(
         else:
             merged.append(task)
 
-    enhanced = [_decorate_task(t, raw_by_session, turns) for t in merged]
+    turns_by_session = _turn_index(turns)
+    enhanced = [_decorate_task(t, raw_by_session, turns, turns_by_session=turns_by_session)
+                for t in merged]
     enhanced.sort(key=lambda x: str(x.get("started_at") or ""), reverse=True)
 
     return {
