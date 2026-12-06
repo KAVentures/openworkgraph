@@ -20,6 +20,16 @@ SQLITE_OBSERVED_INSTANT = (
 )
 
 
+# Match the existing native agent grouping and browser lifecycle/reference
+# recall contract. Use exact prefixes, not SQL LIKE's wildcard underscore.
+AGENT_RECALL_PREDICATE = (
+    "(source = 'agent' OR substr(event_type, 1, 6) = 'agent_' "
+    "OR (source = 'browser_extension' AND "
+    "(substr(event_type, 1, 14) = 'browser_agent_' "
+    "OR event_type = 'browser_resource_reference_observed')))"
+)
+
+
 SQLITE_SCHEMA = """
 PRAGMA journal_mode=WAL;
 CREATE TABLE IF NOT EXISTS evidence_events (
@@ -122,6 +132,9 @@ CREATE INDEX IF NOT EXISTS idx_gateway_org_instant
     ON evidence_events(organization_id, ({SQLITE_OBSERVED_INSTANT}), event_id);
 CREATE INDEX IF NOT EXISTS idx_gateway_org_actor_instant
     ON evidence_events(organization_id, actor_id, ({SQLITE_OBSERVED_INSTANT}), event_id);
+CREATE INDEX IF NOT EXISTS idx_gateway_org_actor_agent_instant
+    ON evidence_events(organization_id, actor_id, ({SQLITE_OBSERVED_INSTANT}), event_id)
+    WHERE {AGENT_RECALL_PREDICATE};
 """
 
 
@@ -587,6 +600,7 @@ class GatewayDB:
         event_type: str | None = None,
         limit: int = 101,
         descending: bool = False,
+        agent_only: bool = False,
     ) -> list[dict[str, Any]]:
         clauses = ["organization_id = ?"]
         params: list[Any] = [organization_id]
@@ -614,6 +628,8 @@ class GatewayDB:
         if event_type:
             clauses.append("event_type = ?")
             params.append(event_type)
+        if agent_only:
+            clauses.append(AGENT_RECALL_PREDICATE)
         if query:
             like = f"%{query}%"
             clauses.append("(COALESCE(app,'') LIKE ? OR COALESCE(window_title,'') LIKE ? OR event_type LIKE ? OR metadata_json LIKE ?)")
