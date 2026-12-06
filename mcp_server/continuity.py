@@ -239,9 +239,14 @@ def _resource_rows(recent_evidence: list[dict[str, Any]]) -> tuple[list[dict[str
             # subject/time but cannot resolve it through a stable provider ID.
             counts["nonresolvable_message_references_observed"] += 1
         pointers = extract_resource_pointers(item)
+        observed = _ts(item.get("observed_at"))
+        event_id = _identity_token(item.get("event_id"), _MAX_EVENT_ID)
+        if event_id and observed is not None:
+            previous_time = event_times.setdefault(event_id, observed)
+            if previous_time != observed:
+                conflicted_events.add(event_id)
         if not pointers:
             continue
-        observed = _ts(item.get("observed_at"))
         if observed is None:
             counts["resource_rows_with_invalid_timestamp"] += 1
             continue
@@ -253,13 +258,8 @@ def _resource_rows(recent_evidence: list[dict[str, Any]]) -> tuple[list[dict[str
             # interval or make all otherwise valid recent evidence unavailable.
             ended = observed
         tokens = _hint_tokens(item)
-        event_id = _identity_token(item.get("event_id"), _MAX_EVENT_ID)
         if not event_id:
             counts["resource_rows_without_exact_event_id"] += 1
-        else:
-            previous_time = event_times.setdefault(event_id, observed)
-            if previous_time != observed:
-                conflicted_events.add(event_id)
         for pointer in pointers:
             row = {
                 "pointer": pointer,
@@ -316,6 +316,8 @@ def _summarize_resources(rows: list[dict[str, Any]], max_resources: int) -> list
             "evidence_event_ids": {},
             "apps": {},
             "display_hint": "",
+            "pointer_evidence_event_id": row["event_id"] or None,
+            "pointer_observed_at": row["observed_at"].isoformat(),
         })
         bucket["first_seen"] = min(bucket["first_seen"], row["observed_at"])
         bucket["last_seen"] = max(bucket["last_seen"], row["observed_at"])
@@ -326,6 +328,8 @@ def _summarize_resources(rows: list[dict[str, Any]], max_resources: int) -> list
             bucket["apps"].setdefault(row["app"], None)
         if row["display_hint"]:
             bucket["display_hint"] = row["display_hint"]
+            bucket["display_hint_event_id"] = row["event_id"] or None
+            bucket["display_hint_observed_at"] = row["observed_at"].isoformat()
 
     resources = sorted(grouped.values(), key=lambda item: item["last_seen"], reverse=True)[:max_resources]
     output: list[dict[str, Any]] = []
@@ -489,10 +493,11 @@ def _agent_summary(execution: dict[str, Any]) -> dict[str, Any] | None:
         for field in ("name", "provider", "framework")
         if isinstance(descriptor, dict) and isinstance(descriptor.get(field), str)
     }
+    start, end = _ts(execution.get("started_at")), _ts(execution.get("ended_at"))
     out = {
         "execution_id": execution_id,
-        "started_at": execution.get("started_at") if _ts(execution.get("started_at")) is not None else None,
-        "ended_at": execution.get("ended_at") if _ts(execution.get("ended_at")) is not None else None,
+        "started_at": start.isoformat() if start is not None else None,
+        "ended_at": end.isoformat() if end is not None else None,
         "agent": {field: value for field, value in agent.items() if value},
         "workspace_ref": _identity_token(execution.get("workspace_ref"), _MAX_EVENT_ID),
         "outcome_status": _bounded(execution["outcome_status"], 80) if isinstance(execution.get("outcome_status"), str) else None,
@@ -525,7 +530,12 @@ def _agent_relations(
         execution_id = summary["execution_id"]
         if execution_id not in by_id:
             by_id[execution_id] = summary
-        elif by_id[execution_id] == summary:
+        elif (
+            {k: v for k, v in by_id[execution_id].items() if k not in ("started_at", "ended_at")}
+            == {k: v for k, v in summary.items() if k not in ("started_at", "ended_at")}
+            and _ts(by_id[execution_id].get("started_at")) == _ts(summary.get("started_at"))
+            and _ts(by_id[execution_id].get("ended_at")) == _ts(summary.get("ended_at"))
+        ):
             duplicate_count += 1
         else:
             # There is no basis for selecting one conflicting run projection
@@ -535,6 +545,7 @@ def _agent_relations(
     agents = eligible[:_MAX_AGENT_RUNS]
     counts = {
         "agent_runs_with_valid_ids_in_input": len(summaries),
+        "agent_input_rows_without_valid_execution_id": len(agent_executions) - len(summaries),
         "distinct_agent_execution_ids_in_input": len(by_id),
         "duplicate_agent_projections_omitted": duplicate_count,
         "conflicting_agent_execution_ids_excluded": len(conflicts),
