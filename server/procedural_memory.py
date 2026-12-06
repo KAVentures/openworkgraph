@@ -380,7 +380,7 @@ def _execution_surface(event: dict[str, Any]) -> str:
 def split_human_execution_windows(
     task: dict[str, Any], session_events: list[dict[str, Any]],
     *, mode: str = "host", idle_gap_seconds: float = 75.0,
-    _time_index: list[float] | None = None,
+    _time_index: _WindowTimeIndex | None = None,
 ) -> list[dict[str, Any]]:
     """Split heuristic windows on host switches (legacy) or real idle gaps.
 
@@ -454,26 +454,45 @@ def split_human_execution_windows(
     return result or [task]
 
 
-def _window_time_index(events: list[dict[str, Any]]) -> list[float] | None:
-    """Cache timestamps once; retain a safe fallback for mixed-offset input."""
+_WindowTimeIndex = list[float] | tuple[list[float], list[int]]
+
+
+def _window_time_index(
+    events: list[dict[str, Any]], *, preserve_legacy_order: bool = False,
+) -> _WindowTimeIndex | None:
+    """Cache timestamps without changing the existing row-order contract.
+
+    The common chronological case needs only timestamps. For legacy inputs
+    whose textual ordering differs from instant ordering (or has invalid
+    times), an optional secondary index maps valid instants to positions in
+    the original list. Existing callers can still request the scan fallback.
+    """
     stamps = [_ts(event.get("observed_at")) for event in events]
-    if any(ts is None for ts in stamps):
+    if all(ts is not None for ts in stamps) and all(
+        a <= b for a, b in zip(stamps, stamps[1:])
+    ):
+        return stamps
+    if not preserve_legacy_order:
         return None
-    if any(a > b for a, b in zip(stamps, stamps[1:])):
-        return None
-    return stamps
+    ordered = sorted((ts, i) for i, ts in enumerate(stamps) if ts is not None)
+    return [ts for ts, _ in ordered], [i for _, i in ordered]
 
 
 def _task_window_events(
     task: dict[str, Any],
     session_events: list[dict[str, Any]],
-    time_index: list[float] | None,
+    time_index: _WindowTimeIndex | None,
 ) -> list[dict[str, Any]]:
     """Same ±1ms inclusive window used by the legacy human step projection."""
     from bisect import bisect_left, bisect_right
     start, end = _ts(task.get("started_at")), _ts(task.get("ended_at"))
     if start is None or end is None:
         return session_events
+    if isinstance(time_index, tuple):
+        stamps, positions = time_index
+        lo = bisect_left(stamps, start - .001)
+        hi = bisect_right(stamps, end + .001)
+        return [session_events[i] for i in sorted(positions[lo:hi])]
     if time_index is not None:
         return session_events[
             bisect_left(time_index, start - .001):bisect_right(time_index, end + .001)
@@ -493,8 +512,9 @@ def _human_execution_windows(
 ) -> Iterable[tuple[dict[str, Any], list[dict[str, Any]]]]:
     """One indexed partition/window path for structural and readable runs.
 
-    Keep the legacy string sort and inclusive bounds. If timestamp spellings
-    are not chronologically ordered, the existing scan fallback is used.
+    Keep the legacy string sort and inclusive bounds. A secondary timestamp
+    index handles mixed offsets and malformed history without rescanning
+    an entire session for each task or changing its legacy output order.
     """
     candidates = task_data.get("tasks") or []
     if not candidates:
@@ -504,7 +524,7 @@ def _human_execution_windows(
         by_session[str(event.get("session_id") or "")].append(event)
     for events in by_session.values():
         events.sort(key=lambda event: str(event.get("observed_at") or ""))
-    time_indexes = {sid: _window_time_index(events)
+    time_indexes = {sid: _window_time_index(events, preserve_legacy_order=True)
                     for sid, events in by_session.items()}
     for candidate in candidates:
         if not isinstance(candidate, dict):
