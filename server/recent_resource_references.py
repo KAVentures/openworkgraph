@@ -99,13 +99,20 @@ def reference_tail(
         return {"recent_evidence": [], "returned": 0, "saved_history_access": mode,
                 "history_access_limited": True, "references_are_observed_only": True}
     connection.create_function("owg_trace_instant", 1, trace_instant_microseconds, deterministic=True)
+    snapshot_at = datetime.now(timezone.utc).isoformat()
+    future_exists = connection.execute(
+        f"SELECT 1 FROM events WHERE {POINTER_FILTER} AND ({where}) "
+        "AND owg_trace_instant(observed_at) > owg_trace_instant(?) LIMIT 1",
+        tuple(args + [snapshot_at]),
+    ).fetchone() is not None
     bounded = max(1, min(100, int(limit)))
     sql = (
         "SELECT event_id, observed_at, metadata_json FROM events "
         f"WHERE {POINTER_FILTER} AND ({where}) "
+        "AND owg_trace_instant(observed_at) <= owg_trace_instant(?) "
         "ORDER BY owg_trace_instant(observed_at) DESC, id DESC LIMIT ?"
     )
-    rows = connection.execute(sql, tuple(args + [_REFERENCE_SCAN_LIMIT + 1])).fetchall()
+    rows = connection.execute(sql, tuple(args + [snapshot_at, _REFERENCE_SCAN_LIMIT + 1])).fetchall()
     evidence: list[dict[str, Any]] = []
     scanned = 0
     more_matching = False
@@ -128,6 +135,8 @@ def reference_tail(
         "saved_history_access": mode,
         "history_access_limited": mode != "all_saved",
         "references_are_observed_only": True,
+        "snapshot_at": snapshot_at,
+        "future_dated_pointer_rows_excluded": future_exists,
         "source_rows_scanned": scanned,
         "source_scan_limit": _REFERENCE_SCAN_LIMIT,
         "source_scan_limit_reached": scanned == _REFERENCE_SCAN_LIMIT and len(rows) > _REFERENCE_SCAN_LIMIT,

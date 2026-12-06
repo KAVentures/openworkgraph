@@ -229,6 +229,13 @@ def resumption_candidates(
         result["notice"] = "Saved-history AI access does not cover any session to compare."
         return result
 
+    snapshot_at = datetime.now(timezone.utc).isoformat()
+    result["coverage"]["future_dated_activity_excluded"] = connection.execute(
+        f"SELECT 1 FROM events WHERE ({where}) AND owg_trace_instant(observed_at) > owg_trace_instant(?) LIMIT 1",
+        tuple(args + [snapshot_at]),
+    ).fetchone() is not None
+    where = f"({where}) AND owg_trace_instant(observed_at) <= owg_trace_instant(?)"
+    args = args + [snapshot_at]
     instants = [float(row[0]) for row in connection.execute(
         "SELECT julianday(observed_at) AS instant FROM events "
         f"WHERE julianday(observed_at) IS NOT NULL AND ({where}) "

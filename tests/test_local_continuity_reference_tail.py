@@ -121,3 +121,14 @@ def test_reference_tail_orders_submillisecond_instants_chronologically():
     db.execute("UPDATE events SET observed_at = '2026-10-12T10:00:00.000100Z' WHERE event_id = 'new'")
     result = reference_tail(db, lease={'mode':'all_saved'}, limit=1)
     assert [row['event_id'] for row in result['recent_evidence']] == ['old']
+
+
+def test_future_dated_references_do_not_displace_current_evidence():
+    from datetime import datetime, timedelta, timezone
+    db = _database()
+    future = (datetime.now(timezone.utc) + timedelta(days=1)).isoformat()
+    db.execute('INSERT INTO events VALUES (?,?,?,?,?)', (999, 'future', future, 'desktop',
+        json.dumps({'resource_reference': {'resource_ref': REF_A}})))
+    result = reference_tail(db, lease={'mode':'all_saved'}, limit=1)
+    assert [row['event_id'] for row in result['recent_evidence']] == ['new']
+    assert result['future_dated_pointer_rows_excluded'] is True

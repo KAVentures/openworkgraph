@@ -198,3 +198,10 @@ def test_interleaved_unrelated_event_is_not_assigned_to_other_case_pair():
     ]
     assert all(not row["confirmed_case"] for row in review["event_reviews"])
     assert review["no_case_identity_inferred"] is True
+
+
+def test_future_dated_excluded_activity_marks_review_coverage_incomplete():
+    response = _response('event-1')
+    response['coverage']['future_dated_activity_excluded'] = True
+    queue = build_review_queue(response)
+    assert queue['coverage_incomplete'] is True

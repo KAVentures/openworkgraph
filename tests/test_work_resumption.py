@@ -486,3 +486,19 @@ def test_identity_evidence_caps_are_disclosed_in_review_timelines_and_candidate_
     ])
     [short] = resumption_candidates(complete, lease=ALL)["identity_timelines"]
     assert all(episode["evidence_truncated"] is False for episode in short["episodes"])
+
+
+def test_future_dated_activity_does_not_replace_latest_session():
+    from datetime import datetime, timedelta, timezone
+    now = datetime.now(timezone.utc)
+    db = _database([
+        ((now - timedelta(days=2)).isoformat(), _ref('a')),
+        ((now - timedelta(hours=1)).isoformat(), _ref('a')),
+        ((now + timedelta(days=1)).isoformat(), _ref('b')),
+    ])
+    result = resumption_candidates(db, lease=ALL)
+    assert result['coverage']['future_dated_activity_excluded'] is True
+    assert result['coverage']['sessions_considered'] == 2
+    assert result['current_session']['started_at'][:10] == (now - timedelta(hours=1)).date().isoformat()
+    assert len(result['candidates']) == 1
+    assert result['candidates'][0]['shared_pointers'][0]['resource_ref'] == REF['a']

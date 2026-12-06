@@ -172,6 +172,7 @@ def build_review_queue(response: dict[str, Any]) -> dict[str, Any]:
         continuity_truncated,
         _truncation_flag(response, "observed_case_groups_truncated"),
         _truncation_flag(coverage, "scan_truncated"),
+        _truncation_flag(coverage, "future_dated_activity_excluded"),
     )
     # Returned-count metadata is reviewer-visible provenance. If supplied by
     # an API adapter, refuse inconsistent counts rather than silently trusting
