@@ -64,3 +64,21 @@ test('the confirmation offers deleting AI conversations too and sends the explic
   assert.match(html,/3 AI conversation messages and 1 agent working detail record deleted/);
   assert.doesNotMatch(html,/are kept/);
 });
+
+
+test('uncertain deletion explains paused sharing and unclassifiable rows',()=>{
+  const document={readyState:'complete',querySelector:()=>null,createElement:()=>({set textContent(v){this.innerHTML=String(v);}})};
+  const window={};
+  new Function('window','document',source.replace(/\}\)\(\);\s*$/,'window.__summary=deletionSummary;})();'))(window,document);
+  const uncertain=window.__summary({
+    verification:{verified_clean:false,unclassifiable_collector_outbox_rows:2,unclassifiable_collector_jsonl_rows:3},
+    sharing_paused_after_unverified_deletion:true
+  });
+  assert.match(uncertain,/Not verified:/);
+  assert.match(uncertain,/5 local queue or auxiliary records/);
+  assert.match(uncertain,/Organization sharing is paused/);
+  const restart=window.__summary({verification:{verified_clean:true},sync_restart_failed:true});
+  assert.match(restart,/Verified:/);
+  assert.match(restart,/sync worker did not restart/);
+  assert.doesNotMatch(restart,/Organization sharing is paused/);
+});

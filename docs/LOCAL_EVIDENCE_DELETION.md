@@ -10,6 +10,78 @@ recreate it, and unsent rows are marked never to be shared with a Gateway.
 Evidence already synchronized to an organization Gateway is not recalled; see
 [data lifecycle](DATA_LIFECYCLE.md) for Gateway retention and purge.
 
+## Concurrent ingestion
+
+Canonical and derived event insertion rechecks deletion tombstones after
+acquiring the SQLite write transaction. The canonical deletion scan also
+acquires its write transaction before reading candidates. This prevents
+an earlier capture-control check from authorizing insertion of evidence
+that was deleted before the insertion transaction began. If insertion
+wins the writer slot first, subsequent deletion sees its committed rows.
+The existing clipping rule for spans crossing a deleted interval remains
+in effect.
+
+Queue range and session pruning uses exact SQLite row identities, in
+bounded pages within a write transaction. This avoids conflating legacy
+BLOB keys with distinct text keys containing the same decoded bytes.
+Temporarily rejected events remain eligible for user-authorized deletion;
+follow-up delivery and acknowledgement recheck the exact queued envelope.
+
+These guarantees concern the local canonical event database and queue;
+they are not an atomic transaction across every local store, nor proof
+that remote copies or already in-flight network requests were recalled.
+
+## Registry integrity and recovery
+
+Ordinary evidence and optionally deleted conversation ranges retain distinct
+version-1 JSON registries. A genuinely absent registry on a fresh installation
+means no prior ranges. An existing unreadable, malformed, unsupported-version,
+or partially invalid registry is **not** treated as empty. A missing ordinary
+registry with a nonempty prior deletion audit also blocks persistence/sharing.
+The original file is not overwritten on failure. Cooperating processes
+serialize mutations through an adjacent advisory lock and replace the registry
+atomically, syncing file contents and, on supported POSIX filesystems, the
+directory entry. Do not remove the lock files while these processes run.
+
+A failed boundary check prevents new affected recorder persistence and prevents
+the Gateway worker from sending a new structural evidence batch. Conversation
+imports and conversation uploads use their separately opted-in registry.
+Retained rows that intersect a deleted range are excluded from new Gateway
+submissions, and the worker rechecks deletion state and pause status before
+each split request. The browser work-text channel filters tombstoned rows and
+rechecks the deletion state before upload. These are conservative local checks;
+they cannot cancel a request already sent, recall remote copies, or protect
+against an older concurrently running binary that ignores the protocol.
+
+If a deletion registry is corrupt, keep organization sharing paused and
+restore a trusted copy that includes every established deletion range before
+resuming capture/sharing. Do not replace a corrupt registry with an empty
+one or discard its audit to make capture work. If the boundaries cannot be
+recovered, use an explicitly authorized full local evidence reset with
+appropriate treatment of retained source/import data, rather than guessing
+which intervals were deleted. A missing conversation registry without another
+record of prior opt-in deletions cannot be distinguished from a fresh one;
+backups and coordinated upgrades are therefore important.
+
+## Auxiliary recording files and uncertain verification
+
+The recorder serializes append/rotation of `events.jsonl` and
+`events.jsonl.1` with range rewriting and verification. It checks deletion
+boundaries before storing new observations, writes the durable delivery
+queue before its auxiliary copy, and reports persistence failures in its
+existing capture-health counters. An observation overlapping a deleted range
+is not added to either raw sink. Unclassifiable pre-existing auxiliary bytes
+are retained exactly rather than interpreted as clean or silently rewritten.
+
+Verification reports `unclassifiable_collector_jsonl_rows` alongside the
+outbox uncertainty count. Both prevent a clean receipt. An incomplete or
+unverified deletion pauses organization sharing and does not automatically
+restart the managed uploader; the dashboard explains this separately from
+a successful deletion followed by a worker-launch failure. Explicitly
+review/retry the purge before resuming sharing. The verifier is not a
+single atomic snapshot across every store or a forensic disk-erasure
+certificate.
+
 ## AI conversation messages
 
 The confirmation includes **Also delete AI conversation messages and agent
@@ -35,6 +107,18 @@ cover (agent conversations when the option is off) are counted separately.
 contains no event IDs, titles, URLs or message text. The dashboard shows
 whether the deletion verified clean, how many conversation records were
 deleted or kept, and the receipt prefix.
+
+### Unclassifiable queued evidence
+
+A local outbox row with an unreadable identity or timestamp cannot be assigned
+to a time range reliably. Such rows remain in the original SQLite outbox
+rather than being acknowledged or deleted on a guess. The verifier reports
+`unclassifiable_collector_outbox_rows` separately from confirmed overlap;
+a nonzero count prevents `verified_clean` even if all known overlap counts
+are zero. A valid range or session deletion still removes identifiable
+matching rows, including blocked rows where the relevant scope can be
+established. An explicit full local evidence deletion is the way to remove
+an unreadable outbox without relying on range attribution.
 
 Tests: `tests/test_v057_evidence_deletion.py`,
 `tests/test_evidence_deletion_receipt.py` and `tests/js/evidence_delete.test.mjs`.
