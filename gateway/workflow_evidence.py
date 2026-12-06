@@ -9,6 +9,8 @@ canonical local evidence remains authoritative when richer local evidence exists
 
 from typing import Any
 
+from shared.time_utils import normalize_timestamp
+
 from server.workflow_evidence import (
     WorkflowEvidenceError,
     LOW_SPECIFICITY_QUALITY_FLOOR,
@@ -16,6 +18,88 @@ from server.workflow_evidence import (
     list_workflow_evidence_candidates,
 )
 from .query import workflow_trace
+
+
+def load_gateway_evidence_window(
+    db: Any,
+    *,
+    organization_id: str,
+    actor_id: str | None,
+    since: str | None,
+    until: str | None,
+    limit: int,
+    recent_first: bool = False,
+    agent_only: bool = False,
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """Bounded chronological evidence and honest coverage of the selected slice.
+
+    Recent-first selection is useful for resuming recent agent work. Return
+    chronological rows for downstream derivation in both modes. Keep oldest-
+    first selection for existing workflow discovery/ID compatibility.
+    """
+    bounded = max(1, min(int(limit), 100_000))
+    rows: list[dict[str, Any]] = []
+    cursor: str | None = None
+    snapshot_until = None
+    effective_floor = None
+    floor_tightened = False
+    has_more = False
+    while len(rows) < bounded:
+        page = workflow_trace(
+            db,
+            organization_id=organization_id,
+            actor_id=actor_id,
+            since=effective_floor or since,
+            until=until,
+            cursor=cursor,
+            limit=min(500, bounded - len(rows)),
+            **({"descending": True} if recent_first else {}),
+            **({"agent_only": True} if agent_only else {}),
+        )
+        page_rows = [item for item in page.get("rows", []) if isinstance(item, dict)]
+        page_floor = page.get("effective_since")
+        if page_floor:
+            page_floor = normalize_timestamp(page_floor)
+            if effective_floor is None or page_floor > effective_floor:
+                floor_tightened |= bool(rows)
+                effective_floor = page_floor
+        rows.extend(page_rows)
+        snapshot_until = page.get("snapshot_until")
+        has_more = bool(page.get("has_more"))
+        following = str(page.get("next_cursor") or "") or None
+        if not has_more:
+            break
+        if not page_rows or not following or following == cursor:
+            raise RuntimeError("Gateway evidence pagination did not advance")
+        cursor = following
+    # Retention is rechecked on each page. Never return an accumulated
+    # prefix that a later page established is outside the permitted window.
+    omitted_after_floor_change = 0
+    if floor_tightened and effective_floor:
+        before = len(rows)
+        rows = [row for row in rows if normalize_timestamp(row["observed_at"]) >= effective_floor]
+        omitted_after_floor_change = before - len(rows)
+    if recent_first:
+        rows.reverse()
+    coverage = {
+        "source_event_rows_considered": len(rows),
+        "source_event_limit": bounded,
+        "source_limit_reached": has_more,
+        "selection_order": "newest_first" if recent_first else "oldest_first",
+        "evidence_selection": "agent_lifecycle_and_browser_references" if agent_only else "all_evidence",
+        "ordinary_work_events_intentionally_excluded": agent_only,
+        "earlier_events_omitted_by_limit": bool(has_more and recent_first),
+        "later_events_omitted_by_limit": bool(has_more and not recent_first),
+        "first_considered_at": rows[0].get("observed_at") if rows else None,
+        "last_considered_at": rows[-1].get("observed_at") if rows else None,
+        "snapshot_until": snapshot_until,
+        "effective_since": effective_floor,
+        "rows_omitted_after_retention_floor_change": omitted_after_floor_change,
+        "complete_work_history": False,
+        "run_boundaries_may_be_incomplete": bool(has_more or since or until or effective_floor),
+        "run_boundaries_verified": False,
+    }
+    return rows, coverage
 
 
 def load_gateway_evidence(
@@ -27,24 +111,11 @@ def load_gateway_evidence(
     until: str | None,
     limit: int,
 ) -> list[dict[str, Any]]:
-    bounded = max(1, min(int(limit), 100_000))
-    rows: list[dict[str, Any]] = []
-    cursor: str | None = None
-    while len(rows) < bounded:
-        page = workflow_trace(
-            db,
-            organization_id=organization_id,
-            actor_id=actor_id,
-            since=since,
-            until=until,
-            cursor=cursor,
-            limit=min(500, bounded - len(rows)),
-        )
-        rows.extend(item for item in page.get("rows", []) if isinstance(item, dict))
-        cursor = str(page.get("next_cursor") or "") or None
-        if not cursor:
-            break
-    return rows
+    # Preserve the established list-returning API and selection order.
+    return load_gateway_evidence_window(
+        db, organization_id=organization_id, actor_id=actor_id,
+        since=since, until=until, limit=limit,
+    )[0]
 
 
 def repeated_workflows(
@@ -59,7 +130,7 @@ def repeated_workflows(
     limit: int = 20,
     include_low_specificity: bool = True,
 ) -> dict[str, Any]:
-    raw = load_gateway_evidence(
+    raw, coverage = load_gateway_evidence_window(
         db,
         organization_id=organization_id,
         actor_id=actor_id,
@@ -82,6 +153,8 @@ def repeated_workflows(
         rank_by_quality=True,
         _raw_events=raw,
     )
+    result["gateway_source_coverage"] = coverage
+    result["source_limit_reached"] = coverage["source_limit_reached"]
     result["gateway_projection"] = True
     result["source"] = "gateway_synced_privacy_hardened_evidence"
     result["local_evidence_may_be_richer"] = True
@@ -101,7 +174,7 @@ def workflow_evidence(
     max_runs: int = 12,
     max_events_per_run: int = 100,
 ) -> dict[str, Any]:
-    raw = load_gateway_evidence(
+    raw, coverage = load_gateway_evidence_window(
         db,
         organization_id=organization_id,
         actor_id=actor_id,
@@ -148,6 +221,8 @@ def workflow_evidence(
     provenance["legacy_unsplit_execution_reference_used"] = legacy_reference_used
     provenance["legacy_host_partition_reference_used"] = partition_mode == "host"
     provenance["execution_partition_mode"] = partition_mode
+    provenance["gateway_source_coverage"] = coverage
+    provenance["source_limit_reached"] = coverage["source_limit_reached"]
     result["provenance"] = provenance
     result["gateway_projection"] = True
     return result
@@ -156,6 +231,7 @@ def workflow_evidence(
 __all__ = [
     "WorkflowEvidenceError",
     "load_gateway_evidence",
+    "load_gateway_evidence_window",
     "repeated_workflows",
     "workflow_evidence",
 ]
