@@ -178,7 +178,9 @@ def _effort_surface(e: dict[str, Any], browser_context: dict[str, list[tuple[flo
         # index. Seek directly to the permitted span instead of scanning
         # unrelated page observations for every foreground event.
         lo = bisect_left(candidates, start - 1.0, key=lambda item: item[0])
-        hi = bisect_right(candidates, end + 0.75, key=lambda item: item[0])
+        # NaN legacy durations never matched the old inclusive comparison.
+        # Avoid letting a non-orderable bound make bisect select future rows.
+        hi = lo if end != end else bisect_right(candidates, end + 0.75, key=lambda item: item[0])
         if lo < hi:
             # Preserve the earliest exact-title match, otherwise the first
             # observation in the window, including stable equal-time ties.
