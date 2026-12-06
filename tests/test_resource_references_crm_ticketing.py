@@ -219,3 +219,19 @@ def test_equivalent_hosts_share_one_fingerprint(urls):
 ])
 def test_review_followup_routes_mask_identifiers(host, path, leak):
     assert leak not in minimize_known_resource_path(host, path)
+
+
+@pytest.mark.parametrize("host,path,expected,leaks", [
+    ("acme.sharepoint.com", "/:w:/g/personal/jane_doe_acme_com/EaBcD1234efGHijkLMNOpqR", "/:w:/g/:link",
+     ("jane_doe", "EaBcD")),
+    ("acme.sharepoint.com", "/sites/Finance/Shared Documents/Q3 Layoff Plan.xlsx", "/sites/:site/:path.xlsx",
+     ("Finance", "Layoff")),
+    ("acme-my.sharepoint.com", "/personal/jane_doe_acme_com/Documents/Salary%20review.docx",
+     "/personal/:site/:path.docx", ("jane_doe", "Salary")),
+    ("acme.sharepoint.com", "/sites/HR/_layouts/15/Doc.aspx", "/sites/:site/_layouts/15/Doc.aspx", ("HR",)),
+    ("1drv.ms", "/w/s!AbCdEf123", "/w/:link", ("AbCdEf",)),
+])
+def test_sharepoint_and_onedrive_paths_keep_route_shape_only(host, path, expected, leaks):
+    masked = minimize_known_resource_path(host, path)
+    assert masked == expected
+    assert not any(leak in masked for leak in leaks)

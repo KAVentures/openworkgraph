@@ -145,6 +145,26 @@ def minimize_known_resource_path(hostname: str, pathname: str) -> str:
         return re.sub(r"^/client/[^/]+(?:/[^/]+)?(?:/.*)?$", "/client/:team/:channel", path, count=1)
     if host.endswith(".slack.com"):
         return re.sub(r"^/archives/[^/]+/[^/]+", "/archives/:channel/:id", path, count=1)
+    if host.endswith(".sharepoint.com") or host in {"onedrive.live.com", "1drv.ms"}:
+        # Sharing links (/:w:/g/... or 1drv.ms/w/s!...) end in a capability token,
+        # and document-library paths carry user principals, folder and file names.
+        # Keep only the route shape and the file extension.
+        if host == "1drv.ms":
+            return re.sub(r"^(/[a-z])/.+$", r"\1/:link", path, count=1)
+        match = re.fullmatch(r"/(:[a-z]:)/([a-z])/.*", path)
+        if match:
+            return f"/{match.group(1)}/{match.group(2)}/:link"
+        parts = [part for part in path.split("/") if part]
+        if len(parts) >= 2 and parts[0] in {"sites", "teams", "personal"}:
+            tail = parts[2:]
+            if any(part.casefold() in {"_layouts", "_api", "_vti_bin"} for part in tail[:1]):
+                return "/" + "/".join([parts[0], ":site", *tail])
+            ext = ""
+            if tail:
+                found = re.search(r"\.([A-Za-z0-9]{1,8})$", tail[-1])
+                ext = "." + found.group(1).lower() if found else ""
+            return "/" + "/".join([parts[0], ":site", *([":path" + ext] if tail else [])])
+        return path
     if host == "linear.app":
         return re.sub(
             r"^/([^/]+)/issue/[^/]+",
