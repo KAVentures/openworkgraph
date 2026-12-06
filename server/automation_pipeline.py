@@ -258,7 +258,7 @@ def _observed_human_baseline(bundle: dict[str, Any]) -> dict[str, Any] | None:
     are left out. The windows come from the evidence export as supplied and may include
     unrelated nearby work, so this is an observed indication, not a measured case time.
     """
-    minutes = []
+    minutes, contributors = [], set()
     for run in bundle.get("canonical_evidence") or []:
         if not isinstance(run, dict) or run.get("event_membership_basis") == "native_agent_run":
             continue
@@ -271,6 +271,12 @@ def _observed_human_baseline(bundle: dict[str, Any]) -> dict[str, Any] | None:
         if start.tzinfo is None or end.tzinfo is None or not timedelta(0) <= end - start <= timedelta(days=7):
             continue
         minutes.append((end - start).total_seconds() / 60)
+        # One contributor per run (event actor, else device); runs with several are not counted.
+        keys = {("actor:" + str(e["actor_id"])) if e.get("actor_id") else ("device:" + str(e["device_id"]))
+                for e in run.get("events") or [] if isinstance(e, dict) and (e.get("actor_id") or e.get("device_id"))}
+        actors = {k for k in keys if k.startswith("actor:")}
+        if len(actors or keys) == 1:
+            contributors |= actors or keys
     if not minutes:
         return None
     minutes.sort()
@@ -278,6 +284,7 @@ def _observed_human_baseline(bundle: dict[str, Any]) -> dict[str, Any] | None:
     median = minutes[middle] if len(minutes) % 2 else (minutes[middle - 1] + minutes[middle]) / 2
     return {"human_run_count": len(minutes), "median_minutes_per_run": round(median, 1),
             "min_minutes": round(minutes[0], 1), "max_minutes": round(minutes[-1], 1),
+            "distinct_contributors": len(contributors) or None,
             "basis": "trace window of human runs in the pinned evidence export; membership inferred",
             "measured_case_time": False}
 
@@ -770,6 +777,8 @@ def implementation_ranking(team: str | None = None, order: str = "weighted_hours
             if ratio > 2 or ratio < 0.5:
                 unknowns.append(f"assumed {assessment['minutes_per_case']} min per case differs from the observed "
                                 f"median of {baseline['median_minutes_per_run']} min per human run")
+        if baseline and baseline.get("distinct_contributors") == 1 and baseline["human_run_count"] > 1:
+            unknowns.append("observed human runs all come from one person or device; others may work differently")
         if not review and not idea.get("process_reference") and source_kind == "manual":
             unknowns.append("not linked to observed evidence")
         attention = (review or {}).get("review_attention") or {}

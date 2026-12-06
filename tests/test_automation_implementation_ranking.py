@@ -204,3 +204,23 @@ def test_reviewer_entered_risks_are_assumptions_and_unmitigated_high_impact_is_u
                 {"description": "x", "likelihood": "certain", "impact": "low"}):
         with pytest.raises(pipeline.PipelineError):
             pipeline.plan(idea["idea_id"], {"expected_revision": plain["revision"], "risks": [bad]})
+
+
+def test_baseline_from_one_contributor_is_listed_as_an_unknown():
+    b = _windowed(evidence(), [("2026-11-02T09:00:00Z", "2026-11-02T09:10:00Z"),
+                               ("2026-11-02T10:00:00Z", "2026-11-02T10:20:00Z")])
+    for run in b["canonical_evidence"]:
+        for event in run["events"]:
+            event["device_id"] = "laptop-1"
+    one = pipeline.create_from_proposal({"title": "One person", "evidence": b, "evidence_sha256": digest(b),
+                                         "proposal": proposal(b)})
+    assert one["proposal_review"]["observed_human_baseline"]["distinct_contributors"] == 1
+    _assess(one, 5, 100, minutes=15)
+    assert any("one person or device" in u for u in pipeline.implementation_ranking()["ideas"][0]["unknowns"])
+    for n, run in enumerate(b["canonical_evidence"]):
+        for event in run["events"]:
+            event["actor_id"] = f"person-{n}"
+    two = pipeline.create_from_proposal({"title": "Two people", "evidence": b, "evidence_sha256": digest(b),
+                                         "proposal": proposal(b)})
+    assert two["proposal_review"]["observed_human_baseline"]["distinct_contributors"] == 2
+    assert "person-0" not in str(two)

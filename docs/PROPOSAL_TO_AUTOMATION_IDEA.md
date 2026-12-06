@@ -75,6 +75,10 @@ assessing, like a new assessment or shadow evaluation.
 
 ## Human baseline beside reported runs
 
+The observed human baseline also records `distinct_contributors`, the number of distinct actors
+(else devices) its runs came from, as a count only. When every observed human run comes from one
+person or device, the ranking lists that as an unknown.
+
 The idea journey (`GET /v1/automation-pipeline/{id}/journey`) includes `baseline_comparison`.
 The human side is the observed median of human runs from the pinned evidence (membership
 inferred) or, without one, the reviewer's entered minutes per case. The automation side counts
