@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import sqlite3
 import subprocess
@@ -92,8 +93,11 @@ def main() -> int:
     data.mkdir(parents=True)
     from server.browser_signal_settings import PROFILES
     (data / "browser_signal_settings.json").write_text(json.dumps(PROFILES[args.profile]), encoding="utf-8")
+    from datetime import datetime, timezone
+    # Set exactly as apps/desktop/start.py does; it bounds "current work".
+    run_start = datetime.now(timezone.utc).isoformat()
     env = dict(os.environ, WORKFLOW_OBSERVER_DATA=str(data), WORKFLOW_OBSERVER_AUTH_DIR=str(data / "auth"),
-               PYTHONPATH=str(ROOT))
+               WORKFLOW_OBSERVER_RUN_STARTED_AT=run_start, PYTHONPATH=str(ROOT))
     shutil.copytree(ROOT / "browser_extension", ext, ignore=shutil.ignore_patterns("pairing.json"))
     subprocess.run([sys.executable, "-c", "from pathlib import Path; import sys;"
                     "from server.local_auth import write_browser_pairing_bundle as w;"
@@ -109,6 +113,14 @@ def main() -> int:
         driver.write_text(DRIVER, encoding="utf-8")
         subprocess.run(["node", str(driver), str(ext), json.dumps(CASES), str(profile)], check=True,
                        cwd=work, timeout=300)
+        # What an AI client receives over MCP for "what was I just doing?".
+        mcp = subprocess.run([sys.executable, "-c",
+                              "import json; from mcp_server.compact import get_current_work_context as g;"
+                              "print(json.dumps(g(), default=str))"],
+                             env=env, cwd=ROOT, capture_output=True, text=True, timeout=120)
+        mcp_text = mcp.stdout if mcp.returncode == 0 else ""
+        if os.getenv("OWG_SMOKE_DUMP"):
+            Path(os.environ["OWG_SMOKE_DUMP"]).write_text(mcp_text or mcp.stderr, encoding="utf-8")
     finally:
         server.terminate()
         server.wait(timeout=30)
@@ -134,7 +146,16 @@ def main() -> int:
     opaque = all(ref.startswith("owg:r:") for values in refs.values() for ref in values)
     resolver = data / ".local_reference_lookup.json"
     missing = sorted(EXPECTED_CONTEXT_PROVIDERS - set(refs)) if args.profile == "context" else []
+    mcp_leaks = [needle for needle in FORBIDDEN if needle in mcp_text]
+    mcp_refs = sorted(set(re.findall(r"owg:r:[0-9a-f]{32}", mcp_text)))
+    try:
+        continuity = json.loads(mcp_text).get("continuity_context") or {}
+    except ValueError:
+        continuity = {}
+    continuity_resources = int((continuity.get("coverage") or {}).get("distinct_stable_resources") or 0)
     print(json.dumps({
+        "mcp_context_ok": bool(mcp_text), "mcp_leaks": mcp_leaks, "mcp_resource_refs": len(mcp_refs),
+        "mcp_continuity_resources": continuity_resources,
         "profile": args.profile, "events_stored": stored, "leaks": leaks, "window_titles": titles,
         "references": {k: len(v) for k, v in sorted(refs.items())}, "references_opaque": opaque,
         "missing_expected_references": missing,
@@ -142,6 +163,9 @@ def main() -> int:
     }, indent=2))
     shutil.rmtree(work, ignore_errors=True)
     if args.profile == "privacy_first" and refs:
+        return 1
+    if not mcp_text or mcp_leaks or (
+            args.profile == "context" and continuity_resources < len(EXPECTED_CONTEXT_PROVIDERS)):
         return 1
     return 0 if stored and not leaks and opaque and not missing else 1
 
