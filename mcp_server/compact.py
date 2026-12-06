@@ -1559,6 +1559,7 @@ def get_agent_runs(
     limit: int = 20,
     max_events: int = 100,
     evidence_limit: int = 25_000,
+    until: str | None = None,
 ) -> dict[str, Any]:
     """Return agent-run summaries, or one structural run trace when execution_id is set.
 
@@ -1576,6 +1577,8 @@ def get_agent_runs(
     }
     if since not in (None, ""):
         params["since"] = since
+    if until not in (None, ""):
+        params["until"] = until
     if opaque_id:
         if not opaque_id.startswith("execution:"):
             raise ToolError("execution_id must be an opaque OpenWorkGraph execution ID")
@@ -1590,6 +1593,7 @@ def get_agent_runs(
             web = secure_runtime.secure_get("/v1/browser-ai-runs", {
                 "execution_id": opaque_id, "limit": 1,
                 **({"since": since} if since else {}),
+                **({"until": until} if until else {}),
             })
             if list(web.get("executions") or []):
                 return core._finish(name, web)
@@ -1600,16 +1604,20 @@ def get_agent_runs(
     native = [_agent_run_summary(item) for item in list(result.get("executions") or [])]
     web: list[dict[str, Any]] = []
     web_available = False
+    web_source_limit_reached: bool | None = None
     if not family_key:
         try:
             projection = secure_runtime.secure_get("/v1/browser-ai-runs", {
                 "limit": _bounded(limit, maximum=100),
                 "evidence_limit": _bounded(evidence_limit, maximum=50_000),
                 **({"since": since} if since else {}),
+                **({"until": until} if until else {}),
             })
             web = [row for row in list(projection.get("executions") or [])
                    if isinstance(row, dict)]
             web_available = True
+            if isinstance(projection.get("evidence_limit_reached"), bool):
+                web_source_limit_reached = projection["evidence_limit_reached"]
         except Exception:
             # Compatibility with older local installs; an empty Web run list
             # must NOT be interpreted as evidence that no Web work occurred.
@@ -1622,15 +1630,21 @@ def get_agent_runs(
         item for item in native
         if not any(_same_web_lifecycle_as_native(item, candidate) for candidate in web)
     ]
+    from shared.time_utils import trace_instant_microseconds
+    def run_order(item: dict[str, Any]) -> tuple[bool, int]:
+        instant = trace_instant_microseconds(item.get("started_at"))
+        return instant is not None, instant if instant is not None else 0
+    candidates = matched_native + web
     combined = sorted(
-        matched_native + web,
-        key=lambda item: str(item.get("started_at") or ""), reverse=True,
+        candidates, key=run_order, reverse=True,
     )[:_bounded(limit, maximum=100)]
     compact = {
         **{key: value for key, value in result.items() if key != "executions"},
         "executions": combined,
         "returned": len(combined),
         "web_ai_lifecycle_retrieval_available": web_available,
+        "web_ai_lifecycle_source_limit_reached": web_source_limit_reached,
+        "combined_merge_limit_applied": len(candidates) > len(combined),
         "duplicate_native_web_projections_suppressed": len(native) - len(matched_native),
         "web_ai_lifecycle_outcome_is_verified": False,
         "web_ai_lifecycle_resource_links_are_opaque": True,

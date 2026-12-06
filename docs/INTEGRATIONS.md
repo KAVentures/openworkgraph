@@ -131,6 +131,9 @@ current-run exports require an available durable recording boundary.
 On-demand observed-file reads verify and decode the same bounded byte snapshot.
 Office archive extraction is bounded separately, and the active authorization
 and observed reference are checked again after decoding.
+Local `get_agent_runs` accepts `since` and `until` for both native and browser
+lifecycles; the end is exclusive. Source-limit indicators mean additional
+in-window evidence may have been omitted, not that a run was absent.
 `incremental_page.boundary_review` supplies bounded, query-free `trace_window`
 values for inspecting either side of a page boundary. These are inspection
 windows, not claims that adjacent events belong to the same task or handoff.

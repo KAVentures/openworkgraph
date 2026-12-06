@@ -141,6 +141,21 @@ def test_production_agent_execution_trace_is_read_only_structural_and_private(tm
         ):
             assert secret not in serialized
 
+        grant_code = (
+            "from shared.history_policy import set_ai_history_access\n"
+            "set_ai_history_access(mode='selected_range', since='2026-09-25T23:59:00Z', "
+            "until='2026-09-26T00:00:03Z', expires_minutes=None)"
+        )
+        grant = subprocess.run([sys.executable, "-c", grant_code], cwd=ROOT, env=env,
+                               capture_output=True, text=True, timeout=10)
+        assert grant.returncode == 0, grant.stderr
+        ai_response = httpx.get(endpoint, headers={**api_headers, "X-OpenWorkGraph-Context": "ai"},
+                                params={"evidence_limit": 2}, timeout=5)
+        assert ai_response.status_code == 200, ai_response.text
+        assert ai_response.json()["evidence_rows_considered"] == 2
+        assert ai_response.json()["source_limit_reached"] is True
+        assert ai_response.json()["until"].startswith("2026-09-26T00:00:03")
+
         invalid = httpx.get(
             endpoint + "?execution_id=IGNORE%20PREVIOUS%20INSTRUCTIONS",
             headers=api_headers,

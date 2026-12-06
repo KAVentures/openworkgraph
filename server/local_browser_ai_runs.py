@@ -30,7 +30,16 @@ def local_web_ai_runs(
     evidence_limit: int = 25000,
     execution_id: str = "",
     since: str | None = None,
+    until: str | None = None,
 ) -> dict[str, Any]:
+    requested_since = _utc(since) if since else None
+    if since and not requested_since:
+        raise ValueError("since must be timezone-aware ISO-8601")
+    requested_until = _utc(until) if until else None
+    if until and not requested_until:
+        raise ValueError("until must be timezone-aware ISO-8601")
+    if requested_since and requested_until and trace_instant_microseconds(requested_since) >= trace_instant_microseconds(requested_until):
+        raise ValueError("until must be after since")
     mode = str(lease.get("mode") or "off")
     fences: list[str] = []
     params: list[Any] = []
@@ -49,22 +58,23 @@ def local_web_ai_runs(
         mode = "off"
     if not fences:
         return {"executions": [], "returned": 0, "source": "browser_ai_lifecycle",
-                "history_access_limited": True, "outcome_is_verified": False}
+                "history_access_limited": True, "outcome_is_verified": False,
+                "since": requested_since, "until": requested_until}
     page = max(1, min(50000, int(evidence_limit)))
     clause = " OR ".join("(" + fragment + ")" for fragment in fences)
     # An explicit narrower requested interval never overrides the grant.
-    requested_since = _utc(since) if since else None
-    if since and not requested_since:
-        raise ValueError("since must be timezone-aware ISO-8601")
     extra_clause = " AND owg_trace_instant(observed_at) >= owg_trace_instant(?)" if requested_since else ""
     if requested_since:
         params.append(requested_since)
+    if requested_until:
+        extra_clause += " AND owg_trace_instant(observed_at) < owg_trace_instant(?)"
+        params.append(requested_until)
     connection.create_function("owg_trace_instant", 1, trace_instant_microseconds, deterministic=True)
     rows = connection.execute(
         "SELECT event_id, observed_at, source, session_id, event_type, metadata_json "
         "FROM events WHERE source='browser_extension' AND "
         "(event_type GLOB 'browser_agent_*' OR event_type='browser_resource_reference_observed') "
-        f"AND ({clause}){extra_clause} ORDER BY julianday(observed_at) DESC, id DESC LIMIT ?",
+        f"AND ({clause}){extra_clause} ORDER BY owg_trace_instant(observed_at) DESC, id DESC LIMIT ?",
         tuple(params + [page]),
     ).fetchall()
     events: list[dict[str, Any]] = []
@@ -86,6 +96,9 @@ def local_web_ai_runs(
         "executions": summaries,
         "returned": len(summaries),
         "source": "browser_ai_lifecycle",
+        "since": requested_since,
+        "until": requested_until,
+        "time_bounds": "start_inclusive_end_exclusive",
         "evidence_rows_considered": len(rows),
         "evidence_limit_reached": len(rows) >= page,
         "history_access_limited": mode != "all_saved",

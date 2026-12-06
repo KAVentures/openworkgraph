@@ -80,3 +80,28 @@ def test_current_and_selected_bounds_keep_microsecond_precision():
     selected = local_web_ai_runs(c, lease={"mode": "selected_range", "since": "2026-10-13T08:10:00.000050Z",
                                           "until": "2026-10-13T08:10:00.000150Z"}, run_started_at=None)
     assert selected["evidence_rows_considered"] == 1
+
+
+def test_requested_end_bounds_browser_run_evidence_before_limit():
+    import pytest
+    c = _database()
+    result = local_web_ai_runs(c, lease={"mode": "all_saved"}, run_started_at=None,
+                               since="2026-10-13T08:10:00Z", until="2026-10-13T08:10:05Z")
+    assert result["evidence_rows_considered"] == 1
+    assert result["executions"][0]["outcome_status"] == "unknown"
+    with pytest.raises(ValueError, match="until must be after since"):
+        local_web_ai_runs(c, lease={"mode": "all_saved"}, run_started_at=None,
+                          since="2026-10-13T08:10:05Z", until="2026-10-13T08:10:00Z")
+
+
+def test_browser_run_source_limit_orders_submillisecond_events(monkeypatch):
+    from server import local_browser_ai_runs as module
+    c = _database()
+    c.execute("DELETE FROM events WHERE event_id IN ('old-a', 'new-b')")
+    c.execute("UPDATE events SET observed_at = ? WHERE event_id = 'start'", ("2026-10-13T08:10:00.000200Z",))
+    c.execute("UPDATE events SET observed_at = ? WHERE event_id = 'finish'", ("2026-10-13T08:10:00.000100Z",))
+    captured = []
+    monkeypatch.setattr(module, "browser_ai_agent_runs", lambda rows: captured.extend(rows) or [])
+    result = module.local_web_ai_runs(c, lease={"mode": "all_saved"}, run_started_at=None, evidence_limit=1)
+    assert [row["event_id"] for row in captured] == ["start"]
+    assert result["evidence_limit_reached"] is True

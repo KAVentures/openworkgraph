@@ -34,7 +34,7 @@ def test_pulse_uses_durable_boundary_and_normalizes_timestamp_encodings(tmp_path
 
 
 def test_continuity_and_browser_routes_use_validated_current_start(tmp_path, monkeypatch):
-    from server import db, local_browser_ai_runs, recent_resource_references, work_resumption
+    from server import ai_access, db, local_browser_ai_runs, recent_resource_references, work_resumption
 
     monkeypatch.setenv("WORKFLOW_OBSERVER_DATA", str(tmp_path))
     monkeypatch.setenv("WORKFLOW_OBSERVER_RUN_STARTED_AT", "2026-10-08T08:00:00Z")
@@ -43,6 +43,7 @@ def test_continuity_and_browser_routes_use_validated_current_start(tmp_path, mon
     monkeypatch.setattr(db, "connect", lambda: sqlite3.connect(":memory:"))
     monkeypatch.setattr(context_pulse_routes, "active_ai_history_access", lambda: {"mode": "off"})
     monkeypatch.setattr(agent_execution_trace_routes, "_require_agent_report_read", lambda _request: None)
+    monkeypatch.setattr(ai_access, "ai_access_enabled", lambda: True)
     monkeypatch.setattr(recent_resource_references, "reference_tail", lambda _conn, **kw: kw)
     monkeypatch.setattr(work_resumption, "resumption_candidates", lambda _conn, **kw: kw)
     monkeypatch.setattr(local_browser_ai_runs, "local_web_ai_runs", lambda _conn, **kw: kw)

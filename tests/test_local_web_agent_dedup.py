@@ -54,3 +54,37 @@ assert not compact._same_web_lifecycle_as_native(
     p = subprocess.run([sys.executable, "-c", script],
                        cwd=ROOT, capture_output=True, text=True, timeout=35)
     assert p.returncode == 0, p.stderr
+
+
+def test_agent_run_list_orders_instants_and_reports_source_limits(monkeypatch):
+    from mcp_server import compact
+
+    monkeypatch.setattr(compact.core, "_begin", lambda _name: None)
+    monkeypatch.setattr(compact.core, "_finish", lambda _name, value: value)
+    def get(path, _params=None):
+        if path == "/v1/agent-execution-traces":
+            return {"executions": [{"execution_id": "execution:native", "started_at": "2026-10-08T10:30:00Z",
+                                     "agent": {"framework": "codex"}}], "source_limit_reached": True}
+        return {"executions": [{"execution_id": "execution:web", "started_at": "2026-10-08T12:00:00+02:00",
+                                 "source": "browser_ai_lifecycle", "provider": "chatgpt"}],
+                "evidence_limit_reached": True}
+    monkeypatch.setattr(compact.secure_runtime, "secure_get", get)
+    result = compact.get_agent_runs(limit=1)
+    assert [item["execution_id"] for item in result["executions"]] == ["execution:native"]
+    assert result["source_limit_reached"] is True
+    assert result["web_ai_lifecycle_source_limit_reached"] is True
+    assert result["combined_merge_limit_applied"] is True
+
+
+def test_agent_run_end_date_is_sent_to_both_sources(monkeypatch):
+    from mcp_server import compact
+
+    monkeypatch.setattr(compact.core, "_begin", lambda _name: None)
+    monkeypatch.setattr(compact.core, "_finish", lambda _name, value: value)
+    calls = []
+    monkeypatch.setattr(compact.secure_runtime, "secure_get",
+                        lambda path, params: calls.append((path, params)) or {"executions": []})
+    compact.get_agent_runs(since="2026-10-08T09:00:00Z", until="2026-10-08T10:00:00Z")
+    assert {path for path, _ in calls} == {"/v1/agent-execution-traces", "/v1/browser-ai-runs"}
+    assert all(params["since"] == "2026-10-08T09:00:00Z" and params["until"] == "2026-10-08T10:00:00Z"
+               for _, params in calls)

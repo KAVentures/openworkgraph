@@ -122,6 +122,7 @@ def register_agent_tools(mcp: Any) -> None:
         since: str | None = None,
         limit: int = 20,
         evidence_limit: int = 25_000,
+        until: str | None = None,
     ) -> dict[str, Any]:
         """Return compact privacy-safe summaries of observed agent executions.
 
@@ -144,6 +145,8 @@ def register_agent_tools(mcp: Any) -> None:
         }
         if since not in (None, ""):
             params["since"] = since
+        if until not in (None, ""):
+            params["until"] = until
         result = secure_runtime.secure_get("/v1/agent-execution-traces", params)
         compact = {
             **{key: value for key, value in result.items() if key != "executions"},

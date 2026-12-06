@@ -10,6 +10,7 @@ from .agent_execution_traces import agent_execution_traces
 from .agent_observability import enrich_agent_execution_payload
 from .agent_read_auth import agent_read_authorized
 from .agent_tool_labels import readable_tool_name
+from .ai_history_window import AIHistoryWindow
 from .procedural_memory import load_recent_evidence
 
 router = APIRouter()
@@ -67,14 +68,16 @@ def get_agent_execution_traces(
     if since and _parse(since) is None: raise HTTPException(status_code=422, detail="invalid since")
     end = _parse(until) if until else None
     if until and end is None: raise HTTPException(status_code=422, detail="invalid until")
+    fence = AIHistoryWindow(request, since, until)
+    since, until = fence.since, fence.until
     hidden: set[str] = set()
     try:
+        source_limit = max(1, min(int(evidence_limit), 100_000))
         raw = load_recent_evidence(
-            limit=max(1, min(int(evidence_limit), 100_000)),
-            since=since, agent_only=True,
+            limit=source_limit,
+            since=since, until=until, agent_only=True,
         )
-        if end is not None:
-            raw = [row for row in raw if (_parse(row.get("observed_at")) is not None and _parse(row.get("observed_at")) < end)]
+        source_limit_reached = len(raw) >= source_limit
         if hide_disconnected:
             from .connections import hidden_frameworks
             switched_off = hidden_frameworks()
@@ -87,9 +90,13 @@ def get_agent_execution_traces(
         payload = _sanitize_tool_names(payload)
     except (TypeError, ValueError) as exc:
         raise HTTPException(status_code=422, detail="invalid agent-execution-trace query") from exc
+    fence.check()
     return {
         **payload,
         "evidence_rows_considered": len(raw),
+        "source_event_limit": source_limit,
+        "source_limit_reached": source_limit_reached,
+        "source_limit_reached_means": "additional in-window evidence may have been omitted" if source_limit_reached else None,
         "since": since,
         "until": until,
         "hidden_frameworks": sorted(hidden),
@@ -106,6 +113,7 @@ def get_local_browser_ai_runs(
     limit: int = 20,
     evidence_limit: int = 25000,
     since: str | None = None,
+    until: str | None = None,
 ) -> dict[str, Any]:
     """Read-only local Web AI runs + opaque same-tab conversation references.
 
@@ -115,16 +123,37 @@ def get_local_browser_ai_runs(
     _require_agent_report_read(request)
     if str(request.headers.get("X-OpenWorkGraph-Context") or "").strip().lower() != "ai":
         raise HTTPException(status_code=403, detail="AI-context access required")
-    from shared.history_policy import active_ai_history_access
+    from copy import deepcopy
+    from shared.history_policy import active_ai_history_access, history_generation
+    from .ai_access import ai_access_enabled
     from .db import connect
     from .local_browser_ai_runs import local_web_ai_runs
-    from .mcp_trace import current_recording_start_or_none
+    from .mcp_trace import _current_recording_boundary
 
-    with connect() as conn:
-        return local_web_ai_runs(
-            conn,
-            lease=active_ai_history_access(),
-            run_started_at=current_recording_start_or_none(),
-            limit=limit, evidence_limit=evidence_limit, execution_id=execution_id,
-            since=since,
-        )
+    lease = deepcopy(active_ai_history_access())
+    generation = history_generation()
+    try:
+        current_start, marker = _current_recording_boundary()
+    except ValueError:
+        current_start, marker = None, None
+    try:
+        with connect() as conn:
+            result = local_web_ai_runs(
+                conn,
+                lease=lease,
+                run_started_at=current_start,
+                limit=limit, evidence_limit=evidence_limit, execution_id=execution_id,
+                since=since, until=until,
+            )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="invalid browser agent-run query") from exc
+    if not ai_access_enabled() or active_ai_history_access() != lease or history_generation() != generation:
+        raise HTTPException(status_code=403, detail="Saved-history access changed during the read")
+    if marker is not None:
+        try:
+            unchanged = _current_recording_boundary()[1] == marker
+        except ValueError:
+            unchanged = False
+        if not unchanged:
+            raise HTTPException(status_code=403, detail="Recording boundary changed during the read")
+    return result
