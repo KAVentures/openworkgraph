@@ -458,7 +458,6 @@ def test_sqlite_descending_trace_keeps_same_instant_order_and_actor_scope(tmp_pa
 
 
 def test_sqlite_instant_indexes_upgrade_legacy_rows_and_support_both_scan_directions(tmp_path):
-    import sqlite3
     from gateway.auth import Principal
     from gateway.db import GatewayDB, SQLITE_OBSERVED_INSTANT
     db = GatewayDB(f"sqlite:///{tmp_path / 'index.db'}")
@@ -505,3 +504,38 @@ def test_sqlite_instant_indexes_upgrade_legacy_rows_and_support_both_scan_direct
     db.insert_events(own, [{"event_id":"legacy-now-2","observed_at":"now"}])
     with db.connect() as conn:
         assert conn.execute("SELECT COUNT(*) FROM evidence_events").fetchone()[0] == 604
+
+
+def test_workflow_loader_drops_prefix_expired_by_tightening_retention(monkeypatch):
+    from gateway.workflow_evidence import load_gateway_evidence_window
+    db = TraceDB(1000)
+    floors = iter([_timestamp(0), _timestamp(600)])
+    monkeypatch.setattr(query, "effective_since", lambda db, org, since: next(floors))
+    rows, coverage = load_gateway_evidence_window(
+        db, organization_id="org", actor_id="actor", since=None, until=None, limit=1000,
+    )
+    assert [row["event_id"] for row in rows] == [f"event-{i:06}" for i in range(600,1000)]
+    assert coverage["effective_since"] == _timestamp(600)
+    assert coverage["rows_omitted_after_retention_floor_change"] == 500
+    assert coverage["run_boundaries_may_be_incomplete"]
+    assert coverage["complete_work_history"] is False
+
+
+def test_workflow_loader_does_not_widen_retention_on_later_pages(monkeypatch):
+    from gateway.workflow_evidence import load_gateway_evidence_window
+    db = TraceDB(1500)
+    cutoff = _timestamp(400)
+    calls = []
+    def floor(db, org, since):
+        calls.append(since)
+        return max(since or "", cutoff) if len(calls) == 1 else since
+    monkeypatch.setattr(query, "effective_since", floor)
+    rows, coverage = load_gateway_evidence_window(
+        db, organization_id="org", actor_id="actor", since=None, until=None,
+        limit=1500, recent_first=True,
+    )
+    assert [row["event_id"] for row in rows] == [f"event-{i:06}" for i in range(400,1500)]
+    assert calls == [None, cutoff, cutoff]
+    assert coverage["effective_since"] == cutoff
+    assert coverage["run_boundaries_may_be_incomplete"]
+    assert not coverage["source_limit_reached"]
