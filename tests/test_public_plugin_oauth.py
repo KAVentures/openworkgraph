@@ -1270,3 +1270,53 @@ def test_approved_private_search_cursor_does_not_encode_raw_query(public_client)
     assert client.post("/v1/plugin/private-search-disable", headers=bearer).json()["enabled"] is False
     revoked = rpc(client, token, "tools/call", {"name":"search_work","arguments":args})
     assert revoked.json()["result"].get("isError") is True
+
+
+def test_agent_run_recall_selects_recent_evidence_before_deriving_runs(public_client):
+    from datetime import datetime, timedelta, timezone
+    client, mint = public_client
+    base = datetime.now(timezone.utc) - timedelta(hours=2)
+
+    def lifecycle(index, run, action):
+        return {
+            "event_id": f"agent-recall-{index:04}", "observed_at": (base+timedelta(seconds=index)).isoformat(),
+            "event_type": f"browser_agent_run_{action}", "source": "browser_extension",
+            "app": "Chrome", "session_id": "work-session",
+            "metadata": {"agent_run_id": run, "agent_provider": "chatgpt"},
+        }
+
+    events = [lifecycle(0,"web-old-run-001","started"), lifecycle(1,"web-old-run-001","finished")]
+    events.extend({
+        "event_id": f"ordinary-{i:04}", "observed_at": (base+timedelta(seconds=i)).isoformat(),
+        "event_type": "focus_span", "app": "Editor", "source": "desktop",
+    } for i in range(2, 650))
+    events.extend([lifecycle(650,"web-new-run-001","started"), lifecycle(651,"web-new-run-001","finished")])
+    _insert_personal_events(events)
+
+    response = rpc(client, mint(), "tools/call", {"name":"get_agent_runs",
+        "arguments":{"max_events":100,"limit":5}})
+    assert response.status_code == 200, response.text
+    result = response.json()["result"]
+    assert not result.get("isError"), response.text
+    data = result["structuredContent"]
+    assert data["returned"] == 1
+    run = data["executions"][0]
+    assert run["source"] == "browser_ai_lifecycle"
+    assert run["started_at"] == events[-2]["observed_at"]
+    assert run["outcome_status"] == "unknown"
+    assert run["authoritative"] is False
+    coverage = data["coverage"]
+    assert coverage["selection_order"] == "newest_first"
+    assert coverage["source_event_rows_considered"] == 100
+    assert coverage["source_limit_reached"] is True
+    assert coverage["earlier_events_omitted_by_limit"] is True
+    assert coverage["later_events_omitted_by_limit"] is False
+    assert coverage["complete_work_history"] is False
+
+    entire = rpc(client, mint(), "tools/call", {"name":"get_agent_runs",
+        "arguments":{"max_events":1000,"limit":1}}).json()["result"]["structuredContent"]
+    assert entire["returned"] == 1
+    assert entire["executions"][0]["execution_id"] == run["execution_id"]
+    assert entire["coverage"]["source_limit_reached"] is False
+    assert entire["coverage"]["derived_runs_found"] == 2
+    assert entire["coverage"]["derived_runs_omitted_by_output_limit"] == 1
