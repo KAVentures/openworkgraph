@@ -1120,24 +1120,41 @@ def search_work(
             raise ToolError("Date filtering is available for layer=evidence")
         if cursor not in (None, "") or session_id not in (None, ""):
             raise ToolError("cursor and session_id are available only for layer=evidence")
+        result_limit = _bounded(limit, maximum=200)
+        source_limit = 200
         payload = secure_runtime.secure_get(
             "/v1/semantic-activity",
-            {"limit": _bounded(limit, maximum=200), "scope": scope or "all"},
+            {"limit": source_limit, "scope": scope or "all"},
         )
         needle = str(query or "").strip().casefold()
         app_needle = str(app_name or "").strip().casefold()
+        source_rows = list(payload.get("events") or [])
         rows = []
-        for item in list(payload.get("events") or []):
+        matching_count = 0
+        for item in source_rows:
             if not isinstance(item, dict):
                 continue
             if app_needle and app_needle not in str(item.get("app") or "").casefold():
                 continue
             if needle and needle not in json.dumps(item, ensure_ascii=False).casefold():
                 continue
-            rows.append(item)
-            if len(rows) >= _bounded(limit, maximum=200):
-                break
-        return core._finish(name, {"layer": selected, "query": query, "events": rows, "returned": len(rows)})
+            matching_count += 1
+            if len(rows) < result_limit:
+                rows.append(item)
+        return core._finish(name, {
+            "layer": selected, "query": query, "events": rows, "returned": len(rows),
+            "scope": payload.get("scope", scope or "all"), "since": payload.get("since"),
+            "completeness": {
+                "semantic_rows_considered": len(source_rows),
+                "semantic_row_limit": source_limit,
+                "matches_in_sample": matching_count,
+                "more_matches_in_sample": matching_count > len(rows),
+                "complete_for_scope": False,
+                "reason": "A bounded recent semantic projection can omit older or non-semantic evidence.",
+                "drilldown_tool": "search_work with layer=evidence",
+            },
+            "no_match_is_absence_proof": False,
+        })
     raise ToolError("layer must be evidence or semantic")
 
 

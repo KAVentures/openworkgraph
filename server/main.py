@@ -619,16 +619,31 @@ def get_operational_events(query: str = "", surface: str | None = None, limit: i
     return redact_for_display({"events": search_operational_events(query=query, surface=surface, limit=limit), "data_layer": "operational_normalized"})
 
 
+def _semantic_scope_since(scope: str) -> str | None:
+    if scope == "current":
+        return _current_scope_start()
+    if scope == "today":
+        from .work_profile.accuracy import local_day_since
+        return local_day_since()
+    if scope == "week":
+        return (datetime.now(timezone.utc) - timedelta(days=7)).isoformat()
+    if scope == "all":
+        return None
+    raise HTTPException(status_code=422, detail="scope must be current, today, week, or all")
+
+
 @app.get("/v1/semantic-activity")
 def get_semantic_activity(limit: int = 200, scope: str = "current"):
-    since = _current_scope_start() if scope == "current" else None
-    return redact_for_display({"events": semantic_activity(limit=limit, since=since)})
+    since = _semantic_scope_since(scope)
+    return redact_for_display({"events": semantic_activity(limit=limit, since=since),
+                               "scope": scope, "since": since})
 
 
 @app.get("/v1/operational-semantic-activity")
 def get_operational_semantic_activity(limit: int = 200, scope: str = "current"):
-    since = _current_scope_start() if scope == "current" else None
-    return redact_for_display({"events": semantic_activity(limit=limit, since=since, operational=True), "data_layer": "operational_normalized"})
+    since = _semantic_scope_since(scope)
+    return redact_for_display({"events": semantic_activity(limit=limit, since=since, operational=True),
+                               "scope": scope, "since": since, "data_layer": "operational_normalized"})
 
 
 @app.get("/v1/tasks")
