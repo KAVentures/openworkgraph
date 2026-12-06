@@ -31,6 +31,8 @@ _MAX_RELATION_GAP = 1800
 _MAX_AGENT_RUNS = 12
 _MAX_RELATIONS = 24
 _MAX_CANDIDATES = 12
+_MAX_RESOURCE_EVENT_IDS = 12
+_MAX_RESOURCE_APPS = 6
 
 
 def _bounded(value: Any, limit: int = _MAX_HINT) -> str:
@@ -176,17 +178,17 @@ def _summarize_resources(rows: list[dict[str, Any]], max_resources: int) -> list
             "first_seen": row["observed_at"],
             "last_seen": row["observed_at"],
             "observation_count": 0,
-            "evidence_event_ids": [],
-            "apps": [],
+            "evidence_event_ids": {},
+            "apps": {},
             "display_hint": "",
         })
         bucket["first_seen"] = min(bucket["first_seen"], row["observed_at"])
         bucket["last_seen"] = max(bucket["last_seen"], row["observed_at"])
         bucket["observation_count"] += 1
-        if row["event_id"] and row["event_id"] not in bucket["evidence_event_ids"]:
-            bucket["evidence_event_ids"].append(row["event_id"])
-        if row["app"] and row["app"] not in bucket["apps"]:
-            bucket["apps"].append(row["app"])
+        if row["event_id"]:
+            bucket["evidence_event_ids"].setdefault(row["event_id"], None)
+        if row["app"]:
+            bucket["apps"].setdefault(row["app"], None)
         if row["display_hint"]:
             bucket["display_hint"] = row["display_hint"]
 
@@ -197,8 +199,10 @@ def _summarize_resources(rows: list[dict[str, Any]], max_resources: int) -> list
             **{k: v for k, v in item.items() if not k.startswith("_")},
             "first_seen": item["first_seen"].isoformat(),
             "last_seen": item["last_seen"].isoformat(),
-            "evidence_event_ids": item["evidence_event_ids"][-12:],
-            "apps": item["apps"][:6],
+            "evidence_event_ids": list(item["evidence_event_ids"])[-_MAX_RESOURCE_EVENT_IDS:],
+            "apps": list(item["apps"])[:_MAX_RESOURCE_APPS],
+            "evidence_event_ids_omitted_by_limit": max(0, len(item["evidence_event_ids"]) - _MAX_RESOURCE_EVENT_IDS),
+            "apps_omitted_by_limit": max(0, len(item["apps"]) - _MAX_RESOURCE_APPS),
         })
     return output
 
@@ -391,6 +395,28 @@ def _agent_relations(
     return agents, relations, eligible_agent_count
 
 
+def _select_candidate_groups(groups: list[tuple[list[str], dict[str, Any] | None]]) -> list[tuple[list[str], dict[str, Any] | None]]:
+    """Prefer broad resource coverage, preserving evidence rank for ties.
+
+    The groups are already ranked (strongest pair first, then singletons
+    in resource recency order). Only rebalance when truncation is necessary.
+    This is a deterministic greedy coverage heuristic, not a task inference
+    or a claim that the selected set is globally optimal.
+    """
+    if len(groups) <= _MAX_CANDIDATES:
+        return groups
+    remaining = list(range(len(groups)))
+    covered: set[str] = set()
+    selected: list[int] = []
+    while remaining and len(selected) < _MAX_CANDIDATES:
+        best = max(remaining, key=lambda index: (len(set(groups[index][0]) - covered), -index))
+        remaining.remove(best)
+        selected.append(best)
+        covered.update(groups[best][0])
+    # Preserve the existing rank order within the selected subset.
+    return [groups[index] for index in sorted(selected)]
+
+
 def _candidate_sets(
     resources: list[dict[str, Any]],
     resource_relations: list[dict[str, Any]],
@@ -426,21 +452,26 @@ def _candidate_sets(
             groups.append(([ref], None))
 
     candidates: list[dict[str, Any]] = []
-    for idx, (group, relation) in enumerate(groups[:_MAX_CANDIDATES], start=1):
-        attached_agents = sorted({
-            str(edge.get("execution_id"))
-            for edge in agent_relations
-            if str(edge.get("resource_ref")) in group and float(edge.get("confidence") or 0) >= 0.45
-        })
+    visible_agent_relations = agent_relations[:_MAX_RELATIONS]
+    for idx, (group, relation) in enumerate(_select_candidate_groups(groups), start=1):
+        matching_edges = [edge for edge in agent_relations if edge.get("resource_ref") in group]
+        visible_edges = [edge for edge in visible_agent_relations if edge.get("resource_ref") in group]
+        all_agent_ids = {str(edge["execution_id"]) for edge in matching_edges}
+        attached_agents = sorted({str(edge["execution_id"]) for edge in visible_edges})
+        agent_association_status = (
+            "possible" if any(edge["association_status"] == "possible" for edge in visible_edges)
+            else ("ambiguous" if visible_edges else "not_returned")
+        )
         candidate: dict[str, Any] = {
             "candidate_id": f"continuity_candidate_{idx:02d}",
             "resource_refs": group,
             "agent_execution_ids": attached_agents,
+            "agent_execution_ids_omitted_by_relation_limit": len(all_agent_ids - set(attached_agents)),
             "task_label": None,
             "task_identity_inferred": False,
             "association_status": (
                 str(relation.get("association_status") or "possible")
-                if relation is not None else ("possible" if attached_agents else "observed_resource")
+                if relation is not None else (agent_association_status if attached_agents else "observed_resource")
             ),
             "proves_same_work": False,
         }
@@ -474,6 +505,7 @@ def build_continuity_context(
     agents, agent_relations, eligible_agent_count = _agent_relations(resources, internal, list(agent_executions or []))
     candidates, candidate_count = _candidate_sets(resources, resource_relations, agent_relations)
     distinct_resource_count = len({row["pointer"]["resource_ref"] for row in rows})
+    candidate_resource_refs = {ref for candidate in candidates for ref in candidate["resource_refs"]}
 
     observed_items: list[tuple[datetime, dict[str, Any]]] = []
     for resource in resources:
@@ -515,6 +547,8 @@ def build_continuity_context(
             "resource_relations_omitted_by_limit": max(0, len(resource_relations) - _MAX_RELATIONS),
             "resource_agent_relations_omitted_by_limit": max(0, len(agent_relations) - _MAX_RELATIONS),
             "candidates_omitted_by_limit": candidate_count - len(candidates),
+            "returned_resources_represented_in_candidates": len(candidate_resource_refs),
+            "returned_resources_without_candidate": len(refs - candidate_resource_refs),
             "graph_is_complete_history": False,
         },
         "association_contract": {
