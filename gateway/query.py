@@ -197,6 +197,7 @@ def workflow_trace(
         "has_more": has_more,
         "next_cursor": next_cursor,
         "snapshot_until": snapshot_until,
+        "effective_since": since,
         "data_layer": "privacy_hardened_raw_rich_evidence",
         "evidence_contract": dict(RAW_RICH_EVIDENCE_CONTRACT),
         "derived_task_inference_authoritative": False,
