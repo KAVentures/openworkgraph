@@ -91,3 +91,41 @@ def test_ranking_csv_route_requires_dashboard():
         ok = client.get("/v1/automation-pipeline/ranking.csv", headers=h)
         assert ok.status_code == 200 and ok.text.startswith("rank,idea_id,")
         assert "attachment" in ok.headers["content-disposition"]
+
+
+def test_cost_range_value_and_payback_come_only_from_entered_assumptions():
+    idea = _assess(pipeline.create({"title": "Invoices"}), 5, 120)  # 60 modeled hours / month
+    idea = pipeline.plan(idea["idea_id"], {
+        "expected_revision": idea["revision"], "hourly_cost": {"amount": 50, "currency": "EUR"},
+        "budget": {"amount": 6000, "amount_high": 12000, "currency": "EUR"}})
+    row = pipeline.implementation_ranking()["ideas"][0]
+    d = row["deterministic"]
+    assert d["cost_range"] == {"low": 6000, "high": 12000, "currency": "EUR", "basis": "estimate"}
+    assert d["modeled_monthly_value"] == {"amount": 3000.0, "currency": "EUR"}
+    assert d["payback_months_range"] == {"low": 2.0, "high": 4.0}
+    assert row["entered_assumptions"]["hourly_cost"] == {"amount": 50, "currency": "EUR"}
+    assert not any("hourly cost" in u or "payback" in u for u in row["unknowns"])
+
+    csv_text = pipeline.export_ranking_csv()
+    header, line = csv_text.splitlines()[:2]
+    cells = dict(zip(header.split(","), line.split(",")))
+    assert cells["assumed_budget_amount_high"] == "12000" and cells["calculated_payback_months_high"] == "4.0"
+
+
+def test_currency_mismatch_and_missing_hourly_cost_are_unknowns_not_conversions():
+    a = _assess(pipeline.create({"title": "Mismatch"}), 5, 120)
+    pipeline.plan(a["idea_id"], {"expected_revision": a["revision"], "hourly_cost": {"amount": 50, "currency": "USD"},
+                                 "budget": {"amount": 100, "currency": "EUR"}})
+    b = _assess(pipeline.create({"title": "No rate"}), 5, 60)
+    rows = {r["title"]: r for r in pipeline.implementation_ranking()["ideas"]}
+    assert "payback_months_range" not in rows["Mismatch"]["deterministic"]
+    assert any("currencies are not converted" in u for u in rows["Mismatch"]["unknowns"])
+    assert "modeled_monthly_value" not in rows["No rate"]["deterministic"]
+    assert any(u.startswith("no hourly cost entered") for u in rows["No rate"]["unknowns"])
+
+
+def test_inverted_cost_range_is_refused():
+    idea = pipeline.create({"title": "Bad range"})
+    with pytest.raises(pipeline.PipelineError):
+        pipeline.plan(idea["idea_id"], {"expected_revision": 1,
+                                        "budget": {"amount": 10, "amount_high": 5, "currency": "EUR"}})

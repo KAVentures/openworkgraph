@@ -20,7 +20,7 @@ import sqlite3
 import threading
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StrictFloat, StrictInt, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, StrictFloat, StrictInt, ValidationError, model_validator
 
 from .db import DATA_DIR
 
@@ -81,12 +81,27 @@ class Budget(_Strict):
     amount: Annotated[StrictInt | StrictFloat, Field(ge=0, le=1e12)]
     currency: str = Field(pattern=r"^[A-Z]{3}$")
     basis: Literal["estimate", "approved_budget"] = "estimate"
+    # Optional upper end when the cost is a range; ``amount`` is then the low end.
+    amount_high: Annotated[StrictInt | StrictFloat, Field(ge=0, le=1e12)] | None = None
+
+    @model_validator(mode="after")
+    def _range_ordered(self) -> "Budget":
+        if self.amount_high is not None and self.amount_high < self.amount:
+            raise ValueError("amount_high must be at least amount")
+        return self
+
+
+class HourlyCost(_Strict):
+    """Reviewer-entered loaded cost of one hour of the human work being replaced."""
+    amount: Annotated[StrictInt | StrictFloat, Field(gt=0, le=1e6)]
+    currency: str = Field(pattern=r"^[A-Z]{3}$")
 
 
 class Planning(_Strict):
     owner: str = Field(default="", max_length=80)
     team: str = Field(default="", max_length=80)
     budget: Budget | None = None
+    hourly_cost: HourlyCost | None = None
     target_quarter: str = Field(default="", pattern=r"^(|\d{4}-Q[1-4])$")
     depends_on: list[Annotated[str, Field(pattern=r"^idea_[0-9a-f]{16}$")]] = Field(default_factory=list, max_length=20)
     expected_revision: StrictInt = Field(ge=1)
@@ -345,6 +360,10 @@ def plan(idea_id: str, payload: Any) -> dict[str, Any]:
             raise PipelineError("dependency would create a cycle through " + ", ".join(cycle))
         data = planning.model_dump(exclude={"expected_revision"})
         data["owner"], data["team"], data["depends_on"] = data["owner"].strip(), data["team"].strip(), depends
+        if data["budget"] and data["budget"]["amount_high"] is None:
+            del data["budget"]["amount_high"]  # keep single-amount budgets in their original shape
+        if data["hourly_cost"] is None:
+            del data["hourly_cost"]
         body = json.loads(row[5])
         previous = body.get("planning")
         body["planning"] = data
@@ -557,6 +576,34 @@ def attach_shadow_evaluation(idea_id: str, payload: Any) -> dict[str, Any]:
         return _public(_get(conn, idea_id))
 
 
+def _ranking_economics(budget: dict | None, hourly: dict | None, scored: dict | None,
+                       unknowns: list[str]) -> dict[str, Any]:
+    """Cost range, modeled monthly value and payback, all derived from entered assumptions.
+
+    Currencies are never converted: value and payback are only calculated when the hourly
+    cost and the budget share a currency. Missing inputs become unknowns, not zeros.
+    """
+    out: dict[str, Any] = {}
+    if budget:
+        out["cost_range"] = {"low": budget["amount"], "high": budget.get("amount_high", budget["amount"]),
+                             "currency": budget["currency"], "basis": budget["basis"]}
+    if not hourly:
+        if scored:
+            unknowns.append("no hourly cost entered: modeled monthly value not calculated")
+        return out
+    if not scored:
+        return out
+    value = round(scored["modeled_hours_per_month"] * hourly["amount"], 2)
+    out["modeled_monthly_value"] = {"amount": value, "currency": hourly["currency"]}
+    if budget and budget["currency"] != hourly["currency"]:
+        unknowns.append(f"budget in {budget['currency']} and hourly cost in {hourly['currency']}: payback not "
+                        "calculated (currencies are not converted)")
+    elif budget and value > 0:
+        cost = out["cost_range"]
+        out["payback_months_range"] = {"low": round(cost["low"] / value, 1), "high": round(cost["high"] / value, 1)}
+    return out
+
+
 def implementation_ranking(team: str | None = None) -> dict[str, Any]:
     """Rank open ideas for implementation, keeping every input's provenance explicit (#1663).
 
@@ -608,14 +655,17 @@ def implementation_ranking(team: str | None = None) -> dict[str, Any]:
                                                 "compliance_review_needed")} if assessment else {})
         if planning.get("budget"):
             entered["budget"] = planning["budget"]
+        if planning.get("hourly_cost"):
+            entered["hourly_cost"] = planning["hourly_cost"]
         priority = (round(scored["modeled_hours_per_month"] * scored["ease_score"] / 100, 2) if scored else None)
+        economics = _ranking_economics(planning.get("budget"), planning.get("hourly_cost"), scored, unknowns)
         ranked.append({
             "idea_id": idea["idea_id"], "title": idea["title"], "state": idea["state"],
             "team": planning.get("team") or None, "owner": planning.get("owner") or None,
             "deterministic": {"priority_hours_ease_weighted": priority,
                               **({k: scored[k] for k in ("ease_score", "modeled_hours_per_month", "quadrant")}
                                  if scored else {}),
-                              "unfinished_dependencies": waiting},
+                              "unfinished_dependencies": waiting, **economics},
             "entered_assumptions": entered or None,
             "observed_evidence": ({"evidence_sha256": review.get("evidence_sha256"),
                                    "distinct_cited_event_occurrences": review.get("distinct_cited_event_occurrences"),
@@ -671,18 +721,24 @@ def export_ranking_csv(team: str | None = None) -> str:
     writer.writerow(["rank", "idea_id", "title", "state", "team", "owner",
                      "calculated_priority_hours_ease_weighted", "calculated_ease_score",
                      "calculated_modeled_hours_per_month", "assumed_cases_per_month", "assumed_minutes_per_case",
-                     "assumed_eligible_share", "assumed_budget_amount", "assumed_budget_currency",
-                     "observed_evidence_sha256", "observed_cited_events", "shadow_matching_cases", "shadow_cases",
+                     "assumed_eligible_share", "assumed_budget_amount", "assumed_budget_amount_high",
+                     "assumed_budget_currency", "assumed_hourly_cost", "assumed_hourly_cost_currency",
+                     "calculated_modeled_monthly_value", "calculated_payback_months_low",
+                     "calculated_payback_months_high", "observed_evidence_sha256", "observed_cited_events", "shadow_matching_cases", "shadow_cases",
                      "ai_proposal_sha256", "ai_claims_verified", "unknowns"])
     for row in implementation_ranking(team)["ideas"]:
         d, a = row["deterministic"], row["entered_assumptions"] or {}
         o, sh, ai = row["observed_evidence"] or {}, row["shadow_evaluation"] or {}, row["ai_authored"] or {}
-        budget = a.get("budget") or {}
+        budget, hourly = a.get("budget") or {}, a.get("hourly_cost") or {}
+        value, payback = d.get("modeled_monthly_value") or {}, d.get("payback_months_range") or {}
         writer.writerow([row["rank"], row["idea_id"], _cell(row["title"]), row["state"], _cell(row["team"] or ""),
                          _cell(row["owner"] or ""), _blank(d.get("priority_hours_ease_weighted")),
                          _blank(d.get("ease_score")), _blank(d.get("modeled_hours_per_month")),
                          _blank(a.get("cases_per_month")), _blank(a.get("minutes_per_case")),
-                         _blank(a.get("eligible_share")), _blank(budget.get("amount")), budget.get("currency", ""),
+                         _blank(a.get("eligible_share")), _blank(budget.get("amount")),
+                         _blank(budget.get("amount_high")), budget.get("currency", ""),
+                         _blank(hourly.get("amount")), hourly.get("currency", ""), _blank(value.get("amount")),
+                         _blank(payback.get("low")), _blank(payback.get("high")),
                          o.get("evidence_sha256") or "", _blank(o.get("distinct_cited_event_occurrences")),
                          _blank(sh.get("matching_case_count")), _blank(sh.get("case_count")),
                          ai.get("proposal_sha256") or "", "false" if ai else "",

@@ -27,6 +27,13 @@ never marked verified). `unknowns` lists what a reviewer still has to resolve: m
 assessment, budget or owner, compliance review, unfinished dependencies, no evidence link,
 and the proposal's review-attention findings. No savings are claimed and ranking authorizes nothing.
 
+Planning accepts an optional cost range (`budget.amount_high`, with `amount` as the low end)
+and an optional `hourly_cost` of the human work. From these, `deterministic` adds
+`cost_range`, `modeled_monthly_value` (modeled hours × hourly cost) and
+`payback_months_range` (cost range ÷ monthly value). Currencies are never converted: when the
+budget and hourly cost differ, payback is left out and listed as an unknown, as is a missing
+hourly cost. These are calculations on entered assumptions, not measured savings.
+
 ## Shadow evaluation on a process-linked idea
 
 `POST /v1/automation-pipeline/{idea_id}/shadow-evaluation` with

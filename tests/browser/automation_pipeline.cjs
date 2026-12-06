@@ -1818,7 +1818,7 @@ with zipfile.ZipFile(sys.argv[1]) as z:
    await page.locator('#owgPipelineRanking').click();
    await page.locator('#owgPipelineRankingTable').waitFor();
    const rankingHeaders=await page.locator('#owgPipelineRankingTable thead th').allTextContents();
-   for(const h of ['Weighted hours (calculated)','Your assumptions','Observed evidence','Shadow evaluation','AI-authored','Unknowns'])
+   for(const h of ['Weighted hours (calculated)','Cost, value and payback (calculated)','Your assumptions','Observed evidence','Shadow evaluation','AI-authored','Unknowns'])
      assert(rankingHeaders.includes(h),'ranking column '+h);
    assert((await page.locator('#owgPipelineRankingTable tbody tr').count())>0);
    const [rankingCsv]=await Promise.all([page.waitForEvent('download'),page.locator('#owgPipelineRankingCsv').click()]);

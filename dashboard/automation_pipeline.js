@@ -836,16 +836,20 @@
       try{
         const r=await (await api('/v1/automation-pipeline/ranking')).json();
         const wrap=el('div',null,'table-wrap'),t=el('table'),head=el('tr');t.id='owgPipelineRankingTable';
-        ['#','Idea','Weighted hours (calculated)','Your assumptions','Observed evidence','Shadow evaluation','AI-authored','Unknowns'].forEach(h=>{const th=el('th',h);th.scope='col';head.appendChild(th);});
+        ['#','Idea','Weighted hours (calculated)','Cost, value and payback (calculated)','Your assumptions','Observed evidence','Shadow evaluation','AI-authored','Unknowns'].forEach(h=>{const th=el('th',h);th.scope='col';head.appendChild(th);});
         const thead=el('thead');thead.appendChild(head);const body=el('tbody');
         r.ideas.forEach(row=>{
           const tr=el('tr'),d=row.deterministic,a=row.entered_assumptions,o=row.observed_evidence;
           const th=el('th',row.title);th.scope='row';
-          const assumptions=a?[a.cases_per_month!=null?a.cases_per_month+' cases × '+a.minutes_per_case+' min × '+a.eligible_share:'',a.budget?a.budget.amount.toLocaleString()+' '+a.budget.currency:''].filter(Boolean).join('; '):'—';
+          const assumptions=a?[a.cases_per_month!=null?a.cases_per_month+' cases × '+a.minutes_per_case+' min × '+a.eligible_share:'',a.budget?a.budget.amount.toLocaleString()+(a.budget.amount_high!=null?'–'+a.budget.amount_high.toLocaleString():'')+' '+a.budget.currency:'',a.hourly_cost?a.hourly_cost.amount.toLocaleString()+' '+a.hourly_cost.currency+' per hour':''].filter(Boolean).join('; '):'—';
           const observed=o?(o.distinct_cited_event_occurrences!=null?o.distinct_cited_event_occurrences+' cited events':'Linked process'):'—';
+          const range=(lo,hi)=>lo===hi?lo.toLocaleString():lo.toLocaleString()+'–'+hi.toLocaleString();
+          const economics=[d.cost_range?'Cost '+range(d.cost_range.low,d.cost_range.high)+' '+d.cost_range.currency:'',
+            d.modeled_monthly_value?'Modeled value '+d.modeled_monthly_value.amount.toLocaleString()+' '+d.modeled_monthly_value.currency+' / month':'',
+            d.payback_months_range?'Payback '+range(d.payback_months_range.low,d.payback_months_range.high)+' months':''].filter(Boolean).join('; ')||'—';
           const unknowns=el('ul');row.unknowns.forEach(u=>unknowns.appendChild(el('li',u)));
           tr.append(el('td',String(row.rank)),th,el('td',d.priority_hours_ease_weighted==null?'Not assessed':String(d.priority_hours_ease_weighted)),
-            el('td',assumptions),el('td',observed),el('td',row.shadow_evaluation?row.shadow_evaluation.matching_case_count+' of '+row.shadow_evaluation.case_count+' matched (unverified)':'—'),el('td',row.ai_authored?'Proposal (claims unverified)':'—'),
+            el('td',economics),el('td',assumptions),el('td',observed),el('td',row.shadow_evaluation?row.shadow_evaluation.matching_case_count+' of '+row.shadow_evaluation.case_count+' matched (unverified)':'—'),el('td',row.ai_authored?'Proposal (claims unverified)':'—'),
             row.unknowns.length?(()=>{const td=el('td');td.appendChild(unknowns);return td;})():el('td','None listed'));
           body.appendChild(tr);
         });
@@ -1827,6 +1831,9 @@
         const quarter=input('owgPlanQuarter','text','2027-Q1');quarter.value=p.target_quarter||'';quarter.pattern='\\d{4}-Q[1-4]';
         const amount=input('owgPlanBudget','number','Amount');amount.min='0';amount.step='any';amount.value=p.budget?String(p.budget.amount):'';
         const currency=input('owgPlanCurrency','text','EUR');currency.maxLength=3;currency.value=p.budget?p.budget.currency:'';
+        const amountHigh=input('owgPlanBudgetHigh','number','Optional upper end');amountHigh.min='0';amountHigh.step='any';amountHigh.value=p.budget&&p.budget.amount_high!=null?String(p.budget.amount_high):'';
+        const hourly=input('owgPlanHourly','number','Loaded cost per hour');hourly.min='0';hourly.step='any';hourly.value=p.hourly_cost?String(p.hourly_cost.amount):'';
+        const hourlyCurrency=input('owgPlanHourlyCurrency','text','EUR');hourlyCurrency.maxLength=3;hourlyCurrency.value=p.hourly_cost?p.hourly_cost.currency:'';
         const basis=select('owgPlanBasis',[['estimate','Estimate'],['approved_budget','Approved budget']]);basis.value=p.budget?p.budget.basis:'estimate';
         const deps=el('fieldset');deps.id='owgPlanDepends';deps.appendChild(el('legend','Depends on'));
         const others=latestIdeas.filter(i=>i.idea_id!==idea.idea_id);
@@ -1841,13 +1848,16 @@
           const body={owner:owner.value,team:team.value,target_quarter:quarter.value.trim(),expected_revision:idea.revision,
             depends_on:[...deps.querySelectorAll('input:checked')].map(i=>i.value)};
           if(amount.value!=='')body.budget={amount:Number(amount.value),currency:currency.value.trim().toUpperCase(),basis:basis.value};
+          if(amount.value!==''&&amountHigh.value!=='')body.budget.amount_high=Number(amountHigh.value);
+          if(hourly.value!=='')body.hourly_cost={amount:Number(hourly.value),currency:(hourlyCurrency.value.trim()||currency.value.trim()).toUpperCase()};
           save.disabled=true;
           try{await post('/v1/automation-pipeline/'+encodeURIComponent(idea.idea_id)+'/planning',body);planningDrafts.delete(idea.idea_id);await refresh();await show(idea.idea_id);
             document.getElementById('owgPlanStatus').textContent='Planning saved. Owners and teams are labels; they grant no access.';}
           catch(e){planStatus.textContent=e.message;save.disabled=false;}
         };
         const grid=el('div',null,'row');grid.style.alignItems='end';
-        grid.append(field('Owner',owner),field('Team',team),field('Target quarter',quarter),field('Budget',amount),field('Currency (ISO code)',currency),field('Budget basis',basis));
+        grid.append(field('Owner',owner),field('Team',team),field('Target quarter',quarter),field('Budget',amount),field('Budget upper end (optional)',amountHigh),field('Currency (ISO code)',currency),field('Budget basis',basis),
+          field('Hourly cost of the human work (optional)',hourly),field('Hourly cost currency',hourlyCurrency));
         section.append(grid,deps,save,planStatus,el('div','Budgets keep their currency and are never converted. An idea can be marked implemented only after the ideas it depends on.','muted'));
         box.appendChild(section);
       }
