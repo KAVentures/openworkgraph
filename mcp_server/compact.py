@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 import os
 from datetime import datetime, timedelta
 from typing import Any
@@ -246,10 +247,27 @@ def _search_completeness(trace: dict[str, Any], *, query: str, scope: str, since
     }
 
 
+def _match_fields(trace: dict[str, Any], query: str | None) -> dict[str, Any]:
+    """Which fields of each returned row contain a query word: field names only, never values, so a client can
+    tell a title hit from an app-name hit without asking for rich detail."""
+    words = [w for w in re.findall(r"\w+", str(query or "").casefold()) if len(w) >= 2]
+    if not words:
+        return {"by_event_id": {}, "basis": "no_query"}
+    found: dict[str, list[str]] = {}
+    for row in trace.get("rows") or []:
+        if not isinstance(row, dict) or not row.get("event_id"):
+            continue
+        fields = sorted(key for key, value in row.items() if isinstance(value, str) and key != "event_id"
+                        and any(w in value.casefold() for w in words))
+        found[str(row["event_id"])] = fields
+    return {"by_event_id": found, "query_words": words, "basis": "case_insensitive_substring_in_returned_fields",
+            "empty_means_matched_in_a_field_not_returned": True}
+
+
 def _page_budget(rich: dict[str, Any], compact: dict[str, Any]) -> dict[str, Any]:
     """What compact mode saved on this page compared with detail='rich': compact-JSON bytes, a labelled token
     estimate (bytes / 4, not a tokenizer count) and the row fields compact mode leaves out (rich has them)."""
-    from gateway.goal_context import CHARS_PER_TOKEN_ESTIMATE
+    from gateway.goal_context import CHARS_PER_TOKEN_ESTIMATE, _looks_exceptional
 
     def size(value: Any) -> int:
         return len(json.dumps(value, ensure_ascii=False, separators=(",", ":"), default=str).encode("utf-8"))
@@ -268,6 +286,9 @@ def _page_budget(rich: dict[str, Any], compact: dict[str, Any]) -> dict[str, Any
         "fields_only_in_rich": dropped[:40],
         "fields_only_in_rich_truncated": len(dropped) > 40,
         "rich_detail_tool": "get_workflow_trace with detail='rich'",
+        "exception_like_event_ids": [row.get("event_id") for row in rich_rows
+                                     if row.get("event_id") and _looks_exceptional(row)][:50],
+        "exception_detection": "lexical_hint_not_relevance",
     }
 
 
@@ -802,7 +823,9 @@ def get_goal_context(
     """Find authorized work relevant to a goal (not verified task identity).
 
     For incremental retrieval, pass the event IDs already received from earlier calls as seen_event_ids (at most
-    2000): new examples skip them, and ``deduplication`` counts what was skipped.
+    2000): new examples skip them, and ``deduplication`` counts what was skipped. Repeat while
+    ``more_examples.has_more``. Exceptions that share no words with the goal are never ranked: check every row in
+    ``context_budget.omitted_exception_like_rows`` with get_workflow_trace before saying none occurred.
 
     This reuses the same pure ranking/provenance function as hosted OWG, but
     the local trace transport enforces its own recording and saved-history
@@ -902,7 +925,8 @@ def search_work(
         return core._finish(name, {"layer": selected, "query": query, "trace": result, "search_semantics": "lexical",
                                    "no_match_is_absence_proof": False,
                                    "completeness": _search_completeness(result, query=query, scope=scope,
-                                                                        since=since, until=until)})
+                                                                        since=since, until=until),
+                                   "match_fields": _match_fields(result, query)})
     if selected == "semantic":
         if since or until:
             raise ToolError("Date filtering is available for layer=evidence")

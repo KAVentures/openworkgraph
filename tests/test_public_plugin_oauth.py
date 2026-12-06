@@ -294,7 +294,7 @@ def test_conservative_graph_keeps_unrelated_raw_events_and_pair_uncertainty(publ
         'event_id': 'unlinked-middle-event',
         'observed_at': (base + timedelta(seconds=5)).isoformat(),
         'source': 'desktop', 'event_type': 'click', 'app': 'Other App',
-        'window_title': 'Unlinked operation', 'session_id': 'two-window-session',
+        'window_title': 'Unlinked operation failed', 'session_id': 'two-window-session',
         'metadata': {'action': 'click'},
     })
     _insert_personal_events(events)
@@ -320,6 +320,9 @@ def test_conservative_graph_keeps_unrelated_raw_events_and_pair_uncertainty(publ
     assert trace.status_code == 200
     rows = trace.json()['result']['structuredContent']['rows']
     assert {row['event_id'] for row in rows} == {item['event_id'] for item in events}
+    page = trace.json()['result']['structuredContent']
+    assert page['exception_detection'] == 'lexical_hint_not_relevance'
+    assert page['exception_like_event_ids'] == ['unlinked-middle-event']
 
 
 def test_overview_is_bounded_but_all_synced_evidence_is_pageable(public_client):
@@ -778,6 +781,17 @@ def test_goal_context_mcp_scopes_goal_evidence_and_does_not_invent_task_success(
     assert data["examples"][0]["outcome_verified"] is False
     assert data["fallback"]["omit_query"] is True
     assert data["privacy_representation"]["level"] == "hosted_redacted"
+    first = data["examples"][0]
+    assert first["relevance"]["basis"] == "lexical_overlap_not_semantic_relevance"
+    assert first["app_transitions"]["causal_handoff_inferred"] is False
+    assert "more_examples" in data  # empty lists (no exceptions here) are dropped by the projection
+    for move in first["app_transitions"].get("observed", []):
+        assert move["from_event_id"] != "[INVALID_REFERENCE]" and move["to_event_id"] != "[INVALID_REFERENCE]"
+    for mode in ("compact", "minimal"):
+        slim = rpc(client, mint(), "tools/call", {
+            "name": "get_goal_context", "arguments": {"goal": "Prepare customer quotation", "detail": mode}})
+        assert slim.status_code == 200 and not slim.json()["result"].get("isError"), slim.text
+        assert "secret-account" not in slim.text and "goal-foreign" not in slim.text
     seen = [e["event_id"] for x in data["examples"] for e in x["events"] if e.get("event_id")]
     again = rpc(client, mint(), "tools/call", {
         "name": "get_goal_context",
@@ -1132,3 +1146,51 @@ def test_hosted_agent_runs_economics_only_with_prices(public_client):
     assert eco['estimate_not_bill'] is True and eco['runs_limited_to_this_page'] is True
     bad = rpc(client, mint(), 'tools/call', {'name':'get_agent_runs','arguments':{'token_prices': {'m1': {}}}}).json()
     assert bad['result'].get('isError') or 'error' in bad
+
+
+def test_hosted_cursor_cannot_reinstate_private_sql_filter(public_client):
+    from datetime import datetime, timedelta, timezone
+    from gateway.query import _encode_cursor
+    client, mint = public_client
+    now = datetime.now(timezone.utc)
+    _insert_personal_events([
+        {"event_id": "private-cursor-control", "observed_at": (now-timedelta(seconds=10)).isoformat(),
+         "source": "browser", "event_type": "browser_click", "app": "Chrome",
+         "window_title": "Contract for Zorina at Sample Nordic AB"},
+        {"event_id": "visible-cursor-control", "observed_at": (now-timedelta(seconds=5)).isoformat(),
+         "source": "browser", "event_type": "browser_click", "app": "Chrome",
+         "window_title": "Customer follow-up in Sollefteå"},
+    ])
+    cursor = _encode_cursor({
+        "snapshot_until": now.isoformat(),
+        "after_at": (now-timedelta(minutes=1)).isoformat(),
+        "after_event_id": "earlier-anchor",
+        "query": "Zorina",
+    })
+    token = mint()
+    denied = rpc(client, token, "tools/call", {
+        "name": "get_workflow_trace", "arguments": {"cursor": cursor},
+    })
+    assert denied.status_code == 200
+    assert denied.json()["result"].get("isError") is True
+    # Explicit safe query still overrides the continuation filter.
+    allowed = rpc(client, token, "tools/call", {
+        "name": "get_workflow_trace", "arguments": {"query": "Customer", "cursor": cursor},
+    })
+    assert allowed.status_code == 200
+    result = allowed.json()["result"]
+    assert not result.get("isError"), allowed.text
+    assert [row["event_id"] for row in result["structuredContent"]["rows"]] == ["visible-cursor-control"]
+
+    # A visible-only search must not use a raw private filter supplied
+    # by a cursor, even when the explicit search term is different.
+    response = rpc(client, token, "tools/call", {
+        "name": "search_work", "arguments": {"query": "Sollefteå", "cursor": cursor, "limit": 5},
+    })
+    assert response.status_code == 200, response.text
+    result = response.json()["result"]
+    assert not result.get("isError"), response.text
+    data = result["structuredContent"]
+    assert data["private_query_scanned_visible_only"] is True
+    assert data["search_coverage"]["candidate_rows_scanned"] == 2
+    assert [row["event_id"] for row in data["rows"]] == ["visible-cursor-control"]

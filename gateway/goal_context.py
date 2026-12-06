@@ -118,12 +118,68 @@ def _score(row: dict[str, Any], terms: set[str]) -> int:
     )
 
 
+def _representativeness(scored: list[tuple[int, int]], rows: list[dict[str, Any]],
+                        examples: list[dict[str, Any]]) -> dict[str, Any]:
+    """How much of the matching evidence the returned examples span: distinct sessions, days and apps among the
+    returned anchors against all matching anchors. Low coverage means ask for more examples or page the trace."""
+    def spread(indexes: list[int]) -> dict[str, int]:
+        picked = [rows[i] for i in indexes]
+        return {"sessions": len({str(r.get("session_id")) for r in picked if r.get("session_id")}),
+                "days": len({str(r.get("observed_at"))[:10] for r in picked}),
+                "apps": len({str(r.get("app")) for r in picked if r.get("app")})}
+    anchors = {str(ex.get("anchor_event_id")) for ex in examples}
+    matching = [i for _, i in scored]
+    returned = [i for i in matching if str(rows[i].get("event_id")) in anchors]
+    total, got = spread(matching), spread(returned)
+    return {"matching_anchors": len(matching), "returned_anchors": len(returned),
+            "matching": total, "returned": got,
+            "coverage": {k: (round(got[k] / total[k], 4) if total[k] else None) for k in total},
+            "basis": "distinct_values_among_lexical_anchors", "representative_of_all_work": False}
+
+
+def _more_examples(scored: list[tuple[int, int]], taken: set[int], rows: list[dict[str, Any]], seen: set[str],
+                   examples: list[dict[str, Any]]) -> dict[str, Any]:
+    """How many matching anchors this call did not return, and how to get them: pass every returned event id as
+    seen_event_ids on the next call. Anchors inside an already-returned window are not counted."""
+    left = sum(1 for _, i in scored if i not in taken and str(rows[i].get("event_id") or "") not in seen)
+    returned = [e.get("event_id") for ex in examples for e in ex["events"] if e.get("event_id")]
+    return {"matching_anchors_not_returned": left, "has_more": left > 0,
+            "next_call": {"seen_event_ids_add": len(returned)} if left else None}
+
+
+def _relevance(row: dict[str, Any], terms: set[str], score: int, base_terms: set[str]) -> dict[str, Any]:
+    """Which of the goal's own words the anchor matched, so a client can judge the match instead of trusting
+    a rank. Expanded terms (app hints, synonyms) count toward the score but are reported separately."""
+    surfaces = " ".join(str(value) for value in _safe_event(row).values() if isinstance(value, str))
+    matched = sorted(term for term in terms if _match({term}, surfaces))
+    return {"anchor_score": score, "matched_goal_words": [t for t in matched if t in base_terms],
+            "matched_expanded_terms": [t for t in matched if t not in base_terms],
+            "unmatched_goal_words": sorted(base_terms - set(matched)),
+            "basis": "lexical_overlap_not_semantic_relevance"}
+
+
 def _iso(value: Any) -> datetime | None:
     try:
         dt = datetime.fromisoformat(str(value or "").replace("Z", "+00:00"))
         return dt.astimezone(timezone.utc) if dt.tzinfo else None
     except (ValueError, TypeError, OverflowError):
         return None
+
+
+def _app_transitions(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """Consecutive app changes among the example's events, in time order. Adjacency is observed; a causal
+    handoff (the same work item moving between apps) is not inferred."""
+    moves = []
+    for before, after in zip(rows, rows[1:]):
+        a, b = str(before.get("app") or ""), str(after.get("app") or "")
+        if a and b and a != b:
+            start, end = _iso(before.get("observed_at")), _iso(after.get("observed_at"))
+            moves.append({"from_app": a[:80], "to_app": b[:80],
+                          "from_event_id": before.get("event_id"), "to_event_id": after.get("event_id"),
+                          "gap_seconds": round((end - start).total_seconds(), 3) if start and end else None})
+    return {"observed": moves, "apps_in_order": list(dict.fromkeys(
+                str(r.get("app"))[:80] for r in rows if r.get("app"))),
+            "basis": "observed_adjacency_in_example", "causal_handoff_inferred": False}
 
 
 def _safe_event(row: dict[str, Any]) -> dict[str, Any]:
@@ -182,9 +238,17 @@ def build_goal_context(
          if terms and _score(row, terms) >= 3),
         key=lambda item: (item[0], -item[1]),
     )
+    # Spread examples over sessions: the best anchor of each session first (in score order), then the rest.
+    first_in_session: list[tuple[int, int]] = []
+    later: list[tuple[int, int]] = []
+    sessions_used: set[str] = set()
+    for item in scored:
+        session = str(rows[item[1]].get("session_id") or f"row:{item[1]}")
+        (later if session in sessions_used else first_in_session).append(item)
+        sessions_used.add(session)
     examples: list[dict[str, Any]] = []
     taken: set[int] = set()
-    for negative_score, index in scored:
+    for negative_score, index in first_in_session + later:
         if len(examples) >= limit:
             break
         anchor = rows[index]
@@ -217,7 +281,11 @@ def build_goal_context(
             "anchor_observed_at": anchor.get("observed_at"),
             "match_basis": "lexical_overlap_in_observed_surfaces",
             "match_score_is_task_confidence": False,
+            "relevance": _relevance(anchor, terms, -negative_score, _terms(goal)),
             "events": [_safe_event(row) for row in selected],
+            "app_transitions": _app_transitions(selected),
+            "exception_like_event_ids": [row.get("event_id") for row in selected if _looks_exceptional(row)],
+            "exception_detection": "lexical_hint_not_relevance",
             "raw_trace_drilldown": {
                 "tool": "get_workflow_trace",
                 "since": (anchor_at - timedelta(minutes=10)).isoformat(),
@@ -234,6 +302,8 @@ def build_goal_context(
                    "insufficient_goal_terms" if not terms else "no_relevant_match"),
         "examples": examples,
         "returned": len(examples),
+        "more_examples": _more_examples(scored, taken, rows, seen, examples),
+        "representativeness": _representativeness(scored, rows, examples),
         "app_surface_hints": app_hints,
         "no_relevant_match_means": "not found in searched synced evidence, not absent from local or uncaptured history",
         "coverage": {
@@ -333,6 +403,12 @@ def context_budget(result: dict[str, Any], raw_rows: list[dict[str, Any]], *,
              "event_type": row.get("event_type"), "app": row.get("app")}
             for row in omitted[:max_omitted_exceptions]],
         "omitted_exception_like_rows_truncated": len(omitted) > max_omitted_exceptions,
+        "omitted_exception_like_rows_total": len(omitted),
+        "omitted_exception_like_oldest_listed_at": (omitted[:max_omitted_exceptions][-1].get("observed_at")
+                                                     if omitted else None),
+        "more_omitted_exceptions_via": ({"tool": "get_workflow_trace", "omit_query": True,
+                                         "until": omitted[max_omitted_exceptions - 1].get("observed_at")}
+                                        if len(omitted) > max_omitted_exceptions else None),
         "raw_bytes_measure_minimal_projection": True,
         "exception_detection": "lexical_hint_not_relevance",
         "drilldown_tool": "get_workflow_trace",
