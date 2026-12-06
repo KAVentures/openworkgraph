@@ -9,6 +9,7 @@ bounded candidate sets. Temporal proximity is exposed as ambiguity, not proof.
 
 from collections import defaultdict
 from datetime import datetime, timedelta
+import math
 import re
 from typing import Any
 
@@ -135,15 +136,18 @@ def _resource_rows(recent_evidence: list[dict[str, Any]]) -> tuple[list[dict[str
         if observed is None:
             continue
         try:
-            duration = max(0.0, float(item.get("duration_seconds") or 0))
-        except Exception:
-            duration = 0.0
+            duration = float(item.get("duration_seconds") or 0)
+            ended = observed + timedelta(seconds=duration) if math.isfinite(duration) and duration > 0 else observed
+        except (ValueError, TypeError, OverflowError):
+            # A malformed duration cannot turn an observation into an unbounded
+            # interval or make all otherwise valid recent evidence unavailable.
+            ended = observed
         for pointer in pointers:
             rows.append({
                 "pointer": pointer,
                 "event_id": str(item.get("event_id") or ""),
                 "observed_at": observed,
-                "ended_at": observed + timedelta(seconds=duration),
+                "ended_at": ended,
                 "app": _bounded(item.get("app"), 120),
                 "display_hint": _bounded(item.get("window_title") or item.get("target_label"), _MAX_HINT),
                 "tokens": _hint_tokens(item),
@@ -202,13 +206,9 @@ def _resource_internal(rows: list[dict[str, Any]], refs: set[str]) -> dict[str, 
         ref = str(row["pointer"].get("resource_ref") or "")
         if ref not in refs:
             continue
-        bucket = grouped.setdefault(ref, {"tokens": set(), "intervals": [], "events": [], "tabs": set()})
-        bucket["tokens"].update(row["tokens"])
+        bucket = grouped.setdefault(ref, {"intervals": [], "observations": []})
         bucket["intervals"].append((row["observed_at"], row["ended_at"]))
-        if row["event_id"]:
-            bucket["events"].append(row["event_id"])
-        if row["tab_context_id"]:
-            bucket["tabs"].add(row["tab_context_id"])
+        bucket["observations"].append(row)
     return grouped
 
 
@@ -220,6 +220,42 @@ def _gap_seconds(left: tuple[datetime, datetime], right: tuple[datetime, datetim
     return 0.0
 
 
+def _pair_relation(left: dict[str, Any], right: dict[str, Any]) -> dict[str, Any] | None:
+    """Classify a single observation pair; all hints must share that witness."""
+    gap = _gap_seconds(
+        (left["observed_at"], left["ended_at"]),
+        (right["observed_at"], right["ended_at"]),
+    )
+    if gap > 1800:
+        return None
+    same_tab = bool(left["tab_context_id"] and left["tab_context_id"] == right["tab_context_id"])
+    shared_terms = sorted(left["tokens"] & right["tokens"])
+    if same_tab and shared_terms:
+        kind, score, status, merge = "same_tab_and_shared_context", 0.88, "possible", True
+    elif shared_terms and gap <= 900:
+        kind, score, status, merge = "shared_context_hint", 0.75, "possible", True
+    elif same_tab and gap <= 300:
+        kind, score, status, merge = "same_tab_context", 0.50, "ambiguous", False
+    elif gap <= 120:
+        kind, score, status, merge = "temporal_proximity", 0.35, "ambiguous", False
+    else:
+        return None
+    relation = {
+        "relation": kind,
+        "confidence": score,
+        "association_status": status,
+        "gap_seconds": gap,
+        "evidence_event_ids": list(dict.fromkeys(
+            event for event in (left["event_id"], right["event_id"]) if event
+        )),
+        "proves_same_work": False,
+        "_merge_candidate": merge,
+    }
+    if shared_terms:
+        relation["shared_context_terms"] = shared_terms[:4]
+    return relation
+
+
 def _resource_relations(resources: list[dict[str, Any]], internal: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
     relations: list[dict[str, Any]] = []
     refs = [str(item.get("resource_ref") or "") for item in resources]
@@ -227,41 +263,31 @@ def _resource_relations(resources: list[dict[str, Any]], internal: dict[str, dic
         left = internal.get(left_ref) or {}
         for right_ref in refs[index + 1:]:
             right = internal.get(right_ref) or {}
-            left_intervals = left.get("intervals") or []
-            right_intervals = right.get("intervals") or []
-            if not left_intervals or not right_intervals:
-                continue
-            gap = min(_gap_seconds(a, b) for a in left_intervals for b in right_intervals)
-            shared_tabs = sorted((left.get("tabs") or set()) & (right.get("tabs") or set()))
-            shared_terms = sorted((left.get("tokens") or set()) & (right.get("tokens") or set()))
-
-            if shared_tabs and shared_terms and gap <= 1800:
-                kind, score, status, merge = "same_tab_and_shared_context", 0.88, "possible", True
-            elif shared_terms and gap <= 900:
-                kind, score, status, merge = "shared_context_hint", 0.75, "possible", True
-            elif shared_tabs and gap <= 300:
-                # Tabs are routinely reused for unrelated work. Keep this edge
-                # visible for the model, but never merge candidates from it alone.
-                kind, score, status, merge = "same_tab_context", 0.50, "ambiguous", False
-            elif gap <= 120:
-                kind, score, status, merge = "temporal_proximity", 0.35, "ambiguous", False
-            else:
-                continue
-
-            relation = {
-                "left_resource_ref": left_ref,
-                "right_resource_ref": right_ref,
-                "relation": kind,
-                "confidence": score,
-                "association_status": status,
-                "gap_seconds": round(max(0.0, gap), 1),
-                "evidence_event_ids": list(dict.fromkeys((left.get("events") or [])[-3:] + (right.get("events") or [])[-3:])),
-                "proves_same_work": False,
-                "_merge_candidate": merge,
-            }
-            if shared_terms:
-                relation["shared_context_terms"] = shared_terms[:4]
-            relations.append(relation)
+            best = None
+            # Observations are in ascending start-time order. Avoid scanning
+            # later rows once they cannot meet even the widest hint window.
+            for left_row in left.get("observations", []):
+                for right_row in right.get("observations", []):
+                    if (right_row["observed_at"] - left_row["ended_at"]).total_seconds() > 1800:
+                        break
+                    if (left_row["observed_at"] - right_row["ended_at"]).total_seconds() > 1800:
+                        continue
+                    witness = _pair_relation(left_row, right_row)
+                    if witness is None:
+                        continue
+                    # Prefer the strongest supported relation, then its actual
+                    # gap. Do not mix the nearest gap with terms from elsewhere.
+                    if best is None or (
+                        -witness["confidence"], witness["gap_seconds"]
+                    ) < (-best["confidence"], best["gap_seconds"]):
+                        best = witness
+            if best is not None:
+                relations.append({
+                    "left_resource_ref": left_ref,
+                    "right_resource_ref": right_ref,
+                    **best,
+                    "gap_seconds": round(best["gap_seconds"], 1),
+                })
     relations.sort(key=lambda item: (-float(item["confidence"]), float(item["gap_seconds"])))
     return relations
 
