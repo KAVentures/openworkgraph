@@ -522,12 +522,17 @@ def get_current_work_context(
     core._begin(name)
     trace = secure_runtime.secure_get(
         "/v1/workflow-trace",
-        _trace_params(cursor=cursor, limit=limit, scope="current", order="newest"),
+        # A previous page can be an authorized saved-history fallback. Let
+        # the trace endpoint recover its original scope from the bookmark;
+        # it independently rechecks and intersects the live history grant.
+        _trace_params(cursor=cursor, limit=limit,
+                      scope=None if cursor else "current", order="newest"),
     )
-    scope_used = "current"
-    fallback_hint = None
+    continuing_history = bool(cursor and trace.get("scope") == "all")
+    scope_used = "authorized_saved_history" if continuing_history else "current"
+    fallback_hint = "Continuing the authorized saved-history evidence page." if continuing_history else None
     previous_trace: dict[str, Any] = {"rows": [], "returned": 0}
-    saved_history_mode = "off"
+    saved_history_mode = "unknown" if cursor else "off"
     if cursor in (None, ""):
         today_start = _today_since()
         if not list(trace.get("rows") or []):

@@ -66,3 +66,45 @@ def test_current_work_history_fallback_requires_explicit_grant():
         cwd=ROOT, text=True, capture_output=True, timeout=30,
     )
     assert child.returncode == 0, child.stderr
+
+
+def test_current_work_continues_fallback_cursor_without_changing_scope():
+    script = r'''
+from mcp_server import compact
+calls = []
+def get(path, params=None):
+    params = params or {}
+    if path == '/v1/workflow-trace':
+        calls.append(params)
+        if params.get('cursor'):
+            assert 'scope' not in params, params
+            return {'scope':'all', 'rows':[{'event_id':'older'}], 'returned':1,
+                    'has_more':False, 'next_cursor':None}
+        if params.get('scope') == 'current':
+            return {'scope':'current', 'rows':[]}
+        if 'until' not in params:
+            return {'scope':'all', 'rows':[]}
+        return {'scope':'all', 'rows':[{'event_id':'old'}], 'returned':1,
+                'has_more':True, 'next_cursor':'saved-cursor'}
+    if path == '/v1/history/ai-access':
+        return {'access':{'mode':'all_saved'}}
+    if path == '/v1/context-pulse':
+        return {'recent_evidence':[]}
+    if path == '/v1/tasks':
+        return {'tasks':[], 'patterns':[]}
+    if path == '/v1/semantic-activity':
+        return {'events':[]}
+    raise RuntimeError('unavailable optional source')
+compact.secure_runtime.secure_get = get
+compact.core._begin = lambda *_: None
+compact.core._finish = lambda _name, value: value
+first = compact.get_current_work_context(limit=1)
+assert first['trace']['next_cursor'] == 'saved-cursor'
+second = compact.get_current_work_context(limit=1, cursor=first['trace']['next_cursor'])
+assert second['trace']['rows'][0]['event_id'] == 'older'
+assert second['scope_used'] == 'authorized_saved_history'
+assert second['previous_work_access'] == 'unknown'
+'''
+    child = subprocess.run([sys.executable, "-c", script], cwd=ROOT, text=True,
+                           capture_output=True, timeout=30)
+    assert child.returncode == 0, child.stderr
