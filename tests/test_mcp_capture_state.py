@@ -15,19 +15,21 @@ def _state(monkeypatch, response):
             raise response
         return response
     monkeypatch.setattr(compact.secure_runtime, "secure_get", fake_get)
-    return compact._capture_state()
+    return compact._capture_status()
 
 
 def test_both_sensors_recording(monkeypatch):
     state = _state(monkeypatch, _coverage())
     assert state["status"] == "recording" and "notice" not in state
     assert state["desktop_last_seen_age_seconds"] == 4 and state["missing_is_not_absence"] is True
+    assert state["local_recorder_state"] == "recording" and state["desktop_collector_heartbeat_verified"] is True
 
 
 def test_paused_desktop_and_paused_browser_are_not_recording(monkeypatch):
     state = _state(monkeypatch, _coverage(desktop="paused", control="paused", browser="connected", paused=True))
     assert state["status"] == "not_recording"
     assert state["desktop"] == "paused" and state["browser"] == "paused"
+    assert state["local_recorder_state"] == "paused" and state["desktop_collector_heartbeat_verified"] is False
     assert "desktop, browser" in state["notice"] and "not evidence of no work" in state["notice"]
 
 
@@ -44,4 +46,5 @@ def test_unreachable_coverage_fails_soft(monkeypatch):
 def test_only_sensor_state_is_exposed(monkeypatch):
     state = _state(monkeypatch, _coverage())
     assert set(state) <= {"desktop", "desktop_capture_control", "desktop_last_seen_age_seconds", "browser",
-                          "browser_last_seen_age_seconds", "status", "notice", "missing_is_not_absence"}
+                          "browser_last_seen_age_seconds", "status", "notice", "missing_is_not_absence",
+                          "local_recorder_state", "desktop_collector_heartbeat_verified"}

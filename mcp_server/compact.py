@@ -490,7 +490,7 @@ def _readable_feedback(
     })
 
 
-def _capture_state() -> dict[str, Any]:
+def _capture_status() -> dict[str, Any]:
     """Whether the recorders could have observed recent work, so silence is not read as idleness.
 
     Sensor connection and the local capture switch only; no titles, URLs or counts of content.
@@ -514,6 +514,10 @@ def _capture_state() -> dict[str, Any]:
     if gaps:
         state["notice"] = ("Not currently recording from: " + ", ".join(gaps) +
                            ". Missing recent evidence from these sources is not evidence of no work.")
+    # Same names as the hosted connector's capture_status where the meaning matches.
+    state["local_recorder_state"] = (state["desktop_capture_control"] if state["desktop"] == "connected"
+                                     else state["desktop"])
+    state["desktop_collector_heartbeat_verified"] = state["desktop"] == "connected"
     state["missing_is_not_absence"] = True
     return state
 
@@ -535,7 +539,7 @@ def get_current_work_context(
     continuity context helps locate candidate resources but does not replace the
     canonical chronology.
 
-    continuity_context.capture_state says whether the desktop and browser recorders are
+    capture_status says whether the desktop and browser recorders are
     currently recording; when they are not, missing recent evidence is not evidence of no work.
     """
     name = "get_current_work_context"
@@ -742,7 +746,6 @@ def get_current_work_context(
             "notice": "Earlier-session lookup could not be checked; no absence of resumed work was established.",
         }
     resumption_count = len(list(continuity_context["resumption"].get("candidates") or []))
-    continuity_context["capture_state"] = _capture_state()
 
     tasks_scope = "current" if scope_used == "current" else "all"
     try:
@@ -807,6 +810,7 @@ def get_current_work_context(
         })
 
     return core._finish(name, {
+        "capture_status": _capture_status(),
         "continuity_context": continuity_context,
         "trace": _slim_trace(trace),
         "previous_work_trace": (
