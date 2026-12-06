@@ -76,3 +76,20 @@ def test_missing_agent_rows_do_not_trigger_broad_scan(tmp_path, monkeypatch):
     assert memory.load_recent_evidence(limit=25_000, agent_only=True) == []
     assert "source = 'agent'" in sql_seen[0]
     assert "LIMIT ?" in sql_seen[0]
+
+
+def test_human_span_query_filters_before_limit_and_respects_time_window(tmp_path, monkeypatch):
+    db = tmp_path / 'human.db'
+    with _sqlite_factory(db)() as con:
+        con.execute('CREATE TABLE events (id INTEGER PRIMARY KEY, event_id TEXT, observed_at TEXT, source TEXT, event_type TEXT, metadata_json TEXT)')
+        con.executemany('INSERT INTO events VALUES (?,?,?,?,?,?)', [
+            (1, 'inside', '2026-10-14T08:00:00Z', 'desktop', 'focus_span', '{}'),
+            (2, 'agent', '2026-10-14T08:00:01Z', 'agent', 'agent_run_started', '{}'),
+            (3, 'click', '2026-10-14T08:00:02Z', 'desktop', 'screen_click', '{}'),
+            (4, 'at-end', '2026-10-14T08:00:03Z', 'desktop', 'away_span', '{}'),
+        ])
+    monkeypatch.setattr(memory, 'rows', lambda sql, params=(): [
+        dict(row) for row in _sqlite_factory(db)().execute(sql, params).fetchall()])
+    selected = memory.load_recent_evidence(limit=1, human_spans_only=True,
+        since='2026-10-14T08:00:00Z', until='2026-10-14T08:00:03Z')
+    assert [row['event_id'] for row in selected] == ['inside']

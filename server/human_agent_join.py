@@ -18,6 +18,7 @@ human evidence in a window, the fields say so rather than implying zero.
 
 from collections import defaultdict
 from datetime import datetime, timedelta
+import math
 from typing import Any
 
 MAX_AFTER_SECONDS = 2 * 3600
@@ -60,8 +61,11 @@ def _human_spans(raw_events: list[dict[str, Any]]) -> list[tuple[float, float, s
         if kind not in {"focus_span", "away_span"}:
             continue
         start = _ts(event.get("observed_at"))
-        duration = float(event.get("duration_seconds") or 0)
-        if start is None or duration <= 0:
+        try:
+            duration = float(event.get("duration_seconds") or 0)
+        except (TypeError, ValueError, OverflowError):
+            continue
+        if start is None or not math.isfinite(duration) or duration <= 0:
             continue
         if kind == "away_span":
             spans.append((start, start + duration, "away", 0.0))

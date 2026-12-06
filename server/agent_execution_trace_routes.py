@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 import json
 from typing import Any
 
@@ -78,6 +78,30 @@ def get_agent_execution_traces(
             since=since, until=until, agent_only=True,
         )
         source_limit_reached = len(raw) >= source_limit
+        # Fetch human focus/away spans independently so unrelated desktop rows
+        # cannot consume the agent evidence budget. Both reads use the same
+        # live history fence; only aggregated categories leave the projector.
+        human_raw: list[dict[str, Any]] = []
+        human_window: dict[str, Any] | None = None
+        from shared.time_utils import trace_instant_microseconds
+        instants = [value for row in raw
+                    if (value := trace_instant_microseconds(row.get("observed_at"))) is not None]
+        human_limit = min(source_limit, 10_000)
+        if instants:
+            epoch = datetime(1970, 1, 1, tzinfo=timezone.utc)
+            first = epoch + timedelta(microseconds=min(instants))
+            last = epoch + timedelta(microseconds=max(instants))
+            start = (first - timedelta(days=1)).isoformat() if first.year > 1 else first.isoformat()
+            end_at = (last + timedelta(hours=2)).isoformat() if last.year < 9999 else last.isoformat()
+            if since and trace_instant_microseconds(since) > trace_instant_microseconds(start):
+                start = since
+            if until and trace_instant_microseconds(until) < trace_instant_microseconds(end_at):
+                end_at = until
+            if trace_instant_microseconds(start) < trace_instant_microseconds(end_at):
+                human_raw = load_recent_evidence(limit=human_limit, since=start, until=end_at,
+                                                 human_spans_only=True)
+                human_window = {"since": start, "until": end_at,
+                                "time_bounds": "start_inclusive_end_exclusive"}
         if hide_disconnected:
             from .connections import hidden_frameworks
             switched_off = hidden_frameworks()
@@ -85,10 +109,10 @@ def get_agent_execution_traces(
             # connector that happens to be off or never installed.
             hidden = {fw for fw in switched_off if any(_row_framework(row) == fw for row in raw)}
             if hidden: raw = [row for row in raw if _row_framework(row) not in hidden]
-        payload = agent_execution_traces(raw, family_key=family_key, execution_id=execution_id, limit=limit, max_events_per_execution=max_events_per_execution)
+        payload = agent_execution_traces(raw + human_raw, family_key=family_key, execution_id=execution_id, limit=limit, max_events_per_execution=max_events_per_execution)
         payload = enrich_agent_execution_payload(payload, raw)
         payload = _sanitize_tool_names(payload)
-    except (TypeError, ValueError) as exc:
+    except (TypeError, ValueError, OverflowError) as exc:
         raise HTTPException(status_code=422, detail="invalid agent-execution-trace query") from exc
     fence.check()
     return {
@@ -97,6 +121,12 @@ def get_agent_execution_traces(
         "source_event_limit": source_limit,
         "source_limit_reached": source_limit_reached,
         "source_limit_reached_means": "additional in-window evidence may have been omitted" if source_limit_reached else None,
+        "human_context_evidence_rows_considered": len(human_raw),
+        "human_context_source_event_limit": human_limit,
+        "human_context_source_limit_reached": len(human_raw) >= human_limit if human_window else None,
+        "human_context_lookup_status": "available" if human_window else "no_valid_permitted_window",
+        "human_context_evidence_window": human_window,
+        "human_spans_beginning_before_window_may_be_omitted": True,
         "since": since,
         "until": until,
         "hidden_frameworks": sorted(hidden),

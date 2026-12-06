@@ -922,16 +922,20 @@ def approval_patterns(
     }
 
 
-def load_recent_evidence(*, limit: int = _DEFAULT_EVENTS, since: str | None = None, until: str | None = None, agent_only: bool = False) -> list[dict[str, Any]]:
+def load_recent_evidence(*, limit: int = _DEFAULT_EVENTS, since: str | None = None, until: str | None = None, agent_only: bool = False, human_spans_only: bool = False) -> list[dict[str, Any]]:
     from shared.time_utils import normalize_optional_timestamp
     since, until = normalize_optional_timestamp(since), normalize_optional_timestamp(until)
     page_limit = max(1, min(int(limit), _MAX_EVENTS))
     clauses, params = [], []
+    if agent_only and human_spans_only:
+        raise ValueError("agent and human span filters cannot be combined")
     if agent_only:
         # Keep legacy agent_* events even if an older adapter labelled source
         # incorrectly, but do not deserialize thousands of unrelated human
         # desktop/browser events when reconstructing only agent executions.
         clauses.append("(source = 'agent' OR event_type GLOB 'agent_*')")
+    if human_spans_only:
+        clauses.append("event_type IN ('focus_span', 'away_span') AND COALESCE(source, '') != 'agent'")
     if since:
         clauses.append("owg_trace_instant(observed_at) >= owg_trace_instant(?)")
         params.append(since)

@@ -251,3 +251,38 @@ def test_hook_entry_point_attaches_between_turns(repo, monkeypatch):
     started = next(e for e in sent[-1] if e["operation"] == "run_started")
     assert started["between_turns"]["files_changed"] == 1
     assert SECRET not in json.dumps(sent)
+
+
+def test_agent_trace_route_loads_human_spans_within_same_history_grant(monkeypatch):
+    from types import SimpleNamespace
+    from server import agent_execution_trace_routes as routes, ai_access, ai_history_window
+    monkeypatch.setattr(routes, '_require_agent_report_read', lambda _request: None)
+    monkeypatch.setattr(ai_access, 'ai_access_enabled', lambda: True)
+    lease = {'mode':'selected_range', 'since':T0.isoformat(),
+             'until':(T0 + timedelta(seconds=400)).isoformat()}
+    monkeypatch.setattr(ai_history_window, 'active_ai_history_access', lambda: dict(lease))
+    monkeypatch.setattr(ai_history_window, 'history_generation', lambda: 1)
+    calls = []
+    def load(**kwargs):
+        calls.append(kwargs)
+        wanted_agent = kwargs.get('agent_only', False)
+        return [row for row in _scenario() if (row.get('source') == 'agent') == wanted_agent]
+    monkeypatch.setattr(routes, 'load_recent_evidence', load)
+    monkeypatch.setattr(routes, 'enrich_agent_execution_payload', lambda payload, _rows: payload)
+    request = SimpleNamespace(headers={'X-OpenWorkGraph-Context':'ai'})
+    result = routes.get_agent_execution_traces(request, limit=10)
+    turn1 = next(item for item in result['executions']
+                 if item['started_at'] == T0.isoformat() and not item.get('parent_execution_id'))
+    assert turn1['human_context']['during']['engaged_seconds'] == 50.0
+    assert turn1['human_context']['after']['by_category'] == {'editor':120.0, 'browser':60.0}
+    assert result['human_context_evidence_rows_considered'] == 5
+    assert calls[0]['agent_only'] is True and calls[1]['human_spans_only'] is True
+    assert calls[1]['since'] == '2026-09-28T10:00:00.000000Z'
+    assert calls[1]['until'] == '2026-09-28T10:06:40.000000Z'
+    assert SECRET not in json.dumps(result)
+
+
+def test_human_join_skips_invalid_duration_instead_of_failing():
+    from server.human_agent_join import _human_spans
+    malformed = _human('Editor', 0, 'not-a-number')
+    assert _human_spans([malformed]) == []
