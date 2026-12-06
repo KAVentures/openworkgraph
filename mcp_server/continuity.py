@@ -312,6 +312,7 @@ def _summarize_resources(rows: list[dict[str, Any]], max_resources: int) -> list
             **pointer,
             "first_seen": row["observed_at"],
             "last_seen": row["observed_at"],
+            "last_seen_event_id": row["event_id"] or None,
             "observation_count": 0,
             "evidence_event_ids": {},
             "apps": {},
@@ -320,7 +321,11 @@ def _summarize_resources(rows: list[dict[str, Any]], max_resources: int) -> list
             "pointer_observed_at": row["observed_at"].isoformat(),
         })
         bucket["first_seen"] = min(bucket["first_seen"], row["observed_at"])
-        bucket["last_seen"] = max(bucket["last_seen"], row["observed_at"])
+        if row["observed_at"] > bucket["last_seen"] or (
+            row["observed_at"] == bucket["last_seen"] and not bucket["last_seen_event_id"]
+        ):
+            bucket["last_seen"] = row["observed_at"]
+            bucket["last_seen_event_id"] = row["event_id"] or None
         bucket["observation_count"] += 1
         if row["event_id"]:
             bucket["evidence_event_ids"].setdefault(row["event_id"], None)
@@ -541,8 +546,19 @@ def _agent_relations(
             # There is no basis for selecting one conflicting run projection
             # or combining its start, end and outcome with another.
             conflicts.add(execution_id)
-    eligible = [summary for execution_id, summary in by_id.items() if execution_id not in conflicts]
-    agents = eligible[:_MAX_AGENT_RUNS]
+    eligible = [
+        (summary, _agent_interval(summary))
+        for execution_id, summary in by_id.items() if execution_id not in conflicts
+    ]
+    # The upstream response is normally recent-first, but the graph must
+    # not depend on input ordering. Valid observed instants precede unknown
+    # timestamps, and Python's stable sort preserves order for equal instants.
+    eligible.sort(
+        key=lambda item: (item[1] is not None, item[1][1] if item[1] is not None else None),
+        reverse=True,
+    )
+    selected = eligible[:_MAX_AGENT_RUNS]
+    agents = [summary for summary, _interval in selected]
     counts = {
         "agent_runs_with_valid_ids_in_input": len(summaries),
         "agent_input_rows_without_valid_execution_id": len(agent_executions) - len(summaries),
@@ -550,10 +566,10 @@ def _agent_relations(
         "duplicate_agent_projections_omitted": duplicate_count,
         "conflicting_agent_execution_ids_excluded": len(conflicts),
         "agent_runs_omitted_by_limit": len(eligible) - len(agents),
+        "eligible_agent_runs_without_valid_start": sum(interval is None for _, interval in eligible),
     }
     relations: list[dict[str, Any]] = []
-    for agent in agents:
-        interval = _agent_interval(agent)
+    for agent, interval in selected:
         if interval is None:
             continue
         # A reversed or missing end cannot establish a run interval.
@@ -779,13 +795,21 @@ def build_continuity_context(
     for resource in resources:
         when = _ts(resource.get("last_seen"))
         if when:
-            observed_items.append((when, {"kind": "resource", "resource_ref": resource.get("resource_ref"), "observed_at": resource.get("last_seen")}))
+            observed_items.append((when, {
+                "kind": "resource", "resource_ref": resource.get("resource_ref"),
+                "observed_at": resource.get("last_seen"),
+                "evidence_event_id": resource.get("last_seen_event_id"),
+                "timestamp_basis": "latest_resource_observation",
+            }))
     for agent in agents:
         interval = _agent_interval(agent)
         if interval is not None:
             _, when, basis = interval
             timestamp = agent.get("ended_at") if basis == "reported_start_and_end" else agent.get("started_at")
-            observed_items.append((when, {"kind": "agent_run", "execution_id": agent.get("execution_id"), "observed_at": timestamp}))
+            observed_items.append((when, {
+                "kind": "agent_run", "execution_id": agent.get("execution_id"),
+                "observed_at": timestamp, "timestamp_basis": basis,
+            }))
     last_observed = max(observed_items, key=lambda item: item[0])[1] if observed_items else None
 
     return {
@@ -817,6 +841,7 @@ def build_continuity_context(
             "candidates_omitted_by_limit": candidate_count - len(candidates),
             "returned_resources_represented_in_candidates": len(candidate_resource_refs),
             "returned_resources_without_candidate": len(refs - candidate_resource_refs),
+            "last_observed_scope": "returned_resource_and_agent_observations_only",
             "graph_is_complete_history": False,
         },
         "association_contract": {
