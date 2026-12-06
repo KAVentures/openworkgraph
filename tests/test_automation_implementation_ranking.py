@@ -265,3 +265,25 @@ def test_assumed_volume_below_the_observed_run_floor_is_an_unknown():
                for u in pipeline.implementation_ranking()["ideas"][0]["unknowns"])
     _assess(low, 5, 100, minutes=15)
     assert not any("already observed" in u for u in pipeline.implementation_ranking()["ideas"][0]["unknowns"])
+
+
+def test_review_attention_is_computed_from_the_rechecked_review():
+    b = evidence()
+    b["executions"] = [{"execution_id": "run-a", "steps": ["mail", "crm"]},
+                       {"execution_id": "run-b", "steps": ["mail", "approval", "crm"]}]
+    idea = pipeline.create_from_proposal({"title": "Attention", "evidence": b, "evidence_sha256": digest(b),
+                                          "proposal": proposal(b)})
+    att = idea["proposal_review"]["review_attention"]
+    assert att["unreferenced_execution_ids"] == ["run-b"]
+    assert "goal" not in att["sections_without_cited_evidence"] and "policy" in att["sections_without_cited_evidence"]
+    assert "goal" not in att["sections_only_unknown"] and "exceptions" in att["sections_only_unknown"]
+    assert att["observed_step_variants_not_addressed"] == 2
+    unknowns = pipeline.implementation_ranking()["ideas"][0]["unknowns"]
+    assert "observed runs the proposal did not reference: 1" in unknowns
+    assert "2 observed step variants, but the proposal states no variants or exceptions" in unknowns
+    p = proposal(b)
+    p["sections"]["exceptions"] = [{"kind": "proposed", "text": "Approval needed above a limit", "citations": []}]
+    addressed = pipeline.create_from_proposal({"title": "Addressed", "evidence": b, "evidence_sha256": digest(b),
+                                               "proposal": p})
+    assert addressed["proposal_review"]["review_attention"]["observed_step_variants_not_addressed"] == 0
+    assert "PRIVATE" not in str(addressed["proposal_review"])

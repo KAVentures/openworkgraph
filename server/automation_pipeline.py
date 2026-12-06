@@ -245,10 +245,37 @@ def create_from_proposal(payload: Any) -> dict[str, Any]:
         "proposal_sha256", "evidence_sha256", "review_sha256", "entry_counts", "limited_excerpt_coverage",
         "distinct_cited_event_occurrences", "unreferenced_execution_count", "semantic_claims_verified",
         "policy_verified", "human_review_required", "review_attention") if key in review}
+    summary["review_attention"] = _review_attention(review, payload["evidence"], payload["proposal"])
     baseline = _observed_human_baseline(payload["evidence"])
     if baseline:
         summary["observed_human_baseline"] = baseline
     return _create(idea, extra={"proposal_review": summary})
+
+
+def _review_attention(review: dict[str, Any], bundle: dict[str, Any], proposal: dict[str, Any]) -> dict[str, Any]:
+    """Structural points a reviewer should look at first; none of them judges the proposal's claims.
+
+    Sections with no cited entry, sections stated only as unknown, selected runs the proposal never
+    cites, and step variants observed in the evidence while the variants and exceptions sections
+    hold only unknown entries.
+    """
+    by_section: dict[str, list[dict[str, Any]]] = {}
+    for row in review.get("entries") or []:
+        by_section.setdefault(row["section"], []).append(row)
+    attention: dict[str, Any] = {
+        "sections_without_cited_evidence": sorted(s for s, rows in by_section.items()
+                                                  if not any(r["citation_count"] for r in rows)),
+        "sections_only_unknown": sorted(s for s, rows in by_section.items() if all(r["kind"] == "unknown" for r in rows)),
+        "unreferenced_execution_ids": sorted(c["execution_id"] for c in review.get("coverage") or []
+                                             if not c.get("cited_event_count")),
+    }
+    paths = {json.dumps(e.get("steps") or [], sort_keys=True, default=str)
+             for e in bundle.get("executions") or [] if isinstance(e, dict) and e.get("steps")}
+    sections = proposal.get("sections") or {}
+    addressed = any(entry.get("kind") != "unknown" for name in ("variants", "exceptions")
+                    for entry in sections.get(name) or [] if isinstance(entry, dict))
+    attention["observed_step_variants_not_addressed"] = len(paths) if len(paths) > 1 and not addressed else 0
+    return attention
 
 
 def _observed_human_baseline(bundle: dict[str, Any]) -> dict[str, Any] | None:
@@ -810,6 +837,9 @@ def implementation_ranking(team: str | None = None, order: str = "weighted_hours
                            ("unreferenced_execution_ids", "observed runs the proposal did not reference")):
             if attention.get(key):
                 unknowns.append(f"{label}: {len(attention[key])}")
+        if attention.get("observed_step_variants_not_addressed"):
+            unknowns.append(f"{attention['observed_step_variants_not_addressed']} observed step variants, but the "
+                            "proposal states no variants or exceptions")
         entered = ({k: assessment[k] for k in ("cases_per_month", "minutes_per_case", "eligible_share",
                                                 "compliance_review_needed")} if assessment else {})
         if planning.get("budget"):

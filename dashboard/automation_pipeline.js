@@ -1896,6 +1896,7 @@
         list('Sections with no cited evidence',att.sections_without_cited_evidence);
         list('Sections with only open questions',att.sections_only_unknown);
         list('Selected runs never cited',att.unreferenced_execution_ids);
+        if(att.observed_step_variants_not_addressed)box2.append(el('div',att.observed_step_variants_not_addressed+' different step sequences were observed, but the proposal states no variants or exceptions.'));
         box2.append(el('div','Proposal '+String(r.proposal_sha256||'').slice(0,16)+' · evidence '+String(r.evidence_sha256||'').slice(0,16),'muted'));
         box.appendChild(box2);
       }
