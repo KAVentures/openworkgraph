@@ -1116,6 +1116,7 @@ def find_repeated_workflows(
     whose runs share sessions with these: likely other halves of one paused workflow. Prefer examples not listed in possibly_interleaved_execution_ids: those
     runs may mix two cases worked at the same time. The default response is compact for AI clients; include_legacy=True
     returns the older duplicated compatibility projections when required.
+    When next_offset is set, pass it as offset (same dates) for more candidates.
     """
     name = "find_repeated_workflows"
     core._begin(name)
