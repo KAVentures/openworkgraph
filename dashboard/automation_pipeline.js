@@ -2609,6 +2609,12 @@
           ideaAction.onclick=()=>navigate(box.querySelector('#owgPipelineAssess')?'owgPipelineAssess':'owgPipelineNote',
             'Idea assessment or decision');
           guide.appendChild(ideaAction);
+          if(data.next_stage==='shadow'&&box.querySelector('#owgPipelineShadowFile')){
+            // Shadow evidence is what an approval pins; point at the attach control rather than approving without it.
+            const shadowAction=button('Attach a shadow evaluation','secondary');shadowAction.id='owgPipelineJourneyShadow';
+            shadowAction.onclick=()=>navigate('owgPipelineShadowFile','Shadow evaluation');
+            guide.append(el('p','No shadow evaluation yet. Run the exported specification on past cases in draft mode, then attach its report.','muted'),shadowAction);
+          }
           if(data.next_stage==='runs'){
             // Linked reports exist but no run declared this specification yet: the agent has not been seen running.
             const runsAction=button('Import a run report in automation monitoring','secondary');runsAction.id='owgPipelineJourneyImportRuns';
