@@ -30,6 +30,38 @@ def _run(code: str, tmp_path: Path, timeout: int = 120) -> str:
     return result.stdout
 
 
+def test_ai_pulse_omits_unzoned_observations_in_restricted_history(tmp_path):
+    _run(r'''
+from datetime import datetime, timedelta, timezone
+from unittest.mock import patch
+from fastapi.testclient import TestClient
+from server.secure_app import app
+import server.context_pulse_routes
+from server.local_auth import ensure_api_token
+from shared.history_policy import set_ai_history_access
+
+now = datetime.now(timezone.utc)
+older = now - timedelta(days=2)
+rows = [
+    {"event_id": "current", "observed_at": now.astimezone(timezone(timedelta(hours=3))).isoformat()},
+    {"event_id": "selected", "observed_at": older.isoformat()},
+    {"event_id": "unzoned", "observed_at": now.replace(tzinfo=None).isoformat()},
+    {"event_id": "malformed", "observed_at": "unknown"},
+]
+ai = {"Authorization": "Bearer " + ensure_api_token(), "X-OpenWorkGraph-Context": "ai"}
+set_ai_history_access(mode="selected_range", since=(older - timedelta(hours=1)).isoformat(),
+                      until=(older + timedelta(hours=1)).isoformat())
+with TestClient(app) as client, patch.dict("os.environ", {
+    "WORKFLOW_OBSERVER_RUN_STARTED_AT": (now - timedelta(minutes=1)).isoformat(),
+}), patch("server.context_pulse_routes.context_pulse", return_value={"recent_evidence": rows}):
+    response = client.get("/v1/context-pulse", headers=ai)
+    assert response.status_code == 200
+    result = response.json()
+    assert result["saved_history_access"] == "selected_range"
+    assert [row["event_id"] for row in result["recent_evidence"]] == ["current", "selected"]
+''', tmp_path)
+
+
 def test_pulse_bootstrap_findings_cursor_and_late_backdated_event(tmp_path):
     _run(r'''
 import base64, json

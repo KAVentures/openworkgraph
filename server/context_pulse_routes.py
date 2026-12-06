@@ -45,9 +45,10 @@ def _unwrap_cursor(value: str | None, generation: int) -> tuple[str | None, bool
 def _parse(value: Any) -> datetime | None:
     try:
         parsed = datetime.fromisoformat(str(value or "").replace("Z", "+00:00"))
-        return parsed
-    except Exception:
+    except ValueError:
         return None
+    # Unzoned observations cannot establish membership in a consent window.
+    return parsed if parsed.tzinfo is not None else None
 
 
 def _ai_history_filter(result: dict[str, Any], request: Request) -> None:
