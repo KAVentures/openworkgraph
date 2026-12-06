@@ -147,3 +147,34 @@ def test_goal_hints_point_crm_and_ticket_words_at_the_new_systems():
     from gateway.goal_context import _goal_terms
     _terms, hints = _goal_terms("update the CRM deal after the support ticket")
     assert {"salesforce", "hubspot", "zendesk", "servicenow"} <= set(hints)
+
+
+def test_support_flow_across_new_systems_becomes_continuity_resources():
+    """Zendesk ticket -> HubSpot record -> Slack thread, hardened as ingest does, then continuity."""
+    from datetime import datetime, timedelta, timezone
+    from shared.core.browser_privacy import harden_browser_event
+    from mcp_server.continuity import build_continuity_context
+    pages = [
+        ("https://acme.zendesk.com/agent/tickets/4521", "Refund request"),
+        ("https://app.hubspot.com/contacts/1234567/record/0-2/987654321", "Acme Corp"),
+        ("https://acme.slack.com/archives/C0456FGHIJ/p1700000000123456", "#support"),
+        ("https://acme.zendesk.com/agent/tickets/4521", "Refund request"),
+    ]
+    now = datetime.now(timezone.utc)
+    rows = []
+    for i, (url, title) in enumerate(pages):
+        ref = resource_reference_from_url(url, include_locator=True)
+        host = ref["host"]
+        event = {"event_id": f"e{i}", "observed_at": (now - timedelta(minutes=10 - i)).isoformat(),
+                 "event_type": "browser_navigation", "app": "Google Chrome", "window_title": title,
+                 "metadata": {"page": {"hostname": host, "pathname": "/", "title": title},
+                              "resource_reference": {k: ref[k] for k in
+                                                     ("provider", "resource_kind", "host", "resolver_locator")}}}
+        rows.append(harden_browser_event(event, {"business_object_references": True}))
+    context = build_continuity_context(rows)
+    providers = {r["provider"]: r for r in context["resources"]}
+    assert set(providers) == {"zendesk", "hubspot", "slack"}
+    assert all(r["resource_ref"].startswith("owg:r:") and "resolver_locator" not in r for r in providers.values())
+    assert context["coverage"]["distinct_stable_resources"] == 3
+    assert context["association_contract"]["temporal_proximity_proves_same_work"] is False
+    assert "4521" not in json.dumps(context) and "987654321" not in json.dumps(context)
