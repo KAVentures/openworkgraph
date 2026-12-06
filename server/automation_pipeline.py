@@ -310,14 +310,13 @@ def evidence_drift_all() -> dict[str, Any]:
               if (idea.get("proposal_review") or {}).get("evidence_fingerprint") and not idea.get("superseded_by")}
     results = drift_many(pinned)
     titles = {idea["idea_id"]: idea["title"] for idea in pipeline()["ideas"]}
-    rows = [{"idea_id": key, "title": titles.get(key, ""), **{k: value[k] for k in (
+    rows = [{"idea_id": key, "title": titles.get(key, ""), "checkable": value.get("checkable", True), **{k: value[k] for k in (
         "related_runs", "runs_with_new_step_sequence", "new_step_sequence_count",
         "new_step_sequence_execution_ids", "observed_after")}} for key, value in results.items()]
-    rows.sort(key=lambda row: (-row["runs_with_new_step_sequence"], -row["related_runs"], row["title"]))
-    first = next(iter(results.values()), {})
+    rows.sort(key=lambda row: (not row["checkable"], -(row["runs_with_new_step_sequence"] or 0), -(row["related_runs"] or 0), row["title"]))
     return {"format": "openworkgraph.evidence-drift-summary.v1", "ideas": rows, "checked_ideas": len(rows),
-            "source_event_rows_considered": first.get("source_event_rows_considered", 0),
-            "source_limit_reached": first.get("source_limit_reached", False),
+            "source_event_rows_considered": max((v["source_event_rows_considered"] for v in results.values()), default=0),
+            "source_limit_reached": any(v["source_limit_reached"] for v in results.values()),
             "no_drift_proves_unchanged_process": False, "review_changed": False, "policy_changed": False}
 
 

@@ -71,11 +71,28 @@ def drift_many(pinned_by_id: dict[str, dict[str, Any]], *,
     from .workflow_evidence import _load, derive_executions
     if not pinned_by_id:
         return {}
-    since = min((str(p["latest_run_ended_at"]) for p in pinned_by_id.values()), key=lambda v: _ts(v) or 0)
+    checked_at = datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+    valid = {key: p for key, p in pinned_by_id.items() if _ts(p.get("latest_run_ended_at")) is not None}
+    results = {key: _uncheckable(p, checked_at) for key, p in pinned_by_id.items() if key not in valid}
+    if not valid:
+        return results
+    since = min((str(p["latest_run_ended_at"]) for p in valid.values()), key=lambda v: _ts(v))
     raw = _load(limit=SOURCE_EVENT_LIMIT, since=since, until=None) if _raw_events is None else _raw_events
     executions = derive_executions(raw)
-    checked_at = datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
-    return {key: _compare(pinned, executions, len(raw), checked_at) for key, pinned in pinned_by_id.items()}
+    results.update({key: _compare(pinned, executions, len(raw), checked_at) for key, pinned in valid.items()})
+    return results
+
+
+def _uncheckable(pinned: dict[str, Any], checked_at: str) -> dict[str, Any]:
+    """A fingerprint without a timezone-aware end time cannot bound later evidence; say so, never count."""
+    return {"format": "openworkgraph.evidence-drift.v1", "checked_at": checked_at,
+            "observed_after": str(pinned.get("latest_run_ended_at") or ""), "checkable": False,
+            "unknowns": ["the reviewed evidence has no timezone-aware end time, so later runs cannot be told apart"],
+            "related_runs": None, "minimum_step_overlap": MIN_STEP_OVERLAP,
+            "runs_with_new_step_sequence": None, "new_step_sequence_count": None,
+            "new_step_sequence_execution_ids": [], "source_event_rows_considered": 0,
+            "source_limit_reached": False, "relatedness_is_derived": True,
+            "no_drift_proves_unchanged_process": False, "review_changed": False, "policy_changed": False}
 
 
 def _compare(pinned: dict[str, Any], executions: list[dict[str, Any]], rows: int, checked_at: str) -> dict[str, Any]:
@@ -91,12 +108,13 @@ def _compare(pinned: dict[str, Any], executions: list[dict[str, Any]], rows: int
         return any(_overlap(tokens, other) >= MIN_STEP_OVERLAP for other in reviewed)
 
     later = [run for run in executions
-             if (_ts(run.get("started_at")) or 0) > (cutoff or 0) and related(run)]
+             if (_ts(run.get("started_at")) or 0) > cutoff and related(run)]
     novel = [run for run in later if run.get("steps") and _variant_digest(run["steps"]) not in known]
     return {
         "format": "openworkgraph.evidence-drift.v1",
         "checked_at": checked_at,
         "observed_after": since,
+        "checkable": True,
         "related_runs": len(later),
         "minimum_step_overlap": MIN_STEP_OVERLAP,
         "runs_with_new_step_sequence": len(novel),

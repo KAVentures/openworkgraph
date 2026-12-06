@@ -103,3 +103,13 @@ def test_pipeline_drift_summary_skips_superseded_ideas(monkeypatch, tmp_path):
     assert list(seen) == [second["idea_id"]]
     assert summary["checked_ideas"] == 1 and summary["ideas"][0]["title"] == "V2"
     assert summary["source_event_rows_considered"] == 5 and summary["policy_changed"] is False
+
+
+def test_fingerprint_without_aware_end_time_is_reported_uncheckable_not_counted():
+    from server.automation_evidence_drift import drift_many
+    bad = {"family_keys": ["f"], "step_variant_sha256": [], "step_variant_tokens": [],
+           "latest_run_ended_at": "2026-01-01T00:00:00", "run_count": 1}
+    good = dict(bad, latest_run_ended_at="2026-01-01T00:00:00Z")
+    result = drift_many({"bad": bad, "good": good}, _raw_events=[])
+    assert result["bad"]["checkable"] is False and result["bad"]["related_runs"] is None
+    assert result["good"]["checkable"] is True and result["good"]["related_runs"] == 0

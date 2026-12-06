@@ -851,7 +851,7 @@
         const r=await (await api('/v1/automation-pipeline/evidence-drift')).json();
         const list=el('ul');
         r.ideas.forEach(row=>{
-          const li=el('li',row.title+': '+row.related_runs+' related runs after '+row.observed_after+'; '+row.runs_with_new_step_sequence+' with '+row.new_step_sequence_count+' step sequence(s) the review never saw ');
+          const li=el('li',row.checkable===false?row.title+': cannot be checked; the reviewed evidence has no timezone-aware end time ':row.title+': '+row.related_runs+' related runs after '+row.observed_after+'; '+row.runs_with_new_step_sequence+' with '+row.new_step_sequence_count+' step sequence(s) the review never saw ');
           const open=button('Open idea','secondary');open.setAttribute('aria-label','Open idea '+row.title);
           open.onclick=()=>show(row.idea_id).catch(e=>{status.textContent=e.message;});
           li.appendChild(open);list.appendChild(li);
