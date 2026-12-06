@@ -129,11 +129,14 @@ def reference_tail(
         f"WHERE {POINTER_FILTER} AND ({where}) "
         "ORDER BY julianday(observed_at) DESC, id DESC LIMIT ?"
     )
-    rows = connection.execute(sql, tuple(args + [scan_budget + 1])).fetchall()
+    cursor = connection.execute(sql, tuple(args + [scan_budget + 1]))
     preferred: list[tuple[int, dict[str, Any]]] = []
     repeats: list[tuple[int, dict[str, Any]]] = []
     seen_refs: set[str] = set()
-    for index, row in enumerate(rows[:scan_budget]):
+    for index, row in enumerate(cursor):
+        if index == scan_budget:
+            coverage["reference_rows_unexamined"] = True
+            break
         coverage["reference_rows_examined"] += 1
         data = dict(row)
         sanitized = sanitized_pointers(data.get("metadata_json"))
@@ -156,14 +159,14 @@ def reference_tail(
             preferred.append((index, evidence))
             seen_refs.update(refs)
             if len(preferred) == bounded:
+                coverage["reference_rows_unexamined"] = cursor.fetchone() is not None
                 break
         elif len(repeats) < bounded:
             repeats.append((index, evidence))
     selected = preferred + repeats[:bounded - len(preferred)]
     evidence_rows = [item for _, item in sorted(selected, key=lambda pair: pair[0])]
-    coverage["reference_rows_unexamined"] = coverage["reference_rows_examined"] < len(rows)
     coverage["reference_scan_budget_reached"] = (
-        len(rows) > scan_budget and coverage["reference_rows_examined"] == scan_budget
+        coverage["reference_rows_unexamined"] and coverage["reference_rows_examined"] == scan_budget
     )
     coverage["distinct_references_returned"] = len({
         ref for row in evidence_rows for ref in _pointer_ids(row["metadata"])
