@@ -137,12 +137,16 @@ def get_continuity_references(request: Request, limit: int = 24) -> dict[str, An
         raise HTTPException(status_code=403, detail="AI-context access required")
     from .db import connect
     from .recent_resource_references import reference_tail
+    grant = active_ai_history_access()
+    generation = history_generation()
+    run_start = os.getenv("WORKFLOW_OBSERVER_RUN_STARTED_AT")
     with connect() as connection:
-        return reference_tail(
-            connection, lease=active_ai_history_access(),
-            run_started_at=os.getenv("WORKFLOW_OBSERVER_RUN_STARTED_AT"),
-            limit=limit,
+        result = reference_tail(
+            connection, lease=grant, run_started_at=run_start, limit=limit,
         )
+    if active_ai_history_access() != grant or history_generation() != generation:
+        raise HTTPException(status_code=403, detail="History access changed during reference lookup")
+    return result
 
 
 @app.get("/v1/work-resumption")
