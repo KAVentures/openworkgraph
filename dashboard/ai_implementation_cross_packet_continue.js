@@ -78,7 +78,8 @@ export function mountCrossPacketContinuation(host,{core,getBasis,getBusy,post,lo
   stage=button('Transfer exact matched proposal to new shadow skill draft'),save=button('Download last continuation check'),
   current=el('div'),msg=el('p','Reconcile the current saved portfolio before continuing a matched opportunity.');
  openConsent.type=stageConsent.type='checkbox';msg.setAttribute('role','status');msg.setAttribute('aria-live','polite');
- let snapshot='',receipt=null,epoch=0,busy=false,disposed=false;
+ // Null distinguishes initial render from an empty reconciliation basis.
+ let snapshot=null,receipt=null,epoch=0,busy=false,disposed=false;
  const alive=()=>!disposed&&root.isConnected;
  const keyOf=b=>b?b.inventory.inventory_sha256+':'+b.reconciliation.reconciliation_sha256:'';
  function reset(){epoch++;receipt=null;openConsent.checked=stageConsent.checked=false;current.replaceChildren();}
