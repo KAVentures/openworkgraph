@@ -112,3 +112,33 @@ def test_transfer_failure_marks_source_coverage_unavailable(monkeypatch):
         lookback_days=7, coverage=coverage)
     assert result == []
     assert coverage["context_rows_unavailable"] is True
+
+
+def test_source_scan_uses_time_index_and_keeps_non_sqlite_iso_encodings(tmp_path, monkeypatch):
+    from shared.time_utils import trace_instant_microseconds
+    filename = tmp_path / 'indexed.db'
+    db = sqlite3.connect(filename)
+    db.execute('CREATE TABLE events (id INTEGER PRIMARY KEY, event_id TEXT, observed_at TEXT, metadata_json TEXT)')
+    db.execute('CREATE INDEX idx_events_instant ON events(julianday(observed_at), event_id)')
+    db.executemany('INSERT INTO events VALUES (?,?,?,?)', [
+        (1, 'older', '2026-10-10T09:00:00Z', '{}'),
+        (2, 'comma', '2026-10-10T09:30:00,123Z', '{}'),
+        (3, 'newer', '2026-10-10T10:00:00Z', '{}'),
+    ])
+    db.commit()
+    db.close()
+    statements = []
+    def connect():
+        conn = sqlite3.connect(filename)
+        conn.row_factory = sqlite3.Row
+        conn.set_trace_callback(statements.append)
+        return conn
+    monkeypatch.setattr(context_pulse, 'connect', connect)
+    rows, truncated = context_pulse._source_rows(snapshot_max_id=3,
+        snapshot_at='2026-10-10T11:00:00Z', lookback_days=7, source_event_budget=2)
+    assert truncated and [row['event_id'] for row in rows] == ['comma', 'newer']
+    indexed_query = next(sql for sql in statements if 'julianday(observed_at) >=' in sql)
+    with sqlite3.connect(filename) as conn:
+        conn.create_function('owg_trace_instant', 1, trace_instant_microseconds, deterministic=True)
+        plan = conn.execute('EXPLAIN QUERY PLAN ' + indexed_query).fetchall()
+    assert any('idx_events_instant' in str(row) for row in plan)

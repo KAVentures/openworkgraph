@@ -99,12 +99,26 @@ def _source_rows(
     with connect() as conn:
         from shared.time_utils import trace_instant_microseconds
         conn.create_function("owg_trace_instant", 1, trace_instant_microseconds, deterministic=True)
-        rows = conn.execute(
-            "SELECT * FROM events WHERE id <= ? AND owg_trace_instant(observed_at) >= owg_trace_instant(?) "
+        # The coarse Julian-day range can use idx_events_instant. Refine both
+        # bounds and equal-millisecond order with the exact microsecond parser.
+        # Valid ISO encodings that SQLite cannot parse are collected separately
+        # and merged so the optimization does not silently drop legacy rows.
+        rows = list(conn.execute(
+            "SELECT * FROM events WHERE id <= ? AND julianday(observed_at) >= julianday(?) "
+            "AND julianday(observed_at) <= julianday(?) "
+            "AND owg_trace_instant(observed_at) >= owg_trace_instant(?) "
+            "AND owg_trace_instant(observed_at) <= owg_trace_instant(?) "
+            "ORDER BY julianday(observed_at) DESC, owg_trace_instant(observed_at) DESC, id DESC LIMIT ?",
+            (snapshot_max_id, since, snapshot_at, since, snapshot_at, source_event_budget + 1),
+        ).fetchall())
+        rows.extend(conn.execute(
+            "SELECT * FROM events WHERE id <= ? AND julianday(observed_at) IS NULL "
+            "AND owg_trace_instant(observed_at) >= owg_trace_instant(?) "
             "AND owg_trace_instant(observed_at) <= owg_trace_instant(?) "
             "ORDER BY owg_trace_instant(observed_at) DESC, id DESC LIMIT ?",
             (snapshot_max_id, since, snapshot_at, source_event_budget + 1),
-        ).fetchall()
+        ).fetchall())
+    rows.sort(key=lambda row: (trace_instant_microseconds(row["observed_at"]), int(row["id"])), reverse=True)
     truncated = len(rows) > source_event_budget
     # Choose the newest bounded window, then restore chronological order for
     # unchanged transitions/engagement and completion calculations.

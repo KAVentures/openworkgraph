@@ -350,8 +350,10 @@ denied=False
 answer=compact.get_goal_context("Samarbetsavtal Oneflow", scope="all")
 assert answer["status"] == "possible_matches", answer
 assert answer["examples"][0]["anchor_event_id"] == "old-contract"
-assert all(call["order"] == "newest" for call in calls)
-assert len(calls) <= 3
+assert calls[0]["order"] == "newest" and "query" not in calls[0]
+assert len([call for call in calls if call.get("query")]) <= 4
+assert any(call["order"] == "oldest" and "query" not in call and call.get("since")
+           and call.get("until") for call in calls)
 denied=True
 try:
     compact.get_goal_context("Samarbetsavtal Oneflow", scope="all")
