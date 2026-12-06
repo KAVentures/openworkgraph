@@ -401,15 +401,16 @@ def set_ai_history_access(
 
 
 def active_ai_history_access(*, now: datetime | None = None) -> dict[str, Any]:
-    value = read_policy()
-    access = dict(value.get("ai_history_access") or {})
-    selected = str(access.get("mode") or "off")
-    expires = _parse(access.get("expires_at"))
-    current = now or _now_dt()
-    if selected != "off" and expires is not None and current >= expires:
-        set_ai_history_access(mode="off", expires_minutes=None)
-        return {"mode": "off", "since": None, "until": None, "granted_at": None, "expires_at": None}
-    return access
+    # Keep the expiration decision and write under the same lock as renewal.
+    with _LOCK:
+        value = read_policy()
+        access = dict(value.get("ai_history_access") or {})
+        selected = str(access.get("mode") or "off")
+        expires = _parse(access.get("expires_at"))
+        current = now or _now_dt()
+        if selected != "off" and expires is not None and current >= expires:
+            return set_ai_history_access(mode="off", expires_minutes=None)
+        return access
 
 
 __all__ = [

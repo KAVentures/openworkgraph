@@ -3,7 +3,10 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta
 from pathlib import Path
+from threading import Event
 
 ROOT=Path(__file__).resolve().parents[1]
 
@@ -100,6 +103,43 @@ assert standing['expires_at'] is None
 set_ai_history_access(mode='off',expires_minutes=None)
 assert active_ai_history_access()['mode']=='off'
 ''',tmp_path)
+
+
+def test_expiring_old_history_grant_preserves_concurrent_renewal(tmp_path, monkeypatch):
+    from shared import history_policy as policy
+
+    monkeypatch.setenv("WORKFLOW_OBSERVER_DATA", str(tmp_path))
+    old_grant = policy.set_ai_history_access(mode="all_saved", expires_minutes=1)
+    expires_at = datetime.fromisoformat(old_grant["expires_at"])
+    expiry_read = Event()
+    resume_expiry = Event()
+    parse = policy._parse
+
+    def pause_expiry(value):
+        if value == old_grant["expires_at"]:
+            expiry_read.set()
+            assert resume_expiry.wait(timeout=10)
+        return parse(value)
+
+    monkeypatch.setattr(policy, "_parse", pause_expiry)
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        expiry = executor.submit(policy.active_ai_history_access, now=expires_at)
+        try:
+            assert expiry_read.wait(timeout=10)
+            # Commit the renewal at the earliest point allowed by the policy lock.
+            if policy._LOCK.acquire(blocking=False):
+                try:
+                    renewed = policy.set_ai_history_access(mode="all_saved", expires_minutes=60)
+                finally:
+                    policy._LOCK.release()
+            else:
+                resume_expiry.set()
+                renewed = policy.set_ai_history_access(mode="all_saved", expires_minutes=60)
+        finally:
+            resume_expiry.set()
+        assert expiry.result(timeout=10)["mode"] == "off"
+
+    assert policy.active_ai_history_access(now=expires_at + timedelta(seconds=1)) == renewed
 
 
 def test_browser_agent_projection_is_structural_only(tmp_path):
