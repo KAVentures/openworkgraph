@@ -413,7 +413,9 @@ def test_exact_replayed_projection_does_not_inflate_occurrences():
     resources = {resource["resource_ref"]: resource for resource in result["resources"]}
     assert resources[A]["observation_count"] == 2
     assert resources[B]["observation_count"] == 1
-    assert resources[A]["evidence_event_ids"] == ["event"]
+    assert resources[A]["evidence_event_ids"] == []
+    assert resources[B]["evidence_event_ids"] == []
+    assert result["coverage"]["conflicting_event_ids"] == 1
 
 
 def test_missing_event_ids_are_not_assumed_to_be_duplicate_events():
@@ -521,3 +523,88 @@ def test_agent_since_uses_earliest_valid_timestamp_not_first_row():
     older = row(B, "older", 600, "Beta")
     assert continuity_agent_since([recent, invalid, naive, older]) == BASE.isoformat()
     assert continuity_agent_since([invalid, naive]) is None
+
+
+
+def test_conflicting_event_label_cannot_link_resource_to_agent():
+    first = row(A, "conflict", 0, "Alpha", "tab")
+    second = row(B, "conflict", 20, "Alpha", "tab")
+    result = build_continuity_context([first, second], [agent(1, 0, 100)])
+    assert result["coverage"]["conflicting_event_ids"] == 1
+    edge, = result["resource_relations"]
+    assert edge["witness_basis"] == "conflicting_event_id"
+    assert edge["evidence_event_ids"] == []
+    assert edge["association_status"] == "ambiguous"
+    assert result["resource_agent_relations"] == []
+
+
+@pytest.mark.parametrize("event_id", ["", "with spaces", "x" * 201, 123, ["id"]])
+def test_malformed_event_ids_cannot_be_promoted_to_source_citations(event_id):
+    result = build_continuity_context([row(A, event_id, 0, "Alpha")], [agent(1)])
+    assert result["resources"][0]["evidence_event_ids"] == []
+    assert result["coverage"]["resource_rows_without_exact_event_id"] == 1
+    assert result["resource_agent_relations"] == []
+
+
+def test_duplicate_agent_projections_do_not_consume_run_slots():
+    from copy import deepcopy
+
+    repeated = agent(1)
+    runs = [deepcopy(repeated) for _ in range(20)] + [agent(2)]
+    result = build_continuity_context([row(A, "event", 0, "Alpha")], runs)
+    assert len(result["agent_runs"]) == 2
+    assert len(result["resource_agent_relations"]) == 2
+    assert result["coverage"]["duplicate_agent_projections_omitted"] == 19
+    assert result["coverage"]["distinct_agent_execution_ids_in_input"] == 2
+    assert result["coverage"]["agent_runs_omitted_by_limit"] == 0
+
+
+def test_conflicting_agent_projection_is_excluded_not_silently_combined():
+    result = build_continuity_context(
+        [row(A, "event", 0, "Alpha")],
+        [agent(1, 0, 60), agent(1, 0, 120), agent(2, 0, 60)],
+    )
+    assert [run["execution_id"] for run in result["agent_runs"]] == ["execution:synthetic2"]
+    assert [edge["execution_id"] for edge in result["resource_agent_relations"]] == ["execution:synthetic2"]
+    assert result["coverage"]["conflicting_agent_execution_ids_excluded"] == 1
+    assert result["candidates"][0]["agent_execution_ids"] == ["execution:synthetic2"]
+
+
+def test_unbounded_or_nested_agent_payload_is_not_forwarded():
+    run = agent(1)
+    run["agent"] = {
+        "name": "x" * 20000,
+        "framework": "codex",
+        "raw_transcript": "unrequested content",
+    }
+    run["outcome_status"] = {"private": "do not forward"}
+    run["workspace_ref"] = "x" * 201
+    run["complete_boundary_observed"] = "yes"
+    result = build_continuity_context([], [run])
+    summary, = result["agent_runs"]
+    assert len(summary["agent"]["name"]) == 160
+    assert summary["agent"]["framework"] == "codex"
+    assert "raw_transcript" not in str(summary)
+    assert "outcome_status" not in summary
+    assert "workspace_ref" not in summary
+    assert "complete_boundary_observed" not in summary
+
+
+def test_missing_agent_end_is_not_positive_overlap_evidence():
+    run = agent(1)
+    run.pop("ended_at")
+    result = build_continuity_context([row(A, "event", 0, "Alpha")], [run])
+    edge, = result["resource_agent_relations"]
+    assert edge["agent_interval_basis"] == "start_only"
+    assert edge["relation"] == "temporal_proximity"
+    assert edge["association_status"] == "ambiguous"
+    assert result["candidates"][0]["association_status"] == "ambiguous"
+
+
+def test_agent_witness_prefers_citable_observation_to_anonymous_nearest_event():
+    result = build_continuity_context(
+        [row(A, "", 0, "Alpha"), row(A, "citable", 30, "Alpha")], [agent(1)],
+    )
+    edge, = result["resource_agent_relations"]
+    assert edge["evidence_event_ids"] == ["citable"]
+    assert edge["gap_seconds"] == 30
