@@ -23,6 +23,7 @@ from mcp.server.auth.middleware.auth_context import get_access_token
 from mcp.server.auth.provider import AccessToken, TokenVerifier
 from mcp.server.auth.settings import AuthSettings
 from mcp.types import ToolAnnotations
+from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp_server.security import protect_observed_payload
 
@@ -294,6 +295,27 @@ def _audit(db: GatewayDB, organization_id: str, actor_id: str, action: str, deta
         action=action,
         details=details,
     )
+
+
+
+def _hosted_citations_to_refs(bundle: dict[str, Any], proposal: Any) -> Any:
+    """Translate hosted {execution_id, event_id} citations into canonical event_refs.
+
+    Unknown pairs are left untranslated so the structural review refuses them.
+    """
+    refs = {(run.get("execution_id"), str(event.get("event_id"))): event.get("event_ref")
+            for run in bundle.get("canonical_evidence") or [] for event in run.get("events") or []}
+    sections = proposal.get("sections") if isinstance(proposal, dict) else None
+    if not isinstance(sections, dict):
+        return proposal
+    for claims in sections.values():
+        for claim in claims if isinstance(claims, list) else []:
+            cites = claim.get("citations") if isinstance(claim, dict) else None
+            for i, cite in enumerate(cites if isinstance(cites, list) else []):
+                if isinstance(cite, dict) and set(cite) == {"execution_id", "event_id"}:
+                    ref = refs.get((cite["execution_id"], str(cite["event_id"])))
+                    cites[i] = {"execution_id": cite["execution_id"], "event_ref": ref or "event:unknown"}
+    return proposal
 
 
 def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
@@ -659,15 +681,41 @@ def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
         execution_ids: str = "", family_key: str = "",
         since: str | None = None, until: str | None = None,
         max_runs: int = 3, detail: str = "compact",
+        include_proposal_request: bool = False,
+        proposal_json: str = "", evidence_sha256: str = "",
     ) -> dict[str, Any]:
-        """Use after repeated-work discovery to understand, improve, or automate observed work. Prefer explicit execution_ids. Return selected evidence plus support-counted alignment; ask for business rules the evidence does not establish."""
+        """Use after repeated-work discovery to understand, improve, or automate observed work. Prefer explicit execution_ids. Return selected evidence plus support-counted alignment; ask for business rules the evidence does not establish.
+
+        For a structured workflow proposal: call with explicit execution_ids and include_proposal_request=true, write the proposal in the returned format citing exact execution_id/event_ref pairs, then call again with the same execution_ids, since and until plus proposal_json and evidence_sha256. The review checks schema and citation membership only; it never verifies claims or authorizes execution."""
         organization_id, actor_id, _claims = _identity()
+        wants_proposal = bool(include_proposal_request or proposal_json)
+        if wants_proposal and not execution_ids.strip():
+            raise ToolError("Proposal requests and reviews need explicit execution_ids")
         result = workflow_evidence(
             db, organization_id=organization_id, actor_id=actor_id,
             execution_ids=execution_ids, family_key=family_key,
             since=since, until=until, max_runs=max(1, min(int(max_runs), 25)),
-            max_events_per_run=100 if detail == "rich" else 12,
+            # Proposal pins always cover the rich event window so a compact
+            # request and a later review rebuild the same bundle.
+            max_events_per_run=100 if detail == "rich" or wants_proposal else 12,
         )
+        if wants_proposal:
+            from shared import external_ai_proposal
+            if proposal_json:
+                if len(proposal_json) > 1_000_000:
+                    raise ToolError("proposal_json exceeds 1 MB")
+                try:
+                    proposal = _hosted_citations_to_refs(result, json.loads(proposal_json))
+                    review = external_ai_proposal.review(result, evidence_sha256, proposal)
+                except (ValueError, TypeError, KeyError, RecursionError, OverflowError) as exc:
+                    raise ToolError(f"Proposal review refused: {exc}") from None
+                _audit(db, organization_id, actor_id, "plugin.workflow_proposal.review", {"proposal_sha256": review["proposal_sha256"]})
+                return _protected(review, detail="rich")
+            request = external_ai_proposal.prepare(result)
+            # Hosted responses expose event_id, not the local event_ref digest.
+            request["citation_shape"] = {"execution_id": "exact execution_id", "event_id": "exact event_id"}
+            request["instructions"] = request["instructions"].replace("citations.", "citations ({execution_id, event_id}).", 1)
+            result["proposal_request"] = request
         _audit(db, organization_id, actor_id, "plugin.workflow_evidence.read", {"selected": result.get("selector", {}).get("selected_execution_count", 0)})
         if detail != "rich":
             align = result.get("structural_alignment") or {}
@@ -676,6 +724,7 @@ def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
                     "selector", "timing", "resource_types", "agent_history",
                     "provenance", "canonical_evidence", "interpretation_contract",
                     "needs_human_review", "authoritative", "agent_workflow_map",
+                    "proposal_request",
                 ) if key in result
             } | {
                 "structural_alignment": {

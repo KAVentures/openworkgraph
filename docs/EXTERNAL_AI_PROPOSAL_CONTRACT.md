@@ -78,3 +78,53 @@ and stale pins, no captured/claim text in the report, and exclusive CLI
 output. Fixtures match the existing workflow evidence export shape; actual
 authenticated export and target-client acceptance still need integration
 validation.
+
+## Local workspace integration
+
+The workflow-evidence export archive (`GET /v1/workflow-evidence/export`) now
+includes `PROPOSAL_REQUEST.json` (the `prepare` output pinned to that exact
+`WORKFLOW_EVIDENCE.json`) whenever at least one run was selected. Give both
+files to the external AI.
+
+`POST /v1/workflow-evidence/proposal-review` runs the same structural `review`
+in the local workspace. It requires a local dashboard session (an API bearer
+token is refused), accepts JSON
+`{"evidence": ..., "evidence_sha256": ..., "proposal": ...}` up to 16 MiB,
+rejects duplicate keys and extra fields, stores nothing and authorizes nothing.
+A refusal returns 422 with the reason.
+
+## Gateway (organization) integration
+
+`GET /v1/workflow-evidence?execution_ids=...&include_proposal_request=true`
+adds `proposal_request` (the `prepare` output). Its `evidence_sha256` pins the
+bundle as it was before that key was attached.
+
+`POST /v1/workflow-evidence/proposal-review` (scope `evidence:read`) takes
+`{"execution_ids", "since"?, "until"?, "max_events_per_run"?, "evidence_sha256",
+"proposal", "actor_id"?}`. The caller never supplies evidence: the gateway
+rebuilds the actor-scoped bundle from synced events, so a citation to an event
+the caller cannot read, or a changed selection, is refused (422 for review
+failures, 400 for an unknown selection). Each review is audited as
+`workflow_evidence.proposal_review` with the proposal digest only.
+
+## Hosted plugin (ChatGPT / Claude)
+
+The hosted `get_workflow_evidence` tool takes three optional arguments; no new
+tool is added. With explicit `execution_ids`:
+
+1. `include_proposal_request=true` returns `proposal_request`. Hosted responses
+   expose `event_id`, so its `citation_shape` is `{execution_id, event_id}`.
+2. Calling again with the same `execution_ids`/`since`/`until` plus
+   `proposal_json` and `evidence_sha256` returns the structural review. The
+   server rebuilds the evidence, translates `event_id` citations to canonical
+   refs, and refuses citations outside that rebuilt, actor-scoped bundle.
+
+Proposal pins always cover the rich (100 events per run) window, so compact and
+rich calls pin the same bundle. Reviews are audited as
+`plugin.workflow_proposal.review` with the proposal digest only.
+
+## Local MCP
+
+The local `get_workflow_evidence` MCP tool accepts the same optional
+`include_proposal_request`, `proposal_json` and `evidence_sha256` arguments.
+Local bundles keep `event_ref`, so citations use `{execution_id, event_ref}`.

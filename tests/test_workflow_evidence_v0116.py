@@ -446,3 +446,21 @@ def test_clipboard_rank_and_bundle_agree_on_direction_and_capture_scope():
     module._rank_clipboard_evidence(rows, [run])
     assert run["cross_surface_clipboard_observed"] is True
     assert len(module._clipboard_transfers({run["execution_id"]: rows})) == 1
+
+
+def test_real_evidence_export_satisfies_external_ai_proposal_contract(monkeypatch: pytest.MonkeyPatch):
+    from server.ai_context import redact_contextually
+    from shared.external_ai_proposal import digest, prepare, review, SECTIONS, FORMAT
+
+    module = _install_fixture(monkeypatch)
+    bundle = redact_contextually(module.build_workflow_evidence(
+        execution_ids="execution:aaaaaaaaaaaaaaaa,execution:bbbbbbbbbbbbbbbb"))
+    request = prepare(bundle)
+    assert request["evidence_sha256"] == digest(bundle)
+    run = bundle["canonical_evidence"][0]
+    cite = {"execution_id": run["execution_id"], "event_ref": run["events"][0]["event_ref"]}
+    sections = {k: [{"kind": "unknown", "text": "Unresolved", "citations": []}] for k in SECTIONS}
+    sections["goal"] = [{"kind": "observed", "text": "Mail then CRM", "citations": [cite]}]
+    out = review(bundle, request["evidence_sha256"],
+                 {"format": FORMAT, "evidence_sha256": request["evidence_sha256"], "sections": sections})
+    assert out["distinct_cited_event_occurrences"] == 1 and out["execution_authorized"] is False
