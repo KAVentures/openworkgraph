@@ -1836,6 +1836,9 @@ with zipfile.ZipFile(sys.argv[1]) as z:
    await proposalReview.locator('#owgPipelineDriftIds').filter({hasText:'execution:'+'d'.repeat(16)}).waitFor();
    assert.match(await proposalReview.locator('#owgPipelineDriftResult').textContent(),/Consider re-reviewing the proposal/);
    await page.unroute('**/evidence-drift');
+   await page.locator('#owgPipelineDriftAll').click();
+   await page.locator('#owgPipelineDriftAllResult').filter({hasText:'Proposal idea: '}).waitFor();
+   assert.match(await page.locator('#owgPipelineDriftAllResult').textContent(),/no drift does not prove the process is unchanged/);
    assert.deepEqual(await page.evaluate(async()=>(await (await fetch('/v1/automation-pipeline')).json()).ideas.map(i=>i.revision)),beforeDrift);
    // A revised proposal becomes a new idea linked to this one; this idea's decision is left alone.
    await proposalReview.locator('#owgPipelineProposalRevise').click();
