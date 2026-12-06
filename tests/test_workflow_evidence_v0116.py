@@ -481,3 +481,17 @@ def test_clusters_count_distinct_contributors_without_exposing_them():
     assert top["distinct_contributors"] == top["execution_count"] > 1
     serialized = json.dumps(result)
     assert "PERSON_" not in serialized and "actor:" not in serialized and "device:" not in serialized
+
+
+def test_gateway_passes_omit_derived_indexes_through(monkeypatch):
+    from gateway import workflow_evidence as gw
+    seen = {}
+    monkeypatch.setattr(gw, "load_gateway_evidence", lambda *a, **k: [])
+    def fake(**kwargs):
+        seen.update(kwargs)
+        return {"provenance": {}}
+    monkeypatch.setattr(gw, "build_workflow_evidence", fake)
+    gw.workflow_evidence(None, organization_id="org", actor_id="me", family_key="f", omit_derived_indexes=True)
+    assert seen["omit_derived_indexes"] is True
+    gw.workflow_evidence(None, organization_id="org", actor_id="me", family_key="f")
+    assert seen["omit_derived_indexes"] is False

@@ -100,6 +100,7 @@ def workflow_evidence(
     source_event_limit: int = 25_000,
     max_runs: int = 12,
     max_events_per_run: int = 100,
+    omit_derived_indexes: bool = False,
 ) -> dict[str, Any]:
     raw = load_gateway_evidence(
         db,
@@ -121,6 +122,7 @@ def workflow_evidence(
             include_canonical_evidence=True,
             partition_host_switches=mode == "host",
             partition_idle_gaps=mode == "idle",
+            omit_derived_indexes=omit_derived_indexes,
             _raw_events=raw,
         )
 

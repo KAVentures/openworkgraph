@@ -644,15 +644,16 @@ def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
     def get_workflow_evidence(
         execution_ids: str = "", family_key: str = "",
         since: str | None = None, until: str | None = None,
-        max_runs: int = 3, detail: str = "compact",
+        max_runs: int = 3, detail: str = "compact", omit_derived_indexes: bool = False,
     ) -> dict[str, Any]:
-        """Use after repeated-work discovery to understand, improve, or automate observed work. Prefer explicit execution_ids. Return selected evidence plus support-counted alignment; ask for business rules the evidence does not establish."""
+        """Use after repeated-work discovery to understand, improve, or automate observed work. Prefer explicit execution_ids. Return selected evidence plus support-counted alignment; ask for business rules the evidence does not establish. omit_derived_indexes=true drops timing, structural alignment and the agent map for a smaller rich bundle."""
         organization_id, actor_id, _claims = _identity()
         result = workflow_evidence(
             db, organization_id=organization_id, actor_id=actor_id,
             execution_ids=execution_ids, family_key=family_key,
             since=since, until=until, max_runs=max(1, min(int(max_runs), 25)),
             max_events_per_run=100 if detail == "rich" else 12,
+            omit_derived_indexes=omit_derived_indexes is True,
         )
         _audit(db, organization_id, actor_id, "plugin.workflow_evidence.read", {"selected": result.get("selector", {}).get("selected_execution_count", 0)})
         if detail != "rich":
