@@ -57,7 +57,7 @@ def test_export_includes_offline_manifest_verifier_and_exact_workflow_identity(t
     assert result["manifest_sha256"] == digest
     assert result["workflow_reference"] == {
         "workflow_id": "synthetic_release", "revision": 3, "content_sha256": "b" * 64}
-    assert result["verified_generated_file_count"] == 55
+    assert result["verified_generated_file_count"] == 59
     assert result["independently_signed"] is False
     assert result["remote_deployment_verified"] is False
     assert result["remote_execution_or_outcome_verified"] is False
@@ -499,3 +499,23 @@ def test_archive_rejects_invalid_reference_even_when_manifest_is_consistent(tmp_
     manifest_path.write_text(json.dumps(manifest))
     with pytest.raises(ReleaseIntegrityError,match="Invalid versioned release identity"):
         verify_archive(_archive(root,tmp_path/"bad.zip"),_pin(root))
+
+
+def test_runtime_project_carries_fixed_client_entry_points(tmp_path):
+    archive = build_runtime_project(_packet())
+    with ZipFile(BytesIO(archive)) as zipped:
+        names = set(zipped.namelist())
+        skill = zipped.read("clients/claude-code/reviewed-process-runtime/SKILL.md").decode()
+        chatgpt = zipped.read("clients/chatgpt/agent-instructions.md").decode()
+        manifest = json.loads(zipped.read("release-manifest.json"))
+        zipped.extractall(tmp_path)
+    assert {"clients/README.md", "clients/mcp/README.md"} <= names
+    front = skill.split("---\n")[1]
+    assert "name: reviewed-process-runtime" in front and "description:" in front
+    # Fixed text: no process or goal data leaks into the client files.
+    assert "synthetic approval" not in (skill + chatgpt).lower()
+    assert "recorded company authorization" in skill and "recorded company authorization" in chatgpt
+    # Inventoried and verifiable like every other generated file.
+    listed = json.dumps(manifest)
+    assert "clients/claude-code/reviewed-process-runtime/SKILL.md" in listed
+    verify_directory(tmp_path)
