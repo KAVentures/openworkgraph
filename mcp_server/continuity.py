@@ -649,19 +649,71 @@ def _candidate_groups(
     return groups
 
 
+def _visible_resource_relations(
+    relations: list[dict[str, Any]],
+    selected_groups: list[tuple[list[str], dict[str, Any] | None]],
+) -> list[dict[str, Any]]:
+    """Reserve graph edge slots for the selected pair candidates.
+
+    Every pair candidate can be inspected in the returned graph without
+    exceeding its existing relation budget. Preserve rank within the subset.
+    """
+    required = {
+        (relation["left_resource_ref"], relation["right_resource_ref"])
+        for _, relation in selected_groups if relation is not None
+    }
+    selected = {
+        index for index, relation in enumerate(relations)
+        if (relation["left_resource_ref"], relation["right_resource_ref"]) in required
+    }
+    for index in range(len(relations)):
+        if len(selected) >= _MAX_RELATIONS:
+            break
+        selected.add(index)
+    return [relations[index] for index in sorted(selected)]
+
+
+def _visible_agent_relations(relations: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Cover distinct resources and executions before filling by edge rank."""
+    if len(relations) <= _MAX_RELATIONS:
+        return relations
+    remaining = list(range(len(relations)))
+    selected: list[int] = []
+    resources: set[str] = set()
+    executions: set[str] = set()
+    while remaining and len(selected) < _MAX_RELATIONS:
+        def key(index):
+            edge = relations[index]
+            return (
+                int(edge["resource_ref"] not in resources) + int(edge["execution_id"] not in executions),
+                -index,
+            )
+        best = max(remaining, key=key)
+        remaining.remove(best)
+        selected.append(best)
+        resources.add(relations[best]["resource_ref"])
+        executions.add(relations[best]["execution_id"])
+    return [relations[index] for index in sorted(selected)]
+
+
 def _candidate_sets(
     resources: list[dict[str, Any]],
     resource_relations: list[dict[str, Any]],
     agent_relations: list[dict[str, Any]],
     *,
     groups: list[tuple[list[str], dict[str, Any] | None]] | None = None,
+    selected_groups: list[tuple[list[str], dict[str, Any] | None]] | None = None,
+    visible_agent_relations: list[dict[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
     """Return bounded candidates, preserving the original list contract."""
     if groups is None:
         groups = _candidate_groups(resources, resource_relations)
     candidates: list[dict[str, Any]] = []
-    visible_agent_relations = agent_relations[:_MAX_RELATIONS]
-    for idx, (group, relation) in enumerate(_select_candidate_groups(groups), start=1):
+    if selected_groups is None:
+        selected_groups = _select_candidate_groups(groups)
+    if visible_agent_relations is None:
+        visible_agent_relations = _visible_agent_relations(agent_relations)
+    for idx, (group, relation) in enumerate(selected_groups, start=1):
         matching_edges = [edge for edge in agent_relations if edge.get("resource_ref") in group]
         visible_edges = [edge for edge in visible_agent_relations if edge.get("resource_ref") in group]
         all_agent_ids = {str(edge["execution_id"]) for edge in matching_edges}
@@ -712,7 +764,13 @@ def build_continuity_context(
     resource_relations = _resource_relations(resources, internal)
     agents, agent_relations, agent_counts = _agent_relations(resources, internal, list(agent_executions or []))
     groups = _candidate_groups(resources, resource_relations)
-    candidates = _candidate_sets(resources, resource_relations, agent_relations, groups=groups)
+    selected_groups = _select_candidate_groups(groups)
+    visible_resource_edges = _visible_resource_relations(resource_relations, selected_groups)
+    visible_agent_edges = _visible_agent_relations(agent_relations)
+    candidates = _candidate_sets(
+        resources, resource_relations, agent_relations, groups=groups,
+        selected_groups=selected_groups, visible_agent_relations=visible_agent_edges,
+    )
     candidate_count = len(groups)
     distinct_resource_count = len({row["pointer"]["resource_ref"] for row in rows})
     candidate_resource_refs = {ref for candidate in candidates for ref in candidate["resource_refs"]}
@@ -733,8 +791,8 @@ def build_continuity_context(
     return {
         "resources": resources,
         "agent_runs": agents,
-        "resource_relations": [{k: v for k, v in r.items() if not k.startswith("_")} for r in resource_relations[:_MAX_RELATIONS]],
-        "resource_agent_relations": agent_relations[:_MAX_RELATIONS],
+        "resource_relations": [{k: v for k, v in r.items() if not k.startswith("_")} for r in visible_resource_edges],
+        "resource_agent_relations": visible_agent_edges,
         "candidates": candidates,
         "last_observed": last_observed,
         "unfinished_state": {
@@ -752,8 +810,10 @@ def build_continuity_context(
             "resources_omitted_by_limit": distinct_resource_count - len(resources),
             **agent_counts,
             "returned_agent_runs_without_valid_start": sum(_agent_interval(agent) is None for agent in agents),
-            "resource_relations_omitted_by_limit": max(0, len(resource_relations) - _MAX_RELATIONS),
-            "resource_agent_relations_omitted_by_limit": max(0, len(agent_relations) - _MAX_RELATIONS),
+            "resource_relations_omitted_by_limit": len(resource_relations) - len(visible_resource_edges),
+            "resource_agent_relations_omitted_by_limit": len(agent_relations) - len(visible_agent_edges),
+            "resources_with_returned_agent_relations": len({edge["resource_ref"] for edge in visible_agent_edges}),
+            "agent_runs_with_returned_resource_relations": len({edge["execution_id"] for edge in visible_agent_edges}),
             "candidates_omitted_by_limit": candidate_count - len(candidates),
             "returned_resources_represented_in_candidates": len(candidate_resource_refs),
             "returned_resources_without_candidate": len(refs - candidate_resource_refs),
