@@ -318,6 +318,7 @@ def _agent_run_summary(execution: dict[str, Any]) -> dict[str, Any]:
         key: execution.get(key)
         for key in (
             "execution_id",
+            "execution_id_ambiguous",
             "local_browser_run_ref",
             "started_at",
             "ended_at",
@@ -1861,6 +1862,7 @@ def get_agent_runs(
         "combined_merge_limit_applied": len(candidates) > len(combined),
         "run_list_limit_or_source_incomplete": (
             result.get("source_limit_reached") is not False or native_result_limit_reached is not False
+            or bool(result.get("ambiguous_execution_ids_detected"))
             or bool(family_key)
             or (not family_key and (not web_available or web_source_limit_reached is not False
                                     or web_result_limit_reached is not False))

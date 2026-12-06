@@ -165,3 +165,21 @@ def test_trace_discloses_when_timestamp_cannot_be_ordered():
     event['observed_at'] = 'unparseable'
     result = agent_execution_traces([event])
     assert result['executions'][0]['chronology_ordering'] == 'legacy_order_unparseable_timestamp'
+
+
+def test_ambiguous_agent_execution_ids_are_flagged_and_exact_lookup_refused():
+    base = {'agent_name':'Agent', 'trace_id':'trace', 'operation':'tool_call',
+            'observed_at':'2026-10-01T10:00:00Z', 'status':'success',
+            'tool_name':'search', 'tool_category':'search'}
+    first = agent_event_to_evidence({**base, 'event_id':'one', 'actor_id':'person|agent', 'run_id':'run'})
+    second = agent_event_to_evidence({**base, 'event_id':'two', 'actor_id':'person', 'run_id':'agent|run'})
+    result = agent_execution_traces([first, second], limit=2)
+    assert result['ambiguous_execution_ids_detected'] == 1
+    assert len(result['executions']) == 2
+    assert all(row['execution_id_ambiguous'] is True for row in result['executions'])
+    with pytest.raises(ValueError, match='ambiguous execution ID'):
+        agent_execution_traces([first, second], execution_id=result['executions'][0]['execution_id'])
+    second['metadata']['trace']['workflow_id'] = 'another-workflow'
+    with pytest.raises(ValueError, match='ambiguous execution ID'):
+        agent_execution_traces([first, second], execution_id=result['executions'][0]['execution_id'],
+                               family_key=result['executions'][0]['observed_family_key'])

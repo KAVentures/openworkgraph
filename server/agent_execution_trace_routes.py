@@ -113,6 +113,8 @@ def get_agent_execution_traces(
         payload = enrich_agent_execution_payload(payload, raw)
         payload = _sanitize_tool_names(payload)
     except (TypeError, ValueError, OverflowError) as exc:
+        if str(exc) == "ambiguous execution ID; narrow the evidence window":
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
         raise HTTPException(status_code=422, detail="invalid agent-execution-trace query") from exc
     fence.check()
     return {

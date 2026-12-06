@@ -572,6 +572,7 @@ def agent_execution_traces(
     # ordering of ISO timestamps with different offsets can pick an older run.
     from shared.time_utils import trace_instant_microseconds
     matches: list[tuple[tuple[bool, int, int], dict[str, Any]]] = []
+    execution_id_counts: Counter[str] = Counter()
     considered = 0
     for index, events in enumerate(groups):
         candidate = _one_trace(events, max_events=event_limit)
@@ -582,6 +583,7 @@ def agent_execution_traces(
             candidate["delivery_outcome"] = outcomes[materials[index]]
         if index in human:
             candidate["human_context"] = human[index]
+        execution_id_counts[str(candidate.get("execution_id") or "")] += 1
         if family and candidate.get("observed_family_key") != family:
             continue
         if execution and candidate.get("execution_id") != execution:
@@ -598,12 +600,19 @@ def agent_execution_traces(
 
     matches.sort(key=lambda pair: pair[0], reverse=True)
     traces = [candidate for _key, candidate in matches]
+    ambiguous_ids = {value for value, count in execution_id_counts.items() if value and count > 1}
+    if execution and execution in ambiguous_ids:
+        raise ValueError("ambiguous execution ID; narrow the evidence window")
+    for candidate in traces:
+        if str(candidate.get("execution_id") or "") in ambiguous_ids:
+            candidate["execution_id_ambiguous"] = True
 
     return {
         "executions": traces,
         "returned": len(traces),
         "agent_execution_count_considered": considered,
         "result_limit_reached": considered > len(traces),
+        "ambiguous_execution_ids_detected": len(ambiguous_ids),
         "max_events_per_execution": event_limit,
         "coverage_semantics": {
             "true_means": "at_least_one_matching_structural_signal_was_observed",
