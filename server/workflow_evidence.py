@@ -9,6 +9,7 @@ only indexes over explicitly selected executions.
 """
 
 from collections import Counter, defaultdict
+from datetime import datetime, timedelta, timezone
 import hashlib
 import math
 import re
@@ -717,6 +718,20 @@ def _evidence_excerpt(
             "limit": 100,
             "membership_is_inferred": execution.get("actor_kind") != "agent",
         }
+        # A single-instant execution otherwise yields since == until, which
+        # some history fences reject as an empty range. Include the observed
+        # endpoint in a minimally widened, independently authorized read.
+        start_at = trace_instant_microseconds(drilldown["since"])
+        end_at = trace_instant_microseconds(drilldown["until"])
+        if start_at is not None and start_at == end_at:
+            try:
+                point = datetime.fromisoformat(str(drilldown["until"]).replace("Z", "+00:00"))
+                if point.tzinfo is None:
+                    point = point.replace(tzinfo=timezone.utc)
+                drilldown["until"] = (point + timedelta(microseconds=1)).isoformat()
+                drilldown["single_instant_window_expanded"] = True
+            except (TypeError, ValueError, OverflowError):
+                drilldown["single_instant_window_unavailable"] = True
         if len(sessions) == 1:
             drilldown["session_id"] = sessions[0]
         rows.append({

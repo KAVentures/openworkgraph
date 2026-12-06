@@ -139,6 +139,16 @@ def register_workflow_evidence_tools(mcp: Any, runtime_module: Any) -> None:
         if until not in (None, ""):
             params["until"] = until
         result = runtime_module.secure_get("/v1/workflow-evidence", params)
+        for excerpt in result.get("canonical_evidence") or []:
+            if not isinstance(excerpt, dict):
+                continue
+            lookup = excerpt.get("trace_lookup")
+            if isinstance(lookup, dict):
+                # The local trace tool defaults to current recording. These
+                # examples may come from an explicitly permitted older range.
+                # Every drilldown independently rechecks the live history grant.
+                lookup["scope"] = "all"
+                lookup["source_permissions_rechecked_on_drilldown"] = True
         result["mcp_tool_semantics"] = {
             "this_tool_is_for": "evidence_for_external_ai_skill_or_procedure_drafting",
             "skill_created_by_openworkgraph": False,

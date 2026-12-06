@@ -539,3 +539,39 @@ def test_mixed_offset_agent_run_keeps_identifier_and_returns_its_evidence(monkey
     canonical = bundle['canonical_evidence'][0]
     assert canonical['observed_event_count'] == 3
     assert [event['event_ref'] for event in canonical['events']] == [workflow_evidence._event_ref(row['event_id']) for row in raw]
+
+
+def test_single_instant_workflow_drilldown_is_nonempty_and_preserves_scope(monkeypatch):
+    from server import workflow_evidence
+    from mcp_server.workflow_evidence_tools import register_workflow_evidence_tools
+    execution = _execution('execution:aaaaaaaaaaaaaaaa', 's1', ['surface:gmail'])
+    execution['ended_at'] = execution['started_at']
+    event = _event('e1', 's1', execution['started_at'], 'screen_click', 'Gmail')
+    excerpt = workflow_evidence._evidence_excerpt([execution], {execution['execution_id']:[event]}, max_events_per_run=1)[0]
+    lookup = excerpt['trace_lookup']
+    assert lookup['single_instant_window_expanded'] is True
+    assert workflow_evidence._ts(lookup['until']) > workflow_evidence._ts(lookup['since'])
+
+    class FakeMCP:
+        def __init__(self):
+            self.tools = {}
+        def tool(self, **_kwargs):
+            def register(func):
+                self.tools[func.__name__] = func
+                return func
+            return register
+        def resource(self, *_args, **_kwargs):
+            return lambda func: func
+        def prompt(self, *_args, **_kwargs):
+            return lambda func: func
+    class Runtime:
+        core = SimpleNamespace(_finish=lambda _name, value: value)
+        authorize_tool = staticmethod(lambda _name: None)
+        secure_get = staticmethod(lambda _path, _params: {'canonical_evidence':[excerpt]})
+    mcp = FakeMCP()
+    register_workflow_evidence_tools(mcp, Runtime())
+    result = mcp.tools['get_workflow_evidence'](execution_ids=execution['execution_id'])
+    returned = result['canonical_evidence'][0]['trace_lookup']
+    assert returned['scope'] == 'all'
+    assert returned['source_permissions_rechecked_on_drilldown'] is True
+    assert returned['since'] == execution['started_at']
