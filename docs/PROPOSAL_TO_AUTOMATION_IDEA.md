@@ -77,7 +77,10 @@ assessing, like a new assessment or shadow evaluation.
 
 The observed human baseline also records `distinct_contributors`, the number of distinct actors
 (else devices) its runs came from, as a count only. When every observed human run comes from one
-person or device, the ranking lists that as an unknown.
+person or device, the ranking lists that as an unknown. The baseline also records
+`observed_span_days` between its first and last human run. Because the evidence holds a sample of
+runs, the observed runs per 30 days (or per span, if longer) are a floor on volume: when the
+assumed cases per month fall below that floor, the ranking lists it as an unknown.
 
 The idea journey (`GET /v1/automation-pipeline/{id}/journey`) includes `baseline_comparison`.
 The human side is the observed median of human runs from the pinned evidence (membership

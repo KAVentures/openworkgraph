@@ -252,3 +252,16 @@ def test_ideas_csv_appends_cost_upper_end_hourly_cost_and_risk_counts():
                                   "high_impact_risk_count"]
     assert (rows[0]["budget_amount_high"], rows[0]["hourly_cost"], rows[0]["risk_count"],
             rows[0]["high_impact_risk_count"]) == ("20", "40", "2", "1")
+
+
+def test_assumed_volume_below_the_observed_run_floor_is_an_unknown():
+    b = _windowed(evidence(), [("2026-11-02T09:00:00Z", "2026-11-02T09:10:00Z"),
+                               ("2026-11-02T10:00:00Z", "2026-11-02T10:20:00Z")])
+    idea = pipeline.create_from_proposal({"title": "Volume", "evidence": b, "evidence_sha256": digest(b),
+                                          "proposal": proposal(b)})
+    assert idea["proposal_review"]["observed_human_baseline"]["observed_span_days"] == 0.0
+    low = _assess(idea, 5, 1, minutes=15)  # 1 case a month, but 2 runs were observed within a month
+    assert any("below the 2 human runs already observed within 30 days" in u
+               for u in pipeline.implementation_ranking()["ideas"][0]["unknowns"])
+    _assess(low, 5, 100, minutes=15)
+    assert not any("already observed" in u for u in pipeline.implementation_ranking()["ideas"][0]["unknowns"])
