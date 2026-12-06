@@ -133,6 +133,8 @@ def _tool_detail(tool_name: str, payload: dict[str, Any]) -> dict[str, Any]:
             return tool_call_detail(paths=[path])
         if tool_name == "Read" and path:
             return tool_call_detail(paths=[path])
+        if tool_name == "Skill" and tool_input.get("skill"):
+            return tool_call_detail(skill=tool_input.get("skill"))
     except Exception:
         return {}
     return {}

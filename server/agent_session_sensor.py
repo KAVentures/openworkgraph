@@ -231,6 +231,8 @@ def _parse_claude(obj: dict[str, Any], spec: dict[str, str], session: str, ordin
                 detail: dict[str, Any] = {}
                 if name.lower() in {"bash", "shell", "terminal"}:
                     detail = tool_call_detail(command=tool_input.get("command"))
+                elif name == "Skill":
+                    detail = tool_call_detail(skill=tool_input.get("skill") or tool_input.get("command"))
                 elif name.lower() == "apply_patch":
                     detail = tool_call_detail(patch=tool_input.get("patch") or tool_input.get("input"))
                 else:
