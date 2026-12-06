@@ -446,3 +446,30 @@ def test_clipboard_rank_and_bundle_agree_on_direction_and_capture_scope():
     module._rank_clipboard_evidence(rows, [run])
     assert run["cross_surface_clipboard_observed"] is True
     assert len(module._clipboard_transfers({run["execution_id"]: rows})) == 1
+
+
+def test_explicit_workflow_selection_never_silently_drops_requested_runs(monkeypatch):
+    module = _install_fixture(monkeypatch)
+    ids = 'execution:aaaaaaaaaaaaaaaa,execution:bbbbbbbbbbbbbbbb,execution:cccccccccccccccc'
+    original_load = module._load
+    monkeypatch.setattr(module, '_load', lambda **_kwargs: pytest.fail('must validate before reading evidence'))
+    with pytest.raises(module.WorkflowEvidenceError, match='increase max_runs'):
+        module.build_workflow_evidence(execution_ids=ids, max_runs=2)
+    monkeypatch.setattr(module, '_load', original_load)
+    result = module.build_workflow_evidence(execution_ids=ids, max_runs=3)
+    assert result['selector']['selected_execution_count'] == 3
+    assert result['selector']['matching_executions_omitted_by_run_limit'] == 0
+    assert result['selector']['selection_complete_within_loaded_evidence'] is True
+    with pytest.raises(module.WorkflowEvidenceError, match='opaque'):
+        module.build_workflow_evidence(execution_ids='execution:zzzzzzzzzzzzzzzz')
+
+
+def test_family_selection_reports_runs_omitted_from_loaded_evidence(monkeypatch):
+    module = _install_fixture(monkeypatch)
+    result = module.build_workflow_evidence(family_key='family:demo', max_runs=2)
+    selector = result['selector']
+    assert selector['selected_execution_count'] == 2
+    assert selector['matching_execution_count_in_loaded_evidence'] == 3
+    assert selector['matching_executions_omitted_by_run_limit'] == 1
+    assert selector['selection_complete_within_loaded_evidence'] is False
+    assert result['provenance']['coverage_note']

@@ -116,7 +116,8 @@ def register_workflow_evidence_tools(mcp: Any, runtime_module: Any) -> None:
         evidence plus descriptive support counts/provenance so *you* can draft it.
 
         Prefer explicit comma-separated execution_ids when the user selected
-        examples. family_key is only a coarse derived grouping/navigation aid and is not
+        examples; set max_runs at least as large as the number selected.
+        family_key is only a coarse derived grouping/navigation aid and is not
         ground truth. Prefer explicit execution_ids selected from candidate_clusters
         when available. High-support steps/transitions are observations, not required
         order, policy, permission, or business intent. Clipboard transfer rows show

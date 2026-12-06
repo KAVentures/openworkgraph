@@ -12,6 +12,7 @@ from collections import Counter, defaultdict
 from datetime import datetime
 import hashlib
 import math
+import re
 import statistics
 from typing import Any, Iterable
 
@@ -69,7 +70,7 @@ def _parse_execution_ids(value: str | Iterable[str] | None) -> list[str]:
         token = str(item or "").strip().lower()
         if not token:
             continue
-        if not token.startswith("execution:") or len(token) != len("execution:") + 16:
+        if not re.fullmatch(r"execution:[0-9a-f]{16}", token):
             raise WorkflowEvidenceError("execution_ids must be opaque OpenWorkGraph execution IDs")
         if token not in result:
             result.append(token)
@@ -769,6 +770,12 @@ def build_workflow_evidence(
     _raw_events: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     ids = _parse_execution_ids(execution_ids)
+    bounded_runs = max(1, min(int(max_runs), MAX_RUNS))
+    if ids and len(ids) > bounded_runs:
+        raise WorkflowEvidenceError(
+            f"{len(ids)} executions were selected but max_runs is {bounded_runs}; "
+            "increase max_runs or select fewer executions"
+        )
     raw = _load(limit=source_event_limit, since=since, until=until) if _raw_events is None else _raw_events
     executions = (derive_executions(raw, split_human_hosts=partition_host_switches,
                                    split_human_idle=partition_idle_gaps)
@@ -803,11 +810,19 @@ def build_workflow_evidence(
     )
     observed_variations = _observed_variations(steps, len(selected))
     family_keys = sorted({str(execution.get("family_key") or "") for execution in selected if execution.get("family_key")})
+    matching_count = len(ids) if ids else sum(
+        1 for execution in executions
+        if str(execution.get("family_key") or "").lower() == str(family_key or "").strip().lower()
+    )
     selector = {
         "selection_mode": "explicit_executions" if ids else "derived_family_candidate",
         "family_key": str(family_key or "").strip().lower() if not ids else None,
         "execution_ids": [str(execution.get("execution_id") or "") for execution in selected] if ids else [],
         "selected_execution_count": len(selected),
+        "matching_execution_count_in_loaded_evidence": matching_count,
+        "max_runs": bounded_runs,
+        "matching_executions_omitted_by_run_limit": max(0, matching_count - len(selected)),
+        "selection_complete_within_loaded_evidence": matching_count == len(selected),
         "family_keys_present": family_keys,
         "family_selection_is_ground_truth": False,
     }
