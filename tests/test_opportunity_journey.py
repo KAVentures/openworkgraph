@@ -182,6 +182,10 @@ def test_baseline_comparison_sets_reported_runs_beside_the_human_baseline(prepar
     assert automation['status_counts']['handed_to_human'] == 1
     assert automation['succeeded_share'] == 0.5 and automation['handed_to_human_share'] == 0.25
     assert automation['median_reported_minutes_per_run'] == 2.5  # 1, 2, 3 and 9 minutes
+    assert automation['first_reported_run_started_at'].startswith('2024-03-01')
+    timeline = journey.journey(idea['idea_id'])['timeline']
+    assert timeline['first_project_exported_at'] and timeline['first_reported_run_started_at'].startswith('2024-03-01')
+    assert timeline['hours_to_first_reported_run'] is None  # reported before the idea existed: never a negative time
     entered = (current['assessment'] or {}).get('minutes_per_case')
     assert result['human']['entered_minutes_per_case'] == entered
     if entered is None:
@@ -253,3 +257,17 @@ def test_evidence_stage_notes_a_newer_revision(prepared, monkeypatch):
     monkeypatch.setattr(journey.pipeline, '_public', lambda row: dict(real(row), superseded_by='idea_' + '1' * 16))
     stage = next(s for s in journey.journey(idea['idea_id'])['stages'] if s['key'] == 'evidence')
     assert stage['detail'].endswith('; a newer AI proposal revises this idea')
+
+
+def test_timeline_reports_elapsed_hours_and_never_effort():
+    idea = {'created_at': '2026-11-01T08:00:00Z',
+            'history': [{'state': 'idea', 'at': '2026-11-01T08:00:00Z'},
+                        {'state': 'approved', 'at': '2026-11-02T08:00:00Z'},
+                        {'state': 'approved', 'at': '2026-11-09T08:00:00Z'}]}
+    result = journey.timeline(idea, '2026-11-03T20:00:00Z', '2026-11-04T08:00:00')  # a naive run time reads as UTC
+    assert (result['hours_to_first_approval'], result['hours_to_first_project'],
+            result['hours_to_first_reported_run']) == (24.0, 60.0, 72.0)
+    assert result['first_approved_at'] == '2026-11-02T08:00:00Z'
+    assert result['elapsed_time_is_implementation_effort'] is False
+    empty = journey.timeline({'created_at': '2026-11-01T08:00:00Z', 'history': []}, None, None)
+    assert empty['hours_to_first_project'] is None and empty['first_approved_at'] is None

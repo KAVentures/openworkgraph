@@ -496,6 +496,7 @@ def reported_run_summary(deployment_ids: list[str], spec_sha256: str) -> dict[st
     """
     counts = {status: 0 for status in RUN_STATUSES}
     durations: list[float] = []
+    first_started = None
     if deployment_ids:
         with _LOCK:
             conn = _connect()
@@ -507,6 +508,7 @@ def reported_run_summary(deployment_ids: list[str], spec_sha256: str) -> dict[st
                 conn.close()
             for status, start, finish in rows:
                 counts[status] = counts.get(status, 0) + 1
+                first_started = start if first_started is None or start < first_started else first_started
                 if finish is not None and finish >= start and status != "running":
                     durations.append((finish - start).total_seconds())
     durations.sort()
@@ -515,7 +517,8 @@ def reported_run_summary(deployment_ids: list[str], spec_sha256: str) -> dict[st
         mid = len(durations) // 2
         median = durations[mid] if len(durations) % 2 else (durations[mid - 1] + durations[mid]) / 2
     return {"run_count": sum(counts.values()), "status_counts": counts,
-            "finished_with_duration_count": len(durations), "median_duration_seconds": median}
+            "finished_with_duration_count": len(durations), "median_duration_seconds": median,
+            "first_started_at": first_started.isoformat() if first_started is not None else None}
 
 
 def attributed_run(deployment_id: str, run_id: str, spec_sha256: str) -> dict[str, Any] | None:

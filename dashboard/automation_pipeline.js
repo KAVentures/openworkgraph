@@ -2508,6 +2508,13 @@
             box.append(el('h5','Human baseline and reported runs'),list,el('div','Different cases and different clocks; this is a side-by-side, not a measured saving.','muted'));
             journeyHost.appendChild(box);
           }
+          if(data.timeline){
+            // Elapsed calendar time for pilot comparison; it says nothing about how much work went in.
+            const t=data.timeline,hours=v=>v==null?'not yet':v+' h';
+            const line=el('div','Elapsed since the idea was added: approval '+hours(t.hours_to_first_approval)+' · first project '+hours(t.hours_to_first_project)+
+              ' · first reported run '+hours(t.hours_to_first_reported_run)+'. Calendar time, not implementation effort.','muted');
+            line.id='owgPipelineJourneyTimeline';journeyHost.appendChild(line);
+          }
           const stages=el('ol');
           if(data.dataset_origins?.length){
             data.dataset_origins.forEach(item=>{

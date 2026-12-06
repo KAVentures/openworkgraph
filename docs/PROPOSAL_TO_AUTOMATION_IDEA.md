@@ -125,3 +125,12 @@ digest). The earlier idea keeps its state, assessment and any approval; it only 
 be revised once, unless its revision is deleted; revise the latest idea instead. The ranking lists
 a superseded idea as an unknown. In the dashboard, **Add a revised proposal for this idea** fills
 the proposal section for this.
+
+## Journey timeline
+
+The journey also returns `timeline`: when the idea was added, first approved, first exported as
+an agent project, and when the first reported run started (as reported by the automation), with
+elapsed hours from the idea to each. A time before the idea existed gives no hours rather than a
+negative value. This is calendar time for pilot comparison, not implementation effort
+(`elapsed_time_is_implementation_effort` is always false). Approval history keeps its latest 100
+entries, so a very old first approval can fall out of it.
