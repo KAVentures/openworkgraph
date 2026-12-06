@@ -201,3 +201,17 @@ def test_baseline_comparison_prefers_the_observed_human_median():
     assert result['human_reference'] == 'observed'
     assert result['human'] == {'observed_median_minutes_per_run': 12.0, 'observed_human_run_count': 5,
                                'entered_minutes_per_case': 30}
+
+
+def test_runs_stage_is_next_when_a_linked_report_has_no_matching_runs():
+    idea = {'state': 'approved', 'assessment': {'x': 1}, 'process_reference': {'workflow_id': 'w'},
+            'shadow_evaluation': {'matching_case_count': 1, 'case_count': 1}}
+    linked = {'status': 'matching_reported_specification', 'runs_reporting_specification_count': 0}
+    project = {'reported_specifications': [linked], 'source_check_exports': {'count': 0}}
+    stages = {s['key']: s for s in journey.journey_stages(idea, [project])}
+    assert stages['deployment']['done'] and not stages['runs']['done']
+    linked['runs_reporting_specification_count'] = 3
+    stages = {s['key']: s for s in journey.journey_stages(idea, [project])}
+    assert stages['runs']['done'] and stages['runs']['detail'].startswith('3 reported run(s)')
+    linked['status'] = 'specification_mismatch'  # runs for another specification never count
+    assert not {s['key']: s for s in journey.journey_stages(idea, [project])}['runs']['done']

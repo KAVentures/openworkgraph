@@ -2608,6 +2608,15 @@
           ideaAction.onclick=()=>navigate(box.querySelector('#owgPipelineAssess')?'owgPipelineAssess':'owgPipelineNote',
             'Idea assessment or decision');
           guide.appendChild(ideaAction);
+          if(data.next_stage==='runs'){
+            // Linked reports exist but no run declared this specification yet: the agent has not been seen running.
+            const runsAction=button('Import a run report in automation monitoring','secondary');runsAction.id='owgPipelineJourneyImportRuns';
+            runsAction.onclick=()=>{if(generation!==detailGeneration)return;const card=document.getElementById('owgMonitorCard');
+              if(!card){guideStatus.textContent='Automation monitoring is unavailable.';return;}
+              card.scrollIntoView?.({block:'start'});document.getElementById('owgMonitorImport')?.focus?.();
+              guideStatus.textContent='Opened automation monitoring. Import the run report the deployed agent wrote; nothing was run or verified here.';};
+            guide.append(el('p','No run has reported this specification yet. Run the agent on authorized cases, then import its run report.','muted'),runsAction);
+          }
           if(data.dataset_origins?.some(origin=>origin.status!=='current')||!data.dataset_origins?.length)
             guide.appendChild(el('p','Source snapshot coverage is missing, changed or unverified. This journey cannot certify original data completeness.','muted'));
           guide.appendChild(guideStatus);journeyHost.appendChild(guide);
