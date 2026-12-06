@@ -40,6 +40,13 @@ _DOMAIN_SURFACES = (
     ("stripe.com", "Stripe"), ("fortnox.se", "Fortnox"),
     ("salesforce.com", "Salesforce"), ("force.com", "Salesforce"),
     ("hubspot.com", "HubSpot"),
+    ("service-now.com", "ServiceNow"), ("asana.com", "Asana"),
+    ("onedrive.live.com", "OneDrive"), ("1drv.ms", "OneDrive"),
+    ("dropbox.com", "Dropbox"), ("box.com", "Box"),
+    ("trello.com", "Trello"), ("miro.com", "Miro"),
+    ("airtable.com", "Airtable"), ("canva.com", "Canva"),
+    ("freshdesk.com", "Freshdesk"), ("pipedrive.com", "Pipedrive"),
+    ("monday.com", "monday.com"), ("zoom.us", "Zoom"),
 )
 
 # Retain the previous title-only precedence for old observations.
@@ -85,7 +92,7 @@ def safe_surface(*, app: str = "", hostname: str = "", pathname: str = "", title
         if host in {"office.com", "www.office.com", "microsoft365.com", "www.microsoft365.com"}:
             return "Microsoft 365"
         if _domain_is(host, "atlassian.net"):
-            if path == "/jira" or path.startswith("/jira/"):
+            if path == "/jira" or path.startswith(("/jira/", "/browse/")):
                 return "Jira"
             if path == "/wiki" or path.startswith("/wiki/"):
                 return "Confluence"

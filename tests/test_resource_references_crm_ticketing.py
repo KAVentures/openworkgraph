@@ -263,3 +263,18 @@ def test_file_sharing_links_and_folders_are_masked(host, path, expected):
 ])
 def test_title_slug_routes_mask_id_and_title(host, path, expected):
     assert minimize_known_resource_path(host, path) == expected
+
+
+@pytest.mark.parametrize("host,path,label", [
+    ("acme.atlassian.net", "/browse/HR-1", "Jira"),
+    ("acme.service-now.com", "/now/sow/record/incident/x", "ServiceNow"),
+    ("app.asana.com", "/0/1/2", "Asana"),
+    ("www.dropbox.com", "/home/:path", "Dropbox"),
+    ("app.box.com", "/file/:id", "Box"),
+    ("trello.com", "/c/:id/:title", "Trello"),
+    ("acme.zoom.us", "/j/:id", "Zoom"),
+    ("1drv.ms", "/w/:link", "OneDrive"),
+])
+def test_masked_routes_still_name_their_work_surface(host, path, label):
+    from shared.core.normalizer import safe_surface
+    assert safe_surface(hostname=host, pathname=path) == label
