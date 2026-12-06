@@ -40,6 +40,10 @@ _ALLOWED_KINDS: dict[str, set[str]] = {
     "sharepoint": {"document"},
     "onedrive": {"document"},
     "confluence": {"page"},
+    "figma": {"file"},
+    "trello": {"card", "board"},
+    "freshdesk": {"ticket"},
+    "pipedrive": {"deal", "person", "organization"},
 }
 
 _SENSOR_REF_RE = re.compile(r"^owg:e:[0-9a-f]{24}$")
@@ -114,6 +118,14 @@ def _host_allowed(provider: str, host: str) -> bool:
         return host == "app.asana.com"
     if provider == "outlook":
         return host in _OUTLOOK_HOSTS
+    if provider == "figma":
+        return host in {"www.figma.com", "figma.com"}
+    if provider == "trello":
+        return host == "trello.com"
+    if provider == "freshdesk":
+        return host.endswith(".freshdesk.com") and host.count(".") == 2
+    if provider == "pipedrive":
+        return host.endswith(".pipedrive.com") and host.count(".") == 2
     if provider == "confluence":
         return host.endswith(".atlassian.net") and host.count(".") == 2
     if provider == "onedrive":
@@ -175,6 +187,14 @@ def _locator_valid(provider: str, kind: str, locator: str) -> bool:
         return bool(_TEAMS_MESSAGE_RE.fullmatch(locator))
     if provider == "slack" and kind == "channel":
         return bool(_SLACK_CHANNEL_RE.fullmatch(locator))
+    if provider == "figma" and kind == "file":
+        return bool(re.fullmatch(r"file:[A-Za-z0-9]{10,40}", locator))
+    if provider == "trello" and kind in {"card", "board"}:
+        return bool(re.fullmatch(kind + r":[A-Za-z0-9]{8}", locator))
+    if provider == "freshdesk" and kind == "ticket":
+        return bool(re.fullmatch(r"ticket:[1-9][0-9]{0,15}", locator))
+    if provider == "pipedrive" and kind in {"deal", "person", "organization"}:
+        return bool(re.fullmatch(kind + r":[1-9][0-9]{0,15}", locator))
     if provider == "confluence" and kind == "page":
         return bool(re.fullmatch(r"page:[1-9][0-9]{0,19}", locator))
     if provider == "onedrive" and kind == "document":
@@ -486,6 +506,21 @@ def resource_reference_from_url(
         guid = values[0].strip("{}").lower() if len(values) == 1 else ""
         if _SHAREPOINT_RE.fullmatch("document:" + guid):
             provider, kind, locator = "sharepoint", "document", "document:" + guid
+    elif (host in {"www.figma.com", "figma.com"} and len(parts) >= 2
+          and parts[0] in {"file", "design", "board", "proto", "slides", "deck"}
+          and re.fullmatch(r"[A-Za-z0-9]{10,40}", parts[1])):
+        # The file key identifies the file; the title slug is not kept.
+        provider, kind, locator = "figma", "file", "file:" + parts[1]
+    elif (host == "trello.com" and len(parts) >= 2 and parts[0] in {"b", "c"}
+          and re.fullmatch(r"[A-Za-z0-9]{8}", parts[1])):
+        kind = "board" if parts[0] == "b" else "card"
+        provider, locator = "trello", f"{kind}:{parts[1]}"
+    elif (host.endswith(".freshdesk.com") and host.count(".") == 2 and len(parts) >= 3
+          and parts[:2] == ["a", "tickets"] and re.fullmatch(r"[1-9][0-9]{0,15}", parts[2])):
+        provider, kind, locator = "freshdesk", "ticket", "ticket:" + parts[2]
+    elif (host.endswith(".pipedrive.com") and host.count(".") == 2 and len(parts) >= 2
+          and parts[0] in {"deal", "person", "organization"} and re.fullmatch(r"[1-9][0-9]{0,15}", parts[1])):
+        provider, kind, locator = "pipedrive", parts[0], f"{parts[0]}:{parts[1]}"
     elif (host.endswith(".atlassian.net") and host.count(".") == 2 and len(parts) >= 5
           and parts[:2] == ["wiki", "spaces"] and parts[3] == "pages" and re.fullmatch(r"[1-9][0-9]{0,19}", parts[4])):
         # Only the numeric page ID is kept; the space key and title slug are not.

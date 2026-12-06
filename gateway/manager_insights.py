@@ -26,6 +26,7 @@ _APP_NAMES = {
     "notion": "Notion", "figma": "Figma", "cursor": "Cursor",
     "hubspot": "HubSpot", "zendesk": "Zendesk", "servicenow": "ServiceNow", "asana": "Asana",
     "sharepoint": "SharePoint", "onedrive": "OneDrive", "confluence": "Confluence",
+    "trello": "Trello", "freshdesk": "Freshdesk", "pipedrive": "Pipedrive",
     "vscode": "VS Code", "visual studio code": "VS Code",
     "chatgpt": "ChatGPT", "claude": "Claude",
     "browser": "Browser", "chrome": "Browser", "google chrome": "Browser",

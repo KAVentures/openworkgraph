@@ -36,6 +36,12 @@ ACCEPTED = {
         "teams", "message", "message:19:abcDEF0123456789@thread.tacv2:1700000000123"),
     "https://acme.sharepoint.com/:w:/r/sites/HR/_layouts/15/Doc.aspx?sourcedoc=%7B0A1B2C3D-4E5F-6071-8293-A4B5C6D7E8F9%7D&file=Plan.docx&action=edit": ("sharepoint", "document", "document:0a1b2c3d-4e5f-6071-8293-a4b5c6d7e8f9"),
     "https://acme-my.sharepoint.com/personal/jane/_layouts/15/Doc.aspx?sourcedoc={0a1b2c3d-4e5f-6071-8293-a4b5c6d7e8f9}": ("sharepoint", "document", "document:0a1b2c3d-4e5f-6071-8293-a4b5c6d7e8f9"),
+    "https://www.figma.com/design/AbCdEf1234567890/Merger-Deck?node-id=1-2": ("figma", "file", "file:AbCdEf1234567890"),
+    "https://trello.com/c/AbCd1234/57-fire-jane-doe": ("trello", "card", "card:AbCd1234"),
+    "https://trello.com/b/WxYz9876/acquisition": ("trello", "board", "board:WxYz9876"),
+    "https://acme.freshdesk.com/a/tickets/4521": ("freshdesk", "ticket", "ticket:4521"),
+    "https://acme.pipedrive.com/deal/4521": ("pipedrive", "deal", "deal:4521"),
+    "https://acme.pipedrive.com/person/77": ("pipedrive", "person", "person:77"),
     "https://acme.atlassian.net/wiki/spaces/HR/pages/123456789/Layoff+Plan": ("confluence", "page", "page:123456789"),
     "https://acme.atlassian.net/wiki/spaces/HR/pages/123456789": ("confluence", "page", "page:123456789"),
     "https://onedrive.live.com/edit.aspx?resid=ABCDEF0123456789!1234&cid=abcdef0123456789&ithint=file%2cdocx": ("onedrive", "document", "document:abcdef0123456789!1234"),
@@ -48,6 +54,11 @@ REJECTED = [
     "https://acme.sharepoint.com/sites/HR/_layouts/15/Doc.aspx?sourcedoc=%7B0A1B2C3D-4E5F-6071-8293-A4B5C6D7E8F9%7D&sourcedoc=%7B0A1B2C3D-4E5F-6071-8293-A4B5C6D7E8F0%7D",
     "https://acme.sharepoint.com.evil.io/_layouts/15/Doc.aspx?sourcedoc=%7B0A1B2C3D-4E5F-6071-8293-A4B5C6D7E8F9%7D",
     "https://acme.sharepoint.com/sites/HR/Shared%20Documents/Plan.docx",
+    "https://www.figma.com/files/recent",
+    "https://figma.com.evil.io/file/AbCdEf1234567890",
+    "https://trello.com/c/short",
+    "https://acme.freshdesk.com/a/tickets/new",
+    "https://acme.pipedrive.com/deal/abc",
     "https://acme.atlassian.net/wiki/spaces/HR/pages/edit-v2/123",
     "https://acme.atlassian.net.evil.io/wiki/spaces/HR/pages/123456789",
     "https://onedrive.live.com/edit.aspx?resid=notanid",
@@ -301,7 +312,10 @@ def test_title_placeholder_only_when_a_slug_was_present():
 
 @pytest.mark.parametrize("provider,kind,label", [("sharepoint", "document", "SharePoint"),
                                                  ("onedrive", "document", "OneDrive"),
-                                                 ("confluence", "page", "Confluence")])
+                                                 ("confluence", "page", "Confluence"),
+                                                 ("figma", "file", "Figma"), ("trello", "card", "Trello"),
+                                                 ("freshdesk", "ticket", "Freshdesk"),
+                                                 ("pipedrive", "deal", "Pipedrive")])
 def test_document_providers_have_surface_labels(provider, kind, label):
     from server.workflow_evidence import _resource_surface
     assert _resource_surface({"provider": provider, "resource_kind": kind}) == label

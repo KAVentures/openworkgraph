@@ -236,6 +236,31 @@
       ? candidate("sharepoint", "document", locator, host) : null;
   }
 
+  function parseWorkApps(u) {
+    const host = u.hostname.toLowerCase();
+    const parts = u.pathname.split("/").filter(Boolean);
+    if ((host === "www.figma.com" || host === "figma.com") && parts.length >= 2
+        && ["file", "design", "board", "proto", "slides", "deck"].includes(parts[0])
+        && /^[A-Za-z0-9]{10,40}$/.test(parts[1])) {
+      return candidate("figma", "file", "file:" + parts[1], host);
+    }
+    if (host === "trello.com" && parts.length >= 2 && (parts[0] === "b" || parts[0] === "c")
+        && /^[A-Za-z0-9]{8}$/.test(parts[1])) {
+      const kind = parts[0] === "b" ? "board" : "card";
+      return candidate("trello", kind, `${kind}:${parts[1]}`, host);
+    }
+    const sub = host.split(".").length === 3;
+    if (sub && host.endsWith(".freshdesk.com") && parts.length >= 3 && parts[0] === "a" && parts[1] === "tickets"
+        && /^[1-9][0-9]{0,15}$/.test(parts[2])) {
+      return candidate("freshdesk", "ticket", "ticket:" + parts[2], host);
+    }
+    if (sub && host.endsWith(".pipedrive.com") && parts.length >= 2
+        && ["deal", "person", "organization"].includes(parts[0]) && /^[1-9][0-9]{0,15}$/.test(parts[1])) {
+      return candidate("pipedrive", parts[0], `${parts[0]}:${parts[1]}`, host);
+    }
+    return null;
+  }
+
   function parseConfluence(u) {
     const host = u.hostname.toLowerCase();
     if (!host.endsWith(".atlassian.net") || host.split(".").length !== 3) return null;
@@ -309,7 +334,7 @@
         || !u.hostname.split(".").every(label => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label))) return null;
     return parseGoogleWorkspace(u) || parseGmail(u) || parseGithub(u) || parseStripe(u) || parseSalesforce(u) || parseJira(u) || parseLinear(u) || parseAIConversation(u)
       || parseHubspot(u) || parseZendesk(u) || parseServicenow(u)
-      || parseNotion(u) || parseAsana(u) || parseOutlook(u) || parseSlack(u) || parseTeams(u) || parseSharePoint(u) || parseOneDrive(u) || parseConfluence(u);
+      || parseNotion(u) || parseAsana(u) || parseOutlook(u) || parseSlack(u) || parseTeams(u) || parseSharePoint(u) || parseOneDrive(u) || parseConfluence(u) || parseWorkApps(u);
   }
 
   const api = {parse};

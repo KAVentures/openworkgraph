@@ -198,6 +198,8 @@ def _resource_surface(reference: dict[str, Any]) -> str:
         return "OneDrive"
     if provider == "confluence":
         return "Confluence"
+    if provider in {"figma", "trello", "freshdesk", "pipedrive"}:
+        return provider.capitalize()
     if provider == "google_drive":
         if kind == "spreadsheet":
             return "Google Sheets"

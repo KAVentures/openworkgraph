@@ -39,6 +39,10 @@
     if (provider === "servicenow") return host.endsWith(".service-now.com") && host.split(".").length === 3;
     if (provider === "notion") return host === "www.notion.so" || host === "notion.so";
     if (provider === "asana") return host === "app.asana.com";
+    if (provider === "figma") return host === "www.figma.com" || host === "figma.com";
+    if (provider === "trello") return host === "trello.com";
+    if (provider === "freshdesk") return host.endsWith(".freshdesk.com") && host.split(".").length === 3;
+    if (provider === "pipedrive") return host.endsWith(".pipedrive.com") && host.split(".").length === 3;
     if (provider === "confluence") return host.endsWith(".atlassian.net") && host.split(".").length === 3;
     if (provider === "onedrive") return host === "onedrive.live.com";
     if (provider === "sharepoint") return /^[a-z0-9-]{1,63}(?:-my)?\.sharepoint\.com$/.test(host);
