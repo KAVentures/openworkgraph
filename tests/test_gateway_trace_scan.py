@@ -600,3 +600,45 @@ def test_sqlite_agent_recall_keeps_exact_lifecycle_and_reference_candidates(tmp_
             "EXPLAIN QUERY PLAN "+sql, ("org","actor",_timestamp(2000))))
         assert "idx_gateway_org_actor_agent_instant" in plan
         assert "TEMP B-TREE" not in plan
+
+
+def test_agent_recall_window_preserves_browser_reference_link_and_private_exclusion(tmp_path):
+    from gateway.auth import Principal
+    from gateway.db import GatewayDB
+    from gateway.browser_ai_run_recall import browser_ai_agent_runs
+    from gateway.workflow_evidence import load_gateway_evidence_window
+    db = GatewayDB(f"sqlite:///{tmp_path / 'agent-links.db'}")
+    db.init()
+    own = Principal("token", "device", "org", "actor", "device", frozenset())
+    common = {"source":"browser_extension","session_id":"session","app":"Chrome"}
+    meta = {"agent_run_id":"web-visible-001","agent_provider":"chatgpt",
+            "tab_id":"1","browser_session_id":"browser-instance"}
+    ref = "owg:r:" + "a"*32
+    events = [
+        dict(common,event_id="start",observed_at=_timestamp(1),
+             event_type="browser_agent_run_started",metadata=meta),
+        dict(common,event_id="reference",observed_at=_timestamp(2),
+             event_type="browser_resource_reference_observed",
+             metadata={"tab_id":"1","browser_session_id":"browser-instance",
+                       "resource_reference":{"provider":"chatgpt","resource_ref":ref}}),
+        dict(common,event_id="finish",observed_at=_timestamp(3),
+             event_type="browser_agent_run_finished",metadata=meta),
+        dict(common,event_id="private-start",observed_at=_timestamp(4),
+             event_type="browser_agent_run_started",window_title="Private chat (Incognito)",
+             metadata=dict(meta,agent_run_id="web-private-001")),
+    ]
+    events.extend({"event_id":f"noise-{i}", "observed_at":_timestamp(i+10),
+                   "source":"desktop","event_type":"focus_span"} for i in range(600))
+    db.insert_events(own, events)
+    kwargs = dict(organization_id="org",actor_id="actor",since=None,until=None,
+                  limit=100,recent_first=True)
+    broad, _ = load_gateway_evidence_window(db, **kwargs)
+    assert browser_ai_agent_runs(broad) == []
+    selected, coverage = load_gateway_evidence_window(db, **kwargs, agent_only=True)
+    runs = browser_ai_agent_runs(selected)
+    assert len(runs) == 1
+    assert runs[0]["resource_refs"] == [ref]
+    assert runs[0]["outcome_status"] == "unknown"
+    assert runs[0]["authoritative"] is False
+    assert coverage["source_event_rows_considered"] == 4
+    assert not coverage["source_limit_reached"]
