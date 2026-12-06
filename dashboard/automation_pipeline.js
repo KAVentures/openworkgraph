@@ -850,7 +850,12 @@
       try{
         const r=await (await api('/v1/automation-pipeline/evidence-drift')).json();
         const list=el('ul');
-        r.ideas.forEach(row=>list.appendChild(el('li',row.title+': '+row.related_runs+' related runs after '+row.observed_after+'; '+row.runs_with_new_step_sequence+' with '+row.new_step_sequence_count+' step sequence(s) the review never saw')));
+        r.ideas.forEach(row=>{
+          const li=el('li',row.title+': '+row.related_runs+' related runs after '+row.observed_after+'; '+row.runs_with_new_step_sequence+' with '+row.new_step_sequence_count+' step sequence(s) the review never saw ');
+          const open=button('Open idea','secondary');open.setAttribute('aria-label','Open idea '+row.title);
+          open.onclick=()=>show(row.idea_id).catch(e=>{status.textContent=e.message;});
+          li.appendChild(open);list.appendChild(li);
+        });
         driftAllHost.replaceChildren(el('h4','Evidence drift'),
           r.ideas.length?list:el('div','No AI-proposal idea has a stored evidence fingerprint.','muted'),
           el('div',r.source_event_rows_considered+' local event rows considered'+(r.source_limit_reached?' (limit reached; older rows not read)':'')+'. Drift is a prompt to re-review; no drift does not prove the process is unchanged.','muted'));
