@@ -657,7 +657,7 @@ def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
         max_runs: int = 3, detail: str = "compact", omit_derived_indexes: bool = False,
         exclude_execution_ids: str = "",
     ) -> dict[str, Any]:
-        """Use after repeated-work discovery to understand, improve, or automate observed work. Prefer explicit execution_ids. Return selected evidence plus support-counted alignment; ask for business rules the evidence does not establish. omit_derived_indexes=true drops timing, structural alignment and the agent map for a smaller rich bundle. With family_key, pass already-received execution_ids as exclude_execution_ids for the next runs."""
+        """Use after repeated-work discovery to understand, improve, or automate observed work. Prefer explicit execution_ids. Return selected evidence plus support-counted alignment; ask for business rules the evidence does not establish. omit_derived_indexes=true drops timing, structural alignment and the agent map for a smaller rich bundle. With family_key, pass already-received execution_ids as exclude_execution_ids for the next runs. case_reference_coverage names runs with no exact record reference; treat their case link as unknown."""
         organization_id, actor_id, _claims = _identity()
         result = workflow_evidence(
             db, organization_id=organization_id, actor_id=actor_id,

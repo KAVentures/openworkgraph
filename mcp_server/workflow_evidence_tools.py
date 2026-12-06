@@ -130,6 +130,8 @@ def register_workflow_evidence_tools(mcp: Any, runtime_module: Any) -> None:
         example for an implementation proposal. With a family_key, pass the
         execution_ids you already received as exclude_execution_ids to get the next
         runs; selector.family_runs_not_yet_returned says how many remain.
+        case_reference_coverage lists runs with no exact record reference: their
+        case link is unknown, so record it as an unknown rather than guessing one.
         """
         runtime_module.authorize_tool("get_workflow_evidence")
         params: dict[str, Any] = {
