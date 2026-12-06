@@ -460,9 +460,20 @@ def test_bounded_family_selection_keeps_every_step_variant():
     assert module._variant_covering(family, 50) == family
     coverage = module._family_coverage(family, "family:demo", selected)
     assert coverage == {"family_run_count": 12, "family_step_variant_count": 3, "step_variants_included": 3,
-                        "selection_strategy": "every_step_variant_first_then_observed_order"}
+                        "longest_family_run_included": True,
+                        "selection_strategy": "every_step_variant_then_longest_run_then_observed_order"}
     # With fewer slots than variants, the most common variant comes first, then rarer ones by first occurrence.
     assert module._variant_covering(family, 2) == [common[0], rare]
+
+
+def test_bounded_family_selection_keeps_the_slowest_run_of_a_common_variant():
+    from server import workflow_evidence as module
+    runs = [_execution(f"execution:{n:016x}", f"s{n}", ["mail", "crm", "sheet"]) for n in range(10)]
+    runs[7]["ended_at"] = "2026-10-01T11:30:00Z"  # same steps, 90 minutes instead of 5
+    selected = module._variant_covering(runs, 3)
+    assert selected == [runs[0], runs[1], runs[7]]
+    assert module._family_coverage(runs, "family:demo", selected)["longest_family_run_included"] is True
+    assert module._family_coverage(runs, "family:demo", runs[:3])["longest_family_run_included"] is False
 
 
 def test_clusters_count_distinct_contributors_without_exposing_them():

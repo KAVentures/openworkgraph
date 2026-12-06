@@ -39,9 +39,9 @@ this eval does not run (no model is called). The default bundle is unchanged. Sy
 
 When a family holds more runs than `max_runs`, `get_workflow_evidence` with a `family_key` no
 longer takes just the first runs, which could drop every exception: it keeps one run of each
-distinct step variant first (most common first, then rarer ones), fills the rest in observed
-order, and reports `family_run_count`, `family_step_variant_count`, `step_variants_included`
-and `selection_strategy` in the selector.
+distinct step variant first (most common first, then rarer ones), then the longest-running run (same steps, much slower is the other common
+shape of an exception), fills the rest in observed order, and reports `family_run_count`, `family_step_variant_count`, `step_variants_included`,
+`longest_family_run_included` and `selection_strategy` in the selector.
 
 Retrieval can also be incremental: with a `family_key`, passing the execution IDs already
 received as `exclude_execution_ids` returns the next runs (still keeping each remaining step

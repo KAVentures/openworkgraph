@@ -140,7 +140,8 @@ def _variant_covering(matched: list[dict[str, Any]], bounded: int) -> list[dict[
 
     Taking only the first runs can drop every exception. When the family is larger than
     the bound, one run per distinct step sequence is taken first (most common variant
-    first, then rarer ones by first occurrence), and the rest is filled in observed order.
+    first, then rarer ones by first occurrence), then the longest-running run, and the rest
+    is filled in observed order.
     Output keeps the observed order.
     """
     if len(matched) <= bounded:
@@ -157,11 +158,20 @@ def _variant_covering(matched: list[dict[str, Any]], bounded: int) -> list[dict[
         if len(chosen) >= bounded:
             break
         chosen.add(first[variant])
+    # Same steps but far longer than usual is the other common shape of an exception.
+    longest = max(range(len(matched)), key=lambda index: (_run_seconds(matched[index]), -index))
+    if len(chosen) < bounded and _run_seconds(matched[longest]) > 0:
+        chosen.add(longest)
     for index in range(len(matched)):
         if len(chosen) >= bounded:
             break
         chosen.add(index)
     return [matched[index] for index in sorted(chosen)]
+
+
+def _run_seconds(execution: dict[str, Any]) -> float:
+    start, end = _ts(execution.get("started_at")), _ts(execution.get("ended_at"))
+    return max(0.0, end - start) if start is not None and end is not None else 0.0
 
 
 def _family_coverage(executions: list[dict[str, Any]], family_key: str,
@@ -172,7 +182,8 @@ def _family_coverage(executions: list[dict[str, Any]], family_key: str,
     included = {_step_variant(item) for item in selected}
     return {"family_run_count": len(matched), "family_step_variant_count": len(variants),
             "step_variants_included": len(variants & included),
-            "selection_strategy": "every_step_variant_first_then_observed_order" if len(matched) > len(selected)
+            "longest_family_run_included": bool(matched) and max(map(_run_seconds, matched)) <= max(map(_run_seconds, selected), default=0.0),
+            "selection_strategy": "every_step_variant_then_longest_run_then_observed_order" if len(matched) > len(selected)
             else "all_family_runs"}
 
 
