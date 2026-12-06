@@ -477,12 +477,11 @@ def _select_candidate_groups(groups: list[tuple[list[str], dict[str, Any] | None
     return [groups[index] for index in sorted(selected)]
 
 
-def _candidate_sets(
+def _candidate_groups(
     resources: list[dict[str, Any]],
     resource_relations: list[dict[str, Any]],
-    agent_relations: list[dict[str, Any]],
-) -> tuple[list[dict[str, Any]], int]:
-    """Return bounded pair/singleton candidates and their pre-cap count.
+) -> list[tuple[list[str], dict[str, Any] | None]]:
+    """Construct the uncapped pair/singleton groups.
 
     A-B and B-C evidence must never silently become an A-B-C task. The external
     AI can inspect the graph and source objects; OWG keeps each asserted
@@ -511,6 +510,19 @@ def _candidate_sets(
         if ref not in paired_refs:
             groups.append(([ref], None))
 
+    return groups
+
+
+def _candidate_sets(
+    resources: list[dict[str, Any]],
+    resource_relations: list[dict[str, Any]],
+    agent_relations: list[dict[str, Any]],
+    *,
+    groups: list[tuple[list[str], dict[str, Any] | None]] | None = None,
+) -> list[dict[str, Any]]:
+    """Return bounded candidates, preserving the original list contract."""
+    if groups is None:
+        groups = _candidate_groups(resources, resource_relations)
     candidates: list[dict[str, Any]] = []
     visible_agent_relations = agent_relations[:_MAX_RELATIONS]
     for idx, (group, relation) in enumerate(_select_candidate_groups(groups), start=1):
@@ -545,7 +557,7 @@ def _candidate_sets(
                 }
             }]
         candidates.append(candidate)
-    return candidates, len(groups)
+    return candidates
 
 
 def build_continuity_context(
@@ -563,7 +575,9 @@ def build_continuity_context(
     internal = _resource_internal(rows, refs)
     resource_relations = _resource_relations(resources, internal)
     agents, agent_relations, eligible_agent_count = _agent_relations(resources, internal, list(agent_executions or []))
-    candidates, candidate_count = _candidate_sets(resources, resource_relations, agent_relations)
+    groups = _candidate_groups(resources, resource_relations)
+    candidates = _candidate_sets(resources, resource_relations, agent_relations, groups=groups)
+    candidate_count = len(groups)
     distinct_resource_count = len({row["pointer"]["resource_ref"] for row in rows})
     candidate_resource_refs = {ref for candidate in candidates for ref in candidate["resource_refs"]}
 
