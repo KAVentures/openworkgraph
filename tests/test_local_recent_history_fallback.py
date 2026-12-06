@@ -175,7 +175,7 @@ recent = row('recent', '2026-10-14T10:00:00Z', ref_a)
 older = row('older', '2026-10-13T10:00:00Z', ref_b)
 calls = []
 def get(path, params=None):
-    calls.append(path)
+    calls.append((path, params or {}))
     if path == '/v1/workflow-trace':
         return {'rows':[recent], 'scope':'current'}
     if path == '/v1/history/ai-access':
@@ -197,11 +197,44 @@ def get(path, params=None):
 compact.secure_runtime.secure_get = get
 result = compact.get_current_work_context()
 context = result['continuity_context']
-assert '/v1/continuity-references' in calls
+assert any(path == '/v1/continuity-references' for path, _params in calls)
+agent_params = next(params for path, params in calls if path == '/v1/agent-execution-traces')
+assert agent_params['since'] == '2026-10-13T09:50:00+00:00'
 assert {r['resource_ref'] for r in context['resources']} == {ref_a, ref_b}
 assert context['coverage']['recent_evidence_rows_considered'] == 2
 assert context['coverage']['reference_fallback']['source_rows_scanned'] == 2
+assert context['coverage']['agent_retrieval']['status'] == 'available'
+assert context['coverage']['agent_retrieval']['source_limit_reached'] is None
 assert all(r['observation_count'] == 1 for r in context['resources'])
+'''
+    child = subprocess.run([sys.executable, '-c', script], cwd=ROOT, text=True,
+                           capture_output=True, timeout=30)
+    assert child.returncode == 0, child.stderr
+
+
+def test_current_work_does_not_hide_agent_lookup_access_denial():
+    script = r'''
+import httpx
+from mcp_server import compact
+compact.core._begin = lambda *_: None
+compact.core._finish = lambda _name, value: value
+row = {'event_id':'recent', 'observed_at':'2026-10-14T10:00:00Z'}
+def get(path, params=None):
+    if path == '/v1/workflow-trace': return {'rows':[row]}
+    if path == '/v1/history/ai-access': return {'access':{'mode':'off'}}
+    if path == '/v1/context-pulse': return {'recent_evidence':[row]}
+    if path == '/v1/continuity-references': return {'recent_evidence':[]}
+    if path == '/v1/agent-execution-traces':
+        request = httpx.Request('GET', 'http://localhost/v1/agent-execution-traces')
+        raise httpx.HTTPStatusError('access changed', request=request,
+                                    response=httpx.Response(403, request=request))
+    raise AssertionError(path)
+compact.secure_runtime.secure_get = get
+try:
+    compact.get_current_work_context()
+    raise AssertionError('access denial was hidden')
+except httpx.HTTPStatusError as exc:
+    assert exc.response.status_code == 403
 '''
     child = subprocess.run([sys.executable, '-c', script], cwd=ROOT, text=True,
                            capture_output=True, timeout=30)

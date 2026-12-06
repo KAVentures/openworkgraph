@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import re
 import os
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from mcp.server import MCPServer
@@ -719,19 +719,26 @@ def get_current_work_context(
             )
 
     agent_executions: list[dict[str, Any]] = []
+    agent_coverage: dict[str, Any] = {"status": "not_requested_no_evidence"}
     if continuity_evidence:
-        since = str(continuity_evidence[0].get("observed_at") or "") or None
+        from shared.time_utils import trace_instant_microseconds
+        instants = [value for row in continuity_evidence
+                    if (value := trace_instant_microseconds(row.get("observed_at"))) is not None]
         params: dict[str, Any] = {
             "limit": 12,
             "max_events_per_execution": 1,
             "evidence_limit": 25_000,
         }
-        if since:
+        if instants:
             try:
-                parsed_since = datetime.fromisoformat(since.replace("Z", "+00:00"))
-                params["since"] = (parsed_since - timedelta(minutes=10)).isoformat()
-            except Exception:
-                params["since"] = since
+                first = datetime(1970, 1, 1, tzinfo=timezone.utc) + timedelta(microseconds=min(instants))
+                try:
+                    first -= timedelta(minutes=10)
+                except OverflowError:
+                    first = datetime.min.replace(tzinfo=timezone.utc)
+                params["since"] = first.isoformat()
+            except (ValueError, OverflowError):
+                pass
         if pulse_snapshot_at:
             params["until"] = pulse_snapshot_at
         try:
@@ -740,8 +747,21 @@ def get_current_work_context(
                 item for item in list(payload.get("executions") or [])
                 if isinstance(item, dict)
             ]
-        except Exception:
+            agent_coverage = {
+                "status": "available",
+                "source_limit_reached": payload.get("source_limit_reached")
+                    if isinstance(payload.get("source_limit_reached"), bool) else None,
+                "result_limit_reached": payload.get("result_limit_reached")
+                    if isinstance(payload.get("result_limit_reached"), bool) else None,
+                "requested_since": params.get("since"),
+                "requested_until": params.get("until"),
+                "missing_runs_prove_no_prior_agent_work": False,
+            }
+        except Exception as exc:
+            if getattr(getattr(exc, "response", None), "status_code", None) in {401, 403}:
+                raise
             agent_executions = []
+            agent_coverage = {"status": "unavailable", "missing_runs_prove_no_prior_agent_work": False}
 
     continuity_context = build_continuity_context(
         continuity_evidence,
@@ -753,6 +773,7 @@ def get_current_work_context(
         continuity_context["source_notice"] = continuity_source_notice
     continuity_context["coverage"]["stable_reference_capture_is_best_effort"] = True
     continuity_context["coverage"]["zero_resources_proves_no_relevant_work"] = False
+    continuity_context["coverage"]["agent_retrieval"] = agent_coverage
     if reference_coverage is not None:
         continuity_context["coverage"]["reference_fallback"] = reference_coverage
     # Earlier sessions (including previous days inside the saved-history grant)
@@ -762,7 +783,9 @@ def get_current_work_context(
         continuity_context["resumption"] = secure_runtime.secure_get(
             "/v1/work-resumption", {"limit": max(3, min(10, int(limit)))},
         )
-    except Exception:
+    except Exception as exc:
+        if getattr(getattr(exc, "response", None), "status_code", None) in {401, 403}:
+            raise
         continuity_context["resumption"] = {
             "candidates": [],
             "source_status": "unavailable",
