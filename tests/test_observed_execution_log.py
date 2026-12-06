@@ -425,3 +425,17 @@ def test_exact_case_event_recheck_uses_original_rows(tmp_path, monkeypatch, sele
     workspace.delete_log(log)
     with pytest.raises(workspace.EventLogWorkspaceError):
         snapshots.inspect_observations(request)
+
+
+def test_snapshot_uses_structured_agent_identity_and_never_exports_it():
+    agent = run(A, 'agent')
+    agent.update(_run_material='agent||private|run', _run_actor_id='|private', _native_run_id='run')
+    tool = event('native', 'agent_tool_call', source='agent')
+    tool['metadata'] = {'operation':'tool_call'}
+    rows, report = snapshots.project([agent], {A:[tool]}, {})
+    assert rows[0][1] == 'Tool call'
+    assert '|private' not in json.dumps([rows, report])
+    agent.pop('_run_actor_id')
+    agent.pop('_native_run_id')
+    with pytest.raises(snapshots.SnapshotError, match='no retained native run identity'):
+        snapshots.project([agent], {A:[tool]}, {})

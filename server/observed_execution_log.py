@@ -126,8 +126,7 @@ def project(selected: list[dict[str, Any]], per_run_events: dict[str, list[dict[
         if actor == "human" and not any(run.get("_session_ids") or []):
             raise SnapshotError("A human execution has no retained capture session")
         if actor == "agent":
-            parts = str(run.get("_run_material") or "").split("|", 2)
-            if len(parts) != 3 or parts[0] != "agent" or not all(parts[1:]):
+            if evidence._agent_run_identity(run) is None:
                 raise SnapshotError("An agent execution has no retained native run identity")
         membership = "inferred_time_session" if actor == "human" else "native_agent_run"
         case_rows = []
