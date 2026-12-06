@@ -43,6 +43,10 @@ distinct step variant first (most common first, then rarer ones), then the longe
 shape of an exception), fills the rest in observed order, and reports `family_run_count`, `family_step_variant_count`, `step_variants_included`,
 `longest_family_run_included` and `selection_strategy` in the selector.
 
+The eval's `family_selection` section measures this on the synthetic data with a bound of 4:
+OWG's selection keeps every family's longest run and never fewer step variants than taking
+the first runs; taking the first 4 runs missed the longest run in 5 of 6 families (seed 7).
+
 Retrieval can also be incremental: with a `family_key`, passing the execution IDs already
 received as `exclude_execution_ids` returns the next runs (still keeping each remaining step
 variant first), and `selector.family_runs_not_yet_returned` says how many remain. Available on

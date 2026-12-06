@@ -11,7 +11,8 @@ receive under three retrieval styles on the same synthetic data:
 
 Coverage is the share of the selected runs' own events that appear in the bundle,
 and whether every run's observed steps are listed. Size is UTF-8 JSON bytes; tokens
-are estimated as bytes / 4. Synthetic data only; no model is called, so this
+are estimated as bytes / 4. ``family_selection`` compares bounded family retrieval
+(one run per step variant, then the longest run) with taking the first runs. Synthetic data only; no model is called, so this
 measures what context is available, not answer quality.
 
 Run with: python -m evals.proposal_context_cost [seed]
@@ -26,7 +27,8 @@ from evals.repeated_workflow_discovery import SCENARIOS, _events
 from unittest import mock
 
 from mcp_server import compact
-from server.workflow_evidence import build_workflow_evidence, derive_executions, list_workflow_evidence_candidates
+from server.workflow_evidence import (_run_seconds, _step_variant, _variant_covering, build_workflow_evidence,
+                                     derive_executions, list_workflow_evidence_candidates)
 from shared.external_ai_proposal import prepare
 
 BUNDLE_RUNS = 12
@@ -89,6 +91,28 @@ def measure(events: list[dict[str, Any]], clusters: int) -> dict[str, Any]:
     return {"clusters": rows}
 
 
+def family_selection(events: list[dict[str, Any]], bound: int = 4) -> dict[str, Any]:
+    """Bounded family retrieval: OWG's selection against taking the first runs.
+
+    For every family larger than ``bound``, counts the step variants and whether the
+    longest-running run survive each way of choosing ``bound`` runs.
+    """
+    families: dict[str, list[dict[str, Any]]] = {}
+    for execution in derive_executions(events):
+        families.setdefault(str(execution.get("family_key") or ""), []).append(execution)
+    rows = []
+    for key, runs in sorted(families.items()):
+        if not key or len(runs) <= bound:
+            continue
+        longest = max(map(_run_seconds, runs))
+        def score(chosen: list[dict[str, Any]]) -> dict[str, Any]:
+            return {"step_variants": len({_step_variant(r) for r in chosen}),
+                    "longest_run_kept": max(map(_run_seconds, chosen)) >= longest}
+        rows.append({"family_runs": len(runs), "step_variants": len({_step_variant(r) for r in runs}),
+                     "owg_selection": score(_variant_covering(runs, bound)), "first_runs": score(runs[:bound])})
+    return {"bound": bound, "families": rows}
+
+
 def run(seed: int = 7) -> dict[str, Any]:
     out: dict[str, Any] = {"format": "openworkgraph.proposal-context-cost-eval.v1", "seed": seed,
                            "token_estimate": "bytes / 4", "synthetic_only": True, "model_called": False,
@@ -104,6 +128,7 @@ def run(seed: int = 7) -> dict[str, Any]:
             / len(result["clusters"]), 3)
         result["total_bytes"] = totals
         result["events"] = len(events)
+        result["family_selection"] = family_selection(events)
         out["scenarios"][name] = result
     return out
 

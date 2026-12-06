@@ -41,3 +41,15 @@ def test_slim_bundle_keeps_evidence_contract_and_drops_only_derived_indexes():
     result = review(slim, digest(slim), {"format": request["proposal_format"], "evidence_sha256": digest(slim),
                                          "sections": sections})
     assert result["distinct_cited_event_occurrences"] == 1
+
+
+def test_bounded_family_selection_never_keeps_less_than_the_first_runs():
+    report = run(7)
+    families = [row for s in report["scenarios"].values() for row in s["family_selection"]["families"]]
+    assert families
+    for row in families:
+        owg, first = row["owg_selection"], row["first_runs"]
+        assert owg["step_variants"] >= first["step_variants"]
+        assert owg["longest_run_kept"] is True
+    # The synthetic data has families whose slowest run is not among the first ones.
+    assert any(not row["first_runs"]["longest_run_kept"] for row in families)
