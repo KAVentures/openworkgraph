@@ -1828,7 +1828,7 @@
         section.dataset.ideaId=idea.idea_id;section.dataset.revision=String(idea.revision);
         const remember=()=>{section.dataset.dirty='true';const values={};
           section.querySelectorAll('input,select').forEach(node=>{if(node.id)values[node.id]=node.type==='checkbox'?node.checked:node.value;});
-          planningDrafts.set(idea.idea_id,{revision:idea.revision,values});};
+          planningDrafts.set(idea.idea_id,{revision:idea.revision,values,removedRisks:section.owgRemovedRisks?section.owgRemovedRisks():[]});};
         section.addEventListener('input',remember);section.addEventListener('change',remember);
         section.appendChild(el('h4','Planning'));
         const owner=input('owgPlanOwner','text','Who looks after it');owner.maxLength=80;owner.value=p.owner||'';
@@ -1848,18 +1848,21 @@
           const label=el('label',' '+d+' (not in this list view)');label.htmlFor=box2.id;const line=el('div');line.append(box2,label);deps.appendChild(line);});
         if(!deps.querySelector('input'))deps.appendChild(el('div','No other ideas to depend on.','muted'));
         const risks=el('fieldset');risks.id='owgPlanRisks';risks.appendChild(el('legend','Risks (your judgment, at most 10)'));
-        const levels=[['low','Low'],['medium','Medium'],['high','High']];let riskSeq=0;
+        const levels=[['low','Low'],['medium','Medium'],['high','High']];let riskSeq=0;const removedRisks=new Set();
         const addRisk=r=>{const n=riskSeq++,line=el('div',null,'row');line.dataset.risk='true';line.style.alignItems='end';
           const d=input('owgPlanRisk_'+n+'_description','text','What could go wrong');d.maxLength=300;d.value=r?.description||'';
           const l=select('owgPlanRisk_'+n+'_likelihood',levels);l.value=r?.likelihood||'medium';
           const i=select('owgPlanRisk_'+n+'_impact',levels);i.value=r?.impact||'medium';
           const m=input('owgPlanRisk_'+n+'_mitigation','text','Optional');m.maxLength=300;m.value=r?.mitigation||'';
-          const remove=button('Remove risk','secondary');remove.onclick=()=>{line.remove();addButton.disabled=false;};
+          const remove=button('Remove risk','secondary');remove.onclick=()=>{line.remove();removedRisks.add(n);addButton.disabled=false;remember();};line.dataset.riskIndex=String(n);
           line.append(field('Risk',d),field('Likelihood',l),field('Impact',i),field('Mitigation',m),remove);risks.insertBefore(line,addButton);
           addButton.disabled=risks.querySelectorAll('[data-risk]').length>=10;};
         const addButton=button('Add risk','secondary');addButton.id='owgPlanRiskAdd';addButton.onclick=()=>addRisk(null);
         risks.appendChild(addButton);(p.risks||[]).forEach(addRisk);
-        section.owgEnsureRiskRows=count=>{while(riskSeq<count&&riskSeq<10)addRisk(null);};
+        section.owgEnsureRiskRows=(count,removed)=>{while(riskSeq<count&&riskSeq<10)addRisk(null);
+          (removed||[]).forEach(n=>{const line=risks.querySelector('[data-risk-index="'+n+'"]');if(line){line.remove();removedRisks.add(n);}});
+          addButton.disabled=risks.querySelectorAll('[data-risk]').length>=10;};
+        section.owgRemovedRisks=()=>[...removedRisks];
         const save=button('Save planning','secondary');save.id='owgPlanSave';
         const planStatus=el('div',null,'muted');planStatus.id='owgPlanStatus';planStatus.setAttribute('role','status');planStatus.setAttribute('aria-live','polite');
         save.onclick=async()=>{
@@ -3418,7 +3421,7 @@
       if(draft&&draft.revision!==idea.revision)planningDrafts.delete(idea.idea_id);  // saved elsewhere: the server's values win
       else if(draft&&fresh){
         const riskRows=Math.max(0,...Object.keys(draft.values).map(id=>/^owgPlanRisk_(\d+)_description$/.exec(id)).filter(Boolean).map(m=>Number(m[1])+1));
-        if(riskRows&&fresh.owgEnsureRiskRows)fresh.owgEnsureRiskRows(riskRows);
+        if(fresh.owgEnsureRiskRows)fresh.owgEnsureRiskRows(riskRows,draft.removedRisks);
         for(const [id,value] of Object.entries(draft.values)){
           const twin=fresh.querySelector('#'+CSS.escape(id));if(!twin)continue;
           if(twin.type==='checkbox')twin.checked=Boolean(value);else twin.value=String(value);

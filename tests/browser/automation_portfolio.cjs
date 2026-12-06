@@ -84,6 +84,17 @@ const path=require('node:path');
    await page.locator('#owgPlanSave').click();
    await page.locator('#owgPlanStatus').filter({hasText:'Planning saved.'}).waitFor();
    assert.equal(await page.locator('#owgPlanOwner').inputValue(),'Sam');
+   // Removing a saved risk without saving is also kept across a re-render.
+   await page.locator('#owgPlanRisk_0_description').waitFor();
+   await page.locator('#owgPipelinePlanning').getByRole('button',{name:'Remove risk'}).click();
+   await page.locator('#owgPlanOwner').fill('Sam B');
+   await page.evaluate(()=>{window.__owgOldPlanning=document.querySelector('#owgPipelinePlanning');});
+   await page.evaluate(id=>window.dispatchEvent(new CustomEvent('owg-pipeline-open',{detail:{idea_id:id}})),ideaId);
+   await page.waitForFunction(()=>document.querySelector('#owgPipelinePlanning')&&document.querySelector('#owgPipelinePlanning')!==window.__owgOldPlanning);
+   await page.waitForLoadState('networkidle');
+   assert.equal(await page.locator('#owgPlanRisk_0_description').count(),0,'a removed risk stays removed');
+   assert.equal(await page.locator('#owgPlanOwner').inputValue(),'Sam B');
+   await page.locator('#owgPlanOwner').fill('Sam');
    assert(await planning.getByLabel(/Clean vendor master/).isChecked());
    // A cycle is refused with the server's reason.
    await page.getByRole('button',{name:'Open idea Clean vendor master'}).click();
