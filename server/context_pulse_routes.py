@@ -51,10 +51,7 @@ def _parse(value: Any) -> datetime | None:
     return parsed if parsed.tzinfo is not None else None
 
 
-def _ai_history_filter(result: dict[str, Any], request: Request) -> None:
-    if str(request.headers.get("X-OpenWorkGraph-Context") or "").strip().lower() != "ai":
-        return
-    access = active_ai_history_access()
+def _ai_history_filter(result: dict[str, Any], access: dict[str, Any]) -> None:
     mode = str(access.get("mode") or "off")
     if mode == "all_saved":
         result["saved_history_access"] = "all_saved"
@@ -90,7 +87,16 @@ def _ai_history_filter(result: dict[str, Any], request: Request) -> None:
     result["saved_history_findings_omitted"] = True
 
 
-@app.get("/v1/context-pulse")
+def _history_checked_response(
+    result: dict[str, Any], grant: dict[str, Any], generation: int,
+) -> JSONResponse:
+    response = JSONResponse(result, headers={"Cache-Control": "no-store"})
+    if active_ai_history_access() != grant or history_generation() != generation:
+        raise HTTPException(status_code=403, detail="History access changed during retrieval")
+    return response
+
+
+@app.get("/v1/context-pulse", response_model=dict[str, Any])
 def get_context_pulse(
     request: Request,
     cursor: str | None = None,
@@ -99,13 +105,15 @@ def get_context_pulse(
     lookback_days: int = 30,
     recent_detail: str = "compact",
     source_event_budget: int = 100_000,
-) -> dict[str, Any]:
+) -> dict[str, Any] | JSONResponse:
     """Return an incremental factual update for a connected AI client.
 
     The outer cursor includes only a local history-generation number and the
     existing opaque Pulse cursor. Deletion/expiration invalidates it so deleted
     evidence cannot remain hidden in stale finding-version state.
     """
+    is_ai = str(request.headers.get("X-OpenWorkGraph-Context") or "").strip().lower() == "ai"
+    grant = active_ai_history_access() if is_ai else None
     generation = history_generation()
     inner, invalidated = _unwrap_cursor(cursor, generation)
     try:
@@ -124,8 +132,10 @@ def get_context_pulse(
     result["cursor_invalidated_by_history_change"] = bool(invalidated)
     if invalidated:
         result["cursor_notice"] = "Saved history changed; this Pulse restarted from a safe baseline."
-    _ai_history_filter(result, request)
-    return result
+    if grant is None:
+        return result
+    _ai_history_filter(result, grant)
+    return _history_checked_response(result, grant, generation)
 
 
 @app.get("/v1/continuity-references")
@@ -166,10 +176,7 @@ def get_work_resumption(request: Request, gap_minutes: int = 30, limit: int = 6)
             run_started_at=os.getenv("WORKFLOW_OBSERVER_RUN_STARTED_AT"),
             gap_minutes=gap_minutes, limit=limit,
         )
-    response = JSONResponse(result, headers={"Cache-Control": "no-store"})
-    if active_ai_history_access() != grant or history_generation() != generation:
-        raise HTTPException(status_code=403, detail="History access changed during work resumption")
-    return response
+    return _history_checked_response(result, grant, generation)
 
 
 __all__ = ["app", "get_context_pulse"]

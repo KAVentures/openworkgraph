@@ -30,6 +30,43 @@ def _run(code: str, tmp_path: Path, timeout: int = 120) -> str:
     return result.stdout
 
 
+def test_ai_pulse_rejects_results_when_saved_history_changes(tmp_path):
+    _run(r'''
+from unittest.mock import patch
+from fastapi.testclient import TestClient
+from server.secure_app import app
+import server.context_pulse_routes
+from server.local_auth import ensure_api_token
+from shared.history_policy import bump_history_generation, set_ai_history_access
+
+bearer = {"Authorization": "Bearer " + ensure_api_token()}
+ai = {**bearer, "X-OpenWorkGraph-Context": "ai"}
+def revoke():
+    set_ai_history_access(mode="off")
+
+def invalidate():
+    bump_history_generation(reason="history_deleted")
+
+with TestClient(app) as client:
+    for change in (revoke, invalidate):
+        set_ai_history_access(mode="all_saved")
+
+        def result_after_history_change(**kwargs):
+            change()
+            return {"recent_evidence": [{"event_id": "previous-evidence"}], "next_cursor": "window"}
+
+        with patch("server.context_pulse_routes.context_pulse", side_effect=result_after_history_change):
+            response = client.get("/v1/context-pulse", headers=ai)
+        assert response.status_code == 403
+        assert "previous-evidence" not in response.text and "next_cursor" not in response.text
+
+    with patch("server.context_pulse_routes.context_pulse", return_value={"recent_evidence": []}):
+        assert client.get("/v1/context-pulse", headers=bearer).status_code == 200
+        response = client.get("/v1/context-pulse", headers=ai)
+        assert response.status_code == 200 and response.headers["Cache-Control"] == "no-store"
+''', tmp_path)
+
+
 def test_ai_pulse_omits_unzoned_observations_in_restricted_history(tmp_path):
     _run(r'''
 from datetime import datetime, timedelta, timezone
