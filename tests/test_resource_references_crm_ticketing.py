@@ -113,3 +113,20 @@ def test_browser_parser_matches_server_parser():
         else:
             assert seen and (seen["provider"], seen["resource_kind"], seen["resolver_locator"], seen["host"]) == (
                 server["provider"], server["resource_kind"], server["resolver_locator"], server["host"]), url
+
+
+def test_browser_event_hardening_keeps_opaque_reference_and_masks_path():
+    from shared.core.browser_privacy import harden_browser_event
+    event = {"event_type": "browser_navigation", "app": "Google Chrome", "window_title": "Ticket 4521",
+             "metadata": {"page": {"hostname": "acme.zendesk.com", "pathname": "/agent/tickets/4521", "title": "Ticket"},
+                          "resource_reference": {"provider": "zendesk", "resource_kind": "ticket",
+                                                 "host": "acme.zendesk.com", "resolver_locator": "ticket:4521"}}}
+    context = harden_browser_event(event, {"business_object_references": True})
+    ref = context["metadata"]["resource_reference"]
+    assert ref["provider"] == "zendesk" and ref["resource_ref"].startswith("owg:r:")
+    assert "resolver_locator" not in ref and "4521" not in json.dumps(context["metadata"])
+    assert context["metadata"]["page"]["pathname"] == "/agent/tickets/:id"
+    rich = harden_browser_event(event, {"business_object_references": True, "resource_reference_locators": True})
+    assert rich["metadata"]["resource_reference"]["resolver_locator"] == "ticket:4521"
+    off = harden_browser_event(event, {})
+    assert "resource_reference" not in off["metadata"]
