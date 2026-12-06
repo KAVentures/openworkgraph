@@ -78,7 +78,7 @@ def test_missing_clipboard_context_is_not_reconstructed_from_later_foreground(mo
     assert event["metadata"]["clipboard_source_observed"] is False
 
 
-def _worker_clipboard_events(monkeypatch, actions, *, fail_at=(), link_max_seconds=30):
+def _worker_clipboard_events(monkeypatch, actions, *, fail_at=(), suppress_at=(), link_max_seconds=30):
     import queue
     q = queue.Queue()
     for kind, at, generation in actions:
@@ -88,13 +88,16 @@ def _worker_clipboard_events(monkeypatch, actions, *, fail_at=(), link_max_secon
     events = []
     attempted = 0
 
-    def persist(event, _outbox):
+    def persist(event, _outbox, *, health=None):
         nonlocal attempted
         index = attempted
         attempted += 1
         if index in fail_at:
             raise OSError("fixture outbox unavailable")
+        if index in suppress_at:
+            return False
         events.append(event)
+        return True
 
     monkeypatch.setattr(collector_main, "persist_event", persist)
     health = {}
@@ -172,3 +175,19 @@ def test_clipboard_links_require_strict_time_positive_generation_and_nonzero_win
         assert not health
         assert "linked_copy_event_id" not in events[-1]["metadata"]
         assert events[-1]["metadata"]["clipboard_source_observed"] is False
+
+
+def test_privacy_suppressed_clipboard_source_cannot_establish_a_link(monkeypatch):
+    events, health = _worker_clipboard_events(monkeypatch, [
+        ("copy", 10, 1),
+        ("copy", 11, 2),
+        ("paste", 12, 2),
+        ("paste", 13, 1),
+        ("copy", 14, 3),
+        ("paste", 15, 3),
+    ], suppress_at=(1,))
+    assert not health
+    assert len(events) == 5
+    assert "linked_copy_event_id" not in events[1]["metadata"]
+    assert "linked_copy_event_id" not in events[2]["metadata"]
+    assert events[4]["metadata"]["linked_copy_event_id"] == events[3]["event_id"]

@@ -4,6 +4,7 @@ import argparse
 import json
 import os
 import signal
+import sqlite3
 import time
 import uuid
 import queue
@@ -35,6 +36,10 @@ from .instance_lock import EXIT_ALREADY_RUNNING, CollectorLock
 from .permissions import missing as missing_permissions, sensor_permissions
 from shared.core.browser_utils import is_browser_app, normalized_browser_title
 from shared.core.sensitive_identifiers import sanitize_event_identifiers
+from shared.evidence_deletion import (
+    DeletionStateUnavailable, event_intersects_deleted_range,
+    local_evidence_write_lock, read_state as read_deletion_state,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 LOCAL_DIR = Path(os.getenv("WORKFLOW_OBSERVER_DATA", ROOT / "data"))
@@ -204,79 +209,191 @@ def screenshot(event_id: str, cfg: dict | None = None) -> str | None:
 def _sanitize_existing_jsonl() -> None:
     """Rewrite legacy local evidence through the current storage sanitizer."""
     path = LOCAL_DIR / "events.jsonl"
-    if not path.exists() or not path.is_file():
-        return
-    tmp = path.with_name(path.name + ".tmp")
+    tmp = None
     try:
-        with path.open("r", encoding="utf-8", errors="replace") as src, tmp.open("w", encoding="utf-8") as dst:
-            for line in src:
-                try:
-                    event = json.loads(line)
-                    safe = sanitize_event_identifiers(event)
-                    dst.write(json.dumps(safe, ensure_ascii=False) + "\n")
-                except Exception:
-                    continue
-        os.replace(tmp, path)
-        try:
-            os.chmod(path, 0o600)
-        except Exception:
-            pass
+        with local_evidence_write_lock(LOCAL_DIR):
+            if not path.is_file():
+                return
+            import tempfile
+            fd, name = tempfile.mkstemp(prefix=path.name + "-", suffix=".tmp", dir=str(path.parent))
+            tmp = Path(name)
+            with os.fdopen(fd, "wb") as dst, path.open("rb") as src:
+                for line in src:
+                    try:
+                        event = json.loads(line.decode("utf-8"))
+                        if not isinstance(event, dict):
+                            raise ValueError("Invalid auxiliary event")
+                        safe = sanitize_event_identifiers(event)
+                        dst.write((json.dumps(safe, ensure_ascii=False) + "\n").encode("utf-8"))
+                    except (ValueError, TypeError, RecursionError, OverflowError):
+                        # Unclassifiable pre-existing bytes must remain visible
+                        # to deletion verification; never upload them as events.
+                        dst.write(line)
+                dst.flush()
+                os.fsync(dst.fileno())
+            os.replace(tmp, path)
+            try:
+                os.chmod(path, 0o600)
+            except OSError:
+                pass
     except Exception:
         try:
-            tmp.unlink(missing_ok=True)
-        except Exception:
+            if tmp is not None:
+                tmp.unlink(missing_ok=True)
+        except OSError:
             pass
 
 
 def append_local(event: dict) -> None:
+    """Append/rotate the auxiliary file while the caller owns its writer lock."""
     path = LOCAL_DIR / "events.jsonl"
     if path.exists() and path.stat().st_size >= MAX_JSONL_BYTES:
         previous = LOCAL_DIR / "events.jsonl.1"
+        # Replace directly: deleting the previous file first creates an
+        # unnecessary data-loss window if the rename subsequently fails.
+        os.replace(path, previous)
+    flags = os.O_WRONLY | os.O_APPEND | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0)
+    fd = os.open(path, flags, 0o600)
+    with os.fdopen(fd, "a", encoding="utf-8") as f:
         try:
-            previous.unlink(missing_ok=True)
-        except Exception:
+            if hasattr(os, "fchmod"):
+                os.fchmod(f.fileno(), 0o600)
+            else:
+                os.chmod(path, 0o600)
+        except OSError:
             pass
-        try:
-            path.replace(previous)
-        except Exception:
-            pass
-    with path.open("a", encoding="utf-8") as f:
         f.write(json.dumps(event, ensure_ascii=False) + "\n")
+
+
+def persist_event(event: dict, outbox: EventOutbox, *, health: dict[str, int] | None = None) -> bool:
+    """Return whether the observation reached the durable queue.
+
+    A privacy-suppressed or failed enqueue cannot establish a clipboard
+    source link. Auxiliary write failure does not invalidate queued evidence.
+    """
+    persisted = False
     try:
-        os.chmod(path, 0o600)
-    except Exception:
-        pass
+        safe = sanitize_event_identifiers(event)
+        with local_evidence_write_lock(LOCAL_DIR):
+            deletion_state = read_deletion_state(root=LOCAL_DIR)
+            if event_intersects_deleted_range(safe, state=deletion_state):
+                # Deletion removes overlapping raw observations; unlike
+                # canonical ingestion, do not synthesize a truncated raw copy.
+                return False
+            # The durable delivery queue is authoritative. An auxiliary-file
+            # failure must not discard an otherwise deliverable event.
+            outbox.enqueue(safe)
+            persisted = True
+            append_local(safe)
+    except (DeletionStateUnavailable, OSError, sqlite3.Error, ValueError, RecursionError, OverflowError):
+        if health is None:
+            raise
+        health["persistence_errors"] = health.get("persistence_errors", 0) + 1
+    return persisted
 
 
-def persist_event(event: dict, outbox: EventOutbox) -> None:
-    """Sanitize once, then write the same safe evidence to every local sink."""
-    safe = sanitize_event_identifiers(event)
-    append_local(safe)
-    outbox.enqueue(safe)
+def _rejected_event_indexes(response: httpx.Response, count: int) -> set[int]:
+    """Accept only explicit per-event FastAPI validation locations.
+
+    Envelope errors, malformed replies, and mixed event/global errors are
+    not sufficient to withhold particular evidence. Never persist the
+    response details (they can contain the original private input).
+    """
+    try:
+        if len(response.content) > 1024 * 1024:
+            return set()
+        detail = response.json().get("detail")
+        if not isinstance(detail, list) or not detail or len(detail) > 4096:
+            return set()
+        indexes = set()
+        for error in detail:
+            loc = error.get("loc") if isinstance(error, dict) else None
+            if not isinstance(loc, list) or len(loc) < 3 or loc[:2] != ["body", "events"]:
+                return set()
+            index = loc[2]
+            # OWG's safe_validation_error stringifies every location
+            # component; upstream FastAPI returns integer indexes.
+            if isinstance(index, str) and 1 <= len(index) <= 3 and index.isascii() and index.isdecimal():
+                parsed = int(index)
+                if str(parsed) != index:
+                    return set()
+                index = parsed
+            if type(index) is not int or not 0 <= index < count:
+                return set()
+            indexes.add(index)
+        return indexes
+    except (ValueError, TypeError, AttributeError, RecursionError):
+        return set()
 
 
-def deliver_outbox_once(outbox: EventOutbox, backend_url: str, *, limit: int = 100) -> int:
-    batch = outbox.pending(limit)
+def deliver_outbox_once(outbox: EventOutbox, backend_url: str, *, limit: int = 100,
+                        stop: threading.Event | None = None) -> int:
+    # The local API accepts at most 500 observations per request. A
+    # successful response acknowledges the envelope (including duplicates
+    # and policy-filtered observations), not proof of stored work evidence.
+    batch = outbox.pending(min(500, limit))
     if not batch:
         return 0
-    ids = [str(e.get("event_id") or "") for e in batch]
-    try:
-        httpx.post(
-            f"{backend_url.rstrip('/')}/v1/events",
-            json={"events": batch},
-            timeout=5,
-        ).raise_for_status()
-        outbox.acknowledge(ids)
-        return len(batch)
-    except Exception as exc:
-        outbox.mark_failed(ids, str(exc))
-        return 0
+    delivered = 0
+    work = [batch]
+    # A full 500-event batch can require ten requests to reach a singleton.
+    # The bound must allow that progress even if every batch is oversized.
+    requests_left = 12
+    while work and requests_left and not (stop is not None and stop.is_set()):
+        current = work.pop()
+        if requests_left != 12:
+            current = outbox.still_deliverable(current)
+            if not current:
+                continue
+        requests_left -= 1
+        ids = [str(e["event_id"]) for e in current]
+        try:
+            response = httpx.post(
+                f"{backend_url.rstrip('/')}/v1/events",
+                json={"events": current},
+                timeout=5,
+            )
+        except (httpx.HTTPError, OSError, ValueError, TypeError):
+            outbox.mark_failed(ids, "local_delivery_request_failed")
+            break
+        if response.status_code == 422:
+            rejected = _rejected_event_indexes(response, len(current))
+            if rejected:
+                outbox.defer_rejected([e for i, e in enumerate(current) if i in rejected],
+                                      "server_validation_rejected")
+                remaining = [e for i, e in enumerate(current) if i not in rejected]
+                if remaining:
+                    work.append(remaining)
+                continue
+        if response.status_code == 413:
+            if len(current) == 1:
+                outbox.defer_rejected(current, "server_payload_too_large")
+            else:
+                middle = len(current) // 2
+                # Stack order preserves chronological delivery when splitting.
+                work.extend((current[middle:], current[:middle]))
+            continue
+        try:
+            response.raise_for_status()
+        except httpx.HTTPError:
+            # Authorization, server, ambiguous validation and rate-limit
+            # failures remain ordinary retries. Do not isolate/acknowledge
+            # any event based on these responses or persist their bodies.
+            outbox.mark_failed(ids, "local_delivery_http_failure")
+            break
+        delivered += outbox.acknowledge_sent(current)
+    return delivered
 
 
 def _delivery_worker(outbox: EventOutbox, backend_url: str, stop: threading.Event) -> None:
     delay = 0.25
     while not stop.is_set():
-        delivered = deliver_outbox_once(outbox, backend_url)
+        try:
+            delivered = deliver_outbox_once(outbox, backend_url, stop=stop)
+        except (OSError, sqlite3.Error):
+            # A temporarily unavailable local store must not terminate the
+            # sole delivery worker. The durable queue remains authoritative.
+            delivered = 0
         if delivered:
             delay = 0.1
             continue
@@ -458,6 +575,7 @@ DEGRADATION_KEYS = (
     "interaction_queue_dropped",
     "clipboard_queue_dropped",
     "active_window_unavailable",
+    "persistence_errors",
 )
 HEALTH_REPEAT_SECONDS = 600.0
 
@@ -767,8 +885,8 @@ def _interaction_worker(
                 if raw.kind == "hover_dwell" and not interactive_target((event.get("metadata") or {}).get("target")):
                     # Only a rest on an identifiable, non-secure control is a hover dwell.
                     continue
-            persist_event(event, outbox)
-            if source_candidate is not None:
+            persisted = persist_event(event, outbox, health=capture_health)
+            if persisted and source_candidate is not None:
                 last_clipboard_source = source_candidate
         except Exception:
             capture_health["interaction_worker_errors"] = capture_health.get("interaction_worker_errors", 0) + 1
@@ -1000,7 +1118,7 @@ def _run_locked(config_path: Path) -> None:
             activity=activity,
             boundary_reason=reason,
             screen_captures=current_captures,
-        ), outbox)
+        ), outbox, health=capture_health)
 
     def emit_away(end_mono: float, reason: str) -> None:
         persist_event(_away_span_event(
@@ -1011,7 +1129,7 @@ def _run_locked(config_path: Path) -> None:
             reason=away_reason,
             idle_source=away_idle_source,
             boundary_reason=reason,
-        ), outbox)
+        ), outbox, health=capture_health)
 
     def clear_pending() -> None:
         nonlocal pending_doc, pending_count, pending_wall, pending_mono, pending_state
@@ -1078,7 +1196,7 @@ def _run_locked(config_path: Path) -> None:
                         duration_seconds=gap_duration,
                         cfg=cfg,
                         session_id=session_id,
-                    ), outbox)
+                    ), outbox, health=capture_health)
                     diagnostics["capture_gap_count"] += 1
                 close_span()
 
@@ -1209,6 +1327,8 @@ def _run_locked(config_path: Path) -> None:
             heartbeat_activity["diagnostics"] = dict(diagnostics)
             heartbeat_activity["permissions"] = dict(permissions)
             heartbeat_activity["away"] = away
+            outbox_counts = outbox.status_counts(include_breakdown=True)
+            heartbeat_activity["outbox"] = outbox_counts
             post_heartbeat(
                 {
                     "device_id": cfg["device_id"],
@@ -1222,7 +1342,7 @@ def _run_locked(config_path: Path) -> None:
                     "focus_elapsed_seconds": round(max(0.0, now_mono - (away_started_mono if away else current_started_mono)), 3),
                     "activity": heartbeat_activity,
                     "keyboard_sensor": keyboard_receiving(),
-                    "outbox_pending": outbox.count(),
+                    "outbox_pending": outbox_counts["total"],
                 },
                 cfg["backend_url"],
             )
@@ -1241,7 +1361,7 @@ def _run_locked(config_path: Path) -> None:
                     session_id=session_id,
                     diagnostics=diagnostics,
                     permissions=permissions,
-                ), outbox)
+                ), outbox, health=capture_health)
                 last_health_evidence = dict(capture_health)
                 last_health_permissions = missing_now
                 last_health_evidence_at = now_mono
@@ -1274,15 +1394,21 @@ def _run_locked(config_path: Path) -> None:
             session_id=session_id,
             diagnostics=diagnostics,
             permissions=permissions,
-        ), outbox)
+        ), outbox, health=capture_health)
 
-    for _ in range(5):
-        if outbox.count() == 0:
-            break
-        if not deliver_outbox_once(outbox, cfg["backend_url"], limit=200):
-            break
+    # Do not race a second sender against the existing worker. If its
+    # request is still in flight, leave the durable rows for next launch.
     delivery_stop.set()
     delivery.join(timeout=1)
+    if not delivery.is_alive():
+        for _ in range(5):
+            if outbox.count() == 0:
+                break
+            try:
+                if not deliver_outbox_once(outbox, cfg["backend_url"], limit=200):
+                    break
+            except (OSError, sqlite3.Error):
+                break
     print(f"Collector stopped. {outbox.count()} event(s) remain queued for next launch. capture_health={capture_health}")
 
 

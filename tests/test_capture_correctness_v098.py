@@ -55,7 +55,7 @@ def drive(tmp_path, monkeypatch, world, *, end: float, permissions=None, config=
     monkeypatch.setattr(cm, "LOCAL_DIR", tmp_path)
     monkeypatch.setattr(cm, "time", fake_time)
     monkeypatch.setattr(cm, "datetime", FakeDatetime)
-    monkeypatch.setattr(cm, "persist_event", lambda event, _outbox: events.append(event))
+    monkeypatch.setattr(cm, "persist_event", lambda event, _outbox, *, health=None: events.append(event))
     monkeypatch.setattr(cm, "post_heartbeat", lambda status, _url: heartbeats.append(status))
     monkeypatch.setattr(cm, "active_window", lambda: ActiveWindow(*world(clock.t)[:2]))
     monkeypatch.setattr(cm, "system_idle_seconds", lambda: world(clock.t)[2])
@@ -479,7 +479,7 @@ def test_worker_rechecks_live_exclusions_before_enrichment(tmp_path, monkeypatch
     monkeypatch.setattr(cm, "element_at_position", _forbidden_native_lookup)
     monkeypatch.setattr(cm, "_capture", _forbidden_native_lookup)
     events = []
-    monkeypatch.setattr(cm, "persist_event", lambda event, outbox: events.append(event))
+    monkeypatch.setattr(cm, "persist_event", lambda event, outbox, *, health=None: events.append(event) or True)
     q = queue.Queue()
     q.put(RawInteraction("click", 1, 2, context=context))
     q.put(None)

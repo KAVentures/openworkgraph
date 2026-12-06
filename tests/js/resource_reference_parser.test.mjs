@@ -109,3 +109,12 @@ test('Stripe dashboard native invoice/refund references are opaque and exact', (
   assert.equal(parse('https://dashboard.stripe.com/acct_invalid/invoices/in_1234567890ABCDEF'), null);
   assert.equal(parse('https://dashboard.stripe.com/acct_1234567890ABCDEF/invoices/in_1234567890ABCDEF?token=x'), null);
 });
+
+
+test('matches shared Python and browser resource URL contract', () => {
+  const parse = parser();
+  const cases = JSON.parse(fs.readFileSync(new URL('../fixtures/resource_reference_url_contract.json', import.meta.url), 'utf8'));
+  for (const {url, expected} of cases) {
+    assert.deepEqual(parse(url), expected, JSON.stringify(url));
+  }
+});

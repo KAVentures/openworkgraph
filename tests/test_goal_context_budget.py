@@ -224,3 +224,20 @@ def test_examples_cover_other_sessions_before_repeating_one():
     result = build_goal_context("Prepare a customer quotation", rows, max_examples=2)
     assert {ex["anchor_event_id"] for ex in result["examples"]} >= {"b1"}
     assert result["representativeness"]["returned"]["sessions"] == 2
+
+
+def test_search_work_skips_seen_evidence(monkeypatch):
+    import pytest
+    from mcp_server import compact
+
+    monkeypatch.setattr(compact.core, "_begin", lambda _name: None)
+    monkeypatch.setattr(compact.core, "_finish", lambda _name, value: value)
+    rows = [{"event_id": "a", "window_title": "Invoice 1"}, {"event_id": "b", "window_title": "Invoice 2"}]
+    monkeypatch.setattr(compact.secure_runtime, "secure_get",
+                        lambda _p, _q=None: {"rows": rows, "returned": 2, "has_more": False})
+    result = compact.search_work(query="invoice", seen_event_ids=["a"])
+    assert [r["event_id"] for r in result["trace"]["rows"]] == ["b"]
+    assert result["deduplication"]["rows_omitted_as_seen"] == 1
+    assert "deduplication" not in compact.search_work(query="invoice")
+    with pytest.raises(compact.ToolError):
+        compact.search_work(query="invoice", seen_event_ids=["x"] * 2001)
