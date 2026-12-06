@@ -831,12 +831,22 @@ def build_workflow_evidence(
     task_coverage = getattr(executions, "task_coverage", None)
     task_truncated = (task_coverage.get("additional_tasks_may_be_omitted")
                       if isinstance(task_coverage, dict) else None)
-    selected = _select_executions(
-        executions,
-        family_key=family_key,
-        execution_ids=ids,
-        max_runs=max_runs,
-    )
+    try:
+        selected = _select_executions(
+            executions,
+            family_key=family_key,
+            execution_ids=ids,
+            max_runs=max_runs,
+        )
+    except WorkflowEvidenceError as exc:
+        if task_truncated is True and (
+            "unavailable in this bounded" in str(exc) or "workflow family was not found" in str(exc)
+        ):
+            raise WorkflowEvidenceError(
+                f"{exc} The human task inference limit was also reached; "
+                "narrow since/until to inspect the missing time period."
+            ) from None
+        raise
     per_run_events = {
         str(execution.get("execution_id") or ""): _events_for_execution(raw, execution)
         for execution in selected

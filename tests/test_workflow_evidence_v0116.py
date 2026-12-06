@@ -698,3 +698,6 @@ def test_workflow_coverage_reports_human_task_cap_even_when_source_is_complete()
     discovery = workflow_evidence.list_workflow_evidence_candidates(_raw_events=raw, source_event_limit=10_000)
     assert discovery['source_limit_reached'] is False
     assert discovery['human_task_inference_coverage']['base_tasks_truncated'] is True
+    with pytest.raises(workflow_evidence.WorkflowEvidenceError, match='task inference limit was also reached'):
+        workflow_evidence.build_workflow_evidence(execution_ids='execution:0000000000000000',
+                                                  _raw_events=raw, source_event_limit=10_000)
