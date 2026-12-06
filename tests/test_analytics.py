@@ -87,3 +87,59 @@ def test_friendly_browser_surface_uses_shared_product_and_hostname_identity():
         "",
     ) == "Jira"
     assert _friendly_browser_surface("pricing.internal.acme.se") == "pricing.internal.acme.se"
+
+
+def test_indexed_browser_attribution_matches_legacy_sorted_session_rules(monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    import random
+    from server import analytics
+
+    base = datetime(2026,1,1,tzinfo=timezone.utc)
+    rng = random.Random(1663)
+    raw = []
+    for i in range(1000):
+        at = base+timedelta(seconds=rng.randrange(2000)/10)
+        raw.append({"event_type":"browser_click","session_id":f"s{i%3}",
+                    "observed_at":at.astimezone(timezone(timedelta(hours=(i%3)*2))).isoformat(),
+                    "metadata":{"page":{"hostname":f"host-{i}.example","title":f"title-{i%5}"}}})
+    rng.shuffle(raw)
+    sessions = analytics._browser_context_by_session(raw)
+    monkeypatch.setattr(analytics,"_friendly_browser_surface",lambda host,path,title:host)
+    monkeypatch.setattr(analytics,"_surface_from_title",lambda title:"fallback:"+title)
+
+    for i in range(1000):
+        start = base+timedelta(seconds=rng.randrange(2600)/10)
+        event = {"session_id":f"s{i%4}","app":"Google Chrome",
+                 "observed_at":start.isoformat(),"duration_seconds":rng.randrange(100)/10,
+                 "window_title":f"title-{rng.randrange(8)}" if i%2 else ""}
+        stamp = start.timestamp()
+        end = stamp+event["duration_seconds"]
+        candidates = sessions.get(event["session_id"],[])
+        inside = [(ts,p) for ts,p in candidates if stamp-1<=ts<=end+.75]
+        if inside:
+            matched = [x for x in inside if x[1]["title"].lower()==event["window_title"].lower()
+                       and event["window_title"]]
+            expected = (matched[0] if matched else inside[0])[1]["hostname"]
+        else:
+            prior = [(ts,p) for ts,p in candidates if ts<=stamp and stamp-ts<=8]
+            expected = prior[-1][1]["hostname"] if prior else "fallback:"+event["window_title"]
+        assert analytics._effort_surface(event,sessions)==(expected,"Google Chrome")
+
+
+def test_browser_attribution_seeks_without_scanning_unrelated_history(monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    from server import analytics
+
+    class IndexedOnly(list):
+        def __iter__(self):
+            raise AssertionError("Browser surface lookup scanned entire session")
+    base = datetime(2026,1,1,tzinfo=timezone.utc)
+    stamp = base.timestamp()
+    candidates = IndexedOnly([(stamp+i,{"hostname":str(i),"title":"same"})
+                              for i in range(10000)])
+    monkeypatch.setattr(analytics,"_friendly_browser_surface",lambda host,path,title:host)
+    focus = {"app":"Google Chrome","session_id":"s","window_title":"same",
+             "observed_at":(base+timedelta(seconds=5000)).isoformat(),"duration_seconds":2}
+    assert analytics._effort_surface(focus,{"s":candidates})==("4999","Google Chrome")
+    focus["observed_at"]=(base+timedelta(seconds=10003)).isoformat()
+    assert analytics._effort_surface(focus,{"s":candidates})==("9999","Google Chrome")
