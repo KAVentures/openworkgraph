@@ -198,17 +198,24 @@ def register_process_intelligence_tools(mcp: Any, runtime_module: Any) -> None:
         return evaluate_change_prompt(change=change, log_id=log_id)
 
     @mcp.tool(annotations=_READ_ONLY)
-    def get_process_brief(log_id: str, sla_hours: float | None = None, case_type: str | None = None) -> dict[str, Any]:
+    def get_process_brief(log_id: str, sla_hours: float | None = None, case_type: str | None = None,
+                          case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
         """Start here: one compact briefing on a shared log. Size, timing and KPIs, the most common paths, the top
         automatic insights, how well the discovered model fits at its best noise level, the steps cases most often
         add or skip compared with it, how many cases stand out and why, and which tools to call next. Parts that
         cannot be computed are listed in parts_unavailable. Aggregates only; describes records, not causes.
+        Optional case_filter briefs one group of at least 5 cases (the same keys as the other tools).
         """
         if sla_hours is not None and (isinstance(sla_hours, bool) or not isinstance(sla_hours, (int, float))
                                       or sla_hours <= 0):
             raise ToolError("sla_hours must be a positive number")
-        return _get("get_process_brief", f"/v1/process-intelligence/{_log(log_id)}/brief",
-                    {"sla_hours": sla_hours, "case_type": case_type})
+        params: dict[str, Any] = {"sla_hours": sla_hours, "case_type": case_type}
+        if case_filter is not None:
+            if not isinstance(case_filter, dict) or not case_filter:
+                raise ToolError("case_filter must be a non-empty object")
+            import json as _json
+            params["case_filter"] = _json.dumps(case_filter, separators=(",", ":"))
+        return _get("get_process_brief", f"/v1/process-intelligence/{_log(log_id)}/brief", params)
 
     @mcp.tool(annotations=_READ_ONLY)
     def get_process_overview(log_id: str, case_type: str | None = None, sla_hours: float | None = None,
@@ -433,7 +440,8 @@ def register_process_intelligence_tools(mcp: Any, runtime_module: Any) -> None:
                     {"case_id": case_id, "case_type": case_type})
 
     @mcp.tool(annotations=_READ_ONLY)
-    def simulate_process_scenario(log_id: str, scenario: dict[str, Any], case_type: str | None = None) -> dict[str, Any]:
+    def simulate_process_scenario(log_id: str, scenario: dict[str, Any], case_type: str | None = None,
+                                  case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
         """What-if simulation for a shared log: a discrete-event simulation calibrated from the log (arrival rate,
         paths, median activity times, resources per activity) runs a baseline and your scenario with the same
         random numbers and reports cycle time, waiting and utilization for both and the median cycle-time change.
@@ -441,12 +449,17 @@ def register_process_intelligence_tools(mcp: Any, runtime_module: Any) -> None:
         optionally "batch" and "queue_timeout_minutes"), "paths" ([{"activities": [...], "weight": 0.7}]), "cases" (10 to 5000), "seed",
         "calendar", "pools", "priorities", "routing", "label" and "uncertainty" ({"replications": up to 20}).
         A model output under stated assumptions, not a forecast; nothing is changed. Aggregates only.
+        Optional case_filter calibrates from one group of at least 5 cases (the same keys as the other tools).
         """
         if not isinstance(scenario, dict):
             raise ToolError("scenario must be an object")
         payload: dict[str, Any] = {"scenario": scenario}
         if case_type is not None:
             payload["case_type"] = case_type
+        if case_filter is not None:
+            if not isinstance(case_filter, dict) or not case_filter:
+                raise ToolError("case_filter must be a non-empty object")
+            payload["case_filter"] = case_filter
         runtime_module.authorize_tool("simulate_process_scenario")
         try:
             result = runtime_module.secure_post(f"/v1/process-intelligence/{_log(log_id)}/simulate", payload)
@@ -457,7 +470,8 @@ def register_process_intelligence_tools(mcp: Any, runtime_module: Any) -> None:
 
     @mcp.tool(annotations=_READ_ONLY)
     def compare_process_scenarios(log_id: str, alternatives: list[dict[str, Any]], baseline: dict[str, Any] | None = None,
-                                  case_type: str | None = None) -> dict[str, Any]:
+                                  case_type: str | None = None,
+                                  case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
         """Compare 2 to 4 named what-if alternatives for a shared log side by side. All of them and the baseline
         are simulated from one calibration with the same cases and random seed, so the differences are like for
         like. Each alternative needs a distinct "label" and may override "activities", "paths", "distribution",
@@ -465,6 +479,7 @@ def register_process_intelligence_tools(mcp: Any, runtime_module: Any) -> None:
         baseline holds the shared "cases" (10 to 5000), "seed", "calendar", "activity_time_basis" and
         "arrivals_per_hour". Returns cycle time, throughput, longest waits and the change against the baseline
         for each. Does not pick a winner; a model output, not a forecast. Aggregates only.
+        Optional case_filter calibrates from one group of at least 5 cases.
         """
         if not isinstance(alternatives, list) or not 2 <= len(alternatives) <= 4:
             raise ToolError("alternatives must be a list of 2 to 4 named scenarios")
@@ -475,6 +490,10 @@ def register_process_intelligence_tools(mcp: Any, runtime_module: Any) -> None:
             payload["baseline"] = baseline
         if case_type is not None:
             payload["case_type"] = case_type
+        if case_filter is not None:
+            if not isinstance(case_filter, dict) or not case_filter:
+                raise ToolError("case_filter must be a non-empty object")
+            payload["case_filter"] = case_filter
         runtime_module.authorize_tool("compare_process_scenarios")
         try:
             result = runtime_module.secure_post(f"/v1/process-intelligence/{_log(log_id)}/compare-scenarios", payload)
@@ -819,17 +838,24 @@ def register_process_intelligence_tools(mcp: Any, runtime_module: Any) -> None:
         return _get("list_process_reference_nets", f"/v1/process-intelligence/{_log(log_id)}/reference-nets", {})
 
     @mcp.tool(annotations=_READ_ONLY)
-    def get_process_reference_deviations(log_id: str, net_id: str, case_type: str | None = None) -> dict[str, Any]:
+    def get_process_reference_deviations(log_id: str, net_id: str, case_type: str | None = None,
+                                         case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
         """Where the recorded cases of a shared log depart from one of the owner's saved reference models, from
         optimal alignments: steps cases took that the model does not allow there, steps it requires that cases
         skipped (with case counts), alignment fitness overall and by month, and how each non-fitting variant is
         explained. A deviation is a difference from the saved model, not a verified error. Aggregates only.
+        Optional case_filter aligns one group of at least 5 cases (the same keys as the other tools).
         """
         if not isinstance(net_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", net_id):
             raise ToolError("net_id must be a reference net id from list_process_reference_nets")
+        params: dict[str, Any] = {"case_type": case_type}
+        if case_filter is not None:
+            if not isinstance(case_filter, dict) or not case_filter:
+                raise ToolError("case_filter must be a non-empty object")
+            import json as _json
+            params["case_filter"] = _json.dumps(case_filter, separators=(",", ":"))
         return _get("get_process_reference_deviations",
-                    f"/v1/process-intelligence/{_log(log_id)}/reference-nets/{net_id}/deviations",
-                    {"case_type": case_type})
+                    f"/v1/process-intelligence/{_log(log_id)}/reference-nets/{net_id}/deviations", params)
 
     @mcp.tool(annotations=_READ_ONLY)
     def get_process_funnel(log_id: str, steps: list[str], within_hours: float | None = None,
@@ -982,16 +1008,24 @@ def register_process_intelligence_tools(mcp: Any, runtime_module: Any) -> None:
 
     @mcp.tool(annotations=_READ_ONLY)
     def get_process_model_change(log_id: str, split: str | None = None, noise: float = 0.2,
-                                 case_type: str | None = None) -> dict[str, Any]:
+                                 case_type: str | None = None,
+                                 case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
         """How a shared log's discovered process model differs before and after a date (ISO; default: the median
         case start): which activity orderings changed (footprint relations), which activities appear in only one
         period, and how well each period's cases fit the other period's model. Use after concept drift to see what
-        changed. Drafts from recorded events, not causes. Aggregates only.
+        changed. Drafts from recorded events, not causes. Aggregates only. Optional case_filter (the same keys as
+        the other tools, no start-date keys: the periods come from the split) compares the periods within one group
+        of at least 5 cases.
         """
         if isinstance(noise, bool) or not isinstance(noise, (int, float)) or not 0 <= noise < 1:
             raise ToolError("noise must be a share from 0 up to (not including) 1")
-        return _get("get_process_model_change", f"/v1/process-intelligence/{_log(log_id)}/model-change",
-                    {"split": split, "noise": float(noise), "case_type": case_type})
+        params: dict[str, Any] = {"split": split, "noise": float(noise), "case_type": case_type}
+        if case_filter is not None:
+            if not isinstance(case_filter, dict) or not case_filter:
+                raise ToolError("case_filter must be a non-empty object")
+            import json as _json
+            params["case_filter"] = _json.dumps(case_filter, separators=(",", ":"))
+        return _get("get_process_model_change", f"/v1/process-intelligence/{_log(log_id)}/model-change", params)
 
     @mcp.tool(annotations=_READ_ONLY)
     def compare_process_models(log_id: str, group_a: str, group_b: str, noise: float = 0.2,
