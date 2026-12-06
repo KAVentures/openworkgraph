@@ -1899,6 +1899,23 @@
         list('Selected runs with no exact record reference',att.runs_without_record_reference);
         if(att.observed_step_variants_not_addressed)box2.append(el('div',att.observed_step_variants_not_addressed+' different step sequences were observed, but the proposal states no variants or exceptions.'));
         box2.append(el('div','Proposal '+String(r.proposal_sha256||'').slice(0,16)+' · evidence '+String(r.evidence_sha256||'').slice(0,16),'muted'));
+        if(r.evidence_fingerprint){
+          // Later local runs against the reviewed evidence: a prompt to re-review, never a change to the review.
+          const driftOut=el('div');driftOut.id='owgPipelineDriftResult';driftOut.setAttribute('aria-live','polite');
+          const driftButton=button('Check for evidence drift since review','secondary');driftButton.id='owgPipelineDriftCheck';
+          driftButton.onclick=async()=>{
+            const ticket=generation;driftButton.disabled=true;driftOut.textContent='Checking local evidence…';
+            try{
+              const d=await (await api('/v1/automation-pipeline/'+encodeURIComponent(idea.idea_id)+'/evidence-drift')).json();
+              if(ticket!==detailGeneration)return;
+              driftOut.textContent=d.related_runs+' related run(s) observed since the reviewed evidence; '+
+                (d.runs_with_new_step_sequence?d.runs_with_new_step_sequence+' followed '+d.new_step_sequence_count+' step sequence(s) the review never saw. Consider re-reviewing the proposal.':'none followed a new step sequence.')+
+                (d.source_limit_reached?' Source event limit reached: later work may be missing.':'')+' No drift does not prove the process is unchanged.';
+            }catch(error){if(ticket===detailGeneration)driftOut.textContent=error.message;}
+            finally{driftButton.disabled=false;}
+          };
+          box2.append(driftButton,driftOut);
+        }
         box.appendChild(box2);
       }
       if(idea.process_reference){

@@ -268,6 +268,12 @@ async def unlink_project_report(request: Request, idea_id: str):
     return await run_in_threadpool(_respond, project_report_links.unlink, idea_id, await _json(request))
 
 
+@router.get("/v1/automation-pipeline/{idea_id}/evidence-drift")
+def idea_evidence_drift(request: Request, idea_id: str):
+    _require_dashboard(request)
+    return _respond(pipeline.evidence_drift, idea_id)
+
+
 @router.get("/v1/automation-pipeline/{idea_id}/journey")
 def idea_journey(request: Request, idea_id: str):
     _require_dashboard(request)

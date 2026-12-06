@@ -1805,7 +1805,9 @@ with zipfile.ZipFile(sys.argv[1]) as z:
    const fixture=spawnSync(python,['-c',[
      'import json,sys; sys.path.insert(0,"tests")',
      'from test_external_ai_proposal import evidence, proposal',
-     'b=evidence(); print(json.dumps({"evidence":b,"proposal":proposal(b)}))'].join('\n')],{encoding:'utf8'});
+     'b=evidence()',
+     'b["executions"]=[{"execution_id":r,"family_key":"family:demo","started_at":"2026-01-0%dT09:00:00Z"%(i+1),"ended_at":"2026-01-0%dT09:10:00Z"%(i+1),"steps":["mail","crm"]} for i,r in enumerate(["run-a","run-b"])]',
+     'print(json.dumps({"evidence":b,"proposal":proposal(b)}))'].join('\n')],{encoding:'utf8'});
    assert.equal(fixture.status,0,fixture.stderr);
    const {evidence:proposalEvidence,proposal:aiProposal}=JSON.parse(fixture.stdout);
    const jsonFile=(name,value)=>({name,mimeType:'application/json',buffer:Buffer.from(JSON.stringify(value))});
@@ -1822,6 +1824,12 @@ with zipfile.ZipFile(sys.argv[1]) as z:
    await proposalReview.waitFor();
    assert.match(await proposalReview.textContent(),/Citation check passed: 1 cited events/);
    assert.match(await proposalReview.textContent(),/Claims, policy and approvals are not verified/);
+   // Drift check reads later local evidence only; it changes neither the review nor the idea.
+   const beforeDrift=await page.evaluate(async()=>(await (await fetch('/v1/automation-pipeline')).json()).ideas.map(i=>i.revision));
+   await proposalReview.locator('#owgPipelineDriftCheck').click();
+   await proposalReview.locator('#owgPipelineDriftResult').filter({hasText:'related run(s) observed since the reviewed evidence'}).waitFor();
+   assert.match(await proposalReview.locator('#owgPipelineDriftResult').textContent(),/No drift does not prove the process is unchanged/);
+   assert.deepEqual(await page.evaluate(async()=>(await (await fetch('/v1/automation-pipeline')).json()).ideas.map(i=>i.revision)),beforeDrift);
 
    // Planning: a cost range and an hourly cost of the human work feed the ranking.
    await page.locator('#owgPipelinePlanning').waitFor();

@@ -249,7 +249,20 @@ def create_from_proposal(payload: Any) -> dict[str, Any]:
     baseline = _observed_human_baseline(payload["evidence"])
     if baseline:
         summary["observed_human_baseline"] = baseline
+    from .automation_evidence_drift import fingerprint
+    pinned = fingerprint(payload["evidence"])
+    if pinned:
+        summary["evidence_fingerprint"] = pinned
     return _create(idea, extra={"proposal_review": summary})
+
+
+def evidence_drift(idea_id: str) -> dict[str, Any]:
+    """Later local runs of the reviewed families, against the evidence the proposal was reviewed on."""
+    from .automation_evidence_drift import drift
+    pinned = (get(idea_id).get("proposal_review") or {}).get("evidence_fingerprint")
+    if not pinned:
+        raise PipelineError("this idea has no reviewed evidence fingerprint to compare against")
+    return drift(pinned)
 
 
 def _review_attention(review: dict[str, Any], bundle: dict[str, Any], proposal: dict[str, Any]) -> dict[str, Any]:
