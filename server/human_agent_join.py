@@ -19,10 +19,10 @@ human evidence in a window, the fields say so rather than implying zero.
 
 from collections import defaultdict
 from bisect import bisect_left
-from datetime import datetime, timedelta
 from itertools import groupby
 import math
 from typing import Any
+from shared.time_utils import trace_instant_microseconds
 
 MAX_AFTER_SECONDS = 2 * 3600
 _CATEGORIES = (
@@ -47,11 +47,8 @@ def app_category(app: Any) -> str:
 
 
 def _ts(value: Any) -> float | None:
-    try:
-        parsed = datetime.fromisoformat(str(value or "").replace("Z", "+00:00"))
-        return parsed.timestamp() if parsed.tzinfo else None
-    except (ValueError, TypeError, OverflowError, OSError):
-        return None
+    instant = trace_instant_microseconds(value)
+    return instant / 1_000_000 if instant is not None else None
 
 
 def _human_spans(raw_events: list[dict[str, Any]]) -> list[tuple[float, float, str, float | None]]:

@@ -361,3 +361,14 @@ def test_adjacent_simultaneous_zero_duration_runs_choose_the_next_run():
     result = human_context(runs, [])
     assert result[0]['after']['gap_seconds'] == 0
     assert 1 not in result
+
+
+def test_legacy_naive_capture_times_use_utc_for_human_agent_join():
+    from server.agent_execution_traces import agent_execution_traces
+    events = [_agent('turn-1', 'run_started', 0), _agent('turn-1', 'run_finished', 60),
+              _human('Visual Studio Code', 0, 60)]
+    for event in events:
+        event['observed_at'] = event['observed_at'].replace('+00:00', '')
+    run = agent_execution_traces(events)['executions'][0]
+    assert run['human_context']['during']['engaged_seconds'] == 60.0
+    assert run['chronology_ordering'] == 'utc_instant'
