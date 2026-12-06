@@ -42,8 +42,9 @@ def lease_window(
     The condition is None when nothing may be read. Malformed or unknown access
     modes fail closed and never become all_saved. Pass the executing SQLite
     connection for exact, timezone-normalized microsecond authorization.
-    Without a connection this helper is for scope validation only; its legacy
-    SQL predicate is not suitable for authorizing sub-millisecond boundaries.
+    Without a connection, this helper can validate the scope and construct the
+    same exact predicate, but executing a restricted predicate requires the
+    SQLite function to have been registered. Never fall back to rounded SQL.
     """
     mode = str(lease.get("mode") or "off")
     if mode == "all_saved":
@@ -53,20 +54,17 @@ def lease_window(
         # records just before an inclusive lower bound. Normalize both sides
         # to fixed-width UTC strings, preserving Python datetime precision.
         connection.create_function("owg_history_utc", 1, _exact_utc, deterministic=True)
-        timestamp_sql, bound_sql = "owg_history_utc(observed_at)", "?"
-    else:
-        timestamp_sql, bound_sql = "julianday(observed_at)", "julianday(?)"
     allowed: list[str] = []
     args: list[Any] = []
-    current = _date(run_started_at)
+    current = _exact_utc(run_started_at)
     if current:
-        allowed.append(f"{timestamp_sql} >= {bound_sql}")
-        args.append(_exact_utc(current) if connection is not None else current)
+        allowed.append("owg_history_utc(observed_at) >= ?")
+        args.append(current)
     if mode == "selected_range":
-        since, until = _date(lease.get("since")), _date(lease.get("until"))
+        since, until = _exact_utc(lease.get("since")), _exact_utc(lease.get("until"))
         if since and until and since < until:
-            allowed.append(f"({timestamp_sql} >= {bound_sql} AND {timestamp_sql} < {bound_sql})")
-            args.extend((_exact_utc(since), _exact_utc(until)) if connection is not None else (since, until))
+            allowed.append("(owg_history_utc(observed_at) >= ? AND owg_history_utc(observed_at) < ?)")
+            args.extend((since, until))
     elif mode != "off":
         mode = "off"
     if not allowed:
