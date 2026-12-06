@@ -6,7 +6,7 @@ from mcp_server import compact
 from server.workflow_evidence import list_workflow_evidence_candidates
 
 TOP_LEVEL = {
-    "candidate_clusters", "candidate_total", "canonical_evidence_overrides_derived_indexes", "canonical_evidence_tool",
+    "candidate_clusters", "candidate_total", "offset", "next_offset", "canonical_evidence_overrides_derived_indexes", "canonical_evidence_tool",
     "coarse_families_kept_for_compatibility", "families", "legacy_detail_included",
     "low_scoring_candidates_are_not_hidden", "navigation_ranking_applied", "needs_human_review", "next_step",
     "preferred_candidate_basis", "quality_filter_applied", "returned", "search_semantics",
@@ -24,13 +24,13 @@ STRUCTURAL_HINTS = {"possibly_interleaved_execution_ids", "possibly_interleaved_
                     "possible_complement_of"}
 
 
-def _call():
+def _call(**kwargs):
     events, _ = _events(7, **SCENARIOS["breaks"])
     with mock.patch.object(compact.secure_runtime, "secure_get",
                            lambda path, params: list_workflow_evidence_candidates(_raw_events=events, **params)), \
             mock.patch.object(compact.core, "_begin", lambda _name: None), \
             mock.patch.object(compact.core, "_finish", lambda _name, value: value):
-        return compact.find_repeated_workflows()
+        return compact.find_repeated_workflows(**kwargs)
 
 
 def test_local_compact_contract_is_stable():
@@ -65,3 +65,17 @@ def test_volume_and_variation_burden_are_consistent():
     source = inspect.getsource(public_plugin_mcp)
     assert '"runs_off_most_common_variant"' in source and '"total_observed_duration_seconds"' in source
     assert '"distinct_contributors"' in source
+
+
+def test_offset_pages_through_candidates():
+    first = _call(limit=1)
+    assert first["offset"] == 0 and first["returned"] == 1 and first["candidate_total"] > 1
+    assert first["next_offset"] == 1
+    ids = [first["candidate_clusters"][0]["candidate_cluster_id"]]
+    offset = first["next_offset"]
+    while offset is not None:
+        page = _call(limit=1, offset=offset)
+        ids += [row["candidate_cluster_id"] for row in page["candidate_clusters"]]
+        offset = page["next_offset"]
+    assert len(ids) == len(set(ids)) == first["candidate_total"]
+    assert _call(offset=10_000)["candidate_clusters"] == []

@@ -1102,6 +1102,7 @@ def find_repeated_workflows(
     until: str | None = None,
     include_legacy: bool = False,
     include_low_specificity: bool = False,
+    offset: int = 0,
 ) -> dict[str, Any]:
     """Find repeated structural work in the permitted evidence window.
 
@@ -1153,7 +1154,8 @@ def find_repeated_workflows(
         if not query or query in str(row).casefold()
     ]
     bounded = _bounded(limit, maximum=100)
-    selected_clusters = clusters[:bounded]
+    start = max(0, min(int(offset or 0), len(clusters)))
+    selected_clusters = clusters[start:start + bounded]
 
     compact_clusters: list[dict[str, Any]] = []
     for row in selected_clusters:
@@ -1187,6 +1189,9 @@ def find_repeated_workflows(
         "candidate_clusters": compact_clusters,
         "returned": len(compact_clusters),
         "candidate_total": len(clusters),
+        "offset": start,
+        # Page with offset=next_offset and the same dates; None when no candidates remain.
+        "next_offset": start + bounded if start + bounded < len(clusters) else None,
         "task_family": task_family,
         "preferred_candidate_basis": "observed_ordered_multi_app_navigation_rank" if not include_low_specificity else "unranked_structural_clusters",
         "quality_filter_applied": False,

@@ -593,15 +593,25 @@ def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
         min_runs: int = 2, limit: int = 8,
         include_low_specificity: bool = True,
         detail: str = "compact",
+        offset: int = 0,
     ) -> dict[str, Any]:
         """Use when a user asks about their usual or repeated real work, or how to improve or automate an observed process. Returns ranked candidate patterns (including low-specificity patterns by default), not verified business workflows. Inspect raw chronology, including across applications, before drawing conclusions. Prefer examples not listed in possibly_interleaved_execution_ids; those runs may mix two cases worked at once. possibly_interleaved_of names the candidates a wholly mixed candidate combines; possible_fragment_of and possible_complement_of point at the rest of a run split by a pause. These are structural hints, not proof."""
         organization_id, actor_id, _claims = _identity()
+        page_size = max(1, min(int(limit), 100))
+        start = max(0, min(int(offset or 0), 10_000))
         result = repeated_workflows(
             db, organization_id=organization_id, actor_id=actor_id,
             since=since, until=until, min_runs=max(2, min(int(min_runs), 25)),
-            limit=max(1, min(int(limit), 100)),
+            # One extra row tells whether another page exists.
+            limit=start + page_size + 1,
             include_low_specificity=bool(include_low_specificity),
         )
+        ranked = list(result.get("candidate_clusters") or [])
+        result["candidate_clusters"] = ranked[start:start + page_size]
+        result["returned"] = len(result["candidate_clusters"])
+        result["offset"] = start
+        # Page with offset=next_offset and the same dates; None when no candidates remain.
+        result["next_offset"] = start + page_size if len(ranked) > start + page_size else None
         result["raw_evidence_fallback"] = {
             "tool": "get_workflow_trace",
             "reason": (
