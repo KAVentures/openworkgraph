@@ -106,3 +106,130 @@ def test_equal_strength_prefers_smallest_supported_gap():
     )
     assert edge["gap_seconds"] == 10
     assert set(edge["evidence_event_ids"]) == {"a", "closer"}
+
+
+
+def test_sweep_matches_exhaustive_pair_oracle():
+    import random
+    from mcp_server.continuity import _eligible_pairs, _gap_seconds
+
+    rng = random.Random(1663)
+    for _ in range(100):
+        def observations():
+            starts = sorted(rng.randint(0, 100000) for _ in range(rng.randint(0, 40)))
+            return [
+                {"observed_at": BASE + timedelta(seconds=start),
+                 "ended_at": BASE + timedelta(seconds=start + rng.choice([0, 1, 1800, 10000]))}
+                for start in starts
+            ]
+        left, right = observations(), observations()
+        expected = {
+            (i, j)
+            for i, a in enumerate(left)
+            for j, b in enumerate(right)
+            if _gap_seconds((a["observed_at"], a["ended_at"]),
+                            (b["observed_at"], b["ended_at"])) <= 1800
+        }
+        actual = [(i, j) for i, j, _, _ in _eligible_pairs(left, right)]
+        assert len(actual) == len(set(actual))
+        assert set(actual) == expected
+
+
+def test_sweep_preserves_boundary_and_nested_intervals():
+    from mcp_server.continuity import _eligible_pairs
+
+    def interval(start, end):
+        return {"observed_at": BASE + timedelta(seconds=start),
+                "ended_at": BASE + timedelta(seconds=end)}
+    left = [interval(0, 10000), interval(1, 2), interval(3, 4)]
+    right = [interval(1804, 1804), interval(1805, 1805), interval(11800, 11800), interval(11801, 11801)]
+    assert {(i, j) for i, j, _, _ in _eligible_pairs(left, right)} == {
+        (0, 0), (0, 1), (0, 2), (2, 0)
+    }
+
+
+def test_equal_witness_tie_retains_original_pair_order():
+    edge, = relations(
+        row(A, "first-a", 0, "Alpha", "tab"),
+        row(A, "second-a", 1, "Alpha", "tab"),
+        row(B, "first-b", 0, "Alpha", "tab"),
+        row(B, "second-b", 1, "Alpha", "tab"),
+    )
+    assert set(edge["evidence_event_ids"]) == {"first-a", "first-b"}
+
+
+def test_graph_coverage_reports_resource_and_candidate_limits():
+    rows = [row(f"owg:r:synthetic{i:04d}", f"event-{i}", i, "Alpha", "tab")
+            for i in range(30)]
+    result = build_continuity_context(rows, max_resources=24)
+    coverage = result["coverage"]
+    assert len(result["resources"]) == 24
+    assert coverage["distinct_stable_resources_in_input"] == 30
+    assert coverage["resources_omitted_by_limit"] == 6
+    assert len(result["resource_relations"]) == 24
+    assert coverage["resource_relations_omitted_by_limit"] == 276 - 24
+    assert len(result["candidates"]) == 12
+    assert coverage["candidates_omitted_by_limit"] == 276 - 12
+    assert coverage["graph_is_complete_history"] is False
+
+
+def agent(i, start=0, end=0):
+    return {"execution_id": f"execution:synthetic{i}",
+            "started_at": (BASE + timedelta(seconds=start)).isoformat(),
+            "ended_at": (BASE + timedelta(seconds=end)).isoformat()}
+
+
+def test_agent_relation_cites_exact_supporting_resource_observation():
+    result = build_continuity_context([
+        row(A, "near-run", 10, "Alpha"),
+        row(A, "recent-but-unrelated", 10000, "Beta"),
+    ], [agent(1, 0, 20)])
+    edge, = result["resource_agent_relations"]
+    assert edge["evidence_event_ids"] == ["near-run"]
+    assert edge["agent_interval_basis"] == "reported_start_and_end"
+    assert edge["gap_seconds"] == 0
+    assert edge["proves_same_work"] is False
+
+
+@pytest.mark.parametrize("end", ["invalid", None, (BASE - timedelta(days=1)).isoformat()])
+def test_missing_or_reversed_agent_end_cannot_create_false_interval(end):
+    run = agent(1, 7200, 7200)
+    run["ended_at"] = end
+    result = build_continuity_context([
+        row(A, "distant", 0, "Alpha"),
+        row(B, "near-start", 7199, "Beta"),
+    ], [run])
+    edge, = result["resource_agent_relations"]
+    assert edge["resource_ref"] == B
+    assert edge["agent_interval_basis"] == "start_only"
+    assert edge["evidence_event_ids"] == ["near-start"]
+    assert result["last_observed"]["observed_at"] == run["started_at"]
+
+
+def test_agent_and_edge_limits_are_disclosed():
+    rows = [row(f"owg:r:synthetic{i:04d}", f"event-{i}", i, "Alpha")
+            for i in range(3)]
+    result = build_continuity_context(rows, [agent(i) for i in range(15)])
+    coverage = result["coverage"]
+    assert len(result["agent_runs"]) == 12
+    assert coverage["agent_runs_with_valid_ids_in_input"] == 15
+    assert coverage["agent_runs_omitted_by_limit"] == 3
+    assert len(result["resource_agent_relations"]) == 24
+    assert coverage["resource_agent_relations_omitted_by_limit"] == 12
+
+
+def test_invalid_resource_timestamp_and_agent_start_reported():
+    invalid = row(A, "bad-time", 0, "Alpha")
+    invalid["observed_at"] = "not-a-time"
+    run = agent(1)
+    run["started_at"] = "not-a-time"
+    result = build_continuity_context([invalid, row(B, "valid", 0, "Beta")], [run])
+    assert result["coverage"]["resource_rows_with_invalid_timestamp"] == 1
+    assert result["coverage"]["returned_agent_runs_without_valid_start"] == 1
+    assert [resource["resource_ref"] for resource in result["resources"]] == [B]
+    assert result["resource_agent_relations"] == []
+
+
+def test_small_graph_reports_zero_omissions():
+    result = build_continuity_context([row(A, "a", 0, "Alpha")])
+    assert all(value == 0 for key, value in result["coverage"].items() if key.endswith("_omitted_by_limit"))
