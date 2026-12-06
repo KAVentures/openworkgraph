@@ -26,28 +26,47 @@ def _date(value: Any) -> str | None:
         return None
 
 
+def _exact_utc(value: Any) -> str | None:
+    normalized = _date(value)
+    if normalized is None:
+        return None
+    return datetime.fromisoformat(normalized).isoformat(timespec="microseconds")
+
+
 def lease_window(
-    lease: dict[str, Any], run_started_at: str | None = None,
+    lease: dict[str, Any], run_started_at: str | None = None, *,
+    connection: Any = None,
 ) -> tuple[str, str | None, list[Any]]:
     """Return (mode, SQL condition, args) for rows the AI-history grant permits.
 
     The condition is None when nothing may be read. Malformed or unknown access
-    modes fail closed and never become all_saved.
+    modes fail closed and never become all_saved. Pass the executing SQLite
+    connection for exact, timezone-normalized microsecond authorization.
+    Without a connection this helper is for scope validation only; its legacy
+    SQL predicate is not suitable for authorizing sub-millisecond boundaries.
     """
     mode = str(lease.get("mode") or "off")
+    if mode == "all_saved":
+        return mode, "1=1", []
+    if connection is not None:
+        # SQLite julianday() rounds to milliseconds, potentially admitting
+        # records just before an inclusive lower bound. Normalize both sides
+        # to fixed-width UTC strings, preserving Python datetime precision.
+        connection.create_function("owg_history_utc", 1, _exact_utc, deterministic=True)
+        timestamp_sql, bound_sql = "owg_history_utc(observed_at)", "?"
+    else:
+        timestamp_sql, bound_sql = "julianday(observed_at)", "julianday(?)"
     allowed: list[str] = []
     args: list[Any] = []
     current = _date(run_started_at)
     if current:
-        allowed.append("julianday(observed_at) >= julianday(?)")
-        args.append(current)
-    if mode == "all_saved":
-        return mode, "1=1", []
+        allowed.append(f"{timestamp_sql} >= {bound_sql}")
+        args.append(_exact_utc(current) if connection is not None else current)
     if mode == "selected_range":
         since, until = _date(lease.get("since")), _date(lease.get("until"))
         if since and until and since < until:
-            allowed.append("(julianday(observed_at) >= julianday(?) AND julianday(observed_at) < julianday(?))")
-            args.extend((since, until))
+            allowed.append(f"({timestamp_sql} >= {bound_sql} AND {timestamp_sql} < {bound_sql})")
+            args.extend((_exact_utc(since), _exact_utc(until)) if connection is not None else (since, until))
     elif mode != "off":
         mode = "off"
     if not allowed:
@@ -108,7 +127,7 @@ def reference_tail(
     pointers, then fill spare output slots with recent repeated observations.
     Neither the scan nor the output is a complete history.
     """
-    mode, where, args = lease_window(lease, run_started_at)
+    mode, where, args = lease_window(lease, run_started_at, connection=connection)
     bounded = max(1, min(100, int(limit)))
     scan_budget = min(_MAX_SCAN_ROWS, max(_MIN_SCAN_ROWS, bounded * 16))
     coverage = {
