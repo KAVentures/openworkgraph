@@ -241,3 +241,26 @@ def test_search_work_skips_seen_evidence(monkeypatch):
     assert "deduplication" not in compact.search_work(query="invoice")
     with pytest.raises(compact.ToolError):
         compact.search_work(query="invoice", seen_event_ids=["x"] * 2001)
+
+
+def test_goal_budget_counts_recent_raw_and_example_ids_once_and_bounds_exception_drilldown():
+    from gateway.goal_context import _size
+    rows = [event(f"error-{i}",f"Payment failed {i}",minute=i) for i in range(15)]
+    lower = rows[0]["observed_at"]
+    result = {
+        "examples":[{"events":[{"event_id":"error-0"},{"event_id":"error-1"},{"event_id":"not-in-source"}]}],
+        "recent_raw_evidence":[{"event_id":"error-1"},{"event_id":"error-2"},{"event_id":"error-2"}],
+        "coverage":{"effective_window":{"since":lower,"until":rows[-1]["observed_at"]}},
+        "context_budget":{"stale":True},
+    }
+    budget = context_budget(result,rows,max_omitted_exceptions=3)
+    assert budget["answer_bytes"] == _size({k:v for k,v in result.items() if k!="context_budget"})
+    assert budget["example_evidence_ids_cited"] == 2
+    assert budget["recent_raw_evidence_ids_cited"] == 2
+    assert budget["raw_rows_cited"] == 3
+    assert budget["raw_rows_cited_share"] == 0.2
+    assert budget["exception_like_rows_cited"] == 3
+    assert budget["omitted_exception_like_rows_total"] == 12
+    assert budget["more_omitted_exceptions_via"]["since"] == lower
+    assert budget["more_omitted_exceptions_via"]["until"] == budget["omitted_exception_like_oldest_listed_at"]
+    assert budget["answer_size_basis"] == "compact_json_before_presentation_excluding_budget_metadata"
