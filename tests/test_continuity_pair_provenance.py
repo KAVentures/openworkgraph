@@ -283,3 +283,154 @@ def test_sweep_selects_same_witness_as_exhaustive_reference():
             {A: {"observations": left}, B: {"observations": right}},
         )
         assert actual == expected
+
+
+
+def test_dense_candidate_graph_covers_all_returned_resources_without_growing_budget():
+    rows = [row(f"owg:r:synthetic{i:04d}", f"event-{i}", i, "Alpha", "tab")
+            for i in range(30)]
+    result = build_continuity_context(rows, max_resources=24)
+    assert len(result["candidates"]) == 12
+    refs = {ref for candidate in result["candidates"] for ref in candidate["resource_refs"]}
+    assert refs == {resource["resource_ref"] for resource in result["resources"]}
+    assert result["coverage"]["returned_resources_represented_in_candidates"] == 24
+    assert result["coverage"]["returned_resources_without_candidate"] == 0
+    assert result["coverage"]["candidates_omitted_by_limit"] == 276 - 12
+    assert all(not candidate["proves_same_work"] for candidate in result["candidates"])
+
+
+def test_candidate_selection_does_not_change_small_graph_order():
+    from mcp_server.continuity import _select_candidate_groups
+
+    groups = [([A, B], {"confidence": 0.88}), (["owg:r:c"], None)]
+    assert _select_candidate_groups(groups) == groups
+
+
+def test_candidate_coverage_rebalances_star_and_isolated_resources():
+    from mcp_server.continuity import _select_candidate_groups
+
+    leaves = [f"owg:r:leaf{i}" for i in range(17)]
+    isolated = [f"owg:r:isolated{i}" for i in range(4)]
+    groups = [([A, leaf], {"confidence": 0.88}) for leaf in leaves]
+    groups += [([ref], None) for ref in isolated]
+    selected = _select_candidate_groups(groups)
+    assert len(selected) == 12
+    assert selected[0] == groups[0]
+    assert len({ref for group, _ in selected for ref in group}) == 13
+    assert all(group in groups for group in selected)
+
+
+def test_candidate_agent_links_always_have_returned_edges():
+    rows = [row(f"owg:r:synthetic{i:04d}", f"event-{i}", i, f"Topic{i}")
+            for i in range(3)]
+    result = build_continuity_context(rows, [agent(i) for i in range(15)])
+    edges = {(edge["resource_ref"], edge["execution_id"])
+             for edge in result["resource_agent_relations"]}
+    assert result["coverage"]["resource_agent_relations_omitted_by_limit"] == 12
+    for candidate in result["candidates"]:
+        for execution_id in candidate["agent_execution_ids"]:
+            assert any((ref, execution_id) in edges for ref in candidate["resource_refs"])
+    assert sum(c["agent_execution_ids_omitted_by_relation_limit"] for c in result["candidates"]) == 12
+
+
+def test_proximity_only_agent_candidate_is_ambiguous():
+    result = build_continuity_context([row(A, "observed", 100, "Alpha")], [agent(1)])
+    candidate, = result["candidates"]
+    assert candidate["association_status"] == "ambiguous"
+    assert candidate["agent_execution_ids"] == ["execution:synthetic1"]
+
+
+def test_resource_summary_reports_citation_and_app_omissions():
+    rows = [row(A, f"event-{i}", i, "Alpha") for i in range(20)]
+    for i, item in enumerate(rows):
+        item["app"] = f"App{i}"
+    resource, = build_continuity_context(rows)["resources"]
+    assert resource["observation_count"] == 20
+    assert resource["evidence_event_ids"] == [f"event-{i}" for i in range(8, 20)]
+    assert resource["evidence_event_ids_omitted_by_limit"] == 8
+    assert resource["apps"] == [f"App{i}" for i in range(6)]
+    assert resource["apps_omitted_by_limit"] == 14
+
+
+def test_long_tab_ids_cannot_collide_after_display_truncation():
+    edge, = relations(row(A, "a", 0, "Alpha", "x" * 180 + "a"),
+                      row(B, "b", 20, "Alpha", "x" * 180 + "b"))
+    assert edge["relation"] == "shared_context_hint"
+
+
+def test_explicit_browser_session_conflict_blocks_same_tab_inference():
+    a, b = row(A, "a", 0, "Alpha", "tab"), row(B, "b", 20, "Alpha", "tab")
+    a["browser_session_id"], b["browser_session_id"] = "browser-one", "browser-two"
+    edge, = relations(a, b)
+    assert edge["relation"] == "shared_context_hint"
+    b["browser_session_id"] = "browser-one"
+    edge, = relations(a, b)
+    assert edge["relation"] == "same_tab_and_shared_context"
+
+
+def test_long_context_terms_do_not_generate_unbounded_hints():
+    edge, = relations(row(A, "a", 0, "x" * 10000), row(B, "b", 20, "x" * 10000))
+    assert edge["relation"] == "temporal_proximity"
+    assert "shared_context_terms" not in edge
+
+
+@pytest.mark.parametrize("event_a,event_b,basis", [
+    ("", "b", "missing_event_id"),
+    ("a", "", "missing_event_id"),
+    ("", "", "missing_event_id"),
+    ("same", "same", "same_event_id"),
+])
+def test_incomplete_or_same_event_witness_cannot_upgrade_pair_candidate(event_a, event_b, basis):
+    result = build_continuity_context([
+        row(A, event_a, 0, "Alpha", "tab"), row(B, event_b, 20, "Alpha", "tab"),
+    ])
+    edge, = result["resource_relations"]
+    assert edge["relation"] == "temporal_proximity"
+    assert edge["association_status"] == "ambiguous"
+    assert edge["witness_basis"] == basis
+    assert all(len(candidate["resource_refs"]) == 1 for candidate in result["candidates"])
+
+
+def test_citable_witness_outweighs_uncitable_nearer_hint():
+    edge, = relations(
+        row(A, "", 0, "Alpha", "tab"), row(B, "b", 1, "Alpha", "tab"),
+        row(A, "real-a", 600, "Beta"), row(B, "real-b", 700, "Beta"),
+    )
+    assert edge["relation"] == "shared_context_hint"
+    assert set(edge["evidence_event_ids"]) == {"real-a", "real-b"}
+
+
+def test_exact_replayed_projection_does_not_inflate_occurrences():
+    from copy import deepcopy
+
+    original = row(A, "event", 0, "Alpha", "tab")
+    other = row(B, "event", 0, "Alpha", "tab")
+    different_projection = row(A, "event", 1, "Beta", "tab")
+    result = build_continuity_context([original, deepcopy(original), other, different_projection])
+    assert result["coverage"]["resource_occurrences"] == 3
+    assert result["coverage"]["duplicate_resource_projections_omitted"] == 1
+    assert result["coverage"]["repeated_event_ref_distinct_projections"] == 1
+    resources = {resource["resource_ref"]: resource for resource in result["resources"]}
+    assert resources[A]["observation_count"] == 2
+    assert resources[B]["observation_count"] == 1
+    assert resources[A]["evidence_event_ids"] == ["event"]
+
+
+def test_missing_event_ids_are_not_assumed_to_be_duplicate_events():
+    from copy import deepcopy
+
+    original = row(A, "", 0, "Alpha")
+    result = build_continuity_context([original, deepcopy(original)])
+    assert result["coverage"]["resource_occurrences"] == 2
+    assert result["coverage"]["duplicate_resource_projections_omitted"] == 0
+
+
+def test_multiple_resource_pointers_on_one_event_are_preserved_not_merged():
+    original = row(A, "event", 0, "Alpha", "tab")
+    original["metadata"]["file_reference"] = {"file_ref": "owg:f:file"}
+    result = build_continuity_context([original])
+    assert len(result["resources"]) == 2
+    edge, = result["resource_relations"]
+    assert edge["witness_basis"] == "same_event_id"
+    assert edge["evidence_event_ids"] == ["event"]
+    assert all(len(candidate["resource_refs"]) == 1 for candidate in result["candidates"])
