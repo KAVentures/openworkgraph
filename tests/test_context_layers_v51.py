@@ -446,3 +446,59 @@ def test_session_window_queries_do_not_iterate_the_unrelated_prefix_or_suffix(mo
         "5000","5001","5002","5003"]
     monkeypatch.setattr(context_layers,"_is_agent_submit",lambda row:row["event_id"]=="5004")
     assert context_layers._task_boundary_is_agent_submit(task,by_session)
+
+
+def test_bounded_factual_context_matches_unrestricted_tail_with_stable_ties_and_offsets():
+    sample = [
+        _focus("2026-09-21T12:00:00Z","First",10,event_id="first"),
+        _focus("2026-09-21T14:00:00+02:00","Offset",10,event_id="offset"),
+        _focus("2026-09-21T12:00:01Z","Tie 1",10,event_id="tie-1"),
+        _focus("2026-09-21T12:00:01Z","Tie 2",10,event_id="tie-2"),
+        _focus("2026-09-21T12:00:02Z","Last",10,event_id="last"),
+        _focus("bad","Invalid",10,event_id="bad"),
+        _browser("2026-09-21T12:00:03Z","github.com","click","Review",
+                 event_id="review",title="Review"),
+    ]
+    full = context_layers.factual_context_timeline(_raw_events=sample)
+    assert len(full)==5
+    for limit in (1,2,3,5,10):
+        assert context_layers.factual_context_timeline(_raw_events=sample,_max_rows=limit)==full[-limit:]
+    assert context_layers.factual_context_timeline(_raw_events=sample,_max_rows=0)==[]
+
+
+def test_factual_context_caps_projection_but_counts_every_nearby_event(monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    base = datetime(2026,9,21,12,tzinfo=timezone.utc)
+    sample = [_focus(base.isoformat(),"Workflow",200,event_id="focus")]
+    sample.extend(_browser((base+timedelta(seconds=i)).isoformat(),
+                           "github.com","click",f"Action {i}",event_id=f"action-{i}",
+                           title="Workflow") for i in range(1,151))
+    labels = []
+    original = context_layers.analytics._browser_label
+    def counted(event):
+        labels.append(event["event_id"])
+        return original(event)
+    monkeypatch.setattr(context_layers.analytics,"_browser_label",counted)
+    row = context_layers.factual_context_timeline(_raw_events=sample)[0]
+    assert row["evidence_event_count"]==151
+    assert row["evidence_refs_truncated"] is True
+    assert row["evidence_event_ids"]==["focus"]+[f"action-{i}" for i in range(1,100)]
+    assert len(row["semantic_actions"])<=24
+    assert row["page_host"]=="github.com"
+    assert len(labels)<150
+
+
+def test_bounded_factual_context_only_enriches_requested_tail(monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    base = datetime(2026,9,21,12,tzinfo=timezone.utc)
+    sample = [_focus((base+timedelta(seconds=i)).isoformat(),"Workflow",1,
+                     event_id=f"focus-{i}",app="Editor") for i in range(1000)]
+    visited = []
+    def surface(event, _context):
+        visited.append(event["event_id"])
+        return "Editor","Editor"
+    monkeypatch.setattr(context_layers.analytics,"_effort_surface",surface)
+    rows = context_layers.factual_context_timeline(_raw_events=sample,_max_rows=10)
+    assert len(rows)==10
+    assert visited==[f"focus-{i}" for i in range(990,1000)]
+    assert [row["evidence_event_ids"] for row in rows]==[[f"focus-{i}"] for i in range(990,1000)]
