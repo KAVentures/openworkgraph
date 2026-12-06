@@ -238,3 +238,17 @@ def test_team_rollup_adds_cost_upper_ends_modeled_value_and_open_high_risks():
     finance = next(r for r in pipeline.portfolio()["by_team"] if r["team"] == "Finance")
     assert finance["budgets"] == {"EUR:estimate": 1500} and finance["budgets_high"] == {"EUR:estimate": 3500}
     assert finance["modeled_monthly_value"] == {"EUR": 1500} and finance["high_impact_risks"] == 1
+
+
+def test_ideas_csv_appends_cost_upper_end_hourly_cost_and_risk_counts():
+    import csv, io
+    idea = pipeline.create({"title": "Exported"})
+    pipeline.plan(idea["idea_id"], {"expected_revision": 1, "budget": {"amount": 10, "amount_high": 20, "currency": "EUR"},
+                                    "hourly_cost": {"amount": 40, "currency": "EUR"},
+                                    "risks": [{"description": "a", "likelihood": "low", "impact": "high"},
+                                              {"description": "b", "likelihood": "low", "impact": "low"}]})
+    rows = list(csv.DictReader(io.StringIO(pipeline.export_csv())))
+    assert list(rows[0])[-5:] == ["budget_amount_high", "hourly_cost", "hourly_cost_currency", "risk_count",
+                                  "high_impact_risk_count"]
+    assert (rows[0]["budget_amount_high"], rows[0]["hourly_cost"], rows[0]["risk_count"],
+            rows[0]["high_impact_risk_count"]) == ("20", "40", "2", "1")

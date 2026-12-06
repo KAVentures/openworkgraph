@@ -848,7 +848,8 @@ def export_csv(state: str | None = None) -> str:
     writer = csv.writer(out)
     writer.writerow(["idea_id", "title", "state", "source_kind", "source_reference", "ease_score",
                      "modeled_hours_per_month", "quadrant", "compliance_review_needed", "updated_at",
-                     "owner", "team", "budget_amount", "budget_currency", "budget_basis", "target_quarter", "depends_on"])
+                     "owner", "team", "budget_amount", "budget_currency", "budget_basis", "target_quarter", "depends_on",
+                     "budget_amount_high", "hourly_cost", "hourly_cost_currency", "risk_count", "high_impact_risk_count"])
     for idea in pipeline(state)["ideas"]:
         s, a = idea["score"] or {}, idea["assessment"] or {}
         p = idea.get("planning") or {}
@@ -857,7 +858,10 @@ def export_csv(state: str | None = None) -> str:
                          _cell(idea["source"]["reference"]), s.get("ease_score", ""), s.get("modeled_hours_per_month", ""),
                          s.get("quadrant", ""), a.get("compliance_review_needed", ""), idea["updated_at"],
                          _cell(p.get("owner", "")), _cell(p.get("team", "")), b.get("amount", ""), b.get("currency", ""),
-                         b.get("basis", ""), p.get("target_quarter", ""), " ".join(p.get("depends_on") or [])])
+                         b.get("basis", ""), p.get("target_quarter", ""), " ".join(p.get("depends_on") or []),
+                         b.get("amount_high", ""), (p.get("hourly_cost") or {}).get("amount", ""),
+                         (p.get("hourly_cost") or {}).get("currency", ""), len(p.get("risks") or []),
+                         sum(1 for r in p.get("risks") or [] if r["impact"] == "high")])
     return out.getvalue()
 
 
