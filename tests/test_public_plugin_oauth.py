@@ -1285,12 +1285,18 @@ def test_agent_run_recall_selects_recent_evidence_before_deriving_runs(public_cl
             "metadata": {"agent_run_id": run, "agent_provider": "chatgpt"},
         }
 
-    events = [lifecycle(0,"web-old-run-001","started"), lifecycle(1,"web-old-run-001","finished")]
+    events = [lifecycle(0,"web-old-run-001","started")]
+    events.extend(dict(lifecycle(i,"web-old-run-001","finished"),
+                       event_type="browser_agent_approval_requested") for i in range(1,649))
+    events.append(lifecycle(649,"web-old-run-001","finished"))
+    new_start = lifecycle(650,"web-new-run-001","started")
+    events.extend([new_start, lifecycle(651,"web-new-run-001","finished")])
+    # Recent ordinary work must not push the latest agent run out of a
+    # targeted 100-observation agent recall budget.
     events.extend({
         "event_id": f"ordinary-{i:04}", "observed_at": (base+timedelta(seconds=i)).isoformat(),
         "event_type": "focus_span", "app": "Editor", "source": "desktop",
-    } for i in range(2, 650))
-    events.extend([lifecycle(650,"web-new-run-001","started"), lifecycle(651,"web-new-run-001","finished")])
+    } for i in range(652, 952))
     _insert_personal_events(events)
 
     response = rpc(client, mint(), "tools/call", {"name":"get_agent_runs",
@@ -1302,11 +1308,14 @@ def test_agent_run_recall_selects_recent_evidence_before_deriving_runs(public_cl
     assert data["returned"] == 1
     run = data["executions"][0]
     assert run["source"] == "browser_ai_lifecycle"
-    assert run["started_at"] == events[-2]["observed_at"]
+    assert run["started_at"] == new_start["observed_at"]
     assert run["outcome_status"] == "unknown"
     assert run["authoritative"] is False
     coverage = data["coverage"]
     assert coverage["selection_order"] == "newest_first"
+    assert coverage["evidence_selection"] == "agent_lifecycle_and_browser_references"
+    assert coverage["ordinary_work_events_intentionally_excluded"] is True
+    assert coverage["run_boundaries_verified"] is False
     assert coverage["source_event_rows_considered"] == 100
     assert coverage["source_limit_reached"] is True
     assert coverage["earlier_events_omitted_by_limit"] is True
@@ -1318,5 +1327,6 @@ def test_agent_run_recall_selects_recent_evidence_before_deriving_runs(public_cl
     assert entire["returned"] == 1
     assert entire["executions"][0]["execution_id"] == run["execution_id"]
     assert entire["coverage"]["source_limit_reached"] is False
+    assert entire["coverage"]["source_event_rows_considered"] == 652
     assert entire["coverage"]["derived_runs_found"] == 2
     assert entire["coverage"]["derived_runs_omitted_by_output_limit"] == 1
