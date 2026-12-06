@@ -288,6 +288,7 @@ def factual_context_timeline(
     since: str | None = None,
     *,
     _raw_events: list[dict[str, Any]] | None = None,
+    _max_rows: int | None = None,
 ) -> list[dict[str, Any]]:
     """Compact factual index over immutable raw evidence with source event references."""
     raw_events = (
@@ -309,13 +310,18 @@ def factual_context_timeline(
         values.sort(key=lambda x: x[0])
         semantic_times[sid] = [ts for ts, _e in values]
 
+    # The task index consumes only the last 2,000 context rows. Select
+    # those focus spans before enriching them; keep the unrestricted export
+    # path and its stable textual ordering unchanged.
+    focus_rows = [(start, event) for event in raw_events
+                  if event.get("event_type") == "focus_span"
+                  and (start := _parse_ts(event.get("observed_at"))) is not None]
+    focus_rows.sort(key=lambda item: str(item[1].get("observed_at") or ""))
+    if _max_rows is not None:
+        cap = max(0, int(_max_rows))
+        focus_rows = focus_rows[-cap:] if cap else []
     rows: list[dict[str, Any]] = []
-    for e in raw_events:
-        if e.get("event_type") != "focus_span":
-            continue
-        start = _parse_ts(e.get("observed_at"))
-        if start is None:
-            continue
+    for start, e in focus_rows:
         duration = max(0.0, float(e.get("duration_seconds") or 0))
         end = start + duration
         sid = str(e.get("session_id") or "")
@@ -326,27 +332,35 @@ def factual_context_timeline(
         sem_times = semantic_times.get(sid, [])
         lo = bisect_left(sem_times, start - 1.0)
         hi = bisect_right(sem_times, end + 0.75)
-        nearby = [item for _ts, item in sem_values[lo:hi]]
+        evidence_event_count = 1 + hi - lo
 
         semantic_actions: list[str] = []
         evidence_ids = [_event_id(e)]
         page_host = ""
         page_path = ""
         page_title = ""
-        for item in nearby:
-            evidence_ids.append(_event_id(item))
-            text = (
-                analytics._browser_label(item)
-                if str(item.get("event_type") or "").startswith("browser_")
-                else analytics._interaction_label(item)
-            )
-            if text and (not semantic_actions or semantic_actions[-1] != text):
-                semantic_actions.append(text)
-            page = _page(item)
-            if page.get("hostname") and not page_host:
-                page_host = str(page.get("hostname") or "")
-                page_path = str(page.get("pathname") or "")
-                page_title = str(page.get("title") or "")
+        for index in range(lo, hi):
+            item = sem_values[index][1]
+            if len(evidence_ids) < 100:
+                evidence_ids.append(_event_id(item))
+            if len(semantic_actions) < 24:
+                text = (
+                    analytics._browser_label(item)
+                    if str(item.get("event_type") or "").startswith("browser_")
+                    else analytics._interaction_label(item)
+                )
+                if text and (not semantic_actions or semantic_actions[-1] != text):
+                    semantic_actions.append(text)
+            if not page_host:
+                page = _page(item)
+                if page.get("hostname"):
+                    page_host = str(page.get("hostname") or "")
+                    page_path = str(page.get("pathname") or "")
+                    page_title = str(page.get("title") or "")
+            if len(evidence_ids) == 100 and len(semantic_actions) == 24 and page_host:
+                # The exact count comes from the bounds, even if all
+                # projected fields are saturated before the end.
+                break
 
         context_id = hashlib.sha256(
             f"{sid}|{e.get('observed_at')}|{_event_id(e)}".encode()
@@ -372,15 +386,14 @@ def factual_context_timeline(
                 "keypress_count": int(activity.get("keypress_count") or 0),
                 "click_count": int(activity.get("click_count") or 0),
                 "scroll_count": int(activity.get("scroll_count") or 0),
-                "semantic_actions": semantic_actions[:24],
-                "evidence_event_ids": evidence_ids[:100],
-                "evidence_event_count": len(evidence_ids),
-                "evidence_refs_truncated": len(evidence_ids) > 100,
+                "semantic_actions": semantic_actions,
+                "evidence_event_ids": evidence_ids,
+                "evidence_event_count": evidence_event_count,
+                "evidence_refs_truncated": evidence_event_count > 100,
                 "inference": "factual_context_index_v1",
             }
         )
 
-    rows.sort(key=lambda x: str(x.get("started_at") or ""))
     return rows
 
 
@@ -659,8 +672,8 @@ def candidate_tasks(
         "patterns": list(base.get("patterns") or [])[:80],
         "agent_turns": turns[-500:],
         "factual_context": factual_context_timeline(
-            limit=limit, since=since, _raw_events=raw_events
-        )[-2000:],
+            limit=limit, since=since, _raw_events=raw_events, _max_rows=2000
+        ),
         "inference": {
             **(base.get("inference") or {}),
             "context_layer": "derived_regeneratable_v1",
