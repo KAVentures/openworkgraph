@@ -593,3 +593,73 @@ def test_workflow_map_preserves_selected_run_and_excerpt_limits(monkeypatch):
     assert workflow_map['canonical_excerpts_truncated'] == 1
     assert any('omitted matching examples' in q for q in workflow_map['unresolved_questions'])
     assert any('truncated examples' in q for q in workflow_map['unresolved_questions'])
+
+
+def test_agent_workflow_membership_requires_exact_run_and_keeps_legacy_actor():
+    from server import workflow_evidence as module
+    execution = _execution('execution:aaaaaaaaaaaaaaaa', 's1', ['tool:search'])
+    execution.update(actor_kind='agent', _run_material='agent|agent|legacy-run')
+    legacy = _event('agent', 's1', '2026-10-01T10:01:00Z', 'agent_tool_call', 'Agent',
+                    metadata={'trace':{'run_id':'legacy-run'}})
+    legacy.update(source='agent', actor_id='')
+    unrelated = _event('human', 's1', '2026-10-01T10:02:00Z', 'focus_span', 'Editor',
+                       metadata={'trace':{'run_id':'legacy-run'}})
+    unrelated.update(source='desktop', actor_id='')
+    other_run = _event('other', 's1', '2026-10-01T10:03:00Z', 'agent_tool_call', 'Agent',
+                       metadata={'trace':{'run_id':'other-run'}})
+    other_run.update(source='agent', actor_id='')
+    assert [row['event_id'] for row in module._events_for_execution([legacy, unrelated, other_run], execution)] == ['agent']
+    execution['_run_material'] = 'malformed'
+    assert module._events_for_execution([legacy, unrelated], execution) == []
+    excerpt = module._evidence_excerpt([execution], {execution['execution_id']:[]}, max_events_per_run=10)[0]
+    assert excerpt['event_membership_basis'] == 'agent_run_identity_unavailable'
+    assert excerpt['event_membership_verified'] is False
+
+
+def test_agent_workflow_identity_handles_delimiters_without_cross_run_join():
+    from server import procedural_memory, workflow_evidence
+    from shared.agent_evidence import agent_event_to_evidence
+    common = {'agent_name':'Agent', 'actor_id':'person|agent', 'run_id':'run|one', 'trace_id':'trace',
+              'operation':'tool_call', 'status':'success', 'tool_name':'search', 'tool_category':'search'}
+    first = agent_event_to_evidence({**common, 'event_id':'one', 'observed_at':'2026-10-01T10:00:00Z'})
+    second = agent_event_to_evidence({**common, 'run_id':'other', 'event_id':'two',
+                                      'observed_at':'2026-10-01T10:00:01Z'})
+    executions = procedural_memory.derive_executions([first, second], _task_data={'tasks':[]})
+    selected = next(row for row in executions if row['_native_run_id'] == 'run|one')
+    assert [row['event_id'] for row in workflow_evidence._events_for_execution([first, second], selected)] == ['one']
+    assert 'person|agent' not in str(workflow_evidence._public_execution(selected))
+
+
+def test_ambiguous_execution_ids_never_select_an_arbitrary_run():
+    from server import procedural_memory, workflow_evidence
+    from shared.agent_evidence import agent_event_to_evidence
+    base = {'agent_name':'Agent', 'trace_id':'trace', 'operation':'tool_call',
+            'observed_at':'2026-10-01T10:00:00Z', 'status':'success',
+            'tool_name':'search', 'tool_category':'search'}
+    first = agent_event_to_evidence({**base, 'event_id':'one', 'actor_id':'person|agent', 'run_id':'run'})
+    second = agent_event_to_evidence({**base, 'event_id':'two', 'actor_id':'person', 'run_id':'agent|run'})
+    runs = procedural_memory.derive_executions([first, second], _task_data={'tasks':[]})
+    assert len(runs) == 2 and runs[0]['execution_id'] == runs[1]['execution_id']
+    ambiguous = runs[0]['execution_id']
+    with pytest.raises(workflow_evidence.WorkflowEvidenceError, match='identity is ambiguous'):
+        workflow_evidence._select_executions(runs, family_key='', execution_ids=[ambiguous], max_runs=1)
+    with pytest.raises(workflow_evidence.WorkflowEvidenceError, match='identity is ambiguous'):
+        workflow_evidence._select_executions(runs, family_key=runs[0]['family_key'], execution_ids=[], max_runs=1)
+
+
+def test_discovery_excludes_ambiguous_ids_from_support_counts(monkeypatch):
+    module = _install_fixture(monkeypatch)
+    duplicate = 'execution:aaaaaaaaaaaaaaaa'
+    runs = [
+        _execution(duplicate, 's1', ['surface:gmail', 'surface:salesforce']),
+        _execution(duplicate, 's2', ['surface:gmail', 'surface:salesforce']),
+        _execution('execution:bbbbbbbbbbbbbbbb', 's3', ['surface:gmail', 'surface:salesforce']),
+        _execution('execution:cccccccccccccccc', 's4', ['surface:gmail', 'surface:salesforce']),
+    ]
+    monkeypatch.setattr(module, 'derive_executions', lambda _raw: runs)
+    result = module.list_workflow_evidence_candidates(min_runs=2)
+    assert result['ambiguous_execution_ids_excluded'] == 1
+    assert result['ambiguous_executions_excluded'] == 2
+    assert result['families'][0]['execution_count'] == 2
+    assert duplicate not in str(result['candidate_clusters'])
+    assert duplicate not in str(result['families'])

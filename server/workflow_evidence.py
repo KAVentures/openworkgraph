@@ -112,7 +112,19 @@ def _select_executions(
     max_runs: int,
 ) -> list[dict[str, Any]]:
     bounded = max(1, min(int(max_runs), MAX_RUNS))
+    # Opaque IDs are truncated hashes; distinct runs can also collide if old
+    # source material contained delimiter characters. A dict overwrite would
+    # silently substitute another example, so refuse ambiguous selections.
+    id_counts = Counter(str(item.get("execution_id") or "").lower()
+                        for item in executions if item.get("execution_id"))
+    def require_unambiguous(ids: Iterable[str]) -> None:
+        if any(id_counts.get(str(value).lower(), 0) > 1 for value in ids):
+            raise WorkflowEvidenceError(
+                "Selected execution identity is ambiguous in this evidence window; "
+                "narrow since/until to isolate the examples"
+            )
     if execution_ids:
+        require_unambiguous(execution_ids)
         by_id = {str(item.get("execution_id") or "").lower(): item for item in executions}
         missing = [value for value in execution_ids if value not in by_id]
         if missing:
@@ -124,7 +136,21 @@ def _select_executions(
     matched = [item for item in executions if str(item.get("family_key") or "").lower() == key]
     if not matched:
         raise WorkflowEvidenceError("workflow family was not found in the permitted evidence range")
-    return matched[:bounded]
+    selected = matched[:bounded]
+    require_unambiguous(str(item.get("execution_id") or "") for item in selected)
+    return selected
+
+
+def _agent_run_identity(execution: dict[str, Any]) -> tuple[str, str] | None:
+    actor = str(execution.get("_run_actor_id") or "")
+    run = str(execution.get("_native_run_id") or "")
+    if actor and run:
+        return actor, run
+    material = str(execution.get("_run_material") or "")
+    parts = material.split("|", 2)
+    if len(parts) != 3 or parts[0] != "agent" or not parts[1] or not parts[2]:
+        return None
+    return parts[1], parts[2]
 
 
 def _event_matches_execution(event: dict[str, Any], execution: dict[str, Any]) -> bool:
@@ -138,17 +164,18 @@ def _event_matches_execution(event: dict[str, Any], execution: dict[str, Any]) -
         return False
     if execution.get("actor_kind") != "agent":
         return True
-    material = str(execution.get("_run_material") or "")
-    try:
-        _prefix, actor, native_run = material.split("|", 2)
-    except ValueError:
-        return True
-    if actor and str(event.get("actor_id") or "") != actor:
+    identity = _agent_run_identity(execution)
+    if identity is None:
+        return False
+    if str(event.get("source") or "") != "agent" and not str(event.get("event_type") or "").startswith("agent_"):
+        return False
+    actor, native_run = identity
+    if str(event.get("actor_id") or "agent") != actor:
         return False
     meta = event.get("metadata") if isinstance(event.get("metadata"), dict) else {}
     trace = meta.get("trace") if isinstance(meta.get("trace"), dict) else {}
-    event_run = str(trace.get("run_id") or trace.get("trace_id") or event.get("session_id") or "")
-    return not native_run or event_run == native_run
+    event_run = str(trace.get("run_id") or trace.get("trace_id") or event.get("session_id") or "").strip()
+    return event_run == native_run
 
 
 def _events_for_execution(
@@ -737,7 +764,9 @@ def _evidence_excerpt(
         rows.append({
             "execution_id": execution_id,
             "trace_lookup": drilldown,
-            "event_membership_basis": "native_agent_run" if execution.get("actor_kind") == "agent" else "inferred_time_and_session_window",
+            "event_membership_basis": (
+                "native_agent_run" if _agent_run_identity(execution) else "agent_run_identity_unavailable"
+            ) if execution.get("actor_kind") == "agent" else "inferred_time_and_session_window",
             "event_membership_verified": False,
             "nearby_events_may_be_unrelated": execution.get("actor_kind") != "agent",
             "observed_event_count": len(events),
@@ -991,6 +1020,16 @@ def list_workflow_evidence_candidates(
             split_human_idle=partition_idle_gaps)
             if (partition_host_switches or partition_idle_gaps)
             else derive_executions(raw))
+    execution_id_counts = Counter(str(item.get("execution_id") or "").lower()
+                                  for item in executions if item.get("execution_id"))
+    ambiguous_ids = {value for value, count in execution_id_counts.items() if count > 1}
+    ambiguous_count = sum(1 for item in executions
+                          if str(item.get("execution_id") or "").lower() in ambiguous_ids)
+    if ambiguous_ids:
+        # A non-unique opaque ID cannot support selecting the exact example.
+        # Do not let colliding runs inflate family or cluster support counts.
+        executions = [item for item in executions
+                      if str(item.get("execution_id") or "").lower() not in ambiguous_ids]
     grouped: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for execution in executions:
         key = str(execution.get("family_key") or "")
@@ -1135,6 +1174,8 @@ def list_workflow_evidence_candidates(
         "families_total": len(items),
         "minimum_runs": threshold,
         "source_event_rows_considered": len(raw),
+        "ambiguous_execution_ids_excluded": len(ambiguous_ids),
+        "ambiguous_executions_excluded": ambiguous_count,
         "source_limit_reached": len(raw) >= max(1, min(int(source_event_limit), MAX_SOURCE_EVENTS)),
         "requested_window": {"since": since, "until": until},
         "derived": True,

@@ -602,6 +602,8 @@ def derive_executions(
             "_approval_points": _approval_points(events),
             **_workspace_of(events),
             "_run_material": f"agent|{actor}|{native_run}",
+            "_run_actor_id": actor,
+            "_native_run_id": native_run,
             "_session_ids": sorted({str(e.get("session_id") or "") for e in events if e.get("session_id")}),
         })
 
