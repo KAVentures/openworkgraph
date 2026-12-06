@@ -248,8 +248,8 @@ def test_ideas_csv_appends_cost_upper_end_hourly_cost_and_risk_counts():
                                     "risks": [{"description": "a", "likelihood": "low", "impact": "high"},
                                               {"description": "b", "likelihood": "low", "impact": "low"}]})
     rows = list(csv.DictReader(io.StringIO(pipeline.export_csv())))
-    assert list(rows[0])[-5:] == ["budget_amount_high", "hourly_cost", "hourly_cost_currency", "risk_count",
-                                  "high_impact_risk_count"]
+    assert list(rows[0])[-7:] == ["budget_amount_high", "hourly_cost", "hourly_cost_currency", "risk_count",
+                                  "high_impact_risk_count", "supersedes_idea_id", "superseded_by_idea_id"]
     assert (rows[0]["budget_amount_high"], rows[0]["hourly_cost"], rows[0]["risk_count"],
             rows[0]["high_impact_risk_count"]) == ("20", "40", "2", "1")
 
@@ -342,3 +342,7 @@ def test_a_revised_proposal_links_both_ideas_and_leaves_the_earlier_decision_alo
     third = pipeline.create_from_proposal(dict(request, supersedes={"idea_id": first["idea_id"],
                                                                     "expected_revision": earlier["revision"]}))
     assert pipeline.get(first["idea_id"])["superseded_by"] == third["idea_id"]
+    import csv, io
+    rows = {r["idea_id"]: r for r in csv.DictReader(io.StringIO(pipeline.export_csv()))}
+    assert rows[first["idea_id"]]["superseded_by_idea_id"] == third["idea_id"]
+    assert rows[third["idea_id"]]["supersedes_idea_id"] == first["idea_id"]
