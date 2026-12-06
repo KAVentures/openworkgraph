@@ -8,6 +8,7 @@ export function mountNativeShadowReview(host) {
   const include=el('input');include.type='checkbox';
   const pin=input('64-character package SHA-256');pin.maxLength=64;
   const root=el('select'),caseId=input('case_1'),framework=input('Exact framework label'),tools=el('textarea');
+  root.setAttribute('aria-label','Root execution');
   caseId.maxLength=69;framework.maxLength=200;tools.rows=3;
   const capture=button('Capture exact trace snapshot'),add=button('Add declared case'),review=button('Review declared shadow cases');
   const saveTrace=button('Download exact trace JSON'),saveDeclaration=button('Download declaration JSON'),saveReport=button('Download review JSON');
