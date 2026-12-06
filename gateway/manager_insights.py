@@ -236,7 +236,9 @@ def manager_insights(
         since=None, until=None, limit=bounded,
     )
     groups: dict[tuple[str, ...], dict[str, Any]] = {}
+    window_actors: set[str] = set()
     for actor, day, key, duration in session_motifs(rows):
+        window_actors.add(actor)
         summary = groups.setdefault(
             key, {"actors": set(), "sessions": 0, "seconds": 0.0, "days": set()}
         )
@@ -248,9 +250,11 @@ def manager_insights(
     # Enforce the k>=3 privacy threshold BEFORE sorting, rendering or
     # reporting any count. Never expose raw actor/device/session identifiers.
     results: list[dict[str, Any]] = []
+    suppressed = 0
     for apps, value in groups.items():
         contributors = len(value["actors"])
         if contributors < threshold:
+            suppressed += 1
             continue
         observed_runs = int(value["sessions"])
         results.append({
@@ -282,6 +286,11 @@ def manager_insights(
             "minimum_contributors": threshold,
             "source_row_limit": bounded,
             "source_limit_may_be_reached": len(rows) >= bounded,
+            # Coverage, as counts only: how much the threshold hid, and how many reported
+            # actors the window holds (exact only at or above the threshold).
+            "patterns_below_contributor_threshold": suppressed,
+            "contributing_actors": (len(window_actors) if len(window_actors) >= threshold
+                                    else f"fewer_than_{threshold}"),
             "no_pattern_does_not_mean_no_repeated_work": True,
         },
         "workflows": results[:20],

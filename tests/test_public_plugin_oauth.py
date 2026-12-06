@@ -261,6 +261,14 @@ def test_raw_evidence_is_returned_even_when_inference_finds_no_resource(public_c
     })
     assert repeated.status_code == 200, repeated.text
     assert repeated.json()['result']['structuredContent']['raw_evidence_fallback']['no_inferred_family_required'] is True
+    assert repeated.json()['result']['structuredContent']['offset'] == 0
+    past_end = rpc(client, mint(), 'tools/call', {
+        'name': 'find_repeated_workflows', 'arguments': {'offset': 50},
+    })
+    assert past_end.status_code == 200, past_end.text
+    paged = past_end.json()['result']['structuredContent']
+    # Empty and null fields are omitted from the hosted response.
+    assert (paged.get('candidate_clusters', []), paged['returned'], paged['offset'], paged.get('next_offset')) == ([], 0, 50, None)
 
     trace = rpc(client, mint(), 'tools/call', {
         'name': 'get_workflow_trace', 'arguments': {'limit': 10},

@@ -110,6 +110,7 @@ def _select_executions(
     family_key: str,
     execution_ids: list[str],
     max_runs: int,
+    exclude_execution_ids: frozenset[str] = frozenset(),
 ) -> list[dict[str, Any]]:
     bounded = max(1, min(int(max_runs), MAX_RUNS))
     if execution_ids:
@@ -124,7 +125,66 @@ def _select_executions(
     matched = [item for item in executions if str(item.get("family_key") or "").lower() == key]
     if not matched:
         raise WorkflowEvidenceError("workflow family was not found in the permitted evidence range")
-    return matched[:bounded]
+    remaining = [item for item in matched if str(item.get("execution_id") or "").lower() not in exclude_execution_ids]
+    if not remaining:
+        raise WorkflowEvidenceError("every run of this workflow family in the permitted range was excluded")
+    return _variant_covering(remaining, bounded)
+
+
+def _step_variant(execution: dict[str, Any]) -> tuple[str, ...]:
+    return tuple(str(step) for step in execution.get("steps") or [])
+
+
+def _variant_covering(matched: list[dict[str, Any]], bounded: int) -> list[dict[str, Any]]:
+    """Bounded runs that keep at least one run of every observed step variant where possible.
+
+    Taking only the first runs can drop every exception. When the family is larger than
+    the bound, one run per distinct step sequence is taken first (most common variant
+    first, then rarer ones by first occurrence), then the longest-running run, and the rest
+    is filled in observed order.
+    Output keeps the observed order.
+    """
+    if len(matched) <= bounded:
+        return matched
+    counts: dict[tuple[str, ...], int] = {}
+    first: dict[tuple[str, ...], int] = {}
+    for index, item in enumerate(matched):
+        variant = _step_variant(item)
+        counts[variant] = counts.get(variant, 0) + 1
+        first.setdefault(variant, index)
+    order = sorted(first, key=lambda v: (-counts[v], first[v]))
+    chosen = {first[order[0]]}
+    for variant in sorted(order[1:], key=lambda v: first[v]):
+        if len(chosen) >= bounded:
+            break
+        chosen.add(first[variant])
+    # Same steps but far longer than usual is the other common shape of an exception.
+    longest = max(range(len(matched)), key=lambda index: (_run_seconds(matched[index]), -index))
+    if len(chosen) < bounded and _run_seconds(matched[longest]) > 0:
+        chosen.add(longest)
+    for index in range(len(matched)):
+        if len(chosen) >= bounded:
+            break
+        chosen.add(index)
+    return [matched[index] for index in sorted(chosen)]
+
+
+def _run_seconds(execution: dict[str, Any]) -> float:
+    start, end = _ts(execution.get("started_at")), _ts(execution.get("ended_at"))
+    return max(0.0, end - start) if start is not None and end is not None else 0.0
+
+
+def _family_coverage(executions: list[dict[str, Any]], family_key: str,
+                     selected: list[dict[str, Any]]) -> dict[str, Any]:
+    key = str(family_key or "").strip().lower()
+    matched = [item for item in executions if str(item.get("family_key") or "").lower() == key]
+    variants = {_step_variant(item) for item in matched}
+    included = {_step_variant(item) for item in selected}
+    return {"family_run_count": len(matched), "family_step_variant_count": len(variants),
+            "step_variants_included": len(variants & included),
+            "longest_family_run_included": bool(matched) and max(map(_run_seconds, matched)) <= max(map(_run_seconds, selected), default=0.0),
+            "selection_strategy": "every_step_variant_then_longest_run_then_observed_order" if len(matched) > len(selected)
+            else "all_family_runs"}
 
 
 def _event_matches_execution(event: dict[str, Any], execution: dict[str, Any]) -> bool:
@@ -560,6 +620,20 @@ def _resource_types(per_run_events: dict[str, list[dict[str, Any]]]) -> list[dic
     return rows
 
 
+def _case_reference_coverage(per_run_events: dict[str, list[dict[str, Any]]]) -> dict[str, Any]:
+    """Which selected runs carry no exact resource reference, so a missing case link is surfaced, not guessed."""
+    missing = sorted(
+        execution_id for execution_id, events in per_run_events.items()
+        if not any(isinstance((e.get("metadata") or {}).get("resource_reference"), dict)
+                   and (e["metadata"]["resource_reference"].get("resource_ref")
+                        or e["metadata"]["resource_reference"].get("provider"))
+                   for e in events if isinstance(e.get("metadata"), dict))
+    )
+    return {"runs_total": len(per_run_events), "runs_with_resource_reference": len(per_run_events) - len(missing),
+            "execution_ids_without_resource_reference": missing[:50],
+            "missing_reference_means_no_case": False}
+
+
 def _clipboard_transfers(per_run_events: dict[str, list[dict[str, Any]]]) -> list[dict[str, Any]]:
     grouped: dict[tuple[str, str], dict[str, Any]] = {}
     for execution_id, events in per_run_events.items():
@@ -754,6 +828,9 @@ def _drafting_request(selector: dict[str, Any]) -> str:
     )
 
 
+DERIVED_INDEX_SECTIONS = ("structural_alignment", "timing")
+
+
 def build_workflow_evidence(
     *,
     family_key: str = "",
@@ -766,9 +843,15 @@ def build_workflow_evidence(
     include_canonical_evidence: bool = True,
     partition_host_switches: bool = False,
     partition_idle_gaps: bool = False,
+    omit_derived_indexes: bool = False,
+    exclude_execution_ids: str | Iterable[str] | None = None,
     _raw_events: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     ids = _parse_execution_ids(execution_ids)
+    # Incremental retrieval: runs the client already received are skipped in a family selection.
+    excluded = frozenset(_parse_execution_ids(exclude_execution_ids))
+    if excluded and ids:
+        raise WorkflowEvidenceError("exclude_execution_ids applies only to a family_key selection")
     raw = _load(limit=source_event_limit, since=since, until=until) if _raw_events is None else _raw_events
     executions = (derive_executions(raw, split_human_hosts=partition_host_switches,
                                    split_human_idle=partition_idle_gaps)
@@ -779,6 +862,7 @@ def build_workflow_evidence(
         family_key=family_key,
         execution_ids=ids,
         max_runs=max_runs,
+        exclude_execution_ids=excluded,
     )
     per_run_events = {
         str(execution.get("execution_id") or ""): _events_for_execution(raw, execution)
@@ -811,6 +895,12 @@ def build_workflow_evidence(
         "family_keys_present": family_keys,
         "family_selection_is_ground_truth": False,
     }
+    if not ids:
+        selector.update(_family_coverage(executions, family_key, selected))
+        family_ids = {str(e.get("execution_id") or "").lower() for e in executions
+                      if str(e.get("family_key") or "").lower() == str(family_key or "").strip().lower()}
+        selector["excluded_execution_count"] = len(excluded & family_ids)
+        selector["family_runs_not_yet_returned"] = max(0, len(family_ids - excluded) - len(selected))
     durations = [float(execution.get("duration_seconds") or 0.0) for execution in selected]
     bundle: dict[str, Any] = {
         "format": FORMAT,
@@ -831,6 +921,7 @@ def build_workflow_evidence(
             "common_path_claimed": False,
         },
         "resource_types": _resource_types(per_run_events),
+        "case_reference_coverage": _case_reference_coverage(per_run_events),
         "data_movement": {
             "clipboard_transfers": _clipboard_transfers(per_run_events),
             "clipboard_transfers_by_destination": _clipboard_by_destination(
@@ -905,6 +996,13 @@ def build_workflow_evidence(
             per_run_events,
             max_events_per_run=max_events_per_run,
         )
+    if omit_derived_indexes:
+        # Smaller context for an external AI that reasons from the canonical events:
+        # derived support counts, timing and the agent map are dropped, never the
+        # evidence, provenance or interpretation contract. Request them separately.
+        omitted = [key for key in DERIVED_INDEX_SECTIONS if bundle.pop(key, None) is not None]
+        bundle["omitted_derived_indexes"] = omitted + ["agent_workflow_map"]
+        return bundle
     # Additive agent map: same authorization/window as this evidence bundle.
     # No extra reads, permissions or agent execution.
     bundle["agent_workflow_map"] = build_agent_workflow_map(bundle)
@@ -919,6 +1017,126 @@ def _semantic_suggestions(raw: list[dict[str, Any]]) -> dict[str, Any]:
     except SemanticLinkerError as exc:
         return {"format": "openworkgraph.semantic-link-suggestions.v1", "suggestions": [],
                 "unavailable": str(exc), "merged_into_canonical_evidence": False}
+
+
+
+
+def _attach_contributors(raw: list[dict[str, Any]], runs: list[dict[str, Any]]) -> None:
+    """Give each run one opaque contributor key (actor, else device) for coverage counts.
+
+    Used only to count distinct contributors per cluster; the key is never returned.
+    A run whose sessions show several actors or devices gets no key rather than a guess.
+    """
+    seen: dict[str, set[str]] = defaultdict(set)
+    for event in raw:
+        session = str(event.get("session_id") or "")
+        actor, device = str(event.get("actor_id") or ""), str(event.get("device_id") or "")
+        if session and (actor or device):
+            seen[session].add("actor:" + actor if actor else "device:" + device)
+    for run in runs:
+        keys = {key for session in run.get("_session_ids") or [] for key in seen.get(str(session), ())}
+        actors = {key for key in keys if key.startswith("actor:")}
+        chosen = actors or keys
+        if len(chosen) == 1:
+            run["_contributor"] = next(iter(chosen))
+
+
+def _flag_possible_fragments(clusters: list[dict[str, Any]], runs: list[dict[str, Any]]) -> None:
+    """Point a cluster at larger clusters it may be a piece of.
+
+    A pause inside one run can split it into two executions; each half then
+    groups with other halves as its own cluster. Flag cluster A as a possible
+    fragment of B when, for most of A's members, the member together with the
+    other executions in its session covers B's core, and B's core strictly
+    contains A's. Annotation only.
+    """
+    sessions_by_id = {str(run.get("execution_id") or ""): set(run.get("_session_ids") or []) for run in runs}
+    steps_by_id = {str(run.get("execution_id") or ""): set(run.get("structural_steps") or []) for run in runs}
+    by_session: dict[str, list[str]] = defaultdict(list)
+    for execution_id, sessions in sessions_by_id.items():
+        for session in sessions:
+            by_session[session].append(execution_id)
+    cores = [(str(row.get("candidate_cluster_id") or ""), set(row.get("core_structural_steps") or []))
+             for row in clusters]
+    core_by_id = dict(cores)
+    cluster_of = {str(e): str(row.get("candidate_cluster_id") or "") for row in clusters
+                  for e in row.get("execution_ids") or []}
+    for row in clusters:
+        own = set(row.get("core_structural_steps") or [])
+        members = [str(e) for e in row.get("execution_ids") or []]
+        votes: Counter[str] = Counter()
+        for execution_id in members:
+            siblings = {other for s in sessions_by_id.get(execution_id, ()) for other in by_session[s]} - {execution_id}
+            if not siblings:
+                continue
+            combined = steps_by_id.get(execution_id, set()).union(*(steps_by_id.get(o, set()) for o in siblings))
+            # Same-session evidence: this piece plus its neighbours rebuild a
+            # complete larger core. Pick the largest such core only.
+            covering = [(len(core), cid) for cid, core in cores if core > own and core <= combined]
+            if covering:
+                votes[max(covering)[1]] += 1
+        parents = [cid for cid, count in votes.most_common(5) if count * 2 > len(members)] if members else []
+        row["possible_fragment_of"] = parents[:5]
+        # When a pause splits every run, no complete cluster exists to point at:
+        # the halves cluster separately with non-overlapping cores. Point at a
+        # cluster holding a same-session sibling of most members instead.
+        own_id = str(row.get("candidate_cluster_id") or "")
+        partners: Counter[str] = Counter()
+        for execution_id in members:
+            siblings = {other for s in sessions_by_id.get(execution_id, ()) for other in by_session[s]} - {execution_id}
+            partners.update({cluster_of[o] for o in siblings if o in cluster_of} - {own_id})
+        row["possible_complement_of"] = [
+            cid for cid, count in partners.most_common(5)
+            if count * 2 > len(members) and own and not (core_by_id[cid] & own) and cid not in parents][:5] if members else []
+
+
+INTERLEAVE_CORE_SHARE = 0.6
+
+
+def _flag_possible_interleaving(clusters: list[dict[str, Any]], runs: list[dict[str, Any]]) -> None:
+    """Mark cluster members that also contain most of ANOTHER cluster's core.
+
+    Discovery groups one execution into one cluster; an execution in which two
+    cases were worked alternately is then counted as a clean example of one of
+    them. This only annotates (never regroups or drops) so clients can prefer
+    unflagged examples. Structural overlap is a hint, not proof of two cases.
+    """
+    steps_by_id = {str(run.get("execution_id") or ""): set(run.get("structural_steps") or []) for run in runs}
+    cores = [(str(row.get("candidate_cluster_id") or ""), set(row.get("core_structural_steps") or []))
+             for row in clusters]
+    for row in clusters:
+        own_id, own = str(row.get("candidate_cluster_id") or ""), set(row.get("core_structural_steps") or [])
+        flagged: list[str] = []
+        for execution_id in row.get("execution_ids") or []:
+            steps = steps_by_id.get(str(execution_id), set())
+            for other_id, other in cores:
+                extra = other - own
+                if other_id == own_id or len(extra) < 2:
+                    continue
+                if len(other & steps) >= INTERLEAVE_CORE_SHARE * len(other) and len(extra & steps) >= 2:
+                    flagged.append(str(execution_id))
+                    break
+        # A whole cluster of interleaved runs has a core that is itself the merge of
+        # two or more other cores, so no member shows steps beyond its own core.
+        # Collect the other cores mostly contained in it, keep them greedily by
+        # coverage while each differs from every kept one by at least two steps
+        # on both sides (so variants of one workflow count once), and flag the
+        # cluster when two or more distinct workflows remain.
+        contained = sorted(
+            ((len(core & own) / len(core), len(core), cid, core) for cid, core in cores
+             if cid != own_id and core and len(core & own) >= INTERLEAVE_CORE_SHARE * len(core)
+             and len(own - core) >= 2),
+            key=lambda item: (-item[0], -item[1], item[2]))
+        kept: list[tuple[str, set[str]]] = []
+        for _, _, cid, core in contained:
+            if all(len(core - other) >= 2 and len(other - core) >= 2 for _, other in kept):
+                kept.append((cid, core))
+        best = sorted(cid for cid, _ in kept) if len(kept) >= 2 else []
+        row["possibly_interleaved_of"] = best
+        if row["possibly_interleaved_of"]:
+            flagged = [str(e) for e in row.get("execution_ids") or []]
+        row["possibly_interleaved_execution_ids"] = flagged
+        row["interleaving_flag_is_hint_not_proof"] = True
 
 
 def list_workflow_evidence_candidates(
@@ -978,6 +1196,7 @@ def list_workflow_evidence_candidates(
             raw, executions, partition_host_switches=partition_host_switches,
             partition_idle_gaps=partition_idle_gaps,
         )
+    _attach_contributors(raw, projected_runs)
     all_clusters = cluster_runs(
         projected_runs,
         min_runs=threshold,
@@ -1015,6 +1234,8 @@ def list_workflow_evidence_candidates(
             -int(row.get("execution_count") or 0),
             str(row.get("candidate_cluster_id") or ""),
         ))
+    _flag_possible_interleaving(candidate_clusters, projected_runs)
+    _flag_possible_fragments(candidate_clusters, projected_runs)
     qualifying_ids = {eid for row in candidate_clusters
                       for eid in row.get("execution_ids") or []}
     items: list[dict[str, Any]] = []
@@ -1106,6 +1327,9 @@ def list_workflow_evidence_candidates(
         "minimum_runs": threshold,
         "source_event_rows_considered": len(raw),
         "source_limit_reached": len(raw) >= max(1, min(int(source_event_limit), MAX_SOURCE_EVENTS)),
+        # Compare with a cluster's distinct_contributors: 1 of 1 and 1 of 6 mean different things.
+        "window_contributors": len({run["_contributor"] for run in projected_runs if run.get("_contributor")}),
+        "window_runs_without_single_contributor": sum(not run.get("_contributor") for run in projected_runs),
         "requested_window": {"since": since, "until": until},
         "derived": True,
         "authoritative": False,

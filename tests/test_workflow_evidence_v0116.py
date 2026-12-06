@@ -446,3 +446,101 @@ def test_clipboard_rank_and_bundle_agree_on_direction_and_capture_scope():
     module._rank_clipboard_evidence(rows, [run])
     assert run["cross_surface_clipboard_observed"] is True
     assert len(module._clipboard_transfers({run["execution_id"]: rows})) == 1
+
+
+def test_bounded_family_selection_keeps_every_step_variant():
+    from server import workflow_evidence as module
+    common = [_execution(f"execution:{n:016x}", f"s{n}", ["mail", "crm", "sheet"]) for n in range(10)]
+    rare = _execution("execution:" + "e" * 16, "se", ["mail", "crm", "approval", "sheet"])
+    skipped = _execution("execution:" + "f" * 16, "sf", ["mail", "sheet"])
+    family = common + [rare] + common[:0] + [skipped]
+    selected = module._variant_covering(family, 4)
+    assert len(selected) == 4 and rare in selected and skipped in selected
+    assert [family.index(item) for item in selected] == sorted(family.index(item) for item in selected)
+    assert module._variant_covering(family, 50) == family
+    coverage = module._family_coverage(family, "family:demo", selected)
+    assert coverage == {"family_run_count": 12, "family_step_variant_count": 3, "step_variants_included": 3,
+                        "longest_family_run_included": True,
+                        "selection_strategy": "every_step_variant_then_longest_run_then_observed_order"}
+    # With fewer slots than variants, the most common variant comes first, then rarer ones by first occurrence.
+    assert module._variant_covering(family, 2) == [common[0], rare]
+
+
+def test_bounded_family_selection_keeps_the_slowest_run_of_a_common_variant():
+    from server import workflow_evidence as module
+    runs = [_execution(f"execution:{n:016x}", f"s{n}", ["mail", "crm", "sheet"]) for n in range(10)]
+    runs[7]["ended_at"] = "2026-10-01T11:30:00Z"  # same steps, 90 minutes instead of 5
+    selected = module._variant_covering(runs, 3)
+    assert selected == [runs[0], runs[1], runs[7]]
+    assert module._family_coverage(runs, "family:demo", selected)["longest_family_run_included"] is True
+    assert module._family_coverage(runs, "family:demo", runs[:3])["longest_family_run_included"] is False
+
+
+def test_clusters_count_distinct_contributors_without_exposing_them():
+    import json
+    from evals.repeated_workflow_discovery import _events, SCENARIOS
+    from server.workflow_evidence import list_workflow_evidence_candidates
+    events, _ = _events(7, **SCENARIOS["clean"])
+    rows = list_workflow_evidence_candidates(_raw_events=events, min_runs=2)["candidate_clusters"]
+    assert rows and all(row["distinct_contributors"] == 1 for row in rows)  # one device, no actor
+    assert list_workflow_evidence_candidates(_raw_events=events, min_runs=2)["window_contributors"] == 1
+    people = {}
+    for event in events:  # give each session its own person
+        people.setdefault(event["session_id"], f"PERSON_{len(people)}")
+        event["actor_id"] = people[event["session_id"]]
+    result = list_workflow_evidence_candidates(_raw_events=events, min_runs=2)
+    top = result["candidate_clusters"][0]
+    assert top["distinct_contributors"] == top["execution_count"] > 1
+    assert result["window_contributors"] >= top["distinct_contributors"]
+    assert result["window_runs_without_single_contributor"] == 0
+    serialized = json.dumps(result)
+    assert "PERSON_" not in serialized and "actor:" not in serialized and "device:" not in serialized
+
+
+def test_gateway_passes_omit_derived_indexes_through(monkeypatch):
+    from gateway import workflow_evidence as gw
+    seen = {}
+    monkeypatch.setattr(gw, "load_gateway_evidence", lambda *a, **k: [])
+    def fake(**kwargs):
+        seen.update(kwargs)
+        return {"provenance": {}}
+    monkeypatch.setattr(gw, "build_workflow_evidence", fake)
+    gw.workflow_evidence(None, organization_id="org", actor_id="me", family_key="f", omit_derived_indexes=True)
+    assert seen["omit_derived_indexes"] is True
+    gw.workflow_evidence(None, organization_id="org", actor_id="me", family_key="f")
+    assert seen["omit_derived_indexes"] is False and seen["exclude_execution_ids"] == ""
+    gw.workflow_evidence(None, organization_id="org", actor_id="me", family_key="f",
+                         exclude_execution_ids="execution:" + "a" * 16)
+    assert seen["exclude_execution_ids"] == "execution:" + "a" * 16
+
+
+def test_family_selection_pages_incrementally_by_excluding_received_runs():
+    from evals.repeated_workflow_discovery import _events, SCENARIOS
+    from server.workflow_evidence import build_workflow_evidence, WorkflowEvidenceError
+    from server.procedural_memory import derive_executions
+    events, _ = _events(7, **SCENARIOS["clean"])
+    family = max({e.get("family_key") for e in derive_executions(events) if e.get("family_key")},
+                 key=lambda k: sum(1 for e in derive_executions(events) if e.get("family_key") == k))
+    first = build_workflow_evidence(family_key=family, max_runs=3, _raw_events=events)
+    total = first["selector"]["family_run_count"]
+    seen = [e["execution_id"] for e in first["executions"]]
+    assert first["selector"]["family_runs_not_yet_returned"] == total - 3
+    second = build_workflow_evidence(family_key=family, max_runs=3, exclude_execution_ids=",".join(seen), _raw_events=events)
+    assert not set(seen) & {e["execution_id"] for e in second["executions"]}
+    assert second["selector"]["excluded_execution_count"] == 3
+    assert second["selector"]["family_runs_not_yet_returned"] == max(0, total - 6)
+    with pytest.raises(WorkflowEvidenceError):
+        build_workflow_evidence(execution_ids=seen[0], exclude_execution_ids=seen[1], _raw_events=events)
+    everything = ",".join(e["execution_id"] for e in derive_executions(events) if e.get("family_key") == family)
+    with pytest.raises(WorkflowEvidenceError, match="excluded"):
+        build_workflow_evidence(family_key=family, exclude_execution_ids=everything, _raw_events=events)
+
+
+def test_case_reference_coverage_names_runs_without_an_exact_reference():
+    from server.workflow_evidence import _case_reference_coverage
+    linked = {"metadata": {"resource_reference": {"resource_ref": "owg:r:case", "provider": "crm"}}}
+    coverage = _case_reference_coverage({"execution:b": [{"metadata": {}}], "execution:a": [{}, linked],
+                                         "execution:c": [{"metadata": {"resource_reference": "not-a-dict"}}]})
+    assert coverage == {"runs_total": 3, "runs_with_resource_reference": 1,
+                        "execution_ids_without_resource_reference": ["execution:b", "execution:c"],
+                        "missing_reference_means_no_case": False}

@@ -134,10 +134,12 @@ def team_task_discovery(
     )
     report["source_limit_may_be_reached"] = len(rows) >= bounded
     cells: dict[tuple[str, tuple[str, ...]], dict[str, Any]] = {}
+    active: dict[str, set[str]] = defaultdict(set)
     for actor, day, key, duration in session_motifs([row for row in rows if row.get("actor_id") in team_of]):
         for team, assigned_day in team_of[actor].items():
             if day <= assigned_day:
                 continue
+            active[team].add(actor)
             cell = cells.setdefault((team, key), {"actors": set(), "sessions": 0, "seconds": 0.0})
             cell["actors"].add(actor)
             cell["sessions"] += 1
@@ -165,6 +167,11 @@ def team_task_discovery(
         report["teams"].append({
             "team_id": team,
             "members_meet_minimum": True,
+            # Coverage, coarse and thresholded like every other count here: assigned members
+            # against members whose evidence reached this window after assignment.
+            "assigned_members": _coarse_count(len(eligible[team]), minimum=k),
+            "members_with_evidence": (_coarse_count(len(active[team]), minimum=k)
+                                      if len(active[team]) >= k else f"fewer_than_{k}"),
             "visible_patterns": len(patterns),
             "patterns": patterns[:limit],
             "no_pattern_does_not_mean_no_repeated_work": True,

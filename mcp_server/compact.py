@@ -1102,6 +1102,7 @@ def find_repeated_workflows(
     until: str | None = None,
     include_legacy: bool = False,
     include_low_specificity: bool = False,
+    offset: int = 0,
 ) -> dict[str, Any]:
     """Find repeated structural work in the permitted evidence window.
 
@@ -1110,8 +1111,12 @@ def find_repeated_workflows(
     deterministic, optional-step-tolerant navigation candidates with readable core
     steps and explicit variants. They are not semantic ground truth. Select
     execution_ids and inspect canonical evidence before inferring intent or workflow
-    meaning. The default response is compact for AI clients; include_legacy=True
+    meaning. possibly_interleaved_of names two or more other candidates whose steps this
+    whole candidate mixes. possible_complement_of names candidates with no shared steps
+    whose runs share sessions with these: likely other halves of one paused workflow. Prefer examples not listed in possibly_interleaved_execution_ids: those
+    runs may mix two cases worked at the same time. The default response is compact for AI clients; include_legacy=True
     returns the older duplicated compatibility projections when required.
+    When next_offset is set, pass it as offset (same dates) for more candidates.
     """
     name = "find_repeated_workflows"
     core._begin(name)
@@ -1150,7 +1155,8 @@ def find_repeated_workflows(
         if not query or query in str(row).casefold()
     ]
     bounded = _bounded(limit, maximum=100)
-    selected_clusters = clusters[:bounded]
+    start = max(0, min(int(offset or 0), len(clusters)))
+    selected_clusters = clusters[start:start + bounded]
 
     compact_clusters: list[dict[str, Any]] = []
     for row in selected_clusters:
@@ -1165,9 +1171,16 @@ def find_repeated_workflows(
             "navigation_rank_is_task_confidence": False,
             "coarse_family_keys": list(row.get("coarse_family_keys") or [])[:8],
             "median_duration_seconds": row.get("median_duration_seconds"),
+            "total_observed_duration_seconds": row.get("total_observed_duration_seconds"),
+            "runs_off_most_common_variant": row.get("runs_off_most_common_variant"),
+            "distinct_contributors": row.get("distinct_contributors"),
             "first_observed_at": row.get("first_observed_at"),
             "last_observed_at": row.get("last_observed_at"),
             "execution_ids": list(row.get("execution_ids") or [])[:10],
+            "possibly_interleaved_execution_ids": list(row.get("possibly_interleaved_execution_ids") or [])[:10],
+            "possible_fragment_of": list(row.get("possible_fragment_of") or [])[:5],
+            "possibly_interleaved_of": list(row.get("possibly_interleaved_of") or [])[:5],
+            "possible_complement_of": list(row.get("possible_complement_of") or [])[:5],
             "derived": True,
             "authoritative": False,
             "cluster_is_business_workflow_ground_truth": False,
@@ -1177,6 +1190,9 @@ def find_repeated_workflows(
         "candidate_clusters": compact_clusters,
         "returned": len(compact_clusters),
         "candidate_total": len(clusters),
+        "offset": start,
+        # Page with offset=next_offset and the same dates; None when no candidates remain.
+        "next_offset": start + bounded if start + bounded < len(clusters) else None,
         "task_family": task_family,
         "preferred_candidate_basis": "observed_ordered_multi_app_navigation_rank" if not include_low_specificity else "unranked_structural_clusters",
         "quality_filter_applied": False,
@@ -1184,6 +1200,7 @@ def find_repeated_workflows(
         "low_scoring_candidates_are_not_hidden": True,
         "source_event_rows_considered": result.get("source_event_rows_considered"),
         "source_limit_reached": result.get("source_limit_reached"),
+        "window_contributors": result.get("window_contributors"),
         "unfiltered_candidates_accessible": True,
         "search_semantics": (
             "lexical match over derived candidate clusters, coarse family tags, "

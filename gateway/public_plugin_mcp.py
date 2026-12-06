@@ -597,15 +597,25 @@ def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
         min_runs: int = 2, limit: int = 8,
         include_low_specificity: bool = True,
         detail: str = "compact",
+        offset: int = 0,
     ) -> dict[str, Any]:
-        """Use when a user asks about their usual or repeated real work, or how to improve or automate an observed process. Returns ranked candidate patterns (including low-specificity patterns by default), not verified business workflows. Inspect raw chronology, including across applications, before drawing conclusions."""
+        """Use when a user asks about their usual or repeated real work, or how to improve or automate an observed process. Returns ranked candidate patterns (including low-specificity patterns by default), not verified business workflows. Inspect raw chronology, including across applications, before drawing conclusions. Prefer examples not listed in possibly_interleaved_execution_ids; those runs may mix two cases worked at once. possibly_interleaved_of names the candidates a wholly mixed candidate combines; possible_fragment_of and possible_complement_of point at the rest of a run split by a pause. These are structural hints, not proof. When next_offset is set, pass it as offset for more candidates."""
         organization_id, actor_id, _claims = _identity()
+        page_size = max(1, min(int(limit), 100))
+        start = max(0, min(int(offset or 0), 10_000))
         result = repeated_workflows(
             db, organization_id=organization_id, actor_id=actor_id,
             since=since, until=until, min_runs=max(2, min(int(min_runs), 25)),
-            limit=max(1, min(int(limit), 100)),
+            # One extra row tells whether another page exists.
+            limit=start + page_size + 1,
             include_low_specificity=bool(include_low_specificity),
         )
+        ranked = list(result.get("candidate_clusters") or [])
+        result["candidate_clusters"] = ranked[start:start + page_size]
+        result["returned"] = len(result["candidate_clusters"])
+        result["offset"] = start
+        # Page with offset=next_offset and the same dates; None when no candidates remain.
+        result["next_offset"] = start + page_size if len(ranked) > start + page_size else None
         result["raw_evidence_fallback"] = {
             "tool": "get_workflow_trace",
             "reason": (
@@ -624,9 +634,12 @@ def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
                     "candidate_cluster_id", "execution_count", "execution_ids",
                     "core_steps", "core_structural_steps", "surface_labels",
                     "cluster_quality", "cluster_quality_is_task_confidence",
-                    "median_duration_seconds", "first_observed_at", "last_observed_at",
+                    "median_duration_seconds", "total_observed_duration_seconds",
+                    "runs_off_most_common_variant", "distinct_contributors", "first_observed_at", "last_observed_at",
                     "actor_kind", "derived", "authoritative",
                     "cluster_is_business_workflow_ground_truth",
+                    "possibly_interleaved_execution_ids", "possible_fragment_of",
+                    "possibly_interleaved_of", "possible_complement_of",
                 }
             } for row in result.get("candidate_clusters") or []]
             result["families"] = [{
@@ -645,22 +658,25 @@ def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
     def get_workflow_evidence(
         execution_ids: str = "", family_key: str = "",
         since: str | None = None, until: str | None = None,
-        max_runs: int = 3, detail: str = "compact",
+        max_runs: int = 3, detail: str = "compact", omit_derived_indexes: bool = False,
+        exclude_execution_ids: str = "",
     ) -> dict[str, Any]:
-        """Use after repeated-work discovery to understand, improve, or automate observed work. Prefer explicit execution_ids. Return selected evidence plus support-counted alignment; ask for business rules the evidence does not establish."""
+        """Use after repeated-work discovery to understand, improve, or automate observed work. Prefer explicit execution_ids. Return selected evidence plus support-counted alignment; ask for business rules the evidence does not establish. omit_derived_indexes=true drops timing, structural alignment and the agent map for a smaller rich bundle. With family_key, pass already-received execution_ids as exclude_execution_ids for the next runs. case_reference_coverage names runs with no exact record reference; treat their case link as unknown."""
         organization_id, actor_id, _claims = _identity()
         result = workflow_evidence(
             db, organization_id=organization_id, actor_id=actor_id,
             execution_ids=execution_ids, family_key=family_key,
             since=since, until=until, max_runs=max(1, min(int(max_runs), 25)),
             max_events_per_run=100 if detail == "rich" else 12,
+            omit_derived_indexes=omit_derived_indexes is True,
+            exclude_execution_ids=str(exclude_execution_ids or ""),
         )
         _audit(db, organization_id, actor_id, "plugin.workflow_evidence.read", {"selected": result.get("selector", {}).get("selected_execution_count", 0)})
         if detail != "rich":
             align = result.get("structural_alignment") or {}
             result = {
                 key: result[key] for key in (
-                    "selector", "timing", "resource_types", "agent_history",
+                    "selector", "timing", "resource_types", "case_reference_coverage", "agent_history",
                     "provenance", "canonical_evidence", "interpretation_contract",
                     "needs_human_review", "authoritative", "agent_workflow_map",
                 ) if key in result

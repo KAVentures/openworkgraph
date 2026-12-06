@@ -26,6 +26,8 @@ Each cluster has `cluster_quality` between 0 and 1. This is a **structural speci
 
 Hosted `find_repeated_workflows` **includes low-specificity candidates by default**, explicitly reports their count and ranks distinctive patterns first. A caller may still pass `include_low_specificity=false` as an intentional precision filter, but that must never be confused with evidence absence. Canonical `get_workflow_trace` is unaffected. The local workflow behavior remains unchanged.
 
+Both hosted and local `find_repeated_workflows` page with `offset`: each response returns `offset` and `next_offset` (null when no candidates remain). The local response reports `window_contributors`, the distinct contributors among all runs in the window, to read a cluster's `distinct_contributors` against. Evidence bundles include `case_reference_coverage`, naming selected runs with no exact record reference; their case link is unknown, not absent.
+
 `surface_labels` maps each structural `surface:…` key to a vetted readable product surface where safely known; unknown/hard-to-identify surfaces remain `Other surface (redacted)`, not a guessed vendor.
 
 ## Complete evidence drilldown

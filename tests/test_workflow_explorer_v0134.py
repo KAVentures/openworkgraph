@@ -24,6 +24,9 @@ def test_explorer_is_additive_to_existing_dashboard_and_evidence_contracts():
     assert "candidate_clusters" in explorer
     assert "exact_variants" in explorer
     assert "source_limit_reached" in explorer
+    assert "payload.window_contributors" in explorer
+    assert "case_reference_coverage" in explorer
+    assert "owgExplorerMore" in explorer and "limit: String(candidateLimit)" in explorer
     assert "window.__owgAuthReady" in explorer
     assert "get_workflow_evidence" in explorer
     assert "get_workflow_evidence" in legacy

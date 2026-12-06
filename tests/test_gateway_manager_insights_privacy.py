@@ -34,6 +34,9 @@ def test_manager_insights_suppresses_small_teams(monkeypatch):
     report=module.manager_insights(None,organization_id="org-a")
     assert report["workflows"] == []
     assert report["overview"]["visible_patterns"] == 0
+    # Coverage is reported without revealing a small team's exact size.
+    assert report["overview"]["contributing_actors"] == "fewer_than_3"
+    assert report["overview"]["patterns_below_contributor_threshold"] > 0
     assert "person-private-" not in str(report)
 
 
@@ -53,6 +56,7 @@ def test_three_people_reveal_only_high_level_ordered_work(monkeypatch):
     item=report["workflows"][0]
     assert item["apps"] == ["Gmail","Excel","Fortnox","Gmail"]
     assert item["contributing_people"] == 3
+    assert report["overview"]["contributing_actors"] == 3
     assert item["observed_sessions"] == 6
     assert item["automation_candidate"] is True
     assert item["observed_duration_hours"] > 0
