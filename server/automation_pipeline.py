@@ -500,9 +500,10 @@ def transition(idea_id: str, payload: Any) -> dict[str, Any]:
                 entry["process_reference"] = reference
             # Record what shadow evidence the reviewer approved with; approval is not gated on it.
             shadow = json.loads(row[5]).get("shadow_evaluation")
-            entry["shadow_evaluation_at_approval"] = ({k: shadow[k] for k in ("results_sha256", "case_count",
-                                                                              "matching_case_count")}
-                                                      if shadow else None)
+            # spec and suite digests pin which version was approved, so a later change shows as a new version.
+            entry["shadow_evaluation_at_approval"] = ({k: shadow.get(k) for k in (
+                "results_sha256", "case_count", "matching_case_count", "spec_sha256", "suite_sha256")}
+                if shadow else None)
         history = json.loads(row[7]) + [entry]
         conn.execute("UPDATE ideas SET state = ?, history = ?, revision = revision + 1, updated_at = ? WHERE idea_id = ?",
                      [move.to, json.dumps(history[-100:]), now, row[0]])

@@ -3418,7 +3418,7 @@
           appendAssessment(h.assessment,'Saved assessment');
           if(h.previous_assessment)appendAssessment(h.previous_assessment,'Previous assessment');
           if('shadow_evaluation_at_approval' in h){const sh=h.shadow_evaluation_at_approval;
-            details.appendChild(el('div',sh?'Shadow evaluation at approval: '+sh.matching_case_count+' of '+sh.case_count+' cases matched (unverified)':'Approved without a shadow evaluation.'));}
+            details.appendChild(el('div',sh?'Shadow evaluation at approval: '+sh.matching_case_count+' of '+sh.case_count+' cases matched (unverified)'+(sh.spec_sha256?' · spec '+String(sh.spec_sha256).slice(0,12):''):'Approved without a shadow evaluation.'));}
           item.appendChild(details);
         }
         history.appendChild(item);
