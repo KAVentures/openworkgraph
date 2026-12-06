@@ -567,6 +567,7 @@ class GatewayDB:
         session_id: str | None = None,
         event_type: str | None = None,
         limit: int = 101,
+        descending: bool = False,
     ) -> list[dict[str, Any]]:
         clauses = ["organization_id = ?"]
         params: list[Any] = [organization_id]
@@ -598,10 +599,11 @@ class GatewayDB:
             like = f"%{query}%"
             clauses.append("(COALESCE(app,'') LIKE ? OR COALESCE(window_title,'') LIKE ? OR event_type LIKE ? OR metadata_json LIKE ?)")
             params.extend([like, like, like, like])
+        comparison, order = ("<", "DESC") if descending else (">", "ASC")
         if after_at:
-            clauses.append(f"({instant} > {value} OR ({instant} = {value} AND event_id > ?))")
+            clauses.append(f"({instant} {comparison} {value} OR ({instant} = {value} AND event_id {comparison} ?))")
             params.extend([after_at, after_at, after_event_id or ""])
-        sql = f"SELECT * FROM evidence_events WHERE {' AND '.join(clauses)} ORDER BY {instant} ASC, event_id ASC LIMIT ?"
+        sql = f"SELECT * FROM evidence_events WHERE {' AND '.join(clauses)} ORDER BY {instant} {order}, event_id {order} LIMIT ?"
         params.append(max(1, min(int(limit), 5001)))
         with self.connect() as conn:
             cur = self._execute(conn, sql, tuple(params))
