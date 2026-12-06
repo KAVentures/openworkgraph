@@ -20,6 +20,78 @@ New search continuations carry a keyed, account-scoped fingerprint of the normal
 
 Use the optional `since` and `until` arguments to narrow the chronological candidate scan, especially for large histories. Sparse matcher-backed pages may contain fewer matches than requested, including zero, while `has_more` remains true. Follow the returned cursor to continue scanning. Each page fetches at most 2,000 candidate rows; matching stops at the first unreturned match, and continuation resumes immediately before it, after any already examined nonmatches. When the scan cap is reached, continuation advances past the final examined candidate. Dense and query-free pages retain their small initial read. The coverage count describes matcher evaluations, not all database work, and can include a match reconsidered on the next page. Removing the raw SQL prefilter trades selectivity for correct and privacy-preserving candidate selection; date bounds and pagination remain important. The candidate scan count is not a completeness or recorder-health guarantee.
 
+## Recent agent recall and evidence-window coverage
+
+`get_agent_runs` now selects the **latest bounded agent-specific observations**
+rather than deriving runs from the first historical page and sorting those
+results afterward. Native candidates match the existing native derivation
+contract (`source=agent` or the literal `agent_` event-type prefix). Browser
+candidates require the browser-extension source and the literal
+`browser_agent_` prefix or `browser_resource_reference_observed`, preserving
+the observed tab/runtime/session reference association. This is a conservative
+candidate selection, not verified task membership; browser resource observations
+from other providers may still consume part of the budget. The maximum event
+budget applies to this selected slice, not all desktop events.
+
+Selected rows are restored to chronological order before existing derivation.
+A browser run without an observed start remains unreported rather than being
+invented from a finish/error. A finish does not establish business success.
+Private-window suppression and authenticated actor/organization scope still
+apply. Use query-free raw trace for surrounding ordinary work. The response
+reports the selection order/type, actual considered rows, whether older rows
+were omitted by the budget, the effective time bounds, derived runs found and
+runs omitted by the output limit. A complete selected slice does not establish
+complete work history or verified run boundaries.
+
+The shared bounded loader preserves the established oldest-first selection for
+workflow discovery and execution-reference resolution. Their coverage now
+identifies later evidence omitted by the limit (instead of implying a recent
+tail), and distinguishes exactly filling the limit from actually having more
+permitted rows. Date narrowing and retention apply on each page. The loader
+does not widen the strictest retention floor it observed and discards accumulated
+rows invalidated by a later observed cutoff. A changing database is not a
+transactional snapshot: `snapshot_until` is an observed-time ceiling, and
+late-arriving events or a policy change after the final check may affect a
+subsequent read.
+
+## SQLite chronological indexing
+
+SQLite Gateway initialization adds expression indexes matching the actual
+instant comparison used by trace/recent reads: organization/time/event ID,
+organization/actor/time/event ID, and an actor-scoped partial index for the
+agent recall candidate predicate. Forward and reverse keyset queries reuse
+these indexes; cursor direction/selection is caller-controlled and cannot be
+inherited from a cursor. The inclusive instant range lets the optimizer seek
+toward the anchor, while the strict event-ID tie-breaker preserves equal-time
+progression. A date-prefix guard prevents SQLite dynamic values such as
+`now` from making the expression indexes nondeterministic. Malformed legacy
+rows remain stored; those without a usable ISO date are excluded from bounded
+chronological traces. Valid ISO values retain the existing SQLite Julian-day
+precision and equivalent-offset comparison; this is not a submillisecond
+timestamp migration.
+
+Indexes are additive and idempotent, but first startup on an existing large
+database builds them and adds storage and write cost. PostgreSQL retains its
+existing timestamp-cast path; no PostgreSQL index migration or deployed
+performance claim is made here.
+
+Controlled local SQLite fixture (actual trace SQL excerpt and loader,
+minimal in-memory schema, synthetic observations, not a production benchmark):
+
+| Operation | Baseline | Indexed/targeted |
+|---|---:|---:|
+| 10,000 authorized rows, ascending, 20 pages (200,000 stored rows) | 2,292 ms | 31 ms |
+| Same selection size, reverse chronological | 2,920 ms | 42 ms |
+| Targeted 100-observation agent recall, with 100,000 later ordinary rows | 34.0 ms without partial index | 1.7 ms with partial index |
+| Insert 102,000 fixture rows, all three new indexes | 457 ms without indexes | 637 ms with indexes |
+
+The chronology benchmark isolates the two general expression indexes using
+the same seek query and retains all expected authorized rows. The agent recall
+fixture returns zero runs from the broad newest-100 slice and 50 observed
+browser runs from the targeted slice. These are isolated local medians, not
+measurements of installed recorders, PostgreSQL, network latency or production
+HTTP ingestion.
+
 ## Repeated workflow candidates
 
 Human candidate windows can cover unrelated websites, but genuine workflows can also cross Gmail, Sheets, and CRM. Hosted discovery **splits inferred executions on measured idle gaps (75 seconds), not on quick host changes**, and ranks by distinctiveness. Thus Gmail → Sheets → Salesforce may remain one candidate when continuous, but unrelated work after idle should not be merged. Selected execution lookup still accepts split legacy references where available. Neither split nor unsplit grouping is verified business task identity; inspect the unfiltered raw trace.
