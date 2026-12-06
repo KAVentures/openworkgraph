@@ -188,6 +188,20 @@
     return /^[1-9][0-9]{0,19}$/.test(task) ? candidate("asana", "task", "task:" + task, "app.asana.com") : null;
   }
 
+  const OUTLOOK_HOSTS = new Set(["outlook.office.com", "outlook.office365.com", "outlook.live.com"]);
+  function parseOutlook(u) {
+    const host = u.hostname.toLowerCase();
+    if (!OUTLOOK_HOSTS.has(host)) return null;
+    const parts = u.pathname.split("/").filter(Boolean);
+    if (parts.length < 3 || parts[0] !== "mail") return null;
+    let item = "";
+    const id = parts.indexOf("id", 1);
+    if (id > 0) item = parts[id + 1] || "";
+    else if (parts[1] === "deeplink" && parts[2] === "read") item = parts[3] || "";
+    if (!/^[A-Za-z0-9_%-]{20,400}$/.test(item)) return null;
+    return candidate("outlook", "message", "message:" + item, host);
+  }
+
   // AI conversations are resources, not message text. The validated object
   // identifier stays in the local-only resolver; only a keyed opaque
   // resource_ref is allowed into ordinary synced evidence.
@@ -226,7 +240,7 @@
         || !u.hostname.split(".").every(label => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label))) return null;
     return parseGoogleWorkspace(u) || parseGmail(u) || parseGithub(u) || parseStripe(u) || parseSalesforce(u) || parseJira(u) || parseLinear(u) || parseAIConversation(u)
       || parseHubspot(u) || parseZendesk(u) || parseServicenow(u)
-      || parseNotion(u) || parseAsana(u);
+      || parseNotion(u) || parseAsana(u) || parseOutlook(u);
   }
 
   const api = {parse};

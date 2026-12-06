@@ -128,6 +128,9 @@ def minimize_known_resource_path(hostname: str, pathname: str) -> str:
         path = re.sub(r"^/1/[^/]+", "/1/:workspace", path, count=1)
         path = re.sub(r"/project/[^/]+", "/project/:project", path)
         return re.sub(r"/task/[^/]+", "/task/:id", path)
+    if host in {"outlook.office.com", "outlook.office365.com", "outlook.live.com"}:
+        path = re.sub(r"^(/mail/(?:[^/]+/)*?id/)[^/]+", r"\1:id", path, count=1)
+        return re.sub(r"^/mail/deeplink/read/[^/]+", "/mail/deeplink/read/:id", path, count=1)
     if host == "linear.app":
         return re.sub(
             r"^/([^/]+)/issue/[^/]+",

@@ -26,8 +26,13 @@ ACCEPTED = {
     "https://www.notion.so/0123456789abcdef0123456789abcdef": ("notion", "page", "page:0123456789abcdef0123456789abcdef"),
     "https://app.asana.com/0/1201234567890/1209876543210/f": ("asana", "task", "task:1209876543210"),
     "https://app.asana.com/1/111/project/222/task/333": ("asana", "task", "task:333"),
+    "https://outlook.office.com/mail/inbox/id/AAQkADAwATM0MDAAMS1iNTcwLWI2NTctMDACLTAwCgAQAJ%2BxyZ": ("outlook", "message", "message:AAQkADAwATM0MDAAMS1iNTcwLWI2NTctMDACLTAwCgAQAJ%2BxyZ"),
+    "https://outlook.office365.com/mail/deeplink/read/AAQkADAwATM0MDAAMS1iNTcwLWI2NTctMDACLTAwCgAQAJ%2BxyZ?ItemID=SECRET": ("outlook", "message", "message:AAQkADAwATM0MDAAMS1iNTcwLWI2NTctMDACLTAwCgAQAJ%2BxyZ"),
 }
 REJECTED = [
+    "https://outlook.office.com/mail/inbox",
+    "https://outlook.office.com/mail/inbox/id/short",
+    "https://outlook.office.com.evil.io/mail/inbox/id/AAQkADAwATM0MDAAMS1iNTcwLWI2NTctMDACLTAwCgAQAJ%2BxyZ",
     "https://www.notion.so/acme/Q4-Pricing-Plan",
     "https://www.notion.so/acme/team/Page-0123456789abcdef0123456789abcdef",
     "https://acme.notion.site/Page-0123456789abcdef0123456789abcdef",
@@ -87,6 +92,7 @@ def test_privacy_modes_mask_record_identifiers_in_paths():
     assert minimize_known_resource_path("app.hubspot.com", "/contacts/1234567/record/0-1/987") == \
         "/contacts/:portal/record/0-1/:id"
     assert minimize_known_resource_path("app.hubspot.com", "/contacts/1234567/deal/55/") == "/contacts/:portal/deal/:id/"
+    assert minimize_known_resource_path("outlook.office.com", "/mail/inbox/id/AAQkADAwATM0MDAAMS1iNTcwLWI2NTctMDACLTAwCgAQAJ%2BxyZ") == "/mail/inbox/id/:id"
     assert minimize_known_resource_path("acme.zendesk.com", "/agent/tickets/4521") == "/agent/tickets/:id"
     assert minimize_known_resource_path("acme.service-now.com", f"/now/sow/record/incident/{SYS_ID}") == \
         "/now/sow/record/incident/:id"

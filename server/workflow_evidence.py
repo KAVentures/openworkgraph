@@ -186,6 +186,8 @@ def _resource_surface(reference: dict[str, Any]) -> str:
         return "Notion"
     if provider == "asana":
         return "Asana"
+    if provider == "outlook":
+        return "Outlook"
     if provider == "google_drive":
         if kind == "spreadsheet":
             return "Google Sheets"

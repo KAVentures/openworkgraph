@@ -34,6 +34,7 @@ _ALLOWED_KINDS: dict[str, set[str]] = {
     "servicenow": {"record"},
     "notion": {"page"},
     "asana": {"task"},
+    "outlook": {"message"},
 }
 
 _SENSOR_REF_RE = re.compile(r"^owg:e:[0-9a-f]{24}$")
@@ -56,6 +57,9 @@ _ZENDESK_RE = re.compile(r"^ticket:[1-9][0-9]{0,15}$")
 _SERVICENOW_RE = re.compile(r"^[a-z][a-z0-9_]{0,79}:[0-9a-f]{32}$")
 _NOTION_RE = re.compile(r"^page:[0-9a-f]{32}$")
 _ASANA_RE = re.compile(r"^task:[1-9][0-9]{0,19}$")
+_OUTLOOK_HOSTS = {"outlook.office.com", "outlook.office365.com", "outlook.live.com"}
+# Exchange item IDs as they appear in the path (base64url-like, percent-encoded padding).
+_OUTLOOK_RE = re.compile(r"^message:[A-Za-z0-9_%-]{20,400}$")
 _LINEAR_RE = re.compile(r"^[A-Za-z0-9_-]{1,100}:[A-Z][A-Z0-9]{1,20}-[1-9][0-9]{0,10}$")
 
 _SENSOR_NAMESPACE = "openworkgraph-resource-reference-sensor-v1:"
@@ -94,6 +98,8 @@ def _host_allowed(provider: str, host: str) -> bool:
         return host in {"www.notion.so", "notion.so"}
     if provider == "asana":
         return host == "app.asana.com"
+    if provider == "outlook":
+        return host in _OUTLOOK_HOSTS
     return False
 
 
@@ -136,6 +142,8 @@ def _locator_valid(provider: str, kind: str, locator: str) -> bool:
         return bool(_NOTION_RE.fullmatch(locator))
     if provider == "asana" and kind == "task":
         return bool(_ASANA_RE.fullmatch(locator))
+    if provider == "outlook" and kind == "message":
+        return bool(_OUTLOOK_RE.fullmatch(locator))
     return False
 
 
@@ -397,6 +405,15 @@ def resource_reference_from_url(
             task = parts[index + 1] if index + 1 < len(parts) else ""
         if re.fullmatch(r"[1-9][0-9]{0,19}", task):
             provider, kind, locator = "asana", "task", "task:" + task
+    elif host in _OUTLOOK_HOSTS and len(parts) >= 3 and parts[0] == "mail":
+        item = ""
+        if "id" in parts[1:]:
+            index = parts.index("id", 1)
+            item = parts[index + 1] if index + 1 < len(parts) else ""
+        elif parts[1:3] == ["deeplink", "read"] and len(parts) >= 4:
+            item = parts[3]
+        if item and _OUTLOOK_RE.fullmatch("message:" + item):
+            provider, kind, locator = "outlook", "message", "message:" + item
     elif host == "mail.google.com":
         fragment = str(parsed.fragment or "").lstrip("#")
         fragments = [part for part in fragment.split("/") if part]
