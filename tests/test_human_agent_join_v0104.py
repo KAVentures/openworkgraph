@@ -286,3 +286,31 @@ def test_human_join_skips_invalid_duration_instead_of_failing():
     from server.human_agent_join import _human_spans
     malformed = _human('Editor', 0, 'not-a-number')
     assert _human_spans([malformed]) == []
+
+
+def test_overlapping_human_spans_are_not_double_counted_or_assigned_to_a_category():
+    from server.human_agent_join import _human_spans, _window
+    events = [_human('Visual Studio Code', 0, 60), _human('Chrome', 30, 60)]
+    start = T0.timestamp()
+    result = _window(_human_spans(events), start, start + 90)
+    assert result['engaged_seconds'] == 60.0
+    assert result['by_category'] == {'editor':30.0, 'browser':30.0}
+    assert result['overlapping_capture_seconds'] == 30.0
+    assert result['activity_totals_incomplete'] is True
+    assert result['engaged_seconds'] <= 90
+
+
+def test_unknown_engagement_and_fully_overlapping_capture_are_not_zero():
+    from server.human_agent_join import _human_spans, _window
+    unknown = _human('Editor', 0, 60)
+    unknown['metadata'] = {'activity': {}}
+    start = T0.timestamp()
+    result = _window(_human_spans([unknown]), start, start + 60)
+    assert result['engaged_seconds'] is None
+    assert result['engagement_unknown_seconds'] == 60.0
+    assert result['activity_totals_incomplete'] is True
+    overlap = _window(_human_spans([_human('Editor', 0, 60), _human('Away', 0, 60, kind='away_span')]),
+                      start, start + 60)
+    assert overlap['engaged_seconds'] is None and overlap['away_seconds'] is None
+    assert overlap['overlapping_capture_seconds'] == 60.0
+    assert overlap['by_category'] == {}

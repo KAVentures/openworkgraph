@@ -18,6 +18,7 @@ human evidence in a window, the fields say so rather than implying zero.
 
 from collections import defaultdict
 from datetime import datetime, timedelta
+from itertools import groupby
 import math
 from typing import Any
 
@@ -51,9 +52,9 @@ def _ts(value: Any) -> float | None:
     return parsed.timestamp() if parsed.tzinfo else None
 
 
-def _human_spans(raw_events: list[dict[str, Any]]) -> list[tuple[float, float, str, float]]:
+def _human_spans(raw_events: list[dict[str, Any]]) -> list[tuple[float, float, str, float | None]]:
     """(start, end, category, engaged fraction) for human focus and away spans."""
-    spans: list[tuple[float, float, str, float]] = []
+    spans: list[tuple[float, float, str, float | None]] = []
     for event in raw_events:
         if str(event.get("source") or "") == "agent" or str(event.get("event_type") or "").startswith("agent_"):
             continue
@@ -74,41 +75,75 @@ def _human_spans(raw_events: list[dict[str, Any]]) -> list[tuple[float, float, s
         activity = meta.get("activity") if isinstance(meta.get("activity"), dict) else {}
         try:
             engaged = float(activity.get("engaged_seconds"))
-            fraction = max(0.0, min(1.0, engaged / duration))
-        except Exception:
-            fraction = 1.0
+            fraction = engaged / duration if math.isfinite(engaged) and 0 <= engaged <= duration else None
+        except (TypeError, ValueError, OverflowError):
+            fraction = None
         spans.append((start, start + duration, app_category(event.get("app")), fraction))
-    spans.sort()
+    spans.sort(key=lambda span: (span[0], span[1], span[2]))
     return spans
 
 
-def _window(spans: list[tuple[float, float, str, float]], start: float, end: float) -> dict[str, Any] | None:
+def _window(spans: list[tuple[float, float, str, float | None]], start: float, end: float) -> dict[str, Any] | None:
     if end <= start:
         return None
     by_category: dict[str, float] = defaultdict(float)
-    engaged = away = observed = 0.0
+    engaged = away = observed = overlap_seconds = engagement_unknown = 0.0
+    boundaries: list[tuple[float, int, int, str, float | None]] = []
     for s, e, category, fraction in spans:
         if e <= start:
             continue
         if s >= end:
             break
-        overlap = min(e, end) - max(s, start)
-        if overlap <= 0:
+        left, right = max(s, start), min(e, end)
+        if right <= left:
             continue
-        observed += overlap
-        if category == "away":
-            away += overlap
-        else:
-            engaged += overlap * fraction
-            by_category[category] += overlap * fraction
+        identity = len(boundaries) // 2
+        boundaries.extend(((left, 1, identity, category, fraction),
+                           (right, -1, identity, category, fraction)))
+    active: dict[int, tuple[str, float | None]] = {}
+    prior: float | None = None
+    known_focus = False
+    boundaries.sort(key=lambda item: (item[0], item[1], item[2]))
+    for when, changes in groupby(boundaries, key=lambda item: item[0]):
+        if prior is not None and when > prior and active:
+            duration = when - prior
+            observed += duration
+            if len(active) > 1:
+                # Conflicting or duplicate sensors cannot establish how to
+                # allocate this interval. Do not double-count or guess.
+                overlap_seconds += duration
+            else:
+                category, fraction = next(iter(active.values()))
+                if category == "away":
+                    away += duration
+                elif fraction is None:
+                    engagement_unknown += duration
+                else:
+                    known_focus = True
+                    engaged += duration * fraction
+                    by_category[category] += duration * fraction
+        for _at, kind, identity, category, fraction in changes:
+            if kind == 1:
+                active[identity] = (category, fraction)
+            else:
+                active.pop(identity, None)
+        prior = when
     if observed <= 0:
         return {"human_capture_observed": False}
-    return {
+    result = {
         "human_capture_observed": True,
-        "engaged_seconds": round(engaged, 1),
-        "away_seconds": round(away, 1),
+        "engaged_seconds": round(engaged, 1) if known_focus or not (overlap_seconds or engagement_unknown) else None,
+        "away_seconds": round(away, 1) if observed > overlap_seconds else None,
         "by_category": {k: round(v, 1) for k, v in sorted(by_category.items(), key=lambda kv: -kv[1]) if v >= 1},
     }
+    if overlap_seconds or engagement_unknown:
+        result.update({
+            "overlapping_capture_seconds": round(overlap_seconds, 1),
+            "engagement_unknown_seconds": round(engagement_unknown, 1),
+            "activity_totals_incomplete": True,
+            "uncertain_intervals_excluded_from_totals": True,
+        })
+    return result
 
 
 def human_context(groups: list[list[dict[str, Any]]], raw_events: list[dict[str, Any]]) -> dict[int, dict[str, Any]]:
