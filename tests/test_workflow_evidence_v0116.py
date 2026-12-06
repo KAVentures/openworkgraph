@@ -494,7 +494,10 @@ def test_gateway_passes_omit_derived_indexes_through(monkeypatch):
     gw.workflow_evidence(None, organization_id="org", actor_id="me", family_key="f", omit_derived_indexes=True)
     assert seen["omit_derived_indexes"] is True
     gw.workflow_evidence(None, organization_id="org", actor_id="me", family_key="f")
-    assert seen["omit_derived_indexes"] is False
+    assert seen["omit_derived_indexes"] is False and seen["exclude_execution_ids"] == ""
+    gw.workflow_evidence(None, organization_id="org", actor_id="me", family_key="f",
+                         exclude_execution_ids="execution:" + "a" * 16)
+    assert seen["exclude_execution_ids"] == "execution:" + "a" * 16
 
 
 def test_family_selection_pages_incrementally_by_excluding_received_runs():
