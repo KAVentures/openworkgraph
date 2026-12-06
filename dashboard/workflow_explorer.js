@@ -1424,7 +1424,7 @@
         await window.__owgAuthReady;
         if(!current())return;
         const params=new URLSearchParams({...currentWindow,execution_ids:id,max_runs:'1',
-          source_event_limit:'25000',max_events_per_run:'160',include_canonical_evidence:'true'});
+          source_event_limit:'25000',max_events_per_run:'160',include_canonical_evidence:'true',omit_derived_indexes:'true'});
         const response=await fetch('/v1/workflow-evidence?'+params,{cache:'no-store'});
         if(!response.ok)throw Error('Run evidence unavailable ('+response.status+').');
         const payload=await response.json();
