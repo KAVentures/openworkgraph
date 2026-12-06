@@ -386,3 +386,49 @@ def test_context_pulse_mcp_and_route_default_to_ten_findings():
     assert "finding_limit: int = 10" in route
     assert "finding_limit: int = 10" in compact
     assert "reserve one slot per available category" in compact
+
+
+
+def test_continuity_reference_route_rechecks_grant_and_history_generation(tmp_path):
+    _run(r'''
+from contextlib import contextmanager
+from unittest.mock import patch
+from fastapi import HTTPException, Request
+from server import context_pulse_routes as routes
+from server import db
+from server import recent_resource_references as refs
+
+request = Request({"type": "http", "method": "GET", "path": "/v1/continuity-references",
+                   "headers": [(b"x-openworkgraph-context", b"ai")]})
+grant = {"mode": "all_saved"}
+state = {"grant": grant, "generation": 1}
+
+@contextmanager
+def connection():
+    yield object()
+
+def run(change):
+    def lookup(_connection, *, lease, run_started_at, limit):
+        assert lease == grant
+        change()
+        return {"recent_evidence": [{"event_id": "synthetic"}]}
+
+    with patch.object(routes, "active_ai_history_access", lambda: state["grant"]), \
+         patch.object(routes, "history_generation", lambda: state["generation"]), \
+         patch.object(db, "connect", connection), \
+         patch.object(refs, "reference_tail", lookup):
+        return routes.get_continuity_references(request, limit=1)
+
+assert run(lambda: None)["recent_evidence"] == [{"event_id": "synthetic"}]
+for change in (
+    lambda: state.update(grant={"mode": "off"}),
+    lambda: state.update(generation=2),
+):
+    state.update(grant=grant, generation=1)
+    try:
+        run(change)
+    except HTTPException as error:
+        assert error.status_code == 403
+    else:
+        raise AssertionError("stale authorization permitted reference evidence")
+''', tmp_path)
