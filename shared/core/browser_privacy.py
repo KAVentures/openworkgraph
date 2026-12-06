@@ -290,6 +290,24 @@ def browser_event_is_excluded(*, app: str, title: str, hostname: str, config: di
     return _matches_any(hostname, config.get("excluded_browser_host_patterns") or [])
 
 
+def _url_as_title(title: str, hostname: str, pathname: str) -> str:
+    """Replace a title that is just the page URL with its hardened host + path.
+
+    Browsers report the raw URL as the tab title until the document sets one
+    (always the case for navigation_started). Without this, a URL-shaped title
+    would carry the unmasked path, query and fragment past path minimization.
+    """
+    text = str(title or "").strip()
+    host = str(hostname or "").strip().lower()
+    if not text or not host:
+        return title
+    low = text.lower()
+    for prefix in ("https://", "http://", ""):
+        if low.startswith(prefix + host) and low[len(prefix + host):len(prefix + host) + 1] in {"", "/", "?", "#", ":"}:
+            return host + (pathname if pathname and pathname != "/" else "")
+    return title
+
+
 def harden_browser_event(event: dict[str, Any], config: dict[str, Any]) -> dict[str, Any]:
     """Return a safe copy suitable for browser-event persistence.
 
@@ -329,6 +347,12 @@ def harden_browser_event(event: dict[str, Any], config: dict[str, Any]) -> dict[
     hostname = str(page.get("hostname") or "")
     if page and not locators_enabled:
         page["pathname"] = minimize_known_resource_path(hostname, str(page.get("pathname") or "/"))
+    if page:
+        hardened_path = str(page.get("pathname") or "/")
+        if page.get("title"):
+            page["title"] = _url_as_title(str(page["title"]), hostname, hardened_path)
+        if e.get("window_title"):
+            e["window_title"] = _url_as_title(str(e["window_title"]), hostname, hardened_path)
     excluded = browser_event_is_excluded(
         app=str(e.get("app") or "Browser"),
         title=title,

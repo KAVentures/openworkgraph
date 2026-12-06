@@ -347,3 +347,30 @@ def test_goal_hints_cover_new_providers():
     assert "confluence" in _APP_HINTS["wiki"]
     assert "freshdesk" in _APP_HINTS["ticket"]
     assert "pipedrive" in _APP_HINTS["deal"]
+
+
+@pytest.mark.parametrize("title", [
+    "acme.atlassian.net/wiki/spaces/HR/pages/123456789/Layoff+Plan",
+    "https://acme.atlassian.net/wiki/spaces/HR/pages/123456789/Layoff+Plan?focusedCommentId=1",
+])
+def test_url_shaped_titles_are_replaced_by_the_hardened_path(title):
+    # Found with the extension in real Chromium: on navigation_started the tab
+    # title is the raw URL, which bypassed path masking.
+    from shared.core.browser_privacy import harden_browser_event
+    event = {"app": "Google Chrome", "window_title": title, "event_type": "browser_navigation",
+             "metadata": {"source": "browser_extension", "page": {
+                 "origin": "https://acme.atlassian.net/", "hostname": "acme.atlassian.net",
+                 "pathname": "/wiki/spaces/HR/pages/123456789/Layoff+Plan", "title": title}}}
+    out = harden_browser_event(event, {})
+    stored = json.dumps(out)
+    for leak in ("Layoff", "123456789", "/HR/", "focusedCommentId"):
+        assert leak not in stored
+    assert out["window_title"] == "acme.atlassian.net/wiki/spaces/:space/pages/:id/:title"
+
+
+def test_real_titles_are_not_rewritten():
+    from shared.core.browser_privacy import harden_browser_event
+    event = {"app": "Google Chrome", "window_title": "Q3 plan - Confluence",
+             "metadata": {"page": {"hostname": "acme.atlassian.net", "pathname": "/wiki/spaces/HR",
+                                   "title": "Q3 plan - Confluence"}}}
+    assert harden_browser_event(event, {})["window_title"] == "Q3 plan - Confluence"
