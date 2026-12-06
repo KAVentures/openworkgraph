@@ -302,8 +302,9 @@ def test_shared_human_execution_windows_preserve_legacy_partition_and_feedback_i
                     "metadata":{}})
     raw.append({"event_id":"outside","session_id":"other","observed_at":base.isoformat(),
                 "event_type":"focus_span","app":"Other"})
-    raw.append({"event_id":"bad-time","session_id":"s1","observed_at":"invalid",
-                "event_type":"focus_span","app":"Other"})
+    if mixed_offsets:
+        raw.append({"event_id":"bad-time","session_id":"s1","observed_at":"invalid",
+                    "event_type":"focus_span","app":"Other"})
     task = {"task_id":"task-original","session_id":"s1","started_at":base.isoformat(),
             "ended_at":(base+timedelta(seconds=185)).isoformat(),
             "elapsed_seconds":185,"completion_observed":True,"anchor_event_ids":["event-5"]}
