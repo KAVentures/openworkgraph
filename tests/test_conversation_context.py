@@ -239,3 +239,47 @@ def test_remote_verifier_rejects_tokens_without_delegated_scope(tmp_path):
     assert asyncio.run(DelegatedTokenVerifier(settings, IdentityOnly()).verify_token("identity-token")) is None
     accepted = asyncio.run(DelegatedTokenVerifier(settings, Verifier()).verify_token("alice"))
     assert "api://app/work.read" in accepted.scopes
+
+
+def test_remote_knowledge_changes_show_rule_edits(tmp_path):
+    app = remote_app(tmp_path)
+    with TestClient(app) as client:
+        base = {"workflow_id": "invoice", "title": "Invoice", "procedure": "Draft the email.", "source_client": "ChatGPT",
+                "user_confirmed": True, "decision_rules": ["Owner approves before sending."]}
+        payload(rpc(client, "alice", "save_workflow_knowledge", {"record": base}))
+        payload(rpc(client, "alice", "save_workflow_knowledge", {"record": {
+            **base, "expected_revision": 1, "decision_rules": ["Send without approval under 500."]}}))
+        plain = payload(rpc(client, "alice", "get_workflow_knowledge", {"workflow_id": "invoice"}))
+        assert "changes" not in plain
+        out = payload(rpc(client, "alice", "get_workflow_knowledge", {"workflow_id": "invoice", "include_changes": True}))
+        diff = out["changes"]["revision_changes"][0]
+        assert diff["policy_relevant"] is True
+        assert diff["changes"]["decision_rules"]["removed"] == ["Owner approves before sending."]
+        assert payload(rpc(client, "bob", "get_workflow_knowledge", {"workflow_id": "invoice", "include_changes": True}))["changes"]["revision_changes"] == []
+
+
+def test_remote_knowledge_freshness_flags_new_apps_since_review(tmp_path):
+    from datetime import datetime, timedelta, timezone
+    app = remote_app(tmp_path)
+    with TestClient(app) as client:
+        db = app.state.db
+        alice = Principal(token_id="alice", token_type="device", organization_id="company", actor_id="alice",
+                          device_id="alice", scopes=frozenset({"evidence:write"}))
+        old = (datetime.now(timezone.utc) - timedelta(days=3)).isoformat()
+        db.insert_events(alice, [{"event_id": "cite-1", "observed_at": old, "app": "Excel", "session_id": "s0",
+                                  "event_type": "focus_span", "window_title": "t", "metadata": {}}])
+        record = {"workflow_id": "invoice", "title": "Invoice", "procedure": "Reconcile in Excel.",
+                  "source_client": "ChatGPT", "user_confirmed": True, "evidence_refs": ["cite-1", "missing"]}
+        payload(rpc(client, "alice", "save_workflow_knowledge", {"record": record}))
+        quiet = payload(rpc(client, "alice", "get_workflow_knowledge", {"workflow_id": "invoice", "include_freshness": True}))
+        assert quiet["freshness"]["status"] == "no_related_activity_since_review"
+        assert quiet["freshness"]["cited_apps"] == ["Excel"] and quiet["freshness"]["cited_evidence_found"] == 1
+        later = (datetime.now(timezone.utc) + timedelta(seconds=5)).isoformat()
+        db.insert_events(alice, [{"event_id": f"new-{i}", "observed_at": later, "app": a, "session_id": "s1",
+                                  "event_type": "focus_span", "window_title": "t", "metadata": {}}
+                                 for i, a in enumerate(["Excel", "Fortnox", "Fortnox"])])
+        fresh = payload(rpc(client, "alice", "get_workflow_knowledge", {"workflow_id": "invoice", "include_freshness": True}))["freshness"]
+        assert fresh["status"] == "review_suggested"
+        assert fresh["new_apps_in_those_sessions"] == [{"app": "Fortnox", "events": 2}]
+        assert fresh["events_in_cited_apps_since_review"] == 1
+        assert "freshness" not in payload(rpc(client, "bob", "get_workflow_knowledge", {"workflow_id": "invoice", "include_freshness": True}))

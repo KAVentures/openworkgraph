@@ -139,6 +139,18 @@ class KnowledgeStore:
         return {"workflows": records, "has_more": len(rows) > cap,
                 "next_before_revision": records[-1]["revision"] if len(rows) > cap else None}
 
+    def changes(self, owner: str, workflow_id: str, *, limit: int = 10) -> dict[str, Any]:
+        """Field-level diffs between the latest ``limit`` consecutive revisions, newest first."""
+        from .workflow_knowledge_changes import change_history
+        cap = max(1, min(int(limit), 50))
+        page = self.history(owner, workflow_id, limit=cap + 1)
+        diffs = change_history(page["workflows"])
+        return {"workflow_id": workflow_id, "revision_changes": diffs,
+                "policy_relevant_changes": sum(1 for d in diffs if d["policy_relevant"]),
+                "earlier_revisions_not_compared": page["has_more"],
+                "changes_mean": ("differences between saved revisions; the person confirmed each saved revision, "
+                                 "not necessarily each listed change. Ask before relying on a policy_relevant change.")}
+
     def page(self, owner: str, *, after: str = '', limit: int = 20) -> dict[str, Any]:
         """Latest revisions with a stable ID cursor; never mix owners."""
         self.initialize()
