@@ -472,6 +472,7 @@ def test_clusters_count_distinct_contributors_without_exposing_them():
     events, _ = _events(7, **SCENARIOS["clean"])
     rows = list_workflow_evidence_candidates(_raw_events=events, min_runs=2)["candidate_clusters"]
     assert rows and all(row["distinct_contributors"] == 1 for row in rows)  # one device, no actor
+    assert list_workflow_evidence_candidates(_raw_events=events, min_runs=2)["window_contributors"] == 1
     people = {}
     for event in events:  # give each session its own person
         people.setdefault(event["session_id"], f"PERSON_{len(people)}")
@@ -479,6 +480,8 @@ def test_clusters_count_distinct_contributors_without_exposing_them():
     result = list_workflow_evidence_candidates(_raw_events=events, min_runs=2)
     top = result["candidate_clusters"][0]
     assert top["distinct_contributors"] == top["execution_count"] > 1
+    assert result["window_contributors"] >= top["distinct_contributors"]
+    assert result["window_runs_without_single_contributor"] == 0
     serialized = json.dumps(result)
     assert "PERSON_" not in serialized and "actor:" not in serialized and "device:" not in serialized
 

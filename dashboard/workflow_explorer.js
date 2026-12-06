@@ -7,6 +7,7 @@
   const MAX_STEPS = 24;
   const LIMIT = 30;
   let candidates = [];
+  let windowContributors = 0;
   let selectedId = '';
   let latestRequest = 0;
   let latestEvidenceRequest = 0;
@@ -248,6 +249,7 @@
       const payload = await response.json();
       if (requestId !== latestRequest) return;
       candidates = safeArray(payload.candidate_clusters);
+      windowContributors = count(payload.window_contributors);
       status(
         candidates.length + ' candidate groups shown' +
         (count(payload.total) > candidates.length ? ' of ' + count(payload.total) + ' returned groups.' : '.') +
@@ -293,7 +295,9 @@
           (candidate.runs_off_most_common_variant
             ? ' · ' + count(candidate.runs_off_most_common_variant) + ' differ from the most common variant' : '') +
           (candidate.distinct_contributors
-            ? ' · observed for ' + count(candidate.distinct_contributors) + (candidate.distinct_contributors === 1 ? ' person or device' : ' people or devices') : ''), 'muted'));
+            ? ' · observed for ' + count(candidate.distinct_contributors) +
+              (windowContributors > 1 ? ' of ' + windowContributors : '') +
+              (candidate.distinct_contributors === 1 && windowContributors <= 1 ? ' person or device' : ' people or devices') : ''), 'muted'));
       host.appendChild(b);
     });
     if (!matches.length && candidates.length) host.appendChild(element('p', 'No candidates match this filter.', 'muted'));

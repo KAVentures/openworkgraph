@@ -10,7 +10,7 @@ TOP_LEVEL = {
     "coarse_families_kept_for_compatibility", "families", "legacy_detail_included",
     "low_scoring_candidates_are_not_hidden", "navigation_ranking_applied", "needs_human_review", "next_step",
     "preferred_candidate_basis", "quality_filter_applied", "returned", "search_semantics",
-    "source_event_rows_considered", "source_limit_reached", "task_family", "unfiltered_candidates_accessible",
+    "source_event_rows_considered", "source_limit_reached", "task_family", "window_contributors", "unfiltered_candidates_accessible",
 }
 CLUSTER = {
     "authoritative", "candidate_cluster_id", "cluster_is_business_workflow_ground_truth", "coarse_family_keys",

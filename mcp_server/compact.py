@@ -1199,6 +1199,7 @@ def find_repeated_workflows(
         "low_scoring_candidates_are_not_hidden": True,
         "source_event_rows_considered": result.get("source_event_rows_considered"),
         "source_limit_reached": result.get("source_limit_reached"),
+        "window_contributors": result.get("window_contributors"),
         "unfiltered_candidates_accessible": True,
         "search_semantics": (
             "lexical match over derived candidate clusters, coarse family tags, "

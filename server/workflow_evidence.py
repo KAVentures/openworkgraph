@@ -1301,6 +1301,9 @@ def list_workflow_evidence_candidates(
         "minimum_runs": threshold,
         "source_event_rows_considered": len(raw),
         "source_limit_reached": len(raw) >= max(1, min(int(source_event_limit), MAX_SOURCE_EVENTS)),
+        # Compare with a cluster's distinct_contributors: 1 of 1 and 1 of 6 mean different things.
+        "window_contributors": len({run["_contributor"] for run in projected_runs if run.get("_contributor")}),
+        "window_runs_without_single_contributor": sum(not run.get("_contributor") for run in projected_runs),
         "requested_window": {"since": since, "until": until},
         "derived": True,
         "authoritative": False,
