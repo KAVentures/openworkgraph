@@ -35,6 +35,8 @@ _MAX_RESOURCE_EVENT_IDS = 12
 _MAX_RESOURCE_APPS = 6
 _MAX_HINT_TERM = 80
 _MAX_TAB_ID = 160
+_MAX_EVENT_ID = 200
+_MAX_EXECUTION_ID = 200
 
 
 def _bounded(value: Any, limit: int = _MAX_HINT) -> str:
@@ -42,9 +44,9 @@ def _bounded(value: Any, limit: int = _MAX_HINT) -> str:
     return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
 
 
-def _identity_token(value: Any) -> str:
+def _identity_token(value: Any, limit: int = _MAX_TAB_ID) -> str:
     """Identity is exact; truncation or whitespace normalization can create collisions."""
-    if not isinstance(value, str) or not 0 < len(value) <= _MAX_TAB_ID:
+    if not isinstance(value, str) or not 0 < len(value) <= limit:
         return ""
     if any(char.isspace() or ord(char) < 32 or ord(char) == 127 for char in value):
         return ""
@@ -163,7 +165,7 @@ def supplement_reference_tail(
         if metadata:
             event_id = item.get("event_id")
             additional.append({
-                "event_id": event_id if isinstance(event_id, str) and len(event_id) <= 200 else "",
+                "event_id": _identity_token(event_id, _MAX_EVENT_ID),
                 "observed_at": item["observed_at"],
                 "metadata": metadata,
             })
@@ -221,9 +223,13 @@ def _resource_rows(recent_evidence: list[dict[str, Any]]) -> tuple[list[dict[str
         "resource_rows_with_invalid_timestamp": 0,
         "duplicate_resource_projections_omitted": 0,
         "repeated_event_ref_distinct_projections": 0,
+        "resource_rows_without_exact_event_id": 0,
+        "conflicting_event_ids": 0,
     }
     seen_projections: set[tuple[Any, ...]] = set()
     seen_event_refs: set[tuple[str, str]] = set()
+    event_times: dict[str, datetime] = {}
+    conflicted_events: set[str] = set()
     for item in recent_evidence:
         if not isinstance(item, dict):
             continue
@@ -247,10 +253,17 @@ def _resource_rows(recent_evidence: list[dict[str, Any]]) -> tuple[list[dict[str
             # interval or make all otherwise valid recent evidence unavailable.
             ended = observed
         tokens = _hint_tokens(item)
+        event_id = _identity_token(item.get("event_id"), _MAX_EVENT_ID)
+        if not event_id:
+            counts["resource_rows_without_exact_event_id"] += 1
+        else:
+            previous_time = event_times.setdefault(event_id, observed)
+            if previous_time != observed:
+                conflicted_events.add(event_id)
         for pointer in pointers:
             row = {
                 "pointer": pointer,
-                "event_id": str(item.get("event_id") or ""),
+                "event_id": event_id,
                 "observed_at": observed,
                 "ended_at": ended,
                 "app": _bounded(item.get("app"), 120),
@@ -277,6 +290,13 @@ def _resource_rows(recent_evidence: list[dict[str, Any]]) -> tuple[list[dict[str
                 seen_projections.add(projection)
                 seen_event_refs.add(event_ref)
             rows.append(row)
+    counts["conflicting_event_ids"] = len(conflicted_events)
+    # A canonical event ID cannot name two different instants. Keep the
+    # observations, but do not expose an ambiguous label as a source citation.
+    for row in rows:
+        if row["event_id"] in conflicted_events:
+            row["event_id"] = ""
+            row["event_id_conflicted"] = True
     rows.sort(key=lambda row: row["observed_at"])
     return rows, counts
 
@@ -382,6 +402,8 @@ def _pair_relation(left: dict[str, Any], right: dict[str, Any]) -> dict[str, Any
         "missing_event_id" if not left["event_id"] or not right["event_id"]
         else ("same_event_id" if left["event_id"] == right["event_id"] else "")
     )
+    if left.get("event_id_conflicted") or right.get("event_id_conflicted"):
+        witness_basis = "conflicting_event_id"
     if witness_basis:
         # Without two independently citable events, lexical and tab hints
         # cannot support a pair candidate. Retain only close temporal evidence.
@@ -458,18 +480,24 @@ def _resource_relations(resources: list[dict[str, Any]], internal: dict[str, dic
 
 
 def _agent_summary(execution: dict[str, Any]) -> dict[str, Any] | None:
-    execution_id = str(execution.get("execution_id") or "")
-    if not execution_id.startswith("execution:"):
+    execution_id = _identity_token(execution.get("execution_id"), _MAX_EXECUTION_ID)
+    if not execution_id.startswith("execution:") or execution_id == "execution:":
         return None
+    descriptor = execution.get("agent")
+    agent = {
+        field: _bounded(descriptor[field], 160)
+        for field in ("name", "provider", "framework")
+        if isinstance(descriptor, dict) and isinstance(descriptor.get(field), str)
+    }
     out = {
         "execution_id": execution_id,
-        "started_at": execution.get("started_at"),
-        "ended_at": execution.get("ended_at"),
-        "agent": execution.get("agent"),
-        "workspace_ref": execution.get("workspace_ref"),
-        "outcome_status": execution.get("outcome_status"),
-        "complete_boundary_observed": execution.get("complete_boundary_observed"),
-        "observation_level": execution.get("observation_level"),
+        "started_at": execution.get("started_at") if _ts(execution.get("started_at")) is not None else None,
+        "ended_at": execution.get("ended_at") if _ts(execution.get("ended_at")) is not None else None,
+        "agent": {field: value for field, value in agent.items() if value},
+        "workspace_ref": _identity_token(execution.get("workspace_ref"), _MAX_EVENT_ID),
+        "outcome_status": _bounded(execution["outcome_status"], 80) if isinstance(execution.get("outcome_status"), str) else None,
+        "complete_boundary_observed": execution.get("complete_boundary_observed") if isinstance(execution.get("complete_boundary_observed"), bool) else None,
+        "observation_level": _bounded(execution["observation_level"], 80) if isinstance(execution.get("observation_level"), str) else None,
     }
     return {k: v for k, v in out.items() if v not in (None, "", [], {})}
 
@@ -488,10 +516,30 @@ def _agent_relations(
     resources: list[dict[str, Any]],
     internal: dict[str, dict[str, Any]],
     agent_executions: list[dict[str, Any]],
-) -> tuple[list[dict[str, Any]], list[dict[str, Any]], int]:
-    agents = [summary for raw in agent_executions if isinstance(raw, dict) if (summary := _agent_summary(raw))]
-    eligible_agent_count = len(agents)
-    agents = agents[:_MAX_AGENT_RUNS]
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], dict[str, int]]:
+    summaries = [summary for raw in agent_executions if isinstance(raw, dict) if (summary := _agent_summary(raw))]
+    by_id: dict[str, dict[str, Any]] = {}
+    conflicts: set[str] = set()
+    duplicate_count = 0
+    for summary in summaries:
+        execution_id = summary["execution_id"]
+        if execution_id not in by_id:
+            by_id[execution_id] = summary
+        elif by_id[execution_id] == summary:
+            duplicate_count += 1
+        else:
+            # There is no basis for selecting one conflicting run projection
+            # or combining its start, end and outcome with another.
+            conflicts.add(execution_id)
+    eligible = [summary for execution_id, summary in by_id.items() if execution_id not in conflicts]
+    agents = eligible[:_MAX_AGENT_RUNS]
+    counts = {
+        "agent_runs_with_valid_ids_in_input": len(summaries),
+        "distinct_agent_execution_ids_in_input": len(by_id),
+        "duplicate_agent_projections_omitted": duplicate_count,
+        "conflicting_agent_execution_ids_excluded": len(conflicts),
+        "agent_runs_omitted_by_limit": len(eligible) - len(agents),
+    }
     relations: list[dict[str, Any]] = []
     for agent in agents:
         interval = _agent_interval(agent)
@@ -506,9 +554,12 @@ def _agent_relations(
                 continue
             def gap_for(row):
                 return _gap_seconds((row["observed_at"], row["ended_at"]), (start, end))
-            witness = min(observations, key=gap_for)
+            citable = [row for row in observations if row["event_id"]]
+            if not citable:
+                continue
+            witness = min(citable, key=gap_for)
             gap = gap_for(witness)
-            if gap == 0:
+            if gap == 0 and interval_basis == "reported_start_and_end":
                 score, status, kind = 0.60, "possible", "temporal_overlap"
             elif gap <= 300:
                 score, status, kind = 0.45, "ambiguous", "temporal_proximity"
@@ -526,7 +577,7 @@ def _agent_relations(
                 "proves_same_work": False,
             })
     relations.sort(key=lambda item: (-float(item["confidence"]), float(item["gap_seconds"])))
-    return agents, relations, eligible_agent_count
+    return agents, relations, counts
 
 
 def _select_candidate_groups(groups: list[tuple[list[str], dict[str, Any] | None]]) -> list[tuple[list[str], dict[str, Any] | None]]:
@@ -648,7 +699,7 @@ def build_continuity_context(
     refs = {str(item.get("resource_ref") or "") for item in resources}
     internal = _resource_internal(rows, refs)
     resource_relations = _resource_relations(resources, internal)
-    agents, agent_relations, eligible_agent_count = _agent_relations(resources, internal, list(agent_executions or []))
+    agents, agent_relations, agent_counts = _agent_relations(resources, internal, list(agent_executions or []))
     groups = _candidate_groups(resources, resource_relations)
     candidates = _candidate_sets(resources, resource_relations, agent_relations, groups=groups)
     candidate_count = len(groups)
@@ -688,9 +739,8 @@ def build_continuity_context(
             # Counts describe this authorized input only, not the full store.
             "distinct_stable_resources_in_input": distinct_resource_count,
             "resources_omitted_by_limit": distinct_resource_count - len(resources),
-            "agent_runs_with_valid_ids_in_input": eligible_agent_count,
+            **agent_counts,
             "returned_agent_runs_without_valid_start": sum(_agent_interval(agent) is None for agent in agents),
-            "agent_runs_omitted_by_limit": eligible_agent_count - len(agents),
             "resource_relations_omitted_by_limit": max(0, len(resource_relations) - _MAX_RELATIONS),
             "resource_agent_relations_omitted_by_limit": max(0, len(agent_relations) - _MAX_RELATIONS),
             "candidates_omitted_by_limit": candidate_count - len(candidates),
