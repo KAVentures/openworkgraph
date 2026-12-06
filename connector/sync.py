@@ -372,25 +372,40 @@ _SYNC_HEALTH_STATES = {"connected", "syncing", "error", "not_started", "local_on
 
 def _local_sync_health(state: SyncState, db_path: Path) -> dict[str, Any]:
     """Counts only: never error text, event IDs, titles or other evidence content."""
-    newest = 0
+    # Count retained rows beyond the cursor, not the numerical ID span.
+    # Retention/deletion can create gaps; those are not waiting events.
+    # Never send an invented zero after a failed read. The best-effort
+    # reporting loop already records only the exception type locally, and
+    # the Gateway's previous authenticated report expires naturally.
+    cursor = int(state.get("last_local_event_id", "0"))
+    if not 0 <= cursor <= 2**63-1:
+        raise ValueError("Invalid local evidence sync cursor")
+    pending = 0
     if db_path.exists():
+        conn = sqlite3.connect(db_path.resolve().as_uri() + "?mode=ro", uri=True, timeout=5)
         try:
-            with sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=5) as conn:
-                row = conn.execute("SELECT COALESCE(MAX(id), 0) FROM events").fetchone()
-                newest = int(row[0] if row else 0)
-        except sqlite3.Error:
-            newest = 0
+            row = conn.execute(
+                "SELECT COUNT(*) FROM (SELECT id FROM events WHERE id > ? LIMIT 100000000)",
+                (cursor,),
+            ).fetchone()
+            pending = int(row[0])
+        finally:
+            conn.close()
+    elif cursor or state.get("last_success_at", ""):
+        raise FileNotFoundError("Previously used local evidence store is unavailable")
     success_age = None
     try:
         last = datetime.fromisoformat(str(state.get("last_success_at", "")).replace("Z", "+00:00"))
-        if last.tzinfo is not None:
-            success_age = max(0, int((datetime.now(timezone.utc) - last).total_seconds()))
-    except ValueError:
+        if last.tzinfo is not None and last.utcoffset() is not None:
+            elapsed = (datetime.now(timezone.utc) - last).total_seconds()
+            if elapsed >= 0:
+                success_age = int(elapsed)
+    except (ValueError, OverflowError):
         success_age = None
     status = state.get("status", "not_started")
     return {
         "sync_state": status if status in _SYNC_HEALTH_STATES else "error",
-        "unprocessed_local_events": min(100_000_000, max(0, newest - state.get_int("last_local_event_id", 0))),
+        "unprocessed_local_events": pending,
         "quarantined_events": min(100_000_000, max(0, state.quarantine_count())),
         "last_success_age_seconds": None if success_age is None else min(success_age, 10 * 365 * 86400),
         "sync_error_present": bool(state.get("last_error", "")),
