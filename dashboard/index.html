@@ -116,6 +116,7 @@
   <nav class="tabs" role="tablist" aria-label="OpenWorkGraph dashboard">
     <button role="tab" id="tab-overview" aria-controls="panel-overview" aria-selected="true" data-tab="overview">Overview</button>
     <button role="tab" id="tab-evidence" aria-controls="panel-evidence" aria-selected="false" data-tab="evidence">Evidence</button>
+    <button role="tab" id="tab-agents" aria-controls="panel-agents" aria-selected="false" data-tab="agents">Agents</button>
     <button role="tab" id="tab-connect" aria-controls="panel-connect" aria-selected="false" data-tab="connect">Connect AI</button>
     <button role="tab" id="tab-export" aria-controls="panel-export" aria-selected="false" data-tab="export">Export</button>
     <button role="tab" id="tab-settings" aria-controls="panel-settings" aria-selected="false" data-tab="settings">Settings</button>
@@ -186,6 +187,15 @@
         <div id="savedDayStatus" class="muted" role="status" aria-live="polite"></div>
         <div class="table-wrap"><table><thead><tr><th>Time</th><th>Tool</th><th>Observed action</th></tr></thead><tbody id="savedDayRows"></tbody></table></div>
         <button type="button" id="savedDayNext" class="secondary" hidden>Load older events from this day</button>
+      </div>
+    </section>
+
+    <section class="tabpanel" role="tabpanel" id="panel-agents" aria-labelledby="tab-agents" data-panel="agents" hidden>
+      <div class="card">
+        <h2>Native agent shadow testing</h2>
+        <p class="muted">Review explicitly selected retained agent evidence and frozen test rosters. These reviews do not run agents, authorize execution, or verify business outcomes.</p>
+        <div id="owgNativeShadowReviewHost"></div>
+        <div id="owgNativeShadowRosterHost"></div>
       </div>
     </section>
 
@@ -875,6 +885,18 @@ document.addEventListener('DOMContentLoaded', () => {
     } catch (error) { output.textContent = String(error.message || 'Audit evidence unavailable'); }
   });
 });
+</script>
+<script type="module">
+const reviewHost = document.getElementById('owgNativeShadowReviewHost');
+const rosterHost = document.getElementById('owgNativeShadowRosterHost');
+if (reviewHost) {
+  import('/native-shadow-review.js').then(m => m.mountNativeShadowReview(reviewHost))
+    .catch(() => { reviewHost.textContent = 'Native shadow review unavailable.'; });
+}
+if (rosterHost) {
+  import('/native-shadow-roster.js').then(m => m.mountNativeShadowRoster(rosterHost))
+    .catch(() => { rosterHost.textContent = 'Native shadow test roster unavailable.'; });
+}
 </script>
 </body>
 </html>
