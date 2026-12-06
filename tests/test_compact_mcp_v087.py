@@ -270,3 +270,95 @@ def test_current_context_orients_ai_to_repeated_and_agent_evidence(monkeypatch):
     assert any(hint.get("tool") == "find_repeated_workflows" and hint.get("then") == "get_workflow_evidence" for hint in hints)
     assert any(hint.get("tool") == "get_agent_runs" for hint in hints)
     assert result["orientation"]["hints_are_navigation_not_ground_truth"] is True
+
+
+
+def test_current_context_supplements_sparse_rich_tail_and_bounds_agent_lookup(monkeypatch):
+    from mcp_server import compact
+
+    a, b = "owg:r:" + "a" * 32, "owg:r:" + "b" * 32
+
+    def event(event_id, ref, at, title=""):
+        return {
+            "event_id": event_id, "observed_at": at, "window_title": title,
+            "metadata": {"resource_reference": {"resource_ref": ref, "provider": "github"}},
+        }
+
+    rich = event("rich", a, "2026-10-06T10:00:00+00:00", "Observed title")
+    older = event("older", b, "2026-10-06T09:00:00+00:00", "Must not copy this")
+    calls = []
+
+    def fake_get(path, params=None):
+        calls.append((path, params))
+        if path == "/v1/workflow-trace":
+            return {"rows": [rich]}
+        if path == "/v1/history/ai-access":
+            return {"access": {"mode": "off"}}
+        if path == "/v1/context-pulse":
+            return {"recent_evidence": [rich], "snapshot_at": "2026-10-06T10:01:00+00:00"}
+        if path == "/v1/continuity-references":
+            return {"recent_evidence": [rich, older], "reference_rows_examined": 12,
+                    "reference_rows_unexamined": True, "history_access_limited": True}
+        if path == "/v1/agent-execution-traces":
+            return {"executions": []}
+        if path == "/v1/work-resumption":
+            return {"candidates": []}
+        if path == "/v1/tasks":
+            return {"tasks": [], "patterns": []}
+        if path == "/v1/semantic-activity":
+            return {"events": []}
+        raise AssertionError(path)
+
+    monkeypatch.setattr(compact.core, "_begin", lambda _name: None)
+    monkeypatch.setattr(compact.core, "_finish", lambda _name, value: value)
+    monkeypatch.setattr(compact.secure_runtime, "secure_get", fake_get)
+    monkeypatch.setattr(compact.secure_runtime, "detail_level", lambda: "redacted")
+    monkeypatch.setattr(compact, "_today_since", lambda: "2026-10-06T00:00:00+00:00")
+    result = compact.get_current_work_context(limit=1)
+    graph = result["continuity_context"]
+    assert {resource["resource_ref"] for resource in graph["resources"]} == {a, b}
+    assert graph["coverage"]["resource_occurrences"] == 2
+    assert graph["reference_tail"]["rows_added"] == 1
+    assert graph["reference_tail"]["reference_rows_examined"] == 12
+    assert graph["reference_tail"]["reference_rows_unexamined"] is True
+    assert graph["agent_source_status"] == "available"
+    assert "Must not copy this" not in str(graph)
+    params = next(params for path, params in calls if path == "/v1/agent-execution-traces")
+    assert params["since"] == "2026-10-06T08:50:00+00:00"
+    assert params["until"] == "2026-10-06T10:01:00+00:00"
+
+
+def test_current_context_distinguishes_unavailable_agent_lookup_from_empty_runs(monkeypatch):
+    from mcp_server import compact
+
+    rich = {"event_id": "rich", "observed_at": "2026-10-06T10:00:00+00:00"}
+
+    def fake_get(path, params=None):
+        if path == "/v1/workflow-trace":
+            return {"rows": [rich]}
+        if path == "/v1/history/ai-access":
+            return {"access": {"mode": "off"}}
+        if path == "/v1/context-pulse":
+            return {"recent_evidence": [rich]}
+        if path == "/v1/continuity-references":
+            raise RuntimeError("local reference lookup unavailable")
+        if path == "/v1/agent-execution-traces":
+            raise RuntimeError("outside the granted history access")
+        if path == "/v1/work-resumption":
+            return {"candidates": []}
+        if path == "/v1/tasks":
+            return {"tasks": [], "patterns": []}
+        if path == "/v1/semantic-activity":
+            return {"events": []}
+        raise AssertionError(path)
+
+    monkeypatch.setattr(compact.core, "_begin", lambda _name: None)
+    monkeypatch.setattr(compact.core, "_finish", lambda _name, value: value)
+    monkeypatch.setattr(compact.secure_runtime, "secure_get", fake_get)
+    monkeypatch.setattr(compact.secure_runtime, "detail_level", lambda: "redacted")
+    monkeypatch.setattr(compact, "_today_since", lambda: "2026-10-06T00:00:00+00:00")
+    graph = compact.get_current_work_context()["continuity_context"]
+    assert graph["reference_tail"]["status"] == "unavailable"
+    assert graph["agent_source_status"] == "history_access_limited"
+    assert graph["agent_runs"] == []
+    assert "do not prove" in graph["agent_source_notice"]
