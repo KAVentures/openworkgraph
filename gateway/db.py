@@ -363,6 +363,7 @@ class GatewayDB:
     def insert_events(self, principal: Principal, events: list[dict[str, Any]]) -> tuple[int, list[str]]:
         inserted = 0
         acknowledged: list[str] = []
+        rows: list[tuple[Any, ...]] = []
         now = _now()
         with self.connect() as conn:
             for event in events:
@@ -370,7 +371,7 @@ class GatewayDB:
                 if not event_id:
                     continue
                 acknowledged.append(event_id)
-                params = (
+                rows.append((
                     event_id,
                     str(event.get("observed_at") or now),
                     str(event.get("schema_version") or "1.0"),
@@ -386,14 +387,23 @@ class GatewayDB:
                     float(event.get("duration_seconds") or 0),
                     json.dumps(event.get("metadata") or {}, ensure_ascii=False),
                     now,
-                )
-                sql = (
-                    """INSERT INTO evidence_events(event_id, observed_at, schema_version, organization_id, actor_id, device_id, sensor_id, source, session_id, app, window_title, event_type, duration_seconds, metadata_json, ingested_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(organization_id, event_id) DO NOTHING"""
-                    if self.is_postgres
-                    else """INSERT OR IGNORE INTO evidence_events(event_id, observed_at, schema_version, organization_id, actor_id, device_id, sensor_id, source, session_id, app, window_title, event_type, duration_seconds, metadata_json, ingested_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"""
-                )
-                cur = self._execute(conn, sql, params)
-                inserted += max(0, int(cur.rowcount or 0))
+                ))
+            columns = ("INSERT{} INTO evidence_events(event_id, observed_at, schema_version, organization_id, actor_id, "
+                       "device_id, sensor_id, source, session_id, app, window_title, event_type, duration_seconds, "
+                       "metadata_json, ingested_at) VALUES ")
+            one = "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+            if self.is_postgres:
+                # One statement per chunk instead of one round trip per event; RETURNING counts only new rows.
+                for start in range(0, len(rows), 500):
+                    chunk = rows[start:start + 500]
+                    sql = (columns.format("") + ", ".join([one] * len(chunk))
+                           + " ON CONFLICT(organization_id, event_id) DO NOTHING RETURNING event_id")
+                    cur = self._execute(conn, sql, tuple(v for row in chunk for v in row))
+                    inserted += len(cur.fetchall())
+            else:
+                for row in rows:
+                    cur = self._execute(conn, columns.format(" OR IGNORE") + one, row)
+                    inserted += max(0, int(cur.rowcount or 0))
         return inserted, acknowledged
 
     def report_recorder_heartbeat(
