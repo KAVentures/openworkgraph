@@ -11,7 +11,10 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 
 from . import secure_runtime
-from .continuity import build_continuity_context, extract_resource_pointers
+from .continuity import (
+    build_continuity_context, continuity_agent_since, extract_resource_pointers,
+    observed_resource_refs, supplement_reference_tail,
+)
 
 
 mcp = MCPServer("OpenWorkGraph")
@@ -626,56 +629,60 @@ def get_current_work_context(
                 "An empty result does not prove that no relevant prior work exists."
             )
 
-    # The general recent-evidence tail can be saturated by clicks/focus
-    # activity long after a resource was first observed. Recover only opaque
-    # references through the dedicated locally authenticated, consent-scoped
-    # endpoint. This returns no message bodies, arbitrary metadata or URLs.
-    if not any(extract_resource_pointers(row) for row in continuity_evidence):
+    # A busy surface may dominate the rich evidence tail even when it contains
+    # one pointer. Fill spare resource slots with distinct, independently
+    # permission-scoped opaque references; never duplicate the rich rows.
+    resource_limit = max(6, min(24, int(limit) * 2))
+    reference_tail_info: dict[str, Any] = {"status": "not_needed", "rows_added": 0}
+    if len(observed_resource_refs(continuity_evidence)) < resource_limit:
         try:
             reference_tail = secure_runtime.secure_get(
                 "/v1/continuity-references",
                 {"limit": max(24, min(100, int(limit) * 6))},
             )
-            tail_rows = [
-                item for item in list(reference_tail.get("recent_evidence") or [])
-                if isinstance(item, dict)
-            ]
-            seen_event_ids = {
-                str(item.get("event_id") or "") for item in continuity_evidence
-            }
-            continuity_evidence.extend(
-                item for item in tail_rows
-                if str(item.get("event_id") or "") not in seen_event_ids
+            added = supplement_reference_tail(
+                continuity_evidence, list(reference_tail.get("recent_evidence") or []),
+                max_resources=resource_limit,
             )
-            if tail_rows and continuity_source_status != "available":
+            continuity_evidence.extend(added)
+            reference_tail_info = {
+                "status": "available",
+                "rows_added": len(added),
+                **{
+                    key: reference_tail[key]
+                    for key in (
+                        "reference_scan_budget", "reference_rows_examined", "reference_rows_invalid",
+                        "reference_rows_without_exact_event_id", "reference_rows_unexamined",
+                        "reference_scan_budget_reached", "distinct_references_returned",
+                        "history_access_limited",
+                    )
+                    if isinstance(reference_tail.get(key), (int, bool))
+                },
+            }
+            if added and continuity_source_status != "available":
                 continuity_source_status = "partial_reference_only"
                 continuity_source_notice = (
                     "Only previously observed, permission-scoped resource "
                     "pointers were available; no task identity was inferred."
                 )
         except Exception:
-            # Preserve the rest of the current-work overview; a reference
-            # lookup failure is not evidence that no files or threads exist.
+            reference_tail_info["status"] = "unavailable"
             if continuity_source_status == "available":
                 continuity_source_notice = (
-                    "Reference-only fallback could not be checked; an empty "
-                    "resource list does not prove no relevant resource exists."
+                    "Reference-only supplementation could not be checked; the "
+                    "bounded resource list does not establish complete coverage."
                 )
 
     agent_executions: list[dict[str, Any]] = []
-    if continuity_evidence:
-        since = str(continuity_evidence[0].get("observed_at") or "") or None
+    agent_source_status = "not_requested"
+    since = continuity_agent_since(continuity_evidence)
+    if since:
         params: dict[str, Any] = {
             "limit": 12,
             "max_events_per_execution": 1,
             "evidence_limit": 25_000,
+            "since": since,
         }
-        if since:
-            try:
-                parsed_since = datetime.fromisoformat(since.replace("Z", "+00:00"))
-                params["since"] = (parsed_since - timedelta(minutes=10)).isoformat()
-            except Exception:
-                params["since"] = since
         if pulse_snapshot_at:
             params["until"] = pulse_snapshot_at
         try:
@@ -684,14 +691,23 @@ def get_current_work_context(
                 item for item in list(payload.get("executions") or [])
                 if isinstance(item, dict)
             ]
-        except Exception:
-            agent_executions = []
+            agent_source_status = "available"
+        except Exception as exc:
+            agent_source_status = (
+                "history_access_limited" if _history_access_problem(exc) else "unavailable"
+            )
 
     continuity_context = build_continuity_context(
         continuity_evidence,
         agent_executions,
-        max_resources=max(6, min(24, int(limit) * 2)),
+        max_resources=resource_limit,
     )
+    continuity_context["reference_tail"] = reference_tail_info
+    continuity_context["agent_source_status"] = agent_source_status
+    if agent_source_status != "available":
+        continuity_context["agent_source_notice"] = (
+            "Nearby agent evidence was not established; missing runs do not prove that no agent worked."
+        )
     continuity_context["source_status"] = continuity_source_status
     if continuity_source_notice:
         continuity_context["source_notice"] = continuity_source_notice
