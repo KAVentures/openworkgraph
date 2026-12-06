@@ -48,10 +48,13 @@ class Mapping(rest.Strict):
     event_time: IDENT
     change_time: IDENT
     resource: IDENT | None = None
+    # Optional boolean column set on rows the source has deleted: counted, never ingested.
+    deleted_flag: IDENT | None = None
 
     @model_validator(mode="after")
     def distinct(self):
-        names=[self.event_id,self.case_id,self.activity,self.event_time,self.change_time,self.resource]
+        names=[self.event_id,self.case_id,self.activity,self.event_time,self.change_time,self.resource,
+               self.deleted_flag]
         if self.event_time==self.change_time:
             names.remove(self.change_time)
         names=[n for n in names if n is not None]
@@ -245,7 +248,8 @@ def _quote(name):
 
 def _columns(source):
     m=source.mapping
-    return [m.event_id,m.case_id,m.activity,m.event_time,m.change_time]+([m.resource] if m.resource else [])
+    return ([m.event_id,m.case_id,m.activity,m.event_time,m.change_time]+([m.resource] if m.resource else [])
+            +([m.deleted_flag] if m.deleted_flag else []))
 
 
 def _relation(source):
@@ -304,6 +308,12 @@ def _identity(value,allow_null=False):
 def _project(p,source,row,since,until):
     if not isinstance(row,(tuple,list)) or len(row)!=len(_columns(source)):
         raise rest.FeedError("invalid_sql_row_shape")
+    if source.mapping.deleted_flag is not None:
+        *row,flag=row
+        if flag is True or flag==1 and not isinstance(flag,float):
+            return ("deleted",rest._key(p,"event",_identity(row[0])))
+        if not (flag is False or flag==0 and not isinstance(flag,float)):
+            raise rest.FeedError("invalid_source_deletion_flag",422)
     event,case,activity,event_time,changed,*resource=row
     event=_identity(event)
     case=_identity(case)
@@ -331,6 +341,8 @@ def _validate_types(source,columns):
     allowed(m.activity,labels)
     for n in (m.event_time,m.change_time):
         allowed(n,stamps)
+    if m.deleted_flag is not None:
+        allowed(m.deleted_flag,{"bool"} if source.engine=="postgresql" else {"INTEGER","BOOLEAN"})
     # Pin only selected column metadata, not unrelated source fields.
     return rest._digest([(n,*columns[n]) for n in _columns(source)])
 
@@ -434,6 +446,7 @@ def extract(p,since,until):
     deadline=time.monotonic()+MAX_READ_SECONDS
     rows={}
     received=pages=duplicates=total_bytes=0
+    deleted=set()
     manager=_postgres_read if source.engine=="postgresql" else _sqlite_read
     try:
         with manager(p,source,target,since,until,deadline) as (cursor,fingerprint):
@@ -449,6 +462,12 @@ def extract(p,since,until):
                     raise rest.FeedError("sql_window_budget_exceeded_narrower_profile_required")
                 for raw in batch:
                     row=_project(p,source,raw,since,until)
+                    if isinstance(row,tuple):
+                        deleted.add(row[1])
+                        rows.pop(row[1],None)
+                        continue
+                    if row[0] in deleted:
+                        continue
                     total_bytes+=len(json.dumps(row,ensure_ascii=True).encode())
                     if total_bytes>rest.MAX_TOTAL_BYTES:
                         raise rest.FeedError("sql_projection_budget_exceeded")
@@ -469,4 +488,7 @@ def extract(p,since,until):
     return list(rows.values()),{"pages":pages,"records_received":received,
                                 "duplicate_records_in_window":duplicates,
                                 "source_schema_sha256":fingerprint,
-                                "snapshot_read":True,"provider_completeness_verified":False}
+                                "snapshot_read":True,"provider_completeness_verified":False,
+                                **({"source_deletions_in_window":len(deleted),
+                                    "previously_retained_events_not_removed":True}
+                                   if source.mapping.deleted_flag else {})}
