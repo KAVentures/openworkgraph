@@ -163,7 +163,10 @@ def _event_matches_execution(event: dict[str, Any], execution: dict[str, Any]) -
     if sessions and str(event.get("session_id") or "") not in sessions:
         return False
     if execution.get("actor_kind") != "agent":
-        return True
+        # A session/time overlap is only a human-execution candidate. Do not
+        # fold an instrumented agent action into it as if a person performed it.
+        return (str(event.get("source") or "") != "agent"
+                and not str(event.get("event_type") or "").startswith("agent_"))
     identity = _agent_run_identity(execution)
     if identity is None:
         return False

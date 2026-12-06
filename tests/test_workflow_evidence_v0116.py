@@ -663,3 +663,14 @@ def test_discovery_excludes_ambiguous_ids_from_support_counts(monkeypatch):
     assert result['families'][0]['execution_count'] == 2
     assert duplicate not in str(result['candidate_clusters'])
     assert duplicate not in str(result['families'])
+
+
+def test_human_workflow_does_not_absorb_agent_events_from_same_session():
+    from server import workflow_evidence as module
+    execution = _execution('execution:aaaaaaaaaaaaaaaa', 's1', ['surface:gmail'])
+    human = _event('human', 's1', '2026-10-01T10:01:00Z', 'screen_click', 'Gmail')
+    agent = _event('agent', 's1', '2026-10-01T10:02:00Z', 'agent_tool_call', 'Agent')
+    agent['source'] = 'agent'
+    legacy_agent = _event('legacy', 's1', '2026-10-01T10:03:00Z', 'agent_tool_call', 'Agent')
+    legacy_agent['source'] = 'desktop'
+    assert [row['event_id'] for row in module._events_for_execution([human, agent, legacy_agent], execution)] == ['human']
