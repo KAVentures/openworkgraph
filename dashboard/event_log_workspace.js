@@ -3108,14 +3108,29 @@
         const review=button('Review failures','secondary');review.setAttribute('aria-label','Review failures for '+f.folder);review.disabled=!f.files_failed;
         const schedule=button('Run every day','secondary');schedule.setAttribute('aria-label','Run feed for '+f.folder+' every day');
         const remove=button('Delete feed','secondary');remove.setAttribute('aria-label','Delete feed for '+f.folder);
-        run.onclick=async()=>{clearPreview();run.disabled=true;out.replaceChildren(el('div','Reading the folder\u2026','muted'));
-          try{const r2=await (await api('/v1/event-logs/feeds/'+encodeURIComponent(f.feed_id)+'/run',{method:'POST',headers:{'X-OWG-Local-Storage-Confirmed':'true'}})).json();
-            out.replaceChildren(el('div',describe(r2)+(r2.events_added?' Analyse again to include them.':'')),...(r2.files||[]).filter(file=>file.outcome==='failed').map(file=>el('div',file.name+': '+file.error,'muted')));render(await getJSON(base));}
-          catch(error){out.replaceChildren(el('div',error.message,'muted'));run.disabled=false;}};
-        retry.onclick=async()=>{clearPreview();retry.disabled=true;out.replaceChildren(el('div','Retrying unchanged failed files…','muted'));
-          try{const r2=await (await api('/v1/event-logs/feeds/'+encodeURIComponent(f.feed_id)+'/retry-failed',{method:'POST',headers:{'X-OWG-Local-Storage-Confirmed':'true'}})).json();
-            out.replaceChildren(el('div',describe(r2)+' Only unchanged failed files were retried; new files are left for Run now.'+(!r2.files_appended&&!r2.files_failed?' No matching failed files were ready; they may have changed, been removed or still be settling.':'')+(r2.events_added?' Analyse again to include them.':'')),...(r2.files||[]).filter(file=>file.outcome==='failed').map(file=>el('div',file.name+': '+file.error,'muted')));render(await getJSON(base));}
-          catch(error){out.replaceChildren(el('div',error.message,'muted'));retry.disabled=false;}};
+        const holdFeedActions=()=>{
+          const controls=[previewButton,mappingButton,run,retry,review,schedule,remove];
+          const previous=controls.map(control=>control.disabled);
+          controls.forEach(control=>{control.disabled=true;});
+          clearPreview();failureTurn++;failures.replaceChildren();
+          return ()=>{if(generation===state.generation&&wrap.isConnected)controls.forEach((control,index)=>{control.disabled=previous[index];});};
+        };
+        async function runFeedOperation(suffix,pending,describeResult){
+          const restore=holdFeedActions();out.replaceChildren(el('div',pending,'muted'));
+          let result;
+          try{
+            result=await (await api('/v1/event-logs/feeds/'+encodeURIComponent(f.feed_id)+suffix,{method:'POST',headers:{'X-OWG-Local-Storage-Confirmed':'true'}})).json();
+            const updated=await getJSON(base);
+            if(generation!==state.generation||!wrap.isConnected)return;
+            render(updated);
+            out.replaceChildren(el('div',describeResult(result)),...(result.files||[]).filter(file=>file.outcome==='failed').map(file=>el('div',file.name+': '+file.error,'muted')));
+          }catch(error){if(generation===state.generation&&wrap.isConnected){
+            out.replaceChildren(el('div',result?describeResult(result)+' Feed list refresh failed: '+error.message:error.message,'muted'),
+              ...((result&&result.files)||[]).filter(file=>file.outcome==='failed').map(file=>el('div',file.name+': '+file.error,'muted')));
+          }}finally{restore();}
+        }
+        run.onclick=()=>runFeedOperation('/run','Reading the folder…',r2=>describe(r2)+(r2.events_added?' Analyse again to include them.':''));
+        retry.onclick=()=>runFeedOperation('/retry-failed','Retrying unchanged failed files…',r2=>describe(r2)+' Only unchanged failed files were retried; new files are left for Run now.'+(!r2.files_appended&&!r2.files_failed?' No matching failed files were ready; they may have changed, been removed or still be settling.':'')+(r2.events_added?' Analyse again to include them.':''));
         const failures=el('div');failures.setAttribute('role','status');let failureTurn=0;
         async function failurePage(after){
           const turn=++failureTurn;failures.replaceChildren(el('div','Loading failures…','muted'));
@@ -4931,9 +4946,105 @@
     const shared=el('div');
     const flatOut=el('div');flatOut.id='owgEventLogFlatteningBox';
     const attrOut=el('div');attrOut.id='owgEventLogObjectAttributesBox';
-    box.append(row,out,flatOut,attrOut,shared);
+    const history=el('div');history.id='owgObjectAttributeHistory';
+    const historyId=input('owgObjectAttributeHistoryId','text','Exact object ID');historyId.maxLength=400;
+    const historyOpen=button('Review attribute history','secondary');
+    const eventOpen=button('Review recorded events','secondary');
+    historyOpen.disabled=eventOpen.disabled=true;
+    const historyStatus=el('div',null,'muted');historyStatus.setAttribute('role','status');
+    const historyRows=el('div'),historyPrevious=button('Previous attribute values','secondary'),historyNext=button('Next attribute values','secondary');
+    const historyControls=el('div',null,'row');historyControls.append(historyPrevious,historyNext);
+    const browser=document.createElement('details');browser.id='owgObjectBrowser';
+    const browserSearch=input('owgObjectBrowserSearch','search');browserSearch.maxLength=400;
+    const browserRun=button('Find objects','secondary'),browserPrevious=button('Previous objects','secondary'),browserNext=button('Next objects','secondary');
+    browserRun.disabled=true;
+    const browserStatus=el('div',null,'muted');browserStatus.setAttribute('role','status');
+    const browserRows=el('div'),browserNav=el('div',null,'row');browserNav.append(browserPrevious,browserNext);
+    browser.append(el('summary','Find an object'),el('p','Search literal object IDs in the selected type. Matching is case-sensitive; leave the search empty to browse all objects, including those with no events.','muted'),field('Object ID contains',browserSearch),browserRun,browserStatus,browserRows,browserNav);
+    history.append(el('h4','Object history'),el('p','Enter an exact object ID from the selected type. Values are recorded observations; 1970-01-01 denotes an initial value without a known time.','muted'),browser,field('Exact object ID',historyId),historyOpen,eventOpen,historyStatus,historyRows,historyControls);
+    const eventPanel=el('div');eventPanel.id='owgObjectEventHistory';
+    const eventStatus=el('div',null,'muted');eventStatus.setAttribute('role','status');
+    const eventRows=el('div'),eventPrevious=button('Previous recorded events','secondary'),eventNext=button('Next recorded events','secondary');
+    const eventNav=el('div',null,'row');eventNav.append(eventPrevious,eventNext);
+    eventPanel.append(el('h4','Recorded events for this object'),el('p','These are stored event labels before activity mappings or hidden-activity filters. Equal timestamps do not establish business order; the event ID breaks ties. Qualifiers are supplied link labels.','muted'),eventStatus,eventRows,eventNav);
+    box.append(row,out,flatOut,attrOut,history,eventPanel,shared);
     let graph=null,flat=null,attrs=null,mapTurn=0;
     const flatCache=new Map(),attrCache=new Map();
+    let historyTurn=0,historyRevision=null,historyOffset=0,historyFollowing=null;
+    let eventTurn=0,eventRevision=null,eventOffset=0,eventFollowing=null;
+    const clearObjectEvents=()=>{++eventTurn;eventRevision=null;eventOffset=0;eventFollowing=null;eventStatus.textContent='';eventRows.replaceChildren();eventPrevious.disabled=eventNext.disabled=true;show(eventPanel,false);};
+    const clearObjectHistory=()=>{++historyTurn;historyRevision=null;historyOffset=0;historyFollowing=null;historyStatus.textContent='';historyRows.replaceChildren();historyPrevious.disabled=historyNext.disabled=true;clearObjectEvents();};
+    clearObjectHistory();historyId.oninput=clearObjectHistory;
+    async function loadObjectHistory(offset){
+      const ticket=++historyTurn,selected=pick.value,object=historyId.value;
+      const active=()=>current()&&ticket===historyTurn&&pick.value===selected&&historyId.value===object;
+      historyPrevious.disabled=historyNext.disabled=true;historyStatus.textContent='Loading attribute values…';historyRows.replaceChildren();
+      if(!object){historyStatus.textContent='Enter an exact object ID.';return;}
+      const query=new URLSearchParams({object_type:selected,object_id:object,offset:String(offset),limit:'50'});
+      if(historyRevision!==null)query.set('revision',String(historyRevision));
+      try{
+        const result=await getJSON(logPath('object-attribute-history').replace(/\?.*$/,'')+'?'+query);
+        if(!active())return;
+        historyRevision=result.log_revision;historyOffset=offset;historyFollowing=result.next_offset;
+        historyStatus.textContent=result.total_values?'Showing '+(offset+1).toLocaleString()+'–'+(offset+result.values.length).toLocaleString()+' of '+Number(result.total_values).toLocaleString()+' retained attribute values.':'No retained timed values for this object.';
+        if(result.values.length)historyRows.replaceChildren(table(['Attribute','Recorded from (UTC)','Value'],result.values.map(v=>[v.name,v.valid_from,v.value])));
+        historyPrevious.disabled=offset===0;historyNext.disabled=historyFollowing===null;
+      }catch(error){if(active()){historyRevision=null;historyStatus.textContent=error.message;}}
+    }
+    historyOpen.onclick=()=>{historyRevision=null;loadObjectHistory(0);};
+    historyPrevious.onclick=()=>loadObjectHistory(Math.max(0,historyOffset-50));
+    historyNext.onclick=()=>loadObjectHistory(historyFollowing);
+    async function loadObjectEvents(offset){
+      const ticket=++eventTurn,selected=pick.value,object=historyId.value;
+      const active=()=>current()&&ticket===eventTurn&&pick.value===selected&&historyId.value===object;
+      show(eventPanel,true);
+      eventPrevious.disabled=eventNext.disabled=true;eventStatus.textContent='Loading recorded events…';eventRows.replaceChildren();
+      if(!object){eventStatus.textContent='Enter an exact object ID.';return;}
+      const query=new URLSearchParams({object_type:selected,object_id:object,offset:String(offset),limit:'50'});
+      if(eventRevision!==null)query.set('revision',String(eventRevision));
+      try{
+        const result=await getJSON(logPath('object-event-history').replace(/\?.*$/,'')+'?'+query);
+        if(!active())return;
+        eventRevision=result.log_revision;eventOffset=offset;eventFollowing=result.next_offset;
+        eventStatus.textContent=result.total_events?'Showing '+(offset+1).toLocaleString()+'–'+(offset+result.events.length).toLocaleString()+' of '+Number(result.total_events).toLocaleString()+' recorded events.':'No retained events are linked to this object.';
+        if(result.events.length)eventRows.replaceChildren(table(['Event ID','Activity','Timestamp (UTC)','Link qualifiers'],result.events.map(e=>[e.event_id,e.activity,e.timestamp,JSON.stringify(e.qualifiers)])));
+        eventPrevious.disabled=offset===0;eventNext.disabled=eventFollowing===null;
+      }catch(error){if(active()){eventRevision=null;eventStatus.textContent=error.message;}}
+    }
+    eventOpen.onclick=()=>{eventRevision=null;loadObjectEvents(0);};
+    eventPrevious.onclick=()=>loadObjectEvents(Math.max(0,eventOffset-50));
+    eventNext.onclick=()=>loadObjectEvents(eventFollowing);
+    let browserTurn=0,browserRevision=null,browserIndex=0,browserFollowing=null,browserCursors=[null];
+    const clearObjectBrowser=()=>{++browserTurn;browserRevision=null;browserIndex=0;browserFollowing=null;browserCursors=[null];browserStatus.textContent='';browserRows.replaceChildren();browserPrevious.disabled=browserNext.disabled=true;};
+    clearObjectBrowser();browserSearch.oninput=clearObjectBrowser;
+    async function loadObjects(index){
+      const ticket=++browserTurn,selected=pick.value,search=browserSearch.value;
+      const active=()=>current()&&ticket===browserTurn&&pick.value===selected&&browserSearch.value===search;
+      browserPrevious.disabled=browserNext.disabled=true;browserRows.replaceChildren();
+      if(Array.from(search).length>200){browserStatus.textContent='Use at most 200 characters for the object ID search.';return;}
+      browserStatus.textContent='Loading objects…';
+      const query=new URLSearchParams({object_type:selected,search,limit:'25'});
+      if(browserCursors[index]!==null)query.set('after',browserCursors[index]);
+      if(browserRevision!==null)query.set('revision',String(browserRevision));
+      try{
+        const result=await getJSON(logPath('object-browser').replace(/\?.*$/,'')+'?'+query);
+        if(!active())return;
+        browserRevision=result.log_revision;browserIndex=index;browserFollowing=result.next_after;
+        const start=index*25;browserStatus.textContent=result.total_objects?'Showing '+(start+1).toLocaleString()+'–'+(start+result.objects.length).toLocaleString()+' of '+Number(result.total_objects).toLocaleString()+' matching objects.':'No matching objects.';
+        if(result.objects.length)browserRows.replaceChildren(table(['Object ID','Linked events','Timed values','History'],result.objects.map(item=>{
+          const open=button('Review history','secondary');open.setAttribute('aria-label','Review attribute history for '+JSON.stringify(item.object_id));
+          open.onclick=()=>{historyId.value=item.object_id;clearObjectHistory();historyRevision=browserRevision;loadObjectHistory(0);};
+          const events=button('Review events','secondary');events.setAttribute('aria-label','Review recorded events for '+JSON.stringify(item.object_id));
+          events.onclick=()=>{historyId.value=item.object_id;clearObjectHistory();eventRevision=browserRevision;loadObjectEvents(0);};
+          const actions=el('div',null,'row');actions.append(open,events);
+          return [item.object_id,Number(item.linked_events).toLocaleString(),Number(item.timed_values).toLocaleString(),actions];
+        })));
+        browserPrevious.disabled=index===0;browserNext.disabled=browserFollowing===null;
+      }catch(error){if(active()){browserRevision=null;browserStatus.textContent=error.message;}}
+    }
+    browserRun.onclick=()=>{clearObjectBrowser();loadObjects(0);};
+    browserPrevious.onclick=()=>loadObjects(browserIndex-1);
+    browserNext.onclick=()=>{browserCursors[browserIndex+1]=browserFollowing;loadObjects(browserIndex+1);};
     const renderAttrs=()=>{
       const type=attrs&&(attrs.object_types||[]).find(t=>t.object_type===pick.value);
       if(!type){attrOut.replaceChildren(...(attrs?[el('p','No timed object attributes are recorded for this type.','muted')]:[]));return;}
@@ -5044,7 +5155,7 @@
         graph=selectedGraph;render();
       }catch(error){if(current()&&ticket===mapTurn&&pick.value===selected)out.replaceChildren(el('div',error.message,'muted'));}
     };
-    showMap.onclick=selectMap;pick.onchange=selectMap;
+    showMap.onclick=selectMap;pick.onchange=()=>{clearObjectHistory();clearObjectBrowser();selectMap();};
     getJSON(logPath('object-map').replace(/\?.*$/,'')).then(async g=>{
       if(!current())return;
       if(!state.objectTypes.length){
@@ -5054,6 +5165,7 @@
       }
       graph=g;setOptions(pick,(state.objectTypes||[]).map(t=>[t.object_type,(t.object_type.trim()===t.object_type?t.object_type:JSON.stringify(t.object_type))+' ('+Number(t.objects).toLocaleString()+')']));
       if(state.caseType)pick.value=state.caseType;
+      browserRun.disabled=historyOpen.disabled=eventOpen.disabled=!pick.value;
       const touching=g.activities_touching_several_types||[];
       const sharedRows=el('div');sharedRows.id='owgObjectMapSharedActivities';
       const sharedStatus=el('div',null,'muted');sharedStatus.setAttribute('role','status');
