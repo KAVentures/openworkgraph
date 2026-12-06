@@ -115,6 +115,13 @@ never saw, with up to 20 of their execution IDs. Drift is a prompt to re-review:
 approval and idea are unchanged, and no drift does not prove the process is unchanged. The
 proposal review panel has a **Check for evidence drift since review** button.
 
+`GET /v1/automation-pipeline/evidence-drift` checks every AI-proposal idea that a newer revision
+does not supersede, reading local evidence once from the earliest reviewed end time; each idea
+still counts only runs that started after its own reviewed evidence. Ideas with the most runs on
+unseen step sequences sort first. An idea whose reviewed evidence has no timezone-aware end time
+is listed with `checkable: false` and no counts. The ranking area has a **Check evidence drift
+for AI-proposal ideas** button whose rows open each idea.
+
 ## Revising an idea from a newer proposal
 
 When drift or review calls for a new proposal, send it to `from-proposal` with
