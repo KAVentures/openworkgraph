@@ -378,8 +378,9 @@ def test_recorder_respects_deletion_and_retains_queue_when_auxiliary_write_fails
     inside = dict(base, event_id="inside", observed_at=_REGISTRY_START)
     crossing = dict(base, event_id="crossing", observed_at="2026-09-23T08:04:50+00:00", duration_seconds=30)
     outside = dict(base, event_id="outside", observed_at=_REGISTRY_END)
-    for event in (inside, crossing, outside):
-        main.persist_event(event, queue, health=health)
+    assert main.persist_event(inside, queue, health=health) is False
+    assert main.persist_event(crossing, queue, health=health) is False
+    assert main.persist_event(outside, queue, health=health) is True
     assert health == {}
     assert [row["event_id"] for row in queue.pending()] == ["outside"]
     assert [json.loads(line)["event_id"] for line in (tmp_path/"events.jsonl").read_text().splitlines()] == ["outside"]
@@ -387,14 +388,14 @@ def test_recorder_respects_deletion_and_retains_queue_when_auxiliary_write_fails
     path = evidence_deletion.state_path()
     saved = path.read_bytes()
     path.write_bytes(b"{")
-    main.persist_event(dict(outside, event_id="uncertain"), queue, health=health)
+    assert main.persist_event(dict(outside, event_id="uncertain"), queue, health=health) is False
     assert health == {"persistence_errors": 1}
     assert [row["event_id"] for row in queue.pending()] == ["outside"]
     path.write_bytes(saved)
     def disk_error(event):
         raise OSError("synthetic disk error")
     monkeypatch.setattr(main, "append_local", disk_error)
-    main.persist_event(dict(outside, event_id="queued-only"), queue, health=health)
+    assert main.persist_event(dict(outside, event_id="queued-only"), queue, health=health) is True
     assert health == {"persistence_errors": 2}
     assert [row["event_id"] for row in queue.pending()] == ["outside", "queued-only"]
 

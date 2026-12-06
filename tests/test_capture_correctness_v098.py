@@ -39,7 +39,8 @@ class Clock:
             cm.STOP = True
 
 
-def drive(tmp_path, monkeypatch, world, *, end: float, permissions=None, config=None, keyboard=False):
+def drive(tmp_path, monkeypatch, world, *, end: float, permissions=None, config=None, keyboard=False,
+          business_context=None):
     """Run the real collector loop; ``world(t)`` returns (app, title, idle_seconds, locked)."""
     clock = Clock(end)
 
@@ -60,6 +61,8 @@ def drive(tmp_path, monkeypatch, world, *, end: float, permissions=None, config=
     monkeypatch.setattr(cm, "system_idle_seconds", lambda: world(clock.t)[2])
     monkeypatch.setattr(cm, "screen_locked", lambda: world(clock.t)[3])
     monkeypatch.setattr(cm, "sensor_permissions", lambda: dict(permissions or {}))
+    if business_context is not None:
+        monkeypatch.setattr(cm, "capture_business_context", lambda app, title: business_context(clock.t, app, title))
     if keyboard:
         monkeypatch.setattr(cm.KeyboardActivitySensor, "start", lambda self: True)
         monkeypatch.setattr(cm.KeyboardActivitySensor, "stop", lambda self: None)
@@ -336,3 +339,283 @@ def test_document_change_seen_at_a_checkpoint_never_emits_an_empty_span(tmp_path
     assert all(e["duration_seconds"] > 0 for e in focus), [(seconds(e), e["duration_seconds"]) for e in focus]
     assert [(seconds(e), e["window_title"]) for e in focus] == [(0, "A.docx"), (120, "B.docx")]
     assert_no_overlap_and_no_hole(events, 200)
+
+
+def test_collector_loop_distinguishes_same_title_file_identities_and_reference_gaps(tmp_path, monkeypatch):
+    first, second = "owg:f:"+"1"*24, "owg:f:"+"2"*24
+    def business(t, app, title):
+        if 80 <= t < 100:
+            return {}
+        ref = first if t < 40 else second
+        return {"file_reference": {"file_ref": ref, "sha256": "a"*64, "contents_stored": False}}
+    events, _ = drive(tmp_path, monkeypatch, lambda t: ("Word", "Report.docx", 0.0, False),
+                      end=140, business_context=business)
+    focus = spans(events, "focus_span")
+    assert [(seconds(e), e["duration_seconds"], e["metadata"].get("file_reference", {}).get("file_ref"),
+             e["metadata"]["focus_boundary"]) for e in focus] == [
+        (0, 40, first, "document_change"),
+        (40, 40, second, "document_reference_unavailable"),
+        (80, 20, None, "document_reference_observed"),
+        (100, 40, second, "shutdown"),
+    ]
+    assert_no_overlap_and_no_hole(events, 140)
+
+
+def test_periodic_checkpoint_refreshes_file_version_without_inventing_a_document_change(tmp_path, monkeypatch):
+    ref = "owg:f:"+"1"*24
+    def business(t, app, title):
+        return {"file_reference": {"file_ref": ref, "sha256": ("a" if t < 20 else "b")*64,
+                                   "contents_stored": False}}
+    events, _ = drive(tmp_path, monkeypatch, lambda t: ("Word", "Report.docx", 0.0, False),
+                      end=60, config={"focus_checkpoint_seconds": 30}, business_context=business)
+    focus = spans(events, "focus_span")
+    assert [(seconds(e), e["duration_seconds"], e["metadata"]["file_reference"]["sha256"],
+             e["metadata"]["focus_boundary"]) for e in focus] == [
+        (0, 30, "a"*64, "periodic_checkpoint"),
+        (30, 30, "b"*64, "shutdown"),
+    ]
+    assert_no_overlap_and_no_hole(events, 60)
+
+
+def _interaction_cfg(**overrides):
+    return {"excluded_apps": [], "excluded_title_patterns": [], "window_title_mode": "full",
+            "capture_ui_labels": True, "interaction_screenshots_enabled": True, **overrides}
+
+
+def _forbidden_native_lookup(*args, **kwargs):
+    raise AssertionError("Unexpected native lookup or capture")
+
+
+def test_interaction_snapshot_is_lightweight_and_private_guard_is_not_persisted(monkeypatch):
+    from collector.interactions import RawInteraction
+    cfg = _interaction_cfg(window_title_mode="none")
+    window = ActiveWindow("Editor", "Private report name")
+    monkeypatch.setattr(cm, "capture_business_context", _forbidden_native_lookup)
+    monkeypatch.setattr(cm, "active_window", lambda: window)
+    monkeypatch.setattr(cm, "element_at_position", lambda x, y: {"role": "button", "label": "Save"})
+    monkeypatch.setattr(cm, "_capture", lambda *args: "/synthetic/screen.jpg")
+    context = cm._interaction_snapshot(window, cfg)
+    assert context["business_context"] == {}
+    assert context["window_title"] == ""
+    event = cm._interaction_event(raw=RawInteraction("click", 1, 2, context=context),
+                                  cfg=cfg, session_id="s")
+    assert event["app"] == "Editor" and event["window_title"] == ""
+    assert event["metadata"]["context_observed_at_interaction"]
+    assert event["metadata"]["post_interaction_context_status"] == "matched_foreground_best_effort"
+    assert event["metadata"]["target"]["label"] == "Save"
+    assert event["metadata"]["target_observation_phase"] == "post_interaction_best_effort"
+    assert event["metadata"]["screenshot_captured_locally"]
+    assert "_foreground_guard" not in json.dumps(event)
+    assert "_snapshot_mono" not in json.dumps(event)
+    assert "Private report name" not in json.dumps(event)
+
+
+@pytest.mark.parametrize("reason", ["missing", "unknown", "changed", "excluded", "stale"])
+def test_delayed_interaction_enrichment_abstains_without_current_matching_context(monkeypatch, reason):
+    from collector.interactions import RawInteraction
+    from unittest.mock import Mock
+    cfg = _interaction_cfg()
+    monkeypatch.setattr(cm, "capture_business_context", _forbidden_native_lookup)
+    target = Mock(side_effect=_forbidden_native_lookup)
+    screen = Mock(side_effect=_forbidden_native_lookup)
+    monkeypatch.setattr(cm, "element_at_position", target)
+    monkeypatch.setattr(cm, "_capture", screen)
+    original = ActiveWindow("Editor", "Original report")
+    context = cm._interaction_snapshot(original, cfg)
+    expected = "foreground_changed_or_excluded"
+    if reason == "missing":
+        context = None
+        expected = "unavailable"
+    elif reason == "unknown":
+        context = cm._interaction_snapshot(ActiveWindow("Unknown", ""), cfg)
+        expected = "unavailable"
+    elif reason == "stale":
+        context["_snapshot_mono"] -= cm._INTERACTION_ENRICHMENT_MAX_SECONDS + 1
+        expected = "snapshot_stale"
+    elif reason == "excluded":
+        cfg["excluded_apps"] = ["Editor"]
+    monkeypatch.setattr(cm, "active_window", lambda: ActiveWindow("Other", "Later report")
+                        if reason == "changed" else original)
+    event = cm._interaction_event(raw=RawInteraction("click", 1, 2, context=context),
+                                  cfg=cfg, session_id="s")
+    assert event["metadata"]["post_interaction_context_status"] == expected
+    target.assert_not_called()
+    screen.assert_not_called()
+    assert "target" not in event["metadata"]
+    assert not event["metadata"]["screenshot_captured_locally"]
+    if reason in {"missing", "unknown"}:
+        assert event["app"] == "Unknown" and not event["metadata"]["context_observed_at_interaction"]
+    else:
+        assert event["app"] == "Editor" and event["window_title"] == "Original report"
+
+
+def test_target_read_is_discarded_when_foreground_changes_during_enrichment(monkeypatch):
+    from collector.interactions import RawInteraction
+    cfg = _interaction_cfg()
+    original = ActiveWindow("Editor", "Original")
+    context = cm._interaction_snapshot(original, cfg)
+    windows = iter([original, ActiveWindow("Other", "Different")])
+    monkeypatch.setattr(cm, "active_window", lambda: next(windows))
+    monkeypatch.setattr(cm, "element_at_position", lambda x, y: {"label": "Unbound target"})
+    monkeypatch.setattr(cm, "_capture", _forbidden_native_lookup)
+    event = cm._interaction_event(raw=RawInteraction("click", 1, 2, context=context),
+                                  cfg=cfg, session_id="s")
+    assert event["metadata"]["post_interaction_context_status"] == "foreground_changed_or_excluded"
+    assert event["metadata"]["target_observation_status"] == "withheld"
+    assert event["metadata"]["screenshot_observation_status"] == "withheld"
+    assert "target" not in event["metadata"]
+    assert event["app"] == "Editor"
+
+
+def test_worker_rechecks_live_exclusions_before_enrichment(tmp_path, monkeypatch):
+    import queue
+    from collector.interactions import RawInteraction
+    cfg = _interaction_cfg()
+    window = ActiveWindow("Editor", "Original report")
+    context = cm._interaction_snapshot(window, cfg)
+    path = tmp_path / "config.json"
+    path.write_text(json.dumps({"excluded_apps": ["Editor"], "excluded_title_patterns": []}))
+    monkeypatch.setattr(cm, "active_window", lambda: window)
+    monkeypatch.setattr(cm, "element_at_position", _forbidden_native_lookup)
+    monkeypatch.setattr(cm, "_capture", _forbidden_native_lookup)
+    events = []
+    monkeypatch.setattr(cm, "persist_event", lambda event, outbox, *, health=None: events.append(event) or True)
+    q = queue.Queue()
+    q.put(RawInteraction("click", 1, 2, context=context))
+    q.put(None)
+    health = {}
+    cm._interaction_worker(q, cfg, "s", None, health, path)
+    assert len(events) == 1 and not health
+    assert events[0]["metadata"]["post_interaction_context_status"] == "foreground_changed_or_excluded"
+    assert events[0]["metadata"]["target_observation_status"] == "withheld"
+    assert events[0]["metadata"]["screenshot_observation_status"] == "withheld"
+    assert "target" not in events[0]["metadata"]
+    assert cfg["excluded_apps"] == []
+
+
+def test_away_interval_skips_native_business_lookup_and_locked_window_degradation(tmp_path, monkeypatch):
+    calls = []
+    def world(t):
+        return ("Unknown" if 10 <= t < 30 else "Word", "Report.docx", 0.0, 10 <= t < 30)
+    def business(t, app, title):
+        calls.append(t)
+        return {}
+    events, heartbeats = drive(tmp_path, monkeypatch, world, end=40, business_context=business)
+    assert calls == list(range(0, 10, 2)) + list(range(30, 40, 2))
+    assert [(seconds(e), e["duration_seconds"]) for e in spans(events, "away_span")] == [(10, 20)]
+    assert not spans(events, "capture_health")
+    assert all(h["activity"]["capture_health"]["active_window_unavailable"] == 0 for h in heartbeats)
+    assert_no_overlap_and_no_hole(events, 40)
+
+
+def test_live_privacy_config_detects_same_size_same_mtime_atomic_replacement(tmp_path):
+    import os
+    path = tmp_path / "config.json"
+    replacement = tmp_path / "replacement.json"
+    original = json.dumps({"excluded_apps": ["First"], "excluded_title_patterns": []})
+    updated = json.dumps({"excluded_apps": ["Other"], "excluded_title_patterns": []})
+    assert len(original) == len(updated)
+    path.write_text(original)
+    cfg, cache = {}, {}
+    assert cm.refresh_live_exclusions(path, cfg, cache)
+    assert cfg["excluded_apps"] == ["First"]
+    info = path.stat()
+    replacement.write_text(updated)
+    os.utime(replacement, ns=(info.st_atime_ns, info.st_mtime_ns))
+    os.replace(replacement, path)
+    assert path.stat().st_mtime_ns == info.st_mtime_ns
+    assert path.stat().st_size == info.st_size
+    assert cm.refresh_live_exclusions(path, cfg, cache)
+    assert cfg["excluded_apps"] == ["Other"]
+    assert not cm.refresh_live_exclusions(path, cfg, cache)
+
+
+def test_live_privacy_config_does_not_apply_a_version_replaced_during_read(tmp_path, monkeypatch):
+    import os
+    path = tmp_path / "config.json"
+    replacement = tmp_path / "replacement.json"
+    path.write_text(json.dumps({"excluded_apps": ["First"]}))
+    replacement.write_text(json.dumps({"excluded_apps": ["Other"]}))
+    original_read = Path.read_text
+    changed = False
+    def read_then_replace(self, *args, **kwargs):
+        nonlocal changed
+        value = original_read(self, *args, **kwargs)
+        if self == path and not changed:
+            os.replace(replacement, path)
+            changed = True
+        return value
+    monkeypatch.setattr(Path, "read_text", read_then_replace)
+    cfg, cache = {"excluded_apps": ["Previous"]}, {}
+    assert not cm.refresh_live_exclusions(path, cfg, cache)
+    assert cfg["excluded_apps"] == ["Previous"] and "stamp" not in cache
+    assert cm.refresh_live_exclusions(path, cfg, cache)
+    assert cfg["excluded_apps"] == ["Other"]
+
+
+def test_live_privacy_config_retains_previous_exclusions_for_malformed_list(tmp_path):
+    path = tmp_path / "config.json"
+    path.write_text(json.dumps({"excluded_apps": ["Other", 123], "excluded_title_patterns": ["private"]}))
+    cfg, cache = {"excluded_apps": ["Previous"], "excluded_title_patterns": []}, {}
+    assert cm.refresh_live_exclusions(path, cfg, cache)
+    assert cfg["excluded_apps"] == ["Previous"]
+    assert cfg["excluded_title_patterns"] == ["private"]
+
+
+def test_optional_native_enrichment_failures_do_not_erase_structural_action(monkeypatch):
+    from collector.interactions import RawInteraction
+    cfg = _interaction_cfg()
+    window = ActiveWindow("Editor", "Original")
+    context = cm._interaction_snapshot(window, cfg)
+    monkeypatch.setattr(cm, "active_window", lambda: window)
+    def failed(*args):
+        raise RuntimeError("PRIVATE NATIVE ERROR")
+    monkeypatch.setattr(cm, "element_at_position", failed)
+    monkeypatch.setattr(cm, "_capture", failed)
+    event = cm._interaction_event(raw=RawInteraction("click", 1, 2, context=context),
+                                  cfg=cfg, session_id="s")
+    assert event["event_type"] == "screen_click" and event["app"] == "Editor"
+    assert event["metadata"]["target_observation_status"] == "failed"
+    assert event["metadata"]["screenshot_observation_status"] == "failed"
+    assert not event["metadata"]["screenshot_captured_locally"]
+    assert "target" not in event["metadata"]
+    assert "PRIVATE NATIVE ERROR" not in json.dumps(event)
+
+
+def test_drag_foreground_mismatch_is_sticky_even_if_original_window_returns(monkeypatch):
+    from collector.interactions import RawInteraction
+    cfg = _interaction_cfg()
+    original = ActiveWindow("Editor", "Original")
+    context = cm._interaction_snapshot(original, cfg)
+    windows = iter([original, ActiveWindow("Other", "Changed"), original])
+    monkeypatch.setattr(cm, "active_window", lambda: next(windows))
+    calls = []
+    def target(x, y):
+        calls.append((x, y))
+        return {"role": "button", "label": "Unbound target"}
+    monkeypatch.setattr(cm, "element_at_position", target)
+    event = cm._interaction_event(raw=RawInteraction("drag", 1, 2, dx=10, dy=10, context=context),
+                                  cfg=cfg, session_id="s")
+    assert calls == [(1, 2)]
+    assert next(windows) == original  # do not re-admit enrichment after a known mismatch
+    assert event["metadata"]["post_interaction_context_status"] == "foreground_changed_or_excluded"
+    assert event["metadata"]["target_observation_status"] == "withheld"
+    assert event["metadata"]["destination_target_observation_status"] == "withheld"
+    assert "target" not in event["metadata"] and "destination_target" not in event["metadata"]
+
+
+def test_screenshot_manifest_failure_preserves_retained_structural_action(monkeypatch):
+    from collector.interactions import RawInteraction
+    cfg = _interaction_cfg(capture_ui_labels=False)
+    window = ActiveWindow("Editor", "Original")
+    context = cm._interaction_snapshot(window, cfg)
+    monkeypatch.setattr(cm, "active_window", lambda: window)
+    monkeypatch.setattr(cm, "_capture", lambda *args: "/synthetic/screen.jpg")
+    monkeypatch.setattr(cm, "take_screen_manifest", lambda event_id: {"invalid": True})
+    event = cm._interaction_event(raw=RawInteraction("click", 1, 2, context=context),
+                                  cfg=cfg, session_id="s")
+    assert event["event_type"] == "screen_click"
+    assert event["metadata"]["screenshot_observation_status"] == "manifest_unavailable"
+    assert event["metadata"]["screenshot_captured_locally"]
+    assert "screen_capture" not in event["metadata"]
+    assert event["screenshot_path"] == "/synthetic/screen.jpg"
