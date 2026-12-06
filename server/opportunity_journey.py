@@ -96,7 +96,9 @@ def baseline_comparison(idea: dict, projects: list[dict]) -> dict:
         if deployments:
             per_spec.setdefault(project['spec_sha256'], set()).update(deployments)
     # The spec digest a reviewer approved with (shadow evidence pins it); None when approved without one.
-    approvals = [h for h in idea.get('history') or [] if h.get('state') == 'approved']
+    # Only a standing approval counts: a later reassessment moves the idea back and withdraws it.
+    approvals = ([h for h in idea.get('history') or [] if h.get('state') == 'approved']
+                 if idea.get('state') in ('approved', 'implemented') else [])
     approved_spec = ((approvals[-1].get('shadow_evaluation_at_approval') or {}).get('spec_sha256')
                      if approvals else None)
     unapproved_runs = 0

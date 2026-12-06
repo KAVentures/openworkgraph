@@ -224,10 +224,14 @@ def test_baseline_comparison_counts_runs_on_a_spec_other_than_the_approved_one(m
     linked = [{'deployment_id': 'd1', 'status': 'matching_reported_specification'}]
     projects = [{'spec_sha256': 'a' * 64, 'reported_specifications': linked},
                 {'spec_sha256': 'b' * 64, 'reported_specifications': linked}]
-    approved = {'history': [{'state': 'approved', 'shadow_evaluation_at_approval': {'spec_sha256': 'a' * 64}}]}
+    approved = {'state': 'implemented',
+                'history': [{'state': 'approved', 'shadow_evaluation_at_approval': {'spec_sha256': 'a' * 64}}]}
     result = journey.baseline_comparison(approved, projects)
     assert result['approved_spec_sha256'] == 'a' * 64 and result['runs_on_unapproved_spec'] == 2
     assert '2 reported run(s) declared a specification other than the one approved' in result['unknowns']
     # Approved without shadow evidence: no pinned spec, so nothing is called unapproved.
-    unpinned = journey.baseline_comparison({'history': [{'state': 'approved'}]}, projects)
+    unpinned = journey.baseline_comparison({'state': 'approved', 'history': [{'state': 'approved'}]}, projects)
     assert unpinned['approved_spec_sha256'] is None and unpinned['runs_on_unapproved_spec'] == 0
+    # A withdrawn approval (moved back to assessing) pins nothing.
+    withdrawn = journey.baseline_comparison(dict(approved, state='assessing'), projects)
+    assert withdrawn['approved_spec_sha256'] is None
