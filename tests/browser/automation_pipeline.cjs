@@ -55,6 +55,7 @@ const path=require('node:path');
    await page.locator('#owgBudgetFrontierResult').getByRole('heading',{name:'Budget checkpoint sensitivity'}).waitFor();
    const [frontierDownload]=await Promise.all([page.waitForEvent('download'),page.getByRole('button',{name:'Download scenario report'}).click()]);
    const frontierReport=JSON.parse(await fs.readFile(await frontierDownload.path(),'utf8'));
+   assert.equal(frontierReport.cost_end,'low');
    assert.equal(frontierReport.frontier_review.maximum_priority_at_current_budget,50);
    assert.equal(Number(frontierReport.frontier_review.priority_targets[2].least_cost_portfolio.additional_budget_required),10);
    assert.equal(frontierReport.frontier_review.preference_review.minimax_regret_portfolio.selected_idea_ids[0],frontierIds[0]);

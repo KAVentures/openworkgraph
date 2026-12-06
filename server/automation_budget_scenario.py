@@ -40,6 +40,8 @@ class Scenario(BaseModel):
     currency: str = Field(pattern=r"^[A-Z]{3}$")
     budget_basis: Literal["estimate", "approved_budget"]
     budget_limit: MONEY
+    # Which end of a reviewer-entered cost range to plan against; single amounts are unaffected.
+    cost_end: Literal["low", "high"] = "low"
     max_selected: int = Field(ge=1, le=MAX_CANDIDATES)
     candidates: list[Candidate] = Field(min_length=1, max_length=MAX_CANDIDATES)
     include_sensitivity: StrictBool = False
@@ -141,7 +143,8 @@ def _solve(value):
             reasons.append({"code":"missing_budget"})
         elif budget["currency"] != spec.currency or budget["basis"] != spec.budget_basis:
             reasons.append({"code":"different_currency_or_basis"})
-        cost = (_money(budget["amount"]) if budget is not None and
+        cost = (_money(budget.get("amount_high") if spec.cost_end == "high" and budget.get("amount_high") is not None
+                       else budget["amount"]) if budget is not None and
                 budget["currency"] == spec.currency and budget["basis"] == spec.budget_basis
                 else Decimal(0))
         costs.append(cost)
@@ -239,8 +242,8 @@ def _solve(value):
             required_closure |= closure[j]
     required_cost = sum((costs[j] for j in range(n) if required_closure & (1<<j)),Decimal(0))
     result = {"format":"openworkgraph.portfolio-budget-scenario.v1",
-            "snapshot_sha256":snapshot["snapshot_sha256"],"scenario_sha256":_digest(spec.model_dump(exclude=({"frontier_review"} if review is None else set()) | ({"include_sensitivity", "priority_targets"} if sensitivity is None else set()))),
-            "currency":spec.currency,"budget_basis":spec.budget_basis,"budget_limit":_decimal(cap),
+            "snapshot_sha256":snapshot["snapshot_sha256"],"scenario_sha256":_digest(spec.model_dump(exclude=({"cost_end"} if spec.cost_end == "low" else set()) | ({"frontier_review"} if review is None else set()) | ({"include_sensitivity", "priority_targets"} if sensitivity is None else set()))),
+            "currency":spec.currency,"budget_basis":spec.budget_basis,"budget_limit":_decimal(cap),"cost_end":spec.cost_end,
             "max_selected":spec.max_selected,"candidates":[{**by_id[c.idea_id], "priority":c.priority,
                     "required":c.required,"blockers":blocked.get(j,[]),
                     "unfinished_selected_prerequisite_ids":[ids[k] for k in range(n) if closure[j] & (1<<k)]}
