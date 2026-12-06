@@ -432,3 +432,88 @@ for change in (
     else:
         raise AssertionError("stale authorization permitted reference evidence")
 ''', tmp_path)
+
+
+
+def test_pulse_and_resumption_reject_history_changes_during_lookup(tmp_path):
+    _run(r'''
+import os
+from contextlib import contextmanager
+from unittest.mock import patch
+from fastapi import HTTPException, Request
+from server import context_pulse_routes as routes, db, work_resumption
+
+request = Request({"type": "http", "method": "GET", "path": "/v1/context-pulse",
+                   "headers": [(b"x-openworkgraph-context", b"ai")]})
+grant = {"mode": "all_saved"}
+state = {"grant": grant, "generation": 1}
+
+@contextmanager
+def connection():
+    yield object()
+
+def verify(call, change):
+    state.update(grant=grant, generation=1)
+    os.environ["WORKFLOW_OBSERVER_RUN_STARTED_AT"] = "2026-10-14T10:00:00Z"
+
+    def pulse(**kwargs):
+        change()
+        return {"recent_evidence": [{"event_id": "synthetic"}], "next_cursor": "cursor"}
+
+    def resumption(_connection, **kwargs):
+        assert kwargs["lease"] == grant
+        change()
+        return {"candidates": [{"candidate_id": "synthetic"}]}
+
+    with patch.object(routes, "active_ai_history_access", lambda: state["grant"]), \
+         patch.object(routes, "history_generation", lambda: state["generation"]), \
+         patch.object(routes, "context_pulse", pulse), \
+         patch.object(db, "connect", connection), \
+         patch.object(work_resumption, "resumption_candidates", resumption):
+        return call(request)
+
+for call in (routes.get_context_pulse, routes.get_work_resumption):
+    assert isinstance(verify(call, lambda: None), dict)
+    for change in (
+        lambda: state.update(grant={"mode": "off"}),
+        lambda: state.update(grant={"mode": "selected_range"}),
+        lambda: state.update(generation=2),
+        lambda: os.environ.update(WORKFLOW_OBSERVER_RUN_STARTED_AT="2026-10-14T11:00:00Z"),
+    ):
+        try:
+            verify(call, change)
+        except HTTPException as error:
+            assert error.status_code == 403
+        else:
+            raise AssertionError("stale authorization permitted evidence")
+''', tmp_path)
+
+
+def test_pulse_filter_rejects_naive_dates_and_respects_exact_boundaries(tmp_path):
+    _run(r'''
+from fastapi import Request
+from server import context_pulse_routes as routes
+
+request = Request({"type": "http", "method": "GET", "path": "/v1/context-pulse",
+                   "headers": [(b"x-openworkgraph-context", b"ai")]})
+result = {
+    "recent_evidence": [
+        {"event_id": "before", "observed_at": "2026-10-14T09:59:59.999999Z"},
+        {"event_id": "current", "observed_at": "2026-10-14T11:00:00+01:00"},
+        {"event_id": "naive", "observed_at": "2026-10-14T10:01:00"},
+        {"event_id": "selected", "observed_at": "2026-10-12T10:00:00.000400Z"},
+        {"event_id": "selected-before", "observed_at": "2026-10-12T10:00:00.000399Z"},
+        {"event_id": "selected-end", "observed_at": "2026-10-12T10:00:00.000900Z"},
+    ],
+    "findings": [{"finding_id": "not-permitted-aggregate"}],
+}
+routes._ai_history_filter(
+    result, request, access={"mode": "selected_range",
+        "since": "2026-10-12T10:00:00.000400Z",
+        "until": "2026-10-12T10:00:00.000900Z"},
+    run_start="2026-10-14T10:00:00Z",
+)
+assert [row["event_id"] for row in result["recent_evidence"]] == ["current", "selected"]
+assert result["recent_returned"] == 2
+assert result["findings"] == []
+''', tmp_path)
