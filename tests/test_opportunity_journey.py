@@ -235,3 +235,12 @@ def test_baseline_comparison_counts_runs_on_a_spec_other_than_the_approved_one(m
     # A withdrawn approval (moved back to assessing) pins nothing.
     withdrawn = journey.baseline_comparison(dict(approved, state='assessing'), projects)
     assert withdrawn['approved_spec_sha256'] is None
+
+
+def test_runs_stage_detail_notes_runs_on_an_unapproved_spec(prepared, monkeypatch):
+    _, _, idea, _, _ = prepared
+    real = journey.baseline_comparison
+    monkeypatch.setattr(journey, 'baseline_comparison',
+                        lambda i, p: dict(real(i, p), runs_on_unapproved_spec=2))
+    stage = next(s for s in journey.journey(idea['idea_id'])['stages'] if s['key'] == 'runs')
+    assert stage['detail'].endswith('; 2 declared a specification other than the one approved')

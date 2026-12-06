@@ -60,6 +60,11 @@ def journey(idea_id: str) -> dict:
             origin_check_available = False
     stages = journey_stages(idea, items)
     comparison = baseline_comparison(idea, items)
+    if comparison['runs_on_unapproved_spec']:
+        # The stage stays done (runs were reported), but its detail must not read as all-clear.
+        runs_stage = next(s for s in stages if s['key'] == 'runs')
+        runs_stage['detail'] += (f"; {comparison['runs_on_unapproved_spec']} declared a specification "
+                                 'other than the one approved')
     return {'format': 'openworkgraph.opportunity-journey.v1',
             'idea': {key: idea[key] for key in ('idea_id', 'revision', 'state')},
             'stages': stages, 'next_stage': next((s['key'] for s in stages if not s['done']), None),
