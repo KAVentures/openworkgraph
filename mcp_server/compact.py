@@ -490,6 +490,34 @@ def _readable_feedback(
     })
 
 
+def _capture_state() -> dict[str, Any]:
+    """Whether the recorders could have observed recent work, so silence is not read as idleness.
+
+    Sensor connection and the local capture switch only; no titles, URLs or counts of content.
+    """
+    try:
+        coverage = secure_runtime.secure_get("/v1/capture-coverage", {"hours": 24})
+    except Exception:
+        return {"status": "unavailable", "missing_is_not_absence": True,
+                "notice": "Recorder state could not be checked; missing recent evidence may mean capture was off."}
+    desktop = coverage.get("desktop_sensor") if isinstance(coverage.get("desktop_sensor"), dict) else {}
+    browser = coverage.get("browser_sensor") if isinstance(coverage.get("browser_sensor"), dict) else {}
+    state = {
+        "desktop": str(desktop.get("connection") or "unknown"),
+        "desktop_capture_control": str(desktop.get("capture_control") or "unknown"),
+        "desktop_last_seen_age_seconds": desktop.get("last_seen_age_seconds"),
+        "browser": "paused" if coverage.get("browser_capture_paused") else str(browser.get("connection") or "unknown"),
+        "browser_last_seen_age_seconds": browser.get("last_seen_age_seconds"),
+    }
+    gaps = [name for name in ("desktop", "browser") if state[name] != "connected"]
+    state["status"] = "recording" if not gaps else "partial" if len(gaps) == 1 else "not_recording"
+    if gaps:
+        state["notice"] = ("Not currently recording from: " + ", ".join(gaps) +
+                           ". Missing recent evidence from these sources is not evidence of no work.")
+    state["missing_is_not_absence"] = True
+    return state
+
+
 @mcp.tool(annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False))
 def get_current_work_context(
     limit: int = 6,
@@ -506,6 +534,9 @@ def get_current_work_context(
     compatibility. Use get_workflow_trace first when reconstructing what happened;
     continuity context helps locate candidate resources but does not replace the
     canonical chronology.
+
+    continuity_context.capture_state says whether the desktop and browser recorders are
+    currently recording; when they are not, missing recent evidence is not evidence of no work.
     """
     name = "get_current_work_context"
     core._begin(name)
@@ -711,6 +742,7 @@ def get_current_work_context(
             "notice": "Earlier-session lookup could not be checked; no absence of resumed work was established.",
         }
     resumption_count = len(list(continuity_context["resumption"].get("candidates") or []))
+    continuity_context["capture_state"] = _capture_state()
 
     tasks_scope = "current" if scope_used == "current" else "all"
     try:
