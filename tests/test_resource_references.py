@@ -290,3 +290,106 @@ def test_ai_conversation_resource_refs_are_local_only_and_privacy_scoped():
     assert resource_reference_from_url(f"https://claude.ai/chat/{uuid}#private") is None
     assert resource_reference_from_url(f"https://chatgpt.com/share/{uuid}") is None
     assert resource_reference_from_url(f"https://fakechatgpt.com/c/{uuid}") is None
+
+
+def test_shared_python_and_browser_resource_url_contract():
+    import json
+    from pathlib import Path
+    from resource_references import resource_reference_from_url
+    fixtures = json.loads((Path(__file__).parent / "fixtures" / "resource_reference_url_contract.json").read_text(encoding="utf-8"))
+    for case in fixtures:
+        value = resource_reference_from_url(case["url"], include_locator=True)
+        expected = case["expected"]
+        if expected is None:
+            assert value is None, repr(case["url"])
+            continue
+        assert value is not None, repr(case["url"])
+        assert re.fullmatch(r"owg:r:[0-9a-f]{32}", value["resource_ref"])
+        # The browser fingerprints this exact locator tuple, while native
+        # URL capture derives it locally. Both must produce the same token.
+        browser_candidate = dict(expected)
+        browser_candidate["resource_ref"] = _sensor_ref(browser_candidate)
+        assert normalize_resource_reference(browser_candidate, include_locator=True) == value
+        assert {k: v for k, v in value.items() if k != "resource_ref"} == expected, repr(case["url"])
+
+
+@pytest.mark.parametrize("provider,kind,host,locator", [
+    ("github", "issue", "github.com", "Example/repo/pull/42"),
+    ("github", "pull_request", "github.com", "Example/repo/issues/42"),
+    ("github", "issue", "github.com", "../repo/issues/42"),
+    ("google_drive", "file", "docs.google.com", "file:12345678"),
+    ("google_drive", "document", "drive.google.com", "document:12345678"),
+    ("jira", "issue", "acme..atlassian.net", "OPS-431"),
+    ("jira", "issue", "-acme.atlassian.net", "OPS-431"),
+    ("chatgpt", "conversation", "chatgpt.com", "conversation:123e4567-e89b-02d3-a456-426614174000"),
+    ("claude", "conversation", "claude.ai", "conversation:123e4567-e89b-42d3-0456-426614174000"),
+])
+def test_declared_kind_and_host_must_match_exact_locator(provider, kind, host, locator):
+    candidate = {
+        "provider": provider, "resource_kind": kind, "host": host,
+        "resolver_locator": locator,
+    }
+    candidate["resource_ref"] = _sensor_ref(candidate)
+    assert normalize_resource_reference(candidate, include_locator=True) is None
+    assert normalize_resource_reference(candidate, include_locator=False, allow_persisted=True) is None
+
+
+def test_rich_reference_rehardening_preserves_exact_token_and_privacy_downgrade():
+    config = _config(business_object_references=True, resource_reference_locators=True)
+    first = harden_browser_event(_event(_reference()), config)
+    reference = first["metadata"]["resource_reference"]
+    assert reference["resolver_locator"]
+    second = harden_browser_event(first, config)
+    assert second["metadata"]["resource_reference"] == reference
+    assert normalize_resource_reference(reference, include_locator=True) is None
+    assert normalize_resource_reference(reference, include_locator=True, allow_persisted=True) == reference
+    minimized = harden_browser_event(first, _config(business_object_references=True))
+    assert minimized["metadata"]["resource_reference"]["resource_ref"] == reference["resource_ref"]
+    assert "resolver_locator" not in minimized["metadata"]["resource_reference"]
+
+
+def test_persisted_rich_token_cannot_be_rebound_to_another_locator():
+    original = normalize_resource_reference(_reference(), include_locator=True)
+    assert original
+    for changes in (
+        {"resolver_locator": "Opportunity:006ABCDEF123456780"},
+        {"host": "other.lightning.force.com"},
+        {"resource_ref": "owg:r:" + "a" * 32},
+    ):
+        altered = dict(original, **changes)
+        assert normalize_resource_reference(altered, include_locator=True, allow_persisted=True) is None
+
+
+def test_url_and_direct_locator_produce_same_stable_reference():
+    from resource_references import resource_reference_from_url
+    candidate = _reference()
+    expected = normalize_resource_reference(candidate, include_locator=True)
+    value = resource_reference_from_url(
+        "https://acme.lightning.force.com/lightning/r/Opportunity/006ABCDEF123456789/view",
+        include_locator=True,
+    )
+    assert value == expected
+
+
+def test_browser_reference_does_not_bind_to_unrelated_observed_host(monkeypatch):
+    from shared.core import browser_privacy
+    remembered = []
+    monkeypatch.setattr(browser_privacy, "remember_normalized_reference",
+                        lambda *args: remembered.append(args))
+    event = _event(_reference())
+    event["metadata"]["page"] = {
+        "hostname": "another.lightning.force.com",
+        "origin": "https://another.lightning.force.com",
+        "pathname": "/",
+        "title": "Another page",
+    }
+    config = _config(business_object_references=True, resource_reference_locators=True)
+    safe = harden_browser_event(event, config)
+    assert "resource_reference" not in safe["metadata"]
+    assert not remembered
+    assert safe["metadata"]["page"]["hostname"] == "another.lightning.force.com"
+    # Missing hostname in old retained evidence is not a contradictory host.
+    event["metadata"]["page"] = {"pathname": "/", "title": "Opportunity"}
+    safe = harden_browser_event(event, config)
+    assert safe["metadata"]["resource_reference"]["host"] == _reference()["host"]
+    assert len(remembered) == 1

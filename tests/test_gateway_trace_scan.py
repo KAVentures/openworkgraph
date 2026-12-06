@@ -1,0 +1,272 @@
+"""Regression coverage for production Gateway trace pagination.
+
+Use an ordered, actor-scoped in-memory trace adapter so the tests can
+measure database calls without requiring a hosted service. The real
+query, cursor codec, retention boundary call and evidence projection
+are exercised; separate Gateway integration suites cover SQL storage.
+"""
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
+from gateway import query
+from shared.time_utils import normalize_timestamp
+
+
+def _timestamp(seconds):
+    return normalize_timestamp((datetime(2026, 1, 1, tzinfo=timezone.utc)
+                                + timedelta(seconds=seconds)).isoformat())
+
+
+class TraceDB:
+    def __init__(self, total, matches=(), *, same_time=False):
+        self.rows = [
+            {"event_id": f"event-{i:06}", "organization_id": "org", "actor_id": "actor",
+             "device_id": "device", "session_id": "session", "event_type": "focus",
+             "observed_at": _timestamp(0 if same_time else i),
+             "app": "example", "window_title": "match" if i in matches else "other",
+             "metadata_json": "{}"}
+            for i in range(total)
+        ]
+        self.calls = []
+
+    def trace_rows(self, **kwargs):
+        self.calls.append(kwargs.copy())
+        assert kwargs["organization_id"] == "org"
+        assert kwargs["actor_id"] == "actor"
+        after = kwargs["after_at"]
+        after_id = kwargs["after_event_id"]
+        return [
+            row for row in self.rows
+            if (not kwargs["since"] or row["observed_at"] >= kwargs["since"])
+            and row["observed_at"] <= kwargs["until"]
+            and (not after or (row["observed_at"], row["event_id"]) > (after, after_id))
+        ][:kwargs["limit"]]
+
+
+@pytest.fixture(autouse=True)
+def no_retention(monkeypatch):
+    monkeypatch.setattr(query, "effective_since", lambda db, org, since: since)
+
+
+def _trace(db, *, cursor=None, limit=1, matcher=True, since=None, until=None):
+    return query.workflow_trace(
+        db, organization_id="org", actor_id="actor", cursor=cursor,
+        since=since, until=until, limit=limit,
+        row_matcher=(lambda row: row["window_title"] == "match") if matcher else None,
+    )
+
+
+def _ids(page):
+    return [row["event_id"] for row in page["rows"]]
+
+
+def test_sparse_scan_cap_advances_past_all_examined_rows():
+    db = TraceDB(4201, {1, 2001, 4001})
+    first = _trace(db, limit=2)
+    assert _ids(first) == ["event-000001"]
+    assert first["search_coverage"] == {
+        "candidate_rows_scanned": 2000, "scan_limit_reached": True,
+    }
+    assert len(db.calls) <= 17
+    state = query._decode_cursor(first["next_cursor"])
+    assert state["after_event_id"] == "event-001999"
+
+    db.calls.clear()
+    second = _trace(db, cursor=first["next_cursor"], limit=2)
+    assert db.calls[0]["after_event_id"] == "event-001999"
+    assert _ids(second) == ["event-002001"]
+    assert query._decode_cursor(second["next_cursor"])["after_event_id"] == "event-003999"
+    assert len(db.calls) <= 17
+    third = _trace(db, cursor=second["next_cursor"], limit=2)
+    assert _ids(third) == ["event-004001"]
+    assert third["has_more"] is False
+    assert third["next_cursor"] is None
+
+
+def test_known_extra_match_is_not_skipped_when_reading_larger_batch():
+    db = TraceDB(350, {0, 100, 101, 102, 300})
+    page = _trace(db, limit=2)
+    collected = []
+    while True:
+        collected.extend(_ids(page))
+        if not page["has_more"]:
+            break
+        assert page["next_cursor"]
+        page = _trace(db, cursor=page["next_cursor"], limit=2)
+    assert collected == [f"event-{i:06}" for i in (0, 100, 101, 102, 300)]
+
+
+@pytest.mark.parametrize("total", [0, 1, 127, 128, 129, 1999, 2000, 2001, 4000, 4001])
+def test_empty_sparse_pages_are_bounded_and_eventually_terminate(total):
+    db = TraceDB(total)
+    cursor = None
+    seen = set()
+    for _ in range(total // 2000 + 2):
+        page = _trace(db, cursor=cursor)
+        assert page["rows"] == []
+        assert page["search_coverage"]["candidate_rows_scanned"] <= 2000
+        if not page["has_more"]:
+            assert page["next_cursor"] is None
+            return
+        assert page["search_coverage"]["scan_limit_reached"]
+        cursor = page["next_cursor"]
+        assert cursor not in seen
+        seen.add(cursor)
+    pytest.fail("Sparse trace did not terminate")
+
+
+def test_dense_and_query_free_reads_keep_small_one_round_trip():
+    db = TraceDB(350, set(range(350)))
+    dense = _trace(db, limit=5)
+    assert len(db.calls) == 1
+    assert db.calls[0]["limit"] == 6
+    assert dense["search_coverage"]["candidate_rows_scanned"] == 6
+    assert dense["has_more"]
+    assert _ids(dense) == [f"event-{i:06}" for i in range(5)]
+    db.calls.clear()
+    raw = _trace(db, limit=5, matcher=False)
+    assert len(db.calls) == 1
+    assert db.calls[0]["limit"] == 6
+    assert raw["search_coverage"] is None
+    assert _ids(raw) == _ids(dense)
+
+
+def test_same_timestamp_tie_break_and_retention_reapplied(monkeypatch):
+    db = TraceDB(4100, {1, 2001, 4001}, same_time=True)
+    first = _trace(db, limit=2)
+    second = _trace(db, limit=2, cursor=first["next_cursor"])
+    assert _ids(first) == ["event-000001"]
+    assert _ids(second) == ["event-002001"]
+    assert second["snapshot_until"] == first["snapshot_until"]
+    monkeypatch.setattr(query, "effective_since", lambda db, org, since: _timestamp(1))
+    third = _trace(db, limit=2, cursor=second["next_cursor"])
+    assert third["rows"] == []
+    assert not third["has_more"]
+    assert db.calls[-1]["since"] == _timestamp(1)
+
+
+def test_explicit_actor_scope_and_time_bounds_preserved_on_each_scan():
+    db = TraceDB(400, {1, 100, 180, 300})
+    result = _trace(db, since=_timestamp(50), until=_timestamp(200), limit=5)
+    assert _ids(result) == ["event-000100", "event-000180"]
+    assert all(call["since"] == _timestamp(50) and call["until"] == _timestamp(200)
+               and call["actor_id"] == "actor" and call["organization_id"] == "org"
+               for call in db.calls)
+    assert not result["has_more"]
+
+
+def test_query_guard_checks_effective_cursor_filter_before_any_database_access(monkeypatch):
+    db = TraceDB(10)
+    calls = []
+
+    def guard(value):
+        calls.append(value)
+        if value == "private":
+            raise ValueError("private query refused")
+
+    def unexpected_retention(*args):
+        pytest.fail("Rejected query must not reach retention or evidence reads")
+
+    monkeypatch.setattr(query, "effective_since", unexpected_retention)
+    state = query._encode_cursor({
+        "snapshot_until": _timestamp(20), "query": "private",
+        "after_at": _timestamp(0), "after_event_id": "event-000000",
+    })
+    for explicit, cursor in (("private", None), (None, state)):
+        with pytest.raises(ValueError, match="private query refused"):
+            query.workflow_trace(db, organization_id="org", actor_id="actor",
+                                 query=explicit, cursor=cursor, query_guard=guard)
+    assert calls == ["private", "private"]
+    assert db.calls == []
+
+
+def test_query_guard_accepts_valid_continuation_and_explicit_empty_override():
+    db = TraceDB(10)
+    guarded = []
+    first = query.workflow_trace(db, organization_id="org", actor_id="actor",
+                                 query="safe", limit=2, query_guard=guarded.append)
+    second = query.workflow_trace(db, organization_id="org", actor_id="actor",
+                                  cursor=first["next_cursor"], limit=2,
+                                  query_guard=guarded.append)
+    assert guarded == ["safe", "safe"]
+    assert db.calls[-1]["query"] == "safe"
+    assert _ids(second) == ["event-000002", "event-000003"]
+    cleared = query.workflow_trace(db, organization_id="org", actor_id="actor",
+                                   query="", cursor=second["next_cursor"], limit=2,
+                                   query_guard=guarded.append)
+    assert guarded == ["safe", "safe"]
+    assert db.calls[-1]["query"] is None
+    assert _ids(cleared) == ["event-000004", "event-000005"]
+
+
+@pytest.mark.parametrize("limit", [1, 2, 5, 25, 127, 500])
+@pytest.mark.parametrize("density", [0.001, 0.02, 0.5, 1.0])
+def test_seeded_match_density_preserves_all_ordered_results(limit, density):
+    import random
+    rng = random.Random(1663 + limit)
+    total = 4300 if density < 0.5 else 600
+    matches = {i for i in range(total) if rng.random() < density}
+    db = TraceDB(total, matches, same_time=True)
+    cursor = None
+    cursors = set()
+    observed = []
+    for _ in range(total + 5):
+        page = _trace(db, cursor=cursor, limit=limit)
+        observed.extend(_ids(page))
+        assert page["returned"] <= limit
+        assert page["search_coverage"]["candidate_rows_scanned"] <= 2000
+        if not page["has_more"]:
+            assert page["next_cursor"] is None
+            break
+        cursor = page["next_cursor"]
+        assert cursor not in cursors
+        cursors.add(cursor)
+    else:
+        pytest.fail("Pagination did not terminate")
+    assert observed == [f"event-{i:06}" for i in sorted(matches)]
+
+
+def test_sqlite_gateway_sparse_pagination_preserves_actor_and_organization_scope(tmp_path, monkeypatch):
+    from gateway.auth import Principal
+    from gateway.db import GatewayDB
+
+    db = GatewayDB(f"sqlite:///{tmp_path / 'trace.db'}")
+    db.init()
+    own = Principal("token", "device", "org", "actor", "device", frozenset())
+    other_actor = Principal("other", "device", "org", "other-actor", "other-device", frozenset())
+    other_org = Principal("other-org", "device", "other-org", "actor", "device", frozenset())
+    spellings = ("2026-01-01T00:00:00Z", "2025-12-31T19:00:00-05:00",
+                 "2026-01-01T00:00:00.000000+00:00")
+    events = [
+        {"event_id": f"event-{i:06}", "observed_at": spellings[i % len(spellings)],
+         "source": "browser", "event_type": "browser_click", "app": "Chrome",
+         "window_title": "match" if i in (1, 2001, 4001) else "other"}
+        for i in range(4201)
+    ]
+    db.insert_events(own, events)
+    db.insert_events(other_actor, [{"event_id": "foreign-actor", "observed_at": _timestamp(0),
+                                    "window_title": "match", "event_type": "focus"}])
+    db.insert_events(other_org, [{"event_id": "foreign-org", "observed_at": _timestamp(0),
+                                  "window_title": "match", "event_type": "focus"}])
+    calls = []
+    actual = db.trace_rows
+
+    def counted(**kwargs):
+        calls.append(kwargs.copy())
+        return actual(**kwargs)
+
+    monkeypatch.setattr(db, "trace_rows", counted)
+    first = _trace(db, limit=2)
+    assert _ids(first) == ["event-000001"]
+    assert len(calls) <= 17
+    assert first["search_coverage"]["candidate_rows_scanned"] == 2000
+    second = _trace(db, cursor=first["next_cursor"], limit=2)
+    third = _trace(db, cursor=second["next_cursor"], limit=2)
+    assert _ids(second) == ["event-002001"]
+    assert _ids(third) == ["event-004001"]
+    assert not third["has_more"]
+    assert all(call["organization_id"] == "org" and call["actor_id"] == "actor"
+               for call in calls)
+    assert sum(page["search_coverage"]["candidate_rows_scanned"]
+               for page in (first, second, third)) == len(events)
