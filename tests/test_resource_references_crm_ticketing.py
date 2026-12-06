@@ -235,3 +235,16 @@ def test_sharepoint_and_onedrive_paths_keep_route_shape_only(host, path, expecte
     masked = minimize_known_resource_path(host, path)
     assert masked == expected
     assert not any(leak in masked for leak in leaks)
+
+
+@pytest.mark.parametrize("host,path,expected", [
+    ("www.dropbox.com", "/s/a1b2c3d4e5f6g7h/Board%20minutes.pdf", "/s/:link"),
+    ("www.dropbox.com", "/scl/fi/abc123xyz9/Offer%20letter.pdf", "/scl/fi/:link"),
+    ("www.dropbox.com", "/home/Legal/Contracts", "/home/:path"),
+    ("app.box.com", "/s/k3j4h5g6f7d8s9a0", "/s/:link"),
+    ("app.box.com", "/folder/123456", "/folder/:id"),
+    ("drive.google.com", "/drive/folders/1AbCdEfGhIjKlMnOpQrStUv", "/drive/folders/:id"),
+    ("drive.google.com", "/drive/u/1/folders/1AbCdEfGhIjKlMnOpQrStUv", "/drive/u/1/folders/:id"),
+])
+def test_file_sharing_links_and_folders_are_masked(host, path, expected):
+    assert minimize_known_resource_path(host, path) == expected

@@ -95,7 +95,8 @@ def minimize_known_resource_path(hostname: str, pathname: str) -> str:
             count=1,
         )
     if host == "drive.google.com":
-        return re.sub(r"^/file/d/[^/]+", "/file/d/:id", path, count=1)
+        path = re.sub(r"^/file/d/[^/]+", "/file/d/:id", path, count=1)
+        return re.sub(r"^(/drive/(?:u/[0-9]+/)?folders/)[^/]+", r"\1:id", path, count=1)
     if host == "github.com":
         return re.sub(
             r"^/([^/]+)/([^/]+)/(pull|issues)/[^/]+",
@@ -145,6 +146,13 @@ def minimize_known_resource_path(hostname: str, pathname: str) -> str:
         return re.sub(r"^/client/[^/]+(?:/[^/]+)?(?:/.*)?$", "/client/:team/:channel", path, count=1)
     if host.endswith(".slack.com"):
         return re.sub(r"^/archives/[^/]+/[^/]+", "/archives/:channel/:id", path, count=1)
+    if host in {"www.dropbox.com", "dropbox.com"}:
+        # Shared links are capability tokens; /home paths are folder and file names.
+        path = re.sub(r"^/(s|sh|scl/f[io])/.+$", r"/\1/:link", path, count=1)
+        return re.sub(r"^/home/.+$", "/home/:path", path, count=1)
+    if host == "app.box.com" or host.endswith(".app.box.com"):
+        path = re.sub(r"^/(s|v)/.+$", r"/\1/:link", path, count=1)
+        return re.sub(r"^/(file|folder)/[^/]+", r"/\1/:id", path, count=1)
     if host.endswith(".sharepoint.com") or host in {"onedrive.live.com", "1drv.ms"}:
         # Sharing links (/:w:/g/... or 1drv.ms/w/s!...) end in a capability token,
         # and document-library paths carry user principals, folder and file names.
