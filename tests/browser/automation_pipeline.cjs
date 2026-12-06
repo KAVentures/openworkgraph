@@ -1830,6 +1830,21 @@ with zipfile.ZipFile(sys.argv[1]) as z:
    await proposalReview.locator('#owgPipelineDriftResult').filter({hasText:'related run(s) observed since the reviewed evidence'}).waitFor();
    assert.match(await proposalReview.locator('#owgPipelineDriftResult').textContent(),/No drift does not prove the process is unchanged/);
    assert.deepEqual(await page.evaluate(async()=>(await (await fetch('/v1/automation-pipeline')).json()).ideas.map(i=>i.revision)),beforeDrift);
+   // A revised proposal becomes a new idea linked to this one; this idea's decision is left alone.
+   await proposalReview.locator('#owgPipelineProposalRevise').click();
+   assert.equal(await page.evaluate(()=>document.activeElement?.id),'owgPipelineProposalTitle');
+   assert.match(await page.locator('#owgPipelineProposalRevises').textContent(),/Revises “Proposal idea”/);
+   await page.locator('#owgPipelineProposalTitle').fill('Proposal idea v2');
+   await page.locator('#owgPipelineProposalEvidence').setInputFiles(jsonFile('WORKFLOW_EVIDENCE.json',proposalEvidence));
+   await page.locator('#owgPipelineProposalFile').setInputFiles(jsonFile('proposal.json',aiProposal));
+   await page.locator('#owgPipelineProposalAdd').click();
+   await page.locator('#owgPipelineProposalStatus').filter({hasText:'Idea added.'}).waitFor();
+   await page.locator('#owgPipelineDetail h3').filter({hasText:'Proposal idea v2'}).waitFor();
+   assert.match(await page.locator('#owgPipelineProposalReview').textContent(),/Revises an earlier idea/);
+   assert(await page.locator('#owgPipelineProposalRevises').isHidden());
+   const revised=(await page.evaluate(async()=>(await fetch('/v1/automation-pipeline')).json())).ideas;
+   const earlierIdea=revised.find(i=>i.title==='Proposal idea'),laterIdea=revised.find(i=>i.title==='Proposal idea v2');
+   assert.equal(earlierIdea.superseded_by,laterIdea.idea_id);assert.equal(laterIdea.supersedes.idea_id,earlierIdea.idea_id);
 
    // Planning: a cost range and an hourly cost of the human work feed the ranking.
    await page.locator('#owgPipelinePlanning').waitFor();

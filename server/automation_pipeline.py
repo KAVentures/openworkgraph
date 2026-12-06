@@ -229,8 +229,14 @@ def create_from_proposal(payload: Any) -> dict[str, Any]:
     retained, not the evidence or the proposal text beyond the goal summary.
     """
     from shared import external_ai_proposal
-    if not isinstance(payload, dict) or set(payload) != {"title", "evidence", "evidence_sha256", "proposal"}:
-        raise PipelineError("send exactly title, evidence, evidence_sha256 and proposal")
+    required = {"title", "evidence", "evidence_sha256", "proposal"}
+    if not isinstance(payload, dict) or not required <= set(payload) <= required | {"supersedes"}:
+        raise PipelineError("send exactly title, evidence, evidence_sha256 and proposal, and optionally supersedes")
+    supersedes = payload.get("supersedes")
+    if supersedes is not None and (not isinstance(supersedes, dict) or set(supersedes) != {"idea_id", "expected_revision"}
+                                   or not isinstance(supersedes["idea_id"], str)
+                                   or type(supersedes["expected_revision"]) is not int):
+        raise PipelineError("supersedes takes exactly idea_id and expected_revision")
     try:
         review = external_ai_proposal.review(payload["evidence"], payload["evidence_sha256"], payload["proposal"])
     except (ValueError, TypeError, KeyError, RecursionError, OverflowError) as exc:
@@ -253,7 +259,39 @@ def create_from_proposal(payload: Any) -> dict[str, Any]:
     pinned = fingerprint(payload["evidence"])
     if pinned:
         summary["evidence_fingerprint"] = pinned
-    return _create(idea, extra={"proposal_review": summary})
+    if supersedes is None:
+        return _create(idea, extra={"proposal_review": summary})
+    return _create_revision(idea, summary, supersedes["idea_id"], supersedes["expected_revision"])
+
+
+def _create_revision(idea: NewIdea, summary: dict[str, Any], previous_id: str, expected: int) -> dict[str, Any]:
+    """A new idea from a revised proposal, linked both ways to the idea it revises.
+
+    The earlier idea keeps its state, assessment and approval: a revision never changes a
+    decision silently. It only gains a history note and a pointer to its successor; the new
+    idea starts unassessed and needs its own review and approval.
+    """
+    with _LOCK:
+        with closing(_connect()) as conn:
+            row = _get(conn, previous_id)
+            _check_revision(row, expected)
+            previous = json.loads(row[5])
+            if not previous.get("proposal_review"):
+                raise PipelineError("only an idea added from an AI proposal can be revised from one")
+            successor = previous.get("superseded_by")
+            if successor and conn.execute("SELECT 1 FROM ideas WHERE idea_id = ?", [successor]).fetchone():
+                raise PipelineError("this idea already has a revision; revise the latest one")
+        created = _create(idea, extra={"proposal_review": summary, "supersedes": {
+            "idea_id": previous_id, "proposal_sha256": previous["proposal_review"].get("proposal_sha256")}})
+        with closing(_connect()) as conn, conn:
+            row = _get(conn, previous_id)
+            previous = json.loads(row[5]) | {"superseded_by": created["idea_id"]}
+            now = _now()
+            history = json.loads(row[7]) + [{"state": row[4], "at": now, "superseded_by": created["idea_id"],
+                                             "note": "revised by a newer AI proposal; this decision is unchanged"}]
+            conn.execute("UPDATE ideas SET body = ?, history = ?, revision = revision + 1, updated_at = ? "
+                         "WHERE idea_id = ?", [json.dumps(previous), json.dumps(history[-100:]), now, previous_id])
+        return created
 
 
 def evidence_drift(idea_id: str) -> dict[str, Any]:
@@ -859,6 +897,8 @@ def implementation_ranking(team: str | None = None, order: str = "weighted_hours
             unknowns.append("observed human runs all come from one person or device; others may work differently")
         if not review and not idea.get("process_reference") and source_kind == "manual":
             unknowns.append("not linked to observed evidence")
+        if idea.get("superseded_by"):
+            unknowns.append("a newer AI proposal revises this idea; review that idea before relying on this one")
         attention = (review or {}).get("review_attention") or {}
         for key, label in (("sections_without_cited_evidence", "proposal sections without cited evidence"),
                            ("sections_only_unknown", "proposal sections stated only as unknown"),

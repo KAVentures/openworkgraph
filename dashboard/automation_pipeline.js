@@ -741,7 +741,18 @@
     const proposalStatus=el('div','Use WORKFLOW_EVIDENCE.json from an evidence export and the proposal your AI wrote from PROPOSAL_REQUEST.json. Only citation structure is checked, not whether claims are true.','muted');
     proposalStatus.id='owgPipelineProposalStatus';proposalStatus.setAttribute('role','status');proposalStatus.setAttribute('aria-live','polite');
     const proposalSection=document.createElement('details');proposalSection.id='owgPipelineProposalSection';
-    proposalSection.append(el('summary','Add from an AI proposal'),field('Idea',proposalTitle),
+    // A revised proposal for an existing idea: set from that idea's review panel, cleared here.
+    let proposalRevises=null;
+    const revisesLine=el('div');revisesLine.id='owgPipelineProposalRevises';revisesLine.hidden=true;
+    const revisesText=el('span');const revisesClear=button('Add as a new idea instead','secondary');revisesClear.id='owgPipelineProposalRevisesClear';
+    revisesClear.onclick=()=>{proposalRevises=null;revisesLine.hidden=true;};
+    revisesLine.append(revisesText,revisesClear);
+    const setProposalRevises=idea=>{
+      proposalRevises={idea_id:idea.idea_id,expected_revision:idea.revision};
+      revisesText.textContent='Revises “'+idea.title+'”. Its decision stays as it is; the new idea needs its own review. ';
+      revisesLine.hidden=false;proposalSection.open=true;proposalTitle.value=idea.title;proposalTitle.focus();
+    };
+    proposalSection.append(el('summary','Add from an AI proposal'),revisesLine,field('Idea',proposalTitle),
       field('Evidence export (WORKFLOW_EVIDENCE.json)',proposalEvidence),field('AI proposal (JSON)',proposalFile),proposalAdd,proposalStatus);
     const readJson=async(control,label)=>{
       const file=control.files&&control.files[0];if(!file)throw new Error('Choose the '+label+'.');
@@ -754,8 +765,9 @@
       const proposal=await readJson(proposalFile,'AI proposal');
       if(!proposal||typeof proposal.evidence_sha256!=='string')throw new Error('The proposal does not name its evidence.');
       proposalStatus.textContent='Checking citations…';
-      const idea=await post('/v1/automation-pipeline/from-proposal',{title:proposalTitle.value.trim(),evidence,evidence_sha256:proposal.evidence_sha256,proposal});
-      proposalTitle.value='';proposalEvidence.value='';proposalFile.value='';
+      const idea=await post('/v1/automation-pipeline/from-proposal',{title:proposalTitle.value.trim(),evidence,evidence_sha256:proposal.evidence_sha256,proposal,
+        ...(proposalRevises?{supersedes:proposalRevises}:{})});
+      proposalTitle.value='';proposalEvidence.value='';proposalFile.value='';proposalRevises=null;revisesLine.hidden=true;
       await refresh();await show(idea.idea_id);
       proposalStatus.textContent='Idea added. Citations matched the evidence; claims, policy and approvals still need human review.';
     }catch(e){proposalStatus.textContent=e.message;}};
@@ -1899,6 +1911,12 @@
         list('Selected runs with no exact record reference',att.runs_without_record_reference);
         if(att.observed_step_variants_not_addressed)box2.append(el('div',att.observed_step_variants_not_addressed+' different step sequences were observed, but the proposal states no variants or exceptions.'));
         box2.append(el('div','Proposal '+String(r.proposal_sha256||'').slice(0,16)+' · evidence '+String(r.evidence_sha256||'').slice(0,16),'muted'));
+        if(idea.supersedes)box2.append(el('div','Revises an earlier idea from proposal '+String(idea.supersedes.proposal_sha256||'').slice(0,16)+'.','muted'));
+        if(idea.superseded_by)box2.append(el('div','A newer proposal revises this idea. This decision is unchanged; review the newer idea before relying on either.'));
+        else{
+          const revise=button('Add a revised proposal for this idea','secondary');revise.id='owgPipelineProposalRevise';
+          revise.onclick=()=>setProposalRevises(idea);box2.append(revise);
+        }
         if(r.evidence_fingerprint){
           // Later local runs against the reviewed evidence: a prompt to re-review, never a change to the review.
           const driftOut=el('div');driftOut.id='owgPipelineDriftResult';driftOut.setAttribute('aria-live','polite');

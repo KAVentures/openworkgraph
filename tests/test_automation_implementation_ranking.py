@@ -305,3 +305,40 @@ def test_runs_with_an_exact_record_reference_are_not_flagged():
     idea = pipeline.create_from_proposal({"title": "Linked", "evidence": b, "evidence_sha256": digest(b),
                                           "proposal": proposal(b)})
     assert idea["proposal_review"]["review_attention"]["runs_without_record_reference"] == ["run-b"]
+
+
+def test_a_revised_proposal_links_both_ideas_and_leaves_the_earlier_decision_alone():
+    b = evidence()
+    first = pipeline.create_from_proposal({"title": "V1", "evidence": b, "evidence_sha256": digest(b),
+                                           "proposal": proposal(b)})
+    first = _assess(first, 4, 10)
+    approved = pipeline.transition(first["idea_id"], {"to": "assessing", "expected_revision": first["revision"]})
+    approved = pipeline.transition(first["idea_id"], {"to": "approved", "expected_revision": approved["revision"]})
+    p = proposal(b)
+    p["sections"]["exceptions"] = [{"kind": "proposed", "text": "Escalate refunds above a limit", "citations": []}]
+    request = {"title": "V2", "evidence": b, "evidence_sha256": digest(b), "proposal": p,
+               "supersedes": {"idea_id": first["idea_id"], "expected_revision": approved["revision"] - 1}}
+    with pytest.raises(pipeline.PipelineError, match="changed"):
+        pipeline.create_from_proposal(request)
+    request["supersedes"]["expected_revision"] = approved["revision"]
+    second = pipeline.create_from_proposal(request)
+    assert second["state"] == "idea" and second["assessment"] is None
+    assert second["supersedes"]["idea_id"] == first["idea_id"]
+    earlier = pipeline.get(first["idea_id"])
+    assert earlier["state"] == "approved" and earlier["assessment"] == approved["assessment"]
+    assert earlier["superseded_by"] == second["idea_id"]
+    assert earlier["history"][-1]["note"] == "revised by a newer AI proposal; this decision is unchanged"
+    ranked = {row["idea_id"]: row for row in pipeline.implementation_ranking()["ideas"]}
+    assert any("newer AI proposal revises" in u for u in ranked[first["idea_id"]]["unknowns"])
+    assert not any("newer AI proposal revises" in u for u in ranked[second["idea_id"]]["unknowns"])
+    with pytest.raises(pipeline.PipelineError, match="already has a revision"):
+        pipeline.create_from_proposal(dict(request, supersedes={"idea_id": first["idea_id"],
+                                                                "expected_revision": earlier["revision"]}))
+    manual = pipeline.create({"title": "Manual"})
+    with pytest.raises(pipeline.PipelineError, match="only an idea added from an AI proposal"):
+        pipeline.create_from_proposal(dict(request, supersedes={"idea_id": manual["idea_id"], "expected_revision": 1}))
+    # Once the newer idea is deleted, the earlier one can be revised again.
+    pipeline.delete(second["idea_id"])
+    third = pipeline.create_from_proposal(dict(request, supersedes={"idea_id": first["idea_id"],
+                                                                    "expected_revision": earlier["revision"]}))
+    assert pipeline.get(first["idea_id"])["superseded_by"] == third["idea_id"]
