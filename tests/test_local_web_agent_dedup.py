@@ -88,3 +88,79 @@ def test_agent_run_end_date_is_sent_to_both_sources(monkeypatch):
     assert {path for path, _ in calls} == {"/v1/agent-execution-traces", "/v1/browser-ai-runs"}
     assert all(params["since"] == "2026-10-08T09:00:00Z" and params["until"] == "2026-10-08T10:00:00Z"
                for _, params in calls)
+
+
+def test_missing_agent_run_reports_browser_lookup_uncertainty(monkeypatch):
+    from mcp_server import compact
+
+    monkeypatch.setattr(compact.core, "_begin", lambda _name: None)
+    monkeypatch.setattr(compact.core, "_finish", lambda _name, value: value)
+    calls = []
+    def get(path, params):
+        calls.append((path, params))
+        if path == "/v1/agent-execution-traces":
+            return {"executions": [], "source_limit_reached": True}
+        raise RuntimeError("sensitive implementation detail")
+    monkeypatch.setattr(compact.secure_runtime, "secure_get", get)
+    result = compact.get_agent_runs(execution_id="execution:abcdef", evidence_limit=123)
+    assert result["lookup_coverage"] == {
+        "native_source_limit_reached": True, "browser_source_status": "unavailable",
+        "browser_source_limit_reached": None, "missing_run_proves_absence": False,
+    }
+    assert calls[1][1]["evidence_limit"] == 123
+    assert "sensitive implementation detail" not in str(result)
+
+
+def test_browser_run_lookup_reports_native_and_browser_source_limits(monkeypatch):
+    from mcp_server import compact
+
+    monkeypatch.setattr(compact.core, "_begin", lambda _name: None)
+    monkeypatch.setattr(compact.core, "_finish", lambda _name, value: value)
+    def get(path, _params):
+        if path == "/v1/agent-execution-traces":
+            return {"executions": [], "source_limit_reached": False}
+        return {"executions": [{"execution_id": "execution:abcdef"}], "evidence_limit_reached": True}
+    monkeypatch.setattr(compact.secure_runtime, "secure_get", get)
+    result = compact.get_agent_runs(execution_id="execution:abcdef")
+    assert result["lookup_coverage"] == {
+        "native_source_limit_reached": False, "browser_source_status": "available",
+        "browser_source_limit_reached": True, "missing_run_proves_absence": False,
+    }
+
+
+def test_older_browser_endpoint_cannot_silently_ignore_requested_end(monkeypatch):
+    from mcp_server import compact
+
+    monkeypatch.setattr(compact.core, "_begin", lambda _name: None)
+    monkeypatch.setattr(compact.core, "_finish", lambda _name, value: value)
+    def get(path, _params):
+        if path == "/v1/agent-execution-traces":
+            return {"executions": [], "source_limit_reached": False}
+        # Legacy servers ignored the unknown until parameter and did not
+        # report the applied time window.
+        return {"executions": [{"execution_id": "execution:old-server-result"}],
+                "evidence_limit_reached": False}
+    monkeypatch.setattr(compact.secure_runtime, "secure_get", get)
+    until = "2026-10-08T10:00:00Z"
+    listed = compact.get_agent_runs(until=until)
+    assert listed["executions"] == [] and listed["web_ai_lifecycle_retrieval_available"] is False
+    assert listed["web_ai_lifecycle_retrieval_status"] == "unsupported_time_bound"
+    detail = compact.get_agent_runs(execution_id="execution:old-server-result", until=until)
+    assert detail["executions"] == []
+    assert detail["lookup_coverage"]["browser_source_status"] == "unsupported_time_bound"
+
+
+def test_browser_end_confirmation_accepts_equivalent_offset(monkeypatch):
+    from mcp_server import compact
+
+    monkeypatch.setattr(compact.core, "_begin", lambda _name: None)
+    monkeypatch.setattr(compact.core, "_finish", lambda _name, value: value)
+    def get(path, _params):
+        if path == "/v1/agent-execution-traces":
+            return {"executions": []}
+        return {"executions": [{"execution_id": "execution:web", "started_at": "2026-10-08T09:00:00Z"}],
+                "until": "2026-10-08T12:00:00+02:00", "time_bounds": "start_inclusive_end_exclusive"}
+    monkeypatch.setattr(compact.secure_runtime, "secure_get", get)
+    result = compact.get_agent_runs(until="2026-10-08T10:00:00Z")
+    assert result["web_ai_lifecycle_retrieval_available"] is True
+    assert [item["execution_id"] for item in result["executions"]] == ["execution:web"]

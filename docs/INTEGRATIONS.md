@@ -134,6 +134,13 @@ and observed reference are checked again after decoding.
 Local `get_agent_runs` accepts `since` and `until` for both native and browser
 lifecycles; the end is exclusive. Source-limit indicators mean additional
 in-window evidence may have been omitted, not that a run was absent.
+When a specific execution is not found in the native trace, `lookup_coverage`
+reports whether the browser fallback was available and whether either source
+hit its evidence limit. An unavailable or bounded lookup does not establish
+that the run did not occur.
+When an older browser-run endpoint cannot confirm an explicitly requested end
+date, its results are withheld and the lookup reports that the bound is
+unsupported.
 `incremental_page.boundary_review` supplies bounded, query-free `trace_window`
 values for inspecting either side of a page boundary. These are inspection
 windows, not claims that adjacent events belong to the same task or handoff.

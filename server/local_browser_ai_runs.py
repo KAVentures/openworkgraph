@@ -59,7 +59,8 @@ def local_web_ai_runs(
     if not fences:
         return {"executions": [], "returned": 0, "source": "browser_ai_lifecycle",
                 "history_access_limited": True, "outcome_is_verified": False,
-                "since": requested_since, "until": requested_until}
+                "since": requested_since, "until": requested_until,
+                "time_bounds": "start_inclusive_end_exclusive"}
     page = max(1, min(50000, int(evidence_limit)))
     clause = " OR ".join("(" + fragment + ")" for fragment in fences)
     # An explicit narrower requested interval never overrides the grant.

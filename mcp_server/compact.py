@@ -1568,6 +1568,14 @@ def get_agent_runs(
     """
     name = "get_agent_runs"
     core._begin(name)
+    from shared.time_utils import trace_instant_microseconds
+    def browser_bound_confirmed(payload: dict[str, Any]) -> bool:
+        if not until:
+            return True
+        requested = trace_instant_microseconds(until)
+        applied = trace_instant_microseconds(payload.get("until"))
+        return (requested is not None and requested == applied and
+                payload.get("time_bounds") == "start_inclusive_end_exclusive")
     opaque_id = str(execution_id or "").strip().lower()
     params: dict[str, Any] = {
         "family_key": str(family_key or ""),
@@ -1587,23 +1595,43 @@ def get_agent_runs(
         native = secure_runtime.secure_get("/v1/agent-execution-traces", params)
         if list(native.get("executions") or []):
             return core._finish(name, native)
+        native_limit = native.get("source_limit_reached") if isinstance(native.get("source_limit_reached"), bool) else None
         # Content-free Web lifecycles have derived IDs and are not native traces.
         # Old local servers lack this endpoint; keep native behavior available.
+        web_status = "unavailable"
+        web_limit: bool | None = None
         try:
             web = secure_runtime.secure_get("/v1/browser-ai-runs", {
                 "execution_id": opaque_id, "limit": 1,
+                "evidence_limit": _bounded(evidence_limit, maximum=50_000),
                 **({"since": since} if since else {}),
                 **({"until": until} if until else {}),
             })
-            if list(web.get("executions") or []):
+            web_status = "available" if browser_bound_confirmed(web) else "unsupported_time_bound"
+            if isinstance(web.get("evidence_limit_reached"), bool):
+                web_limit = web["evidence_limit_reached"]
+            if web_status == "available" and list(web.get("executions") or []):
+                web["lookup_coverage"] = {
+                    "native_source_limit_reached": native_limit,
+                    "browser_source_status": web_status,
+                    "browser_source_limit_reached": web_limit,
+                    "missing_run_proves_absence": False,
+                }
                 return core._finish(name, web)
         except Exception:
             pass
+        native["lookup_coverage"] = {
+            "native_source_limit_reached": native_limit,
+            "browser_source_status": web_status,
+            "browser_source_limit_reached": web_limit,
+            "missing_run_proves_absence": False,
+        }
         return core._finish(name, native)
     result = secure_runtime.secure_get("/v1/agent-execution-traces", params)
     native = [_agent_run_summary(item) for item in list(result.get("executions") or [])]
     web: list[dict[str, Any]] = []
     web_available = False
+    web_retrieval_status = "not_requested_for_family_filter" if family_key else "unavailable"
     web_source_limit_reached: bool | None = None
     if not family_key:
         try:
@@ -1613,11 +1641,15 @@ def get_agent_runs(
                 **({"since": since} if since else {}),
                 **({"until": until} if until else {}),
             })
-            web = [row for row in list(projection.get("executions") or [])
-                   if isinstance(row, dict)]
-            web_available = True
-            if isinstance(projection.get("evidence_limit_reached"), bool):
-                web_source_limit_reached = projection["evidence_limit_reached"]
+            if browser_bound_confirmed(projection):
+                web = [row for row in list(projection.get("executions") or [])
+                       if isinstance(row, dict)]
+                web_available = True
+                web_retrieval_status = "available"
+                if isinstance(projection.get("evidence_limit_reached"), bool):
+                    web_source_limit_reached = projection["evidence_limit_reached"]
+            else:
+                web_retrieval_status = "unsupported_time_bound"
         except Exception:
             # Compatibility with older local installs; an empty Web run list
             # must NOT be interpreted as evidence that no Web work occurred.
@@ -1630,7 +1662,6 @@ def get_agent_runs(
         item for item in native
         if not any(_same_web_lifecycle_as_native(item, candidate) for candidate in web)
     ]
-    from shared.time_utils import trace_instant_microseconds
     def run_order(item: dict[str, Any]) -> tuple[bool, int]:
         instant = trace_instant_microseconds(item.get("started_at"))
         return instant is not None, instant if instant is not None else 0
@@ -1643,6 +1674,7 @@ def get_agent_runs(
         "executions": combined,
         "returned": len(combined),
         "web_ai_lifecycle_retrieval_available": web_available,
+        "web_ai_lifecycle_retrieval_status": web_retrieval_status,
         "web_ai_lifecycle_source_limit_reached": web_source_limit_reached,
         "combined_merge_limit_applied": len(candidates) > len(combined),
         "duplicate_native_web_projections_suppressed": len(native) - len(matched_native),
