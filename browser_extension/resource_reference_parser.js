@@ -169,6 +169,25 @@
     return candidate("servicenow", "record", locator, host);
   }
 
+  // The slug carries the page title; only the trailing page ID is kept.
+  function parseNotion(u) {
+    const host = u.hostname.toLowerCase();
+    if (host !== "www.notion.so" && host !== "notion.so") return null;
+    const parts = u.pathname.split("/").filter(Boolean);
+    if (parts.length < 1 || parts.length > 2) return null;
+    const match = /^(?:.*-)?([0-9a-f]{32})$/.exec(parts[parts.length - 1]);
+    return match ? candidate("notion", "page", "page:" + match[1], host) : null;
+  }
+
+  function parseAsana(u) {
+    if (u.hostname.toLowerCase() !== "app.asana.com") return null;
+    const parts = u.pathname.split("/").filter(Boolean);
+    let task = "";
+    if (parts[0] === "0" && parts.length >= 3) task = parts[2];
+    else if (parts[0] === "1" && parts.includes("task")) task = parts[parts.indexOf("task") + 1] || "";
+    return /^[1-9][0-9]{0,19}$/.test(task) ? candidate("asana", "task", "task:" + task, "app.asana.com") : null;
+  }
+
   // AI conversations are resources, not message text. The validated object
   // identifier stays in the local-only resolver; only a keyed opaque
   // resource_ref is allowed into ordinary synced evidence.
@@ -206,7 +225,8 @@
         || u.hostname.length > 253
         || !u.hostname.split(".").every(label => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label))) return null;
     return parseGoogleWorkspace(u) || parseGmail(u) || parseGithub(u) || parseStripe(u) || parseSalesforce(u) || parseJira(u) || parseLinear(u) || parseAIConversation(u)
-      || parseHubspot(u) || parseZendesk(u) || parseServicenow(u);
+      || parseHubspot(u) || parseZendesk(u) || parseServicenow(u)
+      || parseNotion(u) || parseAsana(u);
   }
 
   const api = {parse};

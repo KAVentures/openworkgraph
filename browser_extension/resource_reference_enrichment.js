@@ -37,6 +37,8 @@
     if (provider === "hubspot") return /^app(?:-[a-z0-9]{1,20})?\.hubspot\.com$/.test(host);
     if (provider === "zendesk") return host.endsWith(".zendesk.com") && host.split(".").length === 3;
     if (provider === "servicenow") return host.endsWith(".service-now.com") && host.split(".").length === 3;
+    if (provider === "notion") return host === "www.notion.so" || host === "notion.so";
+    if (provider === "asana") return host === "app.asana.com";
     return false;
   }
 

@@ -120,6 +120,14 @@ def minimize_known_resource_path(hostname: str, pathname: str) -> str:
         return re.sub(r"^/agent/tickets/[^/]+", "/agent/tickets/:id", path, count=1)
     if host.endswith(".service-now.com"):
         return re.sub(r"^(/now/(?:[^/]+/)*record/[^/]+/)[^/]+", r"\1:id", path, count=1)
+    if host in {"www.notion.so", "notion.so"}:
+        # Notion slugs are page titles; keep the route shape only.
+        return "/" + "/".join(":page" for part in path.split("/") if part) if path.strip("/") else path
+    if host == "app.asana.com":
+        path = re.sub(r"^/0/[^/]+/[^/]+", "/0/:project/:id", path, count=1)
+        path = re.sub(r"^/1/[^/]+", "/1/:workspace", path, count=1)
+        path = re.sub(r"/project/[^/]+", "/project/:project", path)
+        return re.sub(r"/task/[^/]+", "/task/:id", path)
     if host == "linear.app":
         return re.sub(
             r"^/([^/]+)/issue/[^/]+",

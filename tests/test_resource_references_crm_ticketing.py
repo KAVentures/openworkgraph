@@ -21,8 +21,18 @@ ACCEPTED = {
     f"https://acme.service-now.com/now/sow/record/incident/{SYS_ID.upper()}": ("servicenow", "record", f"incident:{SYS_ID}"),
     f"https://acme.service-now.com/now/workspace/agent/record/sc_req_item/{SYS_ID}/params/x": (
         "servicenow", "record", f"sc_req_item:{SYS_ID}"),
+    "https://www.notion.so/acme/Q4-Pricing-Plan-0123456789abcdef0123456789abcdef?pvs=4": (
+        "notion", "page", "page:0123456789abcdef0123456789abcdef"),
+    "https://www.notion.so/0123456789abcdef0123456789abcdef": ("notion", "page", "page:0123456789abcdef0123456789abcdef"),
+    "https://app.asana.com/0/1201234567890/1209876543210/f": ("asana", "task", "task:1209876543210"),
+    "https://app.asana.com/1/111/project/222/task/333": ("asana", "task", "task:333"),
 }
 REJECTED = [
+    "https://www.notion.so/acme/Q4-Pricing-Plan",
+    "https://www.notion.so/acme/team/Page-0123456789abcdef0123456789abcdef",
+    "https://acme.notion.site/Page-0123456789abcdef0123456789abcdef",
+    "https://app.asana.com/0/1201234567890/list",
+    "https://app.asana.com/0/home/0",
     "https://evil.hubspot.com.attacker.io/contacts/1/record/0-1/2",
     "https://hubspot.com/contacts/1234567/record/0-1/2",
     "https://app.hubspot.com/contacts/1234567/constructor/2",
@@ -64,6 +74,13 @@ def test_browser_supplied_references_are_validated_server_side():
     for bad in ({**good, "host": "zendesk.com"}, {**good, "resolver_locator": "ticket:abc"},
                 {**good, "resource_kind": "record"}):
         assert not normalize_resource_reference(bad, include_locator=True)
+
+
+def test_notion_titles_never_survive_in_paths():
+    path = minimize_known_resource_path("www.notion.so", "/acme/Q4-Pricing-Plan-0123456789abcdef0123456789abcdef")
+    assert path == "/:page/:page" and "Pricing" not in path
+    assert minimize_known_resource_path("app.asana.com", "/0/120/1209/f") == "/0/:project/:id/f"
+    assert minimize_known_resource_path("app.asana.com", "/1/1/project/2/task/3") == "/1/:workspace/project/:project/task/:id"
 
 
 def test_privacy_modes_mask_record_identifiers_in_paths():
