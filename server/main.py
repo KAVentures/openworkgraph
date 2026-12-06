@@ -564,13 +564,21 @@ def _apply_live_browser_surface(result: dict[str, Any]) -> None:
         item["browser_context_join"] = "live_active_tab"
 
 
+def _current_scope_start() -> str | None:
+    from .ai_context import ai_request_active
+    if ai_request_active():
+        from .mcp_trace import current_recording_start_or_none
+        return current_recording_start_or_none()
+    return os.getenv("WORKFLOW_OBSERVER_RUN_STARTED_AT")
+
+
 @app.get("/v1/summary")
 def get_summary(limit: int = 10000, scope: str = "all"):
-    since = os.getenv("WORKFLOW_OBSERVER_RUN_STARTED_AT") if scope == "current" else None
+    since = _current_scope_start() if scope == "current" else None
     result = apply_to_summary(summary(limit, since=since), limit=limit, since=since)
     result["mode"] = os.getenv("WORKFLOW_OBSERVER_MODE", "observe")
     result["scope"] = scope
-    result["run_started_at"] = os.getenv("WORKFLOW_OBSERVER_RUN_STARTED_AT")
+    result["run_started_at"] = since if scope == "current" else os.getenv("WORKFLOW_OBSERVER_RUN_STARTED_AT")
     result["version"] = VERSION
     result["collector"] = dict(COLLECTOR_STATUS) if COLLECTOR_STATUS else None
     result["browser_sensor"] = dict(BROWSER_STATUS) if BROWSER_STATUS else None
@@ -582,11 +590,11 @@ def get_summary(limit: int = 10000, scope: str = "all"):
 
 @app.get("/v1/operational-summary")
 def get_operational_summary(limit: int = 10000, scope: str = "all"):
-    since = os.getenv("WORKFLOW_OBSERVER_RUN_STARTED_AT") if scope == "current" else None
+    since = _current_scope_start() if scope == "current" else None
     result = summary(limit, since=since, operational=True)
     result["mode"] = os.getenv("WORKFLOW_OBSERVER_MODE", "observe")
     result["scope"] = scope
-    result["run_started_at"] = os.getenv("WORKFLOW_OBSERVER_RUN_STARTED_AT")
+    result["run_started_at"] = since if scope == "current" else os.getenv("WORKFLOW_OBSERVER_RUN_STARTED_AT")
     result["version"] = VERSION
     return redact_for_display(result)
 
@@ -613,19 +621,19 @@ def get_operational_events(query: str = "", surface: str | None = None, limit: i
 
 @app.get("/v1/semantic-activity")
 def get_semantic_activity(limit: int = 200, scope: str = "current"):
-    since = os.getenv("WORKFLOW_OBSERVER_RUN_STARTED_AT") if scope == "current" else None
+    since = _current_scope_start() if scope == "current" else None
     return redact_for_display({"events": semantic_activity(limit=limit, since=since)})
 
 
 @app.get("/v1/operational-semantic-activity")
 def get_operational_semantic_activity(limit: int = 200, scope: str = "current"):
-    since = os.getenv("WORKFLOW_OBSERVER_RUN_STARTED_AT") if scope == "current" else None
+    since = _current_scope_start() if scope == "current" else None
     return redact_for_display({"events": semantic_activity(limit=limit, since=since, operational=True), "data_layer": "operational_normalized"})
 
 
 @app.get("/v1/tasks")
 def get_candidate_tasks(limit: int = 25000, scope: str = "current"):
-    since = os.getenv("WORKFLOW_OBSERVER_RUN_STARTED_AT") if scope == "current" else None
+    since = _current_scope_start() if scope == "current" else None
     return redact_for_display(candidate_tasks(limit=limit, since=since))
 
 

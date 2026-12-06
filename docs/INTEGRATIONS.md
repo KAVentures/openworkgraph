@@ -113,6 +113,13 @@ recording boundary are rechecked before a response is returned.
 AI-marked record graph, case context, operation receipt and workflow-evidence
 requests and exports are also restricted to the active history window. Their
 permission and recording boundary are rechecked before disclosure.
+AI-marked reads from unbounded legacy evidence, session and memory endpoints
+require an all-saved-history grant; a selected range cannot safely constrain
+those endpoints. Use date-bounded trace or workflow-evidence endpoints instead.
+For scoped aggregate endpoints, the guard uses each endpoint's actual default:
+summary endpoints default to all history, while task, pattern, profile and
+semantic-activity endpoints default to the current recording. Current-scope
+AI aggregates use and recheck the durable recording boundary.
 Continuity references, work resumption and local browser-run views use the
 durable recording boundary too; their history fences compare timestamps at
 microsecond precision.

@@ -246,6 +246,44 @@ def test_ai_record_graph_http_obeys_saved_history_grant(v49_api):
     assert outside.status_code == 403, outside.text
 
 
+def test_ai_unbounded_evidence_endpoints_require_full_history(v49_api):
+    _insert(v49_api, [_event(1, "2026-09-18T14:30:00Z"), _event(2, "2026-09-18T15:30:00Z")])
+    ai_headers = {**v49_api["headers"], "X-OpenWorkGraph-Context": "ai"}
+    endpoint = v49_api["base"] + "/v1/events"
+    assert httpx.get(endpoint, headers=ai_headers).status_code == 403
+    human = httpx.get(endpoint, headers=v49_api["headers"])
+    assert human.status_code == 200 and len(human.json()["events"]) == 2
+    def grant(mode, **kwargs):
+        code = ("from shared.history_policy import set_ai_history_access\n"
+                f"set_ai_history_access(mode={mode!r}, expires_minutes=None, **{kwargs!r})")
+        result = subprocess.run([sys.executable, "-c", code], cwd=ROOT, env=v49_api["env"],
+                                capture_output=True, text=True, timeout=15)
+        assert result.returncode == 0, result.stderr
+    grant("selected_range", since="2026-09-18T14:00:00Z", until="2026-09-18T15:00:00Z")
+    assert httpx.get(endpoint, headers=ai_headers).status_code == 403
+    grant("all_saved")
+    authorized = httpx.get(endpoint, headers=ai_headers)
+    assert authorized.status_code == 200 and len(authorized.json()["events"]) == 2
+
+
+def test_ai_scoped_summary_uses_actual_default_and_durable_current_boundary(v49_api):
+    _insert(v49_api, [_event(1, "2026-09-18T15:30:00Z"), _event(2, "2026-09-18T16:30:00Z")])
+    ai_headers = {**v49_api["headers"], "X-OpenWorkGraph-Context": "ai"}
+    endpoint = v49_api["base"] + "/v1/summary"
+    assert httpx.get(endpoint, headers=ai_headers).status_code == 403
+    assert httpx.get(endpoint, params={"scope": ""}, headers=ai_headers).status_code == 403
+    human = httpx.get(endpoint, headers=v49_api["headers"])
+    assert human.status_code == 200 and human.json()["events"] == 2
+    state = Path(v49_api["env"]["WORKFLOW_OBSERVER_DATA"]) / "capture_control.json"
+    state.write_text(json.dumps({"run_started_at": "2026-09-18T16:00:00Z", "generation": 2}))
+    current = httpx.get(endpoint, params={"scope": "current"}, headers=ai_headers)
+    assert current.status_code == 200, current.text
+    assert current.json()["events"] == 1
+    assert current.json()["run_started_at"] == "2026-09-18T16:00:00Z"
+    state.write_text("invalid")
+    assert httpx.get(endpoint, params={"scope": "current"}, headers=ai_headers).status_code == 403
+
+
 def test_default_trace_budget_is_compact_for_one_hundred_events(v49_api):
     start = datetime(2026, 9, 18, 16, 20, tzinfo=timezone.utc)
     events = [_event(i, (start + timedelta(seconds=i)).isoformat()) for i in range(100)]

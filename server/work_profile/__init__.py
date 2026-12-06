@@ -89,6 +89,10 @@ def _scope_since(scope: str, *, now: datetime | None = None) -> str | None:
     if scope == "all":
         return None
     if scope == "current":
+        from server.ai_context import ai_request_active
+        if ai_request_active():
+            from server.mcp_trace import current_recording_start_or_none
+            return current_recording_start_or_none()
         return os.getenv("WORKFLOW_OBSERVER_RUN_STARTED_AT")
     if scope == "week":
         point = now or datetime.now(timezone.utc)
@@ -147,7 +151,11 @@ def list_self_tags(*, since: str | None = None, limit: int = 500) -> list[dict[s
     clauses: list[str] = []
     params: list[Any] = []
     if since:
-        clauses.append("julianday(ended_at) >= julianday(?)")
+        from server.ai_context import ai_request_active
+        if ai_request_active():
+            clauses.append("owg_trace_instant(started_at) >= owg_trace_instant(?)")
+        else:
+            clauses.append("owg_trace_instant(ended_at) >= owg_trace_instant(?)")
         params.append(since)
     where = f" WHERE {' AND '.join(clauses)}" if clauses else ""
     with connect() as conn:
@@ -162,10 +170,10 @@ def _focus_rows(since: str | None, *, until: str | None = None) -> list[dict[str
     params: tuple[Any, ...] = ()
     where = "WHERE n.event_type IN ('focus_span', 'focus_period')"
     if since:
-        where += " AND julianday(n.observed_at) >= julianday(?)"
+        where += " AND owg_trace_instant(n.observed_at) >= owg_trace_instant(?)"
         params = (since,)
     if until:
-        where += " AND julianday(n.observed_at) < julianday(?)"
+        where += " AND owg_trace_instant(n.observed_at) < owg_trace_instant(?)"
         params = (*params, until)
     with connect() as conn:
         rows = conn.execute(
@@ -206,10 +214,10 @@ def _context_rows(since: str | None, *, until: str | None = None) -> list[dict[s
     params: tuple[Any, ...] = ()
     where = "WHERE source != 'agent'"
     if since:
-        where += " AND julianday(observed_at) >= julianday(?)"
+        where += " AND owg_trace_instant(observed_at) >= owg_trace_instant(?)"
         params = (since,)
     if until:
-        where += " AND julianday(observed_at) < julianday(?)"
+        where += " AND owg_trace_instant(observed_at) < owg_trace_instant(?)"
         params = (*params, until)
     with connect() as conn:
         rows = conn.execute(

@@ -11,34 +11,13 @@ from datetime import datetime, timezone
 from typing import Any
 
 from mcp.server.mcpserver.exceptions import ToolError
+from shared.ai_history_routes import FULL_HISTORY_PATHS as _FULL_HISTORY_PATHS
+from shared.ai_history_routes import RANGELESS_HISTORICAL_PREFIXES as _RANGELESS_HISTORICAL_PREFIXES
+from shared.ai_history_routes import SESSION_PREFIXES as _SESSION_PREFIXES
+from shared.ai_history_routes import SCOPED_HISTORY_DEFAULTS as _SCOPE_DEFAULTS
 
 
-_FULL_HISTORY_PATHS = {
-    "/v1/events",
-    "/v1/context-events",
-    "/v1/operational-events",
-}
-_RANGELESS_HISTORICAL_PREFIXES = (
-    "/v1/procedural-memory",
-    "/v1/run-memory",
-    "/v1/playbooks/local",
-    "/v1/playbooks/export",
-    "/v1/task-context",
-)
-_SESSION_PREFIXES = (
-    "/v1/sessions/",
-    "/v1/context-sessions/",
-    "/v1/operational-sessions/",
-)
-_SCOPE_PATHS = {
-    "/v1/tasks",
-    "/v1/summary",
-    "/v1/operational-summary",
-    "/v1/semantic-activity",
-    "/v1/operational-semantic-activity",
-    "/v1/work-profile",
-    "/v1/patterns",
-}
+_SCOPE_PATHS = frozenset(_SCOPE_DEFAULTS)
 
 
 def _parse(value: Any) -> datetime | None:
@@ -145,7 +124,7 @@ def install_history_guard(runtime_module: Any) -> None:
             # granted, including derived-family discovery.
             query = bounded_range(query, use_current_when_off=True)
         elif route in _SCOPE_PATHS:
-            scope = str(query.get("scope") or "current")
+            scope = str(query["scope"]) if query.get("scope") is not None else _SCOPE_DEFAULTS[route]
             if scope != "current":
                 require_all_saved(route)
         elif route in _FULL_HISTORY_PATHS or route.startswith(_RANGELESS_HISTORICAL_PREFIXES) or route.startswith(_SESSION_PREFIXES):

@@ -118,6 +118,10 @@ def _parse(value: Any) -> float | None:
 
 
 def _current_run_start() -> str | None:
+    from .ai_context import ai_request_active
+    if ai_request_active():
+        from .mcp_trace import current_recording_start_or_none
+        return current_recording_start_or_none()
     return str(read_state().get("run_started_at") or os.getenv("WORKFLOW_OBSERVER_RUN_STARTED_AT") or "") or None
 
 

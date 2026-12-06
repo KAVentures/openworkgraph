@@ -602,6 +602,39 @@ async def local_capability_guard(request: Request, call_next):
     if path.startswith("/v1/"):
         if not _api_authenticated(request):
             return _json_error("authentication required", 401)
+        from shared.ai_history_routes import SCOPED_HISTORY_DEFAULTS, requires_full_history
+        ai_request = str(request.headers.get("X-OpenWorkGraph-Context") or "").strip().lower() == "ai"
+        scoped = path in SCOPED_HISTORY_DEFAULTS
+        if method == "GET" and ai_request and (requires_full_history(path) or scoped):
+            from copy import deepcopy
+            from shared.history_policy import active_ai_history_access, history_generation
+            from .ai_access import ai_access_enabled
+            from .mcp_trace import _current_recording_boundary
+            lease = deepcopy(active_ai_history_access())
+            generation = history_generation()
+            scope = request.query_params.get("scope") if scoped else None
+            if scoped and scope is None:
+                scope = SCOPED_HISTORY_DEFAULTS[path]
+            require_all = requires_full_history(path) or (scoped and scope != "current")
+            if require_all and lease.get("mode") != "all_saved":
+                return _json_error("This aggregate requires an all-saved-history AI grant", 403)
+            marker = None
+            if scoped and scope == "current":
+                try:
+                    _, marker = _current_recording_boundary()
+                except ValueError:
+                    return _json_error("Current recording boundary is unavailable", 403)
+            response = await call_next(request)
+            if not ai_access_enabled() or active_ai_history_access() != lease or history_generation() != generation:
+                return _json_error("Saved-history access changed during the read", 403)
+            if marker is not None:
+                try:
+                    unchanged = _current_recording_boundary()[1] == marker
+                except ValueError:
+                    unchanged = False
+                if not unchanged:
+                    return _json_error("Recording boundary changed during the read", 403)
+            return response
         return await call_next(request)
 
     return await call_next(request)

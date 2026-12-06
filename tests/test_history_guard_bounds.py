@@ -85,3 +85,79 @@ def test_compact_trace_and_search_report_exclusive_access_end():
     assert _slim_trace(trace)["access_until_exclusive"] == trace["access_until_exclusive"]
     result = _search_completeness(trace, query="invoice", scope="all", since=None, until=None)
     assert result["window"]["access_until_exclusive"] == trace["access_until_exclusive"]
+
+
+def test_unbounded_api_discards_response_if_history_changes_mid_read(monkeypatch):
+    import asyncio
+    from fastapi.responses import JSONResponse
+    from server import ai_access, secure_app
+    from shared import history_policy
+
+    lease = {"mode": "all_saved"}
+    monkeypatch.setattr(history_policy, "active_ai_history_access", lambda: dict(lease))
+    monkeypatch.setattr(history_policy, "history_generation", lambda: 1)
+    monkeypatch.setattr(ai_access, "ai_access_enabled", lambda: True)
+    monkeypatch.setattr(secure_app, "_request_host_allowed", lambda _request: True)
+    monkeypatch.setattr(secure_app, "_api_authenticated", lambda _request: True)
+
+    async def read(_request):
+        lease["mode"] = "off"
+        return JSONResponse({"events": ["must-not-return"]})
+
+    request = SimpleNamespace(method="GET", url=SimpleNamespace(path="/v1/events"),
+                              headers={"X-OpenWorkGraph-Context": "ai"})
+    response = asyncio.run(secure_app.local_capability_guard(request, read))
+    assert response.status_code == 403 and b"must-not-return" not in response.body
+
+
+def test_current_aggregate_discards_response_if_recording_changes_mid_read(monkeypatch):
+    import asyncio
+    from fastapi.responses import JSONResponse
+    from server import ai_access, mcp_trace, secure_app
+    from shared import history_policy
+
+    marker = {"generation": 1}
+    monkeypatch.setattr(history_policy, "active_ai_history_access", lambda: {"mode": "off"})
+    monkeypatch.setattr(history_policy, "history_generation", lambda: 1)
+    monkeypatch.setattr(mcp_trace, "_current_recording_boundary", lambda: ("2026-10-08T09:00:00Z", dict(marker)))
+    monkeypatch.setattr(ai_access, "ai_access_enabled", lambda: True)
+    monkeypatch.setattr(secure_app, "_request_host_allowed", lambda _request: True)
+    monkeypatch.setattr(secure_app, "_api_authenticated", lambda _request: True)
+
+    async def read(_request):
+        marker["generation"] = 2
+        return JSONResponse({"events": ["must-not-return"]})
+
+    request = SimpleNamespace(method="GET", url=SimpleNamespace(path="/v1/summary"),
+                              query_params={"scope": "current"}, headers={"X-OpenWorkGraph-Context": "ai"})
+    response = asyncio.run(secure_app.local_capability_guard(request, read))
+    assert response.status_code == 403 and b"must-not-return" not in response.body
+
+
+def test_ai_current_work_profile_does_not_include_preboundary_self_tags(tmp_path, monkeypatch):
+    from server import ai_context, db, work_profile
+
+    monkeypatch.setattr(db, "DB_PATH", tmp_path / "events.db")
+    work_profile._ensure_tag_table()
+    with db.connect() as connection:
+        connection.executemany(
+            "INSERT INTO self_tags(created_at, started_at, ended_at, category, session_id) VALUES (?,?,?,?,?)",
+            [("2026-10-08T08:00:00Z", "2026-10-08T08:00:00Z", "2026-10-08T09:30:00Z", "deep_work", "old"),
+             ("2026-10-08T09:10:00Z", "2026-10-08T09:10:00Z", "2026-10-08T09:30:00Z", "deep_work", "new")])
+    token = ai_context.enter_ai_request()
+    try:
+        tags = work_profile.list_self_tags(since="2026-10-08T09:00:00Z")
+    finally:
+        ai_context.exit_ai_request(token)
+    assert [tag["session_id"] for tag in tags] == ["new"]
+
+
+@pytest.mark.parametrize("scope", [None, "", "all"])
+def test_summary_default_and_empty_scope_require_full_history_in_mcp(scope):
+    runtime, calls = _runtime({"mode": "off"})
+    params = {} if scope is None else {"scope": scope}
+    with pytest.raises(ToolError, match="All saved history"):
+        runtime.secure_get("/v1/summary", params)
+    assert not calls
+    runtime.secure_get("/v1/summary", {"scope": "current"})
+    assert calls[0][1]["scope"] == "current"
