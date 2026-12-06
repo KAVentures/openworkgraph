@@ -143,3 +143,15 @@ def test_browser_attribution_seeks_without_scanning_unrelated_history(monkeypatc
     assert analytics._effort_surface(focus,{"s":candidates})==("4999","Google Chrome")
     focus["observed_at"]=(base+timedelta(seconds=10003)).isoformat()
     assert analytics._effort_surface(focus,{"s":candidates})==("9999","Google Chrome")
+
+
+def test_indexed_browser_attribution_nan_duration_cannot_select_future_observations(monkeypatch):
+    from datetime import datetime, timezone
+    from server import analytics
+    stamp = datetime(2026,1,1,tzinfo=timezone.utc).timestamp()
+    candidates = [(stamp-3,{"hostname":"prior.example","title":"old"}),
+                  (stamp+3,{"hostname":"future.example","title":"match"})]
+    monkeypatch.setattr(analytics,"_friendly_browser_surface",lambda host,path,title:host)
+    focus = {"app":"Google Chrome","session_id":"s","window_title":"match",
+             "observed_at":"2026-01-01T00:00:00Z","duration_seconds":float("nan")}
+    assert analytics._effort_surface(focus,{"s":candidates})==("prior.example","Google Chrome")
