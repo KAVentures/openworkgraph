@@ -17,6 +17,8 @@ from shared.core.contextualizer import contextualize_event
 from shared.core.normalizer import normalize_event
 from shared.core.sensitive_identifiers import sanitize_event_identifiers
 
+from .recent_resource_references import POINTER_FILTER
+
 ROOT = Path(__file__).resolve().parents[1]
 DATA_DIR = Path(os.getenv("WORKFLOW_OBSERVER_DATA", ROOT / "data"))
 DATA_DIR.mkdir(parents=True, exist_ok=True)
@@ -48,6 +50,8 @@ CREATE TABLE IF NOT EXISTS events (
 );
 CREATE INDEX IF NOT EXISTS idx_events_time ON events(observed_at);
 CREATE INDEX IF NOT EXISTS idx_events_instant ON events(julianday(observed_at), event_id);
+CREATE INDEX IF NOT EXISTS idx_events_reference_instant
+  ON events(julianday(observed_at) DESC, id DESC) WHERE {POINTER_FILTER};
 CREATE INDEX IF NOT EXISTS idx_events_session ON events(session_id, observed_at);
 CREATE INDEX IF NOT EXISTS idx_events_app ON events(app);
 

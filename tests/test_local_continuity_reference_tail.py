@@ -10,6 +10,40 @@ REF_A = "owg:r:" + "a" * 32
 REF_B = "owg:r:" + "b" * 32
 
 
+def test_reference_index_backfills_existing_events_and_tracks_deletion(tmp_path, monkeypatch):
+    from server import db
+
+    monkeypatch.setattr(db, "DB_PATH", tmp_path / "events.db")
+    db.init_db()
+    with db.connect() as conn:
+        conn.execute("DROP INDEX idx_events_reference_instant")
+        conn.executemany(
+            "INSERT INTO events(event_id, observed_at, device_id, session_id, event_type, metadata_json) "
+            "VALUES (?, '2026-10-12T10:00:00Z', 'device', 'session', 'focus', ?)",
+            [
+                ("z-first", json.dumps({"resource_reference": {"resource_ref": REF_A}})),
+                ("a-second", json.dumps({"resource_reference": {"resource_ref": REF_B}})),
+                ("ordinary", "{}"),
+            ],
+        )
+        before = reference_tail(conn, lease={"mode": "all_saved"})
+
+    db.init_db()
+    db.init_db()
+    with db.connect() as conn:
+        statements = []
+        conn.set_trace_callback(statements.append)
+        assert reference_tail(conn, lease={"mode": "all_saved"}) == before
+        conn.set_trace_callback(None)
+        assert [row["event_id"] for row in before["recent_evidence"]] == ["a-second", "z-first"]
+        plan = conn.execute("EXPLAIN QUERY PLAN " + statements[0]).fetchall()
+        assert any("idx_events_reference_instant" in row[3] for row in plan)
+
+        conn.execute("DELETE FROM events WHERE event_id = 'a-second'")
+        result = reference_tail(conn, lease={"mode": "all_saved"})
+        assert [row["event_id"] for row in result["recent_evidence"]] == ["z-first"]
+
+
 def _database():
     db = sqlite3.connect(":memory:")
     db.row_factory = sqlite3.Row
