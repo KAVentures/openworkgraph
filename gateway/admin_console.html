@@ -77,6 +77,9 @@ body.readonly .write{display:none!important}
 <button type="button" id="insightReload" class="secondary">Refresh team insights</button>
 <div id="insightSummary" class="muted" role="status" style="margin-top:12px">Choose Refresh to inspect eligible patterns.</div>
 <div id="insightCards" style="margin-top:12px"></div>
+<h3>By team</h3>
+<div id="teamInsightSummary" class="muted" role="status">Teams appear once enough members are assigned before the window.</div>
+<div id="teamInsightCards" style="margin-top:8px"></div>
 <p class="muted">Automation candidates are prompts to investigate, not savings estimates. Validate the workflow with participating employees before automating consequential steps.</p>
 </div></section>
 
@@ -223,6 +226,18 @@ async function loadInsights(){
   if(overview.contributing_actors!=null) $('insightSummary').textContent+=' · Evidence from '+(typeof overview.contributing_actors==='number'?overview.contributing_actors:'fewer than '+(overview.minimum_contributors||3))+' reported identities';
   if(Number(overview.patterns_below_contributor_threshold)>0) $('insightSummary').textContent+=' · '+Number(overview.patterns_below_contributor_threshold)+' patterns hidden below the identity minimum';
   if(overview.source_limit_may_be_reached) $('insightSummary').textContent+=' · Partial coverage (source row limit reached)';
+  // Per-team patterns and coverage; counts are rounded and thresholded by the gateway.
+  let t;try{t=await api('GET','/v1/admin/team-insights/'+E(org));}
+  catch(error){$('teamInsightSummary').textContent='Team insights unavailable: '+(error?.message||'request failed');$('teamInsightCards').innerHTML='';return;}
+  const teams=Array.isArray(t.teams)?t.teams:[];
+  const hidden=Array.isArray(t.suppressed_teams)?t.suppressed_teams.length:0;
+  $('teamInsightSummary').textContent=(teams.length?teams.length+' team(s) meet the member minimum':(t.notice||'No team meets the member minimum.'))+
+    (hidden?' · '+hidden+' team(s) below it are not shown':'')+(t.source_limit_may_be_reached?' · Partial coverage (source row limit reached)':'');
+  $('teamInsightCards').innerHTML=teams.map(team=>{
+    const covered=typeof team.members_with_evidence==='number'?'about '+team.members_with_evidence:'fewer than '+(t.rounding?.minimum_reported_count||3);
+    return `<div class="card" style="margin:8px 0;padding:12px"><strong>${esc(team.team_id)}</strong>
+    <div class="muted">Evidence after assignment from ${esc(covered)} of about ${Number(team.assigned_members)||0} assigned members · ${Number(team.visible_patterns)||0} patterns</div>
+    ${(team.patterns||[]).map(p=>`<div>${(p.apps||[]).map(esc).join(' → ')}${p.automation_candidate?' <span class="pill ok">Review for automation</span>':''}</div>`).join('')}</div>`;}).join('');
 }
 async function loadPeople(){const generation=authGeneration,organization=org,request=++fleetRequest;const[pp,inv]=await Promise.all([api('GET','/v1/admin/people/'+E(organization)),api('GET','/v1/admin/personal-invites/'+E(organization))]);if(generation!==authGeneration||organization!==org||request!==fleetRequest||!token)return;people=pp;fleetFreshness=new WeakMap();fleetFetchedAt=new Date().toISOString();fleetSnapshotGeneration=generation;fleetSnapshotOrg=organization;renderFleet();
 $('ppl').innerHTML=pp.employees.map(e=>`<tr><td><b>${esc(e.display_name||e.email)}</b><br><span class="muted">${esc(e.email)}</span>${e.sso_linked?' <span class="pill ok">SSO</span>':''}</td><td>${e.teams.map(t=>`<span class="pill">${esc(t)}</span>`).join(' ')||'<span class="muted">—</span>'} <button class="small write" data-teams="${esc(e.employee_id)}">Edit</button></td><td>${e.devices.map(devLine).join('')||'<span class="muted">No computer yet</span>'}</td><td>${e.open_invites?e.open_invites+' open':'<span class="muted">none</span>'}</td><td class="write"><button class="primary small" data-invite="${esc(e.employee_id)}">Personal invite</button> <button class="danger small" data-offboard="${esc(e.employee_id)}">Offboard</button></td></tr>`).join('')||'<tr><td colspan="5" class="muted">No employees yet. Add them above.</td></tr>';
