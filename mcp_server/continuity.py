@@ -7,8 +7,8 @@ context into stable resource nodes, explicit evidence-backed relations, and
 bounded candidate sets. Temporal proximity is exposed as ambiguity, not proof.
 """
 
-from collections import defaultdict
 from datetime import datetime, timedelta
+from heapq import heappop, heappush, merge
 import math
 import re
 from typing import Any
@@ -27,6 +27,10 @@ _STOP_TOKENS = {
     "order", "report", "task", "case",
 }
 _MAX_HINT = 240
+_MAX_RELATION_GAP = 1800
+_MAX_AGENT_RUNS = 12
+_MAX_RELATIONS = 24
+_MAX_CANDIDATES = 12
 
 
 def _bounded(value: Any, limit: int = _MAX_HINT) -> str:
@@ -142,6 +146,7 @@ def _resource_rows(recent_evidence: list[dict[str, Any]]) -> tuple[list[dict[str
             # A malformed duration cannot turn an observation into an unbounded
             # interval or make all otherwise valid recent evidence unavailable.
             ended = observed
+        tokens = _hint_tokens(item)
         for pointer in pointers:
             rows.append({
                 "pointer": pointer,
@@ -150,7 +155,7 @@ def _resource_rows(recent_evidence: list[dict[str, Any]]) -> tuple[list[dict[str
                 "ended_at": ended,
                 "app": _bounded(item.get("app"), 120),
                 "display_hint": _bounded(item.get("window_title") or item.get("target_label"), _MAX_HINT),
-                "tokens": _hint_tokens(item),
+                "tokens": tokens,
                 "tab_context_id": _bounded(item.get("tab_context_id"), 160),
             })
     rows.sort(key=lambda row: row["observed_at"])
@@ -172,8 +177,6 @@ def _summarize_resources(rows: list[dict[str, Any]], max_resources: int) -> list
             "evidence_event_ids": [],
             "apps": [],
             "display_hint": "",
-            "_tokens": set(),
-            "_intervals": [],
         })
         bucket["first_seen"] = min(bucket["first_seen"], row["observed_at"])
         bucket["last_seen"] = max(bucket["last_seen"], row["observed_at"])
@@ -184,8 +187,6 @@ def _summarize_resources(rows: list[dict[str, Any]], max_resources: int) -> list
             bucket["apps"].append(row["app"])
         if row["display_hint"]:
             bucket["display_hint"] = row["display_hint"]
-        bucket["_tokens"].update(row["tokens"])
-        bucket["_intervals"].append((row["observed_at"], row["ended_at"]))
 
     resources = sorted(grouped.values(), key=lambda item: item["last_seen"], reverse=True)[:max_resources]
     output: list[dict[str, Any]] = []
@@ -206,8 +207,7 @@ def _resource_internal(rows: list[dict[str, Any]], refs: set[str]) -> dict[str, 
         ref = str(row["pointer"].get("resource_ref") or "")
         if ref not in refs:
             continue
-        bucket = grouped.setdefault(ref, {"intervals": [], "observations": []})
-        bucket["intervals"].append((row["observed_at"], row["ended_at"]))
+        bucket = grouped.setdefault(ref, {"observations": []})
         bucket["observations"].append(row)
     return grouped
 
@@ -226,7 +226,7 @@ def _pair_relation(left: dict[str, Any], right: dict[str, Any]) -> dict[str, Any
         (left["observed_at"], left["ended_at"]),
         (right["observed_at"], right["ended_at"]),
     )
-    if gap > 1800:
+    if gap > _MAX_RELATION_GAP:
         return None
     same_tab = bool(left["tab_context_id"] and left["tab_context_id"] == right["tab_context_id"])
     shared_terms = sorted(left["tokens"] & right["tokens"])
@@ -256,6 +256,36 @@ def _pair_relation(left: dict[str, Any], right: dict[str, Any]) -> dict[str, Any
     return relation
 
 
+def _eligible_pairs(left_rows: list[dict[str, Any]], right_rows: list[dict[str, Any]]):
+    """Yield each pair within the time window exactly once.
+
+    Inputs are in ascending start-time order. Expiration uses end times, not
+    start times, so a long observation cannot hide a shorter expired one.
+    Runtime is proportional to the input plus eligible pairs (and heap work),
+    rather than repeatedly scanning all expired observations.
+    """
+    def entries(rows, side):
+        for index, row in enumerate(rows):
+            yield row["observed_at"], side, index, row
+
+    active = ({}, {})
+    expiration = ([], [])
+    for start, side, index, row in merge(entries(left_rows, 0), entries(right_rows, 1)):
+        for stream in (0, 1):
+            heap = expiration[stream]
+            while heap and (start - heap[0][0]).total_seconds() > _MAX_RELATION_GAP:
+                _, expired_index = heappop(heap)
+                del active[stream][expired_index]
+
+        for other_index, other in active[1 - side].items():
+            if side == 0:
+                yield index, other_index, row, other
+            else:
+                yield other_index, index, other, row
+        active[side][index] = row
+        heappush(expiration[side], (row["ended_at"], index))
+
+
 def _resource_relations(resources: list[dict[str, Any]], internal: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
     relations: list[dict[str, Any]] = []
     refs = [str(item.get("resource_ref") or "") for item in resources]
@@ -264,23 +294,18 @@ def _resource_relations(resources: list[dict[str, Any]], internal: dict[str, dic
         for right_ref in refs[index + 1:]:
             right = internal.get(right_ref) or {}
             best = None
-            # Observations are in ascending start-time order. Avoid scanning
-            # later rows once they cannot meet even the widest hint window.
-            for left_row in left.get("observations", []):
-                for right_row in right.get("observations", []):
-                    if (right_row["observed_at"] - left_row["ended_at"]).total_seconds() > 1800:
-                        break
-                    if (left_row["observed_at"] - right_row["ended_at"]).total_seconds() > 1800:
-                        continue
-                    witness = _pair_relation(left_row, right_row)
-                    if witness is None:
-                        continue
-                    # Prefer the strongest supported relation, then its actual
-                    # gap. Do not mix the nearest gap with terms from elsewhere.
-                    if best is None or (
-                        -witness["confidence"], witness["gap_seconds"]
-                    ) < (-best["confidence"], best["gap_seconds"]):
-                        best = witness
+            best_key = None
+            for li, ri, left_row, right_row in _eligible_pairs(
+                left.get("observations", []), right.get("observations", [])
+            ):
+                witness = _pair_relation(left_row, right_row)
+                if witness is None:
+                    continue
+                # Preserve the original left/right observation ordering for
+                # equal-strength, equal-gap witnesses, independently of sweep order.
+                key = (-witness["confidence"], witness["gap_seconds"], li, ri)
+                if best_key is None or key < best_key:
+                    best, best_key = witness, key
             if best is not None:
                 relations.append({
                     "left_resource_ref": left_ref,
@@ -313,23 +338,29 @@ def _agent_relations(
     resources: list[dict[str, Any]],
     internal: dict[str, dict[str, Any]],
     agent_executions: list[dict[str, Any]],
-) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], int]:
     agents = [summary for raw in agent_executions if isinstance(raw, dict) if (summary := _agent_summary(raw))]
-    agents = agents[:12]
+    eligible_agent_count = len(agents)
+    agents = agents[:_MAX_AGENT_RUNS]
     relations: list[dict[str, Any]] = []
     for agent in agents:
         start = _ts(agent.get("started_at"))
-        end = _ts(agent.get("ended_at")) or start
-        if start is None or end is None:
+        end = _ts(agent.get("ended_at"))
+        if start is None:
             continue
-        if end < start:
-            start, end = end, start
+        # A reversed or missing end cannot establish a run interval.
+        interval_basis = "reported_start_and_end" if end is not None and end >= start else "start_only"
+        if interval_basis == "start_only":
+            end = start
         for resource in resources:
             ref = str(resource.get("resource_ref") or "")
-            intervals = (internal.get(ref) or {}).get("intervals") or []
-            if not intervals:
+            observations = (internal.get(ref) or {}).get("observations") or []
+            if not observations:
                 continue
-            gap = min(_gap_seconds(interval, (start, end)) for interval in intervals)
+            def gap_for(row):
+                return _gap_seconds((row["observed_at"], row["ended_at"]), (start, end))
+            witness = min(observations, key=gap_for)
+            gap = gap_for(witness)
             if gap == 0:
                 score, status, kind = 0.60, "possible", "temporal_overlap"
             elif gap <= 300:
@@ -343,18 +374,20 @@ def _agent_relations(
                 "confidence": score,
                 "association_status": status,
                 "gap_seconds": round(max(0.0, gap), 1),
+                "evidence_event_ids": [witness["event_id"]] if witness["event_id"] else [],
+                "agent_interval_basis": interval_basis,
                 "proves_same_work": False,
             })
     relations.sort(key=lambda item: (-float(item["confidence"]), float(item["gap_seconds"])))
-    return agents, relations
+    return agents, relations, eligible_agent_count
 
 
 def _candidate_sets(
     resources: list[dict[str, Any]],
     resource_relations: list[dict[str, Any]],
     agent_relations: list[dict[str, Any]],
-) -> list[dict[str, Any]]:
-    """Return non-transitive pair candidates plus unpaired singleton resources.
+) -> tuple[list[dict[str, Any]], int]:
+    """Return bounded pair/singleton candidates and their pre-cap count.
 
     A-B and B-C evidence must never silently become an A-B-C task. The external
     AI can inspect the graph and source objects; OWG keeps each asserted
@@ -384,7 +417,7 @@ def _candidate_sets(
             groups.append(([ref], None))
 
     candidates: list[dict[str, Any]] = []
-    for idx, (group, relation) in enumerate(groups[:12], start=1):
+    for idx, (group, relation) in enumerate(groups[:_MAX_CANDIDATES], start=1):
         attached_agents = sorted({
             str(edge.get("execution_id"))
             for edge in agent_relations
@@ -412,7 +445,7 @@ def _candidate_sets(
                 }
             }]
         candidates.append(candidate)
-    return candidates
+    return candidates, len(groups)
 
 
 def build_continuity_context(
@@ -429,8 +462,9 @@ def build_continuity_context(
     refs = {str(item.get("resource_ref") or "") for item in resources}
     internal = _resource_internal(rows, refs)
     resource_relations = _resource_relations(resources, internal)
-    agents, agent_relations = _agent_relations(resources, internal, list(agent_executions or []))
-    candidates = _candidate_sets(resources, resource_relations, agent_relations)
+    agents, agent_relations, eligible_agent_count = _agent_relations(resources, internal, list(agent_executions or []))
+    candidates, candidate_count = _candidate_sets(resources, resource_relations, agent_relations)
+    distinct_resource_count = len({row["pointer"]["resource_ref"] for row in rows})
 
     observed_items: list[tuple[datetime, dict[str, Any]]] = []
     for resource in resources:
@@ -446,8 +480,8 @@ def build_continuity_context(
     return {
         "resources": resources,
         "agent_runs": agents,
-        "resource_relations": [{k: v for k, v in r.items() if not k.startswith("_")} for r in resource_relations[:24]],
-        "resource_agent_relations": agent_relations[:24],
+        "resource_relations": [{k: v for k, v in r.items() if not k.startswith("_")} for r in resource_relations[:_MAX_RELATIONS]],
+        "resource_agent_relations": agent_relations[:_MAX_RELATIONS],
         "candidates": candidates,
         "last_observed": last_observed,
         "unfinished_state": {
@@ -460,6 +494,15 @@ def build_continuity_context(
             "distinct_stable_resources": len(resources),
             "agent_runs_considered": len(agents),
             "nonresolvable_message_references_observed": nonresolvable_messages,
+            # Counts describe this authorized input only, not the full store.
+            "distinct_stable_resources_in_input": distinct_resource_count,
+            "resources_omitted_by_limit": distinct_resource_count - len(resources),
+            "eligible_agent_runs_in_input": eligible_agent_count,
+            "agent_runs_omitted_by_limit": eligible_agent_count - len(agents),
+            "resource_relations_omitted_by_limit": max(0, len(resource_relations) - _MAX_RELATIONS),
+            "resource_agent_relations_omitted_by_limit": max(0, len(agent_relations) - _MAX_RELATIONS),
+            "candidates_omitted_by_limit": candidate_count - len(candidates),
+            "graph_is_complete_history": False,
         },
         "association_contract": {
             "stable_pointer_identity_is_observed": True,
