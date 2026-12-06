@@ -412,22 +412,36 @@ def context_budget(result: dict[str, Any], raw_rows: list[dict[str, Any]], *,
     raw = [row for row in raw_rows if isinstance(row, dict)]
     raw_bytes = _size([_safe_event(row) for row in raw])
     answer_bytes = _size({k: v for k, v in result.items() if k != "context_budget"})
-    cited = {str(event.get("event_id")) for example in result.get("examples") or []
-             for event in example.get("events") or [] if event.get("event_id")}
     with_ids = [row for row in raw if row.get("event_id")]
+    raw_ids = {str(row["event_id"]) for row in with_ids}
+    example_ids = {str(event.get("event_id")) for example in result.get("examples") or []
+                   for event in example.get("events") or [] if event.get("event_id")} & raw_ids
+    recent_ids = {str(event.get("event_id")) for event in result.get("recent_raw_evidence") or []
+                  if event.get("event_id")} & raw_ids
+    cited = example_ids | recent_ids
     exceptions = [row for row in with_ids if _looks_exceptional(row)]
     omitted = [row for row in exceptions if str(row["event_id"]) not in cited]
     omitted.sort(key=lambda row: str(row.get("observed_at") or ""), reverse=True)
+    more_exceptions = None
+    if len(omitted) > max_omitted_exceptions and max_omitted_exceptions > 0:
+        more_exceptions = {"tool": "get_workflow_trace", "omit_query": True,
+                           "until": omitted[max_omitted_exceptions - 1].get("observed_at")}
+        effective_window = (result.get("coverage") or {}).get("effective_window") or {}
+        if effective_window.get("since"):
+            more_exceptions["since"] = effective_window["since"]
     return {
         "raw_rows": len(raw),
         "raw_minimal_bytes": raw_bytes,
         "answer_bytes": answer_bytes,
+        "answer_size_basis": "compact_json_before_presentation_excluding_budget_metadata",
         "raw_estimated_tokens": -(-raw_bytes // CHARS_PER_TOKEN_ESTIMATE),
         "answer_estimated_tokens": -(-answer_bytes // CHARS_PER_TOKEN_ESTIMATE),
         "token_estimate_method": f"utf8_bytes_of_compact_json / {CHARS_PER_TOKEN_ESTIMATE}",
         "answer_to_raw_ratio": round(answer_bytes / raw_bytes, 4) if raw_bytes else None,
         "raw_rows_cited": len(cited),
-        "raw_rows_cited_share": round(len(cited) / len(with_ids), 4) if with_ids else None,
+        "example_evidence_ids_cited": len(example_ids),
+        "recent_raw_evidence_ids_cited": len(recent_ids),
+        "raw_rows_cited_share": round(len(cited) / len(raw_ids), 4) if raw_ids else None,
         "exception_like_rows": len(exceptions),
         "exception_like_rows_cited": len(exceptions) - len(omitted),
         "omitted_exception_like_rows": [
@@ -438,9 +452,7 @@ def context_budget(result: dict[str, Any], raw_rows: list[dict[str, Any]], *,
         "omitted_exception_like_rows_total": len(omitted),
         "omitted_exception_like_oldest_listed_at": (omitted[:max_omitted_exceptions][-1].get("observed_at")
                                                      if omitted else None),
-        "more_omitted_exceptions_via": ({"tool": "get_workflow_trace", "omit_query": True,
-                                         "until": omitted[max_omitted_exceptions - 1].get("observed_at")}
-                                        if len(omitted) > max_omitted_exceptions else None),
+        "more_omitted_exceptions_via": more_exceptions,
         "raw_bytes_measure_minimal_projection": True,
         "exception_detection": "lexical_hint_not_relevance",
         "drilldown_tool": "get_workflow_trace",
@@ -657,4 +669,8 @@ def gateway_goal_context(
     ][:10]
     result["raw_evidence_is_independent_of_matches"] = True
     result["data_layer"] = "gateway_synced_privacy_hardened_evidence"
+    # The initial ranking budget predates hosted raw samples and coverage.
+    # Measure the complete pre-presentation payload, deduplicating citations
+    # across examples and the independently returned recent sample.
+    result["context_budget"] = context_budget(result, list(rows_by_id.values()))
     return result
