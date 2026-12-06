@@ -264,3 +264,12 @@ def test_goal_budget_counts_recent_raw_and_example_ids_once_and_bounds_exception
     assert budget["more_omitted_exceptions_via"]["since"] == lower
     assert budget["more_omitted_exceptions_via"]["until"] == budget["omitted_exception_like_oldest_listed_at"]
     assert budget["answer_size_basis"] == "compact_json_before_presentation_excluding_budget_metadata"
+
+
+def test_goal_budget_zero_exception_display_cap_is_safe():
+    rows = [event("error", "Payment failed")]
+    budget = context_budget({"examples": []}, rows, max_omitted_exceptions=0)
+    assert budget["omitted_exception_like_rows"] == []
+    assert budget["omitted_exception_like_rows_truncated"] is True
+    assert budget["omitted_exception_like_oldest_listed_at"] is None
+    assert budget["more_omitted_exceptions_via"] is None
