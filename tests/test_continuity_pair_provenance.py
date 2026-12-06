@@ -233,3 +233,53 @@ def test_invalid_resource_timestamp_and_agent_start_reported():
 def test_small_graph_reports_zero_omissions():
     result = build_continuity_context([row(A, "a", 0, "Alpha")])
     assert all(value == 0 for key, value in result["coverage"].items() if key.endswith("_omitted_by_limit"))
+
+
+
+def test_sweep_selects_same_witness_as_exhaustive_reference():
+    from random import Random
+    from mcp_server.continuity import _pair_relation, _resource_relations
+
+    rng = Random(1663)
+
+    def observations(side):
+        span = rng.choice([0, 1000, 100000])
+        starts = sorted(rng.randint(0, span) for _ in range(rng.randrange(40)))
+        return [
+            {
+                "observed_at": BASE + timedelta(seconds=start),
+                "ended_at": BASE + timedelta(
+                    seconds=start + rng.choice([0, 1, 120, 1800, 10000])
+                ),
+                "tab_context_id": rng.choice(["x", "y", ""]),
+                "tokens": set(rng.sample(["alpha", "beta", "gamma", "delta"], rng.randrange(5))),
+                "event_id": f"{side}{index}",
+            }
+            for index, start in enumerate(starts)
+        ]
+
+    for _ in range(1000):
+        left, right = observations("L"), observations("R")
+        eligible = []
+        for li, a in enumerate(left):
+            for ri, b in enumerate(right):
+                witness = _pair_relation(a, b)
+                if witness is not None:
+                    eligible.append((
+                        (-witness["confidence"], witness["gap_seconds"], li, ri),
+                        witness,
+                    ))
+        expected = []
+        if eligible:
+            best = min(eligible, key=lambda item: item[0])[1]
+            expected.append({
+                "left_resource_ref": A,
+                "right_resource_ref": B,
+                **best,
+                "gap_seconds": round(best["gap_seconds"], 1),
+            })
+        actual = _resource_relations(
+            [{"resource_ref": A}, {"resource_ref": B}],
+            {A: {"observations": left}, B: {"observations": right}},
+        )
+        assert actual == expected
