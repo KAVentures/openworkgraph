@@ -399,7 +399,20 @@ def _resolve_outcome(base: dict[str, Any], work_summary: dict[str, Any]) -> tupl
 
 def _one_trace(events: list[dict[str, Any]], *, max_events: int) -> dict[str, Any]:
     events = _dedupe_events(events)
+    # Keep the existing opaque identifier, which was derived from the legacy
+    # string ordering, while reconstructing actual chronology by instant. This
+    # avoids breaking saved drilldown IDs for older mixed-offset histories.
     base = _one_execution(events)
+    legacy_id = base["execution_id"]
+    from shared.time_utils import trace_instant_microseconds
+    times = [trace_instant_microseconds(event.get("observed_at")) for event in events]
+    chronology_complete = all(instant is not None for instant in times)
+    if chronology_complete:
+        ordered = [event for _instant, event in sorted(zip(times, events), key=lambda pair: pair[0])]
+        if any(left is not right for left, right in zip(events, ordered)):
+            events = ordered
+            base = _one_execution(events)
+            base["execution_id"] = legacy_id
     projected = [_event_projection(event) for event in events]
     operation_counts = Counter(str(item.get("operation") or "unknown") for item in projected)
     tool_category_counts = Counter(
@@ -440,6 +453,7 @@ def _one_trace(events: list[dict[str, Any]], *, max_events: int) -> dict[str, An
         "execution_id": base["execution_id"],
         "started_at": base.get("started_at"),
         "ended_at": base.get("ended_at"),
+        "chronology_ordering": "utc_instant" if chronology_complete else "legacy_order_unparseable_timestamp",
         "agent": agent,
         "observation_level": base.get("observation_level"),
         "outcome_status": outcome_status,

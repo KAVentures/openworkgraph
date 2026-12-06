@@ -82,6 +82,7 @@ def _slim_task(task: dict[str, Any]) -> dict[str, Any]:
             "task_family",
             "started_at",
             "ended_at",
+            "chronology_ordering",
             "elapsed_seconds",
             "foreground_seconds",
             "engaged_seconds",

@@ -138,3 +138,30 @@ def test_execution_limit_selects_newest_instant_across_timezone_offsets():
     assert limited['executions'][0]['execution_id'] == expected['execution_id']
     assert limited['result_limit_reached'] is True
     assert limited['agent_execution_count_considered'] == 2
+
+
+def test_trace_orders_mixed_offsets_without_changing_legacy_execution_id():
+    from server.context_execution_linkage import _one_execution
+    start = agent_event_to_evidence({'agent_name':'Agent', 'event_id':'start',
+        'observed_at':'2026-10-10T12:00:00+02:00', 'run_id':'r1', 'trace_id':'t1',
+        'operation':'run_started', 'status':'running'})
+    finish = agent_event_to_evidence({'agent_name':'Agent', 'event_id':'finish',
+        'observed_at':'2026-10-10T10:30:00Z', 'run_id':'r1', 'trace_id':'t1',
+        'operation':'run_finished', 'status':'success'})
+    legacy_id = _one_execution(sorted([start, finish], key=lambda row: row['observed_at']))['execution_id']
+    result = agent_execution_traces([finish, start], execution_id=legacy_id)
+    assert result['returned'] == 1
+    run = result['executions'][0]
+    assert run['execution_id'] == legacy_id
+    assert run['started_at'] == start['observed_at']
+    assert run['ended_at'] == finish['observed_at']
+    assert [event['operation'] for event in run['events']] == ['run_started', 'run_finished']
+    assert run['outcome_status'] == 'success'
+    assert run['chronology_ordering'] == 'utc_instant'
+
+
+def test_trace_discloses_when_timestamp_cannot_be_ordered():
+    event = _events()[0]
+    event['observed_at'] = 'unparseable'
+    result = agent_execution_traces([event])
+    assert result['executions'][0]['chronology_ordering'] == 'legacy_order_unparseable_timestamp'
