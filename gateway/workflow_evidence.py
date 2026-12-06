@@ -9,6 +9,8 @@ canonical local evidence remains authoritative when richer local evidence exists
 
 from typing import Any
 
+from shared.time_utils import normalize_timestamp
+
 from server.workflow_evidence import (
     WorkflowEvidenceError,
     LOW_SPECIFICITY_QUALITY_FLOOR,
@@ -38,27 +40,43 @@ def load_gateway_evidence_window(
     rows: list[dict[str, Any]] = []
     cursor: str | None = None
     snapshot_until = None
+    effective_floor = None
+    floor_tightened = False
     has_more = False
     while len(rows) < bounded:
         page = workflow_trace(
             db,
             organization_id=organization_id,
             actor_id=actor_id,
-            since=since,
+            since=effective_floor or since,
             until=until,
             cursor=cursor,
             limit=min(500, bounded - len(rows)),
             **({"descending": True} if recent_first else {}),
         )
-        rows.extend(item for item in page.get("rows", []) if isinstance(item, dict))
+        page_rows = [item for item in page.get("rows", []) if isinstance(item, dict)]
+        page_floor = page.get("effective_since")
+        if page_floor:
+            page_floor = normalize_timestamp(page_floor)
+            if effective_floor is None or page_floor > effective_floor:
+                floor_tightened |= bool(rows)
+                effective_floor = page_floor
+        rows.extend(page_rows)
         snapshot_until = page.get("snapshot_until")
         has_more = bool(page.get("has_more"))
         following = str(page.get("next_cursor") or "") or None
         if not has_more:
             break
-        if not following or following == cursor:
+        if not page_rows or not following or following == cursor:
             raise RuntimeError("Gateway evidence pagination did not advance")
         cursor = following
+    # Retention is rechecked on each page. Never return an accumulated
+    # prefix that a later page established is outside the permitted window.
+    omitted_after_floor_change = 0
+    if floor_tightened and effective_floor:
+        before = len(rows)
+        rows = [row for row in rows if normalize_timestamp(row["observed_at"]) >= effective_floor]
+        omitted_after_floor_change = before - len(rows)
     if recent_first:
         rows.reverse()
     coverage = {
@@ -71,8 +89,10 @@ def load_gateway_evidence_window(
         "first_considered_at": rows[0].get("observed_at") if rows else None,
         "last_considered_at": rows[-1].get("observed_at") if rows else None,
         "snapshot_until": snapshot_until,
+        "effective_since": effective_floor,
+        "rows_omitted_after_retention_floor_change": omitted_after_floor_change,
         "complete_work_history": False,
-        "run_boundaries_may_be_incomplete": bool(has_more or since or until),
+        "run_boundaries_may_be_incomplete": bool(has_more or since or until or effective_floor),
     }
     return rows, coverage
 
