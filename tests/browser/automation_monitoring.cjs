@@ -90,7 +90,11 @@ const path=require('node:path');
    assert.equal(await page.locator('#owgMonitorPortfolio').textContent(),'');
    await page.locator('#owgMonitorPortfolioShow').click();
    await page.locator('#owgMonitorPortfolio').getByText(/Recent window: 7 days/).waitFor();
-   await page.locator('#owgMonitorPortfolio').getByRole('button',{name:'Open selected release inventory'}).click();
+   // The panel already shows this declaration, so wait for the reload's release response first;
+   // otherwise the next clicks race the re-render and can land on shifting controls.
+   await Promise.all([
+     page.waitForResponse(r=>r.request().method()==='GET'&&/\/deployments\/[^/]+\/release$/.test(new URL(r.url()).pathname)),
+     page.locator('#owgMonitorPortfolio').getByRole('button',{name:'Open selected release inventory'}).click()]);
    await page.locator('#owgMonitorReleasePanel').getByText(/Latest declaration: pilot_reported/).waitFor();
 
 
