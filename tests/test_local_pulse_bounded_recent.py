@@ -64,3 +64,51 @@ assert len(calls)==2
                        cwd=Path(__file__).resolve().parents[1],
                        capture_output=True,text=True,timeout=30)
     assert run.returncode==0,run.stderr
+
+
+def test_finding_sources_use_instant_order_and_exclude_future_rows(tmp_path, monkeypatch):
+    from server import context_pulse_findings
+    filename = tmp_path / "mixed.db"
+    con = sqlite3.connect(filename)
+    con.execute("CREATE TABLE events (id INTEGER PRIMARY KEY, event_id TEXT, observed_at TEXT, metadata_json TEXT)")
+    con.execute("CREATE TABLE context_events (id INTEGER PRIMARY KEY, event_id TEXT, observed_at TEXT, session_id TEXT, source TEXT, surface TEXT, action TEXT, resource_title TEXT, resource_locator TEXT, target_label TEXT, metadata_json TEXT)")
+    timestamps = ["2026-10-10T09:00:00Z", "2026-10-10T11:30:00+02:00",
+                  "2026-10-10T10:00:00.000001Z", "2026-10-11T00:00:00Z"]
+    con.executemany("INSERT INTO events VALUES (?,?,?,?)",
+                    [(i, f"e{i}", at, "{}") for i, at in enumerate(timestamps, 1)])
+    con.executemany("INSERT INTO context_events VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                    [(i, f"c{i}", at, "s", "desktop", "Editor", "click", "", "", "", "{}")
+                     for i, at in enumerate(timestamps, 1)])
+    con.commit()
+    con.close()
+
+    def connect():
+        c = sqlite3.connect(filename)
+        c.row_factory = sqlite3.Row
+        return c
+
+    monkeypatch.setattr(context_pulse, "connect", connect)
+    monkeypatch.setattr(context_pulse_findings, "connect", connect)
+    rows, truncated = context_pulse._source_rows(snapshot_max_id=4,
+        snapshot_at="2026-10-10T10:00:00Z", lookback_days=7, source_event_budget=1)
+    assert truncated and [row["event_id"] for row in rows] == ["e2"]
+    coverage = {}
+    rows = context_pulse_findings._frozen_context_rows(snapshot_context_max_id=4,
+        snapshot_at="2026-10-10T10:00:00Z", lookback_days=7,
+        source_event_budget=1, coverage=coverage)
+    assert [row["event_id"] for row in rows] == ["c2"]
+    assert coverage == {"context_rows_truncated": True, "context_rows_unavailable": False}
+
+
+def test_transfer_failure_marks_source_coverage_unavailable(monkeypatch):
+    from server import context_pulse_findings, work_profile
+    monkeypatch.setattr(context_pulse_findings, "_frozen_context_rows", lambda **kw: [])
+    def fail(_rows):
+        raise RuntimeError("source unavailable")
+    monkeypatch.setattr(work_profile, "_transfer_patterns", fail)
+    coverage = {}
+    result = context_pulse_findings.manual_transfer_findings(
+        snapshot_context_max_id=0, snapshot_at="2026-10-10T10:00:00Z",
+        lookback_days=7, coverage=coverage)
+    assert result == []
+    assert coverage["context_rows_unavailable"] is True

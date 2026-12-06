@@ -117,6 +117,7 @@ def repeated_workflow_findings(raw_rows: list[dict[str, Any]], lookback_days: in
 def _frozen_context_rows(
     *, snapshot_context_max_id: int, snapshot_at: str, lookback_days: int,
     source_event_budget: int = 100_000,
+    coverage: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     """Read the context-events table at the Pulse's own frozen context watermark."""
     try:
@@ -124,22 +125,30 @@ def _frozen_context_rows(
         if end.tzinfo is None:
             end = end.replace(tzinfo=timezone.utc)
     except Exception:
+        if coverage is not None:
+            coverage["context_rows_unavailable"] = True
         return []
     since = (end - timedelta(days=lookback_days)).isoformat()
     with connect() as conn:
+        from shared.time_utils import trace_instant_microseconds
+        conn.create_function("owg_trace_instant", 1, trace_instant_microseconds, deterministic=True)
         rows = conn.execute(
             """
             SELECT id, event_id, observed_at, session_id, source, surface, action,
                    resource_title, resource_locator, target_label, metadata_json
             FROM context_events
-            WHERE id <= ? AND observed_at >= ? AND observed_at <= ?
-            ORDER BY observed_at DESC, id DESC LIMIT ?
+            WHERE id <= ? AND owg_trace_instant(observed_at) >= owg_trace_instant(?)
+              AND owg_trace_instant(observed_at) <= owg_trace_instant(?)
+            ORDER BY owg_trace_instant(observed_at) DESC, id DESC LIMIT ?
             """,
             (snapshot_context_max_id, since, end.isoformat(),
-             source_event_budget),
+             source_event_budget + 1),
         ).fetchall()
+    if coverage is not None:
+        coverage["context_rows_truncated"] = len(rows) > source_event_budget
+        coverage["context_rows_unavailable"] = False
     result: list[dict[str, Any]] = []
-    for row in reversed(rows):
+    for row in reversed(rows[:source_event_budget]):
         item = dict(row)
         try:
             item["metadata"] = json.loads(item.pop("metadata_json") or "{}")
@@ -155,6 +164,7 @@ def manual_transfer_findings(
     snapshot_at: str,
     lookback_days: int,
     source_event_budget: int = 100_000,
+    coverage: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     """Linked cross-surface transfers, using the Work Profile destination rollup."""
     try:
@@ -164,11 +174,14 @@ def manual_transfer_findings(
             snapshot_at=snapshot_at,
             lookback_days=lookback_days,
             source_event_budget=source_event_budget,
+            coverage=coverage,
         )
         for row in rows:
             row["surface"] = _canonical_surface(row.get("surface") or "Unknown")
         destinations = _transfer_destinations(_transfer_patterns(rows))
     except Exception:
+        if coverage is not None:
+            coverage["context_rows_unavailable"] = True
         return []
 
     findings: list[dict[str, Any]] = []

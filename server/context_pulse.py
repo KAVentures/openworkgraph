@@ -97,10 +97,13 @@ def _source_rows(
 ) -> tuple[list[dict[str, Any]], bool]:
     since = (_parse_datetime(snapshot_at).astimezone(timezone.utc) - timedelta(days=lookback_days)).isoformat()
     with connect() as conn:
+        from shared.time_utils import trace_instant_microseconds
+        conn.create_function("owg_trace_instant", 1, trace_instant_microseconds, deterministic=True)
         rows = conn.execute(
-            "SELECT * FROM events WHERE id <= ? AND observed_at >= ? "
-            "ORDER BY observed_at DESC, id DESC LIMIT ?",
-            (snapshot_max_id, since, source_event_budget + 1),
+            "SELECT * FROM events WHERE id <= ? AND owg_trace_instant(observed_at) >= owg_trace_instant(?) "
+            "AND owg_trace_instant(observed_at) <= owg_trace_instant(?) "
+            "ORDER BY owg_trace_instant(observed_at) DESC, id DESC LIMIT ?",
+            (snapshot_max_id, since, snapshot_at, source_event_budget + 1),
         ).fetchall()
     truncated = len(rows) > source_event_budget
     # Choose the newest bounded window, then restore chronological order for
@@ -246,6 +249,7 @@ def _findings(
     snapshot_at: str,
     lookback_days: int,
     source_event_budget: int = _MAX_FINDING_SOURCE_EVENTS,
+    coverage: dict[str, Any] | None = None,
 ) -> tuple[list[dict[str, Any]], bool]:
     raw_rows, truncated = _source_rows(
         snapshot_max_id=snapshot_max_id,
@@ -260,6 +264,7 @@ def _findings(
         repeated_workflow_findings,
     )
 
+    context_coverage: dict[str, Any] = {}
     findings = [
         *repeated_workflow_findings(raw_rows, lookback_days),
         *manual_transfer_findings(
@@ -267,6 +272,7 @@ def _findings(
             snapshot_at=snapshot_at,
             lookback_days=lookback_days,
             source_event_budget=source_event_budget,
+            coverage=context_coverage,
         ),
         *agent_failure_findings(raw_rows, lookback_days),
         *_transition_findings(timeline, lookback_days),
@@ -288,7 +294,9 @@ def _findings(
             str(item.get("finding_id") or ""),
         )
     )
-    return findings[:_MAX_TRACKED_FINDINGS], truncated or len(findings) > _MAX_TRACKED_FINDINGS
+    if coverage is not None:
+        coverage.update({"event_rows_truncated": truncated, **context_coverage})
+    return findings[:_MAX_TRACKED_FINDINGS], truncated or bool(context_coverage.get("context_rows_truncated")) or len(findings) > _MAX_TRACKED_FINDINGS
 
 
 def _finding_category(kind: str) -> str:
@@ -420,6 +428,7 @@ def context_pulse(
     # historical rows to produce findings the caller explicitly disabled.
     # Preserve cursor versions and pending-baseline state for future requests
     # that DO ask for findings, rather than discarding their comparison state.
+    findings_coverage: dict[str, Any] = {}
     if output_finding_limit:
         findings, findings_truncated = _findings(
             snapshot_max_id=snapshot_max_id,
@@ -427,6 +436,7 @@ def context_pulse(
             snapshot_at=snapshot_at,
             lookback_days=lookback_days,
             source_event_budget=source_event_budget,
+            coverage=findings_coverage,
         )
         current_versions = {
             str(item["finding_id"]): str(item["material_version"])
@@ -504,6 +514,11 @@ def context_pulse(
         "findings_has_more": findings_has_more,
         "findings_lookback_days": lookback_days,
         "findings_source_truncated": findings_truncated,
+        "findings_source_coverage": findings_coverage if output_finding_limit else None,
+        "findings_source_incomplete": (
+            bool(findings_truncated or findings_coverage.get("context_rows_unavailable"))
+            if output_finding_limit else None
+        ),
         "findings_source_event_budget": source_event_budget,
         "findings_are_recent_bounded_when_truncated": bool(findings_truncated),
         "next_cursor": next_cursor,

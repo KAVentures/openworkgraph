@@ -445,3 +445,21 @@ try:
 except HTTPException as exc:
     assert exc.status_code == 403
 ''', tmp_path)
+
+
+def test_pulse_reports_truncated_context_source_even_without_many_events(tmp_path):
+    _run(r'''
+from datetime import datetime, timezone
+from server.db import init_db, connect
+from server.context_pulse import context_pulse
+init_db()
+with connect() as db:
+    db.executemany("INSERT INTO context_events (event_id, observed_at) VALUES (?, ?)",
+                   [(f'context-{i}', datetime.now(timezone.utc).isoformat()) for i in range(101)])
+    db.commit()
+result = context_pulse(finding_limit=1, source_event_budget=100)
+assert result['findings_source_truncated'] is True
+assert result['findings_source_incomplete'] is True
+assert result['findings_source_coverage']['event_rows_truncated'] is False
+assert result['findings_source_coverage']['context_rows_truncated'] is True
+''', tmp_path)
