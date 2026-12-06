@@ -10,10 +10,35 @@ from fastapi import HTTPException, Request
 
 from shared.history_policy import active_ai_history_access, history_generation
 from .context_pulse import context_pulse
-from .mcp_trace import current_recording_start_or_none
+from .mcp_trace import _current_recording_boundary, current_recording_start_or_none
 from .secure_app import app
 
 _CURSOR_ENVELOPE_VERSION = 1
+
+
+def _recording_marker() -> dict[str, Any] | None:
+    try:
+        return _current_recording_boundary()[1]
+    except ValueError:
+        return None
+
+
+class _ContinuityAccess:
+    """Keep the scope stable until a continuity response is ready to return."""
+
+    def __init__(self) -> None:
+        self.lease = deepcopy(active_ai_history_access())
+        self.generation = history_generation()
+        self.run_start = current_recording_start_or_none()
+        self.marker = _recording_marker()
+
+    def check(self) -> None:
+        from .ai_access import ai_access_enabled
+        if (not ai_access_enabled() or active_ai_history_access() != self.lease
+                or history_generation() != self.generation
+                or current_recording_start_or_none() != self.run_start
+                or _recording_marker() != self.marker):
+            raise HTTPException(status_code=403, detail="AI history access changed during the read")
 
 
 def _wrap_cursor(inner: str, generation: int) -> str:
@@ -105,14 +130,13 @@ def get_context_pulse(
     existing opaque Pulse cursor. Deletion/expiration invalidates it so deleted
     evidence cannot remain hidden in stale finding-version state.
     """
-    generation = history_generation()
     ai = str(request.headers.get("X-OpenWorkGraph-Context") or "").strip().lower() == "ai"
-    lease = deepcopy(active_ai_history_access()) if ai else None
-    run_start = current_recording_start_or_none() if ai else None
+    access = _ContinuityAccess() if ai else None
+    generation = access.generation if access else history_generation()
     recent_scope = None
     if ai:
         from .recent_resource_references import lease_window
-        mode, where, args = lease_window(lease, run_start)
+        mode, where, args = lease_window(access.lease, access.run_start)
         recent_scope = (where or "0=1", args)
         if mode != "all_saved":
             finding_limit = 0
@@ -135,12 +159,8 @@ def get_context_pulse(
     if invalidated:
         result["cursor_notice"] = "Saved history changed; this Pulse restarted from a safe baseline."
     _ai_history_filter(result, request)
-    if ai:
-        from .ai_access import ai_access_enabled
-        if (not ai_access_enabled() or active_ai_history_access() != lease
-                or history_generation() != generation
-                or current_recording_start_or_none() != run_start):
-            raise HTTPException(status_code=403, detail="AI history access changed during the read")
+    if access:
+        access.check()
     return result
 
 
@@ -155,12 +175,15 @@ def get_continuity_references(request: Request, limit: int = 24) -> dict[str, An
         raise HTTPException(status_code=403, detail="AI-context access required")
     from .db import connect
     from .recent_resource_references import reference_tail
+    access = _ContinuityAccess()
     with connect() as connection:
-        return reference_tail(
-            connection, lease=active_ai_history_access(),
-            run_started_at=current_recording_start_or_none(),
+        result = reference_tail(
+            connection, lease=access.lease,
+            run_started_at=access.run_start,
             limit=limit,
         )
+    access.check()
+    return result
 
 
 @app.get("/v1/work-resumption")
@@ -174,12 +197,15 @@ def get_work_resumption(request: Request, gap_minutes: int = 30, limit: int = 6)
         raise HTTPException(status_code=403, detail="AI-context access required")
     from .db import connect
     from .work_resumption import resumption_candidates
+    access = _ContinuityAccess()
     with connect() as connection:
-        return resumption_candidates(
-            connection, lease=active_ai_history_access(),
-            run_started_at=current_recording_start_or_none(),
+        result = resumption_candidates(
+            connection, lease=access.lease,
+            run_started_at=access.run_start,
             gap_minutes=gap_minutes, limit=limit,
         )
+    access.check()
+    return result
 
 
 __all__ = ["app", "get_context_pulse"]

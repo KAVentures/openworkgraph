@@ -114,3 +114,61 @@ def test_source_receipt_does_not_return_after_consent_or_run_changes(tmp_path, m
     with pytest.raises(HTTPException) as error:
         workflow_evidence_routes.get_record_state_receipt(ref, "stripe_invoice", True)
     assert error.value.status_code == 403 and "boundary changed" in error.value.detail
+
+
+def test_continuity_routes_recheck_grant_and_recording_generation(tmp_path, monkeypatch):
+    import pytest
+    from fastapi import HTTPException
+    from server import ai_access, db, recent_resource_references, work_resumption
+
+    monkeypatch.setenv("WORKFLOW_OBSERVER_DATA", str(tmp_path))
+    state = tmp_path / "capture_control.json"
+    started = "2026-10-08T09:00:00Z"
+    lease = {"mode": "all_saved"}
+    monkeypatch.setattr(context_pulse_routes, "active_ai_history_access", lambda: lease)
+    monkeypatch.setattr(context_pulse_routes, "history_generation", lambda: 1)
+    monkeypatch.setattr(ai_access, "ai_access_enabled", lambda: True)
+    monkeypatch.setattr(db, "connect", lambda: sqlite3.connect(":memory:"))
+
+    for module, name, route in (
+        (recent_resource_references, "reference_tail", context_pulse_routes.get_continuity_references),
+        (work_resumption, "resumption_candidates", context_pulse_routes.get_work_resumption),
+    ):
+        for change in ("lease", "recording"):
+            lease["mode"] = "all_saved"
+            state.write_text(json.dumps({"run_started_at": started, "generation": 2}))
+
+            def during_read(*_args, **_kwargs):
+                if change == "lease":
+                    lease["mode"] = "off"
+                else:
+                    state.write_text(json.dumps({"run_started_at": started, "generation": 3}))
+                return {"sensitive": "must not return"}
+
+            monkeypatch.setattr(module, name, during_read)
+            with pytest.raises(HTTPException) as error:
+                route(_request())
+            assert error.value.status_code == 403
+
+
+def test_pulse_rechecks_recording_generation_even_when_timestamp_is_unchanged(tmp_path, monkeypatch):
+    import pytest
+    from fastapi import HTTPException
+    from server import ai_access
+
+    monkeypatch.setenv("WORKFLOW_OBSERVER_DATA", str(tmp_path))
+    state = tmp_path / "capture_control.json"
+    started = "2026-10-08T09:00:00Z"
+    state.write_text(json.dumps({"run_started_at": started, "generation": 2}))
+    monkeypatch.setattr(context_pulse_routes, "active_ai_history_access", lambda: {"mode": "off"})
+    monkeypatch.setattr(context_pulse_routes, "history_generation", lambda: 1)
+    monkeypatch.setattr(ai_access, "ai_access_enabled", lambda: True)
+
+    def during_read(**_kwargs):
+        state.write_text(json.dumps({"run_started_at": started, "generation": 3}))
+        return {"next_cursor": "cursor", "recent_evidence": [], "findings": []}
+
+    monkeypatch.setattr(context_pulse_routes, "context_pulse", during_read)
+    with pytest.raises(HTTPException) as error:
+        context_pulse_routes.get_context_pulse(_request())
+    assert error.value.status_code == 403
