@@ -215,3 +215,19 @@ def test_runs_stage_is_next_when_a_linked_report_has_no_matching_runs():
     assert stages['runs']['done'] and stages['runs']['detail'].startswith('3 reported run(s)')
     linked['status'] = 'specification_mismatch'  # runs for another specification never count
     assert not {s['key']: s for s in journey.journey_stages(idea, [project])}['runs']['done']
+
+
+def test_baseline_comparison_counts_runs_on_a_spec_other_than_the_approved_one(monkeypatch):
+    summary = lambda ids, spec: {'run_count': 2 if spec == 'b' * 64 else 5, 'status_counts': {'succeeded': 1},
+                                 'finished_with_duration_count': 0, 'median_duration_seconds': None}
+    monkeypatch.setattr(journey.monitoring, 'reported_run_summary', summary)
+    linked = [{'deployment_id': 'd1', 'status': 'matching_reported_specification'}]
+    projects = [{'spec_sha256': 'a' * 64, 'reported_specifications': linked},
+                {'spec_sha256': 'b' * 64, 'reported_specifications': linked}]
+    approved = {'history': [{'state': 'approved', 'shadow_evaluation_at_approval': {'spec_sha256': 'a' * 64}}]}
+    result = journey.baseline_comparison(approved, projects)
+    assert result['approved_spec_sha256'] == 'a' * 64 and result['runs_on_unapproved_spec'] == 2
+    assert '2 reported run(s) declared a specification other than the one approved' in result['unknowns']
+    # Approved without shadow evidence: no pinned spec, so nothing is called unapproved.
+    unpinned = journey.baseline_comparison({'history': [{'state': 'approved'}]}, projects)
+    assert unpinned['approved_spec_sha256'] is None and unpinned['runs_on_unapproved_spec'] == 0

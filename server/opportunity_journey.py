@@ -95,6 +95,11 @@ def baseline_comparison(idea: dict, projects: list[dict]) -> dict:
                        if r['status'] == 'matching_reported_specification']
         if deployments:
             per_spec.setdefault(project['spec_sha256'], set()).update(deployments)
+    # The spec digest a reviewer approved with (shadow evidence pins it); None when approved without one.
+    approvals = [h for h in idea.get('history') or [] if h.get('state') == 'approved']
+    approved_spec = ((approvals[-1].get('shadow_evaluation_at_approval') or {}).get('spec_sha256')
+                     if approvals else None)
+    unapproved_runs = 0
     unavailable = False
     for spec, deployments in sorted(per_spec.items()):
         try:
@@ -103,6 +108,8 @@ def baseline_comparison(idea: dict, projects: list[dict]) -> dict:
             unavailable = True
             continue
         matched += summary['run_count']
+        if approved_spec and spec != approved_spec:
+            unapproved_runs += summary['run_count']
         for status, n in summary['status_counts'].items():
             counts[status] = counts.get(status, 0) + n
         if summary['median_duration_seconds'] is not None:
@@ -127,7 +134,10 @@ def baseline_comparison(idea: dict, projects: list[dict]) -> dict:
         unknowns.append('runs handed to a human still take human time that is not reported here')
     if unavailable:
         unknowns.append('monitoring store unavailable for some deployments')
+    if unapproved_runs:
+        unknowns.append(f'{unapproved_runs} reported run(s) declared a specification other than the one approved')
     return {'human': human, 'automation': automation,
+            'approved_spec_sha256': approved_spec, 'runs_on_unapproved_spec': unapproved_runs,
             'reported_minus_human_minutes': (round(median_minutes - reference, 1)
                                              if median_minutes is not None and reference is not None else None),
             'human_reference': ('observed' if human['observed_median_minutes_per_run'] is not None else
