@@ -1929,6 +1929,11 @@
               driftOut.textContent=d.related_runs+' related run(s) observed since the reviewed evidence; '+
                 (d.runs_with_new_step_sequence?d.runs_with_new_step_sequence+' followed '+d.new_step_sequence_count+' step sequence(s) the review never saw. Consider re-reviewing the proposal.':'none followed a new step sequence.')+
                 (d.source_limit_reached?' Source event limit reached: later work may be missing.':'')+' No drift does not prove the process is unchanged.';
+              if(d.new_step_sequence_execution_ids?.length){
+                // Hand these to the external AI as execution_ids for get_workflow_evidence, then add a revised proposal.
+                const ids=el('code',d.new_step_sequence_execution_ids.join(','));ids.id='owgPipelineDriftIds';
+                driftOut.append(el('div','Runs to give your AI as execution_ids:'),ids);
+              }
             }catch(error){if(ticket===detailGeneration)driftOut.textContent=error.message;}
             finally{driftButton.disabled=false;}
           };
