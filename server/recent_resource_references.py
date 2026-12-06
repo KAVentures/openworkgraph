@@ -114,6 +114,8 @@ def reference_tail(
     )
     rows = connection.execute(sql, tuple(args + [snapshot_at, _REFERENCE_SCAN_LIMIT + 1])).fetchall()
     evidence: list[dict[str, Any]] = []
+    seen: set[tuple[str, ...]] = set()
+    duplicate_rows = 0
     scanned = 0
     more_matching = False
     for row in rows[:_REFERENCE_SCAN_LIMIT]:
@@ -121,9 +123,22 @@ def reference_tail(
         data = dict(row)
         sanitized = sanitized_pointers(data.get("metadata_json"))
         if sanitized:
+            resource = sanitized.get("resource_reference") or {}
+            file_ref = sanitized.get("file_reference") or {}
+            identities: set[tuple[str, ...]] = set()
+            if resource:
+                identities.add(("resource", str(resource.get("provider") or "").casefold(),
+                                str(resource.get("resource_kind") or "").casefold(),
+                                str(resource.get("resource_ref") or "")))
+            if file_ref:
+                identities.add(("file", str(file_ref.get("file_ref") or "")))
+            if not identities - seen:
+                duplicate_rows += 1
+                continue
             if len(evidence) >= bounded:
                 more_matching = True
                 break
+            seen.update(identities)
             evidence.append({
                 "event_id": str(data.get("event_id") or "")[:120],
                 "observed_at": str(data.get("observed_at") or "")[:80],
@@ -138,6 +153,8 @@ def reference_tail(
         "snapshot_at": snapshot_at,
         "future_dated_pointer_rows_excluded": future_exists,
         "source_rows_scanned": scanned,
+        "duplicate_reference_rows_omitted": duplicate_rows,
+        "reference_deduplication": "omit_rows_without_new_provider_kind_or_opaque_pointer",
         "source_scan_limit": _REFERENCE_SCAN_LIMIT,
         "source_scan_limit_reached": scanned == _REFERENCE_SCAN_LIMIT and len(rows) > _REFERENCE_SCAN_LIMIT,
         "more_matching_references": more_matching,

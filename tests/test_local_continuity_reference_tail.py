@@ -132,3 +132,31 @@ def test_future_dated_references_do_not_displace_current_evidence():
     result = reference_tail(db, lease={'mode':'all_saved'}, limit=1)
     assert [row['event_id'] for row in result['recent_evidence']] == ['new']
     assert result['future_dated_pointer_rows_excluded'] is True
+
+
+def test_repeated_resource_does_not_hide_other_recent_resources():
+    db = _database()
+    db.executemany('INSERT INTO events VALUES (?,?,?,?,?)', [
+        (100+i, f'repeat-{i}', f'2026-10-15T10:{i//60:02d}:{i%60:02d}Z', 'desktop',
+         json.dumps({'resource_reference': {'resource_ref': REF_B, 'provider': 'gmail',
+                                              'resource_kind': 'message'}}))
+        for i in range(50)
+    ])
+    result = reference_tail(db, lease={'mode':'all_saved'}, limit=2)
+    pointers = [row['metadata']['resource_reference']['resource_ref'] for row in result['recent_evidence']]
+    assert pointers == [REF_B, REF_A]
+    assert result['recent_evidence'][0]['event_id'] == 'repeat-49'
+    assert result['duplicate_reference_rows_omitted'] == 50
+    assert result['source_scan_limit_reached'] is False
+    assert result['more_matching_references'] is False
+
+
+def test_pointer_identity_does_not_merge_different_providers_or_kinds():
+    db = _database()
+    db.execute('INSERT INTO events VALUES (?,?,?,?,?)', (999, 'other-provider',
+        '2026-10-16T00:00:00Z', 'desktop', json.dumps({'resource_reference': {
+            'resource_ref': REF_B, 'provider':'github', 'resource_kind':'issue'}})))
+    result = reference_tail(db, lease={'mode':'all_saved'}, limit=3)
+    rows = result['recent_evidence']
+    assert [row['event_id'] for row in rows] == ['other-provider', 'new', 'old']
+    assert result['duplicate_reference_rows_omitted'] == 0

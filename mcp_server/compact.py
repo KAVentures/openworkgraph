@@ -687,6 +687,7 @@ def get_current_work_context(
             reference_coverage = {
                 key: reference_tail.get(key)
                 for key in ("source_rows_scanned", "source_scan_limit", "source_scan_limit_reached",
+                            "duplicate_reference_rows_omitted", "reference_deduplication",
                             "more_matching_references", "older_references_may_be_omitted",
                             "snapshot_at", "future_dated_pointer_rows_excluded")
                 if key in reference_tail
