@@ -183,3 +183,82 @@ def test_reference_row_with_both_pointers_preserves_them_without_raw_metadata():
     assert result["distinct_references_returned"] == 2
     assert result["recent_evidence"][0]["metadata"]["file_reference"] == {"file_ref": file_ref}
     assert "private" not in str(result)
+
+
+
+def test_reference_tail_exact_current_run_lower_boundary():
+    db = _database()
+    _insert_reference_rows(db, [
+        ("before", "2026-10-14T09:59:59.999999Z", _pointer(REF_B)),
+        ("boundary", "2026-10-14T10:00:00.000000Z", _pointer(REF_A)),
+        ("after", "2026-10-14T10:00:00.000001Z", _pointer(REF_A)),
+        ("naive", "2026-10-14T10:00:01", _pointer(REF_B)),
+    ])
+    result = reference_tail(db, lease={"mode": "off"},
+                            run_started_at="2026-10-14T10:00:00Z")
+    assert {row["event_id"] for row in result["recent_evidence"]} == {"boundary", "after"}
+    assert result["reference_rows_examined"] == 2
+    assert REF_B not in str(result)
+
+
+def test_reference_tail_exact_selected_range_with_offsets_and_exclusive_end():
+    db = _database()
+    _insert_reference_rows(db, [
+        ("before", "2026-10-14T10:00:00.000399Z", _pointer(REF_B)),
+        ("start", "2026-10-14T11:00:00.000400+01:00", _pointer(REF_A)),
+        ("inside", "2026-10-14T10:00:00.000899Z", _pointer(REF_A)),
+        ("end", "2026-10-14T10:00:00.000900Z", _pointer(REF_B)),
+        ("after", "2026-10-14T10:00:00.000901Z", _pointer(REF_B)),
+    ])
+    result = reference_tail(db, lease={"mode": "selected_range",
+        "since": "2026-10-14T10:00:00.000400Z",
+        "until": "2026-10-14T10:00:00.000900Z"})
+    assert {row["event_id"] for row in result["recent_evidence"]} == {"start", "inside"}
+    assert result["reference_rows_examined"] == 2
+    assert REF_B not in str(result)
+
+
+def test_exact_scope_sql_used_by_resumption_filters_all_activity_not_only_pointers():
+    from server.recent_resource_references import lease_window
+    db = _database()
+    _insert_reference_rows(db, [
+        ("outside", "2026-10-14T09:59:59.999999Z", {}),
+        ("inside", "2026-10-14T10:00:00.000001Z", {}),
+        ("offset", "2026-10-14T11:00:00+01:00", {}),
+        ("naive", "2026-10-14T10:00:00", {}),
+    ])
+    mode, condition, args = lease_window(
+        {"mode": "off"}, "2026-10-14T10:00:00Z", connection=db,
+    )
+    assert mode == "off"
+    ids = {row[0] for row in db.execute("SELECT event_id FROM events WHERE " + condition, args)}
+    assert ids == {"inside", "offset"}
+
+
+def test_exact_scope_sql_keeps_current_and_selected_windows_disjoint():
+    from server.recent_resource_references import lease_window
+    db = _database()
+    _insert_reference_rows(db, [
+        ("selected", "2026-10-12T10:00:00Z", {}),
+        ("exclusive-end", "2026-10-13T00:00:00Z", {}),
+        ("gap", "2026-10-13T12:00:00Z", {}),
+        ("current-before", "2026-10-14T09:59:59.999999Z", {}),
+        ("current", "2026-10-14T10:00:00Z", {}),
+    ])
+    mode, condition, args = lease_window(
+        {"mode": "selected_range", "since": "2026-10-12T00:00:00Z",
+         "until": "2026-10-13T00:00:00Z"},
+        "2026-10-14T10:00:00Z", connection=db,
+    )
+    assert mode == "selected_range"
+    assert {row[0] for row in db.execute("SELECT event_id FROM events WHERE " + condition, args)} == {
+        "selected", "current"
+    }
+
+
+def test_invalid_or_naive_selected_scope_never_becomes_all_saved():
+    db = _database()
+    result = reference_tail(db, lease={"mode": "selected_range",
+        "since": "2026-10-12T00:00:00", "until": "2026-10-15T00:00:00Z"})
+    assert result["recent_evidence"] == []
+    assert result["reference_rows_examined"] == 0
