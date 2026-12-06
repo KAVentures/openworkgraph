@@ -262,3 +262,32 @@ def test_invalid_or_naive_selected_scope_never_becomes_all_saved():
         "since": "2026-10-12T00:00:00", "until": "2026-10-15T00:00:00Z"})
     assert result["recent_evidence"] == []
     assert result["reference_rows_examined"] == 0
+
+
+
+def test_exact_scope_sql_matches_randomized_datetime_oracle():
+    from datetime import datetime, timedelta, timezone
+    from random import Random
+    from server.recent_resource_references import lease_window
+
+    rng = Random(1663)
+    base = datetime(2026, 10, 14, 10, tzinfo=timezone.utc)
+    times = [base + timedelta(microseconds=rng.randint(-10000, 10000)) for _ in range(500)]
+    db = sqlite3.connect(":memory:")
+    db.execute("CREATE TABLE events(event_id INTEGER, observed_at TEXT)")
+    db.executemany("INSERT INTO events VALUES (?, ?)", [
+        (i, instant.astimezone(timezone(timedelta(minutes=rng.choice([-300, 0, 60, 330])))).isoformat())
+        for i, instant in enumerate(times)
+    ])
+    for _ in range(100):
+        start, end = sorted(base + timedelta(microseconds=rng.randint(-10000, 10000))
+                            for _ in range(2))
+        current = base + timedelta(microseconds=rng.randint(-10000, 10000))
+        _, condition, args = lease_window(
+            {"mode": "selected_range", "since": start.isoformat(), "until": end.isoformat()},
+            current.isoformat(), connection=db,
+        )
+        actual = {row[0] for row in db.execute("SELECT event_id FROM events WHERE " + condition, args)}
+        expected = {i for i, instant in enumerate(times)
+                    if start <= instant < end or instant >= current}
+        assert actual == expected
