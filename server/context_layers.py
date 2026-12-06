@@ -5,7 +5,7 @@ from collections import Counter, defaultdict
 from datetime import datetime, timezone
 import hashlib
 import re
-from typing import Any
+from typing import Any, TypeVar
 
 from . import analytics
 
@@ -197,6 +197,18 @@ def _events_by_session(
     return out
 
 
+_TimedValue = TypeVar("_TimedValue")
+
+
+def _timed_window(
+    values: list[tuple[float, _TimedValue]], lower: float, upper: float,
+) -> list[tuple[float, _TimedValue]]:
+    """Inclusive slice over the stable, chronological session index."""
+    lo = bisect_left(values, lower, key=lambda item: item[0])
+    hi = bisect_right(values, upper, key=lambda item: item[0])
+    return values[lo:hi]
+
+
 def agent_turns(
     limit: int = 100000,
     since: str | None = None,
@@ -217,14 +229,16 @@ def agent_turns(
         for pos, idx in enumerate(submit_indexes):
             _ts, e = timed[idx]
             surface = _semantic_surface(e)
-            next_submit_ts = (
-                timed[submit_indexes[pos + 1]][0]
-                if pos + 1 < len(submit_indexes)
-                else None
+            next_submit_index = (
+                submit_indexes[pos + 1] if pos + 1 < len(submit_indexes) else len(timed)
             )
+            next_submit_ts = timed[next_submit_index][0] if next_submit_index < len(timed) else None
             next_user_action_at = None
             next_user_action_id = ""
-            for later_ts, later in timed[idx + 1 :]:
+            # Do not allocate a copy of the remaining session for every
+            # turn. Each interval ends at the next observed submission.
+            for later_index in range(idx + 1, next_submit_index):
+                later_ts, later = timed[later_index]
                 if next_submit_ts is not None and later_ts >= next_submit_ts:
                     break
                 action = _semantic_action(later).lower()
@@ -274,6 +288,7 @@ def factual_context_timeline(
     since: str | None = None,
     *,
     _raw_events: list[dict[str, Any]] | None = None,
+    _max_rows: int | None = None,
 ) -> list[dict[str, Any]]:
     """Compact factual index over immutable raw evidence with source event references."""
     raw_events = (
@@ -295,13 +310,18 @@ def factual_context_timeline(
         values.sort(key=lambda x: x[0])
         semantic_times[sid] = [ts for ts, _e in values]
 
+    # The task index consumes only the last 2,000 context rows. Select
+    # those focus spans before enriching them; keep the unrestricted export
+    # path and its stable textual ordering unchanged.
+    focus_rows = [(start, event) for event in raw_events
+                  if event.get("event_type") == "focus_span"
+                  and (start := _parse_ts(event.get("observed_at"))) is not None]
+    focus_rows.sort(key=lambda item: str(item[1].get("observed_at") or ""))
+    if _max_rows is not None:
+        cap = max(0, int(_max_rows))
+        focus_rows = focus_rows[-cap:] if cap else []
     rows: list[dict[str, Any]] = []
-    for e in raw_events:
-        if e.get("event_type") != "focus_span":
-            continue
-        start = _parse_ts(e.get("observed_at"))
-        if start is None:
-            continue
+    for start, e in focus_rows:
         duration = max(0.0, float(e.get("duration_seconds") or 0))
         end = start + duration
         sid = str(e.get("session_id") or "")
@@ -312,27 +332,35 @@ def factual_context_timeline(
         sem_times = semantic_times.get(sid, [])
         lo = bisect_left(sem_times, start - 1.0)
         hi = bisect_right(sem_times, end + 0.75)
-        nearby = [item for _ts, item in sem_values[lo:hi]]
+        evidence_event_count = 1 + hi - lo
 
         semantic_actions: list[str] = []
         evidence_ids = [_event_id(e)]
         page_host = ""
         page_path = ""
         page_title = ""
-        for item in nearby:
-            evidence_ids.append(_event_id(item))
-            text = (
-                analytics._browser_label(item)
-                if str(item.get("event_type") or "").startswith("browser_")
-                else analytics._interaction_label(item)
-            )
-            if text and (not semantic_actions or semantic_actions[-1] != text):
-                semantic_actions.append(text)
-            page = _page(item)
-            if page.get("hostname") and not page_host:
-                page_host = str(page.get("hostname") or "")
-                page_path = str(page.get("pathname") or "")
-                page_title = str(page.get("title") or "")
+        for index in range(lo, hi):
+            item = sem_values[index][1]
+            if len(evidence_ids) < 100:
+                evidence_ids.append(_event_id(item))
+            if len(semantic_actions) < 24:
+                text = (
+                    analytics._browser_label(item)
+                    if str(item.get("event_type") or "").startswith("browser_")
+                    else analytics._interaction_label(item)
+                )
+                if text and (not semantic_actions or semantic_actions[-1] != text):
+                    semantic_actions.append(text)
+            if not page_host:
+                page = _page(item)
+                if page.get("hostname"):
+                    page_host = str(page.get("hostname") or "")
+                    page_path = str(page.get("pathname") or "")
+                    page_title = str(page.get("title") or "")
+            if len(evidence_ids) == 100 and len(semantic_actions) == 24 and page_host:
+                # The exact count comes from the bounds, even if all
+                # projected fields are saturated before the end.
+                break
 
         context_id = hashlib.sha256(
             f"{sid}|{e.get('observed_at')}|{_event_id(e)}".encode()
@@ -358,15 +386,14 @@ def factual_context_timeline(
                 "keypress_count": int(activity.get("keypress_count") or 0),
                 "click_count": int(activity.get("click_count") or 0),
                 "scroll_count": int(activity.get("scroll_count") or 0),
-                "semantic_actions": semantic_actions[:24],
-                "evidence_event_ids": evidence_ids[:100],
-                "evidence_event_count": len(evidence_ids),
-                "evidence_refs_truncated": len(evidence_ids) > 100,
+                "semantic_actions": semantic_actions,
+                "evidence_event_ids": evidence_ids,
+                "evidence_event_count": evidence_event_count,
+                "evidence_refs_truncated": evidence_event_count > 100,
                 "inference": "factual_context_index_v1",
             }
         )
 
-    rows.sort(key=lambda x: str(x.get("started_at") or ""))
     return rows
 
 
@@ -382,7 +409,7 @@ def _task_boundary_is_agent_submit(
     sid = str(task.get("session_id") or "")
     return any(
         abs(ts - end_ts) <= 1.25 and _is_agent_submit(e)
-        for ts, e in raw_by_session.get(sid, [])
+        for ts, e in _timed_window(raw_by_session.get(sid, []), end_ts - 1.25, end_ts + 1.25)
     )
 
 
@@ -395,11 +422,9 @@ def _raw_events_in_window(
     if start is None or end is None:
         return []
     sid = str(task.get("session_id") or "")
-    return [
-        e
-        for ts, e in raw_by_session.get(sid, [])
-        if start - 0.001 <= ts <= end + 0.001
-    ]
+    return [event for _, event in _timed_window(
+        raw_by_session.get(sid, []), start - 0.001, end + 0.001
+    )]
 
 
 def _best_context_label(events: list[dict[str, Any]], primary_surface: str) -> str:
@@ -539,10 +564,26 @@ def _outcomes(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return out
 
 
+def _turn_index(
+    turns: list[dict[str, Any]],
+) -> dict[str, list[tuple[float, tuple[int, dict[str, Any]]]]]:
+    """Index by session/time while retaining the caller's original turn order."""
+    result: dict[str, list[tuple[float, tuple[int, dict[str, Any]]]]] = defaultdict(list)
+    for position, turn in enumerate(turns):
+        stamp = _parse_ts(turn.get("submitted_at"))
+        if stamp is not None:
+            result[str(turn.get("session_id") or "")].append((stamp, (position, turn)))
+    for values in result.values():
+        values.sort(key=lambda item: item[0])
+    return result
+
+
 def _decorate_task(
     task: dict[str, Any],
     raw_by_session: dict[str, list[tuple[float, dict[str, Any]]]],
     turns: list[dict[str, Any]],
+    *,
+    turns_by_session: dict[str, list[tuple[float, tuple[int, dict[str, Any]]]]] | None = None,
 ) -> dict[str, Any]:
     out = dict(task)
     events = _raw_events_in_window(raw_by_session, out)
@@ -552,12 +593,14 @@ def _decorate_task(
     end = _parse_ts(out.get("ended_at"))
     turn_rows: list[dict[str, Any]] = []
     if start is not None and end is not None:
-        for turn in turns:
-            if str(turn.get("session_id") or "") != str(out.get("session_id") or ""):
-                continue
-            ts = _parse_ts(turn.get("submitted_at"))
-            if ts is not None and start - 0.001 <= ts <= end + 0.001:
-                turn_rows.append(turn)
+        index = turns_by_session if turns_by_session is not None else _turn_index(turns)
+        selected = _timed_window(index.get(str(out.get("session_id") or ""), []),
+                                 start - 0.001, end + 0.001)
+        # Mixed timestamp offsets may differ from textual order. Keep the
+        # exact historical output ordering and identifiers, not a new order.
+        turn_rows = [turn for _, turn in sorted(
+            (value for _, value in selected), key=lambda value: value[0]
+        )]
 
     out["outcomes"] = outcomes
     out["agent_turn_count"] = len(turn_rows)
@@ -619,7 +662,9 @@ def candidate_tasks(
         else:
             merged.append(task)
 
-    enhanced = [_decorate_task(t, raw_by_session, turns) for t in merged]
+    turns_by_session = _turn_index(turns)
+    enhanced = [_decorate_task(t, raw_by_session, turns, turns_by_session=turns_by_session)
+                for t in merged]
     enhanced.sort(key=lambda x: str(x.get("started_at") or ""), reverse=True)
 
     return {
@@ -627,8 +672,8 @@ def candidate_tasks(
         "patterns": list(base.get("patterns") or [])[:80],
         "agent_turns": turns[-500:],
         "factual_context": factual_context_timeline(
-            limit=limit, since=since, _raw_events=raw_events
-        )[-2000:],
+            limit=limit, since=since, _raw_events=raw_events, _max_rows=2000
+        ),
         "inference": {
             **(base.get("inference") or {}),
             "context_layer": "derived_regeneratable_v1",

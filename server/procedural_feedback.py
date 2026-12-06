@@ -211,64 +211,50 @@ def _human_runs(
     split_human_idle: bool = False,
     _task_data: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
-    by_session: dict[str, list[dict[str, Any]]] = defaultdict(list)
-    for event in raw_events:
-        by_session[str(event.get("session_id") or "")].append(event)
-    for events in by_session.values():
-        events.sort(key=lambda item: str(item.get("observed_at") or ""))
-    time_indexes = {sid: memory._window_time_index(events)
-                    for sid, events in by_session.items()}
-
     output: list[dict[str, Any]] = []
     task_data = (_task_data if _task_data is not None else
                  candidate_tasks(limit=max(1, len(raw_events)), _raw_events=raw_events))
-    for candidate in task_data.get("tasks") or []:
-        if not isinstance(candidate, dict):
+    for task, window_events in memory._human_execution_windows(
+        raw_events, task_data, split_human_hosts=split_human_hosts,
+        split_human_idle=split_human_idle,
+    ):
+        session_id = str(task.get("session_id") or "")
+        structural_steps = memory._human_steps(task, window_events)
+        if not structural_steps:
             continue
-        session_id = str(candidate.get("session_id") or "")
-        session_events = by_session.get(session_id, [])
-        for task in (memory.split_human_execution_windows(candidate, session_events,
-                         mode="idle" if split_human_idle else "host")
-                     if (split_human_hosts or split_human_idle) else [candidate]):
-            window_events = memory._task_window_events(
-                task, session_events, time_indexes.get(session_id)
-            )
-            structural_steps = memory._human_steps(task, window_events)
-            if not structural_steps:
-                continue
-            family_key, family_basis = memory._human_family(task, structural_steps)
-            semantic_steps = _semantic_steps(task, window_events)
-            observed_completion = bool(task.get("completion_observed"))
-            started_at = task.get("started_at")
-            ended_at = task.get("ended_at")
-            output.append({
-                "execution_id": memory._execution_id(
-                    "human", task.get("task_id") or session_id, started_at
-                ),
-                "family_key": family_key,
-                "family_basis": family_basis,
-                "started_at": started_at,
-                "ended_at": ended_at,
-                "duration_seconds": round(float(task.get("elapsed_seconds") or 0), 3),
-                "outcome_status": "observed_completion" if observed_completion else "unknown",
-                "outcome_basis": (
-                    "strong_completion_anchor" if observed_completion else "no_strong_completion_anchor"
-                ),
-                "positive_example": observed_completion,
-                "structural_steps": structural_steps[:_MAX_STEPS],
-                "semantic_steps": semantic_steps[:_MAX_STEPS],
-                "evidence_refs": _window_event_refs(task, window_events),
-                "evidence_window": {"started_at": started_at, "ended_at": ended_at},
-                "trace_lookup": {
-                    "tool": "get_workflow_trace",
-                    "since": started_at,
-                    "until": ended_at,
-                    "scope": "all",
-                },
-                "derived": True,
-                "authoritative": False,
-                "needs_review": True,
-            })
+        family_key, family_basis = memory._human_family(task, structural_steps)
+        semantic_steps = _semantic_steps(task, window_events)
+        observed_completion = bool(task.get("completion_observed"))
+        started_at = task.get("started_at")
+        ended_at = task.get("ended_at")
+        output.append({
+            "execution_id": memory._execution_id(
+                "human", task.get("task_id") or session_id, started_at
+            ),
+            "family_key": family_key,
+            "family_basis": family_basis,
+            "started_at": started_at,
+            "ended_at": ended_at,
+            "duration_seconds": round(float(task.get("elapsed_seconds") or 0), 3),
+            "outcome_status": "observed_completion" if observed_completion else "unknown",
+            "outcome_basis": (
+                "strong_completion_anchor" if observed_completion else "no_strong_completion_anchor"
+            ),
+            "positive_example": observed_completion,
+            "structural_steps": structural_steps[:_MAX_STEPS],
+            "semantic_steps": semantic_steps[:_MAX_STEPS],
+            "evidence_refs": _window_event_refs(task, window_events),
+            "evidence_window": {"started_at": started_at, "ended_at": ended_at},
+            "trace_lookup": {
+                "tool": "get_workflow_trace",
+                "since": started_at,
+                "until": ended_at,
+                "scope": "all",
+            },
+            "derived": True,
+            "authoritative": False,
+            "needs_review": True,
+        })
     output.sort(key=lambda item: str(item.get("started_at") or ""), reverse=True)
     return output
 
