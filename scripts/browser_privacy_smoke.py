@@ -43,12 +43,25 @@ CASES = [
     "https://app.asana.com/0/home/1201234567890",
     "https://www.dropbox.com/s/a1b2c3d4e5f6g7h/Board%20minutes.pdf",
     "https://www.figma.com/design/AbCdEf1234567890/Merger-Deck?node-id=1-2",
+    "https://mail.google.com/mail/u/0/#inbox/FMfcgzQXJWDsKmlnPqrStuVwXyZaBcDe",
+    "https://docs.google.com/document/d/1QwErTyUiOpAsDfGhJkLzXcVbNm1234567890/edit",
+    "https://github.com/acme/secret-repo/pull/4521",
+    "https://acme.lightning.force.com/lightning/r/Opportunity/0065g00000XyZaBAAZ/view",
+    "https://acme.atlassian.net/browse/HRX-4521",
+    "https://app.hubspot.com/contacts/48151623/record/0-3/9988776655",
+    "https://acme.zendesk.com/agent/tickets/77123",
+    "https://outlook.office.com/mail/inbox/id/AAQkADAwATM0MDAAMS1iNTcwLWI2NTctMDACLTAwCgAQAJ%2BxyZ",
+    "https://teams.microsoft.com/l/message/19%3AabcDEF0123456789%40thread.tacv2/1700000000123?tenantId=t",
+    "https://www.notion.so/acme/Reorg-Plan-0123456789abcdef0123456789abcdef",
 ]
 FORBIDDEN = [
     "Layoff", "jane-doe", "C0456FGHIJ", "0a1b2c3d", "AbCd1234", "123456789",
     "1201234567890", "sourcedoc", "Salary", "Finance", "Board%20minutes", "a1b2c3d4e5f6g7h",
     "Merger", "AbCdEf1234567890", "node-id",
     "Svensson", "anna.svensson@example.com", "70 123 45 67",
+    "FMfcgzQXJWDsKmlnPqrStuVwXyZaBcDe", "1QwErTyUiOpAsDfGhJkLzXcVbNm1234567890", "secret-repo/pull/4521",
+    "0065g00000XyZaB", "HRX-4521", "48151623", "9988776655", "77123", "AAQkADAwATM0MDAAMS1iNTcw",
+    "abcDEF0123456789", "1700000000123", "Reorg", "0123456789abcdef0123456789abcdef",
 ]
 
 DRIVER = r"""
@@ -83,7 +96,9 @@ def _wait_health(timeout: float = 60) -> None:
     raise SystemExit("local server did not become healthy")
 
 
-EXPECTED_CONTEXT_PROVIDERS = {"confluence", "trello", "sharepoint", "slack", "figma"}
+EXPECTED_CONTEXT_PROVIDERS = {"confluence", "trello", "sharepoint", "slack", "figma", "gmail", "google_drive",
+                              "github", "salesforce", "jira", "hubspot", "zendesk", "outlook", "teams",
+                              "notion"}
 
 
 def main() -> int:
@@ -156,10 +171,18 @@ def main() -> int:
         continuity = json.loads(mcp_text).get("continuity_context") or {}
     except ValueError:
         continuity = {}
-    continuity_resources = int((continuity.get("coverage") or {}).get("distinct_stable_resources") or 0)
+    coverage = continuity.get("coverage") or {}
+    # The continuity graph is bounded to the most recent resources; it must then
+    # say how many were observed, so the check uses the observed count.
+    continuity_resources = int(coverage.get("distinct_stable_resources_observed")
+                               or coverage.get("distinct_stable_resources") or 0)
+    continuity_honest = (int(coverage.get("distinct_stable_resources") or 0) == continuity_resources
+                         or bool(coverage.get("resources_truncated")))
     print(json.dumps({
         "mcp_context_ok": bool(mcp_text), "mcp_leaks": mcp_leaks, "mcp_resource_refs": len(mcp_refs),
         "mcp_continuity_resources": continuity_resources,
+        "mcp_continuity_returned": int(coverage.get("distinct_stable_resources") or 0),
+        "mcp_continuity_truncation_reported": continuity_honest,
         "profile": args.profile, "events_stored": stored, "leaks": leaks, "window_titles": titles,
         "references": {k: len(v) for k, v in sorted(refs.items())}, "references_opaque": opaque,
         "missing_expected_references": missing,
@@ -168,7 +191,7 @@ def main() -> int:
     shutil.rmtree(work, ignore_errors=True)
     if args.profile == "privacy_first" and refs:
         return 1
-    if not mcp_text or mcp_leaks or (
+    if not mcp_text or mcp_leaks or not continuity_honest or (
             args.profile == "context" and continuity_resources < len(EXPECTED_CONTEXT_PROVIDERS)):
         return 1
     return 0 if stored and not leaks and opaque and not missing else 1

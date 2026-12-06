@@ -401,6 +401,7 @@ def build_continuity_context(
     evidence = [item for item in recent_evidence if isinstance(item, dict)]
     rows, nonresolvable_messages = _resource_rows(evidence)
     resources = _summarize_resources(rows, max_resources)
+    observed_distinct = len({str(row["pointer"].get("resource_ref") or "") for row in rows} - {""})
     refs = {str(item.get("resource_ref") or "") for item in resources}
     internal = _resource_internal(rows, refs)
     resource_relations = _resource_relations(resources, internal)
@@ -433,6 +434,11 @@ def build_continuity_context(
             "recent_evidence_rows_considered": len(evidence),
             "resource_occurrences": len(rows),
             "distinct_stable_resources": len(resources),
+            # The graph keeps only the most recently seen resources. Say how many
+            # were observed so a bounded list is never read as everything seen.
+            "distinct_stable_resources_observed": observed_distinct,
+            "resources_truncated": observed_distinct > len(resources),
+            "older_resources_omitted": max(0, observed_distinct - len(resources)),
             "agent_runs_considered": len(agents),
             "nonresolvable_message_references_observed": nonresolvable_messages,
         },
