@@ -22,6 +22,15 @@ def _bounded(value: int, *, minimum: int = 1, maximum: int) -> int:
     return min(max(minimum, int(value)), maximum)
 
 
+def _optional_evidence_lookup_unavailable(exc: Exception) -> bool:
+    """Only recover from explicit temporary lookup failures, never access denials."""
+    import httpx
+    response = getattr(exc, "response", None)
+    if getattr(response, "status_code", None) in {503, 504}:
+        return True
+    return isinstance(exc, httpx.TimeoutException) or isinstance(exc.__cause__, httpx.TimeoutException)
+
+
 def _experimental_governance_enabled() -> bool:
     return str(os.getenv("OWG_EXPERIMENTAL_GOVERNANCE", "")).strip().lower() in {
         "1", "true", "yes", "on",
@@ -967,12 +976,24 @@ def get_goal_context(
     seen = {str(row.get("event_id") or "") for row in evidence}
     recent_ids = set(seen)
     incomplete = bool(sample.get("has_more"))
+    keyword_failures = 0
+    anchor_failures = 0
+    attempted_keywords = 0
     for term in specific:
-        targeted = secure_runtime.secure_get(
-            "/v1/workflow-trace",
-            _trace_params(scope=scope, since=since, until=until, query=term,
-                          limit=min(120, bounded), order="newest"),
-        )
+        attempted_keywords += 1
+        try:
+            targeted = secure_runtime.secure_get(
+                "/v1/workflow-trace",
+                _trace_params(scope=scope, since=since, until=until, query=term,
+                              limit=min(120, bounded), order="newest"),
+            )
+        except Exception as exc:
+            if not _optional_evidence_lookup_unavailable(exc):
+                raise
+            keyword_failures += 1
+            incomplete = True
+            # Avoid repeated timeout-length calls to the same unavailable service.
+            break
         incomplete = incomplete or bool(targeted.get("has_more"))
         for row in list(targeted.get("rows") or []):
             if not isinstance(row, dict):
@@ -991,7 +1012,7 @@ def get_goal_context(
             source_limit_reached=incomplete, seen_event_ids=seen_event_ids,
         )
         expanded = 0
-        for example in initial.get("examples") or []:
+        for example in ([] if keyword_failures else initial.get("examples") or []):
             if str(example.get("anchor_event_id") or "") in recent_ids:
                 continue
             anchor = example.get("anchor_observed_at")
@@ -1009,9 +1030,16 @@ def get_goal_context(
                     continue
             except (TypeError, ValueError, OverflowError):
                 continue
-            window = secure_runtime.secure_get(
-                "/v1/workflow-trace", _trace_params(scope=scope, since=start, until=end,
-                                                      limit=100, order="oldest"))
+            try:
+                window = secure_runtime.secure_get(
+                    "/v1/workflow-trace", _trace_params(scope=scope, since=start, until=end,
+                                                          limit=100, order="oldest"))
+            except Exception as exc:
+                if not _optional_evidence_lookup_unavailable(exc):
+                    raise
+                anchor_failures += 1
+                incomplete = True
+                break
             expanded += 1
             incomplete = incomplete or bool(window.get("has_more"))
             for row in list(window.get("rows") or []):
@@ -1028,8 +1056,12 @@ def get_goal_context(
     except ValueError as exc:
         raise ToolError(str(exc)) from None
     result["retrieval_strategy"] = "newest_first_plus_authorized_keyword_windows"
-    result["keyword_windows_tried"] = len(specific)
+    result["keyword_windows_tried"] = attempted_keywords
     result["unfiltered_anchor_windows_fetched"] = expanded
+    result["coverage"]["keyword_windows_unavailable"] = keyword_failures
+    result["coverage"]["keyword_windows_not_attempted"] = len(specific) - attempted_keywords
+    result["coverage"]["unfiltered_anchor_windows_unavailable"] = anchor_failures
+    result["coverage"]["optional_lookup_failure_means_partial_evidence"] = bool(keyword_failures or anchor_failures)
     result["coverage"]["rows_considered"] = len(evidence)
     result["source"] = "authorized_local_canonical_workflow_trace"
     result["scope_used"] = scope

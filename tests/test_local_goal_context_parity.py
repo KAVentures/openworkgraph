@@ -116,3 +116,72 @@ assert any(e['event_id'] == 'exception' for x in result['examples'] for e in x['
     result = subprocess.run([sys.executable, '-c', code], cwd=ROOT,
                             capture_output=True, text=True, timeout=35)
     assert result.returncode == 0, result.stderr
+
+
+def test_local_goal_optional_lookup_failure_preserves_partial_evidence_but_not_denials():
+    code = r'''
+import httpx
+from mcp_server import compact
+compact.core._begin = lambda *_: None
+compact.core._finish = lambda _name, result: result
+sample = {'event_id':'recent', 'observed_at':'2026-10-14T07:15:00Z',
+          'session_id':'s1', 'window_title':'Medlink contract',
+          'app':'Google Docs', 'event_type':'browser_navigation'}
+def status_error(status):
+    request = httpx.Request('GET', 'http://localhost/v1/workflow-trace')
+    response = httpx.Response(status, request=request)
+    return httpx.HTTPStatusError('failed', request=request, response=response)
+status = 503
+calls = []
+def get(path, params=None):
+    calls.append(params)
+    if params.get('query'):
+        raise status_error(status)
+    return {'rows':[sample], 'has_more':False}
+compact.secure_runtime.secure_get = get
+result = compact.get_goal_context(goal='Continue Medlink contract')
+assert result['examples'][0]['anchor_event_id'] == 'recent'
+assert result['coverage']['source_limit_reached'] is True
+assert result['coverage']['keyword_windows_unavailable'] == 1
+assert result['coverage']['keyword_windows_not_attempted'] > 0
+assert result['coverage']['optional_lookup_failure_means_partial_evidence'] is True
+assert len(calls) == 2
+status = 403
+try:
+    compact.get_goal_context(goal='Continue Medlink contract')
+    raise AssertionError('access denial was hidden')
+except httpx.HTTPStatusError as exc:
+    assert exc.response.status_code == 403
+'''
+    result = subprocess.run([sys.executable, '-c', code], cwd=ROOT,
+                            capture_output=True, text=True, timeout=35)
+    assert result.returncode == 0, result.stderr
+
+
+def test_local_goal_neighborhood_failure_reports_partial_coverage():
+    code = r'''
+import httpx
+from mcp_server import compact
+compact.core._begin = lambda *_: None
+compact.core._finish = lambda _name, result: result
+anchor = {'event_id':'old', 'observed_at':'2026-10-14T07:15:00Z',
+          'session_id':'s1', 'window_title':'Medlink contract',
+          'app':'Google Docs', 'event_type':'browser_navigation'}
+def get(path, params=None):
+    if params.get('query'):
+        return {'rows':[anchor], 'has_more':False}
+    if params.get('order') == 'oldest':
+        request = httpx.Request('GET', 'http://localhost/v1/workflow-trace')
+        raise httpx.HTTPStatusError('unavailable', request=request,
+                                    response=httpx.Response(504, request=request))
+    return {'rows':[], 'has_more':False}
+compact.secure_runtime.secure_get = get
+result = compact.get_goal_context(goal='Continue Medlink contract')
+assert result['examples'][0]['anchor_event_id'] == 'old'
+assert result['unfiltered_anchor_windows_fetched'] == 0
+assert result['coverage']['unfiltered_anchor_windows_unavailable'] == 1
+assert result['coverage']['source_limit_reached'] is True
+'''
+    result = subprocess.run([sys.executable, '-c', code], cwd=ROOT,
+                            capture_output=True, text=True, timeout=35)
+    assert result.returncode == 0, result.stderr
