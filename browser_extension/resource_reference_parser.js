@@ -126,6 +126,49 @@
     return candidate("linear", "issue", `${workspace}:${key}`, u.hostname);
   }
 
+  // Must stay identical to shared/core/resource_references.py.
+  const HUBSPOT_HOST = /^app(?:-[a-z0-9]{1,20})?\.hubspot\.com$/;
+  const HUBSPOT_LOCATOR = /^[1-9][0-9]{0,11}:[0-9]{1,2}-[0-9]{1,12}:[1-9][0-9]{0,19}$/;
+  const HUBSPOT_LEGACY_TYPES = {contact: "0-1", company: "0-2", deal: "0-3", ticket: "0-5"};
+  function parseHubspot(u) {
+    const host = u.hostname.toLowerCase();
+    if (!HUBSPOT_HOST.test(host)) return null;
+    const parts = u.pathname.split("/").filter(Boolean);
+    if (parts.length < 4 || parts[0] !== "contacts") return null;
+    let objectType, recordId;
+    if (parts.length >= 5 && parts[2] === "record") {
+      objectType = parts[3]; recordId = parts[4];
+    } else {
+      objectType = Object.prototype.hasOwnProperty.call(HUBSPOT_LEGACY_TYPES, parts[2]) ? HUBSPOT_LEGACY_TYPES[parts[2]] : "";
+      recordId = parts[3];
+    }
+    const locator = `${parts[1]}:${objectType}:${recordId}`;
+    if (!objectType || !HUBSPOT_LOCATOR.test(locator)) return null;
+    return candidate("hubspot", "record", locator, host);
+  }
+
+  function parseZendesk(u) {
+    const host = u.hostname.toLowerCase();
+    if (!host.endsWith(".zendesk.com") || host.split(".").length !== 3) return null;
+    const parts = u.pathname.split("/").filter(Boolean);
+    if (parts.length < 3 || parts[0] !== "agent" || parts[1] !== "tickets") return null;
+    if (!/^[1-9][0-9]{0,15}$/.test(parts[2])) return null;
+    return candidate("zendesk", "ticket", "ticket:" + parts[2], host);
+  }
+
+  // Workspace routes only; classic nav_to.do?uri=... carries the record in the query.
+  function parseServicenow(u) {
+    const host = u.hostname.toLowerCase();
+    if (!host.endsWith(".service-now.com") || host.split(".").length !== 3) return null;
+    const parts = u.pathname.split("/").filter(Boolean);
+    if (parts.length < 5 || parts[0] !== "now") return null;
+    const index = parts.indexOf("record");
+    if (index < 0 || index + 2 >= parts.length) return null;
+    const locator = `${parts[index + 1]}:${parts[index + 2].toLowerCase()}`;
+    if (!/^[a-z][a-z0-9_]{0,79}:[0-9a-f]{32}$/.test(locator)) return null;
+    return candidate("servicenow", "record", locator, host);
+  }
+
   // AI conversations are resources, not message text. The validated object
   // identifier stays in the local-only resolver; only a keyed opaque
   // resource_ref is allowed into ordinary synced evidence.
@@ -162,7 +205,8 @@
     if ((u.protocol !== "http:" && u.protocol !== "https:") || u.username || u.password || u.port
         || u.hostname.length > 253
         || !u.hostname.split(".").every(label => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label))) return null;
-    return parseGoogleWorkspace(u) || parseGmail(u) || parseGithub(u) || parseStripe(u) || parseSalesforce(u) || parseJira(u) || parseLinear(u) || parseAIConversation(u);
+    return parseGoogleWorkspace(u) || parseGmail(u) || parseGithub(u) || parseStripe(u) || parseSalesforce(u) || parseJira(u) || parseLinear(u) || parseAIConversation(u)
+      || parseHubspot(u) || parseZendesk(u) || parseServicenow(u);
   }
 
   const api = {parse};

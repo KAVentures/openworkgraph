@@ -1,0 +1,92 @@
+"""HubSpot records, Zendesk tickets and ServiceNow records as observed business-resource references."""
+import json
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from shared.core.browser_privacy import minimize_known_resource_path
+from shared.core.resource_references import normalize_resource_reference, resource_reference_from_url
+
+ROOT = Path(__file__).resolve().parents[1]
+SYS_ID = "0123456789abcdef0123456789abcdef"
+
+ACCEPTED = {
+    "https://app.hubspot.com/contacts/1234567/record/0-1/987654321": ("hubspot", "record", "1234567:0-1:987654321"),
+    "https://app.hubspot.com/contacts/1234567/record/2-445566/42/view/1": ("hubspot", "record", "1234567:2-445566:42"),
+    "https://app-eu1.hubspot.com/contacts/1234567/contact/987654321/": ("hubspot", "record", "1234567:0-1:987654321"),
+    "https://app.hubspot.com/contacts/1234567/deal/55?tab=SECRET": ("hubspot", "record", "1234567:0-3:55"),
+    "https://acme.zendesk.com/agent/tickets/4521#SECRET": ("zendesk", "ticket", "ticket:4521"),
+    f"https://acme.service-now.com/now/sow/record/incident/{SYS_ID.upper()}": ("servicenow", "record", f"incident:{SYS_ID}"),
+    f"https://acme.service-now.com/now/workspace/agent/record/sc_req_item/{SYS_ID}/params/x": (
+        "servicenow", "record", f"sc_req_item:{SYS_ID}"),
+}
+REJECTED = [
+    "https://evil.hubspot.com.attacker.io/contacts/1/record/0-1/2",
+    "https://hubspot.com/contacts/1234567/record/0-1/2",
+    "https://app.hubspot.com/contacts/1234567/constructor/2",
+    "https://app.hubspot.com/contacts/1234567/record/0-1/0",
+    "https://app.hubspot.com/contacts/1234567/record/0-1/12abc",
+    "https://a.b.zendesk.com/agent/tickets/1",
+    "https://acme.zendesk.com/agent/tickets/new",
+    "https://acme.zendesk.com/hc/en-us/requests/4521",
+    f"https://acme.service-now.com/nav_to.do?uri=incident.do?sys_id={SYS_ID}",
+    "https://acme.service-now.com/now/sow/record/incident/short",
+    f"https://acme.service-now.com.evil.io/now/sow/record/incident/{SYS_ID}",
+]
+
+
+@pytest.mark.parametrize("url,expected", ACCEPTED.items())
+def test_accepted_routes_keep_only_the_bounded_locator(url, expected):
+    ref = resource_reference_from_url(url, include_locator=True)
+    assert (ref["provider"], ref["resource_kind"], ref["resolver_locator"]) == expected
+    assert "SECRET" not in json.dumps(ref) and "https://" not in json.dumps(ref)
+    assert ref["resource_ref"].startswith("owg:")
+    assert "resolver_locator" not in resource_reference_from_url(url)
+
+
+@pytest.mark.parametrize("url", REJECTED)
+def test_lookalike_hosts_and_unbounded_routes_are_rejected(url):
+    assert resource_reference_from_url(url) is None
+
+
+def test_legacy_and_record_routes_share_identity_on_the_same_host():
+    new = resource_reference_from_url("https://app.hubspot.com/contacts/7/record/0-2/9")
+    legacy = resource_reference_from_url("https://app.hubspot.com/contacts/7/company/9")
+    assert new["resource_ref"] == legacy["resource_ref"]
+
+
+def test_browser_supplied_references_are_validated_server_side():
+    good = {"provider": "zendesk", "resource_kind": "ticket", "host": "acme.zendesk.com",
+            "resolver_locator": "ticket:12"}
+    assert normalize_resource_reference(good, include_locator=True)
+    for bad in ({**good, "host": "zendesk.com"}, {**good, "resolver_locator": "ticket:abc"},
+                {**good, "resource_kind": "record"}):
+        assert not normalize_resource_reference(bad, include_locator=True)
+
+
+def test_privacy_modes_mask_record_identifiers_in_paths():
+    assert minimize_known_resource_path("app.hubspot.com", "/contacts/1234567/record/0-1/987") == \
+        "/contacts/:portal/record/0-1/:id"
+    assert minimize_known_resource_path("app.hubspot.com", "/contacts/1234567/deal/55/") == "/contacts/:portal/deal/:id/"
+    assert minimize_known_resource_path("acme.zendesk.com", "/agent/tickets/4521") == "/agent/tickets/:id"
+    assert minimize_known_resource_path("acme.service-now.com", f"/now/sow/record/incident/{SYS_ID}") == \
+        "/now/sow/record/incident/:id"
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="node is required for the browser parser")
+def test_browser_parser_matches_server_parser():
+    urls = list(ACCEPTED) + REJECTED
+    script = ("const p=require(process.argv[1]);"
+              "console.log(JSON.stringify(JSON.parse(process.argv[2]).map(u=>p.parse(u))))")
+    out = subprocess.run(["node", "-e", script, str(ROOT / "browser_extension/resource_reference_parser.js"),
+                          json.dumps(urls)], capture_output=True, text=True, timeout=30, check=True)
+    browser = json.loads(out.stdout)
+    for url, seen in zip(urls, browser):
+        server = resource_reference_from_url(url, include_locator=True)
+        if server is None:
+            assert seen is None, url
+        else:
+            assert seen and (seen["provider"], seen["resource_kind"], seen["resolver_locator"], seen["host"]) == (
+                server["provider"], server["resource_kind"], server["resolver_locator"], server["host"]), url

@@ -112,6 +112,14 @@ def minimize_known_resource_path(hostname: str, pathname: str) -> str:
         )
     if host.endswith(".atlassian.net"):
         return re.sub(r"^/browse/[^/]+", "/browse/:id", path, count=1)
+    if re.fullmatch(r"app(?:-[a-z0-9]{1,20})?\.hubspot\.com", host):
+        path = re.sub(r"^/contacts/[^/]+/record/([^/]+)/[^/]+", r"/contacts/:portal/record/\1/:id", path, count=1)
+        return re.sub(r"^/contacts/[^/]+/(contact|company|deal|ticket)/[^/]+", r"/contacts/:portal/\1/:id",
+                      path, count=1)
+    if host.endswith(".zendesk.com"):
+        return re.sub(r"^/agent/tickets/[^/]+", "/agent/tickets/:id", path, count=1)
+    if host.endswith(".service-now.com"):
+        return re.sub(r"^(/now/(?:[^/]+/)*record/[^/]+/)[^/]+", r"\1:id", path, count=1)
     if host == "linear.app":
         return re.sub(
             r"^/([^/]+)/issue/[^/]+",

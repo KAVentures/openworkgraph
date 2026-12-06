@@ -177,12 +177,12 @@ Business-object references are a separate optional browser-context layer. They d
 
 | Profile | Business-object reference | Provider locator | Stored browser path |
 |---|---|---|---|
-| **Privacy-first** (default) | Off | No | Known Google Docs/Drive, GitHub, Salesforce, Jira and Linear object-ID positions are masked to `:id`. This is deliberately stricter than pre-v0.114 path behavior. |
+| **Privacy-first** (default) | Off | No | Known Google Docs/Drive, GitHub, Salesforce, Jira, Linear, HubSpot, Zendesk and ServiceNow object-ID positions are masked to `:id` (HubSpot portal IDs to `:portal`). This is deliberately stricter than pre-v0.114 path behavior. |
 | **Context** | On | No | Same known object-ID positions are masked; repeated observations can share an installation-keyed `owg:r:…` token. |
 | **Rich enterprise** | On | Yes, only after allowlist validation | The ordinary generic URL sanitizer still removes query/fragment/secret-like material; the separately validated minimal locator may be retained for authorized connector resolution. |
 | **Custom** | User-selected | User-selected, but only when references are on | Follows the selected switches. |
 
-The initial allowlist recognizes Google Docs/Sheets/Slides/Drive objects, known Gmail conversation routes, GitHub pull requests/issues, Salesforce records, Jira issues and Linear issues. Unknown sites and arbitrary sensitive-looking routes are not guessed; they fall back to ordinary sanitized browser evidence.
+The initial allowlist recognizes Google Docs/Sheets/Slides/Drive objects, known Gmail conversation routes, GitHub pull requests/issues, Salesforce records, Jira issues, Linear issues, HubSpot CRM records (`app.hubspot.com` and regional `app-*.hubspot.com`; legacy contact/company/deal/ticket routes map to the same record identity), Zendesk agent tickets and ServiceNow workspace records (`/now/.../record/<table>/<sys_id>`; classic `nav_to.do?uri=` links carry the record in the query and are not parsed). Unknown sites and arbitrary sensitive-looking routes are not guessed; they fall back to ordinary sanitized browser evidence.
 
 ### Resource-reference token boundaries
 
@@ -416,7 +416,7 @@ This lets broad effort timing remain useful without preserving content from deli
 
 ## Browser URL handling
 
-Browser evidence removes query strings and fragments. Token-like or identifier-like path segments are normalized where possible. Authentication/recovery/invite/token-related path segments receive additional sanitization. Since v0.114, known Google Docs/Drive, GitHub, Salesforce, Jira and Linear object-ID route positions are also masked in Privacy-first and Context modes; a separately validated provider locator is available only when the Rich enterprise locator switch is explicitly enabled.
+Browser evidence removes query strings and fragments. Token-like or identifier-like path segments are normalized where possible. Authentication/recovery/invite/token-related path segments receive additional sanitization. Since v0.114, known Google Docs/Drive, GitHub, Salesforce, Jira, Linear, HubSpot, Zendesk and ServiceNow object-ID route positions are also masked in Privacy-first and Context modes; a separately validated provider locator is available only when the Rich enterprise locator switch is explicitly enabled.
 
 ## AI access switch
 
