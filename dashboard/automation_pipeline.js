@@ -842,7 +842,7 @@
           const tr=el('tr'),d=row.deterministic,a=row.entered_assumptions,o=row.observed_evidence;
           const th=el('th',row.title);th.scope='row';
           const assumptions=a?[a.cases_per_month!=null?a.cases_per_month+' cases × '+a.minutes_per_case+' min × '+a.eligible_share:'',a.budget?a.budget.amount.toLocaleString()+(a.budget.amount_high!=null?'–'+a.budget.amount_high.toLocaleString():'')+' '+a.budget.currency:'',a.hourly_cost?a.hourly_cost.amount.toLocaleString()+' '+a.hourly_cost.currency+' per hour':''].filter(Boolean).join('; '):'—';
-          const observed=o?(o.distinct_cited_event_occurrences!=null?o.distinct_cited_event_occurrences+' cited events':'Linked process'):'—';
+          const observed=o?(o.distinct_cited_event_occurrences!=null?o.distinct_cited_event_occurrences+' cited events'+(o.human_baseline?'; human runs: median '+o.human_baseline.median_minutes_per_run+' min ('+o.human_baseline.human_run_count+' runs, '+o.human_baseline.min_minutes+'–'+o.human_baseline.max_minutes+' min, membership inferred)':''):'Linked process'):'—';
           const range=(lo,hi)=>lo===hi?lo.toLocaleString():lo.toLocaleString()+'–'+hi.toLocaleString();
           const economics=[d.cost_range?'Cost '+range(d.cost_range.low,d.cost_range.high)+' '+d.cost_range.currency:'',
             d.modeled_monthly_value?'Modeled value '+d.modeled_monthly_value.amount.toLocaleString()+' '+d.modeled_monthly_value.currency+' / month':'',

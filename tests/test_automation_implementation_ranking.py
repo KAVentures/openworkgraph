@@ -129,3 +129,35 @@ def test_inverted_cost_range_is_refused():
     with pytest.raises(pipeline.PipelineError):
         pipeline.plan(idea["idea_id"], {"expected_revision": 1,
                                         "budget": {"amount": 10, "amount_high": 5, "currency": "EUR"}})
+
+
+def _windowed(bundle, windows, agent=()):
+    for run, (since, until) in zip(bundle["canonical_evidence"], windows):
+        run["trace_lookup"] = {"tool": "get_workflow_trace", "since": since, "until": until}
+        run["event_membership_basis"] = ("native_agent_run" if run["execution_id"] in agent
+                                         else "inferred_time_and_session_window")
+    return bundle
+
+
+def test_observed_human_baseline_is_compared_with_the_assumed_case_time():
+    b = _windowed(evidence(), [("2026-11-02T09:00:00Z", "2026-11-02T09:10:00Z"),
+                               ("2026-11-02T10:00:00Z", "2026-11-02T10:20:00Z")])
+    idea = pipeline.create_from_proposal({"title": "AI idea", "evidence": b, "evidence_sha256": digest(b),
+                                          "proposal": proposal(b)})
+    baseline = idea["proposal_review"]["observed_human_baseline"]
+    assert baseline["human_run_count"] == 2 and baseline["median_minutes_per_run"] == 15.0
+    assert baseline["measured_case_time"] is False
+    idea = _assess(idea, 5, 100, minutes=60)  # 4x the observed median
+    row = pipeline.implementation_ranking()["ideas"][0]
+    assert row["observed_evidence"]["human_baseline"]["min_minutes"] == 10.0
+    assert any("differs from the observed median of 15.0 min" in u for u in row["unknowns"])
+
+
+def test_agent_runs_and_unusable_windows_give_no_baseline():
+    b = _windowed(evidence(), [("2026-11-02T09:00:00Z", "2026-11-02T09:10:00Z"),
+                               ("2026-11-02T10:20:00Z", "2026-11-02T10:00:00Z")], agent={"run-a"})
+    idea = pipeline.create_from_proposal({"title": "AI idea", "evidence": b, "evidence_sha256": digest(b),
+                                          "proposal": proposal(b)})
+    assert "observed_human_baseline" not in idea["proposal_review"]
+    idea = _assess(idea, 5, 100, minutes=60)
+    assert not any("observed median" in u for u in pipeline.implementation_ranking()["ideas"][0]["unknowns"])

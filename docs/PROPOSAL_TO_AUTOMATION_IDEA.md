@@ -34,6 +34,12 @@ and an optional `hourly_cost` of the human work. From these, `deterministic` add
 budget and hourly cost differ, payback is left out and listed as an unknown, as is a missing
 hourly cost. These are calculations on entered assumptions, not measured savings.
 
+When the pinned evidence export carries trace windows, the idea keeps an
+`observed_human_baseline`: the median, minimum and maximum minutes of its human runs (agent
+runs excluded). Membership is inferred, so this is an indication, not a measured case
+time. The ranking lists an unknown when the assessment's minutes per case is more than twice,
+or less than half, that median.
+
 ## Shadow evaluation on a process-linked idea
 
 `POST /v1/automation-pipeline/{idea_id}/shadow-evaluation` with

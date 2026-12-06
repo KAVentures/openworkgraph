@@ -12,7 +12,7 @@ savings. Modeled hours come from the entered assumptions, not measurement.
 from __future__ import annotations
 
 from contextlib import closing
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import json
 import os
 import secrets
@@ -236,7 +236,41 @@ def create_from_proposal(payload: Any) -> dict[str, Any]:
         "proposal_sha256", "evidence_sha256", "review_sha256", "entry_counts", "limited_excerpt_coverage",
         "distinct_cited_event_occurrences", "unreferenced_execution_count", "semantic_claims_verified",
         "policy_verified", "human_review_required", "review_attention") if key in review}
+    baseline = _observed_human_baseline(payload["evidence"])
+    if baseline:
+        summary["observed_human_baseline"] = baseline
     return _create(idea, extra={"proposal_review": summary})
+
+
+def _observed_human_baseline(bundle: dict[str, Any]) -> dict[str, Any] | None:
+    """Median observed duration of the human runs in the pinned evidence export.
+
+    Uses each run's trace window (start to end of its inferred membership). Agent runs
+    are left out. The windows come from the evidence export as supplied and may include
+    unrelated nearby work, so this is an observed indication, not a measured case time.
+    """
+    minutes = []
+    for run in bundle.get("canonical_evidence") or []:
+        if not isinstance(run, dict) or run.get("event_membership_basis") == "native_agent_run":
+            continue
+        window = run.get("trace_lookup") if isinstance(run.get("trace_lookup"), dict) else {}
+        try:
+            start = datetime.fromisoformat(str(window["since"]).replace("Z", "+00:00"))
+            end = datetime.fromisoformat(str(window["until"]).replace("Z", "+00:00"))
+        except (KeyError, ValueError, TypeError):
+            continue
+        if start.tzinfo is None or end.tzinfo is None or not timedelta(0) <= end - start <= timedelta(days=7):
+            continue
+        minutes.append((end - start).total_seconds() / 60)
+    if not minutes:
+        return None
+    minutes.sort()
+    middle = len(minutes) // 2
+    median = minutes[middle] if len(minutes) % 2 else (minutes[middle - 1] + minutes[middle]) / 2
+    return {"human_run_count": len(minutes), "median_minutes_per_run": round(median, 1),
+            "min_minutes": round(minutes[0], 1), "max_minutes": round(minutes[-1], 1),
+            "basis": "trace window of human runs in the pinned evidence export; membership inferred",
+            "measured_case_time": False}
 
 
 def _create(idea: NewIdea, process_reference: dict[str, Any] | None = None,
@@ -643,6 +677,12 @@ def implementation_ranking(team: str | None = None) -> dict[str, Any]:
         if shadow and not shadow["categories"]["exception"]:
             unknowns.append("shadow evaluation has no exception cases")
         source_kind = (idea.get("source") or {}).get("kind")
+        baseline = (review or {}).get("observed_human_baseline")
+        if baseline and assessment and baseline["median_minutes_per_run"] > 0:
+            ratio = assessment["minutes_per_case"] / baseline["median_minutes_per_run"]
+            if ratio > 2 or ratio < 0.5:
+                unknowns.append(f"assumed {assessment['minutes_per_case']} min per case differs from the observed "
+                                f"median of {baseline['median_minutes_per_run']} min per human run")
         if not review and not idea.get("process_reference") and source_kind == "manual":
             unknowns.append("not linked to observed evidence")
         attention = (review or {}).get("review_attention") or {}
@@ -669,7 +709,8 @@ def implementation_ranking(team: str | None = None) -> dict[str, Any]:
             "entered_assumptions": entered or None,
             "observed_evidence": ({"evidence_sha256": review.get("evidence_sha256"),
                                    "distinct_cited_event_occurrences": review.get("distinct_cited_event_occurrences"),
-                                   "unreferenced_execution_count": review.get("unreferenced_execution_count")}
+                                   "unreferenced_execution_count": review.get("unreferenced_execution_count"),
+                                   "human_baseline": review.get("observed_human_baseline")}
                                   if review else ({"process_reference": idea["process_reference"]}
                                                   if idea.get("process_reference") else None)),
             "shadow_evaluation": ({k: shadow[k] for k in ("case_count", "matching_case_count", "categories",
