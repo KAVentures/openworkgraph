@@ -189,7 +189,7 @@ def resumption_candidates(
     gap_minutes = max(MIN_GAP_MINUTES, min(MAX_GAP_MINUTES, int(gap_minutes)))
     limit = max(1, min(20, int(limit)))
     activity_budget = max(100, min(MAX_ACTIVITY_ROWS, int(activity_budget)))
-    mode, where, args = lease_window(lease, run_started_at)
+    mode, where, args = lease_window(lease, run_started_at, connection=connection)
     result: dict[str, Any] = {
         "current_session": None,
         "candidates": [],
