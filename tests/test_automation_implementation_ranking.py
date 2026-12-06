@@ -278,7 +278,9 @@ def test_review_attention_is_computed_from_the_rechecked_review():
     assert "goal" not in att["sections_without_cited_evidence"] and "policy" in att["sections_without_cited_evidence"]
     assert "goal" not in att["sections_only_unknown"] and "exceptions" in att["sections_only_unknown"]
     assert att["observed_step_variants_not_addressed"] == 2
+    assert att["runs_without_record_reference"] == ["run-a", "run-b"]
     unknowns = pipeline.implementation_ranking()["ideas"][0]["unknowns"]
+    assert "observed runs with no exact record reference: 2" in unknowns
     assert "observed runs the proposal did not reference: 1" in unknowns
     assert "2 observed step variants, but the proposal states no variants or exceptions" in unknowns
     p = proposal(b)
@@ -295,3 +297,11 @@ def test_approval_history_records_the_shadow_evidence_present():
         idea = pipeline.transition(idea["idea_id"], {"to": "assessing", "expected_revision": idea["revision"]})
     approved = pipeline.transition(idea["idea_id"], {"to": "approved", "expected_revision": idea["revision"]})
     assert approved["history"][-1]["shadow_evaluation_at_approval"] is None
+
+
+def test_runs_with_an_exact_record_reference_are_not_flagged():
+    b = evidence()
+    b["canonical_evidence"][0]["events"][0]["metadata"]["resource_reference"] = {"resource_ref": "owg:r:case", "provider": "crm"}
+    idea = pipeline.create_from_proposal({"title": "Linked", "evidence": b, "evidence_sha256": digest(b),
+                                          "proposal": proposal(b)})
+    assert idea["proposal_review"]["review_attention"]["runs_without_record_reference"] == ["run-b"]

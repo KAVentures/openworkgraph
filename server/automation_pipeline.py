@@ -257,7 +257,7 @@ def _review_attention(review: dict[str, Any], bundle: dict[str, Any], proposal: 
 
     Sections with no cited entry, sections stated only as unknown, selected runs the proposal never
     cites, and step variants observed in the evidence while the variants and exceptions sections
-    hold only unknown entries.
+    hold only unknown entries; also excerpted runs with no exact record reference.
     """
     by_section: dict[str, list[dict[str, Any]]] = {}
     for row in review.get("entries") or []:
@@ -275,6 +275,15 @@ def _review_attention(review: dict[str, Any], bundle: dict[str, Any], proposal: 
     addressed = any(entry.get("kind") != "unknown" for name in ("variants", "exceptions")
                     for entry in sections.get(name) or [] if isinstance(entry, dict))
     attention["observed_step_variants_not_addressed"] = len(paths) if len(paths) > 1 and not addressed else 0
+    # Runs whose excerpted events carry no exact record reference: their case link is unknown.
+    def has_reference(event: Any) -> bool:
+        meta = event.get("metadata") if isinstance(event, dict) else None
+        ref = meta.get("resource_reference") if isinstance(meta, dict) else None
+        return isinstance(ref, dict) and bool(ref.get("resource_ref") or ref.get("provider"))
+    attention["runs_without_record_reference"] = sorted(
+        str(row.get("execution_id")) for row in bundle.get("canonical_evidence") or []
+        if isinstance(row, dict) and row.get("execution_id") and row.get("events")
+        and not any(has_reference(event) for event in row["events"]))
     return attention
 
 
@@ -840,7 +849,8 @@ def implementation_ranking(team: str | None = None, order: str = "weighted_hours
         attention = (review or {}).get("review_attention") or {}
         for key, label in (("sections_without_cited_evidence", "proposal sections without cited evidence"),
                            ("sections_only_unknown", "proposal sections stated only as unknown"),
-                           ("unreferenced_execution_ids", "observed runs the proposal did not reference")):
+                           ("unreferenced_execution_ids", "observed runs the proposal did not reference"),
+                           ("runs_without_record_reference", "observed runs with no exact record reference")):
             if attention.get(key):
                 unknowns.append(f"{label}: {len(attention[key])}")
         if attention.get("observed_step_variants_not_addressed"):
