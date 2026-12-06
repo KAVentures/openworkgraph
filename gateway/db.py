@@ -620,6 +620,10 @@ class GatewayDB:
             params.extend([like, like, like, like])
         comparison, order = ("<", "DESC") if descending else (">", "ASC")
         if after_at:
+            # Give the optimizer an explicit inclusive instant range. The
+            # disjunction still enforces the strict event-ID tie-breaker.
+            clauses.append(f"{instant} {comparison}= {value}")
+            params.append(after_at)
             clauses.append(f"({instant} {comparison} {value} OR ({instant} = {value} AND event_id {comparison} ?))")
             params.extend([after_at, after_at, after_event_id or ""])
         sql = f"SELECT * FROM evidence_events WHERE {' AND '.join(clauses)} ORDER BY {instant} {order}, event_id {order} LIMIT ?"
