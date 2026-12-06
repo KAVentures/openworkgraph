@@ -483,6 +483,22 @@ class GatewayDB:
         rows = [self._row(row, columns) for row in cur.fetchall()]
         return {(r["actor_id"], r["device_id"], r["device_token_id"]): r for r in rows}
 
+    def actor_sync_health(self, *, organization_id: str, actor_id: str) -> list[dict[str, Any]]:
+        """This actor's sync reports from still-active device credentials, with enrollment time."""
+        with self.connect() as conn:
+            cur = self._execute(conn, """
+                SELECT s.received_at, s.sync_state, s.unprocessed_local_events, s.quarantined_events,
+                       s.last_success_age_seconds, s.sync_error_present, t.created_at AS device_enrolled_at
+                FROM device_sync_health s JOIN access_tokens t
+                  ON t.token_id = s.device_token_id AND t.organization_id = s.organization_id
+                 AND t.actor_id = s.actor_id AND t.device_id = s.device_id
+                 AND t.token_type = 'device' AND t.revoked_at IS NULL
+                WHERE s.organization_id = ? AND s.actor_id = ?
+                ORDER BY s.received_at DESC LIMIT 20
+            """, (organization_id, actor_id))
+            columns = [d[0] for d in cur.description] if cur.description else None
+            return [self._row(row, columns) for row in cur.fetchall()]
+
     def last_recorder_heartbeat(
         self, *, organization_id: str, actor_id: str,
     ) -> dict[str, Any] | None:

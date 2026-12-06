@@ -160,6 +160,37 @@ def _reported_recorder_state(
     }
 
 
+def _reported_evidence_sync(db: GatewayDB, *, organization_id: str, actor_id: str) -> dict[str, Any]:
+    """Device-claimed sync backlog, so 'not synced yet' is not read as 'no work'.
+
+    Counts only; no device identifiers. Stale reports are counted but never summed.
+    """
+    from .fleet_health import sync_health
+    reports = [sync_health(report, enrolled_at=report.get("device_enrolled_at", ""))
+               for report in db.actor_sync_health(organization_id=organization_id, actor_id=actor_id)]
+    fresh = [r for r in reports if r["fresh_authenticated_device_report"]]
+    statuses: dict[str, int] = {}
+    for report in fresh:
+        statuses[report["status"]] = statuses.get(report["status"], 0) + 1
+    problems = sorted({problem for report in fresh for problem in report["problems"]})
+    summary: dict[str, Any] = {
+        "device_reports": len(reports),
+        "fresh_device_reports": len(fresh),
+        "fresh_report_statuses": statuses,
+        "unprocessed_local_events_reported": (sum(r["unprocessed_local_events"] or 0 for r in fresh)
+                                              if fresh else None),
+        "problems_reported": problems,
+        "counts_are_device_claims": True,
+        "all_captured_evidence_shared_verified": False,
+    }
+    if problems or summary["unprocessed_local_events_reported"]:
+        summary["notice"] = ("A device reports evidence not yet synced; recent work may be missing here "
+                             "until it arrives.")
+    elif not fresh:
+        summary["notice"] = "No current device sync report; whether evidence is waiting to sync is unknown."
+    return summary
+
+
 def _public_payload(value: Any) -> Any:
     private_keys = {"organization_id", "actor_id", "device_id", "sensor_id"}
     if isinstance(value, dict):
@@ -437,6 +468,7 @@ def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
             "recent_evidence_latest_received_at": max((str(row.get("ingested_at") or "") for row in source_rows), default=None),
             "coverage": "bounded_recent_synced_evidence",
             "cloud_work_text": work_text_cloud.status(db, organization_id=organization_id, actor_id=actor_id),
+            "evidence_sync": _reported_evidence_sync(db, organization_id=organization_id, actor_id=actor_id),
         }
         context["server_capabilities"] = {
             "contract_version": "hosted-evidence-v3",
