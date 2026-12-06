@@ -230,6 +230,15 @@ def _safe_event(row: dict[str, Any]) -> dict[str, Any]:
     return result
 
 
+def _validated_seen_ids(seen_event_ids: list[str] | None) -> set[str]:
+    if seen_event_ids is not None and (
+        not isinstance(seen_event_ids, list) or len(seen_event_ids) > MAX_SEEN_EVENT_IDS
+        or any(not isinstance(v, str) or not 0 < len(v) <= 200 for v in seen_event_ids)
+    ):
+        raise ValueError(f"seen_event_ids must be at most {MAX_SEEN_EVENT_IDS} event IDs")
+    return set(seen_event_ids or ())
+
+
 def build_goal_context(
     goal: str,
     raw_events: list[dict[str, Any]],
@@ -245,10 +254,7 @@ def build_goal_context(
     of repeating it. What was skipped is counted in ``deduplication``."""
     if not isinstance(goal, str) or not 4 <= len(goal.strip()) <= 500:
         raise ValueError("goal must be 4-500 characters")
-    if seen_event_ids is not None and (not isinstance(seen_event_ids, list) or len(seen_event_ids) > MAX_SEEN_EVENT_IDS
-                                       or any(not isinstance(v, str) or not 0 < len(v) <= 200 for v in seen_event_ids)):
-        raise ValueError(f"seen_event_ids must be at most {MAX_SEEN_EVENT_IDS} event IDs")
-    seen = set(seen_event_ids or [])
+    seen = _validated_seen_ids(seen_event_ids)
     anchors_skipped = events_omitted = 0
     limit = max(1, min(int(max_examples), 8))
     terms, app_hints = _goal_terms(goal)
@@ -446,68 +452,97 @@ def gateway_goal_context(
     max_examples: int = 4, since: str | None = None, until: str | None = None,
     seen_event_ids: list[str] | None = None,
 ) -> dict[str, Any]:
-    """Actor-scoped bounded recall: recent tail + dated lexical lookups.
+    """Actor-scoped, bounded recall inside one permitted observation window.
 
-    Keyword lookups are only candidate selection; query-free raw windows are
-    fetched around leading anchors so nearby actions are never lexically
-    filtered. Every DB query uses the authenticated organization and actor.
+    Keyword lookups select candidates; query-free neighborhoods preserve
+    nearby actions without claiming that temporal adjacency is task identity.
     """
     from .query import workflow_trace
     from .lifecycle import get_retention_policy
-    from shared.evidence import rich_evidence_row
     from shared.time_utils import normalize_optional_timestamp
 
-    # Reject malformed requests *before* database reads.
+    # Reject malformed requests before any evidence or retention lookup.
     if not isinstance(goal, str) or not 4 <= len(goal.strip()) <= 500:
         raise ValueError("goal must be 4-500 characters")
+    _validated_seen_ids(seen_event_ids)
+    max_examples = max(1, min(int(max_examples), 8))
     terms, app_hints = _goal_terms(goal)
     since = normalize_optional_timestamp(since)
     until = normalize_optional_timestamp(until)
-    if since and until and _iso(since) >= _iso(until):
+    lower, upper = _iso(since), _iso(until)
+    if lower and upper and lower >= upper:
         raise ValueError("until must be after since")
-    policy_cutoff = get_retention_policy(db, organization_id).get("cutoff")
-    start_at, end_at, retention_at = _iso(since), _iso(until), _iso(policy_cutoff)
+
     rows_by_id: dict[str, dict[str, Any]] = {}
+    recent_ids: list[str] = []
     source_limit_reached = False
     recent_tail_capped = False
     lexical_probes_capped = False
-    raw_recent: list[dict[str, Any]] = []
     lexical_rows_scanned = 0
     lexical_budget_rows = 800
     lexical_probe_cap = 300
     lexical_terms_skipped_due_budget = 0
+    keywords_searched = 0
+    retention_rows_removed = 0
+    neighborhood_queries = 0
 
-    # Recent tail complements chronological lexical lookups; it never claims
-    # the tail covers all previous work.
-    recent = db.recent_rows(
-        organization_id=organization_id, actor_id=actor_id,
-        device_id=None, limit=500,
+    def within(when: datetime | None) -> bool:
+        return bool(when is not None
+                    and (lower is None or when >= lower)
+                    and (upper is None or when <= upper))
+
+    def tighten_floor(value: Any) -> None:
+        nonlocal lower, retention_rows_removed
+        floor = _iso(value)
+        if floor is None or (lower is not None and floor <= lower):
+            return
+        lower = floor
+        expired = [key for key, row in rows_by_id.items() if not within(_iso(row.get("observed_at")))]
+        for key in expired:
+            del rows_by_id[key]
+        retention_rows_removed += len(expired)
+
+    def absorb(page: dict[str, Any]) -> list[str]:
+        nonlocal upper, source_limit_reached
+        ceiling = _iso(page.get("snapshot_until"))
+        # A page may be a deliberately narrower neighborhood. Only the
+        # first page establishes the common observation-time ceiling.
+        if upper is None:
+            upper = ceiling
+        tighten_floor(page.get("effective_since"))
+        source_limit_reached |= bool(page["has_more"])
+        accepted = []
+        for row in page["rows"]:
+            if row.get("event_id") and within(_iso(row.get("observed_at"))):
+                key = str(row["event_id"])
+                rows_by_id[key] = row
+                accepted.append(key)
+        return accepted
+
+    def bounds() -> dict[str, str | None]:
+        return {"since": lower.isoformat() if lower else None,
+                "until": upper.isoformat() if upper else None}
+
+    def nonempty() -> bool:
+        return lower is None or upper is None or lower <= upper
+
+    # Select the actual recent tail INSIDE the requested and permitted
+    # window, instead of selecting the newest 500 globally and discarding
+    # everything outside an older requested date range.
+    recent = workflow_trace(
+        db, organization_id=organization_id, actor_id=actor_id,
+        since=since, until=until, limit=500, descending=True,
     )
-    recent_tail_capped = len(recent) == 500
-    source_limit_reached |= recent_tail_capped
-    for source in recent:
-        when = _iso(source.get("observed_at"))
-        if when is None:
-            continue
-        if (start_at and when < start_at) or (end_at and when > end_at):
-            continue
-        if retention_at and when < retention_at:
-            continue
-        row = rich_evidence_row(source, include_identity=False)
-        if row.get("event_id"):
-            rows_by_id[str(row["event_id"])] = row
-            if len(raw_recent) < 10:
-                raw_recent.append(_safe_event(row))
+    recent_tail_capped = bool(recent["has_more"])
+    recent_ids = absorb(recent)
+    recent_rows_considered = len(recent["rows"])
 
     # Search older work by useful goal words. These are deliberately bounded
     # lexical probes, NOT a vector search or semantic guarantee.
-    # Test the inferred app host first, so a long goal about an agreement
-    # still probes Oneflow within a bounded lexical budget.
     probes = sorted(app_hints) + sorted(terms - set(app_hints), key=lambda x: (-len(x), x))
-    for term_index, term in enumerate(probes[:4]):
-        # A combined budget prevents four common-word LIKE probes from
-        # scanning up to 2,400 rows. Stop explicitly and disclose incomplete
-        # coverage; never pretend a capped search found all older history.
+    for term in probes[:4]:
+        if not nonempty():
+            break
         if lexical_rows_scanned >= lexical_budget_rows:
             lexical_terms_skipped_due_budget += 1
             lexical_probes_capped = True
@@ -516,24 +551,25 @@ def gateway_goal_context(
         cursor: str | None = None
         scanned_for_term = 0
         has_more = False
-        while (scanned_for_term < lexical_probe_cap
+        keywords_searched += 1
+        while (nonempty() and scanned_for_term < lexical_probe_cap
                and lexical_rows_scanned < lexical_budget_rows):
             page = workflow_trace(
                 db, organization_id=organization_id, actor_id=actor_id,
-                since=since, until=until, query=term,
-                cursor=cursor, limit=min(
+                **bounds(), query=term, cursor=cursor, limit=min(
                     150, lexical_probe_cap - scanned_for_term,
                     lexical_budget_rows - lexical_rows_scanned),
             )
             scanned_for_term += len(page["rows"])
             lexical_rows_scanned += len(page["rows"])
-            for row in page["rows"]:
-                if row.get("event_id"):
-                    rows_by_id[str(row["event_id"])] = row
+            absorb(page)
             has_more = bool(page["has_more"])
-            cursor = page.get("next_cursor")
-            if not has_more or not cursor:
+            if not has_more:
                 break
+            following = page.get("next_cursor")
+            if not page["rows"] or not following or following == cursor:
+                raise RuntimeError("Goal evidence pagination did not advance")
+            cursor = following
         lexical_probes_capped |= has_more
         source_limit_reached |= has_more
 
@@ -543,44 +579,82 @@ def gateway_goal_context(
         source_limit_reached=source_limit_reached,
         seen_event_ids=seen_event_ids,
     )
-    # Expand only a handful of candidate windows. This preserves neighboring
-    # unfiltered chronology when a lexical result itself lacks enough detail.
+    # Query-free neighborhoods must not escape the user's original bounds
+    # or the current retention floor. A narrower neighborhood lower bound is
+    # NOT a retention floor for previously considered evidence.
     for example in initial["examples"]:
         anchor_at = _iso(example["anchor_observed_at"])
-        if anchor_at is None:
+        if not within(anchor_at):
+            continue
+        neighborhood_start = anchor_at - timedelta(minutes=3)
+        neighborhood_end = anchor_at + timedelta(minutes=3)
+        if lower is not None:
+            neighborhood_start = max(neighborhood_start, lower)
+        if upper is not None:
+            neighborhood_end = min(neighborhood_end, upper)
+        if neighborhood_start > neighborhood_end:
             continue
         page = workflow_trace(
             db, organization_id=organization_id, actor_id=actor_id,
-            since=(anchor_at - timedelta(minutes=3)).isoformat(),
-            until=(anchor_at + timedelta(minutes=3)).isoformat(),
+            since=neighborhood_start.isoformat(),
+            until=neighborhood_end.isoformat(),
             limit=100,
         )
-        source_limit_reached |= bool(page["has_more"])
-        for row in page["rows"]:
-            if row.get("event_id"):
-                rows_by_id[str(row["event_id"])] = row
+        neighborhood_queries += 1
+        page_floor = _iso(page.get("effective_since"))
+        if page_floor is not None and page_floor > neighborhood_start:
+            # Only a floor stricter than the neighborhood request establishes
+            # that retention was tightened by the server.
+            tighten_floor(page_floor)
+        # Absorb without promoting the neighborhood's own narrower lower
+        # bound to the overall permitted window.
+        absorb({**page, "effective_since": None})
 
+    # A final current-policy lookup protects earlier phases if retention
+    # tightened while deriving/expanding the initial candidate windows.
+    tighten_floor(get_retention_policy(db, organization_id).get("cutoff"))
     result = build_goal_context(
         goal, list(rows_by_id.values()),
         max_examples=max_examples, source_limit_reached=source_limit_reached,
         seen_event_ids=seen_event_ids,
     )
-    result["coverage"]["sampling"] = "most_recent_500_plus_four_bounded_full_history_lexical_probes"
-    result["coverage"]["lexical_rows_scanned"] = lexical_rows_scanned
-    result["coverage"]["lexical_probe_cap_per_term"] = lexical_probe_cap
-    result["coverage"]["lexical_row_budget_total"] = lexical_budget_rows
-    result["coverage"]["lexical_terms_skipped_due_budget"] = lexical_terms_skipped_due_budget
-    result["coverage"]["raw_sample_is_query_free"] = True
-    result["coverage"]["recent_tail_capped"] = recent_tail_capped
-    result["coverage"]["lexical_probes_capped"] = lexical_probes_capped
-    result["coverage"]["lexical_probes_cover_full_synced_time_range"] = True
-    result["coverage"]["lexical_search_indexed"] = False
-    result["coverage"]["uncaptured_or_unmatched_older_work_can_be_missed"] = True
-    result["coverage"]["keywords_searched"] = min(len(probes), 4)
-    result["coverage"]["all_matching_history_found"] = False
-    # Query-free events remain visible even when lexical/inferred selection
-    # returns zero matches. They are the recent tail, NOT all older evidence.
-    result["recent_raw_evidence"] = raw_recent
+    # Keep drilldown suggestions inside the same window. Adjacent work
+    # outside this scope requires an explicit new request.
+    for example in result["examples"]:
+        drilldown = example.get("raw_trace_drilldown") or {}
+        start, end = _iso(drilldown.get("since")), _iso(drilldown.get("until"))
+        if start is not None and lower is not None:
+            drilldown["since"] = max(start, lower).isoformat()
+        if end is not None and upper is not None:
+            drilldown["until"] = min(end, upper).isoformat()
+
+    coverage = result["coverage"]
+    coverage.update({
+        "sampling": "latest_500_in_window_plus_four_bounded_lexical_probes",
+        "requested_window": {"since": since, "until": until},
+        "effective_window": bounds(),
+        "recent_tail_rows_considered": recent_rows_considered,
+        "rows_omitted_after_retention_floor_change": retention_rows_removed,
+        "neighborhood_queries": neighborhood_queries,
+        "lexical_rows_scanned": lexical_rows_scanned,
+        "lexical_probe_cap_per_term": lexical_probe_cap,
+        "lexical_row_budget_total": lexical_budget_rows,
+        "lexical_terms_skipped_due_budget": lexical_terms_skipped_due_budget,
+        "raw_sample_is_query_free": True,
+        "recent_tail_capped": recent_tail_capped,
+        "lexical_probes_capped": lexical_probes_capped,
+        "lexical_probes_cover_full_synced_time_range": not bool(since or until),
+        "lexical_search_indexed": False,
+        "uncaptured_or_unmatched_older_work_can_be_missed": True,
+        "keywords_searched": keywords_searched,
+        "all_matching_history_found": False,
+    })
+    # Sampled candidate adjacency is never proof of a capture outage even
+    # if none of the individual retrieval calls reached its row limit.
+    coverage["capture_gaps"] = _capture_gaps(list(rows_by_id.values()), sampled=True)
+    result["recent_raw_evidence"] = [
+        _safe_event(rows_by_id[key]) for key in recent_ids if key in rows_by_id
+    ][:10]
     result["raw_evidence_is_independent_of_matches"] = True
     result["data_layer"] = "gateway_synced_privacy_hardened_evidence"
     return result
