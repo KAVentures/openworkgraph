@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections import Counter
 import hashlib
+import heapq
 import re
 from typing import Any
 
@@ -552,7 +553,11 @@ def agent_execution_traces(
     except Exception:
         outcomes = {}
 
-    traces: list[dict[str, Any]] = []
+    # Keep identifiers and intra-run reconstruction unchanged, but select the
+    # newest runs by actual instants before applying the output cap. Lexical
+    # ordering of ISO timestamps with different offsets can pick an older run.
+    from shared.time_utils import trace_instant_microseconds
+    matches: list[tuple[tuple[bool, int, int], dict[str, Any]]] = []
     considered = 0
     for index, events in enumerate(groups):
         candidate = _one_trace(events, max_events=event_limit)
@@ -568,8 +573,17 @@ def agent_execution_traces(
         if execution and candidate.get("execution_id") != execution:
             continue
         considered += 1
-        if len(traces) < run_limit:
-            traces.append(candidate)
+        instants = [value for event in events
+                    if (value := trace_instant_microseconds(event.get("observed_at"))) is not None]
+        earliest = min(instants) if instants else None
+        key = (earliest is not None, earliest if earliest is not None else 0, -considered)
+        if len(matches) < run_limit:
+            heapq.heappush(matches, (key, candidate))
+        elif key > matches[0][0]:
+            heapq.heapreplace(matches, (key, candidate))
+
+    matches.sort(key=lambda pair: pair[0], reverse=True)
+    traces = [candidate for _key, candidate in matches]
 
     return {
         "executions": traces,

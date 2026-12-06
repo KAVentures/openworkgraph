@@ -123,3 +123,18 @@ def test_execution_list_limit_reports_omitted_observed_runs():
     assert limited['returned'] == 1 and limited['result_limit_reached'] is True
     complete = agent_execution_traces([first, second], limit=2)
     assert complete['result_limit_reached'] is False
+
+
+def test_execution_limit_selects_newest_instant_across_timezone_offsets():
+    older = agent_event_to_evidence({'agent_name':'Agent', 'event_id':'old',
+        'observed_at':'2026-10-10T12:00:00+02:00', 'run_id':'r1', 'trace_id':'t1',
+        'operation':'run_started', 'status':'running'})
+    newer = agent_event_to_evidence({'agent_name':'Agent', 'event_id':'new',
+        'observed_at':'2026-10-10T10:30:00Z', 'run_id':'r2', 'trace_id':'t2',
+        'operation':'run_started', 'status':'running'})
+    unlimited = agent_execution_traces([older, newer], limit=2)
+    expected = next(row for row in unlimited['executions'] if row['started_at'].startswith('2026-10-10T10:30'))
+    limited = agent_execution_traces([older, newer], limit=1)
+    assert limited['executions'][0]['execution_id'] == expected['execution_id']
+    assert limited['result_limit_reached'] is True
+    assert limited['agent_execution_count_considered'] == 2
