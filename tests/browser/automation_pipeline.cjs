@@ -1829,6 +1829,12 @@ with zipfile.ZipFile(sys.argv[1]) as z:
    await proposalReview.locator('#owgPipelineDriftCheck').click();
    await proposalReview.locator('#owgPipelineDriftResult').filter({hasText:'related run(s) observed since the reviewed evidence'}).waitFor();
    assert.match(await proposalReview.locator('#owgPipelineDriftResult').textContent(),/No drift does not prove the process is unchanged/);
+   await page.route('**/evidence-drift',route=>route.fulfill({json:{related_runs:3,runs_with_new_step_sequence:1,new_step_sequence_count:1,
+     new_step_sequence_execution_ids:['execution:'+'d'.repeat(16)],source_limit_reached:false}}));
+   await proposalReview.locator('#owgPipelineDriftCheck').click();
+   await proposalReview.locator('#owgPipelineDriftIds').filter({hasText:'execution:'+'d'.repeat(16)}).waitFor();
+   assert.match(await proposalReview.locator('#owgPipelineDriftResult').textContent(),/Consider re-reviewing the proposal/);
+   await page.unroute('**/evidence-drift');
    assert.deepEqual(await page.evaluate(async()=>(await (await fetch('/v1/automation-pipeline')).json()).ideas.map(i=>i.revision)),beforeDrift);
    // A revised proposal becomes a new idea linked to this one; this idea's decision is left alone.
    await proposalReview.locator('#owgPipelineProposalRevise').click();
