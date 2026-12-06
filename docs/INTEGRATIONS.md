@@ -141,6 +141,10 @@ that the run did not occur.
 When an older browser-run endpoint cannot confirm an explicitly requested end
 date, its results are withheld and the lookup reports that the bound is
 unsupported.
+Browser and native run summaries are combined only when a unique opaque
+browser-run reference matches. The native summary and execution ID remain
+nested in the combined item; similar start times alone do not merge runs.
+The reference match is an observed correlation, not proof of task identity.
 `incremental_page.boundary_review` supplies bounded, query-free `trace_window`
 values for inspecting either side of a page boundary. These are inspection
 windows, not claims that adjacent events belong to the same task or handoff.

@@ -101,7 +101,7 @@ def test_browser_run_source_limit_orders_submillisecond_events(monkeypatch):
     c.execute("UPDATE events SET observed_at = ? WHERE event_id = 'start'", ("2026-10-13T08:10:00.000200Z",))
     c.execute("UPDATE events SET observed_at = ? WHERE event_id = 'finish'", ("2026-10-13T08:10:00.000100Z",))
     captured = []
-    monkeypatch.setattr(module, "browser_ai_agent_runs", lambda rows: captured.extend(rows) or [])
+    monkeypatch.setattr(module, "browser_ai_agent_runs", lambda rows, **_kwargs: captured.extend(rows) or [])
     result = module.local_web_ai_runs(c, lease={"mode": "all_saved"}, run_started_at=None, evidence_limit=1)
     assert [row["event_id"] for row in captured] == ["start"]
     assert result["evidence_limit_reached"] is True

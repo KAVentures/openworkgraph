@@ -16,6 +16,8 @@ compact.core._finish = lambda _name, result: result
 def native(eid, framework, time):
     return {"execution_id":eid, "started_at":time,
             "agent":{"framework":framework,"name":"test"},
+            **({'local_browser_run_ref':'browser-run:'+'a'*32} if eid=='execution:legacy-web' else {}),
+            "operation_counts":{"error":1} if eid=='execution:legacy-web' else {},
             "outcome_status":"unknown", "events":[]}
 native_payload = {
     "executions": [
@@ -27,6 +29,7 @@ native_payload = {
 web_payload = {"executions":[
   {"execution_id":"execution:richer-web", "started_at":"2026-10-14T09:00:00+00:00",
    "source":"browser_ai_lifecycle", "provider":"chatgpt",
+   "local_browser_run_ref":"browser-run:"+"a"*32,
    "outcome_status":"unknown","resource_refs":["owg:r:"+"a"*32]},
 ]}
 def get(path, params=None):
@@ -42,6 +45,8 @@ assert "execution:legacy-web" not in ids
 assert ids == ["execution:other-web","execution:native-codex","execution:richer-web"], ids
 assert result["duplicate_native_web_projections_suppressed"] == 1
 assert result["executions"][-1]["resource_refs"]
+assert result["executions"][-1]["mirrored_native_projection"]["execution_id"] == "execution:legacy-web"
+assert result["executions"][-1]["mirrored_native_projection"]["operation_counts"] == {"error":1}
 web_payload["executions"] = []
 legacy = compact.get_agent_runs()
 assert any(row["execution_id"] == "execution:legacy-web" for row in legacy["executions"])
@@ -74,6 +79,50 @@ def test_agent_run_list_orders_instants_and_reports_source_limits(monkeypatch):
     assert result["source_limit_reached"] is True
     assert result["web_ai_lifecycle_source_limit_reached"] is True
     assert result["combined_merge_limit_applied"] is True
+
+
+def test_simultaneous_or_ambiguous_browser_runs_are_never_suppressed(monkeypatch):
+    from mcp_server import compact
+
+    monkeypatch.setattr(compact.core, "_begin", lambda _name: None)
+    monkeypatch.setattr(compact.core, "_finish", lambda _name, value: value)
+    ref = "browser-run:" + "a" * 32
+    native = [{"execution_id": f"execution:n{i}", "started_at": "2026-10-08T10:00:00Z",
+               "local_browser_run_ref": ref, "agent": {"framework": "chatgpt_web"}} for i in range(2)]
+    web = [{"execution_id": "execution:web", "started_at": "2026-10-08T10:00:00Z",
+            "local_browser_run_ref": ref, "source": "browser_ai_lifecycle", "provider": "chatgpt"}]
+    def get(path, _params):
+        return {"executions": native if path == "/v1/agent-execution-traces" else web}
+    monkeypatch.setattr(compact.secure_runtime, "secure_get", get)
+    result = compact.get_agent_runs()
+    assert {item["execution_id"] for item in result["executions"]} == {"execution:n0", "execution:n1", "execution:web"}
+    assert result["duplicate_native_web_projections_suppressed"] == 0
+    del native[0]["local_browser_run_ref"]
+    del native[1]["local_browser_run_ref"]
+    result = compact.get_agent_runs()
+    assert len(result["executions"]) == 3
+
+
+def test_real_browser_and_native_projections_share_only_an_opaque_run_reference():
+    from gateway.browser_ai_run_recall import browser_ai_agent_runs
+    from server.agent_execution_traces import agent_execution_traces
+    from server.browser_agent_projection import _agent_payload
+    from server.main import BrowserEvent
+    from shared.agent_evidence import agent_event_to_evidence
+
+    run = "web-abcdef1234567890"
+    at = "2026-10-08T10:00:00Z"
+    payload = _agent_payload(BrowserEvent(observed_at=at, action="agent_run_started",
+                             metadata={"agent_provider": "chatgpt", "agent_run_id": run}))
+    native = agent_execution_traces([agent_event_to_evidence(payload)])["executions"][0]
+    event = {"event_id": "browser-start", "observed_at": at, "session_id": "work-session",
+             "source": "browser_extension", "event_type": "browser_agent_run_started",
+             "metadata": {"agent_provider": "chatgpt", "agent_run_id": run}}
+    local = browser_ai_agent_runs([event], include_local_correlation=True)[0]
+    hosted = browser_ai_agent_runs([event])[0]
+    assert native["local_browser_run_ref"] == local["local_browser_run_ref"]
+    assert "local_browser_run_ref" not in hosted
+    assert run not in str(native) and run not in str(local)
 
 
 def test_agent_run_end_date_is_sent_to_both_sources(monkeypatch):

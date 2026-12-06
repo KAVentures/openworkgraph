@@ -89,7 +89,7 @@ def local_web_ai_runs(
             continue
         # The hosted projector only reads allowlisted structural metadata.
         events.append({**raw, "metadata": meta})
-    summaries = browser_ai_agent_runs(events)
+    summaries = browser_ai_agent_runs(events, include_local_correlation=True)
     if execution_id:
         summaries = [s for s in summaries if s.get("execution_id") == execution_id]
     summaries = summaries[:max(1, min(100, int(limit)))]

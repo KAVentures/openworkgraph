@@ -363,6 +363,25 @@ def _workspace(events: list[dict[str, Any]]) -> dict[str, str]:
     return {}
 
 
+def _local_browser_correlation(events: list[dict[str, Any]]) -> dict[str, str]:
+    """Correlate only an exact, consistently projected browser run identity."""
+    from shared.browser_run_identity import browser_run_ref
+    frameworks = {"chatgpt_web": "chatgpt", "claude_web": "claude", "copilot_web": "microsoft_copilot",
+                  "gemini_web": "gemini", "lovable_web": "lovable"}
+    refs: set[str] = set()
+    for event in events:
+        meta, trace = _meta(event)
+        agent = meta.get("agent") if isinstance(meta.get("agent"), dict) else {}
+        provider = frameworks.get(str(agent.get("framework") or "").casefold())
+        if not provider or event.get("source") != "agent" or event.get("sensor_id") != f"browser-agent:{provider}":
+            return {}
+        ref = browser_run_ref(provider, str(trace.get("run_id") or ""))
+        if not ref:
+            return {}
+        refs.add(ref)
+    return {"local_browser_run_ref": refs.pop()} if len(refs) == 1 else {}
+
+
 def _resolve_outcome(base: dict[str, Any], work_summary: dict[str, Any]) -> tuple[Any, Any]:
     outcome = base.get("outcome_status")
     basis = base.get("outcome_basis")
@@ -434,6 +453,7 @@ def _one_trace(events: list[dict[str, Any]], *, max_events: int) -> dict[str, An
         "work_summary": work_summary,
         "usage_totals": usage_totals,
         "token_usage": _token_observability(projected, agent=agent, observation_levels=levels),
+        **_local_browser_correlation(events),
         **_workspace(events),
         "complete_boundary_observed": run_start_observed and run_finish_observed,
         "event_count_total": len(projected),

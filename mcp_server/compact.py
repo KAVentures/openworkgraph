@@ -308,6 +308,7 @@ def _agent_run_summary(execution: dict[str, Any]) -> dict[str, Any]:
         key: execution.get(key)
         for key in (
             "execution_id",
+            "local_browser_run_ref",
             "started_at",
             "ended_at",
             "agent",
@@ -1527,12 +1528,7 @@ _WEB_FRAMEWORK_PROVIDER = {
 
 
 def _same_web_lifecycle_as_native(native: dict[str, Any], web: dict[str, Any]) -> bool:
-    """Deduplicate only a provably matching mirrored browser run start.
-
-    The original local browser projection and newer Web lifecycle projector
-    record the same observed start event. Other native agent runs, other tabs,
-    and unmatched older browser runs must not be removed.
-    """
+    """Match only the same opaque browser run identity, never time proximity."""
     agent = native.get("agent") if isinstance(native.get("agent"), dict) else {}
     framework = str(agent.get("framework") or "").casefold()
     provider = _WEB_FRAMEWORK_PROVIDER.get(framework)
@@ -1540,15 +1536,9 @@ def _same_web_lifecycle_as_native(native: dict[str, Any], web: dict[str, Any]) -
         return False
     if str(web.get("source") or "") != "browser_ai_lifecycle":
         return False
-    try:
-        def ts(value: Any) -> datetime:
-            return datetime.fromisoformat(str(value).replace("Z", "+00:00"))
-        a, b = ts(native.get("started_at")), ts(web.get("started_at"))
-        return a.tzinfo is not None and b.tzinfo is not None and abs(
-            (a - b).total_seconds()
-        ) <= 1.0
-    except (ValueError, TypeError, OverflowError):
-        return False
+    native_ref = str(native.get("local_browser_run_ref") or "")
+    return bool(re.fullmatch(r"browser-run:[0-9a-f]{32}", native_ref)
+                and native_ref == web.get("local_browser_run_ref"))
 
 
 @mcp.tool(annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False))
@@ -1654,14 +1644,18 @@ def get_agent_runs(
             # Compatibility with older local installs; an empty Web run list
             # must NOT be interpreted as evidence that no Web work occurred.
             web_available = False
-    # Browser ingestion already creates a legacy agent projection. When its
-    # same provider/start-time appears in the richer Web lifecycle projection,
-    # show the richer entry once. Do NOT discard unmatched native agent runs
-    # or rely on a loose provider-only match across simultaneous tabs.
-    matched_native = [
-        item for item in native
-        if not any(_same_web_lifecycle_as_native(item, candidate) for candidate in web)
-    ]
+    # Merge only a unique exact browser-run identity. Keep the native summary
+    # nested so extra observed operations and its drilldown ID are not lost.
+    pairs = [(i, j) for i, item in enumerate(native) for j, candidate in enumerate(web)
+             if _same_web_lifecycle_as_native(item, candidate)]
+    native_counts = {i: sum(left == i for left, _ in pairs) for i, _ in pairs}
+    web_counts = {j: sum(right == j for _, right in pairs) for _, j in pairs}
+    merged = [(i, j) for i, j in pairs if native_counts[i] == 1 and web_counts[j] == 1]
+    merged_native = {i for i, _ in merged}
+    web = [dict(item) for item in web]
+    for i, j in merged:
+        web[j]["mirrored_native_projection"] = native[i]
+    matched_native = [item for i, item in enumerate(native) if i not in merged_native]
     def run_order(item: dict[str, Any]) -> tuple[bool, int]:
         instant = trace_instant_microseconds(item.get("started_at"))
         return instant is not None, instant if instant is not None else 0
@@ -1678,6 +1672,9 @@ def get_agent_runs(
         "web_ai_lifecycle_source_limit_reached": web_source_limit_reached,
         "combined_merge_limit_applied": len(candidates) > len(combined),
         "duplicate_native_web_projections_suppressed": len(native) - len(matched_native),
+        "browser_projection_merge_basis": "unique_exact_opaque_browser_run_reference",
+        "browser_projection_merge_preserves_native_summary": True,
+        "browser_projection_merge_proves_same_execution": False,
         "web_ai_lifecycle_outcome_is_verified": False,
         "web_ai_lifecycle_resource_links_are_opaque": True,
         "events_omitted_from_list_view": True,

@@ -36,7 +36,7 @@ def _at(value: Any) -> datetime | None:
         return None
 
 
-def browser_ai_agent_runs(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def browser_ai_agent_runs(events: list[dict[str, Any]], *, include_local_correlation: bool = False) -> list[dict[str, Any]]:
     """Return descriptive, non-authoritative AI Web lifecycle sessions.
 
     A stop/spinner disappearing is not a verified successful outcome. No
@@ -122,7 +122,7 @@ def browser_ai_agent_runs(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
         # prevent one browser run becoming another device/session's run.
         material = "|".join((provider, run, session))
         execution_id = "execution:" + hashlib.sha256(material.encode()).hexdigest()[:16]
-        summaries.append({
+        summary = {
             "execution_id": execution_id,
             "actor_kind": "agent",
             "source": "browser_ai_lifecycle",
@@ -143,6 +143,10 @@ def browser_ai_agent_runs(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
             "prompt_content_observed": False,
             "response_content_observed": False,
             "task_identity_confirmed": False,
-        })
+        }
+        if include_local_correlation:
+            from shared.browser_run_identity import browser_run_ref
+            summary["local_browser_run_ref"] = browser_run_ref(provider, run)
+        summaries.append(summary)
     summaries.sort(key=lambda item: item["started_at"], reverse=True)
     return summaries
