@@ -36,3 +36,11 @@ def test_claude_hook_adapter_records_owg_skill(monkeypatch):
     assert claude_code_adapter._tool_detail("Skill", {"tool_input": {"skill": "reviewed-workflow-implementation"}}) == {
         "owg_skills": ["reviewed-workflow-implementation"]}
     assert claude_code_adapter._tool_detail("Skill", {"tool_input": {"skill": "private-team-skill"}}) == {}
+
+
+def test_run_work_summary_counts_owg_skill_invocations():
+    from server.agent_execution_traces import _work_summary
+    calls = [{"operation": "tool_call", "tool": {"name": "Skill", "detail": {"owg_skills": ["reviewed-process-runtime"]}}}] * 2
+    calls.append({"operation": "tool_call", "tool": {"name": "Skill", "detail": {}}})
+    assert _work_summary(calls)["owg_skills"] == {"reviewed-process-runtime": 2}
+    assert "owg_skills" not in _work_summary([{"operation": "tool_call", "tool": {"name": "Bash"}}])
