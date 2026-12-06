@@ -9,12 +9,12 @@ only indexes over explicitly selected executions.
 """
 
 from collections import Counter, defaultdict
-from datetime import datetime
 import hashlib
 import math
 import re
 import statistics
 from typing import Any, Iterable
+from shared.time_utils import trace_instant_microseconds
 
 from . import analytics
 from shared.agent_workflow_map import build_agent_workflow_map
@@ -42,10 +42,8 @@ class WorkflowEvidenceError(ValueError):
 
 
 def _ts(value: Any) -> float | None:
-    try:
-        return datetime.fromisoformat(str(value or "").replace("Z", "+00:00")).timestamp()
-    except Exception:
-        return None
+    instant = trace_instant_microseconds(value)
+    return instant / 1_000_000 if instant is not None else None
 
 
 def _median(values: Iterable[float]) -> float:
@@ -156,7 +154,9 @@ def _events_for_execution(
     raw_events: list[dict[str, Any]], execution: dict[str, Any]
 ) -> list[dict[str, Any]]:
     result = [event for event in raw_events if _event_matches_execution(event, execution)]
-    result.sort(key=lambda event: str(event.get("observed_at") or ""))
+    # Keep caller-visible chronology correct across UTC offsets and legacy
+    # timestamp encodings; preserve input order for equal instants.
+    result.sort(key=lambda event: trace_instant_microseconds(event.get("observed_at")))
     return result
 
 

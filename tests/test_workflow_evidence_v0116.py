@@ -473,3 +473,41 @@ def test_family_selection_reports_runs_omitted_from_loaded_evidence(monkeypatch)
     assert selector['matching_executions_omitted_by_run_limit'] == 1
     assert selector['selection_complete_within_loaded_evidence'] is False
     assert result['provenance']['coverage_note']
+
+
+def test_workflow_evidence_orders_mixed_offset_timestamps_before_event_limit(monkeypatch):
+    from server import workflow_evidence as module
+    execution = _execution('execution:aaaaaaaaaaaaaaaa', 's1', ['surface:gmail'])
+    execution['started_at'] = '2026-10-01T10:00:00Z'
+    execution['ended_at'] = '2026-10-01T10:10:00Z'
+    events = [
+        _event('later', 's1', '2026-10-01T10:05:00Z', 'screen_click', 'Gmail'),
+        _event('earlier', 's1', '2026-10-01T12:01:00+02:00', 'screen_click', 'Gmail'),
+    ]
+    monkeypatch.setattr(module, 'derive_executions', lambda _raw: [execution])
+    selected = module._events_for_execution(events, execution)
+    assert [row['event_id'] for row in selected] == ['earlier', 'later']
+    bundle = module.build_workflow_evidence(execution_ids=execution['execution_id'],
+                                            max_events_per_run=1, _raw_events=events)
+    canonical = bundle['canonical_evidence'][0]
+    assert canonical['events_truncated'] is True
+    assert canonical['events'][0]['event_ref'] == module._event_ref('earlier')
+
+
+def test_workflow_naive_legacy_timestamp_is_utc_independent_of_host_timezone(monkeypatch):
+    import os
+    import time
+    from server import workflow_evidence as module
+    if not hasattr(time, 'tzset'):
+        pytest.skip('platform does not expose tzset')
+    previous = os.environ.get('TZ')
+    try:
+        monkeypatch.setenv('TZ', 'America/Los_Angeles')
+        time.tzset()
+        assert module._ts('2026-10-01T10:00:00') == module._ts('2026-10-01T10:00:00Z')
+    finally:
+        if previous is None:
+            monkeypatch.delenv('TZ', raising=False)
+        else:
+            monkeypatch.setenv('TZ', previous)
+        time.tzset()
