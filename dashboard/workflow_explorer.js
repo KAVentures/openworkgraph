@@ -8,6 +8,9 @@
   const LIMIT = 30;
   let candidates = [];
   let windowContributors = 0;
+  // Groups beyond the first page stay one explicit click away (the service returns at most 100).
+  let candidateLimit = LIMIT;
+  let candidateTotal = 0;
   let selectedId = '';
   let latestRequest = 0;
   let latestEvidenceRequest = 0;
@@ -121,6 +124,8 @@
       ++latestRequest;
       invalidateEvidence();
       candidates = [];
+      candidateLimit = LIMIT;
+      candidateTotal = 0;
       selectedId = '';
       selectedExample = null;
       currentWindow = {};
@@ -157,6 +162,7 @@
     const changeDiscovery=()=>{
       discoveryMode=mode.value;discoveryMinRuns=runs.value;discoveryMultiApp=multi.checked;
       ++latestRequest;invalidateEvidence();candidates=[];selectedId='';selectedExample=null;currentWindow={};
+      candidateLimit=LIMIT;candidateTotal=0;
       refreshButton.disabled=false;renderCandidates();
       clearDetail('Discovery settings changed. Select Explore workflows to load new candidates.');
       status('Discovery settings changed. Previous candidates and evidence cleared.');
@@ -227,6 +233,7 @@
     invalidateEvidence();
     if (refreshButton) refreshButton.disabled = true;
     candidates = [];
+    candidateTotal = 0;
     activeBundle = null;
     selectedId = '';
     selectedExample = null;
@@ -238,7 +245,7 @@
       if (requestId !== latestRequest) return;
       currentWindow = sinceWindow(chosenPeriod);
       const params = new URLSearchParams({
-        min_runs: discoveryMinRuns, limit: String(LIMIT),
+        min_runs: discoveryMinRuns, limit: String(candidateLimit),
         rank_by_quality: String(discoveryMode==='specificity'),
         rank_by_navigation: String(discoveryMode==='navigation'),
         require_multi_surface: String(discoveryMultiApp),
@@ -250,6 +257,7 @@
       if (requestId !== latestRequest) return;
       candidates = safeArray(payload.candidate_clusters);
       windowContributors = count(payload.window_contributors);
+      candidateTotal = count(payload.total);
       status(
         candidates.length + ' candidate groups shown' +
         (count(payload.total) > candidates.length ? ' of ' + count(payload.total) + ' returned groups.' : '.') +
@@ -301,6 +309,11 @@
       host.appendChild(b);
     });
     if (!matches.length && candidates.length) host.appendChild(element('p', 'No candidates match this filter.', 'muted'));
+    if (candidateTotal > candidates.length && candidateLimit < 100) {
+      const more = button('Show up to 100 candidate groups', () => { candidateLimit = 100; load(); });
+      more.id = 'owgExplorerMore';
+      host.appendChild(more);
+    }
   }
   function choose(id) {
     const candidate = candidates.find(item => item.candidate_cluster_id === id);
