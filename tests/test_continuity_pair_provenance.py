@@ -608,3 +608,43 @@ def test_agent_witness_prefers_citable_observation_to_anonymous_nearest_event():
     edge, = result["resource_agent_relations"]
     assert edge["evidence_event_ids"] == ["citable"]
     assert edge["gap_seconds"] == 30
+
+
+
+def test_nonpointer_row_can_invalidate_conflicting_event_label():
+    result = build_continuity_context([
+        row(A, "conflict", 0, "Alpha"),
+        {"event_id": "conflict", "observed_at": (BASE + timedelta(seconds=1)).isoformat()},
+    ], [agent(1)])
+    assert result["coverage"]["conflicting_event_ids"] == 1
+    assert result["resources"][0]["evidence_event_ids"] == []
+    assert result["resource_agent_relations"] == []
+
+
+def test_resource_summary_attributes_pointer_and_title_to_separate_observations():
+    first = row(A, "initial", 0, "Initial label")
+    second = row(A, "latest", 60, "Updated label")
+    resource, = build_continuity_context([second, first])["resources"]
+    assert resource["pointer_evidence_event_id"] == "initial"
+    assert resource["pointer_observed_at"] == first["observed_at"]
+    assert resource["display_hint_event_id"] == "latest"
+    assert resource["display_hint_observed_at"] == second["observed_at"]
+    assert resource["display_hint"] == "Updated label"
+
+
+def test_equivalent_agent_timestamps_do_not_create_identity_conflicts():
+    first, second = agent(1), agent(1)
+    second["started_at"] = second["ended_at"] = "2026-01-01T01:00:00+01:00"
+    result = build_continuity_context([], [first, second])
+    assert len(result["agent_runs"]) == 1
+    assert result["coverage"]["duplicate_agent_projections_omitted"] == 1
+    assert result["coverage"]["conflicting_agent_execution_ids_excluded"] == 0
+
+
+@pytest.mark.parametrize("execution_id", ["execution:", "execution:with spaces", "execution:" + "x" * 201, 123])
+def test_invalid_agent_identity_is_disclosed_without_returning_run(execution_id):
+    run = agent(1)
+    run["execution_id"] = execution_id
+    result = build_continuity_context([], [run])
+    assert result["agent_runs"] == []
+    assert result["coverage"]["agent_input_rows_without_valid_execution_id"] == 1
