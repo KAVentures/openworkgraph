@@ -113,6 +113,80 @@ def extract_resource_pointers(item: dict[str, Any]) -> list[dict[str, Any]]:
     return output
 
 
+def observed_resource_refs(evidence: list[dict[str, Any]]) -> set[str]:
+    """Distinct stable pointers on observations that can be placed in time."""
+    return {
+        pointer["resource_ref"]
+        for item in evidence
+        if isinstance(item, dict) and _ts(item.get("observed_at")) is not None
+        for pointer in extract_resource_pointers(item)
+    }
+
+
+def supplement_reference_tail(
+    evidence: list[dict[str, Any]],
+    reference_tail: list[dict[str, Any]],
+    *,
+    max_resources: int,
+) -> list[dict[str, Any]]:
+    """Return only additional opaque references, leaving rich evidence intact.
+
+    The reference endpoint has already applied its independent history grant.
+    Do not copy rich fields or locators from its response. Existing references
+    must not be re-counted merely because the same event was projected twice.
+    """
+    cap = max(1, min(24, int(max_resources)))
+    seen = observed_resource_refs(evidence)
+    if len(seen) >= cap:
+        return []
+    valid = []
+    for item in reference_tail:
+        if isinstance(item, dict) and (when := _ts(item.get("observed_at"))) is not None:
+            valid.append((when, item))
+    valid.sort(key=lambda pair: pair[0], reverse=True)
+    additional = []
+    for _, item in valid:
+        metadata = {}
+        for pointer in extract_resource_pointers(item):
+            ref = pointer["resource_ref"]
+            if ref in seen or len(seen) >= cap:
+                continue
+            if ref.startswith("owg:f:"):
+                metadata["file_reference"] = {"file_ref": ref}
+            else:
+                metadata["resource_reference"] = {
+                    field: pointer[field]
+                    for field in ("resource_ref", "provider", "resource_kind", "host", "resolution")
+                    if field in pointer
+                }
+            seen.add(ref)
+        if metadata:
+            event_id = item.get("event_id")
+            additional.append({
+                "event_id": event_id if isinstance(event_id, str) and len(event_id) <= 200 else "",
+                "observed_at": item["observed_at"],
+                "metadata": metadata,
+            })
+        if len(seen) >= cap:
+            break
+    return additional
+
+
+def continuity_agent_since(evidence: list[dict[str, Any]]) -> str | None:
+    """Bound the agent lookup from the earliest valid observation, not input order."""
+    timestamps = [
+        when for item in evidence if isinstance(item, dict)
+        if (when := _ts(item.get("observed_at"))) is not None
+    ]
+    if not timestamps:
+        return None
+    earliest = min(timestamps)
+    try:
+        return (earliest - timedelta(minutes=10)).isoformat()
+    except OverflowError:
+        return earliest.isoformat()
+
+
 def _hint_tokens(item: dict[str, Any]) -> set[str]:
     values = [
         item.get("window_title"),
