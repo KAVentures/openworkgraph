@@ -50,6 +50,7 @@ def workflow_trace(
     row_matcher: Callable[[dict[str, Any]], bool] | None = None,
     query_guard: Callable[[str], None] | None = None,
     cursor_scope: str | None = None,
+    descending: bool = False,
 ) -> dict[str, Any]:
     page_limit = max(1, min(int(limit), 500))
     if cursor_scope is not None and not actor_id:
@@ -58,6 +59,10 @@ def workflow_trace(
     if cursor and not state:
         raise ValueError("invalid workflow-trace cursor")
     if state:
+        # Direction is chosen by the caller, never inherited from a cursor.
+        # Older cursors are ascending and retain their existing contract.
+        if state.get("descending", False) is not descending:
+            raise ValueError("trace direction changed; restart without a cursor")
         # A caller may bind a continuation to its matcher semantics without
         # including private terms in the cursor. Legacy cursors remain valid.
         if state.get("matcher_scope") is not None and state["matcher_scope"] != cursor_scope:
@@ -132,6 +137,7 @@ def workflow_trace(
             session_id=session_id,
             event_type=event_type,
             limit=requested,
+            **({"descending": True} if descending else {}),
         )
         fetched += len(candidates)
         if row_matcher is None:
@@ -183,6 +189,7 @@ def workflow_trace(
             "after_at": last.get("observed_at") or "",
             "after_event_id": last.get("event_id") or "",
             **({"matcher_scope": cursor_scope} if cursor_scope is not None else {}),
+            **({"descending": True} if descending else {}),
         })
     return {
         "rows": rich,
