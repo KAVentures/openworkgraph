@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import base64
-from datetime import datetime
+from datetime import datetime, timezone
 import json
 import os
 from typing import Any
@@ -44,21 +44,39 @@ def _unwrap_cursor(value: str | None, generation: int) -> tuple[str | None, bool
 def _parse(value: Any) -> datetime | None:
     try:
         parsed = datetime.fromisoformat(str(value or "").replace("Z", "+00:00"))
-        return parsed
-    except Exception:
+        return parsed.astimezone(timezone.utc) if parsed.tzinfo is not None else None
+    except (ValueError, TypeError, OverflowError):
         return None
 
 
-def _ai_history_filter(result: dict[str, Any], request: Request) -> None:
-    if str(request.headers.get("X-OpenWorkGraph-Context") or "").strip().lower() != "ai":
+def _is_ai_request(request: Request) -> bool:
+    return str(request.headers.get("X-OpenWorkGraph-Context") or "").strip().lower() == "ai"
+
+
+def _assert_history_snapshot(grant: dict[str, Any], generation: int, run_start: str | None) -> None:
+    if (
+        active_ai_history_access() != grant
+        or history_generation() != generation
+        or os.getenv("WORKFLOW_OBSERVER_RUN_STARTED_AT") != run_start
+    ):
+        raise HTTPException(status_code=403, detail="History access changed during evidence lookup")
+
+
+def _ai_history_filter(
+    result: dict[str, Any], request: Request, *,
+    access: dict[str, Any] | None = None, run_start: str | None = None,
+) -> None:
+    if not _is_ai_request(request):
         return
-    access = active_ai_history_access()
+    if access is None:
+        access = active_ai_history_access()
+        run_start = os.getenv("WORKFLOW_OBSERVER_RUN_STARTED_AT")
     mode = str(access.get("mode") or "off")
     if mode == "all_saved":
         result["saved_history_access"] = "all_saved"
         return
 
-    run_start = _parse(os.getenv("WORKFLOW_OBSERVER_RUN_STARTED_AT"))
+    run_start = _parse(run_start)
     selected_start = _parse(access.get("since")) if mode == "selected_range" else None
     selected_end = _parse(access.get("until")) if mode == "selected_range" else None
 
@@ -105,6 +123,8 @@ def get_context_pulse(
     evidence cannot remain hidden in stale finding-version state.
     """
     generation = history_generation()
+    grant = active_ai_history_access() if _is_ai_request(request) else None
+    run_start = os.getenv("WORKFLOW_OBSERVER_RUN_STARTED_AT")
     inner, invalidated = _unwrap_cursor(cursor, generation)
     try:
         result = context_pulse(
@@ -122,7 +142,11 @@ def get_context_pulse(
     result["cursor_invalidated_by_history_change"] = bool(invalidated)
     if invalidated:
         result["cursor_notice"] = "Saved history changed; this Pulse restarted from a safe baseline."
-    _ai_history_filter(result, request)
+    _ai_history_filter(result, request, access=grant, run_start=run_start)
+    if grant is not None:
+        _assert_history_snapshot(grant, generation, run_start)
+    elif history_generation() != generation:
+        raise HTTPException(status_code=409, detail="History changed during evidence lookup; retry")
     return result
 
 
@@ -133,7 +157,7 @@ def get_continuity_references(request: Request, limit: int = 24) -> dict[str, An
     The secured local app authenticates this /v1 endpoint; consent is still
     evaluated independently at read time. Never send whole metadata or URLs.
     """
-    if str(request.headers.get("X-OpenWorkGraph-Context") or "").strip().lower() != "ai":
+    if not _is_ai_request(request):
         raise HTTPException(status_code=403, detail="AI-context access required")
     from .db import connect
     from .recent_resource_references import reference_tail
@@ -144,8 +168,7 @@ def get_continuity_references(request: Request, limit: int = 24) -> dict[str, An
         result = reference_tail(
             connection, lease=grant, run_started_at=run_start, limit=limit,
         )
-    if active_ai_history_access() != grant or history_generation() != generation:
-        raise HTTPException(status_code=403, detail="History access changed during reference lookup")
+    _assert_history_snapshot(grant, generation, run_start)
     return result
 
 
@@ -156,16 +179,20 @@ def get_work_resumption(request: Request, gap_minutes: int = 30, limit: int = 6)
     Same AI-context requirement and saved-history grant as the continuity
     reference tail; returns opaque pointers and session windows only.
     """
-    if str(request.headers.get("X-OpenWorkGraph-Context") or "").strip().lower() != "ai":
+    if not _is_ai_request(request):
         raise HTTPException(status_code=403, detail="AI-context access required")
     from .db import connect
     from .work_resumption import resumption_candidates
+    generation = history_generation()
+    grant = active_ai_history_access()
+    run_start = os.getenv("WORKFLOW_OBSERVER_RUN_STARTED_AT")
     with connect() as connection:
-        return resumption_candidates(
-            connection, lease=active_ai_history_access(),
-            run_started_at=os.getenv("WORKFLOW_OBSERVER_RUN_STARTED_AT"),
+        result = resumption_candidates(
+            connection, lease=grant, run_started_at=run_start,
             gap_minutes=gap_minutes, limit=limit,
         )
+    _assert_history_snapshot(grant, generation, run_start)
+    return result
 
 
 __all__ = ["app", "get_context_pulse"]
