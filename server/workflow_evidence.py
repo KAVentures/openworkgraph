@@ -754,6 +754,9 @@ def _drafting_request(selector: dict[str, Any]) -> str:
     )
 
 
+DERIVED_INDEX_SECTIONS = ("structural_alignment", "timing")
+
+
 def build_workflow_evidence(
     *,
     family_key: str = "",
@@ -766,6 +769,7 @@ def build_workflow_evidence(
     include_canonical_evidence: bool = True,
     partition_host_switches: bool = False,
     partition_idle_gaps: bool = False,
+    omit_derived_indexes: bool = False,
     _raw_events: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     ids = _parse_execution_ids(execution_ids)
@@ -905,6 +909,13 @@ def build_workflow_evidence(
             per_run_events,
             max_events_per_run=max_events_per_run,
         )
+    if omit_derived_indexes:
+        # Smaller context for an external AI that reasons from the canonical events:
+        # derived support counts, timing and the agent map are dropped, never the
+        # evidence, provenance or interpretation contract. Request them separately.
+        omitted = [key for key in DERIVED_INDEX_SECTIONS if bundle.pop(key, None) is not None]
+        bundle["omitted_derived_indexes"] = omitted + ["agent_workflow_map"]
+        return bundle
     # Additive agent map: same authorization/window as this evidence bundle.
     # No extra reads, permissions or agent execution.
     bundle["agent_workflow_map"] = build_agent_workflow_map(bundle)

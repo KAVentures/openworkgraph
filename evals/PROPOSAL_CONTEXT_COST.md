@@ -8,6 +8,7 @@ discovered workflows (up to 12 runs each):
 |---|---|
 | `compact` | the local `find_repeated_workflows` row (the real MCP tool, data stubbed to the same events) |
 | `proposal_bundle` | the evidence export for the runs plus the proposal request |
+| `proposal_bundle_slim` | the same with `omit_derived_indexes=true` |
 | `raw_selected` | every raw event of the sessions those runs came from |
 | `raw_all` | every raw event in the window (unrestricted retrieval) |
 
@@ -21,8 +22,15 @@ Results across seeds 1, 2, 3, 7 and 11 (UTF-8 JSON bytes):
   `event_ref`, data layer and untrusted-data marking, and each bundle adds per-run timing,
   structural alignment and the observed sequence map with supporting run IDs.
 
-The bundle trades size for citeable, structured context; whether that is the right
-trade needs a model-in-the-loop comparison of proposal quality, which this eval does not
-run (no model is called). A size reduction (for example dropping repeated supporting run
-IDs from the sequence map, or per-event fields the proposal contract does not cite)
-changes a shared export format and is left as a follow-up. Synthetic data only.
+The bundle trades size for citeable, structured context. `omit_derived_indexes=true`
+(on `GET /v1/workflow-evidence` and the local `get_workflow_evidence` MCP tool) drops the
+derived `structural_alignment`, `timing` and `agent_workflow_map` sections while keeping the
+canonical evidence, executions with their steps, provenance and interpretation contract
+byte-identical. The bundle lists what it left out in `omitted_derived_indexes`. The
+proposal contract accepts it unchanged. `proposal_bundle_slim` measures it:
+
+- **3.6–3.9 times the raw events** it covers, against 6.0–6.6 for the full bundle (about
+  40% smaller), with the same coverage.
+
+Which representation yields better proposals needs a model-in-the-loop comparison, which
+this eval does not run (no model is called). The default bundle is unchanged. Synthetic data only.

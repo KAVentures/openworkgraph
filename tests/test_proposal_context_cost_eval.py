@@ -13,3 +13,29 @@ def test_bundle_covers_selected_runs_and_reports_sizes():
             sizes = row["bytes"]
             # Recorded, not a target: compact is smaller than raw, the bundle larger (see the eval doc).
             assert sizes["compact"] < sizes["raw_selected"] < sizes["proposal_bundle"]
+            assert sizes["proposal_bundle_slim"] < 0.75 * sizes["proposal_bundle"]
+
+
+def test_slim_bundle_keeps_evidence_contract_and_drops_only_derived_indexes():
+    from evals.proposal_context_cost import BUNDLE_RUNS, SCENARIOS, _events
+    from server.workflow_evidence import build_workflow_evidence, derive_executions
+    from shared.external_ai_proposal import digest, prepare, review
+
+    events, _ = _events(7, **SCENARIOS["clean"])
+    ids = [e["execution_id"] for e in derive_executions(events)][:BUNDLE_RUNS]
+    full = build_workflow_evidence(execution_ids=ids, _raw_events=events, max_runs=BUNDLE_RUNS)
+    slim = build_workflow_evidence(execution_ids=ids, _raw_events=events, max_runs=BUNDLE_RUNS,
+                                   omit_derived_indexes=True)
+    assert slim["omitted_derived_indexes"] == ["structural_alignment", "timing", "agent_workflow_map"]
+    assert not {"structural_alignment", "timing", "agent_workflow_map"} & set(slim)
+    for key in ("canonical_evidence", "executions", "provenance", "interpretation_contract", "ai_drafting_guidance"):
+        assert slim[key] == full[key], key
+    # The external-AI proposal contract accepts it unchanged.
+    request = prepare(slim)
+    run_id = slim["canonical_evidence"][0]["execution_id"]
+    ref = slim["canonical_evidence"][0]["events"][0]["event_ref"]
+    sections = {k: [{"kind": "unknown", "text": "Unresolved", "citations": []}] for k in request["required_sections"]}
+    sections["goal"] = [{"kind": "observed", "text": "Observed step", "citations": [{"execution_id": run_id, "event_ref": ref}]}]
+    result = review(slim, digest(slim), {"format": request["proposal_format"], "evidence_sha256": digest(slim),
+                                         "sections": sections})
+    assert result["distinct_cited_event_occurrences"] == 1

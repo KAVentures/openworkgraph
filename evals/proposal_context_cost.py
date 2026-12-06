@@ -59,6 +59,8 @@ def measure(events: list[dict[str, Any]], clusters: int) -> dict[str, Any]:
         selected = list(cluster["execution_ids"])[:BUNDLE_RUNS]
         bundle = build_workflow_evidence(execution_ids=selected, _raw_events=events, max_runs=BUNDLE_RUNS)
         request = prepare(bundle)
+        slim = build_workflow_evidence(execution_ids=selected, _raw_events=events, max_runs=BUNDLE_RUNS,
+                                       omit_derived_indexes=True)
         sessions = {s for e in selected for s in executions[e].get("_session_ids") or []}
         raw_selected = [ev for ev in events if ev.get("session_id") in sessions]
         # A run's own events: raw events of its session inside its time window.
@@ -70,6 +72,7 @@ def measure(events: list[dict[str, Any]], clusters: int) -> dict[str, Any]:
         rows.append({
             "runs_selected": len(selected),
             "bytes": {"compact": _bytes(compact_row), "proposal_bundle": _bytes(bundle) + _bytes(request),
+                      "proposal_bundle_slim": _bytes(slim) + _bytes(prepare(slim)),
                       "raw_selected": _bytes(raw_selected), "raw_all": raw_all},
             "own_event_coverage": round(len(own & sent) / len(own), 3) if own else None,
             "runs_with_steps_listed": sum(1 for e in selected if listed.get(e)),
@@ -87,6 +90,7 @@ def run(seed: int = 7) -> dict[str, Any]:
         events, _ = _events(seed, **SCENARIOS[name])
         result = measure(events, clusters=4)
         totals = {kind: sum(r["bytes"][kind] for r in result["clusters"]) for kind in ("compact", "proposal_bundle",
+                                                                                         "proposal_bundle_slim",
                                                                                          "raw_selected")}
         result["mean_bundle_to_raw_all_ratio"] = round(
             sum(r["bytes"]["proposal_bundle"] / r["bytes"]["raw_all"] for r in result["clusters"])
