@@ -13,7 +13,6 @@ from mcp.server.mcpserver.exceptions import ToolError
 
 _LOG_ID = re.compile(r"^log_[0-9a-f]{16}$")
 _OUTCOMES = {"duration_over", "rework", "contains_activity", "ends_with"}
-_REGISTERED: set[int] = set()
 _READ_ONLY = ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False)
 _NOTE = ("Describes recorded events in an owner-shared event log. Durations are elapsed time between recorded "
          "events; associations are not causes. Nothing here authorizes an action or changes the log.")
@@ -149,10 +148,10 @@ def evaluate_change_prompt(change: str = "", log_id: str = "") -> str:
 
 
 def register_process_intelligence_tools(mcp: Any, runtime_module: Any) -> None:
-    sid = id(mcp)
-    if sid in _REGISTERED:
+    # Mark the server itself; id() values are reused after garbage collection.
+    if getattr(mcp, "_owg_process_intelligence_tools_registered", False):
         return
-    _REGISTERED.add(sid)
+    mcp._owg_process_intelligence_tools_registered = True
 
     def _get(tool: str, path: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
         runtime_module.authorize_tool(tool)

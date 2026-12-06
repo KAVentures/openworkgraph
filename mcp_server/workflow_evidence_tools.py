@@ -6,7 +6,6 @@ from typing import Any
 from mcp.types import ToolAnnotations
 
 
-_REGISTERED_SERVER_IDS: set[int] = set()
 
 _GUIDE = """# Drafting skills from OpenWorkGraph evidence
 
@@ -88,10 +87,10 @@ Do not write anything back to live business systems merely because the historica
 
 
 def register_workflow_evidence_tools(mcp: Any, runtime_module: Any) -> None:
-    server_id = id(mcp)
-    if server_id in _REGISTERED_SERVER_IDS:
+    # Mark the server itself; id() values are reused after garbage collection.
+    if getattr(mcp, "_owg_workflow_evidence_registered", False):
         return
-    _REGISTERED_SERVER_IDS.add(server_id)
+    mcp._owg_workflow_evidence_registered = True
 
     lowlevel = getattr(mcp, "_lowlevel_server", None)
     if lowlevel is not None and hasattr(lowlevel, "instructions"):

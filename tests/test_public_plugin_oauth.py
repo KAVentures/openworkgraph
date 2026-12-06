@@ -1135,6 +1135,17 @@ def test_city_like_private_query_still_finds_model_visible_history(public_client
     assert "Sollefteå" in str(data["rows"])
 
 
+def test_public_plugin_exposes_automation_guidance_without_new_tool(public_client):
+    client, mint = public_client[0], public_client[-1]
+    resources = rpc(client, mint(), 'resources/list').json()['result']['resources']
+    assert 'openworkgraph://automation-capabilities' in {r['uri'] for r in resources}
+    prompts = rpc(client, mint(), 'prompts/list').json()['result']['prompts']
+    assert 'find_automation_opportunities' in {p['name'] for p in prompts}
+    tools = {t['name'] for t in rpc(client, mint(), 'tools/list').json()['result']['tools']}
+    assert 'get_automation_capabilities' not in tools
+    assert rpc(client, None, 'resources/list').status_code == 401
+
+
 def test_hosted_search_skips_seen_event_ids(public_client):
     from datetime import datetime, timedelta, timezone
     from gateway.auth import Principal

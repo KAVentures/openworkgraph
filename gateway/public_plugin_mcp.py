@@ -344,6 +344,11 @@ def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
         ),
     )
 
+    # The automation-frontier brief and prompt are read-only guidance. The
+    # capability tool stays off here so the reviewed public tool list is stable.
+    from mcp_server.automation_guidance import register_automation_guidance
+    register_automation_guidance(server, instructions=server.instructions, expose_capability_tool=False)
+
     @server.tool(
         annotations=READ,
         meta={**oauth_meta, "openai/profile": True},

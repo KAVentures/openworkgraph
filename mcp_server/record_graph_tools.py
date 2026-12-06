@@ -12,15 +12,14 @@ from typing import Any
 from mcp.types import ToolAnnotations
 from mcp.server.mcpserver.exceptions import ToolError
 
-_REGISTERED: set[int] = set()
 _REF = re.compile(r"^owg:r:[0-9a-f]{32}$")
 
 
 def register_record_graph_tools(mcp: Any, runtime_module: Any) -> None:
-    server_id = id(mcp)
-    if server_id in _REGISTERED:
+    # Mark the server itself; id() values are reused after garbage collection.
+    if getattr(mcp, "_owg_record_graph_tools_registered", False):
         return
-    _REGISTERED.add(server_id)
+    mcp._owg_record_graph_tools_registered = True
 
     @mcp.tool(annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False))
     def get_record_graph(
