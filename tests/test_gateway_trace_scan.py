@@ -36,11 +36,15 @@ class TraceDB:
         assert kwargs["actor_id"] == "actor"
         after = kwargs["after_at"]
         after_id = kwargs["after_event_id"]
+        descending = kwargs.get("descending", False)
+        ordered = reversed(self.rows) if descending else self.rows
         return [
-            row for row in self.rows
+            row for row in ordered
             if (not kwargs["since"] or row["observed_at"] >= kwargs["since"])
             and row["observed_at"] <= kwargs["until"]
-            and (not after or (row["observed_at"], row["event_id"]) > (after, after_id))
+            and (not after or (
+                (row["observed_at"], row["event_id"]) < (after, after_id) if descending
+                else (row["observed_at"], row["event_id"]) > (after, after_id)))
         ][:kwargs["limit"]]
 
 
@@ -347,3 +351,107 @@ def test_overflow_at_final_scan_budget_does_not_skip_match():
     third = _trace(db, limit=1, cursor=second["next_cursor"])
     assert _ids(third) == ["event-002000"]
     assert not third["has_more"]
+
+
+@pytest.mark.parametrize("same_time", [False, True])
+@pytest.mark.parametrize("limit", [1, 25, 500])
+def test_descending_trace_pages_keep_every_event_once(same_time, limit):
+    db = TraceDB(1021, same_time=same_time)
+    cursor = None
+    ids = []
+    for _ in range(1022):
+        page = query.workflow_trace(db, organization_id="org", actor_id="actor",
+                                    descending=True, cursor=cursor, limit=limit)
+        ids.extend(_ids(page))
+        if not page["has_more"]:
+            assert page["next_cursor"] is None
+            break
+        cursor = page["next_cursor"]
+        assert query._decode_cursor(cursor)["descending"] is True
+    else:
+        pytest.fail("Descending pagination did not terminate")
+    assert ids == [f"event-{i:06}" for i in reversed(range(1021))]
+    assert all(call.get("descending") is True for call in db.calls)
+
+
+def test_trace_direction_cannot_be_inherited_from_cursor():
+    db = TraceDB(3)
+    descending = query.workflow_trace(db, organization_id="org", actor_id="actor",
+                                      descending=True, limit=1)
+    before = len(db.calls)
+    with pytest.raises(ValueError, match="direction changed"):
+        _trace(db, cursor=descending["next_cursor"], matcher=False)
+    assert len(db.calls) == before
+    ascending = _trace(db, matcher=False)
+    with pytest.raises(ValueError, match="direction changed"):
+        query.workflow_trace(db, organization_id="org", actor_id="actor",
+                             descending=True, cursor=ascending["next_cursor"])
+    assert len(db.calls) == before + 1
+
+
+@pytest.mark.parametrize("recent_first", [False, True])
+@pytest.mark.parametrize("total,limit,omitted", [(0, 7, False), (7, 7, False), (8, 7, True), (1200, 1000, True)])
+def test_bounded_workflow_loader_returns_chronological_rows_and_exact_coverage(recent_first, total, limit, omitted):
+    from gateway.workflow_evidence import load_gateway_evidence_window
+    db = TraceDB(total, same_time=True)
+    rows, coverage = load_gateway_evidence_window(
+        db, organization_id="org", actor_id="actor", since=None, until=None,
+        limit=limit, recent_first=recent_first,
+    )
+    start = max(0, total-limit) if recent_first else 0
+    assert [row["event_id"] for row in rows] == [f"event-{i:06}" for i in range(start, min(total, start+limit))]
+    assert coverage["source_event_rows_considered"] == len(rows)
+    assert coverage["source_limit_reached"] is omitted
+    assert coverage["earlier_events_omitted_by_limit"] is (omitted and recent_first)
+    assert coverage["later_events_omitted_by_limit"] is (omitted and not recent_first)
+    assert coverage["complete_work_history"] is False
+    assert coverage["run_boundaries_may_be_incomplete"] is omitted
+
+
+def test_reverse_window_respects_retention_and_requested_dates(monkeypatch):
+    from gateway.workflow_evidence import load_gateway_evidence_window
+    db = TraceDB(30)
+    monkeypatch.setattr(query, "effective_since", lambda db, org, since: max(since or "", _timestamp(10)))
+    rows, coverage = load_gateway_evidence_window(
+        db, organization_id="org", actor_id="actor", since=_timestamp(5),
+        until=_timestamp(20), limit=50, recent_first=True,
+    )
+    assert [row["event_id"] for row in rows] == [f"event-{i:06}" for i in range(10,21)]
+    assert not coverage["source_limit_reached"]
+    assert coverage["run_boundaries_may_be_incomplete"]
+    assert coverage["first_considered_at"] == _timestamp(10)
+    assert coverage["last_considered_at"] == _timestamp(20)
+
+
+def test_workflow_loader_refuses_nonadvancing_continuation(monkeypatch):
+    from gateway import workflow_evidence as workflow
+    monkeypatch.setattr(workflow, "workflow_trace", lambda *args, **kwargs: {
+        "rows": [], "has_more": True, "next_cursor": "same", "snapshot_until": _timestamp(20),
+    })
+    with pytest.raises(RuntimeError, match="did not advance"):
+        workflow.load_gateway_evidence_window(object(), organization_id="org", actor_id="actor",
+                                              since=None, until=None, limit=3)
+
+
+def test_sqlite_descending_trace_keeps_same_instant_order_and_actor_scope(tmp_path):
+    from gateway.auth import Principal
+    from gateway.db import GatewayDB
+    from gateway.workflow_evidence import load_gateway_evidence_window
+    db = GatewayDB(f"sqlite:///{tmp_path / 'reverse.db'}")
+    db.init()
+    own = Principal("token", "device", "org", "actor", "device", frozenset())
+    other = Principal("other", "device", "org", "other", "other", frozenset())
+    foreign = Principal("foreign", "device", "foreign", "actor", "device", frozenset())
+    spellings = ("2026-01-01T00:00:00Z", "2025-12-31T19:00:00-05:00",
+                 "2026-01-01T00:00:00.000000+00:00")
+    events = [{"event_id":f"event-{i:06}", "observed_at":spellings[i%3],
+               "event_type":"focus", "app":"Editor"} for i in range(1200)]
+    db.insert_events(own, events)
+    db.insert_events(other, [{"event_id":"other","observed_at":spellings[0]}])
+    db.insert_events(foreign, [{"event_id":"foreign","observed_at":spellings[0]}])
+    rows, coverage = load_gateway_evidence_window(
+        db, organization_id="org", actor_id="actor", since=None, until=None,
+        limit=1001, recent_first=True,
+    )
+    assert [row["event_id"] for row in rows] == [f"event-{i:06}" for i in range(199,1200)]
+    assert coverage["earlier_events_omitted_by_limit"]
