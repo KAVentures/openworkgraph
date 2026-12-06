@@ -8,7 +8,7 @@ import uuid
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
@@ -284,6 +284,7 @@ class BrowserHeartbeat(BaseModel):
     browser_session_id: str = ""
     work_session_id: str = ""
     page: BrowserPage = Field(default_factory=BrowserPage)
+    page_state: Literal["observed", "withheld", "unavailable"] | None = None
 
 
 @app.get("/health")
@@ -490,13 +491,23 @@ def browser_heartbeat(status: BrowserHeartbeat) -> dict[str, str]:
         hostname=str(safe_page.get("hostname") or ""),
         config=_runtime_config(),
     )
-    # A paused sensor deliberately omits page context. Never resurrect its last
-    # tab from the transient-tabs-query fallback below.
+    # Modern sensors distinguish an observed page from deliberately withheld
+    # context or a failed lookup. Neither omission confirms the last page.
+    # Older sensors omit page_state; retain their legacy display fallback.
     paused = str(status.status or "").lower() == "paused"
+    page_state = status.page_state
     if excluded_page or paused:
+        page_state = "withheld"
+    elif page_state == "observed" and not safe_page.get("hostname"):
+        page_state = "unavailable"
+    if page_state in {"withheld", "unavailable"}:
         safe_page = {}
     BROWSER_STATUS.clear()
-    BROWSER_STATUS.update(status.model_dump(exclude={"page"}))
+    BROWSER_STATUS.update(status.model_dump(exclude={"page", "page_state"}))
+    if page_state is not None:
+        BROWSER_STATUS["page_state"] = page_state
+    if paused:
+        BROWSER_STATUS["work_session_id"] = ""
     BROWSER_STATUS["received_at"] = datetime.now(timezone.utc).isoformat()
     BROWSER_STATUS["expected_sensor_version"] = EXPECTED_BROWSER_SENSOR_VERSION
     BROWSER_STATUS["version_ok"] = bool(
@@ -512,8 +523,12 @@ def browser_heartbeat(status: BrowserHeartbeat) -> dict[str, str]:
             str(safe_page.get("pathname") or ""),
             str(safe_page.get("title") or ""),
         )
-    elif not paused and not excluded_page and previous.get("browser_session_id") == status.browser_session_id:
-        # A transient tabs.query failure must not erase a still-valid active page.
+    elif (
+        page_state is None
+        and previous.get("page_state") not in {"withheld", "unavailable"}
+        and previous.get("browser_session_id") == status.browser_session_id
+    ):
+        # Compatibility with legacy clients that cannot report lookup state.
         for key in ("hostname", "pathname", "page_title", "work_surface"):
             if previous.get(key):
                 BROWSER_STATUS[key] = previous[key]
@@ -534,7 +549,10 @@ def _apply_live_browser_surface(result: dict[str, Any]) -> None:
     current active-tab confirmation are left untouched, so switching tabs cannot
     retroactively relabel earlier desktop evidence.
     """
-    if str(BROWSER_STATUS.get("status") or "").lower() == "paused":
+    if (
+        str(BROWSER_STATUS.get("status") or "").lower() == "paused"
+        or BROWSER_STATUS.get("page_state") in {"withheld", "unavailable"}
+    ):
         return
     hostname = str(BROWSER_STATUS.get("hostname") or "").strip()
     surface = str(BROWSER_STATUS.get("work_surface") or "").strip()

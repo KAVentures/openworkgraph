@@ -1,4 +1,3 @@
-const WORKFLOW_CLIPBOARD_KEY = "openworkgraph_last_clipboard_transfer_v2";
 const WORKFLOW_CLIPBOARD_MAX_AGE_MS = 2 * 60 * 60 * 1000;
 
 function workflowTabContextId(tabId) {
@@ -46,13 +45,18 @@ async function workflowReadClipboardTransfer() {
   }
 }
 
-async function workflowWriteClipboardTransfer(value) {
-  try {
-    await ext.storage.local.set({[WORKFLOW_CLIPBOARD_KEY]: value});
-  } catch (_) {}
+async function workflowWriteClipboardTransfer(value, epoch, page) {
+  // Coordinate with the pause purge; an old copy must not restore its
+  // transfer identifier after the user has ended its observation epoch.
+  return serializedStorage(async () => {
+    if (!captureAllowed(epoch) || excludedBrowserPage(page)) return;
+    try {
+      await ext.storage.local.set({[WORKFLOW_CLIPBOARD_KEY]: value});
+    } catch (_) {}
+  });
 }
 
-async function workflowEnrichEvent(body) {
+async function workflowEnrichEvent(body, epoch = browserCaptureEpoch) {
   const enriched = {...(body || {})};
   const action = String(enriched.action || "browser_event");
   const metadata = {...(enriched.metadata || {})};
@@ -78,7 +82,7 @@ async function workflowEnrichEvent(body) {
     };
     metadata.clipboard_transfer_id = transfer.transfer_id;
     metadata.clipboard_source_observed = true;
-    await workflowWriteClipboardTransfer(transfer);
+    await workflowWriteClipboardTransfer(transfer, epoch, enriched.page);
   } else if (action === "paste") {
     const transfer = await workflowReadClipboardTransfer();
     const ageMs = transfer ? Date.now() - Number(transfer.observed_at_ms || 0) : Number.POSITIVE_INFINITY;
@@ -101,6 +105,11 @@ async function workflowEnrichEvent(body) {
 // Load after background.js and wrap its single send path. Existing capture,
 // retry/authentication and privacy sanitization remain unchanged.
 const originalSendBrowserEvent = sendBrowserEvent;
-sendBrowserEvent = async function enrichedSendBrowserEvent(body) {
-  return originalSendBrowserEvent(await workflowEnrichEvent(body));
+sendBrowserEvent = async function enrichedSendBrowserEvent(body, epoch = browserCaptureEpoch) {
+  await browserPauseReady;
+  await globalThis.OWGBrowserExclusions?.ready;
+  if (!captureAllowed(epoch) || excludedBrowserPage(body?.page)) return false;
+  const enriched = await workflowEnrichEvent(body, epoch);
+  if (!captureAllowed(epoch) || excludedBrowserPage(enriched.page)) return false;
+  return originalSendBrowserEvent(enriched, epoch);
 };
