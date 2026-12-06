@@ -1168,6 +1168,8 @@ def find_repeated_workflows(
             "navigation_rank_is_task_confidence": False,
             "coarse_family_keys": list(row.get("coarse_family_keys") or [])[:8],
             "median_duration_seconds": row.get("median_duration_seconds"),
+            "total_observed_duration_seconds": row.get("total_observed_duration_seconds"),
+            "runs_off_most_common_variant": row.get("runs_off_most_common_variant"),
             "first_observed_at": row.get("first_observed_at"),
             "last_observed_at": row.get("last_observed_at"),
             "execution_ids": list(row.get("execution_ids") or [])[:10],

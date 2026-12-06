@@ -287,7 +287,11 @@
       append(b, element('strong', titleFor(candidate)),
         element('div', count(candidate.execution_count) + ' observed runs · ' +
           count(candidate.exact_variant_count) + ' variants · median ' +
-          Math.round(Number(candidate.median_duration_seconds) || 0) + 's', 'muted'));
+          Math.round(Number(candidate.median_duration_seconds) || 0) + 's' +
+          (candidate.total_observed_duration_seconds != null
+            ? ' · ' + (Number(candidate.total_observed_duration_seconds) / 3600).toFixed(1) + ' h observed' : '') +
+          (candidate.runs_off_most_common_variant
+            ? ' · ' + count(candidate.runs_off_most_common_variant) + ' differ from the most common variant' : ''), 'muted'));
       host.appendChild(b);
     });
     if (!matches.length && candidates.length) host.appendChild(element('p', 'No candidates match this filter.', 'muted'));

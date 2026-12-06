@@ -426,6 +426,11 @@ def cluster_runs(
             "first_observed_at": min(starts) if starts else None,
             "last_observed_at": max(ends) if ends else None,
             "median_duration_seconds": round(median_duration, 3),
+            # Volume and variation burden for prioritizing (#264): observed run time, and
+            # how many runs differ from the most common exact variant. Structural only:
+            # a different variant is not necessarily a business exception.
+            "total_observed_duration_seconds": round(sum(durations), 3),
+            "runs_off_most_common_variant": len(members) - (variant_rows[0]["execution_count"] if variant_rows else 0),
             "similarity_threshold": float(similarity_threshold),
             "derived": True,
             "authoritative": False,
