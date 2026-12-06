@@ -51,6 +51,7 @@ def workflow_trace(
     query_guard: Callable[[str], None] | None = None,
     cursor_scope: str | None = None,
     descending: bool = False,
+    agent_only: bool = False,
 ) -> dict[str, Any]:
     page_limit = max(1, min(int(limit), 500))
     if cursor_scope is not None and not actor_id:
@@ -63,6 +64,8 @@ def workflow_trace(
         # Older cursors are ascending and retain their existing contract.
         if state.get("descending", False) is not descending:
             raise ValueError("trace direction changed; restart without a cursor")
+        if state.get("agent_only", False) is not agent_only:
+            raise ValueError("trace evidence selection changed; restart without a cursor")
         # A caller may bind a continuation to its matcher semantics without
         # including private terms in the cursor. Legacy cursors remain valid.
         if state.get("matcher_scope") is not None and state["matcher_scope"] != cursor_scope:
@@ -138,6 +141,7 @@ def workflow_trace(
             event_type=event_type,
             limit=requested,
             **({"descending": True} if descending else {}),
+            **({"agent_only": True} if agent_only else {}),
         )
         fetched += len(candidates)
         if row_matcher is None:
@@ -190,6 +194,7 @@ def workflow_trace(
             "after_event_id": last.get("event_id") or "",
             **({"matcher_scope": cursor_scope} if cursor_scope is not None else {}),
             **({"descending": True} if descending else {}),
+            **({"agent_only": True} if agent_only else {}),
         })
     return {
         "rows": rich,
