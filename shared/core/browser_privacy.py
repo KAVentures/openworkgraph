@@ -114,12 +114,16 @@ def minimize_known_resource_path(hostname: str, pathname: str) -> str:
         return re.sub(r"^/browse/[^/]+", "/browse/:id", path, count=1)
     if re.fullmatch(r"app(?:-[a-z0-9]{1,20})?\.hubspot\.com", host):
         path = re.sub(r"^/contacts/[^/]+/record/([^/]+)/[^/]+", r"/contacts/:portal/record/\1/:id", path, count=1)
-        return re.sub(r"^/contacts/[^/]+/(contact|company|deal|ticket)/[^/]+", r"/contacts/:portal/\1/:id",
+        path = re.sub(r"^/contacts/[^/]+/(contact|company|deal|ticket)/[^/]+", r"/contacts/:portal/\1/:id",
                       path, count=1)
+        # Every other HubSpot app route carries the portal ID as its second segment.
+        return re.sub(r"^/([a-z-]+)/(?!:portal\b)[^/]+", r"/\1/:portal", path, count=1)
     if host.endswith(".zendesk.com"):
         return re.sub(r"^/agent/tickets/[^/]+", "/agent/tickets/:id", path, count=1)
     if host.endswith(".service-now.com"):
-        return re.sub(r"^(/now/(?:[^/]+/)*record/[^/]+/)[^/]+", r"\1:id", path, count=1)
+        path = re.sub(r"^(/now/(?:[^/]+/)*record/[^/]+/)[^/]+", r"\1:id", path, count=1)
+        # Classic UI wraps the whole legacy URL (incl. sys_id) in params/target/.
+        return re.sub(r"/params/target/.*$", "/params/target/:target", path, count=1)
     if host in {"www.notion.so", "notion.so"}:
         # Notion slugs are page titles; keep the route shape only.
         return "/" + "/".join(":page" for part in path.split("/") if part) if path.strip("/") else path
@@ -133,9 +137,12 @@ def minimize_known_resource_path(hostname: str, pathname: str) -> str:
         return re.sub(r"^/mail/deeplink/read/[^/]+", "/mail/deeplink/read/:id", path, count=1)
     if host in {"teams.microsoft.com", "teams.cloud.microsoft"}:
         # /l/channel/<thread>/<channel name>: both the ID and the name are masked.
-        return re.sub(r"^/l/(message|channel)/[^/]+(?:/[^/]+)?", r"/l/\1/:thread/:id", path, count=1)
+        path = re.sub(r"^/l/(message|channel)/[^/]+(?:/[^/]+)?", r"/l/\1/:thread/:id", path, count=1)
+        # chat, meetup-join, team, ... deep links carry IDs/names after the kind.
+        return re.sub(r"^/l/(?!message/:thread|channel/:thread)([^/]+)/.*$", r"/l/\1/:id", path, count=1)
     if host == "app.slack.com":
-        return re.sub(r"^/client/[^/]+/[^/]+", "/client/:team/:channel", path, count=1)
+        # Keep only the route shape: thread/user_profile tails carry IDs too.
+        return re.sub(r"^/client/[^/]+(?:/[^/]+)?(?:/.*)?$", "/client/:team/:channel", path, count=1)
     if host.endswith(".slack.com"):
         return re.sub(r"^/archives/[^/]+/[^/]+", "/archives/:channel/:id", path, count=1)
     if host == "linear.app":

@@ -167,8 +167,21 @@ def _locator_valid(provider: str, kind: str, locator: str) -> bool:
     return False
 
 
+# Hosts that serve the same object under several names. Fingerprints use one
+# canonical host so the same message/page yields one resource_ref.
+_EQUIVALENT_HOSTS = {
+    "outlook": "outlook.office.com",
+    "teams": "teams.microsoft.com",
+    "notion": "www.notion.so",
+}
+
+
+def _canonical_host(provider: str, host: str) -> str:
+    return _EQUIVALENT_HOSTS.get(provider, host)
+
+
 def _canonical(provider: str, kind: str, host: str, locator: str) -> str:
-    return "|".join((provider, kind, host, locator))
+    return "|".join((provider, kind, _canonical_host(provider, host), locator))
 
 
 def _browser_pairing_secret() -> bytes:

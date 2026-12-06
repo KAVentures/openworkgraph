@@ -188,3 +188,34 @@ def test_support_flow_across_new_systems_becomes_continuity_resources():
     assert context["coverage"]["distinct_stable_resources"] == 3
     assert context["association_contract"]["temporal_proximity_proves_same_work"] is False
     assert "4521" not in json.dumps(context) and "987654321" not in json.dumps(context)
+
+
+@pytest.mark.parametrize("urls", [
+    ("https://outlook.office.com/mail/inbox/id/AAQkADAwATM0MDAAMS1iNTcwLWI2NTctMDACLTAwCgAQAJ%2BxyZ",
+     "https://outlook.office365.com/mail/inbox/id/AAQkADAwATM0MDAAMS1iNTcwLWI2NTctMDACLTAwCgAQAJ%2BxyZ",
+     "https://outlook.live.com/mail/0/inbox/id/AAQkADAwATM0MDAAMS1iNTcwLWI2NTctMDACLTAwCgAQAJ%2BxyZ"),
+    ("https://www.notion.so/acme/Plan-0123456789abcdef0123456789abcdef",
+     "https://notion.so/acme/Plan-0123456789abcdef0123456789abcdef"),
+    ("https://teams.microsoft.com/l/message/19%3AabcDEF0123456789%40thread.tacv2/1700000000123",
+     "https://teams.cloud.microsoft/l/message/19%3AabcDEF0123456789%40thread.tacv2/1700000000123"),
+])
+def test_equivalent_hosts_share_one_fingerprint(urls):
+    refs = [resource_reference_from_url(u) for u in urls]
+    assert all(refs), urls
+    assert len({r["resource_ref"] for r in refs}) == 1
+
+
+@pytest.mark.parametrize("host,path,leak", [
+    ("app.slack.com", "/client/T0123ABCD/C0456FGHIJ/thread/C0456FGHIJ-1700000000.123456", "1700000000"),
+    ("app.slack.com", "/client/T0123ABCD/C0456FGHIJ/user_profile/U0999ZZZZ", "U0999ZZZZ"),
+    ("acme.service-now.com",
+     "/now/nav/ui/classic/params/target/incident.do%3Fsys_id%3D0123456789abcdef0123456789abcdef",
+     "0123456789abcdef"),
+    ("teams.microsoft.com", "/l/chat/19:abc_def@unq.gbl.spaces/0", "abc_def"),
+    ("teams.microsoft.com", "/l/meetup-join/19%3ameeting_XYZ%40thread.v2/0", "meeting_XYZ"),
+    ("teams.microsoft.com", "/l/team/19%3aTeamThread%40thread.tacv2/conversations", "TeamThread"),
+    ("app.hubspot.com", "/contacts/48151623/objects/0-1/views/all/list", "48151623"),
+    ("app.hubspot.com", "/sales/48151623/deals/board", "48151623"),
+])
+def test_review_followup_routes_mask_identifiers(host, path, leak):
+    assert leak not in minimize_known_resource_path(host, path)

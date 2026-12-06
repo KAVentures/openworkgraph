@@ -59,11 +59,19 @@
     return false;
   }
 
+  // Must match _EQUIVALENT_HOSTS in shared/core/resource_references.py.
+  const EQUIVALENT_HOSTS = {
+    outlook: "outlook.office.com",
+    teams: "teams.microsoft.com",
+    notion: "www.notion.so",
+  };
+
   function canonical(candidate) {
+    const provider = String(candidate?.provider || "").toLowerCase();
     return [
-      String(candidate?.provider || "").toLowerCase(),
+      provider,
       String(candidate?.resource_kind || "").toLowerCase(),
-      String(candidate?.host || "").toLowerCase(),
+      EQUIVALENT_HOSTS[provider] || String(candidate?.host || "").toLowerCase(),
       String(candidate?.resolver_locator || ""),
     ].join("|");
   }
