@@ -91,3 +91,13 @@ def test_cluster_merging_three_workflows_names_all_three():
     runs = [{"execution_id": r["execution_ids"][0], "structural_steps": r["core_structural_steps"]} for r in rows + [mixed]]
     _flag_possible_interleaving(rows + [mixed], runs)
     assert mixed["possibly_interleaved_of"] == ["a", "b", "c"] and mixed["possibly_interleaved_execution_ids"] == ["m1"]
+
+
+def test_clusters_count_the_people_who_did_the_work():
+    for seed in (7, 11, 23):
+        scenario = run(seed)["scenarios"]["several_people"]
+        for mode in ("default", "navigation_ranked"):
+            result = scenario[mode]
+            assert result["contributor_count_exact"] == result["clusters_scored_for_contributors"] > 0, (seed, mode)
+    # Single-person scenarios carry no contributor score at all.
+    assert "contributor_count_exact" not in run(7)["scenarios"]["clean"]["default"]

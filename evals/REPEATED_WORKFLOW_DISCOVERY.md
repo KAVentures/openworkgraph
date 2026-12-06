@@ -63,6 +63,11 @@ flagged: such a cluster is made of interleaved sessions, so no member shows step
 scenario. The flag is a hint for choosing examples, not
 proof of two cases; nothing is regrouped or dropped.
 
+**Contributor counts match the people.** The `several_people` scenario rotates sessions between four
+people (`actor_id`). For seeds 7, 11 and 23, every returned cluster's `distinct_contributors` equals the
+number of people whose sessions it holds (`contributor_count_exact` = `clusters_scored_for_contributors`
+= 4), in both ranking modes, with recall 1.0.
+
 **Missed observations degrade recall gradually.** The `missed_observation` scenario drops each recorded step with
 probability 0.15 (time still passes). Across seeds 1, 2, 3, 4, 5, 7, 11, 13 and 21 every planted workflow was
 recovered with precision 1.0 and nothing was mis-flagged. Outside the regression floor, recall falls to a mean of 0.69

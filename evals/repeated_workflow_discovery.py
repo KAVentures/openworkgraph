@@ -51,12 +51,15 @@ SCENARIOS = {
                           "interleave_cases": 3},
     # The recorder missed some focus changes: each step is lost with this probability.
     "missed_observation": {"runs": 8, "noise_sessions": 0, "variant_share": 0.0, "miss_share": 0.15},
+    # Four people each work some of the runs; clusters should count them.
+    "several_people": {"runs": 8, "noise_sessions": 0, "variant_share": 0.0, "people": 4},
 }
 
 
 def _events(seed: int, runs: int, noise_sessions: int, variant_share: float,
             break_share: float = 0.0, interleave_share: float = 0.0,
-            miss_share: float = 0.0, interleave_cases: int = 2) -> tuple[list[dict[str, Any]], dict[str, str]]:
+            miss_share: float = 0.0, interleave_cases: int = 2,
+            people: int = 1) -> tuple[list[dict[str, Any]], dict[str, str]]:
     rnd = random.Random(seed)
     plan: list[tuple[str, list[str]]] = []
     for name, steps in WORKFLOWS.items():
@@ -101,7 +104,9 @@ def _events(seed: int, runs: int, noise_sessions: int, variant_share: float,
             seconds = rnd.randint(20, 240)
             events.append({"event_id": f"e{n}", "observed_at": at.isoformat(), "session_id": session, "app": app,
                            "window_title": f"{app} window", "event_type": "focus_span", "source": "desktop",
-                           "device_id": "device", "duration_seconds": seconds, "metadata": {}})
+                           "device_id": "device", "duration_seconds": seconds, "metadata": {},
+                           # Sessions rotate between people; no randomness, so seeds stay comparable.
+                           **({"actor_id": f"person-{index % people}"} if people > 1 else {})})
             n += 1
             at += timedelta(seconds=seconds)
         at += timedelta(minutes=rnd.randint(30, 90))
@@ -109,7 +114,7 @@ def _events(seed: int, runs: int, noise_sessions: int, variant_share: float,
 
 
 def score(clusters: list[dict[str, Any]], session_of: dict[str, list[str]], truth: dict[str, str],
-          runs: int) -> dict[str, Any]:
+          runs: int, person_of: dict[str, str] | None = None) -> dict[str, Any]:
     pure, noise, mixed, recovered = 0, 0, 0, set()
     per_workflow: Counter[str] = Counter()
     top_pure = 0
@@ -169,6 +174,11 @@ def score(clusters: list[dict[str, Any]], session_of: dict[str, list[str]], trut
             "precision": round(pure / returned, 3) if returned else None,
             "precision_at_planted_count": round(top_pure / min(returned, len(WORKFLOWS)), 3) if returned else None,
             "recall": round(len(recovered) / len(WORKFLOWS), 3), "recovered": sorted(recovered),
+            # With several people: clusters whose distinct_contributors equals the true number of people.
+            **({"contributor_count_exact": sum(
+                c.get("distinct_contributors") == len({person_of[s] for e in c.get("execution_ids") or []
+                                                        for s in session_of.get(e, []) if s in person_of})
+                for c in clusters), "clusters_scored_for_contributors": len(clusters)} if person_of else {}),
             "clusters_per_recovered_workflow": (round(sum(per_workflow[w] for w in recovered) / len(recovered), 2)
                                                 if recovered else None)}
 
@@ -180,10 +190,11 @@ def run(seed: int = 7) -> dict[str, Any]:
     for name, spec in SCENARIOS.items():
         events, truth = _events(seed, **spec)
         session_of = {e["execution_id"]: list(e.get("_session_ids") or []) for e in derive_executions(events)}
+        person_of = {e["session_id"]: e["actor_id"] for e in events if e.get("actor_id")} or None
         result = {}
         for mode, kwargs in (("default", {}), ("navigation_ranked", {"rank_by_navigation": True})):
             found = list_workflow_evidence_candidates(_raw_events=events, min_runs=2, limit=20, **kwargs)
-            result[mode] = score(found["candidate_clusters"], session_of, truth, spec["runs"])
+            result[mode] = score(found["candidate_clusters"], session_of, truth, spec["runs"], person_of)
         out["scenarios"][name] = {**spec, "events": len(events),
                                   "interleaved_sessions": sum(1 for v in truth.values() if v == "mixed"), **result}
     out["synthetic_only"] = True
