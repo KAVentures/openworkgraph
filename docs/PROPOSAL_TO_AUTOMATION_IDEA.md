@@ -91,3 +91,26 @@ when one specification is involved, since medians cannot be merged). `reported_m
 is a side-by-side difference over different cases and clocks; `same_cases_compared`,
 `durations_measured_by_owg` and `savings_claimed` are always false, and handed-to-human runs
 are listed as an unknown because their human time is not reported.
+
+An approval made with a shadow evaluation pins that evaluation's `spec_sha256` and `suite_sha256`
+in the history entry. While the idea stays approved or implemented, `baseline_comparison` reports
+`approved_spec_sha256` and `runs_on_unapproved_spec`, the reported runs that declared a different
+specification; such runs are listed as an unknown and noted on the journey's runs stage.
+
+## Review attention on record references
+
+`review_attention.runs_without_record_reference` lists the excerpted runs whose events carry no
+exact record reference (computed from the pinned evidence's own events). Their case link is
+unknown, not absent; the ranking lists their count as an unknown.
+
+## Evidence drift since review
+
+An idea from an AI proposal keeps a content-free `evidence_fingerprint`: the family keys of the
+reviewed runs, a digest and a hashed step set per step sequence, and the end of the latest run.
+`GET /v1/automation-pipeline/{id}/evidence-drift` (dashboard session) derives runs from local
+evidence observed after that point. A run is related when it has a reviewed family key or shares
+at least 60% of its steps (Jaccard) with a reviewed step sequence, since family keys follow exact
+structure. The result counts related runs and those that followed a step sequence the review
+never saw, with up to 20 of their execution IDs. Drift is a prompt to re-review: the review,
+approval and idea are unchanged, and no drift does not prove the process is unchanged. The
+proposal review panel has a **Check for evidence drift since review** button.
