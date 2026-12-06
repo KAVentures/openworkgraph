@@ -140,10 +140,16 @@ def _hint_tokens(item: dict[str, Any]) -> set[str]:
     return tokens
 
 
-def _resource_rows(recent_evidence: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], int, int]:
+def _resource_rows(recent_evidence: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], dict[str, int]]:
     rows: list[dict[str, Any]] = []
-    nonresolvable_messages = 0
-    invalid_resource_timestamps = 0
+    counts = {
+        "nonresolvable_message_references_observed": 0,
+        "resource_rows_with_invalid_timestamp": 0,
+        "duplicate_resource_projections_omitted": 0,
+        "repeated_event_ref_distinct_projections": 0,
+    }
+    seen_projections: set[tuple[Any, ...]] = set()
+    seen_event_refs: set[tuple[str, str]] = set()
     for item in recent_evidence:
         if not isinstance(item, dict):
             continue
@@ -151,13 +157,13 @@ def _resource_rows(recent_evidence: list[dict[str, Any]]) -> tuple[list[dict[str
         if isinstance(meta.get("message_reference"), dict):
             # Current Outlook observation can identify a selected message by
             # subject/time but cannot resolve it through a stable provider ID.
-            nonresolvable_messages += 1
+            counts["nonresolvable_message_references_observed"] += 1
         pointers = extract_resource_pointers(item)
         if not pointers:
             continue
         observed = _ts(item.get("observed_at"))
         if observed is None:
-            invalid_resource_timestamps += 1
+            counts["resource_rows_with_invalid_timestamp"] += 1
             continue
         try:
             duration = float(item.get("duration_seconds") or 0)
@@ -168,7 +174,7 @@ def _resource_rows(recent_evidence: list[dict[str, Any]]) -> tuple[list[dict[str
             ended = observed
         tokens = _hint_tokens(item)
         for pointer in pointers:
-            rows.append({
+            row = {
                 "pointer": pointer,
                 "event_id": str(item.get("event_id") or ""),
                 "observed_at": observed,
@@ -178,9 +184,27 @@ def _resource_rows(recent_evidence: list[dict[str, Any]]) -> tuple[list[dict[str
                 "tokens": tokens,
                 "tab_context_id": _identity_token(item.get("tab_context_id")),
                 "browser_session_id": _identity_token(item.get("browser_session_id")),
-            })
+            }
+            if row["event_id"]:
+                # An exact replay of the same projected occurrence is not
+                # another observation. Never collapse anonymous rows or choose
+                # between different projections that happen to share an ID.
+                event_ref = (row["event_id"], pointer["resource_ref"])
+                projection = (
+                    event_ref, tuple(sorted(pointer.items())), observed, ended,
+                    row["app"], row["display_hint"], frozenset(tokens),
+                    row["tab_context_id"], row["browser_session_id"],
+                )
+                if projection in seen_projections:
+                    counts["duplicate_resource_projections_omitted"] += 1
+                    continue
+                if event_ref in seen_event_refs:
+                    counts["repeated_event_ref_distinct_projections"] += 1
+                seen_projections.add(projection)
+                seen_event_refs.add(event_ref)
+            rows.append(row)
     rows.sort(key=lambda row: row["observed_at"])
-    return rows, nonresolvable_messages, invalid_resource_timestamps
+    return rows, counts
 
 
 def _summarize_resources(rows: list[dict[str, Any]], max_resources: int) -> list[dict[str, Any]]:
@@ -533,7 +557,7 @@ def build_continuity_context(
     """Build a bounded continuity graph from already-authorized AI context."""
     max_resources = max(1, min(int(max_resources), 24))
     evidence = [item for item in recent_evidence if isinstance(item, dict)]
-    rows, nonresolvable_messages, invalid_resource_timestamps = _resource_rows(evidence)
+    rows, projection_counts = _resource_rows(evidence)
     resources = _summarize_resources(rows, max_resources)
     refs = {str(item.get("resource_ref") or "") for item in resources}
     internal = _resource_internal(rows, refs)
@@ -572,12 +596,11 @@ def build_continuity_context(
             "resource_occurrences": len(rows),
             "distinct_stable_resources": len(resources),
             "agent_runs_considered": len(agents),
-            "nonresolvable_message_references_observed": nonresolvable_messages,
+            **projection_counts,
             # Counts describe this authorized input only, not the full store.
             "distinct_stable_resources_in_input": distinct_resource_count,
             "resources_omitted_by_limit": distinct_resource_count - len(resources),
             "agent_runs_with_valid_ids_in_input": eligible_agent_count,
-            "resource_rows_with_invalid_timestamp": invalid_resource_timestamps,
             "returned_agent_runs_without_valid_start": sum(_agent_interval(agent) is None for agent in agents),
             "agent_runs_omitted_by_limit": eligible_agent_count - len(agents),
             "resource_relations_omitted_by_limit": max(0, len(resource_relations) - _MAX_RELATIONS),
