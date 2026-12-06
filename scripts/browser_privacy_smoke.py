@@ -1,6 +1,6 @@
 """Real-browser privacy smoke test for the OWG browser extension.
 
-Starts the local server (``server.secure_app``) on 127.0.0.1:8787 with a fresh
+Starts the local server (``server.enterprise_runner``, the production entrypoint) on 127.0.0.1:8787 with a fresh
 temporary data directory, pairs an unpacked copy of the extension through the
 normal ``pairing.json`` bundle, drives Chromium (Playwright) through provider
 URLs and then scans every column of every table for strings that must never be
@@ -10,8 +10,11 @@ Page responses are stubbed by the browser, so provider sites are never contacted
 This validates the extension -> server -> storage path in a real browser; it is
 not a substitute for testing against real provider pages.
 
-    python scripts/browser_privacy_smoke.py
-Exit code 0 = events stored and no sensitive string found.
+    python scripts/browser_privacy_smoke.py [--profile privacy_first|context]
+Exit code 0 = events stored and no sensitive string found in the database. With
+``--profile context`` it also requires opaque ``owg:r:`` references for the
+recognised providers; raw locators may exist only in the separate local-only
+``.local_reference_lookup.json`` resolver file, which is reported, not scanned.
 """
 from __future__ import annotations
 
@@ -27,6 +30,7 @@ import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
 
 CASES = [
     "https://acme.atlassian.net/wiki/spaces/HR/pages/123456789/Layoff+Plan",
@@ -74,16 +78,29 @@ def _wait_health(timeout: float = 60) -> None:
     raise SystemExit("local server did not become healthy")
 
 
+EXPECTED_CONTEXT_PROVIDERS = {"confluence", "trello", "sharepoint", "slack", "figma"}
+
+
 def main() -> int:
+    import argparse
+
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--profile", choices=("privacy_first", "context"), default="privacy_first")
+    args = parser.parse_args()
     work = Path(tempfile.mkdtemp(prefix="owg-browser-smoke-"))
     data, ext, profile = work / "data", work / "ext", work / "profile"
+    data.mkdir(parents=True)
+    from server.browser_signal_settings import PROFILES
+    (data / "browser_signal_settings.json").write_text(json.dumps(PROFILES[args.profile]), encoding="utf-8")
     env = dict(os.environ, WORKFLOW_OBSERVER_DATA=str(data), WORKFLOW_OBSERVER_AUTH_DIR=str(data / "auth"),
                PYTHONPATH=str(ROOT))
     shutil.copytree(ROOT / "browser_extension", ext, ignore=shutil.ignore_patterns("pairing.json"))
     subprocess.run([sys.executable, "-c", "from pathlib import Path; import sys;"
                     "from server.local_auth import write_browser_pairing_bundle as w;"
                     "sys.exit(0 if w(Path(sys.argv[1])) else 1)", str(ext)], env=env, check=True, cwd=ROOT)
-    server = subprocess.Popen([sys.executable, "-m", "uvicorn", "server.secure_app:app", "--host", "127.0.0.1",
+    # The production entrypoint: it installs the signal-settings, browser
+    # projection and other route modules on top of server.secure_app.
+    server = subprocess.Popen([sys.executable, "-m", "server.enterprise_runner", "--host", "127.0.0.1",
                                "--port", "8787"], env=env, cwd=ROOT,
                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
@@ -109,9 +126,24 @@ def main() -> int:
                 if count:
                     leaks.append((table, column, needle, count))
     titles = sorted({row[0] for row in db.execute("select window_title from events")})
-    print(json.dumps({"events_stored": stored, "leaks": leaks, "window_titles": titles}, indent=2))
+    refs: dict[str, set[str]] = {}
+    for (raw,) in db.execute("select metadata_json from events"):
+        reference = (json.loads(raw or "{}") or {}).get("resource_reference") or {}
+        if reference:
+            refs.setdefault(reference.get("provider", ""), set()).add(reference.get("resource_ref", ""))
+    opaque = all(ref.startswith("owg:r:") for values in refs.values() for ref in values)
+    resolver = data / ".local_reference_lookup.json"
+    missing = sorted(EXPECTED_CONTEXT_PROVIDERS - set(refs)) if args.profile == "context" else []
+    print(json.dumps({
+        "profile": args.profile, "events_stored": stored, "leaks": leaks, "window_titles": titles,
+        "references": {k: len(v) for k, v in sorted(refs.items())}, "references_opaque": opaque,
+        "missing_expected_references": missing,
+        "local_resolver_file_entries": len(json.loads(resolver.read_text())) if resolver.exists() else 0,
+    }, indent=2))
     shutil.rmtree(work, ignore_errors=True)
-    return 0 if stored and not leaks else 1
+    if args.profile == "privacy_first" and refs:
+        return 1
+    return 0 if stored and not leaks and opaque and not missing else 1
 
 
 if __name__ == "__main__":
