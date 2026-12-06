@@ -463,3 +463,21 @@ def test_bounded_family_selection_keeps_every_step_variant():
                         "selection_strategy": "every_step_variant_first_then_observed_order"}
     # With fewer slots than variants, the most common variant comes first, then rarer ones by first occurrence.
     assert module._variant_covering(family, 2) == [common[0], rare]
+
+
+def test_clusters_count_distinct_contributors_without_exposing_them():
+    import json
+    from evals.repeated_workflow_discovery import _events, SCENARIOS
+    from server.workflow_evidence import list_workflow_evidence_candidates
+    events, _ = _events(7, **SCENARIOS["clean"])
+    rows = list_workflow_evidence_candidates(_raw_events=events, min_runs=2)["candidate_clusters"]
+    assert rows and all(row["distinct_contributors"] == 1 for row in rows)  # one device, no actor
+    people = {}
+    for event in events:  # give each session its own person
+        people.setdefault(event["session_id"], f"PERSON_{len(people)}")
+        event["actor_id"] = people[event["session_id"]]
+    result = list_workflow_evidence_candidates(_raw_events=events, min_runs=2)
+    top = result["candidate_clusters"][0]
+    assert top["distinct_contributors"] == top["execution_count"] > 1
+    serialized = json.dumps(result)
+    assert "PERSON_" not in serialized and "actor:" not in serialized and "device:" not in serialized

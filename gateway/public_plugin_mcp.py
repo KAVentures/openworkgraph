@@ -621,7 +621,7 @@ def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
                     "core_steps", "core_structural_steps", "surface_labels",
                     "cluster_quality", "cluster_quality_is_task_confidence",
                     "median_duration_seconds", "total_observed_duration_seconds",
-                    "runs_off_most_common_variant", "first_observed_at", "last_observed_at",
+                    "runs_off_most_common_variant", "distinct_contributors", "first_observed_at", "last_observed_at",
                     "actor_kind", "derived", "authoritative",
                     "cluster_is_business_workflow_ground_truth",
                     "possibly_interleaved_execution_ids", "possible_fragment_of",

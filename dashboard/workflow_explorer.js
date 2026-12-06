@@ -291,7 +291,9 @@
           (candidate.total_observed_duration_seconds != null
             ? ' · ' + (Number(candidate.total_observed_duration_seconds) / 3600).toFixed(1) + ' h observed' : '') +
           (candidate.runs_off_most_common_variant
-            ? ' · ' + count(candidate.runs_off_most_common_variant) + ' differ from the most common variant' : ''), 'muted'));
+            ? ' · ' + count(candidate.runs_off_most_common_variant) + ' differ from the most common variant' : '') +
+          (candidate.distinct_contributors
+            ? ' · observed for ' + count(candidate.distinct_contributors) + (candidate.distinct_contributors === 1 ? ' person or device' : ' people or devices') : ''), 'muted'));
       host.appendChild(b);
     });
     if (!matches.length && candidates.length) host.appendChild(element('p', 'No candidates match this filter.', 'muted'));

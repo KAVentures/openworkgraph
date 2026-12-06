@@ -1170,6 +1170,7 @@ def find_repeated_workflows(
             "median_duration_seconds": row.get("median_duration_seconds"),
             "total_observed_duration_seconds": row.get("total_observed_duration_seconds"),
             "runs_off_most_common_variant": row.get("runs_off_most_common_variant"),
+            "distinct_contributors": row.get("distinct_contributors"),
             "first_observed_at": row.get("first_observed_at"),
             "last_observed_at": row.get("last_observed_at"),
             "execution_ids": list(row.get("execution_ids") or [])[:10],

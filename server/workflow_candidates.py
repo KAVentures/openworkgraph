@@ -431,6 +431,10 @@ def cluster_runs(
             # a different variant is not necessarily a business exception.
             "total_observed_duration_seconds": round(sum(durations), 3),
             "runs_off_most_common_variant": len(members) - (variant_rows[0]["execution_count"] if variant_rows else 0),
+            # Coverage across people (#1663): how many distinct observed contributors the runs
+            # came from, as a count only. Basis is the event actor, else the capturing device;
+            # None when neither was observed. One device can be shared and one person can use several.
+            "distinct_contributors": len({run["_contributor"] for run in members if run.get("_contributor")}) or None,
             "similarity_threshold": float(similarity_threshold),
             "derived": True,
             "authoritative": False,

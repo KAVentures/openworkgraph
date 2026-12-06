@@ -981,6 +981,26 @@ def _semantic_suggestions(raw: list[dict[str, Any]]) -> dict[str, Any]:
 
 
 
+def _attach_contributors(raw: list[dict[str, Any]], runs: list[dict[str, Any]]) -> None:
+    """Give each run one opaque contributor key (actor, else device) for coverage counts.
+
+    Used only to count distinct contributors per cluster; the key is never returned.
+    A run whose sessions show several actors or devices gets no key rather than a guess.
+    """
+    seen: dict[str, set[str]] = defaultdict(set)
+    for event in raw:
+        session = str(event.get("session_id") or "")
+        actor, device = str(event.get("actor_id") or ""), str(event.get("device_id") or "")
+        if session and (actor or device):
+            seen[session].add("actor:" + actor if actor else "device:" + device)
+    for run in runs:
+        keys = {key for session in run.get("_session_ids") or [] for key in seen.get(str(session), ())}
+        actors = {key for key in keys if key.startswith("actor:")}
+        chosen = actors or keys
+        if len(chosen) == 1:
+            run["_contributor"] = next(iter(chosen))
+
+
 def _flag_possible_fragments(clusters: list[dict[str, Any]], runs: list[dict[str, Any]]) -> None:
     """Point a cluster at larger clusters it may be a piece of.
 
@@ -1136,6 +1156,7 @@ def list_workflow_evidence_candidates(
             raw, executions, partition_host_switches=partition_host_switches,
             partition_idle_gaps=partition_idle_gaps,
         )
+    _attach_contributors(raw, projected_runs)
     all_clusters = cluster_runs(
         projected_runs,
         min_runs=threshold,

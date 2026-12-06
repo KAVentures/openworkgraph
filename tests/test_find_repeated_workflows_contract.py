@@ -17,7 +17,7 @@ CLUSTER = {
     "core_steps", "derived", "exact_variant_count", "execution_ids", "first_observed_at", "last_observed_at",
     "median_duration_seconds", "navigation_rank_evidence", "navigation_rank_is_task_confidence",
     "navigation_rank_score", "possible_complement_of", "possible_fragment_of", "possibly_interleaved_execution_ids",
-    "possibly_interleaved_of", "run_count", "runs_off_most_common_variant", "total_observed_duration_seconds",
+    "possibly_interleaved_of", "run_count", "runs_off_most_common_variant", "distinct_contributors", "total_observed_duration_seconds",
     "variations",
 }
 STRUCTURAL_HINTS = {"possibly_interleaved_execution_ids", "possibly_interleaved_of", "possible_fragment_of",
@@ -57,9 +57,11 @@ def test_volume_and_variation_burden_are_consistent():
     for row in _call()["candidate_clusters"]:
         assert 0 <= row["runs_off_most_common_variant"] < row["run_count"]
         assert row["total_observed_duration_seconds"] >= row["median_duration_seconds"]
+        assert row["distinct_contributors"] is None or 1 <= row["distinct_contributors"] <= row["run_count"]
         if row["exact_variant_count"] == 1:
             assert row["runs_off_most_common_variant"] == 0
     import inspect
     from gateway import public_plugin_mcp
     source = inspect.getsource(public_plugin_mcp)
     assert '"runs_off_most_common_variant"' in source and '"total_observed_duration_seconds"' in source
+    assert '"distinct_contributors"' in source
