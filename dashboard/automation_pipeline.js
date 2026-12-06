@@ -1923,8 +1923,34 @@
         };
         if(!['implemented','rejected'].includes(idea.state))shadowBox.append(file,attach);
         box.appendChild(shadowBox);
-      }else if(idea.source.kind==='process_catalog'){
-        box.appendChild(el('div','This source is a descriptive reference only; no saved process revision is linked.','muted'));
+      }else{
+        if(idea.source.kind==='process_catalog')
+          box.appendChild(el('div','This source is a descriptive reference only; no saved process revision is linked.','muted'));
+        if(!['implemented','rejected'].includes(idea.state)){
+          // Link once to a saved process so the idea can take a shadow evaluation and export a project.
+          const linkBox=el('section');linkBox.id='owgPipelineProcessLink';
+          linkBox.append(el('h4','Saved process'),el('div','Not linked. Once you have designed and saved this process, link its exact revision here to attach shadow evaluations and export an agent project. A link is set once; linking clears an earlier approval.','muted'));
+          const choose=button('Choose a saved process','secondary');choose.id='owgPipelineProcessLinkLoad';
+          const linkStatus=el('div',null,'muted');linkStatus.setAttribute('role','status');linkStatus.setAttribute('aria-live','polite');
+          choose.onclick=async()=>{
+            choose.disabled=true;linkStatus.textContent='Loading saved processes…';
+            try{
+              const data=await(await api('/v1/process-catalog?limit=100')).json();
+              if(!data.processes.length){linkStatus.textContent='No saved processes yet. Save one in the process catalog first.';return;}
+              const pick=select('owgPipelineProcessLinkPick',data.processes.map(p=>[JSON.stringify({workflow_id:p.workflow_id,revision:p.revision,content_sha256:p.content_sha256}),p.title+' · revision '+p.revision]));
+              const link=button('Link this revision','secondary');link.id='owgPipelineProcessLinkSave';
+              link.onclick=async()=>{
+                link.disabled=true;
+                try{await post('/v1/automation-pipeline/'+encodeURIComponent(idea.idea_id)+'/process-link',{...JSON.parse(pick.value),expected_revision:idea.revision});
+                  await refresh();await show(idea.idea_id);status.textContent='Linked to the saved process.';}
+                catch(e){linkStatus.textContent=e.message;link.disabled=false;}
+              };
+              choose.replaceWith(field('Saved process revision',pick),link);
+              linkStatus.textContent=data.has_more?'Showing the first 100 saved processes.':'';
+            }catch(e){linkStatus.textContent=e.message;choose.disabled=false;}
+          };
+          linkBox.append(choose,linkStatus);box.appendChild(linkBox);
+        }
       }
       if(['approved','implemented'].includes(idea.state)){
         const value=el('section');value.id='owgPipelineRealized';value.setAttribute('aria-label','Realized value');

@@ -54,3 +54,13 @@ unmatched cases and a missing exception case as unknowns.
 `GET /v1/automation-pipeline/ranking.csv[?team=]` exports the same ranking for spreadsheet review, with
 columns prefixed `calculated_`, `assumed_`, `observed_`, `shadow_` and `ai_` so the kinds of input stay
 apart; typed text is guarded against spreadsheet formulas. The ranking view has a download button.
+
+## Linking a saved process
+
+An idea from an AI proposal has no process, so it cannot take a shadow evaluation or export an
+agent project. Once a person has designed and saved the process in the process catalog,
+`POST /v1/automation-pipeline/{idea_id}/process-link` with `workflow_id`, `revision`,
+`content_sha256` and `expected_revision` links that exact revision (dashboard session). The
+revision is resolved from the local catalog, so a changed or unknown revision is refused. A link
+is set once; a different process is a new idea. Linking an approved idea returns it to
+assessing, like a new assessment or shadow evaluation.

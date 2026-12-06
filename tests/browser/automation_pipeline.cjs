@@ -1823,6 +1823,13 @@ with zipfile.ZipFile(sys.argv[1]) as z:
    await page.locator('#owgPlanSave').click();
    await page.locator('#owgPlanStatus').filter({hasText:'Planning saved.'}).waitFor();
 
+   // A proposal idea links once to a saved process; it can then take a shadow evaluation.
+   await page.locator('#owgPipelineProcessLinkLoad').click();
+   await page.locator('#owgPipelineProcessLinkPick').waitFor();
+   await page.locator('#owgPipelineProcessLinkSave').click();
+   await page.locator('#owgPipelineShadow').waitFor();
+   assert.equal(await page.locator('#owgPipelineProcessLink').count(),0);
+
    // Implementation ranking: provenance columns, unknowns and CSV export (#1663).
    await page.locator('#owgPipelineRanking').click();
    await page.locator('#owgPipelineRankingTable').waitFor();

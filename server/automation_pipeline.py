@@ -610,6 +610,50 @@ def attach_shadow_evaluation(idea_id: str, payload: Any) -> dict[str, Any]:
         return _public(_get(conn, idea_id))
 
 
+class ProcessLink(ProcessReference):
+    expected_revision: StrictInt = Field(ge=1)
+
+
+def link_process(idea_id: str, payload: Any) -> dict[str, Any]:
+    """Link an idea that has no process yet to one exact saved process revision (#1663).
+
+    This is how an idea from an AI proposal reaches shadow evaluation and project export
+    once a person has designed and saved the process. The revision is resolved from the
+    local catalog; a client cannot assert it. A link is set once: a different process
+    is a new idea. An approval given before the link is cleared.
+    """
+    link = _validate(ProcessLink, payload)
+    try:
+        record = _catalog().get(link.workflow_id, link.revision)
+    except LookupError:
+        raise PipelineError("selected process revision is unavailable") from None
+    except Exception:
+        raise PipelineError("selected process could not be checked; try again") from None
+    if record["content_sha256"] != link.content_sha256:
+        raise PipelineError("selected process changed; reload it before linking")
+    reference = {"workflow_id": link.workflow_id, "revision": link.revision, "content_sha256": link.content_sha256}
+    with _LOCK, closing(_connect()) as conn, conn:
+        row = _get(conn, idea_id)
+        _check_revision(row, link.expected_revision)
+        if row[4] in {"implemented", "rejected"}:
+            raise PipelineError(f"a {row[4]} idea cannot be linked to a process")
+        body = json.loads(row[5])
+        if body.get("process_reference") is not None:
+            raise PipelineError("this idea is already linked to a process; add the other process as a new idea")
+        body["process_reference"] = reference
+        now = _now()
+        invalidated = row[4] == "approved"
+        state = "assessing" if invalidated else row[4]
+        history = json.loads(row[7]) + [{
+            "action": "process_linked", "state": state, "at": now, "revision": row[3] + 1,
+            "process_reference": reference, "approval_invalidated": invalidated,
+            "note": f"Linked to saved process {link.workflow_id} revision {link.revision}."
+                    + (" Approval cleared; review the linked process." if invalidated else "")}]
+        conn.execute("UPDATE ideas SET body = ?, state = ?, history = ?, revision = revision + 1, updated_at = ? "
+                     "WHERE idea_id = ?", [json.dumps(body), state, json.dumps(history), now, idea_id])
+        return _public(_get(conn, idea_id))
+
+
 def _ranking_economics(budget: dict | None, hourly: dict | None, scored: dict | None,
                        unknowns: list[str]) -> dict[str, Any]:
     """Cost range, modeled monthly value and payback, all derived from entered assumptions.

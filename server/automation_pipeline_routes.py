@@ -175,6 +175,12 @@ async def create_idea_from_process(request: Request):
     return _respond(pipeline.create_from_process, await _json(request))
 
 
+@router.post("/v1/automation-pipeline/{idea_id}/process-link")
+async def link_idea_process(request: Request, idea_id: str):
+    _require_dashboard(request)
+    return _respond(lambda payload: pipeline.link_process(idea_id, payload), await _json(request))
+
+
 @router.post("/v1/automation-pipeline/{idea_id}/shadow-evaluation")
 async def attach_idea_shadow_evaluation(request: Request, idea_id: str):
     _require_dashboard(request)
