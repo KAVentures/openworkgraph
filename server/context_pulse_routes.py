@@ -7,6 +7,7 @@ import os
 from typing import Any
 
 from fastapi import HTTPException, Request
+from fastapi.responses import JSONResponse
 
 from shared.history_policy import active_ai_history_access, history_generation
 from .context_pulse import context_pulse
@@ -145,8 +146,8 @@ def get_continuity_references(request: Request, limit: int = 24) -> dict[str, An
         )
 
 
-@app.get("/v1/work-resumption")
-def get_work_resumption(request: Request, gap_minutes: int = 30, limit: int = 6) -> dict[str, Any]:
+@app.get("/v1/work-resumption", response_model=dict[str, Any])
+def get_work_resumption(request: Request, gap_minutes: int = 30, limit: int = 6) -> JSONResponse:
     """Earlier sessions sharing stable pointers with the latest one.
 
     Same AI-context requirement and saved-history grant as the continuity
@@ -156,12 +157,18 @@ def get_work_resumption(request: Request, gap_minutes: int = 30, limit: int = 6)
         raise HTTPException(status_code=403, detail="AI-context access required")
     from .db import connect
     from .work_resumption import resumption_candidates
+    grant = active_ai_history_access()
+    generation = history_generation()
     with connect() as connection:
-        return resumption_candidates(
-            connection, lease=active_ai_history_access(),
+        result = resumption_candidates(
+            connection, lease=grant,
             run_started_at=os.getenv("WORKFLOW_OBSERVER_RUN_STARTED_AT"),
             gap_minutes=gap_minutes, limit=limit,
         )
+    response = JSONResponse(result, headers={"Cache-Control": "no-store"})
+    if active_ai_history_access() != grant or history_generation() != generation:
+        raise HTTPException(status_code=403, detail="History access changed during work resumption")
+    return response
 
 
 __all__ = ["app", "get_context_pulse"]

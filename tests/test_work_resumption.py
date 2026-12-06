@@ -152,12 +152,14 @@ def test_scans_stay_bounded_on_large_histories():
 def test_real_http_route_requires_ai_context_and_honours_the_grant(tmp_path):
     code = r'''
 import json
+from unittest.mock import patch
 from fastapi.testclient import TestClient
 from server.secure_app import app
 import server.context_pulse_routes  # noqa: F401
 from server.db import connect
 from server.local_auth import ensure_api_token
-from shared.history_policy import set_ai_history_access
+from shared.history_policy import bump_history_generation, set_ai_history_access
+from server.work_resumption import resumption_candidates
 
 ref = "owg:r:" + "a" * 32
 with TestClient(app) as client:
@@ -172,8 +174,28 @@ with TestClient(app) as client:
     off = client.get("/v1/work-resumption", headers=ai).json()
     assert off["saved_history_access"] == "off" and off["candidates"] == [], off
     set_ai_history_access(mode="all_saved")
-    on = client.get("/v1/work-resumption", headers=ai).json()
+    authorized = client.get("/v1/work-resumption", headers=ai)
+    assert authorized.headers["Cache-Control"] == "no-store"
+    on = authorized.json()
     assert on["candidates"][0]["shared_pointers"][0]["resource_ref"] == ref, on
+
+    def query_then_revoke(*args, **kwargs):
+        result = resumption_candidates(*args, **kwargs)
+        assert result["candidates"]
+        set_ai_history_access(mode="off")
+        return result
+
+    def query_then_invalidate(*args, **kwargs):
+        result = resumption_candidates(*args, **kwargs)
+        assert result["candidates"]
+        bump_history_generation(reason="history_deleted")
+        return result
+
+    for changed_history in (query_then_revoke, query_then_invalidate):
+        set_ai_history_access(mode="all_saved")
+        with patch("server.work_resumption.resumption_candidates", side_effect=changed_history):
+            stale = client.get("/v1/work-resumption", headers=ai)
+        assert stale.status_code == 403 and ref not in stale.text, stale.text
 '''
     env = os.environ.copy()
     env.update({
