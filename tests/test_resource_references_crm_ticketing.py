@@ -510,3 +510,19 @@ def test_dev_flow_becomes_opaque_continuity_resources():
 def test_work_tool_identifiers_are_masked(host, path, masked):
     from shared.core.browser_privacy import sanitize_pathname
     assert minimize_known_resource_path(host, sanitize_pathname(path)) == masked
+
+
+@pytest.mark.parametrize("path,masked", [
+    ("/employees/12345/payroll", "/employees/:id/payroll"),
+    ("/patients/4521/chart", "/patients/:id/chart"),
+    ("/users/anna.svensson", "/users/:id"),
+    ("/customers/acme-corp/invoices", "/customers/:id/invoices"),
+    ("/api/v1/users/42/roles", "/api/v1/users/:id/roles"),
+    ("/users/new", "/users/new"),
+    ("/people/search", "/people/search"),
+    ("/users/me/settings", "/users/me/settings"),
+    ("/tickets/4521", "/tickets/4521"),
+    ("/projects/payroll-migration", "/projects/payroll-migration"),
+])
+def test_person_segments_are_masked_on_any_site(path, masked):
+    assert minimize_known_resource_path("intranet.example.org", path) == masked

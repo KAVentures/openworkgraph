@@ -160,7 +160,39 @@ _TITLE_SLUG_ROUTES = tuple(
 )
 
 
+_PERSON_NOUNS = frozenset({
+    "employee", "employees", "patient", "patients", "user", "users", "people", "person",
+    "candidate", "candidates", "member", "members", "contact", "contacts", "customer",
+    "customers", "client", "clients", "student", "students", "applicant", "applicants",
+    "lead", "leads", "prospect", "prospects", "profile", "profiles", "staff", "worker", "workers",
+})
+_ROUTE_WORDS = frozenset({
+    "new", "me", "self", "list", "all", "search", "index", "settings", "import", "export",
+    "create", "edit", "view", "overview", "home", "dashboard", "bulk", "archived", "active",
+})
+
+
+def _mask_person_segments(path: str) -> str:
+    """On any site, hide the identifier that follows a person noun (/employees/<id>).
+
+    Site-specific routes cannot cover every HR, CRM, health or school system, and
+    the segment after these nouns identifies a person. Route words and already
+    masked placeholders are kept, so /users/new or /people/search stay readable.
+    """
+    parts = path.split("/")
+    for i in range(1, len(parts)):
+        prev, seg = parts[i - 1].casefold(), parts[i]
+        if (prev in _PERSON_NOUNS and seg and not seg.startswith(":")
+                and seg.casefold() not in _ROUTE_WORDS and seg.casefold() not in _PERSON_NOUNS):
+            parts[i] = ":id"
+    return "/".join(parts)
+
+
 def minimize_known_resource_path(hostname: str, pathname: str) -> str:
+    return _mask_person_segments(_minimize_known_resource_path(hostname, pathname))
+
+
+def _minimize_known_resource_path(hostname: str, pathname: str) -> str:
     """Hide allowlisted SaaS object IDs while preserving useful route structure.
 
     Generic sanitization intentionally cannot know that a 15/18-character
@@ -410,7 +442,7 @@ def _url_as_title(title: str, hostname: str, pathname: str) -> str:
 # Bump whenever harden_browser_event or minimize_known_resource_path changes what
 # is kept. The local DB migration key includes it, so rows stored before an
 # upgrade are re-hardened once with the new rules instead of keeping old leaks.
-BROWSER_HARDENING_REVISION = "2026-12-07-work-tool-routes"
+BROWSER_HARDENING_REVISION = "2026-12-07-person-segments"
 
 
 def _minimize_url(value: str) -> str:
