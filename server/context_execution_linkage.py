@@ -14,6 +14,8 @@ import json
 import re
 from typing import Any
 
+from shared.time_utils import trace_instant_microseconds
+
 from .procedural_memory import (
     _agent_family,
     _agent_outcome,
@@ -133,9 +135,13 @@ def _agent_groups(raw_events: list[dict[str, Any]]) -> list[list[dict[str, Any]]
     output = []
     for events in groups.values():
         events.sort(key=lambda item: str(item.get("observed_at") or ""))
+        if all(trace_instant_microseconds(item.get("observed_at")) is not None for item in events):
+            events.sort(key=lambda item: trace_instant_microseconds(item.get("observed_at")))
         output.append(events)
     output = _suppress_duplicate_session_shells(output)
-    output.sort(key=lambda events: str(events[0].get("observed_at") or "") if events else "", reverse=True)
+    output.sort(key=lambda events: trace_instant_microseconds(events[0].get("observed_at"))
+                if events and trace_instant_microseconds(events[0].get("observed_at")) is not None
+                else float("-inf"), reverse=True)
     return output
 
 
@@ -174,7 +180,9 @@ def _one_execution(events: list[dict[str, Any]]) -> dict[str, Any]:
     native_run = str(first_trace.get("run_id") or first_trace.get("trace_id") or first.get("session_id") or "")
     started_at = first.get("observed_at")
     ended_at = events[-1].get("observed_at")
-    execution_id = _execution_id("agent", f"{actor}|{native_run}", started_at)
+    # Keep stored execution references compatible with the original textual order.
+    legacy_start = min(events, key=lambda event: str(event.get("observed_at") or "")).get("observed_at")
+    execution_id = _execution_id("agent", f"{actor}|{native_run}", legacy_start)
 
     steps: list[str] = []
     approval_request_count = 0

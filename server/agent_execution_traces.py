@@ -9,6 +9,7 @@ import re
 from typing import Any
 
 from .agent_tool_labels import readable_structural_step
+from shared.time_utils import trace_instant_microseconds
 from shared.tool_detail import sanitize_detail
 
 from .context_execution_linkage import _agent_groups, _meta, _one_execution
@@ -134,6 +135,8 @@ def _dedupe_events(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
         if current_native and not candidate_native:
             output[current_index] = event
     output.sort(key=lambda item: str(item.get("observed_at") or ""))
+    if all(trace_instant_microseconds(item.get("observed_at")) is not None for item in output):
+        output.sort(key=lambda item: trace_instant_microseconds(item.get("observed_at")))
     return output
 
 

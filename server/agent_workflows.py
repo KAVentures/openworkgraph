@@ -6,20 +6,19 @@ These links are indexes, never ground truth. Explicit trigger IDs win. Temporal
 matching is deliberately conservative and reports its method/confidence.
 """
 
-from datetime import datetime
 import hashlib
 import re
 from typing import Any
+
+from shared.time_utils import trace_instant_microseconds
 
 from .context_layers import agent_turns
 from .db import rows
 
 
 def _ts(value: Any) -> float | None:
-    try:
-        return datetime.fromisoformat(str(value or "").replace("Z", "+00:00")).timestamp()
-    except Exception:
-        return None
+    instant = trace_instant_microseconds(value)
+    return instant / 1_000_000 if instant is not None else None
 
 
 def _agent_meta(event: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
@@ -56,17 +55,18 @@ def stitch_agent_workflows(
         e for e in raw_events
         if str(e.get("source") or "") == "agent" or str(e.get("event_type") or "").startswith("agent_")
     ]
-    runs: dict[str, list[dict[str, Any]]] = {}
+    runs: dict[tuple[str, str], list[dict[str, Any]]] = {}
     for event in agent_events:
         meta, trace = _agent_meta(event)
         run_id = str(trace.get("run_id") or trace.get("trace_id") or event.get("session_id") or "").strip()
         if not run_id:
             continue
-        runs.setdefault(run_id, []).append(event)
+        actor = str(event.get("actor_id") or "agent")
+        runs.setdefault((actor, run_id), []).append(event)
 
     output: list[dict[str, Any]] = []
-    for run_id, events in runs.items():
-        events.sort(key=lambda e: str(e.get("observed_at") or ""))
+    for (_actor, run_id), events in runs.items():
+        events.sort(key=lambda e: (_ts(e.get("observed_at")) is None, _ts(e.get("observed_at")) or 0))
         starts = [e for e in events if str(e.get("event_type") or "") == "agent_run_started"]
         finishes = [e for e in events if str(e.get("event_type") or "") == "agent_run_finished"]
         first = starts[0] if starts else events[0]
@@ -139,7 +139,8 @@ def stitch_agent_workflows(
             "authoritative": False,
         })
 
-    output.sort(key=lambda x: str(x.get("agent_started_at") or ""))
+    output.sort(key=lambda x: (_ts(x.get("agent_started_at")) is None, _ts(x.get("agent_started_at")) or 0,
+                               str(x.get("workflow_link_id") or "")))
     return output
 
 
