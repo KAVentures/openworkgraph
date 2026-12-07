@@ -46,7 +46,7 @@ def _load_names(name: str) -> frozenset[str]:
 
 
 # Curated non-ambiguous given names below the source lists' frequency thresholds.
-FIRST_NAMES = _load_names("first_names.txt") | frozenset({"zubeyde", "zübeyde"})
+FIRST_NAMES = _load_names("first_names.txt") | _load_names("first_names_supplement.txt")
 SURNAMES = _load_names("surnames.txt")
 
 # First names that are also common words, places or product names in work

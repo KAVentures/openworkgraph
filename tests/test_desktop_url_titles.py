@@ -243,3 +243,18 @@ def test_names_joined_by_underscores_or_dashes_are_tokenized(title, kept):
 def test_joined_words_without_names_stay_as_written(title):
     from shared.core.browser_title_privacy import protect_titles_at_rest
     assert protect_titles_at_rest({"app": "Finder", "window_title": title})["window_title"] == title
+
+
+@_pytest.mark.parametrize("title,name", [
+    ("Offer Letter Priya Raman", "Priya"), ("Notes Siobhan Kelly", "Siobhan"),
+    ("Notes Kwame Mensah", "Kwame"), ("Notes Arjun Patel", "Arjun"),
+])
+def test_common_given_names_from_the_supplement_are_tokenized(title, name):
+    from shared.core.browser_title_privacy import protect_titles_at_rest
+    assert name not in protect_titles_at_rest({"app": "Finder", "window_title": title})["window_title"]
+
+
+def test_name_supplement_holds_no_ambiguous_words():
+    from server.contextual_redaction import AMBIGUOUS_NAMES, STOPWORDS, _load_names
+    extra = _load_names("first_names_supplement.txt")
+    assert extra and not (extra & set(AMBIGUOUS_NAMES)) and not (extra & set(STOPWORDS))
