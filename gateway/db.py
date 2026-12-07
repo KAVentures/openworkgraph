@@ -14,6 +14,25 @@ from .auth import Principal, token_hash
 from .policy import DEFAULT_ORGANIZATION_POLICY, normalize_policy
 
 
+# The date prefix keeps SQLite's special dynamic input ("now") out of
+# deterministic expression indexes, including on legacy malformed rows.
+# Valid ISO timestamps retain the existing SQLite instant semantics.
+SQLITE_OBSERVED_INSTANT = (
+    "CASE WHEN observed_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]*' "
+    "THEN julianday(observed_at) END"
+)
+
+
+# Match the existing native agent grouping and browser lifecycle/reference
+# recall contract. Use exact prefixes, not SQL LIKE's wildcard underscore.
+AGENT_RECALL_PREDICATE = (
+    "(source = 'agent' OR substr(event_type, 1, 6) = 'agent_' "
+    "OR (source = 'browser_extension' AND "
+    "(substr(event_type, 1, 14) = 'browser_agent_' "
+    "OR event_type = 'browser_resource_reference_observed')))"
+)
+
+
 SQLITE_SCHEMA = """
 PRAGMA journal_mode=WAL;
 CREATE TABLE IF NOT EXISTS evidence_events (
@@ -108,6 +127,19 @@ CREATE TABLE IF NOT EXISTS audit_log (
 );
 CREATE INDEX IF NOT EXISTS idx_gateway_audit_org_time ON audit_log(organization_id, observed_at);
 """
+
+# Keep the expression byte-for-byte identical to the trace/recent query.
+# Both indexes support forward and reverse scans without rewriting evidence.
+SQLITE_SCHEMA += f"""
+CREATE INDEX IF NOT EXISTS idx_gateway_org_instant
+    ON evidence_events(organization_id, ({SQLITE_OBSERVED_INSTANT}), event_id);
+CREATE INDEX IF NOT EXISTS idx_gateway_org_actor_instant
+    ON evidence_events(organization_id, actor_id, ({SQLITE_OBSERVED_INSTANT}), event_id);
+CREATE INDEX IF NOT EXISTS idx_gateway_org_actor_agent_instant
+    ON evidence_events(organization_id, actor_id, ({SQLITE_OBSERVED_INSTANT}), event_id)
+    WHERE {AGENT_RECALL_PREDICATE};
+"""
+
 
 POSTGRES_SCHEMA = """
 CREATE TABLE IF NOT EXISTS evidence_events (
@@ -570,6 +602,8 @@ class GatewayDB:
         session_id: str | None = None,
         event_type: str | None = None,
         limit: int = 101,
+        descending: bool = False,
+        agent_only: bool = False,
     ) -> list[dict[str, Any]]:
         clauses = ["organization_id = ?"]
         params: list[Any] = [organization_id]
@@ -597,6 +631,8 @@ class GatewayDB:
         if event_type:
             clauses.append("event_type = ?")
             params.append(event_type)
+        if agent_only:
+            clauses.append(AGENT_RECALL_PREDICATE)
         if query:
             like = literal_like_pattern(query if self.is_postgres else query.casefold())
             fold = 'LOWER' if self.is_postgres else 'owg_casefold'
@@ -605,10 +641,15 @@ class GatewayDB:
                 f"{fold}(COALESCE({field},'')) LIKE {operand} ESCAPE '!'"
                 for field in ('app', 'window_title', 'event_type', 'metadata_json')) + ')')
             params.extend([like, like, like, like])
+        comparison, order = ("<", "DESC") if descending else (">", "ASC")
         if after_at:
-            clauses.append(f"({instant} > {value} OR ({instant} = {value} AND event_id > ?))")
+            # Give the optimizer an explicit inclusive instant range. The
+            # disjunction still enforces the strict event-ID tie-breaker.
+            clauses.append(f"{instant} {comparison}= {value}")
+            params.append(after_at)
+            clauses.append(f"({instant} {comparison} {value} OR ({instant} = {value} AND event_id {comparison} ?))")
             params.extend([after_at, after_at, after_event_id or ""])
-        sql = f"SELECT * FROM evidence_events WHERE {' AND '.join(clauses)} ORDER BY {instant} ASC, event_id ASC LIMIT ?"
+        sql = f"SELECT * FROM evidence_events WHERE {' AND '.join(clauses)} ORDER BY {instant} {order}, event_id {order} LIMIT ?"
         params.append(max(1, min(int(limit), 5001)))
         with self.connect() as conn:
             if not self.is_postgres:

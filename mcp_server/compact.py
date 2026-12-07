@@ -344,6 +344,7 @@ def _agent_run_summary(execution: dict[str, Any]) -> dict[str, Any]:
             "parent_execution_id",
             "child_execution_ids",
             "usage_totals",
+            "usage_coverage",
             "token_usage",
             "models_observed",
             "structural_steps",
@@ -1118,14 +1119,23 @@ def search_work(
     scope: str | None = None,
     since: str | None = None,
     until: str | None = None,
+    seen_event_ids: list[str] | None = None,
 ) -> dict[str, Any]:
     """Search captured text lexically, using concrete terms, synonyms, and dates.
 
     No matches does not prove absence of the workflow. Inspect chronological
     evidence and ask the person for terms, dates, and rules not captured.
+    For incremental searches pass event IDs already received as seen_event_ids
+    (at most 2000, layer=evidence); those rows are left out and counted.
     """
     name = "search_work"
     core._begin(name)
+    seen: set[str] | None = None
+    if seen_event_ids is not None:
+        if (not isinstance(seen_event_ids, list) or len(seen_event_ids) > 2000
+                or not all(isinstance(i, str) and 0 < len(i) <= 200 for i in seen_event_ids)):
+            raise ToolError("seen_event_ids must be a list of at most 2000 event ID strings")
+        seen = set(seen_event_ids)
     selected = str(layer or "evidence").strip().lower()
     if selected == "semantic" and scope not in {None, "current", "today", "week", "all"}:
         raise ToolError("scope must be current, today, week, or all")
@@ -1141,16 +1151,25 @@ def search_work(
                 scope=scope if cursor else scope or "all",
             ) | {key: value for key, value in {"since": since, "until": until}.items() if value},
         )
+        dedup = None
+        if seen is not None and isinstance(result, dict):
+            rows = [r for r in result.get("rows") or [] if isinstance(r, dict)]
+            fresh = [r for r in rows if str(r.get("event_id") or "") not in seen]
+            dedup = {"seen_event_ids_given": len(seen), "rows_omitted_as_seen": len(rows) - len(fresh),
+                     "follow_next_cursor_for_more": True}
+            result = {**result, "rows": fresh, "returned": len(fresh)}
         match_fields = _match_fields(result, None if cursor else query)
         if cursor:
-            match_fields['basis'] = 'cursor_query_not_available'
-        return core._finish(name, {"layer": selected, "query": None if cursor else query,
-                                   "query_source": "cursor" if cursor else "request",
-                                   "trace": result, "search_semantics": "lexical",
+            match_fields["basis"] = "cursor_query_not_available"
+        output = {"layer": selected, "query": None if cursor else query,
+                  "query_source": "cursor" if cursor else "request", "trace": result, "search_semantics": "lexical",
                                    "no_match_is_absence_proof": False,
                                    "completeness": _search_completeness(result, query=query, scope=scope or "all",
                                                                         since=since, until=until, cursor=cursor),
-                                   "match_fields": match_fields})
+                                   "match_fields": match_fields}
+        if dedup is not None:
+            output["deduplication"] = dedup
+        return core._finish(name, output)
     if selected == "semantic":
         if since or until:
             raise ToolError("Date filtering is available for layer=evidence")
@@ -1238,6 +1257,9 @@ def get_workflow_trace(
     output = result if selected == "rich" else _slim_trace(result)
     if selected == "compact":
         output["page_budget"] = _page_budget(result, output)
+        if query is None:
+            from gateway.goal_context import _capture_gaps
+            output["capture_gaps"] = _capture_gaps([r for r in result.get("rows") or [] if isinstance(r, dict)])
     if selected == "rich" and secure_runtime.detail_level() == "full":
         # Exact provider IDs are joined from the local-only resolver dictionary
         # only after the local server confirms Full AI context for this call.

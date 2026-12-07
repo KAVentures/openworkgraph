@@ -45,7 +45,16 @@ jobs:
         if: matrix.os == 'ubuntu-latest'
         run: python scripts/check_architecture_budget.py
       - name: Test
-        run: python -m pytest -q
+        shell: bash
+        run: python -m pytest -q --junitxml="$RUNNER_TEMP/junit-${{ matrix.os }}.xml"
+      - name: Upload measured test durations (#1712)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: junit-${{ matrix.os }}
+          path: ${{ runner.temp }}/junit-${{ matrix.os }}.xml
+          if-no-files-found: ignore
+          retention-days: 14
       - name: Repeat suite in same checkout
         if: matrix.os == 'ubuntu-latest'
         run: python -m pytest -q

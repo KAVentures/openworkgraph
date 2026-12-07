@@ -288,3 +288,50 @@ def test_representativeness_days_are_counted_in_utc():
     result = build_goal_context("Customer quotation", rows, max_examples=2)
     assert result["representativeness"]["matching"]["days"] == 1
     assert result["representativeness"]["day_timezone"] == "UTC"
+def test_search_work_skips_seen_evidence(monkeypatch):
+    import pytest
+    from mcp_server import compact
+
+    monkeypatch.setattr(compact.core, "_begin", lambda _name: None)
+    monkeypatch.setattr(compact.core, "_finish", lambda _name, value: value)
+    rows = [{"event_id": "a", "window_title": "Invoice 1"}, {"event_id": "b", "window_title": "Invoice 2"}]
+    monkeypatch.setattr(compact.secure_runtime, "secure_get",
+                        lambda _p, _q=None: {"rows": rows, "returned": 2, "has_more": False})
+    result = compact.search_work(query="invoice", seen_event_ids=["a"])
+    assert [r["event_id"] for r in result["trace"]["rows"]] == ["b"]
+    assert result["deduplication"]["rows_omitted_as_seen"] == 1
+    assert "deduplication" not in compact.search_work(query="invoice")
+    with pytest.raises(compact.ToolError):
+        compact.search_work(query="invoice", seen_event_ids=["x"] * 2001)
+
+
+def test_goal_budget_counts_recent_raw_and_example_ids_once_and_bounds_exception_drilldown():
+    from gateway.goal_context import _size
+    rows = [event(f"error-{i}",f"Payment failed {i}",minute=i) for i in range(15)]
+    lower = rows[0]["observed_at"]
+    result = {
+        "examples":[{"events":[{"event_id":"error-0"},{"event_id":"error-1"},{"event_id":"not-in-source"}]}],
+        "recent_raw_evidence":[{"event_id":"error-1"},{"event_id":"error-2"},{"event_id":"error-2"}],
+        "coverage":{"effective_window":{"since":lower,"until":rows[-1]["observed_at"]}},
+        "context_budget":{"stale":True},
+    }
+    budget = context_budget(result,rows,max_omitted_exceptions=3)
+    assert budget["answer_bytes"] == _size({k:v for k,v in result.items() if k!="context_budget"})
+    assert budget["example_evidence_ids_cited"] == 2
+    assert budget["recent_raw_evidence_ids_cited"] == 2
+    assert budget["raw_rows_cited"] == 3
+    assert budget["raw_rows_cited_share"] == 0.2
+    assert budget["exception_like_rows_cited"] == 3
+    assert budget["omitted_exception_like_rows_total"] == 12
+    assert budget["more_omitted_exceptions_via"]["since"] == lower
+    assert budget["more_omitted_exceptions_via"]["until"] == budget["omitted_exception_like_oldest_listed_at"]
+    assert budget["answer_size_basis"] == "compact_json_before_presentation_excluding_budget_metadata"
+
+
+def test_goal_budget_zero_exception_display_cap_is_safe():
+    rows = [event("error", "Payment failed")]
+    budget = context_budget({"examples": []}, rows, max_omitted_exceptions=0)
+    assert budget["omitted_exception_like_rows"] == []
+    assert budget["omitted_exception_like_rows_truncated"] is True
+    assert budget["omitted_exception_like_oldest_listed_at"] is None
+    assert budget["more_omitted_exceptions_via"] is None

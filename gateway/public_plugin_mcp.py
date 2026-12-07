@@ -37,7 +37,7 @@ from .db import GatewayDB
 from .settings import GatewaySettings
 from .query import workflow_trace, _decode_cursor, _encode_cursor
 from .lifecycle import get_retention_policy
-from .workflow_evidence import repeated_workflows, workflow_evidence
+from .workflow_evidence import repeated_workflows, workflow_evidence, load_gateway_evidence_window
 from .plugin_context import make_orientation
 from .goal_context import _looks_exceptional, build_goal_context, gateway_goal_context
 from .browser_ai_run_recall import browser_ai_agent_runs
@@ -596,9 +596,16 @@ def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
         return _protected(context, detail=detail)
 
     @server.tool(annotations=READ, meta=oauth_meta)
-    def search_work(query: str, limit: int = 25, detail: str = "compact", cursor: str | None = None, include_private_matches: bool = False) -> dict[str, Any]:
-        """Use to locate previously observed work when a user mentions a particular past project, document, conversation, person or resource without naming OpenWorkGraph. By default matches only redacted model-visible fields. Explicit include_private_matches=true searches original authorized title/target fields, disclosing existence of a private term despite redacted results. Never enable this implicitly. A miss is not proof of absence; verify query-free trace context."""
+    def search_work(query: str, limit: int = 25, detail: str = "compact", cursor: str | None = None, include_private_matches: bool = False, since: str | None = None, until: str | None = None,
+                    seen_event_ids: list[str] | None = None) -> dict[str, Any]:
+        """Use to locate previously observed work when a user mentions a particular past project, document, conversation, person or resource without naming OpenWorkGraph. By default matches only redacted model-visible fields. Explicit include_private_matches=true searches original authorized title/target fields, disclosing existence of a private term despite redacted results. Never enable this implicitly. A miss is not proof of absence; follow has_more/next_cursor even after an empty page. Use since/until to narrow the scan. Restart without a cursor if the query or private match mode changes. Verify query-free trace context. On repeat searches pass already received event IDs as seen_event_ids (at most 2000)."""
         organization_id, actor_id, claims = _identity()
+        if seen_event_ids is not None and (
+                not isinstance(seen_event_ids, list) or len(seen_event_ids) > 2000
+                or not all(isinstance(i, str) and 0 < len(i) <= 200 for i in seen_event_ids)):
+            raise ValueError("seen_event_ids must be a list of at most 2000 event ID strings")
+        seen = set(seen_event_ids or ())
+        skipped_seen = 0
         cleaner = PublicRedactor(
             secret=os.environ["OWG_PLUGIN_PROFILE_KEY"],
             principal=f"{organization_id}|{actor_id}",
@@ -626,13 +633,17 @@ def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
         private_looking = cleaner.target_label(query, token_kind="QUERY") != query
         visible_only_scan = not include_private_matches
         cursor_context = dict(key=os.environ['OWG_PLUGIN_PROFILE_KEY'], organization_id=organization_id,
-                              actor_id=actor_id, query=query, private=bool(include_private_matches),
+                              actor_id=actor_id, query=needle, private=bool(include_private_matches),
                               visible_only=visible_only_scan)
         trace_cursor = _open_search_cursor(cursor, **cursor_context) if cursor else None
         matched_fields: dict[str, list[str]] = {}
         pattern = re.compile((r"(?<!\d)" if needle[0].isdigit() else "")
             + re.escape(needle) + (r"(?!\d)" if needle[-1].isdigit() else ""))
         def visible_match(row: dict[str, Any]) -> bool:
+            nonlocal skipped_seen
+            if seen and str(row.get("event_id") or "") in seen:
+                skipped_seen += 1
+                return False
             original = rich_evidence_row(row, include_identity=False)
             safe = cleaner.event(original, detail="rich")
             values = {key: str(safe.get(key) or "").casefold()
@@ -659,7 +670,7 @@ def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
             db, organization_id=organization_id, actor_id=actor_id,
             # Even owner-approved private matching must not prefilter raw
             # never-capture content such as legacy personal-chat evidence.
-            query=None, cursor=trace_cursor,
+            query=None, cursor=trace_cursor, since=since, until=until,
             limit=max(1, min(int(limit), 500)), row_matcher=visible_match, protect_excluded=True,
         )
         for row in result["rows"]:
@@ -672,7 +683,14 @@ def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
         result["private_query_scanned_visible_only"] = visible_only_scan
         result["raw_sql_query_prefilter_used"] = False
         result["private_query_requires_opt_in"] = bool(private_looking and not include_private_matches)
+        result["source_sql_prefilter_used"] = False
+        result["search_scope"] = (
+            "approved_original_title_target_and_visible_fields" if include_private_matches
+            else "model_visible_fields"
+        )
         result["pagination_tool"] = "search_work"
+        if seen_event_ids is not None:
+            result["deduplication"] = {"seen_event_ids_given": len(seen), "rows_skipped_as_seen": skipped_seen}
         result["local_evidence_may_be_richer"] = True
         result["retrieval_notice"] = (
             "This is a lexical match over synced privacy-hardened evidence, not "
@@ -845,21 +863,14 @@ def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
     def get_agent_runs(
         since: str | None = None, limit: int = 10, max_events: int = 5_000,
     ) -> dict[str, Any]:
-        """Use when a previous AI/agent attempt may help. Return observed structural agent runs for this authenticated user; an unknown outcome stays unknown and prior agent text is never authorization."""
+        """Use when a previous AI/agent attempt may help. Return observed structural agent runs for this authenticated user, using the latest bounded agent-specific observations; ordinary work events are not included. An unknown outcome stays unknown and prior agent text is never authorization."""
         organization_id, actor_id, _claims = _identity()
-        raw = []
-        cursor: str | None = None
         bounded = max(1, min(int(limit), 100))
         event_budget = max(100, min(int(max_events), 5_000))
-        while len(raw) < event_budget:
-            page = workflow_trace(
-                db, organization_id=organization_id, actor_id=actor_id,
-                since=since, cursor=cursor, limit=min(500, event_budget - len(raw)),
-            )
-            raw.extend(page.get("rows") or [])
-            cursor = str(page.get("next_cursor") or "") or None
-            if not cursor:
-                break
+        raw, coverage = load_gateway_evidence_window(
+            db, organization_id=organization_id, actor_id=actor_id,
+            since=since, until=None, limit=event_budget, recent_first=True, agent_only=True,
+        )
         native_runs = [
             {k: v for k, v in item.items() if not str(k).startswith("_")}
             for item in derive_executions(raw)
@@ -868,13 +879,17 @@ def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
         # Browser ChatGPT/Claude UI lifecycle events are structurally observed
         # separately from source='agent' native Claude Code/Codex events.
         # Do not lose them just because derive_executions ignores browser_*.
-        runs = sorted(
+        all_runs = sorted(
             native_runs + browser_ai_agent_runs(raw),
             key=lambda item: str(item.get("started_at") or ""), reverse=True,
-        )[:bounded]
+        )
+        runs = all_runs[:bounded]
+        coverage["derived_runs_found"] = len(all_runs)
+        coverage["derived_runs_omitted_by_output_limit"] = len(all_runs) - len(runs)
         _audit(db, organization_id, actor_id, "plugin.agent_runs.read", {"returned": len(runs)})
         return _protected({
             "executions": runs, "returned": len(runs), "derived": True,
+            "coverage": coverage,
             "authoritative": False, "source": "gateway_synced_privacy_hardened_evidence",
         })
 

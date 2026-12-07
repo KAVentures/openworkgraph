@@ -224,7 +224,7 @@ def test_connector_message_cursor_never_backfills_pre_opt_in(monkeypatch, tmp_pa
     store.insert_visible_messages(sref, [{"role": "user", "content": "old", "observed_at": "2026-09-29T12:00:00Z", "ordinal": 1, "native_fingerprint": "1"}])
     state = SyncState(tmp_path / "sync.db")
     sent: list[dict] = []
-    monkeypatch.setattr(sync, "_push_agent_message_batch_resilient", lambda client, url, messages: (sent.extend(messages) or {m["message_ref"] for m in messages}, {}))
+    monkeypatch.setattr(sync, "_push_agent_message_batch_resilient", lambda client, url, messages, *, before_send=None: ((before_send() if before_send else None) or sent.extend(messages) or {m["message_ref"] for m in messages}, {}))
 
     # Disabled channel advances only its own local cursor. Later opt-in starts
     # from new messages, never historical transcript content.

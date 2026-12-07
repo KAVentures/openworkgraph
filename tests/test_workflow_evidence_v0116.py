@@ -326,9 +326,11 @@ def test_gateway_discovery_requires_multi_surface_and_positive_duration(monkeypa
     def fake_candidates(**kwargs):
         seen.update(kwargs)
         return {"candidate_clusters": [], "families": [], "returned": 0, "total": 0}
-    monkeypatch.setattr(gw, "load_gateway_evidence", lambda *_a, **_k: [])
+    monkeypatch.setattr(gw, "load_gateway_evidence_window",
+                        lambda *_a, **_k: ([], {"source_limit_reached": False}))
     monkeypatch.setattr(gw, "list_workflow_evidence_candidates", fake_candidates)
-    gw.repeated_workflows(object(), organization_id="org", actor_id="actor")
+    result = gw.repeated_workflows(object(), organization_id="org", actor_id="actor")
+    assert result["gateway_source_coverage"]["source_limit_reached"] is False
     assert seen["require_multi_surface"] is True
     assert seen["require_nonzero_duration"] is True
     assert seen["rank_by_quality"] is True

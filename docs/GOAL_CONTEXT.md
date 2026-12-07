@@ -216,3 +216,12 @@ values) that contain a query word, so a client can tell a title hit from an app-
 match was in a field compact mode does not return. Hosted `search_work` already reports the same per row as
 `matched_fields`. For cursor pages the local tool does not repeat match-field
 attribution because the original query is bound to the cursor.
+`matched_fields`.
+
+## Capture gaps
+
+`coverage.capture_gaps` lists the longest silent stretches (two hours or more, up to ten, longest first) between
+consecutive considered rows, with their total. A gap means no considered evidence in that window: the observer may
+have been off, paused, filtered or outside the retrieval sample. It is not evidence that no work happened. Page
+`get_workflow_trace` without a query over a gap's `from`/`until`, or use a live source system, before concluding
+anything about that time. When retrieval was capped (`source_limit_reached`), `gaps_may_be_sampling_artifacts` is true: a gap may only be rows the sample skipped. Compact query-free `get_workflow_trace` pages carry the same `capture_gaps` for their own rows.

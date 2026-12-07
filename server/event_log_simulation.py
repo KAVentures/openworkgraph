@@ -377,7 +377,7 @@ def _measure_pattern(conn, zone: str) -> dict[str, Any]:
 def calibrate(log_id: str, case_type: str | None = None, max_paths: int = 10,
               pattern_zones: tuple[str, ...] = (), until: datetime | None = None,
               routing: str = "paths", routing_context: Any = None,
-              measure_variability: bool = False) -> dict[str, Any]:
+              measure_variability: bool = False, cohort: dict[str, Any] | None = None) -> dict[str, Any]:
     """Measure arrival rate, routing, activity times and resources from the log.
 
     ``routing_context`` (transitions only) also measures history- or case-attribute-specific routing.
@@ -461,6 +461,8 @@ def calibrate(log_id: str, case_type: str | None = None, max_paths: int = 10,
             "distribution": "exponential",
             **({"service_time_variability": dispersion} if measure_variability else {}),
         }
+    if cohort:
+        return workspace._query_filtered(log_id, case_type, cohort, run)
     return workspace._query(log_id, case_type, run)
 
 
@@ -1023,7 +1025,8 @@ def _assumptions(baseline: dict[str, Any], scenario: dict[str, Any]) -> list[str
         "No breaks inside working periods, batching, priorities or abandonment are modeled."]
 
 
-def what_if(log_id: str, scenario: Any, case_type: str | None = None) -> dict[str, Any]:
+def what_if(log_id: str, scenario: Any, case_type: str | None = None,
+            cohort: dict[str, Any] | None = None) -> dict[str, Any]:
     uncertainty_spec = None
     if isinstance(scenario, dict) and "uncertainty" in scenario:
         uncertainty_spec = scenario["uncertainty"]
@@ -1045,7 +1048,7 @@ def what_if(log_id: str, scenario: Any, case_type: str | None = None) -> dict[st
     measured_gamma = isinstance(scenario, dict) and scenario.get("distribution") == variability.DISTRIBUTION
     if measured_gamma and uncertainty_spec is not None:
         raise EventLogWorkspaceError("measured_gamma cannot yet be combined with exponential-based estimation uncertainty")
-    base = calibrate(log_id, case_type, pattern_zones=zones, routing=route_kind,
+    base = calibrate(log_id, case_type, cohort=cohort, pattern_zones=zones, routing=route_kind,
                      routing_context=scenario.get("routing_context") if isinstance(scenario, dict) else None,
                      **({"measure_variability": True} if measured_gamma else {}))
     if not base["paths"]:
