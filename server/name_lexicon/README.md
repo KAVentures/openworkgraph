@@ -22,7 +22,7 @@ The script documents the download URLs and thresholds. OpenWorkGraph never downl
 
 The detector also includes a curated supplement for non-ambiguous given names
 missed by those thresholds, in `first_names_supplement.txt` (common South
-Asian, African and Irish given names, plus Zubeyde/Zübeyde). Recognition remains best
+Asian, African and Irish given names, plus Zubeyde/Zübeyde) and `surnames_supplement.txt`. Recognition remains best
 effort; other unknown names can require person-context cues or an explicit
 redaction override. The generated source files remain unchanged.
 

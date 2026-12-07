@@ -47,7 +47,7 @@ def _load_names(name: str) -> frozenset[str]:
 
 # Curated non-ambiguous given names below the source lists' frequency thresholds.
 FIRST_NAMES = _load_names("first_names.txt") | _load_names("first_names_supplement.txt")
-SURNAMES = _load_names("surnames.txt")
+SURNAMES = _load_names("surnames.txt") | _load_names("surnames_supplement.txt")
 
 # First names that are also common words, places or product names in work
 # titles. They count as a name only next to a listed surname or after a strong
@@ -78,7 +78,7 @@ måndag tisdag onsdag torsdag fredag lördag söndag
 STOPWORDS = frozenset("""
 inbox outbox sent drafts draft spam trash archive starred important unread read all mail email e-mail
 account accounts contract contracts invoice invoices budget budgets meeting meetings report reports
-calendar chat chats channel channels thread threads message messages dm direct conversation home
+calendar call calls chat chats channel channels thread threads message messages dm direct conversation home
 settings dashboard overview profile search results new open close edit view compose reply forward
 fwd fw re sv vb ang aw tr subject untitled document documents doc docs sheet sheets spreadsheet slides
 presentation file files folder folders drive shared notes note task tasks ticket tickets issue issues

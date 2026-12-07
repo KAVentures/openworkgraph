@@ -258,3 +258,21 @@ def test_name_supplement_holds_no_ambiguous_words():
     from server.contextual_redaction import AMBIGUOUS_NAMES, STOPWORDS, _load_names
     extra = _load_names("first_names_supplement.txt")
     assert extra and not (extra & set(AMBIGUOUS_NAMES)) and not (extra & set(STOPWORDS))
+
+
+def test_call_before_a_name_is_not_taken_as_a_surname():
+    from shared.core.browser_title_privacy import protect_titles_at_rest
+    out = protect_titles_at_rest({"app": "Finder", "window_title": "Call Oluwaseun Adeyemi"})["window_title"]
+    assert out.startswith("Call PERSON_") and "Adeyemi" not in out
+
+
+@_pytest.mark.parametrize("title,name", [("Hiroshi Tanaka review", "Tanaka"), ("Sync Joao Silva", "Joao")])
+def test_supplement_surnames_and_given_names_are_tokenized(title, name):
+    from shared.core.browser_title_privacy import protect_titles_at_rest
+    assert name not in protect_titles_at_rest({"app": "Finder", "window_title": title})["window_title"]
+
+
+def test_surname_supplement_holds_no_ambiguous_words():
+    from server.contextual_redaction import AMBIGUOUS_NAMES, STOPWORDS, _load_names
+    extra = _load_names("surnames_supplement.txt")
+    assert extra and not (extra & set(AMBIGUOUS_NAMES)) and not (extra & set(STOPWORDS))

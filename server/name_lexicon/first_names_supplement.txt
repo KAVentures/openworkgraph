@@ -65,3 +65,16 @@ fionnuala
 tadhg
 ruairi
 caoimhe
+# Japanese and Portuguese
+hiroshi
+takeshi
+kenji
+haruto
+yuto
+daiki
+takumi
+hina
+yuna
+joao
+joão
+vinicius
