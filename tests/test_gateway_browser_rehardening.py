@@ -14,6 +14,14 @@ from gateway.db import GatewayDB
 LEAKY_TITLE = "acme.atlassian.net/wiki/spaces/HR/pages/123456789/Layoff+Plan?focusedCommentId=9"
 
 
+def _start(path) -> GatewayDB:
+    """Start a gateway as the app does: schema, then the stored-row re-hardening."""
+    db = GatewayDB(f"sqlite:///{path}")
+    db.init()
+    db.reharden_stored_browser_rows()
+    return db
+
+
 def _principal() -> Principal:
     return Principal("t1", "device", "org1", "actor1", "dev1", frozenset({"events:write"}))
 
@@ -74,7 +82,7 @@ def test_upgrade_rehardens_rows_synced_by_older_devices_once(tmp_path):
             " VALUES (?, ?, 'org1', 'browser', 'Chrome', ?, ?, ?, ?)",
             ("legacy", ev["observed_at"], ev["window_title"], ev["event_type"], json.dumps(ev["metadata"]), ev["observed_at"]),
         )
-    GatewayDB(f"sqlite:///{path}").init()
+    _start(path)
     [(_, title, meta)] = _rows(path)
     _assert_clean(title, meta)
     with sqlite3.connect(path) as conn:
@@ -83,7 +91,7 @@ def test_upgrade_rehardens_rows_synced_by_older_devices_once(tmp_path):
     # A second start does not rescan: a row inserted raw afterwards is untouched.
     with sqlite3.connect(path) as conn:
         conn.execute("UPDATE evidence_events SET window_title = ?", (LEAKY_TITLE,))
-    GatewayDB(f"sqlite:///{path}").init()
+    _start(path)
     assert _rows(path)[0][1] == LEAKY_TITLE
 
 
@@ -108,7 +116,7 @@ def test_non_browser_events_are_untouched(tmp_path):
 
 def test_upgrade_rehardens_every_page_of_stored_rows(tmp_path):
     path = tmp_path / "gw.db"
-    GatewayDB(f"sqlite:///{path}").init()
+    _start(path)
     meta = json.dumps(_browser_event("x")["metadata"])
     with sqlite3.connect(path) as conn:
         conn.execute("DELETE FROM gateway_migrations")
@@ -117,7 +125,7 @@ def test_upgrade_rehardens_every_page_of_stored_rows(tmp_path):
             " VALUES (?, 't', ?, 'browser', 'Chrome', ?, 'browser_navigation', ?, 't')",
             [(f"e{i:05d}", f"org{i % 3}", LEAKY_TITLE, meta) for i in range(1203)],
         )
-    GatewayDB(f"sqlite:///{path}").init()
+    _start(path)
     rows = _rows(path)
     assert len(rows) == 1203
     for _, title, metadata_json in rows:
@@ -170,7 +178,7 @@ def test_gateway_masks_link_urls_synced_by_older_devices(tmp_path):
 
 def test_gateway_strips_query_from_desktop_browser_url_titles(tmp_path):
     path = tmp_path / "gw.db"
-    GatewayDB(f"sqlite:///{path}").init()
+    _start(path)
     leaky = "app.example.com/reset/8f3a9c2e1b7d4f6a0c5e9d1b?token=abc#x - Google Chrome"
     with sqlite3.connect(path) as conn:
         conn.execute("DELETE FROM gateway_migrations")
@@ -180,8 +188,68 @@ def test_gateway_strips_query_from_desktop_browser_url_titles(tmp_path):
             [("chrome", "Google Chrome", leaky), ("notes", "Notepad", "a.com/x?y=1 - Notepad"),
              ("docs", "Google Chrome", "Q4 plan - Google Docs - Google Chrome")],
         )
-    GatewayDB(f"sqlite:///{path}").init()
+    _start(path)
     titles = {r[0]: r[1] for r in _rows(path)}
     assert titles["chrome"] == "app.example.com/reset/:token - Google Chrome", titles["chrome"]
     assert titles["notes"] == "a.com/x?y=1 - Notepad"
     assert titles["docs"] == "Q4 plan - Google Docs - Google Chrome"
+
+
+def test_init_does_not_scan_stored_rows_and_rehardening_resumes_from_checkpoint(tmp_path):
+    path = tmp_path / "gw.db"
+    _start(path)
+    meta = json.dumps(_browser_event("x")["metadata"])
+    with sqlite3.connect(path) as conn:
+        conn.execute("DELETE FROM gateway_migrations")
+        conn.executemany(
+            "INSERT INTO evidence_events(event_id, observed_at, organization_id, source, app, window_title, event_type, metadata_json, ingested_at)"
+            " VALUES (?, 't', 'org1', 'browser', 'Chrome', ?, 'browser_navigation', ?, 't')",
+            [(f"e{i:03d}", LEAKY_TITLE, meta) for i in range(30)],
+        )
+    db = GatewayDB(f"sqlite:///{path}")
+    db.init()
+    assert all(r[1] == LEAKY_TITLE for r in _rows(path))  # startup path no longer scans
+
+    calls = {"n": 0}
+    real = db._reharden_rows
+
+    def crash_after_first_batch(conn, rows):
+        calls["n"] += 1
+        if calls["n"] == 2:
+            raise RuntimeError("restart")
+        return real(conn, rows)
+
+    db._reharden_rows = crash_after_first_batch
+    try:
+        db.reharden_stored_browser_rows(batch_size=10)
+    except RuntimeError:
+        pass
+    db._reharden_rows = real
+    with sqlite3.connect(path) as conn:
+        assert conn.execute("SELECT last_event_id FROM gateway_migration_progress").fetchone()[0] == "e009"
+    assert db.reharden_stored_browser_rows(batch_size=10) == 20  # resumes; does not redo the first batch
+    for _, title, metadata_json in _rows(path):
+        _assert_clean(title, metadata_json)
+    with sqlite3.connect(path) as conn:
+        assert not conn.execute("SELECT 1 FROM gateway_migration_progress").fetchone()
+
+
+def test_app_startup_rehardens_in_background(tmp_path):
+    import time
+    from fastapi.testclient import TestClient
+    from gateway.app import create_app
+    path = tmp_path / "gw.db"
+    db = GatewayDB(f"sqlite:///{path}")
+    db.init()
+    ev = _browser_event("legacy")
+    with sqlite3.connect(path) as conn:
+        conn.execute(
+            "INSERT INTO evidence_events(event_id, observed_at, organization_id, source, app, window_title, event_type, metadata_json, ingested_at)"
+            " VALUES ('legacy', 't', 'org1', 'browser', 'Chrome', ?, 'browser_navigation', ?, 't')",
+            (LEAKY_TITLE, json.dumps(ev["metadata"])),
+        )
+    with TestClient(create_app(db=db)):
+        deadline = time.monotonic() + 20
+        while time.monotonic() < deadline and _rows(path)[0][1] == LEAKY_TITLE:
+            time.sleep(0.05)
+    _assert_clean(*_rows(path)[0][1:])
