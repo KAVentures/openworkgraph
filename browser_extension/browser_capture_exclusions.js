@@ -11,6 +11,8 @@
   let localHosts = [];
   let policyLoaded = false;
   let localPolicyLoaded = false;
+  let serverRevision = 0;
+  let localRevision = 0;
 
   function normalize(value) {
     const v = value && typeof value === "object" ? value : {};
@@ -19,8 +21,14 @@
     return {hosts: bounded(v.hosts), titles: bounded(v.titles)};
   }
 
-  function setPolicy(value) { current = normalize(value); policyLoaded = true; }
+  function setPolicy(value) {
+    serverRevision++;
+    // A deleted server snapshot is not a request to drop default exclusions.
+    current = value === undefined ? {hosts: [], titles: DEFAULT_TITLES} : normalize(value);
+    policyLoaded = true;
+  }
   function setLocalPolicy(value) {
+    localRevision++;
     localHosts = normalize(value).hosts;
     localPolicyLoaded = true;
   }
@@ -37,23 +45,32 @@
   }
 
   // The first event must not bypass a saved exclusion while storage is loading.
-  const serverReady = ext.storage.local.get(KEY)
-    .then(data => {
-      if (data && Object.hasOwn(data, KEY)) setPolicy(data[KEY]);
-      else policyLoaded = true; // New install: use the default exclusions.
-    })
-    .catch(() => { policyLoaded = false; });
-  const localReady = ext.storage.local.get(LOCAL_KEY)
-    .then(data => {
-      if (data && Object.hasOwn(data, LOCAL_KEY)) setLocalPolicy(data[LOCAL_KEY]);
-      else localPolicyLoaded = true; // New install: no popup-specific hosts.
-    })
-    .catch(() => { localPolicyLoaded = false; });
-  const ready = Promise.all([serverReady, localReady]);
+  // Subscribe before reading storage. A change notification or live server
+  // refresh received during the asynchronous read supersedes that snapshot,
+  // even when the older read fails. Track the two policies independently.
   ext.storage.onChanged?.addListener((changes, area) => {
     if (area !== "local") return;
     if (changes?.[KEY]) setPolicy(changes[KEY].newValue);
     if (changes?.[LOCAL_KEY]) setLocalPolicy(changes[LOCAL_KEY].newValue);
   });
+  const initialServerRevision = serverRevision;
+  const initialLocalRevision = localRevision;
+  const serverReady = ext.storage.local.get(KEY)
+    .then(data => {
+      if (serverRevision !== initialServerRevision) return;
+      setPolicy(data && Object.hasOwn(data, KEY) ? data[KEY] : undefined);
+    })
+    .catch(() => {
+      if (serverRevision === initialServerRevision) policyLoaded = false;
+    });
+  const localReady = ext.storage.local.get(LOCAL_KEY)
+    .then(data => {
+      if (localRevision !== initialLocalRevision) return;
+      setLocalPolicy(data && Object.hasOwn(data, LOCAL_KEY) ? data[LOCAL_KEY] : undefined);
+    })
+    .catch(() => {
+      if (localRevision === initialLocalRevision) localPolicyLoaded = false;
+    });
+  const ready = Promise.all([serverReady, localReady]);
   globalThis.OWGBrowserExclusions = Object.freeze({ready, setPolicy, isExcluded});
 })();

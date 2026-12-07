@@ -2,6 +2,7 @@
 import time
 from types import SimpleNamespace
 
+import json
 import pytest
 jwt = pytest.importorskip('jwt')
 from cryptography.hazmat.primitives.asymmetric import ec, rsa
@@ -899,6 +900,33 @@ def test_context_combines_fresh_authenticated_recorder_state_with_evidence_fresh
     assert data["server_capabilities"]["contract_version"] == "hosted-evidence-v3"
 
 
+def test_context_reports_device_sync_backlog_without_device_identity(public_client):
+    """Evidence waiting on a device is reported, so 'not synced yet' is not read as 'no work'."""
+    import os
+    from gateway.auth import Principal
+    from gateway.db import GatewayDB
+    client, mint = public_client
+    db = GatewayDB(os.environ['OWG_GATEWAY_DATABASE_URL'])
+    org = 'oauth-sub:test-person'
+    before = rpc(client, mint(), 'tools/call', {'name': 'get_current_work_context', 'arguments': {}})
+    unknown = before.json()['result']['structuredContent']['capture_status']['evidence_sync']
+    assert unknown['fresh_device_reports'] == 0 and 'unknown' in unknown['notice']
+    db.put_token(token_id='sync-device-token', token='synthetic-sync-secret', token_type='device',
+                 organization_id=org, actor_id=org, device_id='sync-laptop', scopes={'evidence:write'})
+    db.report_sync_health(Principal('sync-device-token', 'device', org, org, 'sync-laptop', frozenset()),
+                          sync_state='syncing', unprocessed_local_events=900, quarantined_events=0,
+                          last_success_age_seconds=30, sync_error_present=False)
+    reply = rpc(client, mint(), 'tools/call', {'name': 'get_current_work_context', 'arguments': {}})
+    assert reply.status_code == 200, reply.text
+    sync = reply.json()['result']['structuredContent']['capture_status']['evidence_sync']
+    assert sync['fresh_device_reports'] == 1
+    assert sync['unprocessed_local_events_reported'] == 900
+    assert sync['problems_reported'] == ['backlog_reported']
+    assert 'not yet synced' in sync['notice']
+    assert sync['counts_are_device_claims'] is True
+    assert 'sync-laptop' not in reply.text and 'sync-device-token' not in reply.text
+
+
 def test_local_capture_to_authenticated_cloud_excerpt_keeps_page_and_coverage(public_client, monkeypatch, tmp_path):
     from gateway import work_text_cloud as cloud
     from gateway.db import GatewayDB
@@ -1141,3 +1169,286 @@ def test_city_like_private_query_still_finds_model_visible_history(public_client
     assert data["private_title_match_enabled"] is False
     assert any(row["event_id"] == "city-visible-1" for row in data["rows"])
     assert "Sollefteå" in str(data["rows"])
+
+
+def test_hosted_workflow_evidence_proposal_request_and_review_round_trip(public_client):
+    from datetime import datetime, timedelta, timezone
+    from shared.external_ai_proposal import FORMAT, SECTIONS
+    client, mint = public_client
+    base = datetime.now(timezone.utc) - timedelta(days=3)
+    events = []
+    for day in range(3):
+        for i, app in enumerate(('Gmail', 'Salesforce', 'Google Sheets')):
+            events.append({'event_id': f'prop-{day}-{i}', 'source': 'desktop', 'event_type': 'focus_span',
+                           'observed_at': (base + timedelta(days=day, minutes=i)).isoformat(),
+                           'duration_seconds': 60, 'app': app, 'window_title': app, 'session_id': f'prop-{day}'})
+    _insert_personal_events(events)
+    call = lambda name, args, token=None: rpc(client, token or mint(), 'tools/call', {'name': name, 'arguments': args}).json()['result']
+    found = call('find_repeated_workflows', {'min_runs': 2})['structuredContent']
+    ids = ','.join(found['candidate_clusters'][0]['execution_ids'][:2])
+    got = call('get_workflow_evidence', {'execution_ids': ids, 'include_proposal_request': True})['structuredContent']
+    pin = got['proposal_request']['evidence_sha256']
+    run = got['canonical_evidence'][0]
+    sections = {k: [{'kind': 'unknown', 'text': 'Unresolved', 'citations': []}] for k in SECTIONS}
+    sections['goal'] = [{'kind': 'observed', 'text': 'Mail then CRM',
+                         'citations': [{'execution_id': run['execution_id'], 'event_id': run['events'][0]['event_id']}]}]
+    proposal = {'format': FORMAT, 'evidence_sha256': pin, 'sections': sections}
+    review = call('get_workflow_evidence', {'execution_ids': ids, 'proposal_json': json.dumps(proposal),
+                                            'evidence_sha256': pin})
+    assert not review.get('isError'), review
+    out = review['structuredContent']
+    assert out['distinct_cited_event_occurrences'] == 1 and out['execution_authorized'] is False
+    assert got['proposal_request']['citation_shape']['event_id']
+    sections['goal'][0]['citations'][0]['event_id'] = 'someone-elses-event'
+    forged = call('get_workflow_evidence', {'execution_ids': ids, 'proposal_json': json.dumps(proposal),
+                                            'evidence_sha256': pin})
+    assert forged.get('isError') is True
+    assert call('get_workflow_evidence', {'include_proposal_request': True}).get('isError') is True
+
+
+def test_hosted_search_skips_seen_event_ids(public_client):
+    from datetime import datetime, timedelta, timezone
+    from gateway.auth import Principal
+    from gateway.db import GatewayDB
+    import os
+    client, mint = public_client
+    db = GatewayDB(os.environ['OWG_GATEWAY_DATABASE_URL'])
+    org = 'oauth-sub:test-person'
+    p = Principal('device', 'device', org, org, 'device', frozenset())
+    now = datetime.now(timezone.utc)
+    db.insert_events(p, [dict(event_id=f'inv-{i}', observed_at=(now-timedelta(minutes=5-i)).isoformat(),
+        app='Chrome', source='browser', event_type='screen_click', window_title=f'Invoice review {i}',
+        metadata={}) for i in range(3)])
+    first = rpc(client, mint(), 'tools/call', {'name':'search_work','arguments':{'query':'invoice'}}).json()['result']['structuredContent']
+    assert {r['event_id'] for r in first['rows']} == {'inv-0', 'inv-1', 'inv-2'} and 'deduplication' not in first
+    again = rpc(client, mint(), 'tools/call', {'name':'search_work','arguments':{
+        'query':'invoice', 'seen_event_ids':['inv-0', 'inv-2']}}).json()['result']['structuredContent']
+    assert [r['event_id'] for r in again['rows']] == ['inv-1']
+    assert again['deduplication'] == {'seen_event_ids_given': 2, 'rows_skipped_as_seen': 2}
+
+
+def test_hosted_cursor_cannot_reinstate_private_sql_filter(public_client):
+    from datetime import datetime, timedelta, timezone
+    from gateway.query import _encode_cursor
+    client, mint = public_client
+    now = datetime.now(timezone.utc)
+    _insert_personal_events([
+        {"event_id": "private-cursor-control", "observed_at": (now-timedelta(seconds=10)).isoformat(),
+         "source": "browser", "event_type": "browser_click", "app": "Chrome",
+         "window_title": "Contract for Zorina at Sample Nordic AB"},
+        {"event_id": "visible-cursor-control", "observed_at": (now-timedelta(seconds=5)).isoformat(),
+         "source": "browser", "event_type": "browser_click", "app": "Chrome",
+         "window_title": "Customer follow-up in Sollefteå"},
+    ])
+    cursor = _encode_cursor({
+        "snapshot_until": now.isoformat(),
+        "after_at": (now-timedelta(minutes=1)).isoformat(),
+        "after_event_id": "earlier-anchor",
+        "query": "Zorina",
+    })
+    token = mint()
+    denied = rpc(client, token, "tools/call", {
+        "name": "get_workflow_trace", "arguments": {"cursor": cursor},
+    })
+    assert denied.status_code == 200
+    assert denied.json()["result"].get("isError") is True
+    # Explicit safe query still overrides the continuation filter.
+    allowed = rpc(client, token, "tools/call", {
+        "name": "get_workflow_trace", "arguments": {"query": "Customer", "cursor": cursor},
+    })
+    assert allowed.status_code == 200
+    result = allowed.json()["result"]
+    assert not result.get("isError"), allowed.text
+    assert [row["event_id"] for row in result["structuredContent"]["rows"]] == ["visible-cursor-control"]
+
+    # A visible-only search must not use a raw private filter supplied
+    # by a cursor, even when the explicit search term is different.
+    response = rpc(client, token, "tools/call", {
+        "name": "search_work", "arguments": {"query": "Sollefteå", "cursor": cursor, "limit": 5},
+    })
+    assert response.status_code == 200, response.text
+    result = response.json()["result"]
+    assert not result.get("isError"), response.text
+    data = result["structuredContent"]
+    assert data["private_query_scanned_visible_only"] is True
+    assert data["search_coverage"]["candidate_rows_scanned"] == 2
+    assert [row["event_id"] for row in data["rows"]] == ["visible-cursor-control"]
+
+
+def test_hosted_search_matches_projected_tokens_and_ignores_hidden_sql_fields(public_client):
+    from datetime import datetime, timedelta, timezone
+    import re
+    from gateway.query import _decode_cursor
+
+    client, mint = public_client
+    token = mint()
+    now = datetime.now(timezone.utc) - timedelta(minutes=1)
+    events = [
+        {"event_id": "token-first", "observed_at": now.isoformat(),
+         "event_type": "browser_click", "app": "Chrome",
+         "window_title": "Contract for Zorina", "source": "browser"},
+        {"event_id": "hidden-only", "observed_at": (now+timedelta(seconds=1)).isoformat(),
+         "event_type": "browser_click", "app": "Chrome", "window_title": "Open contract",
+         "metadata": {"internal_note": "intentionally_no_match"}, "source": "browser"},
+        {"event_id": "token-second", "observed_at": (now+timedelta(seconds=2)).isoformat(),
+         "event_type": "browser_click", "app": "Chrome",
+         "window_title": "Contract for Zorina", "source": "browser"},
+    ]
+    _insert_personal_events(events)
+
+    def call(tool, **arguments):
+        reply = rpc(client, token, "tools/call", {"name":tool, "arguments":arguments})
+        assert reply.status_code == 200, reply.text
+        return reply.json()["result"]
+
+    trace = call("get_workflow_trace", limit=3)["structuredContent"]
+    caption = trace["rows"][0]["window_title"]
+    person_token = re.search(r"PERSON_[A-Z0-9]{10}", caption).group()
+    first = call("search_work", query=person_token, limit=1)["structuredContent"]
+    assert [row["event_id"] for row in first["rows"]] == ["token-first"]
+    assert first["rows"][0]["matched_fields"] == ["window_title"]
+    assert first["source_sql_prefilter_used"] is False
+    assert first["search_coverage"]["candidate_rows_scanned"] == 3
+    cursor = first["next_cursor"]
+    state = _decode_cursor(cursor)
+    assert state["query"] == ""
+    assert state["matcher_scope"] and person_token not in str(state)
+    assert state["actor_id"] == ""
+    assert call("get_workflow_trace", cursor=cursor).get("isError") is True
+    second = call("search_work", query=person_token.lower(), cursor=cursor, limit=1)["structuredContent"]
+    assert [row["event_id"] for row in second["rows"]] == ["token-second"]
+    assert not second["has_more"]
+    assert call("search_work", query="contract", cursor=cursor).get("isError") is True
+
+    missing = call("search_work", query="intentionally_no_match")["structuredContent"]
+    assert missing["rows"] == []
+    assert missing["search_coverage"]["candidate_rows_scanned"] == 3
+    bounded = call("search_work", query=person_token, since=events[2]["observed_at"],
+                   until=events[2]["observed_at"])["structuredContent"]
+    assert [row["event_id"] for row in bounded["rows"]] == ["token-second"]
+
+
+def test_approved_private_search_cursor_does_not_encode_raw_query(public_client):
+    from datetime import datetime, timedelta, timezone
+    from gateway.query import _decode_cursor
+    client, mint = public_client
+    token = mint()
+    now = datetime.now(timezone.utc) - timedelta(minutes=1)
+    _insert_personal_events([
+        {"event_id": f"private-page-{i}", "observed_at": (now+timedelta(seconds=i)).isoformat(),
+         "event_type": "browser_click", "source": "browser", "app": "Chrome",
+         "window_title": "Contract for Zorina"}
+        for i in range(2)
+    ])
+    bearer = {"Authorization":f"Bearer {token}"}
+    assert client.post("/v1/plugin/private-search-enable", headers={
+        **bearer,"X-OWG-Private-Search-Consent":"private-title-search-v1",
+    }).json()["enabled"] is True
+    args = {"query":"Zorina","limit":1,"include_private_matches":True}
+    reply = rpc(client, token, "tools/call", {"name":"search_work","arguments":args})
+    first = reply.json()["result"]["structuredContent"]
+    assert [row["event_id"] for row in first["rows"]] == ["private-page-0"]
+    assert "Zorina" not in reply.text
+    state = _decode_cursor(first["next_cursor"])
+    assert state["query"] == "" and "Zorina" not in str(state)
+    args["cursor"] = first["next_cursor"]
+    # A mode change requires a fresh cursor; revoking consent independently
+    # blocks even a correctly scoped continuation.
+    changed = rpc(client, token, "tools/call", {"name":"search_work",
+        "arguments":{**args,"include_private_matches":False}})
+    assert changed.json()["result"].get("isError") is True
+    second = rpc(client, token, "tools/call", {"name":"search_work","arguments":args})
+    assert [row["event_id"] for row in second.json()["result"]["structuredContent"]["rows"]] == ["private-page-1"]
+    assert client.post("/v1/plugin/private-search-disable", headers=bearer).json()["enabled"] is False
+    revoked = rpc(client, token, "tools/call", {"name":"search_work","arguments":args})
+    assert revoked.json()["result"].get("isError") is True
+
+
+def test_agent_run_recall_selects_recent_evidence_before_deriving_runs(public_client):
+    from datetime import datetime, timedelta, timezone
+    client, mint = public_client
+    base = datetime.now(timezone.utc) - timedelta(hours=2)
+
+    def lifecycle(index, run, action):
+        return {
+            "event_id": f"agent-recall-{index:04}", "observed_at": (base+timedelta(seconds=index)).isoformat(),
+            "event_type": f"browser_agent_run_{action}", "source": "browser_extension",
+            "app": "Chrome", "session_id": "work-session",
+            "metadata": {"agent_run_id": run, "agent_provider": "chatgpt"},
+        }
+
+    events = [lifecycle(0,"web-old-run-001","started")]
+    events.extend(dict(lifecycle(i,"web-old-run-001","finished"),
+                       event_type="browser_agent_approval_requested") for i in range(1,649))
+    events.append(lifecycle(649,"web-old-run-001","finished"))
+    new_start = lifecycle(650,"web-new-run-001","started")
+    events.extend([new_start, lifecycle(651,"web-new-run-001","finished")])
+    # Recent ordinary work must not push the latest agent run out of a
+    # targeted 100-observation agent recall budget.
+    events.extend({
+        "event_id": f"ordinary-{i:04}", "observed_at": (base+timedelta(seconds=i)).isoformat(),
+        "event_type": "focus_span", "app": "Editor", "source": "desktop",
+    } for i in range(652, 952))
+    _insert_personal_events(events)
+
+    response = rpc(client, mint(), "tools/call", {"name":"get_agent_runs",
+        "arguments":{"max_events":100,"limit":5}})
+    assert response.status_code == 200, response.text
+    result = response.json()["result"]
+    assert not result.get("isError"), response.text
+    data = result["structuredContent"]
+    assert data["returned"] == 1
+    run = data["executions"][0]
+    assert run["source"] == "browser_ai_lifecycle"
+    assert run["started_at"] == new_start["observed_at"]
+    assert run["outcome_status"] == "unknown"
+    assert run["authoritative"] is False
+    coverage = data["coverage"]
+    assert coverage["selection_order"] == "newest_first"
+    assert coverage["evidence_selection"] == "agent_lifecycle_and_browser_references"
+    assert coverage["ordinary_work_events_intentionally_excluded"] is True
+    assert coverage["run_boundaries_verified"] is False
+    assert coverage["source_event_rows_considered"] == 100
+    assert coverage["source_limit_reached"] is True
+    assert coverage["earlier_events_omitted_by_limit"] is True
+    assert coverage["later_events_omitted_by_limit"] is False
+    assert coverage["complete_work_history"] is False
+
+    entire = rpc(client, mint(), "tools/call", {"name":"get_agent_runs",
+        "arguments":{"max_events":1000,"limit":1}}).json()["result"]["structuredContent"]
+    assert entire["returned"] == 1
+    assert entire["executions"][0]["execution_id"] == run["execution_id"]
+    assert entire["coverage"]["source_limit_reached"] is False
+    assert entire["coverage"]["source_event_rows_considered"] == 652
+    assert entire["coverage"]["derived_runs_found"] == 2
+    assert entire["coverage"]["derived_runs_omitted_by_output_limit"] == 1
+
+
+def test_scoped_hosted_search_combines_date_bounds_cursor_and_seen_events(public_client):
+    from datetime import datetime, timedelta, timezone
+    client, mint = public_client
+    token = mint()
+    now = datetime.now(timezone.utc) - timedelta(minutes=5)
+    events = [
+        {"event_id": f"scoped-seen-{i}", "observed_at": (now+timedelta(seconds=i)).isoformat(),
+         "event_type": "focus_span", "app": "Invoice Editor", "window_title": "Invoice review"}
+        for i in range(5)
+    ]
+    _insert_personal_events(events)
+    def search(**kwargs):
+        reply = rpc(client, token, "tools/call", {"name":"search_work","arguments":{
+            "query":"invoice","limit":1,**kwargs}})
+        assert reply.status_code == 200, reply.text
+        result = reply.json()["result"]
+        assert not result.get("isError"), reply.text
+        return result["structuredContent"]
+    first = search(since=events[1]["observed_at"], until=events[3]["observed_at"],
+                   seen_event_ids=["scoped-seen-1"])
+    assert [row["event_id"] for row in first["rows"]] == ["scoped-seen-2"]
+    assert first["has_more"]
+    assert first["deduplication"]["rows_skipped_as_seen"] == 1
+    second = search(cursor=first["next_cursor"],
+                    seen_event_ids=["scoped-seen-1","scoped-seen-2"])
+    assert [row["event_id"] for row in second["rows"]] == ["scoped-seen-3"]
+    assert not second["has_more"]
+    assert second["source_sql_prefilter_used"] is False

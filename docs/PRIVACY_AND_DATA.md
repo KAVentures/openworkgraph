@@ -56,6 +56,26 @@ Normal standalone installs write a local `browser_extension/pairing.json` creden
 
 If authentication fails, the extension's existing durable queue retains pending events rather than sending them to an unverified localhost service.
 
+### Derived control labels and application identity
+
+Operational and richer-context projections share the same bounded control-label
+guard. A secure flag, password-like structural type, sensitive English or
+Swedish control wording, or malformed/oversized label field suppresses the
+derived label. A later descriptive field can veto a label but does not supply
+a business object for an unrelated leading action. The existing operational
+and semantic vocabularies remain distinct; canonical labels describe observed
+controls, not verified task completion, authorization or business outcomes.
+Raw stored evidence is not rewritten by these projections.
+
+When an observed browser hostname is available, recognized provider domains
+must match at a DNS label boundary and take priority over unrelated page-title
+mentions. Observed Workspace and Atlassian route families take priority over
+contradictory document titles. Unknown work sites remain distinct; older
+title-only observations retain their heuristic fallback. A derived surface is
+not proof of provider record existence, source ownership or authorization.
+These are projection safeguards, not a complete detector of sensitive content
+or a replacement for capture exclusions, consent, retention and sharing policy.
+
 ## Important threat-model limit
 
 These controls raise the bar substantially over an unauthenticated localhost port and protect against accidental localhost probing, unrelated local services, naive port squatters, misconfigured tools/proxies, and processes that do not possess the installation credentials.

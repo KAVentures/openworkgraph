@@ -326,9 +326,11 @@ def test_gateway_discovery_requires_multi_surface_and_positive_duration(monkeypa
     def fake_candidates(**kwargs):
         seen.update(kwargs)
         return {"candidate_clusters": [], "families": [], "returned": 0, "total": 0}
-    monkeypatch.setattr(gw, "load_gateway_evidence", lambda *_a, **_k: [])
+    monkeypatch.setattr(gw, "load_gateway_evidence_window",
+                        lambda *_a, **_k: ([], {"source_limit_reached": False}))
     monkeypatch.setattr(gw, "list_workflow_evidence_candidates", fake_candidates)
-    gw.repeated_workflows(object(), organization_id="org", actor_id="actor")
+    result = gw.repeated_workflows(object(), organization_id="org", actor_id="actor")
+    assert result["gateway_source_coverage"]["source_limit_reached"] is False
     assert seen["require_multi_surface"] is True
     assert seen["require_nonzero_duration"] is True
     assert seen["rank_by_quality"] is True
@@ -544,3 +546,21 @@ def test_case_reference_coverage_names_runs_without_an_exact_reference():
     assert coverage == {"runs_total": 3, "runs_with_resource_reference": 1,
                         "execution_ids_without_resource_reference": ["execution:b", "execution:c"],
                         "missing_reference_means_no_case": False}
+
+
+def test_real_evidence_export_satisfies_external_ai_proposal_contract(monkeypatch: pytest.MonkeyPatch):
+    from server.ai_context import redact_contextually
+    from shared.external_ai_proposal import digest, prepare, review, SECTIONS, FORMAT
+
+    module = _install_fixture(monkeypatch)
+    bundle = redact_contextually(module.build_workflow_evidence(
+        execution_ids="execution:aaaaaaaaaaaaaaaa,execution:bbbbbbbbbbbbbbbb"))
+    request = prepare(bundle)
+    assert request["evidence_sha256"] == digest(bundle)
+    run = bundle["canonical_evidence"][0]
+    cite = {"execution_id": run["execution_id"], "event_ref": run["events"][0]["event_ref"]}
+    sections = {k: [{"kind": "unknown", "text": "Unresolved", "citations": []}] for k in SECTIONS}
+    sections["goal"] = [{"kind": "observed", "text": "Mail then CRM", "citations": [cite]}]
+    out = review(bundle, request["evidence_sha256"],
+                 {"format": FORMAT, "evidence_sha256": request["evidence_sha256"], "sections": sections})
+    assert out["distinct_cited_event_occurrences"] == 1 and out["execution_authorized"] is False

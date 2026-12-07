@@ -1,0 +1,250 @@
+"""Measured scale run for the generic customer REST feed (#1572 scale acceptance). Synthetic, no live provider.
+
+    python scripts/benchmark_rest_feed.py [events_per_window=2000] [windows=3] [page_size=500] [--crash] [--concurrent] [--profiles=N] [--cancel]
+
+Serves synthetic events through an in-process HTTP transport (no network), runs the real ingestion path into a
+temporary workspace for several advancing windows, then re-runs the last window's overlap to check deduplication.
+Reports wall time, events per second, peak RSS and correctness checks as JSON. Bounded by the feed's own limits
+(at most 500 per page, 20 pages and 10,000 rows per window). Numbers describe this machine only.
+"""
+from __future__ import annotations
+
+import json
+import os
+import platform
+try:
+    import resource
+except ImportError:  # Windows
+    resource = None
+import sys
+import tempfile
+import time
+from datetime import timedelta
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+URL = "https://customer.example.com/events"
+ENV = "OWG_REST_TOKEN_BENCH"
+
+
+def main(argv: list[str]) -> int:
+    argv = list(argv)
+    flags = [a for a in argv if a.startswith("--")]
+    argv = [a for a in argv if not a.startswith("--")] + flags
+    per_window = int(argv[0]) if argv and not argv[0].startswith("--") else 2000
+    numbers = [a for a in argv if not a.startswith("--")]
+    windows = int(numbers[1]) if len(numbers) > 1 else 3
+    page_size = int(numbers[2]) if len(numbers) > 2 else 500
+    crash = "--crash" in argv
+    if not (1 <= per_window <= 10000 and 1 <= windows <= 7 and 1 <= page_size <= 500
+            and -(-per_window // page_size) <= 20):
+        raise SystemExit("events_per_window <= 10000, windows <= 7, page_size <= 500, at most 20 pages per window")
+    with tempfile.TemporaryDirectory(prefix="owg-rest-bench-") as directory:
+        os.environ.update(WORKFLOW_OBSERVER_DATA=directory, WORKFLOW_OBSERVER_AUTH_DIR=str(Path(directory) / "auth"),
+                          OWG_REST_ALLOWED_ENDPOINTS=json.dumps([URL]), **{ENV: "synthetic-benchmark-token-123456"})
+        import httpx
+        from server import enterprise_rest_feed as rest
+        from server import event_log_workspace as workspace
+        from server import local_scheduler as scheduler
+        workspace.DATA_DIR = Path(directory)
+        scheduler.DATA_DIR = Path(directory)
+        now = rest._now()
+        since = (now - timedelta(days=windows + 1)).replace(minute=0, second=0, microsecond=0)
+        profile = rest.create({
+            "name": "Benchmark", "endpoint": URL, "credential_env": ENV, "initial_since": since.isoformat(),
+            "window_hours": 24, "overlap_minutes": 60, "page_size": page_size,
+            "mapping": {"event_id": "id", "case_id": "case", "activity": "step", "event_time": "time",
+                        "change_time": "changed", "resource": "actor"},
+            "confirm_configuration": True, "confirm_activity_labels": True})
+
+        step = timedelta(hours=24) / per_window
+
+        def records(start, stop):
+            # One fixed global timeline: overlapping windows serve the same event IDs, as a real source would.
+            first = max(0, -(-int((start - since) / step)))
+            out, i = [], first
+            while since + i * step < stop:
+                at = since + i * step
+                if at >= start:
+                    out.append({"id": f"e{i}", "case": f"case-{i // 5}", "step": f"Step {i % 7}",
+                                "time": rest._iso(at), "changed": rest._iso(at), "actor": f"user-{i % 13}"})
+                i += 1
+            return out
+
+        failure = {"window": None, "armed": False}
+
+        def handler(request):
+            params = request.url.params
+            if failure["armed"] and params.get("cursor") is not None:
+                failure["armed"] = False
+                return httpx.Response(503, json={"error": "synthetic outage after the first page"})
+            start, stop = rest._stamp(params["updated_since"]), rest._stamp(params["updated_before"])
+            rows = records(start, stop)
+            offset = int(params.get("cursor") or 0)
+            chunk = rows[offset:offset + page_size]
+            nxt = str(offset + page_size) if offset + page_size < len(rows) else None
+            return httpx.Response(200, json={"records": chunk, "next_cursor": nxt})
+
+        def factory(**kwargs):
+            return httpx.Client(transport=httpx.MockTransport(handler), **kwargs)
+
+        timings, added, recovery = [], 0, None
+        for number in range(windows):
+            current = rest.inventory()["profiles"][0]
+            if crash and number == windows - 1 and -(-per_window // page_size) > 1:
+                # Fail the last window part-way (second page), then run it again as a scheduler retry would.
+                failure["armed"] = True
+                before = workspace.list_logs()["logs"][0]["events"] if workspace.list_logs()["logs"] else 0
+                try:
+                    rest.run(current["profile_id"], current["revision"], confirm_reads=True,
+                             confirm_retention=True, client_factory=factory)
+                    failed = False
+                except rest.FeedError as exc:
+                    failed = str(exc)
+                after = workspace.list_logs()["logs"][0]["events"] if workspace.list_logs()["logs"] else 0
+                current = rest.inventory()["profiles"][0]
+                recovery = {"failed_run_error": failed, "events_retained_by_failed_run": after - before}
+                rest._now = lambda: now + timedelta(hours=1)  # past any failure cooldown, same window
+            started = time.perf_counter()
+            result = rest.run(current["profile_id"], current["revision"], confirm_reads=True,
+                              confirm_retention=True, client_factory=factory)
+            timings.append(time.perf_counter() - started)
+            added += result["events_added"]
+        cancellation = None
+        if "--cancel" in argv:
+            import threading
+            rest._now = lambda: now + timedelta(days=2, hours=1)  # another window is due
+            current = rest.inventory()["profiles"][0]
+            before = workspace.list_logs()["logs"][0]["events"]
+            first_page = threading.Event()
+
+            def cancel_factory(**kwargs):
+                def slow(request):
+                    first_page.set()
+                    time.sleep(0.3)
+                    return handler(request)
+                return httpx.Client(transport=httpx.MockTransport(slow), **kwargs)
+
+            outcome = {}
+
+            def runner():
+                try:
+                    rest.run(current["profile_id"], current["revision"], confirm_reads=True,
+                             confirm_retention=True, client_factory=cancel_factory)
+                    outcome["result"] = "completed"
+                except Exception as exc:  # noqa: BLE001 - recorded
+                    outcome["result"] = str(exc)[:80]
+                outcome["stopped_at"] = time.perf_counter()
+
+            thread = threading.Thread(target=runner)
+            thread.start()
+            first_page.wait(10)
+            requested = time.perf_counter()
+            try:
+                rest.change(current["profile_id"], current["revision"], False)
+                outcome["cancel_request"] = "disabled"
+            except Exception as exc:  # noqa: BLE001 - e.g. refused while a run holds the lease
+                outcome["cancel_request"] = str(exc)[:80]
+            thread.join()
+            after = workspace.list_logs()["logs"][0]["events"]
+            cancellation = {"method": "disable the profile while a run is reading", **{k: v for k, v in outcome.items()
+                            if k != "stopped_at"},
+                            "seconds_from_request_to_stop": round(outcome["stopped_at"] - requested, 3),
+                            "events_retained_by_cancelled_run": after - before}
+        concurrency = None
+        if "--concurrent" in argv:
+            import threading
+            rest._now = lambda: now + timedelta(days=1, hours=1)  # one more window is due
+            current = rest.inventory()["profiles"][0]
+            gate, outcomes = threading.Barrier(2), []
+
+            def slow_factory(**kwargs):
+                def slow(request):
+                    time.sleep(0.2)  # keep the first run's lease held while the second starts
+                    return handler(request)
+                return httpx.Client(transport=httpx.MockTransport(slow), **kwargs)
+
+            def attempt():
+                gate.wait()
+                try:
+                    r = rest.run(current["profile_id"], current["revision"], confirm_reads=True,
+                                 confirm_retention=True, client_factory=slow_factory)
+                    outcomes.append(("ok", r["events_added"]))
+                except Exception as exc:  # noqa: BLE001 - recorded, not hidden
+                    outcomes.append(("refused", str(exc)[:80]))
+
+            threads = [threading.Thread(target=attempt) for _ in range(2)]
+            for t in threads:
+                t.start()
+            for t in threads:
+                t.join()
+            ok = [o for o in outcomes if o[0] == "ok"]
+            added += sum(o[1] for o in ok)
+            concurrency = {"simultaneous_runs": 2, "outcomes": sorted(outcomes),
+                           "exactly_one_ingested": len(ok) == 1}
+        retained = workspace.list_logs()["logs"][0]["events"]  # only the benchmark profile's log exists yet
+        parallel = None
+        count = next((int(a.split("=", 1)[1]) for a in argv if a.startswith("--profiles=")), 0)
+        if count:
+            import threading
+            if not 2 <= count <= 19:
+                raise SystemExit("--profiles=N takes 2..19 (the feed allows 20 profiles, one is in use)")
+            extra = [rest.create({**profile["config"], "name": f"Parallel {i}", "credential_env": ENV,
+                                  "confirm_configuration": True, "confirm_activity_labels": True})
+                     for i in range(count)]
+            results = []
+
+            def ingest(p):
+                try:
+                    r = rest.run(p["profile_id"], p["revision"], confirm_reads=True, confirm_retention=True,
+                                 client_factory=factory)
+                    results.append(r["events_added"])
+                except Exception as exc:  # noqa: BLE001 - recorded
+                    results.append(str(exc)[:80])
+
+            started = time.perf_counter()
+            threads = [threading.Thread(target=ingest, args=(p,)) for p in extra]
+            for t in threads:
+                t.start()
+            for t in threads:
+                t.join()
+            seconds = time.perf_counter() - started
+            done = [r for r in results if isinstance(r, int)]
+            retained_all = sum(log["events"] for log in workspace.list_logs()["logs"])
+            parallel = {"profiles": count, "events_retained_all_logs": retained_all, "succeeded": len(done), "failed": [r for r in results if not isinstance(r, int)],
+                        "events_added": sum(done), "wall_seconds": round(seconds, 3),
+                        "events_per_second": round(sum(done) / seconds, 1) if seconds else None,
+                        "all_succeeded": len(done) == count and all(r == per_window for r in done)}
+            parallel["all_succeeded"] = parallel["all_succeeded"] and retained_all >= sum(done) + per_window * windows
+        total = sum(timings)
+        peak_kb = (resource.getrusage(resource.RUSAGE_SELF).ru_maxrss if resource else 0)
+        report = {
+            "benchmark": "enterprise_rest_feed_scale",
+            "synthetic": True, "live_provider": False,
+            "settings": {"events_per_window": per_window, "windows": windows, "page_size": page_size},
+            "events_added": added, "events_retained": retained,
+            "checks": {"every_added_event_retained_once": retained == added,
+                       "no_duplicates_across_overlapping_windows": added == per_window * (windows + bool(concurrency))},
+            "crash_recovery": (None if recovery is None else {
+                **recovery, "partial_window_retained": recovery["events_retained_by_failed_run"] > 0,
+                "retry_completed_window_without_loss_or_duplicates": retained == added == per_window * windows}),
+            "concurrency": concurrency,
+            "cancellation": cancellation,
+            "parallel_profiles": parallel,
+            "wall_seconds_total": round(total, 3),
+            "wall_seconds_per_window": [round(t, 3) for t in timings],
+            "events_per_second": round(added / total, 1) if total else None,
+            "peak_rss_mb": round(peak_kb / (1024 * 1024 if sys.platform == "darwin" else 1024), 1),
+            "machine": {"python": platform.python_version(), "platform": platform.platform(),
+                        "cpus": os.cpu_count()},
+            "not_measured": ["real provider latency or rate limits", "network", "concurrent workers"],
+        }
+        print(json.dumps(report, indent=2))
+        return 0 if all(report["checks"].values()) and (concurrency is None or concurrency["exactly_one_ingested"]) \
+            and (parallel is None or parallel["all_succeeded"]) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -116,11 +116,26 @@ def review(bundle, expected_evidence_sha256, proposal):
             'coverage': [{**c, 'cited_event_count': sum(r == c['execution_id'] for r, _ in cited)} for c in coverage],
             'source_limit_reached': bundle['provenance']['source_limit_reached'], 'limited_excerpt_coverage': limited,
             'distinct_cited_event_occurrences': len(cited), 'unreferenced_execution_count': sum(not any(r == rid for r,_ in cited) for rid in by_run),
+            'review_attention': _attention(rows, by_run, cited),
             'schema_and_citation_membership_validated': True, 'semantic_claims_verified': False,
             'live_source_or_revocation_checked': False, 'policy_verified': False, 'business_outcome_verified': False,
             'human_review_required': True, 'execution_authorized': False,
             'interpretation': 'Citation membership only; a referenced event does not prove a claim, business intent, authority, completeness or current access. Review original evidence and external AI interpretation separately.'}
     return {**body, 'review_sha256': digest(body)}
+
+
+
+def _attention(rows, by_run, cited):
+    """Descriptive pointers for the human reviewer; not a quality score."""
+    grounded = {r['section'] for r in rows if r['citation_count']}
+    cited_runs = {rid for rid, _ in cited}
+    return {
+        'sections_without_cited_evidence': [s for s in SECTIONS if s not in grounded],
+        'sections_only_unknown': [s for s in SECTIONS
+                                  if all(r['kind'] == 'unknown' for r in rows if r['section'] == s)],
+        'unreferenced_execution_ids': sorted(rid for rid in by_run if rid not in cited_runs),
+        'interpretation': 'Where to look first. Uncited sections may still be correct, and cited ones may still be wrong.',
+    }
 
 
 def load(path):

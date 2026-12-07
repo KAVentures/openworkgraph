@@ -321,6 +321,7 @@ def _agent_run_summary(execution: dict[str, Any]) -> dict[str, Any]:
             "parent_execution_id",
             "child_execution_ids",
             "usage_totals",
+            "usage_coverage",
             "token_usage",
             "models_observed",
             "structural_steps",
@@ -489,6 +490,38 @@ def _readable_feedback(
     })
 
 
+def _capture_status() -> dict[str, Any]:
+    """Whether the recorders could have observed recent work, so silence is not read as idleness.
+
+    Sensor connection and the local capture switch only; no titles, URLs or counts of content.
+    """
+    try:
+        coverage = secure_runtime.secure_get("/v1/capture-coverage", {"hours": 24})
+    except Exception:
+        return {"status": "unavailable", "missing_is_not_absence": True,
+                "notice": "Recorder state could not be checked; missing recent evidence may mean capture was off."}
+    desktop = coverage.get("desktop_sensor") if isinstance(coverage.get("desktop_sensor"), dict) else {}
+    browser = coverage.get("browser_sensor") if isinstance(coverage.get("browser_sensor"), dict) else {}
+    state = {
+        "desktop": str(desktop.get("connection") or "unknown"),
+        "desktop_capture_control": str(desktop.get("capture_control") or "unknown"),
+        "desktop_last_seen_age_seconds": desktop.get("last_seen_age_seconds"),
+        "browser": "paused" if coverage.get("browser_capture_paused") else str(browser.get("connection") or "unknown"),
+        "browser_last_seen_age_seconds": browser.get("last_seen_age_seconds"),
+    }
+    gaps = [name for name in ("desktop", "browser") if state[name] != "connected"]
+    state["status"] = "recording" if not gaps else "partial" if len(gaps) == 1 else "not_recording"
+    if gaps:
+        state["notice"] = ("Not currently recording from: " + ", ".join(gaps) +
+                           ". Missing recent evidence from these sources is not evidence of no work.")
+    # Same names as the hosted connector's capture_status where the meaning matches.
+    state["local_recorder_state"] = (state["desktop_capture_control"] if state["desktop"] == "connected"
+                                     else state["desktop"])
+    state["desktop_collector_heartbeat_verified"] = state["desktop"] == "connected"
+    state["missing_is_not_absence"] = True
+    return state
+
+
 @mcp.tool(annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False))
 def get_current_work_context(
     limit: int = 6,
@@ -505,6 +538,9 @@ def get_current_work_context(
     compatibility. Use get_workflow_trace first when reconstructing what happened;
     continuity context helps locate candidate resources but does not replace the
     canonical chronology.
+
+    capture_status says whether the desktop and browser recorders are
+    currently recording; when they are not, missing recent evidence is not evidence of no work.
     """
     name = "get_current_work_context"
     core._begin(name)
@@ -774,6 +810,7 @@ def get_current_work_context(
         })
 
     return core._finish(name, {
+        "capture_status": _capture_status(),
         "continuity_context": continuity_context,
         "trace": _slim_trace(trace),
         "previous_work_trace": (
@@ -899,14 +936,23 @@ def search_work(
     scope: str = "all",
     since: str | None = None,
     until: str | None = None,
+    seen_event_ids: list[str] | None = None,
 ) -> dict[str, Any]:
     """Search captured text lexically, using concrete terms, synonyms, and dates.
 
     No matches does not prove absence of the workflow. Inspect chronological
     evidence and ask the person for terms, dates, and rules not captured.
+    For incremental searches pass event IDs already received as seen_event_ids
+    (at most 2000, layer=evidence); those rows are left out and counted.
     """
     name = "search_work"
     core._begin(name)
+    seen: set[str] | None = None
+    if seen_event_ids is not None:
+        if (not isinstance(seen_event_ids, list) or len(seen_event_ids) > 2000
+                or not all(isinstance(i, str) and 0 < len(i) <= 200 for i in seen_event_ids)):
+            raise ToolError("seen_event_ids must be a list of at most 2000 event ID strings")
+        seen = set(seen_event_ids)
     selected = str(layer or "evidence").strip().lower()
     if selected == "semantic" and scope not in {"current", "today", "week", "all"}:
         raise ToolError("scope must be current, today, week, or all")
@@ -922,11 +968,21 @@ def search_work(
                 scope=scope,
             ) | {key: value for key, value in {"since": since, "until": until}.items() if value},
         )
-        return core._finish(name, {"layer": selected, "query": query, "trace": result, "search_semantics": "lexical",
+        dedup = None
+        if seen is not None and isinstance(result, dict):
+            rows = [r for r in result.get("rows") or [] if isinstance(r, dict)]
+            fresh = [r for r in rows if str(r.get("event_id") or "") not in seen]
+            dedup = {"seen_event_ids_given": len(seen), "rows_omitted_as_seen": len(rows) - len(fresh),
+                     "follow_next_cursor_for_more": True}
+            result = {**result, "rows": fresh, "returned": len(fresh)}
+        output = {"layer": selected, "query": query, "trace": result, "search_semantics": "lexical",
                                    "no_match_is_absence_proof": False,
                                    "completeness": _search_completeness(result, query=query, scope=scope,
                                                                         since=since, until=until),
-                                   "match_fields": _match_fields(result, query)})
+                                   "match_fields": _match_fields(result, query)}
+        if dedup is not None:
+            output["deduplication"] = dedup
+        return core._finish(name, output)
     if selected == "semantic":
         if since or until:
             raise ToolError("Date filtering is available for layer=evidence")
@@ -993,6 +1049,9 @@ def get_workflow_trace(
     output = result if selected == "rich" else _slim_trace(result)
     if selected == "compact":
         output["page_budget"] = _page_budget(result, output)
+        if query is None:
+            from gateway.goal_context import _capture_gaps
+            output["capture_gaps"] = _capture_gaps([r for r in result.get("rows") or [] if isinstance(r, dict)])
     if selected == "rich" and secure_runtime.detail_level() == "full":
         # Exact provider IDs are joined from the local-only resolver dictionary
         # only after the local server confirms Full AI context for this call.
