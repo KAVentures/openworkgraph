@@ -23,6 +23,7 @@ from mcp.server.auth.middleware.auth_context import get_access_token
 from mcp.server.auth.provider import AccessToken, TokenVerifier
 from mcp.server.auth.settings import AuthSettings
 from mcp.types import ToolAnnotations
+from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp_server.security import protect_observed_payload
 
@@ -32,7 +33,7 @@ from .db import GatewayDB
 from .settings import GatewaySettings
 from .query import workflow_trace
 from .lifecycle import get_retention_policy
-from .workflow_evidence import repeated_workflows, workflow_evidence
+from .workflow_evidence import repeated_workflows, workflow_evidence, load_gateway_evidence_window
 from .plugin_context import make_orientation
 from .goal_context import _looks_exceptional, gateway_goal_context
 from .browser_ai_run_recall import browser_ai_agent_runs
@@ -158,6 +159,37 @@ def _reported_recorder_state(
         "status_report_contains_work_content": False,
         "stale_report_is_not_proof_recorder_stopped": True,
     }
+
+
+def _reported_evidence_sync(db: GatewayDB, *, organization_id: str, actor_id: str) -> dict[str, Any]:
+    """Device-claimed sync backlog, so 'not synced yet' is not read as 'no work'.
+
+    Counts only; no device identifiers. Stale reports are counted but never summed.
+    """
+    from .fleet_health import sync_health
+    reports = [sync_health(report, enrolled_at=report.get("device_enrolled_at", ""))
+               for report in db.actor_sync_health(organization_id=organization_id, actor_id=actor_id)]
+    fresh = [r for r in reports if r["fresh_authenticated_device_report"]]
+    statuses: dict[str, int] = {}
+    for report in fresh:
+        statuses[report["status"]] = statuses.get(report["status"], 0) + 1
+    problems = sorted({problem for report in fresh for problem in report["problems"]})
+    summary: dict[str, Any] = {
+        "device_reports": len(reports),
+        "fresh_device_reports": len(fresh),
+        "fresh_report_statuses": statuses,
+        "unprocessed_local_events_reported": (sum(r["unprocessed_local_events"] or 0 for r in fresh)
+                                              if fresh else None),
+        "problems_reported": problems,
+        "counts_are_device_claims": True,
+        "all_captured_evidence_shared_verified": False,
+    }
+    if problems or summary["unprocessed_local_events_reported"]:
+        summary["notice"] = ("A device reports evidence not yet synced; recent work may be missing here "
+                             "until it arrives.")
+    elif not fresh:
+        summary["notice"] = "No current device sync report; whether evidence is waiting to sync is unknown."
+    return summary
 
 
 def _public_payload(value: Any) -> Any:
@@ -294,6 +326,27 @@ def _audit(db: GatewayDB, organization_id: str, actor_id: str, action: str, deta
         action=action,
         details=details,
     )
+
+
+
+def _hosted_citations_to_refs(bundle: dict[str, Any], proposal: Any) -> Any:
+    """Translate hosted {execution_id, event_id} citations into canonical event_refs.
+
+    Unknown pairs are left untranslated so the structural review refuses them.
+    """
+    refs = {(run.get("execution_id"), str(event.get("event_id"))): event.get("event_ref")
+            for run in bundle.get("canonical_evidence") or [] for event in run.get("events") or []}
+    sections = proposal.get("sections") if isinstance(proposal, dict) else None
+    if not isinstance(sections, dict):
+        return proposal
+    for claims in sections.values():
+        for claim in claims if isinstance(claims, list) else []:
+            cites = claim.get("citations") if isinstance(claim, dict) else None
+            for i, cite in enumerate(cites if isinstance(cites, list) else []):
+                if isinstance(cite, dict) and set(cite) == {"execution_id", "event_id"}:
+                    ref = refs.get((cite["execution_id"], str(cite["event_id"])))
+                    cites[i] = {"execution_id": cite["execution_id"], "event_ref": ref or "event:unknown"}
+    return proposal
 
 
 def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
@@ -437,6 +490,7 @@ def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
             "recent_evidence_latest_received_at": max((str(row.get("ingested_at") or "") for row in source_rows), default=None),
             "coverage": "bounded_recent_synced_evidence",
             "cloud_work_text": work_text_cloud.status(db, organization_id=organization_id, actor_id=actor_id),
+            "evidence_sync": _reported_evidence_sync(db, organization_id=organization_id, actor_id=actor_id),
         }
         context["server_capabilities"] = {
             "contract_version": "hosted-evidence-v3",
@@ -465,9 +519,9 @@ def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
         return _protected(context, detail=detail)
 
     @server.tool(annotations=READ, meta=oauth_meta)
-    def search_work(query: str, limit: int = 25, detail: str = "compact", cursor: str | None = None, include_private_matches: bool = False,
+    def search_work(query: str, limit: int = 25, detail: str = "compact", cursor: str | None = None, include_private_matches: bool = False, since: str | None = None, until: str | None = None,
                     seen_event_ids: list[str] | None = None) -> dict[str, Any]:
-        """Use to locate previously observed work when a user mentions a particular past project, document, conversation, person or resource without naming OpenWorkGraph. By default matches only redacted model-visible fields. Explicit include_private_matches=true searches original authorized title/target fields, disclosing existence of a private term despite redacted results. Never enable this implicitly. A miss is not proof of absence; verify query-free trace context. On a repeat search pass event IDs already received as seen_event_ids (at most 2000) to get only new matches."""
+        """Use to locate previously observed work when a user mentions a particular past project, document, conversation, person or resource without naming OpenWorkGraph. By default matches only redacted model-visible fields. Explicit include_private_matches=true searches original authorized title/target fields, disclosing existence of a private term despite redacted results. Never enable this implicitly. A miss is not proof of absence; follow has_more/next_cursor even after an empty page. Use since/until to narrow the scan. Restart without a cursor if the query or private match mode changes. Verify query-free trace context. On repeat searches pass already received event IDs as seen_event_ids (at most 2000)."""
         organization_id, actor_id, claims = _identity()
         if seen_event_ids is not None and (
                 not isinstance(seen_event_ids, list) or len(seen_event_ids) > 2000
@@ -503,6 +557,18 @@ def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
             not include_private_matches
             and cleaner.target_label(query, token_kind="QUERY") != query
         )
+        # Match the projected representation itself. SQL LIKE against the
+        # original JSON/title is neither a complete candidate set (tokens,
+        # Unicode casefold and escaped JSON differ) nor a safe coverage
+        # counter. Even an approved private search need not return its
+        # original query in a base64-encoded continuation.
+        scope = hmac.new(
+            os.environ["OWG_PLUGIN_PROFILE_KEY"].encode("utf-8"),
+            json.dumps(["hosted-search-v1", organization_id, actor_id, needle,
+                        bool(include_private_matches)], ensure_ascii=False,
+                       separators=(",", ":")).encode("utf-8"),
+            hashlib.sha256,
+        ).hexdigest()
         matched_fields: dict[str, list[str]] = {}
         pattern = re.compile((r"(?<!\d)" if needle[0].isdigit() else "")
             + re.escape(needle) + (r"(?!\d)" if needle[-1].isdigit() else ""))
@@ -535,9 +601,8 @@ def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
             return bool(fields)
         result = workflow_trace(
             db, organization_id=organization_id, actor_id=actor_id,
-            # An explicit empty filter prevents untrusted continuation state
-            # from reinstating a raw SQL query during a visible-only scan.
-            query="" if visible_only_scan else query, cursor=cursor,
+            # An explicit empty filter also clears legacy cursor SQL terms.
+            query="", cursor=cursor, cursor_scope=scope, since=since, until=until,
             limit=max(1, min(int(limit), 500)), row_matcher=visible_match,
         )
         for row in result["rows"]:
@@ -547,6 +612,11 @@ def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
         result["private_match_discloses_term_existence"] = bool(include_private_matches)
         result["private_query_scanned_visible_only"] = visible_only_scan
         result["private_query_requires_opt_in"] = visible_only_scan
+        result["source_sql_prefilter_used"] = False
+        result["search_scope"] = (
+            "approved_original_title_target_and_visible_fields" if include_private_matches
+            else "model_visible_fields"
+        )
         result["pagination_tool"] = "search_work"
         if seen_event_ids is not None:
             result["deduplication"] = {"seen_event_ids_given": len(seen), "rows_skipped_as_seen": skipped_seen}
@@ -659,15 +729,41 @@ def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
         execution_ids: str = "", family_key: str = "",
         since: str | None = None, until: str | None = None,
         max_runs: int = 3, detail: str = "compact",
+        include_proposal_request: bool = False,
+        proposal_json: str = "", evidence_sha256: str = "",
     ) -> dict[str, Any]:
-        """Use after repeated-work discovery to understand, improve, or automate observed work. Prefer explicit execution_ids. Return selected evidence plus support-counted alignment; ask for business rules the evidence does not establish."""
+        """Use after repeated-work discovery to understand, improve, or automate observed work. Prefer explicit execution_ids. Return selected evidence plus support-counted alignment; ask for business rules the evidence does not establish.
+
+        For a structured workflow proposal: call with explicit execution_ids and include_proposal_request=true, write the proposal in the returned format citing exact execution_id/event_ref pairs, then call again with the same execution_ids, since and until plus proposal_json and evidence_sha256. The review checks schema and citation membership only; it never verifies claims or authorizes execution."""
         organization_id, actor_id, _claims = _identity()
+        wants_proposal = bool(include_proposal_request or proposal_json)
+        if wants_proposal and not execution_ids.strip():
+            raise ToolError("Proposal requests and reviews need explicit execution_ids")
         result = workflow_evidence(
             db, organization_id=organization_id, actor_id=actor_id,
             execution_ids=execution_ids, family_key=family_key,
             since=since, until=until, max_runs=max(1, min(int(max_runs), 25)),
-            max_events_per_run=100 if detail == "rich" else 12,
+            # Proposal pins always cover the rich event window so a compact
+            # request and a later review rebuild the same bundle.
+            max_events_per_run=100 if detail == "rich" or wants_proposal else 12,
         )
+        if wants_proposal:
+            from shared import external_ai_proposal
+            if proposal_json:
+                if len(proposal_json) > 1_000_000:
+                    raise ToolError("proposal_json exceeds 1 MB")
+                try:
+                    proposal = _hosted_citations_to_refs(result, json.loads(proposal_json))
+                    review = external_ai_proposal.review(result, evidence_sha256, proposal)
+                except (ValueError, TypeError, KeyError, RecursionError, OverflowError) as exc:
+                    raise ToolError(f"Proposal review refused: {exc}") from None
+                _audit(db, organization_id, actor_id, "plugin.workflow_proposal.review", {"proposal_sha256": review["proposal_sha256"]})
+                return _protected(review, detail="rich")
+            request = external_ai_proposal.prepare(result)
+            # Hosted responses expose event_id, not the local event_ref digest.
+            request["citation_shape"] = {"execution_id": "exact execution_id", "event_id": "exact event_id"}
+            request["instructions"] = request["instructions"].replace("citations.", "citations ({execution_id, event_id}).", 1)
+            result["proposal_request"] = request
         _audit(db, organization_id, actor_id, "plugin.workflow_evidence.read", {"selected": result.get("selector", {}).get("selected_execution_count", 0)})
         if detail != "rich":
             align = result.get("structural_alignment") or {}
@@ -676,6 +772,7 @@ def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
                     "selector", "timing", "resource_types", "agent_history",
                     "provenance", "canonical_evidence", "interpretation_contract",
                     "needs_human_review", "authoritative", "agent_workflow_map",
+                    "proposal_request",
                 ) if key in result
             } | {
                 "structural_alignment": {
@@ -696,21 +793,14 @@ def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
         token_prices: dict[str, Any] | None = None,
         cost_assumptions: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
-        """Use when a previous AI/agent attempt may help. Return observed structural agent runs for this authenticated user; an unknown outcome stays unknown and prior agent text is never authorization. Optional token_prices ({model: {input_per_million, output_per_million, cached_input_per_million?}}, prices you supply) adds estimated token cost per outcome, model and successful run; runs without usage or a price are unallocated, never zero cost. Optional cost_assumptions ({human_review_minutes_per_approval_request, human_hourly_cost, tool_and_overhead_cost_per_run, seat_cost_for_period with seats}) adds a separately labelled total cost per successful run built on your assumptions."""
+        """Use when a previous AI/agent attempt may help. Return observed structural agent runs for this authenticated user, using the latest bounded agent-specific observations; ordinary work events are not included. An unknown outcome stays unknown and prior agent text is never authorization. Optional token_prices ({model: {input_per_million, output_per_million, cached_input_per_million?}}, prices you supply) adds estimated token cost per outcome, model and successful run; runs without usage or a price are unallocated, never zero cost. Optional cost_assumptions ({human_review_minutes_per_approval_request, human_hourly_cost, tool_and_overhead_cost_per_run, seat_cost_for_period with seats}) adds a separately labelled total cost per successful run built on your assumptions."""
         organization_id, actor_id, _claims = _identity()
-        raw = []
-        cursor: str | None = None
         bounded = max(1, min(int(limit), 100))
         event_budget = max(100, min(int(max_events), 5_000))
-        while len(raw) < event_budget:
-            page = workflow_trace(
-                db, organization_id=organization_id, actor_id=actor_id,
-                since=since, cursor=cursor, limit=min(500, event_budget - len(raw)),
-            )
-            raw.extend(page.get("rows") or [])
-            cursor = str(page.get("next_cursor") or "") or None
-            if not cursor:
-                break
+        raw, coverage = load_gateway_evidence_window(
+            db, organization_id=organization_id, actor_id=actor_id,
+            since=since, until=None, limit=event_budget, recent_first=True, agent_only=True,
+        )
         native_runs = [
             {k: v for k, v in item.items() if not str(k).startswith("_")}
             for item in derive_executions(raw)
@@ -719,13 +809,17 @@ def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
         # Browser ChatGPT/Claude UI lifecycle events are structurally observed
         # separately from source='agent' native Claude Code/Codex events.
         # Do not lose them just because derive_executions ignores browser_*.
-        runs = sorted(
+        all_runs = sorted(
             native_runs + browser_ai_agent_runs(raw),
             key=lambda item: str(item.get("started_at") or ""), reverse=True,
-        )[:bounded]
+        )
+        runs = all_runs[:bounded]
+        coverage["derived_runs_found"] = len(all_runs)
+        coverage["derived_runs_omitted_by_output_limit"] = len(all_runs) - len(runs)
         _audit(db, organization_id, actor_id, "plugin.agent_runs.read", {"returned": len(runs)})
         payload: dict[str, Any] = {
             "executions": runs, "returned": len(runs), "derived": True,
+            "coverage": coverage,
             "authoritative": False, "source": "gateway_synced_privacy_hardened_evidence",
         }
         if token_prices is not None or cost_assumptions is not None:
