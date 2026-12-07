@@ -166,3 +166,22 @@ def test_gateway_masks_link_urls_synced_by_older_devices(tmp_path):
     blob = json.dumps(meta)
     for leak in ("Layoff", "123456789", "token=abc", "c9", "/HR/"):
         assert leak not in blob, leak
+
+
+def test_gateway_strips_query_from_desktop_browser_url_titles(tmp_path):
+    path = tmp_path / "gw.db"
+    GatewayDB(f"sqlite:///{path}").init()
+    leaky = "app.example.com/reset/8f3a9c2e1b7d4f6a0c5e9d1b?token=abc#x - Google Chrome"
+    with sqlite3.connect(path) as conn:
+        conn.execute("DELETE FROM gateway_migrations")
+        conn.executemany(
+            "INSERT INTO evidence_events(event_id, observed_at, organization_id, source, app, window_title, event_type, metadata_json, ingested_at)"
+            " VALUES (?, 't', 'org1', 'desktop', ?, ?, 'app_focus', '{}', 't')",
+            [("chrome", "Google Chrome", leaky), ("notes", "Notepad", "a.com/x?y=1 - Notepad"),
+             ("docs", "Google Chrome", "Q4 plan - Google Docs - Google Chrome")],
+        )
+    GatewayDB(f"sqlite:///{path}").init()
+    titles = {r[0]: r[1] for r in _rows(path)}
+    assert titles["chrome"] == "app.example.com/reset/:token - Google Chrome", titles["chrome"]
+    assert titles["notes"] == "a.com/x?y=1 - Notepad"
+    assert titles["docs"] == "Q4 plan - Google Docs - Google Chrome"

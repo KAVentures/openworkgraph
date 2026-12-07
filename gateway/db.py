@@ -284,10 +284,11 @@ class GatewayDB:
             # Keyset pages by primary key keep memory bounded on large gateways.
             rows = self._execute(
                 conn,
-                "SELECT organization_id, event_id, window_title, metadata_json FROM evidence_events"
-                " WHERE (organization_id > ? OR (organization_id = ? AND event_id > ?)) AND metadata_json LIKE ?"
+                "SELECT organization_id, event_id, window_title, metadata_json, app FROM evidence_events"
+                " WHERE (organization_id > ? OR (organization_id = ? AND event_id > ?))"
+                " AND (metadata_json LIKE ? OR window_title LIKE ?)"
                 " ORDER BY organization_id, event_id LIMIT 500",
-                (after[0], after[0], after[1], '%"page"%'),
+                (after[0], after[0], after[1], '%"page"%', '%/%'),
             ).fetchall()
             if not rows:
                 return changed
@@ -297,12 +298,12 @@ class GatewayDB:
     def _reharden_rows(self, conn, rows) -> int:
         changed = 0
         for row in rows:
-            org, event_id, title, raw = (row[0], row[1], row[2], row[3])
+            org, event_id, title, raw, app = (row[0], row[1], row[2], row[3], row[4])
             try:
                 meta = json.loads(raw or "{}")
             except ValueError:
                 continue
-            before = {"window_title": title, "metadata": meta}
+            before = {"window_title": title, "metadata": meta, "app": app}
             after = reharden_synced_browser_event(before)
             if after is before:
                 continue

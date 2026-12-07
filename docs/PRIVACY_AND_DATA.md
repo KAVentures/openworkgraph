@@ -434,6 +434,15 @@ fields other than the page itself (`href`, `*_url`, `frame_url` and URL
 strings in lists), keyed to each URL's own host. The shipped extension does
 not send link targets, but other sensors posting browser events may.
 
+Desktop window titles from browsers get the same treatment when the title is
+really the page URL (before a page sets its title, browsers show the URL, for
+example `acme.atlassian.net/wiki/spaces/HR/pages/123/Plan?x=1 - Google
+Chrome`). Such a title keeps only the host and the sanitized path, with
+provider masking unless the rich-locator profile is on. Real titles are kept
+as captured. The gateway strips the query, fragment and token-like segments
+from such titles synced before this change; it cannot apply profile-dependent
+provider masking to rows that carry no profile marker.
+
 ### Verifying browser privacy end to end
 
 `python scripts/browser_privacy_smoke.py [--profile privacy_first|context]` starts the local server the way the desktop app does (fresh temporary data directory), pairs an unpacked copy of the browser extension, drives Chromium through 20 provider URLs and then checks every stored column and the MCP `get_current_work_context` response for title slugs, IDs, query values and personal data. Page responses are served locally, so provider sites are not contacted; it validates the extension → server → storage → MCP path, not provider page behavior. In `context` mode it also requires an opaque `owg:r:` reference for each recognised provider.

@@ -309,6 +309,38 @@ def browser_event_is_excluded(*, app: str, title: str, hostname: str, config: di
     return _matches_any(hostname, config.get("excluded_browser_host_patterns") or [])
 
 
+_URL_TITLE_RE = re.compile(
+    r"^(?P<url>(?:https?://)?(?:www\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)+(?::\d+)?(?P<rest>[/?#]\S*)?)"
+    r"(?P<suffix>\s+[-\u2013\u2014]\s+.+)?$",
+    re.IGNORECASE,
+)
+
+
+def mask_url_shaped_title(title: str, *, minimize: bool = True) -> str:
+    """Mask a desktop browser window title that is really the page URL.
+
+    Before a page sets its title, browsers show the URL ("acme.atlassian.net/
+    wiki/spaces/HR/pages/123/Plan?x=1 - Google Chrome"). Real titles are kept;
+    only a URL with a path, query, fragment or scheme is reduced to host plus
+    sanitized (and, unless rich locators are allowed, provider-minimized) path.
+    """
+    text = str(title or "").strip()
+    match = _URL_TITLE_RE.match(text)
+    if not match:
+        return title
+    url = match.group("url")
+    if not match.group("rest") and not url.lower().startswith(("http://", "https://")):
+        return title  # bare host or a file name such as "report.pdf"
+    parsed = urlsplit(url if "://" in url else "https://" + url)
+    host = (parsed.hostname or "").lower()
+    if not host:
+        return title
+    path = sanitize_pathname(parsed.path or "/")
+    if minimize:
+        path = minimize_known_resource_path(host, path)
+    return host + (path if path != "/" else "") + (match.group("suffix") or "")
+
+
 def _url_as_title(title: str, hostname: str, pathname: str) -> str:
     """Replace a title that is just the page URL with its hardened host + path.
 
@@ -334,7 +366,7 @@ def _url_as_title(title: str, hostname: str, pathname: str) -> str:
 # Bump whenever harden_browser_event or minimize_known_resource_path changes what
 # is kept. The local DB migration key includes it, so rows stored before an
 # upgrade are re-hardened once with the new rules instead of keeping old leaks.
-BROWSER_HARDENING_REVISION = "2026-12-07-link-url-provider-routes"
+BROWSER_HARDENING_REVISION = "2026-12-07-desktop-url-titles"
 
 
 def _minimize_url(value: str) -> str:
@@ -387,6 +419,15 @@ def reharden_synced_browser_event(event: dict[str, Any]) -> dict[str, Any]:
     """
     meta = event.get("metadata")
     if not isinstance(meta, dict) or not isinstance(meta.get("page"), dict):
+        title = event.get("window_title")
+        from .browser_utils import is_browser_app
+        if title and is_browser_app(str(event.get("app") or "")):
+            # Desktop browser window titles carry no profile marker, so only the
+            # profile-independent part (query, fragment, token-like segments)
+            # applies; devices apply provider masking per profile before upload.
+            masked = mask_url_shaped_title(str(title), minimize=False)
+            if masked != title:
+                return dict(event, window_title=masked)
         return event
     e = dict(event)
     reference = meta.get("resource_reference")
