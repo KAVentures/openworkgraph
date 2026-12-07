@@ -105,6 +105,24 @@ assert active_ai_history_access()['mode']=='off'
 ''',tmp_path)
 
 
+def test_history_snapshot_pairs_the_effective_grant_with_its_generation(tmp_path, monkeypatch):
+    from unittest.mock import patch
+    from shared import history_policy as policy
+
+    monkeypatch.setenv("WORKFLOW_OBSERVER_DATA", str(tmp_path))
+    grant = policy.set_ai_history_access(mode="all_saved", expires_minutes=1)
+    generation = policy.history_generation()
+    expires_at = datetime.fromisoformat(grant["expires_at"])
+    with patch.object(policy, "read_policy", wraps=policy.read_policy) as read:
+        assert policy.ai_history_snapshot(now=expires_at - timedelta(seconds=1)) == (grant, generation)
+    read.assert_called_once_with()
+
+    expired, expired_generation = policy.ai_history_snapshot(now=expires_at)
+    assert expired["mode"] == "off"
+    assert expired_generation == generation + 1
+    assert policy.ai_history_snapshot(now=expires_at) == (expired, expired_generation)
+
+
 def test_expiring_old_history_grant_preserves_concurrent_renewal(tmp_path, monkeypatch):
     from shared import history_policy as policy
 

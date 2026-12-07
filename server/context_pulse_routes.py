@@ -9,7 +9,7 @@ from typing import Any
 from fastapi import HTTPException, Request
 from fastapi.responses import JSONResponse
 
-from shared.history_policy import active_ai_history_access, history_generation
+from shared.history_policy import active_ai_history_access, ai_history_snapshot, history_generation
 from .context_pulse import context_pulse
 from .secure_app import app
 
@@ -91,7 +91,7 @@ def _history_checked_response(
     result: dict[str, Any], grant: dict[str, Any], generation: int,
 ) -> JSONResponse:
     response = JSONResponse(result, headers={"Cache-Control": "no-store"})
-    if active_ai_history_access() != grant or history_generation() != generation:
+    if ai_history_snapshot() != (grant, generation):
         raise HTTPException(status_code=403, detail="History access changed during retrieval")
     return response
 
@@ -113,8 +113,7 @@ def get_context_pulse(
     evidence cannot remain hidden in stale finding-version state.
     """
     is_ai = str(request.headers.get("X-OpenWorkGraph-Context") or "").strip().lower() == "ai"
-    grant = active_ai_history_access() if is_ai else None
-    generation = history_generation()
+    grant, generation = ai_history_snapshot() if is_ai else (None, history_generation())
     inner, invalidated = _unwrap_cursor(cursor, generation)
     try:
         result = context_pulse(
@@ -168,8 +167,7 @@ def get_work_resumption(request: Request, gap_minutes: int = 30, limit: int = 6)
         raise HTTPException(status_code=403, detail="AI-context access required")
     from .db import connect
     from .work_resumption import resumption_candidates
-    grant = active_ai_history_access()
-    generation = history_generation()
+    grant, generation = ai_history_snapshot()
     with connect() as connection:
         result = resumption_candidates(
             connection, lease=grant,

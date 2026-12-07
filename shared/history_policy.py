@@ -400,17 +400,22 @@ def set_ai_history_access(
         return _write_unlocked(value)["ai_history_access"]
 
 
-def active_ai_history_access(*, now: datetime | None = None) -> dict[str, Any]:
+def ai_history_snapshot(*, now: datetime | None = None) -> tuple[dict[str, Any], int]:
+    """Read the effective grant and its history generation from one policy state."""
     # Keep the expiration decision and write under the same lock as renewal.
     with _LOCK:
         value = read_policy()
-        access = dict(value.get("ai_history_access") or {})
-        selected = str(access.get("mode") or "off")
+        access = value["ai_history_access"]
         expires = _parse(access.get("expires_at"))
         current = now or _now_dt()
-        if selected != "off" and expires is not None and current >= expires:
-            return set_ai_history_access(mode="off", expires_minutes=None)
-        return access
+        if access["mode"] != "off" and expires is not None and current >= expires:
+            set_ai_history_access(mode="off", expires_minutes=None)
+            value = read_policy()
+        return value["ai_history_access"], value["history_generation"]
+
+
+def active_ai_history_access(*, now: datetime | None = None) -> dict[str, Any]:
+    return ai_history_snapshot(now=now)[0]
 
 
 __all__ = [
@@ -418,6 +423,7 @@ __all__ = [
     "run_memory_policy",
     "update_run_memory",
     "active_ai_history_access",
+    "ai_history_snapshot",
     "add_session_tombstones",
     "bump_history_generation",
     "event_kind",
