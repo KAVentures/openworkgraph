@@ -106,7 +106,11 @@ def get_agent_execution_traces(
             # connector that happens to be off or never installed.
             hidden = {fw for fw in switched_off if any(_row_framework(row) == fw for row in raw)}
             if hidden: raw = [row for row in raw if _row_framework(row) not in hidden]
-        payload = agent_execution_traces(raw, family_key=family_key, execution_id=execution_id, limit=limit, max_events_per_execution=max_events_per_execution)
+        payload = agent_execution_traces(
+            raw, family_key=family_key, execution_id=execution_id, limit=limit,
+            max_events_per_execution=max_events_per_execution,
+            scope_delivery_outcomes=ai_context,
+        )
         payload = enrich_agent_execution_payload(payload, raw)
         payload = _sanitize_tool_names(payload)
     except PermissionError as exc:
