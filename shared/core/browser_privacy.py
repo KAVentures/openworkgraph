@@ -183,6 +183,12 @@ _TITLE_SLUG_ROUTES = tuple(
         (r"whimsical\.com", r"^/(?!(?:login|signup|pricing|templates|settings)(?:/|$))[^/]+", "/:board"),
         (r"lucid\.app", r"^/(lucidchart|lucidspark|documents)/[^/]+", r"/\1/:id"),
         (r"(?:[a-z0-9_-]+\.)?substack\.com", r"^/p/[^/]+", "/p/:title"),
+        # Payment transactions and cards identify money movements of a person.
+        (r"(?:www\.)?paypal\.com", r"^/activity/(payment|transaction)/[^/]+", r"/activity/\1/:id"),
+        (r"(?:www\.)?wise\.com", r"^/transactions/activities/by-resource/[^/]+/[^/]+",
+         "/transactions/activities/by-resource/:type/:id"),
+        (r"app\.revolut\.com|app\.brex\.com|app\.ramp\.com",
+         r"^/(transactions|expenses|cards|reimbursements|bills)/[^/:]+", r"/\1/:id"),
         # Package registry user pages.
         (r"(?:www\.)?npmjs\.com", r"^/~[^/]+", "/~:person"),
         (r"hub\.docker\.com", r"^/(u|r)/[^/]+", r"/\1/:person"),
@@ -251,6 +257,8 @@ _PERSON_NOUNS = frozenset({
     "customers", "client", "clients", "student", "students", "applicant", "applicants",
     "lead", "leads", "prospect", "prospects", "profile", "profiles", "staff", "worker", "workers",
     "athlete", "athletes", "author", "authors", "learner", "learners",
+    "doctor", "doctors", "physician", "physicians", "investor", "investors", "individual",
+    "account", "accounts", "myaccount", "journal", "journals", "beneficiary", "beneficiaries",
 })
 _ROUTE_WORDS = frozenset({
     "new", "me", "self", "list", "all", "search", "index", "settings", "import", "export",
@@ -260,6 +268,11 @@ _ROUTE_WORDS = frozenset({
     "activity", "reports", "directory", "org-chart", "orgchart", "admin", "inactive", "pending",
     "visits", "appointments", "messages", "records", "results", "billing", "documents",
     "medications", "summary", "details", "show", "info",
+    # Account sub-pages (/account/orders) are routes, not account IDs.
+    "orders", "security", "subscriptions", "payments", "addresses", "privacy", "data",
+    "statements", "transactions", "cards", "wallet", "plan", "plans", "usage", "api",
+    "tokens", "keys", "integrations", "connections", "devices", "sessions", "verify",
+    "recovery", "delete", "close", "upgrade", "downgrade", "checkout",
 })
 # Code hosts use /<owner>/<repo>/... where owner or repo can be a person noun
 # ("client", "customers"); their object routes are masked by provider rules.
@@ -587,7 +600,7 @@ def _url_as_title(title: str, hostname: str, pathname: str) -> str:
 # Bump whenever harden_browser_event or minimize_known_resource_path changes what
 # is kept. The local DB migration key includes it, so rows stored before an
 # upgrade are re-hardened once with the new rules instead of keeping old leaks.
-BROWSER_HARDENING_REVISION = "2026-12-07-personal-hosts"
+BROWSER_HARDENING_REVISION = "2026-12-07-health-finance"
 
 
 # Personal publishing hosts put the person's name in the subdomain

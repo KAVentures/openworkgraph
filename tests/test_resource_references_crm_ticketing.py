@@ -810,3 +810,24 @@ def test_personal_hosts_are_masked_in_page_titles_and_links():
         assert out["metadata"]["page"]["hostname"] == "_person.substack.com"
     again = reharden_synced_browser_event(reharden_synced_browser_event(event))
     assert again == reharden_synced_browser_event(again)
+
+
+@pytest.mark.parametrize(
+    ("host", "path", "expected"),
+    [
+        ("www.1177.se", "/mina-sidor/journal/12345", "/mina-sidor/journal/:id"),
+        ("www.zocdoc.com", "/doctor/jane-doe-md-123", "/doctor/:id"),
+        ("app.carta.com", "/investors/individual/123/portfolio", "/investors/individual/:id/portfolio"),
+        ("my.irs.gov", "/account/123", "/account/:id"),
+        ("example.com", "/account/settings", "/account/settings"),
+        ("example.com", "/account/orders", "/account/orders"),
+        ("example.com", "/accounts/billing", "/accounts/billing"),
+        ("www.paypal.com", "/activity/payment/ABC123", "/activity/payment/:id"),
+        ("wise.com", "/transactions/activities/by-resource/TRANSFER/123",
+         "/transactions/activities/by-resource/:type/:id"),
+        ("app.revolut.com", "/transactions/abc", "/transactions/:id"),
+        ("app.ramp.com", "/cards/abc-123", "/cards/:id"),
+    ],
+)
+def test_health_records_accounts_and_payment_ids_are_masked(host, path, expected):
+    assert minimize_known_resource_path(host, path) == expected
