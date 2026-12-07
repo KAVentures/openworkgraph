@@ -58,7 +58,8 @@ def observed_business_case_context(
         "record_observed": known,
         "record_type": {"provider": provider, "kind": kind} if known else None,
         "timeline": timeline,
-        "timeline_truncated": bool(graph.get("timeline_truncated")),
+        "timeline_truncated": bool(graph.get("timeline_truncated") or graph.get("source_event_limit_reached")
+                                   or len(graph.get("timeline") or []) > len(timeline)),
         "record_identity_complete_within_retained_window": bool(
             graph.get("record_identity_complete_within_retained_window")
         ),

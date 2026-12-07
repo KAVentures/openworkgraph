@@ -68,7 +68,7 @@ def stripe_open_work_case_context(
                 "observed_session_count": int(graph.get("observed_session_count") or 0),
                 "observed_actor_count": int(graph.get("observed_actor_count") or 0),
                 "timeline": (graph.get("timeline") or [])[:50],
-                "timeline_truncated": bool(graph.get("timeline_truncated")),
+                "timeline_truncated": bool(graph.get("timeline_truncated") or len(graph.get("timeline") or []) > 50),
                 "observed_not_verified_handoff": True,
                 "recorded_behavior_not_policy": True,
             })

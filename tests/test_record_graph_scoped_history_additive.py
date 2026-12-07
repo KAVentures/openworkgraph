@@ -151,3 +151,18 @@ def test_exactly_at_limit_is_not_falsely_reported_truncated(evidence_store):
 def test_history_window_validation_preserved(evidence_store, since, until):
     with pytest.raises(ValueError):
         graph.record_graph(REF, since=since, until=until)
+
+
+def test_record_timeline_uses_utc_instants_and_reports_source_cap(evidence_store):
+    with evidence_store.connect() as conn:
+        _insert(conn, 'earlier', '2026-10-10T12:00:00+02:00', _reference())
+        _insert(conn, 'later', '2026-10-10T10:01:00Z', _reference())
+        _insert(conn, 'latest', '2026-10-10T10:02:00Z', _reference())
+    graph_full = graph.record_graph(REF)
+    assert [row['event_id'] for row in graph_full['timeline']] == ['earlier', 'later', 'latest']
+    assert graph_full['timeline_ordering'] == 'utc_instant_undated_last'
+    assert graph_full['timeline_truncated'] is False
+    bounded = graph.record_graph(REF, source_event_limit=2)
+    assert [row['event_id'] for row in bounded['timeline']] == ['later', 'latest']
+    assert bounded['timeline_truncated'] is True
+    assert bounded['source_event_limit_reached'] is True

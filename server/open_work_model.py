@@ -98,6 +98,8 @@ def compose_case_graph(
                 for event in (item.get("timeline") or [])[:_MAX_EVENT_ITEMS]
                 if isinstance(event, dict)
             ],
+            "timeline_truncated": bool(item.get("timeline_truncated") or
+                                       len(item.get("timeline") or []) > _MAX_EVENT_ITEMS),
             "proof_scope": "retained_human_or_agent_observations",
         })
         edges.append({

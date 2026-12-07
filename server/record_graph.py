@@ -17,6 +17,8 @@ import hmac
 import secrets
 from typing import Any, Callable
 
+from shared.time_utils import trace_instant_microseconds
+
 from .local_reference_lookup import resolve_resource_reference
 from .db import rows as _db_rows
 from .workflow_evidence import WorkflowEvidenceError, _ts
@@ -281,7 +283,13 @@ def record_graph(
         matched = []
         identity = None
 
-    matched.sort(key=lambda row: (str(row.get("observed_at") or ""), str(row.get("event_id") or "")))
+    # Retained evidence can mix UTC offsets and legacy naive timestamps.
+    # ISO text does not sort chronologically across offsets; undated rows
+    # remain visible after dated events without inventing their position.
+    def timeline_key(row: dict[str, Any]) -> tuple[bool, int, str]:
+        instant = trace_instant_microseconds(row.get("observed_at"))
+        return instant is None, instant if instant is not None else 0, str(row.get("event_id") or "")
+    matched.sort(key=timeline_key)
     def structural_label(value: Any, *, limit: int) -> str:
         # A schema field normally contains a bounded identifier, but a legacy
         # or corrupted row must not leak free-text data via an action/source.
@@ -333,7 +341,9 @@ def record_graph(
         "observed_session_count": len({str(row.get("session_id")) for row in matched if row.get("session_id")}),
         "observed_actor_count": len({str(row.get("actor_id")) for row in matched if row.get("actor_id")}),
         "timeline": timeline,
-        "timeline_truncated": len(matched) > _MAX_TIMELINE,
+        "timeline_truncated": truncated or len(matched) > _MAX_TIMELINE,
+        "timeline_ordering": "utc_instant_undated_last",
+        "timeline_undated_events": sum(trace_instant_microseconds(row.get("observed_at")) is None for row in matched),
         "source_evidence": source,
         "source_event_limit_reached": truncated,
         "source_rows_scoped_to_exact_record": _raw_events is None,

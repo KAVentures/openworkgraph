@@ -184,3 +184,17 @@ assert r.status_code in (401, 403), r.text
         text=True, env=env, timeout=75 if os.name == "nt" else 35,
     )
     assert result.returncode == 0, result.stderr[-3000:]
+
+
+def test_case_context_reports_its_own_timeline_cap():
+    def record(ref, **kwargs):
+        value = base_graph(ref, **kwargs)
+        value['timeline'] = [{'event_id': str(i)} for i in range(51)]
+        value['timeline_truncated'] = False
+        return value
+    result = case_mod.stripe_open_work_case_context(
+        ITEM, explicit_scan_authorized=True, inventory_scan=scan,
+        history_lookup=history_lookup, record_reader=record)
+    evidence = result['related_owg_evidence'][0]
+    assert len(evidence['timeline']) == 50
+    assert evidence['timeline_truncated'] is True

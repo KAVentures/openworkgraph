@@ -140,3 +140,12 @@ assert r.status_code == 401, r.text
         cwd=str(Path(__file__).resolve().parents[1]), env=env,
         capture_output=True, text=True, timeout=75 if os.name == "nt" else 35)
     assert r.returncode == 0, r.stderr[-3000:]
+
+
+def test_business_context_reports_its_own_timeline_cap():
+    def read(ref, **kwargs):
+        return {'record_observed': True, 'record_type': {'provider': 'stripe', 'kind': 'invoice'},
+                'timeline_truncated': False, 'timeline': [{'event_id': str(i)} for i in range(101)]}
+    result = observed_business_case_context(REF, record_reader=read)
+    assert len(result['timeline']) == 100
+    assert result['timeline_truncated'] is True

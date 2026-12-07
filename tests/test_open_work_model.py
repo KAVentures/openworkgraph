@@ -97,3 +97,13 @@ def test_observed_history_must_be_explicitly_non_normative():
         "recorded_behavior_not_policy": False,
     }])
     assert r["related_observation_count"] == 0
+
+
+def test_observed_graph_discloses_its_own_timeline_limit():
+    evidence = {'resource_ref': HISTORY, 'observed_event_count': 41,
+                'recorded_behavior_not_policy': True, 'timeline_truncated': False,
+                'timeline': [{'event_id': f'event-{i}'} for i in range(41)]}
+    result = build(related_owg_evidence=[evidence])
+    node = next(node for node in result['nodes'] if node['type'] == 'observed_activity')
+    assert len(node['timeline']) == 40
+    assert node['timeline_truncated'] is True
