@@ -4,6 +4,7 @@ import json
 import os
 import re
 import uuid
+from contextlib import asynccontextmanager
 from typing import Any
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
@@ -120,15 +121,26 @@ def _required_event_fields(event: dict[str, Any]) -> str | None:
 def create_app(*, settings: GatewaySettings | None = None, db: GatewayDB | None = None) -> FastAPI:
     settings = settings or GatewaySettings.from_env()
     db = db or GatewayDB(settings.database_url)
+    startup_hooks: list = []
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI):
+        # Hooks run in registration order; extensions append to
+        # app.state.startup_hooks during create_app.
+        for hook in list(startup_hooks):
+            hook()
+        yield
+
     app = FastAPI(
+        lifespan=lifespan,
         title="OpenWorkGraph Gateway",
         version=PRODUCT_VERSION,
         description="Self-hosted organization evidence gateway. Raw privacy-hardened evidence is canonical; inferred tasks are not treated as ground truth.",
     )
     app.state.settings = settings
     app.state.db = db
+    app.state.startup_hooks = startup_hooks
 
-    @app.on_event("startup")
     def startup() -> None:
         db.init()
         init_enrollment_schema(db)
@@ -138,6 +150,8 @@ def create_app(*, settings: GatewaySettings | None = None, db: GatewayDB | None 
         # Cloud-only throttle. Existing structural evidence requests and
         # Gateway rate-limit settings are not changed.
         app.state.cloud_text_limiter = DistributedPrincipalRateLimiter(db)
+
+    startup_hooks.append(startup)
 
     def principal(authorization: str | None = Header(default=None)) -> Principal:
         token = _bearer(authorization)
