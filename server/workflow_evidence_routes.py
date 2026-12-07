@@ -523,6 +523,7 @@ def get_record_graph(
     until: str | None = None,
     include_source_status: bool = False,
     source_event_limit: int = 25_000,
+    timeline_offset: int = 0,
 ) -> dict[str, Any]:
     """Read local record-linked observations and optionally opt-in source audit.
 
@@ -535,6 +536,7 @@ def get_record_graph(
             resource_ref, since=fence.since, until=fence.until,
             include_source_status=include_source_status,
             source_event_limit=source_event_limit,
+            **({"timeline_offset": timeline_offset} if timeline_offset else {}),
         )
         fence.check()
         return result

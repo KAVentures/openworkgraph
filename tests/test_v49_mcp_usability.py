@@ -241,6 +241,13 @@ def test_ai_record_graph_http_obeys_saved_history_grant(v49_api):
     assert changed.returncode == 0, changed.stderr
     assert read(old_ref, ai_headers)["record_observed"]
     assert not read(new_ref, ai_headers)["record_observed"]
+    continued = httpx.get(endpoint, params={"resource_ref": old_ref, "timeline_offset": 150}, headers=ai_headers)
+    assert continued.status_code == 200 and continued.json()["timeline_page"]["offset"] == 150
+    assert continued.json()["timeline"] == []
+    hidden = httpx.get(endpoint, params={"resource_ref": new_ref, "timeline_offset": 150}, headers=ai_headers)
+    assert hidden.status_code == 200 and hidden.json()["record_observed"] is False
+    invalid = httpx.get(endpoint, params={"resource_ref": old_ref, "timeline_offset": -1}, headers=ai_headers)
+    assert invalid.status_code == 422
     outside = httpx.get(v49_api["base"] + "/v1/workflow-evidence/export",
                         params={"since": "2026-09-18T17:00:00Z"}, headers=ai_headers)
     assert outside.status_code == 403, outside.text

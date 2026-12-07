@@ -174,3 +174,19 @@ external systems for unseen tasks. Existing Activity, Workflows, repeated-family
 discovery, Discovery Mode, exports, policy, privacy and agent interfaces
 remain intact. Additional business-case or obligation features should be
 optional, separately authorized, and independent of workflow mapping.
+
+## Paging a retained record timeline
+
+`get_record_graph` and `GET /v1/record-graph` return up to 150 chronological
+observations from the bounded exact-record window. When
+`timeline_page.next_offset` is present, repeat the request with that value as
+`timeline_offset` and keep the same reference, date bounds and source-event
+limit. Repeated timestamps are ordered by event ID. The normal history
+authorization and retention checks apply to every page. Leave source refresh
+off for subsequent pages unless another provider read is explicitly needed.
+
+These offsets navigate the *currently loaded window*, not a database snapshot.
+New, removed or changed evidence can shift pages. `source_event_limit_reached`
+means older matching rows may lie outside that window even after the last page;
+narrow the authorized date window or increase the bounded source limit to
+inspect further. A complete traversal does not prove complete work history.

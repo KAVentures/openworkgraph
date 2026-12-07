@@ -166,3 +166,23 @@ def test_record_timeline_uses_utc_instants_and_reports_source_cap(evidence_store
     assert [row['event_id'] for row in bounded['timeline']] == ['later', 'latest']
     assert bounded['timeline_truncated'] is True
     assert bounded['source_event_limit_reached'] is True
+
+
+def test_exact_record_timeline_pages_all_loaded_events_with_same_timestamp(evidence_store):
+    with evidence_store.connect() as conn:
+        for i in range(305):
+            _insert(conn, f'event-{i:04}', '2026-10-10T12:00:00Z', _reference())
+    first = graph.record_graph(REF, source_event_limit=305)
+    second = graph.record_graph(REF, source_event_limit=305, timeline_offset=first['timeline_page']['next_offset'])
+    third = graph.record_graph(REF, source_event_limit=305, timeline_offset=second['timeline_page']['next_offset'])
+    assert [len(page['timeline']) for page in (first, second, third)] == [150, 150, 5]
+    ids = [row['event_id'] for page in (first, second, third) for row in page['timeline']]
+    assert ids == [f'event-{i:04}' for i in range(305)]
+    assert third['timeline_page']['next_offset'] is None
+    assert third['timeline_page']['database_snapshot'] is False
+    assert third['timeline_truncated'] is True  # Prior pages are not in this response.
+    capped = graph.record_graph(REF, source_event_limit=2)
+    assert capped['timeline_page']['next_offset'] is None
+    assert capped['timeline_page']['source_event_limit_reached'] is True
+    with pytest.raises(ValueError, match='timeline_offset'):
+        graph.record_graph(REF, timeline_offset=-1)

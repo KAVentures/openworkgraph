@@ -238,6 +238,7 @@ def _record_rows(
 def record_graph(
     resource_ref: str, *, since: str | None = None, until: str | None = None,
     include_source_status: bool = False, source_event_limit: int = _MAX_SOURCE_ROWS,
+    timeline_offset: int = 0,
     include_source_lifecycle: bool = False,
     _raw_events: list[dict[str, Any]] | None = None,
     source_reader: Callable[[str], dict[str, Any]] | None = None,
@@ -252,6 +253,8 @@ def record_graph(
     """
     if not _RESOURCE.fullmatch(str(resource_ref or "")):
         raise ValueError("resource_ref must be a normalized opaque owg:r: reference")
+    if type(timeline_offset) is not int or not 0 <= timeline_offset <= _MAX_SOURCE_ROWS:
+        raise ValueError("timeline_offset must be an integer between 0 and 25000")
     max_rows = max(1, min(int(source_event_limit), _MAX_SOURCE_ROWS))
     raw = (_record_rows(resource_ref, since=since, until=until, limit=max_rows)
            if _raw_events is None else _raw_events[:max_rows + 1])
@@ -302,7 +305,8 @@ def record_graph(
         "observed_at": str(row.get("observed_at") or "")[:48],
         "observed_action_type": structural_label(row.get("event_type"), limit=60),
         "source": structural_label(row.get("source"), limit=40),
-    } for row in matched[:_MAX_TIMELINE]]
+    } for row in matched[timeline_offset:timeline_offset + _MAX_TIMELINE]]
+    next_offset = timeline_offset + len(timeline) if timeline_offset + len(timeline) < len(matched) else None
     source = _source_unknown("source_refresh_not_requested")
     if include_source_status:
         # A caller verifying a specific operation must not refresh a *different*
@@ -341,7 +345,15 @@ def record_graph(
         "observed_session_count": len({str(row.get("session_id")) for row in matched if row.get("session_id")}),
         "observed_actor_count": len({str(row.get("actor_id")) for row in matched if row.get("actor_id")}),
         "timeline": timeline,
-        "timeline_truncated": truncated or len(matched) > _MAX_TIMELINE,
+        "timeline_truncated": truncated or timeline_offset > 0 or next_offset is not None,
+        "timeline_page": {
+            "offset": timeline_offset, "returned": len(timeline),
+            "next_offset": next_offset, "has_more_in_loaded_window": next_offset is not None,
+            "loaded_matching_rows": len(matched),
+            "source_event_limit_reached": truncated,
+            "database_snapshot": False,
+            "notice": "Changes to retained evidence can shift offsets; source caps may omit older observations.",
+        },
         "timeline_ordering": "utc_instant_undated_last",
         "timeline_undated_events": sum(trace_instant_microseconds(row.get("observed_at")) is None for row in matched),
         "source_evidence": source,

@@ -29,6 +29,7 @@ def register_record_graph_tools(mcp: Any, runtime_module: Any) -> None:
         since: str | None = None,
         until: str | None = None,
         source_event_limit: int = 5000,
+        timeline_offset: int = 0,
     ) -> dict[str, Any]:
         """Read exact-record OWG activity, optionally corroborated with GitHub, Jira or Stripe.
 
@@ -47,17 +48,26 @@ def register_record_graph_tools(mcp: Any, runtime_module: Any) -> None:
         externally recorded payments; processor success does not establish
         customer bank settlement or customer acknowledgement. These source
         snapshots can become stale and never authorize spending or writes.
+        Follow timeline_page.next_offset to inspect the rest of the loaded
+        matching evidence, keeping the same record, dates and source_event_limit.
+        Offsets can shift if evidence changes; source_event_limit_reached means
+        older matches can remain outside the loaded window. Leave source refresh
+        off on follow-up pages unless another provider read is explicitly wanted.
         Missing references or unavailable logs mean 'unknown', not no work.
         Other providers and proven human work acceptance are not supported.
         """
         if not _REF.fullmatch(str(resource_ref or "")):
             raise ToolError("A normalized owg:r: reference from observed evidence is required.")
+        if type(timeline_offset) is not int or not 0 <= timeline_offset <= 25_000:
+            raise ToolError("timeline_offset must be an integer between 0 and 25000.")
         runtime_module.authorize_tool("get_record_graph")
         params: dict[str, Any] = {
             "resource_ref": resource_ref,
             "include_source_status": bool(include_source_status),
             "source_event_limit": max(1, min(int(source_event_limit), 25_000)),
         }
+        if timeline_offset:
+            params["timeline_offset"] = timeline_offset
         if since:
             params["since"] = since
         if until:

@@ -171,6 +171,15 @@ def test_local_mcp_record_graph_has_real_authorization_and_read_path():
     assert calls[1][1] == "/v1/record-graph"
     assert calls[1][2]["include_source_status"] is True
     assert calls[2] == ("finish", "get_record_graph")
+    calls.clear()
+    server.registered(REF_A, timeline_offset=150, source_event_limit=300)
+    assert calls[0] == ("authorize", "get_record_graph")
+    assert calls[1][2]["timeline_offset"] == 150
+    assert calls[1][2]["include_source_status"] is False
+    calls.clear()
+    with pytest.raises(Exception):
+        server.registered(REF_A, timeline_offset=-1)
+    assert calls == []
 
 
 def test_record_graph_mcp_history_access_is_bounded_to_current_recording():
