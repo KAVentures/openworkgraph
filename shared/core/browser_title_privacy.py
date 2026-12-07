@@ -276,7 +276,10 @@ def protect_titles_at_rest(event: dict[str, Any], *, cache: dict[str, str] | Non
         for key in _TARGET_TEXT_KEYS:
             if isinstance(target.get(key), str) and target[key]:
                 from .browser_privacy import mask_urls_in_text
-                target[key] = protect_text(mask_urls_in_text(target[key], person_only=not _minimize_url_titles()))
+                label = mask_urls_in_text(target[key], person_only=not _minimize_url_titles())
+                if is_browser_app(app) or _is_handle_app(app):
+                    label = mask_title_handles(label)
+                target[key] = protect_text(label)
         meta["target"] = target
     if is_browser_app(app) and not e.get("window_title") and page:
         e["window_title"] = str(page.get("surface") or "")

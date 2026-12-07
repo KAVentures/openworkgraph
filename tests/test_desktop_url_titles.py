@@ -322,3 +322,11 @@ def test_swedish_postcode_after_an_address_is_tokenized():
 def test_ticket_numbers_and_counts_are_not_addresses(title):
     from shared.core.browser_title_privacy import protect_titles_at_rest
     assert protect_titles_at_rest({"app": "Finder", "window_title": title})["window_title"] == title
+
+
+@_pytest.mark.parametrize("app,kept", [("Google Chrome", False), ("Slack", False), ("Code", True)])
+def test_handles_in_control_labels_follow_the_title_rule(app, kept):
+    from shared.core.browser_title_privacy import protect_titles_at_rest
+    e = {"app": app, "window_title": "x", "metadata": {"target": {"label": "Reply to @erik.lindqvist"}}}
+    label = protect_titles_at_rest(e)["metadata"]["target"]["label"]
+    assert ("erik" in label) is kept
