@@ -455,3 +455,72 @@ def test_single_resource_continuity_never_claims_pair_witness():
     assert candidate["correlated_resource_pair_count"] == 0
     assert candidate["corroborated_pair_witnesses"] == []
     assert candidate["corroborated_pair_witnesses_omitted_by_limit"] == 0
+
+
+
+def test_truncated_group_citations_and_matches_refer_only_to_displayed_members():
+    # Build a connected chain of alternating resource/file pointers. Only the
+    # last edge was observed in the earlier session, outside a lexical prefix.
+    rows = []
+    event_endpoints = {}
+    size = 20
+    for i in range(size):
+        resource = "owg:r:" + f"{i:032x}"
+        for suffix, file_index in (("l", i), ("r", i + 1)):
+            file_ref = "owg:f:" + f"{file_index:032x}"
+            event_id = f"edge-{i:02d}-{suffix}"
+            metadata = {
+                "resource_reference": {"resource_ref": resource, "provider": "github", "resource_kind": "issue"},
+                "file_reference": {"file_ref": file_ref},
+            }
+            rows.append((event_id, CURRENT, metadata))
+            event_endpoints[event_id] = {resource, file_ref}
+            if i == size - 1 and suffix == "r":
+                rows.append(("historical-pair", EARLIER, metadata))
+                historical_endpoints = {resource, file_ref}
+    with database(rows) as conn:
+        result = module.resumption_candidates(conn, lease=ALL)
+    group, = result["observed_case_groups"]
+    shown = {pointer["resource_ref"] for pointer in group["resource_pointers"]}
+    assert len(shown) == module.MAX_GROUP_RESOURCES
+    assert historical_endpoints <= shown
+    assert group["resource_count"] == 2 * size + 1
+    assert group["resource_pointers_omitted_by_limit"] == 2 * size + 1 - len(shown)
+    assert group["evidence_truncated"] is True
+    assert all(event_endpoints[event_id] <= shown for event_id in group["evidence_event_ids"])
+    expected_visible = sum(endpoints <= shown for endpoints in event_endpoints.values())
+    assert group["visible_observed_pair_count"] == expected_visible
+    assert group["observed_pairs_omitted_by_pointer_limit"] == len(event_endpoints) - expected_visible
+    match, = result["observed_group_continuity"]
+    assert match["current_group_id"] == group["group_id"]
+    assert {pointer["resource_ref"] for pointer in match["matched_resource_pointers"]} == historical_endpoints
+    assert match["visible_corroborated_pair_count"] == 1
+    assert match["corroborated_pairs_omitted_by_pointer_limit"] == 0
+
+
+def test_group_match_pointer_cap_marks_review_incomplete():
+    # All 17 members belong to one current component, but the historical
+    # group link can display only 12. The full count remains explicit.
+    rows = []
+    common_file = "owg:f:" + "a" * 32
+    for i in range(16):
+        metadata = {
+            "resource_reference": {"resource_ref": "owg:r:" + f"{i:032x}",
+                                   "provider": "github", "resource_kind": "issue"},
+            "file_reference": {"file_ref": common_file},
+        }
+        rows.extend([(f"old-{i}", EARLIER, metadata), (f"now-{i}", CURRENT, metadata)])
+    with database(rows) as conn:
+        result = module.resumption_candidates(conn, lease=ALL)
+    group, = result["observed_case_groups"]
+    match, = result["observed_group_continuity"]
+    assert group["resource_count"] == 17
+    assert group["visible_observed_pair_count"] == 16
+    assert not result["observed_case_groups_truncated"]
+    assert match["corroborated_pair_count"] == 16
+    assert match["visible_corroborated_pair_count"] == 11
+    assert match["corroborated_pairs_omitted_by_pointer_limit"] == 5
+    assert match["matched_resources_truncated"] is True
+    assert result["observed_group_continuity_truncated"] is True
+    assert result["coverage"]["group_session_matches_omitted_by_pointer_limit"] == 0
+    assert result["coverage"]["group_session_matches_omitted_by_record_limit"] == 0
