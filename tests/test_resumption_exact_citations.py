@@ -275,3 +275,105 @@ def test_observed_case_groups_match_exhaustive_connected_component_oracle():
                                    if set(edge) <= members for event_id in event_ids})
                 assert group["evidence_event_ids"] == evidence[:12]
                 assert group["evidence_truncated"] == (len(evidence) > 12)
+
+
+
+def test_recurring_identity_is_not_hidden_by_unrelated_lexical_prefix():
+    target = "owg:r:" + "f" * 32
+    target_pointer = {"resource_reference": {
+        "resource_ref": target, "provider": "github", "resource_kind": "issue",
+    }}
+    rows = [("old-target", EARLIER, target_pointer)]
+    rows.extend(
+        (f"unrelated-{i}", CURRENT, {"resource_reference": {
+            "resource_ref": "owg:r:" + f"{i:032x}", "provider": "github", "resource_kind": "issue",
+        }})
+        for i in range(24)
+    )
+    rows.append(("current-target", CURRENT, target_pointer))
+    with database(rows) as conn:
+        result = module.resumption_candidates(conn, lease=ALL)
+    timeline, = result["identity_timelines"]
+    assert timeline["pointer"]["resource_ref"] == target
+    assert result["coverage"]["recurring_current_identities"] == 1
+    assert result["coverage"]["identity_timelines_omitted_by_limit"] == 0
+    assert result["identity_timelines_truncated"] is False
+    assert result["current_session"]["resource_refs_omitted_by_limit"] == 1
+
+
+def test_timeline_cap_is_reported_to_review_queue():
+    rows = []
+    for i in range(15):
+        pointer = {"resource_reference": {
+            "resource_ref": "owg:r:" + f"{i:032x}", "provider": "github", "resource_kind": "issue",
+        }}
+        rows.extend([(f"old-{i}", EARLIER, pointer), (f"now-{i}", CURRENT, pointer)])
+    with database(rows) as conn:
+        result = module.resumption_candidates(conn, lease=ALL)
+    assert len(result["identity_timelines"]) == 12
+    assert result["identity_timelines_truncated"] is True
+    assert result["coverage"]["identity_timelines_omitted_by_limit"] == 3
+    assert result["candidates"][0]["shared_pointers_omitted_by_limit"] == 3
+    # The existing review builder must consume the producer's truncation flag.
+    from server.reconstruction_review_cli import build_review_queue
+    queue = build_review_queue(result)
+    assert queue == result["event_assignment_review"]
+
+
+def test_only_selected_candidates_expand_pointer_tracks(monkeypatch):
+    from datetime import datetime, timedelta, timezone
+
+    real = module._visible_bursts
+    calls = []
+
+    def spy(track, threshold):
+        calls.append(track["observations"][0][1])
+        return real(track, threshold)
+
+    monkeypatch.setattr(module, "_visible_bursts", spy)
+    start = datetime(2026, 8, 1, tzinfo=timezone.utc)
+    rows = [
+        (f"event-{i}", (start + timedelta(days=i)).isoformat(), POINTER)
+        for i in range(51)
+    ]
+    with database(rows) as conn:
+        result = module.resumption_candidates(conn, lease=ALL, limit=3)
+    assert result["candidates_total"] == 50
+    assert result["coverage"]["candidates_omitted_by_limit"] == 47
+    assert [item["earlier_session"]["evidence_event_ids"] for item in result["candidates"]] == [
+        ["event-49"], ["event-48"], ["event-47"],
+    ]
+    # Eight retained timeline episodes + three selected earlier tracks + a
+    # single cached current track. Unselected candidates expand no details.
+    assert len(calls) == 12
+    assert "event-0" not in calls
+
+
+def test_sparse_pair_index_preserves_newest_corroborations_and_caps():
+    from datetime import datetime, timedelta, timezone
+
+    start = datetime(2026, 8, 1, tzinfo=timezone.utc)
+    pair_count = 30
+    rows = []
+    for day in range(11):
+        timestamp = (start + timedelta(days=day)).isoformat()
+        for i in range(pair_count):
+            rows.append((f"day-{day:02d}-pair-{i:02d}", timestamp, {
+                "resource_reference": {"resource_ref": "owg:r:" + f"{i:032x}", "provider": "github", "resource_kind": "issue"},
+                "file_reference": {"file_ref": "owg:f:" + f"{i:032x}"},
+            }))
+    with database(rows) as conn:
+        result = module.resumption_candidates(conn, lease=ALL)
+    assert result["coverage"]["corroborated_pairs_in_scan"] == pair_count
+    assert len(result["observed_pair_event_assignments"]) == 24
+    assert result["observed_pair_event_assignments_truncated"] is True
+    assert len(result["observed_group_continuity"]) == 24
+    assert result["observed_group_continuity_truncated"] is True
+    visible_groups = {group["group_id"] for group in result["observed_case_groups"]}
+    assert all(match["current_group_id"] in visible_groups for match in result["observed_group_continuity"])
+    for assignment in result["observed_pair_event_assignments"]:
+        assert len(assignment["earlier_corroborations"]) == 8
+        assert assignment["earlier_sessions_truncated"] is True
+        assert [row["session_started_at"] for row in assignment["earlier_corroborations"]] == [
+            (start + timedelta(days=day)).isoformat() for day in range(9, 1, -1)
+        ]
