@@ -379,3 +379,20 @@ def test_birth_dates_with_month_names_are_tokenized_whole(title, secret):
 def test_other_dates_stay_readable(title):
     from shared.core.browser_title_privacy import protect_titles_at_rest
     assert protect_titles_at_rest({"app": "Finder", "window_title": title})["window_title"] == title
+
+
+@_pytest.mark.parametrize("title,name", [
+    ("Chat with 王伟", "王伟"), ("Meeting with Иван Петров", "Петров"), ("Chat with محمد أحمد", "محمد"),
+    ("Чат: Ольга Иванова", "Ольга"), ("1:1 with Ελένη Παπαδοπούλου", "Ελένη"), ("Встреча с Анной", "Анной"),
+    ("Письмо от Сергея Иванова", "Сергея"),
+])
+def test_names_in_other_scripts_after_a_cue_are_tokenized(title, name):
+    from shared.core.browser_title_privacy import protect_titles_at_rest
+    out = protect_titles_at_rest({"app": "Slack", "window_title": title})["window_title"]
+    assert name not in out and "PERSON_" in out
+
+
+@_pytest.mark.parametrize("title", ["Отчёт Q3", "отчёт для команды", "Report for Q3"])
+def test_other_script_words_without_a_person_cue_stay_readable(title):
+    from shared.core.browser_title_privacy import protect_titles_at_rest
+    assert protect_titles_at_rest({"app": "Slack", "window_title": title})["window_title"] == title

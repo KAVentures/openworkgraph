@@ -146,6 +146,21 @@ _STRONG_CUE_RE = re.compile(rf"(?:^|(?<=[\s:(\[\-–—|·,]))(?:{STRONG_CUES})\
 _WEAK_CUE_RE = re.compile(rf"(?:^|(?<=[\s:(\[\-–—|·,]))(?:{WEAK_CUES})\s*:?\s*$", re.IGNORECASE)
 _HONORIFIC_RE = re.compile(rf"(?:^|(?<=[\s:(\[\-–—|·,])){HONORIFICS}\s*$")
 
+# Names in other scripts after a person cue: "Chat with Иван Петров",
+# "Чат: Ольга Иванова", "Meeting with 王伟", "Chat with محمد أحمد". Cyrillic and
+# Greek words must be capitalised; scripts without case are taken as written.
+_OTHER_SCRIPT_WORD = (
+    r"(?:[Α-ΩΆΈ-ΏЁА-Я][Ͱ-Ͽἀ-῿Ѐ-ӿ'’-]*"
+    r"|[؀-ۿ]{2,}|[֐-׿]{2,}|[぀-ヿ㐀-鿿]{1,4}|[가-힯]{2,4})"
+)
+_OTHER_SCRIPT_CUES = (
+    STRONG_CUES + r"|with|from|to|for|by|чат|с|со|от|для|встреча\s+с|звонок|"
+    r"письмо\s+от|με|από|συνάντηση\s+με|مع|من|إلى|与|和|跟|給|与の"
+)
+_OTHER_SCRIPT_NAME_RE = re.compile(
+    r"(?P<cue>(?:^|(?<=[\s:(\[\-–—|·,]))(?i:" + _OTHER_SCRIPT_CUES + r")\s*:?\s*)"
+    r"(?P<name>" + _OTHER_SCRIPT_WORD + r"(?:\s" + _OTHER_SCRIPT_WORD + r"){0,2})(?![\w])"
+)
 _WORD_RE = re.compile(r"[A-Za-zÀ-ÖØ-öø-ÿ][A-Za-zÀ-ÖØ-öø-ÿ'’-]*")
 _TOKEN_RE = re.compile(r"\b(?:OWNER(?:_EMAIL|_PHONE)?|PERSON|[A-Z][A-Z_]*_[0-9A-F]{4,})\b")
 _URL_RE = re.compile(r"(?:https?://|www\.)\S+", re.IGNORECASE)
@@ -464,6 +479,8 @@ class Detector:
             out, person_token=self.person_token,
             blocked_names=STOPWORDS | self._never_words | ORGANIZATIONS,
         )
+        out = _OTHER_SCRIPT_NAME_RE.sub(
+            lambda m: m.group("cue") + self.person_token(m.group("name")), out)
         spans = self.spans(out)
         # Build once rather than repeatedly copying the remaining full string.
         # Existing token, punctuation and possessive semantics are unchanged.
