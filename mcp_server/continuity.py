@@ -555,6 +555,20 @@ def _agent_summary(execution: dict[str, Any]) -> dict[str, Any] | None:
         "complete_boundary_observed": execution.get("complete_boundary_observed") if isinstance(execution.get("complete_boundary_observed"), bool) else None,
         "observation_level": _bounded(execution["observation_level"], 80) if isinstance(execution.get("observation_level"), str) else None,
     }
+    parent_status = execution.get("parent_link_status")
+    if parent_status in ("not_established", "ambiguous_handoff", "cyclic_handoff"):
+        out["parent_link_status"] = parent_status
+    elif parent_status == "unique_observed_handoff":
+        parent = _identity_token(execution.get("parent_execution_id"), _MAX_EXECUTION_ID)
+        if parent.startswith("execution:") and parent != "execution:" and parent != execution_id:
+            out["parent_execution_id"] = parent
+            out["parent_link_status"] = parent_status
+        else:
+            out["parent_link_status"] = "not_established"
+    for field in ("child_execution_count_observed", "child_execution_ids_omitted_by_limit"):
+        value = execution.get(field)
+        if type(value) is int and value >= 0:
+            out[field] = value
     return {k: v for k, v in out.items() if v not in (None, "", [], {})}
 
 
@@ -605,6 +619,10 @@ def _agent_relations(
     )
     selected = eligible[:_MAX_AGENT_RUNS]
     agents = [summary for summary, _interval in selected]
+    visible_ids = {agent["execution_id"] for agent in agents}
+    for agent in agents:
+        if agent.get("parent_execution_id"):
+            agent["parent_execution_visible"] = agent["parent_execution_id"] in visible_ids
     counts = {
         "agent_runs_with_valid_ids_in_input": len(summaries),
         "agent_input_rows_without_valid_execution_id": len(agent_executions) - len(summaries),
