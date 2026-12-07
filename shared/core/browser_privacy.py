@@ -562,7 +562,7 @@ def _url_as_title(title: str, hostname: str, pathname: str) -> str:
 # Bump whenever harden_browser_event or minimize_known_resource_path changes what
 # is kept. The local DB migration key includes it, so rows stored before an
 # upgrade are re-hardened once with the new rules instead of keeping old leaks.
-BROWSER_HARDENING_REVISION = "2026-12-07-portfolios-dms"
+BROWSER_HARDENING_REVISION = "2026-12-07-gateway-personal-details"
 
 
 def _minimize_url(value: str, *, person_only: bool = False) -> str:
@@ -612,7 +612,8 @@ def reharden_synced_browser_event(event: dict[str, Any]) -> dict[str, Any]:
     profile: page sanitizing, known-provider path minimization (unless the
     origin device recorded that rich locators were allowed) and URL-shaped
     title replacement. Older devices synced rows hardened by earlier rules;
-    this keeps those leaks out of the gateway. Resource references and every
+    this keeps those leaks out of the gateway. Names, emails, phone and identity
+    numbers are tokenized again with the current detectors. Resource references and every
     other field are kept as the device sent them. Idempotent.
     """
     meta = event.get("metadata")
@@ -624,8 +625,7 @@ def reharden_synced_browser_event(event: dict[str, Any]) -> dict[str, Any]:
             # profile-independent part (query, fragment, token-like segments)
             # applies; devices apply provider masking per profile before upload.
             masked = mask_url_shaped_title(str(title), minimize=False)
-            if masked != title:
-                return dict(event, window_title=masked)
+            return _protect_personal_details(dict(event, window_title=masked))
         return event
     e = dict(event)
     reference = meta.get("resource_reference")
@@ -649,7 +649,19 @@ def reharden_synced_browser_event(event: dict[str, Any]) -> dict[str, Any]:
     meta["page"] = page
     meta = minimize_url_fields(meta, person_only=rich)
     e["metadata"] = meta
-    return e
+    return _protect_personal_details(e)
+
+
+def _protect_personal_details(event: dict[str, Any]) -> dict[str, Any]:
+    """Storage-time tokenization of names, emails, phone and identity numbers.
+
+    Devices apply this before upload, but older devices used fewer detectors
+    (no US SSNs, no @handles, no link URLs), so the gateway re-applies it.
+    Already-tokenized values are never re-read, so this is idempotent.
+    """
+    from .browser_title_privacy import protect_titles_at_rest
+
+    return protect_titles_at_rest(event)
 
 
 def harden_browser_event(event: dict[str, Any], config: dict[str, Any]) -> dict[str, Any]:

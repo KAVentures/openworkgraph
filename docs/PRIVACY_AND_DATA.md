@@ -429,7 +429,12 @@ The gateway re-applies the masking that needs no device profile itself: on
 every ingest, and once over stored rows per hardening revision, on a background thread after startup with a resumable checkpoint (recorded in
 `gateway_migrations`). This covers page sanitizing, known-provider path
 masking (skipped where the device recorded that rich locators were allowed)
-and URL-shaped titles. Resource references are kept as the device sent them.
+and URL-shaped titles. Names, email addresses, phone and identity numbers and
+`@handles` in browser rows are also tokenized again with the current detectors,
+since older devices used fewer of them. Tokens the gateway creates use the
+gateway's own key, so they do not link to the same person's tokens on the
+device. Desktop (non-browser) rows are not re-processed on the gateway.
+Resource references are kept as the device sent them.
 
 On the device, the re-hardening of stored rows runs for at most 20 seconds at
 startup and finishes on a background thread. Until it is done, Full AI context
