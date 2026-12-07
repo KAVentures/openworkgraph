@@ -12,7 +12,7 @@ from mcp.types import ToolAnnotations
 
 from . import secure_runtime
 from .continuity import (
-    build_continuity_context, continuity_agent_since, extract_resource_pointers,
+    build_continuity_context, continuity_agent_window, extract_resource_pointers,
     observed_resource_refs, supplement_reference_tail,
 )
 
@@ -674,28 +674,36 @@ def get_current_work_context(
                 )
 
     agent_executions: list[dict[str, Any]] = []
-    agent_source_status = "not_requested"
-    since = continuity_agent_since(continuity_evidence)
-    if since:
-        params: dict[str, Any] = {
-            "limit": 12,
-            "max_events_per_execution": 1,
-            "evidence_limit": 25_000,
-            "since": since,
+    agent_window = continuity_agent_window(continuity_evidence, pulse_snapshot_at)
+    agent_lookup_info: dict[str, Any] = {
+        "requested_window": agent_window,
+        "window_is_navigation_not_evidence": True,
+    }
+    try:
+        payload = secure_runtime.secure_get(
+            "/v1/agent-execution-traces",
+            {
+                "limit": 12, "max_events_per_execution": 1, "evidence_limit": 25_000,
+                "since": agent_window["since"], "until": agent_window["until"],
+            },
+        )
+        executions = payload.get("executions")
+        if not isinstance(executions, list):
+            raise ValueError("Invalid structural agent response")
+        agent_executions = [item for item in executions if isinstance(item, dict)]
+        agent_source_status = "available"
+        agent_lookup_info["malformed_execution_rows_omitted"] = len(executions) - len(agent_executions)
+        for key in ("evidence_rows_considered", "evidence_scan_truncated", "history_access_limited"):
+            if type(payload.get(key)) in (int, bool):
+                agent_lookup_info[key] = payload[key]
+        agent_lookup_info["effective_range_reported"] = {
+            key: payload[key] for key in ("since", "until")
+            if isinstance(payload.get(key), str)
         }
-        if pulse_snapshot_at:
-            params["until"] = pulse_snapshot_at
-        try:
-            payload = secure_runtime.secure_get("/v1/agent-execution-traces", params)
-            agent_executions = [
-                item for item in list(payload.get("executions") or [])
-                if isinstance(item, dict)
-            ]
-            agent_source_status = "available"
-        except Exception as exc:
-            agent_source_status = (
-                "history_access_limited" if _history_access_problem(exc) else "unavailable"
-            )
+    except Exception as exc:
+        agent_source_status = (
+            "history_access_limited" if _history_access_problem(exc) else "unavailable"
+        )
 
     continuity_context = build_continuity_context(
         continuity_evidence,
@@ -704,6 +712,7 @@ def get_current_work_context(
     )
     continuity_context["reference_tail"] = reference_tail_info
     continuity_context["agent_source_status"] = agent_source_status
+    continuity_context["agent_lookup"] = agent_lookup_info
     if agent_source_status != "available":
         continuity_context["agent_source_notice"] = (
             "Nearby agent evidence was not established; missing runs do not prove that no agent worked."
@@ -768,7 +777,7 @@ def get_current_work_context(
         navigation_hints.append({
             "when": "continuing or evaluating work previously attempted by an AI agent",
             "tool": "get_agent_runs",
-            "reason": "nearby observed agent executions are available",
+            "reason": "observed agent executions are available within the bounded authorized lookup",
         })
     if resource_count:
         navigation_hints.append({
