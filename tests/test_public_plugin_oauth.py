@@ -1794,3 +1794,37 @@ def test_hosted_search_cursor_retains_requested_window_under_retention(public_cl
     assert [first['rows'][0]['event_id'], second['rows'][0]['event_id'],
             third['rows'][0]['event_id']] == [f'retained-search-{i}' for i in range(3)]
     assert call(cursor=first['next_cursor'], since=(now - timedelta(days=2)).isoformat()).get('isError') is True
+
+
+def test_hosted_trace_and_goal_cursors_keep_requested_window_under_retention(public_client):
+    from datetime import datetime, timedelta, timezone
+    from gateway.db import GatewayDB
+    from gateway.lifecycle import set_retention_policy
+    import os
+
+    client, mint = public_client
+    now = datetime.now(timezone.utc)
+    _insert_personal_events([
+        {"event_id": f"retained-context-{i}",
+         "observed_at": (now - timedelta(minutes=3-i)).isoformat(),
+         "event_type": "focus_span", "app": "Invoice Editor", "window_title": "Prepare invoice"}
+        for i in range(3)
+    ])
+    set_retention_policy(GatewayDB(os.environ['OWG_GATEWAY_DATABASE_URL']), 'oauth-sub:test-person', 1)
+    since = (now - timedelta(days=3)).isoformat()
+    changed = (now - timedelta(days=2)).isoformat()
+    token = mint()
+
+    def call(name, **kwargs):
+        return rpc(client, token, 'tools/call', {'name': name, 'arguments': kwargs}).json()['result']
+
+    trace = call('get_workflow_trace', since=since, limit=1)['structuredContent']
+    trace2 = call('get_workflow_trace', since=since, limit=1, cursor=trace['next_cursor'])['structuredContent']
+    assert trace['rows'][0]['event_id'] != trace2['rows'][0]['event_id']
+    assert call('get_workflow_trace', since=changed, cursor=trace['next_cursor']).get('isError') is True
+    goal_args = {'goal': 'prepare invoice', 'incremental': True, 'event_limit': 1}
+    first = call('get_goal_context', **goal_args, since=since)['structuredContent']
+    goal_cursor = first['incremental_page']['next_cursor']
+    second = call('get_goal_context', **goal_args, since=since, cursor=goal_cursor)['structuredContent']
+    assert first['examples'][0]['anchor_event_id'] != second['examples'][0]['anchor_event_id']
+    assert call('get_goal_context', **goal_args, since=changed, cursor=goal_cursor).get('isError') is True

@@ -219,6 +219,8 @@ attribution because the original query is bound to the cursor.
 Hosted search continuations retain their original date bounds; omit them on later pages or repeat the same
 bounds. Changing either bound requires starting a new search. Its seen-event count includes only matching rows
 that were suppressed, not unrelated rows encountered while scanning.
+Hosted query-free trace and incremental goal-context pages also retain the original requested date bounds,
+even when the server applies a stricter retention floor. Retention is rechecked on every page.
 `matched_fields`.
 
 ## Capture gaps

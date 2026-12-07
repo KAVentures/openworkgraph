@@ -451,10 +451,14 @@ def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
             cursor_context = dict(key=profile_key, organization_id=organization_id, actor_id=actor_id,
                                   query=goal, private=False, visible_only=True, purpose='goal-page')
             source_cursor = _open_search_cursor(cursor, **cursor_context) if cursor else None
-            if source_cursor:
-                state = _decode_cursor(source_cursor)
+            state = _decode_cursor(source_cursor) if source_cursor else {}
+            requested_window = {
+                name: state.get('goal_requested_' + name, state.get(name)) if state else requested
+                for name, requested in (('since', start), ('until', end))
+            }
+            if state:
                 for name, requested in (('since', start), ('until', end)):
-                    if requested is not None and requested != normalize_optional_timestamp(state.get(name)):
+                    if requested is not None and requested != normalize_optional_timestamp(requested_window[name]):
                         raise ValueError('changed goal date range; restart pagination')
             page = workflow_trace(db, organization_id=organization_id, actor_id=actor_id,
                                   since=start, until=end, cursor=source_cursor, query='',
@@ -476,7 +480,11 @@ def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
                     'omit_cursor_for_first_page': not bool(cursor), 'reuse_event_limit': True,
                     'repeat_first_page_date_bounds': not bool(cursor), 'new_read_may_differ': True,
                 })
-            next_cursor = _search_cursor(page['next_cursor'], **cursor_context) if page.get('next_cursor') else None
+            next_cursor = None
+            if page.get('next_cursor'):
+                next_state = _decode_cursor(page['next_cursor'])
+                next_state.update({'goal_requested_' + name: value for name, value in requested_window.items()})
+                next_cursor = _search_cursor(_encode_cursor(next_state), **cursor_context)
             uncited = uncited_page_rows(rows, result.get('examples') or [])
             result['incremental_page'] = {
                 'source_rows': len(rows), 'event_limit': int(event_limit),
@@ -754,18 +762,23 @@ def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
                               actor_id=actor_id, query=query or '', private=False, visible_only=bool(query),
                               purpose='trace')
         trace_cursor = _open_search_cursor(cursor, **cursor_context) if cursor else None
-        if trace_cursor:
-            state = _decode_cursor(trace_cursor)
+        state = _decode_cursor(trace_cursor) if trace_cursor else {}
+        requested_window = {
+            name: state.get('trace_requested_' + name, state.get(name)) if state
+            else normalize_optional_timestamp(requested)
+            for name, requested in (('since', since), ('until', until))
+        }
+        if state:
             # Omitted filters inherit the original cursor. Explicit changes
             # require a fresh traversal; otherwise earlier matches may be lost.
             for name, requested in (('since', since), ('until', until), ('session_id', session_id)):
                 if requested is None:
                     continue
-                original = state.get(name) or None
                 if name in ('since', 'until'):
                     requested = normalize_optional_timestamp(requested)
-                    original = normalize_optional_timestamp(original)
+                    original = normalize_optional_timestamp(requested_window[name])
                 else:
+                    original = state.get(name) or None
                     requested = str(requested).strip() or None
                 if requested != original:
                     raise ValueError('changed trace filter; restart pagination')
@@ -780,7 +793,9 @@ def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
             row_matcher=visible_trace_match if query else None, protect_excluded=True,
         )
         if result.get('next_cursor'):
-            result['next_cursor'] = _search_cursor(result['next_cursor'], **cursor_context)
+            next_state = _decode_cursor(result['next_cursor'])
+            next_state.update({'trace_requested_' + name: value for name, value in requested_window.items()})
+            result['next_cursor'] = _search_cursor(_encode_cursor(next_state), **cursor_context)
         # Exception hints must be based on the same permitted projection as the output.
         result["exception_like_event_ids"] = [
             row["event_id"] for row in result.get("rows") or []
