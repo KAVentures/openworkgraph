@@ -117,3 +117,37 @@ def test_gateway_sqlite_unicode_casefold_respects_actor_scope(tmp_path):
     page = workflow_trace(db, organization_id='org', actor_id='alice', query='överlämning_42')
     assert [row['event_id'] for row in page['rows']] == ['swedish']
     assert [row['event_id'] for row in workflow_trace(db, organization_id='org', actor_id='alice', query='STRASSE')['rows']] == ['german']
+
+
+def test_trace_index_narrows_exact_instant_work_and_preserves_legacy_formats(tmp_path, monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    from gateway import db as gateway_db
+    from gateway.auth import Principal
+
+    db = gateway_db.GatewayDB(f"sqlite:///{tmp_path / 'indexed.db'}")
+    db.init()
+    principal = Principal('token', 'device', 'org', 'actor', 'device', frozenset())
+    base = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    db.insert_events(principal, [
+        {'event_id': f'event-{i:04}', 'observed_at': (base + timedelta(seconds=i)).isoformat()}
+        for i in range(3000)
+    ])
+    original = gateway_db.trace_instant_microseconds
+    calls = []
+    def counted(value):
+        calls.append(value)
+        return original(value)
+    monkeypatch.setattr(gateway_db, 'trace_instant_microseconds', counted)
+    page = db.trace_rows(organization_id='org', actor_id='actor',
+        after_at=(base + timedelta(seconds=2900)).isoformat(), after_event_id='event-2900',
+        until=(base + timedelta(seconds=2999)).isoformat(), limit=5)
+    assert [row['event_id'] for row in page] == [f'event-{i:04}' for i in range(2901, 2906)]
+    assert len(calls) < 400  # The exact parser does not inspect the whole history.
+
+    # Python accepts basic ISO dates which SQLite's date parser cannot index.
+    # Their presence triggers exact ordering instead of dropping those rows.
+    db.insert_events(principal, [{'event_id': 'basic', 'observed_at': '20260101T004821+0000'}])
+    page = db.trace_rows(organization_id='org', actor_id='actor',
+        after_at=(base + timedelta(seconds=2900)).isoformat(), after_event_id='event-2900',
+        until=(base + timedelta(seconds=2903)).isoformat(), limit=10)
+    assert [row['event_id'] for row in page] == ['basic', 'event-2901', 'event-2902', 'event-2903']

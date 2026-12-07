@@ -649,12 +649,41 @@ class GatewayDB:
             params.append(after_at)
             clauses.append(f"({instant} {comparison} {value} OR ({instant} = {value} AND event_id {comparison} ?))")
             params.extend([after_at, after_at, after_event_id or ""])
-        sql = f"SELECT * FROM evidence_events WHERE {' AND '.join(clauses)} ORDER BY {instant} {order}, event_id {order} LIMIT ?"
-        params.append(max(1, min(int(limit), 5001)))
         with self.connect() as conn:
+            coarse_order = ""
             if not self.is_postgres:
                 conn.create_function("owg_trace_instant", 1, trace_instant_microseconds, deterministic=True)
                 conn.create_function("owg_casefold", 1, casefold_evidence, deterministic=True)
+                # SQLite's date parser rounds fractions to milliseconds. Its
+                # expression index is therefore useful as a coarse ordering,
+                # but never as the final microsecond comparison or tie-break.
+                # Some legacy ISO spellings are understood by Python but not
+                # SQLite; fall back to the exact scan for those organizations.
+                if until:
+                    # Keep the compatibility probe and indexed query on one
+                    # read snapshot, including during concurrent ingestion.
+                    conn.execute("BEGIN")
+                    scope = "organization_id = ?"
+                    scope_params: list[Any] = [organization_id]
+                    if actor_id:
+                        scope += " AND actor_id = ?"
+                        scope_params.append(actor_id)
+                    unsupported = conn.execute(
+                        f"SELECT 1 FROM evidence_events WHERE {scope} AND {SQLITE_OBSERVED_INSTANT} IS NULL "
+                        "AND owg_trace_instant(observed_at) IS NOT NULL LIMIT 1", scope_params,
+                    ).fetchone()
+                    bounds = [(since, ">="), (until, "<=")]
+                    if after_at:
+                        bounds.append((after_at, comparison + "="))
+                    usable = [(bound, op) for bound, op in bounds if bound]
+                    if not unsupported and all(conn.execute("SELECT julianday(?) IS NOT NULL", (bound,)).fetchone()[0]
+                                               for bound, _ in usable):
+                        for bound, op in usable:
+                            clauses.append(f"{SQLITE_OBSERVED_INSTANT} {op} julianday(?)")
+                            params.append(bound)
+                        coarse_order = f"{SQLITE_OBSERVED_INSTANT} {order}, "
+            sql = f"SELECT * FROM evidence_events WHERE {' AND '.join(clauses)} ORDER BY {coarse_order}{instant} {order}, event_id {order} LIMIT ?"
+            params.append(max(1, min(int(limit), 5001)))
             cur = self._execute(conn, sql, tuple(params))
             rows = cur.fetchall()
             columns = [d[0] for d in cur.description] if cur.description else None
