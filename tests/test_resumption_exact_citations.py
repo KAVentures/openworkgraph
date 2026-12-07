@@ -222,3 +222,56 @@ def test_resumption_preserves_fractional_observation_times():
     assert candidate["trace_window"]["since"] == "2026-10-12T09:00:00.456000+00:00"
     assert candidate["trace_window"]["until"] == "2026-10-12T09:00:01.456000+00:00"
     assert result["current_session"]["started_at"] == "2026-10-14T10:00:00.123000+00:00"
+
+
+
+def test_observed_case_groups_match_exhaustive_connected_component_oracle():
+    from random import Random
+
+    rng = Random(1663)
+    for _ in range(500):
+        count = rng.randrange(1, 30)
+        nodes = [("github", "issue", "owg:r:" + f"{i:032x}") for i in range(count)]
+        refs = {node: {"resource_ref": node[2]} for node in nodes}
+        edges = {
+            (left, right) for i, left in enumerate(nodes)
+            for right in nodes[i + 1:] if rng.random() < 0.12
+        }
+        pair_events = {edge: {f"pair-{i}"} for i, edge in enumerate(sorted(edges))}
+        tracks = {node: {"observations": [(0.0, f"singleton-{i}")]}
+                  for i, node in enumerate(nodes)}
+        bucket = {"refs": refs, "coobserved": edges, "pair_events": pair_events, "tracks": tracks}
+
+        # Independent union-find oracle, followed by exhaustive pair counting.
+        parents = {node: node for node in nodes}
+
+        def root(node):
+            while parents[node] != node:
+                node = parents[node]
+            return node
+
+        for left, right in edges:
+            parents[root(left)] = root(right)
+        expected = {}
+        for node in nodes:
+            expected.setdefault(root(node), set()).add(node)
+        expected_components = {frozenset(node[2] for node in component)
+                               for component in expected.values()}
+
+        groups = module._observed_case_groups(bucket)
+        actual_components = {frozenset(pointer["resource_ref"] for pointer in group["resource_pointers"])
+                             for group in groups}
+        assert actual_components == expected_components
+        for group in groups:
+            members = {node for node in nodes
+                       if node[2] in {pointer["resource_ref"] for pointer in group["resource_pointers"]}}
+            missing = sum((left, right) not in edges
+                          for i, left in enumerate(sorted(members)) for right in sorted(members)[i + 1:])
+            assert group["unobserved_transitive_pair_count"] == missing
+            assert group["resource_count"] == len(members)
+            assert group["proves_same_case"] is False
+            if len(members) > 1:
+                evidence = sorted({event_id for edge, event_ids in pair_events.items()
+                                   if set(edge) <= members for event_id in event_ids})
+                assert group["evidence_event_ids"] == evidence[:12]
+                assert group["evidence_truncated"] == (len(evidence) > 12)
