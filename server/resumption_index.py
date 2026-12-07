@@ -107,3 +107,44 @@ def select_pointer_evidence(
             break
 
     return chosen, [pair for pair in pairs if pair[0] in selected and pair[1] in selected]
+
+
+class GroupEvidence(NamedTuple):
+    members: list[Identity]
+    visible_pairs: list[Pair]
+    event_ids: list[str]
+    observed_pair_count: int
+    evidence_truncated: bool
+
+
+def project_group_evidence(
+    members: Set[Identity],
+    pair_events: Mapping[Pair, Set[str]],
+    historically_shared: Set[Pair],
+    member_limit: int,
+    evidence_limit: int,
+) -> GroupEvidence:
+    """Project a component with citations that refer only to visible members.
+
+    Retain the full observed-edge count separately. Prefer corroborated
+    historical pairs in oversized components; never turn connectivity or
+    an omitted edge into direct evidence.
+    """
+    pairs = {
+        pair for pair, events in pair_events.items()
+        if events and pair[0] != pair[1] and pair[0] in members and pair[1] in members
+    }
+    if len(members) <= member_limit:
+        selected = sorted(members)
+    else:
+        selected, _ = select_pointer_evidence(
+            members, members, (pairs & historically_shared) or pairs, member_limit,
+        )
+    selected_set = set(selected)
+    visible = sorted(pair for pair in pairs
+                     if pair[0] in selected_set and pair[1] in selected_set)
+    events = sorted({event_id for pair in visible for event_id in pair_events[pair]})
+    return GroupEvidence(
+        selected, visible, events[:evidence_limit], len(pairs),
+        len(visible) < len(pairs) or len(events) > evidence_limit,
+    )
