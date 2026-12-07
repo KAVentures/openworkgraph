@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime
 import json
+import os
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
@@ -68,13 +69,36 @@ def get_agent_execution_traces(
     end = _parse(until) if until else None
     if until and end is None: raise HTTPException(status_code=422, detail="invalid until")
     hidden: set[str] = set()
+    ai_context = str(request.headers.get("X-OpenWorkGraph-Context") or "").strip().lower() == "ai"
+    scope_metadata: dict[str, Any] = {}
     try:
-        raw = load_recent_evidence(
-            limit=max(1, min(int(evidence_limit), 100_000)),
-            since=since, agent_only=True,
-        )
-        if end is not None:
-            raw = [row for row in raw if (_parse(row.get("observed_at")) is not None and _parse(row.get("observed_at")) < end)]
+        if ai_context:
+            from shared.history_policy import active_ai_history_access, history_generation
+            from .agent_history_scope import scoped_agent_rows
+            from .db import connect, _row_to_event
+
+            grant = active_ai_history_access()
+            generation = history_generation()
+            run_start = os.getenv("WORKFLOW_OBSERVER_RUN_STARTED_AT")
+            with connect() as connection:
+                rows, truncated, mode = scoped_agent_rows(
+                    connection, lease=grant, run_started_at=run_start,
+                    since=since, until=until, limit=evidence_limit,
+                )
+            raw = [_row_to_event(row) for row in rows]
+            scope_metadata = {
+                "saved_history_access": mode,
+                "history_access_limited": mode != "all_saved",
+                "evidence_scan_truncated": truncated,
+                "evidence_is_complete_history": False,
+            }
+        else:
+            raw = load_recent_evidence(
+                limit=max(1, min(int(evidence_limit), 100_000)),
+                since=since, agent_only=True,
+            )
+            if end is not None:
+                raw = [row for row in raw if (_parse(row.get("observed_at")) is not None and _parse(row.get("observed_at")) < end)]
         if hide_disconnected:
             from .connections import hidden_frameworks
             switched_off = hidden_frameworks()
@@ -85,10 +109,17 @@ def get_agent_execution_traces(
         payload = agent_execution_traces(raw, family_key=family_key, execution_id=execution_id, limit=limit, max_events_per_execution=max_events_per_execution)
         payload = enrich_agent_execution_payload(payload, raw)
         payload = _sanitize_tool_names(payload)
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail="Saved-history AI access does not cover agent evidence") from exc
     except (TypeError, ValueError) as exc:
         raise HTTPException(status_code=422, detail="invalid agent-execution-trace query") from exc
+    if ai_context and (active_ai_history_access() != grant
+                       or history_generation() != generation
+                       or os.getenv("WORKFLOW_OBSERVER_RUN_STARTED_AT") != run_start):
+        raise HTTPException(status_code=403, detail="History access changed during agent evidence lookup")
     return {
         **payload,
+        **scope_metadata,
         "evidence_rows_considered": len(raw),
         "since": since,
         "until": until,
