@@ -310,3 +310,15 @@ def test_postal_addresses_are_tokenized(title, secret):
 def test_numbered_phrases_are_not_addresses(title):
     from shared.core.browser_title_privacy import protect_titles_at_rest
     assert protect_titles_at_rest({"app": "Finder", "window_title": title})["window_title"] == title
+
+
+def test_swedish_postcode_after_an_address_is_tokenized():
+    from shared.core.browser_title_privacy import protect_titles_at_rest
+    out = protect_titles_at_rest({"app": "Finder", "window_title": "Storgatan 12, 114 55 Stockholm"})["window_title"]
+    assert "114 55" not in out and out.endswith("Stockholm")
+
+
+@_pytest.mark.parametrize("title", ["PR 1800 Main Street fix", "Sold 100 20 Items", "Page 3 Long Road chapter"])
+def test_ticket_numbers_and_counts_are_not_addresses(title):
+    from shared.core.browser_title_privacy import protect_titles_at_rest
+    assert protect_titles_at_rest({"app": "Finder", "window_title": title})["window_title"] == title

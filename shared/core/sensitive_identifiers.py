@@ -241,14 +241,25 @@ _ADDRESS_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
         r"\b[A-ZÅÄÖÆØÜ][a-zåäöæøüß]+(?:gatan|gata|vägen|väg|gränd|torget|straße|strasse|gasse|"
         r"gade|vej|veien|vegen|gaten|straat|laan|gracht|weg|katu|tie)\s+\d{1,4}[A-Za-z]?\b")),
     ("POSTCODE", re.compile(r"\b[A-Z]{1,2}\d[A-Z\d]?\s\d[A-Z]{2}\b")),
+    # Swedish/Finnish/Greek-style "114 55 Stockholm": only with the town after it.
+    ("POSTCODE", re.compile(r"(?:(?<=, )|(?<=^))\d{3} \d{2}(?=\s+[A-ZÅÄÖ][a-zåäö]{2,})")),
     ("POSTCODE", re.compile(r"\b(?:" + _US_STATES + r")\s\d{5}(?:-\d{4})?\b")),
 )
 
 
 def _redact_addresses(text: str) -> str:
+    def repl(m: re.Match[str], kind: str) -> str:
+        if _ISSUE_NUMBER_BEFORE_RE.search(m.string, 0, m.start()):
+            return m.group(0)  # "PR 1800 Main Street fix": a ticket number, not a house
+        return stable_token(kind, re.sub(r"\s+", " ", m.group(0)).casefold())
     for kind, pattern in _ADDRESS_PATTERNS:
-        text = pattern.sub(lambda m, _k=kind: stable_token(_k, re.sub(r"\s+", " ", m.group(0)).casefold()), text)
+        text = pattern.sub(lambda m, _k=kind: repl(m, _k), text)
     return text
+
+
+_ISSUE_NUMBER_BEFORE_RE = re.compile(
+    r"\b(?:pr|pull\s+request|issue|ticket|bug|version|v|release|build|sprint|step|chapter|page|line|item)\s*$",
+    re.IGNORECASE)
 
 
 _ALREADY_TOKEN_RE = re.compile(
