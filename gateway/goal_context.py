@@ -306,6 +306,16 @@ def build_goal_context(
         session = str(rows[item[1]].get("session_id") or f"row:{item[1]}")
         (later if session in sessions_used else first_in_session).append(item)
         sessions_used.add(session)
+    # Index each session independently so interleaved activity in other
+    # sessions cannot crowd relevant neighboring evidence out of the window.
+    session_indexes: dict[str, list[int]] = {}
+    session_positions: dict[int, int] = {}
+    for i, row in enumerate(rows):
+        session = str(row.get("session_id") or "")
+        if session:
+            indexes = session_indexes.setdefault(session, [])
+            session_positions[i] = len(indexes)
+            indexes.append(i)
     examples: list[dict[str, Any]] = []
     taken: set[int] = set()
     for negative_score, index in first_in_session + later:
@@ -318,12 +328,18 @@ def build_goal_context(
         anchor_at = _iso(anchor["observed_at"])
         assert anchor_at is not None
         # Nearby events can show a handoff, but are not declared one task.
-        indexes = [
-            i for i in range(max(0, index - 3), min(len(rows), index + 5))
-            if abs((_iso(rows[i]["observed_at"]) - anchor_at).total_seconds()) <= 600
-            and (not anchor.get("session_id") or
-                 rows[i].get("session_id") == anchor.get("session_id"))
-        ]
+        session = str(anchor.get("session_id") or "")
+        if session:
+            neighbors = session_indexes[session]
+            position = session_positions[index]
+            candidates = neighbors[max(0, position - 3):position + 5]
+        else:
+            # Without a session, time alone cannot establish that adjacent
+            # activity belongs to the same example. Keep the anchor and offer
+            # the explicit query-free trace for independent inspection.
+            candidates = [index]
+        indexes = [i for i in candidates
+                   if abs((_iso(rows[i]["observed_at"]) - anchor_at).total_seconds()) <= 600]
         if not indexes or index in taken:
             continue
         # Repeated clicking within one window must not occupy every example.
@@ -343,6 +359,7 @@ def build_goal_context(
             "anchor_observed_at": anchor.get("observed_at"),
             "match_basis": "lexical_overlap_in_observed_surfaces",
             "match_score_is_task_confidence": False,
+            "neighborhood_scope": "same_session" if session else "anchor_only_session_unknown",
             "relevance": _relevance(anchor, terms, -negative_score, _terms(goal)),
             "events": [_safe_event(row) for row in selected],
             "app_transitions": _app_transitions(selected),
@@ -689,10 +706,16 @@ def gateway_goal_context(
         "lexical_probe_cap_per_term": lexical_probe_cap,
         "lexical_row_budget_total": lexical_budget_rows,
         "lexical_terms_skipped_due_budget": lexical_terms_skipped_due_budget,
+        "lexical_terms_skipped_due_probe_limit": max(0, len(probes) - 4),
+        "lexical_terms_considered": len(probes),
+        "all_lexical_terms_searched": bool(probes) and keywords_searched == len(probes),
         "raw_sample_is_query_free": True,
         "recent_tail_capped": recent_tail_capped,
         "lexical_probes_capped": lexical_probes_capped,
-        "lexical_probes_cover_full_synced_time_range": not bool(since or until),
+        "lexical_probes_cover_full_synced_time_range": (
+            bool(probes) and keywords_searched == len(probes) and not lexical_probes_capped
+            and lower is None and not bool(since or until)
+        ),
         "lexical_search_indexed": False,
         "uncaptured_or_unmatched_older_work_can_be_missed": True,
         "keywords_searched": keywords_searched,

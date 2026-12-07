@@ -230,3 +230,10 @@ consecutive considered rows, with their total. A gap means no considered evidenc
 have been off, paused, filtered or outside the retrieval sample. It is not evidence that no work happened. Page
 `get_workflow_trace` without a query over a gap's `from`/`until`, or use a live source system, before concluding
 anything about that time. When retrieval was capped (`source_limit_reached`), `gaps_may_be_sampling_artifacts` is true: a gap may only be rows the sample skipped. Compact query-free `get_workflow_trace` pages carry the same `capture_gaps` for their own rows.
+
+Goal examples select nearby rows within the anchor's own session, so interleaved
+unrelated sessions do not crowd out its surrounding evidence. When an anchor has
+no session, the compact example contains the anchor alone and supplies a
+query-free trace for independent inspection. Hosted coverage separately reports
+terms skipped by the four-probe cap or row budget; a bounded or skipped probe
+does not establish full-time lexical coverage.

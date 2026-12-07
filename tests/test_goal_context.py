@@ -281,3 +281,68 @@ def test_goal_context_validates_arguments_before_evidence_or_policy_lookup(monke
     with pytest.raises(ValueError):
         gateway_goal_context(object(),organization_id="org",actor_id="actor",
                              goal="Review customer quotation",**arguments)
+
+
+def test_goal_neighborhood_preserves_session_evidence_amid_interleaved_work():
+    base = datetime(2026, 10, 8, 12, 0, tzinfo=timezone.utc)
+    def row(event_id, seconds, session, title):
+        return {'event_id': event_id, 'observed_at': (base + timedelta(seconds=seconds)).isoformat(),
+                'app': 'Editor', 'event_type': 'screen_click', 'session_id': session,
+                'window_title': title, 'metadata': {}}
+    rows = [row('before', 0, 'target', 'Open document'),
+            row('anchor', 20, 'target', 'Prepare invoice'),
+            row('after', 40, 'target', 'Submit form')]
+    rows.extend(row(f'other-{i}', i + 1, f'other-session-{i}', 'Unrelated work') for i in range(38))
+    result = build_goal_context('Prepare invoice', rows, max_examples=1)
+    example = result['examples'][0]
+    assert example['anchor_event_id'] == 'anchor'
+    assert [item['event_id'] for item in example['events']] == ['before', 'anchor', 'after']
+    assert example['task_identity_confirmed'] is False
+    assert example['raw_trace_drilldown']['omit_query'] is True
+
+
+def test_goal_anchor_without_session_does_not_absorb_other_work():
+    rows = [event('before', 'Unrelated browser work', minute=0, session_id='other'),
+            event('anchor', 'Prepare invoice', minute=1, session_id=None),
+            event('after', 'Unrelated editor work', minute=2, session_id='different')]
+    result = build_goal_context('Prepare invoice', rows, max_examples=1)
+    example = result['examples'][0]
+    assert [item['event_id'] for item in example['events']] == ['anchor']
+    assert example['neighborhood_scope'] == 'anchor_only_session_unknown'
+    assert example['raw_trace_drilldown']['omit_query'] is True
+
+
+def test_goal_context_discloses_unsearched_terms(monkeypatch):
+    from gateway import query, lifecycle
+    ceiling = datetime(2026, 1, 2, tzinfo=timezone.utc).isoformat()
+    monkeypatch.setattr(query, 'workflow_trace', lambda db, **kwargs: {
+        'rows': [], 'has_more': False, 'effective_since': None, 'snapshot_until': ceiling})
+    monkeypatch.setattr(lifecycle, 'get_retention_policy', lambda db, org: {'cutoff': None})
+    result = gateway_goal_context(object(), organization_id='org', actor_id='actor',
+        goal='review customer invoice payment approval shipping contract')
+    coverage = result['coverage']
+    assert coverage['keywords_searched'] == 4
+    assert coverage['lexical_terms_skipped_due_probe_limit'] > 0
+    assert coverage['all_lexical_terms_searched'] is False
+    assert coverage['lexical_probes_cover_full_synced_time_range'] is False
+
+
+def test_goal_context_capped_probe_never_claims_full_time_coverage(monkeypatch):
+    from gateway import query, lifecycle
+    start = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    ceiling = (start + timedelta(days=1)).isoformat()
+    def trace(db, **kwargs):
+        if kwargs.get('descending'):
+            return {'rows': [], 'has_more': False, 'effective_since': None, 'snapshot_until': ceiling}
+        batch = 1 if kwargs.get('cursor') else 0
+        rows = [{'event_id': f"{kwargs['query']}-{batch}-{i}",
+                 'observed_at': (start + timedelta(seconds=batch * 150 + i)).isoformat(),
+                 'app': 'Editor', 'window_title': 'Unrelated', 'event_type': 'focus_span'}
+                for i in range(kwargs['limit'])]
+        return {'rows': rows, 'has_more': True, 'next_cursor': str(batch + 1),
+                'effective_since': None, 'snapshot_until': ceiling}
+    monkeypatch.setattr(query, 'workflow_trace', trace)
+    monkeypatch.setattr(lifecycle, 'get_retention_policy', lambda db, org: {'cutoff': None})
+    result = gateway_goal_context(object(), organization_id='org', actor_id='actor', goal='invoice')
+    assert result['coverage']['lexical_probes_capped'] is True
+    assert result['coverage']['lexical_probes_cover_full_synced_time_range'] is False
