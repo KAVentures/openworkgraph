@@ -204,7 +204,13 @@ with TestClient(app) as client:
     assert result.returncode == 0, f"stdout={result.stdout}\nstderr={result.stderr}"
 
 
-def test_browser_context_tells_the_extension_its_capture_depth(depth):
+def test_browser_context_tells_the_extension_its_capture_depth(depth, monkeypatch):
+    # Importing the module installs routes and middleware on server.main.app, as
+    # the enterprise runner does before startup. An earlier in-process test may
+    # already have started that app; let Starlette rebuild its stack instead of
+    # refusing the late middleware.
+    from server import main
+    monkeypatch.setattr(main.app, "middleware_stack", None)
     from server.browser_signal_routes import browser_context_with_signal_settings
     depth.save({"profile": "enhanced"})
     context = browser_context_with_signal_settings()
