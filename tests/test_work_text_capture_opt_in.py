@@ -247,3 +247,14 @@ def test_local_context_migration_preserves_legacy_snapshots(isolated):
         db.execute('ALTER TABLE work_text DROP COLUMN context_json')
     assert isolated.recent_for_ai()['items'][0]['context']=={}
     assert len(isolated.recent_for_ai()['items'])==1
+
+
+def test_url_shaped_page_title_keeps_only_host_and_masked_path(isolated):
+    import sqlite3
+    isolated.set_policy({"capture_enabled": True})
+    page = "/wiki/spaces/HR/pages/123456789/Layoff+Plan"
+    isolated.ingest(example(hostname="acme.atlassian.net", pathname=page,
+                            title="acme.atlassian.net" + page + "?focusedCommentId=9"))
+    with sqlite3.connect(isolated._DB) as conn:
+        [title] = conn.execute("SELECT page_title FROM work_text").fetchone()
+    assert title == "acme.atlassian.net/wiki/spaces/:space/pages/:id/:title"
