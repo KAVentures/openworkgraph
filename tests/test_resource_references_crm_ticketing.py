@@ -489,3 +489,24 @@ def test_dev_flow_becomes_opaque_continuity_resources():
     blob = json.dumps(context)
     for leak in ("4521", "payroll", "86b2xyz9q", "Payroll"):
         assert not _contains_identifier(leak, blob), leak
+
+
+@pytest.mark.parametrize("host,path,masked", [
+    ("acme.visualstudio.com", "/Payroll/_workitems/edit/4521", "/:project/_workitems/edit/:id"),
+    ("app.intercom.com", "/a/inbox/abcd1234/inbox/conversation/123456789012", "/a/inbox/:id/inbox/conversation/:id"),
+    ("calendar.google.com", "/calendar/u/0/r/eventedit/abc123xyz", "/calendar/u/0/r/eventedit/:id"),
+    ("app.gusto.com", "/employees/12345/compensation", "/employees/:id/compensation"),
+    ("app.rippling.com", "/employee/abcdef1234/profile", "/employee/:id/profile"),
+    ("app.datadoghq.com", "/dashboard/abc-def-ghi/payroll-latency", "/dashboard/:id/:title"),
+    ("us5.app.datadoghq.com", "/monitors/123456", "/monitors/:id"),
+    ("app.smartsheet.com", "/sheets/AbCdEf1234567890", "/sheets/:id"),
+    ("coda.io", "/d/Payroll-Plan_dAbCdEf123/Layoffs_su1", "/d/:id/:title"),
+    ("app.clickup.com", "/12345/v/li/901234", "/:team/v/li/:id"),
+    ("acme.zendesk.com", "/agent/users/123456/requested_tickets", "/agent/users/:id/requested_tickets"),
+    ("acme.freshservice.com", "/a/tickets/4521", "/a/tickets/:id"),
+    ("app.outreach.io", "/prospects/123456/overview", "/prospects/:id/overview"),
+    ("acme.pagerduty.com", "/incidents/Q1ABCDEF2GHIJ", "/incidents/:id"),
+])
+def test_work_tool_identifiers_are_masked(host, path, masked):
+    from shared.core.browser_privacy import sanitize_pathname
+    assert minimize_known_resource_path(host, sanitize_pathname(path)) == masked

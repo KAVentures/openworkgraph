@@ -78,8 +78,16 @@ def sanitize_pathname(pathname: str) -> str:
 # Routes whose object ID is followed by a human-readable title slug (or whose
 # whole tail is IDs). Both the ID and the slug are masked; the route shape stays.
 def _azure_devops_path(m: re.Match) -> str:
-    out = "/:org" + ("/:project" if m.group(1) else "")
-    rest = [p for p in (m.group(2) or "").split("/") if p]
+    return "/:org" + ("/:project" if m.group(1) else "") + _azure_devops_rest(m.group(2))
+
+
+def _visualstudio_path(m: re.Match) -> str:
+    # Legacy <org>.visualstudio.com: the organization is the host, the first segment the project.
+    return "/:project" + _azure_devops_rest(m.group(1))
+
+
+def _azure_devops_rest(tail: str | None) -> str:
+    rest = [p for p in (tail or "").split("/") if p]
     masked = []
     for i, part in enumerate(rest):
         if re.fullmatch(r"[0-9]+", part):
@@ -90,7 +98,7 @@ def _azure_devops_path(m: re.Match) -> str:
             masked.append(part)
         else:
             masked.append(":name")
-    return out + "".join("/" + p for p in masked)
+    return "".join("/" + p for p in masked)
 
 
 _TITLE_SLUG_ROUTES = tuple(
@@ -118,6 +126,23 @@ _TITLE_SLUG_ROUTES = tuple(
         # Azure DevOps: organization, project and repository names, work item and
         # pull request numbers are all identifying; keep only the route words.
         (r"dev\.azure\.com", r"^/[^/_][^/]*(?:/([^/_][^/]*))?(/.*)?$", _azure_devops_path),
+        (r"[a-z0-9-]+\.visualstudio\.com", r"^/[^/_][^/]*(/.*)?$", _visualstudio_path),
+        (r"app\.intercom\.com", r"^/a/(apps|inbox)/[^/]+", r"/a/\1/:id"),
+        (r"calendar\.google\.com", r"/(eventedit|event|r/eventedit)/[^/]+", r"/\1/:id"),
+        (r"app\.gusto\.com", r"/(employees|contractors|companies)/[^/]+", r"/\1/:id"),
+        (r"app\.rippling\.com", r"/(employee|employees)/[^/]+", r"/\1/:id"),
+        (r"(?:[a-z0-9]+\.)?app\.datadoghq\.(?:com|eu)|app\.ddog-gov\.com",
+         r"^/(dashboard|notebook|monitors|slo)/[^/]+(/.+)?$",
+         lambda m: f"/{m.group(1)}/:id" + ("/:title" if m.group(2) else "")),
+        (r"app\.smartsheet\.(?:com|eu)", r"^/(sheets|reports|dashboards|workspaces)/[^/]+", r"/\1/:id"),
+        (r"coda\.io", r"^/d/[^/]+(/.+)?$", lambda m: "/d/:id" + ("/:title" if m.group(1) else "")),
+        (r"app\.clickup\.com", r"^/[0-9]+/v/([a-z]+)/[^/]+", r"/:team/v/\1/:id"),
+        (r"[a-z0-9-]+\.zendesk\.com", r"/agent/(users|organizations|groups)/[0-9]+", r"/agent/\1/:id"),
+        (r"[a-z0-9-]+\.freshservice\.com",
+         r"^/a/(tickets|changes|problems|releases|requesters|contacts|assets)/[0-9]+", r"/a/\1/:id"),
+        (r"app\.outreach\.io", r"/(prospects|accounts|opportunities|sequences)/[0-9]+", r"/\1/:id"),
+        (r"(?:[a-z0-9-]+\.)?pagerduty\.com",
+         r"/(incidents|services|users|schedules|escalation_policies|teams)/[A-Z0-9]+", r"/\1/:id"),
         (r"(?:[a-z0-9-]+\.)?gitlab\.com", r"/-/(merge_requests|issues)/[0-9]+", r"/-/\1/:id"),
         (r"bitbucket\.org", r"^/([^/]+)/([^/]+)/(pull-requests|issues)/[0-9]+", r"/\1/\2/\3/:id"),
         # Meeting codes work as join links.
@@ -385,7 +410,7 @@ def _url_as_title(title: str, hostname: str, pathname: str) -> str:
 # Bump whenever harden_browser_event or minimize_known_resource_path changes what
 # is kept. The local DB migration key includes it, so rows stored before an
 # upgrade are re-hardened once with the new rules instead of keeping old leaks.
-BROWSER_HARDENING_REVISION = "2026-12-07-azure-devops-routes"
+BROWSER_HARDENING_REVISION = "2026-12-07-work-tool-routes"
 
 
 def _minimize_url(value: str) -> str:
