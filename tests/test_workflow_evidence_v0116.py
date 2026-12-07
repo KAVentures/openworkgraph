@@ -502,7 +502,7 @@ def test_clusters_count_distinct_contributors_without_exposing_them():
 def test_gateway_passes_omit_derived_indexes_through(monkeypatch):
     from gateway import workflow_evidence as gw
     seen = {}
-    monkeypatch.setattr(gw, "load_gateway_evidence", lambda *a, **k: [])
+    monkeypatch.setattr(gw, "load_gateway_evidence_window", lambda *a, **k: ([], {"source_limit_reached": False}))
     def fake(**kwargs):
         seen.update(kwargs)
         return {"provenance": {}}
