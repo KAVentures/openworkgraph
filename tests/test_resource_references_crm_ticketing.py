@@ -450,3 +450,21 @@ def test_legacy_and_mixed_case_confluence_routes_are_masked(path, masked):
 def test_url_titles_need_a_path_port_or_browser_form(title, host, expected):
     from shared.core.browser_privacy import _url_as_title
     assert _url_as_title(title, host, "/dp/:id") == expected
+
+
+@pytest.mark.parametrize(
+    ("host", "path", "expected"),
+    [
+        ("www.facebook.com", "/john.smith", "/:person"),
+        ("www.facebook.com", "/groups/123", "/groups/123"),
+        ("twitter.com", "/janedoe/status/123", "/:person/status/123"),
+        ("x.com", "/home", "/home"),
+        ("x.com", "/i/flow/login", "/i/flow/login"),
+        ("www.instagram.com", "/jane.doe/", "/:person/"),
+        ("www.youtube.com", "/@janedoe/videos", "/@:person/videos"),
+        ("www.youtube.com", "/watch", "/watch"),
+        ("medium.com", "/@janedoe/my-secret-post-abc123", "/@:person/:title"),
+    ],
+)
+def test_social_profile_handles_are_masked(host, path, expected):
+    assert minimize_known_resource_path(host, path) == expected
