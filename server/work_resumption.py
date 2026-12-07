@@ -519,11 +519,16 @@ def resumption_candidates(
     result["observed_pair_event_assignments_truncated"] = len(pair_history) > len(pair_assignments)
     result["observed_group_continuity"] = group_matches
     result["observed_group_continuity_truncated"] = (
-        group_match_count > len(group_matches) or len(observed_groups) > len(visible_groups)
+        group_match_count > len(group_matches)
+        or len(observed_groups) > len(visible_groups)
+        or any(match["matched_resources_truncated"] for match in group_matches)
     )
     result["coverage"]["corroborated_pairs_in_scan"] = len(pair_history)
     result["coverage"]["visible_group_session_matches_in_scan"] = group_match_count
     result["coverage"]["group_session_matches_omitted_by_pointer_limit"] = group_matches_omitted_by_pointer_limit
+    result["coverage"]["group_session_matches_omitted_by_record_limit"] = (
+        group_match_count - group_matches_omitted_by_pointer_limit - len(group_matches)
+    )
     if not current["refs"]:
         result["notice"] = ("The latest session has no observed stable pointer, so resumption "
                             "cannot be assessed; this does not mean the work is new.")
