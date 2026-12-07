@@ -718,6 +718,14 @@ def get_current_work_context(
         for key in ("evidence_scan_truncated", "history_access_limited"):
             if type(payload.get(key)) is bool:
                 agent_lookup_info[key] = payload[key]
+        handoffs = payload.get("handoff_linkage_coverage")
+        if isinstance(handoffs, dict):
+            agent_lookup_info["handoff_linkage_coverage"] = {
+                key: handoffs[key]
+                for key in ("unique_parent_links_in_scanned_groups",
+                            "ambiguous_parent_links_excluded", "cyclic_parent_links_excluded")
+                if type(handoffs.get(key)) is int and handoffs[key] >= 0
+            }
         agent_lookup_info["effective_range_reported"] = {
             key: payload[key] for key in ("since", "until")
             if isinstance(payload.get(key), str)
