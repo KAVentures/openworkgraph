@@ -237,3 +237,8 @@ no session, the compact example contains the anchor alone and supplies a
 query-free trace for independent inspection. Hosted coverage separately reports
 terms skipped by the four-probe cap or row budget; a bounded or skipped probe
 does not establish full-time lexical coverage.
+
+Hosted neighborhood expansion samples up to 50 chronological candidates on
+each side of an anchor, rather than spending the full budget on the start of a
+dense time window. `neighborhood_pages_capped` reports when either side has
+more rows; query-free trace pages remain the drilldown for the full window.

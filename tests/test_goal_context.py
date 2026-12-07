@@ -346,3 +346,36 @@ def test_goal_context_capped_probe_never_claims_full_time_coverage(monkeypatch):
     result = gateway_goal_context(object(), organization_id='org', actor_id='actor', goal='invoice')
     assert result['coverage']['lexical_probes_capped'] is True
     assert result['coverage']['lexical_probes_cover_full_synced_time_range'] is False
+
+
+def test_goal_context_samples_nearest_evidence_on_both_sides_of_anchor(monkeypatch):
+    from gateway import query, lifecycle
+    base = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    anchor_time = base + timedelta(minutes=5)
+    def row(event_id, seconds, title):
+        return {'event_id': event_id, 'observed_at': (anchor_time + timedelta(seconds=seconds)).isoformat(),
+                'app': 'Editor', 'event_type': 'screen_click', 'session_id': 'same',
+                'window_title': title, 'metadata': {}}
+    anchor = row('anchor', 0, 'Prepare invoice')
+    calls = []
+    def trace(db, **kwargs):
+        calls.append(kwargs)
+        if len(calls) == 1 or kwargs.get('query'):
+            return {'rows': [anchor], 'has_more': False, 'effective_since': None,
+                    'snapshot_until': (base + timedelta(minutes=10)).isoformat()}
+        if kwargs.get('descending'):
+            assert datetime.fromisoformat(kwargs['until']) == anchor_time
+            evidence = [anchor] + [row(f'before-{i}', -i, 'Open form') for i in range(1, 50)]
+        else:
+            assert datetime.fromisoformat(kwargs['since']) == anchor_time
+            evidence = [anchor] + [row(f'after-{i}', i, 'Continue form') for i in range(1, 50)]
+        return {'rows': evidence, 'has_more': True, 'effective_since': None,
+                'snapshot_until': kwargs['until']}
+    monkeypatch.setattr(query, 'workflow_trace', trace)
+    monkeypatch.setattr(lifecycle, 'get_retention_policy', lambda db, org: {'cutoff': None})
+    result = gateway_goal_context(object(), organization_id='org', actor_id='actor', goal='Prepare invoice')
+    ids = {item['event_id'] for item in result['examples'][0]['events']}
+    assert {'before-1', 'anchor', 'after-1'} <= ids
+    assert result['coverage']['neighborhood_queries'] == 2
+    assert result['coverage']['neighborhood_pages_capped'] == 2
+    assert result['coverage']['source_limit_reached'] is True

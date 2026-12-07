@@ -551,6 +551,7 @@ def gateway_goal_context(
     keywords_searched = 0
     retention_rows_removed = 0
     neighborhood_queries = 0
+    neighborhood_pages_capped = 0
 
     def within(when: datetime | None) -> bool:
         return bool(when is not None
@@ -652,29 +653,33 @@ def gateway_goal_context(
         anchor_at = _iso(example["anchor_observed_at"])
         if not within(anchor_at):
             continue
-        neighborhood_start = anchor_at - timedelta(minutes=3)
-        neighborhood_end = anchor_at + timedelta(minutes=3)
+        neighborhood_start = _shift_safely(anchor_at, -timedelta(minutes=3))
+        neighborhood_end = _shift_safely(anchor_at, timedelta(minutes=3))
         if lower is not None:
             neighborhood_start = max(neighborhood_start, lower)
         if upper is not None:
             neighborhood_end = min(neighborhood_end, upper)
         if neighborhood_start > neighborhood_end:
             continue
-        page = workflow_trace(
-            db, organization_id=organization_id, actor_id=actor_id,
-            since=neighborhood_start.isoformat(),
-            until=neighborhood_end.isoformat(),
-            limit=100,
-        )
-        neighborhood_queries += 1
-        page_floor = _iso(page.get("effective_since"))
-        if page_floor is not None and page_floor > neighborhood_start:
-            # Only a floor stricter than the neighborhood request establishes
-            # that retention was tightened by the server.
-            tighten_floor(page_floor)
-        # Absorb without promoting the neighborhood's own narrower lower
-        # bound to the overall permitted window.
-        absorb({**page, "effective_since": None})
+        # Fetch nearest evidence on each side rather than the oldest 100 in
+        # a dense window, which can entirely miss activity around the anchor.
+        # Both halves include the anchor instant; rows are deduplicated by ID.
+        for start, end, descending in (
+                (neighborhood_start, anchor_at, True),
+                (anchor_at, neighborhood_end, False)):
+            page = workflow_trace(
+                db, organization_id=organization_id, actor_id=actor_id,
+                since=start.isoformat(), until=end.isoformat(),
+                limit=50, descending=descending,
+            )
+            neighborhood_queries += 1
+            neighborhood_pages_capped += bool(page.get("has_more"))
+            page_floor = _iso(page.get("effective_since"))
+            if page_floor is not None and page_floor > start:
+                # The requested half-window is not itself a retention floor.
+                tighten_floor(page_floor)
+            # Do not promote the narrower half-window into the overall floor.
+            absorb({**page, "effective_since": None})
 
     # A final current-policy lookup protects earlier phases if retention
     # tightened while deriving/expanding the initial candidate windows.
@@ -702,6 +707,8 @@ def gateway_goal_context(
         "recent_tail_rows_considered": recent_rows_considered,
         "rows_omitted_after_retention_floor_change": retention_rows_removed,
         "neighborhood_queries": neighborhood_queries,
+        "neighborhood_selection": "nearest_50_before_and_50_after_each_anchor",
+        "neighborhood_pages_capped": neighborhood_pages_capped,
         "lexical_rows_scanned": lexical_rows_scanned,
         "lexical_probe_cap_per_term": lexical_probe_cap,
         "lexical_row_budget_total": lexical_budget_rows,
