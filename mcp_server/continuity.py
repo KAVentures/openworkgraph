@@ -7,7 +7,7 @@ context into stable resource nodes, explicit evidence-backed relations, and
 bounded candidate sets. Temporal proximity is exposed as ambiguity, not proof.
 """
 
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from heapq import heappop, heappush, merge
 import math
 import re
@@ -187,6 +187,52 @@ def continuity_agent_since(evidence: list[dict[str, Any]]) -> str | None:
         return (earliest - timedelta(minutes=10)).isoformat()
     except OverflowError:
         return earliest.isoformat()
+
+
+def continuity_agent_window(
+    evidence: list[dict[str, Any]],
+    snapshot_at: str | None,
+    *,
+    now: datetime | None = None,
+) -> dict[str, str]:
+    """Build a bounded structural agent lookup even when human capture is quiet.
+
+    A fallback is a navigation window, not evidence that a run occurred.
+    The local transport and endpoint independently enforce saved-history access.
+    Exclude observations after the chosen snapshot from the lookup anchor.
+    """
+    now = now or datetime.now(timezone.utc)
+    if now.tzinfo is None or now.utcoffset() is None:
+        raise ValueError("agent lookup clock must be timezone aware")
+    snapshot = _ts(snapshot_at)
+    if snapshot is not None and snapshot <= now:
+        end = snapshot
+        upper_basis = "pulse_snapshot"
+    else:
+        end = now
+        upper_basis = "query_clock"
+    observed = [
+        item for item in evidence
+        if isinstance(item, dict)
+        and (when := _ts(item.get("observed_at"))) is not None
+        and when <= end
+    ]
+    since = continuity_agent_since(observed)
+    basis = "earliest_observation_minus_ten_minutes"
+    if since is None or _ts(since) >= end:
+        # A quiet desktop does not mean an idle AI agent. Keep an independent
+        # recent window, rather than requesting all saved history.
+        try:
+            since = (end - timedelta(hours=24)).isoformat()
+        except OverflowError:
+            since = datetime.min.replace(tzinfo=end.tzinfo).isoformat()
+        basis = "recent_24_hour_agent_fallback"
+    return {
+        "since": since,
+        "until": end.isoformat(),
+        "basis": basis,
+        "upper_bound_basis": upper_basis,
+    }
 
 
 def _hint_tokens(item: dict[str, Any]) -> set[str]:
