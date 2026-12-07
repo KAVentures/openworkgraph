@@ -77,6 +77,22 @@ def sanitize_pathname(pathname: str) -> str:
 
 # Routes whose object ID is followed by a human-readable title slug (or whose
 # whole tail is IDs). Both the ID and the slug are masked; the route shape stays.
+def _azure_devops_path(m: re.Match) -> str:
+    out = "/:org" + ("/:project" if m.group(1) else "")
+    rest = [p for p in (m.group(2) or "").split("/") if p]
+    masked = []
+    for i, part in enumerate(rest):
+        if re.fullmatch(r"[0-9]+", part):
+            masked.append(":id")
+        elif i and rest[i - 1] in {"_git", "_wiki"} or (i and rest[i - 1] in {"t", "wikis"}):
+            masked.append(":name")
+        elif part.startswith("_") or part in {"edit", "pullrequest", "pullrequests", "commit", "board", "backlog", "t"}:
+            masked.append(part)
+        else:
+            masked.append(":name")
+    return out + "".join("/" + p for p in masked)
+
+
 _TITLE_SLUG_ROUTES = tuple(
     (re.compile(host), re.compile(path), replacement)
     for host, path, replacement in (
@@ -99,6 +115,9 @@ _TITLE_SLUG_ROUTES = tuple(
         (r"(?:[a-z0-9-]+\.)?zoom\.us", r"^/rec/(share|play)/.+$", r"/rec/\1/:link"),
         (r"[a-z0-9-]+\.my\.salesforce\.com", r"^/[A-Za-z0-9]{15}(?:[A-Za-z0-9]{3})?(?=/|$)", "/:id"),
         (r"app\.clickup\.com", r"^/t/[^/]+", "/t/:id"),
+        # Azure DevOps: organization, project and repository names, work item and
+        # pull request numbers are all identifying; keep only the route words.
+        (r"dev\.azure\.com", r"^/[^/_][^/]*(?:/([^/_][^/]*))?(/.*)?$", _azure_devops_path),
         (r"(?:[a-z0-9-]+\.)?gitlab\.com", r"/-/(merge_requests|issues)/[0-9]+", r"/-/\1/:id"),
         (r"bitbucket\.org", r"^/([^/]+)/([^/]+)/(pull-requests|issues)/[0-9]+", r"/\1/\2/\3/:id"),
         # Meeting codes work as join links.
@@ -366,7 +385,7 @@ def _url_as_title(title: str, hostname: str, pathname: str) -> str:
 # Bump whenever harden_browser_event or minimize_known_resource_path changes what
 # is kept. The local DB migration key includes it, so rows stored before an
 # upgrade are re-hardened once with the new rules instead of keeping old leaks.
-BROWSER_HARDENING_REVISION = "2026-12-07-desktop-url-titles"
+BROWSER_HARDENING_REVISION = "2026-12-07-azure-devops-routes"
 
 
 def _minimize_url(value: str) -> str:

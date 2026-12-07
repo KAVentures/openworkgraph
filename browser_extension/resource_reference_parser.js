@@ -260,6 +260,34 @@
         && ["deal", "person", "organization"].includes(parts[0]) && /^[1-9][0-9]{0,15}$/.test(parts[1])) {
       return candidate("pipedrive", parts[0], `${parts[0]}:${parts[1]}`, host);
     }
+    if (host === "gitlab.com") {
+      // namespace (with subgroups)/project/-/merge_requests|issues/N
+      const dash = parts.indexOf("-");
+      if (dash >= 2 && dash <= 10 && parts.length >= dash + 3
+          && (parts[dash + 1] === "merge_requests" || parts[dash + 1] === "issues")
+          && /^[1-9][0-9]{0,9}$/.test(parts[dash + 2])
+          && parts.slice(0, dash).every(p => /^[A-Za-z0-9_.-]{1,100}$/.test(p))) {
+        const kind = parts[dash + 1] === "merge_requests" ? "merge_request" : "issue";
+        return candidate("gitlab", kind, `${kind}:${parts.slice(0, dash).join("/")}!${parts[dash + 2]}`, host);
+      }
+    }
+    if (host === "dev.azure.com" && parts.length >= 5 && /^[A-Za-z0-9][A-Za-z0-9-]{0,49}$/.test(parts[0])) {
+      // Numbers are unique per organization; project and repository names are not kept.
+      if (parts[2] === "_workitems" && parts[3] === "edit" && /^[1-9][0-9]{0,9}$/.test(parts[4])) {
+        return candidate("azure_devops", "work_item", `work_item:${parts[0]}!${parts[4]}`, host);
+      }
+      if (parts.length >= 6 && parts[2] === "_git" && parts[4] === "pullrequest" && /^[1-9][0-9]{0,9}$/.test(parts[5])) {
+        return candidate("azure_devops", "pull_request", `pull_request:${parts[0]}!${parts[5]}`, host);
+      }
+    }
+    if (host === "app.clickup.com" && parts.length === 2 && parts[0] === "t" && /^[a-z0-9]{6,12}$/.test(parts[1])) {
+      return candidate("clickup", "task", "task:" + parts[1], host);
+    }
+    if (sub && host.endsWith(".monday.com") && !["www", "auth", "api", "support"].includes(host.split(".")[0])
+        && parts.length >= 4 && parts[0] === "boards" && parts[2] === "pulses"
+        && /^[1-9][0-9]{0,19}$/.test(parts[1]) && /^[1-9][0-9]{0,19}$/.test(parts[3])) {
+      return candidate("monday", "item", "item:" + parts[3], host);
+    }
     return null;
   }
 

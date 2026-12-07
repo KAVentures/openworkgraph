@@ -43,6 +43,10 @@
     if (provider === "trello") return host === "trello.com";
     if (provider === "freshdesk") return host.endsWith(".freshdesk.com") && host.split(".").length === 3;
     if (provider === "pipedrive") return host.endsWith(".pipedrive.com") && host.split(".").length === 3;
+    if (provider === "gitlab") return host === "gitlab.com";
+    if (provider === "azure_devops") return host === "dev.azure.com";
+    if (provider === "clickup") return host === "app.clickup.com";
+    if (provider === "monday") return host.endsWith(".monday.com") && host.split(".").length === 3 && !["www", "auth", "api", "support"].includes(host.split(".")[0]);
     if (provider === "confluence") return host.endsWith(".atlassian.net") && host.split(".").length === 3;
     if (provider === "onedrive") return host === "onedrive.live.com";
     if (provider === "sharepoint") return /^[a-z0-9-]{1,63}(?:-my)?\.sharepoint\.com$/.test(host);

@@ -48,6 +48,12 @@ ACCEPTED = {
     "https://acme.freshdesk.com/a/tickets/4521": ("freshdesk", "ticket", "ticket:4521"),
     "https://acme.pipedrive.com/deal/4521": ("pipedrive", "deal", "deal:4521"),
     "https://acme.pipedrive.com/person/77": ("pipedrive", "person", "person:77"),
+    "https://gitlab.com/acme/sub/app/-/merge_requests/42": ("gitlab", "merge_request", "merge_request:acme/sub/app!42"),
+    "https://gitlab.com/acme/app/-/issues/7#note_1": ("gitlab", "issue", "issue:acme/app!7"),
+    "https://dev.azure.com/acme/Payroll%20Core/_workitems/edit/4521": ("azure_devops", "work_item", "work_item:acme!4521"),
+    "https://dev.azure.com/acme/Payroll/_git/payroll-api/pullrequest/77?_a=files": ("azure_devops", "pull_request", "pull_request:acme!77"),
+    "https://app.clickup.com/t/86b2xyz9q": ("clickup", "task", "task:86b2xyz9q"),
+    "https://acme.monday.com/boards/1234567890/pulses/9876543210": ("monday", "item", "item:9876543210"),
     "https://acme.atlassian.net/wiki/spaces/HR/pages/123456789/Layoff+Plan": ("confluence", "page", "page:123456789"),
     "https://acme.atlassian.net/wiki/spaces/HR/pages/123456789": ("confluence", "page", "page:123456789"),
     "https://onedrive.live.com/edit.aspx?resid=ABCDEF0123456789!1234&cid=abcdef0123456789&ithint=file%2cdocx": ("onedrive", "document", "document:abcdef0123456789!1234"),
@@ -70,6 +76,14 @@ REJECTED = [
     "https://trello.com/c/short",
     "https://acme.freshdesk.com/a/tickets/new",
     "https://acme.pipedrive.com/deal/abc",
+    "https://gitlab.com/acme/app/-/merge_requests/new",
+    "https://gitlab.com/-/merge_requests/4",
+    "https://gitlab.example.com/acme/app/-/issues/7",
+    "https://dev.azure.com/acme/P/_workitems/edit/abc",
+    "https://dev.azure.com/acme/_workitems/edit/4",
+    "https://app.clickup.com/t/12345/CU-77",
+    "https://www.monday.com/boards/1/pulses/2",
+    "https://acme.monday.com/boards/123",
     "https://acme.atlassian.net/wiki/spaces/HR/pages/edit-v2/123",
     "https://acme.atlassian.net.evil.io/wiki/spaces/HR/pages/123456789",
     "https://onedrive.live.com/edit.aspx?resid=notanid",
@@ -421,3 +435,57 @@ def test_people_capability_and_record_routes_are_masked(host, path, expected):
 ])
 def test_meeting_payment_scheduling_and_service_desk_routes_are_masked(host, path, expected):
     assert minimize_known_resource_path(host, path) == expected
+
+
+@pytest.mark.parametrize("host,path,masked", [
+    ("dev.azure.com", "/acme/Payroll%20Core/_workitems/edit/4521", "/:org/:project/_workitems/edit/:id"),
+    ("dev.azure.com", "/acme/Payroll/_git/payroll-api/pullrequest/77", "/:org/:project/_git/:name/pullrequest/:id"),
+    ("dev.azure.com", "/acme/Payroll/_boards/board/t/HR%20Team/Stories", "/:org/:project/_boards/board/t/:name/:name"),
+    ("dev.azure.com", "/acme", "/:org"),
+    ("gitlab.com", "/acme/sub/app/-/merge_requests/42", "/acme/sub/app/-/merge_requests/:id"),
+    ("acme.monday.com", "/boards/1234567890/pulses/9876543210", "/boards/:id/pulses/:id"),
+])
+def test_dev_and_pm_paths_are_masked(host, path, masked):
+    assert minimize_known_resource_path(host, path) == masked
+
+
+@pytest.mark.parametrize("provider,kind,label", [
+    ("gitlab", "merge_request", "GitLab"), ("azure_devops", "work_item", "Azure DevOps"),
+    ("clickup", "task", "ClickUp"), ("monday", "item", "monday.com"),
+])
+def test_dev_and_pm_surfaces_are_labelled(provider, kind, label):
+    from server.workflow_evidence import _resource_surface
+    assert _resource_surface({"provider": provider, "resource_kind": kind}) == label
+
+
+def test_dev_and_pm_goal_hints_and_trusted_sites():
+    from gateway.goal_context import _APP_HINTS
+    from gateway.manager_insights import _TRUSTED_SITES
+    assert {"gitlab", "azure_devops"} <= set(_APP_HINTS["pr"])
+    assert {"azure_devops", "clickup"} <= set(_APP_HINTS["ticket"])
+    sites = dict(_TRUSTED_SITES)
+    assert sites["gitlab.com"] == "GitLab" and sites["dev.azure.com"] == "Azure DevOps"
+
+
+def test_dev_flow_becomes_opaque_continuity_resources():
+    from datetime import datetime, timezone
+    from shared.core.browser_privacy import harden_browser_event
+    from mcp_server.continuity import build_continuity_context
+    now = datetime.now(timezone.utc).replace(microsecond=0)
+    urls = ["https://dev.azure.com/acme/Payroll/_workitems/edit/4521",
+            "https://gitlab.com/acme/payroll/-/merge_requests/42",
+            "https://app.clickup.com/t/86b2xyz9q"]
+    rows = []
+    for i, url in enumerate(urls):
+        ref = resource_reference_from_url(url, include_locator=True)
+        rows.append(harden_browser_event({
+            "event_id": f"d{i}", "observed_at": now.isoformat(), "event_type": "browser_navigation",
+            "app": "Google Chrome", "window_title": "work",
+            "metadata": {"page": {"hostname": ref["host"], "pathname": "/", "title": "work"},
+                         "resource_reference": {k: ref[k] for k in ("provider", "resource_kind", "host", "resolver_locator")}}},
+            {"business_object_references": True}))
+    context = build_continuity_context(rows)
+    assert {r["provider"] for r in context["resources"]} == {"azure_devops", "gitlab", "clickup"}
+    blob = json.dumps(context)
+    for leak in ("4521", "payroll", "86b2xyz9q", "Payroll"):
+        assert not _contains_identifier(leak, blob), leak
