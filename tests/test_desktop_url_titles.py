@@ -166,3 +166,20 @@ def test_nordic_and_uk_national_identity_numbers_are_tokenized():
     # Failed check digits, invalid prefixes and plain numbers stay readable.
     for text in ("invoice 01017012345", "Matti 131052-308U", "ref GB123456A", "Order 12345678901", "tel 07700900123"):
         assert redact(text) == text
+
+
+def test_labelled_national_identity_numbers_are_tokenized_without_eating_words():
+    from shared.core.sensitive_identifiers import redact_sensitive_identifiers as redact
+
+    cases = {
+        "BSN 123456782 approved": ("123456782", " approved"),
+        "Steuer-ID 12 345 678 901 bitte": ("678 901", " bitte"),
+        "Codice fiscale RSSMRA85T10A562S ok": ("RSSMRA85T10A562S", " ok"),
+        "passport number X1234567 expires": ("X1234567", " expires"),
+        "DNI 12345678Z": ("12345678Z", ""),
+    }
+    for text, (raw, tail) in cases.items():
+        out = redact(text)
+        assert raw not in out and "SENSITIVE_NUMBER_" in out and out.endswith(tail), out
+    for text in ("dni form", "passport photo", "TIN can lid", "national id card renewal"):
+        assert redact(text) == text

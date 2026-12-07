@@ -39,6 +39,19 @@ _NAME_DIRECTLY_BEFORE_ID_RE = re.compile(
 
 _EXPLICIT_ID_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     (
+        # National identity numbers named by their label (any country's format).
+        "SENSITIVE_NUMBER",
+        re.compile(
+            r"(?P<label>\b(?:bsn|burgerservicenummer|pesel|dni|nie|nif|codice\s+fiscale|steuer-?id|"
+            r"steueridentifikationsnummer|sozialversicherungsnummer|svnr|ahv(?:-?nr)?|"
+            r"national\s+(?:id|insurance)(?:\s+(?:number|no\.?))?|nino|ssn|social\s+security(?:\s+number)?|"
+            r"fødselsnummer|fodselsnummer|henkilötunnus|hetu|cpr(?:-?nr|-?nummer)?|kennitala|"
+            r"passport(?:\s+(?:number|no\.?))?|passnummer|tax\s+id|tin)\b\s*[:=#-]?\s*)"
+            r"(?P<value>[A-Za-z0-9]*\d[A-Za-z0-9.-]*[A-Za-z0-9](?: [A-Za-z0-9.-]*\d[A-Za-z0-9.-]*){0,4})",
+            re.IGNORECASE,
+        ),
+    ),
+    (
         "PATIENT_ID",
         re.compile(
             r"(?P<label>\b(?:patient(?:[_\s-]?(?:id|nr|nummer))|patient-id)\b\s*[:=#-]?\s*)"
