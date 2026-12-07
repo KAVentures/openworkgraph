@@ -4,7 +4,7 @@ from __future__ import annotations
 import random
 
 from server.resumption_index import (
-    CandidateRank, index_pair_history, select_candidate_ranks, select_pointer_evidence,
+    CandidateRank, index_pair_history, project_group_evidence, select_candidate_ranks, select_pointer_evidence,
 )
 
 
@@ -126,3 +126,40 @@ def test_evidence_selection_invariants_over_randomized_budgets():
             set(reversed(sorted(shared))), set(reversed(sorted(specific))),
             set(reversed(sorted(pairs))), limit,
         )
+
+
+def test_group_projection_prioritizes_historical_witness_outside_lexical_prefix():
+    members = [_identity(i) for i in range(30)]
+    chain = list(zip(members, members[1:]))
+    events = {pair: {f"event-{i:02d}"} for i, pair in enumerate(chain)}
+    historical = {chain[-1]}
+    projected = project_group_evidence(set(members), events, historical, 24, 50)
+    assert projected.members[:2] == members[-2:]
+    assert chain[-1] in projected.visible_pairs
+    assert "event-28" in projected.event_ids
+    assert len(projected.members) == 24
+    assert projected.observed_pair_count == 29
+    assert projected.evidence_truncated is True
+    assert set(projected.event_ids) == {event for pair in projected.visible_pairs for event in events[pair]}
+
+
+def test_group_projection_keeps_full_small_component_and_only_exact_events():
+    a, b, c, d = map(_identity, range(4))
+    events = {(a, b): {"ab"}, (b, c): {"bc"}, (c, d): {"outside"}, (a, a): {"self"}}
+    projected = project_group_evidence({a, b, c}, events, {(c, d)}, 24, 12)
+    assert projected.members == [a, b, c]
+    assert projected.visible_pairs == [(a, b), (b, c)]
+    assert projected.observed_pair_count == 2
+    assert projected.event_ids == ["ab", "bc"]
+    assert projected.evidence_truncated is False
+
+
+def test_group_projection_rejects_empty_edges_and_discloses_event_cap():
+    a, b, c = map(_identity, range(3))
+    projected = project_group_evidence({a, b, c},
+                                       {(a, b): {"a", "b", "c"}, (b, c): set()},
+                                       {(b, c)}, 24, 2)
+    assert projected.visible_pairs == [(a, b)]
+    assert projected.observed_pair_count == 1
+    assert projected.event_ids == ["a", "b"]
+    assert projected.evidence_truncated is True
