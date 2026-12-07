@@ -90,7 +90,9 @@ def _azure_devops_rest(tail: str | None) -> str:
     rest = [p for p in (tail or "").split("/") if p]
     masked = []
     for i, part in enumerate(rest):
-        if re.fullmatch(r"[0-9]+", part):
+        if part.startswith(":"):
+            masked.append(part)  # already masked: keep, so re-hardening is idempotent
+        elif re.fullmatch(r"[0-9]+", part):
             masked.append(":id")
         elif i and rest[i - 1] in {"_git", "_wiki"} or (i and rest[i - 1] in {"t", "wikis"}):
             masked.append(":name")
@@ -122,7 +124,7 @@ _TITLE_SLUG_ROUTES = tuple(
         # Recording share links are capability URLs.
         (r"(?:[a-z0-9-]+\.)?zoom\.us", r"^/rec/(share|play)/.+$", r"/rec/\1/:link"),
         (r"[a-z0-9-]+\.my\.salesforce\.com", r"^/[A-Za-z0-9]{15}(?:[A-Za-z0-9]{3})?(?=/|$)", "/:id"),
-        (r"app\.clickup\.com", r"^/t/[^/]+", "/t/:id"),
+        (r"app\.clickup\.com", r"^/t/[^/]+(?:/[^/]+)?", "/t/:id"),
         # Azure DevOps: organization, project and repository names, work item and
         # pull request numbers are all identifying; keep only the route words.
         (r"dev\.azure\.com", r"^/[^/_][^/]*(?:/([^/_][^/]*))?(/.*)?$", _azure_devops_path),
@@ -131,12 +133,12 @@ _TITLE_SLUG_ROUTES = tuple(
         (r"calendar\.google\.com", r"/(eventedit|event|r/eventedit)/[^/]+", r"/\1/:id"),
         (r"app\.gusto\.com", r"/(employees|contractors|companies)/[^/]+", r"/\1/:id"),
         (r"app\.rippling\.com", r"/(employee|employees)/[^/]+", r"/\1/:id"),
-        (r"(?:[a-z0-9]+\.)?app\.datadoghq\.(?:com|eu)|app\.ddog-gov\.com",
+        (r"(?:[a-z0-9-]+\.)*datadoghq\.(?:com|eu)|(?:[a-z0-9-]+\.)*ddog-gov\.com",
          r"^/(dashboard|notebook|monitors|slo)/[^/]+(/.+)?$",
          lambda m: f"/{m.group(1)}/:id" + ("/:title" if m.group(2) else "")),
         (r"app\.smartsheet\.(?:com|eu)", r"^/(sheets|reports|dashboards|workspaces)/[^/]+", r"/\1/:id"),
         (r"coda\.io", r"^/d/[^/]+(/.+)?$", lambda m: "/d/:id" + ("/:title" if m.group(1) else "")),
-        (r"app\.clickup\.com", r"^/[0-9]+/v/([a-z]+)/[^/]+", r"/:team/v/\1/:id"),
+        (r"app\.clickup\.com", r"^/(?:[0-9]+|:id)/v/([a-z]+)/[^/]+", r"/:team/v/\1/:id"),
         (r"[a-z0-9-]+\.zendesk\.com", r"/agent/(users|organizations|groups)/[0-9]+", r"/agent/\1/:id"),
         (r"[a-z0-9-]+\.freshservice\.com",
          r"^/a/(tickets|changes|problems|releases|requesters|contacts|assets)/[0-9]+", r"/a/\1/:id"),
@@ -169,7 +171,21 @@ _PERSON_NOUNS = frozenset({
 _ROUTE_WORDS = frozenset({
     "new", "me", "self", "list", "all", "search", "index", "settings", "import", "export",
     "create", "edit", "view", "overview", "home", "dashboard", "bulk", "archived", "active",
+    "sign_in", "sign_up", "signin", "signup", "login", "logout", "password", "invitation",
+    "invitations", "invite", "roles", "permissions", "groups", "preferences", "notifications",
+    "activity", "reports", "directory", "org-chart", "orgchart", "admin", "inactive", "pending",
 })
+# Code hosts use /<owner>/<repo>/... where owner or repo can be a person noun
+# ("client", "customers"); their object routes are masked by provider rules.
+_PERSON_RULE_SKIP_HOST = re.compile(
+    r"(?:www\.)?github\.com|(?:[a-z0-9-]+\.)?gitlab\.com|bitbucket\.org|dev\.azure\.com|[a-z0-9-]+\.visualstudio\.com")
+
+
+def mask_person_segments(hostname: str, path: str) -> str:
+    """Person-noun masking for one host; applies in every privacy profile."""
+    if _PERSON_RULE_SKIP_HOST.fullmatch(str(hostname or "").strip().lower()):
+        return path
+    return _mask_person_segments(path)
 
 
 def _mask_person_segments(path: str) -> str:
@@ -189,7 +205,7 @@ def _mask_person_segments(path: str) -> str:
 
 
 def minimize_known_resource_path(hostname: str, pathname: str) -> str:
-    return _mask_person_segments(_minimize_known_resource_path(hostname, pathname))
+    return mask_person_segments(hostname, _minimize_known_resource_path(hostname, pathname))
 
 
 def _minimize_known_resource_path(hostname: str, pathname: str) -> str:
@@ -412,8 +428,7 @@ def mask_url_shaped_title(title: str, *, minimize: bool = True) -> str:
     if not host:
         return title
     path = sanitize_pathname(parsed.path or "/")
-    if minimize:
-        path = minimize_known_resource_path(host, path)
+    path = minimize_known_resource_path(host, path) if minimize else mask_person_segments(host, path)
     return host + (path if path != "/" else "") + (match.group("suffix") or "")
 
 
@@ -442,21 +457,23 @@ def _url_as_title(title: str, hostname: str, pathname: str) -> str:
 # Bump whenever harden_browser_event or minimize_known_resource_path changes what
 # is kept. The local DB migration key includes it, so rows stored before an
 # upgrade are re-hardened once with the new rules instead of keeping old leaks.
-BROWSER_HARDENING_REVISION = "2026-12-07-person-segments"
+BROWSER_HARDENING_REVISION = "2026-12-07-review-fixes"
 
 
-def _minimize_url(value: str) -> str:
+def _minimize_url(value: str, *, person_only: bool = False) -> str:
     try:
         parsed = urlsplit(value)
     except Exception:
         return value
     if parsed.scheme not in {"http", "https"} or not parsed.hostname:
         return value
-    path = minimize_known_resource_path(parsed.hostname.lower(), parsed.path or "/")
+    host = parsed.hostname.lower()
+    path = (mask_person_segments(host, parsed.path or "/") if person_only
+            else minimize_known_resource_path(host, parsed.path or "/"))
     return urlunsplit((parsed.scheme, parsed.netloc, path, parsed.query, parsed.fragment))
 
 
-def minimize_url_fields(value: Any, *, key: str = "") -> Any:
+def minimize_url_fields(value: Any, *, key: str = "", person_only: bool = False) -> Any:
     """Apply known-provider path masking to URL-valued metadata (link targets, frames).
 
     A link to a Confluence page or HubSpot record carries the same identifiers
@@ -471,14 +488,14 @@ def minimize_url_fields(value: Any, *, key: str = "") -> Any:
             if not key and low in {"page", "resource_reference"}:
                 out[name] = child
             elif isinstance(child, str) and ("url" in low or low in {"href", "uri", "frame_url"}):
-                out[name] = _minimize_url(child)
+                out[name] = _minimize_url(child, person_only=person_only)
             else:
-                out[name] = minimize_url_fields(child, key=name)
+                out[name] = minimize_url_fields(child, key=name, person_only=person_only)
         return out
     if isinstance(value, list):
-        return [minimize_url_fields(item, key=key or "_") for item in value]
+        return [minimize_url_fields(item, key=key or "_", person_only=person_only) for item in value]
     if isinstance(value, str) and value.startswith(("http://", "https://")):
-        return _minimize_url(value)
+        return _minimize_url(value, person_only=person_only)
     return value
 
 
@@ -513,16 +530,19 @@ def reharden_synced_browser_event(event: dict[str, Any]) -> dict[str, Any]:
     privacy = meta.get("privacy") if isinstance(meta.get("privacy"), dict) else {}
     page = sanitize_browser_page(meta["page"])
     hostname = str(page.get("hostname") or "")
-    if privacy.get("resource_reference_locators") is not True:
+    rich = privacy.get("resource_reference_locators") is True
+    if not rich:
         page["pathname"] = minimize_known_resource_path(hostname, str(page.get("pathname") or "/"))
+    else:
+        # Rich locators keep provider paths, never person identifiers on other sites.
+        page["pathname"] = mask_person_segments(hostname, str(page.get("pathname") or "/"))
     path = str(page.get("pathname") or "/")
     if page.get("title"):
         page["title"] = _url_as_title(str(page["title"]), hostname, path)
     if e.get("window_title"):
         e["window_title"] = _url_as_title(str(e["window_title"]), hostname, path)
     meta["page"] = page
-    if privacy.get("resource_reference_locators") is not True:
-        meta = minimize_url_fields(meta)
+    meta = minimize_url_fields(meta, person_only=rich)
     e["metadata"] = meta
     return e
 
@@ -566,8 +586,10 @@ def harden_browser_event(event: dict[str, Any], config: dict[str, Any]) -> dict[
     hostname = str(page.get("hostname") or "")
     if page and not locators_enabled:
         page["pathname"] = minimize_known_resource_path(hostname, str(page.get("pathname") or "/"))
-    if not locators_enabled:
-        meta = minimize_url_fields(meta)
+    elif page:
+        # Rich locators keep provider paths, never person identifiers on other sites.
+        page["pathname"] = mask_person_segments(hostname, str(page.get("pathname") or "/"))
+    meta = minimize_url_fields(meta, person_only=locators_enabled)
     if page:
         hardened_path = str(page.get("pathname") or "/")
         if page.get("title"):

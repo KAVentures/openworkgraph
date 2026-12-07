@@ -498,7 +498,11 @@ def test_dev_flow_becomes_opaque_continuity_resources():
     ("app.gusto.com", "/employees/12345/compensation", "/employees/:id/compensation"),
     ("app.rippling.com", "/employee/abcdef1234/profile", "/employee/:id/profile"),
     ("app.datadoghq.com", "/dashboard/abc-def-ghi/payroll-latency", "/dashboard/:id/:title"),
-    ("us5.app.datadoghq.com", "/monitors/123456", "/monitors/:id"),
+    ("us5.datadoghq.com", "/monitors/123456", "/monitors/:id"),
+    ("acme.datadoghq.com", "/dashboard/abc-def-ghi/payroll-layoffs", "/dashboard/:id/:title"),
+    ("app.clickup.com", "/9011234567/v/b/6-901201234567-2", "/:team/v/b/:id"),
+    ("app.clickup.com", "/t/9012345/HR-123", "/t/:id"),
+    ("dev.azure.com", "/acme/P/_workitems/edit/1234567", "/:org/:project/_workitems/edit/:id"),
     ("app.smartsheet.com", "/sheets/AbCdEf1234567890", "/sheets/:id"),
     ("coda.io", "/d/Payroll-Plan_dAbCdEf123/Layoffs_su1", "/d/:id/:title"),
     ("app.clickup.com", "/12345/v/li/901234", "/:team/v/li/:id"),
@@ -526,3 +530,44 @@ def test_work_tool_identifiers_are_masked(host, path, masked):
 ])
 def test_person_segments_are_masked_on_any_site(path, masked):
     assert minimize_known_resource_path("intranet.example.org", path) == masked
+
+
+
+@pytest.mark.parametrize("host,path", [
+    ("dev.azure.com", "/acme/P/_workitems/edit/123"),
+    ("acme.visualstudio.com", "/Payroll/_git/api/pullrequest/77"),
+    ("app.clickup.com", "/9011234567/v/b/6-901201234567-2"),
+])
+def test_route_masking_is_idempotent(host, path):
+    from shared.core.browser_privacy import sanitize_pathname
+    once = minimize_known_resource_path(host, sanitize_pathname(path))
+    assert minimize_known_resource_path(host, once) == once
+
+
+@pytest.mark.parametrize("host,path,expected", [
+    ("github.com", "/acme/client/pull/12", "/acme/client/pull/:id"),
+    ("github.com", "/acme/client/issues", "/acme/client/issues"),
+    ("gitlab.com", "/acme/client/-/merge_requests/5", "/acme/client/-/merge_requests/:id"),
+    ("intranet.example.org", "/users/sign_in", "/users/sign_in"),
+])
+def test_person_rule_keeps_code_host_and_auth_routes(host, path, expected):
+    assert minimize_known_resource_path(host, path) == expected
+
+
+def test_person_segments_are_masked_in_rich_locator_mode_too():
+    from shared.core.browser_privacy import harden_browser_event, reharden_synced_browser_event
+    url = "https://ehr.example.org/patients/12345/chart"
+    event = {"event_type": "browser_navigation", "app": "Chrome", "window_title": "Chart",
+             "metadata": {"page": {"hostname": "ehr.example.org", "pathname": "/patients/12345/chart", "title": "Chart"},
+                          "target": {"href": url}}}
+    meta = harden_browser_event(event, {"business_object_references": True, "resource_reference_locators": True})["metadata"]
+    assert meta["page"]["pathname"] == "/patients/:id/chart"
+    assert meta["target"]["href"] == "https://ehr.example.org/patients/:id/chart"
+    legacy = dict(event, metadata=dict(event["metadata"], privacy={"resource_reference_locators": True}))
+    assert reharden_synced_browser_event(legacy)["metadata"]["page"]["pathname"] == "/patients/:id/chart"
+
+
+def test_gitlab_locator_rejects_dot_segments():
+    for locator in ("issue:../..!1", "issue:acme/..!1", "merge_request:./app!2"):
+        assert normalize_resource_reference({"provider": "gitlab", "resource_kind": locator.split(":")[0],
+                                             "host": "gitlab.com", "resolver_locator": locator}, include_locator=True) is None

@@ -84,3 +84,17 @@ def test_link_url_paths_get_personal_details_tokenized_at_rest():
     assert meta["target"]["href"].startswith("https://cal.example.com/share/EMAIL_")
     assert meta["resource_reference"] == {"resource_ref": "owg:r:" + "a" * 32}
     assert btp.protect_titles_at_rest(once)["metadata"] == meta  # idempotent
+
+
+
+def test_title_migration_reprotects_rows_whose_only_change_is_a_link_url(tmp_path):
+    _run(r'''
+meta = {"page": {"hostname": "x.example.com", "pathname": "/", "title": "Search"},
+        "frame_url": "https://x.example.com/search/19850312-1234"}
+with connect() as c:
+    c.execute("INSERT INTO events(event_id, observed_at, device_id, session_id, app, window_title, event_type, duration_seconds, metadata_json)"
+              " VALUES ('old', ?, 'd', 's', 'Google Chrome', 'Search', 'browser_navigation', 1, ?)", (base.isoformat(), json.dumps(meta)))
+assert protect_existing_titles() == 1
+title, stored_meta = stored("old")
+assert "19850312" not in json.dumps(stored_meta), stored_meta
+''', tmp_path)

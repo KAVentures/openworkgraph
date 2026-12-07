@@ -216,7 +216,10 @@ def _locator_valid(provider: str, kind: str, locator: str) -> bool:
     if provider == "pipedrive" and kind in {"deal", "person", "organization"}:
         return bool(re.fullmatch(kind + r":[1-9][0-9]{0,15}", locator))
     if provider == "gitlab" and kind in {"merge_request", "issue"}:
-        return locator.startswith(kind + ":") and bool(_GITLAB_RE.fullmatch(locator))
+        if not (locator.startswith(kind + ":") and _GITLAB_RE.fullmatch(locator)):
+            return False
+        namespace = locator[len(kind) + 1:].rsplit("!", 1)[0]
+        return not any(part in {".", ".."} for part in namespace.split("/"))
     if provider == "azure_devops" and kind in {"work_item", "pull_request"}:
         return locator.startswith(kind + ":") and bool(_AZURE_DEVOPS_RE.fullmatch(locator))
     if provider == "clickup" and kind == "task":

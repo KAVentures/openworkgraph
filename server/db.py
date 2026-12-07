@@ -442,8 +442,13 @@ def _protected_text_changed(before: dict[str, Any], after: dict[str, Any]) -> bo
         meta = event.get("metadata") if isinstance(event.get("metadata"), dict) else {}
         page = meta.get("page") if isinstance(meta.get("page"), dict) else {}
         target = meta.get("target") if isinstance(meta.get("target"), dict) else {}
+        # Every other metadata field too (link and frame URLs), except the
+        # markers protection itself adds.
+        rest = {k: v for k, v in meta.items() if k not in {"page", "target", "privacy"}}
         return (event.get("window_title"), page.get("title"), page.get("pathname"),
-                tuple(sorted((k, v) for k, v in target.items() if isinstance(v, str))))
+                tuple(sorted((k, v) for k, v in target.items() if isinstance(v, str))),
+                json.dumps(rest, sort_keys=True, default=str),
+                json.dumps({k: v for k, v in target.items() if not isinstance(v, str)}, sort_keys=True, default=str))
     return texts(before) != texts(after)
 
 
