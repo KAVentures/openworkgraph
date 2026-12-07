@@ -331,6 +331,12 @@ def _url_as_title(title: str, hostname: str, pathname: str) -> str:
     return title
 
 
+# Bump whenever harden_browser_event or minimize_known_resource_path changes what
+# is kept. The local DB migration key includes it, so rows stored before an
+# upgrade are re-hardened once with the new rules instead of keeping old leaks.
+BROWSER_HARDENING_REVISION = "2026-12-07-url-titles-provider-routes"
+
+
 def harden_browser_event(event: dict[str, Any], config: dict[str, Any]) -> dict[str, Any]:
     """Return a safe copy suitable for browser-event persistence.
 

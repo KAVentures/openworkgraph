@@ -331,7 +331,8 @@ def _browser_privacy_migration_key(config: dict[str, Any]) -> str:
         "excluded_browser_host_patterns": config.get("excluded_browser_host_patterns") or [],
     }
     digest = hashlib.sha256(json.dumps(relevant, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()[:12]
-    return f"browser_privacy_v39:{digest}"
+    from shared.core.browser_privacy import BROWSER_HARDENING_REVISION
+    return f"browser_privacy_v39:{BROWSER_HARDENING_REVISION}:{digest}"
 
 
 def harden_existing_browser_events(config: dict[str, Any]) -> int:
