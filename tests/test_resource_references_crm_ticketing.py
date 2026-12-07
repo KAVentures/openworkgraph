@@ -633,3 +633,18 @@ def test_social_profile_handles_are_masked(host, path, expected):
 )
 def test_generic_handles_and_profile_name_slugs_are_masked(host, path, expected):
     assert minimize_known_resource_path(host, path) == expected
+
+
+@pytest.mark.parametrize(
+    ("host", "path", "expected"),
+    [
+        ("www.reddit.com", "/r/python/comments/abc123/my_private_question/", "/r/python/comments/:id/:title/"),
+        ("www.reddit.com", "/r/python/comments/abc123/", "/r/python/comments/:id/"),
+        ("www.reddit.com", "/r/python/", "/r/python/"),
+        ("app.intercom.com", "/a/inbox/abc/inbox/conversation/123", "/a/inbox/:id/inbox/conversation/:id"),
+        ("www.pinterest.com", "/janedoe/boards/", "/:person/boards/"),
+        ("www.pinterest.com", "/search/pins/", "/search/pins/"),
+    ],
+)
+def test_reddit_intercom_and_pinterest_routes_are_masked(host, path, expected):
+    assert minimize_known_resource_path(host, path) == expected

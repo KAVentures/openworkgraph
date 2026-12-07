@@ -133,6 +133,14 @@ _TITLE_SLUG_ROUTES = tuple(
         (r"dev\.azure\.com", r"^/[^/_][^/]*(?:/([^/_][^/]*))?(/.*)?$", _azure_devops_path),
         (r"[a-z0-9-]+\.visualstudio\.com", r"^/[^/_][^/]*(/.*)?$", _visualstudio_path),
         (r"app\.intercom\.com", r"^/a/(apps|inbox)/[^/]+", r"/a/\1/:id"),
+        (r"app\.intercom\.com", r"/(conversations?|users|contacts|leads|companies)/[^/:]+", r"/\1/:id"),
+        # Reddit post and comment slugs are titles; user pages are handled by person nouns.
+        (r"(?:www\.|old\.|new\.)?reddit\.com", r"^(/r/[^/]+/comments/)[^/]+(/[^/]+)?",
+         lambda m: m.group(1) + ":id" + ("/:title" if m.group(2) else "")),
+        # Pinterest: the first segment is a person's handle unless it is a route word.
+        (r"(?:[a-z]{2}\.|www\.)?pinterest\.com",
+         r"^/(?!(?:pin|search|ideas|today|settings|business|_|login|explore|categories|topics)(?:/|$))[^/]+",
+         "/:person"),
         (r"calendar\.google\.com", r"/(eventedit|event|r/eventedit)/[^/]+", r"/\1/:id"),
         (r"app\.gusto\.com", r"/(employees|contractors|companies)/[^/]+", r"/\1/:id"),
         (r"app\.rippling\.com", r"/(employee|employees)/[^/]+", r"/\1/:id"),
@@ -505,7 +513,7 @@ def _url_as_title(title: str, hostname: str, pathname: str) -> str:
 # Bump whenever harden_browser_event or minimize_known_resource_path changes what
 # is kept. The local DB migration key includes it, so rows stored before an
 # upgrade are re-hardened once with the new rules instead of keeping old leaks.
-BROWSER_HARDENING_REVISION = "2026-12-07-person-handles"
+BROWSER_HARDENING_REVISION = "2026-12-07-reddit-intercom-pinterest"
 
 
 def _minimize_url(value: str, *, person_only: bool = False) -> str:
