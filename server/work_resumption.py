@@ -18,6 +18,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from .recent_resource_references import POINTER_FILTER, lease_window, sanitized_pointers
+from .resumption_index import CandidateRank, index_pair_history, select_candidate_ranks
 
 _UNIX_EPOCH_JULIAN_DAY = 2440587.5
 MIN_GAP_MINUTES = 5
@@ -406,17 +407,26 @@ def resumption_candidates(
     # Corroborate current co-reference groups across sessions without treating
     # session-wide A/B overlap as a joint case. Only literal same-event pairs
     # observed in both windows qualify; no transitive group inference.
+    visible_membership = {
+        _identity(pointer): group["group_id"]
+        for group in visible_groups if group["resource_count"] > 1
+        for pointer in group["resource_pointers"]
+    }
+    pair_history, group_history = index_pair_history(
+        current["coobserved"],
+        [bucket["coobserved"] for bucket in by_session[:current_index]],
+        visible_membership,
+    )
     group_matches: list[dict[str, Any]] = []
+    group_match_count = 0
     for group in visible_groups:
         if group["resource_count"] < 2:
             continue
-        group_ids = {_identity(pointer) for pointer in group["resource_pointers"]}
-        for earlier_index in range(current_index - 1, -1, -1):
-            earlier_bucket = by_session[earlier_index]
-            pairs = sorted(pair for pair in current["coobserved"] & earlier_bucket["coobserved"]
-                           if pair[0] in group_ids and pair[1] in group_ids)
-            if not pairs:
-                continue
+        matches = group_history.get(group["group_id"], {})
+        group_match_count += len(matches)
+        for earlier_index, pairs in matches.items():
+            if len(group_matches) >= 24:
+                break
             matched = sorted({identity for pair in pairs for identity in pair})
             earlier_start, earlier_end = sessions[earlier_index]
             group_matches.append({
@@ -434,16 +444,17 @@ def resumption_candidates(
     # membership. A resource event without BOTH identities remains unassigned.
     # This is an observed co-reference, never a task or case assertion.
     pair_assignments: list[dict[str, Any]] = []
-    for pair in sorted(current["coobserved"]):
+    for pair in sorted(pair_history):
         current_events = sorted(current["pair_events"].get(pair, ()))
         if not current_events:
             # A colliding external event label cannot safely identify the row.
             continue
+        if len(pair_assignments) >= 24:
+            break
         earlier_matches: list[dict[str, Any]] = []
-        for earlier_index in range(current_index - 1, -1, -1):
+        earlier_indices = pair_history[pair]
+        for earlier_index in earlier_indices[:8]:
             earlier = by_session[earlier_index]
-            if pair not in earlier["coobserved"]:
-                continue
             earlier_events = sorted(earlier["pair_events"].get(pair, ()))
             earlier_matches.append({
                 "session_started_at": _iso(sessions[earlier_index][0]),
@@ -459,16 +470,18 @@ def resumption_candidates(
             "current_evidence_event_ids": current_events[:8],
             "current_evidence_truncated": len(current_events) > 8,
             "earlier_corroborations": earlier_matches[:8],
-            "earlier_sessions_truncated": len(earlier_matches) > 8,
+            "earlier_sessions_truncated": len(earlier_indices) > 8,
             "assignment_status": "observed_same_event_pair",
             "proves_same_case": False,
         })
-    result["observed_pair_event_assignments"] = pair_assignments[:24]
-    result["observed_pair_event_assignments_truncated"] = len(pair_assignments) > 24
-    result["observed_group_continuity"] = group_matches[:24]
+    result["observed_pair_event_assignments"] = pair_assignments
+    result["observed_pair_event_assignments_truncated"] = len(pair_history) > len(pair_assignments)
+    result["observed_group_continuity"] = group_matches
     result["observed_group_continuity_truncated"] = (
-        len(group_matches) > 24 or len(observed_groups) > len(visible_groups)
+        group_match_count > len(group_matches) or len(observed_groups) > len(visible_groups)
     )
+    result["coverage"]["corroborated_pairs_in_scan"] = len(pair_history)
+    result["coverage"]["visible_group_session_matches_in_scan"] = group_match_count
     if not current["refs"]:
         result["notice"] = ("The latest session has no observed stable pointer, so resumption "
                             "cannot be assessed; this does not mean the work is new.")
@@ -482,7 +495,10 @@ def resumption_candidates(
     # Each identity gets a separate chronological evidence trail, even when
     # idle-gap sessions multiplex unrelated cases. No time-only association.
     timelines: list[dict[str, Any]] = []
-    for identity in sorted(current["refs"])[:12]:
+    recurring_identities = sorted(identity for identity in current["refs"] if sessions_seen[identity] > 1)
+    result["coverage"]["recurring_current_identities"] = len(recurring_identities)
+    result["coverage"]["identity_timelines_omitted_by_limit"] = max(0, len(recurring_identities) - 12)
+    for identity in recurring_identities[:12]:
         occurrences = [(i, bucket["tracks"][identity]) for i, bucket in enumerate(by_session)
                        if identity in bucket["tracks"]]
         if len(occurrences) < 2:
@@ -512,38 +528,51 @@ def resumption_candidates(
         })
     result["identity_timelines"] = timelines
 
-    candidates: list[dict[str, Any]] = []
     current_refs = set(current["refs"])
-    for index in range(current_index - 1, -1, -1):
+
+    def iter_ranks():
+        for index in range(current_index - 1, -1, -1):
+            earlier = by_session[index]
+            shared = sorted(current_refs & set(earlier["refs"]))
+            if not shared:
+                continue
+            specific = {ref for ref in shared if sessions_seen[ref] < routine_threshold}
+            overlap = len(shared) / (len(current_refs) + len(earlier["refs"]) - len(shared))
+            status, confidence = _assess(specific, overlap)
+            # Session-wide overlap may combine unrelated cases A and B.
+            # Only simultaneous observations in BOTH sessions corroborate a pair.
+            correlated_pairs = sorted(current["coobserved"] & earlier["coobserved"])
+            correlated_specific = [pair for pair in correlated_pairs
+                                   if pair[0] in specific and pair[1] in specific]
+            if correlated_specific:
+                assignment_status = "corroborated_candidate"
+                # A pair observed together in both sessions is stronger than a
+                # union of unrelated resource pointers. It is still not a task.
+                status, confidence = _assess(specific, overlap)
+            elif specific:
+                assignment_status = "unresolved_independent_resources"
+                # Independent A/B resources can make session-wide Jaccard 1.0.
+                # Do not rank that as a likely resumed *case* without observed
+                # resource-local corroboration. A single stable resource remains
+                # a possible continuation, never a proven task.
+                status, confidence = "possible", (0.5 if len(specific) == 1 else 0.55)
+            else:
+                assignment_status = "ambiguous_routine_context"
+                status, confidence = "ambiguous", 0.3
+            start, end = sessions[index]
+            gap_seconds = max(0.0, (current_start - end) * 86400)
+            yield CandidateRank(index, confidence, len(shared), round(gap_seconds),
+                                status, assignment_status, len(correlated_specific))
+
+    ranks, candidates_total = select_candidate_ranks(iter_ranks(), limit)
+    candidates: list[dict[str, Any]] = []
+    for rank in ranks:
+        index = rank.session_index
         earlier = by_session[index]
         shared = sorted(current_refs & set(earlier["refs"]))
-        if not shared:
-            continue
-        specific = [ref for ref in shared if sessions_seen[ref] < routine_threshold]
-        overlap = len(shared) / len(current_refs | set(earlier["refs"]))
-        status, confidence = _assess(specific, overlap)
-        # Session-wide overlap may combine unrelated cases A and B.
-        # Only simultaneous observations in BOTH sessions corroborate a pair.
-        correlated_pairs = sorted(current["coobserved"] & earlier["coobserved"])
-        correlated_specific = [pair for pair in correlated_pairs
-                               if pair[0] in specific and pair[1] in specific]
-        if correlated_specific:
-            assignment_status = "corroborated_candidate"
-            # A pair observed together in both sessions is stronger than a
-            # union of unrelated resource pointers. It is still not a task.
-            status, confidence = _assess(specific, overlap)
-        elif specific:
-            assignment_status = "unresolved_independent_resources"
-            # Independent A/B resources can make session-wide Jaccard 1.0.
-            # Do not rank that as a likely resumed *case* without observed
-            # resource-local corroboration. A single stable resource remains
-            # a possible continuation, never a proven task.
-            status, confidence = "possible", (0.5 if len(specific) == 1 else 0.55)
-        else:
-            assignment_status = "ambiguous_routine_context"
-            status, confidence = "ambiguous", 0.3
+        specific = {ref for ref in shared if sessions_seen[ref] < routine_threshold}
+        overlap = len(shared) / (len(current_refs) + len(earlier["refs"]) - len(shared))
         start, end = sessions[index]
-        gap_seconds = max(0.0, (current_start - end) * 86400)
         candidates.append({
             "earlier_session": {
                 "started_at": _iso(start),
@@ -578,13 +607,13 @@ def resumption_candidates(
             ],
             "shared_pointer_count": len(shared),
             "pointer_overlap": round(overlap, 2),
-            "gap_seconds": round(gap_seconds),
+            "gap_seconds": rank.gap_seconds,
             "crosses_calendar_day": _when(end).date() != _when(current_start).date(),
-            "association_status": status,
-            "case_assignment_status": assignment_status,
+            "association_status": rank.status,
+            "case_assignment_status": rank.assignment_status,
             "case_assignment_proven": False,
-            "correlated_resource_pair_count": len(correlated_specific),
-            "confidence": confidence,
+            "correlated_resource_pair_count": rank.correlated_pair_count,
+            "confidence": rank.confidence,
             "proves_same_work": False,
             "task_label": None,
             "trace_window": {"since": _iso(start),
@@ -592,11 +621,10 @@ def resumption_candidates(
         })
     # Strongest pointer evidence first; among equals the most recent earlier
     # session first. Order is navigation, not confidence.
-    candidates.sort(key=lambda item: (-item["confidence"], -item["shared_pointer_count"], item["gap_seconds"]))
-    for number, candidate in enumerate(candidates[:limit], start=1):
+    for number, candidate in enumerate(candidates, start=1):
         candidate["candidate_id"] = f"resumption_candidate_{number:02d}"
-    result["candidates"] = candidates[:limit]
-    result["candidates_total"] = len(candidates)
+    result["candidates"] = candidates
+    result["candidates_total"] = candidates_total
     if truncated:
         result["notice"] = ("Only the newest activity inside the grant was scanned; "
                             "older sessions may also share these pointers.")
