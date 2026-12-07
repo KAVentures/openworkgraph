@@ -831,3 +831,20 @@ def test_personal_hosts_are_masked_in_page_titles_and_links():
 )
 def test_health_records_accounts_and_payment_ids_are_masked(host, path, expected):
     assert minimize_known_resource_path(host, path) == expected
+
+
+@pytest.mark.parametrize(
+    ("host", "path", "expected"),
+    [
+        ("www.airbnb.com", "/users/show/123", "/users/show/:id"),
+        ("example.com", "/users/show/42/edit", "/users/show/:id/edit"),
+        ("www.airbnb.com", "/trips/v1/abc", "/trips/v1/:id"),
+        ("www.uber.com", "/trips/abc", "/trips/:id"),
+        ("dev.to", "/janedoe/my-post-1abc", "/:person/:title"),
+        ("dev.to", "/t/python", "/t/python"),
+        ("codepen.io", "/janedoe/pen/abc", "/:person/pen/abc"),
+        ("leetcode.com", "/u/janedoe/", "/u/:person/"),
+    ],
+)
+def test_rails_show_routes_trips_and_dev_profiles_are_masked(host, path, expected):
+    assert minimize_known_resource_path(host, path) == expected

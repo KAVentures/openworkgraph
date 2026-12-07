@@ -189,6 +189,14 @@ _TITLE_SLUG_ROUTES = tuple(
          "/transactions/activities/by-resource/:type/:id"),
         (r"app\.revolut\.com|app\.brex\.com|app\.ramp\.com",
          r"^/(transactions|expenses|cards|reimbursements|bills)/[^/:]+", r"/\1/:id"),
+        # Trips and bookings identify a person's travel.
+        (r"(?:www\.)?(?:airbnb\.[a-z.]+|uber\.com)|riders\.uber\.com", r"^/trips(?:/v[0-9]+)?/[^/]+",
+         lambda m: m.group(0).rsplit("/", 1)[0] + "/:id"),
+        # Developer community profiles (not code hosts, whose owners are kept).
+        (r"dev\.to|codepen\.io",
+         r"^/(?!(?:search|top|latest|t|tags|settings|enter|new|dashboard|notifications|readinglist|trending|challenges|spark|pens|topics|about)(?:/|$))[^/]+(/[^/]+)?",
+         lambda m: "/:person" + ("/:title" if m.group(1) and not m.group(1) in ("/pen", "/full", "/details", "/collection") else (m.group(1) or ""))),
+        (r"leetcode\.com", r"^/u/[^/]+", "/u/:person"),
         # Package registry user pages.
         (r"(?:www\.)?npmjs\.com", r"^/~[^/]+", "/~:person"),
         (r"hub\.docker\.com", r"^/(u|r)/[^/]+", r"/\1/:person"),
@@ -318,6 +326,11 @@ def _mask_person_segments(path: str) -> str:
             # @handles (Mastodon, Substack, forums) name a person on any site.
             parts[i] = "@:person"
             masked_person = False
+        elif (prev == "show" and i >= 2 and parts[i - 2].casefold() in _PERSON_NOUNS
+                and seg and not seg.startswith(":")):
+            # /users/show/<id> (Airbnb, Goodreads and other Rails-style routes).
+            parts[i] = ":id"
+            masked_person = True
         elif (prev in _PERSON_NOUNS and seg and not seg.startswith(":")
                 and seg.casefold() not in _ROUTE_WORDS and seg.casefold() not in _PERSON_NOUNS):
             parts[i] = ":id"
@@ -600,7 +613,7 @@ def _url_as_title(title: str, hostname: str, pathname: str) -> str:
 # Bump whenever harden_browser_event or minimize_known_resource_path changes what
 # is kept. The local DB migration key includes it, so rows stored before an
 # upgrade are re-hardened once with the new rules instead of keeping old leaks.
-BROWSER_HARDENING_REVISION = "2026-12-07-r30"
+BROWSER_HARDENING_REVISION = "2026-12-07-r31"
 
 
 # Personal publishing hosts put the person's name in the subdomain
