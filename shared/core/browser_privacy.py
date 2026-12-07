@@ -337,6 +337,37 @@ def _url_as_title(title: str, hostname: str, pathname: str) -> str:
 BROWSER_HARDENING_REVISION = "2026-12-07-url-titles-provider-routes"
 
 
+def reharden_synced_browser_event(event: dict[str, Any]) -> dict[str, Any]:
+    """Re-apply config-free browser masking to an event received from a device.
+
+    The hosted gateway has no device privacy profile, so it cannot re-run
+    ``harden_browser_event``. It can still re-apply the parts that need no
+    profile: page sanitizing, known-provider path minimization (unless the
+    origin device recorded that rich locators were allowed) and URL-shaped
+    title replacement. Older devices synced rows hardened by earlier rules;
+    this keeps those leaks out of the gateway. Resource references and every
+    other field are kept as the device sent them. Idempotent.
+    """
+    meta = event.get("metadata")
+    if not isinstance(meta, dict) or not isinstance(meta.get("page"), dict):
+        return event
+    e = dict(event)
+    meta = dict(meta)
+    privacy = meta.get("privacy") if isinstance(meta.get("privacy"), dict) else {}
+    page = sanitize_browser_page(meta["page"])
+    hostname = str(page.get("hostname") or "")
+    if privacy.get("resource_reference_locators") is not True:
+        page["pathname"] = minimize_known_resource_path(hostname, str(page.get("pathname") or "/"))
+    path = str(page.get("pathname") or "/")
+    if page.get("title"):
+        page["title"] = _url_as_title(str(page["title"]), hostname, path)
+    if e.get("window_title"):
+        e["window_title"] = _url_as_title(str(e["window_title"]), hostname, path)
+    meta["page"] = page
+    e["metadata"] = meta
+    return e
+
+
 def harden_browser_event(event: dict[str, Any], config: dict[str, Any]) -> dict[str, Any]:
     """Return a safe copy suitable for browser-event persistence.
 

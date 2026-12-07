@@ -418,6 +418,17 @@ This lets broad effort timing remain useful without preserving content from deli
 
 Browser evidence removes query strings and fragments. Token-like or identifier-like path segments are normalized where possible. Authentication/recovery/invite/token-related path segments receive additional sanitization. Since v0.114, known Google Docs/Drive, GitHub, Salesforce, Jira, Linear, HubSpot, Zendesk, ServiceNow, Notion, Asana, Outlook, Slack and Microsoft Teams object-ID route positions (including Slack thread tails, ServiceNow classic `params/target` URLs, other Teams `/l/<kind>/` deep links and HubSpot portal IDs) are also masked. SharePoint and OneDrive paths keep only their route shape and file extension (site names, user principals, folder/file names and sharing-link tokens are removed); Dropbox and Box shared-link tokens and Dropbox folder paths, Box file/folder IDs and Google Drive folder IDs are masked too. Figma, Confluence, Trello, Miro, Airtable, Freshdesk, Pipedrive and Canva routes mask both the object ID and any title slug that follows it; LinkedIn profiles and message threads, Calendly people, Google Meet codes, Zoom recording links, Google Forms, Stripe object IDs, Salesforce Classic, ClickUp, GitLab, Bitbucket, Jira Service Management and Workday IDs are masked too in Privacy-first and Context modes; a separately validated provider locator is available only when the Rich enterprise locator switch is explicitly enabled.
 
+### Browser rows already synced to an organization gateway
+
+Devices connected to an organization gateway sync hardened local rows, and the
+gateway stores them insert-or-ignore. A device that re-hardens its local rows
+after an upgrade therefore cannot replace copies the gateway already holds.
+The gateway re-applies the masking that needs no device profile itself: on
+every ingest, and once over stored rows per hardening revision (recorded in
+`gateway_migrations`). This covers page sanitizing, known-provider path
+masking (skipped where the device recorded that rich locators were allowed)
+and URL-shaped titles. Resource references are kept as the device sent them.
+
 ### Verifying browser privacy end to end
 
 `python scripts/browser_privacy_smoke.py [--profile privacy_first|context]` starts the local server the way the desktop app does (fresh temporary data directory), pairs an unpacked copy of the browser extension, drives Chromium through 20 provider URLs and then checks every stored column and the MCP `get_current_work_context` response for title slugs, IDs, query values and personal data. Page responses are served locally, so provider sites are not contacted; it validates the extension → server → storage → MCP path, not provider page behavior. In `context` mode it also requires an opaque `owg:r:` reference for each recognised provider.

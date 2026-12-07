@@ -1,0 +1,106 @@
+"""Gateway-side re-hardening of browser rows synced by older devices.
+
+Ingest is insert-or-ignore, so rows a device re-hardens locally after an
+upgrade are never replaced on the gateway. The gateway must mask them itself.
+"""
+from __future__ import annotations
+
+import json
+import sqlite3
+
+from gateway.auth import Principal
+from gateway.db import GatewayDB
+
+LEAKY_TITLE = "acme.atlassian.net/wiki/spaces/HR/pages/123456789/Layoff+Plan?focusedCommentId=9"
+
+
+def _principal() -> Principal:
+    return Principal("t1", "device", "org1", "actor1", "dev1", frozenset({"events:write"}))
+
+
+def _browser_event(event_id: str, *, locators: bool = False) -> dict:
+    return {
+        "event_id": event_id,
+        "observed_at": "2026-12-01T10:00:00+00:00",
+        "source": "browser",
+        "app": "Chrome",
+        "window_title": LEAKY_TITLE,
+        "event_type": "browser_navigation_started",
+        "metadata": {
+            "page": {
+                "hostname": "acme.atlassian.net",
+                "pathname": "/wiki/spaces/HR/pages/123456789/Layoff+Plan",
+                "title": LEAKY_TITLE,
+            },
+            "privacy": {"resource_reference_locators": locators},
+            "resource_reference": {"provider": "confluence", "token": "owg:r:abc"},
+        },
+    }
+
+
+def _rows(path) -> list[tuple]:
+    with sqlite3.connect(path) as conn:
+        return conn.execute("SELECT event_id, window_title, metadata_json FROM evidence_events ORDER BY event_id").fetchall()
+
+
+def _assert_clean(title: str, metadata_json: str) -> None:
+    blob = title + metadata_json
+    for leak in ("Layoff", "123456789", "focusedCommentId", "/HR/"):
+        assert leak not in blob, leak
+    assert title == "acme.atlassian.net/wiki/spaces/:space/pages/:id/:title"
+    meta = json.loads(metadata_json)
+    assert meta["resource_reference"] == {"provider": "confluence", "token": "owg:r:abc"}
+
+
+def test_ingest_masks_url_titles_and_provider_paths(tmp_path):
+    path = tmp_path / "gw.db"
+    db = GatewayDB(f"sqlite:///{path}")
+    db.init()
+    inserted, acked = db.insert_events(_principal(), [_browser_event("e1")])
+    assert (inserted, acked) == (1, ["e1"])
+    [(_, title, meta)] = _rows(path)
+    _assert_clean(title, meta)
+
+
+def test_upgrade_rehardens_rows_synced_by_older_devices_once(tmp_path):
+    path = tmp_path / "gw.db"
+    db = GatewayDB(f"sqlite:///{path}")
+    db.init()
+    ev = _browser_event("legacy")
+    with sqlite3.connect(path) as conn:  # row stored before this gateway version
+        conn.execute("DELETE FROM gateway_migrations")
+        conn.execute(
+            "INSERT INTO evidence_events(event_id, observed_at, organization_id, source, app, window_title, event_type, metadata_json, ingested_at)"
+            " VALUES (?, ?, 'org1', 'browser', 'Chrome', ?, ?, ?, ?)",
+            ("legacy", ev["observed_at"], ev["window_title"], ev["event_type"], json.dumps(ev["metadata"]), ev["observed_at"]),
+        )
+    GatewayDB(f"sqlite:///{path}").init()
+    [(_, title, meta)] = _rows(path)
+    _assert_clean(title, meta)
+    with sqlite3.connect(path) as conn:
+        keys = [r[0] for r in conn.execute("SELECT migration_key FROM gateway_migrations")]
+    assert len(keys) == 1 and keys[0].startswith("browser_hardening:")
+    # A second start does not rescan: a row inserted raw afterwards is untouched.
+    with sqlite3.connect(path) as conn:
+        conn.execute("UPDATE evidence_events SET window_title = ?", (LEAKY_TITLE,))
+    GatewayDB(f"sqlite:///{path}").init()
+    assert _rows(path)[0][1] == LEAKY_TITLE
+
+
+def test_rich_locator_rows_keep_provider_path_but_lose_url_title_query(tmp_path):
+    path = tmp_path / "gw.db"
+    db = GatewayDB(f"sqlite:///{path}")
+    db.init()
+    db.insert_events(_principal(), [_browser_event("rich", locators=True)])
+    [(_, title, meta)] = _rows(path)
+    page = json.loads(meta)["page"]
+    assert page["pathname"] == "/wiki/spaces/HR/pages/:id/Layoff+Plan"  # rich: no provider minimization
+    assert "focusedCommentId" not in title and "focusedCommentId" not in page["title"]
+
+
+def test_non_browser_events_are_untouched(tmp_path):
+    path = tmp_path / "gw.db"
+    db = GatewayDB(f"sqlite:///{path}")
+    db.init()
+    db.insert_events(_principal(), [{"event_id": "d1", "event_type": "app_focus", "app": "Excel", "window_title": "Budget.xlsx", "metadata": {"k": 1}}])
+    assert _rows(path)[0][1:] == ("Budget.xlsx", '{"k": 1}')

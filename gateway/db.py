@@ -7,11 +7,17 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from shared.core.browser_privacy import BROWSER_HARDENING_REVISION, reharden_synced_browser_event
+
 from .auth import Principal, token_hash
 from .policy import DEFAULT_ORGANIZATION_POLICY, normalize_policy
 
 
 SQLITE_SCHEMA = """
+CREATE TABLE IF NOT EXISTS gateway_migrations (
+  migration_key TEXT PRIMARY KEY,
+  applied_at TEXT NOT NULL
+);
 PRAGMA journal_mode=WAL;
 CREATE TABLE IF NOT EXISTS evidence_events (
   event_id TEXT NOT NULL,
@@ -107,6 +113,10 @@ CREATE INDEX IF NOT EXISTS idx_gateway_audit_org_time ON audit_log(organization_
 """
 
 POSTGRES_SCHEMA = """
+CREATE TABLE IF NOT EXISTS gateway_migrations (
+  migration_key TEXT PRIMARY KEY,
+  applied_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS evidence_events (
   event_id TEXT NOT NULL,
   observed_at TEXT NOT NULL,
@@ -251,6 +261,49 @@ class GatewayDB:
                 columns={row[1] for row in conn.execute('PRAGMA table_info(recorder_heartbeats)').fetchall()}
                 if 'device_token_id' not in columns:
                     conn.execute("ALTER TABLE recorder_heartbeats ADD COLUMN device_token_id TEXT NOT NULL DEFAULT ''")
+            self._reharden_stored_browser_rows(conn)
+
+    def _reharden_stored_browser_rows(self, conn) -> int:
+        """Re-apply current browser masking to rows synced under older rules.
+
+        Ingest is insert-or-ignore, so a device re-sending a row it re-hardened
+        locally never replaces the gateway copy. Run once per hardening revision;
+        claiming the key first makes concurrent starters skip the scan.
+        """
+        key = f"browser_hardening:{BROWSER_HARDENING_REVISION}"
+        claim = self._execute(
+            conn,
+            "INSERT INTO gateway_migrations(migration_key, applied_at) VALUES (?, ?) ON CONFLICT(migration_key) DO NOTHING",
+            (key, _now()),
+        )
+        if not int(claim.rowcount or 0):
+            return 0
+        rows = self._execute(
+            conn,
+            "SELECT organization_id, event_id, window_title, metadata_json FROM evidence_events WHERE metadata_json LIKE ?",
+            ('%"page"%',),
+        ).fetchall()
+        changed = 0
+        for row in rows:
+            org, event_id, title, raw = (row[0], row[1], row[2], row[3])
+            try:
+                meta = json.loads(raw or "{}")
+            except ValueError:
+                continue
+            before = {"window_title": title, "metadata": meta}
+            after = reharden_synced_browser_event(before)
+            if after is before:
+                continue
+            new_meta = json.dumps(after.get("metadata") or {}, ensure_ascii=False)
+            if after.get("window_title") == title and new_meta == json.dumps(meta, ensure_ascii=False):
+                continue
+            self._execute(
+                conn,
+                "UPDATE evidence_events SET window_title = ?, metadata_json = ? WHERE organization_id = ? AND event_id = ?",
+                (after.get("window_title"), new_meta, org, event_id),
+            )
+            changed += 1
+        return changed
 
     def _execute(self, conn, sql: str, params: tuple[Any, ...] = ()):
         if self.is_postgres:
@@ -370,6 +423,7 @@ class GatewayDB:
                 if not event_id:
                     continue
                 acknowledged.append(event_id)
+                event = reharden_synced_browser_event(event)
                 params = (
                     event_id,
                     str(event.get("observed_at") or now),
