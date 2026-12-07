@@ -1,0 +1,74 @@
+"""Sparse resumption index invariants and exhaustive equivalence."""
+from __future__ import annotations
+
+import random
+
+from server.resumption_index import CandidateRank, index_pair_history, select_candidate_ranks
+
+
+def _identity(i):
+    return ("provider", "record", f"ref-{i:04d}")
+
+
+def test_sparse_index_matches_exhaustive_reference_across_random_histories():
+    rng = random.Random(1663)
+    nodes = [_identity(i) for i in range(20)]
+    possible = [(left, right) for i, left in enumerate(nodes) for right in nodes[i + 1:]]
+    for _ in range(500):
+        current = set(rng.sample(possible, rng.randrange(len(possible) + 1)))
+        history = [set(rng.sample(possible, rng.randrange(20))) for _ in range(rng.randrange(30))]
+        visible = {node: f"group-{i // 5}" for i, node in enumerate(nodes[:15])}
+        expected_pairs = {}
+        expected_groups = {}
+        for pair in sorted(current):
+            matches = [i for i in range(len(history) - 1, -1, -1) if pair in history[i]]
+            if matches:
+                expected_pairs[pair] = matches
+        for group in sorted(set(visible.values())):
+            members = {node for node, name in visible.items() if name == group}
+            for i in range(len(history) - 1, -1, -1):
+                matches = sorted(pair for pair in current & history[i] if set(pair) <= members)
+                if matches:
+                    expected_groups.setdefault(group, {})[i] = matches
+        actual_pairs, actual_groups = index_pair_history(current, history, visible)
+        assert actual_pairs == expected_pairs
+        assert actual_groups == expected_groups
+        assert all(list(matches) == sorted(matches, reverse=True) for matches in actual_groups.values())
+
+
+def test_index_preserves_exact_pairs_and_never_uses_hidden_groups():
+    a, b, c, d = map(_identity, range(4))
+    ab, bc, ac, cd = (a, b), (b, c), (a, c), (c, d)
+    pairs, groups = index_pair_history({ab, bc, cd}, [{ac, cd}, {ab, bc}], {a: "g", b: "g"})
+    assert pairs == {ab: [1], bc: [1], cd: [0]}
+    assert groups == {"g": {1: [ab]}}
+
+
+def test_empty_and_sparse_history():
+    pair = (_identity(0), _identity(1))
+    assert index_pair_history({pair}, [], {}) == ({}, {})
+    assert index_pair_history(set(), [{pair}], {}) == ({}, {})
+    history = [set() for _ in range(20_000)]
+    history[100] = {pair}
+    history[-1] = {pair}
+    assert index_pair_history({pair}, history, {}) == ({pair: [19_999, 100]}, {})
+
+
+def test_rank_selection_matches_stable_full_sort():
+    rng = random.Random(1794)
+    for _ in range(500):
+        ranks = [CandidateRank(i, rng.choice([.3, .5, .55, .65, .8]), rng.randrange(1, 25),
+                               rng.randrange(10), "possible", "test", rng.randrange(3))
+                 for i in reversed(range(rng.randrange(200)))]
+        limit = rng.randrange(1, 21)
+        expected = sorted(ranks, key=lambda x: (-x.confidence, -x.shared_count, x.gap_seconds))[:limit]
+        selected, total = select_candidate_ranks(iter(ranks), limit)
+        assert selected == expected
+        assert total == len(ranks)
+
+
+def test_rank_selection_counts_all_but_returns_only_limit():
+    ranks = (CandidateRank(i, .5, 1, 0, "possible", "test", 0) for i in reversed(range(50_000)))
+    selected, total = select_candidate_ranks(ranks, 6)
+    assert total == 50_000
+    assert [rank.session_index for rank in selected] == list(reversed(range(49_994, 50_000)))
