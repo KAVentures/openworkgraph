@@ -19,7 +19,9 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from .recent_resource_references import POINTER_FILTER, lease_window, sanitized_pointers
-from .resumption_index import CandidateRank, index_pair_history, select_candidate_ranks
+from .resumption_index import (
+    CandidateRank, index_pair_history, select_candidate_ranks, select_pointer_evidence,
+)
 
 _UNIX_EPOCH_JULIAN_DAY = 2440587.5
 MIN_GAP_MINUTES = 5
@@ -580,9 +582,27 @@ def resumption_candidates(
     for rank in ranks:
         index = rank.session_index
         earlier = by_session[index]
-        shared = sorted(current_refs & earlier["refs"].keys())
+        shared = current_refs & earlier["refs"].keys()
         specific = {ref for ref in shared if sessions_seen[ref] < routine_threshold}
         overlap = len(shared) / (len(current_refs) + len(earlier["refs"]) - len(shared))
+        correlated = current["coobserved"] & earlier["coobserved"]
+        selected_refs, visible_pairs = select_pointer_evidence(shared, specific, correlated, 12)
+        witnesses = []
+        for pair in visible_pairs[:6]:
+            earlier_ids = sorted(earlier["pair_events"].get(pair, ()))
+            current_ids = sorted(current["pair_events"].get(pair, ()))
+            # Only exact co-reference events support the pair, never the
+            # independent singleton evidence tracks of its endpoints.
+            if not earlier_ids or not current_ids:
+                continue
+            witnesses.append({
+                "resource_pointers": [current["refs"][ref] for ref in pair],
+                "earlier_evidence_event_ids": earlier_ids[:8],
+                "current_evidence_event_ids": current_ids[:8],
+                "earlier_evidence_truncated": len(earlier_ids) > 8,
+                "current_evidence_truncated": len(current_ids) > 8,
+                "proves_same_case": False,
+            })
         start, end = sessions[index]
         candidates.append({
             "earlier_session": {
@@ -592,7 +612,7 @@ def resumption_candidates(
                 "evidence_event_ids": earlier["events"],
             },
             "shared_pointers": [{**current["refs"][ref], "sessions_seen": sessions_seen[ref],
-                                 "routine_context": ref not in specific} for ref in shared[:12]],
+                                 "routine_context": ref not in specific} for ref in selected_refs],
             # A session may multiplex unrelated cases. Evidence tracks keep
             # each matched identity independent instead of presenting the
             # whole idle-gap window as evidence for every resumed case.
@@ -614,9 +634,13 @@ def resumption_candidates(
                         **current_burst_summary(ref),
                     },
                 }
-                for ref in shared[:12]
+                for ref in selected_refs
             ],
             "shared_pointer_count": len(shared),
+            "specific_shared_pointer_count": len(specific),
+            "specific_shared_pointers_omitted_by_limit": len(specific - set(selected_refs)),
+            "corroborated_pair_witnesses": witnesses,
+            "corroborated_pair_witnesses_omitted_by_limit": rank.correlated_pair_count - len(witnesses),
             "shared_pointers_omitted_by_limit": max(0, len(shared) - 12),
             "pointer_overlap": round(overlap, 2),
             "gap_seconds": rank.gap_seconds,
