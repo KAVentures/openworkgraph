@@ -871,3 +871,27 @@ def test_rails_show_routes_trips_and_dev_profiles_are_masked(host, path, expecte
 )
 def test_web_mail_chat_and_meeting_room_ids_are_masked(host, path, expected):
     assert minimize_known_resource_path(host, path) == expected
+
+
+@pytest.mark.parametrize(
+    ("host", "path", "expected"),
+    [
+        ("www.amazon.com", "/hz/wishlist/ls/ABC123", "/hz/wishlist/ls/:id"),
+        ("www.amazon.com", "/shop/janedoe", "/shop/:id"),
+        ("www.ebay.com", "/usr/janedoe", "/usr/:person"),
+        ("www.patreon.com", "/janedoe", "/:person"),
+        ("www.patreon.com", "/home", "/home"),
+        ("ko-fi.com", "/janedoe", "/:person"),
+        ("www.buymeacoffee.com", "/janedoe", "/:person"),
+        ("gumroad.com", "/janedoe", "/:person"),
+        ("gumroad.com", "/discover", "/discover"),
+    ],
+)
+def test_shopping_and_creator_handles_are_masked(host, path, expected):
+    assert minimize_known_resource_path(host, path) == expected
+
+
+def test_gumroad_creator_subdomain_is_a_personal_host():
+    from shared.core.browser_privacy import mask_personal_host
+    assert mask_personal_host("janedoe.gumroad.com") == "_person.gumroad.com"
+    assert mask_personal_host("app.gumroad.com") == "app.gumroad.com"

@@ -151,9 +151,11 @@ _TITLE_SLUG_ROUTES = tuple(
          r"^/(?!@|m/|me/|tag/|tags/|search|plans|membership|topics/|new-story)([^/:]+)/[^/:]+",
          "/:publication/:title"),
         # Portfolio and link-in-bio hosts: the first segment is a person's handle.
-        (r"(?:www\.)?(?:fiverr\.com|about\.me|linktr\.ee|keybase\.io|behance\.net|dribbble\.com)",
+        (r"(?:www\.)?(?:fiverr\.com|about\.me|linktr\.ee|keybase\.io|behance\.net|dribbble\.com|"
+         r"patreon\.com|ko-fi\.com|buymeacoffee\.com|gumroad\.com)",
          r"^/(?!(?:search|categories|explore|shots|jobs|login|signup|settings|admin|inbox|messages|"
-         r"orders|gigs|users|team|pro|about|help|privacy|terms|galleries|for_you|assets)(?:/|$))[^/]+",
+         r"orders|gigs|users|team|pro|about|help|privacy|terms|galleries|for_you|assets|home|discover|posts|"
+         r"library|creators|notifications|explore|manage|dashboard|discover|l|checkout|library)(?:/|$))[^/]+",
          "/:person"),
         (r"(?:angel\.co|wellfound\.com)", r"^/u/[^/]+", "/u/:person"),
         (r"(?:www\.)?upwork\.com", r"^/(freelancers|fl|o/profiles/users)/[^/]+", r"/\1/:person"),
@@ -212,6 +214,8 @@ _TITLE_SLUG_ROUTES = tuple(
          "/:person"),
         (r"meet\.jit\.si|whereby\.com", r"^/(?!(?:static|libs|sounds|images|login|signup|user|information)(?:/|$))[^/]+", "/:room"),
         (r"app\.gather\.town", r"^/app/[^/]+/[^/]+", "/app/:space/:name"),
+        (r"(?:www\.)?amazon\.[a-z.]+", r"^/(hz/wishlist/ls|shop|gp/profile)/[^/]+", r"/\1/:id"),
+        (r"(?:www\.)?ebay\.[a-z.]+", r"^/usr/[^/]+", "/usr/:person"),
         # Package registry user pages.
         (r"(?:www\.)?npmjs\.com", r"^/~[^/]+", "/~:person"),
         (r"hub\.docker\.com", r"^/(u|r)/[^/]+", r"/\1/:person"),
@@ -628,7 +632,7 @@ def _url_as_title(title: str, hostname: str, pathname: str) -> str:
 # Bump whenever harden_browser_event or minimize_known_resource_path changes what
 # is kept. The local DB migration key includes it, so rows stored before an
 # upgrade are re-hardened once with the new rules instead of keeping old leaks.
-BROWSER_HARDENING_REVISION = "2026-12-07-r32"
+BROWSER_HARDENING_REVISION = "2026-12-07-r33"
 
 
 # Personal publishing hosts put the person's name in the subdomain
@@ -638,7 +642,7 @@ _PERSONAL_HOST_RE = re.compile(
     r"(?P<label>[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)\.(?P<parent>"
     r"substack\.com|github\.io|gitlab\.io|tumblr\.com|wordpress\.com|blogspot\.com|medium\.com|"
     r"carrd\.co|notion\.site|wixsite\.com|weebly\.com|squarespace\.com|ghost\.io|hashnode\.dev|"
-    r"bearblog\.dev|micro\.blog|neocities\.org|itch\.io|bandcamp\.com|beehiiv\.com|buttondown\.email)"
+    r"bearblog\.dev|micro\.blog|gumroad\.com|neocities\.org|itch\.io|bandcamp\.com|beehiiv\.com|buttondown\.email)"
 )
 _PERSONAL_HOST_KEEP = frozenset({"www", "app", "api", "help", "support", "blog", "docs", "status", "pages"})
 PERSONAL_HOST_LABEL = "_person"
