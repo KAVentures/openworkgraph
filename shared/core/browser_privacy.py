@@ -197,6 +197,21 @@ _TITLE_SLUG_ROUTES = tuple(
          r"^/(?!(?:search|top|latest|t|tags|settings|enter|new|dashboard|notifications|readinglist|trending|challenges|spark|pens|topics|about)(?:/|$))[^/]+(/[^/]+)?",
          lambda m: "/:person" + ("/:title" if m.group(1) and not m.group(1) in ("/pen", "/full", "/details", "/collection") else (m.group(1) or ""))),
         (r"leetcode\.com", r"^/u/[^/]+", "/u/:person"),
+        # Web mail and chat: message, thread and conversation IDs.
+        (r"mail\.proton\.me", r"^(/u/[0-9]+/[^/]+)/[^/]+", r"\1/:id"),
+        (r"(?:app|www)\.fastmail\.com", r"^(/mail/[^/]+)/[^/]+", r"\1/:id"),
+        (r"mail\.yahoo\.com", r"^/d/folders/([^/]+)/messages/[^/]+", r"/d/folders/\1/messages/:id"),
+        (r"app\.hey\.com", r"^/(topics|messages|contacts|boxes)/[^/:]+", r"/\1/:id"),
+        (r"app\.superhuman\.com", r"^/[^/]+(/thread/[^/]+)?", lambda m: "/:account" + ("/thread/:id" if m.group(1) else "")),
+        (r"(?:ptb\.|canary\.)?discord\.com", r"^/channels/([^/]+)(/[^/]+)?(/[^/]+)?",
+         lambda m: "/channels/" + ("@me" if m.group(1) == "@me" else ":server")
+         + ("/:channel" if m.group(2) else "") + ("/:id" if m.group(3) else "")),
+        (r"chat\.google\.com", r"^((?:/u/[0-9]+)?/(?:dm|room|space))/[^/]+", r"\1/:id"),
+        # Scheduling links and meeting rooms named after people or teams.
+        (r"(?:app\.)?cal\.com", r"^/(?!(?:bookings|event-types|availability|settings|apps|workflows|insights|auth|signup|login)(?:/|$))[^/]+",
+         "/:person"),
+        (r"meet\.jit\.si|whereby\.com", r"^/(?!(?:static|libs|sounds|images|login|signup|user|information)(?:/|$))[^/]+", "/:room"),
+        (r"app\.gather\.town", r"^/app/[^/]+/[^/]+", "/app/:space/:name"),
         # Package registry user pages.
         (r"(?:www\.)?npmjs\.com", r"^/~[^/]+", "/~:person"),
         (r"hub\.docker\.com", r"^/(u|r)/[^/]+", r"/\1/:person"),
@@ -322,7 +337,7 @@ def _mask_person_segments(path: str) -> str:
     masked_person = False
     for i in range(1, len(parts)):
         prev, seg = parts[i - 1].casefold(), parts[i]
-        if len(seg) > 1 and seg.startswith("@") and not seg.startswith("@:"):
+        if len(seg) > 1 and seg.startswith("@") and not seg.startswith("@:") and seg.casefold() != "@me":
             # @handles (Mastodon, Substack, forums) name a person on any site.
             parts[i] = "@:person"
             masked_person = False
@@ -613,7 +628,7 @@ def _url_as_title(title: str, hostname: str, pathname: str) -> str:
 # Bump whenever harden_browser_event or minimize_known_resource_path changes what
 # is kept. The local DB migration key includes it, so rows stored before an
 # upgrade are re-hardened once with the new rules instead of keeping old leaks.
-BROWSER_HARDENING_REVISION = "2026-12-07-r31"
+BROWSER_HARDENING_REVISION = "2026-12-07-r32"
 
 
 # Personal publishing hosts put the person's name in the subdomain

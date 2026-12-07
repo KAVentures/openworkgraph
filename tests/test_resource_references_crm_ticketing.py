@@ -848,3 +848,26 @@ def test_health_records_accounts_and_payment_ids_are_masked(host, path, expected
 )
 def test_rails_show_routes_trips_and_dev_profiles_are_masked(host, path, expected):
     assert minimize_known_resource_path(host, path) == expected
+
+
+@pytest.mark.parametrize(
+    ("host", "path", "expected"),
+    [
+        ("mail.proton.me", "/u/0/inbox/abc123", "/u/0/inbox/:id"),
+        ("mail.proton.me", "/u/0/inbox", "/u/0/inbox"),
+        ("app.fastmail.com", "/mail/Inbox/abc.def", "/mail/Inbox/:id"),
+        ("mail.yahoo.com", "/d/folders/1/messages/123", "/d/folders/1/messages/:id"),
+        ("app.hey.com", "/topics/123", "/topics/:id"),
+        ("app.superhuman.com", "/jane@acme.com/thread/abc", "/:account/thread/:id"),
+        ("discord.com", "/channels/123/456", "/channels/:server/:channel"),
+        ("discord.com", "/channels/@me/789", "/channels/@me/:channel"),
+        ("chat.google.com", "/u/0/dm/abc123", "/u/0/dm/:id"),
+        ("cal.com", "/janedoe/30min", "/:person/30min"),
+        ("cal.com", "/bookings/upcoming", "/bookings/upcoming"),
+        ("meet.jit.si", "/JaneDoeStandup", "/:room"),
+        ("whereby.com", "/jane-doe", "/:room"),
+        ("app.gather.town", "/app/abc/AcmeOffice", "/app/:space/:name"),
+    ],
+)
+def test_web_mail_chat_and_meeting_room_ids_are_masked(host, path, expected):
+    assert minimize_known_resource_path(host, path) == expected
