@@ -14,9 +14,17 @@ from statistics import mean
 from typing import Any
 
 
+def _exact_identifier(value: Any) -> bool:
+    return isinstance(value, str) and bool(value) and value == value.strip() and not any(
+        ord(char) < 32 or ord(char) == 127 for char in value
+    )
+
+
 def _episode_id(row: dict[str, Any]) -> str:
+    if not isinstance(row, dict):
+        raise ValueError("episode rows must be objects")
     value = row.get("episode_id")
-    if not isinstance(value, str) or not value or value != value.strip():
+    if not _exact_identifier(value):
         raise ValueError("episode_id must be a non-empty exact string")
     return value
 
@@ -38,7 +46,7 @@ def _index(rows: list[dict[str, Any]], label: str) -> dict[str, dict[str, Any]]:
 def _set(row: dict[str, Any], key: str) -> set[str]:
     value = row.get(key)
     if not isinstance(value, list) or any(
-        not isinstance(item, str) or not item or item != item.strip() for item in value
+        not _exact_identifier(item) for item in value
     ):
         raise ValueError(f"{key} must be a list of non-empty exact string IDs")
     return set(value)
@@ -171,15 +179,35 @@ def decision(control: dict[str, Any], owg: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _unique_json_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    value: dict[str, Any] = {}
+    for key, item in pairs:
+        if key in value:
+            raise ValueError(f"duplicate JSON key {key!r}")
+        value[key] = item
+    return value
+
+
+def _reject_json_constant(value: str) -> Any:
+    raise ValueError(f"non-standard JSON constant {value}")
+
+
 def _jsonl(path: str) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
-    for line in Path(path).read_text(encoding="utf-8").splitlines():
-        if not line.strip():
-            continue
-        value = json.loads(line)
-        if not isinstance(value, dict):
-            raise ValueError(f"{path}: every JSONL row must be an object")
-        rows.append(value)
+    with Path(path).open(encoding="utf-8") as source:
+        for line_number, line in enumerate(source, start=1):
+            if not line.strip():
+                continue
+            try:
+                value = json.loads(
+                    line, object_pairs_hook=_unique_json_object,
+                    parse_constant=_reject_json_constant,
+                )
+                if not isinstance(value, dict):
+                    raise ValueError("every JSONL row must be an object")
+            except ValueError as exc:
+                raise ValueError(f"{path}:{line_number}: {exc}") from exc
+            rows.append(value)
     return rows
 
 
