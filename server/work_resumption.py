@@ -26,6 +26,17 @@ MAX_ACTIVITY_ROWS = 200_000
 MAX_POINTER_ROWS = 50_000
 # Resource-specific silence can be hidden by unrelated activity in a global session.
 IDENTITY_INTERRUPTION_MINUTES = 5
+# The reconstruction review envelope accepts exact labels up to this limit.
+MAX_REVIEW_EVENT_ID = 120
+
+
+def _review_event_id(value: Any) -> str:
+    """Never manufacture a citation by coercing or truncating an external ID."""
+    if not isinstance(value, str) or not 0 < len(value) <= MAX_REVIEW_EVENT_ID:
+        return ""
+    if any(char.isspace() or ord(char) < 32 or ord(char) == 127 for char in value):
+        return ""
+    return value
 
 
 def _when(julian_day: float) -> datetime:
@@ -230,7 +241,7 @@ def resumption_candidates(
     instants = [float(row[0]) for row in connection.execute(
         "SELECT julianday(observed_at) AS instant FROM events "
         f"WHERE julianday(observed_at) IS NOT NULL AND ({where}) "
-        "ORDER BY instant DESC LIMIT ?", tuple(args + [activity_budget + 1])).fetchall()]
+        "ORDER BY instant DESC, id DESC LIMIT ?", tuple(args + [activity_budget + 1])).fetchall()]
     truncated = len(instants) > activity_budget
     instants = sorted(instants[:activity_budget])
     result["coverage"]["activity_rows_scanned"] = len(instants)
@@ -248,9 +259,12 @@ def resumption_candidates(
     pointer_rows = connection.execute(
         "SELECT event_id, julianday(observed_at) AS instant, metadata_json FROM events "
         f"WHERE {POINTER_FILTER} AND julianday(observed_at) >= ? AND ({where}) "
-        "ORDER BY instant DESC LIMIT ?", tuple([instants[0]] + args + [MAX_POINTER_ROWS])).fetchall()
+        "ORDER BY instant DESC, id DESC LIMIT ?", tuple([instants[0]] + args + [MAX_POINTER_ROWS + 1])).fetchall()
+    pointer_truncated = len(pointer_rows) > MAX_POINTER_ROWS
+    pointer_rows = pointer_rows[:MAX_POINTER_ROWS]
     result["coverage"]["pointer_rows_scanned"] = len(pointer_rows)
-    if len(pointer_rows) >= MAX_POINTER_ROWS:
+    result["coverage"]["pointer_scan_truncated"] = pointer_truncated
+    if pointer_truncated:
         result["coverage"]["scan_truncated"] = True
     # Event IDs are external labels, not unique row identities. Exclude ALL
     # observations bearing a colliding label before building any identity,
@@ -258,7 +272,7 @@ def resumption_candidates(
     # contaminated singleton tracks and session overlap behind.
     event_id_counts: dict[str, int] = {}
     for row in pointer_rows:
-        event_id = str(row["event_id"] or "")[:120]
+        event_id = _review_event_id(row["event_id"])
         if event_id:
             event_id_counts[event_id] = event_id_counts.get(event_id, 0) + 1
     colliding_event_ids = {eid for eid, count in event_id_counts.items() if count > 1}
@@ -267,28 +281,32 @@ def resumption_candidates(
     # Check all authorized activity within the scanned window before using
     # event IDs as case-assignment evidence.
     duplicate_labels = connection.execute(
-        "SELECT substr(event_id, 1, 120) AS evidence_id FROM events "
+        "SELECT event_id AS evidence_id FROM events "
         "WHERE julianday(observed_at) BETWEEN ? AND ? AND (" + where + ") "
         "AND event_id IS NOT NULL AND event_id != '' "
-        "GROUP BY substr(event_id, 1, 120) HAVING COUNT(*) > 1",
-        tuple([instants[0], instants[-1]] + args),
+        "AND length(event_id) <= ? "
+        "GROUP BY event_id HAVING COUNT(*) > 1",
+        tuple([instants[0], instants[-1]] + args + [MAX_REVIEW_EVENT_ID]),
     ).fetchall()
-    colliding_event_ids.update(str(row[0]) for row in duplicate_labels)
-    unlabeled_pointer_rows = sum(1 for row in pointer_rows if not str(row["event_id"] or "")[:120])
+    colliding_event_ids.update(event_id for row in duplicate_labels if (event_id := _review_event_id(row[0])))
+    unlabeled_pointer_rows = sum(1 for row in pointer_rows if not _review_event_id(row["event_id"]))
     if unlabeled_pointer_rows:
         result["coverage"]["excluded_unlabeled_pointer_rows"] = unlabeled_pointer_rows
+        result["coverage"]["excluded_invalid_event_id_pointer_rows"] = sum(
+            1 for row in pointer_rows if row["event_id"] and not _review_event_id(row["event_id"])
+        )
         result["coverage"]["scan_truncated"] = True
     if colliding_event_ids:
         result["coverage"]["ambiguous_event_id_collisions"] = len(colliding_event_ids)
         result["coverage"]["excluded_colliding_pointer_rows"] = sum(
-            1 for row in pointer_rows if str(row["event_id"] or "")[:120] in colliding_event_ids
+            1 for row in pointer_rows if _review_event_id(row["event_id"]) in colliding_event_ids
         )
         result["coverage"]["scan_truncated"] = True
     by_session: list[dict[str, Any]] = [{"refs": {}, "events": [], "tracks": {}, "coobserved": set(), "pair_events": {}} for _ in sessions]
     for row in pointer_rows:
         # Ambiguous external labels cannot safely contribute even singleton
         # identity tracks, candidate overlap, or case-review evidence.
-        if not str(row["event_id"] or "")[:120] or str(row["event_id"] or "")[:120] in colliding_event_ids:
+        if not _review_event_id(row["event_id"]) or _review_event_id(row["event_id"]) in colliding_event_ids:
             continue
         data = dict(row)
         instant = data.get("instant")
@@ -303,7 +321,7 @@ def resumption_candidates(
         for left_pos, left in enumerate(identities_in_event):
             for right in identities_in_event[left_pos + 1:]:
                 bucket["coobserved"].add((left, right))
-                event_id = str(data.get("event_id") or "")[:120]
+                event_id = _review_event_id(data.get("event_id"))
                 if event_id:
                     bucket["pair_events"].setdefault((left, right), set()).add(event_id)
         for pointer in pointers:
@@ -314,11 +332,11 @@ def resumption_candidates(
             track["first"] = min(track["first"], float(instant))
             track["last"] = max(track["last"], float(instant))
             track["observed_count"] += 1
-            track["observations"].append((float(instant), str(data.get("event_id") or "")[:120]))
+            track["observations"].append((float(instant), _review_event_id(data.get("event_id"))))
             if len(track["event_ids"]) < 6:
-                track["event_ids"].append(str(data.get("event_id") or "")[:120])
+                track["event_ids"].append(_review_event_id(data.get("event_id")))
         if pointers and len(bucket["events"]) < 6:
-            bucket["events"].append(str(data.get("event_id") or "")[:120])
+            bucket["events"].append(_review_event_id(data.get("event_id")))
 
     sessions_seen: dict[str, int] = {}
     for bucket in by_session:
@@ -535,6 +553,9 @@ def resumption_candidates(
     if truncated:
         result["notice"] = ("Only the newest activity inside the grant was scanned; "
                             "older sessions may also share these pointers.")
+    elif pointer_truncated:
+        result["notice"] = ("The pointer scan reached its limit; earlier or omitted "
+                            "resource observations may also support resumption.")
     # Bind the reviewer queue only after all evidence and coverage metadata
     # have been populated. A digest of a partial projection is not sufficient.
     from .reconstruction_review_cli import REVIEWABLE_ACCESS, build_review_queue
