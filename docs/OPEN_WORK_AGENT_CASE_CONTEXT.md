@@ -76,3 +76,9 @@ connectors retain their existing independently controlled tool catalog.
 The dashboard-only management endpoint is
 `GET/POST /v1/local-open-work/mcp-tools`, requiring a valid local
 OWG dashboard session; a local MCP bearer is insufficient to change it.
+
+When a case context omits later observations from its short timeline,
+`timeline_next_call` supplies the exact `get_record_graph` call to continue
+through the bounded retained record evidence. The call repeats the same date
+scope and does not request another provider refresh. Record-history access and
+retention are checked again; offsets can shift if the underlying evidence changes.

@@ -198,6 +198,9 @@ def test_case_context_reports_its_own_timeline_cap():
     evidence = result['related_owg_evidence'][0]
     assert len(evidence['timeline']) == 50
     assert evidence['timeline_truncated'] is True
+    assert evidence['timeline_next_call'] == {
+        'tool': 'get_record_graph', 'resource_ref': OBSERVED, 'timeline_offset': 50,
+        'source_event_limit': 25_000, 'include_source_status': False}
 
 
 def test_capped_reference_lookup_discloses_possible_missing_history():

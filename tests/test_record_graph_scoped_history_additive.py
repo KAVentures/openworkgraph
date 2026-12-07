@@ -181,6 +181,13 @@ def test_exact_record_timeline_pages_all_loaded_events_with_same_timestamp(evide
     assert third['timeline_page']['next_offset'] is None
     assert third['timeline_page']['database_snapshot'] is False
     assert third['timeline_truncated'] is True  # Prior pages are not in this response.
+    from server.business_case_context import observed_business_case_context
+    case = observed_business_case_context(REF)
+    next_call = dict(case['timeline_next_call'])
+    assert next_call.pop('tool') == 'get_record_graph'
+    continued = graph.record_graph(**next_call)
+    assert [row['event_id'] for row in case['timeline'] + continued['timeline']] == [
+        f'event-{i:04}' for i in range(250)]
     capped = graph.record_graph(REF, source_event_limit=2)
     assert capped['timeline_page']['next_offset'] is None
     assert capped['timeline_page']['source_event_limit_reached'] is True

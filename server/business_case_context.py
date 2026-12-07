@@ -60,6 +60,12 @@ def observed_business_case_context(
         "timeline": timeline,
         "timeline_truncated": bool(graph.get("timeline_truncated") or graph.get("source_event_limit_reached")
                                    or len(graph.get("timeline") or []) > len(timeline)),
+        "timeline_next_call": ({
+            "tool": "get_record_graph", "resource_ref": resource_ref,
+            "timeline_offset": 100, "source_event_limit": 25_000,
+            "include_source_status": False,
+            **({"since": since} if since else {}), **({"until": until} if until else {}),
+        } if len(graph.get("timeline") or []) > 100 else None),
         "record_identity_complete_within_retained_window": bool(
             graph.get("record_identity_complete_within_retained_window")
         ),

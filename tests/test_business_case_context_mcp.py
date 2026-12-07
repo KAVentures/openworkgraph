@@ -149,3 +149,6 @@ def test_business_context_reports_its_own_timeline_cap():
     result = observed_business_case_context(REF, record_reader=read)
     assert len(result['timeline']) == 100
     assert result['timeline_truncated'] is True
+    assert result['timeline_next_call'] == {
+        'tool': 'get_record_graph', 'resource_ref': REF, 'timeline_offset': 100,
+        'source_event_limit': 25_000, 'include_source_status': False}

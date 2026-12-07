@@ -72,6 +72,10 @@ def stripe_open_work_case_context(
                 "observed_actor_count": int(graph.get("observed_actor_count") or 0),
                 "timeline": (graph.get("timeline") or [])[:50],
                 "timeline_truncated": bool(graph.get("timeline_truncated") or len(graph.get("timeline") or []) > 50),
+                "timeline_next_call": ({
+                    "tool": "get_record_graph", "resource_ref": ref, "timeline_offset": 50,
+                    "source_event_limit": 25_000, "include_source_status": False,
+                } if len(graph.get("timeline") or []) > 50 else None),
                 "observed_not_verified_handoff": True,
                 "recorded_behavior_not_policy": True,
             })
