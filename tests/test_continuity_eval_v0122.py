@@ -183,3 +183,42 @@ def test_product_gate_inclusive_threshold_resists_float_rounding():
                "wrong_assumptions_per_episode": 0.0, "consequential_wrong_action_rate": 0.0}
     assert decision(metrics, {**metrics, "resource_recall": 0.8})["decision"] == "continue_continuity_thesis"
     assert decision(metrics, {**metrics, "resource_recall": 0.799999})["decision"] == "stop_or_pause_product_pivot"
+
+
+
+@pytest.mark.parametrize("line,match", [
+    ('{"episode_id":"e1","episode_id":"e2"}', "duplicate JSON key"),
+    ('{"review":{"continuation_success":true,"continuation_success":false}}', "duplicate JSON key"),
+    ('{"value":NaN}', "non-standard JSON constant"),
+    ('{"value":Infinity}', "non-standard JSON constant"),
+    ('{"value":-Infinity}', "non-standard JSON constant"),
+    ('[]', "every JSONL row must be an object"),
+    ('{"value":', "Expecting value"),
+])
+def test_jsonl_rejects_ambiguous_or_malformed_records_with_line_number(tmp_path, line, match):
+    from evals.continuity.scoring import _jsonl
+
+    path = tmp_path / "predictions.jsonl"
+    path.write_text('{"episode_id":"first"}\n\n' + line + '\n', encoding="utf-8")
+    with pytest.raises(ValueError, match=match) as error:
+        _jsonl(str(path))
+    assert f"{path}:3:" in str(error.value)
+
+
+def test_jsonl_preserves_unicode_line_separator_inside_valid_string(tmp_path):
+    from evals.continuity.scoring import _jsonl
+
+    path = tmp_path / "predictions.jsonl"
+    path.write_text('{"text":"first\u2028second"}\n\n{"episode_id":"next"}\n', encoding="utf-8")
+    assert _jsonl(str(path)) == [{"text": "first\u2028second"}, {"episode_id": "next"}]
+
+
+@pytest.mark.parametrize("value", ["e1\nother", "e1\x00", "e1\tother", "e1\x7f"])
+def test_scoring_rejects_control_characters_in_episode_and_evidence_ids(value):
+    from evals.continuity.scoring import aggregate
+
+    truth, prediction = _paired_rows()
+    with pytest.raises(ValueError, match="episode_id"):
+        aggregate([{**truth, "episode_id": value}], [{**prediction, "episode_id": value}])
+    with pytest.raises(ValueError, match="selected_resources"):
+        aggregate([truth], [{**prediction, "selected_resources": [value]}])
