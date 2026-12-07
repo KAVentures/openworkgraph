@@ -89,3 +89,53 @@ def test_equal_timestamp_pointer_selection_uses_stable_row_order(monkeypatch):
     assert result["candidates"] == []
     evidence = result["observed_case_groups"][0]["evidence_event_ids"]
     assert evidence == ["first-current", "second-current"]
+
+
+
+def test_activity_budget_applies_to_pointer_rows_even_at_timestamp_ties():
+    with database([
+        (f"old-{i}", CURRENT, POINTER) for i in range(10)
+    ] + [
+        (f"recent-{i}", CURRENT, {}) for i in range(100)
+    ]) as conn:
+        result = module.resumption_candidates(conn, lease=ALL, activity_budget=100)
+    assert result["coverage"]["activity_rows_scanned"] == 100
+    assert result["coverage"]["pointer_rows_scanned"] == 0
+    assert result["coverage"]["scan_truncated"] is True
+    assert result["current_session"]["pointer_count"] == 0
+
+
+def test_new_backdated_insertion_after_activity_scan_is_excluded():
+    class InterleavedConnection:
+        def __init__(self, conn):
+            self.conn = conn
+
+        def execute(self, sql, args=()):
+            if sql.startswith("SELECT event_id, julianday"):
+                self.conn.execute(
+                    "INSERT INTO events(event_id, observed_at, metadata_json) VALUES (?, ?, ?)",
+                    ("concurrent", CURRENT, json.dumps(POINTER)),
+                )
+            return self.conn.execute(sql, args)
+
+    with database([
+        ("earlier", EARLIER, POINTER),
+        ("current", CURRENT, {}),
+    ]) as conn:
+        result = module.resumption_candidates(InterleavedConnection(conn), lease=ALL)
+        assert conn.execute("SELECT COUNT(*) FROM events").fetchone()[0] == 3
+    assert result["coverage"]["activity_rows_scanned"] == 2
+    assert result["coverage"]["pointer_rows_scanned"] == 1
+    assert result["current_session"]["pointer_count"] == 0
+    assert result["candidates"] == []
+
+
+def test_collision_check_includes_authorized_rows_omitted_at_tied_boundary():
+    rows = [("duplicate", CURRENT, {})] + [
+        (f"recent-{i}", CURRENT, {}) for i in range(99)
+    ] + [("duplicate", CURRENT, POINTER)]
+    with database(rows) as conn:
+        result = module.resumption_candidates(conn, lease=ALL, activity_budget=100)
+    assert result["coverage"]["pointer_rows_scanned"] == 1
+    assert result["coverage"]["excluded_colliding_pointer_rows"] == 1
+    assert result["current_session"]["pointer_count"] == 0
