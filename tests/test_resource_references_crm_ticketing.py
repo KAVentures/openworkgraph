@@ -742,3 +742,26 @@ def test_portfolio_handles_and_direct_message_threads_are_masked(host, path, exp
 )
 def test_hr_and_shared_inbox_records_are_masked(host, path, expected):
     assert minimize_known_resource_path(host, path) == expected
+
+
+@pytest.mark.parametrize(
+    ("host", "path", "expected"),
+    [
+        ("www.loom.com", "/share/abc123", "/share/:token"),
+        ("vimeo.com", "/123456/abcdef12", "/123456/:token"),
+        ("vimeo.com", "/123456", "/123456"),
+        ("app.grain.com", "/share/recording/abc/def", "/share/recording/:token"),
+        ("otter.ai", "/u/abc123", "/u/:token"),
+        ("fireflies.ai", "/view/Jane-Doe-1-1::abc123", "/view/:title"),
+        ("app.fathom.video", "/calls/123", "/calls/:id"),
+        ("app.todoist.com", "/app/project/my-secret-project-2203", "/app/project/:title"),
+        ("app.todoist.com", "/app/today", "/app/today"),
+        ("app.clickup.com", "/9/docs/abc-123/my-doc", "/9/docs/:id/:title"),
+        ("www.figma.com", "/community/file/123/My-design", "/community/file/:id/:title"),
+        ("app.mural.co", "/t/acme/m/acme/123/abc", "/t/:workspace/m/:room/:id"),
+        ("whimsical.com", "/my-board-ABC123", "/:board"),
+        ("lucid.app", "/lucidchart/abc-123/edit", "/lucidchart/:id/edit"),
+    ],
+)
+def test_share_links_recordings_and_board_titles_are_masked(host, path, expected):
+    assert minimize_known_resource_path(host, path) == expected

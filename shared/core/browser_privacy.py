@@ -166,6 +166,22 @@ _TITLE_SLUG_ROUTES = tuple(
         (r"(?:app|[a-z0-9-]+)\.hibob\.com", r"^/(employee-profile|employees?)/[^/:]+", r"/\1/:id"),
         # Front: teammate inboxes and conversations.
         (r"app\.frontapp\.com", r"/(teammates|conversation|conversations|inboxes/shared)/[^/:]+", r"/\1/:id"),
+        # Share links are capabilities; recordings carry meeting titles and names.
+        (r"(?:www\.|app\.)?loom\.com", r"^/(share|embed)/[^/]+", r"/\1/:token"),
+        (r"vimeo\.com", r"^/([0-9]+)/[0-9a-f]{6,}", r"/\1/:token"),
+        (r"(?:app\.)?grain\.com", r"^/share/(recording|highlight|story)/[^/]+(?:/.*)?$", r"/share/\1/:token"),
+        (r"otter\.ai", r"^/(u|s|note)/[^/]+", r"/\1/:token"),
+        (r"(?:app\.)?fireflies\.ai", r"^/(view|meeting)/[^/]+", r"/\1/:title"),
+        (r"app\.fathom\.video", r"^/(calls|share)/[^/]+", r"/\1/:id"),
+        # Boards and docs whose URLs carry titles.
+        (r"(?:app\.)?todoist\.com", r"^/app/(project|task|label|filter)/[^/]+", r"/app/\1/:title"),
+        (r"app\.clickup\.com", r"/(docs|d)/[^/:]+(?:/[^/]+)*$", r"/\1/:id/:title"),
+        (r"(?:www\.)?figma\.com", r"^/community/(file|plugin|widget)/[^/]+(/.+)?$",
+         lambda m: f"/community/{m.group(1)}/:id" + ("/:title" if m.group(2) else "")),
+        (r"app\.mural\.co", r"^/t/[^/]+(?:/m/[^/]+/[^/]+(?:/[^/]+)?)?",
+         lambda m: "/t/:workspace" + ("/m/:room/:id" if "/m/" in m.group(0) else "")),
+        (r"whimsical\.com", r"^/(?!(?:login|signup|pricing|templates|settings)(?:/|$))[^/]+", "/:board"),
+        (r"lucid\.app", r"^/(lucidchart|lucidspark|documents)/[^/]+", r"/\1/:id"),
         # Map places, searches and directions are addresses or locations.
         (r"(?:www\.|maps\.)?google\.[a-z.]+", r"^(/maps/(?:place|search|dir))/.*$", r"\1/:location"),
         (r"(?:www\.)?zillow\.com", r"^/homedetails/[^/]+(?:/[^/]+)?", "/homedetails/:address/:id"),
@@ -567,7 +583,7 @@ def _url_as_title(title: str, hostname: str, pathname: str) -> str:
 # Bump whenever harden_browser_event or minimize_known_resource_path changes what
 # is kept. The local DB migration key includes it, so rows stored before an
 # upgrade are re-hardened once with the new rules instead of keeping old leaks.
-BROWSER_HARDENING_REVISION = "2026-12-07-hr-front"
+BROWSER_HARDENING_REVISION = "2026-12-07-share-links-boards"
 
 
 def _minimize_url(value: str, *, person_only: bool = False) -> str:
