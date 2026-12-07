@@ -63,3 +63,47 @@ def select_candidate_ranks(
         key=lambda rank: (-rank.confidence, -rank.shared_count, rank.gap_seconds),
     )
     return selected, total
+
+
+def select_pointer_evidence(
+    shared: Set[Identity],
+    specific: Set[Identity],
+    corroborated: Set[Pair],
+    limit: int,
+) -> tuple[list[Identity], list[Pair]]:
+    """Prioritize complete exact-pair witnesses, then nonroutine identities.
+
+    The output budget is for identities, not edges. Only return a visible pair
+    if both endpoints are selected and both are nonroutine shared identities.
+    Ordering is deterministic navigation, never an additional confidence score.
+    """
+    if limit <= 0:
+        return [], []
+    specific = shared & specific
+    pairs = sorted(pair for pair in corroborated
+                   if pair[0] != pair[1] and pair[0] in specific and pair[1] in specific)
+    chosen: list[Identity] = []
+    selected: set[Identity] = set()
+
+    def add(identity: Identity) -> None:
+        if identity not in selected:
+            selected.add(identity)
+            chosen.append(identity)
+
+    for left, right in pairs:
+        missing = int(left not in selected) + int(right not in selected)
+        if len(chosen) + missing <= limit:
+            add(left)
+            add(right)
+        if len(chosen) == limit:
+            break
+
+    for identities in (specific, shared - specific):
+        for identity in sorted(identities):
+            if len(chosen) == limit:
+                break
+            add(identity)
+        if len(chosen) == limit:
+            break
+
+    return chosen, [pair for pair in pairs if pair[0] in selected and pair[1] in selected]
