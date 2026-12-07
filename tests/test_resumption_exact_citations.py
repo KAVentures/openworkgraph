@@ -182,3 +182,43 @@ def test_small_transitive_component_counts_missing_edge_without_false_pair():
     assert group["unobserved_transitive_pair_count"] == 1
     assert group["resource_pointers_omitted_by_limit"] == 0
     assert not result["observed_case_groups_truncated"]
+
+
+
+@pytest.mark.parametrize("minutes", [5, 10, 30, 60, 720])
+def test_session_threshold_is_inclusive_at_sqlite_millisecond_resolution(minutes):
+    from datetime import datetime, timedelta, timezone
+
+    start = datetime(2026, 10, 14, 9, tzinfo=timezone.utc)
+    exact = (start + timedelta(minutes=minutes)).isoformat()
+    after = (start + timedelta(minutes=minutes, milliseconds=1)).isoformat()
+    rows = [("a", start.isoformat(), POINTER), ("b", exact, POINTER)]
+    with database(rows) as conn:
+        result = module.resumption_candidates(conn, lease=ALL, gap_minutes=minutes)
+    assert result["coverage"]["sessions_considered"] == 1
+    assert result["candidates"] == []
+    with database([rows[0], ("b", after, POINTER)]) as conn:
+        result = module.resumption_candidates(conn, lease=ALL, gap_minutes=minutes)
+    assert result["coverage"]["sessions_considered"] == 2
+
+
+def test_resource_burst_threshold_is_inclusive_at_sqlite_millisecond_resolution():
+    with sqlite3.connect(":memory:") as conn:
+        a, b, c = conn.execute(
+            "SELECT julianday(?), julianday(?), julianday(?)",
+            ("2026-10-14T09:00:00Z", "2026-10-14T09:05:00Z", "2026-10-14T09:10:00.001Z"),
+        ).fetchone()
+    bursts = module._identity_bursts([(a, "a"), (b, "b"), (c, "c")], 5 / 1440)
+    assert [burst["event_ids"] for burst in bursts] == [["a", "b"], ["c"]]
+
+
+def test_resumption_preserves_fractional_observation_times():
+    with database([
+        ("earlier", "2026-10-12T09:00:00.456Z", POINTER),
+        ("current", "2026-10-14T10:00:00.123Z", POINTER),
+    ]) as conn:
+        result = module.resumption_candidates(conn, lease=ALL)
+    candidate, = result["candidates"]
+    assert candidate["trace_window"]["since"] == "2026-10-12T09:00:00.456000+00:00"
+    assert candidate["trace_window"]["until"] == "2026-10-12T09:00:01.456000+00:00"
+    assert result["current_session"]["started_at"] == "2026-10-14T10:00:00.123000+00:00"
