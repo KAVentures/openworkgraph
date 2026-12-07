@@ -282,3 +282,16 @@ def test_gateway_tokenizes_personal_details_synced_by_older_devices(tmp_path):
     before = _rows(path)
     _start(path)
     assert _rows(path) == before
+
+
+def test_urls_embedded_in_link_text_are_masked_locally_and_on_gateway():
+    from shared.core.browser_privacy import harden_browser_event, reharden_synced_browser_event
+    event = {"app": "Google Chrome", "window_title": "Docs", "metadata": {
+        "page": {"hostname": "example.com", "pathname": "/"},
+        "target": {"text": "see https://acme.atlassian.net/wiki/spaces/HR/pages/123456789/Layoff-Plan",
+                   "aria_label": "Open https://app.hubspot.com/contacts/1234567/record/0-1/987"}}}
+    for out in (harden_browser_event(event, {}), reharden_synced_browser_event(event)):
+        blob = json.dumps(out["metadata"]["target"])
+        for leak in ("Layoff", "123456789", "/HR/", "1234567", "987"):
+            assert leak not in blob, leak
+        assert out["metadata"]["target"]["text"].startswith("see https://acme.atlassian.net/wiki/spaces/:space")

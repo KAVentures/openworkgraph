@@ -632,7 +632,7 @@ def _url_as_title(title: str, hostname: str, pathname: str) -> str:
 # Bump whenever harden_browser_event or minimize_known_resource_path changes what
 # is kept. The local DB migration key includes it, so rows stored before an
 # upgrade are re-hardened once with the new rules instead of keeping old leaks.
-BROWSER_HARDENING_REVISION = "2026-12-07-r33"
+BROWSER_HARDENING_REVISION = "2026-12-07-r34"
 
 
 # Personal publishing hosts put the person's name in the subdomain
@@ -730,9 +730,15 @@ def minimize_url_fields(value: Any, *, key: str = "", person_only: bool = False)
         return out
     if isinstance(value, list):
         return [minimize_url_fields(item, key=key or "_", person_only=person_only) for item in value]
-    if isinstance(value, str) and value.startswith(("http://", "https://")):
+    if isinstance(value, str) and value.startswith(("http://", "https://")) and not _URL_IN_TEXT_RE.search(value, 1):
         return _minimize_url(value, person_only=person_only)
+    if isinstance(value, str) and "http" in value:
+        # Link text and labels ("see https://acme.atlassian.net/wiki/...") embed URLs.
+        return _URL_IN_TEXT_RE.sub(lambda m: _minimize_url(m.group(0), person_only=person_only), value)
     return value
+
+
+_URL_IN_TEXT_RE = re.compile(r"https?://[^\s\"'<>()\[\]]+")
 
 
 def reharden_synced_browser_event(event: dict[str, Any]) -> dict[str, Any]:
