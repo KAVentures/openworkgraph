@@ -266,6 +266,12 @@ def harden_browser_event(event: dict[str, Any], config: dict[str, Any]) -> dict[
         }
         return e
 
+    if reference and hostname and reference["host"] != hostname:
+        # Browser enrichment observes the currently identified page. A valid
+        # reference for another host cannot establish linkage to this event.
+        # Do not remember that association in the local resolver either.
+        reference = None
+
     if reference:
         # Exact provider locator stays in a separate local-only lookup. Context
         # mode keeps only the opaque token in canonical evidence.

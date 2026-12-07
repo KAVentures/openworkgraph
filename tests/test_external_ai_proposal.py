@@ -91,3 +91,12 @@ def test_request_names_runs_without_a_record_reference():
     request = prepare(b)
     assert request['runs_without_record_reference'] == ['run-b']
     assert 'runs_without_record_reference' in request['instructions']
+
+
+def test_review_attention_points_at_uncited_sections_and_runs():
+    b = evidence(); out = review(b, digest(b), proposal(b))
+    att = out['review_attention']
+    assert att['sections_without_cited_evidence'] == [s for s in SECTIONS if s != 'goal']
+    assert 'goal' not in att['sections_only_unknown'] and 'actors' in att['sections_only_unknown']
+    assert att['unreferenced_execution_ids'] == ['run-b']
+    assert 'PRIVATE' not in json.dumps(att)

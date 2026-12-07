@@ -10,14 +10,44 @@ import re
 from typing import Any
 
 
-def _clean(value: Any, limit: int = 180) -> str:
-    return re.sub(r"\s+", " ", str(value or "")).strip()[:limit]
+_LABEL_FIELDS = ("label", "title", "description", "help", "name", "identifier")
+_SECURE_TEXT = re.compile(
+    r"password|passcode|one[- ]?time|\botp\b|security code|credit card"
+    r"|lösenord|engångskod|säkerhetskod|kreditkort",
+    re.I,
+)
+_SECURE_TYPES = frozenset({"password", "secure", "securetext", "secure_text", "axsecuretextfield"})
+_MAX_FIELD_LENGTH = 4096
 
 
-def _target_text(target: dict[str, Any] | None) -> str:
-    target = target or {}
-    fields = [target.get(key) for key in ("label", "title", "description", "help", "name", "identifier")]
-    return " | ".join(_clean(value) for value in fields if _clean(value))
+def safe_target_text_fields(target: dict[str, Any] | None, *, limit: int = 180) -> tuple[str, ...]:
+    """Ordered, bounded text fields for an observed non-secure control.
+
+    Both minimized and richer projections use the same fail-closed guard.
+    Only scalar strings participate; later fields may veto a secure control
+    but cannot provide a missing object for an unrelated leading action.
+    No raw target value or user-entered field contents are inspected.
+    """
+    if not isinstance(target, dict) or target.get("secure"):
+        return ()
+    for key in ("type", "role", "subrole"):
+        value = target.get(key)
+        if isinstance(value, str) and value.strip().casefold() in _SECURE_TYPES:
+            return ()
+    result = []
+    for key in _LABEL_FIELDS:
+        value = target.get(key)
+        if value is None or value == "":
+            continue
+        if not isinstance(value, str) or len(value) > _MAX_FIELD_LENGTH:
+            return ()
+        # Inspect the complete bounded field before truncating a label.
+        text = re.sub(r"\s+", " ", value).strip()
+        if _SECURE_TEXT.search(text):
+            return ()
+        if text:
+            result.append(text[:limit])
+    return tuple(result)
 
 
 _OBJECTS: tuple[tuple[str, re.Pattern[str]], ...] = (
@@ -55,17 +85,21 @@ _VERBS: tuple[tuple[str, re.Pattern[str]], ...] = (
 
 
 def _object(text: str) -> str:
-    for name, pattern in _OBJECTS:
-        if pattern.search(text):
-            return name
-    return ""
+    matches = [name for name, pattern in _OBJECTS if pattern.search(text)]
+    # Swedish "ärende" does not independently distinguish a case from a
+    # ticket. Preserve the existing ticket convention for Open/Create,
+    # but never select one of several different mentioned objects.
+    if matches == ["ticket", "case"] and not re.search(r"\b(?:ticket|case)\b", text, re.I):
+        return "ticket"
+    return matches[0] if len(matches) == 1 else ""
 
 
 def safe_semantic_action_label(target: dict[str, Any] | None) -> str:
     """Return one fixed semantic label or ``""`` when no safe mapping exists."""
-    text = _target_text(target)
-    if not text:
+    fields = safe_target_text_fields(target)
+    if not fields:
         return ""
+    text = fields[0]
 
     verb = ""
     for canonical, pattern in _VERBS:
@@ -111,4 +145,4 @@ def safe_semantic_action_label(target: dict[str, Any] | None) -> str:
     return ""
 
 
-__all__ = ["safe_semantic_action_label"]
+__all__ = ["safe_semantic_action_label", "safe_target_text_fields"]

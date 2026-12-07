@@ -38,12 +38,15 @@ async function owgRefreshSignalSettings(force = false) {
 }
 
 const owgSignalOriginalSendBrowserEvent = sendBrowserEvent;
-sendBrowserEvent = async function signalAwareSendBrowserEvent(body) {
+sendBrowserEvent = async function signalAwareSendBrowserEvent(body, epoch = browserCaptureEpoch) {
+  await browserPauseReady;
+  if (!captureAllowed(epoch)) return false;
   const settings = await owgRefreshSignalSettings(false);
+  if (!captureAllowed(epoch)) return false;
   const action = String(body?.action || "");
   if (action === "performance_timing" && !settings.performance_timing) return true;
   if (action === "file_upload_category" && !settings.file_upload_category) return true;
-  return owgSignalOriginalSendBrowserEvent(body);
+  return owgSignalOriginalSendBrowserEvent(body, epoch);
 };
 
 owgRefreshSignalSettings(true);

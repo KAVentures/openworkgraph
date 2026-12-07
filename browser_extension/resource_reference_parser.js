@@ -28,7 +28,7 @@
       presentation: "presentation",
     };
     const prefix = parts[0];
-    if (u.hostname === "docs.google.com" && kindByPrefix[prefix] && parts[1] === "d" && SAFE_ID.test(parts[2] || "")) {
+    if (u.hostname === "docs.google.com" && Object.hasOwn(kindByPrefix, prefix) && parts[1] === "d" && SAFE_ID.test(parts[2] || "")) {
       const kind = kindByPrefix[prefix];
       return candidate("google_drive", kind, `${kind}:${parts[2]}`, u.hostname);
     }
@@ -146,13 +146,22 @@
   }
 
   function parse(raw) {
+    if (typeof raw !== "string" || !raw || raw.length > 16384 || /[\x00-\x1f\x7f\\]/.test(raw)) return null;
+    // Inspect the input path before WHATWG URL resolves dot segments. Python's
+    // URL parser preserves them; neither side should invent a resource route.
+    const input = raw.replace(/^ +| +$/g, "");
+    const authority = /^[a-z][a-z0-9+.-]*:\/\/([^/?#]+)([^?#]*)/i.exec(input);
+    if (!authority || !/^[A-Za-z0-9.-]+(?::[0-9]+)?$/.test(authority[1])
+        || authority[2].split("/").some(part => /^(?:\.|%2e){1,2}$/i.test(part))) return null;
     let u;
     try {
-      u = new URL(String(raw || ""));
+      u = new URL(input);
     } catch (_) {
       return null;
     }
-    if (u.protocol !== "http:" && u.protocol !== "https:") return null;
+    if ((u.protocol !== "http:" && u.protocol !== "https:") || u.username || u.password || u.port
+        || u.hostname.length > 253
+        || !u.hostname.split(".").every(label => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label))) return null;
     return parseGoogleWorkspace(u) || parseGmail(u) || parseGithub(u) || parseStripe(u) || parseSalesforce(u) || parseJira(u) || parseLinear(u) || parseAIConversation(u);
   }
 

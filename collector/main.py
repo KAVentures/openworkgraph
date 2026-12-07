@@ -4,6 +4,7 @@ import argparse
 import json
 import os
 import signal
+import sqlite3
 import time
 import uuid
 import queue
@@ -29,12 +30,16 @@ from .interactions import (
 from .privacy import should_exclude, title_for_mode
 from .identity import load_or_create_identity
 from .outbox import EventOutbox
-from .boundaries import document_key, is_material_change
+from .boundaries import document_key, document_boundary_candidate
 from .business_context import capture_business_context
 from .instance_lock import EXIT_ALREADY_RUNNING, CollectorLock
 from .permissions import missing as missing_permissions, sensor_permissions
 from shared.core.browser_utils import is_browser_app, normalized_browser_title
 from shared.core.sensitive_identifiers import sanitize_event_identifiers
+from shared.evidence_deletion import (
+    DeletionStateUnavailable, event_intersects_deleted_range,
+    local_evidence_write_lock, read_state as read_deletion_state,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 LOCAL_DIR = Path(os.getenv("WORKFLOW_OBSERVER_DATA", ROOT / "data"))
@@ -119,6 +124,11 @@ _LIVE_EXCLUSION_KEYS = ("excluded_apps", "excluded_title_patterns")
 _LIVE_CAPTURE_KEYS = ("screen_capture_mode", "screen_text_ocr_enabled")
 
 
+def _privacy_config_stamp(path: Path) -> tuple[int, int, int, int, int]:
+    info = path.stat()
+    return (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+
+
 def refresh_live_exclusions(config_path: Path, cfg: dict, cache: dict) -> bool:
     """Refresh only the privacy exclusions that are safe to change while running.
 
@@ -129,14 +139,17 @@ def refresh_live_exclusions(config_path: Path, cfg: dict, cache: dict) -> bool:
     only when it changed.
     """
     try:
-        stat = config_path.stat()
-        stamp = (int(stat.st_mtime_ns), int(stat.st_size))
+        stamp = _privacy_config_stamp(config_path)
     except Exception:
         return False
     if cache.get("stamp") == stamp:
         return False
     try:
         value = json.loads(config_path.read_text(encoding="utf-8"))
+        # A concurrent atomic replacement must not cache the previous
+        # contents under the new version or apply an already stale read.
+        if _privacy_config_stamp(config_path) != stamp:
+            return False
     except Exception:
         # Keep the last known-good exclusions.  Do not cache a malformed file so
         # a subsequent repaired write is picked up immediately.
@@ -145,7 +158,7 @@ def refresh_live_exclusions(config_path: Path, cfg: dict, cache: dict) -> bool:
         return False
     for key in _LIVE_EXCLUSION_KEYS:
         raw = value.get(key)
-        if isinstance(raw, list):
+        if isinstance(raw, list) and all(isinstance(item, str) for item in raw):
             cfg[key] = list(raw)
     cfg["screen_capture_mode"] = screen_capture.mode(value)
     cfg["screen_text_ocr_enabled"] = value.get("screen_text_ocr_enabled") is True
@@ -196,79 +209,191 @@ def screenshot(event_id: str, cfg: dict | None = None) -> str | None:
 def _sanitize_existing_jsonl() -> None:
     """Rewrite legacy local evidence through the current storage sanitizer."""
     path = LOCAL_DIR / "events.jsonl"
-    if not path.exists() or not path.is_file():
-        return
-    tmp = path.with_name(path.name + ".tmp")
+    tmp = None
     try:
-        with path.open("r", encoding="utf-8", errors="replace") as src, tmp.open("w", encoding="utf-8") as dst:
-            for line in src:
-                try:
-                    event = json.loads(line)
-                    safe = sanitize_event_identifiers(event)
-                    dst.write(json.dumps(safe, ensure_ascii=False) + "\n")
-                except Exception:
-                    continue
-        os.replace(tmp, path)
-        try:
-            os.chmod(path, 0o600)
-        except Exception:
-            pass
+        with local_evidence_write_lock(LOCAL_DIR):
+            if not path.is_file():
+                return
+            import tempfile
+            fd, name = tempfile.mkstemp(prefix=path.name + "-", suffix=".tmp", dir=str(path.parent))
+            tmp = Path(name)
+            with os.fdopen(fd, "wb") as dst, path.open("rb") as src:
+                for line in src:
+                    try:
+                        event = json.loads(line.decode("utf-8"))
+                        if not isinstance(event, dict):
+                            raise ValueError("Invalid auxiliary event")
+                        safe = sanitize_event_identifiers(event)
+                        dst.write((json.dumps(safe, ensure_ascii=False) + "\n").encode("utf-8"))
+                    except (ValueError, TypeError, RecursionError, OverflowError):
+                        # Unclassifiable pre-existing bytes must remain visible
+                        # to deletion verification; never upload them as events.
+                        dst.write(line)
+                dst.flush()
+                os.fsync(dst.fileno())
+            os.replace(tmp, path)
+            try:
+                os.chmod(path, 0o600)
+            except OSError:
+                pass
     except Exception:
         try:
-            tmp.unlink(missing_ok=True)
-        except Exception:
+            if tmp is not None:
+                tmp.unlink(missing_ok=True)
+        except OSError:
             pass
 
 
 def append_local(event: dict) -> None:
+    """Append/rotate the auxiliary file while the caller owns its writer lock."""
     path = LOCAL_DIR / "events.jsonl"
     if path.exists() and path.stat().st_size >= MAX_JSONL_BYTES:
         previous = LOCAL_DIR / "events.jsonl.1"
+        # Replace directly: deleting the previous file first creates an
+        # unnecessary data-loss window if the rename subsequently fails.
+        os.replace(path, previous)
+    flags = os.O_WRONLY | os.O_APPEND | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0)
+    fd = os.open(path, flags, 0o600)
+    with os.fdopen(fd, "a", encoding="utf-8") as f:
         try:
-            previous.unlink(missing_ok=True)
-        except Exception:
+            if hasattr(os, "fchmod"):
+                os.fchmod(f.fileno(), 0o600)
+            else:
+                os.chmod(path, 0o600)
+        except OSError:
             pass
-        try:
-            path.replace(previous)
-        except Exception:
-            pass
-    with path.open("a", encoding="utf-8") as f:
         f.write(json.dumps(event, ensure_ascii=False) + "\n")
+
+
+def persist_event(event: dict, outbox: EventOutbox, *, health: dict[str, int] | None = None) -> bool:
+    """Return whether the observation reached the durable queue.
+
+    A privacy-suppressed or failed enqueue cannot establish a clipboard
+    source link. Auxiliary write failure does not invalidate queued evidence.
+    """
+    persisted = False
     try:
-        os.chmod(path, 0o600)
-    except Exception:
-        pass
+        safe = sanitize_event_identifiers(event)
+        with local_evidence_write_lock(LOCAL_DIR):
+            deletion_state = read_deletion_state(root=LOCAL_DIR)
+            if event_intersects_deleted_range(safe, state=deletion_state):
+                # Deletion removes overlapping raw observations; unlike
+                # canonical ingestion, do not synthesize a truncated raw copy.
+                return False
+            # The durable delivery queue is authoritative. An auxiliary-file
+            # failure must not discard an otherwise deliverable event.
+            outbox.enqueue(safe)
+            persisted = True
+            append_local(safe)
+    except (DeletionStateUnavailable, OSError, sqlite3.Error, ValueError, RecursionError, OverflowError):
+        if health is None:
+            raise
+        health["persistence_errors"] = health.get("persistence_errors", 0) + 1
+    return persisted
 
 
-def persist_event(event: dict, outbox: EventOutbox) -> None:
-    """Sanitize once, then write the same safe evidence to every local sink."""
-    safe = sanitize_event_identifiers(event)
-    append_local(safe)
-    outbox.enqueue(safe)
+def _rejected_event_indexes(response: httpx.Response, count: int) -> set[int]:
+    """Accept only explicit per-event FastAPI validation locations.
+
+    Envelope errors, malformed replies, and mixed event/global errors are
+    not sufficient to withhold particular evidence. Never persist the
+    response details (they can contain the original private input).
+    """
+    try:
+        if len(response.content) > 1024 * 1024:
+            return set()
+        detail = response.json().get("detail")
+        if not isinstance(detail, list) or not detail or len(detail) > 4096:
+            return set()
+        indexes = set()
+        for error in detail:
+            loc = error.get("loc") if isinstance(error, dict) else None
+            if not isinstance(loc, list) or len(loc) < 3 or loc[:2] != ["body", "events"]:
+                return set()
+            index = loc[2]
+            # OWG's safe_validation_error stringifies every location
+            # component; upstream FastAPI returns integer indexes.
+            if isinstance(index, str) and 1 <= len(index) <= 3 and index.isascii() and index.isdecimal():
+                parsed = int(index)
+                if str(parsed) != index:
+                    return set()
+                index = parsed
+            if type(index) is not int or not 0 <= index < count:
+                return set()
+            indexes.add(index)
+        return indexes
+    except (ValueError, TypeError, AttributeError, RecursionError):
+        return set()
 
 
-def deliver_outbox_once(outbox: EventOutbox, backend_url: str, *, limit: int = 100) -> int:
-    batch = outbox.pending(limit)
+def deliver_outbox_once(outbox: EventOutbox, backend_url: str, *, limit: int = 100,
+                        stop: threading.Event | None = None) -> int:
+    # The local API accepts at most 500 observations per request. A
+    # successful response acknowledges the envelope (including duplicates
+    # and policy-filtered observations), not proof of stored work evidence.
+    batch = outbox.pending(min(500, limit))
     if not batch:
         return 0
-    ids = [str(e.get("event_id") or "") for e in batch]
-    try:
-        httpx.post(
-            f"{backend_url.rstrip('/')}/v1/events",
-            json={"events": batch},
-            timeout=5,
-        ).raise_for_status()
-        outbox.acknowledge(ids)
-        return len(batch)
-    except Exception as exc:
-        outbox.mark_failed(ids, str(exc))
-        return 0
+    delivered = 0
+    work = [batch]
+    # A full 500-event batch can require ten requests to reach a singleton.
+    # The bound must allow that progress even if every batch is oversized.
+    requests_left = 12
+    while work and requests_left and not (stop is not None and stop.is_set()):
+        current = work.pop()
+        if requests_left != 12:
+            current = outbox.still_deliverable(current)
+            if not current:
+                continue
+        requests_left -= 1
+        ids = [str(e["event_id"]) for e in current]
+        try:
+            response = httpx.post(
+                f"{backend_url.rstrip('/')}/v1/events",
+                json={"events": current},
+                timeout=5,
+            )
+        except (httpx.HTTPError, OSError, ValueError, TypeError):
+            outbox.mark_failed(ids, "local_delivery_request_failed")
+            break
+        if response.status_code == 422:
+            rejected = _rejected_event_indexes(response, len(current))
+            if rejected:
+                outbox.defer_rejected([e for i, e in enumerate(current) if i in rejected],
+                                      "server_validation_rejected")
+                remaining = [e for i, e in enumerate(current) if i not in rejected]
+                if remaining:
+                    work.append(remaining)
+                continue
+        if response.status_code == 413:
+            if len(current) == 1:
+                outbox.defer_rejected(current, "server_payload_too_large")
+            else:
+                middle = len(current) // 2
+                # Stack order preserves chronological delivery when splitting.
+                work.extend((current[middle:], current[:middle]))
+            continue
+        try:
+            response.raise_for_status()
+        except httpx.HTTPError:
+            # Authorization, server, ambiguous validation and rate-limit
+            # failures remain ordinary retries. Do not isolate/acknowledge
+            # any event based on these responses or persist their bodies.
+            outbox.mark_failed(ids, "local_delivery_http_failure")
+            break
+        delivered += outbox.acknowledge_sent(current)
+    return delivered
 
 
 def _delivery_worker(outbox: EventOutbox, backend_url: str, stop: threading.Event) -> None:
     delay = 0.25
     while not stop.is_set():
-        delivered = deliver_outbox_once(outbox, backend_url)
+        try:
+            delivered = deliver_outbox_once(outbox, backend_url, stop=stop)
+        except (OSError, sqlite3.Error):
+            # A temporarily unavailable local store must not terminate the
+            # sole delivery worker. The durable queue remains authoritative.
+            delivered = 0
         if delivered:
             delay = 0.1
             continue
@@ -303,7 +428,7 @@ def _identity_fields(cfg: dict, *, source: str = "desktop") -> dict:
     }
 
 
-def _public_window(w, cfg: dict) -> dict:
+def _public_window(w, cfg: dict, *, include_business_context: bool = True) -> dict:
     excluded = should_exclude(
         w.app,
         w.title,
@@ -321,7 +446,7 @@ def _public_window(w, cfg: dict) -> dict:
         "document_key": "" if excluded or mode == "none" else document_key(w.title),
         # Additive local business context. Excluded windows never invoke native
         # app/browser automation, and no email/file/page contents are read.
-        "business_context": {} if excluded else capture_business_context(w.app or "", w.title or ""),
+        "business_context": {} if excluded or not include_business_context else capture_business_context(w.app or "", w.title or ""),
     }
 
 
@@ -338,6 +463,7 @@ def _change_key(state: dict, cfg: dict):
 def _document_tracking(state: dict, cfg: dict) -> bool:
     return (
         cfg.get("change_detection", "application_and_document") in {"application_and_document", "application"}
+        and cfg.get("window_title_mode", "full") != "none"
         and not is_browser_app(state["app"], cfg.get("browser_app_patterns"))
         and not state.get("excluded")
     )
@@ -449,6 +575,7 @@ DEGRADATION_KEYS = (
     "interaction_queue_dropped",
     "clipboard_queue_dropped",
     "active_window_unavailable",
+    "persistence_errors",
 )
 HEALTH_REPEAT_SECONDS = 600.0
 
@@ -483,14 +610,60 @@ def _capture_health_event(
     }
 
 
+# Delayed enrichment is only best effort. Never inspect a later foreground
+# window to reconstruct a missing interaction-time snapshot.
+_INTERACTION_ENRICHMENT_MAX_SECONDS = 2.0
+
+
+def _interaction_snapshot(w, cfg: dict) -> dict:
+    state = _public_window(w, cfg, include_business_context=False)
+    # This guard is transient and never included in an evidence event. An
+    # empty title cannot distinguish windows, and an excluded window must
+    # never acquire an enrichment guard.
+    if not state["excluded"] and state["app"] != "Unknown" and w.title:
+        state["_foreground_guard"] = (state["app"], title_for_mode(w.title, "hash"))
+        state["_snapshot_mono"] = time.monotonic()
+    return state
+
+
+def _interaction_state(context) -> tuple[dict, bool]:
+    if (isinstance(context, dict) and isinstance(context.get("app"), str)
+            and context["app"] and context["app"] != "Unknown"
+            and isinstance(context.get("window_title"), str)
+            and type(context.get("excluded")) is bool):
+        return context, True
+    # Retain the structural action but do not claim a later application or
+    # allow additional target/screen inspection without an observed context.
+    return {"app": "Unknown", "window_title": "", "excluded": True}, False
+
+
+def _interaction_enrichment_status(state: dict, cfg: dict) -> str:
+    if state["excluded"] or not state.get("_foreground_guard"):
+        return "unavailable"
+    stamp = state.get("_snapshot_mono")
+    if type(stamp) not in (int, float) or not 0 <= time.monotonic() - stamp <= _INTERACTION_ENRICHMENT_MAX_SECONDS:
+        return "snapshot_stale"
+    try:
+        w = active_window()
+        if (not w.title or should_exclude(w.app, w.title, cfg["excluded_apps"], cfg["excluded_title_patterns"])
+                or (w.app, title_for_mode(w.title, "hash")) != state["_foreground_guard"]):
+            return "foreground_changed_or_excluded"
+    except Exception:
+        return "unavailable"
+    if not 0 <= time.monotonic() - stamp <= _INTERACTION_ENRICHMENT_MAX_SECONDS:
+        return "snapshot_stale"
+    return "matched_foreground_best_effort"
+
+
 def _interaction_event(*, raw: RawInteraction, cfg: dict, session_id: str) -> dict:
-    state = dict(raw.context) if isinstance(raw.context, dict) else _public_window(active_window(), cfg)
+    state, observed = _interaction_state(raw.context)
     metadata: dict = {
         "source": "desktop",
         "action": raw.kind,
         "x": round(raw.x, 1),
         "y": round(raw.y, 1),
-        "context_observed_at_interaction": bool(raw.context),
+        "context_observed_at_interaction": observed,
+        "context_observation_phase": "callback_best_effort" if observed else "unavailable",
     }
     if raw.button:
         metadata["button"] = raw.button
@@ -508,21 +681,64 @@ def _interaction_event(*, raw: RawInteraction, cfg: dict, session_id: str) -> di
         metadata.update(end_x=round(raw.x + (raw.dx or 0.0), 1), end_y=round(raw.y + (raw.dy or 0.0), 1),
                         completion="complete", payload_kinds=[])
 
-    if not state["excluded"] and cfg.get("capture_ui_labels", True) and raw.kind != "pointer_trajectory":
-        target = element_at_position(raw.x, raw.y)
-        if target:
-            metadata["target"] = target
-            metadata["target_observation_phase"] = "post_interaction_best_effort"
+    want_target = cfg.get("capture_ui_labels", True) and raw.kind != "pointer_trajectory"
+    want_screen = (cfg.get("interaction_screenshots_enabled") or screen_capture.full_mode(cfg)) and not high_fidelity
+    status = _interaction_enrichment_status(state, cfg) if want_target or want_screen else "not_requested"
+    if want_target:
+        metadata["target_observation_status"] = "withheld"
+    if want_target and status == "matched_foreground_best_effort":
+        target = destination = None
+        try:
+            target = element_at_position(raw.x, raw.y)
+            metadata["target_observation_status"] = "retained" if target else "unavailable"
+        except Exception:
+            # Optional enrichment failures must not erase the action.
+            # Do not persist a native exception message.
+            metadata["target_observation_status"] = "failed"
         if raw.kind == "drag":
-            destination = element_at_position(metadata["end_x"], metadata["end_y"])
+            metadata["destination_target_observation_status"] = "withheld"
+            status = _interaction_enrichment_status(state, cfg)
+            if status == "matched_foreground_best_effort":
+                try:
+                    destination = element_at_position(metadata["end_x"], metadata["end_y"])
+                    metadata["destination_target_observation_status"] = "retained" if destination else "unavailable"
+                except Exception:
+                    metadata["destination_target_observation_status"] = "failed"
+        # A target is a delayed observation, not the action's original
+        # target. If focus changed during lookup, discard the enrichment.
+        if status == "matched_foreground_best_effort":
+            status = _interaction_enrichment_status(state, cfg)
+        if status == "matched_foreground_best_effort":
+            if target:
+                metadata["target"] = target
+                metadata["target_observation_phase"] = "post_interaction_best_effort"
             if destination:
                 metadata["destination_target"] = destination
+        else:
+            for field in ("target_observation_status", "destination_target_observation_status"):
+                if metadata.get(field) == "retained":
+                    metadata[field] = "withheld"
 
     event_id = str(uuid.uuid4())
     shot = None
-    if (cfg.get("interaction_screenshots_enabled") or screen_capture.full_mode(cfg)) and not state["excluded"] \
-            and not high_fidelity:
-        shot = _capture(event_id, cfg)
+    capture_summary = {}
+    if want_screen:
+        metadata["screenshot_observation_status"] = "withheld"
+    if want_screen and status == "matched_foreground_best_effort":
+        # The same guard applies before the optional screen capture; it is
+        # not proof of an atomic window/screen snapshot.
+        try:
+            shot = _capture(event_id, cfg)
+            metadata["screenshot_observation_status"] = "retained" if shot else "unavailable"
+        except Exception:
+            metadata["screenshot_observation_status"] = "failed"
+        try:
+            manifest = take_screen_manifest(event_id)
+            if shot:
+                capture_summary = screen_capture.event_summary(manifest)
+        except Exception:
+            metadata["screenshot_observation_status"] = "manifest_unavailable"
+    metadata["post_interaction_context_status"] = status
 
     return {
         "event_id": event_id,
@@ -537,7 +753,7 @@ def _interaction_event(*, raw: RawInteraction, cfg: dict, session_id: str) -> di
         "metadata": metadata | {
             "excluded": state["excluded"],
             "screenshot_captured_locally": bool(shot),
-            **screen_capture.event_summary(take_screen_manifest(event_id)),
+            **capture_summary,
         },
     }
 
@@ -552,12 +768,13 @@ def _clipboard_event(
     linked_copy_event_id: str | None = None,
     link_age_seconds: float | None = None,
 ) -> dict:
-    state = dict(raw.context) if isinstance(raw.context, dict) else _public_window(active_window(), cfg)
+    state, observed = _interaction_state(raw.context)
     metadata: dict = {
         "source": "desktop",
         "action": raw.kind,
         "evidence_channel": "os_clipboard_sequence" if raw.kind == "write" else "keyboard_shortcut",
-        "context_observed_at_interaction": bool(raw.context),
+        "context_observed_at_interaction": observed,
+        "context_observation_phase": "callback_best_effort" if observed else "unavailable",
         "clipboard_contents_captured": False,
         "clipboard_source_observed": bool(linked_copy_event_id) if raw.kind == "paste" else True,
         "privacy": {
@@ -578,6 +795,7 @@ def _clipboard_event(
         metadata["clipboard_transfer_id"] = transfer_id
     if linked_copy_event_id:
         metadata["linked_copy_event_id"] = linked_copy_event_id
+        metadata["clipboard_link_basis"] = "observed_source_generation_and_time" if raw.source_generation is not None else "observed_source_time_only"
     if link_age_seconds is not None:
         metadata["clipboard_link_age_seconds"] = round(max(0.0, float(link_age_seconds)), 3)
 
@@ -601,8 +819,14 @@ def _interaction_worker(
     session_id: str,
     outbox: EventOutbox,
     capture_health: dict[str, int],
+    config_path: Path | None = None,
 ) -> None:
     last_clipboard_source: dict | None = None
+    latest_clipboard_source_time = 0.0
+    # A worker has its own live-privacy view so it does not race with
+    # callback/foreground updates to the shared configuration dictionary.
+    worker_cfg = dict(cfg)
+    exclusion_cache: dict = {}
     link_max_seconds = max(0.0, float(cfg.get("clipboard_link_max_seconds", 7200)))
 
     while True:
@@ -610,6 +834,9 @@ def _interaction_worker(
         try:
             if raw is None:
                 return
+            if config_path is not None:
+                refresh_live_exclusions(config_path, worker_cfg, exclusion_cache)
+            source_candidate = None
             if isinstance(raw, RawClipboardAction):
                 event_id = str(uuid.uuid4())
                 transfer_id: str | None = None
@@ -618,21 +845,35 @@ def _interaction_worker(
 
                 if raw.kind in {"copy", "cut", "write"}:
                     transfer_id = str(uuid.uuid4())
-                    last_clipboard_source = {
-                        "event_id": event_id,
-                        "transfer_id": transfer_id,
-                        "occurred_mono": raw.occurred_mono,
-                    }
+                    # A new source invalidates the previous one even if its
+                    # evidence cannot be persisted. Do not retain orphan links.
+                    last_clipboard_source = None
+                    if latest_clipboard_source_time < raw.occurred_mono < float("inf"):
+                        latest_clipboard_source_time = raw.occurred_mono
+                        source_candidate = {
+                            "event_id": event_id,
+                            "transfer_id": transfer_id,
+                            "occurred_mono": raw.occurred_mono,
+                            "generation": raw.source_generation,
+                        }
+                    # A late or tied source observation is ambiguous. Do not
+                    # replace a newer chronological source with an older one.
                 elif raw.kind == "paste" and last_clipboard_source is not None:
-                    age = max(0.0, raw.occurred_mono - float(last_clipboard_source["occurred_mono"]))
-                    if age <= link_max_seconds:
+                    source_time = float(last_clipboard_source["occurred_mono"])
+                    age = raw.occurred_mono - source_time
+                    # A later callback may reach the queue first, and a
+                    # full queue may drop a source. Neither permits a link
+                    # to a future or superseded source event.
+                    if (source_time > 0 and 0 < age <= link_max_seconds
+                            and type(raw.source_generation) is int and raw.source_generation > 0
+                            and raw.source_generation == last_clipboard_source["generation"]):
                         transfer_id = str(last_clipboard_source["transfer_id"])
                         linked_copy_event_id = str(last_clipboard_source["event_id"])
                         link_age_seconds = age
 
                 event = _clipboard_event(
                     raw=raw,
-                    cfg=cfg,
+                    cfg=worker_cfg,
                     session_id=session_id,
                     event_id=event_id,
                     transfer_id=transfer_id,
@@ -640,11 +881,13 @@ def _interaction_worker(
                     link_age_seconds=link_age_seconds,
                 )
             else:
-                event = _interaction_event(raw=raw, cfg=cfg, session_id=session_id)
+                event = _interaction_event(raw=raw, cfg=worker_cfg, session_id=session_id)
                 if raw.kind == "hover_dwell" and not interactive_target((event.get("metadata") or {}).get("target")):
                     # Only a rest on an identifiable, non-secure control is a hover dwell.
                     continue
-            persist_event(event, outbox)
+            persisted = persist_event(event, outbox, health=capture_health)
+            if persisted and source_candidate is not None:
+                last_clipboard_source = source_candidate
         except Exception:
             capture_health["interaction_worker_errors"] = capture_health.get("interaction_worker_errors", 0) + 1
         finally:
@@ -692,14 +935,13 @@ def _run_locked(config_path: Path) -> None:
 
     current_state: dict | None = None
     current_key = None
-    current_doc = ""
     current_started_wall = ""
     current_started_mono = 0.0
     current_screenshot: str | None = None
     current_captures: list[dict] = []
     last_capture_mono = 0.0
-    # A same-app title change becomes a boundary only after it persists.
-    pending_doc = ""
+    # A same-app document or reference-coverage change is debounced.
+    pending_doc = None
     pending_count = 0
     pending_wall = ""
     pending_mono = 0.0
@@ -733,15 +975,20 @@ def _run_locked(config_path: Path) -> None:
     interaction_q: "queue.Queue[RawInteraction | RawClipboardAction | None]" = queue.Queue(maxsize=5000)
     worker = threading.Thread(
         target=_interaction_worker,
-        args=(interaction_q, cfg, session_id, outbox, capture_health),
+        args=(interaction_q, cfg, session_id, outbox, capture_health, config_path),
         daemon=True,
     )
     worker.start()
 
     def snapshot_context() -> dict | None:
         try:
-            return _live_public_window(config_path, cfg, live_exclusion_state)
+            refresh_live_exclusions(config_path, cfg, live_exclusion_state)
+            state = _interaction_snapshot(active_window(), cfg)
+            if state["app"] == "Unknown":
+                capture_health["active_window_unavailable"] += 1
+            return state
         except Exception:
+            capture_health["active_window_unavailable"] += 1
             return None
 
     def enqueue_interaction(raw: RawInteraction) -> None:
@@ -755,10 +1002,20 @@ def _run_locked(config_path: Path) -> None:
     # A copy/cut shortcut changes the clipboard counter shortly afterwards; that
     # change is the shortcut's, not a separate write.
     clipboard_shortcut_until = [0.0]
+    clipboard_generation_lock = threading.Lock()
+    clipboard_source_generation = 0
 
     def enqueue_clipboard(raw: RawClipboardAction) -> None:
-        if raw.kind in {"copy", "cut"}:
-            clipboard_shortcut_until[0] = raw.occurred_mono + max(3.0, 2 * float(cfg.get("poll_seconds", 2)))
+        nonlocal clipboard_source_generation
+        # Assign before potentially slow foreground observation and before
+        # the bounded queue put. A dropped or reordered source is still a
+        # generation change, never permission to reuse an earlier source.
+        with clipboard_generation_lock:
+            if raw.kind in {"copy", "cut", "write"}:
+                clipboard_source_generation += 1
+            raw.source_generation = clipboard_source_generation
+            if raw.kind in {"copy", "cut"}:
+                clipboard_shortcut_until[0] = raw.occurred_mono + max(3.0, 2 * float(cfg.get("poll_seconds", 2)))
         raw.context = snapshot_context()
         try:
             interaction_q.put(raw, timeout=0.05)
@@ -861,7 +1118,7 @@ def _run_locked(config_path: Path) -> None:
             activity=activity,
             boundary_reason=reason,
             screen_captures=current_captures,
-        ), outbox)
+        ), outbox, health=capture_health)
 
     def emit_away(end_mono: float, reason: str) -> None:
         persist_event(_away_span_event(
@@ -872,18 +1129,17 @@ def _run_locked(config_path: Path) -> None:
             reason=away_reason,
             idle_source=away_idle_source,
             boundary_reason=reason,
-        ), outbox)
+        ), outbox, health=capture_health)
 
     def clear_pending() -> None:
         nonlocal pending_doc, pending_count, pending_wall, pending_mono, pending_state
-        pending_doc, pending_count, pending_wall, pending_mono, pending_state = "", 0, "", 0.0, None
+        pending_doc, pending_count, pending_wall, pending_mono, pending_state = None, 0, "", 0.0, None
 
     def open_span(state: dict, key, wall: str, mono: float) -> None:
-        nonlocal current_state, current_key, current_doc, current_started_wall, current_started_mono, current_screenshot
+        nonlocal current_state, current_key, current_started_wall, current_started_mono, current_screenshot
         nonlocal current_captures, last_capture_mono
         current_state = state
         current_key = key
-        current_doc = state.get("document_key", "") if _document_tracking(state, cfg) else ""
         current_started_wall = wall
         current_started_mono = mono
         current_screenshot = None
@@ -898,10 +1154,10 @@ def _run_locked(config_path: Path) -> None:
         clear_pending()
 
     def close_span() -> None:
-        nonlocal current_state, current_key, current_doc, current_started_wall, current_started_mono, current_screenshot
+        nonlocal current_state, current_key, current_started_wall, current_started_mono, current_screenshot
         nonlocal current_captures
         current_captures = []
-        current_state, current_key, current_doc = None, None, ""
+        current_state, current_key = None, None
         current_started_wall, current_started_mono, current_screenshot = "", 0.0, None
         clear_pending()
 
@@ -940,7 +1196,7 @@ def _run_locked(config_path: Path) -> None:
                         duration_seconds=gap_duration,
                         cfg=cfg,
                         session_id=session_id,
-                    ), outbox)
+                    ), outbox, health=capture_health)
                     diagnostics["capture_gap_count"] += 1
                 close_span()
 
@@ -968,11 +1224,19 @@ def _run_locked(config_path: Path) -> None:
                 emit_away(now_mono, "periodic_checkpoint")
                 away_started_wall, away_started_mono = now_wall, now_mono
 
-        w = active_window()
-        if (w.app or "Unknown") == "Unknown":
-            capture_health["active_window_unavailable"] += 1
-        state = _public_window(w, cfg)
-        key = _change_key(state, cfg)
+        if away:
+            # There is no foreground attribution during an away span.
+            # Do not perform native document, browser or window lookup
+            # just to discard it (or report a locked screen as degraded).
+            state = {"app": "Away", "window_title": "", "excluded": True,
+                     "document_key": "", "business_context": {}}
+            key = None
+        else:
+            w = active_window()
+            if (w.app or "Unknown") == "Unknown":
+                capture_health["active_window_unavailable"] += 1
+            state = _public_window(w, cfg)
+            key = _change_key(state, cfg)
 
         if away:
             pass
@@ -982,8 +1246,9 @@ def _run_locked(config_path: Path) -> None:
             emit_focus(now_mono, "focus_change")
             open_span(state, key, now_wall, now_mono)
         else:
-            candidate = state.get("document_key", "") if _document_tracking(state, cfg) else ""
-            if _document_tracking(state, cfg) and is_material_change(current_doc, candidate):
+            transition = document_boundary_candidate(current_state, state) if _document_tracking(state, cfg) else None
+            if transition is not None:
+                candidate, boundary_reason = transition
                 if candidate == pending_doc:
                     pending_count += 1
                 else:
@@ -1000,12 +1265,12 @@ def _run_locked(config_path: Path) -> None:
                 except Exception:
                     pass
                 if pending_count >= needed and pending_state is not None:
-                    # The new document began when it first appeared, not when confirmed.
+                    # Boundaries begin at the first supporting observation, not confirmation.
                     boundary_mono = max(pending_mono, current_started_mono)
                     boundary_wall = pending_wall if pending_mono >= current_started_mono else current_started_wall
                     first_state = pending_state
                     if boundary_mono > current_started_mono:
-                        emit_focus(boundary_mono, "document_change")
+                        emit_focus(boundary_mono, boundary_reason)
                     # else: the new title appeared exactly when the current span
                     # began (a checkpoint), so relabel it rather than emit an
                     # empty span for the old document.
@@ -1018,7 +1283,10 @@ def _run_locked(config_path: Path) -> None:
                 emit_focus(now_mono, "periodic_checkpoint")
                 diagnostics["focus_checkpoint_count"] += 1
                 pending = (pending_doc, pending_count, pending_wall, pending_mono, pending_state)
-                open_span(current_state, current_key, now_wall, now_mono)
+                # A checkpoint may refresh the observed file version without
+                # rewriting the evidence attached to the preceding interval.
+                checkpoint_state = state if _document_tracking(state, cfg) and not pending_count else current_state
+                open_span(checkpoint_state, current_key, now_wall, now_mono)
                 pending_doc, pending_count, pending_wall, pending_mono, pending_state = pending
 
         if (current_state is not None and not away and not current_state["excluded"]
@@ -1059,6 +1327,8 @@ def _run_locked(config_path: Path) -> None:
             heartbeat_activity["diagnostics"] = dict(diagnostics)
             heartbeat_activity["permissions"] = dict(permissions)
             heartbeat_activity["away"] = away
+            outbox_counts = outbox.status_counts(include_breakdown=True)
+            heartbeat_activity["outbox"] = outbox_counts
             post_heartbeat(
                 {
                     "device_id": cfg["device_id"],
@@ -1072,7 +1342,7 @@ def _run_locked(config_path: Path) -> None:
                     "focus_elapsed_seconds": round(max(0.0, now_mono - (away_started_mono if away else current_started_mono)), 3),
                     "activity": heartbeat_activity,
                     "keyboard_sensor": keyboard_receiving(),
-                    "outbox_pending": outbox.count(),
+                    "outbox_pending": outbox_counts["total"],
                 },
                 cfg["backend_url"],
             )
@@ -1091,7 +1361,7 @@ def _run_locked(config_path: Path) -> None:
                     session_id=session_id,
                     diagnostics=diagnostics,
                     permissions=permissions,
-                ), outbox)
+                ), outbox, health=capture_health)
                 last_health_evidence = dict(capture_health)
                 last_health_permissions = missing_now
                 last_health_evidence_at = now_mono
@@ -1124,15 +1394,21 @@ def _run_locked(config_path: Path) -> None:
             session_id=session_id,
             diagnostics=diagnostics,
             permissions=permissions,
-        ), outbox)
+        ), outbox, health=capture_health)
 
-    for _ in range(5):
-        if outbox.count() == 0:
-            break
-        if not deliver_outbox_once(outbox, cfg["backend_url"], limit=200):
-            break
+    # Do not race a second sender against the existing worker. If its
+    # request is still in flight, leave the durable rows for next launch.
     delivery_stop.set()
     delivery.join(timeout=1)
+    if not delivery.is_alive():
+        for _ in range(5):
+            if outbox.count() == 0:
+                break
+            try:
+                if not deliver_outbox_once(outbox, cfg["backend_url"], limit=200):
+                    break
+            except (OSError, sqlite3.Error):
+                break
     print(f"Collector stopped. {outbox.count()} event(s) remain queued for next launch. capture_health={capture_health}")
 
 

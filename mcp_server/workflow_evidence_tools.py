@@ -2,6 +2,7 @@ from __future__ import annotations
 
 """MCP surface for evidence-first skill/procedure drafting by the connected AI."""
 
+import json
 from typing import Any
 from mcp.types import ToolAnnotations
 
@@ -107,8 +108,17 @@ def register_workflow_evidence_tools(mcp: Any, runtime_module: Any) -> None:
         until: str | None = None,
         max_runs: int = 12,
         max_events_per_run: int = 100,
+        include_proposal_request: bool = False,
+        proposal_json: str = "",
+        evidence_sha256: str = "",
     ) -> dict[str, Any]:
         """Get the evidence bundle to draft a skill/procedure from observed work.
+
+        For a structured proposal: pass explicit execution_ids with
+        include_proposal_request=true, write the proposal in the returned format
+        citing exact execution_id/event_ref pairs, then call again with the same
+        selection arguments plus proposal_json and evidence_sha256. The review
+        checks schema and citation membership only, never claims or authority.
 
         USE THIS TOOL when the user wants an AI skill, reusable procedure,
         automation specification, or better agent workflow based on what OWG
@@ -137,7 +147,21 @@ def register_workflow_evidence_tools(mcp: Any, runtime_module: Any) -> None:
             params["since"] = since
         if until not in (None, ""):
             params["until"] = until
+        wants_proposal = bool(include_proposal_request or proposal_json)
+        if wants_proposal and not params["execution_ids"]:
+            raise ValueError("Proposal requests and reviews need explicit execution_ids")
         result = runtime_module.secure_get("/v1/workflow-evidence", params)
+        proposal_request = None
+        if wants_proposal:
+            from shared import external_ai_proposal
+            if proposal_json:
+                if len(proposal_json) > 1_000_000:
+                    raise ValueError("proposal_json exceeds 1 MB")
+                try:
+                    return external_ai_proposal.review(result, evidence_sha256, json.loads(proposal_json))
+                except (ValueError, TypeError, KeyError, RecursionError, OverflowError) as exc:
+                    raise ValueError(f"Proposal review refused: {exc}") from None
+            proposal_request = external_ai_proposal.prepare(result)
         result["mcp_tool_semantics"] = {
             "this_tool_is_for": "evidence_for_external_ai_skill_or_procedure_drafting",
             "skill_created_by_openworkgraph": False,
@@ -149,17 +173,29 @@ def register_workflow_evidence_tools(mcp: Any, runtime_module: Any) -> None:
             "stored_evidence_is_privacy_hardened": True,
             "connected_ai_should_author_and_review_with_user": True,
         }
+        if proposal_request is not None:
+            result["proposal_request"] = proposal_request
         return runtime_module.core._finish("get_workflow_evidence", result)
 
     @mcp.tool(annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False))
-    def get_workflow_knowledge(workflow_id: str = "", limit: int = 50) -> dict[str, Any]:
+    def get_workflow_knowledge(workflow_id: str = "", limit: int = 50, include_changes: bool = False,
+                               include_freshness: bool = False) -> dict[str, Any]:
         """Read portable user-reviewed procedures and decision rules before asking again.
 
         Knowledge is explicitly supplied, not captured evidence or execution
         permission. Check unresolved questions and evidence dates before reuse.
+        With a workflow_id, include_changes=true adds field-level diffs between
+        recent revisions; confirm any policy_relevant change with the person.
+        include_freshness=true reports activity since the review in the apps of the
+        cited evidence, within the history the AI may currently read.
         """
         runtime_module.authorize_tool("get_workflow_knowledge")
-        return runtime_module.core._finish_reviewed_knowledge("get_workflow_knowledge", runtime_module.secure_get("/v1/workflow-knowledge", {"workflow_id": workflow_id, "limit": limit}))
+        params: dict[str, Any] = {"workflow_id": workflow_id, "limit": limit}
+        if include_changes:
+            params["include_changes"] = "true"
+        if include_freshness:
+            params["include_freshness"] = "true"
+        return runtime_module.core._finish_reviewed_knowledge("get_workflow_knowledge", runtime_module.secure_get("/v1/workflow-knowledge", params))
 
     @mcp.tool(annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False))
     def save_workflow_knowledge(
