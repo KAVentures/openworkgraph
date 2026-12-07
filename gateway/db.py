@@ -18,6 +18,11 @@ CREATE TABLE IF NOT EXISTS gateway_migrations (
   migration_key TEXT PRIMARY KEY,
   applied_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS gateway_migration_progress (
+  migration_key TEXT PRIMARY KEY,
+  last_organization_id TEXT NOT NULL,
+  last_event_id TEXT NOT NULL
+);
 PRAGMA journal_mode=WAL;
 CREATE TABLE IF NOT EXISTS evidence_events (
   event_id TEXT NOT NULL,
@@ -116,6 +121,11 @@ POSTGRES_SCHEMA = """
 CREATE TABLE IF NOT EXISTS gateway_migrations (
   migration_key TEXT PRIMARY KEY,
   applied_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS gateway_migration_progress (
+  migration_key TEXT PRIMARY KEY,
+  last_organization_id TEXT NOT NULL,
+  last_event_id TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS evidence_events (
   event_id TEXT NOT NULL,
@@ -261,39 +271,53 @@ class GatewayDB:
                 columns={row[1] for row in conn.execute('PRAGMA table_info(recorder_heartbeats)').fetchall()}
                 if 'device_token_id' not in columns:
                     conn.execute("ALTER TABLE recorder_heartbeats ADD COLUMN device_token_id TEXT NOT NULL DEFAULT ''")
-            self._reharden_stored_browser_rows(conn)
 
-    def _reharden_stored_browser_rows(self, conn) -> int:
+    def reharden_stored_browser_rows(self, *, batch_size: int = 500) -> int:
         """Re-apply current browser masking to rows synced under older rules.
 
         Ingest is insert-or-ignore, so a device re-sending a row it re-hardened
-        locally never replaces the gateway copy. Run once per hardening revision;
-        claiming the key first makes concurrent starters skip the scan.
+        locally never replaces the gateway copy. Runs once per hardening
+        revision, off the startup path, in separately committed keyset batches
+        with a checkpoint so a restart resumes instead of starting over. New
+        rows are hardened at ingest meanwhile. Concurrent replicas only repeat
+        idempotent work.
         """
         key = f"browser_hardening:{BROWSER_HARDENING_REVISION}"
-        claim = self._execute(
-            conn,
-            "INSERT INTO gateway_migrations(migration_key, applied_at) VALUES (?, ?) ON CONFLICT(migration_key) DO NOTHING",
-            (key, _now()),
-        )
-        if not int(claim.rowcount or 0):
-            return 0
         changed = 0
-        after = ("", "")
         while True:
-            # Keyset pages by primary key keep memory bounded on large gateways.
-            rows = self._execute(
-                conn,
-                "SELECT organization_id, event_id, window_title, metadata_json, app FROM evidence_events"
-                " WHERE (organization_id > ? OR (organization_id = ? AND event_id > ?))"
-                " AND (metadata_json LIKE ? OR window_title LIKE ?)"
-                " ORDER BY organization_id, event_id LIMIT 500",
-                (after[0], after[0], after[1], '%"page"%', '%/%'),
-            ).fetchall()
-            if not rows:
-                return changed
-            after = (rows[-1][0], rows[-1][1])
-            changed += self._reharden_rows(conn, rows)
+            with self.connect() as conn:
+                if self._execute(conn, "SELECT 1 FROM gateway_migrations WHERE migration_key = ?", (key,)).fetchone():
+                    return changed
+                progress = self._execute(
+                    conn,
+                    "SELECT last_organization_id, last_event_id FROM gateway_migration_progress WHERE migration_key = ?",
+                    (key,),
+                ).fetchone()
+                after = (progress[0], progress[1]) if progress else ("", "")
+                rows = self._execute(
+                    conn,
+                    "SELECT organization_id, event_id, window_title, metadata_json, app FROM evidence_events"
+                    " WHERE (organization_id > ? OR (organization_id = ? AND event_id > ?))"
+                    " AND (metadata_json LIKE ? OR window_title LIKE ?)"
+                    " ORDER BY organization_id, event_id LIMIT ?",
+                    (after[0], after[0], after[1], '%"page"%', '%/%', int(batch_size)),
+                ).fetchall()
+                if not rows:
+                    self._execute(
+                        conn,
+                        "INSERT INTO gateway_migrations(migration_key, applied_at) VALUES (?, ?) ON CONFLICT(migration_key) DO NOTHING",
+                        (key, _now()),
+                    )
+                    self._execute(conn, "DELETE FROM gateway_migration_progress WHERE migration_key = ?", (key,))
+                    return changed
+                changed += self._reharden_rows(conn, rows)
+                self._execute(
+                    conn,
+                    "INSERT INTO gateway_migration_progress(migration_key, last_organization_id, last_event_id)"
+                    " VALUES (?, ?, ?) ON CONFLICT(migration_key) DO UPDATE SET"
+                    " last_organization_id = excluded.last_organization_id, last_event_id = excluded.last_event_id",
+                    (key, rows[-1][0], rows[-1][1]),
+                )
 
     def _reharden_rows(self, conn, rows) -> int:
         changed = 0
