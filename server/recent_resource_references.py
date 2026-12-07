@@ -27,15 +27,21 @@ def _date(value: Any) -> str | None:
 
 
 def _exact_utc(value: Any) -> str | None:
-    normalized = _date(value)
-    if normalized is None:
+    try:
+        if not isinstance(value, str) or not value:
+            return None
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        if parsed.tzinfo is None:
+            return None
+        return parsed.astimezone(timezone.utc).isoformat(timespec="microseconds")
+    except (TypeError, ValueError, OverflowError):
         return None
-    return datetime.fromisoformat(normalized).isoformat(timespec="microseconds")
 
 
 def lease_window(
     lease: dict[str, Any], run_started_at: str | None = None, *,
     connection: Any = None,
+    _normalized_instant: bool = False,
 ) -> tuple[str, str | None, list[Any]]:
     """Return (mode, SQL condition, args) for rows the AI-history grant permits.
 
@@ -45,6 +51,9 @@ def lease_window(
     Without a connection, this helper can validate the scope and construct the
     same exact predicate, but executing a restricted predicate requires the
     SQLite function to have been registered. Never fall back to rounded SQL.
+    The private normalized-instant mode is exclusively for a query that
+    materializes the same exact UTC function as an `instant` column; it
+    must never be used with raw, caller-provided, or rounded timestamps.
     """
     mode = str(lease.get("mode") or "off")
     if mode == "all_saved":
@@ -54,16 +63,17 @@ def lease_window(
         # records just before an inclusive lower bound. Normalize both sides
         # to fixed-width UTC strings, preserving Python datetime precision.
         connection.create_function("owg_history_utc", 1, _exact_utc, deterministic=True)
+    instant = "instant" if _normalized_instant else "owg_history_utc(observed_at)"
     allowed: list[str] = []
     args: list[Any] = []
     current = _exact_utc(run_started_at)
     if current:
-        allowed.append("owg_history_utc(observed_at) >= ?")
+        allowed.append(f"{instant} >= ?")
         args.append(current)
     if mode == "selected_range":
         since, until = _exact_utc(lease.get("since")), _exact_utc(lease.get("until"))
         if since and until and since < until:
-            allowed.append("(owg_history_utc(observed_at) >= ? AND owg_history_utc(observed_at) < ?)")
+            allowed.append(f"({instant} >= ? AND {instant} < ?)")
             args.extend((since, until))
     elif mode != "off":
         mode = "off"
