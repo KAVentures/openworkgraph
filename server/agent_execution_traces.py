@@ -508,8 +508,13 @@ def agent_execution_traces(
     execution_id: str = "",
     limit: int = 20,
     max_events_per_execution: int = 100,
+    scope_delivery_outcomes: bool = False,
 ) -> dict[str, Any]:
-    """Return bounded structural traces without native run/trace/span identifiers."""
+    """Return bounded structural traces without native run/trace/span identifiers.
+
+    AI history reads must scope retained outcome enrichment to timestamps
+    represented by the same run's authorized raw evidence.
+    """
     family = str(family_key or "").strip().lower()
     if family and not _FAMILY_KEY_RE.fullmatch(family):
         raise ValueError("invalid family_key")
@@ -528,7 +533,21 @@ def agent_execution_traces(
     try:
         from .outcome_tracker import delivery_outcomes
 
-        outcomes = delivery_outcomes(materials)
+        if scope_delivery_outcomes:
+            from .recent_resource_references import _exact_utc
+
+            observed_at_by_material: dict[str, set[str]] = {}
+            for material, events in zip(materials, groups):
+                if not material:
+                    continue
+                instants = observed_at_by_material.setdefault(material, set())
+                instants.update(
+                    instant for event in events
+                    if (instant := _exact_utc(event.get("observed_at"))) is not None
+                )
+            outcomes = delivery_outcomes(materials, observed_at_by_material=observed_at_by_material)
+        else:
+            outcomes = delivery_outcomes(materials)
     except Exception:
         outcomes = {}
 
@@ -555,6 +574,16 @@ def agent_execution_traces(
         "executions": traces,
         "returned": len(traces),
         "agent_execution_count_considered": considered,
+        "agent_executions_omitted_by_limit": considered - len(traces),
+        "delivery_outcome_scope": {
+            "registration_basis": (
+                "run_key_and_exact_observed_registration_time"
+                if scope_delivery_outcomes else "retained_run_key"
+            ),
+            "registration_time_is_exact_event_identity": False,
+            "status_is_latest_retained_not_historical_snapshot": True,
+            "missing_outcome_does_not_prove_no_delivery": True,
+        },
         "max_events_per_execution": event_limit,
         "coverage_semantics": {
             "true_means": "at_least_one_matching_structural_signal_was_observed",
