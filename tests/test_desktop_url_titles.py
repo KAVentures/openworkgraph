@@ -109,3 +109,21 @@ def test_us_social_security_numbers_are_tokenized_in_titles():
     # Never-issued ranges, dates and phone numbers stay readable.
     for text in ("000-12-3456", "666-12-3456", "912-34-5678", "2026-12-07", "555-123-4567", "123-45-6789-01"):
         assert redact(text) == text
+
+
+def test_at_handles_are_tokenized_in_browser_titles_only():
+    from shared.core.browser_title_privacy import protect_titles_at_rest
+
+    def title(app, text):
+        return protect_titles_at_rest({"app": app, "window_title": text, "metadata": {}})["window_title"]
+
+    out = title("Google Chrome", "Jane Doe (@janedoe) / X")
+    assert "janedoe" not in out.casefold() and "@PERSON_" in out
+    assert "Jane-Doe-7" not in title("Safari", "Venmo - @Jane-Doe-7")
+    # Package scopes, email addresses and code in desktop titles are not handles.
+    assert title("Google Chrome", "@types/node - npm") == "@types/node - npm"
+    assert "@" not in title("Google Chrome", "mail jane@acme.com")
+    assert title("Code", "Foo.java @Override") == "Foo.java @Override"
+    out = protect_titles_at_rest({"app": "Google Chrome", "window_title": "",
+                                  "metadata": {"page": {"title": "@janedoe on Instagram"}}})
+    assert "janedoe" not in out["metadata"]["page"]["title"]

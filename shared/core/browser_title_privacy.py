@@ -22,6 +22,7 @@ idempotent. Browser events also keep the recognised work surface
 """
 
 import copy
+import re
 from typing import Any
 
 from .browser_utils import is_browser_app
@@ -175,6 +176,16 @@ def _protect_url_fields(value: Any, *, top: bool = True) -> Any:
     return value
 
 
+# "@janedoe" in a web page title (X, Instagram, Mastodon, Slack) names a person.
+# Not applied to desktop titles, where "@Override" or "@types/node" are code.
+_TITLE_HANDLE_RE = re.compile(r"(?<![\w@./:+-])@([A-Za-z0-9_](?:[A-Za-z0-9_.-]{0,38}[A-Za-z0-9_])?)(?![\w@/])")
+
+
+def mask_title_handles(text: str) -> str:
+    from .sensitive_identifiers import stable_token
+    return _TITLE_HANDLE_RE.sub(lambda m: "@" + stable_token("PERSON", m.group(1).casefold()), text)
+
+
 def protect_titles_at_rest(event: dict[str, Any], *, cache: dict[str, str] | None = None) -> dict[str, Any]:
     """Apply ``protect_text`` to an event's titles and control labels before storage.
 
@@ -198,6 +209,7 @@ def protect_titles_at_rest(event: dict[str, Any], *, cache: dict[str, str] | Non
     if original_title and is_browser_app(app):
         from .browser_privacy import mask_url_shaped_title
         original_title = mask_url_shaped_title(original_title, minimize=_minimize_url_titles())
+        original_title = mask_title_handles(original_title)
     if original_title:
         e["window_title"] = protect_text(original_title)
     if meta is None:
@@ -214,7 +226,7 @@ def protect_titles_at_rest(event: dict[str, Any], *, cache: dict[str, str] | Non
                 pathname=str(page.get("pathname") or ""), title=raw_page_title,
             ) or page.get("surface") or "Browser"
         if page.get("title"):
-            page["title"] = protect_text(page["title"])
+            page["title"] = protect_text(mask_title_handles(str(page["title"])))
         if page.get("pathname"):
             page["pathname"] = protect_path(page["pathname"])
         meta["page"] = page
