@@ -134,6 +134,18 @@ _TITLE_SLUG_ROUTES = tuple(
         (r"[a-z0-9-]+\.visualstudio\.com", r"^/[^/_][^/]*(/.*)?$", _visualstudio_path),
         (r"app\.intercom\.com", r"^/a/(apps|inbox)/[^/]+", r"/a/\1/:id"),
         (r"app\.intercom\.com", r"/(conversations?|users|contacts|leads|companies)/[^/:]+", r"/\1/:id"),
+        # Learning platforms: student IDs in grades, Classroom course/assignment IDs.
+        (r"[a-z0-9-]+\.instructure\.com", r"/(grades|submissions)/[^/:]+", r"/\1/:id"),
+        (r"classroom\.google\.com", r"^((?:/u/[0-9]+)?/(?:c|w|r|g/tg))/[^/]+((?:/(?:a|p|m|sa)/[^/]+)?)",
+         lambda m: m.group(1) + "/:course" + ("/" + m.group(2).split("/")[1] + "/:id" if m.group(2) else "")),
+        (r"app\.slack\.com", r"^/team/[^/]+", "/team/:user"),
+        # Media channels and creator profiles name a person.
+        (r"(?:www\.|m\.)?youtube\.com", r"^/(channel|c|user)/[^/]+", r"/\1/:person"),
+        (r"(?:www\.|m\.)?twitch\.tv|soundcloud\.com",
+         r"^/(?!(?:directory|search|settings|videos|discover|stream|you|messages|upload|charts)(?:/|$))[^/]+(/[^/]+)?",
+         lambda m: "/:person" + ("/:title" if m.group(1) else "")),
+        (r"vimeo\.com", r"^/user[0-9]+", "/:person"),
+        (r"(?:www\.)?goodreads\.com", r"^/user/show/[^/]+", "/user/show/:id"),
         # Map places, searches and directions are addresses or locations.
         (r"(?:www\.|maps\.)?google\.[a-z.]+", r"^(/maps/(?:place|search|dir))/.*$", r"\1/:location"),
         (r"(?:www\.)?zillow\.com", r"^/homedetails/[^/]+(?:/[^/]+)?", "/homedetails/:address/:id"),
@@ -198,6 +210,7 @@ _PERSON_NOUNS = frozenset({
     "candidate", "candidates", "member", "members", "contact", "contacts", "customer",
     "customers", "client", "clients", "student", "students", "applicant", "applicants",
     "lead", "leads", "prospect", "prospects", "profile", "profiles", "staff", "worker", "workers",
+    "athlete", "athletes", "author", "authors", "learner", "learners",
 })
 _ROUTE_WORDS = frozenset({
     "new", "me", "self", "list", "all", "search", "index", "settings", "import", "export",
@@ -205,6 +218,8 @@ _ROUTE_WORDS = frozenset({
     "sign_in", "sign_up", "signin", "signup", "login", "logout", "password", "invitation",
     "invitations", "invite", "roles", "permissions", "groups", "preferences", "notifications",
     "activity", "reports", "directory", "org-chart", "orgchart", "admin", "inactive", "pending",
+    "visits", "appointments", "messages", "records", "results", "billing", "documents",
+    "medications", "summary", "details", "show", "info",
 })
 # Code hosts use /<owner>/<repo>/... where owner or repo can be a person noun
 # ("client", "customers"); their object routes are masked by provider rules.
@@ -245,7 +260,7 @@ def _mask_person_segments(path: str) -> str:
                 and seg.casefold() not in _ROUTE_WORDS and seg.casefold() not in _PERSON_NOUNS):
             parts[i] = ":id"
             masked_person = True
-        elif (masked_person and re.fullmatch(r"[A-Za-z][A-Za-z0-9]*(?:[-_.][A-Za-z0-9]+)+", seg)
+        elif (masked_person and re.fullmatch(r"[A-Za-z0-9]*[A-Za-z][A-Za-z0-9]*(?:[-_.][A-Za-z0-9]+)+|[0-9]+(?:[-_.][A-Za-z][A-Za-z0-9]*)+", seg)
                 and seg.casefold() not in _ROUTE_WORDS
                 and re.split(r"[-_.]", seg.casefold())[0] not in _ROUTE_VERBS):
             # /users/<id>/<display-name-slug>: the slug is the person's name.
@@ -523,7 +538,7 @@ def _url_as_title(title: str, hostname: str, pathname: str) -> str:
 # Bump whenever harden_browser_event or minimize_known_resource_path changes what
 # is kept. The local DB migration key includes it, so rows stored before an
 # upgrade are re-hardened once with the new rules instead of keeping old leaks.
-BROWSER_HARDENING_REVISION = "2026-12-07-maps-payments"
+BROWSER_HARDENING_REVISION = "2026-12-07-learning-media"
 
 
 def _minimize_url(value: str, *, person_only: bool = False) -> str:

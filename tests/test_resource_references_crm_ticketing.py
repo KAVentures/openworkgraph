@@ -669,3 +669,26 @@ def test_reddit_intercom_and_pinterest_routes_are_masked(host, path, expected):
 )
 def test_map_locations_payment_handles_and_documents_are_masked(host, path, expected):
     assert minimize_known_resource_path(host, path) == expected
+
+
+@pytest.mark.parametrize(
+    ("host", "path", "expected"),
+    [
+        ("acme.instructure.com", "/courses/123/grades/456", "/courses/123/grades/:id"),
+        ("classroom.google.com", "/c/NjU0MzIx/a/MTIz/details", "/c/:course/a/:id/details"),
+        ("classroom.google.com", "/u/0/c/NjU0MzIx", "/u/0/c/:course"),
+        ("portal.kp.org", "/patient/visits/123", "/patient/visits/123"),
+        ("app.slack.com", "/team/U12345", "/team/:user"),
+        ("www.youtube.com", "/channel/UC123abc", "/channel/:person"),
+        ("www.youtube.com", "/c/JaneDoe", "/c/:person"),
+        ("www.twitch.tv", "/janedoe", "/:person"),
+        ("www.twitch.tv", "/directory/gaming", "/directory/gaming"),
+        ("soundcloud.com", "/janedoe/my-song", "/:person/:title"),
+        ("vimeo.com", "/user12345", "/:person"),
+        ("vimeo.com", "/123456", "/123456"),
+        ("www.goodreads.com", "/user/show/123-jane-doe", "/user/show/:id"),
+        ("www.strava.com", "/athletes/12345", "/athletes/:id"),
+    ],
+)
+def test_learning_and_media_profile_routes_are_masked(host, path, expected):
+    assert minimize_known_resource_path(host, path) == expected
