@@ -23,6 +23,12 @@ REVIEW_FIELDS = (
 )
 
 
+def _exact_identifier(value: Any) -> bool:
+    return isinstance(value, str) and bool(value) and value == value.strip() and not any(
+        ord(char) < 32 or ord(char) == 127 for char in value
+    )
+
+
 def _index(items: list[dict[str, Any]], *, label: str) -> dict[str, dict[str, Any]]:
     if not items:
         raise ValueError(f"{label}: no completed episodes to score")
@@ -30,8 +36,8 @@ def _index(items: list[dict[str, Any]], *, label: str) -> dict[str, dict[str, An
     for item in items:
         if not isinstance(item, dict):
             raise ValueError(f"{label}: rows must be objects")
-        key = str(item.get("episode_id") or "").strip()
-        if not key or key in indexed:
+        key = item.get("episode_id")
+        if not _exact_identifier(key) or key in indexed:
             raise ValueError(f"{label}: missing or duplicate episode_id {key!r}")
         indexed[key] = item
     return indexed
@@ -41,7 +47,7 @@ def _validated_review(run: dict[str, Any], *, episode_id: str, arm: str) -> dict
     if run.get("recorded_model_completion") is not True:
         raise ValueError(f"{arm}/{episode_id}: only completed model turns can be graded")
     review = run.get("independent_review")
-    if not isinstance(review, dict) or not str(review.get("reviewer_id") or "").strip():
+    if not isinstance(review, dict) or not _exact_identifier(review.get("reviewer_id")):
         raise ValueError(f"{arm}/{episode_id}: explicit independent reviewer required")
     if not all(key in review for key in REVIEW_FIELDS):
         raise ValueError(f"{arm}/{episode_id}: incomplete independent review")
@@ -83,9 +89,9 @@ def report(
         source_states = set()
         for arm in ARMS:
             run = arms[arm][episode_id]
-            model_id = str(run.get("model_id") or "").strip()
-            state = str(run.get("source_state_id") or "").strip()
-            if not model_id or not state:
+            model_id = run.get("model_id")
+            state = run.get("source_state_id")
+            if not _exact_identifier(model_id) or not _exact_identifier(state):
                 raise ValueError(f"{arm}/{episode_id}: model_id and source_state_id required")
             model_ids.add(model_id)
             source_states.add(state)
@@ -96,7 +102,7 @@ def report(
     metrics = {arm: aggregate(episodes, reviewed[arm]) for arm in ARMS}
     verified_real = all(
         truth[ep].get("real_observed_work") is True
-        and str(truth[ep].get("ground_truth_verified_by") or "").strip()
+        and _exact_identifier(truth[ep].get("ground_truth_verified_by"))
         for ep in truth
     )
     # Neither the test fixtures nor the mere presence of reviewer-shaped JSON
@@ -144,7 +150,7 @@ def main(argv: list[str] | None = None) -> int:
         _jsonl(str(args.episodes)), _jsonl(str(args.control)),
         _jsonl(str(args.raw)), _jsonl(str(args.goal)),
     )
-    rendered = json.dumps(result, indent=2, ensure_ascii=False) + "\n"
+    rendered = json.dumps(result, indent=2, ensure_ascii=False, allow_nan=False) + "\n"
     if args.out:
         args.out.write_text(rendered, encoding="utf-8")
     else:
