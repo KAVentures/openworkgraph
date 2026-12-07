@@ -424,7 +424,7 @@ Devices connected to an organization gateway sync hardened local rows, and the
 gateway stores them insert-or-ignore. A device that re-hardens its local rows
 after an upgrade therefore cannot replace copies the gateway already holds.
 The gateway re-applies the masking that needs no device profile itself: on
-every ingest, and once over stored rows per hardening revision (recorded in
+every ingest, and once over stored rows per hardening revision, on a background thread after startup with a resumable checkpoint (recorded in
 `gateway_migrations`). This covers page sanitizing, known-provider path
 masking (skipped where the device recorded that rich locators were allowed)
 and URL-shaped titles. Resource references are kept as the device sent them.
