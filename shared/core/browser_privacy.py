@@ -334,7 +334,44 @@ def _url_as_title(title: str, hostname: str, pathname: str) -> str:
 # Bump whenever harden_browser_event or minimize_known_resource_path changes what
 # is kept. The local DB migration key includes it, so rows stored before an
 # upgrade are re-hardened once with the new rules instead of keeping old leaks.
-BROWSER_HARDENING_REVISION = "2026-12-07-url-titles-provider-routes"
+BROWSER_HARDENING_REVISION = "2026-12-07-link-url-provider-routes"
+
+
+def _minimize_url(value: str) -> str:
+    try:
+        parsed = urlsplit(value)
+    except Exception:
+        return value
+    if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+        return value
+    path = minimize_known_resource_path(parsed.hostname.lower(), parsed.path or "/")
+    return urlunsplit((parsed.scheme, parsed.netloc, path, parsed.query, parsed.fragment))
+
+
+def minimize_url_fields(value: Any, *, key: str = "") -> Any:
+    """Apply known-provider path masking to URL-valued metadata (link targets, frames).
+
+    A link to a Confluence page or HubSpot record carries the same identifiers
+    and title slugs as visiting it, so it gets the same masking as the page path.
+    ``page`` and ``resource_reference`` are handled separately and left alone.
+    """
+    if isinstance(value, dict):
+        out: dict[str, Any] = {}
+        for child_key, child in value.items():
+            name = str(child_key)
+            low = name.casefold()
+            if not key and low in {"page", "resource_reference"}:
+                out[name] = child
+            elif isinstance(child, str) and ("url" in low or low in {"href", "uri", "frame_url"}):
+                out[name] = _minimize_url(child)
+            else:
+                out[name] = minimize_url_fields(child, key=name)
+        return out
+    if isinstance(value, list):
+        return [minimize_url_fields(item, key=key or "_") for item in value]
+    if isinstance(value, str) and value.startswith(("http://", "https://")):
+        return _minimize_url(value)
+    return value
 
 
 def reharden_synced_browser_event(event: dict[str, Any]) -> dict[str, Any]:
@@ -352,7 +389,10 @@ def reharden_synced_browser_event(event: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(meta, dict) or not isinstance(meta.get("page"), dict):
         return event
     e = dict(event)
-    meta = dict(meta)
+    reference = meta.get("resource_reference")
+    meta = sanitize_browser_metadata(meta)
+    if reference is not None:
+        meta["resource_reference"] = reference  # kept exactly as the device sent it
     privacy = meta.get("privacy") if isinstance(meta.get("privacy"), dict) else {}
     page = sanitize_browser_page(meta["page"])
     hostname = str(page.get("hostname") or "")
@@ -364,6 +404,8 @@ def reharden_synced_browser_event(event: dict[str, Any]) -> dict[str, Any]:
     if e.get("window_title"):
         e["window_title"] = _url_as_title(str(e["window_title"]), hostname, path)
     meta["page"] = page
+    if privacy.get("resource_reference_locators") is not True:
+        meta = minimize_url_fields(meta)
     e["metadata"] = meta
     return e
 
@@ -407,6 +449,8 @@ def harden_browser_event(event: dict[str, Any], config: dict[str, Any]) -> dict[
     hostname = str(page.get("hostname") or "")
     if page and not locators_enabled:
         page["pathname"] = minimize_known_resource_path(hostname, str(page.get("pathname") or "/"))
+    if not locators_enabled:
+        meta = minimize_url_fields(meta)
     if page:
         hardened_path = str(page.get("pathname") or "/")
         if page.get("title"):

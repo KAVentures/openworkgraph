@@ -429,6 +429,11 @@ every ingest, and once over stored rows per hardening revision (recorded in
 masking (skipped where the device recorded that rich locators were allowed)
 and URL-shaped titles. Resource references are kept as the device sent them.
 
+The same known-provider path masking also applies to URL-valued metadata
+fields other than the page itself (`href`, `*_url`, `frame_url` and URL
+strings in lists), keyed to each URL's own host. The shipped extension does
+not send link targets, but other sensors posting browser events may.
+
 ### Verifying browser privacy end to end
 
 `python scripts/browser_privacy_smoke.py [--profile privacy_first|context]` starts the local server the way the desktop app does (fresh temporary data directory), pairs an unpacked copy of the browser extension, drives Chromium through 20 provider URLs and then checks every stored column and the MCP `get_current_work_context` response for title slugs, IDs, query values and personal data. Page responses are served locally, so provider sites are not contacted; it validates the extension → server → storage → MCP path, not provider page behavior. In `context` mode it also requires an opaque `owg:r:` reference for each recognised provider.

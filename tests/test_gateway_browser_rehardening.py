@@ -122,3 +122,47 @@ def test_upgrade_rehardens_every_page_of_stored_rows(tmp_path):
     assert len(rows) == 1203
     for _, title, metadata_json in rows:
         _assert_clean(title, metadata_json)
+
+
+LINK = "https://acme.atlassian.net/wiki/spaces/HR/pages/123456789/Layoff+Plan?token=abc#c9"
+MASKED_LINK = "https://acme.atlassian.net/wiki/spaces/:space/pages/:id/:title"
+
+
+def _click_event() -> dict:
+    return {
+        "event_id": "click", "event_type": "browser_click", "app": "Chrome", "window_title": "Inbox",
+        "metadata": {
+            "page": {"hostname": "mail.example.com", "pathname": "/", "title": "Inbox"},
+            "target": {"label": "Open plan", "href": LINK, "link_url": LINK},
+            "frame_url": LINK,
+            "links": [LINK],
+            "resource_reference": {"provider": "confluence", "token": "owg:r:abc"},
+        },
+    }
+
+
+def test_link_urls_get_provider_masking_locally():
+    from shared.core.browser_privacy import harden_browser_event
+    meta = harden_browser_event(_click_event(), {})["metadata"]
+    assert meta["target"]["href"] == meta["target"]["link_url"] == meta["frame_url"] == MASKED_LINK
+    assert meta["links"] == [MASKED_LINK]
+
+
+def test_link_urls_keep_provider_path_when_locators_allowed():
+    from shared.core.browser_privacy import harden_browser_event
+    meta = harden_browser_event(
+        _click_event(), {"business_object_references": True, "resource_reference_locators": True})["metadata"]
+    assert meta["target"]["href"] == "https://acme.atlassian.net/wiki/spaces/HR/pages/:id/Layoff+Plan"
+
+
+def test_gateway_masks_link_urls_synced_by_older_devices(tmp_path):
+    path = tmp_path / "gw.db"
+    db = GatewayDB(f"sqlite:///{path}")
+    db.init()
+    db.insert_events(_principal(), [_click_event()])
+    meta = json.loads(_rows(path)[0][2])
+    assert meta["target"]["href"] == meta["frame_url"] == MASKED_LINK and meta["links"] == [MASKED_LINK]
+    assert meta["resource_reference"] == {"provider": "confluence", "token": "owg:r:abc"}
+    blob = json.dumps(meta)
+    for leak in ("Layoff", "123456789", "token=abc", "c9", "/HR/"):
+        assert leak not in blob, leak
