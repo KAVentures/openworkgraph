@@ -709,3 +709,23 @@ def test_learning_and_media_profile_routes_are_masked(host, path, expected):
 )
 def test_record_subpages_stay_readable_and_publication_titles_are_masked(host, path, expected):
     assert minimize_known_resource_path(host, path) == expected
+
+
+@pytest.mark.parametrize(
+    ("host", "path", "expected"),
+    [
+        ("www.instagram.com", "/direct/t/12345", "/direct/t/:id"),
+        ("x.com", "/messages/123-456", "/messages/:id"),
+        ("www.upwork.com", "/freelancers/~01abc", "/freelancers/:person"),
+        ("www.fiverr.com", "/janedoe", "/:person"),
+        ("www.fiverr.com", "/categories/graphics", "/categories/graphics"),
+        ("angel.co", "/u/jane-doe", "/u/:person"),
+        ("wellfound.com", "/u/jane-doe", "/u/:person"),
+        ("linktr.ee", "/janedoe", "/:person"),
+        ("dribbble.com", "/janedoe", "/:person"),
+        ("dribbble.com", "/shots/popular", "/shots/popular"),
+        ("crm.zoho.com", "/crm/org123/tab/Contacts/456", "/crm/:org/tab/Contacts/:id"),
+    ],
+)
+def test_portfolio_handles_and_direct_message_threads_are_masked(host, path, expected):
+    assert minimize_known_resource_path(host, path) == expected

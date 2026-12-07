@@ -150,6 +150,17 @@ _TITLE_SLUG_ROUTES = tuple(
         (r"(?:www\.)?medium\.com",
          r"^/(?!@|m/|me/|tag/|tags/|search|plans|membership|topics/|new-story)([^/:]+)/[^/:]+",
          "/:publication/:title"),
+        # Portfolio and link-in-bio hosts: the first segment is a person's handle.
+        (r"(?:www\.)?(?:fiverr\.com|about\.me|linktr\.ee|keybase\.io|behance\.net|dribbble\.com)",
+         r"^/(?!(?:search|categories|explore|shots|jobs|login|signup|settings|admin|inbox|messages|"
+         r"orders|gigs|users|team|pro|about|help|privacy|terms|galleries|for_you|assets)(?:/|$))[^/]+",
+         "/:person"),
+        (r"(?:angel\.co|wellfound\.com)", r"^/u/[^/]+", "/u/:person"),
+        (r"(?:www\.)?upwork\.com", r"^/(freelancers|fl|o/profiles/users)/[^/]+", r"/\1/:person"),
+        # Direct-message threads.
+        (r"(?:www\.)?instagram\.com", r"^/direct/t/[^/]+", "/direct/t/:id"),
+        (r"(?:www\.)?(?:x|twitter)\.com", r"^/messages/[^/]+", "/messages/:id"),
+        (r"crm\.zoho\.(?:com|eu|in|com\.au)", r"^/crm/[^/]+", "/crm/:org"),
         # Map places, searches and directions are addresses or locations.
         (r"(?:www\.|maps\.)?google\.[a-z.]+", r"^(/maps/(?:place|search|dir))/.*$", r"\1/:location"),
         (r"(?:www\.)?zillow\.com", r"^/homedetails/[^/]+(?:/[^/]+)?", "/homedetails/:address/:id"),
@@ -551,7 +562,7 @@ def _url_as_title(title: str, hostname: str, pathname: str) -> str:
 # Bump whenever harden_browser_event or minimize_known_resource_path changes what
 # is kept. The local DB migration key includes it, so rows stored before an
 # upgrade are re-hardened once with the new rules instead of keeping old leaks.
-BROWSER_HARDENING_REVISION = "2026-12-07-self-review"
+BROWSER_HARDENING_REVISION = "2026-12-07-portfolios-dms"
 
 
 def _minimize_url(value: str, *, person_only: bool = False) -> str:
