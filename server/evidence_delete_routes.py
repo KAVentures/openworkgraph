@@ -45,7 +45,13 @@ def delete_local_evidence(request: EvidenceDeleteRequest) -> dict[str, Any]:
         since, until = normalize_range(request.since, request.until)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return delete_evidence_range(since, until, include_agent_conversations=request.include_agent_conversations)
 
+
+def delete_evidence_range(since: str, until: str, *, include_agent_conversations: bool = False,
+                          reason: str = "manual_range_deletion") -> dict[str, Any]:
+    """Every local store a range deletion must reach; shared by other deletion paths."""
+    since, until = normalize_range(since, until)
     with _DELETE_LOCK:
         was_running = bool(worker_status().get("worker_running"))
         tombstone_written = False
@@ -71,7 +77,7 @@ def delete_local_evidence(request: EvidenceDeleteRequest) -> dict[str, Any]:
             sync_state = SyncState(DATA_DIR / "gateway_sync_state.db")
             add_tombstone(since, until)
             tombstone_written = True
-            if request.include_agent_conversations:
+            if include_agent_conversations:
                 add_conversation_tombstone(since, until)
             gateway_cursor = sync_state.get_int("last_local_event_id", 0)
             jsonl_removed = rewrite_jsonl_range(since, until)
@@ -83,10 +89,10 @@ def delete_local_evidence(request: EvidenceDeleteRequest) -> dict[str, Any]:
             skipped_gateway = sync_state.add_skip_ids(local_ids, "local_evidence_deleted")
             screenshots_removed = remove_local_screenshots(list(result.get("screenshot_paths") or []))
             deleted_work_text = delete_work_text_range(since, until)
-            if request.include_agent_conversations:
+            if include_agent_conversations:
                 conversations = delete_agent_conversations_range(since, until)
             analytics.clear_summary_cache()
-            history_generation = bump_history_generation(reason="manual_range_deletion")
+            history_generation = bump_history_generation(reason=reason)
 
             audit_deletion(
                 since=since,
@@ -99,7 +105,7 @@ def delete_local_evidence(request: EvidenceDeleteRequest) -> dict[str, Any]:
             # Re-read every store before sync restarts; a verifier fault never undoes the deletion.
             try:
                 verification = verify_range(
-                    since, until, include_agent_conversations=request.include_agent_conversations)
+                    since, until, include_agent_conversations=include_agent_conversations)
             except Exception as exc:  # pragma: no cover - defensive
                 verification = {"verified_clean": False, "verification_error": type(exc).__name__}
             completed = bool(verification.get("verified_clean"))
@@ -147,7 +153,7 @@ def delete_local_evidence(request: EvidenceDeleteRequest) -> dict[str, Any]:
             "collector_outbox_events_removed": int(pruned_outbox),
             "gateway_local_rows_marked_never_share": int(skipped_gateway),
             "screenshots_removed": int(screenshots_removed),
-            "agent_conversations_included": bool(request.include_agent_conversations),
+            "agent_conversations_included": bool(include_agent_conversations),
             "agent_conversation_messages_deleted": int(conversations["agent_session_messages"]),
             "agent_working_detail_deleted": int(conversations["agent_working_detail"]),
             "late_delivery_suppressed": True,
