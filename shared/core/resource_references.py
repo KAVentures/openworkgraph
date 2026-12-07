@@ -425,10 +425,12 @@ def resource_reference_from_url(
             candidate = f"{parts[index + 1]}:{parts[index + 2]}"
             if _SALESFORCE_RE.fullmatch(candidate):
                 provider, kind, locator = "salesforce", "record", candidate
-    elif host.endswith(".atlassian.net") and "browse" in parts:
-        index = parts.index("browse")
-        if index + 1 < len(parts) and _ISSUE_KEY_RE.fullmatch(parts[index + 1]):
-            provider, kind, locator = "jira", "issue", parts[index + 1]
+    elif (host.endswith(".atlassian.net") and "browse" in parts
+          and parts.index("browse") + 1 < len(parts)
+          and _ISSUE_KEY_RE.fullmatch(parts[parts.index("browse") + 1])):
+        # The key check is part of the condition so other Atlassian routes
+        # (a Confluence space named "browse") fall through, as in the extension.
+        provider, kind, locator = "jira", "issue", parts[parts.index("browse") + 1]
     elif host == "linear.app" and "issue" in parts:
         index = parts.index("issue")
         if index > 0 and index + 1 < len(parts):

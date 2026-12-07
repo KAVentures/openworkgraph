@@ -120,6 +120,9 @@ def _surface(
         or page.get("hostname") or ""
     ).strip().lower().rstrip(".")
     if re.fullmatch(r"[a-z0-9.-]{1,253}", hostname):
+        pathname = str(page.get("pathname") or row.get("page_path") or "")
+        if hostname.endswith(".atlassian.net") and (pathname == "/wiki" or pathname.startswith("/wiki/")):
+            return "Confluence"  # same host as Jira; the /wiki route is Confluence
         for domain, name in _TRUSTED_SITES:
             if hostname == domain or hostname.endswith("." + domain):
                 return name

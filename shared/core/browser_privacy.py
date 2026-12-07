@@ -82,10 +82,13 @@ _TITLE_SLUG_ROUTES = tuple(
     for host, path, replacement in (
         (r"(?:www\.)?figma\.com", r"^/(file|design|board|proto|slides|deck)/[^/]+(/.+)?$",
          lambda m: f"/{m.group(1)}/:id" + ("/:title" if m.group(2) else "")),
-        (r"[a-z0-9-]+\.atlassian\.net", r"^/wiki/spaces/[^/]+(?:/([a-z]+)(/.+)?)?/?$",
+        # Legacy Confluence links: /wiki/display/<SPACE>/<Page+Title>.
+        (r"[a-z0-9-]+\.atlassian\.net", r"^/wiki/display/[^/]+(/.+)?$",
+         lambda m: "/wiki/display/:space" + ("/:title" if m.group(1) else "")),
+        (r"[a-z0-9-]+\.atlassian\.net", r"^/wiki/spaces/[^/]+(?:/([A-Za-z]+)(/.+)?)?/?$",
          lambda m: "/wiki/spaces/:space" + (f"/{m.group(1)}" if m.group(1) else "")
-         + ("/:id" if m.group(2) and m.group(1) == "pages" and m.group(2).count("/") == 1 else "")
-         + ("/:id/:title" if m.group(2) and (m.group(1) != "pages" or m.group(2).count("/") > 1) else "")),
+         + ("/:id" if m.group(2) and m.group(1).lower() == "pages" and m.group(2).count("/") == 1 else "")
+         + ("/:id/:title" if m.group(2) and (m.group(1).lower() != "pages" or m.group(2).count("/") > 1) else "")),
         (r"trello\.com", r"^/(b|c)/[^/]+(/.+)?$",
          lambda m: f"/{m.group(1)}/:id" + ("/:title" if m.group(2) else "")),
         (r"miro\.com", r"^/app/board/[^/]+", "/app/board/:id"),
@@ -329,11 +332,19 @@ def mask_url_shaped_title(title: str, *, minimize: bool = True) -> str:
     if not match:
         return title
     url = match.group("url")
-    if not match.group("rest") and not url.lower().startswith(("http://", "https://")):
+    has_scheme = url.lower().startswith(("http://", "https://"))
+    if not match.group("rest") and not has_scheme:
         return title  # bare host or a file name such as "report.pdf"
     parsed = urlsplit(url if "://" in url else "https://" + url)
     host = (parsed.hostname or "").lower()
     if not host:
+        return title
+    segments = [p for p in parsed.path.split("/") if p]
+    # "ASP.NET/Core" or "Vue.js/Nuxt" are real titles. Without a scheme, require
+    # what a browser-shown URL has: a subdomain, a port/query/fragment, or a
+    # deeper path.
+    if not has_scheme and not (host.count(".") >= 2 or parsed.port or parsed.query or parsed.fragment
+                               or len(segments) >= 2):
         return title
     path = sanitize_pathname(parsed.path or "/")
     if minimize:
@@ -358,7 +369,13 @@ def _url_as_title(title: str, hostname: str, pathname: str) -> str:
     for name in hosts:
         for prefix in ("https://", "http://", ""):
             start = prefix + name
-            if low.startswith(start) and low[len(start):len(start) + 1] in {"", "/", "?", "#", ":"}:
+            if not low.startswith(start):
+                continue
+            rest = low[len(start):]
+            # ":" only as a port ("Amazon.com: Headphones" is a real title), and a
+            # bare scheme-less host only as the browser writes it (lowercase).
+            if (rest[:1] in {"/", "?", "#"} or re.match(r":\d+(?:[/?#]|$)", rest)
+                    or (rest == "" and (prefix or text == low))):
                 return host + (pathname if pathname and pathname != "/" else "")
     return title
 
@@ -366,7 +383,7 @@ def _url_as_title(title: str, hostname: str, pathname: str) -> str:
 # Bump whenever harden_browser_event or minimize_known_resource_path changes what
 # is kept. The local DB migration key includes it, so rows stored before an
 # upgrade are re-hardened once with the new rules instead of keeping old leaks.
-BROWSER_HARDENING_REVISION = "2026-12-07-desktop-url-titles"
+BROWSER_HARDENING_REVISION = "2026-12-07-review-fixes-base"
 
 
 def _minimize_url(value: str) -> str:

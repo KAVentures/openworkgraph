@@ -91,3 +91,58 @@ def test_large_history_is_rehardened_in_budgeted_batches_then_in_background(monk
     for leak in ("Layoff", "123456789", "focusedCommentId", "/HR/"):
         assert leak not in blob, leak
     assert db.harden_existing_browser_events(config) == 0
+
+
+def test_concurrent_browser_and_title_migrations_keep_both_changes(monkeypatch, tmp_path):
+    """Neither migration may overwrite rows the other one already rewrote."""
+    import threading
+    from server import db
+
+    monkeypatch.setattr(db, "DB_PATH", tmp_path / "workflow_observer.db")
+    db.init_db()
+    event = _legacy_event()
+    event["metadata"]["page"]["title"] = "Offer letter for Anna Svensson"
+    event["window_title"] = "Offer letter for Anna Svensson"
+    meta = json.dumps(event["metadata"])
+    with db.connect() as conn:
+        conn.executemany(
+            "INSERT INTO events(event_id, observed_at, device_id, session_id, app, window_title, event_type,"
+            " duration_seconds, metadata_json) VALUES (?, ?, 'd', 's', 'Google Chrome', ?, 'browser_navigation_started', 0, ?)",
+            [(f"e{i}", f"2026-11-01T09:{i // 60:02d}:{i % 60:02d}+00:00", event["window_title"], meta) for i in range(400)],
+        )
+    config = {"excluded_apps": [], "excluded_title_patterns": [], "excluded_browser_host_patterns": []}
+    errors = []
+
+    def run(fn):
+        try:
+            fn()
+        except Exception as exc:  # pragma: no cover - surfaced below
+            errors.append(exc)
+
+    threads = [threading.Thread(target=run, args=(lambda: db.harden_existing_browser_events(config, time_budget_seconds=None, batch_size=7),)),
+               threading.Thread(target=run, args=(lambda: db.protect_existing_titles(batch_size=5),))]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(120)
+    assert not errors, errors
+    with db.connect() as conn:
+        rows = [dict(r) for r in conn.execute("SELECT window_title, metadata_json FROM events").fetchall()]
+    blob = json.dumps(rows)
+    for leak in ("Anna", "Svensson", "/HR/", "123456789", "Layoff"):
+        assert leak not in blob, leak
+
+
+def test_full_context_waits_for_pending_browser_rehardening(monkeypatch, tmp_path):
+    from server import db
+
+    monkeypatch.setattr(db, "DB_PATH", tmp_path / "workflow_observer.db")
+    db.init_db()
+    monkeypatch.setattr(db, "title_protection_complete", lambda: True)
+    assert db.evidence_protection_complete()
+    with db.connect() as conn:
+        conn.execute("INSERT INTO privacy_migration_progress(migration_key, last_id) VALUES ('browser_privacy_v39:r:d', 5)")
+    assert not db.evidence_protection_complete()
+    with db.connect() as conn:
+        conn.execute("DELETE FROM privacy_migration_progress")
+    assert db.evidence_protection_complete()

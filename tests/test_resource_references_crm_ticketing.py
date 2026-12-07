@@ -48,6 +48,7 @@ ACCEPTED = {
     "https://acme.freshdesk.com/a/tickets/4521": ("freshdesk", "ticket", "ticket:4521"),
     "https://acme.pipedrive.com/deal/4521": ("pipedrive", "deal", "deal:4521"),
     "https://acme.pipedrive.com/person/77": ("pipedrive", "person", "person:77"),
+    "https://acme.atlassian.net/wiki/spaces/browse/pages/123456789/X": ("confluence", "page", "page:123456789"),
     "https://acme.atlassian.net/wiki/spaces/HR/pages/123456789/Layoff+Plan": ("confluence", "page", "page:123456789"),
     "https://acme.atlassian.net/wiki/spaces/HR/pages/123456789": ("confluence", "page", "page:123456789"),
     "https://onedrive.live.com/edit.aspx?resid=ABCDEF0123456789!1234&cid=abcdef0123456789&ithint=file%2cdocx": ("onedrive", "document", "document:abcdef0123456789!1234"),
@@ -421,3 +422,31 @@ def test_people_capability_and_record_routes_are_masked(host, path, expected):
 ])
 def test_meeting_payment_scheduling_and_service_desk_routes_are_masked(host, path, expected):
     assert minimize_known_resource_path(host, path) == expected
+
+
+def test_manager_insights_label_confluence_routes_as_confluence():
+    from gateway.manager_insights import _surface
+    def row(path):
+        return {"app": "Google Chrome", "metadata": {"page": {"hostname": "acme.atlassian.net", "pathname": path}}}
+    assert _surface(row("/wiki/spaces/:space/pages/:id/:title")) == "Confluence"
+    assert _surface(row("/browse/:id")) == "Jira"
+
+
+@pytest.mark.parametrize("path,masked", [
+    ("/wiki/display/HR/Layoff+Plan", "/wiki/display/:space/:title"),
+    ("/wiki/display/HR", "/wiki/display/:space"),
+    ("/wiki/spaces/HR/Pages/123/Layoff", "/wiki/spaces/:space/Pages/:id/:title"),
+])
+def test_legacy_and_mixed_case_confluence_routes_are_masked(path, masked):
+    assert minimize_known_resource_path("acme.atlassian.net", path) == masked
+
+
+@pytest.mark.parametrize("title,host,expected", [
+    ("Amazon.com: Sony WH-1000XM4 Headphones", "www.amazon.com", "Amazon.com: Sony WH-1000XM4 Headphones"),
+    ("Amazon.com", "www.amazon.com", "Amazon.com"),
+    ("amazon.com/dp/B0863TXGM3", "www.amazon.com", "www.amazon.com/dp/:id"),
+    ("localhost.test:8080/admin", "localhost.test", "localhost.test/dp/:id"),
+])
+def test_url_titles_need_a_path_port_or_browser_form(title, host, expected):
+    from shared.core.browser_privacy import _url_as_title
+    assert _url_as_title(title, host, "/dp/:id") == expected

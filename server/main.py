@@ -75,7 +75,10 @@ async def lifespan(_: FastAPI):
     # API response can expose them.
     harden_existing_sensitive_identifiers_v46()
     # Idempotent local migration: remove legacy URL secrets and retroactively
-    # apply browser exclusions before any API response can expose old rows.
+    # apply browser exclusions. It works within a time budget so the first
+    # health probe is not delayed; a large history finishes in the background,
+    # and Full AI context and raw export stay redacted until it is done
+    # (evidence_protection_complete).
     harden_existing_browser_events(_runtime_config())
     from .db import (
         mark_title_protection_complete_if_empty,
@@ -664,10 +667,10 @@ def export_session(fmt: str, scope: str = "current", include_raw: bool = False, 
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from None
     bounds = {"since": window["since"], "until": window["until"]} if scope == "range" else {}
-    from .db import title_protection_complete
+    from .db import evidence_protection_complete
 
-    if not title_protection_complete():
-        redact_names = True  # older rows may still hold names until the v0.108 migration finishes
+    if not evidence_protection_complete():
+        redact_names = True  # older rows may still hold names until the historical migrations finish
     if redact_names:
         # Same redactor as Redacted AI context: names/identifiers replaced in place.
         from .ai_context import redact_contextually

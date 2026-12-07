@@ -85,9 +85,18 @@ const [ext, urls, profile] = [process.argv[2], JSON.parse(process.argv[3]), proc
 """
 
 
-def _wait_health(timeout: float = 60) -> None:
+def _port_in_use(port: int = 8787) -> bool:
+    import socket
+    with socket.socket() as sock:
+        sock.settimeout(1)
+        return sock.connect_ex(("127.0.0.1", port)) == 0
+
+
+def _wait_health(server: subprocess.Popen | None = None, timeout: float = 60) -> None:
     deadline = time.time() + timeout
     while time.time() < deadline:
+        if server is not None and server.poll() is not None:
+            raise SystemExit(f"local server exited early with code {server.returncode}")
         try:
             with urllib.request.urlopen("http://127.0.0.1:8787/health", timeout=2):
                 return
@@ -123,11 +132,15 @@ def main() -> int:
                     "sys.exit(0 if w(Path(sys.argv[1])) else 1)", str(ext)], env=env, check=True, cwd=ROOT)
     # The production entrypoint: it installs the signal-settings, browser
     # projection and other route modules on top of server.secure_app.
+    # The extension talks to 127.0.0.1:8787 only. Never check against a server
+    # that is already running there (for example the user's own OpenWorkGraph).
+    if _port_in_use():
+        raise SystemExit("127.0.0.1:8787 is already in use; stop the running OpenWorkGraph and retry")
     server = subprocess.Popen([sys.executable, "-m", "server.enterprise_runner", "--host", "127.0.0.1",
                                "--port", "8787"], env=env, cwd=ROOT,
                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
-        _wait_health()
+        _wait_health(server)
         driver = work / "drive.js"
         driver.write_text(DRIVER, encoding="utf-8")
         subprocess.run(["node", str(driver), str(ext), json.dumps(CASES), str(profile)], check=True,

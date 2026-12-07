@@ -156,4 +156,9 @@ test('URL-shaped tab titles never reach the retry queue with query or raw path',
   const real = plain(vm.runInContext(`sanitizeBrowserEvent(${JSON.stringify({page: {
     origin: 'https://acme.sharepoint.com', hostname: 'acme.sharepoint.com', pathname: '/', title: 'Q3 plan.docx'}})})`, context));
   assert.equal(real.page.title, 'Q3 plan.docx');
+  for (const title of ['Amazon.com: Sony WH-1000XM4 Headphones', 'Amazon.com']) {
+    const kept = plain(vm.runInContext(`sanitizeBrowserEvent(${JSON.stringify({page: {
+      origin: 'https://www.amazon.com', hostname: 'www.amazon.com', pathname: '/dp/B0863TXGM3', title}})})`, context));
+    assert.equal(kept.page.title, title);
+  }
 });
