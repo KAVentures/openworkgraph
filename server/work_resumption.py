@@ -47,14 +47,23 @@ def _when(julian_day: float) -> datetime:
 
 
 def _iso(julian_day: float) -> str:
-    return _when(julian_day).isoformat(timespec="seconds")
+    # Preserve the precision SQLite actually supplies, without inventing
+    # sub-millisecond timing precision or dropping fractional observations.
+    return _when(julian_day).isoformat()
+
+
+def _gap_exceeds(later: float, earlier: float, threshold_days: float) -> bool:
+    # Julian-day arithmetic can introduce tens of microseconds of error.
+    # SQLite's date functions have millisecond resolution; compare at that
+    # resolution so an inclusive idle threshold stays inclusive.
+    return round((later - earlier) * 86400, 3) > round(threshold_days * 86400, 3)
 
 
 def _sessions(instants: list[float], gap_days: float) -> list[tuple[float, float]]:
     """Split ascending instants into (start, end) windows at idle gaps."""
     sessions: list[tuple[float, float]] = []
     for instant in instants:
-        if sessions and instant - sessions[-1][1] <= gap_days:
+        if sessions and not _gap_exceeds(instant, sessions[-1][1], gap_days):
             sessions[-1] = (sessions[-1][0], instant)
         else:
             sessions.append((instant, instant))
@@ -101,7 +110,7 @@ def _identity_bursts(observations: list[tuple[float, str]], threshold_days: floa
     """
     bursts: list[dict[str, Any]] = []
     for instant, event_id in sorted(observations):
-        if not bursts or instant - bursts[-1]["last"] > threshold_days:
+        if not bursts or _gap_exceeds(instant, bursts[-1]["last"], threshold_days):
             bursts.append({"first": instant, "last": instant, "event_ids": [], "observed_count": 0})
         burst = bursts[-1]
         burst["last"] = instant
@@ -228,6 +237,7 @@ def resumption_candidates(
                      "no_candidate_proves_new_work": False},
         "association_contract": {
             "sessions_are_idle_gap_windows_not_tasks": True,
+            "session_timing_resolution": "sqlite_millisecond_rounded",
             "basis": "shared_stable_pointers",
             "time_alone_never_creates_a_candidate": True,
             "gap_affects_confidence": False,
@@ -578,7 +588,7 @@ def resumption_candidates(
             "proves_same_work": False,
             "task_label": None,
             "trace_window": {"since": _iso(start),
-                             "until": (_when(end) + timedelta(seconds=1)).isoformat(timespec="seconds")},
+                             "until": (_when(end) + timedelta(seconds=1)).isoformat()},
         })
     # Strongest pointer evidence first; among equals the most recent earlier
     # session first. Order is navigation, not confidence.
