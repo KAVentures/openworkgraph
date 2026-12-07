@@ -46,15 +46,17 @@ _EXPLICIT_ID_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
             r"steueridentifikationsnummer|sozialversicherungsnummer|svnr|ahv(?:-?nr)?|"
             r"national\s+(?:id|insurance)(?:\s+(?:number|no\.?))?|nino|ssn|social\s+security(?:\s+number)?|"
             r"fødselsnummer|fodselsnummer|henkilötunnus|hetu|cpr(?:-?nr|-?nummer)?|kennitala|"
-            r"passport(?:\s+(?:number|no\.?))?|passnummer|tax\s+id|tin)\b\s*[:=#-]?\s*)"
-            r"(?P<value>[A-Za-z0-9]*\d[A-Za-z0-9.-]*[A-Za-z0-9](?: [A-Za-z0-9.-]*\d[A-Za-z0-9.-]*){0,4})",
+            r"passport(?:\s+(?:number|no\.?))?|passnummer|tax\s+id|tin|vin|"
+            r"date\s+of\s+birth|dob|birth\s*date|born|födelsedatum|fødselsdato|geburtsdatum|"
+            r"account\s+no|acct\.?(?:\s*(?:no|number))?|routing(?:\s+(?:number|no))?)(?:\b\.?|(?<=\.))\s*[:=#-]?\s*)"
+            r"(?P<value>[A-Za-z0-9]*\d[A-Za-z0-9./-]*[A-Za-z0-9](?: [A-Za-z0-9./-]*\d[A-Za-z0-9./-]*){0,4})",
             re.IGNORECASE,
         ),
     ),
     (
         "PATIENT_ID",
         re.compile(
-            r"(?P<label>\b(?:patient(?:[_\s-]?(?:id|nr|nummer))|patient-id)\b\s*[:=#-]?\s*)"
+            r"(?P<label>\b(?:patient(?:[_\s-]?(?:id|nr|nummer))|patient-id|mrn|medical\s+record(?:\s+(?:number|no\.?))?)\b\s*[:=#-]?\s*)"
             r"(?P<value>[A-Za-z0-9][A-Za-z0-9._/-]{3,63})",
             re.IGNORECASE,
         ),
@@ -492,7 +494,7 @@ def redact_sensitive_identifiers(text: str, *, redact_adjacent_name: bool = Fals
             if _kind == "SENSITIVE_NUMBER":
                 # Same canonical form as the unlabelled detectors ("123-45-6789" ->
                 # "123456789"), so one person's number gets one token.
-                value = re.sub(r"[\s.-]", "", value)
+                value = re.sub(r"[\s./-]", "", value)
             return f"{match.group('label')}{stable_token(_kind, value)}"
         out = pattern.sub(repl, out)
 

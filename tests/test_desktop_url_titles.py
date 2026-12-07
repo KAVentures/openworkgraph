@@ -276,3 +276,20 @@ def test_surname_supplement_holds_no_ambiguous_words():
     from server.contextual_redaction import AMBIGUOUS_NAMES, STOPWORDS, _load_names
     extra = _load_names("surnames_supplement.txt")
     assert extra and not (extra & set(AMBIGUOUS_NAMES)) and not (extra & set(STOPWORDS))
+
+
+@_pytest.mark.parametrize("title,secret", [
+    ("DOB 1985-03-14 - Patient chart", "1985-03-14"), ("Born 14/03/1985", "1985"),
+    ("VIN 1HGCM82633A004352", "1HGCM"), ("MRN 00123456 - Epic", "00123456"),
+    ("Routing 021000021 Acct 123456789", "021000021"), ("Routing 021000021 Acct 123456789", "123456789"),
+    ("Account no. 12345678", "12345678"), ("Acct. no. 98765432", "98765432"),
+])
+def test_birth_dates_record_numbers_vins_and_accounts_are_tokenized(title, secret):
+    from shared.core.browser_title_privacy import protect_titles_at_rest
+    assert secret not in protect_titles_at_rest({"app": "Finder", "window_title": title})["window_title"]
+
+
+@_pytest.mark.parametrize("title", ["Routing rules", "Acct overview", "Born in 1985 Stockholm", "Account settings"])
+def test_labels_without_a_number_stay_as_written(title):
+    from shared.core.browser_title_privacy import protect_titles_at_rest
+    assert protect_titles_at_rest({"app": "Finder", "window_title": title})["window_title"] == title
