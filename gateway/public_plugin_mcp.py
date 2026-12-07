@@ -636,14 +636,26 @@ def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
                               actor_id=actor_id, query=needle, private=bool(include_private_matches),
                               visible_only=visible_only_scan)
         trace_cursor = _open_search_cursor(cursor, **cursor_context) if cursor else None
+        state = _decode_cursor(trace_cursor) if trace_cursor else {}
+        # Preserve the requested window separately from the retention-adjusted
+        # SQL floor so repeating the original bound remains valid as retention
+        # advances. The signed, encrypted cursor keeps these values private.
+        requested_window = {
+            name: state.get("search_requested_" + name, state.get(name)) if state
+            else normalize_optional_timestamp(requested)
+            for name, requested in (("since", since), ("until", until))
+        }
+        if state:
+            # Changing the window can omit earlier matches while still
+            # presenting the terminal page as complete.
+            for name, requested in (("since", since), ("until", until)):
+                if requested is not None and normalize_optional_timestamp(requested) != normalize_optional_timestamp(requested_window[name]):
+                    raise ValueError("changed search date window; restart pagination")
         matched_fields: dict[str, list[str]] = {}
         pattern = re.compile((r"(?<!\d)" if needle[0].isdigit() else "")
             + re.escape(needle) + (r"(?!\d)" if needle[-1].isdigit() else ""))
         def visible_match(row: dict[str, Any]) -> bool:
             nonlocal skipped_seen
-            if seen and str(row.get("event_id") or "") in seen:
-                skipped_seen += 1
-                return False
             original = rich_evidence_row(row, include_identity=False)
             safe = cleaner.event(original, detail="rich")
             values = {key: str(safe.get(key) or "").casefold()
@@ -664,6 +676,9 @@ def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
             values["resource_ref"] = str(((safe.get("metadata") or {}).get("resource_reference") or {}).get("resource_ref") or "").casefold()
             fields = [key for key, value in values.items()
                       if (needle == value if key == "resource_ref" else bool(pattern.search(value)))]
+            if fields and seen and str(row.get("event_id") or "") in seen:
+                skipped_seen += 1
+                return False
             matched_fields[str(row["event_id"])] = fields
             return bool(fields)
         result = workflow_trace(
@@ -676,7 +691,9 @@ def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
         for row in result["rows"]:
             row["matched_fields"] = matched_fields[str(row["event_id"])]
         if result.get('next_cursor'):
-            result['next_cursor'] = _search_cursor(result['next_cursor'], **cursor_context)
+            next_state = _decode_cursor(result['next_cursor'])
+            next_state.update({"search_requested_" + name: value for name, value in requested_window.items()})
+            result['next_cursor'] = _search_cursor(_encode_cursor(next_state), **cursor_context)
         result["query"] = query
         result["private_title_match_enabled"] = bool(include_private_matches)
         result["private_match_discloses_term_existence"] = bool(include_private_matches)

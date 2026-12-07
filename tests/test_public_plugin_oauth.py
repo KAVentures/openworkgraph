@@ -1523,6 +1523,11 @@ def test_hosted_search_skips_seen_event_ids(public_client):
         'query':'invoice', 'seen_event_ids':['inv-0', 'inv-2']}}).json()['result']['structuredContent']
     assert [r['event_id'] for r in again['rows']] == ['inv-1']
     assert again['deduplication'] == {'seen_event_ids_given': 2, 'rows_skipped_as_seen': 2}
+    db.insert_events(p, [dict(event_id='unrelated', observed_at=now.isoformat(),
+        app='Chrome', source='browser', event_type='screen_click', window_title='Calendar', metadata={})])
+    unrelated = rpc(client, mint(), 'tools/call', {'name':'search_work','arguments':{
+        'query':'invoice', 'seen_event_ids':['inv-0', 'unrelated']}}).json()['result']['structuredContent']
+    assert unrelated['deduplication'] == {'seen_event_ids_given': 2, 'rows_skipped_as_seen': 1}
 
 
 def test_hosted_cursor_cannot_reinstate_private_sql_filter(public_client):
@@ -1746,8 +1751,46 @@ def test_scoped_hosted_search_combines_date_bounds_cursor_and_seen_events(public
     assert [row["event_id"] for row in first["rows"]] == ["scoped-seen-2"]
     assert first["has_more"]
     assert first["deduplication"]["rows_skipped_as_seen"] == 1
+    for changed in ({"since": events[2]["observed_at"]}, {"until": events[4]["observed_at"]}):
+        response = rpc(client, token, "tools/call", {"name": "search_work", "arguments": {
+            "query": "invoice", "cursor": first["next_cursor"], **changed}})
+        assert response.json()["result"].get("isError") is True
+    repeated = search(cursor=first["next_cursor"], since=events[1]["observed_at"],
+                      until=events[3]["observed_at"])
+    assert [row["event_id"] for row in repeated["rows"]] == ["scoped-seen-3"]
     second = search(cursor=first["next_cursor"],
                     seen_event_ids=["scoped-seen-1","scoped-seen-2"])
     assert [row["event_id"] for row in second["rows"]] == ["scoped-seen-3"]
     assert not second["has_more"]
     assert second["source_sql_prefilter_used"] is False
+
+
+def test_hosted_search_cursor_retains_requested_window_under_retention(public_client):
+    from datetime import datetime, timedelta, timezone
+    from gateway.db import GatewayDB
+    from gateway.lifecycle import set_retention_policy
+    import os
+
+    client, mint = public_client
+    now = datetime.now(timezone.utc)
+    _insert_personal_events([
+        {"event_id": f"retained-search-{i}",
+         "observed_at": (now - timedelta(minutes=3-i)).isoformat(),
+         "event_type": "focus_span", "app": "Invoice Editor"}
+        for i in range(3)
+    ])
+    db = GatewayDB(os.environ['OWG_GATEWAY_DATABASE_URL'])
+    set_retention_policy(db, 'oauth-sub:test-person', 1)
+    since = (now - timedelta(days=3)).isoformat()
+    token = mint()
+
+    def call(**kwargs):
+        return rpc(client, token, 'tools/call', {'name': 'search_work', 'arguments': {
+            'query': 'invoice', 'limit': 1, **kwargs}}).json()['result']
+
+    first = call(since=since)['structuredContent']
+    second = call(cursor=first['next_cursor'], since=since)['structuredContent']
+    third = call(cursor=second['next_cursor'], since=since)['structuredContent']
+    assert [first['rows'][0]['event_id'], second['rows'][0]['event_id'],
+            third['rows'][0]['event_id']] == [f'retained-search-{i}' for i in range(3)]
+    assert call(cursor=first['next_cursor'], since=(now - timedelta(days=2)).isoformat()).get('isError') is True

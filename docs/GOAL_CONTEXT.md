@@ -216,6 +216,9 @@ values) that contain a query word, so a client can tell a title hit from an app-
 match was in a field compact mode does not return. Hosted `search_work` already reports the same per row as
 `matched_fields`. For cursor pages the local tool does not repeat match-field
 attribution because the original query is bound to the cursor.
+Hosted search continuations retain their original date bounds; omit them on later pages or repeat the same
+bounds. Changing either bound requires starting a new search. Its seen-event count includes only matching rows
+that were suppressed, not unrelated rows encountered while scanning.
 `matched_fields`.
 
 ## Capture gaps
