@@ -161,6 +161,11 @@ _TITLE_SLUG_ROUTES = tuple(
         (r"(?:www\.)?instagram\.com", r"^/direct/t/[^/]+", "/direct/t/:id"),
         (r"(?:www\.)?(?:x|twitter)\.com", r"^/messages/[^/]+", "/messages/:id"),
         (r"crm\.zoho\.(?:com|eu|in|com\.au)", r"^/crm/[^/]+", "/crm/:org"),
+        # HR systems: employee records behind a route word (Personio, HiBob).
+        (r"[a-z0-9-]+\.personio\.(?:de|com)", r"^/staff/(details|profile|absences|documents)/[^/:]+", r"/staff/\1/:id"),
+        (r"(?:app|[a-z0-9-]+)\.hibob\.com", r"^/(employee-profile|employees?)/[^/:]+", r"/\1/:id"),
+        # Front: teammate inboxes and conversations.
+        (r"app\.frontapp\.com", r"/(teammates|conversation|conversations|inboxes/shared)/[^/:]+", r"/\1/:id"),
         # Map places, searches and directions are addresses or locations.
         (r"(?:www\.|maps\.)?google\.[a-z.]+", r"^(/maps/(?:place|search|dir))/.*$", r"\1/:location"),
         (r"(?:www\.)?zillow\.com", r"^/homedetails/[^/]+(?:/[^/]+)?", "/homedetails/:address/:id"),
@@ -562,7 +567,7 @@ def _url_as_title(title: str, hostname: str, pathname: str) -> str:
 # Bump whenever harden_browser_event or minimize_known_resource_path changes what
 # is kept. The local DB migration key includes it, so rows stored before an
 # upgrade are re-hardened once with the new rules instead of keeping old leaks.
-BROWSER_HARDENING_REVISION = "2026-12-07-gateway-personal-details"
+BROWSER_HARDENING_REVISION = "2026-12-07-hr-front"
 
 
 def _minimize_url(value: str, *, person_only: bool = False) -> str:

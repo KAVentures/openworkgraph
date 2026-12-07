@@ -729,3 +729,16 @@ def test_record_subpages_stay_readable_and_publication_titles_are_masked(host, p
 )
 def test_portfolio_handles_and_direct_message_threads_are_masked(host, path, expected):
     assert minimize_known_resource_path(host, path) == expected
+
+
+@pytest.mark.parametrize(
+    ("host", "path", "expected"),
+    [
+        ("app.personio.de", "/staff/details/123", "/staff/details/:id"),
+        ("acme.hibob.com", "/employee-profile/123", "/employee-profile/:id"),
+        ("app.frontapp.com", "/inboxes/teammates/123/open/0/conversation/456",
+         "/inboxes/teammates/:id/open/0/conversation/:id"),
+    ],
+)
+def test_hr_and_shared_inbox_records_are_masked(host, path, expected):
+    assert minimize_known_resource_path(host, path) == expected
