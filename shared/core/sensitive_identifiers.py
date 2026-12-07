@@ -88,6 +88,12 @@ _EXPLICIT_ID_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ),
 )
 
+# US Social Security numbers in their dashed form. Area 000/666/9xx, group 00
+# and serial 0000 are never issued, so those stay as ordinary numbers.
+_US_SSN_RE = re.compile(
+    r"(?<![\w-])(?!000|666|9\d\d)(?P<area>\d{3})-(?!00)\d{2}-(?!0000)\d{4}(?![\w-])"
+)
+
 _IBAN_RE = re.compile(
     r"(?<![A-Z0-9_])(?P<value>[A-Z]{2}\d{2}(?:[ ]?[A-Z0-9]){11,30})(?![A-Z0-9_])",
     re.IGNORECASE,
@@ -460,6 +466,7 @@ def redact_sensitive_identifiers(text: str, *, redact_adjacent_name: bool = Fals
         return value
 
     out = _IBAN_RE.sub(iban_repl, out)
+    out = _US_SSN_RE.sub(lambda m: stable_token("SENSITIVE_NUMBER", m.group(0).replace("-", "")), out)
 
     def pan_repl(match: re.Match[str]) -> str:
         value = match.group("value")

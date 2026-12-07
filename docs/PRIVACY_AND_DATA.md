@@ -332,6 +332,7 @@ Before event evidence is written to local persistence, the sensitive-identifier 
 Current classes include:
 
 - Swedish personal identifiers
+- US Social Security numbers in dashed form (`123-45-6789`; never-issued ranges are left alone)
 - explicitly labelled patient/journal/case/account identifiers
 - IBANs
 - recognized payment-card numbers

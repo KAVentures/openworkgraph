@@ -99,3 +99,13 @@ assert protect_existing_titles() == 1
 title, stored_meta = stored("old")
 assert "19850312" not in json.dumps(stored_meta), stored_meta
 ''', tmp_path)
+
+
+def test_us_social_security_numbers_are_tokenized_in_titles():
+    from shared.core.sensitive_identifiers import redact_sensitive_identifiers as redact
+
+    out = redact("W-2 for SSN 123-45-6789")
+    assert "123-45-6789" not in out and "SENSITIVE_NUMBER_" in out
+    # Never-issued ranges, dates and phone numbers stay readable.
+    for text in ("000-12-3456", "666-12-3456", "912-34-5678", "2026-12-07", "555-123-4567", "123-45-6789-01"):
+        assert redact(text) == text
