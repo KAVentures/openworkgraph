@@ -20,7 +20,7 @@ from typing import Any
 
 from .recent_resource_references import POINTER_FILTER, lease_window, sanitized_pointers
 from .resumption_index import (
-    CandidateRank, index_pair_history, select_candidate_ranks, select_pointer_evidence,
+    CandidateRank, index_pair_history, project_group_evidence, select_candidate_ranks, select_pointer_evidence,
 )
 
 _UNIX_EPOCH_JULIAN_DAY = 2440587.5
@@ -395,17 +395,6 @@ def resumption_candidates(
     }
     observed_groups = _observed_case_groups(current)
     visible_groups = observed_groups[:MAX_OBSERVED_GROUPS]
-    # Retain exact full component counts internally for navigation, but bound
-    # every exposed record. An oversized component must not break review queue
-    # generation or silently claim complete resource coverage.
-    result["observed_case_groups"] = [
-        {
-            **group,
-            "resource_pointers": group["resource_pointers"][:MAX_GROUP_RESOURCES],
-            "resource_pointers_omitted_by_limit": max(0, group["resource_count"] - MAX_GROUP_RESOURCES),
-        }
-        for group in visible_groups
-    ]
     result["observed_case_groups_truncated"] = (
         len(observed_groups) > len(visible_groups)
         or any(group["resource_count"] > MAX_GROUP_RESOURCES for group in visible_groups)
@@ -423,25 +412,71 @@ def resumption_candidates(
         [bucket["coobserved"] for bucket in by_session[:current_index]],
         visible_membership,
     )
+    # Index current exact event witnesses by full component once. Project
+    # visible components before materializing historical links, so every
+    # displayed citation and match refers to returned member pointers.
+    component_events = {}
+    for pair, event_ids in current["pair_events"].items():
+        group_id = visible_membership.get(pair[0])
+        if group_id is not None and visible_membership.get(pair[1]) == group_id:
+            component_events.setdefault(group_id, {})[pair] = event_ids
+    projected_members = {}
+    for group in visible_groups:
+        group_id = group["group_id"]
+        members = {_identity(pointer) for pointer in group["resource_pointers"]}
+        if len(members) > 1:
+            projection = project_group_evidence(
+                members, component_events.get(group_id, {}), pair_history.keys(),
+                MAX_GROUP_RESOURCES, 12,
+            )
+            selected = projection.members
+            evidence_ids = projection.event_ids
+            visible_pair_count = len(projection.visible_pairs)
+            omitted_pairs = projection.observed_pair_count - visible_pair_count
+            evidence_truncated = projection.evidence_truncated
+        else:
+            selected = sorted(members)
+            evidence_ids = group["evidence_event_ids"]
+            visible_pair_count = omitted_pairs = 0
+            evidence_truncated = group["evidence_truncated"]
+        projected_members[group_id] = set(selected)
+        result["observed_case_groups"].append({
+            **group,
+            "resource_pointers": [current["refs"][ref] for ref in selected],
+            "resource_pointers_omitted_by_limit": group["resource_count"] - len(selected),
+            "evidence_event_ids": evidence_ids,
+            "evidence_truncated": evidence_truncated,
+            "visible_observed_pair_count": visible_pair_count,
+            "observed_pairs_omitted_by_pointer_limit": omitted_pairs,
+        })
     group_matches: list[dict[str, Any]] = []
     group_match_count = 0
+    group_matches_omitted_by_pointer_limit = 0
     for group in visible_groups:
         if group["resource_count"] < 2:
             continue
         matches = group_history.get(group["group_id"], {})
         group_match_count += len(matches)
+        members = projected_members[group["group_id"]]
         for earlier_index, pairs in matches.items():
+            visible = {pair for pair in pairs if pair[0] in members and pair[1] in members}
+            if not visible:
+                group_matches_omitted_by_pointer_limit += 1
+                continue
             if len(group_matches) >= 24:
-                break
-            matched = sorted({identity for pair in pairs for identity in pair})
+                continue
+            matched = {identity for pair in visible for identity in pair}
+            selected, shown_pairs = select_pointer_evidence(matched, matched, visible, 12)
             earlier_start, earlier_end = sessions[earlier_index]
             group_matches.append({
                 "current_group_id": group["group_id"],
                 "earlier_session_started_at": _iso(earlier_start),
                 "earlier_session_last_observed_at": _iso(earlier_end),
                 "corroborated_pair_count": len(pairs),
-                "matched_resource_pointers": [current["refs"][identity] for identity in matched[:12]],
-                "matched_resources_truncated": len(matched) > 12,
+                "matched_resource_pointers": [current["refs"][identity] for identity in selected],
+                "matched_resources_truncated": len(shown_pairs) < len(pairs),
+                "visible_corroborated_pair_count": len(shown_pairs),
+                "corroborated_pairs_omitted_by_pointer_limit": len(pairs) - len(shown_pairs),
                 "assignment_status": "observed_pair_continuity_candidate",
                 "proves_same_case": False,
                 "requires_review": True,
@@ -488,6 +523,7 @@ def resumption_candidates(
     )
     result["coverage"]["corroborated_pairs_in_scan"] = len(pair_history)
     result["coverage"]["visible_group_session_matches_in_scan"] = group_match_count
+    result["coverage"]["group_session_matches_omitted_by_pointer_limit"] = group_matches_omitted_by_pointer_limit
     if not current["refs"]:
         result["notice"] = ("The latest session has no observed stable pointer, so resumption "
                             "cannot be assessed; this does not mean the work is new.")
