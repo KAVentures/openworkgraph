@@ -182,6 +182,7 @@ _TITLE_SLUG_ROUTES = tuple(
          lambda m: "/t/:workspace" + ("/m/:room/:id" if "/m/" in m.group(0) else "")),
         (r"whimsical\.com", r"^/(?!(?:login|signup|pricing|templates|settings)(?:/|$))[^/]+", "/:board"),
         (r"lucid\.app", r"^/(lucidchart|lucidspark|documents)/[^/]+", r"/\1/:id"),
+        (r"(?:[a-z0-9_-]+\.)?substack\.com", r"^/p/[^/]+", "/p/:title"),
         # Package registry user pages.
         (r"(?:www\.)?npmjs\.com", r"^/~[^/]+", "/~:person"),
         (r"hub\.docker\.com", r"^/(u|r)/[^/]+", r"/\1/:person"),
@@ -586,7 +587,65 @@ def _url_as_title(title: str, hostname: str, pathname: str) -> str:
 # Bump whenever harden_browser_event or minimize_known_resource_path changes what
 # is kept. The local DB migration key includes it, so rows stored before an
 # upgrade are re-hardened once with the new rules instead of keeping old leaks.
-BROWSER_HARDENING_REVISION = "2026-12-07-registry-users"
+BROWSER_HARDENING_REVISION = "2026-12-07-personal-hosts"
+
+
+# Personal publishing hosts put the person's name in the subdomain
+# (janedoe.substack.com, janedoe.github.io). Organisation tenants
+# (acme.atlassian.net, acme.zendesk.com) are business context and are kept.
+_PERSONAL_HOST_RE = re.compile(
+    r"(?P<label>[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)\.(?P<parent>"
+    r"substack\.com|github\.io|gitlab\.io|tumblr\.com|wordpress\.com|blogspot\.com|medium\.com|"
+    r"carrd\.co|notion\.site|wixsite\.com|weebly\.com|squarespace\.com|ghost\.io|hashnode\.dev|"
+    r"bearblog\.dev|micro\.blog|neocities\.org|itch\.io|bandcamp\.com|beehiiv\.com|buttondown\.email)"
+)
+_PERSONAL_HOST_KEEP = frozenset({"www", "app", "api", "help", "support", "blog", "docs", "status", "pages"})
+PERSONAL_HOST_LABEL = "_person"
+
+
+def mask_personal_host(hostname: str) -> str:
+    host = str(hostname or "").strip().lower()
+    m = _PERSONAL_HOST_RE.fullmatch(host)
+    if not m or m.group("label") in _PERSONAL_HOST_KEEP:
+        return host
+    return f"{PERSONAL_HOST_LABEL}.{m.group('parent')}"
+
+
+def _replace_host(text: str, host: str, masked: str) -> str:
+    return re.sub(re.escape(host), masked, text, flags=re.IGNORECASE) if text else text
+
+
+def mask_personal_hosts_in_event(event: dict[str, Any]) -> dict[str, Any]:
+    """Hide the person's name in a personal-site hostname (page, titles, link URLs)."""
+    meta = event.get("metadata")
+    hosts: dict[str, str] = {}
+    if isinstance(meta, dict) and isinstance(meta.get("page"), dict):
+        host = str(meta["page"].get("hostname") or "").lower()
+        if host and mask_personal_host(host) != host:
+            hosts[host] = mask_personal_host(host)
+    title = str(event.get("window_title") or "")
+    for m in re.finditer(r"(?<![\w.-])[a-z0-9][a-z0-9.-]*\.[a-z]{2,}", title.lower()):
+        if mask_personal_host(m.group(0)) != m.group(0):
+            hosts[m.group(0)] = mask_personal_host(m.group(0))
+    if not hosts:
+        return event
+    e = dict(event)
+    for host, masked in hosts.items():
+        if e.get("window_title"):
+            e["window_title"] = _replace_host(str(e["window_title"]), host, masked)
+    if isinstance(meta, dict):
+        meta = dict(meta)
+        if isinstance(meta.get("page"), dict):
+            page = dict(meta["page"])
+            for host, masked in hosts.items():
+                if str(page.get("hostname") or "").lower() == host:
+                    page["hostname"] = masked
+                for key in ("title", "surface"):
+                    if isinstance(page.get(key), str):
+                        page[key] = _replace_host(page[key], host, masked)
+            meta["page"] = page
+        e["metadata"] = meta
+    return e
 
 
 def _minimize_url(value: str, *, person_only: bool = False) -> str:
@@ -599,7 +658,10 @@ def _minimize_url(value: str, *, person_only: bool = False) -> str:
     host = parsed.hostname.lower()
     path = (mask_person_segments(host, parsed.path or "/") if person_only
             else minimize_known_resource_path(host, parsed.path or "/"))
-    return urlunsplit((parsed.scheme, parsed.netloc, path, parsed.query, parsed.fragment))
+    netloc = parsed.netloc
+    if mask_personal_host(host) != host:
+        netloc = _replace_host(netloc, host, mask_personal_host(host))
+    return urlunsplit((parsed.scheme, netloc, path, parsed.query, parsed.fragment))
 
 
 def minimize_url_fields(value: Any, *, key: str = "", person_only: bool = False) -> Any:
@@ -629,6 +691,10 @@ def minimize_url_fields(value: Any, *, key: str = "", person_only: bool = False)
 
 
 def reharden_synced_browser_event(event: dict[str, Any]) -> dict[str, Any]:
+    return mask_personal_hosts_in_event(_reharden_synced_browser_event(event))
+
+
+def _reharden_synced_browser_event(event: dict[str, Any]) -> dict[str, Any]:
     """Re-apply config-free browser masking to an event received from a device.
 
     The hosted gateway has no device privacy profile, so it cannot re-run
@@ -689,6 +755,10 @@ def _protect_personal_details(event: dict[str, Any]) -> dict[str, Any]:
 
 
 def harden_browser_event(event: dict[str, Any], config: dict[str, Any]) -> dict[str, Any]:
+    return mask_personal_hosts_in_event(_harden_browser_event(event, config))
+
+
+def _harden_browser_event(event: dict[str, Any], config: dict[str, Any]) -> dict[str, Any]:
     """Return a safe copy suitable for browser-event persistence.
 
     Excluded pages retain only structural event/action evidence. Query values,

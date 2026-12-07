@@ -780,3 +780,33 @@ def test_share_links_recordings_and_board_titles_are_masked(host, path, expected
 )
 def test_package_registry_user_pages_are_masked(host, path, expected):
     assert minimize_known_resource_path(host, path) == expected
+
+
+@pytest.mark.parametrize(
+    ("host", "expected"),
+    [
+        ("janedoe.substack.com", "_person.substack.com"),
+        ("janedoe.github.io", "_person.github.io"),
+        ("jane-doe.tumblr.com", "_person.tumblr.com"),
+        ("www.substack.com", "www.substack.com"),
+        ("substack.com", "substack.com"),
+        ("acme.atlassian.net", "acme.atlassian.net"),
+        ("_person.github.io", "_person.github.io"),
+    ],
+)
+def test_personal_site_subdomains_are_masked(host, expected):
+    from shared.core.browser_privacy import mask_personal_host
+    assert mask_personal_host(host) == expected
+
+
+def test_personal_hosts_are_masked_in_page_titles_and_links():
+    from shared.core.browser_privacy import harden_browser_event, reharden_synced_browser_event
+    event = {"app": "Google Chrome", "window_title": "janedoe.substack.com/p/my-post",
+             "metadata": {"page": {"hostname": "janedoe.substack.com", "pathname": "/p/my-post"},
+                          "target": {"href": "https://janedoe.github.io/cv"}}}
+    for out in (harden_browser_event(event, {}), reharden_synced_browser_event(event)):
+        blob = repr(out)
+        assert "janedoe" not in blob and "my-post" not in blob
+        assert out["metadata"]["page"]["hostname"] == "_person.substack.com"
+    again = reharden_synced_browser_event(reharden_synced_browser_event(event))
+    assert again == reharden_synced_browser_event(again)
