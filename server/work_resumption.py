@@ -28,6 +28,8 @@ MAX_POINTER_ROWS = 50_000
 IDENTITY_INTERRUPTION_MINUTES = 5
 # The reconstruction review envelope accepts exact labels up to this limit.
 MAX_REVIEW_EVENT_ID = 120
+MAX_OBSERVED_GROUPS = 24
+MAX_GROUP_RESOURCES = 24
 
 
 def _review_event_id(value: Any) -> str:
@@ -160,10 +162,21 @@ def _observed_case_groups(bucket: dict[str, Any]) -> list[dict[str, Any]]:
         # A single-resource event on a member is NOT evidence that the
         # whole connected component was co-observed (especially for A-B-C
         # transitive chains). Keep singleton events for independent groups.
+        observed_pair_count = 0
         if len(component) > 1:
-            events = sorted({event_id for (left, right), pair_ids in bucket.get("pair_events", {}).items()
-                             if left in component and right in component
-                             for event_id in pair_ids if event_id})
+            # Traverse adjacency, not every possible pair or every edge in
+            # every component. Count the undirected pair exactly once.
+            event_ids: set[str] = set()
+            for left in component:
+                for right in adjacency[left]:
+                    if left >= right:
+                        continue
+                    pair_ids = (bucket["pair_events"].get((left, right))
+                                or bucket["pair_events"].get((right, left)) or ())
+                    if pair_ids:
+                        observed_pair_count += 1
+                        event_ids.update(event_id for event_id in pair_ids if event_id)
+            events = sorted(event_ids)
         else:
             events = sorted({event_id for _instant, event_id in
                              bucket["tracks"][component[0]]["observations"] if event_id})
@@ -177,11 +190,7 @@ def _observed_case_groups(bucket: dict[str, Any]) -> list[dict[str, Any]]:
             # Explicitly expose the missing edges in transitive A-B-C groups.
             # A connected component is only navigation; A-C is not evidence
             # unless one actual event directly co-observed A and C.
-            "unobserved_transitive_pair_count": sum(
-                1 for i, left in enumerate(component) for right in component[i + 1:]
-                if (left, right) not in bucket.get("pair_events", {})
-                and (right, left) not in bucket.get("pair_events", {})
-            ),
+            "unobserved_transitive_pair_count": len(component) * (len(component) - 1) // 2 - observed_pair_count,
             "proves_same_case": False,
             "assignment_status": "observed_co_reference" if len(component) > 1 else "independent_resource",
         })
@@ -368,13 +377,27 @@ def resumption_candidates(
         "resource_refs": sorted({identity[2] for identity in current["refs"]})[:24],
     }
     observed_groups = _observed_case_groups(current)
-    result["observed_case_groups"] = observed_groups[:24]
-    result["observed_case_groups_truncated"] = len(observed_groups) > 24
+    visible_groups = observed_groups[:MAX_OBSERVED_GROUPS]
+    # Retain exact full component counts internally for navigation, but bound
+    # every exposed record. An oversized component must not break review queue
+    # generation or silently claim complete resource coverage.
+    result["observed_case_groups"] = [
+        {
+            **group,
+            "resource_pointers": group["resource_pointers"][:MAX_GROUP_RESOURCES],
+            "resource_pointers_omitted_by_limit": max(0, group["resource_count"] - MAX_GROUP_RESOURCES),
+        }
+        for group in visible_groups
+    ]
+    result["observed_case_groups_truncated"] = (
+        len(observed_groups) > len(visible_groups)
+        or any(group["resource_count"] > MAX_GROUP_RESOURCES for group in visible_groups)
+    )
     # Corroborate current co-reference groups across sessions without treating
     # session-wide A/B overlap as a joint case. Only literal same-event pairs
     # observed in both windows qualify; no transitive group inference.
     group_matches: list[dict[str, Any]] = []
-    for group in observed_groups:
+    for group in visible_groups:
         if group["resource_count"] < 2:
             continue
         group_ids = {_identity(pointer) for pointer in group["resource_pointers"]}
@@ -433,7 +456,9 @@ def resumption_candidates(
     result["observed_pair_event_assignments"] = pair_assignments[:24]
     result["observed_pair_event_assignments_truncated"] = len(pair_assignments) > 24
     result["observed_group_continuity"] = group_matches[:24]
-    result["observed_group_continuity_truncated"] = len(group_matches) > 24
+    result["observed_group_continuity_truncated"] = (
+        len(group_matches) > 24 or len(observed_groups) > len(visible_groups)
+    )
     if not current["refs"]:
         result["notice"] = ("The latest session has no observed stable pointer, so resumption "
                             "cannot be assessed; this does not mean the work is new.")
