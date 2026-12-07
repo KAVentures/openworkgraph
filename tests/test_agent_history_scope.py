@@ -105,7 +105,10 @@ def test_tied_timestamp_limit_is_deterministic_and_exact_capacity_is_not_truncat
         assert read(conn, limit=2) == (["second", "third"], True, "all_saved")
 
 
-def test_grant_and_query_fences_match_exact_datetime_oracle():
+@pytest.mark.parametrize("legacy_sqlite", [False, True])
+def test_grant_and_query_fences_match_exact_datetime_oracle(monkeypatch, legacy_sqlite):
+    if legacy_sqlite:
+        monkeypatch.setattr(sqlite3, "sqlite_version_info", (3, 34, 0))
     rng = Random(1794)
     for _ in range(100):
         records = [(i, rng.randrange(-5000, 5000)) for i in range(200)]
@@ -123,3 +126,45 @@ def test_grant_and_query_fences_match_exact_datetime_oracle():
         assert actual == [str(i) for _, i in expected[-limit:]]
         assert truncated is (len(expected) > limit)
         assert mode == "selected_range"
+
+
+@pytest.mark.parametrize("legacy_sqlite", [False, True])
+def test_disjoint_agent_sources_do_not_duplicate_or_drop_null_source_rows(monkeypatch, legacy_sqlite):
+    if legacy_sqlite:
+        monkeypatch.setattr(sqlite3, "sqlite_version_info", (3, 34, 0))
+    with database([
+        row("agent", 0), row("legacy", 1, source="desktop"),
+        row("null-source", 2, source=None),
+        row("agent-custom", 3, event_type="custom"),
+        row("not-agent", 4, source="desktop", event_type="agentXtool_call"),
+    ]) as conn:
+        assert read(conn) == (["agent", "legacy", "null-source", "agent-custom"], False, "all_saved")
+
+
+def test_materialized_agent_instants_normalize_each_agent_row_once(monkeypatch):
+    if sqlite3.sqlite_version_info < (3, 35, 0):
+        pytest.skip("materialized CTE requires SQLite 3.35")
+    from server import agent_history_scope
+
+    original = agent_history_scope._exact_utc
+    calls = []
+
+    def spy(value):
+        if value is not None:
+            calls.append(value)
+        return original(value)
+
+    monkeypatch.setattr(agent_history_scope, "_exact_utc", spy)
+    with database([
+        row(f"human-{i}", i, source="desktop", event_type="focus_span") for i in range(500)
+    ] + [
+        row(f"agent-{i}", i, source="agent") for i in range(20)
+    ] + [
+        row(f"legacy-{i}", i, source="desktop") for i in range(10)
+    ]) as conn:
+        conn.execute("CREATE INDEX agent_source ON events(source)")
+        conn.execute("CREATE INDEX event_type ON events(event_type)")
+        labels, truncated, _ = read(conn, limit=2)
+    assert labels == ["agent-18", "agent-19"]
+    assert truncated is True
+    assert len(calls) == 30
