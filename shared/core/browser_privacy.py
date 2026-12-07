@@ -157,6 +157,16 @@ _TITLE_SLUG_ROUTES = tuple(
         (r"dashboard\.stripe\.com", r"/[a-z]{2,6}_[A-Za-z0-9]{8,}(?=/|$)", "/:id"),
         # Scheduling pages are named after people.
         (r"calendly\.com", r"^/[^/]+", "/:person"),
+        # Social profiles: the first segment is a person's handle unless it is a
+        # known route word (home, explore, settings, ...).
+        (r"(?:www\.|m\.|mobile\.)?(?:facebook|instagram|threads)\.com|(?:www\.|mobile\.)?(?:twitter|x)\.com",
+         r"^/(?!(?:home|explore|search|settings|notifications|messages|i|compose|watch|groups|events|marketplace|reels?|stories|direct|accounts|p|login|hashtag|pages|gaming|friends|bookmarks|lists)(?:/|$))[^/@]+",
+         "/:person"),
+        # @handles (YouTube, Medium, Mastodon-style hosts, TikTok, Threads).
+        (r"(?:www\.|m\.)?(?:youtube|tiktok|threads)\.com", r"^/@[^/]+", "/@:person"),
+        # Medium post slugs are article titles.
+        (r"(?:www\.)?medium\.com", r"^/@[^/]+(/[^/]+)?",
+         lambda m: "/@:person" + ("/:title" if m.group(1) else "")),
         (r"[a-z0-9-]+\.atlassian\.net", r"^(/jira/servicedesk/projects/)[^/]+(/.*)?$",
          lambda m: m.group(1) + ":project" + re.sub(r"/[A-Z][A-Z0-9]{1,20}-[0-9]+(?=/|$)", "/:id", m.group(2) or "")),
         (r"[a-z0-9-]+\.atlassian\.net", r"^(/jira/software/projects/)[^/]+", r"\1:project"),
@@ -474,7 +484,7 @@ def _url_as_title(title: str, hostname: str, pathname: str) -> str:
 # Bump whenever harden_browser_event or minimize_known_resource_path changes what
 # is kept. The local DB migration key includes it, so rows stored before an
 # upgrade are re-hardened once with the new rules instead of keeping old leaks.
-BROWSER_HARDENING_REVISION = "2026-12-07-review-fixes-2"
+BROWSER_HARDENING_REVISION = "2026-12-07-social-handles-2"
 
 
 def _minimize_url(value: str, *, person_only: bool = False) -> str:
