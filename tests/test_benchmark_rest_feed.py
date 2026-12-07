@@ -61,6 +61,22 @@ def test_disabling_a_feed_mid_run_stops_it_without_partial_data():
     assert cancel["events_retained_by_cancelled_run"] == 0
 
 
+def test_recovery_concurrency_and_cancellation_can_run_together():
+    out = subprocess.run(
+        [sys.executable, str(ROOT / "scripts" / "benchmark_rest_feed.py"), "60", "2", "10",
+         "--crash", "--concurrent", "--cancel"],
+        capture_output=True, text=True, timeout=120, cwd=ROOT,
+    )
+    assert out.returncode == 0, out.stdout + out.stderr
+    report = json.loads(out.stdout)
+    assert report["timed_events_added"] == 120
+    assert report["events_added"] == report["events_retained"] == 180
+    assert report["crash_recovery"]["retry_completed_window_without_loss_or_duplicates"]
+    assert report["concurrency"]["exactly_one_ingested"]
+    assert report["cancellation"]["result"] == "rest_run_invalidated"
+    assert report["cancellation"]["events_retained_by_cancelled_run"] == 0
+
+
 def test_sql_feed_benchmark_ingests_every_row_once():
     out = subprocess.run([sys.executable, str(ROOT / "scripts" / "benchmark_sql_feed.py"), "60", "2", "10"],
                          capture_output=True, text=True, timeout=120, cwd=ROOT)

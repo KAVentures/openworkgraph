@@ -112,8 +112,46 @@ def main(argv: list[str]) -> int:
                               confirm_retention=True, client_factory=factory)
             timings.append(time.perf_counter() - started)
             added += result["events_added"]
+        baseline_added = added
+        baseline_retained = workspace.list_logs()["logs"][0]["events"]
+        if recovery is not None:
+            recovery["partial_window_retained"] = recovery["events_retained_by_failed_run"] > 0
+            recovery["retry_completed_window_without_loss_or_duplicates"] = (
+                baseline_retained == baseline_added == per_window * windows
+            )
+        concurrency = None
+        if "--concurrent" in argv:
+            import threading
+            rest._now = lambda: now + timedelta(days=1, hours=1)  # one more window is due
+            current = rest.inventory()["profiles"][0]
+            gate, outcomes = threading.Barrier(2), []
+
+            def slow_factory(**kwargs):
+                def slow(request):
+                    time.sleep(0.2)  # keep the first run's lease held while the second starts
+                    return handler(request)
+                return httpx.Client(transport=httpx.MockTransport(slow), **kwargs)
+
+            def attempt():
+                gate.wait()
+                try:
+                    r = rest.run(current["profile_id"], current["revision"], confirm_reads=True,
+                                 confirm_retention=True, client_factory=slow_factory)
+                    outcomes.append(("ok", r["events_added"]))
+                except Exception as exc:  # noqa: BLE001 - recorded, not hidden
+                    outcomes.append(("refused", str(exc)[:80]))
+
+            threads = [threading.Thread(target=attempt) for _ in range(2)]
+            for t in threads:
+                t.start()
+            for t in threads:
+                t.join()
+            ok = [o for o in outcomes if o[0] == "ok"]
+            added += sum(o[1] for o in ok)
+            concurrency = {"simultaneous_runs": 2, "outcomes": sorted(outcomes),
+                           "exactly_one_ingested": len(ok) == 1}
         cancellation = None
-        if "--cancel" in argv:
+        if "--cancel" in argv:  # disables the profile, so run after contention
             import threading
             rest._now = lambda: now + timedelta(days=2, hours=1)  # another window is due
             current = rest.inventory()["profiles"][0]
@@ -153,37 +191,6 @@ def main(argv: list[str]) -> int:
                             if k != "stopped_at"},
                             "seconds_from_request_to_stop": round(outcome["stopped_at"] - requested, 3),
                             "events_retained_by_cancelled_run": after - before}
-        concurrency = None
-        if "--concurrent" in argv:
-            import threading
-            rest._now = lambda: now + timedelta(days=1, hours=1)  # one more window is due
-            current = rest.inventory()["profiles"][0]
-            gate, outcomes = threading.Barrier(2), []
-
-            def slow_factory(**kwargs):
-                def slow(request):
-                    time.sleep(0.2)  # keep the first run's lease held while the second starts
-                    return handler(request)
-                return httpx.Client(transport=httpx.MockTransport(slow), **kwargs)
-
-            def attempt():
-                gate.wait()
-                try:
-                    r = rest.run(current["profile_id"], current["revision"], confirm_reads=True,
-                                 confirm_retention=True, client_factory=slow_factory)
-                    outcomes.append(("ok", r["events_added"]))
-                except Exception as exc:  # noqa: BLE001 - recorded, not hidden
-                    outcomes.append(("refused", str(exc)[:80]))
-
-            threads = [threading.Thread(target=attempt) for _ in range(2)]
-            for t in threads:
-                t.start()
-            for t in threads:
-                t.join()
-            ok = [o for o in outcomes if o[0] == "ok"]
-            added += sum(o[1] for o in ok)
-            concurrency = {"simultaneous_runs": 2, "outcomes": sorted(outcomes),
-                           "exactly_one_ingested": len(ok) == 1}
         retained = workspace.list_logs()["logs"][0]["events"]  # only the benchmark profile's log exists yet
         parallel = None
         count = next((int(a.split("=", 1)[1]) for a in argv if a.startswith("--profiles=")), 0)
@@ -227,23 +234,34 @@ def main(argv: list[str]) -> int:
             "events_added": added, "events_retained": retained,
             "checks": {"every_added_event_retained_once": retained == added,
                        "no_duplicates_across_overlapping_windows": added == per_window * (windows + bool(concurrency))},
-            "crash_recovery": (None if recovery is None else {
-                **recovery, "partial_window_retained": recovery["events_retained_by_failed_run"] > 0,
-                "retry_completed_window_without_loss_or_duplicates": retained == added == per_window * windows}),
+            "crash_recovery": recovery,
             "concurrency": concurrency,
             "cancellation": cancellation,
             "parallel_profiles": parallel,
+            "timed_events_added": baseline_added,
             "wall_seconds_total": round(total, 3),
             "wall_seconds_per_window": [round(t, 3) for t in timings],
-            "events_per_second": round(added / total, 1) if total else None,
+            "events_per_second": round(baseline_added / total, 1) if total else None,
             "peak_rss_mb": round(peak_kb / (1024 * 1024 if sys.platform == "darwin" else 1024), 1),
             "machine": {"python": platform.python_version(), "platform": platform.platform(),
                         "cpus": os.cpu_count()},
-            "not_measured": ["real provider latency or rate limits", "network", "concurrent workers"],
+            "not_measured": ["real provider latency or rate limits", "network", "separate worker processes"],
         }
         print(json.dumps(report, indent=2))
-        return 0 if all(report["checks"].values()) and (concurrency is None or concurrency["exactly_one_ingested"]) \
-            and (parallel is None or parallel["all_succeeded"]) else 1
+        recovery_ok = recovery is None or (
+            recovery["failed_run_error"] and recovery["events_retained_by_failed_run"] == 0
+            and recovery["retry_completed_window_without_loss_or_duplicates"]
+        )
+        cancellation_ok = cancellation is None or (
+            cancellation["cancel_request"] == "disabled"
+            and cancellation["result"] == "rest_run_invalidated"
+            and cancellation["events_retained_by_cancelled_run"] == 0
+        )
+        return 0 if (
+            all(report["checks"].values()) and recovery_ok and cancellation_ok
+            and (concurrency is None or concurrency["exactly_one_ingested"])
+            and (parallel is None or parallel["all_succeeded"])
+        ) else 1
 
 
 if __name__ == "__main__":
