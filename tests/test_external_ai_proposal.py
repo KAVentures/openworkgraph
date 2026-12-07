@@ -75,7 +75,7 @@ def test_cli_exclusive_and_duplicate_json(tmp_path):
     for n,v in [('e',b),('p',p)]: (tmp_path/n).write_text(json.dumps(v))
     args=['--evidence',str(tmp_path/'e'),'--confirm-local-review']
     assert main(['prepare',*args,'--output',str(tmp_path/'request')])==0
-    assert json.loads((tmp_path/'request').read_text())['evidence_sha256']==digest(b)
+    assert json.loads((tmp_path/'request').read_text(encoding='utf-8'))['evidence_sha256']==digest(b)
     command=['review',*args,'--proposal',str(tmp_path/'p'),'--evidence-sha256',digest(b),'--output',str(tmp_path/'receipt')]
     assert main(command)==0
     with pytest.raises(SystemExit) as e: main(command)
