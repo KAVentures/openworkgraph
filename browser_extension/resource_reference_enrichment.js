@@ -4,6 +4,7 @@
   const recent = new Map();
   let cachedPolicy = null;
   let cachedPolicyAt = 0;
+  let recentEpoch = -1;
 
   const SENSOR_NAMESPACE = "openworkgraph-resource-reference-sensor-v1:";
 
@@ -13,8 +14,7 @@
     try {
       if (typeof getJson === "function") data = await getJson("/v1/browser-context");
     } catch (_) {}
-    // A missing response may be an unpaired worker or a brief local outage.
-    // Suppress this observation without caching a policy we did not receive.
+    // An unpaired worker or temporary outage must not poison the policy cache.
     if (!data) return null;
     cachedPolicy = {
       settings: data?.signal_settings || {},
@@ -109,7 +109,11 @@
     return out;
   }
 
-  function recentlySent(ref) {
+  function recentlySent(ref, epoch) {
+    if (recentEpoch !== epoch) {
+      recent.clear();
+      recentEpoch = epoch;
+    }
     const key = String(ref?.resource_ref || "");
     if (!key) return true;
     const now = Date.now();
@@ -121,14 +125,16 @@
     return now - previous < 1000;
   }
 
-  async function observeUrl(rawUrl, tab, reason) {
+  async function observeUrl(rawUrl, tab, reason, epoch = browserCaptureEpoch) {
+    await browserPauseReady;
+    if (!captureAllowed(epoch) || tab?.incognito) return;
     const parser = globalThis.OpenWorkGraphResourceReferences;
     if (!parser?.parse) return;
     const candidate = parser.parse(rawUrl);
     if (!candidate) return;
 
     const policy = await loadPolicy();
-    if (!policy?.settings.business_object_references) return;
+    if (!captureAllowed(epoch) || !policy?.settings.business_object_references) return;
 
     let currentTab = tab || null;
     try {
@@ -137,7 +143,7 @@
     // Browsers can expose incognito/private tabs to an extension only after the
     // user explicitly enables extension access there. OWG still treats private
     // browsing as out of scope and never emits evidence from those tabs.
-    if (currentTab?.incognito) return;
+    if (!captureAllowed(epoch) || currentTab?.incognito) return;
 
     const page = typeof safeUrl === "function" ? safeUrl(rawUrl || currentTab?.url || "") : null;
     if (!page) return;
@@ -157,7 +163,7 @@
     // that locator enters canonical evidence remains controlled server-side by
     // resource_reference_locators.
     const reference = await normalizeCandidate(candidate, true);
-    if (!reference || recentlySent(reference)) return;
+    if (!captureAllowed(epoch) || !reference || recentlySent(reference, epoch)) return;
 
     await sendBrowserEvent({
       observed_at: new Date().toISOString(),
@@ -170,13 +176,15 @@
         tab_id: currentTab?.id ?? null,
         window_id: currentTab?.windowId ?? null,
       },
-    });
+    }, epoch);
   }
 
-  async function observeTab(tabId, rawUrl, reason) {
+  async function observeTab(tabId, rawUrl, reason, epoch = browserCaptureEpoch) {
+    await browserPauseReady;
+    if (!captureAllowed(epoch)) return;
     try {
       const tab = tabId != null ? await ext.tabs.get(tabId) : null;
-      await observeUrl(rawUrl || tab?.url || "", tab, reason);
+      await observeUrl(rawUrl || tab?.url || "", tab, reason, epoch);
     } catch (_) {}
   }
 
@@ -198,4 +206,5 @@
       if (details.frameId === 0) observeTab(details.tabId, details.url, "web_navigation_complete");
     });
   }
+
 })();

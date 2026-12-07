@@ -96,6 +96,9 @@ test('record references retry policy immediately after pairing becomes available
   const sent = [];
   const context = vm.createContext({
     URL,
+    browserCaptureEpoch: 0,
+    browserPauseReady: Promise.resolve(),
+    captureAllowed: epoch => epoch === 0,
     TextEncoder,
     crypto: webcrypto,
     chrome: {

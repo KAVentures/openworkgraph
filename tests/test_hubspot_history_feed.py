@@ -216,3 +216,27 @@ def test_gateway_and_passive_inventory():
     assert job.provider=="hubspot"
     scheduler.create("enterprise_rest_feed",p["profile_id"],interval_minutes=60,
         confirm_scheduled_runs=True,confirm_rest_read_retention=True,expected_rest_profile_revision=p["revision"])
+
+
+def _with_old_history(p,n):
+    row=record(p,"contacts")
+    start=rest._stamp(p["config"]["initial_since"])
+    row["propertiesWithHistory"]["owner"]=[{"timestamp":rest._iso(start-timedelta(days=2,seconds=i)),"value":"old"}
+                                          for i in range(n)]
+    return row
+
+
+def test_versions_outside_window_do_not_consume_retained_row_budget(monkeypatch):
+    monkeypatch.setattr(rest,"MAX_ROWS",20)
+    monkeypatch.setattr(hs,"HISTORY_SCAN_LIMIT",400)
+    p=hs.create(config(selections=selected(),include_created=False))
+    result=run(p,lambda *_:batch([_with_old_history(p,50)]))
+    assert result["events_added"]==1
+    assert result["last_result"]["versions_outside_window"]==50
+
+
+def test_history_scan_limit_still_bounds_old_versions(monkeypatch):
+    monkeypatch.setattr(hs,"HISTORY_SCAN_LIMIT",10)
+    p=hs.create(config(selections=selected(),include_created=False))
+    with pytest.raises(rest.FeedError,match="hubspot_history_scan_budget_exceeded"):
+        run(p,lambda *_:batch([_with_old_history(p,11)]))
