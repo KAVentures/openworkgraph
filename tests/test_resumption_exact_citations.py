@@ -139,3 +139,46 @@ def test_collision_check_includes_authorized_rows_omitted_at_tied_boundary():
     assert result["coverage"]["pointer_rows_scanned"] == 1
     assert result["coverage"]["excluded_colliding_pointer_rows"] == 1
     assert result["current_session"]["pointer_count"] == 0
+
+
+
+def test_large_transitive_component_is_bounded_and_reports_exact_missing_edges():
+    # A same-event resource/file chain is navigational, not a confirmed case.
+    # This formerly produced an oversized review group and quadratic pair work.
+    rows = []
+    size = 800
+    for i in range(size):
+        resource = "owg:r:" + f"{i:032x}"
+        left_file = "owg:f:" + f"{i:032x}"
+        right_file = "owg:f:" + f"{i + 1:032x}"
+        for suffix, file_ref in (("l", left_file), ("r", right_file)):
+            rows.append((f"event-{i}-{suffix}", CURRENT, {
+                "resource_reference": {"resource_ref": resource, "provider": "github", "resource_kind": "issue"},
+                "file_reference": {"file_ref": file_ref},
+            }))
+    with database(rows) as conn:
+        result = module.resumption_candidates(conn, lease=ALL)
+    group, = result["observed_case_groups"]
+    members = 2 * size + 1
+    assert group["resource_count"] == members
+    assert len(group["resource_pointers"]) == module.MAX_GROUP_RESOURCES
+    assert group["resource_pointers_omitted_by_limit"] == members - module.MAX_GROUP_RESOURCES
+    assert group["unobserved_transitive_pair_count"] == members * (members - 1) // 2 - 2 * size
+    assert result["observed_case_groups_truncated"] is True
+    assert group["proves_same_case"] is False
+    assert "event_assignment_review" in result
+
+
+def test_small_transitive_component_counts_missing_edge_without_false_pair():
+    a, b = "owg:r:" + "a" * 32, "owg:r:" + "b" * 32
+    file_ref = "owg:f:" + "c" * 32
+    with database([
+        ("af", CURRENT, {"resource_reference": {"resource_ref": a}, "file_reference": {"file_ref": file_ref}}),
+        ("bf", CURRENT, {"resource_reference": {"resource_ref": b}, "file_reference": {"file_ref": file_ref}}),
+    ]) as conn:
+        result = module.resumption_candidates(conn, lease=ALL)
+    group, = result["observed_case_groups"]
+    assert group["resource_count"] == 3
+    assert group["unobserved_transitive_pair_count"] == 1
+    assert group["resource_pointers_omitted_by_limit"] == 0
+    assert not result["observed_case_groups_truncated"]
