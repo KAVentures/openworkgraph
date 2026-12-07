@@ -149,7 +149,7 @@ _HONORIFIC_RE = re.compile(rf"(?:^|(?<=[\s:(\[\-–—|·,])){HONORIFICS}\s*$")
 _WORD_RE = re.compile(r"[A-Za-zÀ-ÖØ-öø-ÿ][A-Za-zÀ-ÖØ-öø-ÿ'’-]*")
 _TOKEN_RE = re.compile(r"\b(?:OWNER(?:_EMAIL|_PHONE)?|PERSON|[A-Z][A-Z_]*_[0-9A-F]{4,})\b")
 _URL_RE = re.compile(r"(?:https?://|www\.)\S+", re.IGNORECASE)
-_LONG_ID_RE = re.compile(r"(?<![\w-])\d{10,}(?![\w-])")
+_LONG_ID_RE = re.compile(r"(?<![\w+-])\d{10,}(?![\w-])")  # "+4790012345" is a phone number
 _SEGMENT_SPLIT_RE = re.compile(r"\s+[-–—|·]\s+|\s*[|·]\s*|:\s+")
 
 

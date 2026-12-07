@@ -191,3 +191,14 @@ def test_labelled_and_unlabelled_identity_numbers_share_one_token():
     for labelled, plain in (("SSN 123-45-6789", "id 123-45-6789"), ("NINO AB 12 34 56 C", "ref AB123456C"),
                             ("Fødselsnummer 010170 12181", "x 01017012181")):
         assert redact(labelled).split()[-1] == redact(plain).split()[-1]
+
+
+def test_phone_numbers_with_area_codes_and_international_prefixes_are_whole_tokens():
+    from shared.core.browser_title_privacy import protect_text
+
+    for text, digits in (("Ring 070-123 45 67", "070"), ("Tel: 08-123 456 78", "08-"),
+                         ("WhatsApp +4790012345", "+"), ("Fax 0049 30 12345678", "0049")):
+        out = protect_text(text)
+        assert "PHONE_" in out and digits not in out, out
+    for text in ("Order 2026-12-07 #12345", "Version 10.2.3.4", "invoice 0001-2345", "Room 4.12 at 14:30"):
+        assert protect_text(text) == text
