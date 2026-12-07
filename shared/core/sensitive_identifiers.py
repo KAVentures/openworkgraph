@@ -489,6 +489,10 @@ def redact_sensitive_identifiers(text: str, *, redact_adjacent_name: bool = Fals
             value = match.group("value")
             if _ALREADY_TOKEN_RE.fullmatch(value):
                 return match.group(0)
+            if _kind == "SENSITIVE_NUMBER":
+                # Same canonical form as the unlabelled detectors ("123-45-6789" ->
+                # "123456789"), so one person's number gets one token.
+                value = re.sub(r"[\s.-]", "", value)
             return f"{match.group('label')}{stable_token(_kind, value)}"
         out = pattern.sub(repl, out)
 

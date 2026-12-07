@@ -183,3 +183,11 @@ def test_labelled_national_identity_numbers_are_tokenized_without_eating_words()
         assert raw not in out and "SENSITIVE_NUMBER_" in out and out.endswith(tail), out
     for text in ("dni form", "passport photo", "TIN can lid", "national id card renewal"):
         assert redact(text) == text
+
+
+def test_labelled_and_unlabelled_identity_numbers_share_one_token():
+    from shared.core.sensitive_identifiers import redact_sensitive_identifiers as redact
+
+    for labelled, plain in (("SSN 123-45-6789", "id 123-45-6789"), ("NINO AB 12 34 56 C", "ref AB123456C"),
+                            ("Fødselsnummer 010170 12181", "x 01017012181")):
+        assert redact(labelled).split()[-1] == redact(plain).split()[-1]
