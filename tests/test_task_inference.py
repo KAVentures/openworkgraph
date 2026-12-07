@@ -270,3 +270,39 @@ def test_agent_lifecycle_telemetry_does_not_change_human_task_inference():
     assert result['inference']['agent_telemetry_excluded_from_human_task_inference'] is True
     assert context_layers.factual_context_timeline(_raw_events=mixed) == context_layers.factual_context_timeline(_raw_events=human)
     assert context_layers.agent_turns(_raw_events=mixed) == context_layers.agent_turns(_raw_events=human)
+
+
+def test_legacy_naive_task_timestamps_are_utc_on_non_utc_hosts(monkeypatch):
+    import os
+    import time
+    from copy import deepcopy
+    import pytest
+    from server import context_layers
+    if not hasattr(time, 'tzset'):
+        pytest.skip('platform does not expose tzset')
+    sample = [
+        _focus('2026-01-01T10:00:00Z', 'GitHub', 60, keys=65, engaged=35),
+        _browser('2026-01-01T10:00:35Z', 'github.com', '/new', 'click', 'Create repository', 'GitHub'),
+    ]
+    for i, row in enumerate(sample):
+        row['event_id'] = f'event-{i}'
+    naive = deepcopy(sample)
+    for row in naive:
+        row['observed_at'] = row['observed_at'].removesuffix('Z')
+    previous = os.environ.get('TZ')
+    try:
+        monkeypatch.setenv('TZ', 'America/Los_Angeles')
+        time.tzset()
+        utc = context_layers.candidate_tasks(_raw_events=sample)
+        legacy = context_layers.candidate_tasks(_raw_events=naive)
+        assert legacy['tasks'] == utc['tasks']
+        legacy_row, utc_row = legacy['factual_context'][0], utc['factual_context'][0]
+        assert context_layers._parse_ts(legacy_row['started_at']) == context_layers._parse_ts(utc_row['started_at'])
+        assert legacy_row['ended_at'] == utc_row['ended_at']
+        assert legacy_row['evidence_event_ids'] == utc_row['evidence_event_ids']
+    finally:
+        if previous is None:
+            monkeypatch.delenv('TZ', raising=False)
+        else:
+            monkeypatch.setenv('TZ', previous)
+        time.tzset()

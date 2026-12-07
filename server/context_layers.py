@@ -7,6 +7,7 @@ import hashlib
 import re
 from typing import Any
 from shared.evidence import is_agent_evidence
+from shared.time_utils import trace_instant_microseconds
 
 from . import analytics
 
@@ -57,12 +58,8 @@ _PASSIVE_ACTIONS = {
 
 
 def _parse_ts(value: str | None) -> float | None:
-    if not value:
-        return None
-    try:
-        return datetime.fromisoformat(str(value).replace("Z", "+00:00")).timestamp()
-    except Exception:
-        return None
+    instant = trace_instant_microseconds(value)
+    return instant / 1_000_000 if instant is not None else None
 
 
 def _iso(ts: float) -> str:
