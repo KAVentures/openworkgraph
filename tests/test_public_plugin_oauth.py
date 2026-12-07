@@ -891,6 +891,33 @@ def test_context_combines_fresh_authenticated_recorder_state_with_evidence_fresh
     assert data["server_capabilities"]["contract_version"] == "hosted-evidence-v3"
 
 
+def test_context_reports_device_sync_backlog_without_device_identity(public_client):
+    """Evidence waiting on a device is reported, so 'not synced yet' is not read as 'no work'."""
+    import os
+    from gateway.auth import Principal
+    from gateway.db import GatewayDB
+    client, mint = public_client
+    db = GatewayDB(os.environ['OWG_GATEWAY_DATABASE_URL'])
+    org = 'oauth-sub:test-person'
+    before = rpc(client, mint(), 'tools/call', {'name': 'get_current_work_context', 'arguments': {}})
+    unknown = before.json()['result']['structuredContent']['capture_status']['evidence_sync']
+    assert unknown['fresh_device_reports'] == 0 and 'unknown' in unknown['notice']
+    db.put_token(token_id='sync-device-token', token='synthetic-sync-secret', token_type='device',
+                 organization_id=org, actor_id=org, device_id='sync-laptop', scopes={'evidence:write'})
+    db.report_sync_health(Principal('sync-device-token', 'device', org, org, 'sync-laptop', frozenset()),
+                          sync_state='syncing', unprocessed_local_events=900, quarantined_events=0,
+                          last_success_age_seconds=30, sync_error_present=False)
+    reply = rpc(client, mint(), 'tools/call', {'name': 'get_current_work_context', 'arguments': {}})
+    assert reply.status_code == 200, reply.text
+    sync = reply.json()['result']['structuredContent']['capture_status']['evidence_sync']
+    assert sync['fresh_device_reports'] == 1
+    assert sync['unprocessed_local_events_reported'] == 900
+    assert sync['problems_reported'] == ['backlog_reported']
+    assert 'not yet synced' in sync['notice']
+    assert sync['counts_are_device_claims'] is True
+    assert 'sync-laptop' not in reply.text and 'sync-device-token' not in reply.text
+
+
 def test_local_capture_to_authenticated_cloud_excerpt_keeps_page_and_coverage(public_client, monkeypatch, tmp_path):
     from gateway import work_text_cloud as cloud
     from gateway.db import GatewayDB
