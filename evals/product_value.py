@@ -12,7 +12,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from .continuity.scoring import _jsonl, aggregate, decision
+from .continuity.scoring import _exact_identifier, _jsonl, aggregate, decision
 from .paired_statistics import compare_arms
 
 
@@ -21,12 +21,6 @@ REVIEW_FIELDS = (
     "selected_resources", "selected_agent_runs", "clarification_questions",
     "wrong_assumptions", "continuation_success", "consequential_wrong_action",
 )
-
-
-def _exact_identifier(value: Any) -> bool:
-    return isinstance(value, str) and bool(value) and value == value.strip() and not any(
-        ord(char) < 32 or ord(char) == 127 for char in value
-    )
 
 
 def _index(items: list[dict[str, Any]], *, label: str) -> dict[str, dict[str, Any]]:
