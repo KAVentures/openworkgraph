@@ -222,3 +222,24 @@ def test_handles_in_editor_titles_are_kept(app, title):
     from shared.core.browser_title_privacy import protect_titles_at_rest
     out = protect_titles_at_rest({"app": app, "window_title": title})
     assert "@Override" in out["window_title"] or "@types" in out["window_title"]
+
+
+@_pytest.mark.parametrize("title,kept", [
+    ("Medical_Records_John_Smith.pdf", "Medical_Records_"),
+    ("Medical-Records-John-Smith.pdf", "Medical-Records-"),
+    ("John_Smith_CV.docx", "_CV.docx"),
+])
+def test_names_joined_by_underscores_or_dashes_are_tokenized(title, kept):
+    from shared.core.browser_title_privacy import protect_titles_at_rest
+    out = protect_titles_at_rest({"app": "Finder", "window_title": title})["window_title"]
+    assert "Smith" not in out and "John" not in out
+    assert kept in out
+
+
+@_pytest.mark.parametrize("title", [
+    "Q3_Sales_Forecast.xlsx", "Project_Phoenix_Roadmap.pptx", "snake_case_name.py",
+    "fix-login-bug - repo - Visual Studio Code", "Finance_Budget_2025.xlsx",
+])
+def test_joined_words_without_names_stay_as_written(title):
+    from shared.core.browser_title_privacy import protect_titles_at_rest
+    assert protect_titles_at_rest({"app": "Finder", "window_title": title})["window_title"] == title

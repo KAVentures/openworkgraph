@@ -335,6 +335,7 @@ Current classes include:
 - Norwegian fødselsnummer, Finnish henkilötunnus (check digits validated) and UK National Insurance numbers
 - identity, tax and passport numbers named by their label (BSN, PESEL, DNI/NIE, codice fiscale, Steuer-ID, AHV, kennitala, passport number, tax ID and similar)
 - US Social Security numbers in dashed form (`123-45-6789`; never-issued ranges are left alone)
+- Names inside words joined by `_` or `-`, such as file names (`Medical_Records_John_Smith.pdf`); other joined words stay as written
 - `@handles` in web page titles and in chat and mail desktop app titles (Slack, Teams, Discord, Outlook, Mail and similar); code editor titles such as `@Override` are kept
 - explicitly labelled patient/journal/case/account identifiers
 - IBANs

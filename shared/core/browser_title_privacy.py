@@ -119,12 +119,32 @@ def _protect_text(text: Any) -> str:
         from server.ai_context import contextual_text_redactor
         from server.privacy_pipeline import redact_for_display_now
 
-        value = redact_sensitive_identifiers(raw, redact_adjacent_name=True)
-        value = contextual_text_redactor()(value)
-        value = redact_for_display_now(value)
+        def run(text: str) -> str:
+            text = redact_sensitive_identifiers(text, redact_adjacent_name=True)
+            text = contextual_text_redactor()(text)
+            return redact_for_display_now(text)
+
+        value = run(_split_joined_words(raw, run))
     except Exception:
         return ""
     return value if isinstance(value, str) else ""
+
+
+# File names and slugs join words with "_" or "-" ("Offer_Letter_Priya_Raman.pdf").
+_JOINED_WORDS_RE = re.compile(r"(?<![\w-])[A-Za-z][A-Za-z0-9]*(?:([_-])[A-Za-z0-9]+)(?:\1[A-Za-z0-9]+)+")
+_PERSON_TOKEN_RE = re.compile(r"\bPERSON_[0-9A-F]{6}\b")
+
+
+def _split_joined_words(text: str, run: Any) -> str:
+    """Tokenize names inside joined words; other joined words stay as written."""
+    def repl(m: re.Match[str]) -> str:
+        sep = m.group(1)
+        spaced = m.group(0).replace(sep, " ")
+        protected = run(spaced)
+        if not isinstance(protected, str) or not _PERSON_TOKEN_RE.search(protected):
+            return m.group(0)
+        return protected.replace(" ", sep)
+    return _JOINED_WORDS_RE.sub(repl, text)
 
 
 def protect_path(path: Any) -> str:
