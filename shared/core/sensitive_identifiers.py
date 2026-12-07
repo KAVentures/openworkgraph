@@ -226,8 +226,33 @@ _PRIVATE_KEY_BLOCK_RE = re.compile(
     re.DOTALL,
 )
 
+_US_STATES = (
+    "AL|AK|AZ|AR|CA|CO|CT|DE|FL|GA|HI|ID|IL|IN|IA|KS|KY|LA|ME|MD|MA|MI|MN|MS|MO|MT|NE|NV|NH|NJ|NM|"
+    "NY|NC|ND|OH|OK|OR|PA|RI|SC|SD|TN|TX|UT|VT|VA|WA|WV|WI|WY|DC"
+)
+# Postal addresses: a house number with a street word, a Nordic/German/Dutch
+# street name with its number, a UK postcode, or a US state with its ZIP code.
+_ADDRESS_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("ADDRESS", re.compile(
+        r"(?<![\w/.-])\d{1,5}[A-Za-z]?\s+(?:[A-Z][A-Za-z'-]+\s+){1,3}"
+        r"(?:Street|St|Avenue|Ave|Road|Rd|Boulevard|Blvd|Lane|Ln|Drive|Way|Court|Ct|Place|Pl|"
+        r"Parkway|Pkwy|Terrace|Close|Crescent|Highway|Hwy)\b\.?")),
+    ("ADDRESS", re.compile(
+        r"\b[A-ZÅÄÖÆØÜ][a-zåäöæøüß]+(?:gatan|gata|vägen|väg|gränd|torget|straße|strasse|gasse|"
+        r"gade|vej|veien|vegen|gaten|straat|laan|gracht|weg|katu|tie)\s+\d{1,4}[A-Za-z]?\b")),
+    ("POSTCODE", re.compile(r"\b[A-Z]{1,2}\d[A-Z\d]?\s\d[A-Z]{2}\b")),
+    ("POSTCODE", re.compile(r"\b(?:" + _US_STATES + r")\s\d{5}(?:-\d{4})?\b")),
+)
+
+
+def _redact_addresses(text: str) -> str:
+    for kind, pattern in _ADDRESS_PATTERNS:
+        text = pattern.sub(lambda m, _k=kind: stable_token(_k, re.sub(r"\s+", " ", m.group(0)).casefold()), text)
+    return text
+
+
 _ALREADY_TOKEN_RE = re.compile(
-    r"^(?:PERSONNUMMER|PATIENT_ID|JOURNAL_ID|CASE_ID|ACCOUNT_ID|BANK_ACCOUNT|ORG_ID|IBAN|PAYMENT_CARD|SENSITIVE_NUMBER|SECRET|PERSON|OCR_REFERENCE)_[0-9A-F]{6}$"
+    r"^(?:PERSONNUMMER|PATIENT_ID|JOURNAL_ID|CASE_ID|ACCOUNT_ID|BANK_ACCOUNT|ORG_ID|IBAN|PAYMENT_CARD|SENSITIVE_NUMBER|SECRET|PERSON|OCR_REFERENCE|ADDRESS|POSTCODE)_[0-9A-F]{6}$"
 )
 _LEGACY_OCR_TOKEN_RE = re.compile(
     r"(?P<cue>\b(?:ocr(?:[-\s]?(?:nummer|nr))?|referens(?:nummer)?|betalningsreferens|payment\s*reference)\b"
@@ -497,6 +522,7 @@ def redact_sensitive_identifiers(text: str, *, redact_adjacent_name: bool = Fals
                 value = re.sub(r"[\s./-]", "", value)
             return f"{match.group('label')}{stable_token(_kind, value)}"
         out = pattern.sub(repl, out)
+    out = _redact_addresses(out)
 
     def iban_repl(match: re.Match[str]) -> str:
         value = match.group("value")

@@ -293,3 +293,20 @@ def test_birth_dates_record_numbers_vins_and_accounts_are_tokenized(title, secre
 def test_labels_without_a_number_stay_as_written(title):
     from shared.core.browser_title_privacy import protect_titles_at_rest
     assert protect_titles_at_rest({"app": "Finder", "window_title": title})["window_title"] == title
+
+
+@_pytest.mark.parametrize("title,secret", [
+    ("Address: 221B Baker Street, London NW1 6XE", "Baker"), ("Address: 221B Baker Street, London NW1 6XE", "NW1"),
+    ("Ship to 1600 Amphitheatre Pkwy, Mountain View, CA 94043", "Amphitheatre"),
+    ("Ship to 1600 Amphitheatre Pkwy, Mountain View, CA 94043", "94043"),
+    ("Storgatan 12, Stockholm", "Storgatan"), ("Hauptstraße 5 Berlin", "Hauptstraße"),
+])
+def test_postal_addresses_are_tokenized(title, secret):
+    from shared.core.browser_title_privacy import protect_titles_at_rest
+    assert secret not in protect_titles_at_rest({"app": "Finder", "window_title": title})["window_title"]
+
+
+@_pytest.mark.parametrize("title", ["Release 2 Way Forward", "Top 10 Ways", "Version 3 Road Map", "ISO 9001 Standard"])
+def test_numbered_phrases_are_not_addresses(title):
+    from shared.core.browser_title_privacy import protect_titles_at_rest
+    assert protect_titles_at_rest({"app": "Finder", "window_title": title})["window_title"] == title
