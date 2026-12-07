@@ -139,6 +139,42 @@ def protect_path(path: Any) -> str:
         return ""  # fail closed: never store a path we could not check
 
 
+def _protect_url(value: str) -> str:
+    from urllib.parse import urlsplit, urlunsplit
+    try:
+        parts = urlsplit(value)
+    except ValueError:
+        return value
+    if parts.scheme not in {"http", "https"} or not parts.netloc:
+        return value
+    return urlunsplit((parts.scheme, parts.netloc, protect_path(parts.path), parts.query, parts.fragment))
+
+
+def _protect_url_fields(value: Any, *, top: bool = True) -> Any:
+    """Tokenize names, emails and personal numbers in URL-valued metadata paths.
+
+    Link targets and frame URLs can carry the same personal details as the page
+    path (/share/<email>/calendar). ``page`` and ``resource_reference`` have
+    their own handling and are left alone.
+    """
+    if isinstance(value, dict):
+        out: dict[str, Any] = {}
+        for key, child in value.items():
+            low = str(key).casefold()
+            if top and low in {"page", "resource_reference", "privacy"}:
+                out[key] = child
+            elif isinstance(child, str) and ("url" in low or low in {"href", "uri", "frame_url"}):
+                out[key] = _protect_url(child)
+            else:
+                out[key] = _protect_url_fields(child, top=False)
+        return out
+    if isinstance(value, list):
+        return [_protect_url_fields(item, top=False) for item in value]
+    if isinstance(value, str) and value.startswith(("http://", "https://")):
+        return _protect_url(value)
+    return value
+
+
 def protect_titles_at_rest(event: dict[str, Any], *, cache: dict[str, str] | None = None) -> dict[str, Any]:
     """Apply ``protect_text`` to an event's titles and control labels before storage.
 
@@ -191,6 +227,7 @@ def protect_titles_at_rest(event: dict[str, Any], *, cache: dict[str, str] | Non
         meta["target"] = target
     if is_browser_app(app) and not e.get("window_title") and page:
         e["window_title"] = str(page.get("surface") or "")
+    meta = _protect_url_fields(meta)
     privacy = dict(meta.get("privacy") or {}) if isinstance(meta.get("privacy"), dict) else {}
     privacy["titles"] = "kept_with_sensitive_details_tokenized"
     meta["privacy"] = privacy

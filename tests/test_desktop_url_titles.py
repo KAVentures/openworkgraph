@@ -70,3 +70,17 @@ with connect() as c:
 for leak in ("Layoff", "123456789", "focusedCommentId", "/HR/"):
     assert leak not in blob and leak not in title, leak
 ''', tmp_path)
+
+
+def test_link_url_paths_get_personal_details_tokenized_at_rest():
+    event = {"source": "browser", "app": "Google Chrome", "window_title": "Calendar", "event_type": "browser_click",
+             "metadata": {"page": {"hostname": "cal.example.com", "pathname": "/", "title": "Calendar"},
+                          "target": {"label": "Open", "href": "https://cal.example.com/share/anna.svensson@acme.com/calendar"},
+                          "frame_url": "https://x.example.com/search/19850312-1234",
+                          "resource_reference": {"resource_ref": "owg:r:" + "a" * 32}}}
+    once = btp.protect_titles_at_rest(event)
+    meta = once["metadata"]
+    assert "anna.svensson" not in json.dumps(meta) and "19850312" not in json.dumps(meta)
+    assert meta["target"]["href"].startswith("https://cal.example.com/share/EMAIL_")
+    assert meta["resource_reference"] == {"resource_ref": "owg:r:" + "a" * 32}
+    assert btp.protect_titles_at_rest(once)["metadata"] == meta  # idempotent
