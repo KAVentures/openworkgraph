@@ -194,6 +194,13 @@ _PERSON_RULE_SKIP_HOST = re.compile(
     r"(?:www\.)?github\.com|(?:[a-z0-9-]+\.)?gitlab\.com|bitbucket\.org|dev\.azure\.com|[a-z0-9-]+\.visualstudio\.com")
 
 
+# First word of hyphenated action routes (/users/42/edit-profile) after a person ID.
+_ROUTE_VERBS = frozenset({
+    "edit", "view", "show", "change", "update", "manage", "reset", "new", "add",
+    "delete", "remove", "create", "set", "send", "invite", "my", "all", "account",
+})
+
+
 def mask_person_segments(hostname: str, path: str) -> str:
     """Person-noun masking for one host; applies in every privacy profile."""
     if _PERSON_RULE_SKIP_HOST.fullmatch(str(hostname or "").strip().lower()):
@@ -209,11 +216,25 @@ def _mask_person_segments(path: str) -> str:
     masked placeholders are kept, so /users/new or /people/search stay readable.
     """
     parts = path.split("/")
+    masked_person = False
     for i in range(1, len(parts)):
         prev, seg = parts[i - 1].casefold(), parts[i]
-        if (prev in _PERSON_NOUNS and seg and not seg.startswith(":")
+        if len(seg) > 1 and seg.startswith("@") and not seg.startswith("@:"):
+            # @handles (Mastodon, Substack, forums) name a person on any site.
+            parts[i] = "@:person"
+            masked_person = False
+        elif (prev in _PERSON_NOUNS and seg and not seg.startswith(":")
                 and seg.casefold() not in _ROUTE_WORDS and seg.casefold() not in _PERSON_NOUNS):
             parts[i] = ":id"
+            masked_person = True
+        elif (masked_person and re.fullmatch(r"[A-Za-z][A-Za-z0-9]*(?:[-_.][A-Za-z0-9]+)+", seg)
+                and seg.casefold() not in _ROUTE_WORDS
+                and re.split(r"[-_.]", seg.casefold())[0] not in _ROUTE_VERBS):
+            # /users/<id>/<display-name-slug>: the slug is the person's name.
+            parts[i] = ":name"
+            masked_person = False
+        else:
+            masked_person = False
     return "/".join(parts)
 
 
@@ -484,7 +505,7 @@ def _url_as_title(title: str, hostname: str, pathname: str) -> str:
 # Bump whenever harden_browser_event or minimize_known_resource_path changes what
 # is kept. The local DB migration key includes it, so rows stored before an
 # upgrade are re-hardened once with the new rules instead of keeping old leaks.
-BROWSER_HARDENING_REVISION = "2026-12-07-social-handles-2"
+BROWSER_HARDENING_REVISION = "2026-12-07-person-handles"
 
 
 def _minimize_url(value: str, *, person_only: bool = False) -> str:

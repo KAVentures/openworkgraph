@@ -616,3 +616,20 @@ def test_url_titles_need_a_path_port_or_browser_form(title, host, expected):
 )
 def test_social_profile_handles_are_masked(host, path, expected):
     assert minimize_known_resource_path(host, path) == expected
+
+
+@pytest.mark.parametrize(
+    ("host", "path", "expected"),
+    [
+        ("stackoverflow.com", "/users/12345/jane-doe", "/users/:id/:name"),
+        ("stackoverflow.com", "/users/12345/jane-doe/activity", "/users/:id/:name/activity"),
+        ("example.com", "/users/42/edit-profile", "/users/:id/edit-profile"),
+        ("example.com", "/users/42/change_password", "/users/:id/change_password"),
+        ("example.com", "/users/new", "/users/new"),
+        ("mastodon.social", "/@jane", "/@:person"),
+        ("substack.com", "/@jane/posts", "/@:person/posts"),
+        ("example.com", "/@", "/@"),
+    ],
+)
+def test_generic_handles_and_profile_name_slugs_are_masked(host, path, expected):
+    assert minimize_known_resource_path(host, path) == expected
