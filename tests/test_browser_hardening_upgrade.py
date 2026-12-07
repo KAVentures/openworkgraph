@@ -57,3 +57,37 @@ def test_migration_key_carries_the_hardening_revision():
     from shared.core.browser_privacy import BROWSER_HARDENING_REVISION
 
     assert BROWSER_HARDENING_REVISION in db._browser_privacy_migration_key({})
+
+
+def test_large_history_is_rehardened_in_budgeted_batches_then_in_background(monkeypatch, tmp_path):
+    """Startup must not exceed the launcher's health deadline on large histories."""
+    import time
+    from server import db
+
+    monkeypatch.setattr(db, "DB_PATH", tmp_path / "workflow_observer.db")
+    db.init_db()
+    meta = json.dumps(_legacy_event()["metadata"])
+    with db.connect() as conn:
+        conn.executemany(
+            "INSERT INTO events(event_id, observed_at, device_id, session_id, app, window_title, event_type,"
+            " duration_seconds, metadata_json) VALUES (?, ?, 'd', 's', 'Google Chrome', ?, 'browser_navigation_started', 0, ?)",
+            [(f"e{i}", f"2026-11-01T09:{i // 60:02d}:{i % 60:02d}+00:00", LEGACY_TITLE, meta) for i in range(250)],
+        )
+    config = {"excluded_apps": [], "excluded_title_patterns": [], "excluded_browser_host_patterns": []}
+    key = db._browser_privacy_migration_key(config)
+    # A zero budget processes one checkpointed batch, then hands off to the background.
+    first = db.harden_existing_browser_events(config, time_budget_seconds=0, batch_size=100)
+    assert first == 100
+    deadline = time.monotonic() + 30
+    while time.monotonic() < deadline:
+        with db.connect() as conn:
+            if conn.execute("SELECT 1 FROM privacy_migrations WHERE migration_key = ?", (key,)).fetchone():
+                break
+        time.sleep(0.05)
+    with db.connect() as conn:
+        assert conn.execute("SELECT 1 FROM privacy_migrations WHERE migration_key = ?", (key,)).fetchone()
+        assert not conn.execute("SELECT 1 FROM privacy_migration_progress WHERE migration_key = ?", (key,)).fetchone()
+        blob = json.dumps([dict(r) for r in conn.execute("SELECT window_title, metadata_json FROM events").fetchall()])
+    for leak in ("Layoff", "123456789", "focusedCommentId", "/HR/"):
+        assert leak not in blob, leak
+    assert db.harden_existing_browser_events(config) == 0
