@@ -215,7 +215,8 @@ def resumption_candidates(
         "history_access_limited": mode != "all_saved",
         "session_gap_minutes": gap_minutes,
         "coverage": {"activity_rows_scanned": 0, "pointer_rows_scanned": 0, "sessions_considered": 0,
-                     "scan_truncated": False, "no_candidate_proves_new_work": False},
+                     "scan_truncated": False, "pointer_scan_truncated": False,
+                     "no_candidate_proves_new_work": False},
         "association_contract": {
             "sessions_are_idle_gap_windows_not_tasks": True,
             "basis": "shared_stable_pointers",
@@ -238,12 +239,17 @@ def resumption_candidates(
         result["notice"] = "Saved-history AI access does not cover any session to compare."
         return result
 
-    instants = [float(row[0]) for row in connection.execute(
-        "SELECT julianday(observed_at) AS instant FROM events "
-        f"WHERE julianday(observed_at) IS NOT NULL AND ({where}) "
-        "ORDER BY instant DESC, id DESC LIMIT ?", tuple(args + [activity_budget + 1])).fetchall()]
-    truncated = len(instants) > activity_budget
-    instants = sorted(instants[:activity_budget])
+    # Freeze the ingestion watermark and exact row boundary of the bounded
+    # activity scan. Pointer evidence must belong to that same scan, even
+    # when thousands of events share one rounded observation instant.
+    snapshot_max_id = int(connection.execute("SELECT COALESCE(MAX(id), 0) FROM events").fetchone()[0])
+    activity_rows = connection.execute(
+        "SELECT julianday(observed_at) AS instant, id FROM events "
+        f"WHERE id <= ? AND julianday(observed_at) IS NOT NULL AND ({where}) "
+        "ORDER BY instant DESC, id DESC LIMIT ?", tuple([snapshot_max_id] + args + [activity_budget + 1])).fetchall()
+    truncated = len(activity_rows) > activity_budget
+    activity_rows = activity_rows[:activity_budget]
+    instants = sorted(float(row[0]) for row in activity_rows)
     result["coverage"]["activity_rows_scanned"] = len(instants)
     result["coverage"]["scan_truncated"] = truncated
     if not instants:
@@ -256,10 +262,16 @@ def resumption_candidates(
     starts = [start for start, _end in sessions]
     result["coverage"]["sessions_considered"] = len(sessions)
 
+    oldest_id = int(activity_rows[-1][1])
     pointer_rows = connection.execute(
         "SELECT event_id, julianday(observed_at) AS instant, metadata_json FROM events "
-        f"WHERE {POINTER_FILTER} AND julianday(observed_at) >= ? AND ({where}) "
-        "ORDER BY instant DESC, id DESC LIMIT ?", tuple([instants[0]] + args + [MAX_POINTER_ROWS + 1])).fetchall()
+        f"WHERE {POINTER_FILTER} AND id <= ? "
+        "AND julianday(observed_at) BETWEEN ? AND ? "
+        "AND (julianday(observed_at) > ? OR id >= ?) "
+        f"AND ({where}) ORDER BY instant DESC, id DESC LIMIT ?",
+        tuple([snapshot_max_id, instants[0], instants[-1], instants[0], oldest_id]
+              + args + [MAX_POINTER_ROWS + 1]),
+    ).fetchall()
     pointer_truncated = len(pointer_rows) > MAX_POINTER_ROWS
     pointer_rows = pointer_rows[:MAX_POINTER_ROWS]
     result["coverage"]["pointer_rows_scanned"] = len(pointer_rows)
@@ -282,11 +294,11 @@ def resumption_candidates(
     # event IDs as case-assignment evidence.
     duplicate_labels = connection.execute(
         "SELECT event_id AS evidence_id FROM events "
-        "WHERE julianday(observed_at) BETWEEN ? AND ? AND (" + where + ") "
+        "WHERE id <= ? AND julianday(observed_at) BETWEEN ? AND ? AND (" + where + ") "
         "AND event_id IS NOT NULL AND event_id != '' "
         "AND length(event_id) <= ? "
         "GROUP BY event_id HAVING COUNT(*) > 1",
-        tuple([instants[0], instants[-1]] + args + [MAX_REVIEW_EVENT_ID]),
+        tuple([snapshot_max_id, instants[0], instants[-1]] + args + [MAX_REVIEW_EVENT_ID]),
     ).fetchall()
     colliding_event_ids.update(event_id for row in duplicate_labels if (event_id := _review_event_id(row[0])))
     unlabeled_pointer_rows = sum(1 for row in pointer_rows if not _review_event_id(row["event_id"]))
