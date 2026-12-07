@@ -46,7 +46,7 @@ def _dedupe_cross_sensor_events(raw_events: list[dict[str, Any]]) -> list[dict[s
     Canonical rows are not rewritten; this is a read-time derived-view de-duplication.
     """
     output: list[dict[str, Any]] = []
-    positions: dict[tuple[str, str, str], int] = {}
+    positions: dict[tuple[str, str, str, str], int] = {}
     for event in raw_events:
         if not isinstance(event, dict):
             continue
@@ -54,7 +54,11 @@ def _dedupe_cross_sensor_events(raw_events: list[dict[str, Any]]) -> list[dict[s
         operation = str(meta.get("operation") or "").strip().lower()
         span = str(trace.get("span_id") or "").strip()
         actor = str(event.get("actor_id") or "agent")
-        key = (actor, operation, span) if operation == "tool_call" and span else None
+        # Span identifiers are scoped to a trace, not globally unique. A
+        # native session shell and a prompt turn may share a trace despite
+        # having different run IDs, so use trace/session rather than run.
+        scope = str(trace.get("trace_id") or event.get("session_id") or "").strip()
+        key = (actor, scope, operation, span) if operation == "tool_call" and span and scope else None
         if key is None:
             output.append(event)
             continue

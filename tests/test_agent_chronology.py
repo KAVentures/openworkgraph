@@ -31,3 +31,25 @@ def test_agent_groups_and_deduplication_use_instants_not_offset_text():
     assert [row['event_id'] for row in _agent_groups(events)[0]] == ['early', 'middle', 'later']
     assert [row['event_id'] for row in _dedupe_events(events)] == ['early', 'middle', 'later']
     assert _ts('2026-01-01T08:01:00') == _ts('2026-01-01T08:01:00Z')
+
+
+def test_cross_sensor_deduplication_is_scoped_to_trace():
+    from server.context_execution_linkage import _dedupe_cross_sensor_events
+
+    def tool(key, trace_id, sensor, run='run'):
+        value = event(key, 'alice', '2026-01-01T08:00:00Z', 'tool_call')
+        value['sensor_id'] = sensor
+        value['metadata']['operation'] = 'tool_call'
+        value['metadata']['trace'] = {'run_id': run, 'trace_id': trace_id, 'span_id': 'same-span'}
+        return value
+
+    rows = [tool('native', 'trace-a', 'agent:native-session:claude'),
+            tool('hook', 'trace-a', 'agent:hook', run='prompt-turn'),
+            tool('other-trace', 'trace-b', 'agent:hook')]
+    result = _dedupe_cross_sensor_events(rows)
+    assert [row['event_id'] for row in result] == ['hook', 'other-trace']
+    assert [row['event_id'] for row in _dedupe_events(rows)] == ['hook', 'other-trace']
+    # Without a trace or session there is no evidence the spans are the same.
+    for row in rows:
+        row['metadata']['trace'].pop('trace_id')
+    assert len(_dedupe_cross_sensor_events(rows)) == 3

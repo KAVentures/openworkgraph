@@ -115,12 +115,13 @@ def _dedupe_events(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
     prefer a non-native-session sensor because hooks/OTel carry richer facts.
     """
     output: list[dict[str, Any]] = []
-    positions: dict[tuple[str, str], int] = {}
+    positions: dict[tuple[str, str, str], int] = {}
     for event in events:
         meta, trace = _meta(event)
         operation = str(meta.get("operation") or "")
         span = str(trace.get("span_id") or "").strip()
-        key = (operation, span) if operation == "tool_call" and span else None
+        scope = str(trace.get("trace_id") or event.get("session_id") or "").strip()
+        key = (scope, operation, span) if operation == "tool_call" and span and scope else None
         if key is None:
             output.append(event)
             continue
