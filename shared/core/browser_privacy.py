@@ -182,6 +182,9 @@ _TITLE_SLUG_ROUTES = tuple(
          lambda m: "/t/:workspace" + ("/m/:room/:id" if "/m/" in m.group(0) else "")),
         (r"whimsical\.com", r"^/(?!(?:login|signup|pricing|templates|settings)(?:/|$))[^/]+", "/:board"),
         (r"lucid\.app", r"^/(lucidchart|lucidspark|documents)/[^/]+", r"/\1/:id"),
+        # Package registry user pages.
+        (r"(?:www\.)?npmjs\.com", r"^/~[^/]+", "/~:person"),
+        (r"hub\.docker\.com", r"^/(u|r)/[^/]+", r"/\1/:person"),
         # Map places, searches and directions are addresses or locations.
         (r"(?:www\.|maps\.)?google\.[a-z.]+", r"^(/maps/(?:place|search|dir))/.*$", r"\1/:location"),
         (r"(?:www\.)?zillow\.com", r"^/homedetails/[^/]+(?:/[^/]+)?", "/homedetails/:address/:id"),
@@ -583,7 +586,7 @@ def _url_as_title(title: str, hostname: str, pathname: str) -> str:
 # Bump whenever harden_browser_event or minimize_known_resource_path changes what
 # is kept. The local DB migration key includes it, so rows stored before an
 # upgrade are re-hardened once with the new rules instead of keeping old leaks.
-BROWSER_HARDENING_REVISION = "2026-12-07-share-links-boards"
+BROWSER_HARDENING_REVISION = "2026-12-07-registry-users"
 
 
 def _minimize_url(value: str, *, person_only: bool = False) -> str:

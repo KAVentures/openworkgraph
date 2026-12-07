@@ -765,3 +765,18 @@ def test_hr_and_shared_inbox_records_are_masked(host, path, expected):
 )
 def test_share_links_recordings_and_board_titles_are_masked(host, path, expected):
     assert minimize_known_resource_path(host, path) == expected
+
+
+@pytest.mark.parametrize(
+    ("host", "path", "expected"),
+    [
+        ("www.npmjs.com", "/~janedoe", "/~:person"),
+        ("www.npmjs.com", "/package/express", "/package/express"),
+        ("hub.docker.com", "/r/janedoe/private-img", "/r/:person/private-img"),
+        ("hub.docker.com", "/_/postgres", "/_/postgres"),
+        # Infrastructure resource names are business objects and stay readable.
+        ("console.cloud.google.com", "/storage/browser/acme-data", "/storage/browser/acme-data"),
+    ],
+)
+def test_package_registry_user_pages_are_masked(host, path, expected):
+    assert minimize_known_resource_path(host, path) == expected
