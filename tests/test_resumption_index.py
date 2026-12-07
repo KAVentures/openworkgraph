@@ -3,7 +3,9 @@ from __future__ import annotations
 
 import random
 
-from server.resumption_index import CandidateRank, index_pair_history, select_candidate_ranks
+from server.resumption_index import (
+    CandidateRank, index_pair_history, select_candidate_ranks, select_pointer_evidence,
+)
 
 
 def _identity(i):
@@ -72,3 +74,55 @@ def test_rank_selection_counts_all_but_returns_only_limit():
     selected, total = select_candidate_ranks(ranks, 6)
     assert total == 50_000
     assert [rank.session_index for rank in selected] == list(reversed(range(49_994, 50_000)))
+
+
+def test_evidence_keeps_specific_pair_when_routine_prefix_would_hide_it():
+    nodes = [_identity(i) for i in range(30)]
+    shared = set(nodes)
+    pair = (nodes[-2], nodes[-1])
+    selected, visible = select_pointer_evidence(shared, set(pair), {pair}, 12)
+    assert selected[:2] == list(pair)
+    assert visible == [pair]
+    assert len(selected) == 12
+    assert len(set(selected)) == len(selected)
+
+
+def test_evidence_prioritizes_complete_pairs_before_unpaired_specific_identities():
+    nodes = [_identity(i) for i in range(12)]
+    pairs = {(nodes[8], nodes[9]), (nodes[10], nodes[11])}
+    selected, visible = select_pointer_evidence(set(nodes), set(nodes), pairs, 5)
+    assert selected == nodes[8:12] + nodes[:1]
+    assert visible == sorted(pairs)
+
+
+def test_evidence_does_not_promote_routine_or_nonshared_pair():
+    a, b, c, d = map(_identity, range(4))
+    selected, visible = select_pointer_evidence({a, b, c}, {b, c, d},
+                                                {(a, b), (b, d), (c, c)}, 2)
+    assert selected == [b, c]
+    assert visible == []
+
+
+def test_evidence_selection_invariants_over_randomized_budgets():
+    rng = random.Random(1794)
+    nodes = [_identity(i) for i in range(30)]
+    possible = [(a, b) for i, a in enumerate(nodes) for b in nodes[i + 1:]]
+    for _ in range(1000):
+        shared = set(rng.sample(nodes, rng.randrange(31)))
+        specific = set(rng.sample(nodes, rng.randrange(31)))
+        pairs = set(rng.sample(possible, rng.randrange(100)))
+        limit = rng.randrange(0, 15)
+        selected, visible = select_pointer_evidence(shared, specific, pairs, limit)
+        selected_set = set(selected)
+        assert len(selected) == len(selected_set) == min(limit, len(shared))
+        assert selected_set <= shared
+        eligible = {pair for pair in pairs if set(pair) <= (shared & specific)}
+        assert visible == sorted(pair for pair in eligible if set(pair) <= selected_set)
+        if limit >= 2 and eligible:
+            assert visible
+        if selected_set - specific:
+            assert shared & specific <= selected_set
+        assert (selected, visible) == select_pointer_evidence(
+            set(reversed(sorted(shared))), set(reversed(sorted(specific))),
+            set(reversed(sorted(pairs))), limit,
+        )
