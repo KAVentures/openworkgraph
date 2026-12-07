@@ -377,3 +377,81 @@ def test_sparse_pair_index_preserves_newest_corroborations_and_caps():
         assert [row["session_started_at"] for row in assignment["earlier_corroborations"]] == [
             (start + timedelta(days=day)).isoformat() for day in range(9, 1, -1)
         ]
+
+
+
+def test_candidate_confidence_has_visible_exact_pair_witness_despite_routine_crowding():
+    from datetime import datetime, timedelta, timezone
+
+    start = datetime(2026, 8, 1, tzinfo=timezone.utc)
+    target_resource = "owg:r:" + "f" * 32
+    target_file = "owg:f:" + "f" * 32
+    specific_pair = {
+        "resource_reference": {"resource_ref": target_resource, "provider": "github", "resource_kind": "issue"},
+        "file_reference": {"file_ref": target_file},
+    }
+    rows = []
+    for day in range(6):
+        timestamp = (start + timedelta(days=day)).isoformat()
+        for i in range(14):
+            rows.append((f"routine-{day}-{i}", timestamp, {
+                "resource_reference": {"resource_ref": "owg:r:" + f"{i:032x}",
+                                       "provider": "github", "resource_kind": "issue"},
+            }))
+        if day in (0, 5):
+            rows.append((f"pair-{day}", timestamp, specific_pair))
+            # These singleton events are valid tracks, but not pair evidence.
+            rows.append((f"resource-only-{day}", timestamp, {
+                "resource_reference": specific_pair["resource_reference"],
+            }))
+    with database(rows) as conn:
+        result = module.resumption_candidates(conn, lease=ALL)
+    candidate = result["candidates"][0]
+    assert candidate["case_assignment_status"] == "corroborated_candidate"
+    assert candidate["specific_shared_pointer_count"] == 2
+    assert candidate["specific_shared_pointers_omitted_by_limit"] == 0
+    assert candidate["correlated_resource_pair_count"] == 1
+    assert candidate["corroborated_pair_witnesses_omitted_by_limit"] == 0
+    shown = [pointer["resource_ref"] for pointer in candidate["shared_pointers"]]
+    assert len(shown) == 12
+    assert set(shown[:2]) == {target_resource, target_file}
+    assert [track["pointer"]["resource_ref"] for track in candidate["pointer_tracks"]] == shown
+    witness, = candidate["corroborated_pair_witnesses"]
+    assert {pointer["resource_ref"] for pointer in witness["resource_pointers"]} == {target_resource, target_file}
+    assert witness["earlier_evidence_event_ids"] == ["pair-0"]
+    assert witness["current_evidence_event_ids"] == ["pair-5"]
+    assert witness["proves_same_case"] is False
+    assert candidate["proves_same_work"] is False
+
+
+def test_candidate_reports_corroborating_pairs_omitted_by_pointer_budget():
+    rows = []
+    for i in range(14):
+        pair = {
+            "resource_reference": {"resource_ref": "owg:r:" + f"{i:032x}",
+                                   "provider": "github", "resource_kind": "issue"},
+            "file_reference": {"file_ref": "owg:f:" + f"{i:032x}"},
+        }
+        rows.extend([(f"old-{i}", EARLIER, pair), (f"now-{i}", CURRENT, pair)])
+    with database(rows) as conn:
+        result = module.resumption_candidates(conn, lease=ALL)
+    candidate, = result["candidates"]
+    assert candidate["correlated_resource_pair_count"] == 14
+    assert len(candidate["corroborated_pair_witnesses"]) == 6
+    assert candidate["corroborated_pair_witnesses_omitted_by_limit"] == 8
+    assert candidate["specific_shared_pointer_count"] == 28
+    assert candidate["specific_shared_pointers_omitted_by_limit"] == 16
+    shown = {pointer["resource_ref"] for pointer in candidate["shared_pointers"]}
+    for witness in candidate["corroborated_pair_witnesses"]:
+        assert {pointer["resource_ref"] for pointer in witness["resource_pointers"]} <= shown
+        assert witness["earlier_evidence_event_ids"][0].removeprefix("old-") == witness["current_evidence_event_ids"][0].removeprefix("now-")
+
+
+def test_single_resource_continuity_never_claims_pair_witness():
+    with database([("old", EARLIER, POINTER), ("now", CURRENT, POINTER)]) as conn:
+        result = module.resumption_candidates(conn, lease=ALL)
+    candidate, = result["candidates"]
+    assert candidate["specific_shared_pointer_count"] == 1
+    assert candidate["correlated_resource_pair_count"] == 0
+    assert candidate["corroborated_pair_witnesses"] == []
+    assert candidate["corroborated_pair_witnesses_omitted_by_limit"] == 0
