@@ -1,5 +1,6 @@
 """HubSpot records, Zendesk tickets and ServiceNow records as observed business-resource references."""
 import json
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -8,6 +9,11 @@ import pytest
 
 from shared.core.browser_privacy import minimize_known_resource_path
 from shared.core.resource_references import normalize_resource_reference, resource_reference_from_url
+
+
+def _contains_identifier(identifier: str, blob: str) -> bool:
+    """True when ``identifier`` occurs as a whole token, not inside timestamps or hex tokens."""
+    return re.search(rf"(?<![0-9A-Za-z]){re.escape(identifier)}(?![0-9A-Za-z])", blob) is not None
 
 ROOT = Path(__file__).resolve().parents[1]
 SYS_ID = "0123456789abcdef0123456789abcdef"
@@ -217,7 +223,10 @@ def test_support_flow_across_new_systems_becomes_continuity_resources():
     assert all(r["resource_ref"].startswith("owg:r:") and "resolver_locator" not in r for r in providers.values())
     assert context["coverage"]["distinct_stable_resources"] == 3
     assert context["association_contract"]["temporal_proximity_proves_same_work"] is False
-    assert "4521" not in json.dumps(context) and "987654321" not in json.dumps(context)
+    blob = json.dumps(context)
+    # Whole-token match: microsecond timestamps and hex tokens can contain the
+    # same digits by chance, which made a plain substring check flaky.
+    assert not _contains_identifier("4521", blob) and not _contains_identifier("987654321", blob)
 
 
 @pytest.mark.parametrize("urls", [
