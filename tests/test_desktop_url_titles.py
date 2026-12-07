@@ -330,3 +330,17 @@ def test_handles_in_control_labels_follow_the_title_rule(app, kept):
     e = {"app": app, "window_title": "x", "metadata": {"target": {"label": "Reply to @erik.lindqvist"}}}
     label = protect_titles_at_rest(e)["metadata"]["target"]["label"]
     assert ("erik" in label) is kept
+
+
+@_pytest.mark.parametrize("title", ["Contact jane [at] acme [dot] com", "jane(at)acme.com", "jane {at} acme.com"])
+def test_obfuscated_emails_get_the_plain_address_token(title):
+    from shared.core.browser_title_privacy import protect_titles_at_rest
+    plain = protect_titles_at_rest({"app": "Finder", "window_title": "jane@acme.com"})["window_title"]
+    out = protect_titles_at_rest({"app": "Finder", "window_title": title})["window_title"]
+    assert "jane" not in out and plain in out
+
+
+@_pytest.mark.parametrize("title", ["Look at the dot plot", "Lunch at noon dot com", "Meet at acme.com"])
+def test_plain_at_and_dot_words_are_not_emails(title):
+    from shared.core.browser_title_privacy import protect_titles_at_rest
+    assert protect_titles_at_rest({"app": "Finder", "window_title": title})["window_title"] == title

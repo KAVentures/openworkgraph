@@ -257,6 +257,23 @@ def _redact_addresses(text: str) -> str:
     return text
 
 
+# "jane [at] acme [dot] com", "jane(at)acme.com": written
+# as a plain address so the email detector gives it the same token as jane@acme.com.
+_AT = r"\s*[\[({]\s*at\s*[\])}]\s*"
+_DOT = r"(?:\s*[\[({]\s*dot\s*[\])}]\s*|\s+dot\s+|\.)"
+_OBFUSCATED_EMAIL_RE = re.compile(
+    r"(?<![\w.@-])(?P<local>[A-Za-z0-9][A-Za-z0-9._%+-]*)" + _AT +
+    r"(?P<domain>[A-Za-z0-9-]+(?:" + _DOT + r"[A-Za-z0-9-]+)*)" + _DOT +
+    r"(?P<tld>[A-Za-z]{2,24})(?![\w@])", re.IGNORECASE)
+
+
+def _deobfuscate_emails(text: str) -> str:
+    def repl(m: re.Match[str]) -> str:
+        domain = re.sub(_DOT, ".", m.group("domain"), flags=re.IGNORECASE)
+        return f"{m.group('local')}@{domain}.{m.group('tld')}"
+    return _OBFUSCATED_EMAIL_RE.sub(repl, text)
+
+
 _ISSUE_NUMBER_BEFORE_RE = re.compile(
     r"\b(?:pr|pull\s+request|issue|ticket|bug|version|v|release|build|sprint|step|chapter|page|line|item)\s*$",
     re.IGNORECASE)
@@ -533,7 +550,7 @@ def redact_sensitive_identifiers(text: str, *, redact_adjacent_name: bool = Fals
                 value = re.sub(r"[\s./-]", "", value)
             return f"{match.group('label')}{stable_token(_kind, value)}"
         out = pattern.sub(repl, out)
-    out = _redact_addresses(out)
+    out = _redact_addresses(_deobfuscate_emails(out))
 
     def iban_repl(match: re.Match[str]) -> str:
         value = match.group("value")
