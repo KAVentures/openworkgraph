@@ -145,7 +145,11 @@ _TITLE_SLUG_ROUTES = tuple(
          r"^/(?!(?:directory|search|settings|videos|discover|stream|you|messages|upload|charts)(?:/|$))[^/]+(/[^/]+)?",
          lambda m: "/:person" + ("/:title" if m.group(1) else "")),
         (r"vimeo\.com", r"^/user[0-9]+", "/:person"),
-        (r"(?:www\.)?goodreads\.com", r"^/user/show/[^/]+", "/user/show/:id"),
+        (r"(?:www\.)?goodreads\.com", r"^/(user|author)/show/[^/]+", r"/\1/show/:id"),
+        # Medium publication posts: /<publication>/<title-slug>.
+        (r"(?:www\.)?medium\.com",
+         r"^/(?!@|m/|me/|tag/|tags/|search|plans|membership|topics/|new-story)([^/:]+)/[^/:]+",
+         "/:publication/:title"),
         # Map places, searches and directions are addresses or locations.
         (r"(?:www\.|maps\.)?google\.[a-z.]+", r"^(/maps/(?:place|search|dir))/.*$", r"\1/:location"),
         (r"(?:www\.)?zillow\.com", r"^/homedetails/[^/]+(?:/[^/]+)?", "/homedetails/:address/:id"),
@@ -231,6 +235,15 @@ _PERSON_RULE_SKIP_HOST = re.compile(
 _ROUTE_VERBS = frozenset({
     "edit", "view", "show", "change", "update", "manage", "reset", "new", "add",
     "delete", "remove", "create", "set", "send", "invite", "my", "all", "account",
+    # Record sub-pages (/customers/42/order-history) are routes, not names.
+    "order", "orders", "payment", "payments", "billing", "purchase", "purchases",
+    "subscription", "subscriptions", "history", "notes", "details", "profile",
+    "contact", "address", "addresses", "settings", "activity", "timeline", "documents",
+    "files", "emails", "messages", "tasks", "tickets", "deals", "cases", "overview",
+    "info", "summary", "invoices", "invoice", "preferences", "permissions", "security",
+    "password", "data", "export", "report", "reports", "log", "logs", "events",
+    "lab", "labs", "results", "visits", "appointments", "records", "medications", "care",
+    "plan", "plans", "claims", "grades", "assignments", "courses",
 })
 
 
@@ -262,7 +275,7 @@ def _mask_person_segments(path: str) -> str:
             masked_person = True
         elif (masked_person and re.fullmatch(r"[A-Za-z0-9]*[A-Za-z][A-Za-z0-9]*(?:[-_.][A-Za-z0-9]+)+|[0-9]+(?:[-_.][A-Za-z][A-Za-z0-9]*)+", seg)
                 and seg.casefold() not in _ROUTE_WORDS
-                and re.split(r"[-_.]", seg.casefold())[0] not in _ROUTE_VERBS):
+                and not _ROUTE_VERBS.intersection(re.split(r"[-_.]", seg.casefold()))):
             # /users/<id>/<display-name-slug>: the slug is the person's name.
             parts[i] = ":name"
             masked_person = False
@@ -538,7 +551,7 @@ def _url_as_title(title: str, hostname: str, pathname: str) -> str:
 # Bump whenever harden_browser_event or minimize_known_resource_path changes what
 # is kept. The local DB migration key includes it, so rows stored before an
 # upgrade are re-hardened once with the new rules instead of keeping old leaks.
-BROWSER_HARDENING_REVISION = "2026-12-07-learning-media"
+BROWSER_HARDENING_REVISION = "2026-12-07-self-review"
 
 
 def _minimize_url(value: str, *, person_only: bool = False) -> str:

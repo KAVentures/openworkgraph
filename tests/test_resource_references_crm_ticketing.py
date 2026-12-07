@@ -692,3 +692,20 @@ def test_map_locations_payment_handles_and_documents_are_masked(host, path, expe
 )
 def test_learning_and_media_profile_routes_are_masked(host, path, expected):
     assert minimize_known_resource_path(host, path) == expected
+
+
+@pytest.mark.parametrize(
+    ("host", "path", "expected"),
+    [
+        ("example.com", "/customers/123/order-history", "/customers/:id/order-history"),
+        ("example.com", "/users/42/account-settings", "/users/:id/account-settings"),
+        ("example.com", "/patients/9/lab-results", "/patients/:id/lab-results"),
+        ("stackoverflow.com", "/users/12345/jane-doe", "/users/:id/:name"),
+        ("www.goodreads.com", "/author/show/123-jane-doe", "/author/show/:id"),
+        ("medium.com", "/towards-data-science/my-secret-post-abc123", "/:publication/:title"),
+        ("medium.com", "/tag/python", "/tag/python"),
+        ("medium.com", "/me/stories", "/me/stories"),
+    ],
+)
+def test_record_subpages_stay_readable_and_publication_titles_are_masked(host, path, expected):
+    assert minimize_known_resource_path(host, path) == expected
