@@ -710,8 +710,13 @@ def get_current_work_context(
         agent_executions = [item for item in executions if isinstance(item, dict)]
         agent_source_status = "available"
         agent_lookup_info["malformed_execution_rows_omitted"] = len(executions) - len(agent_executions)
-        for key in ("evidence_rows_considered", "evidence_scan_truncated", "history_access_limited"):
-            if type(payload.get(key)) in (int, bool):
+        for key in ("evidence_rows_considered", "agent_execution_count_considered",
+                    "agent_executions_omitted_by_limit"):
+            value = payload.get(key)
+            if type(value) is int and value >= 0:
+                agent_lookup_info[key] = value
+        for key in ("evidence_scan_truncated", "history_access_limited"):
+            if type(payload.get(key)) is bool:
                 agent_lookup_info[key] = payload[key]
         agent_lookup_info["effective_range_reported"] = {
             key: payload[key] for key in ("since", "until")
