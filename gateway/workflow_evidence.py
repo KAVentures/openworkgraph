@@ -9,7 +9,7 @@ canonical local evidence remains authoritative when richer local evidence exists
 
 from typing import Any
 
-from shared.time_utils import normalize_timestamp
+from shared.time_utils import normalize_timestamp, trace_instant_microseconds
 
 from server.workflow_evidence import (
     WorkflowEvidenceError,
@@ -77,7 +77,13 @@ def load_gateway_evidence_window(
     omitted_after_floor_change = 0
     if floor_tightened and effective_floor:
         before = len(rows)
-        rows = [row for row in rows if normalize_timestamp(row["observed_at"]) >= effective_floor]
+        floor_instant = trace_instant_microseconds(effective_floor)
+        # Legacy rows can contain naive timestamps, which the trace database
+        # consistently treats as UTC. Drop unparseable instants rather than
+        # exposing evidence whose retention eligibility cannot be established.
+        rows = [row for row in rows
+                if (instant := trace_instant_microseconds(row.get("observed_at"))) is not None
+                and floor_instant is not None and instant >= floor_instant]
         omitted_after_floor_change = before - len(rows)
     if recent_first:
         rows.reverse()

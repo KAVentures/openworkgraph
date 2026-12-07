@@ -539,6 +539,23 @@ def test_workflow_loader_drops_prefix_expired_by_tightening_retention(monkeypatc
     assert coverage["complete_work_history"] is False
 
 
+def test_workflow_loader_handles_legacy_timestamps_when_retention_tightens(monkeypatch):
+    from gateway import workflow_evidence
+    pages = iter([
+        {"rows": [{"event_id": "expired", "observed_at": "2026-01-01T00:00:00"},
+                  {"event_id": "retained", "observed_at": "2026-01-01T00:15:00"},
+                  {"event_id": "invalid", "observed_at": "not-a-date"}],
+         "effective_since": _timestamp(0), "has_more": True, "next_cursor": "next"},
+        {"rows": [{"event_id": "new", "observed_at": _timestamp(1000)}],
+         "effective_since": _timestamp(600), "has_more": False},
+    ])
+    monkeypatch.setattr(workflow_evidence, "workflow_trace", lambda *args, **kwargs: next(pages))
+    rows, coverage = workflow_evidence.load_gateway_evidence_window(
+        object(), organization_id="org", actor_id="actor", since=None, until=None, limit=4)
+    assert [row["event_id"] for row in rows] == ["retained", "new"]
+    assert coverage["rows_omitted_after_retention_floor_change"] == 2
+
+
 def test_workflow_loader_does_not_widen_retention_on_later_pages(monkeypatch):
     from gateway.workflow_evidence import load_gateway_evidence_window
     db = TraceDB(1500)
