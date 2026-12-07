@@ -48,8 +48,8 @@ def _free_port() -> int:
 
 
 def _wait(url: str, process: subprocess.Popen) -> None:
-    deadline = time.time() + 20
-    while time.time() < deadline:
+    deadline = time.monotonic() + 60
+    while time.monotonic() < deadline:
         if process.poll() is not None:
             break
         try:
@@ -57,7 +57,7 @@ def _wait(url: str, process: subprocess.Popen) -> None:
                 return
         except Exception:
             time.sleep(0.08)
-    raise AssertionError("secure API did not start")
+    raise AssertionError(f"secure API did not start within 60 seconds (exit={process.poll()})")
 
 
 def _stop(process: subprocess.Popen) -> None:

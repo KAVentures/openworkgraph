@@ -143,6 +143,7 @@ def _work_summary(projected: list[dict[str, Any]]) -> dict[str, Any]:
     git_ops: Counter[str] = Counter()
     gh_ops: Counter[str] = Counter()
     file_types: Counter[str] = Counter()
+    owg_skills: Counter[str] = Counter()
     edited: set[str] = set()
     read_only: set[str] = set()
     lines_added = lines_removed = 0
@@ -157,6 +158,7 @@ def _work_summary(projected: list[dict[str, Any]]) -> dict[str, Any]:
         git_ops.update(detail.get("git") or [])
         gh_ops.update(detail.get("gh") or [])
         file_types.update(detail.get("file_types") or [])
+        owg_skills.update(detail.get("owg_skills") or [])
         tool_name = str(tool.get("name") or "").strip().lower()
         changed = "lines_added" in detail or "lines_removed" in detail or tool_name in _EDIT_TOOL_NAMES
         for ref in detail.get("file_refs") or []:
@@ -202,6 +204,9 @@ def _work_summary(projected: list[dict[str, Any]]) -> dict[str, Any]:
         summary["tests"] = tests
     if edited or read_only:
         summary["files"] = {"edited": len(edited), "read_only": len(read_only - edited)}
+    if owg_skills:
+        # Fixed OWG-generated skill names only; other skill names are never recorded.
+        summary["owg_skills"] = dict(sorted(owg_skills.items()))
     if file_types:
         summary["file_types"] = dict(file_types.most_common(8))
     if lines_added or lines_removed:

@@ -283,6 +283,9 @@ class Reader:
         return [projection(self.p,selection,item,since,until) for item in records]
 
 
+HISTORY_SCAN_LIMIT=20*rest.MAX_ROWS
+
+
 def extract(p,since,until,client_factory=httpx.Client):
     rows=[];counts={};seen=set();versions=records=missing=outside=0
     with client_factory(timeout=10,follow_redirects=False,trust_env=False) as client:
@@ -294,8 +297,12 @@ def extract(p,since,until,client_factory=httpx.Client):
             for offset in range(0,len(ids),size):
                 for batch,metrics in reader.batch(selection,ids[offset:offset+size],since,until):
                     records+=1;versions+=metrics["versions"];missing+=metrics["missing_properties"];outside+=metrics["outside_window"]
-                    if records+versions>rest.MAX_ROWS or len(rows)+len(batch)>rest.MAX_ROWS:
+                    # Versions outside the window are read but never retained, so they get their own,
+                    # larger scan ceiling instead of consuming the retained-row budget.
+                    if records+versions-outside>rest.MAX_ROWS or len(rows)+len(batch)>rest.MAX_ROWS:
                         raise rest.FeedError("provider_row_budget_exceeded")
+                    if outside>HISTORY_SCAN_LIMIT:
+                        raise rest.FeedError("hubspot_history_scan_budget_exceeded")
                     if any(r[0] in seen for r in batch) or len({r[0] for r in batch})!=len(batch):
                         raise rest.FeedError("hubspot_duplicate_event_identity",502)
                     seen.update(r[0] for r in batch);rows.extend(batch)
@@ -306,6 +313,7 @@ def extract(p,since,until,client_factory=httpx.Client):
         return rows,{"pages":reader.pages,"records_received":records+versions,
                      "duplicate_records_in_window":0,"object_counts":counts,
                      "history_versions_observed":versions,"versions_outside_window":outside,
+                     "history_scan_limit":HISTORY_SCAN_LIMIT,
                      "missing_requested_properties":missing,"account_app_scope_readback_verified":True,
                      "native_history_version_ids_available":False,"field_values_retained":False,
                      "provider_completeness_verified":False}

@@ -49,12 +49,27 @@ def workflow_trace(
     event_type: str | None = None,
     row_matcher: Callable[[dict[str, Any]], bool] | None = None,
     query_guard: Callable[[str], None] | None = None,
+    cursor_scope: str | None = None,
+    descending: bool = False,
+    agent_only: bool = False,
 ) -> dict[str, Any]:
     page_limit = max(1, min(int(limit), 500))
+    if cursor_scope is not None and not actor_id:
+        raise ValueError("scoped search requires an explicit actor")
     state = _decode_cursor(cursor or "") if cursor else {}
     if cursor and not state:
         raise ValueError("invalid workflow-trace cursor")
     if state:
+        # Direction is chosen by the caller, never inherited from a cursor.
+        # Older cursors are ascending and retain their existing contract.
+        if state.get("descending", False) is not descending:
+            raise ValueError("trace direction changed; restart without a cursor")
+        if state.get("agent_only", False) is not agent_only:
+            raise ValueError("trace evidence selection changed; restart without a cursor")
+        # A caller may bind a continuation to its matcher semantics without
+        # including private terms in the cursor. Legacy cursors remain valid.
+        if state.get("matcher_scope") is not None and state["matcher_scope"] != cursor_scope:
+            raise ValueError("search query or match mode changed; restart without a cursor")
         snapshot_until_raw = str(state.get("snapshot_until") or "")
         if not snapshot_until_raw:
             raise ValueError("invalid workflow-trace cursor")
@@ -105,12 +120,14 @@ def workflow_trace(
     # queries while keeping the existing 2,000-row cap.
     scan_budget = 2000
     batch_size = page_limit + 1
+    fetched = 0
     scanned = 0
     scan_exhausted = False
     last_scanned = None
+    overflow_match = False
     rows = []
     while True:
-        requested = min(batch_size, scan_budget - scanned)
+        requested = min(batch_size, scan_budget - fetched)
         candidates = db.trace_rows(
             organization_id=organization_id,
             since=since,
@@ -123,17 +140,27 @@ def workflow_trace(
             session_id=session_id,
             event_type=event_type,
             limit=requested,
+            **({"descending": True} if descending else {}),
+            **({"agent_only": True} if agent_only else {}),
         )
-        scanned += len(candidates)
-        if candidates:
-            last_scanned = candidates[-1]
+        fetched += len(candidates)
         if row_matcher is None:
             rows = candidates
             break
-        rows.extend(row for row in candidates if row_matcher(row))
-        if len(rows) > page_limit or len(candidates) < requested:
+        for row in candidates:
+            scanned += 1
+            if row_matcher(row):
+                if len(rows) == page_limit:
+                    # Do not evaluate the rest of the fetched batch. The
+                    # first extra match must be reconsidered on the next
+                    # page; the inspected nonmatching prefix need not be.
+                    overflow_match = True
+                    break
+                rows.append(row)
+            last_scanned = row
+        if overflow_match or len(candidates) < requested:
             break
-        if scanned >= scan_budget:
+        if fetched >= scan_budget:
             # There may be further matches, even if this page is empty.
             scan_exhausted = True
             break
@@ -141,28 +168,33 @@ def workflow_trace(
         after_event_id = last_scanned["event_id"]
         batch_size = max(batch_size, 128)
 
-    has_more = len(rows) > page_limit or scan_exhausted
+    has_more = len(rows) > page_limit or overflow_match or scan_exhausted
     visible = rows[:page_limit]
     rich = [rich_evidence_row(row, include_identity=True) for row in visible]
     next_cursor = None
     if has_more and (visible or last_scanned):
-        # When the scan cap is the only reason for a next page, every
-        # matched candidate has already been returned. Resume after the
-        # last inspected candidate, not the last match; otherwise sparse
-        # queries repeatedly scan a potentially long nonmatching suffix.
-        # If there is a known extra match, preserve it for the next page.
-        last = last_scanned if scan_exhausted else visible[-1]
+        # For a matcher, resume before the first unreturned match, or
+        # after the final inspected candidate when the scan budget ran
+        # out. Never skip an unexamined candidate or a known match.
+        # Query-free pagination retains its original last-visible anchor.
+        last = last_scanned if row_matcher is not None else visible[-1]
         next_cursor = _encode_cursor({
             "snapshot_until": snapshot_until,
             "since": since or "",
             "until": until or "",
             "query": query or "",
-            "actor_id": actor_id or "",
+            # Scoped hosted searches always derive their actor from the
+            # authenticated request. Do not copy that identifier into a
+            # base64 navigation token.
+            "actor_id": "" if cursor_scope is not None else (actor_id or ""),
             "device_id": device_id or "",
             "session_id": session_id or "",
             "event_type": event_type or "",
             "after_at": last.get("observed_at") or "",
             "after_event_id": last.get("event_id") or "",
+            **({"matcher_scope": cursor_scope} if cursor_scope is not None else {}),
+            **({"descending": True} if descending else {}),
+            **({"agent_only": True} if agent_only else {}),
         })
     return {
         "rows": rich,
@@ -170,6 +202,7 @@ def workflow_trace(
         "has_more": has_more,
         "next_cursor": next_cursor,
         "snapshot_until": snapshot_until,
+        "effective_since": since,
         "data_layer": "privacy_hardened_raw_rich_evidence",
         "evidence_contract": dict(RAW_RICH_EVIDENCE_CONTRACT),
         "derived_task_inference_authoritative": False,

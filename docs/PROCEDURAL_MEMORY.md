@@ -200,6 +200,49 @@ Procedural memory is a read surface and requires the ordinary local API read cre
 
 The least-privilege `.agent_ingest_token` remains **write-only** and cannot query procedural memory. An instrumented agent therefore does not gain access to organizational history merely because it can submit its telemetry.
 
+## Bounded reconstruction work
+
+The structural and readable human-run views use the same session-window
+iterator. Its chronological fast path caches observation timestamps once;
+a secondary timestamp-to-position index covers legacy mixed-offset or
+malformed timestamps while preserving the original textual row ordering,
+inclusive ±1 ms edges, partition modes, execution IDs and evidence
+references. It does not repair ambiguous historic ordering or establish
+task identity from proximity. The existing unsplit, host-switch and
+idle-gap derivation semantics are unchanged.
+
+Task decoration and agent-turn reconstruction reuse stable session/time
+indexes. In particular, the next observed user action is sought only
+within the interval before the next submission; an action at the same
+instant as that next submission remains outside the earlier turn's
+evidence. Agent execution duration remains unknown unless actually
+observed. Browser focus attribution seeks within the existing observation
+window and retains the earliest exact-title match, first in-window
+fallback, and latest prior observation (within eight seconds) rules.
+
+The candidate task view enriches only its established last 2,000 factual
+context rows. Unrestricted context export still returns the complete
+projection. The existing 100 evidence-reference and 24 semantic-action
+output caps are applied during enrichment; the nearby-observation count
+continues to reflect all selected events even when the displayed lists
+are truncated.
+
+Controlled local benchmark of source-matched Python excerpts, with
+synthetic observations and substituted surface naming/other dependencies:
+
+| Operation | Original | Indexed/bounded |
+|---|---:|---:|
+| Browser surface lookup: 30,000 observations, 600 focus spans | 752 ms | 1.7 ms |
+| Legacy mixed-offset session: 15,000 valid events plus invalid time, 100 task partitions | 1,776 ms | 17.3 ms |
+| Factual context: 10,000 focus spans plus 2,000 browser rows, return last 2,000 | 90.8 ms | 25.8 ms |
+
+All compared outputs were identical. These are isolated local medians,
+not end-to-end dashboard, Gateway, installed-recorder or production
+latencies; overall task inference and storage costs are outside these
+measurements. The index adds temporary in-memory timestamps and, for
+legacy sessions, positions; no persistent schema or access change is
+introduced.
+
 ## Current limitations
 
 This first slice intentionally does not:
