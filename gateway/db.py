@@ -278,11 +278,23 @@ class GatewayDB:
         )
         if not int(claim.rowcount or 0):
             return 0
-        rows = self._execute(
-            conn,
-            "SELECT organization_id, event_id, window_title, metadata_json FROM evidence_events WHERE metadata_json LIKE ?",
-            ('%"page"%',),
-        ).fetchall()
+        changed = 0
+        after = ("", "")
+        while True:
+            # Keyset pages by primary key keep memory bounded on large gateways.
+            rows = self._execute(
+                conn,
+                "SELECT organization_id, event_id, window_title, metadata_json FROM evidence_events"
+                " WHERE (organization_id > ? OR (organization_id = ? AND event_id > ?)) AND metadata_json LIKE ?"
+                " ORDER BY organization_id, event_id LIMIT 500",
+                (after[0], after[0], after[1], '%"page"%'),
+            ).fetchall()
+            if not rows:
+                return changed
+            after = (rows[-1][0], rows[-1][1])
+            changed += self._reharden_rows(conn, rows)
+
+    def _reharden_rows(self, conn, rows) -> int:
         changed = 0
         for row in rows:
             org, event_id, title, raw = (row[0], row[1], row[2], row[3])

@@ -104,3 +104,21 @@ def test_non_browser_events_are_untouched(tmp_path):
     db.init()
     db.insert_events(_principal(), [{"event_id": "d1", "event_type": "app_focus", "app": "Excel", "window_title": "Budget.xlsx", "metadata": {"k": 1}}])
     assert _rows(path)[0][1:] == ("Budget.xlsx", '{"k": 1}')
+
+
+def test_upgrade_rehardens_every_page_of_stored_rows(tmp_path):
+    path = tmp_path / "gw.db"
+    GatewayDB(f"sqlite:///{path}").init()
+    meta = json.dumps(_browser_event("x")["metadata"])
+    with sqlite3.connect(path) as conn:
+        conn.execute("DELETE FROM gateway_migrations")
+        conn.executemany(
+            "INSERT INTO evidence_events(event_id, observed_at, organization_id, source, app, window_title, event_type, metadata_json, ingested_at)"
+            " VALUES (?, 't', ?, 'browser', 'Chrome', ?, 'browser_navigation', ?, 't')",
+            [(f"e{i:05d}", f"org{i % 3}", LEAKY_TITLE, meta) for i in range(1203)],
+        )
+    GatewayDB(f"sqlite:///{path}").init()
+    rows = _rows(path)
+    assert len(rows) == 1203
+    for _, title, metadata_json in rows:
+        _assert_clean(title, metadata_json)
