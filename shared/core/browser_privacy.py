@@ -632,7 +632,7 @@ def _url_as_title(title: str, hostname: str, pathname: str) -> str:
 # Bump whenever harden_browser_event or minimize_known_resource_path changes what
 # is kept. The local DB migration key includes it, so rows stored before an
 # upgrade are re-hardened once with the new rules instead of keeping old leaks.
-BROWSER_HARDENING_REVISION = "2026-12-07-r35"
+BROWSER_HARDENING_REVISION = "2026-12-07-r36"
 
 
 # Personal publishing hosts put the person's name in the subdomain
@@ -739,12 +739,16 @@ def minimize_url_fields(value: Any, *, key: str = "", person_only: bool = False)
 
 
 def mask_urls_in_text(text: str, *, person_only: bool = False) -> str:
-    """Mask every http(s) URL inside free text: provider path masking, no query or fragment."""
-    if not text or "http" not in text:
+    """Mask every URL inside free text: provider path masking, no query or fragment.
+
+    Covers ``https://...`` URLs and scheme-less ones with a lowercase host and a
+    path ("acme.atlassian.net/wiki/..."); "node.js/v18" or "ASP.NET/Core" are left.
+    """
+    if not text:
         return text
 
-    def one(m: re.Match[str]) -> str:
-        url = _minimize_url(m.group(0), person_only=person_only)
+    def one_url(raw: str) -> str:
+        url = _minimize_url(raw, person_only=person_only)
         try:
             parsed = urlsplit(url)
         except Exception:
@@ -754,10 +758,22 @@ def mask_urls_in_text(text: str, *, person_only: bool = False) -> str:
         path = sanitize_pathname(parsed.path or "/") if parsed.path else ""
         return urlunsplit((parsed.scheme, parsed.netloc, path, "", ""))
 
-    return _URL_IN_TEXT_RE.sub(one, text)
+    def bare(m: re.Match[str]) -> str:
+        host, path = m.group("host"), m.group("path")
+        if host.count(".") < 2 and path.strip("/").count("/") < 1:
+            return m.group(0)
+        return one_url("https://" + host + path)[len("https://"):]
+
+    text = _BARE_URL_IN_TEXT_RE.sub(bare, text)
+    if "http" not in text:
+        return text
+    return _URL_IN_TEXT_RE.sub(lambda m: one_url(m.group(0)), text)
 
 
 _URL_IN_TEXT_RE = re.compile(r"https?://[^\s\"'<>()\[\]]+")
+# Scheme-less URLs ("acme.atlassian.net/wiki/..."): lowercase host and a path.
+_BARE_URL_IN_TEXT_RE = re.compile(
+    r"(?<![\w@/.:-])(?P<host>(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,})(?P<path>/[^\s\"'<>()\[\]]*)")
 
 
 def reharden_synced_browser_event(event: dict[str, Any]) -> dict[str, Any]:

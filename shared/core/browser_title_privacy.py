@@ -210,7 +210,7 @@ def protect_titles_at_rest(event: dict[str, Any], *, cache: dict[str, str] | Non
         from .browser_privacy import mask_url_shaped_title
         original_title = mask_url_shaped_title(original_title, minimize=_minimize_url_titles())
         original_title = mask_title_handles(original_title)
-    if original_title and "http" in original_title:
+    if original_title and ("http" in original_title or "/" in original_title):
         # A URL written inside a title ("Shared: https://acme.atlassian.net/wiki/...")
         # gets the same masking as a visited page, in browser and desktop titles.
         from .browser_privacy import mask_urls_in_text

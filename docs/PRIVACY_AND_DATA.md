@@ -442,8 +442,9 @@ and raw export stay in the redacted representation, as during the title
 migration.
 
 URLs written inside link text, labels and window titles of any app
-("Shared: https://acme.atlassian.net/wiki/...") get the same masking, without
-query or fragment. The same known-provider path masking also applies to URL-valued metadata
+("Shared: https://acme.atlassian.net/wiki/...", also without `https://` when the
+host is lowercase and has a path) get the same masking, without query or
+fragment; "ASP.NET/Core" or "node.js/v18" are left as written. The same known-provider path masking also applies to URL-valued metadata
 fields other than the page itself (`href`, `*_url`, `frame_url` and URL
 strings in lists), keyed to each URL's own host. The shipped extension does
 not send link targets, but other sensors posting browser events may.

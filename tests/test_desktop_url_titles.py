@@ -40,7 +40,7 @@ def test_rich_mode_keeps_provider_path_but_drops_query():
     assert mask_url_shaped_title(title, minimize=False) == "acme.atlassian.net/wiki/spaces/HR/pages/:id/Layoff+Plan - Google Chrome"
 
 
-def test_only_browser_apps_are_affected_and_profile_is_honoured(tmp_path, monkeypatch):
+def test_url_titles_are_masked_in_every_app_and_profile_is_honoured(tmp_path, monkeypatch):
     import server.browser_signal_settings as settings
     path = tmp_path / "browser_signal_settings.json"
     monkeypatch.setattr(settings, "SETTINGS_PATH", path)
@@ -51,11 +51,13 @@ def test_only_browser_apps_are_affected_and_profile_is_honoured(tmp_path, monkey
         return btp.protect_titles_at_rest({"source": "desktop", "app": app, "window_title": url_title,
                                            "event_type": "app_focus", "metadata": {}})["window_title"]
 
-    assert stored("Notepad") == url_title
+    # URLs inside any app's title get provider masking (desktop apps too).
+    assert stored("Notepad") == "acme.atlassian.net/wiki/spaces/:space/pages/:id/:title - Google Chrome"
     assert stored("Google Chrome") == "acme.atlassian.net/wiki/spaces/:space/pages/:id/:title - Google Chrome"
     saved = settings.save_settings(settings.PROFILES["rich_enterprise"])
     assert saved["business_object_references"] and saved["resource_reference_locators"]
     assert stored("Google Chrome") == "acme.atlassian.net/wiki/spaces/HR/pages/:id/Plan - Google Chrome"
+    assert stored("Notepad") == "acme.atlassian.net/wiki/spaces/HR/pages/:id/Plan - Google Chrome"
 
 
 def test_stored_desktop_url_titles_are_reprotected_on_upgrade(tmp_path):
@@ -139,3 +141,16 @@ def test_urls_inside_titles_are_masked_for_browser_and_desktop_apps():
             assert leak not in out, (app, leak)
         assert "https://acme.atlassian.net/wiki/spaces/:space/pages/:id/:title" in out
         assert protect_titles_at_rest({"app": app, "window_title": out, "metadata": {}})["window_title"] == out
+
+
+def test_scheme_less_urls_inside_titles_are_masked_and_code_paths_are_not():
+    from shared.core.browser_title_privacy import protect_titles_at_rest
+
+    def title(text):
+        return protect_titles_at_rest({"app": "Slack", "window_title": text, "metadata": {}})["window_title"]
+
+    out = title("See acme.atlassian.net/wiki/spaces/HR/pages/123456789/Layoff-Plan - Slack")
+    assert out == "See acme.atlassian.net/wiki/spaces/:space/pages/:id/:title - Slack"
+    assert title("Meet at www.google.com/maps/place/123+Main+St") == "Meet at www.google.com/maps/place/:location"
+    for unchanged in ("Notes on ASP.NET/Core and node.js/v18", "path src/app/main.py", "Q3 plan 2026/12/07"):
+        assert title(unchanged) == unchanged
