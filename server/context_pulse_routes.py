@@ -51,13 +51,15 @@ def _parse(value: Any) -> datetime | None:
     return parsed if parsed.tzinfo is not None else None
 
 
-def _ai_history_filter(result: dict[str, Any], access: dict[str, Any]) -> None:
+def _ai_history_filter(
+    result: dict[str, Any], access: dict[str, Any], run_started_at: str | None,
+) -> None:
     mode = str(access.get("mode") or "off")
     if mode == "all_saved":
         result["saved_history_access"] = "all_saved"
         return
 
-    run_start = _parse(os.getenv("WORKFLOW_OBSERVER_RUN_STARTED_AT"))
+    run_start = _parse(run_started_at)
     selected_start = _parse(access.get("since")) if mode == "selected_range" else None
     selected_end = _parse(access.get("until")) if mode == "selected_range" else None
 
@@ -88,10 +90,16 @@ def _ai_history_filter(result: dict[str, Any], access: dict[str, Any]) -> None:
 
 
 def _history_checked_response(
-    result: dict[str, Any], grant: dict[str, Any], generation: int,
+    result: dict[str, Any], grant: dict[str, Any], generation: int, run_started_at: str | None,
 ) -> JSONResponse:
     response = JSONResponse(result, headers={"Cache-Control": "no-store"})
-    if ai_history_snapshot() != (grant, generation):
+    if (
+        ai_history_snapshot() != (grant, generation)
+        or (
+            grant.get("mode") != "all_saved"
+            and os.getenv("WORKFLOW_OBSERVER_RUN_STARTED_AT") != run_started_at
+        )
+    ):
         raise HTTPException(status_code=403, detail="History access changed during retrieval")
     return response
 
@@ -114,6 +122,7 @@ def get_context_pulse(
     """
     is_ai = str(request.headers.get("X-OpenWorkGraph-Context") or "").strip().lower() == "ai"
     grant, generation = ai_history_snapshot() if is_ai else (None, history_generation())
+    run_started_at = os.getenv("WORKFLOW_OBSERVER_RUN_STARTED_AT")
     inner, invalidated = _unwrap_cursor(cursor, generation)
     try:
         result = context_pulse(
@@ -133,8 +142,8 @@ def get_context_pulse(
         result["cursor_notice"] = "Saved history changed; this Pulse restarted from a safe baseline."
     if grant is None:
         return result
-    _ai_history_filter(result, grant)
-    return _history_checked_response(result, grant, generation)
+    _ai_history_filter(result, grant, run_started_at)
+    return _history_checked_response(result, grant, generation, run_started_at)
 
 
 @app.get("/v1/continuity-references")
@@ -168,13 +177,14 @@ def get_work_resumption(request: Request, gap_minutes: int = 30, limit: int = 6)
     from .db import connect
     from .work_resumption import resumption_candidates
     grant, generation = ai_history_snapshot()
+    run_started_at = os.getenv("WORKFLOW_OBSERVER_RUN_STARTED_AT")
     with connect() as connection:
         result = resumption_candidates(
             connection, lease=grant,
-            run_started_at=os.getenv("WORKFLOW_OBSERVER_RUN_STARTED_AT"),
+            run_started_at=run_started_at,
             gap_minutes=gap_minutes, limit=limit,
         )
-    return _history_checked_response(result, grant, generation)
+    return _history_checked_response(result, grant, generation, run_started_at)
 
 
 __all__ = ["app", "get_context_pulse"]

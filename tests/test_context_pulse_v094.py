@@ -32,6 +32,7 @@ def _run(code: str, tmp_path: Path, timeout: int = 120) -> str:
 
 def test_ai_pulse_rejects_results_when_saved_history_changes(tmp_path):
     _run(r'''
+import os
 from unittest.mock import patch
 from fastapi.testclient import TestClient
 from server.secure_app import app
@@ -59,6 +60,16 @@ with TestClient(app) as client:
             response = client.get("/v1/context-pulse", headers=ai)
         assert response.status_code == 403
         assert "previous-evidence" not in response.text and "next_cursor" not in response.text
+
+    def result_after_run_restart(**kwargs):
+        os.environ["WORKFLOW_OBSERVER_RUN_STARTED_AT"] = "2026-10-14T11:00:00Z"
+        return {"recent_evidence": [{"event_id": "previous-run", "observed_at": "2026-10-14T10:30:00Z"}]}
+
+    set_ai_history_access(mode="off")
+    with patch.dict("os.environ", {"WORKFLOW_OBSERVER_RUN_STARTED_AT": "2026-10-14T10:00:00Z"}):
+        with patch("server.context_pulse_routes.context_pulse", side_effect=result_after_run_restart):
+            response = client.get("/v1/context-pulse", headers=ai)
+    assert response.status_code == 403 and "previous-run" not in response.text
 
     with patch("server.context_pulse_routes.context_pulse", return_value={"recent_evidence": []}):
         assert client.get("/v1/context-pulse", headers=bearer).status_code == 200

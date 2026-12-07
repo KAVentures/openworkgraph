@@ -152,6 +152,7 @@ def test_scans_stay_bounded_on_large_histories():
 def test_real_http_route_requires_ai_context_and_honours_the_grant(tmp_path):
     code = r'''
 import json
+import os
 from unittest.mock import patch
 from fastapi.testclient import TestClient
 from server.secure_app import app
@@ -196,6 +197,18 @@ with TestClient(app) as client:
         with patch("server.work_resumption.resumption_candidates", side_effect=changed_history):
             stale = client.get("/v1/work-resumption", headers=ai)
         assert stale.status_code == 403 and ref not in stale.text, stale.text
+
+    def query_then_restart(*args, **kwargs):
+        result = resumption_candidates(*args, **kwargs)
+        assert result["candidates"]
+        os.environ["WORKFLOW_OBSERVER_RUN_STARTED_AT"] = "2026-10-14T09:00:00Z"
+        return result
+
+    set_ai_history_access(mode="off")
+    with patch.dict("os.environ", {"WORKFLOW_OBSERVER_RUN_STARTED_AT": "2026-10-12T08:00:00Z"}):
+        with patch("server.work_resumption.resumption_candidates", side_effect=query_then_restart):
+            stale = client.get("/v1/work-resumption", headers=ai)
+    assert stale.status_code == 403 and ref not in stale.text, stale.text
 '''
     env = os.environ.copy()
     env.update({
