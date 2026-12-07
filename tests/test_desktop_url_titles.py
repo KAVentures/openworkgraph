@@ -364,3 +364,18 @@ def test_network_and_device_identifiers_are_tokenized(title, secret):
 def test_versions_private_hosts_times_and_code_are_not_network_ids(title):
     from shared.core.browser_title_privacy import protect_titles_at_rest
     assert protect_titles_at_rest({"app": "Terminal", "window_title": title})["window_title"] == title
+
+
+@_pytest.mark.parametrize("title,secret", [
+    ("DOB: Mar 14, 1985", "1985"), ("Date of birth 14 March 1985", "March"),
+    ("Born March 14, 1985 - Profile", "March 14"), ("Geburtsdatum 14. März 1985", "März"),
+])
+def test_birth_dates_with_month_names_are_tokenized_whole(title, secret):
+    from shared.core.browser_title_privacy import protect_titles_at_rest
+    assert secret not in protect_titles_at_rest({"app": "Finder", "window_title": title})["window_title"]
+
+
+@_pytest.mark.parametrize("title", ["Due Mar 14, 2026", "Born in May"])
+def test_other_dates_stay_readable(title):
+    from shared.core.browser_title_privacy import protect_titles_at_rest
+    assert protect_titles_at_rest({"app": "Finder", "window_title": title})["window_title"] == title

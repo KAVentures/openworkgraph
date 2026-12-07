@@ -37,7 +37,21 @@ _NAME_DIRECTLY_BEFORE_ID_RE = re.compile(
     rf"(?P<name>{_PERSON_WORD}(?:\s+{_PERSON_WORD}){{1,3}})\s+$"
 )
 
+_MONTH = (
+    r"(?:jan(?:uary|uari)?|feb(?:ruary|ruari)?|mar(?:ch|s)?|apr(?:il)?|ma[iy]|jun[ei]?|jul[iy]?|aug(?:ust|usti)?|"
+    r"sep(?:t(?:ember)?)?|o[ck]t(?:ober)?|nov(?:ember)?|de[cz](?:ember)?|m\u00e4rz|okt)"
+)
 _EXPLICIT_ID_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    (
+        # Birth dates with a month name: "DOB: Mar 14, 1985", "Born 14 March 1985".
+        "SENSITIVE_NUMBER",
+        re.compile(
+            r"(?P<label>\b(?:date\s+of\s+birth|dob|birth\s*date|birthday|born|f\u00f6delsedatum|f\u00f8dselsdato|geburtsdatum)\b\s*[:=-]?\s*)"
+            r"(?P<value>(?:\d{1,2}(?:st|nd|rd|th)?\.?\s+" + _MONTH + r"\.?,?\s+\d{4}"
+            r"|" + _MONTH + r"\.?\s+\d{1,2}(?:st|nd|rd|th)?,?\s+\d{4}))\b",
+            re.IGNORECASE,
+        ),
+    ),
     (
         # National identity numbers named by their label (any country's format).
         "SENSITIVE_NUMBER",
