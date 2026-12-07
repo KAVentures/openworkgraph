@@ -177,7 +177,18 @@ def _protect_url_fields(value: Any, *, top: bool = True) -> Any:
 
 
 # "@janedoe" in a web page title (X, Instagram, Mastodon, Slack) names a person.
-# Not applied to desktop titles, where "@Override" or "@types/node" are code.
+# Applied to desktop chat and mail apps too, never to code editors, where
+# "@Override" or "@types/node" are code.
+_HANDLE_DESKTOP_APPS = (
+    "slack", "teams", "discord", "outlook", "mail", "thunderbird", "telegram",
+    "whatsapp", "signal", "messages", "element", "mattermost", "zoom", "webex",
+    "superhuman", "spark", "mimestream", "skype", "rocket.chat", "zulip",
+)
+
+
+def _is_handle_app(app: str) -> bool:
+    a = app.casefold()
+    return any(name in a for name in _HANDLE_DESKTOP_APPS)
 _TITLE_HANDLE_RE = re.compile(r"(?<![\w@./:+-])@([A-Za-z0-9_](?:[A-Za-z0-9_.-]{0,38}[A-Za-z0-9_])?)(?![\w@/])")
 
 
@@ -209,6 +220,8 @@ def protect_titles_at_rest(event: dict[str, Any], *, cache: dict[str, str] | Non
     if original_title and is_browser_app(app):
         from .browser_privacy import mask_url_shaped_title
         original_title = mask_url_shaped_title(original_title, minimize=_minimize_url_titles())
+        original_title = mask_title_handles(original_title)
+    elif original_title and _is_handle_app(app):
         original_title = mask_title_handles(original_title)
     if original_title and ("http" in original_title or "/" in original_title):
         # A URL written inside a title ("Shared: https://acme.atlassian.net/wiki/...")

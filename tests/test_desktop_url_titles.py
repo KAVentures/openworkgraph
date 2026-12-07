@@ -202,3 +202,23 @@ def test_phone_numbers_with_area_codes_and_international_prefixes_are_whole_toke
         assert "PHONE_" in out and digits not in out, out
     for text in ("Order 2026-12-07 #12345", "Version 10.2.3.4", "invoice 0001-2345", "Room 4.12 at 14:30"):
         assert protect_text(text) == text
+
+
+import pytest as _pytest
+
+
+@_pytest.mark.parametrize("app", ["Slack", "Microsoft Teams", "Discord", "Microsoft Outlook", "Mail"])
+def test_handles_in_chat_and_mail_desktop_titles_are_masked(app):
+    from shared.core.browser_title_privacy import protect_titles_at_rest
+    out = protect_titles_at_rest({"app": app, "window_title": "DM: @erik.lindqvist"})
+    assert "erik" not in out["window_title"].casefold()
+    assert out["window_title"].startswith("DM: @")
+
+
+@_pytest.mark.parametrize("app,title", [
+    ("Code", "@Override Foo.java"), ("IntelliJ IDEA", "@types/node - package.json"),
+])
+def test_handles_in_editor_titles_are_kept(app, title):
+    from shared.core.browser_title_privacy import protect_titles_at_rest
+    out = protect_titles_at_rest({"app": app, "window_title": title})
+    assert "@Override" in out["window_title"] or "@types" in out["window_title"]
