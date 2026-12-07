@@ -108,3 +108,22 @@ def test_agent_only_overview_exposes_observed_run_without_inventing_resources(mo
     assert params["since"] == "2026-10-13T12:00:00+00:00"
     assert params["until"] == snapshot
     assert params["limit"] == 12
+
+
+@pytest.mark.parametrize("status,detail,expected", [
+    (403, "Saved-history AI access does not cover agent evidence", True),
+    (403, "History access changed during agent evidence lookup", True),
+    (403, "History access changed during reference lookup", True),
+    (403, "authentication required", False),
+    (401, "Saved-history AI access does not cover agent evidence", False),
+    (403, {"malformed": "detail"}, False),
+])
+def test_history_denial_classification_uses_specific_http_detail(status, detail, expected):
+    import httpx
+    from mcp_server.compact import _history_access_problem
+
+    request = httpx.Request("GET", "http://localhost/v1/agent-execution-traces")
+    response = httpx.Response(status, json={"detail": detail}, request=request)
+    with pytest.raises(httpx.HTTPStatusError) as error:
+        response.raise_for_status()
+    assert _history_access_problem(error.value) is expected
