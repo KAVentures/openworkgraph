@@ -344,3 +344,23 @@ def test_obfuscated_emails_get_the_plain_address_token(title):
 def test_plain_at_and_dot_words_are_not_emails(title):
     from shared.core.browser_title_privacy import protect_titles_at_rest
     assert protect_titles_at_rest({"app": "Finder", "window_title": title})["window_title"] == title
+
+
+@_pytest.mark.parametrize("title,secret", [
+    ("IP 203.0.113.42 admin", "203.0.113.42"), ("Login from 198.51.100.7", "198.51.100.7"),
+    ("ssh 203.0.113.42", "203.0.113.42"), ("curl 203.0.113.42:8080", "203.0.113.42"),
+    ("MAC 00:1A:2B:3C:4D:5E", "4D:5E"), ("2001:db8:85a3::8a2e:370:7334 - Terminal", "8a2e"),
+    ("IMEI 490154203237518", "490154203237518"), ("Serial number C02XK1ZZJG5H", "C02XK1ZZJG5H"),
+])
+def test_network_and_device_identifiers_are_tokenized(title, secret):
+    from shared.core.browser_title_privacy import protect_titles_at_rest
+    assert secret not in protect_titles_at_rest({"app": "Terminal", "window_title": title})["window_title"]
+
+
+@_pytest.mark.parametrize("title", [
+    "Python 3.11.9.1 release", "Version 10.0.0.1", "IP 192.168.1.20 admin", "Release 1.2.3.4 notes",
+    "12:30:45 meeting", "::1 localhost", "fe80::1 link", "std::vector::push_back", "dead:beef:cafe notes",
+])
+def test_versions_private_hosts_times_and_code_are_not_network_ids(title):
+    from shared.core.browser_title_privacy import protect_titles_at_rest
+    assert protect_titles_at_rest({"app": "Terminal", "window_title": title})["window_title"] == title

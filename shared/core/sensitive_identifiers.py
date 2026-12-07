@@ -48,6 +48,7 @@ _EXPLICIT_ID_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
             r"fødselsnummer|fodselsnummer|henkilötunnus|hetu|cpr(?:-?nr|-?nummer)?|kennitala|"
             r"passport(?:\s+(?:number|no\.?))?|passnummer|tax\s+id|tin|vin|"
             r"date\s+of\s+birth|dob|birth\s*date|born|födelsedatum|fødselsdato|geburtsdatum|"
+            r"imei|imsi|iccid|serial(?:\s+(?:number|no))?|"
             r"account\s+no|acct\.?(?:\s*(?:no|number))?|routing(?:\s+(?:number|no))?)(?:\b\.?|(?<=\.))\s*[:=#-]?\s*)"
             r"(?P<value>[A-Za-z0-9]*\d[A-Za-z0-9./-]*[A-Za-z0-9](?: [A-Za-z0-9./-]*\d[A-Za-z0-9./-]*){0,4})",
             re.IGNORECASE,
@@ -274,13 +275,54 @@ def _deobfuscate_emails(text: str) -> str:
     return _OBFUSCATED_EMAIL_RE.sub(repl, text)
 
 
+_MAC_RE = re.compile(r"(?<![\w:-])[0-9A-Fa-f]{2}([:-])(?:[0-9A-Fa-f]{2}\1){4}[0-9A-Fa-f]{2}(?![\w:-])")
+# IPv4 only with a network cue before it or a port/prefix after it, so version
+# numbers ("Python 3.11.9.1") stay readable.
+_IPV4_RE = re.compile(
+    r"(?:(?P<cue>\b(?:ip|ipv4|ip\s+address|from|host|server|client|remote|peer|ssh|ping|via|src|dst|source|destination)\b\s*[:=]?\s*)"
+    r"|(?<=@))?"
+    r"(?<![\w.])(?P<ip>(?:\d{1,3}\.){3}\d{1,3})(?![\w.])(?P<port>(?::\d{1,5}|/\d{1,2})(?!\d))?",
+    re.IGNORECASE)
+_IPV6_RE = re.compile(r"(?<![\w:.])(?P<ip>(?=[0-9A-Fa-f:]*:[0-9A-Fa-f:]*:)[0-9A-Fa-f:]{3,39})(?![\w:.])")
+_PRIVATE_V4 = ("10.", "127.", "169.254.", "192.168.", "0.") + tuple(f"172.{n}." for n in range(16, 32))
+
+
+def _redact_network_ids(text: str) -> str:
+    import ipaddress
+    text = _MAC_RE.sub(lambda m: stable_token("DEVICE_ID", re.sub(r"[:-]", "", m.group(0)).casefold()), text)
+
+    def v4(m: re.Match[str]) -> str:
+        ip = m.group("ip")
+        if not (m.group("cue") or m.group("port") or m.start() > 0 and m.string[m.start() - 1] == "@"):
+            return m.group(0)
+        try:
+            ipaddress.IPv4Address(ip)
+        except ValueError:
+            return m.group(0)
+        if ip.startswith(_PRIVATE_V4):
+            return m.group(0)  # internal hosts, not a person's address
+        return m.group(0).replace(ip, stable_token("IP_ADDRESS", ip), 1)
+    text = _IPV4_RE.sub(v4, text)
+
+    def v6(m: re.Match[str]) -> str:
+        ip = m.group("ip")
+        try:
+            addr = ipaddress.IPv6Address(ip)
+        except ValueError:
+            return m.group(0)
+        if addr.is_loopback or addr.is_link_local or addr.is_unspecified:
+            return m.group(0)
+        return stable_token("IP_ADDRESS", addr.compressed)
+    return _IPV6_RE.sub(v6, text)
+
+
 _ISSUE_NUMBER_BEFORE_RE = re.compile(
     r"\b(?:pr|pull\s+request|issue|ticket|bug|version|v|release|build|sprint|step|chapter|page|line|item)\s*$",
     re.IGNORECASE)
 
 
 _ALREADY_TOKEN_RE = re.compile(
-    r"^(?:PERSONNUMMER|PATIENT_ID|JOURNAL_ID|CASE_ID|ACCOUNT_ID|BANK_ACCOUNT|ORG_ID|IBAN|PAYMENT_CARD|SENSITIVE_NUMBER|SECRET|PERSON|OCR_REFERENCE|ADDRESS|POSTCODE)_[0-9A-F]{6}$"
+    r"^(?:PERSONNUMMER|PATIENT_ID|JOURNAL_ID|CASE_ID|ACCOUNT_ID|BANK_ACCOUNT|ORG_ID|IBAN|PAYMENT_CARD|SENSITIVE_NUMBER|SECRET|PERSON|OCR_REFERENCE|ADDRESS|POSTCODE|IP_ADDRESS|DEVICE_ID)_[0-9A-F]{6}$"
 )
 _LEGACY_OCR_TOKEN_RE = re.compile(
     r"(?P<cue>\b(?:ocr(?:[-\s]?(?:nummer|nr))?|referens(?:nummer)?|betalningsreferens|payment\s*reference)\b"
@@ -550,7 +592,7 @@ def redact_sensitive_identifiers(text: str, *, redact_adjacent_name: bool = Fals
                 value = re.sub(r"[\s./-]", "", value)
             return f"{match.group('label')}{stable_token(_kind, value)}"
         out = pattern.sub(repl, out)
-    out = _redact_addresses(_deobfuscate_emails(out))
+    out = _redact_network_ids(_redact_addresses(_deobfuscate_emails(out)))
 
     def iban_repl(match: re.Match[str]) -> str:
         value = match.group("value")
