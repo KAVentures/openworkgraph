@@ -365,8 +365,25 @@ def _profile_has_work(profile: Any) -> bool:
 
 
 def _history_access_problem(exc: Exception) -> bool:
-    text = str(exc or "").casefold()
-    return any(token in text for token in ("saved history", "history access", "history grant", "grant all", "outside the granted"))
+    text = str(exc or "").casefold().replace("saved-history", "saved history")
+    if any(token in text for token in ("saved history", "history access", "history grant", "grant all", "outside the granted")):
+        return True
+    # httpx's exception string omits the HTTP response detail. Recognize
+    # specific server-side denial messages without reflecting response text
+    # to the AI or treating every 403 (e.g. authentication) as a history grant.
+    response = getattr(exc, "response", None)
+    if getattr(response, "status_code", None) == 403:
+        try:
+            body = response.json()
+            detail = body.get("detail") if isinstance(body, dict) else None
+            return detail in (
+                "Saved-history AI access does not cover agent evidence",
+                "History access changed during agent evidence lookup",
+                "History access changed during reference lookup",
+            )
+        except (TypeError, ValueError):
+            return False
+    return False
 
 
 def _history_get(path: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
