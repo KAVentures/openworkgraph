@@ -648,3 +648,24 @@ def test_generic_handles_and_profile_name_slugs_are_masked(host, path, expected)
 )
 def test_reddit_intercom_and_pinterest_routes_are_masked(host, path, expected):
     assert minimize_known_resource_path(host, path) == expected
+
+
+@pytest.mark.parametrize(
+    ("host", "path", "expected"),
+    [
+        ("www.google.com", "/maps/place/123+Main+St,+Springfield/", "/maps/place/:location"),
+        ("www.google.com", "/maps/dir/Home/Work+Address/", "/maps/dir/:location"),
+        ("www.google.co.uk", "/maps/search/clinic+near+me", "/maps/search/:location"),
+        ("www.google.com", "/maps", "/maps"),
+        ("www.zillow.com", "/homedetails/123-Main-St-Springfield-IL-62701/12345_zpid/", "/homedetails/:address/:id/"),
+        ("venmo.com", "/u/Jane-Doe", "/:person"),
+        ("venmo.com", "/account/settings", "/account/settings"),
+        ("paypal.me", "/janedoe", "/:person"),
+        ("cash.app", "/$janedoe", "/$:person"),
+        ("t.me", "/janedoe", "/:person"),
+        ("www.indeed.com", "/r/Jane-Doe/abc123", "/r/:person/:id"),
+        ("app.docusign.com", "/documents/details/abc-123", "/documents/details/:id"),
+    ],
+)
+def test_map_locations_payment_handles_and_documents_are_masked(host, path, expected):
+    assert minimize_known_resource_path(host, path) == expected

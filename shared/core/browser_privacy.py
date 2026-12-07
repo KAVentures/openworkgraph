@@ -134,6 +134,16 @@ _TITLE_SLUG_ROUTES = tuple(
         (r"[a-z0-9-]+\.visualstudio\.com", r"^/[^/_][^/]*(/.*)?$", _visualstudio_path),
         (r"app\.intercom\.com", r"^/a/(apps|inbox)/[^/]+", r"/a/\1/:id"),
         (r"app\.intercom\.com", r"/(conversations?|users|contacts|leads|companies)/[^/:]+", r"/\1/:id"),
+        # Map places, searches and directions are addresses or locations.
+        (r"(?:www\.|maps\.)?google\.[a-z.]+", r"^(/maps/(?:place|search|dir))/.*$", r"\1/:location"),
+        (r"(?:www\.)?zillow\.com", r"^/homedetails/[^/]+(?:/[^/]+)?", "/homedetails/:address/:id"),
+        # Payment and messaging handles name a person.
+        (r"(?:account\.)?venmo\.com", r"^/(?:u/)?(?!(?:account|settings|signin|login|pay|explore|statement)(?:/|$))[^/]+",
+         "/:person"),
+        (r"paypal\.me|t\.me|telegram\.me", r"^/[^/]+", "/:person"),
+        (r"cash\.app", r"^/\$[^/]+", "/$:person"),
+        (r"(?:www\.)?indeed\.com", r"^/r/[^/]+(?:/[^/]+)?", "/r/:person/:id"),
+        (r"(?:[a-z0-9-]+\.)?docusign\.(?:com|net)", r"^(/documents/details)/[^/]+", r"\1/:id"),
         # Reddit post and comment slugs are titles; user pages are handled by person nouns.
         (r"(?:www\.|old\.|new\.)?reddit\.com", r"^(/r/[^/]+/comments/)[^/]+(/[^/]+)?",
          lambda m: m.group(1) + ":id" + ("/:title" if m.group(2) else "")),
@@ -513,7 +523,7 @@ def _url_as_title(title: str, hostname: str, pathname: str) -> str:
 # Bump whenever harden_browser_event or minimize_known_resource_path changes what
 # is kept. The local DB migration key includes it, so rows stored before an
 # upgrade are re-hardened once with the new rules instead of keeping old leaks.
-BROWSER_HARDENING_REVISION = "2026-12-07-reddit-intercom-pinterest"
+BROWSER_HARDENING_REVISION = "2026-12-07-maps-payments"
 
 
 def _minimize_url(value: str, *, person_only: bool = False) -> str:
