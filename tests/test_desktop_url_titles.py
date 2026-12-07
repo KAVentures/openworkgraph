@@ -29,6 +29,7 @@ def test_url_shaped_titles_are_masked(title, expected):
 @pytest.mark.parametrize("title", [
     "Q4 plan - Google Docs - Google Chrome", "report.pdf - Google Chrome", "example.com",
     "Inbox (3) - jane@acme.com - Gmail", "Re: v2.1/v2.2 rollout - Outlook", "",
+    "ASP.NET/Core - Google Chrome", "Vue.js/Nuxt - Google Chrome",
 ])
 def test_real_titles_are_kept(title):
     assert mask_url_shaped_title(title) == title

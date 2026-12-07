@@ -361,6 +361,11 @@ def harden_existing_browser_events(
         )
     while True:
         with connect() as conn:
+            # Read and rewrite each batch under one write lock: the title
+            # migration and evidence deletion run concurrently, and a batch
+            # computed from rows read outside the lock could overwrite their
+            # committed changes or re-insert derived rows for purged events.
+            conn.execute("BEGIN IMMEDIATE")
             row = conn.execute(
                 "SELECT last_id FROM privacy_migration_progress WHERE migration_key = ?", (migration_key,)
             ).fetchone()
@@ -479,6 +484,30 @@ def title_protection_complete() -> bool:
     return done
 
 
+def browser_hardening_pending() -> bool:
+    """True while a checkpointed browser re-hardening has rows left to process.
+
+    Startup works within a time budget and a background thread finishes; until
+    then older rows may still hold paths or titles hardened by earlier rules.
+    """
+    try:
+        with connect() as conn:
+            conn.execute(
+                "CREATE TABLE IF NOT EXISTS privacy_migration_progress "
+                "(migration_key TEXT PRIMARY KEY, last_id INTEGER NOT NULL)"
+            )
+            return bool(conn.execute(
+                "SELECT 1 FROM privacy_migration_progress WHERE migration_key LIKE 'browser_privacy_v39:%' LIMIT 1"
+            ).fetchone())
+    except Exception:
+        return True  # fail closed
+
+
+def evidence_protection_complete() -> bool:
+    """Both historical migrations are done: Full AI context and raw export may proceed."""
+    return title_protection_complete() and not browser_hardening_pending()
+
+
 def mark_title_protection_complete_if_empty() -> bool:
     """Constant-time fresh-install fast path; never scan retained work at startup.
 
@@ -571,6 +600,8 @@ def protect_existing_titles(*, batch_size: int = 1000, pause_seconds: float = 0.
         last_id = int(row[0]) if row else 0
     while True:
         with connect() as conn:
+            # Same write lock as the browser re-hardening batches (see there).
+            conn.execute("BEGIN IMMEDIATE")
             rows = conn.execute(
                 "SELECT * FROM events WHERE id > ? AND source != 'agent' ORDER BY id ASC LIMIT ?", (last_id, int(batch_size))
             ).fetchall()

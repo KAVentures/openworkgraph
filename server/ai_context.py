@@ -195,13 +195,13 @@ def organization_lock() -> str:
 
 
 def effective_detail() -> dict[str, Any]:
-    from .db import title_protection_complete
+    from .db import evidence_protection_complete
 
     settings = user_settings()
     lock = organization_lock()
     # While the one-time v0.108 title protection is still running, older rows
     # may hold names; Full would return them as stored, so it waits.
-    migrating = not title_protection_complete()
+    migrating = not evidence_protection_complete()
     level = DETAIL_REDACTED if lock or migrating else settings["detail"]
     return {
         "detail_level": level,

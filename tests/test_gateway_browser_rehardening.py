@@ -186,12 +186,14 @@ def test_gateway_strips_query_from_desktop_browser_url_titles(tmp_path):
             "INSERT INTO evidence_events(event_id, observed_at, organization_id, source, app, window_title, event_type, metadata_json, ingested_at)"
             " VALUES (?, 't', 'org1', 'desktop', ?, ?, 'app_focus', '{}', 't')",
             [("chrome", "Google Chrome", leaky), ("notes", "Notepad", "a.com/x?y=1 - Notepad"),
+             ("query", "Google Chrome", "acme.zendesk.com?token=abc123 - Google Chrome"),
              ("docs", "Google Chrome", "Q4 plan - Google Docs - Google Chrome")],
         )
     _start(path)
     titles = {r[0]: r[1] for r in _rows(path)}
     assert titles["chrome"] == "app.example.com/reset/:token - Google Chrome", titles["chrome"]
     assert titles["notes"] == "a.com/x?y=1 - Notepad"
+    assert titles["query"] == "acme.zendesk.com - Google Chrome", titles["query"]
     assert titles["docs"] == "Q4 plan - Google Docs - Google Chrome"
 
 

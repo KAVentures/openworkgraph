@@ -97,7 +97,12 @@ function urlTitle(title, hostname, pathname) {
   for (const name of hosts) {
     for (const prefix of ["https://", "http://", ""]) {
       const start = prefix + name;
-      if (low.startsWith(start) && ["", "/", "?", "#", ":"].includes(low.charAt(start.length))) {
+      if (!low.startsWith(start)) continue;
+      const rest = low.slice(start.length);
+      // ":" only as a port ("Amazon.com: Headphones" is a real title), and a
+      // bare scheme-less host only as the browser writes it (lowercase).
+      if (["/", "?", "#"].includes(rest.charAt(0)) || /^:\d+(?:[/?#]|$)/.test(rest)
+          || (rest === "" && (prefix || text === low))) {
         return host + (pathname && pathname !== "/" ? pathname : "");
       }
     }
