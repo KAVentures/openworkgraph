@@ -632,7 +632,7 @@ def _url_as_title(title: str, hostname: str, pathname: str) -> str:
 # Bump whenever harden_browser_event or minimize_known_resource_path changes what
 # is kept. The local DB migration key includes it, so rows stored before an
 # upgrade are re-hardened once with the new rules instead of keeping old leaks.
-BROWSER_HARDENING_REVISION = "2026-12-07-r34"
+BROWSER_HARDENING_REVISION = "2026-12-07-r35"
 
 
 # Personal publishing hosts put the person's name in the subdomain
@@ -734,8 +734,27 @@ def minimize_url_fields(value: Any, *, key: str = "", person_only: bool = False)
         return _minimize_url(value, person_only=person_only)
     if isinstance(value, str) and "http" in value:
         # Link text and labels ("see https://acme.atlassian.net/wiki/...") embed URLs.
-        return _URL_IN_TEXT_RE.sub(lambda m: _minimize_url(m.group(0), person_only=person_only), value)
+        return mask_urls_in_text(value, person_only=person_only)
     return value
+
+
+def mask_urls_in_text(text: str, *, person_only: bool = False) -> str:
+    """Mask every http(s) URL inside free text: provider path masking, no query or fragment."""
+    if not text or "http" not in text:
+        return text
+
+    def one(m: re.Match[str]) -> str:
+        url = _minimize_url(m.group(0), person_only=person_only)
+        try:
+            parsed = urlsplit(url)
+        except Exception:
+            return url
+        if parsed.scheme not in {"http", "https"}:
+            return url
+        path = sanitize_pathname(parsed.path or "/") if parsed.path else ""
+        return urlunsplit((parsed.scheme, parsed.netloc, path, "", ""))
+
+    return _URL_IN_TEXT_RE.sub(one, text)
 
 
 _URL_IN_TEXT_RE = re.compile(r"https?://[^\s\"'<>()\[\]]+")

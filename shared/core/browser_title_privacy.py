@@ -210,6 +210,11 @@ def protect_titles_at_rest(event: dict[str, Any], *, cache: dict[str, str] | Non
         from .browser_privacy import mask_url_shaped_title
         original_title = mask_url_shaped_title(original_title, minimize=_minimize_url_titles())
         original_title = mask_title_handles(original_title)
+    if original_title and "http" in original_title:
+        # A URL written inside a title ("Shared: https://acme.atlassian.net/wiki/...")
+        # gets the same masking as a visited page, in browser and desktop titles.
+        from .browser_privacy import mask_urls_in_text
+        original_title = mask_urls_in_text(original_title, person_only=not _minimize_url_titles())
     if original_title:
         e["window_title"] = protect_text(original_title)
     if meta is None:
@@ -226,7 +231,9 @@ def protect_titles_at_rest(event: dict[str, Any], *, cache: dict[str, str] | Non
                 pathname=str(page.get("pathname") or ""), title=raw_page_title,
             ) or page.get("surface") or "Browser"
         if page.get("title"):
-            page["title"] = protect_text(mask_title_handles(str(page["title"])))
+            from .browser_privacy import mask_urls_in_text
+            page["title"] = protect_text(mask_title_handles(mask_urls_in_text(
+                str(page["title"]), person_only=not _minimize_url_titles())))
         if page.get("pathname"):
             page["pathname"] = protect_path(page["pathname"])
         meta["page"] = page
@@ -235,7 +242,8 @@ def protect_titles_at_rest(event: dict[str, Any], *, cache: dict[str, str] | Non
         target = dict(target)
         for key in _TARGET_TEXT_KEYS:
             if isinstance(target.get(key), str) and target[key]:
-                target[key] = protect_text(target[key])
+                from .browser_privacy import mask_urls_in_text
+                target[key] = protect_text(mask_urls_in_text(target[key], person_only=not _minimize_url_titles()))
         meta["target"] = target
     if is_browser_app(app) and not e.get("window_title") and page:
         e["window_title"] = str(page.get("surface") or "")

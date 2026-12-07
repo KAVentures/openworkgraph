@@ -127,3 +127,15 @@ def test_at_handles_are_tokenized_in_browser_titles_only():
     out = protect_titles_at_rest({"app": "Google Chrome", "window_title": "",
                                   "metadata": {"page": {"title": "@janedoe on Instagram"}}})
     assert "janedoe" not in out["metadata"]["page"]["title"]
+
+
+def test_urls_inside_titles_are_masked_for_browser_and_desktop_apps():
+    from shared.core.browser_title_privacy import protect_titles_at_rest
+
+    leaky = "Shared: https://acme.atlassian.net/wiki/spaces/HR/pages/123456789/Layoff-Plan?token=abc#c1"
+    for app in ("Google Chrome", "Slack", "Microsoft Outlook"):
+        out = protect_titles_at_rest({"app": app, "window_title": leaky, "metadata": {}})["window_title"]
+        for leak in ("Layoff", "123456789", "/HR/", "token", "#c1"):
+            assert leak not in out, (app, leak)
+        assert "https://acme.atlassian.net/wiki/spaces/:space/pages/:id/:title" in out
+        assert protect_titles_at_rest({"app": app, "window_title": out, "metadata": {}})["window_title"] == out

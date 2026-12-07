@@ -441,8 +441,9 @@ startup and finishes on a background thread. Until it is done, Full AI context
 and raw export stay in the redacted representation, as during the title
 migration.
 
-URLs written inside link text and labels ("see https://acme.atlassian.net/wiki/...")
-get the same masking. The same known-provider path masking also applies to URL-valued metadata
+URLs written inside link text, labels and window titles of any app
+("Shared: https://acme.atlassian.net/wiki/...") get the same masking, without
+query or fragment. The same known-provider path masking also applies to URL-valued metadata
 fields other than the page itself (`href`, `*_url`, `frame_url` and URL
 strings in lists), keyed to each URL's own host. The shipped extension does
 not send link targets, but other sensors posting browser events may.
