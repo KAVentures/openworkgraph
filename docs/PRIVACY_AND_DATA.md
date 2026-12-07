@@ -332,6 +332,7 @@ Before event evidence is written to local persistence, the sensitive-identifier 
 Current classes include:
 
 - Swedish personal identifiers
+- Norwegian fødselsnummer, Finnish henkilötunnus (check digits validated) and UK National Insurance numbers
 - US Social Security numbers in dashed form (`123-45-6789`; never-issued ranges are left alone)
 - `@handles` in web page titles (browser apps only; desktop titles such as `@Override` are code)
 - explicitly labelled patient/journal/case/account identifiers

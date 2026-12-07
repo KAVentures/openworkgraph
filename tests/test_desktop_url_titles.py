@@ -154,3 +154,15 @@ def test_scheme_less_urls_inside_titles_are_masked_and_code_paths_are_not():
     assert title("Meet at www.google.com/maps/place/123+Main+St") == "Meet at www.google.com/maps/place/:location"
     for unchanged in ("Notes on ASP.NET/Core and node.js/v18", "path src/app/main.py", "Q3 plan 2026/12/07"):
         assert title(unchanged) == unchanged
+
+
+def test_nordic_and_uk_national_identity_numbers_are_tokenized():
+    from shared.core.sensitive_identifiers import redact_sensitive_identifiers as redact
+
+    for text, raw in (("Fødselsnummer 01017012181", "01017012181"), ("Ola Nordmann 010170 12181", "010170 12181"),
+                      ("Henkilötunnus 131052-308T", "131052-308T"), ("NINO AB123456C", "AB123456C")):
+        out = redact(text)
+        assert raw not in out and "SENSITIVE_NUMBER_" in out, out
+    # Failed check digits, invalid prefixes and plain numbers stay readable.
+    for text in ("invoice 01017012345", "Matti 131052-308U", "ref GB123456A", "Order 12345678901", "tel 07700900123"):
+        assert redact(text) == text

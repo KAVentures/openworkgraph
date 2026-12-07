@@ -94,6 +94,31 @@ _US_SSN_RE = re.compile(
     r"(?<![\w-])(?!000|666|9\d\d)(?P<area>\d{3})-(?!00)\d{2}-(?!0000)\d{4}(?![\w-])"
 )
 
+# Norwegian fødselsnummer (11 digits, two mod-11 check digits), Finnish
+# henkilötunnus (ddmmyy, century sign, 3 digits, mod-31 check character) and
+# UK National Insurance numbers. All validated, so plain numbers stay readable.
+_NO_FNR_RE = re.compile(r"(?<![\w-])(?P<value>[0-7]\d[01]\d{3}\s?\d{5})(?![\w-])")
+_FI_HETU_RE = re.compile(r"(?<![\w-])(?P<value>[0-3]\d[01]\d{3}[-+A-FU-Y]\d{3}[0-9A-Y])(?![\w-])")
+_UK_NINO_RE = re.compile(
+    r"(?<![\w-])(?P<value>(?!BG|GB|KN|NK|NT|TN|ZZ)[A-CEGHJ-PR-TW-Z][A-CEGHJ-NPR-TW-Z]"
+    r"\s?\d{2}\s?\d{2}\s?\d{2}\s?[A-D])(?![\w-])"
+)
+_FI_HETU_CHECK = "0123456789ABCDEFHJKLMNPRSTUVWXY"
+
+
+def _no_fnr_valid(digits: str) -> bool:
+    d = [int(c) for c in digits]
+    k1 = 11 - sum(w * x for w, x in zip((3, 7, 6, 1, 8, 9, 4, 5, 2), d)) % 11
+    k1 = 0 if k1 == 11 else k1
+    k2 = 11 - sum(w * x for w, x in zip((5, 4, 3, 2, 7, 6, 5, 4, 3, 2), d[:9] + [k1])) % 11
+    k2 = 0 if k2 == 11 else k2
+    return k1 != 10 and k2 != 10 and d[9] == k1 and d[10] == k2
+
+
+def _fi_hetu_valid(value: str) -> bool:
+    return _FI_HETU_CHECK[int(value[:6] + value[7:10]) % 31] == value[10]
+
+
 _IBAN_RE = re.compile(
     r"(?<![A-Z0-9_])(?P<value>[A-Z]{2}\d{2}(?:[ ]?[A-Z0-9]){11,30})(?![A-Z0-9_])",
     re.IGNORECASE,
@@ -467,6 +492,17 @@ def redact_sensitive_identifiers(text: str, *, redact_adjacent_name: bool = Fals
 
     out = _IBAN_RE.sub(iban_repl, out)
     out = _US_SSN_RE.sub(lambda m: stable_token("SENSITIVE_NUMBER", m.group(0).replace("-", "")), out)
+
+    def fnr_repl(m: re.Match[str]) -> str:
+        digits = re.sub(r"\s", "", m.group("value"))
+        return stable_token("SENSITIVE_NUMBER", digits) if _no_fnr_valid(digits) else m.group(0)
+
+    out = _NO_FNR_RE.sub(fnr_repl, out)
+    out = _FI_HETU_RE.sub(
+        lambda m: stable_token("SENSITIVE_NUMBER", m.group("value")) if _fi_hetu_valid(m.group("value")) else m.group(0),
+        out,
+    )
+    out = _UK_NINO_RE.sub(lambda m: stable_token("SENSITIVE_NUMBER", re.sub(r"\s", "", m.group("value"))), out)
 
     def pan_repl(match: re.Match[str]) -> str:
         value = match.group("value")
