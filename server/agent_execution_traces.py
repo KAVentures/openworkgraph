@@ -453,44 +453,20 @@ def _one_trace(events: list[dict[str, Any]], *, max_events: int) -> dict[str, An
     }
 
 
-def _native_keys(events: list[dict[str, Any]]) -> tuple[str, set[str], set[str]]:
-    """Return the native trace (session) plus parent handoff and child run-start spans.
-
-    A child run (a subagent) has its own run id but shares the parent's trace, so
-    parent and child are matched within one trace rather than one run.
-    """
-    run = ""
-    handoff_spans: set[str] = set()
-    start_spans: set[str] = set()
-    for event in events:
-        meta, trace = _meta(event)
-        run = run or str(trace.get("trace_id") or trace.get("run_id") or event.get("session_id") or "")
-        span = str(trace.get("span_id") or "")
-        if not span:
-            continue
-        operation = str(meta.get("operation") or "")
-        if operation == "handoff":
-            handoff_spans.add(span)
-        elif operation == "run_started":
-            start_spans.add(span)
-    return run, handoff_spans, start_spans
-
-
 def _parent_child_links(groups: list[list[dict[str, Any]]]) -> dict[int, dict[str, Any]]:
-    """Link subagent executions to the parent handoff without exposing native IDs."""
-    keys = [_native_keys(events) for events in groups]
-    ids = [_one_execution(events)["execution_id"] if events else "" for events in groups]
-    links: dict[int, dict[str, Any]] = {}
-    for child_index, (child_run, _child_handoffs, child_starts) in enumerate(keys):
-        if not child_run or not child_starts:
-            continue
-        for parent_index, (parent_run, parent_handoffs, _parent_starts) in enumerate(keys):
-            if parent_index == child_index or parent_run != child_run:
-                continue
-            if child_starts & parent_handoffs:
-                links.setdefault(child_index, {})["parent"] = ids[parent_index]
-                links.setdefault(parent_index, {}).setdefault("children", []).append(ids[child_index])
-                break
+    """Link only uniquely corroborated structural handoffs, never infer a task."""
+    from .agent_handoff_index import handoff_evidence, resolve_handoff_parents
+
+    parents, statuses = resolve_handoff_parents([handoff_evidence(events) for events in groups])
+    # Compute IDs only for linked endpoints, using the same deduplication
+    # as _one_trace. Raw and deduplicated first rows can differ.
+    endpoints = set(parents) | set(parents.values())
+    ids = {index: _one_execution(_dedupe_events(groups[index]))["execution_id"]
+           for index in endpoints}
+    links = {index: {"parent_status": status} for index, status in statuses.items()}
+    for child, parent in sorted(parents.items()):
+        links[child]["parent"] = ids[parent]
+        links.setdefault(parent, {}).setdefault("children", []).append(ids[child])
     return links
 
 
@@ -557,6 +533,7 @@ def agent_execution_traces(
         candidate = _one_trace(events, max_events=event_limit)
         link = links.get(index, {})
         candidate["parent_execution_id"] = link.get("parent")
+        candidate["parent_link_status"] = link.get("parent_status", "not_established")
         candidate["child_execution_ids"] = list(link.get("children") or [])
         if materials[index] in outcomes:
             candidate["delivery_outcome"] = outcomes[materials[index]]
@@ -575,6 +552,19 @@ def agent_execution_traces(
         "returned": len(traces),
         "agent_execution_count_considered": considered,
         "agent_executions_omitted_by_limit": considered - len(traces),
+        "handoff_linkage_coverage": {
+            "unique_parent_links_in_scanned_groups": sum(
+                link.get("parent_status") == "unique_observed_handoff" for link in links.values()
+            ),
+            "ambiguous_parent_links_excluded": sum(
+                link.get("parent_status") == "ambiguous_handoff" for link in links.values()
+            ),
+            "cyclic_parent_links_excluded": sum(
+                link.get("parent_status") == "cyclic_handoff" for link in links.values()
+            ),
+            "absence_proves_no_handoff": False,
+            "proves_same_task": False,
+        },
         "delivery_outcome_scope": {
             "registration_basis": (
                 "run_key_and_exact_observed_registration_time"
