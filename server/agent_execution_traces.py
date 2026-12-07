@@ -16,6 +16,7 @@ from .procedural_memory import _event_ref
 
 _FAMILY_KEY_RE = re.compile(r"^[a-z0-9:._-]{1,200}$")
 _EXECUTION_ID_RE = re.compile(r"^execution:[0-9a-f]{16}$")
+_MAX_CHILD_EXECUTION_REFS = 100
 _FAILURE_STATUSES = frozenset({"error", "cancelled", "denied"})
 _EDIT_TOOL_NAMES = frozenset({
     "edit", "multiedit", "write", "notebookedit", "edit_file", "write_file", "delete_file",
@@ -528,13 +529,20 @@ def agent_execution_traces(
         outcomes = {}
 
     traces: list[dict[str, Any]] = []
-    considered = 0
-    for index, events in enumerate(groups):
+    filtered = bool(family or execution)
+    # Unfiltered callers need only the bounded prefix. Keep the exact
+    # matching count without building a complete trace for discarded runs.
+    considered = 0 if filtered else len(groups)
+    selected_groups = groups if filtered else groups[:run_limit]
+    for index, events in enumerate(selected_groups):
         candidate = _one_trace(events, max_events=event_limit)
         link = links.get(index, {})
         candidate["parent_execution_id"] = link.get("parent")
         candidate["parent_link_status"] = link.get("parent_status", "not_established")
-        candidate["child_execution_ids"] = list(link.get("children") or [])
+        children = link.get("children") or []
+        candidate["child_execution_ids"] = list(children[:_MAX_CHILD_EXECUTION_REFS])
+        candidate["child_execution_count_observed"] = len(children)
+        candidate["child_execution_ids_omitted_by_limit"] = max(0, len(children) - _MAX_CHILD_EXECUTION_REFS)
         if materials[index] in outcomes:
             candidate["delivery_outcome"] = outcomes[materials[index]]
         if index in human:
@@ -543,10 +551,15 @@ def agent_execution_traces(
             continue
         if execution and candidate.get("execution_id") != execution:
             continue
-        considered += 1
+        if filtered:
+            considered += 1
         if len(traces) < run_limit:
             traces.append(candidate)
 
+    visible_execution_ids = {trace["execution_id"] for trace in traces}
+    for trace in traces:
+        parent_id = trace.get("parent_execution_id")
+        trace["parent_execution_in_response"] = parent_id in visible_execution_ids if parent_id else False
     return {
         "executions": traces,
         "returned": len(traces),
