@@ -48,7 +48,10 @@ def stripe_open_work_case_context(
             limit=8,
         )
         observed = []
-        history_incomplete = False
+        # The local lookup itself caps results at eight and does not provide
+        # a continuation token. Exactly eight may hide more matching retained
+        # references, so report uncertainty rather than imply full history.
+        history_incomplete = len(links) >= 8
         for ref in links[:8]:
             if not re.fullmatch(r"owg:r:[0-9a-f]{32}", str(ref)):
                 continue
@@ -99,6 +102,7 @@ def stripe_open_work_case_context(
                 "verified_at": inventory.get("verified_at")},
         related_owg_evidence=item["observed_record_context"],
     )
+    graph["related_record_history_incomplete"] = item["related_record_history_incomplete"]
     return {
         "case_graph": graph,
         "format": "openworkgraph.open-work-case-context.v1",

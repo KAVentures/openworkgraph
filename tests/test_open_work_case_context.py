@@ -198,3 +198,17 @@ def test_case_context_reports_its_own_timeline_cap():
     evidence = result['related_owg_evidence'][0]
     assert len(evidence['timeline']) == 50
     assert evidence['timeline_truncated'] is True
+
+
+def test_capped_reference_lookup_discloses_possible_missing_history():
+    refs = ['owg:r:' + f'{i:032x}' for i in range(8)]
+    def record(ref, **kwargs):
+        value = base_graph(OBSERVED, **kwargs)
+        return value
+    result = case_mod.stripe_open_work_case_context(
+        ITEM, explicit_scan_authorized=True, inventory_scan=scan,
+        history_lookup=lambda **kwargs: refs, record_reader=record)
+    assert len(result['related_owg_evidence']) == 8
+    assert result['candidate']['historically_observed_in_owg'] == 'yes'
+    assert result['related_record_history_incomplete'] is True
+    assert result['case_graph']['related_record_history_incomplete'] is True
