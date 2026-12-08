@@ -142,9 +142,13 @@ def get_ai_history_access(response: Response) -> dict[str, Any]:
     grant, generation = ai_history_snapshot()
     run_started_at = os.getenv("WORKFLOW_OBSERVER_RUN_STARTED_AT")
     response.headers["Cache-Control"] = "no-store"
+    # Transport metadata is not captured text. The AI-context middleware
+    # preserves headers while redacting the JSON body.
+    response.headers["X-OpenWorkGraph-History-State"] = history_state_fingerprint(
+        grant, generation, run_started_at,
+    )
     return {
         "access": grant,
-        "history_state_fingerprint": history_state_fingerprint(grant, generation, run_started_at),
         "meaning": "Saving history locally does not grant an AI permission to read saved history.",
     }
 
