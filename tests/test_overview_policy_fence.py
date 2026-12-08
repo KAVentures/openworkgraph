@@ -286,3 +286,38 @@ def test_transport_rejection_is_sticky_and_scope_does_not_escape(monkeypatch, ch
     assert runtime._OVERVIEW_STATE.get() is None
     runtime.secure_get("/v1/ai-access")
     assert requests[-1][1] == {}
+
+
+
+@pytest.mark.parametrize("level", ["redacted", "full"])
+def test_captured_policy_uses_existing_privacy_pipeline_without_rereading_detail(monkeypatch, level):
+    from server import ai_context, privacy_pipeline
+    from shared.core import personal_chat_privacy, private_browsing
+
+    calls = []
+
+    def step(name):
+        def transform(payload):
+            calls.append(name)
+            return payload
+        return transform
+
+    monkeypatch.setattr(personal_chat_privacy, "suppress_personal_chat_evidence", step("personal_chat"))
+    monkeypatch.setattr(private_browsing, "suppress_private_browsing", step("private_browsing"))
+    monkeypatch.setattr(privacy_pipeline, "summarize_pointer_trajectories", step("pointer_summary"))
+
+    def unexpected():
+        pytest.fail("captured policy must not reread detail")
+    monkeypatch.setattr(ai_context, "effective_detail", unexpected)
+
+    def redact(payload, settings):
+        assert settings == {"never_redact": ["keep"], "always_redact": ["hide"]}
+        calls.append("redact")
+        return {"result": "redacted"}
+    monkeypatch.setattr(ai_context, "redact_contextually", redact)
+    payload, actual = ai_context.redact_for_ai(
+        {"result": "stored"}, detail={"detail_level": level, "never_redact": ["keep"], "always_redact": ["hide"]},
+    )
+    assert actual == level
+    assert calls == ["personal_chat", "private_browsing", "pointer_summary"] + (["redact"] if level == "redacted" else [])
+    assert payload["result"] == ("redacted" if level == "redacted" else "stored")
