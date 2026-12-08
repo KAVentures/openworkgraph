@@ -179,6 +179,17 @@ with TestClient(app) as client:
     assert authorized.headers["Cache-Control"] == "no-store"
     on = authorized.json()
     assert on["candidates"][0]["shared_pointers"][0]["resource_ref"] == ref, on
+    cutoff = {"snapshot_at": "2026-10-14T10:00:00Z"}
+    bounded = client.get("/v1/work-resumption", headers=ai, params=cutoff)
+    assert bounded.status_code == 200 and bounded.headers["Cache-Control"] == "no-store"
+    assert bounded.json()["candidates"] == on["candidates"]
+    assert bounded.json()["coverage"]["observation_snapshot_at"] == "2026-10-14T10:00:00.000000+00:00"
+    older = client.get("/v1/work-resumption", headers=ai,
+                       params={"snapshot_at": "2026-10-14T09:59:59.999999Z"})
+    assert older.status_code == 200 and older.json()["candidates"] == []
+    assert older.json()["coverage"]["activity_rows_scanned"] == 1
+    assert client.get("/v1/work-resumption", headers=ai,
+                      params={"snapshot_at": "not-a-time"}).status_code == 422
 
     def query_then_revoke(*args, **kwargs):
         result = resumption_candidates(*args, **kwargs)
@@ -195,7 +206,7 @@ with TestClient(app) as client:
     for changed_history in (query_then_revoke, query_then_invalidate):
         set_ai_history_access(mode="all_saved")
         with patch("server.work_resumption.resumption_candidates", side_effect=changed_history):
-            stale = client.get("/v1/work-resumption", headers=ai)
+            stale = client.get("/v1/work-resumption", headers=ai, params=cutoff)
         assert stale.status_code == 403 and ref not in stale.text, stale.text
 
     def query_then_restart(*args, **kwargs):
@@ -207,7 +218,7 @@ with TestClient(app) as client:
     set_ai_history_access(mode="off")
     with patch.dict("os.environ", {"WORKFLOW_OBSERVER_RUN_STARTED_AT": "2026-10-12T08:00:00Z"}):
         with patch("server.work_resumption.resumption_candidates", side_effect=query_then_restart):
-            stale = client.get("/v1/work-resumption", headers=ai)
+            stale = client.get("/v1/work-resumption", headers=ai, params=cutoff)
     assert stale.status_code == 403 and ref not in stale.text, stale.text
 '''
     env = os.environ.copy()
