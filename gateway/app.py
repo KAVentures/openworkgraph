@@ -122,6 +122,8 @@ class ProposalReviewRequest(BaseModel):
     execution_ids: str = Field(min_length=1, max_length=5_000)
     since: str | None = None
     until: str | None = None
+    source_event_limit: int = Field(default=25_000, ge=1, le=100_000)
+    max_runs: int = Field(default=25, ge=1, le=25)
     max_events_per_run: int = Field(default=100, ge=1, le=160)
     evidence_sha256: str = Field(min_length=64, max_length=64)
     proposal: dict[str, Any]
@@ -971,7 +973,8 @@ def create_app(*, settings: GatewaySettings | None = None, db: GatewayDB | None 
             bundle = workflow_evidence(
                 db, organization_id=p.organization_id, actor_id=actor_id,
                 execution_ids=body.execution_ids, since=body.since, until=body.until,
-                max_runs=25, max_events_per_run=body.max_events_per_run,
+                source_event_limit=body.source_event_limit,
+                max_runs=body.max_runs, max_events_per_run=body.max_events_per_run,
             )
             result = external_ai_proposal.review(bundle, body.evidence_sha256, body.proposal)
         except WorkflowEvidenceError as exc:
