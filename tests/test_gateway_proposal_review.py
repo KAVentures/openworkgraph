@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from copy import deepcopy
+from datetime import datetime, timezone
 
 import pytest
 from fastapi.testclient import TestClient
@@ -12,6 +13,7 @@ from gateway.settings import GatewaySettings
 from gateway.lifecycle import set_retention_policy
 from gateway.workflow_evidence import workflow_evidence
 from shared.external_ai_proposal import FORMAT, SECTIONS, digest
+from shared.time_utils import normalize_timestamp
 
 
 def _event(event_id, at, app, session):
@@ -205,6 +207,66 @@ def test_gateway_proposal_review_uses_rebuilt_evidence(tmp_path, monkeypatch, se
                     assert "schema_and_citation_membership_validated" not in refused.json()
                 assert client.post(url, json=body, headers=temporary_headers).status_code == 401
                 assert client.post(url, json=body, headers=h).status_code == 200
+
+            # Exercise actual retention logic with a deterministic clock,
+            # without changing the trace clock or the evidence store.
+            class RetentionClock(datetime):
+                instant = datetime(2026, 10, 10, tzinfo=timezone.utc)
+
+                @classmethod
+                def now(cls, tz=None):
+                    return cls.instant.astimezone(tz) if tz else cls.instant.replace(tzinfo=None)
+
+            with monkeypatch.context() as patch:
+                patch.setattr("gateway.lifecycle.datetime", RetentionClock)
+                set_retention_policy(db, "acme", 20)
+                assert client.get("/v1/workflow-evidence",
+                                  params={**selector, "until": _END, "freeze_replay_window": True},
+                                  headers=h).status_code == 422
+                fixed = client.get("/v1/workflow-evidence",
+                                   params={**selector, "until": _END, "include_proposal_request": True,
+                                           "freeze_replay_window": True}, headers=h)
+                assert fixed.status_code == 200, fixed.text
+                frozen = fixed.json()
+                frozen_request = frozen.pop("proposal_request")
+                assert digest(frozen) == frozen_request["evidence_sha256"]
+                fixed_parameters = frozen_request["review_parameters"]
+                assert fixed_parameters["since"] == normalize_timestamp("2026-10-01T09:00:00Z")
+                assert fixed_parameters["until"] == _END
+                assert frozen_request["fixed_window"]["original_requested_window"] == {"since": None, "until": _END}
+                assert frozen_request["fixed_window"]["lower_bound_may_exclude_later_backfill"] is True
+                assert frozen_request["fixed_window"]["database_snapshot_or_authorization_lock"] is False
+                frozen_proposal = {**proposal, "evidence_sha256": frozen_request["evidence_sha256"]}
+                frozen_body = {**fixed_parameters, "evidence_sha256": frozen_request["evidence_sha256"],
+                               "proposal": frozen_proposal}
+                assert client.post(url, json=frozen_body, headers=h).status_code == 200
+                RetentionClock.instant = datetime(2026, 10, 11, tzinfo=timezone.utc)
+                assert client.post(url, json=frozen_body, headers=h).status_code == 200
+
+                # A later arrival outside the explicit upper bound does not
+                # change the window. An earlier arrival excluded by the newly
+                # disclosed lower bound likewise cannot masquerade as included.
+                outside = [
+                    _event("after-fixed", "2026-10-05T09:00:00Z", "Gmail", "outside"),
+                    _event("before-fixed", "2026-09-30T09:00:00Z", "Gmail", "outside"),
+                ]
+                assert client.post("/v1/evidence/batch", headers={"Authorization": f"Bearer {alice['token']}"},
+                                   json={"events": outside}).status_code == 200
+                assert client.post(url, json=frozen_body, headers=h).status_code == 200
+                RetentionClock.instant = datetime(2026, 10, 24, tzinfo=timezone.utc)
+                assert client.post(url, json=frozen_body, headers=h).status_code in (400, 409, 422)
+                set_retention_policy(db, "acme", None)
+
+            # Reprepare the ordinary unbounded-lower selection after the
+            # deliberate backfill above, rather than reusing a stale pin.
+            refreshed = client.get("/v1/workflow-evidence",
+                                   params={**selector, "include_proposal_request": True, **selection}, headers=h)
+            assert refreshed.status_code == 200, refreshed.text
+            refreshed_request = refreshed.json()["proposal_request"]
+            proposal = {**proposal, "evidence_sha256": refreshed_request["evidence_sha256"]}
+            body = {**refreshed_request["review_parameters"], "proposal": proposal,
+                    "evidence_sha256": refreshed_request["evidence_sha256"]}
+            assert client.post(url, json=body, headers=h).status_code == 200
 
             # Evidence from another actor must not affect Alice's selected scope.
             later = _event("new-bob", "2026-10-03T11:00:00+00:00", "Gmail", "extra")
