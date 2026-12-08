@@ -833,7 +833,7 @@ def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
                     raise ValueError("invalid ordering")
                 if proposal_json:
                     proposal = decode_proposal_json(proposal_json)
-                    validate_proposal_envelope(proposal, evidence_sha256)
+                    validate_proposal_envelope(proposal, evidence_sha256, citation_field="event_id")
             except (ValueError, TypeError, RecursionError, OverflowError) as exc:
                 raise ToolError("Invalid proposal window or integrity pin") from None
             visibility = proposal_visibility_state(db, organization_id)

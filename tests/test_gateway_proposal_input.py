@@ -83,3 +83,47 @@ def test_proposal_envelope_bounds_and_pin():
             parser.validate_proposal_envelope(proposal, pin)
     with pytest.raises(ValueError):
         parser.validate_proposal_envelope(valid, "g" * 64)
+
+
+@pytest.mark.parametrize("section,kind,citations,text", [
+    ("goal", "unexpected", [], "Claim"),
+    ("goal", "observed", [], "Claim"),
+    ("goal", "inferred", [], "Claim"),
+    ("policy", "observed", [{"execution_id": "run", "event_ref": "event:" + "a" * 16}], "Claim"),
+    ("human_approvals", "inferred", [{"execution_id": "run", "event_ref": "event:" + "a" * 16}], "Claim"),
+    ("goal", "unknown", [], "   "),
+    ("goal", "observed", [{"execution_id": "run", "event_id": "evt"}], "Claim"),
+    ("goal", "observed", [{"execution_id": [], "event_ref": "event:" + "a" * 16}], "Claim"),
+    ("goal", "observed", [{"execution_id": "run", "event_ref": ""}], "Claim"),
+    ("goal", "observed", [{"execution_id": "run", "event_ref": "event:" + "a" * 16}] * 2, "Claim"),
+])
+def test_preflight_refuses_invalid_claims_before_reconstruction(section, kind, citations, text):
+    from shared.external_ai_proposal import FORMAT, SECTIONS
+
+    pin = "a" * 64
+    proposal = {"format": FORMAT, "evidence_sha256": pin, "sections": {
+        name: [{"kind": "unknown", "text": "Unresolved", "citations": []}]
+        for name in SECTIONS
+    }}
+    proposal["sections"][section] = [{"kind": kind, "text": text, "citations": citations}]
+    with pytest.raises(ValueError):
+        parser.validate_proposal_envelope(proposal, pin)
+
+
+def test_preflight_keeps_hosted_and_canonical_citation_contracts_distinct():
+    from shared.external_ai_proposal import FORMAT, SECTIONS
+
+    pin = "a" * 64
+    proposal = {"format": FORMAT, "evidence_sha256": pin, "sections": {
+        name: [{"kind": "unknown", "text": "Unresolved", "citations": []}]
+        for name in SECTIONS
+    }}
+    proposal["sections"]["goal"] = [{"kind": "observed", "text": "Claim",
+                                    "citations": [{"execution_id": "run", "event_id": "evt"}]}]
+    parser.validate_proposal_envelope(proposal, pin, citation_field="event_id")
+    with pytest.raises(ValueError):
+        parser.validate_proposal_envelope(proposal, pin)
+    proposal["sections"]["goal"][0]["citations"] = [{"execution_id": "run", "event_ref": "event:" + "a" * 16}]
+    parser.validate_proposal_envelope(proposal, pin)
+    with pytest.raises(ValueError):
+        parser.validate_proposal_envelope(proposal, pin, citation_field="event_id")

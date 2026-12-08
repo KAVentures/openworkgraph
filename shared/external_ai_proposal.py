@@ -73,21 +73,24 @@ def prepare(bundle):
             'proposal_shape': {'format': FORMAT, 'evidence_sha256': digest(bundle), 'sections': {k: [] for k in SECTIONS}}}
 
 
-def review(bundle, expected_evidence_sha256, proposal):
-    by_run, coverage = inventory(bundle)
-    pin = digest(bundle)
-    require(isinstance(expected_evidence_sha256, str) and HEX.fullmatch(expected_evidence_sha256)
-            and pin == expected_evidence_sha256, 'Evidence pin mismatch')
+def validate_proposal_structure(proposal, expected_evidence_sha256, *, citation_field='event_ref'):
+    """Validate all evidence-independent constraints before any evidence scan.
+
+    Hosted transport uses event_id; offline/REST uses event_ref. Membership
+    and limited-coverage requirements remain the responsibility of review().
+    """
+    require(citation_field in ('event_ref', 'event_id'), 'Invalid citation contract')
+    require(isinstance(expected_evidence_sha256, str) and HEX.fullmatch(expected_evidence_sha256),
+            'Invalid evidence pin')
     require(isinstance(proposal, dict) and set(proposal) == {'format', 'evidence_sha256', 'sections'}
-            and proposal['format'] == FORMAT and proposal['evidence_sha256'] == pin,
+            and proposal['format'] == FORMAT and proposal['evidence_sha256'] == expected_evidence_sha256,
             'Proposal must identify the exact selected evidence export')
     sections = proposal['sections']
     require(isinstance(sections, dict) and set(sections) == set(SECTIONS), 'All required sections must be present')
-    rows, cited, counts = [], set(), Counter()
     for section in SECTIONS:
         claims = sections[section]
         require(isinstance(claims, list) and 1 <= len(claims) <= 20, 'Each section requires one to twenty entries')
-        for i, claim in enumerate(claims):
+        for claim in claims:
             require(isinstance(claim, dict) and set(claim) == {'kind', 'text', 'citations'}
                     and claim['kind'] in KINDS and isinstance(claim['text'], str)
                     and 1 <= len(claim['text'].strip()) <= 2000 and len(claim['text']) <= 2000
@@ -98,16 +101,33 @@ def review(bundle, expected_evidence_sha256, proposal):
             require(kind not in ('observed', 'inferred') or claim['citations'], 'Observed or inferred entry needs a citation')
             refs = set()
             for citation in claim['citations']:
-                require(isinstance(citation, dict) and set(citation) == {'execution_id', 'event_ref'}
-                        and isinstance(citation['execution_id'], str) and isinstance(citation['event_ref'], str),
+                require(isinstance(citation, dict) and set(citation) == {'execution_id', citation_field}
+                        and isinstance(citation['execution_id'], str) and isinstance(citation[citation_field], str),
                         'Invalid evidence citation')
-                rid, event = citation['execution_id'], citation['event_ref']
-                require(event in by_run.get(rid, set()), 'Citation is not in this selected execution excerpt')
+                rid, event = citation['execution_id'], citation[citation_field]
+                require(bool(rid) and bool(event), 'Invalid evidence citation')
                 require((rid, event) not in refs, 'Duplicate citation in entry')
                 refs.add((rid, event))
+    return sections
+
+
+def review(bundle, expected_evidence_sha256, proposal):
+    by_run, coverage = inventory(bundle)
+    pin = digest(bundle)
+    require(isinstance(expected_evidence_sha256, str) and HEX.fullmatch(expected_evidence_sha256)
+            and pin == expected_evidence_sha256, 'Evidence pin mismatch')
+    sections = validate_proposal_structure(proposal, pin)
+    rows, cited, counts = [], set(), Counter()
+    for section in SECTIONS:
+        for i, claim in enumerate(sections[section]):
+            refs = set()
+            for citation in claim['citations']:
+                rid, event = citation['execution_id'], citation['event_ref']
+                require(event in by_run.get(rid, set()), 'Citation is not in this selected execution excerpt')
+                refs.add((rid, event))
             cited.update(refs)
-            counts[kind] += 1
-            rows.append({'section': section, 'entry_index': i, 'kind': kind, 'citation_count': len(refs)})
+            counts[claim['kind']] += 1
+            rows.append({'section': section, 'entry_index': i, 'kind': claim['kind'], 'citation_count': len(refs)})
     limited = bundle['provenance']['source_limit_reached'] or any(c['events_truncated'] or not c['returned_event_count'] for c in coverage)
     require(not limited or any(c['kind'] == 'unknown' for c in sections['unknowns']),
             'Limited coverage requires an explicit unknown entry')
