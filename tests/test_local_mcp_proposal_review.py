@@ -295,3 +295,30 @@ def test_proposal_replays_deduplicated_bounded_selection():
     replay = {**got["proposal_request"]["review_parameters"], "proposal_json": json.dumps(authored),
               "evidence_sha256": authored["evidence_sha256"]}
     assert get(**replay)["schema_and_citation_membership_validated"]
+
+
+def test_pin_binds_run_and_excerpt_budgets_even_when_source_rows_unchanged():
+    bundle = evidence()
+    get = _tools(bundle, [])
+    got = get(execution_ids="run-a,run-b", max_runs=2, max_events_per_run=10,
+              include_proposal_request=True)
+    request = got["proposal_request"]
+    assert got["local_mcp_replay_parameters"] == request["review_parameters"]
+    authored = _author(bundle, got)
+    replay = {**request["review_parameters"], "proposal_json": json.dumps(authored),
+              "evidence_sha256": authored["evidence_sha256"]}
+    for changed in ({"max_runs": 3}, {"max_events_per_run": 11}):
+        with pytest.raises(ValueError, match="pin mismatch"):
+            get(**{**replay, **changed})
+    assert get(**replay)["schema_and_citation_membership_validated"]
+
+
+def test_reordered_canonical_runs_are_not_accepted_as_exact_selection():
+    def corrupt(bundle):
+        visible = protect_observed_payload(bundle)
+        visible["canonical_evidence"].reverse()
+        return visible
+
+    get = _tools(evidence(), [], protect=corrupt)
+    with pytest.raises(ValueError, match="ordered canonical executions"):
+        get(execution_ids="run-a,run-b", include_proposal_request=True)

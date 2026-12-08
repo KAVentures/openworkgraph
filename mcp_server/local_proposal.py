@@ -115,8 +115,22 @@ def validate_local_replay_selection(bundle: dict[str, Any], effective_params: di
     if any(normalize_optional_timestamp(window.get(key)) != normalize_optional_timestamp(effective_params.get(key))
            for key in ("since", "until")):
         raise ValueError("Proposal source does not match the authorized evidence window")
-    if provenance["source_event_limit"] != effective_params["source_event_limit"]:
+    if type(provenance["source_event_limit"]) is not int or provenance["source_event_limit"] != effective_params["source_event_limit"]:
         raise ValueError("Proposal source does not match the requested source budget")
+    if [run["execution_id"] for run in bundle["canonical_evidence"]] != expected:
+        raise ValueError("Proposal source does not match the ordered canonical executions")
     if any(len(run["events"]) > effective_params["max_events_per_run"]
            for run in bundle["canonical_evidence"]):
         raise ValueError("Proposal source exceeds the requested excerpt budget")
+
+
+def local_replay_parameters(bundle: dict[str, Any], effective_params: dict[str, Any]) -> dict[str, Any]:
+    """Trusted, minimal replay descriptor; caller text is not copied through."""
+    return {
+        "execution_ids": ",".join(bundle["provenance"]["selected_execution_ids"]),
+        "since": normalize_optional_timestamp(effective_params.get("since")),
+        "until": normalize_optional_timestamp(effective_params.get("until")),
+        "source_event_limit": effective_params["source_event_limit"],
+        "max_runs": effective_params["max_runs"],
+        "max_events_per_run": effective_params["max_events_per_run"],
+    }

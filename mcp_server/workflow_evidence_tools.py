@@ -6,7 +6,10 @@ import json
 from typing import Any
 from mcp.types import ToolAnnotations
 
-from .local_proposal import decode_local_proposal, project_local_proposal, validate_local_replay_selection
+from .local_proposal import (
+    decode_local_proposal, local_replay_parameters, project_local_proposal,
+    validate_local_replay_selection,
+)
 from shared.time_utils import normalize_optional_timestamp
 
 
@@ -187,19 +190,17 @@ def register_workflow_evidence_tools(mcp: Any, runtime_module: Any) -> None:
                     detail=evidence_detail,
                 )
                 validate_local_replay_selection(visible, effective_params)
+                # The exact effective retrieval controls are material even
+                # when a changed budget happens to return identical rows.
+                replay = local_replay_parameters(visible, effective_params)
+                visible["local_mcp_replay_parameters"] = replay
                 if authored is not None:
                     response = external_ai_proposal.review(visible, evidence_sha256, authored)
                 else:
                     request = external_ai_proposal.prepare(visible)
                     # Selected IDs have been checked against the exact
                     # protected occurrence inventory, not caller text.
-                    request["review_parameters"] = {
-                        "execution_ids": ",".join(result["provenance"]["selected_execution_ids"]),
-                        "since": effective_params.get("since"), "until": effective_params.get("until"),
-                        "source_event_limit": params["source_event_limit"],
-                        "max_runs": params["max_runs"],
-                        "max_events_per_run": params["max_events_per_run"],
-                    }
+                    request["review_parameters"] = dict(replay)
                     request["evidence_pin_kind"] = "local_mcp_protected_bundle_v1"
                     request["evidence_pin_excludes"] = ["proposal_request", "mcp_tool_semantics"]
                     response = {**visible, "proposal_request": request}
