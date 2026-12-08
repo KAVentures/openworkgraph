@@ -806,13 +806,13 @@ def get_current_work_context(
         if not continuity_context["resumption"]["server_snapshot_confirmed"]:
             # An older endpoint may ignore the cutoff. Do not mix its
             # unconfirmed navigation evidence into a cutoff-scoped overview.
-            # The direct resumption tool remains available for a fresh read.
+            # Canonical trace remains available for a fresh authorized read.
             continuity_context["resumption"] = {
                 "candidates": [],
                 "source_status": "snapshot_unconfirmed",
                 "requested_snapshot_at": agent_window["until"],
                 "server_snapshot_confirmed": False,
-                "notice": "Resumption lookup did not confirm the requested observation boundary. Use a fresh authorized lookup before relying on its evidence.",
+                "notice": "Resumption lookup did not confirm the requested observation boundary. Use get_workflow_trace for a fresh authorized evidence lookup.",
             }
     except Exception as exc:
         continuity_context["resumption"] = {
