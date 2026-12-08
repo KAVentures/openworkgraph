@@ -10,7 +10,7 @@ from uuid import uuid4
 import pytest
 
 from gateway.auth import Principal
-from gateway.db import GatewayDB
+from gateway.db import GatewayDB, ProposalSourceBudgetExceeded
 from gateway.lifecycle import delete_evidence, evidence_deletion_generation, set_retention_policy
 from gateway.record_links import init_record_links
 from gateway.workflow_evidence import load_gateway_evidence_window, load_proposal_source_window
@@ -217,3 +217,57 @@ def test_concurrent_lifecycle_purges_advance_durable_generation(db):
     assert _read(db)[0] == []
     assert len(load_proposal_source_window(db, organization_id="other", actor_id="alice",
                                           since=START.isoformat(), until=END, limit=10)[0]) == 2
+
+
+def test_raw_source_budget_refuses_large_rows_and_leaves_ordinary_trace_unchanged(db, monkeypatch):
+    from gateway import db as db_module
+    from gateway.workflow_evidence import WorkflowEvidenceError
+
+    principal = Principal("device-token", "device", "acme", "alice", "device", frozenset({"evidence:write"}))
+    assert db.insert_events(principal, [
+        {"event_id": "large", "observed_at": START.isoformat(), "event_type": "focus_span",
+         "metadata": {"fixture": "x" * 4096}},
+    ])[0] == 1
+    monkeypatch.setattr(db_module, "PROPOSAL_SOURCE_BYTE_LIMIT", 1024)
+    with pytest.raises(ProposalSourceBudgetExceeded, match="source byte budget"):
+        db.trace_rows(organization_id="acme", actor_id="alice", limit=2, single_statement_source=True)
+    with pytest.raises(WorkflowEvidenceError, match="source byte budget"):
+        _read(db)
+    # No partial evidence response, persistent mutation or ordinary-trace cap.
+    assert len(db.trace_rows(organization_id="acme", actor_id="alice")) == 1
+    monkeypatch.setattr(db_module, "PROPOSAL_SOURCE_BYTE_LIMIT", 32 * 1024 * 1024)
+    assert len(_read(db)[0]) == 1
+
+
+def test_projected_source_budget_refuses_expansion(db, monkeypatch):
+    from gateway import workflow_evidence as source_module
+    from gateway.workflow_evidence import WorkflowEvidenceError
+
+    _insert(db, "acme", "alice", [0, 1])
+    # Isolate the post-projection cap: raw rows still fit the database budget.
+    monkeypatch.setattr(source_module, "PROPOSAL_SOURCE_BYTE_LIMIT", 10)
+    with pytest.raises(WorkflowEvidenceError, match="projection byte budget"):
+        _read(db)
+    monkeypatch.setattr(source_module, "PROPOSAL_SOURCE_BYTE_LIMIT", 32 * 1024 * 1024)
+    assert len(_read(db)[0]) == 2
+
+
+def test_source_budget_counts_utf8_and_the_overflow_probe(db, monkeypatch):
+    from gateway import db as db_module
+    from gateway.workflow_evidence import WorkflowEvidenceError
+
+    principal = Principal("device-token", "device", "acme", "alice", "device", frozenset({"evidence:write"}))
+    assert db.insert_events(principal, [
+        {"event_id": "first", "observed_at": START.isoformat(), "event_type": "focus_span"},
+        {"event_id": "overflow", "observed_at": (START + timedelta(seconds=1)).isoformat(),
+         "event_type": "focus_span", "metadata": {"fixture": "é" * 2048}},
+    ])[0] == 2
+    # The overflow sentinel is fetched, so it must also fit the raw budget;
+    # never silently omit it or report false source completeness.
+    monkeypatch.setattr(db_module, "PROPOSAL_SOURCE_BYTE_LIMIT", 4000)
+    with pytest.raises(WorkflowEvidenceError, match="source byte budget"):
+        _read(db, limit=1)
+    monkeypatch.setattr(db_module, "PROPOSAL_SOURCE_BYTE_LIMIT", 32 * 1024 * 1024)
+    rows, coverage = _read(db, limit=1)
+    assert [row["event_id"] for row in rows] == ["first"]
+    assert coverage["source_limit_reached"] is True
