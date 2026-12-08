@@ -17,6 +17,10 @@ CREATE TABLE IF NOT EXISTS organization_lifecycle (
   retention_days INTEGER,
   updated_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS organization_evidence_deletion (
+  organization_id TEXT PRIMARY KEY,
+  generation BIGINT NOT NULL
+);
 """
 
 POSTGRES_SCHEMA = SQLITE_SCHEMA
@@ -232,12 +236,34 @@ def count_evidence(db: GatewayDB, organization_id: str, **filters: Any) -> int:
     return int(data.get("count", 0) or 0)
 
 
+def evidence_deletion_generation(db: GatewayDB, organization_id: str) -> int:
+    """Monotonic lifecycle-purge revision; no evidence or identity payload."""
+    init_lifecycle_schema(db)
+    with db.connect() as conn:
+        row = db._execute(
+            conn, "SELECT generation FROM organization_evidence_deletion WHERE organization_id = ?",
+            (organization_id,),
+        ).fetchone()
+    return int(row[0]) if row is not None else 0
+
+
 def delete_evidence(db: GatewayDB, organization_id: str, **filters: Any) -> int:
     init_lifecycle_schema(db)
     where, params = _evidence_filter(organization_id, **filters)
     with db.connect() as conn:
         cur = db._execute(conn, f"DELETE FROM evidence_events WHERE {where}", params)
         deleted = max(0, int(cur.rowcount or 0))
+        if deleted:
+            # Commit the revision in the same transaction as the removal.
+            # A failed transaction must leave both evidence and revision intact.
+            db._execute(
+                conn,
+                """INSERT INTO organization_evidence_deletion(organization_id, generation)
+                   VALUES (?, 1)
+                   ON CONFLICT(organization_id) DO UPDATE
+                   SET generation = organization_evidence_deletion.generation + 1""",
+                (organization_id,),
+            )
     if deleted:
         # Never keep record relations after the last retained evidence is gone.
         # The cleanup refuses to purge when the bounded source scan is partial.
