@@ -12,7 +12,7 @@ from fractions import Fraction
 from itertools import product
 from math import prod
 
-from .continuity.scoring import _episode_id, _index, decision, score_episode
+from .continuity.scoring import _episode_id, _exact_identifier, _index, decision, score_episode
 from .product_value import ARMS
 
 FORMAT = "owg.reviewer-choice-sensitivity.v1"
@@ -114,17 +114,23 @@ def review_sensitivity(episodes,mapping,first,second,final):
     """
     truth=_index(episodes,"ground truth")
     n=len(truth)
-    if not n or set(mapping)!=set(first) or set(mapping)!=set(second) or set(mapping)!=set(final):
+    if (not all(isinstance(sheet,dict) for sheet in (mapping,first,second,final))
+            or set(mapping)!=set(first) or set(mapping)!=set(second) or set(mapping)!=set(final)):
         raise ValueError("sensitivity requires every frozen review entry")
     rows={arm:[] for arm in ARMS}
     counts={arm:Counter() for arm in ARMS}
     observed={arm:_zeros() for arm in ARMS}
     seen=set()
     for rid,meta in mapping.items():
-        arm,eid=meta["arm"],meta["episode_id"]
-        if arm not in rows or eid not in truth or (arm,eid) in seen:
+        if not _exact_identifier(rid) or not isinstance(meta,dict):
+            raise ValueError("invalid sensitivity review binding")
+        arm,eid=meta.get("arm"),meta.get("episode_id")
+        if (not _exact_identifier(arm) or not _exact_identifier(eid)
+                or arm not in rows or eid not in truth or (arm,eid) in seen):
             raise ValueError("invalid sensitivity arm/episode coverage")
         seen.add((arm,eid))
+        if not all(isinstance(sheet[rid],dict) for sheet in (first,second,final)):
+            raise ValueError("sensitivity review rows must be objects")
         vectors=tuple(dict.fromkeys(_vector(truth[eid],r)
                       for r in (first[rid],second[rid],final[rid])))
         rows[arm].append((rid,vectors))
