@@ -1029,6 +1029,7 @@ def create_app(*, settings: GatewaySettings | None = None, db: GatewayDB | None 
                 source_event_limit=source_event_limit,
                 max_runs=max_runs,
                 max_events_per_run=max_events_per_run,
+                consistent_proposal_source=include_proposal_request,
             )
         except WorkflowEvidenceError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -1104,6 +1105,7 @@ def create_app(*, settings: GatewaySettings | None = None, db: GatewayDB | None 
                 since=since, until=until,
                 source_event_limit=body.source_event_limit,
                 max_runs=body.max_runs, max_events_per_run=body.max_events_per_run,
+                consistent_proposal_source=True,
             )
             result = external_ai_proposal.review(bundle, body.evidence_sha256, body.proposal)
         except WorkflowEvidenceError as exc:
