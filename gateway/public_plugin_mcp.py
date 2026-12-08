@@ -330,13 +330,29 @@ def _audit(db: GatewayDB, organization_id: str, actor_id: str, action: str, deta
 
 
 
-def _hosted_citations_to_refs(bundle: dict[str, Any], proposal: Any) -> Any:
-    """Translate hosted {execution_id, event_id} citations into canonical event_refs.
+def _hosted_citations_to_refs(bundle: dict[str, Any], proposal: Any, visible: dict[str, Any]) -> Any:
+    """Accept only unambiguous exact pairs present in the hosted projection.
 
-    Unknown pairs are left untranslated so the structural review refuses them.
+    A redacted, removed or malformed identifier cannot authorize a citation to
+    a hidden canonical occurrence. No private identifier is reconstructed from
+    redacted text. The local offline citation shape remains a separate contract.
     """
-    refs = {(run.get("execution_id"), str(event.get("event_id"))): event.get("event_ref")
-            for run in bundle.get("canonical_evidence") or [] for event in run.get("events") or []}
+    refs = {}
+    for run in bundle.get("canonical_evidence") or []:
+        rid = run.get("execution_id")
+        for event in run.get("events") or []:
+            eid = event.get("event_id")
+            if isinstance(rid, str) and isinstance(eid, str):
+                pair = (rid, eid)
+                refs[pair] = None if pair in refs else event.get("event_ref")
+    visible_counts = {}
+    for run in visible.get("canonical_evidence") or []:
+        rid = run.get("execution_id")
+        for event in run.get("events") or []:
+            eid = event.get("event_id")
+            if isinstance(rid, str) and isinstance(eid, str):
+                pair = (rid, eid)
+                visible_counts[pair] = visible_counts.get(pair, 0) + 1
     sections = proposal.get("sections") if isinstance(proposal, dict) else None
     if not isinstance(sections, dict):
         return proposal
@@ -344,9 +360,16 @@ def _hosted_citations_to_refs(bundle: dict[str, Any], proposal: Any) -> Any:
         for claim in claims if isinstance(claims, list) else []:
             cites = claim.get("citations") if isinstance(claim, dict) else None
             for i, cite in enumerate(cites if isinstance(cites, list) else []):
-                if isinstance(cite, dict) and set(cite) == {"execution_id", "event_id"}:
-                    ref = refs.get((cite["execution_id"], str(cite["event_id"])))
-                    cites[i] = {"execution_id": cite["execution_id"], "event_ref": ref or "event:unknown"}
+                if not isinstance(cite, dict) or set(cite) != {"execution_id", "event_id"}:
+                    raise ValueError("Hosted citations must use exact visible execution_id/event_id pairs")
+                rid, eid = cite["execution_id"], cite["event_id"]
+                if not isinstance(rid, str) or not isinstance(eid, str):
+                    raise ValueError("Invalid hosted citation")
+                pair = (rid, eid)
+                ref = refs.get(pair)
+                if visible_counts.get(pair) != 1 or not ref:
+                    raise ValueError("Citation is not an unambiguous visible hosted event")
+                cites[i] = {"execution_id": rid, "event_ref": ref}
     return proposal
 
 
@@ -792,7 +815,8 @@ def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
             from shared import external_ai_proposal
             if proposal_json:
                 try:
-                    proposal = _hosted_citations_to_refs(result, proposal)
+                    visible = _protected(result, detail="rich")
+                    proposal = _hosted_citations_to_refs(result, proposal, visible)
                     review = external_ai_proposal.review(result, evidence_sha256, proposal)
                 except (ValueError, TypeError, KeyError, RecursionError, OverflowError) as exc:
                     raise ToolError(f"Proposal review refused: {exc}") from None
@@ -812,7 +836,9 @@ def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
             result["proposal_request"] = request
         source_bundle = result
         _audit(db, organization_id, actor_id, "plugin.workflow_evidence.read", {"selected": result.get("selector", {}).get("selected_execution_count", 0)})
-        if detail != "rich":
+        # Hosted proposal preparation always exposes the same rich redacted
+        # event inventory that review uses; compact/minimal remains navigation.
+        if detail != "rich" and not wants_proposal:
             align = result.get("structural_alignment") or {}
             result = {
                 key: result[key] for key in (
@@ -832,7 +858,7 @@ def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
                 "compact_projection": True,
                 "evidence_tool": "get_workflow_trace",
             }
-        safe = _protected(result, detail=detail)
+        safe = _protected(result, detail="rich" if wants_proposal else detail)
         if visibility is not None:
             check_hosted_proposal_visibility(organization_id, actor_id, visibility, source_bundle)
         return safe
