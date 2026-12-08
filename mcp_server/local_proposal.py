@@ -41,6 +41,28 @@ def decode_local_proposal(raw: str, pin: str) -> dict[str, Any]:
             or not isinstance(proposal["sections"], dict)
             or set(proposal["sections"]) != set(external_ai_proposal.SECTIONS)):
         raise ValueError("Invalid proposal envelope or integrity pin")
+    # Bound decoded complexity and reject malformed Unicode before a costly
+    # source read. Avoid recursively traversing attacker-controlled values.
+    pending = [(proposal, 1)]
+    count = 0
+    while pending:
+        item, depth = pending.pop()
+        count += 1
+        if depth > 32 or count + len(pending) > 50_000:
+            raise ValueError("Proposal complexity budget exceeded")
+        if isinstance(item, dict):
+            for key in item:
+                key.encode("utf-8")
+            children = item.values()
+        elif isinstance(item, list):
+            children = item
+        else:
+            if isinstance(item, str):
+                item.encode("utf-8")
+            continue
+        if count + len(pending) + len(children) > 50_000:
+            raise ValueError("Proposal complexity budget exceeded")
+        pending.extend((child, depth + 1) for child in children)
     return proposal
 
 
@@ -58,6 +80,8 @@ def project_local_proposal(
     visible = protect(bundle)
     if detail:
         visible["detail_level"] = detail
-    if external_ai_proposal.inventory(visible) != source_inventory:
+    if (external_ai_proposal.inventory(visible) != source_inventory
+            or visible["provenance"]["selected_execution_ids"] != bundle["provenance"]["selected_execution_ids"]
+            or visible["provenance"]["source_limit_reached"] != bundle["provenance"]["source_limit_reached"]):
         raise ValueError("Proposal citation inventory changed during protection")
     return visible

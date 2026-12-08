@@ -27,6 +27,14 @@ class _FakeMCP:
         return lambda fn: fn
 
 
+@pytest.fixture(autouse=True)
+def _isolate_registration(monkeypatch):
+    # Older runtime versions register by object id; avoid shared registry
+    # state in these independent callback fixtures.
+    if hasattr(workflow_evidence_tools, "_REGISTERED_SERVER_IDS"):
+        monkeypatch.setattr(workflow_evidence_tools, "_REGISTERED_SERVER_IDS", set())
+
+
 def _tools(bundle, calls, *, detail="redacted", authorize=None, audit=None, protect=protect_observed_payload):
     runtime = SimpleNamespace(
         authorize_tool=authorize or (lambda _name: None),
@@ -166,3 +174,45 @@ def test_rechecks_access_before_return_and_audits_only_released_payload():
     receipt = get(**request["review_parameters"], proposal_json=json.dumps(_author(evidence(), got)),
                   evidence_sha256=request["evidence_sha256"])
     assert audits[-1] == receipt
+
+
+@pytest.mark.parametrize("mutate", [
+    lambda payload: payload["provenance"].update(source_limit_reached=True),
+    lambda payload: payload["provenance"]["selected_execution_ids"].reverse(),
+])
+def test_projection_must_preserve_source_coverage_and_selected_order(mutate):
+    def corrupt(bundle):
+        visible = protect_observed_payload(bundle)
+        mutate(visible)
+        return visible
+
+    get = _tools(evidence(), [], protect=corrupt)
+    with pytest.raises(ValueError, match="inventory changed"):
+        get(execution_ids="run-a,run-b", include_proposal_request=True)
+
+
+@pytest.mark.parametrize("invalid", [
+    "unpaired_surrogate", "deep", "many", "unicode_bytes",
+])
+def test_decoded_input_limits_are_checked_before_read(invalid):
+    bundle, calls = evidence(), []
+    get = _tools(bundle, calls)
+    authored = proposal(bundle)
+    claim = authored["sections"]["goal"][0]
+    if invalid == "unpaired_surrogate":
+        claim["text"] = "\ud800"
+    elif invalid == "deep":
+        nested = []
+        claim["extra"] = nested
+        for _ in range(40):
+            child = []
+            nested.append(child)
+            nested = child
+    elif invalid == "many":
+        claim["extra"] = [0] * 50_000
+    else:
+        claim["text"] = "å" * 510_000
+    raw = json.dumps(authored, ensure_ascii=(invalid != "unicode_bytes"))
+    with pytest.raises(ValueError, match="invalid window or input"):
+        get(execution_ids="run-a,run-b", proposal_json=raw, evidence_sha256=authored["evidence_sha256"])
+    assert calls == []
