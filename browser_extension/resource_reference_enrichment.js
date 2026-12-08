@@ -8,12 +8,14 @@
 
   const SENSOR_NAMESPACE = "openworkgraph-resource-reference-sensor-v1:";
 
-  async function loadPolicy({force = false} = {}) {
-    if (!force && cachedPolicy && Date.now() - cachedPolicyAt < 5000) return cachedPolicy;
+  async function loadPolicy() {
+    if (cachedPolicy && Date.now() - cachedPolicyAt < 5000) return cachedPolicy;
     let data = null;
     try {
       if (typeof getJson === "function") data = await getJson("/v1/browser-context");
     } catch (_) {}
+    // An unpaired worker or temporary outage must not poison the policy cache.
+    if (!data) return null;
     cachedPolicy = {
       settings: data?.signal_settings || {},
       excluded_browser_host_patterns: Array.isArray(data?.excluded_browser_host_patterns) ? data.excluded_browser_host_patterns : [],
@@ -126,15 +128,13 @@
   async function observeUrl(rawUrl, tab, reason, epoch = browserCaptureEpoch) {
     await browserPauseReady;
     if (!captureAllowed(epoch) || tab?.incognito) return;
-    const policy = await loadPolicy();
-    if (!captureAllowed(epoch)) return;
-    const settings = policy.settings || {};
-    if (!settings.business_object_references) return;
-
     const parser = globalThis.OpenWorkGraphResourceReferences;
     if (!parser?.parse) return;
     const candidate = parser.parse(rawUrl);
     if (!candidate) return;
+
+    const policy = await loadPolicy();
+    if (!captureAllowed(epoch) || !policy?.settings.business_object_references) return;
 
     let currentTab = tab || null;
     try {
@@ -207,5 +207,4 @@
     });
   }
 
-  loadPolicy({force: true});
 })();

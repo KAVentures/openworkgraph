@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
-import { randomUUID } from 'node:crypto';
+import { randomUUID, webcrypto } from 'node:crypto';
 
 function listener() { return { addListener() {} }; }
 
@@ -86,6 +86,55 @@ function makeContext() {
 function plain(value) {
   return JSON.parse(JSON.stringify(value));
 }
+
+test('record references retry policy immediately after pairing becomes available', async () => {
+  const recordUrl = 'https://github.com/example/project/pull/42';
+  let url = 'https://unrelated.example/';
+  let paired = false;
+  let policyReads = 0;
+  let activate;
+  const sent = [];
+  const context = vm.createContext({
+    URL,
+    browserCaptureEpoch: 0,
+    browserPauseReady: Promise.resolve(),
+    captureAllowed: epoch => epoch === 0,
+    TextEncoder,
+    crypto: webcrypto,
+    chrome: {
+      tabs: {
+        get: async () => ({id: 1, title: 'Example work', url}),
+        onActivated: {addListener(callback) { activate = callback; }},
+        onUpdated: listener(),
+      },
+    },
+    getJson: async () => {
+      policyReads++;
+      return paired ? {signal_settings: {business_object_references: true}} : null;
+    },
+    safeUrl: value => {
+      const {origin, hostname, pathname} = new URL(value);
+      return {origin, hostname, pathname};
+    },
+    sendBrowserEvent: async event => { sent.push(event); },
+    OWGBrowserAuth: {pairingSecret: async () => paired ? 'synthetic-test-secret' : ''},
+  });
+  for (const script of ['resource_reference_parser.js', 'resource_reference_enrichment.js']) {
+    vm.runInContext(fs.readFileSync(new URL('../../browser_extension/' + script, import.meta.url), 'utf8'), context);
+  }
+
+  await activate({tabId: 1});
+  assert.equal(policyReads, 0);
+  url = recordUrl;
+  await activate({tabId: 1});
+  assert.equal(sent.length, 0);
+  paired = true;
+  await activate({tabId: 1});
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].metadata.resource_reference.resource_kind, 'pull_request');
+
+  assert.equal(policyReads, 2);
+});
 
 test('browser sanitizer executes and strips query/fragment/token paths', async () => {
   const {context} = makeContext();
