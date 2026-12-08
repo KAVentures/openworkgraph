@@ -79,3 +79,31 @@ def decode_proposal_json(raw: bytes | bytearray | str) -> dict[str, Any]:
                     raise ValueError("invalid proposal JSON key") from exc
         pending.extend((child, depth + 1) for child in children)
     return value
+
+
+def validate_proposal_envelope(proposal: Any, evidence_sha256: str) -> None:
+    """Cheap structural preflight; citation membership is still reviewed later."""
+    from shared.external_ai_proposal import FORMAT, HEX, SECTIONS
+
+    if (not isinstance(evidence_sha256, str) or not HEX.fullmatch(evidence_sha256)
+            or not isinstance(proposal, dict)
+            or set(proposal) != {"format", "evidence_sha256", "sections"}
+            or proposal["format"] != FORMAT
+            or proposal["evidence_sha256"] != evidence_sha256):
+        raise ValueError("invalid proposal envelope or integrity pin")
+    sections = proposal["sections"]
+    if not isinstance(sections, dict) or set(sections) != set(SECTIONS):
+        raise ValueError("invalid proposal sections")
+    for section in SECTIONS:
+        entries = sections[section]
+        if not isinstance(entries, list) or not 1 <= len(entries) <= 20:
+            raise ValueError("invalid proposal section entry count")
+        for entry in entries:
+            if (not isinstance(entry, dict)
+                    or set(entry) != {"kind", "text", "citations"}
+                    or not isinstance(entry["kind"], str)
+                    or not isinstance(entry["text"], str)
+                    or len(entry["text"]) > 2000
+                    or not isinstance(entry["citations"], list)
+                    or len(entry["citations"]) > 20):
+                raise ValueError("invalid proposal entry")
