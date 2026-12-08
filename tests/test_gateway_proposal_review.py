@@ -174,6 +174,14 @@ def test_gateway_proposal_review_uses_rebuilt_evidence(tmp_path, monkeypatch, se
                     assert client.post(url, json={**body, **invalid_window}, headers=h).status_code == 422
                 for invalid_pin in ("g" * 64, "0" * 64, "A" * 64, "0" * 63):
                     assert client.post(url, json={**body, "evidence_sha256": invalid_pin}, headers=h).status_code == 422
+                for malformed_proposal in (
+                    {"evidence_sha256": body["evidence_sha256"]},
+                    {**proposal, "sections": {}},
+                    {**proposal, "sections": {**sections, "goal": []}},
+                    {**proposal, "sections": {**sections, "goal": sections["goal"] * 21}},
+                ):
+                    refused = client.post(url, json={**body, "proposal": malformed_proposal}, headers=h)
+                    assert refused.status_code == 422, refused.text
 
             # Blank optional bounds are absent, not a second representation
             # of the implicit snapshot clock.
