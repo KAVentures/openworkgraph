@@ -11,12 +11,13 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def test_small_benchmark_retains_every_event_once():
-    out = subprocess.run([sys.executable, str(ROOT / "scripts" / "benchmark_rest_feed.py"), "60", "2", "10"],
+@pytest.mark.parametrize("per_window", [60, 13])
+def test_small_benchmark_retains_every_event_once(per_window):
+    out = subprocess.run([sys.executable, str(ROOT / "scripts" / "benchmark_rest_feed.py"), str(per_window), "2", "10"],
                          capture_output=True, text=True, timeout=120, cwd=ROOT)
     assert out.returncode == 0, out.stderr
     report = json.loads(out.stdout)
-    assert report["events_added"] == 120 and report["events_retained"] == 120
+    assert report["events_added"] == report["events_retained"] == per_window * 2
     assert all(report["checks"].values()) and report["live_provider"] is False
 
 

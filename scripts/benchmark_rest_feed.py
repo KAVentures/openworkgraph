@@ -66,14 +66,18 @@ def main(argv: list[str]) -> int:
                         "change_time": "changed", "resource": "actor"},
             "confirm_configuration": True, "confirm_activity_labels": True})
 
-        step = timedelta(hours=24) / per_window
+        day = timedelta(days=1)
+
+        def observed_at(index):
+            days, position = divmod(index, per_window)
+            # Round each offset independently so a day boundary never drifts.
+            return since + days * day + (position * day) / per_window
 
         def records(start, stop):
             # One fixed global timeline: overlapping windows serve the same event IDs, as a real source would.
-            first = max(0, -(-int((start - since) / step)))
-            out, i = [], first
-            while since + i * step < stop:
-                at = since + i * step
+            i = max(0, ((start - since) * per_window) // day)
+            out = []
+            while (at := observed_at(i)) < stop:
                 if at >= start:
                     out.append({"id": f"e{i}", "case": f"case-{i // 5}", "step": f"Step {i % 7}",
                                 "time": rest._iso(at), "changed": rest._iso(at), "actor": f"user-{i % 13}"})
