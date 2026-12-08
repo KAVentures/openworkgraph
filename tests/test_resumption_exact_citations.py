@@ -585,3 +585,80 @@ def test_disallowed_malformed_metadata_does_not_change_authorized_review_coverag
     assert result["coverage"]["pointer_rows_without_usable_metadata"] == 0
     assert result["coverage"]["scan_truncated"] is False
     assert "private" not in str(result)
+
+
+
+def test_snapshot_filters_activity_and_duplicate_labels_before_rounded_ties():
+    # The post-cutoff duplicate has the same SQLite millisecond as the
+    # authorized pointer. It must not invalidate that pointer or consume the
+    # bounded activity scan. A future session must not become "current".
+    cutoff = "2026-10-14T10:00:00.000400Z"
+    pair = {**POINTER, "file_reference": {"file_ref": "owg:f:" + "b" * 24}}
+    rows = [("old", EARLIER, pair), ("current", cutoff, pair),
+            ("current", "2026-10-14T10:00:00.000401Z", {}),
+            ("future", "2026-10-15T10:00:00Z", POINTER)]
+    rows.extend((f"new-{i}", "2026-10-15T10:01:00Z", {}) for i in range(150))
+    with database(rows) as conn:
+        result = module.resumption_candidates(conn, lease=ALL, snapshot_at=cutoff, activity_budget=100)
+    assert result["coverage"]["activity_rows_scanned"] == 2
+    assert result["coverage"]["pointer_rows_scanned"] == 2
+    assert result["coverage"]["observation_snapshot_at"] == "2026-10-14T10:00:00.000400+00:00"
+    assert result["coverage"]["observation_snapshot_is_transactional"] is False
+    assert not result["coverage"]["scan_truncated"]
+    assert result["coverage"].get("ambiguous_event_id_collisions", 0) == 0
+    candidate, = result["candidates"]
+    assert candidate["corroborated_pair_witnesses"][0]["current_evidence_event_ids"] == ["current"]
+    assert candidate["corroborated_pair_witnesses"][0]["earlier_evidence_event_ids"] == ["old"]
+
+
+def test_snapshot_does_not_expand_selected_history_or_current_run():
+    pair = {**POINTER, "file_reference": {"file_ref": "owg:f:" + "b" * 24}}
+    rows = [
+        ("before-grant", "2026-10-12T08:59:59.999999Z", pair),
+        ("selected", EARLIER, pair),
+        ("exclusive-end", "2026-10-12T09:00:00.000001Z", pair),
+        ("gap", "2026-10-13T10:00:00Z", pair),
+        ("current", CURRENT, pair),
+        ("after-snapshot", "2026-10-14T10:00:00.000001Z", pair),
+    ]
+    with database(rows) as conn:
+        result = module.resumption_candidates(
+            conn, lease={"mode": "selected_range", "since": EARLIER,
+                         "until": "2026-10-12T09:00:00.000001Z"},
+            run_started_at=CURRENT, snapshot_at=CURRENT,
+        )
+    assert result["coverage"]["activity_rows_scanned"] == 2
+    candidate, = result["candidates"]
+    witness, = candidate["corroborated_pair_witnesses"]
+    assert witness["earlier_evidence_event_ids"] == ["selected"]
+    assert witness["current_evidence_event_ids"] == ["current"]
+    assert not result["coverage"]["scan_truncated"]
+
+
+def test_review_digest_binds_explicit_cutoff_even_when_pair_evidence_is_identical():
+    pair = {**POINTER, "file_reference": {"file_ref": "owg:f:" + "b" * 24}}
+    with database([("old", EARLIER, pair), ("now", CURRENT, pair)]) as conn:
+        unbounded = module.resumption_candidates(conn, lease=ALL)
+        first = module.resumption_candidates(conn, lease=ALL, snapshot_at=CURRENT)
+        same = module.resumption_candidates(conn, lease=ALL, snapshot_at="2026-10-14T11:00:00+01:00")
+        second = module.resumption_candidates(conn, lease=ALL, snapshot_at="2026-10-14T10:00:00.000001Z")
+    assert first["observed_pair_event_assignments"] == second["observed_pair_event_assignments"]
+    assert first["event_assignment_review"] == same["event_assignment_review"]
+    assert first["event_assignment_review"]["evidence_sha256"] != second["event_assignment_review"]["evidence_sha256"]
+    assert first["event_assignment_review"]["evidence_sha256"] != unbounded["event_assignment_review"]["evidence_sha256"]
+
+
+@pytest.mark.parametrize("snapshot", ["", "not-a-time", "2026-10-14T10:00:00", 42, {}])
+def test_invalid_resumption_snapshot_fails_closed(snapshot):
+    with database([("old", EARLIER, POINTER), ("now", CURRENT, POINTER)]) as conn:
+        with pytest.raises(ValueError, match="timezone-aware"):
+            module.resumption_candidates(conn, lease=ALL, snapshot_at=snapshot)
+
+
+def test_empty_unauthorized_resumption_still_reports_requested_boundary():
+    with database([("old", EARLIER, POINTER)]) as conn:
+        result = module.resumption_candidates(conn, lease={"mode": "off"}, snapshot_at=CURRENT)
+    assert result["candidates"] == []
+    assert result["coverage"]["activity_rows_scanned"] == 0
+    assert result["coverage"]["observation_snapshot_at"] == "2026-10-14T10:00:00.000000+00:00"
+    assert "event_assignment_review" not in result
