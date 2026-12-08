@@ -51,8 +51,9 @@ def connection():
     yield object()
 
 def run(change):
-    def lookup(_connection, *, lease, run_started_at, limit):
+    def lookup(_connection, *, lease, run_started_at, limit, snapshot_at):
         assert lease == grant
+        assert snapshot_at == "2026-10-14T10:00:00Z"
         change()
         return {"recent_evidence": [{"event_id": "synthetic"}]}
 
@@ -60,7 +61,7 @@ def run(change):
          patch.object(routes, "history_generation", lambda: state["generation"]), \
          patch.object(db, "connect", connection), \
          patch.object(refs, "reference_tail", lookup):
-        return routes.get_continuity_references(request, limit=1)
+        return routes.get_continuity_references(request, limit=1, snapshot_at="2026-10-14T10:00:00Z")
 
 os.environ["WORKFLOW_OBSERVER_RUN_STARTED_AT"] = "2026-10-14T10:00:00Z"
 assert run(lambda: None)["recent_evidence"] == [{"event_id": "synthetic"}]
