@@ -116,6 +116,8 @@ def test_agent_only_overview_exposes_observed_run_without_inventing_resources(mo
     (403, "Saved-history AI access does not cover agent evidence", True),
     (403, "History access changed during agent evidence lookup", True),
     (403, "History access changed during reference lookup", True),
+    (403, "History access changed during browser AI run lookup", True),
+    (403, "History access changed during retrieval", True),
     (403, "authentication required", False),
     (401, "Saved-history AI access does not cover agent evidence", False),
     (403, {"malformed": "detail"}, False),
