@@ -33,7 +33,7 @@ from .db import GatewayDB
 from .settings import GatewaySettings
 from .query import workflow_trace
 from .lifecycle import get_retention_policy
-from .workflow_evidence import repeated_workflows, workflow_evidence, load_gateway_evidence_window
+from .workflow_evidence import repeated_workflows, workflow_evidence, load_gateway_evidence_window, proposal_pin_bundle
 from .plugin_context import make_orientation
 from .goal_context import _looks_exceptional, gateway_goal_context
 from .browser_ai_run_recall import browser_ai_agent_runs
@@ -754,6 +754,7 @@ def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
         )
         if wants_proposal:
             from shared import external_ai_proposal
+            result = proposal_pin_bundle(result)
             if proposal_json:
                 if len(proposal_json) > 1_000_000:
                     raise ToolError("proposal_json exceeds 1 MB")
