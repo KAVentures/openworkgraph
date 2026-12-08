@@ -9,6 +9,8 @@ from fastapi.testclient import TestClient
 from gateway.app import create_app
 from gateway.db import GatewayDB
 from gateway.settings import GatewaySettings
+from gateway.lifecycle import set_retention_policy
+from gateway.workflow_evidence import workflow_evidence
 from shared.external_ai_proposal import FORMAT, SECTIONS, digest
 
 
@@ -34,7 +36,7 @@ _END = "2026-10-04T00:00:00+00:00"
     ("family", {"until": _END, "source_event_limit": 10, "max_runs": 1}),
 ], ids=["implicit-end", "explicit-end", "explicit-window", "source-limit", "run-limit", "both-limits",
         "event-limit", "family", "bounded-family"])
-def test_gateway_proposal_review_uses_rebuilt_evidence(tmp_path, selector_kind, selection):
+def test_gateway_proposal_review_uses_rebuilt_evidence(tmp_path, monkeypatch, selector_kind, selection):
     db = GatewayDB(f"sqlite:///{tmp_path / 'gateway.db'}")
     app = create_app(settings=GatewaySettings(database_url=db.database_url, admin_token="admin-secret",
                                               enrollment_token="enroll-secret", max_batch=100), db=db)
@@ -121,6 +123,58 @@ def test_gateway_proposal_review_uses_rebuilt_evidence(tmp_path, selector_kind, 
                               headers=h).status_code == 422
             assert client.post(url, json={**body, **oversized}, headers=h).status_code == 422
         if selector_kind == "explicit" and selection == {"until": _END}:
+            # Inject the policy change after the real evidence rebuild, not
+            # before the request. Both routes must discard the result.
+            def change_retention_after_read(*args, **kwargs):
+                result = workflow_evidence(*args, **kwargs)
+                set_retention_policy(db, "acme", 36_500)
+                return result
+
+            with monkeypatch.context() as patch:
+                patch.setattr("gateway.app.workflow_evidence", change_retention_after_read)
+                refused = client.get("/v1/workflow-evidence",
+                                     params={**selector, "include_proposal_request": True, **selection},
+                                     headers=h)
+                assert refused.status_code == 409, refused.text
+                assert "canonical_evidence" not in refused.json()
+            set_retention_policy(db, "acme", None)
+
+            with monkeypatch.context() as patch:
+                patch.setattr("gateway.app.workflow_evidence", change_retention_after_read)
+                refused = client.post(url, json=body, headers=h)
+                assert refused.status_code == 409, refused.text
+                assert "schema_and_citation_membership_validated" not in refused.json()
+            set_retention_policy(db, "acme", None)
+            assert client.post(url, json=body, headers=h).status_code == 200
+
+            # Revoke the very credential used by an in-flight call after
+            # authentication and evidence retrieval. An independently issued
+            # same-actor credential must remain usable.
+            for operation in ("prepare", "review"):
+                temporary_token = token("alice")
+                temporary_headers = {"Authorization": f"Bearer {temporary_token}"}
+                credential = db.authenticate(temporary_token)
+                assert credential is not None
+
+                def revoke_after_read(*args, **kwargs):
+                    result = workflow_evidence(*args, **kwargs)
+                    assert db.revoke_token(credential.token_id)
+                    return result
+
+                with monkeypatch.context() as patch:
+                    patch.setattr("gateway.app.workflow_evidence", revoke_after_read)
+                    if operation == "prepare":
+                        refused = client.get("/v1/workflow-evidence",
+                                             params={**selector, "include_proposal_request": True, **selection},
+                                             headers=temporary_headers)
+                    else:
+                        refused = client.post(url, json=body, headers=temporary_headers)
+                    assert refused.status_code == 401, refused.text
+                    assert "canonical_evidence" not in refused.json()
+                    assert "schema_and_citation_membership_validated" not in refused.json()
+                assert client.post(url, json=body, headers=temporary_headers).status_code == 401
+                assert client.post(url, json=body, headers=h).status_code == 200
+
             # Evidence from another actor must not affect Alice's selected scope.
             later = _event("new-bob", "2026-10-03T11:00:00+00:00", "Gmail", "extra")
             assert client.post("/v1/evidence/batch", headers={"Authorization": f"Bearer {bob['token']}"},
