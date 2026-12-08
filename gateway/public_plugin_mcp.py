@@ -893,7 +893,7 @@ def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
             if proposal_json:
                 try:
                     visible = _hosted_evidence_projection(result)
-                    canonical_pin = external_ai_proposal.digest(result)
+                    canonical_pin = external_ai_proposal.evidence_pin(result)
                     hosted_pin = _hosted_proposal_pin(
                         secret=profile_key, organization_id=organization_id, actor_id=actor_id,
                         canonical_pin=canonical_pin, visible=visible,

@@ -12,13 +12,17 @@ from __future__ import annotations
 
 import json
 import os
-import resource
 import sys
 import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+
+try:
+    import resource
+except ImportError:  # Windows has no POSIX resource module.
+    resource = None
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -27,6 +31,15 @@ from gateway.db import GatewayDB  # noqa: E402
 
 ORG = "bench-org"
 APPS = ("Outlook", "Chrome", "Excel", "Salesforce", "Teams", "SAP GUI")
+
+
+def _peak_rss_mb() -> float | None:
+    """Return peak resident memory in MiB, or None when unsupported."""
+    if resource is None:
+        return None
+    rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    # Darwin reports bytes; Linux and other supported POSIX runners use KiB.
+    return round(rss / (1024**2 if sys.platform == "darwin" else 1024), 1)
 
 
 def _principal(device: int) -> Principal:
@@ -129,7 +142,7 @@ def main(argv: list[str]) -> dict:
             "paging_complete_without_duplicates": rows_paged == len(seen) == person0,
             "query_found_matches": len(hits) > 0,
         },
-        "peak_rss_mb": round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024, 1),
+        "peak_rss_mb": _peak_rss_mb(),
         "machine": {"python": sys.version.split()[0], "cpus": os.cpu_count()},
         "not_measured": ["HTTP/TLS layer and authentication", "network", "the desktop recorder"],
     }

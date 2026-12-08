@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
+import threading
 import uuid
 from contextlib import asynccontextmanager
 from typing import Any
@@ -182,6 +184,16 @@ def create_app(*, settings: GatewaySettings | None = None, db: GatewayDB | None 
         # Cloud-only throttle. Existing structural evidence requests and
         # Gateway rate-limit settings are not changed.
         app.state.cloud_text_limiter = DistributedPrincipalRateLimiter(db)
+        # Re-mask browser rows synced under older rules off the startup path:
+        # large gateways must not delay health checks. Ingest already hardens
+        # new rows, and the worker resumes from its checkpoint after a restart.
+        def reharden() -> None:
+            try:
+                db.reharden_stored_browser_rows()
+            except Exception as exc:  # never log row contents
+                logging.getLogger(__name__).warning("Browser re-hardening will resume after restart (%s)", type(exc).__name__)
+
+        threading.Thread(target=reharden, name="gateway-browser-rehardening", daemon=True).start()
 
     startup_hooks.append(startup)
 

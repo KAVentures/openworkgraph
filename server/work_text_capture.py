@@ -274,6 +274,11 @@ def ingest(payload: Any) -> dict[str, Any]:
     # the entire snapshot is dropped. Re-screen the filtered output as well.
     from .ai_context import redact_contextually
     try:
+        from shared.core.browser_privacy import (
+            _url_as_title, minimize_known_resource_path, sanitize_pathname)
+        # A tab without a document title reports its URL; keep host + masked path only.
+        title = _url_as_title(title, hostname.lower(),
+                              minimize_known_resource_path(hostname.lower(), sanitize_pathname(path)))
         safe = redact_contextually({"body": text, "page_title": title})
         body = str(safe["body"]).strip()
         safe_title = str(safe["page_title"]).strip()[:160]
