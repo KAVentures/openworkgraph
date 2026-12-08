@@ -66,3 +66,70 @@ def test_invalid_identity_does_not_consume_reference_supplement_budget():
     assert len(additional) == 1
     assert observed_resource_refs(additional) == {REF}
     assert "resolver_locator" not in additional[0]["metadata"]["resource_reference"]
+
+
+
+def later(item, *, event_id="later"):
+    from datetime import timedelta
+
+    return {**item, "event_id": event_id,
+            "observed_at": (datetime.fromisoformat(AT) + timedelta(seconds=30)).isoformat()}
+
+
+def test_unique_later_locator_has_separate_exact_provenance():
+    first = row()
+    second = later(row(resolver_locator="owner/repo/issues/1"))
+    result = build_continuity_context([second, first])
+    resource, = result["resources"]
+    assert resource["pointer_evidence_event_id"] == "observed"
+    assert resource["resolver_locator"] == "owner/repo/issues/1"
+    assert resource["resolver_locator_status"] == "observed"
+    assert resource["resolver_locator_event_id"] == "later"
+    assert resource["resolver_locator_observed_at"] == second["observed_at"]
+
+
+def test_conflicting_locators_are_withheld_without_losing_resource_identity():
+    first = row(resolver_locator="owner/repo/issues/1")
+    second = later(row(resolver_locator="owner/repo/issues/2"))
+    result = build_continuity_context([second, first])
+    resource, = result["resources"]
+    assert resource["resource_ref"] == REF
+    assert resource["observation_count"] == 2
+    assert "resolver_locator" not in resource
+    assert resource["resolver_locator_status"] == "conflicting_observations"
+    assert result["coverage"]["returned_resources_with_conflicting_navigation"] == 1
+
+
+def test_conflicting_descriptor_fields_block_even_identical_locator():
+    first = row(resolver_locator="owner/repo/issues/1", host="github.com")
+    second = later(row(resolver_locator="owner/repo/issues/1", host="other.example"))
+    resource, = build_continuity_context([first, second])["resources"]
+    assert resource["conflicting_pointer_descriptor_fields"] == ["host"]
+    assert resource["resolver_locator_status"] == "conflicting_observations"
+    assert "resolver_locator" not in resource
+
+
+def test_anonymous_locator_is_not_a_cited_navigation_key():
+    item = row(resolver_locator="owner/repo/issues/1")
+    item["event_id"] = ""
+    result = build_continuity_context([item])
+    resource, = result["resources"]
+    assert resource["resolver_locator_status"] == "no_exact_event_citation"
+    assert "resolver_locator" not in resource
+    assert result["coverage"]["returned_resources_with_uncitable_navigation"] == 1
+
+
+def test_missing_descriptor_cannot_be_filled_from_another_observation():
+    first = row(host="github.com")
+    second = later(row(resolver_locator="owner/repo/issues/1"))
+    resource, = build_continuity_context([first, second])["resources"]
+    assert resource["resolver_locator_status"] == "incomplete_descriptor_match"
+    assert "resolver_locator" not in resource
+
+
+def test_same_locator_with_equivalent_witnesses_uses_latest_exact_citation():
+    first = row(resolver_locator="owner/repo/issues/1")
+    second = later(row(resolver_locator="owner/repo/issues/1"))
+    resource, = build_continuity_context([second, first])["resources"]
+    assert resource["resolver_locator"] == "owner/repo/issues/1"
+    assert resource["resolver_locator_event_id"] == "later"
