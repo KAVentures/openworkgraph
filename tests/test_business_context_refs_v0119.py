@@ -169,7 +169,8 @@ def test_browser_reference_extension_explicitly_skips_incognito_tabs():
     source = (
         root / "browser_extension" / "resource_reference_enrichment.js"
     ).read_text(encoding="utf-8")
-    assert "if (currentTab?.incognito) return;" in source
+    assert "if (!captureAllowed(epoch) || currentTab?.incognito) return;" in source
+    assert "if (!captureAllowed(epoch) || tab?.incognito) return;" in source
 
 
 def test_local_reference_lookup_can_forget_resolvers(tmp_path, monkeypatch):
