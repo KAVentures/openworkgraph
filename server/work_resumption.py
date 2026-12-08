@@ -239,6 +239,7 @@ def resumption_candidates(
         "session_gap_minutes": gap_minutes,
         "coverage": {"activity_rows_scanned": 0, "pointer_rows_scanned": 0, "sessions_considered": 0,
                      "scan_truncated": False, "pointer_scan_truncated": False,
+                     "pointer_rows_without_usable_metadata": 0,
                      "no_candidate_proves_new_work": False},
         "association_contract": {
             "sessions_are_idle_gap_windows_not_tasks": True,
@@ -354,6 +355,13 @@ def resumption_candidates(
         if index < 0:
             continue
         pointers = _pointer(sanitized_pointers(data.get("metadata_json")))
+        if not pointers:
+            # The SQL filter finds candidate metadata, not necessarily valid
+            # pointer observations. Do not silently interpret an unusable
+            # candidate as proof that no resource was observed.
+            result["coverage"]["pointer_rows_without_usable_metadata"] += 1
+            result["coverage"]["scan_truncated"] = True
+            continue
         bucket = by_session[index]
         identities_in_event = sorted({_identity(pointer) for pointer in pointers})
         for left_pos, left in enumerate(identities_in_event):
