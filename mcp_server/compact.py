@@ -545,6 +545,7 @@ def _capture_status() -> dict[str, Any]:
 
 
 @mcp.tool(annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False))
+@secure_runtime.overview_transport_fence
 def get_current_work_context(
     limit: int = 6,
     cursor: str | None = None,

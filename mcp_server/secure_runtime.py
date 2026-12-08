@@ -4,6 +4,9 @@ import contextvars
 import hashlib
 import json
 import os
+import re
+from dataclasses import dataclass
+from functools import wraps
 from typing import Any
 
 import httpx
@@ -40,10 +43,64 @@ def detail_level() -> str | None:
     return "full" if "full" in levels else "redacted"
 
 
+@dataclass
+class _OverviewTransportState:
+    client: str
+    marker: str | None = None
+    failed: bool = False
+
+
+_OVERVIEW_STATE: contextvars.ContextVar[_OverviewTransportState | None] = contextvars.ContextVar(
+    "owg_overview_transport_state", default=None,
+)
+_OVERVIEW_HEADER = "X-OpenWorkGraph-Overview-State"
+_OVERVIEW_CLIENT_HEADER = "X-OpenWorkGraph-Overview-Client"
+
+
+def _overview_rejected(state: _OverviewTransportState) -> None:
+    state.failed = True
+    raise ToolError("OpenWorkGraph could not confirm a consistent overview policy. No assembled overview was released. Retry or update the local service.")
+
+
+def overview_transport_fence(function):
+    """Keep a single policy marker local to one overview invocation.
+
+    A missing or mismatched response marker poisons the invocation even if an
+    optional lookup catches its exception. Never leak a marker to tool output.
+    """
+    @wraps(function)
+    def wrapped(*args, **kwargs):
+        state = _OverviewTransportState(_client_id())
+        token = _OVERVIEW_STATE.set(state)
+        try:
+            result = function(*args, **kwargs)
+            if state.failed:
+                _overview_rejected(state)
+            return result
+        finally:
+            _OVERVIEW_STATE.reset(token)
+    return wrapped
+
+
 def secure_get(path: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
     try:
-        with httpx.Client(timeout=15, headers=_headers()) as client:
+        headers = _headers()
+        state = _OVERVIEW_STATE.get()
+        guarded = state is not None and (state.marker is not None or path != "/v1/ai-access")
+        if guarded:
+            if state.failed or (state.marker is None and path != "/v1/history/ai-access"):
+                _overview_rejected(state)
+            headers[_OVERVIEW_HEADER] = state.marker or "begin"
+            headers[_OVERVIEW_CLIENT_HEADER] = state.client
+        with httpx.Client(timeout=15, headers=headers) as client:
             response = client.get(f"{API_URL}{path}", params=params)
+            if guarded:
+                marker = response.headers.get(_OVERVIEW_HEADER)
+                if (not isinstance(marker, str) or not re.fullmatch(r"[0-9a-f]{64}", marker)
+                        or (state.marker is not None and marker != state.marker)
+                        or (state.marker is None and not response.is_success)):
+                    _overview_rejected(state)
+                state.marker = marker
             response.raise_for_status()
             _record_detail(response)
             payload = response.json()
