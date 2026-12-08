@@ -11,7 +11,8 @@ from gateway.lifecycle import (
     set_retention_policy,
 )
 from gateway.auth import Principal
-from gateway.public_plugin_mcp import _hosted_citations_to_refs, _hosted_proposal_pairs, _hosted_proposal_pin
+from gateway.public_plugin_mcp import (_hosted_citations_to_refs, _hosted_proposal_pairs,
+                                       _hosted_proposal_pin), _hosted_proposal_pin
 
 
 RUN = "execution:" + "a" * 16
@@ -116,3 +117,33 @@ def test_hosted_pin_uses_unambiguous_identity_boundaries():
     args = {"secret": "fixture-secret", "canonical_pin": "a" * 64, "visible": _bundle([])}
     assert _hosted_proposal_pin(**args, organization_id="a|b", actor_id="c") != _hosted_proposal_pin(
         **args, organization_id="a", actor_id="b|c")
+
+
+def test_hosted_pin_is_scoped_keyed_and_binds_projected_content():
+    visible = _bundle([{"event_id": "visible", "window_title": "redacted title"}])
+    args = {
+        "secret": "synthetic-secret-for-tests-only",
+        "organization_id": "tenant-one",
+        "actor_id": "actor-one",
+        "canonical_pin": "1" * 64,
+        "visible": visible,
+    }
+    pin = _hosted_proposal_pin(**args)
+    assert len(pin) == 64 and all(char in "0123456789abcdef" for char in pin)
+    assert pin == _hosted_proposal_pin(**args)
+    assert pin != args["canonical_pin"]
+    for change in (
+        {"organization_id": "tenant-two"},
+        {"actor_id": "actor-two"},
+        {"secret": "rotated-synthetic-key"},
+        {"canonical_pin": "2" * 64},
+        {"visible": _bundle([{"event_id": "visible", "window_title": "different redaction"}])},
+        {"visible": _bundle([{"event_id": "changed", "window_title": "redacted title"}])},
+        {"visible": _bundle([])},
+    ):
+        assert _hosted_proposal_pin(**{**args, **change}) != pin
+
+    # Static server-authored guidance isn't part of the citation-bearing
+    # inventory. A request descriptor must not make its own pin recursive.
+    enriched = {**visible, "proposal_request": {"evidence_sha256": pin}}
+    assert _hosted_proposal_pin(**{**args, "visible": enriched}) == pin
