@@ -414,7 +414,7 @@ class GatewayDB:
                 conn,
                 "UPDATE evidence_events SET window_title = ?, metadata_json = ?"
                 " WHERE organization_id = ? AND event_id = ? AND metadata_json = ?"
-                " AND (window_title = ? OR (window_title IS NULL AND ? IS NULL))",
+                " AND (window_title = ? OR (window_title IS NULL AND CAST(? AS TEXT) IS NULL))",
                 (after.get("window_title"), new_meta, org, event_id, raw, title, title),
             )
             if cur.rowcount > 0:
