@@ -1,5 +1,7 @@
 """Hosted proposal citations cannot escape their redacted event inventory."""
 from copy import deepcopy
+import json
+from types import SimpleNamespace
 
 import pytest
 
@@ -147,3 +149,101 @@ def test_hosted_pin_is_scoped_keyed_and_binds_projected_content():
     # inventory. A request descriptor must not make its own pin recursive.
     enriched = {**visible, "proposal_request": {"evidence_sha256": pin}}
     assert _hosted_proposal_pin(**{**args, "visible": enriched}) == pin
+
+
+def test_registered_hosted_proposal_roundtrip_scope_and_projection(tmp_path, monkeypatch):
+    """Use real Gateway reconstruction/redaction and registered tool callbacks.
+
+    Only MCP registration and the already-validated OAuth context are mocked;
+    this is not a wire-protocol or JWT-signature integration test.
+    """
+    from gateway import public_plugin_mcp as plugin
+    from gateway.workflow_evidence import repeated_workflows
+    from shared.external_ai_proposal import FORMAT, SECTIONS, digest
+
+    db = GatewayDB(f"sqlite:///{tmp_path / 'hosted-roundtrip.db'}")
+    db.init()
+    for name in ("alice", "bob"):
+        principal = Principal("fixture-device", "device", "acme", name, name, frozenset({"evidence:write"}))
+        events = []
+        for day in (1, 2, 3):
+            for i, app in enumerate(("Gmail", "Salesforce", "Google Sheets")):
+                events.append({
+                    "event_id": f"{name}-{day}-{i}",
+                    "observed_at": f"2026-10-0{day}T09:0{i}:00Z",
+                    "source": "desktop", "event_type": "focus_span", "app": app,
+                    "window_title": app, "duration_seconds": 60, "session_id": f"s{day}",
+                })
+        assert db.insert_events(principal, events)[0] == len(events)
+    for key, value in {
+        "OWG_PLUGIN_OAUTH_ISSUER": "https://issuer.example.invalid",
+        "OWG_PLUGIN_RESOURCE_URL": "https://gateway.example.invalid/mcp",
+        "OWG_PLUGIN_OAUTH_JWKS_URL": "https://issuer.example.invalid/jwks",
+        "OWG_PLUGIN_PROFILE_KEY": "fixture-profile-key",
+        "OWG_PLUGIN_REQUIRED_SCOPE": "work:read",
+    }.items():
+        monkeypatch.setenv(key, value)
+
+    class Registry:
+        def __init__(self, *args, **kwargs):
+            self.callbacks = {}
+
+        def tool(self, *args, **kwargs):
+            def register(callback):
+                self.callbacks[callback.__name__] = callback
+                return callback
+            return register
+
+    token = SimpleNamespace(subject="alice", claims={"owg_org_id": "acme", "owg_actor_id": "alice"},
+                            scopes=["work:read"], expires_at=4_102_444_800)
+    monkeypatch.setattr(plugin, "MCPServer", Registry)
+    monkeypatch.setattr(plugin, "get_access_token", lambda: token)
+    registry = plugin.create_public_mcp(db=db)
+    call = registry.callbacks["get_workflow_evidence"]
+    candidates = repeated_workflows(db, organization_id="acme", actor_id="alice", min_runs=2)
+    ids = ",".join(candidates["candidate_clusters"][0]["execution_ids"][:2])
+
+    def prepare(**extra):
+        return call(execution_ids=ids, include_proposal_request=True, **extra)
+
+    prepared = prepare(detail="minimal", source_event_limit=10, max_runs=1)
+    request = prepared["proposal_request"]
+    assert request["evidence_pin_kind"] == "hosted_scoped_hmac_v1"
+    assert request["proposal_shape"]["evidence_sha256"] == request["evidence_sha256"]
+    assert request["review_parameters"]["source_event_limit"] == 10
+    assert request["review_parameters"]["max_runs"] == 1
+    assert "considered_source_sha256" not in prepared["provenance"]["gateway_source_coverage"]
+    pair = request["hosted_citation_inventory"]["citation_pairs"][0]
+    assert pair["event_id"].startswith("alice-")
+    assert "bob-" not in json.dumps(prepared)
+    sections = {key: [{"kind": "unknown", "text": "Unresolved", "citations": []}] for key in SECTIONS}
+    sections["goal"] = [{"kind": "observed", "text": "Observed app activity", "citations": [pair]}]
+    authored = {"format": FORMAT, "evidence_sha256": request["evidence_sha256"], "sections": sections}
+    arguments = {**request["review_parameters"], "proposal_json": json.dumps(authored),
+                 "evidence_sha256": request["evidence_sha256"]}
+
+    review = call(**arguments)
+    assert review["evidence_sha256"] == request["evidence_sha256"]
+    assert review["proposal_sha256"] == digest(authored)
+    assert review["schema_and_citation_membership_validated"] is True
+    assert review["execution_authorized"] is False
+    receipt = review.pop("review_sha256")
+    assert receipt == digest(review)
+
+    with pytest.raises(plugin.ToolError):
+        call(**{**arguments, "source_event_limit": 11})
+    forged = deepcopy(authored)
+    forged["sections"]["goal"][0]["citations"][0]["event_id"] = "bob-1-0"
+    with pytest.raises(plugin.ToolError):
+        call(**{**arguments, "proposal_json": json.dumps(forged)})
+
+    # A credential's expiration is checked before release, and a different
+    # actor cannot use the original scope's selected execution IDs or pin.
+    token.expires_at = 1
+    with pytest.raises(plugin.ToolError, match="access changed"):
+        call(**arguments)
+    token.expires_at = 4_102_444_800
+    token.claims["owg_actor_id"] = "bob"
+    token.subject = "bob"
+    with pytest.raises((plugin.ToolError, ValueError)):
+        call(**arguments)
