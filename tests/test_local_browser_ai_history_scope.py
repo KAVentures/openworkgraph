@@ -148,8 +148,7 @@ def test_browser_route_revalidates_live_grant_after_projection(monkeypatch, chan
     request = Request({"type": "http", "method": "GET", "path": "/v1/browser-ai-runs",
                        "headers": [(b"x-openworkgraph-context", b"ai")]})
     state = {"grant": ALL, "generation": 1}
-    monkeypatch.setattr(history_policy, "active_ai_history_access", lambda: dict(state["grant"]))
-    monkeypatch.setattr(history_policy, "history_generation", lambda: state["generation"])
+    monkeypatch.setattr(history_policy, "ai_history_snapshot", lambda: (dict(state["grant"]), state["generation"]))
     monkeypatch.setenv("WORKFLOW_OBSERVER_RUN_STARTED_AT", stamp(0))
     monkeypatch.setattr(route, "_require_agent_report_read", lambda request: None)
 
@@ -175,7 +174,9 @@ def test_browser_route_revalidates_live_grant_after_projection(monkeypatch, chan
 
     monkeypatch.setattr(module, "browser_ai_agent_runs", project)
     if change == "none":
-        result = route.get_local_browser_ai_runs(request)
+        response = route.get_local_browser_ai_runs(request)
+        assert response.headers["Cache-Control"] == "no-store"
+        result = json.loads(response.body)
         assert result["returned"] == 1
     else:
         with pytest.raises(HTTPException) as exc:
