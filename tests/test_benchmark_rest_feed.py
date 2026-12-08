@@ -11,9 +11,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 
-@pytest.mark.parametrize("per_window", [60, 13])
-def test_small_benchmark_retains_every_event_once(per_window):
-    out = subprocess.run([sys.executable, str(ROOT / "scripts" / "benchmark_rest_feed.py"), str(per_window), "2", "10"],
+@pytest.mark.parametrize(("per_window", "page_size"), [(60, 10), (13, 10), (96, 5)])
+def test_small_benchmark_retains_every_event_once(per_window, page_size):
+    out = subprocess.run([sys.executable, str(ROOT / "scripts" / "benchmark_rest_feed.py"), str(per_window), "2", str(page_size)],
                          capture_output=True, text=True, timeout=120, cwd=ROOT)
     assert out.returncode == 0, out.stderr
     report = json.loads(out.stdout)
@@ -32,6 +32,8 @@ def test_benchmark_refuses_settings_beyond_feed_limits():
     (["--crsh"], "unrecognized arguments: --crsh"),
     (["10", "1", "10", "--crash"], "--crash requires events_per_window greater than page_size"),
     (["--profiles=0"], "--profiles requires"),
+    (["97", "2", "5"], "plus the 60-minute overlap"),
+    (["97", "1", "5", "--concurrent"], "plus the 60-minute overlap"),
 ])
 def test_benchmark_validates_requested_scenarios_before_running(args, message):
     out = subprocess.run(

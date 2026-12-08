@@ -28,6 +28,8 @@ sys.path.insert(0, str(ROOT))
 
 URL = "https://customer.example.com/events"
 ENV = "OWG_REST_TOKEN_BENCH"
+WINDOW_HOURS = 24
+OVERLAP_MINUTES = 60
 
 
 def main(argv: list[str]) -> int:
@@ -44,6 +46,9 @@ def main(argv: list[str]) -> int:
     if not (1 <= per_window <= 10000 and 1 <= windows <= 7 and 1 <= page_size <= 500
             and -(-per_window // page_size) <= 20):
         parser.error("events_per_window <= 10000, windows <= 7, page_size <= 500, at most 20 pages per window")
+    overlap_rows = per_window * OVERLAP_MINUTES // (WINDOW_HOURS * 60)
+    if (windows > 1 or args.concurrent) and per_window + overlap_rows > min(10000, 20 * page_size):
+        parser.error("events_per_window plus the 60-minute overlap exceed the feed row or page budget")
     if args.crash and per_window <= page_size:
         parser.error("--crash requires events_per_window greater than page_size")
     if args.profiles is not None and not 2 <= args.profiles <= 19:
@@ -61,12 +66,12 @@ def main(argv: list[str]) -> int:
         since = (now - timedelta(days=windows + 1)).replace(minute=0, second=0, microsecond=0)
         profile = rest.create({
             "name": "Benchmark", "endpoint": URL, "credential_env": ENV, "initial_since": since.isoformat(),
-            "window_hours": 24, "overlap_minutes": 60, "page_size": page_size,
+            "window_hours": WINDOW_HOURS, "overlap_minutes": OVERLAP_MINUTES, "page_size": page_size,
             "mapping": {"event_id": "id", "case_id": "case", "activity": "step", "event_time": "time",
                         "change_time": "changed", "resource": "actor"},
             "confirm_configuration": True, "confirm_activity_labels": True})
 
-        day = timedelta(days=1)
+        day = timedelta(hours=WINDOW_HOURS)
 
         def observed_at(index):
             days, position = divmod(index, per_window)
