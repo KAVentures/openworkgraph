@@ -222,6 +222,25 @@ def test_registered_hosted_proposal_roundtrip_scope_and_projection(tmp_path, mon
     arguments = {**request["review_parameters"], "proposal_json": json.dumps(authored),
                  "evidence_sha256": request["evidence_sha256"]}
 
+    # Invalid hosted JSON must be refused before source retrieval, not
+    # after spending the proposal evidence read budget.
+    def unexpected_read(*args, **kwargs):
+        pytest.fail("invalid hosted JSON reached evidence retrieval")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(plugin, "workflow_evidence", unexpected_read)
+        for malformed in (
+            '{"sections":{},"sections":{}}',
+            '{"sections":{"invalid":NaN}}',
+            '{"sections":{"invalid":1e999}}',
+            '{"sections":{"invalid":"\\ud800"}}',
+            '{"sections":' + '[' * 40 + '0' + ']' * 40 + '}',
+            'x' * 1_000_001,
+            '[]',
+        ):
+            with pytest.raises(plugin.ToolError, match="Invalid proposal window or integrity pin"):
+                call(**{**arguments, "proposal_json": malformed})
+
     review = call(**arguments)
     assert review["evidence_sha256"] == request["evidence_sha256"]
     assert review["proposal_sha256"] == digest(authored)
