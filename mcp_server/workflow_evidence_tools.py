@@ -6,6 +6,9 @@ import json
 from typing import Any
 from mcp.types import ToolAnnotations
 
+from .local_proposal import decode_local_proposal, project_local_proposal
+from shared.time_utils import normalize_optional_timestamp
+
 
 _REGISTERED_SERVER_IDS: set[int] = set()
 
@@ -111,14 +114,16 @@ def register_workflow_evidence_tools(mcp: Any, runtime_module: Any) -> None:
         include_proposal_request: bool = False,
         proposal_json: str = "",
         evidence_sha256: str = "",
+        source_event_limit: int = 25_000,
     ) -> dict[str, Any]:
         """Get the evidence bundle to draft a skill/procedure from observed work.
 
         For a structured proposal: pass explicit execution_ids with
         include_proposal_request=true, write the proposal in the returned format
-        citing exact execution_id/event_ref pairs, then call again with the same
-        selection arguments plus proposal_json and evidence_sha256. The review
-        checks schema and citation membership only, never claims or authority.
+        citing exact execution_id/event_ref pairs, then call again using
+        proposal_request.review_parameters plus proposal_json and evidence_sha256.
+        The pin covers the MCP-protected evidence, not the pre-projection copy.
+        The review checks schema and citation membership only, never claims or authority.
 
         USE THIS TOOL when the user wants an AI skill, reusable procedure,
         automation specification, or better agent workflow based on what OWG
@@ -140,28 +145,69 @@ def register_workflow_evidence_tools(mcp: Any, runtime_module: Any) -> None:
             "execution_ids": str(execution_ids or "").strip(),
             "max_runs": max(1, min(int(max_runs), 25)),
             "max_events_per_run": max(1, min(int(max_events_per_run), 160)),
-            "source_event_limit": 25_000,
+            "source_event_limit": max(1, min(int(source_event_limit), 100_000)),
             "include_canonical_evidence": True,
         }
+        wants_proposal = bool(include_proposal_request or proposal_json)
+        authored = None
+        if wants_proposal:
+            if not params["execution_ids"].strip(" ,\t\r\n"):
+                raise ValueError("Proposal requests and reviews need explicit execution_ids")
+            if len(params["execution_ids"]) > 5000 or len(params["family_key"]) > 5000:
+                raise ValueError("Proposal selector exceeds replay budget")
+            if not 1 <= max_runs <= 25 or not 1 <= max_events_per_run <= 160 or not 1 <= source_event_limit <= 100_000:
+                raise ValueError("Proposal retrieval limits are out of range")
+            # Explicit execution selection supersedes family selection. Do not
+            # retain arbitrary family text in the trusted replay descriptor.
+            params["family_key"] = ""
+            try:
+                if any(len(value) > 128 for value in (since, until) if value is not None):
+                    raise ValueError("timestamp exceeds limit")
+                since = normalize_optional_timestamp(since)
+                until = normalize_optional_timestamp(until)
+                if since and until and since >= until:
+                    raise ValueError("invalid window ordering")
+                if proposal_json:
+                    authored = decode_local_proposal(proposal_json, evidence_sha256)
+            except (ValueError, TypeError, RecursionError, OverflowError):
+                raise ValueError("Proposal review refused: invalid window or input") from None
         if since not in (None, ""):
             params["since"] = since
         if until not in (None, ""):
             params["until"] = until
-        wants_proposal = bool(include_proposal_request or proposal_json)
-        if wants_proposal and not params["execution_ids"]:
-            raise ValueError("Proposal requests and reviews need explicit execution_ids")
         result = runtime_module.secure_get("/v1/workflow-evidence", params)
-        proposal_request = None
         if wants_proposal:
             from shared import external_ai_proposal
-            if proposal_json:
-                if len(proposal_json) > 1_000_000:
-                    raise ValueError("proposal_json exceeds 1 MB")
-                try:
-                    return external_ai_proposal.review(result, evidence_sha256, json.loads(proposal_json))
-                except (ValueError, TypeError, KeyError, RecursionError, OverflowError) as exc:
-                    raise ValueError(f"Proposal review refused: {exc}") from None
-            proposal_request = external_ai_proposal.prepare(result)
+            try:
+                visible = project_local_proposal(
+                    result, protect=runtime_module.core.protect_observed_payload,
+                    detail=runtime_module.core._detail_level(),
+                )
+                if authored is not None:
+                    response = external_ai_proposal.review(visible, evidence_sha256, authored)
+                else:
+                    request = external_ai_proposal.prepare(visible)
+                    # Selected IDs have been checked against the exact
+                    # protected occurrence inventory, not caller text.
+                    request["review_parameters"] = {
+                        "execution_ids": ",".join(result["provenance"]["selected_execution_ids"]),
+                        "since": since, "until": until,
+                        "source_event_limit": params["source_event_limit"],
+                        "max_runs": params["max_runs"],
+                        "max_events_per_run": params["max_events_per_run"],
+                    }
+                    request["evidence_pin_kind"] = "local_mcp_protected_bundle_v1"
+                    request["evidence_pin_excludes"] = ["proposal_request", "mcp_tool_semantics"]
+                    response = {**visible, "proposal_request": request}
+            except (ValueError, TypeError, KeyError, RecursionError, OverflowError) as exc:
+                raise ValueError("Proposal review refused: " + str(exc)) from None
+            # Reauthorize before release. This is a best-effort check, not a
+            # lock spanning evidence retrieval, policy changes and delivery.
+            runtime_module.authorize_tool("get_workflow_evidence")
+            if authored is not None:
+                runtime_module.core._audit_tool("get_workflow_evidence", response)
+                return response
+            result = response
         result["mcp_tool_semantics"] = {
             "this_tool_is_for": "evidence_for_external_ai_skill_or_procedure_drafting",
             "skill_created_by_openworkgraph": False,
@@ -173,8 +219,11 @@ def register_workflow_evidence_tools(mcp: Any, runtime_module: Any) -> None:
             "stored_evidence_is_privacy_hardened": True,
             "connected_ai_should_author_and_review_with_user": True,
         }
-        if proposal_request is not None:
-            result["proposal_request"] = proposal_request
+        if wants_proposal:
+            # Evidence has already passed the observed-data filter. Keep
+            # trusted generated schema and guidance outside that filter.
+            runtime_module.core._audit_tool("get_workflow_evidence", result)
+            return result
         return runtime_module.core._finish("get_workflow_evidence", result)
 
     @mcp.tool(annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False))

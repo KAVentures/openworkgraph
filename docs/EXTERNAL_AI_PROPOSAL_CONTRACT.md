@@ -128,3 +128,6 @@ rich calls pin the same bundle. Reviews are audited as
 The local `get_workflow_evidence` MCP tool accepts the same optional
 `include_proposal_request`, `proposal_json` and `evidence_sha256` arguments.
 Local bundles keep `event_ref`, so citations use `{execution_id, event_ref}`.
+
+
+Local MCP pins the exact protected evidence bundle, including the prompt-injection protection metadata and reported detail level, before attaching the trusted `proposal_request` and `mcp_tool_semantics` fields. Use the returned `review_parameters` (explicit selected IDs, normalized dates and all retrieval budgets) rather than reconstructing them from memory. The proposal request's empty section template and server-authored instructions are not observed text and are attached after protection. Review rebuilds the same protected bundle and requires the canonical citation inventory to survive protection unchanged. Changing detail, selected evidence or its protection can invalidate the pin; prepare again. Old local MCP proposal pins issued before this upgrade must be refreshed. Local MCP checks current AI access again before release; this does not establish a transactional permission lock. The review still validates structure and citation membership, not semantic truth or execution authorization.
