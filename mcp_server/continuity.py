@@ -293,6 +293,9 @@ def _resource_rows(recent_evidence: list[dict[str, Any]]) -> tuple[list[dict[str
     counts = {
         "nonresolvable_message_references_observed": 0,
         "resource_rows_with_invalid_timestamp": 0,
+        "invalid_resource_pointer_occurrences": 0,
+        "invalid_file_pointer_occurrences": 0,
+        "event_ids_with_unparseable_timestamp": 0,
         "duplicate_resource_projections_omitted": 0,
         "repeated_event_ref_distinct_projections": 0,
         "resource_rows_without_exact_event_id": 0,
@@ -302,6 +305,7 @@ def _resource_rows(recent_evidence: list[dict[str, Any]]) -> tuple[list[dict[str
     seen_event_refs: set[tuple[str, str]] = set()
     event_times: dict[str, datetime] = {}
     conflicted_events: set[str] = set()
+    unplaceable_events: set[str] = set()
     for item in recent_evidence:
         if not isinstance(item, dict):
             continue
@@ -311,12 +315,23 @@ def _resource_rows(recent_evidence: list[dict[str, Any]]) -> tuple[list[dict[str
             # subject/time but cannot resolve it through a stable provider ID.
             counts["nonresolvable_message_references_observed"] += 1
         pointers = extract_resource_pointers(item)
+        # Report rejected pointer fields even when an independent valid
+        # pointer on the same row survives. Do not retain the malformed value.
+        for key, prefix, counter in (
+            ("resource_reference", "owg:r:", "invalid_resource_pointer_occurrences"),
+            ("file_reference", "owg:f:", "invalid_file_pointer_occurrences"),
+        ):
+            if key in meta and not any(p["resource_ref"].startswith(prefix) for p in pointers):
+                counts[counter] += 1
         observed = _ts(item.get("observed_at"))
         event_id = _identity_token(item.get("event_id"), _MAX_EVENT_ID)
-        if event_id and observed is not None:
-            previous_time = event_times.setdefault(event_id, observed)
-            if previous_time != observed:
-                conflicted_events.add(event_id)
+        if event_id:
+            if observed is None:
+                unplaceable_events.add(event_id)
+            else:
+                previous_time = event_times.setdefault(event_id, observed)
+                if previous_time != observed:
+                    conflicted_events.add(event_id)
         if not pointers:
             continue
         if observed is None:
@@ -362,9 +377,13 @@ def _resource_rows(recent_evidence: list[dict[str, Any]]) -> tuple[list[dict[str
                 seen_projections.add(projection)
                 seen_event_refs.add(event_ref)
             rows.append(row)
+    counts["event_ids_with_unparseable_timestamp"] = len(unplaceable_events)
+    # A duplicate label with an unplaceable observation cannot be verified
+    # to name the same instant, even if it carries no resource pointer.
+    conflicted_events.update(unplaceable_events & event_times.keys())
     counts["conflicting_event_ids"] = len(conflicted_events)
-    # A canonical event ID cannot name two different instants. Keep the
-    # observations, but do not expose an ambiguous label as a source citation.
+    # A canonical event ID cannot name two different or unverified instants.
+    # Keep placeable observations but withhold ambiguous source citations.
     for row in rows:
         if row["event_id"] in conflicted_events:
             row["event_id"] = ""
@@ -399,12 +418,13 @@ def _summarize_resources(rows: list[dict[str, Any]], max_resources: int) -> list
         # arbitrary locator when the same opaque token names conflicting
         # navigation targets. Missing fields are not contradictory evidence.
         for field, values in bucket["_descriptor_values"].items():
-            if pointer.get(field):
+            if pointer.get(field) and len(values) < 2:
                 values.add(pointer[field])
         locator = pointer.get("resolver_locator")
         if locator:
             signature = tuple(pointer.get(field, "") for field in ("provider", "resource_kind", "host", "resolver_locator"))
-            bucket["_navigation_signatures"].add(signature)
+            if len(bucket["_navigation_signatures"]) < 2:
+                bucket["_navigation_signatures"].add(signature)
             if row["event_id"] and (
                 bucket["_navigation_row"] is None
                 or row["observed_at"] >= bucket["_navigation_row"]["observed_at"]
