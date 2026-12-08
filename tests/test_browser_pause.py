@@ -195,3 +195,70 @@ def test_capture_coverage_distinguishes_paused_browser_from_disabled_signals(mon
     resumed = interaction_evidence.coverage_manifest(hours=24)
     assert resumed["browser_capture_paused"] is False
     assert resumed["modalities"]["browser_hover_dwell"] == "on"
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is required for JS integration checks")
+def test_browser_capture_epoch_regressions():
+    result = subprocess.run(
+        ["node", "--test", "tests/js/browser_capture_epoch.test.mjs"],
+        cwd=ROOT, capture_output=True, text=True, timeout=60,
+    )
+    assert result.returncode == 0, f"stdout={result.stdout}\nstderr={result.stderr}"
+
+
+@pytest.mark.parametrize("state", ["withheld", "unavailable"])
+def test_explicit_missing_page_cannot_be_attributed_to_desktop(monkeypatch, state):
+    from server import main
+
+    monkeypatch.setattr(main, "BROWSER_STATUS", {})
+    monkeypatch.setattr(main, "browser_event_is_excluded", lambda **kwargs: False)
+    monkeypatch.setattr(main, "_friendly_browser_surface", lambda *args: "Example")
+    base = {
+        "observed_at": "2026-12-01T10:00:00Z",
+        "browser_session_id": "browser-session", "work_session_id": "work-session",
+    }
+    page = {"hostname": "example.com", "pathname": "/work", "title": "Work"}
+    main.browser_heartbeat(main.BrowserHeartbeat(**base, page=page, page_state="observed"))
+    assert main.BROWSER_STATUS["hostname"] == "example.com"
+    # Even a contradictory payload must not reveal withheld/unavailable context.
+    main.browser_heartbeat(main.BrowserHeartbeat(**base, page=page, page_state=state))
+    assert main.BROWSER_STATUS["page_state"] == state
+    for key in ("hostname", "pathname", "page_title", "work_surface"):
+        assert key not in main.BROWSER_STATUS
+    result = {"recent_evidence": [{
+        "source": "desktop", "app": "Chrome", "session_id": "work-session",
+        "observed_at": "2026-12-01T10:00:01Z",
+    }]}
+    main._apply_live_browser_surface(result)
+    assert "browser_context_join" not in result["recent_evidence"][0]
+    # An empty legacy heartbeat cannot resurrect a withheld page either.
+    main.browser_heartbeat(main.BrowserHeartbeat(**base))
+    assert "hostname" not in main.BROWSER_STATUS
+
+
+def test_browser_heartbeat_legacy_fallback_and_server_privacy_override(monkeypatch):
+    from server import main
+    from pydantic import ValidationError
+
+    monkeypatch.setattr(main, "BROWSER_STATUS", {})
+    monkeypatch.setattr(main, "browser_event_is_excluded", lambda **kwargs: False)
+    monkeypatch.setattr(main, "_friendly_browser_surface", lambda *args: "Example")
+    base = {"observed_at": "2026-12-01T10:00:00Z",
+            "browser_session_id": "browser-session", "work_session_id": "work-session"}
+    page = {"hostname": "example.com", "pathname": "/work", "title": "Work"}
+    main.browser_heartbeat(main.BrowserHeartbeat(**base, page=page))
+    main.browser_heartbeat(main.BrowserHeartbeat(**base))
+    assert main.BROWSER_STATUS["hostname"] == "example.com"
+    main.browser_heartbeat(main.BrowserHeartbeat(**base, page_state="observed"))
+    assert main.BROWSER_STATUS["page_state"] == "unavailable"
+    assert "hostname" not in main.BROWSER_STATUS
+    main.browser_heartbeat(main.BrowserHeartbeat(**base, page=page, status="paused"))
+    assert main.BROWSER_STATUS["page_state"] == "withheld"
+    assert main.BROWSER_STATUS["work_session_id"] == ""
+    assert "hostname" not in main.BROWSER_STATUS
+    monkeypatch.setattr(main, "browser_event_is_excluded", lambda **kwargs: True)
+    main.browser_heartbeat(main.BrowserHeartbeat(**base, page=page, page_state="observed"))
+    assert main.BROWSER_STATUS["page_state"] == "withheld"
+    assert "hostname" not in main.BROWSER_STATUS
+    with pytest.raises(ValidationError):
+        main.BrowserHeartbeat(**base, page_state="invalid")

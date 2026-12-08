@@ -228,6 +228,23 @@ def workflow_evidence(
     return result
 
 
+def proposal_pin_bundle(bundle: dict[str, Any]) -> dict[str, Any]:
+    """Pin the exact selected evidence, not the clock of an unbounded read.
+
+    The live query still enforces the snapshot and retention boundaries. For
+    an omitted until, the generated read clock varies on every rebuild even
+    when the evidence is identical. Omit only that transport timestamp from
+    the proposal export; preserve explicit windows, retention floors, source
+    coverage, canonical rows and all derived content in the digest.
+    """
+    provenance = dict(bundle["provenance"])
+    coverage = dict(provenance["gateway_source_coverage"])
+    if provenance["requested_window"].get("until") is None:
+        coverage.pop("snapshot_until", None)
+    provenance["gateway_source_coverage"] = coverage
+    return {**bundle, "provenance": provenance}
+
+
 __all__ = [
     "WorkflowEvidenceError",
     "load_gateway_evidence",

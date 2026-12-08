@@ -2,6 +2,7 @@
 import time
 from types import SimpleNamespace
 
+import json
 import pytest
 jwt = pytest.importorskip('jwt')
 from cryptography.hazmat.primitives.asymmetric import ec, rsa
@@ -891,6 +892,33 @@ def test_context_combines_fresh_authenticated_recorder_state_with_evidence_fresh
     assert data["server_capabilities"]["contract_version"] == "hosted-evidence-v3"
 
 
+def test_context_reports_device_sync_backlog_without_device_identity(public_client):
+    """Evidence waiting on a device is reported, so 'not synced yet' is not read as 'no work'."""
+    import os
+    from gateway.auth import Principal
+    from gateway.db import GatewayDB
+    client, mint = public_client
+    db = GatewayDB(os.environ['OWG_GATEWAY_DATABASE_URL'])
+    org = 'oauth-sub:test-person'
+    before = rpc(client, mint(), 'tools/call', {'name': 'get_current_work_context', 'arguments': {}})
+    unknown = before.json()['result']['structuredContent']['capture_status']['evidence_sync']
+    assert unknown['fresh_device_reports'] == 0 and 'unknown' in unknown['notice']
+    db.put_token(token_id='sync-device-token', token='synthetic-sync-secret', token_type='device',
+                 organization_id=org, actor_id=org, device_id='sync-laptop', scopes={'evidence:write'})
+    db.report_sync_health(Principal('sync-device-token', 'device', org, org, 'sync-laptop', frozenset()),
+                          sync_state='syncing', unprocessed_local_events=900, quarantined_events=0,
+                          last_success_age_seconds=30, sync_error_present=False)
+    reply = rpc(client, mint(), 'tools/call', {'name': 'get_current_work_context', 'arguments': {}})
+    assert reply.status_code == 200, reply.text
+    sync = reply.json()['result']['structuredContent']['capture_status']['evidence_sync']
+    assert sync['fresh_device_reports'] == 1
+    assert sync['unprocessed_local_events_reported'] == 900
+    assert sync['problems_reported'] == ['backlog_reported']
+    assert 'not yet synced' in sync['notice']
+    assert sync['counts_are_device_claims'] is True
+    assert 'sync-laptop' not in reply.text and 'sync-device-token' not in reply.text
+
+
 def test_local_capture_to_authenticated_cloud_excerpt_keeps_page_and_coverage(public_client, monkeypatch, tmp_path):
     from gateway import work_text_cloud as cloud
     from gateway.db import GatewayDB
@@ -1133,6 +1161,41 @@ def test_city_like_private_query_still_finds_model_visible_history(public_client
     assert data["private_title_match_enabled"] is False
     assert any(row["event_id"] == "city-visible-1" for row in data["rows"])
     assert "Sollefteå" in str(data["rows"])
+
+
+def test_hosted_workflow_evidence_proposal_request_and_review_round_trip(public_client):
+    from datetime import datetime, timedelta, timezone
+    from shared.external_ai_proposal import FORMAT, SECTIONS
+    client, mint = public_client
+    base = datetime.now(timezone.utc) - timedelta(days=3)
+    events = []
+    for day in range(3):
+        for i, app in enumerate(('Gmail', 'Salesforce', 'Google Sheets')):
+            events.append({'event_id': f'prop-{day}-{i}', 'source': 'desktop', 'event_type': 'focus_span',
+                           'observed_at': (base + timedelta(days=day, minutes=i)).isoformat(),
+                           'duration_seconds': 60, 'app': app, 'window_title': app, 'session_id': f'prop-{day}'})
+    _insert_personal_events(events)
+    call = lambda name, args, token=None: rpc(client, token or mint(), 'tools/call', {'name': name, 'arguments': args}).json()['result']
+    found = call('find_repeated_workflows', {'min_runs': 2})['structuredContent']
+    ids = ','.join(found['candidate_clusters'][0]['execution_ids'][:2])
+    got = call('get_workflow_evidence', {'execution_ids': ids, 'include_proposal_request': True})['structuredContent']
+    pin = got['proposal_request']['evidence_sha256']
+    run = got['canonical_evidence'][0]
+    sections = {k: [{'kind': 'unknown', 'text': 'Unresolved', 'citations': []}] for k in SECTIONS}
+    sections['goal'] = [{'kind': 'observed', 'text': 'Mail then CRM',
+                         'citations': [{'execution_id': run['execution_id'], 'event_id': run['events'][0]['event_id']}]}]
+    proposal = {'format': FORMAT, 'evidence_sha256': pin, 'sections': sections}
+    review = call('get_workflow_evidence', {'execution_ids': ids, 'proposal_json': json.dumps(proposal),
+                                            'evidence_sha256': pin})
+    assert not review.get('isError'), review
+    out = review['structuredContent']
+    assert out['distinct_cited_event_occurrences'] == 1 and out['execution_authorized'] is False
+    assert got['proposal_request']['citation_shape']['event_id']
+    sections['goal'][0]['citations'][0]['event_id'] = 'someone-elses-event'
+    forged = call('get_workflow_evidence', {'execution_ids': ids, 'proposal_json': json.dumps(proposal),
+                                            'evidence_sha256': pin})
+    assert forged.get('isError') is True
+    assert call('get_workflow_evidence', {'include_proposal_request': True}).get('isError') is True
 
 
 def test_hosted_search_skips_seen_event_ids(public_client):
