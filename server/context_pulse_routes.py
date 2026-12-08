@@ -127,7 +127,9 @@ def get_context_pulse(
 
 
 @app.get("/v1/continuity-references")
-def get_continuity_references(request: Request, limit: int = 24) -> dict[str, Any]:
+def get_continuity_references(
+    request: Request, limit: int = 24, snapshot_at: str | None = None,
+) -> dict[str, Any]:
     """Only opaque observed pointers, strictly within permitted saved history.
 
     The secured local app authenticates this /v1 endpoint; consent is still
@@ -140,10 +142,14 @@ def get_continuity_references(request: Request, limit: int = 24) -> dict[str, An
     grant = active_ai_history_access()
     generation = history_generation()
     run_start = os.getenv("WORKFLOW_OBSERVER_RUN_STARTED_AT")
-    with connect() as connection:
-        result = reference_tail(
-            connection, lease=grant, run_started_at=run_start, limit=limit,
-        )
+    try:
+        with connect() as connection:
+            result = reference_tail(
+                connection, lease=grant, run_started_at=run_start, limit=limit,
+                snapshot_at=snapshot_at,
+            )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="Invalid reference snapshot or limit") from exc
     if (active_ai_history_access() != grant or history_generation() != generation
             or os.getenv("WORKFLOW_OBSERVER_RUN_STARTED_AT") != run_start):
         raise HTTPException(status_code=403, detail="History access changed during reference lookup")
