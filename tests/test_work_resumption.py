@@ -243,7 +243,7 @@ def fake_get(path, params=None):
     if path == "/v1/workflow-trace":
         return {"rows": []}
     if path == "/v1/history/ai-access":
-        return {"access": {"mode": "off"}}
+        return {"access": {"mode": "off"}, "history_state_fingerprint": "a" * 64}
     if path in ("/v1/context-pulse", "/v1/continuity-references"):
         return {"recent_evidence": []}
     if path == "/v1/tasks":
