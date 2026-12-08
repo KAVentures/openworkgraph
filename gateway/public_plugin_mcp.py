@@ -398,6 +398,19 @@ def _hosted_proposal_pairs(bundle: dict[str, Any], visible: dict[str, Any]) -> d
     }
 
 
+def _hosted_proposal_pin(
+    *, secret: str, organization_id: str, actor_id: str, canonical_pin: str,
+    visible: dict[str, Any],
+) -> str:
+    """Bind the hosted pin to scope and the redacted citation-bearing evidence."""
+    from shared.external_ai_proposal import digest
+    material = json.dumps([
+        "openworkgraph.hosted-proposal-pin.v1", organization_id, actor_id,
+        canonical_pin, digest(visible.get("canonical_evidence", [])),
+    ], ensure_ascii=True, separators=(",", ":")).encode("ascii")
+    return hmac.new(secret.encode("utf-8"), material, hashlib.sha256).hexdigest()
+
+
 def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
     settings, issuer, resource, jwks, algorithms, profile_key, required_scope, token_audience = _settings()
     db = db or GatewayDB(settings.database_url)
@@ -842,15 +855,29 @@ def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
             if proposal_json:
                 try:
                     visible = _protected(result, detail="rich")
+                    canonical_pin = external_ai_proposal.digest(result)
+                    hosted_pin = _hosted_proposal_pin(
+                        secret=profile_key, organization_id=organization_id, actor_id=actor_id,
+                        canonical_pin=canonical_pin, visible=visible,
+                    )
+                    if not hmac.compare_digest(hosted_pin, evidence_sha256):
+                        raise ValueError("Hosted evidence pin mismatch; prepare again")
+                    authored_proposal_pin = external_ai_proposal.digest(proposal)
                     proposal = _hosted_citations_to_refs(result, proposal, visible)
-                    review = external_ai_proposal.review(result, evidence_sha256, proposal)
+                    proposal["evidence_sha256"] = canonical_pin
+                    review = external_ai_proposal.review(result, canonical_pin, proposal)
                 except (ValueError, TypeError, KeyError, RecursionError, OverflowError) as exc:
                     raise ToolError(f"Proposal review refused: {exc}") from None
                 safe = _protected(review, detail="rich")
-                for name in ("evidence_sha256", "proposal_sha256", "review_sha256"):
-                    safe[name] = review[name]
+                # The public receipt pins the actual submitted hosted proposal
+                # and the redacted receipt, not the translated private object.
+                safe["evidence_sha256"] = hosted_pin
+                safe["proposal_sha256"] = authored_proposal_pin
+                safe["evidence_pin_kind"] = "hosted_scoped_hmac_v1"
+                safe.pop("review_sha256", None)
+                safe["review_sha256"] = external_ai_proposal.digest(safe)
                 check_hosted_proposal_visibility(organization_id, actor_id, visibility, result)
-                _audit(db, organization_id, actor_id, "plugin.workflow_proposal.review", {"proposal_sha256": review["proposal_sha256"]})
+                _audit(db, organization_id, actor_id, "plugin.workflow_proposal.review", {"proposal_sha256": authored_proposal_pin})
                 return safe
             request = external_ai_proposal.prepare(result)
             # Hosted responses expose event_id, not the local event_ref digest.
@@ -889,9 +916,18 @@ def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
             safe["proposal_request"]["hosted_citation_inventory"] = inventory
             # Server-generated integrity tokens are not observed text and must
             # survive redaction unchanged, including digit-heavy digests.
-            pin = source_bundle["proposal_request"]["evidence_sha256"]
+            pin = _hosted_proposal_pin(
+                secret=profile_key, organization_id=organization_id, actor_id=actor_id,
+                canonical_pin=source_bundle["proposal_request"]["evidence_sha256"], visible=safe,
+            )
             safe["proposal_request"]["evidence_sha256"] = pin
             safe["proposal_request"]["proposal_shape"]["evidence_sha256"] = pin
+            safe["proposal_request"]["evidence_pin_kind"] = "hosted_scoped_hmac_v1"
+            # Do not expose a bare fingerprint of richer, pre-hosted-projection
+            # rows; the scoped hosted pin already commits to it.
+            coverage = safe.get("provenance", {}).get("gateway_source_coverage", {})
+            coverage.pop("considered_source_sha256", None)
+            coverage["considered_source_fingerprint_exposed"] = False
             # Reconstruct the public replay descriptor from validated control
             # fields, not redacted free text. Explicit IDs are server-selected
             # opaque references; the family is ignored for explicit selection.
