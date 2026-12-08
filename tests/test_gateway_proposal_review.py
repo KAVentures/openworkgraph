@@ -142,6 +142,24 @@ def test_gateway_proposal_review_uses_rebuilt_evidence(tmp_path, monkeypatch, se
 
             with monkeypatch.context() as patch:
                 patch.setattr("gateway.app.workflow_evidence", unexpected_read)
+                for invalid_body in (
+                    b'{"proposal":{},"proposal":{}}',
+                    b'{"proposal":{"invalid":NaN}}',
+                    b'{"proposal":{"invalid":1e999}}',
+                    b'{"proposal":{"invalid":"\\ud800"}}',
+                    b'{"proposal":' + b'[' * 40 + b'0' + b']' * 40 + b'}',
+                    b'{"proposal":' + b'[0,' * 1 + b'0,' * 50000 + b'0]}',
+                    b'[]',
+                ):
+                    refused = client.post(url, content=invalid_body,
+                                          headers={**h, "Content-Type": "application/json"})
+                    assert refused.status_code == 422, refused.text
+                    assert refused.json() == {"detail": "invalid proposal review payload"}
+                refused = client.post(url, content=b"x" * 1_000_001,
+                                      headers={**h, "Content-Type": "application/json"})
+                assert refused.status_code == 413, refused.text
+                assert client.post(url, content=b"x" * 1_000_001).status_code == 401
+
                 for invalid_window in (
                     {"since": "not-a-date"},
                     {"until": "2026-10-04T00:00:00"},
