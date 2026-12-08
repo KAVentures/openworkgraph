@@ -524,3 +524,23 @@ def test_group_match_pointer_cap_marks_review_incomplete():
     assert result["observed_group_continuity_truncated"] is True
     assert result["coverage"]["group_session_matches_omitted_by_pointer_limit"] == 0
     assert result["coverage"]["group_session_matches_omitted_by_record_limit"] == 0
+
+
+@pytest.mark.parametrize("explicit_id", [False, True])
+def test_rowid_snapshot_budget_has_same_semantics_for_both_event_schemas(explicit_id):
+    conn = sqlite3.connect(":memory:")
+    conn.row_factory = sqlite3.Row
+    id_column = "id INTEGER PRIMARY KEY, " if explicit_id else ""
+    conn.execute("CREATE TABLE events(" + id_column + "event_id TEXT, observed_at TEXT, metadata_json TEXT)")
+    rows = [("earlier", EARLIER, POINTER), ("now", CURRENT, POINTER)]
+    conn.executemany("INSERT INTO events(event_id, observed_at, metadata_json) VALUES (?, ?, ?)", [
+        (label, instant, json.dumps(metadata)) for label, instant, metadata in rows
+    ])
+    result = module.resumption_candidates(conn, lease=ALL)
+    candidate, = result["candidates"]
+    assert candidate["pointer_tracks"][0]["earlier"]["evidence_event_ids"] == ["earlier"]
+    assert candidate["pointer_tracks"][0]["current"]["evidence_event_ids"] == ["now"]
+    assert result["coverage"]["activity_rows_scanned"] == 2
+    assert result["coverage"]["pointer_rows_scanned"] == 2
+    assert not result["coverage"]["scan_truncated"]
+    conn.close()
