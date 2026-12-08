@@ -11,6 +11,7 @@ from datetime import datetime
 from typing import Any
 
 from mcp.server.mcpserver.exceptions import ToolError
+from shared.time_utils import normalize_optional_timestamp
 
 
 _FULL_HISTORY_PATHS = {
@@ -152,16 +153,32 @@ def install_history_guard(runtime_module: Any) -> None:
     original_proposal_get = getattr(runtime_module, "secure_get_proposal", None)
     original_proposal_release = getattr(runtime_module, "authorize_proposal_release", None)
     if original_proposal_get is not None and original_proposal_release is not None:
+        def proposal_query(params: dict[str, Any] | None) -> dict[str, Any]:
+            try:
+                query = guarded_query("/v1/workflow-evidence", params)
+                for key in ("since", "until"):
+                    if key in query:
+                        normalized = normalize_optional_timestamp(query[key])
+                        if normalized is None:
+                            query.pop(key)
+                        else:
+                            query[key] = normalized
+                if query.get("since") and query.get("until") and query["since"] >= query["until"]:
+                    raise ValueError("invalid effective interval")
+                return query
+            except (TypeError, ValueError, OverflowError):
+                raise ToolError("Invalid saved-history boundary; refresh access and prepare again.") from None
+
         def guarded_proposal_get(path: str, params: dict[str, Any] | None = None):
-            query = guarded_query(path, params)
+            query = proposal_query(params) if path == "/v1/workflow-evidence" else guarded_query(path, params)
             return original_proposal_get(path, query if query else None)
 
         def guarded_proposal_release(tool_name: str, level: str, marker: str, effective_params: dict[str, Any]):
             original_proposal_release(tool_name, level, marker, effective_params)
             # If the lease expires or narrows while evidence is being prepared,
             # do not release an earlier, more permissive result.
-            current = guarded_query("/v1/workflow-evidence", effective_params)
-            if any(_parse(current.get(key)) != _parse(effective_params.get(key))
+            current = proposal_query(effective_params)
+            if any(current.get(key) != normalize_optional_timestamp(effective_params.get(key))
                    for key in ("since", "until")):
                 raise ToolError("Saved-history AI access changed during proposal read; prepare again.")
 

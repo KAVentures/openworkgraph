@@ -135,9 +135,9 @@ def test_proposal_http_failure_does_not_echo_private_selector(monkeypatch, statu
 
 @pytest.mark.parametrize("lease,expected", [
     ({"mode": "all_saved"}, {}),
-    ({"mode": "off"}, {"since": "2026-12-01T10:00:00+00:00"}),
+    ({"mode": "off"}, {"since": "2026-12-01T10:00:00.000000Z"}),
     ({"mode": "selected_range", "since": "2026-11-01T00:00:00Z", "until": "2026-12-01T00:00:00Z"},
-     {"since": "2026-11-01T00:00:00Z", "until": "2026-12-01T00:00:00Z"}),
+     {"since": "2026-11-01T00:00:00.000000Z", "until": "2026-12-01T00:00:00.000000Z"}),
 ])
 def test_proposal_transport_reuses_saved_history_guard(lease, expected):
     from types import SimpleNamespace
@@ -159,7 +159,13 @@ def test_proposal_transport_reuses_saved_history_guard(lease, expected):
     payload, level, marker, effective = runtime.secure_get_proposal(
         "/v1/workflow-evidence", {"execution_ids": "run-a"})
     assert effective == {"execution_ids": "run-a", **expected}
-    assert payload["params"] == runtime.secure_get("/v1/workflow-evidence", {"execution_ids": "run-a"})["params"]
+    from shared.time_utils import normalize_optional_timestamp
+    ordinary = runtime.secure_get("/v1/workflow-evidence", {"execution_ids": "run-a"})["params"]
+    assert payload["params"]["execution_ids"] == ordinary["execution_ids"]
+    assert all(normalize_optional_timestamp(ordinary.get(key)) == effective.get(key)
+               for key in ("since", "until"))
+    # Replaying the descriptor sends the identical normalized query.
+    assert runtime.secure_get_proposal("/v1/workflow-evidence", effective)[3] == effective
     assert level == "redacted" and marker == "a" * 64
     runtime.authorize_proposal_release("get_workflow_evidence", level, marker, effective)
 
