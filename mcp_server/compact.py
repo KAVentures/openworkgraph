@@ -380,6 +380,8 @@ def _history_access_problem(exc: Exception) -> bool:
                 "Saved-history AI access does not cover agent evidence",
                 "History access changed during agent evidence lookup",
                 "History access changed during reference lookup",
+                "History access changed during browser AI run lookup",
+                "History access changed during retrieval",
             )
         except (TypeError, ValueError):
             return False
