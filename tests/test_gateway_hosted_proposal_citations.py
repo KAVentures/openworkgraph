@@ -11,7 +11,7 @@ from gateway.lifecycle import (
     set_retention_policy,
 )
 from gateway.auth import Principal
-from gateway.public_plugin_mcp import _hosted_citations_to_refs, _hosted_proposal_pairs
+from gateway.public_plugin_mcp import _hosted_citations_to_refs, _hosted_proposal_pairs, _hosted_proposal_pin
 
 
 RUN = "execution:" + "a" * 16
@@ -83,3 +83,36 @@ def test_lifecycle_fence_is_shared_and_tenant_scoped(tmp_path):
     fresh = proposal_visibility_state(db, "acme")
     set_retention_policy(db, "acme", 10)
     assert "policy changed" in proposal_visibility_conflict(db, "acme", fresh, bundle)
+
+
+@pytest.mark.parametrize("change", ["secret", "organization_id", "actor_id", "canonical_pin", "visible"])
+def test_hosted_pin_commits_to_scope_private_source_and_visible_evidence(change):
+    original = {
+        "secret": "fixture-secret", "organization_id": "acme", "actor_id": "alice",
+        "canonical_pin": "a" * 64, "visible": _bundle([{"event_id": "visible", "app": "Gmail"}]),
+    }
+    pin = _hosted_proposal_pin(**original)
+    assert len(pin) == 64
+    assert pin != original["canonical_pin"]
+    assert pin == _hosted_proposal_pin(**deepcopy(original))
+    changed = deepcopy(original)
+    if change == "visible":
+        changed["visible"]["canonical_evidence"][0]["events"][0]["app"] = "Outlook"
+    else:
+        changed[change] = "b" * 64
+    assert pin != _hosted_proposal_pin(**changed)
+
+
+def test_hosted_pin_ignores_non_evidence_transport_fields_and_dict_key_order():
+    args = {"secret": "fixture-secret", "organization_id": "acme", "actor_id": "alice",
+            "canonical_pin": "a" * 64}
+    before = _bundle([{"event_id": "visible", "app": "Gmail"}])
+    after = _bundle([{"app": "Gmail", "event_id": "visible"}])
+    after["proposal_request"] = {"server_generated": True}
+    assert _hosted_proposal_pin(**args, visible=before) == _hosted_proposal_pin(**args, visible=after)
+
+
+def test_hosted_pin_uses_unambiguous_identity_boundaries():
+    args = {"secret": "fixture-secret", "canonical_pin": "a" * 64, "visible": _bundle([])}
+    assert _hosted_proposal_pin(**args, organization_id="a|b", actor_id="c") != _hosted_proposal_pin(
+        **args, organization_id="a", actor_id="b|c")
