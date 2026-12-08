@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 from gateway.app import create_app
 from gateway.db import GatewayDB
 from gateway.settings import GatewaySettings
-from shared.external_ai_proposal import FORMAT, SECTIONS
+from shared.external_ai_proposal import FORMAT, SECTIONS, digest
 
 
 def _event(event_id, at, app, session):
@@ -19,13 +19,21 @@ def _event(event_id, at, app, session):
             "metadata": {"privacy": {"typed_values": False, "clipboard_contents": False, "key_identities": False}}}
 
 
-@pytest.mark.parametrize("selection", [
-    {},
-    {"until": "2026-10-04T00:00:00+00:00", "source_event_limit": 10},
-    {"until": "2026-10-04T00:00:00+00:00", "max_runs": 1},
-    {"until": "2026-10-04T00:00:00+00:00", "source_event_limit": 10, "max_runs": 1},
-], ids=["default", "source-limit", "run-limit", "both-limits"])
-def test_gateway_proposal_review_uses_rebuilt_evidence(tmp_path, selection):
+_END = "2026-10-04T00:00:00+00:00"
+
+
+@pytest.mark.parametrize("selector_kind, selection", [
+    ("explicit", {}),
+    ("explicit", {"until": _END}),
+    ("explicit", {"until": _END, "source_event_limit": 10}),
+    ("explicit", {"until": _END, "max_runs": 1}),
+    ("explicit", {"until": _END, "source_event_limit": 10, "max_runs": 1}),
+    ("explicit", {"until": _END, "max_events_per_run": 1}),
+    ("family", {"until": _END}),
+    ("family", {"until": _END, "source_event_limit": 10, "max_runs": 1}),
+], ids=["implicit-end", "explicit-end", "source-limit", "run-limit", "both-limits",
+        "event-limit", "family", "bounded-family"])
+def test_gateway_proposal_review_uses_rebuilt_evidence(tmp_path, selector_kind, selection):
     db = GatewayDB(f"sqlite:///{tmp_path / 'gateway.db'}")
     app = create_app(settings=GatewaySettings(database_url=db.database_url, admin_token="admin-secret",
                                               enrollment_token="enroll-secret", max_batch=100), db=db)
@@ -45,16 +53,30 @@ def test_gateway_proposal_review_uses_rebuilt_evidence(tmp_path, selection):
         h = {"Authorization": f"Bearer {token('alice')}"}
         families = client.get("/v1/workflow-evidence/families", params={"min_runs": 2}, headers=h).json()
         ids = ",".join(families["candidate_clusters"][0]["execution_ids"][:2])
-        got = client.get("/v1/workflow-evidence", params={"execution_ids": ids, "include_proposal_request": True, **selection}, headers=h)
+        selector = {"execution_ids": ids}
+        if selector_kind == "family":
+            seed = client.get("/v1/workflow-evidence", params={"execution_ids": ids, "until": _END}, headers=h)
+            assert seed.status_code == 200, seed.text
+            selector = {"family_key": seed.json()["selector"]["family_keys_present"][0]}
+        got = client.get("/v1/workflow-evidence", params={**selector, "include_proposal_request": True, **selection}, headers=h)
         assert got.status_code == 200, got.text
         bundle = got.json()
-        request = bundle["proposal_request"]
+        request = bundle.pop("proposal_request")
+        assert digest(bundle) == request["evidence_sha256"]
+        replay = request["review_parameters"]
+        assert replay["actor_id"] == "alice"
+        assert replay["execution_ids"] == selector.get("execution_ids", "")
+        assert replay["family_key"] == selector.get("family_key", "")
+        assert replay["source_event_limit"] == selection.get("source_event_limit", 25_000)
+        assert replay["max_runs"] == selection.get("max_runs", 12)
+        assert replay["max_events_per_run"] == selection.get("max_events_per_run", 100)
+        assert replay["until"] == selection.get("until")
         run = bundle["canonical_evidence"][0]
         sections = {k: [{"kind": "unknown", "text": "Unresolved", "citations": []}] for k in SECTIONS}
         sections["goal"] = [{"kind": "observed", "text": "Mail then CRM",
                              "citations": [{"execution_id": run["execution_id"], "event_ref": run["events"][0]["event_ref"]}]}]
         proposal = {"format": FORMAT, "evidence_sha256": request["evidence_sha256"], "sections": sections}
-        body = {"execution_ids": ids, "evidence_sha256": request["evidence_sha256"], "proposal": proposal, **selection}
+        body = {**replay, "evidence_sha256": request["evidence_sha256"], "proposal": proposal}
         url = "/v1/workflow-evidence/proposal-review"
         ok = client.post(url, json=body, headers=h)
         assert ok.status_code == 200, ok.text
@@ -64,9 +86,23 @@ def test_gateway_proposal_review_uses_rebuilt_evidence(tmp_path, selection):
             assert client.post(url, json={**body, "source_event_limit": 25_000}, headers=h).status_code == 422
         if "max_runs" in selection:
             assert len(bundle["canonical_evidence"]) == selection["max_runs"]
-            assert client.post(url, json={**body, "max_runs": 25}, headers=h).status_code == 422
+            if selector_kind == "explicit":
+                assert client.post(url, json={**body, "max_runs": 25}, headers=h).status_code == 422
+        if "max_events_per_run" in selection:
+            assert run["events_truncated"] is True
+            assert client.post(url, json={**body, "max_events_per_run": 100}, headers=h).status_code == 422
+        if selector_kind == "family":
+            assert bundle["selector"]["selection_mode"] == "derived_family_candidate"
+            # Identical rows do not turn a family selection into an explicit selection.
+            explicit = ",".join(bundle["provenance"]["selected_execution_ids"])
+            assert client.post(url, json={**body, "family_key": "", "execution_ids": explicit}, headers=h).status_code == 422
+        if selector_kind == "explicit" and not selection:
+            legacy_body = {"execution_ids": ids, "evidence_sha256": request["evidence_sha256"], "proposal": proposal}
+            assert client.post(url, json=legacy_body, headers=h).status_code == 200
         for invalid in ({"source_event_limit": 0}, {"source_event_limit": 100_001},
-                        {"max_runs": 0}, {"max_runs": 26}):
+                        {"max_runs": 0}, {"max_runs": 26},
+                        {"execution_ids": " , ", "family_key": "  "},
+                        {"max_events_per_run": 0}, {"max_events_per_run": 161}):
             assert client.post(url, json={**body, **invalid}, headers=h).status_code == 422
         assert client.post(url, json=body).status_code == 401
         forged = deepcopy(body)
@@ -75,4 +111,6 @@ def test_gateway_proposal_review_uses_rebuilt_evidence(tmp_path, selection):
         assert client.post(url, json={**body, "evidence_sha256": "0" * 64}, headers=h).status_code == 422
         assert client.post(url, json={**body, "extra": 1}, headers=h).status_code == 422
         bob_h = {"Authorization": f"Bearer {token('bob')}"}
-        assert client.post(url, json=body, headers=bob_h).status_code in (400, 422)
+        assert client.post(url, json=body, headers=bob_h).status_code == 403
+        assert client.post(url, json={**body, "actor_id": None}, headers=bob_h).status_code in (400, 422)
+        assert client.post(url, json={**body, "actor_id": "bob"}, headers=h).status_code == 403
