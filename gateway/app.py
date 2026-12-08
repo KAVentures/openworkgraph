@@ -19,7 +19,7 @@ from .lifecycle import (get_retention_policy, init_lifecycle_schema, proposal_vi
                         proposal_visibility_state, set_retention_policy)
 from .policy import privacy_contract_violation
 from .query import workflow_trace
-from .workflow_evidence import WorkflowEvidenceError, repeated_workflows, workflow_evidence
+from .workflow_evidence import WorkflowEvidenceError, proposal_pin_bundle, repeated_workflows, workflow_evidence
 from .record_links import init_record_links, approve_record_link, revoke_record_link, list_record_links
 from .settings import PRODUCT_VERSION, GatewaySettings
 from . import work_text_cloud
@@ -1030,6 +1030,7 @@ def create_app(*, settings: GatewaySettings | None = None, db: GatewayDB | None 
             # Pin is computed before this key is attached, matching what
             # POST /v1/workflow-evidence/proposal-review rebuilds.
             from shared import external_ai_proposal
+            result = proposal_pin_bundle(result)
             result["proposal_request"] = external_ai_proposal.prepare(result)
             # This descriptor is navigation metadata, outside the evidence
             # digest. Review still authorizes the actor and rebuilds the
@@ -1092,7 +1093,7 @@ def create_app(*, settings: GatewaySettings | None = None, db: GatewayDB | None 
                 max_runs=body.max_runs, max_events_per_run=body.max_events_per_run,
                 consistent_proposal_source=True,
             )
-            result = external_ai_proposal.review(bundle, body.evidence_sha256, body.proposal)
+            result = external_ai_proposal.review(proposal_pin_bundle(bundle), body.evidence_sha256, body.proposal)
         except WorkflowEvidenceError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         except (ValueError, TypeError, KeyError, RecursionError, OverflowError) as exc:
