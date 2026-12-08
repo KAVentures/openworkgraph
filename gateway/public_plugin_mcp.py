@@ -33,7 +33,7 @@ from .db import GatewayDB
 from .settings import GatewaySettings
 from .query import workflow_trace
 from .lifecycle import get_retention_policy, proposal_visibility_conflict, proposal_visibility_state
-from .workflow_evidence import repeated_workflows, workflow_evidence, load_gateway_evidence_window
+from .workflow_evidence import repeated_workflows, workflow_evidence, load_gateway_evidence_window, proposal_pin_bundle
 from shared.time_utils import normalize_optional_timestamp
 from .plugin_context import make_orientation
 from .goal_context import _looks_exceptional, gateway_goal_context
@@ -838,6 +838,7 @@ def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
         )
         if wants_proposal:
             from shared import external_ai_proposal
+            result = proposal_pin_bundle(result)
             if proposal_json:
                 try:
                     visible = _protected(result, detail="rich")
