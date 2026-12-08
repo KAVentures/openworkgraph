@@ -45,7 +45,9 @@ with TestClient(app) as c:
         assert c.get('/v1/ai-access',headers=CHECK).headers[VIS]!=changed.headers[VIS]
     before=ai_context.effective_detail()
     after={**before,"always_redact":["new phrase"]}
-    with patch.object(ai_context,"effective_detail",side_effect=[before,before,after]):
+    # The proposal projection uses the same snapshot the marker represents.
+    # No extra implicit settings read is allowed between these two samples.
+    with patch.object(ai_context,"effective_detail",side_effect=[before,after]):
         refused=c.get('/v1/ai-access',headers=CHECK)
         assert refused.status_code==409,refused.text
         assert VIS not in refused.headers
@@ -214,3 +216,57 @@ def test_proposal_history_range_revalidation_compares_instants_not_spelling():
     runtime.authorize_proposal_release("get_workflow_evidence", "redacted", "a" * 64, {
         "execution_ids": "run-a", "since": "2026-11-01T00:00:00+00:00", "until": "2026-12-01T00:00:00+00:00",
     })
+
+
+@pytest.mark.parametrize("lease,current_start", [
+    ({"mode": "selected_range", "until": "2026-12-01T00:00:00Z"}, None),
+    ({"mode": "selected_range", "since": "2026-11-01T00:00:00Z"}, None),
+    ({"mode": "selected_range", "since": "bad", "until": "2026-12-01T00:00:00Z"}, None),
+    ({"mode": "selected_range", "since": "2026-11-01T00:00:00", "until": "2026-12-01T00:00:00Z"}, None),
+    ({"mode": "selected_range", "since": "2026-12-01T00:00:00Z", "until": "2026-11-01T00:00:00Z"}, None),
+    ({"mode": "unexpected"}, "2026-12-01T10:00:00Z"),
+    ({"mode": "off"}, "invalid"),
+    ({"mode": "off"}, "2026-12-01T10:00:00"),
+])
+def test_malformed_history_grants_fail_closed_before_proposal_read(lease, current_start):
+    from types import SimpleNamespace
+    from mcp_server.history_guard import install_history_guard, ToolError
+
+    def get(path, params=None):
+        if path == "/v1/history/ai-access":
+            return {"access": lease}
+        if path == "/v1/capture/status":
+            return {"run_started_at": current_start}
+        raise AssertionError(path)
+
+    def unexpected_read(*args, **kwargs):
+        pytest.fail("malformed history grant reached evidence retrieval")
+
+    runtime = SimpleNamespace(secure_get=get, secure_get_proposal=unexpected_read,
+                              authorize_proposal_release=lambda *a: None)
+    install_history_guard(runtime)
+    with pytest.raises(ToolError, match="Invalid saved-history boundary"):
+        runtime.secure_get_proposal("/v1/workflow-evidence", {"execution_ids": "run-a"})
+
+
+def test_proposal_projection_uses_exact_effective_settings_snapshot(tmp_path):
+    _run(_SETUP + r'''
+from unittest.mock import patch
+from server import ai_context
+VIS="X-OpenWorkGraph-Proposal-Visibility"
+CHECK={**AI,VIS:"check"}
+with TestClient(app) as c:
+    before=ai_context.effective_detail()
+    observed=[]
+    actual=ai_context.redact_for_ai
+    def track(value, *, detail=None):
+        observed.append(detail)
+        return actual(value, detail=detail)
+    with patch.object(ai_context,"redact_for_ai",side_effect=track):
+        result=c.get('/v1/ai-access',headers=CHECK)
+        assert result.status_code==200,result.text
+        assert observed==[before]
+        observed.clear()
+        c.get('/v1/ai-access',headers=AI)
+        assert observed==[None]
+''', tmp_path)

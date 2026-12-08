@@ -381,8 +381,12 @@ def _annotate_representation(value: Any, level: str) -> Any:
     return result
 
 
-def redact_for_ai(value: Any) -> tuple[Any, str]:
-    """Return (payload, detail_level) for an AI-context response."""
+def redact_for_ai(value: Any, *, detail: dict[str, Any] | None = None) -> tuple[Any, str]:
+    """Return (payload, detail_level) using one effective settings snapshot.
+
+    The proposal middleware passes the snapshot it will compare at release.
+    Other callers continue to resolve current settings at projection time.
+    """
     from shared.core.personal_chat_privacy import suppress_personal_chat_evidence
     # The never-capture rule also protects pre-upgrade retained evidence and
     # deliberately applies in Full mode: a full-detail toggle is not consent
@@ -393,7 +397,8 @@ def redact_for_ai(value: Any) -> tuple[Any, str]:
     # Full detail is not a request for raw pointer coordinates (#634).
     from .privacy_pipeline import summarize_pointer_trajectories
     value = summarize_pointer_trajectories(value)
-    detail = effective_detail()
+    if detail is None:
+        detail = effective_detail()
     if detail["detail_level"] == DETAIL_FULL:
         return _annotate_representation(value, DETAIL_FULL), DETAIL_FULL
     safe = redact_contextually(value, {

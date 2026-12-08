@@ -66,6 +66,12 @@ async def _ai_context_middleware(request: Request, call_next):
     detail_before = ai_context.effective_detail()
     level = detail_before["detail_level"]
     if "application/json" not in content_type:
+        if proposal_check:
+            return JSONResponse(
+                {"detail": "Local proposal requires a protected JSON response."},
+                status_code=response.status_code if response.status_code >= 400 else 406,
+                headers={"Cache-Control": "no-store"},
+            )
         # Full is an explicit local user choice, so existing binary/text routes
         # remain usable there. Redacted must never pass an uninspected body
         # through -- including 4xx/5xx error pages that may echo sensitive text.
@@ -83,7 +89,10 @@ async def _ai_context_middleware(request: Request, call_next):
         chunks = [chunk async for chunk in response.body_iterator]
         body = b"".join(c if isinstance(c, bytes) else str(c).encode("utf-8") for c in chunks)
         payload: Any = json.loads(body.decode("utf-8")) if body else None
-        safe, level = ai_context.redact_for_ai(payload)
+        # Use the exact snapshot represented by the marker, not a second
+        # implicit settings read that may see a transiently different policy.
+        safe, level = (ai_context.redact_for_ai(payload, detail=detail_before)
+                       if proposal_check else ai_context.redact_for_ai(payload))
         marker = None
         if proposal_check:
             detail_after = ai_context.effective_detail()
