@@ -930,6 +930,8 @@ def create_app(*, settings: GatewaySettings | None = None, db: GatewayDB | None 
     ) -> dict[str, Any]:
         require(p, "evidence:read")
         actor_id = effective_actor(p, actor_id)
+        if include_proposal_request and (len(execution_ids) > 5_000 or len(family_key) > 5_000):
+            raise HTTPException(status_code=422, detail="proposal selector exceeds replay request limit")
         try:
             result = workflow_evidence(
                 db,
@@ -955,14 +957,11 @@ def create_app(*, settings: GatewaySettings | None = None, db: GatewayDB | None 
             # Pin is computed before this key is attached, matching what
             # POST /v1/workflow-evidence/proposal-review rebuilds.
             from shared import external_ai_proposal
-            try:
-                request = external_ai_proposal.prepare(result)
-            except (ValueError, TypeError, KeyError, RecursionError, OverflowError) as exc:
-                raise HTTPException(status_code=422, detail=f"proposal preparation refused: {exc}") from None
+            result["proposal_request"] = external_ai_proposal.prepare(result)
             # This descriptor is navigation metadata, outside the evidence
             # digest. Review still authorizes the actor and rebuilds the
             # evidence from storage; copying it never confers access.
-            request["review_parameters"] = {
+            result["proposal_request"]["review_parameters"] = {
                 "execution_ids": execution_ids,
                 "family_key": family_key,
                 "since": since,
@@ -972,13 +971,13 @@ def create_app(*, settings: GatewaySettings | None = None, db: GatewayDB | None 
                 "max_events_per_run": max_events_per_run,
                 "actor_id": actor_id,
             }
-            result["proposal_request"] = request
         return result
 
     @app.post("/v1/workflow-evidence/proposal-review")
     def review_workflow_proposal(body: ProposalReviewRequest, p: Principal = Depends(principal)) -> dict[str, Any]:
         """Review an external AI proposal against evidence rebuilt from this gateway.
 
+        Replay proposal_request.review_parameters from the preparation response.
         The caller names the selection, never supplies the evidence, so cited
         events must exist in the actor-scoped synced store. Structural review
         only; nothing is stored or authorized.
