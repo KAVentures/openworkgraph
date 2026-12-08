@@ -237,6 +237,29 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+# Internal proposal-source resource fence. This counts UTF-8 field bytes plus
+# an allowance per row; it is not a measurement of Python process RSS.
+PROPOSAL_SOURCE_BYTE_LIMIT = 32 * 1024 * 1024
+
+
+class ProposalSourceBudgetExceeded(ValueError):
+    """The selected source cannot fit the coherent proposal read budget."""
+
+
+def _bounded_proposal_rows(cursor, columns, convert):
+    rows = []
+    used = 0
+    for raw in cursor:
+        row = convert(raw, columns)
+        # Charge every field, including metadata_json, before retaining it.
+        # The fixed allowance covers small scalar fields and container overhead.
+        used += 512 + sum(len(value.encode("utf-8")) for value in row.values() if isinstance(value, str))
+        if used > PROPOSAL_SOURCE_BYTE_LIMIT:
+            raise ProposalSourceBudgetExceeded("proposal source byte budget exceeded; narrow the evidence window or source_event_limit")
+        rows.append(row)
+    return rows
+
+
 class GatewayDB:
     def __init__(self, database_url: str) -> None:
         self.database_url = database_url
@@ -677,12 +700,19 @@ class GatewayDB:
         sql = f"SELECT * FROM evidence_events WHERE {' AND '.join(clauses)} ORDER BY {instant} {order}, event_id {order} LIMIT ?"
         params.append(max(1, min(int(limit), 100_001 if single_statement_source else 5001)))
         with self.connect() as conn:
+            if single_statement_source and self.is_postgres:
+                # A server-side cursor prevents libpq from materializing the
+                # entire bounded result before Python can enforce the byte cap.
+                # FETCH batches consume one SELECT's snapshot, not new queries.
+                with conn.cursor(name="owg_proposal_source") as cur:
+                    cur.itersize = 8
+                    cur.execute(sql.replace("?", "%s"), tuple(params))
+                    columns = [d[0] for d in cur.description] if cur.description else None
+                    return _bounded_proposal_rows(cur, columns, self._row)
             cur = self._execute(conn, sql, tuple(params))
             columns = [d[0] for d in cur.description] if cur.description else None
             if single_statement_source:
-                # The bounded proposal path can hold many more rows. Avoid
-                # simultaneously materializing a fetchall list and dict list.
-                return [self._row(row, columns) for row in cur]
+                return _bounded_proposal_rows(cur, columns, self._row)
             rows = cur.fetchall()
         return [self._row(row, columns) for row in rows]
 
