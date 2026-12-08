@@ -18,7 +18,7 @@ from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from .recent_resource_references import POINTER_FILTER, lease_window, sanitized_pointers
+from .recent_resource_references import POINTER_FILTER, _exact_utc, lease_window, sanitized_pointers
 from .resumption_index import (
     CandidateRank, index_pair_history, project_group_evidence, select_candidate_ranks, select_pointer_evidence,
 )
@@ -217,12 +217,25 @@ def resumption_candidates(
     gap_minutes: int = 30,
     limit: int = 6,
     activity_budget: int = MAX_ACTIVITY_ROWS,
+    snapshot_at: str | None = None,
 ) -> dict[str, Any]:
-    """Return earlier sessions that share stable pointers with the latest one."""
+    """Return earlier sessions that share stable pointers with the latest one.
+
+    An optional inclusive observation-time cutoff restricts all three scans
+    before their budgets. It does not freeze the store across separate API
+    calls. Existing unbounded live-review calls retain their original scope.
+    """
     gap_minutes = max(MIN_GAP_MINUTES, min(MAX_GAP_MINUTES, int(gap_minutes)))
     limit = max(1, min(20, int(limit)))
     activity_budget = max(100, min(MAX_ACTIVITY_ROWS, int(activity_budget)))
+    snapshot = _exact_utc(snapshot_at)
+    if snapshot_at is not None and snapshot is None:
+        raise ValueError("Invalid timezone-aware resumption snapshot")
     mode, where, args = lease_window(lease, run_started_at, connection=connection)
+    if snapshot is not None and where is not None:
+        connection.create_function("owg_history_utc", 1, _exact_utc, deterministic=True)
+        where = f"({where}) AND owg_history_utc(observed_at) <= ?"
+        args.append(snapshot)
     result: dict[str, Any] = {
         "current_session": None,
         "candidates": [],
@@ -260,6 +273,15 @@ def resumption_candidates(
         "derived": True,
         "authoritative": False,
     }
+    if snapshot is not None:
+        # The review fingerprint includes coverage, so annotations cannot be
+        # replayed against a different cutoff even if pair rows are identical.
+        result["coverage"]["observation_snapshot_at"] = snapshot
+        result["coverage"]["observation_snapshot_is_transactional"] = False
+        result["snapshot_review_notice"] = (
+            "This is a cutoff-scoped navigation response. Live review must "
+            "rebuild its authorized evidence before accepting annotations."
+        )
     if where is None:
         result["notice"] = "Saved-history AI access does not cover any session to compare."
         return result
