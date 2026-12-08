@@ -154,15 +154,27 @@ def reference_tail(
     lease: dict[str, Any],
     run_started_at: str | None = None,
     limit: int = 24,
+    snapshot_at: str | None = None,
 ) -> dict[str, Any]:
     """Retrieve a bounded, diverse tail of permitted opaque references.
+
+    An optional inclusive snapshot boundary intersects the grant before
+    LIMIT. It is an observation-time fence, not a transactional snapshot:
+    backdated inserts can still appear in a later request.
 
     Repeated observations of one record must not starve other records. Scan
     a bounded recent candidate window, prefer rows introducing distinct
     pointers, then fill spare output slots with recent repeated observations.
     Neither the scan nor the output is a complete history.
     """
+    snapshot = _exact_utc(snapshot_at)
+    if snapshot_at is not None and snapshot is None:
+        raise ValueError("Invalid timezone-aware reference snapshot")
     mode, where, args = lease_window(lease, run_started_at, connection=connection)
+    if snapshot is not None and where is not None:
+        connection.create_function("owg_history_utc", 1, _exact_utc, deterministic=True)
+        where = f"({where}) AND owg_history_utc(observed_at) <= ?"
+        args.append(snapshot)
     bounded = max(1, min(100, int(limit)))
     scan_budget = min(_MAX_SCAN_ROWS, max(_MIN_SCAN_ROWS, bounded * 16))
     coverage = {
@@ -174,6 +186,8 @@ def reference_tail(
         "reference_scan_budget_reached": False,
         "distinct_references_returned": 0,
         "reference_tail_is_complete_history": False,
+        "reference_snapshot_at": snapshot,
+        "reference_snapshot_is_transactional": False,
     }
     if where is None:
         return {"recent_evidence": [], "returned": 0, "saved_history_access": mode,
