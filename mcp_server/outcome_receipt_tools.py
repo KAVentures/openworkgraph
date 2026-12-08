@@ -13,14 +13,13 @@ _OPS = {
     "github_pr_merged", "jira_issue_resolved",
     "stripe_invoice_paid", "stripe_refund_processor_succeeded",
 }
-_REGISTERED: set[int] = set()
 
 
 def register_outcome_receipt_tools(mcp: Any, runtime_module: Any) -> None:
-    sid = id(mcp)
-    if sid in _REGISTERED:
+    # Mark the server itself; id() values are reused after garbage collection.
+    if getattr(mcp, "_owg_outcome_receipt_tools_registered", False):
         return
-    _REGISTERED.add(sid)
+    mcp._owg_outcome_receipt_tools_registered = True
 
     @mcp.tool(annotations=ToolAnnotations(
         readOnlyHint=True, destructiveHint=False, idempotentHint=True,

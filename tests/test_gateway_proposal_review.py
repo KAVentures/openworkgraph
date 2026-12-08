@@ -60,3 +60,26 @@ def test_gateway_proposal_review_uses_rebuilt_evidence(tmp_path):
         assert client.post(url, json={**body, "extra": 1}, headers=h).status_code == 422
         bob_h = {"Authorization": f"Bearer {token('bob')}"}
         assert client.post(url, json=body, headers=bob_h).status_code in (400, 422)
+
+
+def test_proposal_pin_preserves_material_coverage_but_not_implicit_read_clock():
+    from gateway.workflow_evidence import proposal_pin_bundle
+    from shared.external_ai_proposal import digest
+
+    bundle = {"provenance": {"requested_window": {"since": None, "until": None},
+                            "gateway_source_coverage": {"snapshot_until": "2026-12-07T10:00:00Z",
+                                                        "effective_since": None, "source_limit_reached": False}},
+              "canonical_evidence": [{"events": [{"event_ref": "event:1111111111111111"}]}]}
+    later = deepcopy(bundle)
+    later["provenance"]["gateway_source_coverage"]["snapshot_until"] = "2026-12-07T10:00:01Z"
+    pin = digest(proposal_pin_bundle(bundle))
+    assert digest(proposal_pin_bundle(later)) == pin
+    assert "snapshot_until" in bundle["provenance"]["gateway_source_coverage"]
+    later["provenance"]["gateway_source_coverage"]["effective_since"] = "2026-11-01T00:00:00Z"
+    assert digest(proposal_pin_bundle(later)) != pin
+    later = deepcopy(bundle)
+    later["canonical_evidence"][0]["events"][0]["event_ref"] = "event:2222222222222222"
+    assert digest(proposal_pin_bundle(later)) != pin
+    explicit = deepcopy(bundle)
+    explicit["provenance"]["requested_window"]["until"] = "2026-12-07T10:00:00Z"
+    assert proposal_pin_bundle(explicit) == explicit

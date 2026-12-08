@@ -9,14 +9,13 @@ from mcp.server.mcpserver.exceptions import ToolError
 from server.open_work_mcp_settings import experimental_tools_enabled
 
 _RESOURCE = re.compile(r"^owg:r:[0-9a-f]{32}$")
-_REGISTERED: set[int] = set()
 
 
 def register_case_context_tools(mcp: Any, runtime_module: Any) -> None:
-    sid = id(mcp)
-    if sid in _REGISTERED:
+    # Mark the server itself; id() values are reused after garbage collection.
+    if getattr(mcp, "_owg_case_context_tools_registered", False):
         return
-    _REGISTERED.add(sid)
+    mcp._owg_case_context_tools_registered = True
 
     @mcp.tool(annotations=ToolAnnotations(
         readOnlyHint=True, destructiveHint=False,

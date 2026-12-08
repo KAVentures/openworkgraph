@@ -62,7 +62,6 @@ def _read_capability_brief() -> str:
 
 
 AUTOMATION_CAPABILITIES_MD = _read_capability_brief()
-_REGISTERED_SERVER_IDS: set[int] = set()
 
 
 def automation_opportunity_prompt(scope: str = "current") -> str:
@@ -110,10 +109,11 @@ def register_automation_guidance(
     expose_capability_tool: bool = True,
 ) -> None:
     """Register guidance surfaces; compact MCP may also expose the capability tool."""
-    server_id = id(mcp)
-    if server_id in _REGISTERED_SERVER_IDS:
+    # Mark the server object itself: id() values are reused after garbage
+    # collection, so an id registry can skip a freshly created server.
+    if getattr(mcp, "_owg_automation_guidance_registered", False):
         return
-    _REGISTERED_SERVER_IDS.add(server_id)
+    mcp._owg_automation_guidance_registered = True
 
     # MCPServer currently exposes instructions as a read-only property backed by
     # its low-level protocol server. Registration happens before the relevant
