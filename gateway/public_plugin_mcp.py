@@ -373,6 +373,31 @@ def _hosted_citations_to_refs(bundle: dict[str, Any], proposal: Any, visible: di
     return proposal
 
 
+def _hosted_proposal_pairs(bundle: dict[str, Any], visible: dict[str, Any]) -> dict[str, Any]:
+    """Describe which projected occurrences are actually citable."""
+    from collections import Counter
+    canonical = Counter(
+        (run.get("execution_id"), event.get("event_id"))
+        for run in bundle.get("canonical_evidence") or []
+        for event in run.get("events") or []
+        if isinstance(run.get("execution_id"), str) and isinstance(event.get("event_id"), str)
+        and event.get("event_ref")
+    )
+    projected = Counter(
+        (run.get("execution_id"), event.get("event_id"))
+        for run in visible.get("canonical_evidence") or []
+        for event in run.get("events") or []
+        if isinstance(run.get("execution_id"), str) and isinstance(event.get("event_id"), str)
+    )
+    pairs = [pair for pair, count in projected.items() if count == 1 and canonical.get(pair) == 1]
+    return {
+        "citable_event_occurrences": len(pairs),
+        "uncitable_canonical_occurrences": sum(canonical.values()) - len(pairs),
+        "citation_membership_is_semantic_verification": False,
+        "citation_pairs": [{"execution_id": rid, "event_id": eid} for rid, eid in sorted(pairs)],
+    }
+
+
 def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
     settings, issuer, resource, jwks, algorithms, profile_key, required_scope, token_audience = _settings()
     db = db or GatewayDB(settings.database_url)
@@ -860,6 +885,10 @@ def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
             }
         safe = _protected(result, detail="rich" if wants_proposal else detail)
         if visibility is not None:
+            # Add only pairs that survived the full model-facing protection
+            # pipeline unchanged, never raw canonical identifiers.
+            inventory = _hosted_proposal_pairs(source_bundle, safe)
+            safe["proposal_request"]["hosted_citation_inventory"] = inventory
             check_hosted_proposal_visibility(organization_id, actor_id, visibility, source_bundle)
         return safe
 
