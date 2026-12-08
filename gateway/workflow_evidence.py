@@ -12,6 +12,7 @@ from hashlib import sha256
 import json
 from typing import Any
 
+from shared.core.browser_privacy import reharden_synced_browser_event
 from shared.evidence import rich_evidence_row
 from shared.time_utils import normalize_optional_timestamp, normalize_timestamp
 
@@ -63,9 +64,20 @@ def load_proposal_source_window(
     fingerprint = sha256(b"openworkgraph.proposal-source.v1\n")
     projected_bytes = 0
     for index, row in enumerate(candidates):
-        visible = rich_evidence_row(row, include_identity=True)
-        candidates[index] = visible
         try:
+            # The asynchronous migration may not yet have reached this legacy
+            # row. Apply the same current masking to the read copy, then
+            # derive convenience fields from the masked metadata, never the
+            # stale values. The stored row remains unchanged by this read.
+            try:
+                metadata = json.loads(row.get("metadata_json") or "{}")
+            except (ValueError, TypeError):
+                metadata = {}
+            if not isinstance(metadata, dict):
+                metadata = {}
+            hardened = reharden_synced_browser_event({**row, "metadata": metadata})
+            visible = rich_evidence_row(hardened, include_identity=True)
+            candidates[index] = visible
             encoded = json.dumps(visible, sort_keys=True, ensure_ascii=True,
                                  separators=(",", ":"), allow_nan=False).encode("ascii")
             projected_bytes += len(encoded) + 1

@@ -257,3 +257,8 @@ When the user asks for a reusable skill/procedure, additionally keep **observed 
 Your job is not merely to summarize the spreadsheet. Use the workflow evidence to understand how the user actually performed work. Combine it with all other context and tools you legitimately have access to. Then identify recurring processes, friction, avoidable switching, repeated checking, handoff problems, and opportunities to improve or automate the workflow.
 
 Do not assume OpenWorkGraph's own inferred task labels are correct. Reconstruct the work from the evidence when needed.
+
+
+### Proposal evidence during browser privacy upgrades
+
+Proposal reconstruction applies the current gateway browser masking to its read copy even before the asynchronous stored-row migration reaches that row. The persisted migration advances a tenant-specific privacy revision within each transaction that changes rows; preparation and review refuse if that revision changes before their final lifecycle check. This supplements deletion, retention and credential checks; it is not an atomic response lock. Ordinary navigation retains its existing migration behavior. A privacy rewrite can conservatively require preparing again even when its projected evidence is unchanged.

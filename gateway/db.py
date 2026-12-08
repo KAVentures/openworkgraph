@@ -33,6 +33,10 @@ AGENT_RECALL_PREDICATE = (
 
 
 SQLITE_SCHEMA = """
+CREATE TABLE IF NOT EXISTS organization_evidence_rehardening (
+  organization_id TEXT PRIMARY KEY,
+  generation BIGINT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS gateway_migrations (
   migration_key TEXT PRIMARY KEY,
   applied_at TEXT NOT NULL
@@ -150,6 +154,10 @@ CREATE INDEX IF NOT EXISTS idx_gateway_org_actor_agent_instant
 
 
 POSTGRES_SCHEMA = """
+CREATE TABLE IF NOT EXISTS organization_evidence_rehardening (
+  organization_id TEXT PRIMARY KEY,
+  generation BIGINT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS gateway_migrations (
   migration_key TEXT PRIMARY KEY,
   applied_at TEXT NOT NULL
@@ -375,8 +383,18 @@ class GatewayDB:
                     (key, rows[-1][0], rows[-1][1]),
                 )
 
+    def evidence_rehardening_generation(self, organization_id: str) -> int:
+        """Revision of committed browser privacy rewrites for this tenant."""
+        with self.connect() as conn:
+            row = self._execute(
+                conn, "SELECT generation FROM organization_evidence_rehardening WHERE organization_id = ?",
+                (organization_id,),
+            ).fetchone()
+        return int(row[0]) if row is not None else 0
+
     def _reharden_rows(self, conn, rows) -> int:
         changed = 0
+        changed_organizations = set()
         for row in rows:
             org, event_id, title, raw, app = (row[0], row[1], row[2], row[3], row[4])
             try:
@@ -390,12 +408,29 @@ class GatewayDB:
             new_meta = json.dumps(after.get("metadata") or {}, ensure_ascii=False)
             if after.get("window_title") == title and new_meta == json.dumps(meta, ensure_ascii=False):
                 continue
+            # Do not overwrite another replica's newer projection or a row
+            # that disappeared since this migration batch was selected.
+            cur = self._execute(
+                conn,
+                "UPDATE evidence_events SET window_title = ?, metadata_json = ?"
+                " WHERE organization_id = ? AND event_id = ? AND metadata_json = ?"
+                " AND (window_title = ? OR (window_title IS NULL AND ? IS NULL))",
+                (after.get("window_title"), new_meta, org, event_id, raw, title, title),
+            )
+            if cur.rowcount > 0:
+                changed += cur.rowcount
+                changed_organizations.add(org)
+        # One increment per changed tenant per committed migration batch.
+        # Rollback of the rewrite also rolls back the visibility revision.
+        for org in sorted(changed_organizations):
             self._execute(
                 conn,
-                "UPDATE evidence_events SET window_title = ?, metadata_json = ? WHERE organization_id = ? AND event_id = ?",
-                (after.get("window_title"), new_meta, org, event_id),
+                """INSERT INTO organization_evidence_rehardening(organization_id, generation)
+                   VALUES (?, 1)
+                   ON CONFLICT(organization_id) DO UPDATE
+                   SET generation = organization_evidence_rehardening.generation + 1""",
+                (org,),
             )
-            changed += 1
         return changed
 
     def _execute(self, conn, sql: str, params: tuple[Any, ...] = ()):

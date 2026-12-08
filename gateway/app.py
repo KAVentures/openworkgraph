@@ -17,7 +17,7 @@ from shared.time_utils import normalize_timestamp
 from .auth import ALLOWED_INTEGRATION_SCOPES, DEVICE_SCOPES, Principal, env_token_matches, issue_token, normalize_scopes
 from .db import GatewayDB
 from .enrollment import active_device_exists, consume_enrollment_grant, create_enrollment_grant, init_enrollment_schema
-from .lifecycle import (get_retention_policy, init_lifecycle_schema, proposal_visibility_conflict,
+from .lifecycle import (ProposalVisibilityState, get_retention_policy, init_lifecycle_schema, proposal_visibility_conflict,
                         proposal_visibility_state, set_retention_policy)
 from .policy import privacy_contract_violation
 from .proposal_input import decode_proposal_json, MAX_PROPOSAL_JSON_BYTES, validate_proposal_envelope
@@ -261,7 +261,7 @@ def create_app(*, settings: GatewaySettings | None = None, db: GatewayDB | None 
 
     def check_proposal_visibility(
         p: Principal, authorization: str | None,
-        initial: tuple[int, dict[str, Any]], bundle: dict[str, Any],
+        initial: ProposalVisibilityState, bundle: dict[str, Any],
     ) -> None:
         """Best-effort end-of-read fence, not a transactional authorization lock."""
         now_principal = principal(authorization)
@@ -1016,7 +1016,7 @@ def create_app(*, settings: GatewaySettings | None = None, db: GatewayDB | None 
             visibility = proposal_visibility_state(db, p.organization_id)
             if freeze_replay_window:
                 original_window = {"since": since, "until": until}
-                since, until = stable_proposal_window(p, actor_id, since, until, visibility[1])
+                since, until = stable_proposal_window(p, actor_id, since, until, visibility.retention)
         try:
             result = workflow_evidence(
                 db,

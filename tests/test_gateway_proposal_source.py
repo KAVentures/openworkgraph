@@ -271,3 +271,71 @@ def test_source_budget_counts_utf8_and_the_overflow_probe(db, monkeypatch):
     rows, coverage = _read(db, limit=1)
     assert [row["event_id"] for row in rows] == ["first"]
     assert coverage["source_limit_reached"] is True
+
+
+def test_legacy_browser_source_is_hardened_before_migration_and_fenced(db):
+    import json
+    from gateway.lifecycle import proposal_visibility_conflict, proposal_visibility_state
+
+    title = "acme.atlassian.net/wiki/spaces/OPS/pages/123456789/Private+Fixture?focusedCommentId=9"
+    metadata = {
+        "page": {"hostname": "acme.atlassian.net",
+                 "pathname": "/wiki/spaces/OPS/pages/123456789/Private+Fixture",
+                 "title": title},
+        "resource_reference": {"provider": "confluence", "token": "owg:r:abc"},
+    }
+    for org in ("acme", "other"):
+        principal = Principal("fixture", "device", org, "alice", "device", frozenset({"evidence:write"}))
+        assert db.insert_events(principal, [
+            {"event_id": "legacy", "observed_at": START.isoformat(), "app": "Chrome",
+             "source": "browser", "event_type": "browser_navigation_started",
+             "window_title": title, "metadata": metadata}
+        ])[0] == 1
+    # Simulate one legacy row that predates the current ingest-time masking.
+    with db.connect() as conn:
+        db._execute(conn, "UPDATE evidence_events SET window_title = ?, metadata_json = ?"
+                    " WHERE organization_id = ? AND event_id = ?",
+                    (title, json.dumps(metadata), "acme", "legacy"))
+    initial = proposal_visibility_state(db, "acme")
+    other_initial = proposal_visibility_state(db, "other")
+    rows, coverage = _read(db)
+    blob = json.dumps(rows)
+    for leak in ("Private+Fixture", "123456789", "focusedCommentId", "/OPS/"):
+        assert leak not in blob
+    assert rows[0]["metadata"]["resource_reference"] == metadata["resource_reference"]
+    assert db.trace_rows(organization_id="acme", actor_id="alice")[0]["window_title"] == title
+    assert db.reharden_stored_browser_rows() == 1
+    assert db.evidence_rehardening_generation("acme") == initial.rehardening_generation + 1
+    assert db.evidence_rehardening_generation("other") == other_initial.rehardening_generation
+    bundle = {"provenance": {"gateway_source_coverage": coverage}}
+    assert "privacy projection changed" in proposal_visibility_conflict(db, "acme", initial, bundle)
+    assert proposal_visibility_conflict(db, "other", other_initial, bundle) is None
+    after_rows, after_coverage = _read(db)
+    assert after_rows == rows
+    assert after_coverage["considered_source_sha256"] == coverage["considered_source_sha256"]
+    assert db.reharden_stored_browser_rows() == 0
+    assert db.evidence_rehardening_generation("acme") == initial.rehardening_generation + 1
+
+
+def test_rehardening_generation_rolls_back_with_rewrite(db):
+    import json
+
+    title = "acme.atlassian.net/wiki/spaces/OPS/pages/123456789/Private+Fixture?focusedCommentId=9"
+    metadata = {"page": {"hostname": "acme.atlassian.net", "pathname": "/wiki/spaces/OPS/pages/123456789/Private+Fixture",
+                         "title": title}}
+    principal = Principal("fixture", "device", "acme", "alice", "device", frozenset({"evidence:write"}))
+    assert db.insert_events(principal, [
+        {"event_id": "legacy", "observed_at": START.isoformat(), "app": "Chrome",
+         "source": "browser", "event_type": "browser_navigation_started"}
+    ])[0] == 1
+    raw = json.dumps(metadata)
+    with db.connect() as conn:
+        db._execute(conn, "UPDATE evidence_events SET window_title = ?, metadata_json = ?"
+                    " WHERE organization_id = ? AND event_id = ?", (title, raw, "acme", "legacy"))
+    generation = db.evidence_rehardening_generation("acme")
+    with pytest.raises(RuntimeError, match="abort fixture"):
+        with db.connect() as conn:
+            assert db._reharden_rows(conn, [("acme", "legacy", title, raw, "Chrome")]) == 1
+            raise RuntimeError("abort fixture")
+    assert db.evidence_rehardening_generation("acme") == generation
+    assert db.trace_rows(organization_id="acme", actor_id="alice")[0]["window_title"] == title

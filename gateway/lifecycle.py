@@ -4,7 +4,7 @@ import argparse
 import json
 import threading
 from datetime import datetime, timedelta, timezone
-from typing import Any
+from typing import Any, NamedTuple
 
 from shared.time_utils import normalize_timestamp
 from .db import GatewayDB
@@ -247,17 +247,27 @@ def evidence_deletion_generation(db: GatewayDB, organization_id: str) -> int:
     return int(row[0]) if row is not None else 0
 
 
-def proposal_visibility_state(db: GatewayDB, organization_id: str) -> tuple[int, dict[str, Any]]:
+class ProposalVisibilityState(NamedTuple):
+    deletion_generation: int
+    retention: dict[str, Any]
+    rehardening_generation: int
+
+
+def proposal_visibility_state(db: GatewayDB, organization_id: str) -> ProposalVisibilityState:
     """Capture lifecycle state before a proposal evidence read."""
-    return evidence_deletion_generation(db, organization_id), get_retention_policy(db, organization_id)
+    return ProposalVisibilityState(
+        evidence_deletion_generation(db, organization_id),
+        get_retention_policy(db, organization_id),
+        db.evidence_rehardening_generation(organization_id),
+    )
 
 
 def proposal_visibility_conflict(
     db: GatewayDB, organization_id: str,
-    initial: tuple[int, dict[str, Any]], bundle: dict[str, Any],
+    initial: ProposalVisibilityState, bundle: dict[str, Any],
 ) -> str | None:
     """Shared best-effort lifecycle fence; callers separately enforce identity."""
-    generation, retention = initial
+    generation, retention = initial.deletion_generation, initial.retention
     current = get_retention_policy(db, organization_id)
     if any(current.get(key) != retention.get(key) for key in ("retention_days", "updated_at")):
         return "retention policy changed; prepare again"
@@ -268,6 +278,8 @@ def proposal_visibility_conflict(
             return "evidence retention boundary changed; prepare again"
     if evidence_deletion_generation(db, organization_id) != generation:
         return "evidence was deleted during retrieval; prepare again"
+    if db.evidence_rehardening_generation(organization_id) != initial.rehardening_generation:
+        return "evidence privacy projection changed during retrieval; prepare again"
     return None
 
 
