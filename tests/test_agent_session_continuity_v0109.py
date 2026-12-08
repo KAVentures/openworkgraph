@@ -23,6 +23,11 @@ def _reset_local_store(monkeypatch, tmp_path: Path):
     return server_db, store, sensor
 
 
+def _recent_day() -> str:
+    """Yesterday's UTC date, so fixed times of day stay inside any retention window."""
+    return (datetime.now(timezone.utc) - timedelta(days=1)).strftime("%Y-%m-%d")
+
+
 def _recent_session_times() -> tuple[str, str, str]:
     """Fresh, stable timestamps for multi-scan tests; never depend on wall-date fixtures.
 
@@ -84,6 +89,7 @@ def test_native_parsers_drop_reasoning_outputs_and_raw_tool_content():
 
 
 def test_sensor_new_only_privacy_idempotence_and_richer_adapter_wins(monkeypatch, tmp_path):
+    day = _recent_day()  # inside the retention window, whatever policy an earlier test left behind
     db, store, sensor = _reset_local_store(monkeypatch, tmp_path)
     claude_dir = tmp_path / "claude"
     codex_dir = tmp_path / "codex"
@@ -101,7 +107,7 @@ def test_sensor_new_only_privacy_idempotence_and_richer_adapter_wins(monkeypatch
     existing = claude_dir / "existing.jsonl"
     existing.write_text(json.dumps({
         "type": "user", "sessionId": "old-native", "cwd": "/private/old-project",
-        "timestamp": "2026-09-29T10:00:00Z", "message": {"content": [{"type": "text", "text": "Old Anna Svensson context"}]},
+        "timestamp": f"{day}T10:00:00Z", "message": {"content": [{"type": "text", "text": "Old Anna Svensson context"}]},
     }) + "\n", encoding="utf-8")
 
     # First opt-in scan primes existing files to EOF: no historical backfill.
@@ -114,8 +120,8 @@ def test_sensor_new_only_privacy_idempotence_and_richer_adapter_wins(monkeypatch
     # never persist and detected personal details are tokenized before storage.
     fresh = claude_dir / "new.jsonl"
     fresh.write_text("\n".join([
-        json.dumps({"type": "user", "sessionId": "new-native", "cwd": "/private/project-alpha", "timestamp": "2026-09-29T10:02:00Z", "message": {"content": [{"type": "text", "text": "Work for Anna Svensson on Q4"}]}}),
-        json.dumps({"type": "assistant", "sessionId": "new-native", "cwd": "/private/project-alpha", "timestamp": "2026-09-29T10:02:01Z", "message": {"content": [{"type": "text", "text": "Working"}, {"type": "thinking", "thinking": "PRIVATE COT"}, {"type": "tool_use", "name": "Bash", "input": {"command": "git status && pytest -q --token SECRET"}}]}}),
+        json.dumps({"type": "user", "sessionId": "new-native", "cwd": "/private/project-alpha", "timestamp": f"{day}T10:02:00Z", "message": {"content": [{"type": "text", "text": "Work for Anna Svensson on Q4"}]}}),
+        json.dumps({"type": "assistant", "sessionId": "new-native", "cwd": "/private/project-alpha", "timestamp": f"{day}T10:02:01Z", "message": {"content": [{"type": "text", "text": "Working"}, {"type": "thinking", "thinking": "PRIVATE COT"}, {"type": "tool_use", "name": "Bash", "input": {"command": "git status && pytest -q --token SECRET"}}]}}),
     ]) + "\n", encoding="utf-8")
     sensor.scan_once()
     sessions = store.list_sessions()
@@ -141,7 +147,7 @@ def test_sensor_new_only_privacy_idempotence_and_richer_adapter_wins(monkeypatch
     from shared.tool_detail import workspace_ref
     wref = workspace_ref("/repo")
     richer_event = agent_event_to_evidence({
-        "event_id": "richer-otel", "observed_at": "2026-09-29T12:00:00Z",
+        "event_id": "richer-otel", "observed_at": f"{day}T12:00:00Z",
         "agent_name": "Codex", "provider": "openai", "framework": "codex",
         "session_id": "richer", "run_id": "richer", "operation": "tool_call",
         "status": "success", "observation_level": "native_trace", "tool_name": "exec_command",
@@ -151,12 +157,12 @@ def test_sensor_new_only_privacy_idempotence_and_richer_adapter_wins(monkeypatch
     db.insert_events([richer_event])
     codex_file = codex_dir / "new.jsonl"
     codex_file.write_text("\n".join([
-        json.dumps({"type": "session_meta", "timestamp": "2026-09-29T11:59:59Z", "payload": {"id": "codex-native", "cwd": "/repo"}}),
-        json.dumps({"type": "response_item", "timestamp": "2026-09-29T12:00:00Z", "payload": {"type": "function_call", "name": "exec_command", "call_id": "secret-call-id", "arguments": json.dumps({"command": "git status"})}}),
+        json.dumps({"type": "session_meta", "timestamp": f"{day}T11:59:59Z", "payload": {"id": "codex-native", "cwd": "/repo"}}),
+        json.dumps({"type": "response_item", "timestamp": f"{day}T12:00:00Z", "payload": {"type": "function_call", "name": "exec_command", "call_id": "secret-call-id", "arguments": json.dumps({"command": "git status"})}}),
     ]) + "\n", encoding="utf-8")
     sensor.scan_once()
     with db.connect() as conn:
-        same = conn.execute("SELECT sensor_id FROM events WHERE event_type='agent_tool_call' AND observed_at='2026-09-29T12:00:00Z'").fetchall()
+        same = conn.execute(f"SELECT sensor_id FROM events WHERE event_type='agent_tool_call' AND observed_at='{day}T12:00:00Z'").fetchall()
     assert [row[0] for row in same] == ["agent:otel:codex"]
 
 
@@ -240,6 +246,7 @@ def test_connector_message_cursor_never_backfills_pre_opt_in(monkeypatch, tmp_pa
 
 
 def test_codex_file_context_carries_forward_and_partial_jsonl_is_retried(monkeypatch, tmp_path):
+    day = _recent_day()  # inside the retention window, whatever policy an earlier test left behind
     db, store, sensor = _reset_local_store(monkeypatch, tmp_path)
     codex_dir = tmp_path / "codex"
     codex_dir.mkdir()
@@ -257,11 +264,11 @@ def test_codex_file_context_carries_forward_and_partial_jsonl_is_retried(monkeyp
     sensor.scan_once()
     path = codex_dir / "session.jsonl"
     first = json.dumps({
-        "type": "session_meta", "timestamp": "2026-09-29T12:00:00Z",
+        "type": "session_meta", "timestamp": f"{day}T12:00:00Z",
         "payload": {"id": "native-session-id", "cwd": "/repo/project"},
     })
     partial_obj = {
-        "type": "response_item", "timestamp": "2026-09-29T12:00:01Z",
+        "type": "response_item", "timestamp": f"{day}T12:00:01Z",
         "payload": {"type": "function_call", "name": "exec_command", "call_id": "call-1", "arguments": json.dumps({"command": "pytest -q"})},
     }
     partial = json.dumps(partial_obj)

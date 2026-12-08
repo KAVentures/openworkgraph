@@ -395,6 +395,7 @@ class GatewayDB:
     def insert_events(self, principal: Principal, events: list[dict[str, Any]]) -> tuple[int, list[str]]:
         inserted = 0
         acknowledged: list[str] = []
+        rows: list[tuple[Any, ...]] = []
         now = _now()
         with self.connect() as conn:
             for event in events:
@@ -402,7 +403,7 @@ class GatewayDB:
                 if not event_id:
                     continue
                 acknowledged.append(event_id)
-                params = (
+                rows.append((
                     event_id,
                     str(event.get("observed_at") or now),
                     str(event.get("schema_version") or "1.0"),
@@ -418,14 +419,23 @@ class GatewayDB:
                     float(event.get("duration_seconds") or 0),
                     json.dumps(event.get("metadata") or {}, ensure_ascii=False),
                     now,
-                )
-                sql = (
-                    """INSERT INTO evidence_events(event_id, observed_at, schema_version, organization_id, actor_id, device_id, sensor_id, source, session_id, app, window_title, event_type, duration_seconds, metadata_json, ingested_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(organization_id, event_id) DO NOTHING"""
-                    if self.is_postgres
-                    else """INSERT OR IGNORE INTO evidence_events(event_id, observed_at, schema_version, organization_id, actor_id, device_id, sensor_id, source, session_id, app, window_title, event_type, duration_seconds, metadata_json, ingested_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"""
-                )
-                cur = self._execute(conn, sql, params)
-                inserted += max(0, int(cur.rowcount or 0))
+                ))
+            columns = ("INSERT{} INTO evidence_events(event_id, observed_at, schema_version, organization_id, actor_id, "
+                       "device_id, sensor_id, source, session_id, app, window_title, event_type, duration_seconds, "
+                       "metadata_json, ingested_at) VALUES ")
+            one = "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+            if self.is_postgres:
+                # One statement per chunk instead of one round trip per event; RETURNING counts only new rows.
+                for start in range(0, len(rows), 500):
+                    chunk = rows[start:start + 500]
+                    sql = (columns.format("") + ", ".join([one] * len(chunk))
+                           + " ON CONFLICT(organization_id, event_id) DO NOTHING RETURNING event_id")
+                    cur = self._execute(conn, sql, tuple(v for row in chunk for v in row))
+                    inserted += len(cur.fetchall())
+            else:
+                for row in rows:
+                    cur = self._execute(conn, columns.format(" OR IGNORE") + one, row)
+                    inserted += max(0, int(cur.rowcount or 0))
         return inserted, acknowledged
 
     def report_recorder_heartbeat(
@@ -514,6 +524,22 @@ class GatewayDB:
         columns = [d[0] for d in cur.description] if cur.description else None
         rows = [self._row(row, columns) for row in cur.fetchall()]
         return {(r["actor_id"], r["device_id"], r["device_token_id"]): r for r in rows}
+
+    def actor_sync_health(self, *, organization_id: str, actor_id: str) -> list[dict[str, Any]]:
+        """This actor's sync reports from still-active device credentials, with enrollment time."""
+        with self.connect() as conn:
+            cur = self._execute(conn, """
+                SELECT s.received_at, s.sync_state, s.unprocessed_local_events, s.quarantined_events,
+                       s.last_success_age_seconds, s.sync_error_present, t.created_at AS device_enrolled_at
+                FROM device_sync_health s JOIN access_tokens t
+                  ON t.token_id = s.device_token_id AND t.organization_id = s.organization_id
+                 AND t.actor_id = s.actor_id AND t.device_id = s.device_id
+                 AND t.token_type = 'device' AND t.revoked_at IS NULL
+                WHERE s.organization_id = ? AND s.actor_id = ?
+                ORDER BY s.received_at DESC LIMIT 20
+            """, (organization_id, actor_id))
+            columns = [d[0] for d in cur.description] if cur.description else None
+            return [self._row(row, columns) for row in cur.fetchall()]
 
     def last_recorder_heartbeat(
         self, *, organization_id: str, actor_id: str,
