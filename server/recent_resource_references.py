@@ -13,6 +13,7 @@ from typing import Any
 
 _RESOURCE = re.compile(r"^owg:r:[0-9a-f]{32}$")
 _FILE = re.compile(r"^owg:f:[0-9a-f]{16,64}$")
+_HINT = re.compile(r"[a-zA-Z0-9._:-]{1,120}")
 _MAX_SCAN_ROWS = 1600
 _MIN_SCAN_ROWS = 256
 _MAX_EVENT_ID = 200
@@ -82,29 +83,55 @@ def lease_window(
     return mode, " OR ".join(f"({part})" for part in allowed), args
 
 
+def _unique_metadata_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in out:
+            raise ValueError("ambiguous duplicate metadata key")
+        out[key] = value
+    return out
+
+
+def _exact_event_id(value: Any) -> str:
+    if not isinstance(value, str) or not 0 < len(value) <= _MAX_EVENT_ID:
+        return ""
+    if any(char.isspace() or ord(char) < 32 or ord(char) == 127 for char in value):
+        return ""
+    return value
+
+
 def sanitized_pointers(metadata_json: Any) -> dict[str, Any]:
-    """Project one row's metadata to opaque resource/file pointers only."""
+    """Project only unambiguous, already-observed opaque resource/file pointers.
+
+    Never coerce nonstrings or truncate malformed hints into valid identities.
+    Duplicate JSON keys have no unique interpretation; deep malformed metadata
+    must not abort an otherwise usable reference scan.
+    """
+    if not isinstance(metadata_json, str):
+        return {}
     try:
-        meta = json.loads(str(metadata_json or "{}"))
-    except (TypeError, ValueError):
+        meta = json.loads(metadata_json, object_pairs_hook=_unique_metadata_object)
+    except (TypeError, ValueError, RecursionError):
         return {}
     if not isinstance(meta, dict):
         return {}
     sanitized: dict[str, Any] = {}
     reference = meta.get("resource_reference")
     if isinstance(reference, dict):
-        ref = str(reference.get("resource_ref") or "")
-        if _RESOURCE.fullmatch(ref):
+        ref = reference.get("resource_ref")
+        if isinstance(ref, str) and _RESOURCE.fullmatch(ref):
             sanitized["resource_reference"] = {"resource_ref": ref}
             for field in ("provider", "resource_kind", "host", "resolution"):
-                value = str(reference.get(field) or "")[:120]
-                # No path/query/credentials or arbitrary content enters the
-                # AI-visible pointer projection.
-                if value and re.fullmatch(r"[a-zA-Z0-9._:-]{1,120}", value):
+                value = reference.get(field)
+                # Validate the full string before retaining it. A safe prefix
+                # of a malformed hint is not an observed provider/kind/host.
+                if isinstance(value, str) and _HINT.fullmatch(value):
                     sanitized["resource_reference"][field] = value
     file_ref = meta.get("file_reference")
-    if isinstance(file_ref, dict) and _FILE.fullmatch(str(file_ref.get("file_ref") or "")):
-        sanitized["file_reference"] = {"file_ref": str(file_ref["file_ref"])}
+    if isinstance(file_ref, dict):
+        token = file_ref.get("file_ref")
+        if isinstance(token, str) and _FILE.fullmatch(token):
+            sanitized["file_reference"] = {"file_ref": token}
     return sanitized
 
 
@@ -167,12 +194,13 @@ def reference_tail(
         coverage["reference_rows_examined"] += 1
         data = dict(row)
         sanitized = sanitized_pointers(data.get("metadata_json"))
-        observed_at = str(data.get("observed_at") or "")
-        if not sanitized or len(observed_at) > 80 or _date(observed_at) is None:
+        observed_at = data.get("observed_at")
+        if (not sanitized or not isinstance(observed_at, str)
+                or len(observed_at) > 80 or _exact_utc(observed_at) is None):
             coverage["reference_rows_invalid"] += 1
             continue
-        event_id = str(data.get("event_id") or "")
-        if not event_id or len(event_id) > _MAX_EVENT_ID:
+        event_id = _exact_event_id(data.get("event_id"))
+        if not event_id:
             # Never turn a truncated identifier into a seemingly exact citation.
             coverage["reference_rows_without_exact_event_id"] += 1
             event_id = ""
