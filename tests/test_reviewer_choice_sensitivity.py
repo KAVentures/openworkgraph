@@ -102,5 +102,30 @@ class SensitivityTests(unittest.TestCase):
             sensitivity.review_sensitivity(episodes,mapping,a,b,c)
 
 
+    def test_blinded_sheet_remains_opaque_after_scoring(self):
+        episodes,mapping,a,b,c=make(1)
+        sensitivity.review_sensitivity(episodes,mapping,a,b,c)
+        self.assertTrue(all("episode_id" not in row for sheet in (a,b,c) for row in sheet.values()))
+
+    def test_explicit_mismatched_review_episode_is_rejected(self):
+        episodes,mapping,a,b,c=make(1)
+        a[next(iter(a))]["episode_id"]="different-episode"
+        with self.assertRaisesRegex(ValueError,"frozen binding"):
+            sensitivity.review_sensitivity(episodes,mapping,a,b,c)
+
+    def test_duplicate_or_nonexact_truth_ids_are_rejected(self):
+        episodes,mapping,a,b,c=make(1)
+        with self.assertRaisesRegex(ValueError,"duplicate episode_id"):
+            sensitivity.review_sensitivity(episodes+episodes,mapping,a,b,c)
+        with self.assertRaisesRegex(ValueError,"exact string"):
+            sensitivity.review_sensitivity([{**episodes[0],"episode_id":" ep0"}],mapping,a,b,c)
+
+    def test_missing_agent_ground_truth_is_not_assumed_empty(self):
+        episodes,mapping,a,b,c=make(1)
+        episodes[0].pop("correct_agent_runs")
+        with self.assertRaisesRegex(ValueError,"correct_agent_runs"):
+            sensitivity.review_sensitivity(episodes,mapping,a,b,c)
+
+
 if __name__=="__main__":
     unittest.main()
