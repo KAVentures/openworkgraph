@@ -58,3 +58,28 @@ def test_decoder_does_not_echo_private_input():
     with pytest.raises(ValueError) as error:
         parser.decode_proposal_json('{"private-fixture-key":1,"private-fixture-key":2}')
     assert "private-fixture-key" not in str(error.value)
+
+
+def test_proposal_envelope_bounds_and_pin():
+    from copy import deepcopy
+    from shared.external_ai_proposal import FORMAT, SECTIONS
+
+    pin = "a" * 64
+    valid = {"format": FORMAT, "evidence_sha256": pin, "sections": {
+        section: [{"kind": "unknown", "text": "Unresolved", "citations": []}]
+        for section in SECTIONS
+    }}
+    parser.validate_proposal_envelope(valid, pin)
+    invalid = [{}, {**valid, "format": "wrong"}, {**valid, "evidence_sha256": "b" * 64},
+               {**valid, "sections": {}}, {**valid, "unexpected": True}]
+    for replacement in ([], [{}], [{"kind": "unknown", "text": "x" * 2001, "citations": []}],
+                        [{"kind": "observed", "text": "x", "citations": [{}] * 21}],
+                        valid["sections"]["goal"] * 21):
+        altered = deepcopy(valid)
+        altered["sections"]["goal"] = replacement
+        invalid.append(altered)
+    for proposal in invalid:
+        with pytest.raises(ValueError):
+            parser.validate_proposal_envelope(proposal, pin)
+    with pytest.raises(ValueError):
+        parser.validate_proposal_envelope(valid, "g" * 64)
