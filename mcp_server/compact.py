@@ -564,8 +564,11 @@ def get_current_work_context(
     capture_status says whether the desktop and browser recorders are
     currently recording; when they are not, missing recent evidence is not evidence of no work.
     """
+    from .overview_history_guard import read_overview_history_fence, require_unchanged_overview_history
+
     name = "get_current_work_context"
     core._begin(name)
+    history_fence = read_overview_history_fence(secure_runtime.secure_get)
     trace = secure_runtime.secure_get(
         "/v1/workflow-trace",
         _trace_params(cursor=cursor, limit=limit, scope="current", order="newest"),
@@ -593,16 +596,9 @@ def get_current_work_context(
         # Even if the user checked email this morning, their unfinished prior
         # work still matters. Keep current evidence separate from older evidence.
         # Do not read prior sessions at all without an explicit active grant.
-        granted_since: str | None = None
-        try:
-            response = secure_runtime.secure_get("/v1/history/ai-access")
-            access = response.get("access") if isinstance(response, dict) else None
-            if isinstance(access, dict):
-                saved_history_mode = str(access.get("mode") or "off")
-                if saved_history_mode == "selected_range":
-                    granted_since = str(access.get("since") or "") or None
-        except Exception:
-            saved_history_mode = "off"
+        access = history_fence.access
+        saved_history_mode = access["mode"]
+        granted_since = access.get("since") if saved_history_mode == "selected_range" else None
         if saved_history_mode in {"selected_range", "all_saved"}:
             since = granted_since if saved_history_mode == "selected_range" else (
                 datetime.now().astimezone() - timedelta(days=14)
@@ -921,7 +917,7 @@ def get_current_work_context(
             "reason": "the compact recent overview did not establish relevant work",
         })
 
-    return core._finish(name, {
+    overview = {
         "capture_status": _capture_status(),
         "continuity_context": continuity_context,
         "trace": _slim_trace(trace),
@@ -955,7 +951,18 @@ def get_current_work_context(
         "continuity_context_is_derived": True,
         "reconstruction_guidance": "Use continuity_context to locate likely resources, inspect them with authorized source connectors, and use get_workflow_trace when chronology matters. Do not imitate historical UI steps unless the user asks.",
         "data_layer": "rich_ai_context_compact_overview",
-    })
+        "history_consistency": {
+            "authorization_state_rechecked": True,
+            "transactional_snapshot": False,
+        },
+    }
+    # Withhold the entire assembled payload on any policy-state mismatch.
+    # Check before preparation/audit and again afterward: either can take
+    # time and must not extend the validity of earlier endpoint responses.
+    require_unchanged_overview_history(history_fence, secure_runtime.secure_get)
+    protected = core._finish(name, overview)
+    require_unchanged_overview_history(history_fence, secure_runtime.secure_get)
+    return protected
 
 
 
