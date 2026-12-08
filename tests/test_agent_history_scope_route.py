@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from contextlib import contextmanager
+import json
 import sqlite3
 
 from fastapi import HTTPException, Request
@@ -18,8 +19,7 @@ def test_ai_trace_revalidates_grant_after_projection(monkeypatch, change):
         "headers": [(b"x-openworkgraph-context", b"ai")],
     })
     state = {"grant": {"mode": "all_saved"}, "generation": 1}
-    monkeypatch.setattr(history_policy, "active_ai_history_access", lambda: dict(state["grant"]))
-    monkeypatch.setattr(history_policy, "history_generation", lambda: state["generation"])
+    monkeypatch.setattr(history_policy, "ai_history_snapshot", lambda: (dict(state["grant"]), state["generation"]))
     monkeypatch.setenv("WORKFLOW_OBSERVER_RUN_STARTED_AT", "2026-10-14T09:00:00Z")
     monkeypatch.setattr(route, "_require_agent_report_read", lambda request: None)
 
@@ -47,7 +47,9 @@ def test_ai_trace_revalidates_grant_after_projection(monkeypatch, change):
         return payload
     monkeypatch.setattr(route, "enrich_agent_execution_payload", enrich)
     if change == "none":
-        result = route.get_agent_execution_traces(request)
+        response = route.get_agent_execution_traces(request)
+        assert response.headers["Cache-Control"] == "no-store"
+        result = json.loads(response.body)
         assert result["seen"] == 1
         assert result["evidence_rows_considered"] == 1
         assert result["history_access_limited"] is False
@@ -67,8 +69,7 @@ def test_ai_trace_without_grant_or_recording_does_not_read_agent_rows(monkeypatc
         "type": "http", "method": "GET", "path": "/v1/agent-execution-traces",
         "headers": [(b"x-openworkgraph-context", b"ai")],
     })
-    monkeypatch.setattr(history_policy, "active_ai_history_access", lambda: {"mode": "off"})
-    monkeypatch.setattr(history_policy, "history_generation", lambda: 1)
+    monkeypatch.setattr(history_policy, "ai_history_snapshot", lambda: ({"mode": "off"}, 1))
     monkeypatch.delenv("WORKFLOW_OBSERVER_RUN_STARTED_AT", raising=False)
     monkeypatch.setattr(route, "_require_agent_report_read", lambda request: None)
 
