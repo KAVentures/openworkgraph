@@ -1,0 +1,139 @@
+"""Coherent proposal reads use a bounded, single database statement."""
+from __future__ import annotations
+
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
+from gateway.auth import Principal
+from gateway.db import GatewayDB
+from gateway.lifecycle import set_retention_policy
+from gateway.workflow_evidence import load_gateway_evidence_window, load_proposal_source_window
+
+
+START = datetime(2026, 10, 1, tzinfo=timezone.utc)
+END = (START + timedelta(days=1)).isoformat()
+
+
+def _insert(db, org, actor, indices):
+    principal = Principal("device-token", "device", org, actor, "device", frozenset({"evidence:write"}))
+    rows = [
+        {"event_id": f"{actor}-{i:06}", "observed_at": (START + timedelta(seconds=i)).isoformat(),
+         "app": "Gmail", "event_type": "focus_span", "duration_seconds": 1,
+         "metadata": {"fixture": i}, "session_id": "session"}
+        for i in indices
+    ]
+    assert db.insert_events(principal, rows)[0] == len(rows)
+
+
+def _read(db, limit=100, **kwargs):
+    return load_proposal_source_window(db, organization_id="acme", actor_id="alice",
+                                       since=START.isoformat(), until=END, limit=limit, **kwargs)
+
+
+@pytest.fixture
+def db(tmp_path):
+    value = GatewayDB(f"sqlite:///{tmp_path / 'source.db'}")
+    value.init()
+    return value
+
+
+def test_single_statement_matches_paginated_scope_and_order(db, monkeypatch):
+    # More than the regular SQL limit as well as many trace pages.
+    _insert(db, "acme", "alice", range(5101))
+    _insert(db, "acme", "bob", range(3))
+    _insert(db, "other", "alice", range(3))
+    kwargs = dict(organization_id="acme", actor_id="alice", since=START.isoformat(),
+                  until=END, limit=5100)
+    expected, old_coverage = load_gateway_evidence_window(db, **kwargs)
+    calls = []
+    original = db.trace_rows
+
+    def trace(**params):
+        calls.append(params)
+        return original(**params)
+
+    monkeypatch.setattr(db, "trace_rows", trace)
+    rows, coverage = load_proposal_source_window(db, **kwargs)
+    assert rows == expected
+    assert len(rows) == 5100
+    assert len(calls) == 1
+    assert calls[0]["limit"] == 5101
+    assert calls[0]["single_statement_source"] is True
+    assert calls[0]["organization_id"] == "acme"
+    assert calls[0]["actor_id"] == "alice"
+    assert {k: coverage[k] for k in old_coverage} == old_coverage
+    assert coverage["source_read_consistency"] == "single_database_statement"
+    assert len(coverage["considered_source_sha256"]) == 64
+    assert coverage["source_limit_reached"] is True
+
+    # Regular callers keep their original row cap.
+    assert len(original(organization_id="acme", actor_id="alice", limit=5101)) == 5001
+    with pytest.raises(ValueError, match="cannot use a cursor"):
+        original(organization_id="acme", actor_id="alice", after_at=START.isoformat(),
+                 after_event_id="alice-000000", single_statement_source=True)
+
+
+def test_fingerprint_changes_for_same_count_edit_and_not_unconsidered_rows(db):
+    _insert(db, "acme", "alice", range(5))
+    rows, first = _read(db, limit=3)
+    assert len(rows) == 3 and first["source_limit_reached"]
+    assert _read(db, limit=3)[1] == first
+    with db.connect() as conn:
+        db._execute(conn, "UPDATE evidence_events SET window_title=? WHERE organization_id=? AND event_id=?",
+                    ("outside budget", "acme", "alice-000004"))
+    assert _read(db, limit=3)[1] == first
+    _insert(db, "acme", "bob", range(3))
+    _insert(db, "other", "alice", range(3))
+    assert _read(db, limit=3)[1] == first
+    with db.connect() as conn:
+        db._execute(conn, "UPDATE evidence_events SET window_title=? WHERE organization_id=? AND event_id=?",
+                    ("same count edit", "acme", "alice-000001"))
+    _, changed = _read(db, limit=3)
+    assert changed["source_event_rows_considered"] == first["source_event_rows_considered"]
+    assert changed["considered_source_sha256"] != first["considered_source_sha256"]
+
+
+def test_ingestion_after_select_does_not_mix_returned_snapshot(db, monkeypatch):
+    _insert(db, "acme", "alice", [0, 2, 4])
+    original = db.trace_rows
+    calls = 0
+
+    def trace_then_ingest(**params):
+        nonlocal calls
+        calls += 1
+        snapshot = original(**params)
+        _insert(db, "acme", "alice", [1, 3])
+        return snapshot
+
+    with monkeypatch.context() as patch:
+        patch.setattr(db, "trace_rows", trace_then_ingest)
+        before, coverage = _read(db)
+    after, current = _read(db)
+    assert calls == 1
+    assert [row["event_id"] for row in before] == ["alice-000000", "alice-000002", "alice-000004"]
+    assert len(after) == 5
+    assert current["considered_source_sha256"] != coverage["considered_source_sha256"]
+
+
+def test_empty_source_and_retention_are_honest(db, monkeypatch):
+    rows, coverage = _read(db)
+    assert rows == []
+    assert coverage["first_considered_at"] is None
+    assert coverage["last_considered_at"] is None
+    assert coverage["source_limit_reached"] is False
+    _insert(db, "acme", "alice", [0, 2, 4])
+
+    class RetentionClock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            instant = START + timedelta(days=1, seconds=2)
+            return instant.astimezone(tz) if tz else instant.replace(tzinfo=None)
+
+    monkeypatch.setattr("gateway.lifecycle.datetime", RetentionClock)
+    set_retention_policy(db, "acme", 1)
+    rows, coverage = _read(db)
+    assert [row["event_id"] for row in rows] == ["alice-000002", "alice-000004"]
+    assert coverage["source_event_rows_considered"] == 2
+    assert coverage["first_considered_at"] == (START + timedelta(seconds=2)).isoformat()
+    assert coverage["considered_source_sha256"] != _read(db, limit=1)[1]["considered_source_sha256"]
