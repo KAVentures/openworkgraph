@@ -6,6 +6,9 @@ import os
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import JSONResponse
+
+from .continuity_history_response import checked_continuity_response
 
 from .agent_execution_traces import agent_execution_traces
 from .agent_observability import enrich_agent_execution_payload
@@ -51,7 +54,7 @@ def _sanitize_tool_names(payload: dict[str, Any]) -> dict[str, Any]:
     return payload
 
 
-@router.get("/v1/agent-execution-traces")
+@router.get("/v1/agent-execution-traces", response_model=dict[str, Any])
 def get_agent_execution_traces(
     request: Request,
     family_key: str = "",
@@ -62,7 +65,7 @@ def get_agent_execution_traces(
     limit: int = 20,
     max_events_per_execution: int = 100,
     hide_disconnected: bool = False,
-) -> dict[str, Any]:
+) -> dict[str, Any] | JSONResponse:
     """Return privacy-safe ordered structural traces for observed agent runs."""
     _require_agent_report_read(request)
     if since and _parse(since) is None: raise HTTPException(status_code=422, detail="invalid since")
@@ -73,12 +76,11 @@ def get_agent_execution_traces(
     scope_metadata: dict[str, Any] = {}
     try:
         if ai_context:
-            from shared.history_policy import active_ai_history_access, history_generation
+            from shared.history_policy import ai_history_snapshot
             from .agent_history_scope import scoped_agent_rows
             from .db import connect, _row_to_event
 
-            grant = active_ai_history_access()
-            generation = history_generation()
+            grant, generation = ai_history_snapshot()
             run_start = os.getenv("WORKFLOW_OBSERVER_RUN_STARTED_AT")
             with connect() as connection:
                 rows, truncated, mode = scoped_agent_rows(
@@ -117,11 +119,7 @@ def get_agent_execution_traces(
         raise HTTPException(status_code=403, detail="Saved-history AI access does not cover agent evidence") from exc
     except (TypeError, ValueError) as exc:
         raise HTTPException(status_code=422, detail="invalid agent-execution-trace query") from exc
-    if ai_context and (active_ai_history_access() != grant
-                       or history_generation() != generation
-                       or os.getenv("WORKFLOW_OBSERVER_RUN_STARTED_AT") != run_start):
-        raise HTTPException(status_code=403, detail="History access changed during agent evidence lookup")
-    return {
+    result = {
         **payload,
         **scope_metadata,
         "evidence_rows_considered": len(raw),
@@ -132,16 +130,22 @@ def get_agent_execution_traces(
         "read_only": True,
         "writes_performed": False,
     }
+    if ai_context:
+        return checked_continuity_response(
+            result, grant=grant, generation=generation, run_started_at=run_start,
+            denial_detail="History access changed during agent evidence lookup",
+        )
+    return result
 
 
-@router.get("/v1/browser-ai-runs")
+@router.get("/v1/browser-ai-runs", response_model=dict[str, Any])
 def get_local_browser_ai_runs(
     request: Request,
     execution_id: str = "",
     limit: int = 20,
     evidence_limit: int = 25000,
     since: str | None = None,
-) -> dict[str, Any]:
+) -> JSONResponse:
     """Read-only local Web AI runs + opaque same-tab conversation references.
 
     The browser lifecycle must never assert a verified successful task. This
@@ -150,12 +154,11 @@ def get_local_browser_ai_runs(
     _require_agent_report_read(request)
     if str(request.headers.get("X-OpenWorkGraph-Context") or "").strip().lower() != "ai":
         raise HTTPException(status_code=403, detail="AI-context access required")
-    from shared.history_policy import active_ai_history_access, history_generation
+    from shared.history_policy import ai_history_snapshot
     from .db import connect
     from .local_browser_ai_runs import local_web_ai_runs
 
-    grant = active_ai_history_access()
-    generation = history_generation()
+    grant, generation = ai_history_snapshot()
     run_start = os.getenv("WORKFLOW_OBSERVER_RUN_STARTED_AT")
     try:
         with connect() as conn:
@@ -166,8 +169,7 @@ def get_local_browser_ai_runs(
             )
     except (TypeError, ValueError) as exc:
         raise HTTPException(status_code=422, detail="invalid browser AI run query") from exc
-    if (active_ai_history_access() != grant
-            or history_generation() != generation
-            or os.getenv("WORKFLOW_OBSERVER_RUN_STARTED_AT") != run_start):
-        raise HTTPException(status_code=403, detail="History access changed during browser AI run lookup")
-    return payload
+    return checked_continuity_response(
+        payload, grant=grant, generation=generation, run_started_at=run_start,
+        denial_detail="History access changed during browser AI run lookup",
+    )
