@@ -217,6 +217,27 @@ def test_gateway_proposal_review_uses_rebuilt_evidence(tmp_path, monkeypatch, se
                 def now(cls, tz=None):
                     return cls.instant.astimezone(tz) if tz else cls.instant.replace(tzinfo=None)
 
+            # The trace snapshot is independently controlled for the omitted
+            # end-bound path. No retention is enabled for this first case.
+            with monkeypatch.context() as patch:
+                patch.setattr("gateway.query.datetime", RetentionClock)
+                snapshot = client.get("/v1/workflow-evidence",
+                                      params={**selector, "include_proposal_request": True,
+                                              "freeze_replay_window": True}, headers=h)
+                assert snapshot.status_code == 200, snapshot.text
+                snapshot_bundle = snapshot.json()
+                snapshot_request = snapshot_bundle.pop("proposal_request")
+                snapshot_parameters = snapshot_request["review_parameters"]
+                assert snapshot_parameters["since"] is None
+                assert snapshot_parameters["until"] == normalize_timestamp("2026-10-10T00:00:00Z")
+                assert snapshot_request["fixed_window"]["later_events_outside_fixed_window_excluded"] is True
+                assert digest(snapshot_bundle) == snapshot_request["evidence_sha256"]
+                snapshot_body = {**snapshot_parameters, "evidence_sha256": snapshot_request["evidence_sha256"],
+                                 "proposal": {**proposal, "evidence_sha256": snapshot_request["evidence_sha256"]}}
+                RetentionClock.instant = datetime(2026, 10, 11, tzinfo=timezone.utc)
+                assert client.post(url, json=snapshot_body, headers=h).status_code == 200
+            RetentionClock.instant = datetime(2026, 10, 10, tzinfo=timezone.utc)
+
             with monkeypatch.context() as patch:
                 patch.setattr("gateway.lifecycle.datetime", RetentionClock)
                 set_retention_policy(db, "acme", 20)
@@ -253,8 +274,24 @@ def test_gateway_proposal_review_uses_rebuilt_evidence(tmp_path, monkeypatch, se
                 assert client.post("/v1/evidence/batch", headers={"Authorization": f"Bearer {alice['token']}"},
                                    json={"events": outside}).status_code == 200
                 assert client.post(url, json=frozen_body, headers=h).status_code == 200
+                inside = _event("inside-fixed", "2026-10-02T11:00:00Z", "Gmail", "late-inside")
+                assert client.post("/v1/evidence/batch", headers={"Authorization": f"Bearer {alice['token']}"},
+                                   json={"events": [inside]}).status_code == 200
+                assert client.post(url, json=frozen_body, headers=h).status_code in (400, 422)
+
+                # Reprepare the same explicit window; the new pin must
+                # work before expiration and fail after the cutoff passes it.
+                fresh = client.get("/v1/workflow-evidence",
+                                   params={**selector, "since": fixed_parameters["since"], "until": _END,
+                                           "include_proposal_request": True, "freeze_replay_window": True}, headers=h)
+                assert fresh.status_code == 200, fresh.text
+                fresh_request = fresh.json()["proposal_request"]
+                assert fresh_request["evidence_sha256"] != frozen_request["evidence_sha256"]
+                fresh_body = {**fresh_request["review_parameters"], "evidence_sha256": fresh_request["evidence_sha256"],
+                              "proposal": {**proposal, "evidence_sha256": fresh_request["evidence_sha256"]}}
+                assert client.post(url, json=fresh_body, headers=h).status_code == 200
                 RetentionClock.instant = datetime(2026, 10, 24, tzinfo=timezone.utc)
-                assert client.post(url, json=frozen_body, headers=h).status_code in (400, 409, 422)
+                assert client.post(url, json=fresh_body, headers=h).status_code in (400, 409, 422)
                 set_retention_policy(db, "acme", None)
 
             # Reprepare the ordinary unbounded-lower selection after the
