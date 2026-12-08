@@ -25,13 +25,14 @@ _END = "2026-10-04T00:00:00+00:00"
 @pytest.mark.parametrize("selector_kind, selection", [
     ("explicit", {}),
     ("explicit", {"until": _END}),
+    ("explicit", {"since": "2026-10-01T00:00:00+00:00", "until": _END}),
     ("explicit", {"until": _END, "source_event_limit": 10}),
     ("explicit", {"until": _END, "max_runs": 1}),
     ("explicit", {"until": _END, "source_event_limit": 10, "max_runs": 1}),
     ("explicit", {"until": _END, "max_events_per_run": 1}),
     ("family", {"until": _END}),
     ("family", {"until": _END, "source_event_limit": 10, "max_runs": 1}),
-], ids=["implicit-end", "explicit-end", "source-limit", "run-limit", "both-limits",
+], ids=["implicit-end", "explicit-end", "explicit-window", "source-limit", "run-limit", "both-limits",
         "event-limit", "family", "bounded-family"])
 def test_gateway_proposal_review_uses_rebuilt_evidence(tmp_path, selector_kind, selection):
     db = GatewayDB(f"sqlite:///{tmp_path / 'gateway.db'}")
@@ -70,6 +71,7 @@ def test_gateway_proposal_review_uses_rebuilt_evidence(tmp_path, selector_kind, 
         assert replay["source_event_limit"] == selection.get("source_event_limit", 25_000)
         assert replay["max_runs"] == selection.get("max_runs", 12)
         assert replay["max_events_per_run"] == selection.get("max_events_per_run", 100)
+        assert replay["since"] == selection.get("since")
         assert replay["until"] == selection.get("until")
         run = bundle["canonical_evidence"][0]
         sections = {k: [{"kind": "unknown", "text": "Unresolved", "citations": []}] for k in SECTIONS}
@@ -112,5 +114,23 @@ def test_gateway_proposal_review_uses_rebuilt_evidence(tmp_path, selector_kind, 
         assert client.post(url, json={**body, "extra": 1}, headers=h).status_code == 422
         bob_h = {"Authorization": f"Bearer {token('bob')}"}
         assert client.post(url, json=body, headers=bob_h).status_code == 403
-        assert client.post(url, json={**body, "actor_id": None}, headers=bob_h).status_code in (400, 422)
         assert client.post(url, json={**body, "actor_id": "bob"}, headers=h).status_code == 403
+        for oversized in ({"execution_ids": "x" * 5_001}, {"family_key": "x" * 5_001}):
+            assert client.get("/v1/workflow-evidence",
+                              params={**selector, "include_proposal_request": True, **oversized},
+                              headers=h).status_code == 422
+            assert client.post(url, json={**body, **oversized}, headers=h).status_code == 422
+        if selector_kind == "explicit" and selection == {"until": _END}:
+            # Evidence from another actor must not affect Alice's selected scope.
+            later = _event("new-bob", "2026-10-03T11:00:00+00:00", "Gmail", "extra")
+            assert client.post("/v1/evidence/batch", headers={"Authorization": f"Bearer {bob['token']}"},
+                               json={"events": [later]}).status_code == 200
+            assert client.post(url, json=body, headers=h).status_code == 200
+            # A change in the selected source window must invalidate the old pin,
+            # even if the added event does not become a cited canonical excerpt.
+            later = {**later, "event_id": "new-alice"}
+            assert client.post("/v1/evidence/batch", headers={"Authorization": f"Bearer {alice['token']}"},
+                               json={"events": [later]}).status_code == 200
+            assert client.post(url, json=body, headers=h).status_code in (400, 422)
+        body.pop("actor_id")
+        assert client.post(url, json=body, headers=bob_h).status_code in (400, 422)
