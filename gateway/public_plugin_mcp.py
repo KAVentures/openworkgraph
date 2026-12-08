@@ -889,6 +889,23 @@ def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
             # pipeline unchanged, never raw canonical identifiers.
             inventory = _hosted_proposal_pairs(source_bundle, safe)
             safe["proposal_request"]["hosted_citation_inventory"] = inventory
+            # Reconstruct the public replay descriptor from validated control
+            # fields, not redacted free text. Explicit IDs are server-selected
+            # opaque references; the family is ignored for explicit selection.
+            # Do not expose the original caller's arbitrary selector text.
+            safe["proposal_request"]["review_parameters"] = {
+                "execution_ids": ",".join(
+                    value for value in source_bundle["selector"]["execution_ids"]
+                    if isinstance(value, str) and re.fullmatch(r"execution:[a-f0-9]{16}", value)
+                ),
+                "since": since, "until": until, "max_runs": max_runs,
+                "source_event_limit": source_event_limit, "max_events_per_run": max_events_per_run,
+            }
+            # The original requested IDs may include unselected overflow runs.
+            # Preserve the exact request only when all tokens are safe opaque IDs.
+            tokens = [value.strip().lower() for value in execution_ids.split(",") if value.strip()]
+            if tokens and all(re.fullmatch(r"execution:[a-f0-9]{16}", value) for value in tokens):
+                safe["proposal_request"]["review_parameters"]["execution_ids"] = ",".join(tokens)
             check_hosted_proposal_visibility(organization_id, actor_id, visibility, source_bundle)
         return safe
 
