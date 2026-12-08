@@ -23,15 +23,14 @@ require = matrix.require
 canonical = matrix.canonical
 
 
-def preview(args, question_drilldown_pin, packet_pin, spec_path, spec_pin,
+def _material(args, question_drilldown_pin, packet_pin, spec_path, spec_pin,
             supplement_path, supplement_pin, response_path, response_pin, *,
-            target=None, confirmed=False):
-    require(confirmed is True, 'Explicit private incremental clarification intake required')
+            extras=(), include_sources=False):
     raw, spec = source._read_canonical(spec_path, spec_pin, supplement.MAX_SPEC_BYTES)
     extra_raw = storage._private_bytes(Path(supplement_path), supplement.MAX_BYTES)
     extra = inspector._json(extra_raw, supplement.MAX_BYTES)
-    protected = [spec_path, supplement_path, response_path, *([target] if target is not None else [])]
-    context = supplementop._context(args, question_drilldown_pin, packet_pin, protected)
+    protected = [spec_path, supplement_path, response_path, *extras]
+    context, question_drilldown = supplementop._context_full(args, question_drilldown_pin, packet_pin, protected)
     packet, source_index, mapping, allowed = context
     rebuilt = supplementop._project(*context, spec, spec_pin)
     require(rebuilt == extra and rebuilt[supplement.PIN] == supplement_pin,
@@ -44,7 +43,14 @@ def preview(args, question_drilldown_pin, packet_pin, spec_path, spec_pin,
             and storage._private_bytes(Path(supplement_path), supplement.MAX_BYTES) == extra_raw
             and storage._private_bytes(Path(response_path), response.MAX_BYTES) == returned_raw,
             'Original retained incremental selection or clarification response changed')
+    if include_sources:
+        return result, question_drilldown, spec
     return result
+
+
+def preview(*args, target=None, confirmed=False):
+    require(confirmed is True, 'Explicit private incremental clarification intake required')
+    return _material(*args, extras=[target] if target is not None else [])
 
 
 def retain(*args, target, expected, verify=False, confirmed=False):
@@ -52,39 +58,48 @@ def retain(*args, target, expected, verify=False, confirmed=False):
     return source._saved(result, intake.PIN, target, expected, intake.MAX_BYTES, verify)
 
 
+def _flags(p):
+    reviewop._flags(p)
+    p.add_argument('--declaration', type=Path, required=True)
+    p.add_argument('--declaration-sha256', required=True)
+    p.add_argument('--reason-index', type=Path, required=True)
+    p.add_argument('--reason-index-sha256', required=True)
+    p.add_argument('--question-review-sha256', required=True)
+    p.add_argument('--question-drilldown-specification', type=Path, required=True)
+    p.add_argument('--question-drilldown-specification-sha256', required=True)
+    p.add_argument('--question-drilldown-sha256', required=True)
+    p.add_argument('--packet-sha256', required=True)
+    p.add_argument('--supplement-specification', type=Path, required=True)
+    p.add_argument('--supplement-specification-sha256', required=True)
+    p.add_argument('--supplement', type=Path, required=True)
+    p.add_argument('--supplement-sha256', required=True)
+    p.add_argument('--response', type=Path, required=True)
+    p.add_argument('--response-sha256', required=True)
+
+
+def _args(a):
+    review_args = (reviewop._args(a), a.intake_sha256, a.declaration, a.declaration_sha256,
+                   a.reason_index, a.reason_index_sha256)
+    context = (review_args, a.question_review_sha256, a.question_drilldown_specification,
+               a.question_drilldown_specification_sha256)
+    args = (context, a.question_drilldown_sha256, a.packet_sha256,
+            a.supplement_specification, a.supplement_specification_sha256,
+            a.supplement, a.supplement_sha256, a.response, a.response_sha256)
+    return args
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     sub = parser.add_subparsers(dest='operation', required=True)
     for name in ('preview', 'export', 'verify'):
         p = sub.add_parser(name, allow_abbrev=False)
-        reviewop._flags(p)
-        p.add_argument('--declaration', type=Path, required=True)
-        p.add_argument('--declaration-sha256', required=True)
-        p.add_argument('--reason-index', type=Path, required=True)
-        p.add_argument('--reason-index-sha256', required=True)
-        p.add_argument('--question-review-sha256', required=True)
-        p.add_argument('--question-drilldown-specification', type=Path, required=True)
-        p.add_argument('--question-drilldown-specification-sha256', required=True)
-        p.add_argument('--question-drilldown-sha256', required=True)
-        p.add_argument('--packet-sha256', required=True)
-        p.add_argument('--supplement-specification', type=Path, required=True)
-        p.add_argument('--supplement-specification-sha256', required=True)
-        p.add_argument('--supplement', type=Path, required=True)
-        p.add_argument('--supplement-sha256', required=True)
-        p.add_argument('--response', type=Path, required=True)
-        p.add_argument('--response-sha256', required=True)
+        _flags(p)
         if name != 'preview':
             p.add_argument('--output', type=Path, required=True)
             p.add_argument('--expected-sha256', required=True)
     a = parser.parse_args(argv)
     try:
-        review_args = (reviewop._args(a), a.intake_sha256, a.declaration, a.declaration_sha256,
-                       a.reason_index, a.reason_index_sha256)
-        context = (review_args, a.question_review_sha256, a.question_drilldown_specification,
-                   a.question_drilldown_specification_sha256)
-        args = (context, a.question_drilldown_sha256, a.packet_sha256,
-                a.supplement_specification, a.supplement_specification_sha256,
-                a.supplement, a.supplement_sha256, a.response, a.response_sha256)
+        args = _args(a)
         if a.operation == 'preview':
             result = preview(*args, confirmed=True)
         else:
