@@ -189,6 +189,7 @@ with TestClient(app) as client:
 COMPACT = r'''
 from mcp_server import compact
 fail = False
+confirm_snapshot = True
 candidate = {"candidate_id": "resumption_candidate_01", "association_status": "likely_resumed",
              "trace_window": {"since": "2026-10-12T09:00:00+00:00", "until": "2026-10-12T09:20:01+00:00"}}
 
@@ -206,7 +207,9 @@ def fake_get(path, params=None):
     if path == "/v1/work-resumption":
         if fail:
             raise RuntimeError("down")
-        return {"candidates": [candidate], "saved_history_access": "all_saved"}
+        assert params["snapshot_at"]
+        return {"candidates": [candidate], "saved_history_access": "all_saved",
+                "coverage": {"observation_snapshot_at": params["snapshot_at"] if confirm_snapshot else None}}
     raise AssertionError((path, params))
 
 compact.secure_runtime.secure_get = fake_get
@@ -217,6 +220,13 @@ result = compact.get_current_work_context()
 assert result["continuity_context"]["resumption"]["candidates"] == [candidate]
 assert result["orientation"]["earlier_session_resumption_candidates_available"] is True
 assert any("earlier session" in hint["when"] for hint in result["navigation_hints"])
+assert result["continuity_context"]["resumption"]["server_snapshot_confirmed"] is True
+confirm_snapshot = False
+result = compact.get_current_work_context()
+assert result["continuity_context"]["resumption"]["source_status"] == "snapshot_unconfirmed"
+assert result["continuity_context"]["resumption"]["candidates"] == []
+assert result["orientation"]["earlier_session_resumption_candidates_available"] is False
+confirm_snapshot = True
 fail = True
 result = compact.get_current_work_context()
 assert result["continuity_context"]["resumption"]["source_status"] == "unavailable"
