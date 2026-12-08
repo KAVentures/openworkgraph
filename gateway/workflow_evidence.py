@@ -21,6 +21,7 @@ from server.workflow_evidence import (
     build_workflow_evidence,
     list_workflow_evidence_candidates,
 )
+from .db import PROPOSAL_SOURCE_BYTE_LIMIT, ProposalSourceBudgetExceeded
 from .lifecycle import effective_since
 from .query import workflow_trace
 
@@ -46,23 +47,33 @@ def load_proposal_source_window(
     requested_until = normalize_optional_timestamp(until)
     snapshot_until = requested_until or normalize_timestamp(datetime.now(timezone.utc).isoformat())
     floor = effective_since(db, organization_id, requested_since)
-    candidates = db.trace_rows(
-        organization_id=organization_id, actor_id=actor_id,
-        since=floor, until=snapshot_until, limit=bounded + 1,
-        single_statement_source=True,
-    )
+    try:
+        candidates = db.trace_rows(
+            organization_id=organization_id, actor_id=actor_id,
+            since=floor, until=snapshot_until, limit=bounded + 1,
+            single_statement_source=True,
+        )
+    except ProposalSourceBudgetExceeded as exc:
+        raise WorkflowEvidenceError(str(exc)) from exc
     has_more = len(candidates) > bounded
     if has_more:
         candidates.pop()
     # Convert in place, releasing each storage row after projection. This
     # avoids keeping two complete bounded row lists live during derivation.
     fingerprint = sha256(b"openworkgraph.proposal-source.v1\n")
+    projected_bytes = 0
     for index, row in enumerate(candidates):
         visible = rich_evidence_row(row, include_identity=True)
         candidates[index] = visible
         try:
-            fingerprint.update(json.dumps(visible, sort_keys=True, ensure_ascii=True,
-                                          separators=(",", ":"), allow_nan=False).encode("ascii"))
+            encoded = json.dumps(visible, sort_keys=True, ensure_ascii=True,
+                                 separators=(",", ":"), allow_nan=False).encode("ascii")
+            projected_bytes += len(encoded) + 1
+            if projected_bytes > PROPOSAL_SOURCE_BYTE_LIMIT:
+                raise ProposalSourceBudgetExceeded("proposal projection byte budget exceeded; narrow the evidence window or source_event_limit")
+            fingerprint.update(encoded)
+        except ProposalSourceBudgetExceeded as exc:
+            raise WorkflowEvidenceError(str(exc)) from exc
         except (ValueError, TypeError, RecursionError, OverflowError) as exc:
             raise WorkflowEvidenceError("proposal source contains noncanonical evidence") from exc
         fingerprint.update(b"\n")
