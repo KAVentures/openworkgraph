@@ -34,7 +34,9 @@ from .settings import GatewaySettings
 from .query import workflow_trace
 from .lifecycle import get_retention_policy, proposal_visibility_conflict, proposal_visibility_state
 from .proposal_input import decode_proposal_json, validate_proposal_envelope
-from .workflow_evidence import repeated_workflows, workflow_evidence, load_gateway_evidence_window, proposal_pin_bundle
+from .workflow_evidence import (WorkflowEvidenceError, fixed_proposal_window_metadata,
+                                 repeated_workflows, workflow_evidence, load_gateway_evidence_window,
+                                 proposal_pin_bundle, stable_proposal_window)
 from shared.time_utils import normalize_optional_timestamp
 from .plugin_context import make_orientation
 from .goal_context import _looks_exceptional, gateway_goal_context
@@ -850,14 +852,18 @@ def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
         include_proposal_request: bool = False,
         proposal_json: str = "", evidence_sha256: str = "",
         source_event_limit: int = 25_000, max_events_per_run: int = 100,
+        freeze_replay_window: bool = False,
     ) -> dict[str, Any]:
         """Use after repeated-work discovery to understand, improve, or automate observed work. Prefer explicit execution_ids. Return selected evidence plus support-counted alignment; ask for business rules the evidence does not establish.
 
-        For a structured workflow proposal: call with explicit execution_ids and include_proposal_request=true. Cite only exact execution_id/event_id pairs from the hosted response. Replay the same selection, dates and retrieval limits plus proposal_json and evidence_sha256. Review checks schema and citation membership only; it never verifies claims or authorizes execution."""
+        For a structured workflow proposal: call with explicit execution_ids and include_proposal_request=true. Cite only exact execution_id/event_id pairs from the hosted response. For stable replay under retention, optionally set freeze_replay_window=true during preparation, then use the returned review_parameters without freezing again. Replay the same selection, dates and retrieval limits plus proposal_json and evidence_sha256. Review checks schema and citation membership only; it never verifies claims or authorizes execution."""
         organization_id, actor_id, _claims = _identity()
         wants_proposal = bool(include_proposal_request or proposal_json)
         visibility = None
+        original_window = None
         proposal = None
+        if freeze_replay_window and (not include_proposal_request or proposal_json):
+            raise ToolError("freeze_replay_window is for proposal preparation only")
         if wants_proposal:
             if not execution_ids.strip(" ,\t\r\n") or len(execution_ids) > 5_000 or len(family_key) > 5_000:
                 raise ToolError("Proposal requests and reviews need bounded explicit execution_ids")
@@ -878,6 +884,15 @@ def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
             except (ValueError, TypeError, RecursionError, OverflowError) as exc:
                 raise ToolError("Invalid proposal window or integrity pin") from None
             visibility = proposal_visibility_state(db, organization_id)
+            if freeze_replay_window:
+                original_window = {"since": since, "until": until}
+                try:
+                    since, until = stable_proposal_window(
+                        db, organization_id=organization_id, actor_id=actor_id,
+                        since=since, until=until, retention=visibility.retention,
+                    )
+                except WorkflowEvidenceError as exc:
+                    raise ToolError(str(exc)) from None
         result = workflow_evidence(
             db, organization_id=organization_id, actor_id=actor_id,
             execution_ids=execution_ids, family_key=family_key,
@@ -970,6 +985,13 @@ def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
             tokens = [value.strip().lower() for value in execution_ids.split(",") if value.strip()]
             if tokens and all(re.fullmatch(r"execution:[a-f0-9]{16}", value) for value in tokens):
                 safe["proposal_request"]["review_parameters"]["execution_ids"] = ",".join(tokens)
+            if original_window is not None:
+                try:
+                    safe["proposal_request"]["fixed_window"] = fixed_proposal_window_metadata(
+                        source_bundle, original_window, since, until,
+                    )
+                except WorkflowEvidenceError as exc:
+                    raise ToolError(str(exc)) from None
             check_hosted_proposal_visibility(organization_id, actor_id, visibility, source_bundle)
         return safe
 

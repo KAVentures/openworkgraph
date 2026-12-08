@@ -261,6 +261,41 @@ def test_registered_hosted_proposal_roundtrip_scope_and_projection(tmp_path, mon
     with pytest.raises(plugin.ToolError):
         call(**{**arguments, "proposal_json": json.dumps(forged)})
 
+    # The fixed replay interval remains stable as the retention floor advances.
+    from datetime import datetime, timezone
+    from gateway.lifecycle import set_retention_policy
+
+    class RetentionClock(datetime):
+        instant = datetime(2026, 10, 10, tzinfo=timezone.utc)
+
+        @classmethod
+        def now(cls, tz=None):
+            return cls.instant.astimezone(tz) if tz else cls.instant.replace(tzinfo=None)
+
+    with monkeypatch.context() as patch:
+        patch.setattr("gateway.lifecycle.datetime", RetentionClock)
+        set_retention_policy(db, "acme", 30)
+        fixed = prepare(freeze_replay_window=True, until="2026-10-04T00:00:00Z")
+        request_fixed = fixed["proposal_request"]
+        fixed_args = request_fixed["review_parameters"]
+        assert fixed_args["since"] == "2026-10-01T09:00:00.000000Z"
+        assert request_fixed["fixed_window"]["database_snapshot_or_authorization_lock"] is False
+        assert request_fixed["fixed_window"]["lower_bound_may_exclude_later_backfill"] is True
+        fixed_pair = request_fixed["hosted_citation_inventory"]["citation_pairs"][0]
+        fixed_proposal = deepcopy(authored)
+        fixed_proposal["evidence_sha256"] = request_fixed["evidence_sha256"]
+        fixed_proposal["sections"]["goal"][0]["citations"] = [fixed_pair]
+        replay_fixed = {**fixed_args, "proposal_json": json.dumps(fixed_proposal),
+                        "evidence_sha256": request_fixed["evidence_sha256"]}
+        RetentionClock.instant = datetime(2026, 10, 11, tzinfo=timezone.utc)
+        assert call(**replay_fixed)["schema_and_citation_membership_validated"] is True
+        with pytest.raises(plugin.ToolError, match="preparation only"):
+            call(**replay_fixed, freeze_replay_window=True)
+        RetentionClock.instant = datetime(2026, 11, 5, tzinfo=timezone.utc)
+        with pytest.raises((plugin.ToolError, ValueError)):
+            call(**replay_fixed)
+        set_retention_policy(db, "acme", None)
+
     # A credential's expiration is checked before release, and a different
     # actor cannot use the original scope's selected execution IDs or pin.
     token.expires_at = 1

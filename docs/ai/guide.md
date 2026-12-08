@@ -262,3 +262,5 @@ Do not assume OpenWorkGraph's own inferred task labels are correct. Reconstruct 
 ### Proposal evidence during browser privacy upgrades
 
 Proposal reconstruction applies the current gateway browser masking to its read copy even before the asynchronous stored-row migration reaches that row. The persisted migration advances a tenant-specific privacy revision within each transaction that changes rows; preparation and review refuse if that revision changes before their final lifecycle check. This supplements deletion, retention and credential checks; it is not an atomic response lock. Ordinary navigation retains its existing migration behavior. A privacy rewrite can conservatively require preparing again even when its projected evidence is unchanged.
+
+Hosted MCP also accepts `freeze_replay_window=true` for proposal preparation. Replay the explicit bounds and retrieval budgets in `review_parameters` (without freezing again). The fixed interval is not a storage snapshot: in-window arrivals may invalidate the pin, and retention can make old evidence unavailable. Both REST and hosted MCP share the same interval resolver and coverage checks.

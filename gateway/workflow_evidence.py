@@ -27,6 +27,53 @@ from .lifecycle import effective_since
 from .query import workflow_trace
 
 
+def stable_proposal_window(
+    db: Any, *, organization_id: str, actor_id: str | None,
+    since: str | None, until: str | None, retention: dict[str, Any],
+) -> tuple[str | None, str]:
+    """Resolve explicit replay bounds without widening the authorized scope."""
+    cutoff = retention.get("cutoff")
+    pin_start = bool(cutoff and (since is None or
+                     normalize_timestamp(since) < normalize_timestamp(cutoff)))
+    if not pin_start and until is not None:
+        return since, until
+    page = workflow_trace(db, organization_id=organization_id, actor_id=actor_id,
+                          since=since, until=until, limit=1)
+    if pin_start:
+        rows = page.get("rows") or []
+        if not rows or not rows[0].get("observed_at"):
+            raise WorkflowEvidenceError("no retained evidence to freeze; narrow or refresh selection")
+        since = normalize_timestamp(rows[0]["observed_at"])
+    if until is None:
+        until = page.get("snapshot_until")
+        if not until:
+            raise WorkflowEvidenceError("evidence snapshot unavailable; prepare again")
+        until = normalize_timestamp(until)
+    if since is not None and normalize_timestamp(since) >= normalize_timestamp(until):
+        raise WorkflowEvidenceError("cannot establish nonempty fixed evidence window")
+    return since, until
+
+
+def fixed_proposal_window_metadata(
+    bundle: dict[str, Any], original: dict[str, str | None],
+    since: str | None, until: str | None,
+) -> dict[str, Any]:
+    """Describe the pinned interval; refuse if retention overtook it."""
+    coverage = bundle["provenance"]["gateway_source_coverage"]
+    if since is not None and coverage.get("effective_since") != normalize_timestamp(since):
+        raise WorkflowEvidenceError("fixed evidence window is no longer retained; prepare again")
+    return {
+        "original_requested_window": original,
+        "effective_requested_window": {"since": since, "until": until},
+        "lower_bound_may_exclude_later_backfill": since != original["since"],
+        "later_events_outside_fixed_window_excluded": until != original["until"],
+        "database_snapshot_or_authorization_lock": False,
+        "interpretation": "Replays the explicit time window, not a frozen database. "
+                          "Late arrivals inside it can invalidate the pin. "
+                          "Reprepare when earlier or later evidence is needed.",
+    }
+
+
 def load_proposal_source_window(
     db: Any,
     *,

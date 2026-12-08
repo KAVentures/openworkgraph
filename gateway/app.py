@@ -22,7 +22,8 @@ from .lifecycle import (ProposalVisibilityState, get_retention_policy, init_life
 from .policy import privacy_contract_violation
 from .proposal_input import decode_proposal_json, MAX_PROPOSAL_JSON_BYTES, validate_proposal_envelope
 from .query import workflow_trace
-from .workflow_evidence import WorkflowEvidenceError, proposal_pin_bundle, repeated_workflows, workflow_evidence
+from .workflow_evidence import (WorkflowEvidenceError, fixed_proposal_window_metadata, proposal_pin_bundle,
+                                 repeated_workflows, stable_proposal_window, workflow_evidence)
 from .record_links import init_record_links, approve_record_link, revoke_record_link, list_record_links
 from .settings import PRODUCT_VERSION, GatewaySettings
 from . import work_text_cloud
@@ -230,34 +231,6 @@ def create_app(*, settings: GatewaySettings | None = None, db: GatewayDB | None 
                 raise HTTPException(status_code=403, detail="integration token is restricted to another actor")
             return restricted
         return requested_value or None
-
-    def stable_proposal_window(
-        p: Principal, actor_id: str | None, since: str | None, until: str | None,
-        retention: dict[str, Any],
-    ) -> tuple[str | None, str | None]:
-        """Opt-in fixed window: never request data below the current visibility floor."""
-        cutoff = retention.get("cutoff")
-        pin_start = bool(cutoff and (since is None or
-                         normalize_timestamp(since) < normalize_timestamp(cutoff)))
-        if not pin_start and until is not None:
-            return since, until
-        # A one-row scoped probe discovers the oldest visible instant and
-        # the query's existing snapshot clock without deriving a workflow twice.
-        page = workflow_trace(db, organization_id=p.organization_id, actor_id=actor_id,
-                              since=since, until=until, limit=1)
-        if pin_start:
-            rows = page.get("rows") or []
-            if not rows or not rows[0].get("observed_at"):
-                raise HTTPException(status_code=409, detail="no retained evidence to freeze; narrow or refresh selection")
-            since = normalize_timestamp(rows[0]["observed_at"])
-        if until is None:
-            until = page.get("snapshot_until")
-            if not until:
-                raise HTTPException(status_code=409, detail="evidence snapshot unavailable; prepare again")
-            until = normalize_timestamp(until)
-        if since is not None and normalize_timestamp(since) >= normalize_timestamp(until):
-            raise HTTPException(status_code=409, detail="cannot establish nonempty fixed evidence window")
-        return since, until
 
     def check_proposal_visibility(
         p: Principal, authorization: str | None,
@@ -1016,7 +989,13 @@ def create_app(*, settings: GatewaySettings | None = None, db: GatewayDB | None 
             visibility = proposal_visibility_state(db, p.organization_id)
             if freeze_replay_window:
                 original_window = {"since": since, "until": until}
-                since, until = stable_proposal_window(p, actor_id, since, until, visibility.retention)
+                try:
+                    since, until = stable_proposal_window(
+                        db, organization_id=p.organization_id, actor_id=actor_id,
+                        since=since, until=until, retention=visibility.retention,
+                    )
+                except WorkflowEvidenceError as exc:
+                    raise HTTPException(status_code=409, detail=str(exc)) from None
         try:
             result = workflow_evidence(
                 db,
@@ -1059,19 +1038,12 @@ def create_app(*, settings: GatewaySettings | None = None, db: GatewayDB | None 
                 "actor_id": actor_id,
             }
             if original_window is not None:
-                coverage = result["provenance"]["gateway_source_coverage"]
-                if since is not None and coverage.get("effective_since") != normalize_timestamp(since):
-                    raise HTTPException(status_code=409, detail="fixed evidence window is no longer retained; prepare again")
-                result["proposal_request"]["fixed_window"] = {
-                    "original_requested_window": original_window,
-                    "effective_requested_window": {"since": since, "until": until},
-                    "lower_bound_may_exclude_later_backfill": since != original_window["since"],
-                    "later_events_outside_fixed_window_excluded": until != original_window["until"],
-                    "database_snapshot_or_authorization_lock": False,
-                    "interpretation": "Replays the explicit time window, not a frozen database. "
-                                      "Late arrivals inside it can invalidate the pin. "
-                                      "Reprepare when earlier or later evidence is needed.",
-                }
+                try:
+                    result["proposal_request"]["fixed_window"] = fixed_proposal_window_metadata(
+                        result, original_window, since, until,
+                    )
+                except WorkflowEvidenceError as exc:
+                    raise HTTPException(status_code=409, detail=str(exc)) from None
         if visibility is not None:
             check_proposal_visibility(p, http_request.headers.get("authorization"), visibility, result)
         return result
