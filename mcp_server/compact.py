@@ -13,7 +13,7 @@ from mcp.types import ToolAnnotations
 from . import secure_runtime
 from .continuity import (
     build_continuity_context, continuity_agent_window, extract_resource_pointers,
-    observed_resource_refs, supplement_reference_tail,
+    observed_resource_refs, supplement_reference_tail, _ts,
 )
 
 
@@ -652,19 +652,41 @@ def get_current_work_context(
     resource_limit = max(6, min(24, int(limit) * 2))
     reference_tail_info: dict[str, Any] = {"status": "not_needed", "rows_added": 0}
     if len(observed_resource_refs(continuity_evidence)) < resource_limit:
+        # Match the Pulse observation boundary, or use a bounded query-clock
+        # fallback when the Pulse snapshot was absent/malformed/future.
+        reference_window = continuity_agent_window([], pulse_snapshot_at)
+        reference_snapshot = reference_window["until"]
+        cutoff = _ts(reference_snapshot)
+        reference_tail_info["requested_snapshot_at"] = reference_snapshot
+        reference_tail_info["snapshot_basis"] = reference_window["upper_bound_basis"]
         try:
             reference_tail = secure_runtime.secure_get(
                 "/v1/continuity-references",
-                {"limit": max(24, min(100, int(limit) * 6))},
+                {"limit": max(24, min(100, int(limit) * 6)), "snapshot_at": reference_snapshot},
             )
+            rows = reference_tail.get("recent_evidence")
+            if not isinstance(rows, list):
+                raise ValueError("Invalid reference-only response")
+            # Independently guard against older local servers or inconsistent
+            # responses. A newer observation cannot fill a snapshot's slots.
+            eligible = [
+                row for row in rows
+                if isinstance(row, dict)
+                and (observed := _ts(row.get("observed_at"))) is not None
+                and cutoff is not None and observed <= cutoff
+            ]
             added = supplement_reference_tail(
-                continuity_evidence, list(reference_tail.get("recent_evidence") or []),
-                max_resources=resource_limit,
+                continuity_evidence, eligible, max_resources=resource_limit,
             )
             continuity_evidence.extend(added)
-            reference_tail_info = {
+            reference_tail_info.update({
                 "status": "available",
                 "rows_added": len(added),
+                "response_rows_outside_snapshot_or_invalid": len(rows) - len(eligible),
+                "server_snapshot_confirmed": (
+                    cutoff is not None and _ts(reference_tail.get("reference_snapshot_at")) == cutoff
+                ),
+                "snapshot_is_transactional": False,
                 **{
                     key: reference_tail[key]
                     for key in (
@@ -673,17 +695,23 @@ def get_current_work_context(
                         "reference_scan_budget_reached", "distinct_references_returned",
                         "history_access_limited",
                     )
-                    if isinstance(reference_tail.get(key), (int, bool))
+                    if (
+                        type(reference_tail.get(key)) is bool
+                        if key in ("reference_rows_unexamined", "reference_scan_budget_reached", "history_access_limited")
+                        else type(reference_tail.get(key)) is int and reference_tail[key] >= 0
+                    )
                 },
-            }
+            })
             if added and continuity_source_status != "available":
                 continuity_source_status = "partial_reference_only"
                 continuity_source_notice = (
                     "Only previously observed, permission-scoped resource "
                     "pointers were available; no task identity was inferred."
                 )
-        except Exception:
-            reference_tail_info["status"] = "unavailable"
+        except Exception as exc:
+            reference_tail_info["status"] = (
+                "history_access_limited" if _history_access_problem(exc) else "unavailable"
+            )
             if continuity_source_status == "available":
                 continuity_source_notice = (
                     "Reference-only supplementation could not be checked; the "
