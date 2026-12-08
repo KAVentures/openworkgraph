@@ -266,11 +266,13 @@ def resumption_candidates(
     # Freeze the ingestion watermark and exact row boundary of the bounded
     # activity scan. Pointer evidence must belong to that same scan, even
     # when thousands of events share one rounded observation instant.
-    snapshot_max_id = int(connection.execute("SELECT COALESCE(MAX(id), 0) FROM events").fetchone()[0])
+    # Production events.id is INTEGER PRIMARY KEY (a rowid alias). Legacy
+    # rowid tables without that explicit column share the same ordering.
+    snapshot_max_id = int(connection.execute("SELECT COALESCE(MAX(rowid), 0) FROM events").fetchone()[0])
     activity_rows = connection.execute(
-        "SELECT julianday(observed_at) AS instant, id FROM events "
-        f"WHERE id <= ? AND julianday(observed_at) IS NOT NULL AND ({where}) "
-        "ORDER BY instant DESC, id DESC LIMIT ?", tuple([snapshot_max_id] + args + [activity_budget + 1])).fetchall()
+        "SELECT julianday(observed_at) AS instant, rowid FROM events "
+        f"WHERE rowid <= ? AND julianday(observed_at) IS NOT NULL AND ({where}) "
+        "ORDER BY instant DESC, rowid DESC LIMIT ?", tuple([snapshot_max_id] + args + [activity_budget + 1])).fetchall()
     truncated = len(activity_rows) > activity_budget
     activity_rows = activity_rows[:activity_budget]
     instants = sorted(float(row[0]) for row in activity_rows)
@@ -289,10 +291,10 @@ def resumption_candidates(
     oldest_id = int(activity_rows[-1][1])
     pointer_rows = connection.execute(
         "SELECT event_id, julianday(observed_at) AS instant, metadata_json FROM events "
-        f"WHERE {POINTER_FILTER} AND id <= ? "
+        f"WHERE {POINTER_FILTER} AND rowid <= ? "
         "AND julianday(observed_at) BETWEEN ? AND ? "
-        "AND (julianday(observed_at) > ? OR id >= ?) "
-        f"AND ({where}) ORDER BY instant DESC, id DESC LIMIT ?",
+        "AND (julianday(observed_at) > ? OR rowid >= ?) "
+        f"AND ({where}) ORDER BY instant DESC, rowid DESC LIMIT ?",
         tuple([snapshot_max_id, instants[0], instants[-1], instants[0], oldest_id]
               + args + [MAX_POINTER_ROWS + 1]),
     ).fetchall()
@@ -318,7 +320,7 @@ def resumption_candidates(
     # event IDs as case-assignment evidence.
     duplicate_labels = connection.execute(
         "SELECT event_id AS evidence_id FROM events "
-        "WHERE id <= ? AND julianday(observed_at) BETWEEN ? AND ? AND (" + where + ") "
+        "WHERE rowid <= ? AND julianday(observed_at) BETWEEN ? AND ? AND (" + where + ") "
         "AND event_id IS NOT NULL AND event_id != '' "
         "AND length(event_id) <= ? "
         "GROUP BY event_id HAVING COUNT(*) > 1",
