@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import threading
 from typing import Any
 
@@ -9,7 +10,8 @@ from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 
 from shared.evidence import rich_evidence_row
-from shared.history_policy import active_ai_history_access, read_policy, set_ai_history_access, update_retention, update_run_memory
+from shared.history_policy import active_ai_history_access, ai_history_snapshot, read_policy, set_ai_history_access, update_retention, update_run_memory
+from .continuity_history_response import history_state_fingerprint
 from shared.lifespan import extend_lifespan
 from .db import connect
 from . import run_memory
@@ -136,8 +138,15 @@ def delete_session(request:HistoryDeleteRequest)->dict[str,Any]:
     return {"status":"deleted",**result}
 
 @app.get("/v1/history/ai-access")
-def get_ai_history_access()->dict[str,Any]:
-    return {"access":active_ai_history_access(),"meaning":"Saving history locally does not grant an AI permission to read saved history."}
+def get_ai_history_access(response: Response) -> dict[str, Any]:
+    grant, generation = ai_history_snapshot()
+    run_started_at = os.getenv("WORKFLOW_OBSERVER_RUN_STARTED_AT")
+    response.headers["Cache-Control"] = "no-store"
+    return {
+        "access": grant,
+        "history_state_fingerprint": history_state_fingerprint(grant, generation, run_started_at),
+        "meaning": "Saving history locally does not grant an AI permission to read saved history.",
+    }
 
 @app.post("/v1/history/ai-access")
 def change_ai_history_access(request:AIHistoryAccessRequest)->dict[str,Any]:
