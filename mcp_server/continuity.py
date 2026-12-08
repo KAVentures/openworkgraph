@@ -66,6 +66,32 @@ def _metadata(item: dict[str, Any]) -> dict[str, Any]:
     return value if isinstance(value, dict) else {}
 
 
+def _pointer_token(value: Any, prefix: str) -> str:
+    # The canonical store validates keyed hexadecimal references. This
+    # consumer also accepts older opaque alphanumeric tokens, without
+    # pretending to verify their origin or rewriting their identity.
+    if not isinstance(value, str) or not value.startswith(prefix):
+        return ""
+    payload = value[len(prefix):]
+    return value if re.fullmatch(r"[A-Za-z0-9_-]{1,128}", payload) else ""
+
+
+def _pointer_hint(value: Any, limit: int) -> str:
+    if isinstance(value, str) and 0 < len(value) <= limit and re.fullmatch(r"[A-Za-z0-9._:-]+", value):
+        return value
+    return ""
+
+
+def _exact_locator(value: Any) -> str:
+    # A locator is navigation material, not display text. A truncated
+    # locator can point to the wrong record; never manufacture one.
+    if (not isinstance(value, str) or not 0 < len(value) <= 320
+            or value != value.strip() or "://" in value
+            or any(ord(char) < 32 or ord(char) == 127 or char in "?#" for char in value)):
+        return ""
+    return value
+
+
 def extract_resource_pointers(item: dict[str, Any]) -> list[dict[str, Any]]:
     """Return only stable, bounded resource identity from one authorized row.
 
@@ -79,24 +105,24 @@ def extract_resource_pointers(item: dict[str, Any]) -> list[dict[str, Any]]:
 
     reference = meta.get("resource_reference")
     if isinstance(reference, dict):
-        token = str(reference.get("resource_ref") or "").strip()
-        if token.startswith("owg:r:"):
+        token = _pointer_token(reference.get("resource_ref"), "owg:r:")
+        if token:
             pointer = {
-                "provider": _bounded(reference.get("provider"), 64),
-                "resource_kind": _bounded(reference.get("resource_kind"), 64),
-                "host": _bounded(reference.get("host"), 253),
+                "provider": _pointer_hint(reference.get("provider"), 64),
+                "resource_kind": _pointer_hint(reference.get("resource_kind"), 64),
+                "host": _pointer_hint(reference.get("host"), 253),
                 "resource_ref": token,
-                "resolution": _bounded(reference.get("resolution") or "observed", 48),
+                "resolution": _pointer_hint(reference.get("resolution", "observed"), 48),
             }
-            locator = _bounded(reference.get("resolver_locator"), 320)
+            locator = _exact_locator(reference.get("resolver_locator"))
             if locator:
                 pointer["resolver_locator"] = locator
             pointers.append({k: v for k, v in pointer.items() if v})
 
     file_reference = meta.get("file_reference")
     if isinstance(file_reference, dict):
-        token = str(file_reference.get("file_ref") or "").strip()
-        if token.startswith("owg:f:"):
+        token = _pointer_token(file_reference.get("file_ref"), "owg:f:")
+        if token:
             pointers.append({
                 "provider": "local_file",
                 "resource_kind": "file",
