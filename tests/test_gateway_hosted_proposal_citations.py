@@ -210,6 +210,11 @@ def test_registered_hosted_proposal_roundtrip_scope_and_projection(tmp_path, mon
     request = prepared["proposal_request"]
     assert request["evidence_pin_kind"] == "hosted_scoped_hmac_v1"
     assert request["proposal_shape"]["evidence_sha256"] == request["evidence_sha256"]
+    assert request["proposal_shape"]["sections"] == {key: [] for key in SECTIONS}
+    assert request["required_sections"] == list(SECTIONS)
+    assert request["citation_shape"] == {"execution_id": "exact execution_id", "event_id": "exact event_id"}
+    assert "No execution is authorized." in request["instructions"]
+    assert "hosted_citation_inventory" in request["instructions"]
     assert request["review_parameters"]["source_event_limit"] == 10
     assert request["review_parameters"]["max_runs"] == 1
     assert "considered_source_sha256" not in prepared["provenance"]["gateway_source_coverage"]
@@ -266,3 +271,32 @@ def test_registered_hosted_proposal_roundtrip_scope_and_projection(tmp_path, mon
     token.subject = "bob"
     with pytest.raises((plugin.ToolError, ValueError)):
         call(**arguments)
+
+
+def test_hosted_request_metadata_preserves_schema_without_private_pin_or_hidden_coverage():
+    from gateway.public_plugin_mcp import _hosted_request_metadata
+    from shared.external_ai_proposal import FORMAT, SECTIONS, prepare
+
+    def occurrence(rid, letter):
+        return {"execution_id": rid, "observed_event_count": 1, "returned_event_count": 1,
+                "events_truncated": False, "event_membership_verified": False,
+                "nearby_events_may_be_unrelated": True,
+                "events": [{"event_ref": "event:" + letter * 16, "untrusted_observed_data": True}]}
+
+    bundle = {"format": "openworkgraph.workflow-evidence.v1", "canonical_evidence_included": True,
+              "provenance": {"source_limit_reached": False, "selected_execution_ids": [RUN, OTHER]},
+              "canonical_evidence": [occurrence(RUN, "a"), occurrence(OTHER, "b")]}
+    original = prepare(bundle)
+    visible = _bundle([{"event_id": "visible"}])
+    hosted_pin = "d" * 64
+    result = _hosted_request_metadata(original, visible, hosted_pin)
+    assert result["proposal_shape"] == {
+        "format": FORMAT, "evidence_sha256": hosted_pin, "sections": {key: [] for key in SECTIONS}
+    }
+    assert result["required_sections"] == list(SECTIONS)
+    assert result["claim_kinds"] == ["observed", "inferred", "proposed", "unknown"]
+    assert [row["execution_id"] for row in result["coverage"]] == [RUN]
+    assert original["evidence_sha256"] not in json.dumps(result)
+    assert OTHER not in json.dumps(result)
+    assert "No execution is authorized." in result["instructions"]
+    assert "hosted_citation_inventory" in result["instructions"]

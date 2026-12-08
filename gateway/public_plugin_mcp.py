@@ -412,6 +412,47 @@ def _hosted_proposal_pin(
     return hmac.new(secret.encode("utf-8"), material, hashlib.sha256).hexdigest()
 
 
+def _hosted_evidence_projection(bundle: dict[str, Any]) -> dict[str, Any]:
+    """Project the same evidence in both phases, never the private digest."""
+    provenance = dict(bundle["provenance"])
+    coverage = dict(provenance["gateway_source_coverage"])
+    coverage.pop("considered_source_sha256", None)
+    coverage["considered_source_fingerprint_exposed"] = False
+    provenance["gateway_source_coverage"] = coverage
+    return _protected({**bundle, "provenance": provenance}, detail="rich")
+
+
+def _hosted_request_metadata(request: dict[str, Any], visible: dict[str, Any], pin: str) -> dict[str, Any]:
+    """Build trusted server-authored schema metadata after evidence redaction.
+
+    The structural reviewer generated this request; never forward its private
+    canonical digest or an unprojected identifier. Empty template sections
+    and static drafting instructions must not be transformed as observed text.
+    """
+    visible_runs = {
+        run.get("execution_id") for run in visible.get("canonical_evidence") or []
+        if isinstance(run.get("execution_id"), str)
+        and re.fullmatch(r"execution:[a-f0-9]{16}", run["execution_id"])
+    }
+    return {
+        "format": request["format"],
+        "proposal_format": request["proposal_format"],
+        "required_sections": list(request["required_sections"]),
+        "claim_kinds": list(request["claim_kinds"]),
+        "citation_shape": {"execution_id": "exact execution_id", "event_id": "exact event_id"},
+        "coverage": [row for row in request["coverage"] if row["execution_id"] in visible_runs],
+        "source_limit_reached": request["source_limit_reached"],
+        "instructions": request["instructions"] + " For hosted review, use only execution_id/event_id pairs from hosted_citation_inventory.",
+        "example_entry": dict(request["example_entry"]),
+        "proposal_shape": {
+            "format": request["proposal_format"], "evidence_sha256": pin,
+            "sections": {key: [] for key in request["required_sections"]},
+        },
+        "evidence_sha256": pin,
+        "evidence_pin_kind": "hosted_scoped_hmac_v1",
+    }
+
+
 def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
     settings, issuer, resource, jwks, algorithms, profile_key, required_scope, token_audience = _settings()
     db = db or GatewayDB(settings.database_url)
@@ -851,7 +892,7 @@ def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
             result = proposal_pin_bundle(result)
             if proposal_json:
                 try:
-                    visible = _protected(result, detail="rich")
+                    visible = _hosted_evidence_projection(result)
                     canonical_pin = external_ai_proposal.digest(result)
                     hosted_pin = _hosted_proposal_pin(
                         secret=profile_key, organization_id=organization_id, actor_id=actor_id,
@@ -877,10 +918,6 @@ def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
                 _audit(db, organization_id, actor_id, "plugin.workflow_proposal.review", {"proposal_sha256": authored_proposal_pin})
                 return safe
             request = external_ai_proposal.prepare(result)
-            # Hosted responses expose event_id, not the local event_ref digest.
-            request["citation_shape"] = {"execution_id": "exact execution_id", "event_id": "exact event_id"}
-            request["instructions"] = request["instructions"].replace("citations.", "citations ({execution_id, event_id}).", 1)
-            result["proposal_request"] = request
         source_bundle = result
         _audit(db, organization_id, actor_id, "plugin.workflow_evidence.read", {"selected": result.get("selector", {}).get("selected_execution_count", 0)})
         # Hosted proposal preparation always exposes the same rich redacted
@@ -905,26 +942,17 @@ def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
                 "compact_projection": True,
                 "evidence_tool": "get_workflow_trace",
             }
-        safe = _protected(result, detail="rich" if wants_proposal else detail)
+        safe = _hosted_evidence_projection(result) if wants_proposal else _protected(result, detail=detail)
         if visibility is not None:
             # Add only pairs that survived the full model-facing protection
             # pipeline unchanged, never raw canonical identifiers.
             inventory = _hosted_proposal_pairs(source_bundle, safe)
-            safe["proposal_request"]["hosted_citation_inventory"] = inventory
-            # Server-generated integrity tokens are not observed text and must
-            # survive redaction unchanged, including digit-heavy digests.
             pin = _hosted_proposal_pin(
                 secret=profile_key, organization_id=organization_id, actor_id=actor_id,
-                canonical_pin=source_bundle["proposal_request"]["evidence_sha256"], visible=safe,
+                canonical_pin=request["evidence_sha256"], visible=safe,
             )
-            safe["proposal_request"]["evidence_sha256"] = pin
-            safe["proposal_request"]["proposal_shape"]["evidence_sha256"] = pin
-            safe["proposal_request"]["evidence_pin_kind"] = "hosted_scoped_hmac_v1"
-            # Do not expose a bare fingerprint of richer, pre-hosted-projection
-            # rows; the scoped hosted pin already commits to it.
-            coverage = safe.get("provenance", {}).get("gateway_source_coverage", {})
-            coverage.pop("considered_source_sha256", None)
-            coverage["considered_source_fingerprint_exposed"] = False
+            safe["proposal_request"] = _hosted_request_metadata(request, safe, pin)
+            safe["proposal_request"]["hosted_citation_inventory"] = inventory
             # Reconstruct the public replay descriptor from validated control
             # fields, not redacted free text. Explicit IDs are server-selected
             # opaque references; the family is ignored for explicit selection.
