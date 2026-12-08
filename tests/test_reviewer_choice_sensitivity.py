@@ -9,7 +9,7 @@ from evals.product_value import ARMS
 
 
 def make(n=2):
-    episodes=[{"episode_id":f"ep{i}","correct_resources":["a","b"]} for i in range(n)]
+    episodes=[{"episode_id":f"ep{i}","correct_resources":["a","b"],"correct_agent_runs":[]} for i in range(n)]
     mapping={}
     first,second,final={},{},{}
     for ep in episodes:
