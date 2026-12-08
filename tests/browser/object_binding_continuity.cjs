@@ -13,6 +13,7 @@ const path=require('node:path');
   const server=spawn(python,['-m','uvicorn','process_logs_app:app','--app-dir','tests/browser',
     '--host','127.0.0.1','--port','8787'],{env:{...process.env,OWG_BROWSER_TEST_DIR:scratch},
     stdio:['ignore','pipe','pipe']});
+  const serverClosed=new Promise(resolve=>server.once('close',resolve));
   let log='',browser,spawnError;
   server.on('error',error=>{spawnError=error;});
   [server.stdout,server.stderr].forEach(stream=>stream.on('data',chunk=>{
@@ -179,8 +180,18 @@ const path=require('node:path');
     assert.equal(await anonymous.locator('#results').isHidden(),true);
     await guest.close();
   } finally {
-    await browser?.close();
-    server.kill('SIGTERM');
-    await fs.rm(scratch,{recursive:true,force:true});
+    try {
+      await browser?.close();
+    } finally {
+      // Do not remove the fixture while the server is still writing auth state.
+      server.kill('SIGTERM');
+      const forceStop=setTimeout(()=>server.kill('SIGKILL'),5000);
+      try {
+        await serverClosed;
+      } finally {
+        clearTimeout(forceStop);
+      }
+      await fs.rm(scratch,{recursive:true,force:true,maxRetries:3,retryDelay:100});
+    }
   }
 })().catch(error=>{console.error(error);process.exitCode=1;});
