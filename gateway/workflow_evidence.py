@@ -300,6 +300,21 @@ def workflow_evidence(
     return result
 
 
+def proposal_pin_bundle(bundle: dict[str, Any]) -> dict[str, Any]:
+    """Pin selected evidence, not the clock of an implicitly bounded read.
+
+    Same normalization as #1801: only the generated transport clock is
+    omitted. Explicit bounds, retention, coverage, considered-source
+    fingerprint and canonical evidence remain material.
+    """
+    provenance = dict(bundle["provenance"])
+    coverage = dict(provenance["gateway_source_coverage"])
+    if provenance["requested_window"].get("until") is None:
+        coverage.pop("snapshot_until", None)
+    provenance["gateway_source_coverage"] = coverage
+    return {**bundle, "provenance": provenance}
+
+
 __all__ = [
     "WorkflowEvidenceError",
     "load_gateway_evidence",
