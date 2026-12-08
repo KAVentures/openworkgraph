@@ -286,6 +286,7 @@ def test_current_context_supplements_sparse_rich_tail_and_bounds_agent_lookup(mo
 
     rich = event("rich", a, "2026-10-06T10:00:00+00:00", "Observed title")
     older = event("older", b, "2026-10-06T09:00:00+00:00", "Must not copy this")
+    future = event("future", "owg:r:" + "f" * 32, "2026-10-06T10:01:00.000001+00:00")
     calls = []
 
     def fake_get(path, params=None):
@@ -297,8 +298,10 @@ def test_current_context_supplements_sparse_rich_tail_and_bounds_agent_lookup(mo
         if path == "/v1/context-pulse":
             return {"recent_evidence": [rich], "snapshot_at": "2026-10-06T10:01:00+00:00"}
         if path == "/v1/continuity-references":
-            return {"recent_evidence": [rich, older], "reference_rows_examined": 12,
-                    "reference_rows_unexamined": True, "history_access_limited": True}
+            assert params["snapshot_at"] == "2026-10-06T10:01:00+00:00"
+            return {"recent_evidence": [future, rich, older], "reference_rows_examined": 12,
+                    "reference_rows_unexamined": True, "history_access_limited": True,
+                    "reference_snapshot_at": "2026-10-06T10:01:00.000000+00:00"}
         if path == "/v1/agent-execution-traces":
             return {"executions": []}
         if path == "/v1/work-resumption":
@@ -321,6 +324,9 @@ def test_current_context_supplements_sparse_rich_tail_and_bounds_agent_lookup(mo
     assert graph["reference_tail"]["rows_added"] == 1
     assert graph["reference_tail"]["reference_rows_examined"] == 12
     assert graph["reference_tail"]["reference_rows_unexamined"] is True
+    assert graph["reference_tail"]["response_rows_outside_snapshot_or_invalid"] == 1
+    assert graph["reference_tail"]["server_snapshot_confirmed"] is True
+    assert graph["reference_tail"]["snapshot_is_transactional"] is False
     assert graph["agent_source_status"] == "available"
     assert "Must not copy this" not in str(graph)
     params = next(params for path, params in calls if path == "/v1/agent-execution-traces")
