@@ -270,3 +270,40 @@ with TestClient(app) as c:
         c.get('/v1/ai-access',headers=AI)
         assert observed==[None]
 ''', tmp_path)
+
+
+def test_http_projection_identity_binds_occurrences_but_not_descriptive_text(tmp_path):
+    _run(_SETUP + r'''
+from copy import deepcopy
+from server.ai_context_routes import _proposal_evidence_identity
+from shared.external_ai_proposal import inventory
+bundle={"format":"openworkgraph.workflow-evidence.v1","canonical_evidence_included":True,
+        "selector":{"selection_mode":"explicit_executions","execution_ids":["run-a"],"selected_execution_count":1},
+        "provenance":{"selected_execution_ids":["run-a"],"source_event_rows_considered":2,
+                      "source_event_limit":100,"source_limit_reached":False,
+                      "requested_window":{"since":None,"until":None}},
+        "canonical_evidence":[{"execution_id":"run-a","observed_event_count":2,"returned_event_count":2,
+            "events_truncated":False,"event_membership_verified":False,"nearby_events_may_be_unrelated":True,
+            "events":[{"event_ref":"event:"+"a"*16,"untrusted_observed_data":True,"window_title":"private fixture"},
+                      {"event_ref":"event:"+"b"*16,"untrusted_observed_data":True}]}]}
+before=_proposal_evidence_identity(bundle)
+text=deepcopy(bundle)
+text["canonical_evidence"][0]["events"][0]["window_title"]="REDACTED"
+assert _proposal_evidence_identity(text)==before
+for mutation in ("substitution","reordering","source_count","window","selector","membership"):
+    changed=deepcopy(bundle)
+    if mutation=="substitution":
+        changed["canonical_evidence"][0]["events"][0]["event_ref"]="event:"+"c"*16
+    elif mutation=="reordering":
+        changed["canonical_evidence"][0]["events"].reverse()
+    elif mutation=="source_count":
+        changed["provenance"]["source_event_rows_considered"]=3
+    elif mutation=="window":
+        changed["provenance"]["requested_window"]["since"]="2026-01-01T00:00:00Z"
+    elif mutation=="selector":
+        changed["selector"]["selection_mode"]="derived_family_candidate"
+    else:
+        changed["canonical_evidence"][0]["nearby_events_may_be_unrelated"]=False
+    inventory(changed)
+    assert _proposal_evidence_identity(changed)!=before,mutation
+''', tmp_path)

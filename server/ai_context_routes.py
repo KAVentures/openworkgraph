@@ -43,6 +43,37 @@ def _proposal_visibility_marker(detail: dict[str, Any]) -> str:
     return hmac.new(_PROPOSAL_VISIBILITY_KEY, material, hashlib.sha256).hexdigest()
 
 
+def _proposal_evidence_identity(bundle: dict[str, Any]) -> str:
+    """Fingerprint only citation identity and structural coverage, not text.
+
+    The first privacy projection (HTTP) must not silently change which
+    occurrences an external AI can cite. The second projection (MCP) checks
+    the same boundary independently. Never return this private comparison
+    fingerprint or restore identifiers that a privacy rule removed.
+    """
+    from shared.external_ai_proposal import inventory, digest
+
+    by_run, coverage = inventory(bundle)
+    provenance = bundle["provenance"]
+    selector = bundle["selector"]
+    return digest({
+        "selected_execution_ids": provenance["selected_execution_ids"],
+        "selector": {key: selector[key] for key in
+                     ("selection_mode", "execution_ids", "selected_execution_count")},
+        "source_event_limit": provenance["source_event_limit"],
+        "source_event_rows_considered": provenance["source_event_rows_considered"],
+        "source_limit_reached": provenance["source_limit_reached"],
+        "requested_window": provenance["requested_window"],
+        "coverage": coverage,
+        "occurrences": [
+            {"execution_id": run["execution_id"],
+             "event_refs": [event["event_ref"] for event in run["events"]]}
+            for run in bundle["canonical_evidence"]
+        ],
+        "membership": {rid: sorted(refs) for rid, refs in by_run.items()},
+    })
+
+
 def _is_ai_request(request: Request) -> bool:
     return str(request.headers.get(ai_context.AI_CONTEXT_HEADER) or "").strip().lower() == "ai"
 
@@ -89,11 +120,24 @@ async def _ai_context_middleware(request: Request, call_next):
         chunks = [chunk async for chunk in response.body_iterator]
         body = b"".join(c if isinstance(c, bytes) else str(c).encode("utf-8") for c in chunks)
         payload: Any = json.loads(body.decode("utf-8")) if body else None
+        source_identity = None
+        if proposal_check and request.url.path == "/v1/workflow-evidence" and 200 <= response.status_code < 300:
+            source_identity = _proposal_evidence_identity(payload)
         # Use the exact snapshot represented by the marker, not a second
         # implicit settings read that may see a transiently different policy.
         safe, level = (ai_context.redact_for_ai(payload, detail=detail_before)
                        if proposal_check else ai_context.redact_for_ai(payload))
         marker = None
+        if source_identity is not None:
+            try:
+                unchanged = hmac.compare_digest(source_identity, _proposal_evidence_identity(safe))
+            except (ValueError, KeyError, TypeError, RecursionError, OverflowError):
+                unchanged = False
+            if not unchanged:
+                return JSONResponse(
+                    {"detail": "Privacy projection changed proposal citation identity or coverage; prepare again."},
+                    status_code=409, headers={"Cache-Control": "no-store"},
+                )
         if proposal_check:
             detail_after = ai_context.effective_detail()
             if detail_before != detail_after or level != detail_after["detail_level"]:
