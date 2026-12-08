@@ -200,6 +200,8 @@ def _resource_surface(reference: dict[str, Any]) -> str:
         return "Confluence"
     if provider in {"figma", "trello", "freshdesk", "pipedrive"}:
         return provider.capitalize()
+    if provider in {"gitlab", "azure_devops", "clickup", "monday"}:
+        return {"gitlab": "GitLab", "azure_devops": "Azure DevOps", "clickup": "ClickUp", "monday": "monday.com"}[provider]
     if provider == "google_drive":
         if kind == "spreadsheet":
             return "Google Sheets"

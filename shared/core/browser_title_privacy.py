@@ -22,6 +22,7 @@ idempotent. Browser events also keep the recognised work surface
 """
 
 import copy
+import re
 from typing import Any
 
 from .browser_utils import is_browser_app
@@ -118,12 +119,32 @@ def _protect_text(text: Any) -> str:
         from server.ai_context import contextual_text_redactor
         from server.privacy_pipeline import redact_for_display_now
 
-        value = redact_sensitive_identifiers(raw, redact_adjacent_name=True)
-        value = contextual_text_redactor()(value)
-        value = redact_for_display_now(value)
+        def run(text: str) -> str:
+            text = redact_sensitive_identifiers(text, redact_adjacent_name=True)
+            text = contextual_text_redactor()(text)
+            return redact_for_display_now(text)
+
+        value = run(_split_joined_words(raw, run))
     except Exception:
         return ""
     return value if isinstance(value, str) else ""
+
+
+# File names and slugs join words with "_" or "-" ("Offer_Letter_Priya_Raman.pdf").
+_JOINED_WORDS_RE = re.compile(r"(?<![\w-])[A-Za-z][A-Za-z0-9]*(?:([_-])[A-Za-z0-9]+)(?:\1[A-Za-z0-9]+)+")
+_PERSON_TOKEN_RE = re.compile(r"\bPERSON_[0-9A-F]{6}\b")
+
+
+def _split_joined_words(text: str, run: Any) -> str:
+    """Tokenize names inside joined words; other joined words stay as written."""
+    def repl(m: re.Match[str]) -> str:
+        sep = m.group(1)
+        spaced = m.group(0).replace(sep, " ")
+        protected = run(spaced)
+        if not isinstance(protected, str) or not _PERSON_TOKEN_RE.search(protected):
+            return m.group(0)
+        return protected.replace(" ", sep)
+    return _JOINED_WORDS_RE.sub(repl, text)
 
 
 def protect_path(path: Any) -> str:
@@ -137,6 +158,63 @@ def protect_path(path: Any) -> str:
         return "/".join(_redact_slug_component(part, protect_text) for part in raw.split("/"))
     except Exception:
         return ""  # fail closed: never store a path we could not check
+
+
+def _protect_url(value: str) -> str:
+    from urllib.parse import urlsplit, urlunsplit
+    try:
+        parts = urlsplit(value)
+    except ValueError:
+        return value
+    if parts.scheme not in {"http", "https"} or not parts.netloc:
+        return value
+    return urlunsplit((parts.scheme, parts.netloc, protect_path(parts.path), parts.query, parts.fragment))
+
+
+def _protect_url_fields(value: Any, *, top: bool = True) -> Any:
+    """Tokenize names, emails and personal numbers in URL-valued metadata paths.
+
+    Link targets and frame URLs can carry the same personal details as the page
+    path (/share/<email>/calendar). ``page`` and ``resource_reference`` have
+    their own handling and are left alone.
+    """
+    if isinstance(value, dict):
+        out: dict[str, Any] = {}
+        for key, child in value.items():
+            low = str(key).casefold()
+            if top and low in {"page", "resource_reference", "privacy"}:
+                out[key] = child
+            elif isinstance(child, str) and ("url" in low or low in {"href", "uri", "frame_url"}):
+                out[key] = _protect_url(child)
+            else:
+                out[key] = _protect_url_fields(child, top=False)
+        return out
+    if isinstance(value, list):
+        return [_protect_url_fields(item, top=False) for item in value]
+    if isinstance(value, str) and value.startswith(("http://", "https://")):
+        return _protect_url(value)
+    return value
+
+
+# "@janedoe" in a web page title (X, Instagram, Mastodon, Slack) names a person.
+# Applied to desktop chat and mail apps too, never to code editors, where
+# "@Override" or "@types/node" are code.
+_HANDLE_DESKTOP_APPS = (
+    "slack", "teams", "discord", "outlook", "mail", "thunderbird", "telegram",
+    "whatsapp", "signal", "messages", "element", "mattermost", "zoom", "webex",
+    "superhuman", "spark", "mimestream", "skype", "rocket.chat", "zulip",
+)
+
+
+def _is_handle_app(app: str) -> bool:
+    a = app.casefold()
+    return any(name in a for name in _HANDLE_DESKTOP_APPS)
+_TITLE_HANDLE_RE = re.compile(r"(?<![\w@./:+-])@([A-Za-z0-9_](?:[A-Za-z0-9_.-]{0,38}[A-Za-z0-9_])?)(?![\w@/])")
+
+
+def mask_title_handles(text: str) -> str:
+    from .sensitive_identifiers import stable_token
+    return _TITLE_HANDLE_RE.sub(lambda m: "@" + stable_token("PERSON", m.group(1).casefold()), text)
 
 
 def protect_titles_at_rest(event: dict[str, Any], *, cache: dict[str, str] | None = None) -> dict[str, Any]:
@@ -162,6 +240,14 @@ def protect_titles_at_rest(event: dict[str, Any], *, cache: dict[str, str] | Non
     if original_title and is_browser_app(app):
         from .browser_privacy import mask_url_shaped_title
         original_title = mask_url_shaped_title(original_title, minimize=_minimize_url_titles())
+        original_title = mask_title_handles(original_title)
+    elif original_title and _is_handle_app(app):
+        original_title = mask_title_handles(original_title)
+    if original_title and ("http" in original_title or "/" in original_title):
+        # A URL written inside a title ("Shared: https://acme.atlassian.net/wiki/...")
+        # gets the same masking as a visited page, in browser and desktop titles.
+        from .browser_privacy import mask_urls_in_text
+        original_title = mask_urls_in_text(original_title, person_only=not _minimize_url_titles())
     if original_title:
         e["window_title"] = protect_text(original_title)
     if meta is None:
@@ -178,7 +264,9 @@ def protect_titles_at_rest(event: dict[str, Any], *, cache: dict[str, str] | Non
                 pathname=str(page.get("pathname") or ""), title=raw_page_title,
             ) or page.get("surface") or "Browser"
         if page.get("title"):
-            page["title"] = protect_text(page["title"])
+            from .browser_privacy import mask_urls_in_text
+            page["title"] = protect_text(mask_title_handles(mask_urls_in_text(
+                str(page["title"]), person_only=not _minimize_url_titles())))
         if page.get("pathname"):
             page["pathname"] = protect_path(page["pathname"])
         meta["page"] = page
@@ -187,10 +275,15 @@ def protect_titles_at_rest(event: dict[str, Any], *, cache: dict[str, str] | Non
         target = dict(target)
         for key in _TARGET_TEXT_KEYS:
             if isinstance(target.get(key), str) and target[key]:
-                target[key] = protect_text(target[key])
+                from .browser_privacy import mask_urls_in_text
+                label = mask_urls_in_text(target[key], person_only=not _minimize_url_titles())
+                if is_browser_app(app) or _is_handle_app(app):
+                    label = mask_title_handles(label)
+                target[key] = protect_text(label)
         meta["target"] = target
     if is_browser_app(app) and not e.get("window_title") and page:
         e["window_title"] = str(page.get("surface") or "")
+    meta = _protect_url_fields(meta)
     privacy = dict(meta.get("privacy") or {}) if isinstance(meta.get("privacy"), dict) else {}
     privacy["titles"] = "kept_with_sensitive_details_tokenized"
     meta["privacy"] = privacy

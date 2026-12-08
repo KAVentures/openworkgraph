@@ -330,9 +330,10 @@ class GatewayDB:
                     conn,
                     "SELECT organization_id, event_id, window_title, metadata_json, app FROM evidence_events"
                     " WHERE (organization_id > ? OR (organization_id = ? AND event_id > ?))"
-                    " AND (metadata_json LIKE ? OR window_title LIKE ? OR window_title LIKE ? OR window_title LIKE ?)"
+                    " AND (metadata_json LIKE ? OR window_title LIKE ? OR window_title LIKE ? OR window_title LIKE ?"
+                    " OR window_title LIKE ? OR window_title LIKE ?)"
                     " ORDER BY organization_id, event_id LIMIT ?",
-                    (after[0], after[0], after[1], '%"page"%', '%/%', '%?%', '%#%', int(batch_size)),
+                    (after[0], after[0], after[1], '%"page"%', '%/%', '%?%', '%#%', '%@%', '%-%', int(batch_size)),
                 ).fetchall()
                 if not rows:
                     self._execute(

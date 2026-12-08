@@ -44,7 +44,15 @@ _ALLOWED_KINDS: dict[str, set[str]] = {
     "trello": {"card", "board"},
     "freshdesk": {"ticket"},
     "pipedrive": {"deal", "person", "organization"},
+    "gitlab": {"merge_request", "issue"},
+    "azure_devops": {"work_item", "pull_request"},
+    "clickup": {"task"},
+    "monday": {"item"},
 }
+
+_GITLAB_RE = re.compile(
+    r"^(?:merge_request|issue):[A-Za-z0-9_.-]{1,100}(?:/[A-Za-z0-9_.-]{1,100}){1,9}![1-9][0-9]{0,9}$")
+_AZURE_DEVOPS_RE = re.compile(r"^(?:work_item|pull_request):[A-Za-z0-9][A-Za-z0-9-]{0,49}![1-9][0-9]{0,9}$")
 
 _SENSOR_REF_RE = re.compile(r"^owg:e:[0-9a-f]{24}$")
 _STORED_REF_RE = re.compile(r"^owg:r:[0-9a-f]{32}$")
@@ -129,6 +137,15 @@ def _host_allowed(provider: str, host: str) -> bool:
         return host.endswith(".freshdesk.com") and host.count(".") == 2
     if provider == "pipedrive":
         return host.endswith(".pipedrive.com") and host.count(".") == 2
+    if provider == "gitlab":
+        return host == "gitlab.com"
+    if provider == "azure_devops":
+        return host == "dev.azure.com"
+    if provider == "clickup":
+        return host == "app.clickup.com"
+    if provider == "monday":
+        return (host.endswith(".monday.com") and host.count(".") == 2
+                and host.split(".")[0] not in {"www", "auth", "api", "support"})
     if provider == "confluence":
         return host.endswith(".atlassian.net") and host.count(".") == 2
     if provider == "onedrive":
@@ -198,6 +215,17 @@ def _locator_valid(provider: str, kind: str, locator: str) -> bool:
         return bool(re.fullmatch(r"ticket:[1-9][0-9]{0,15}", locator))
     if provider == "pipedrive" and kind in {"deal", "person", "organization"}:
         return bool(re.fullmatch(kind + r":[1-9][0-9]{0,15}", locator))
+    if provider == "gitlab" and kind in {"merge_request", "issue"}:
+        if not (locator.startswith(kind + ":") and _GITLAB_RE.fullmatch(locator)):
+            return False
+        namespace = locator[len(kind) + 1:].rsplit("!", 1)[0]
+        return not any(part in {".", ".."} for part in namespace.split("/"))
+    if provider == "azure_devops" and kind in {"work_item", "pull_request"}:
+        return locator.startswith(kind + ":") and bool(_AZURE_DEVOPS_RE.fullmatch(locator))
+    if provider == "clickup" and kind == "task":
+        return bool(re.fullmatch(r"task:[a-z0-9]{6,12}", locator))
+    if provider == "monday" and kind == "item":
+        return bool(re.fullmatch(r"item:[1-9][0-9]{0,19}", locator))
     if provider == "confluence" and kind == "page":
         return bool(re.fullmatch(r"page:[1-9][0-9]{0,19}", locator))
     if provider == "onedrive" and kind == "document":
@@ -526,6 +554,32 @@ def resource_reference_from_url(
     elif (host.endswith(".pipedrive.com") and host.count(".") == 2 and len(parts) >= 2
           and parts[0] in {"deal", "person", "organization"} and re.fullmatch(r"[1-9][0-9]{0,15}", parts[1])):
         provider, kind, locator = "pipedrive", parts[0], f"{parts[0]}:{parts[1]}"
+    elif host == "gitlab.com" and "-" in parts:
+        # namespace (with subgroups)/project/-/merge_requests|issues/N
+        dash = parts.index("-")
+        if (2 <= dash <= 10 and len(parts) >= dash + 3 and parts[dash + 1] in {"merge_requests", "issues"}
+                and re.fullmatch(r"[1-9][0-9]{0,9}", parts[dash + 2])):
+            kind = "merge_request" if parts[dash + 1] == "merge_requests" else "issue"
+            candidate = f"{kind}:{'/'.join(parts[:dash])}!{parts[dash + 2]}"
+            if _GITLAB_RE.fullmatch(candidate):
+                provider, locator = "gitlab", candidate
+    elif host == "dev.azure.com" and len(parts) >= 4:
+        # Work item and pull request numbers are unique per organization; the
+        # project and repository names are not kept.
+        org = parts[0]
+        if len(parts) >= 5 and parts[2:4] == ["_workitems", "edit"]:
+            candidate = f"work_item:{org}!{parts[4]}"
+        elif len(parts) >= 6 and parts[2] == "_git" and parts[4] == "pullrequest":
+            candidate = f"pull_request:{org}!{parts[5]}"
+        else:
+            candidate = ""
+        if _AZURE_DEVOPS_RE.fullmatch(candidate):
+            provider, kind, locator = "azure_devops", candidate.split(":", 1)[0], candidate
+    elif host == "app.clickup.com" and len(parts) == 2 and parts[0] == "t" and re.fullmatch(r"[a-z0-9]{6,12}", parts[1]):
+        provider, kind, locator = "clickup", "task", "task:" + parts[1]
+    elif (_host_allowed("monday", host) and len(parts) >= 4 and parts[0] == "boards" and parts[2] == "pulses"
+          and re.fullmatch(r"[1-9][0-9]{0,19}", parts[1]) and re.fullmatch(r"[1-9][0-9]{0,19}", parts[3])):
+        provider, kind, locator = "monday", "item", "item:" + parts[3]
     elif (host.endswith(".atlassian.net") and host.count(".") == 2 and len(parts) >= 5
           and parts[:2] == ["wiki", "spaces"] and parts[3] == "pages" and re.fullmatch(r"[1-9][0-9]{0,19}", parts[4])):
         # Only the numeric page ID is kept; the space key and title slug are not.

@@ -77,6 +77,32 @@ def sanitize_pathname(pathname: str) -> str:
 
 # Routes whose object ID is followed by a human-readable title slug (or whose
 # whole tail is IDs). Both the ID and the slug are masked; the route shape stays.
+def _azure_devops_path(m: re.Match) -> str:
+    return "/:org" + ("/:project" if m.group(1) else "") + _azure_devops_rest(m.group(2))
+
+
+def _visualstudio_path(m: re.Match) -> str:
+    # Legacy <org>.visualstudio.com: the organization is the host, the first segment the project.
+    return "/:project" + _azure_devops_rest(m.group(1))
+
+
+def _azure_devops_rest(tail: str | None) -> str:
+    rest = [p for p in (tail or "").split("/") if p]
+    masked = []
+    for i, part in enumerate(rest):
+        if part.startswith(":"):
+            masked.append(part)  # already masked: keep, so re-hardening is idempotent
+        elif re.fullmatch(r"[0-9]+", part):
+            masked.append(":id")
+        elif i and rest[i - 1] in {"_git", "_wiki"} or (i and rest[i - 1] in {"t", "wikis"}):
+            masked.append(":name")
+        elif part.startswith("_") or part in {"edit", "pullrequest", "pullrequests", "commit", "board", "backlog", "t"}:
+            masked.append(part)
+        else:
+            masked.append(":name")
+    return "".join("/" + p for p in masked)
+
+
 _TITLE_SLUG_ROUTES = tuple(
     (re.compile(host), re.compile(path), replacement)
     for host, path, replacement in (
@@ -101,7 +127,130 @@ _TITLE_SLUG_ROUTES = tuple(
         # Recording share links are capability URLs.
         (r"(?:[a-z0-9-]+\.)?zoom\.us", r"^/rec/(share|play)/.+$", r"/rec/\1/:link"),
         (r"[a-z0-9-]+\.my\.salesforce\.com", r"^/[A-Za-z0-9]{15}(?:[A-Za-z0-9]{3})?(?=/|$)", "/:id"),
-        (r"app\.clickup\.com", r"^/t/[^/]+", "/t/:id"),
+        (r"app\.clickup\.com", r"^/t/[^/]+(?:/[^/]+)?", "/t/:id"),
+        # Azure DevOps: organization, project and repository names, work item and
+        # pull request numbers are all identifying; keep only the route words.
+        (r"dev\.azure\.com", r"^/[^/_][^/]*(?:/([^/_][^/]*))?(/.*)?$", _azure_devops_path),
+        (r"[a-z0-9-]+\.visualstudio\.com", r"^/[^/_][^/]*(/.*)?$", _visualstudio_path),
+        (r"app\.intercom\.com", r"^/a/(apps|inbox)/[^/]+", r"/a/\1/:id"),
+        (r"app\.intercom\.com", r"/(conversations?|users|contacts|leads|companies)/[^/:]+", r"/\1/:id"),
+        # Learning platforms: student IDs in grades, Classroom course/assignment IDs.
+        (r"[a-z0-9-]+\.instructure\.com", r"/(grades|submissions)/[^/:]+", r"/\1/:id"),
+        (r"classroom\.google\.com", r"^((?:/u/[0-9]+)?/(?:c|w|r|g/tg))/[^/]+((?:/(?:a|p|m|sa)/[^/]+)?)",
+         lambda m: m.group(1) + "/:course" + ("/" + m.group(2).split("/")[1] + "/:id" if m.group(2) else "")),
+        (r"app\.slack\.com", r"^/team/[^/]+", "/team/:user"),
+        # Media channels and creator profiles name a person.
+        (r"(?:www\.|m\.)?youtube\.com", r"^/(channel|c|user)/[^/]+", r"/\1/:person"),
+        (r"(?:www\.|m\.)?twitch\.tv|soundcloud\.com",
+         r"^/(?!(?:directory|search|settings|videos|discover|stream|you|messages|upload|charts)(?:/|$))[^/]+(/[^/]+)?",
+         lambda m: "/:person" + ("/:title" if m.group(1) else "")),
+        (r"vimeo\.com", r"^/user[0-9]+", "/:person"),
+        (r"(?:www\.)?goodreads\.com", r"^/(user|author)/show/[^/]+", r"/\1/show/:id"),
+        # Medium publication posts: /<publication>/<title-slug>.
+        (r"(?:www\.)?medium\.com",
+         r"^/(?!@|m/|me/|tag/|tags/|search|plans|membership|topics/|new-story)([^/:]+)/[^/:]+",
+         "/:publication/:title"),
+        # Portfolio and link-in-bio hosts: the first segment is a person's handle.
+        (r"(?:www\.)?(?:fiverr\.com|about\.me|linktr\.ee|keybase\.io|behance\.net|dribbble\.com|"
+         r"patreon\.com|ko-fi\.com|buymeacoffee\.com|gumroad\.com)",
+         r"^/(?!(?:search|categories|explore|shots|jobs|login|signup|settings|admin|inbox|messages|"
+         r"orders|gigs|users|team|pro|about|help|privacy|terms|galleries|for_you|assets|home|discover|posts|"
+         r"library|creators|notifications|explore|manage|dashboard|discover|l|checkout|library)(?:/|$))[^/]+",
+         "/:person"),
+        (r"(?:angel\.co|wellfound\.com)", r"^/u/[^/]+", "/u/:person"),
+        (r"(?:www\.)?upwork\.com", r"^/(freelancers|fl|o/profiles/users)/[^/]+", r"/\1/:person"),
+        # Direct-message threads.
+        (r"(?:www\.)?instagram\.com", r"^/direct/t/[^/]+", "/direct/t/:id"),
+        (r"(?:www\.)?(?:x|twitter)\.com", r"^/messages/[^/]+", "/messages/:id"),
+        (r"crm\.zoho\.(?:com|eu|in|com\.au)", r"^/crm/[^/]+", "/crm/:org"),
+        # HR systems: employee records behind a route word (Personio, HiBob).
+        (r"[a-z0-9-]+\.personio\.(?:de|com)", r"^/staff/(details|profile|absences|documents)/[^/:]+", r"/staff/\1/:id"),
+        (r"(?:app|[a-z0-9-]+)\.hibob\.com", r"^/(employee-profile|employees?)/[^/:]+", r"/\1/:id"),
+        # Front: teammate inboxes and conversations.
+        (r"app\.frontapp\.com", r"/(teammates|conversation|conversations|inboxes/shared)/[^/:]+", r"/\1/:id"),
+        # Share links are capabilities; recordings carry meeting titles and names.
+        (r"(?:www\.|app\.)?loom\.com", r"^/(share|embed)/[^/]+", r"/\1/:token"),
+        (r"vimeo\.com", r"^/([0-9]+)/[0-9a-f]{6,}", r"/\1/:token"),
+        (r"(?:app\.)?grain\.com", r"^/share/(recording|highlight|story)/[^/]+(?:/.*)?$", r"/share/\1/:token"),
+        (r"otter\.ai", r"^/(u|s|note)/[^/]+", r"/\1/:token"),
+        (r"(?:app\.)?fireflies\.ai", r"^/(view|meeting)/[^/]+", r"/\1/:title"),
+        (r"app\.fathom\.video", r"^/(calls|share)/[^/]+", r"/\1/:id"),
+        # Boards and docs whose URLs carry titles.
+        (r"(?:app\.)?todoist\.com", r"^/app/(project|task|label|filter)/[^/]+", r"/app/\1/:title"),
+        (r"app\.clickup\.com", r"/(docs|d)/[^/:]+(?:/[^/]+)*$", r"/\1/:id/:title"),
+        (r"(?:www\.)?figma\.com", r"^/community/(file|plugin|widget)/[^/]+(/.+)?$",
+         lambda m: f"/community/{m.group(1)}/:id" + ("/:title" if m.group(2) else "")),
+        (r"app\.mural\.co", r"^/t/[^/]+(?:/m/[^/]+/[^/]+(?:/[^/]+)?)?",
+         lambda m: "/t/:workspace" + ("/m/:room/:id" if "/m/" in m.group(0) else "")),
+        (r"whimsical\.com", r"^/(?!(?:login|signup|pricing|templates|settings)(?:/|$))[^/]+", "/:board"),
+        (r"lucid\.app", r"^/(lucidchart|lucidspark|documents)/[^/]+", r"/\1/:id"),
+        (r"(?:[a-z0-9_-]+\.)?substack\.com", r"^/p/[^/]+", "/p/:title"),
+        # Payment transactions and cards identify money movements of a person.
+        (r"(?:www\.)?paypal\.com", r"^/activity/(payment|transaction)/[^/]+", r"/activity/\1/:id"),
+        (r"(?:www\.)?wise\.com", r"^/transactions/activities/by-resource/[^/]+/[^/]+",
+         "/transactions/activities/by-resource/:type/:id"),
+        (r"app\.revolut\.com|app\.brex\.com|app\.ramp\.com",
+         r"^/(transactions|expenses|cards|reimbursements|bills)/[^/:]+", r"/\1/:id"),
+        # Trips and bookings identify a person's travel.
+        (r"(?:www\.)?(?:airbnb\.[a-z.]+|uber\.com)|riders\.uber\.com", r"^/trips(?:/v[0-9]+)?/[^/]+",
+         lambda m: m.group(0).rsplit("/", 1)[0] + "/:id"),
+        # Developer community profiles (not code hosts, whose owners are kept).
+        (r"dev\.to|codepen\.io",
+         r"^/(?!(?:search|top|latest|t|tags|settings|enter|new|dashboard|notifications|readinglist|trending|challenges|spark|pens|topics|about)(?:/|$))[^/]+(/[^/]+)?",
+         lambda m: "/:person" + ("/:title" if m.group(1) and not m.group(1) in ("/pen", "/full", "/details", "/collection") else (m.group(1) or ""))),
+        (r"leetcode\.com", r"^/u/[^/]+", "/u/:person"),
+        # Web mail and chat: message, thread and conversation IDs.
+        (r"mail\.proton\.me", r"^(/u/[0-9]+/[^/]+)/[^/]+", r"\1/:id"),
+        (r"(?:app|www)\.fastmail\.com", r"^(/mail/[^/]+)/[^/]+", r"\1/:id"),
+        (r"mail\.yahoo\.com", r"^/d/folders/([^/]+)/messages/[^/]+", r"/d/folders/\1/messages/:id"),
+        (r"app\.hey\.com", r"^/(topics|messages|contacts|boxes)/[^/:]+", r"/\1/:id"),
+        (r"app\.superhuman\.com", r"^/[^/]+(/thread/[^/]+)?", lambda m: "/:account" + ("/thread/:id" if m.group(1) else "")),
+        (r"(?:ptb\.|canary\.)?discord\.com", r"^/channels/([^/]+)(/[^/]+)?(/[^/]+)?",
+         lambda m: "/channels/" + ("@me" if m.group(1) == "@me" else ":server")
+         + ("/:channel" if m.group(2) else "") + ("/:id" if m.group(3) else "")),
+        (r"chat\.google\.com", r"^((?:/u/[0-9]+)?/(?:dm|room|space))/[^/]+", r"\1/:id"),
+        # Scheduling links and meeting rooms named after people or teams.
+        (r"(?:app\.)?cal\.com", r"^/(?!(?:bookings|event-types|availability|settings|apps|workflows|insights|auth|signup|login)(?:/|$))[^/]+",
+         "/:person"),
+        (r"meet\.jit\.si|whereby\.com", r"^/(?!(?:static|libs|sounds|images|login|signup|user|information)(?:/|$))[^/]+", "/:room"),
+        (r"app\.gather\.town", r"^/app/[^/]+/[^/]+", "/app/:space/:name"),
+        (r"(?:www\.)?amazon\.[a-z.]+", r"^/(hz/wishlist/ls|shop|gp/profile)/[^/]+", r"/\1/:id"),
+        (r"(?:www\.)?ebay\.[a-z.]+", r"^/usr/[^/]+", "/usr/:person"),
+        # Package registry user pages.
+        (r"(?:www\.)?npmjs\.com", r"^/~[^/]+", "/~:person"),
+        (r"hub\.docker\.com", r"^/(u|r)/[^/]+", r"/\1/:person"),
+        # Map places, searches and directions are addresses or locations.
+        (r"(?:www\.|maps\.)?google\.[a-z.]+", r"^(/maps/(?:place|search|dir))/.*$", r"\1/:location"),
+        (r"(?:www\.)?zillow\.com", r"^/homedetails/[^/]+(?:/[^/]+)?", "/homedetails/:address/:id"),
+        # Payment and messaging handles name a person.
+        (r"(?:account\.)?venmo\.com", r"^/(?:u/)?(?!(?:account|settings|signin|login|pay|explore|statement)(?:/|$))[^/]+",
+         "/:person"),
+        (r"paypal\.me|t\.me|telegram\.me", r"^/[^/]+", "/:person"),
+        (r"cash\.app", r"^/\$[^/]+", "/$:person"),
+        (r"(?:www\.)?indeed\.com", r"^/r/[^/]+(?:/[^/]+)?", "/r/:person/:id"),
+        (r"(?:[a-z0-9-]+\.)?docusign\.(?:com|net)", r"^(/documents/details)/[^/]+", r"\1/:id"),
+        # Reddit post and comment slugs are titles; user pages are handled by person nouns.
+        (r"(?:www\.|old\.|new\.)?reddit\.com", r"^(/r/[^/]+/comments/)[^/]+(/[^/]+)?",
+         lambda m: m.group(1) + ":id" + ("/:title" if m.group(2) else "")),
+        # Pinterest: the first segment is a person's handle unless it is a route word.
+        (r"(?:[a-z]{2}\.|www\.)?pinterest\.com",
+         r"^/(?!(?:pin|search|ideas|today|settings|business|_|login|explore|categories|topics)(?:/|$))[^/]+",
+         "/:person"),
+        (r"calendar\.google\.com", r"/(eventedit|event|r/eventedit)/[^/]+", r"/\1/:id"),
+        (r"app\.gusto\.com", r"/(employees|contractors|companies)/[^/]+", r"/\1/:id"),
+        (r"app\.rippling\.com", r"/(employee|employees)/[^/]+", r"/\1/:id"),
+        (r"(?:[a-z0-9-]+\.)*datadoghq\.(?:com|eu)|(?:[a-z0-9-]+\.)*ddog-gov\.com",
+         r"^/(dashboard|notebook|monitors|slo)/[^/]+(/.+)?$",
+         lambda m: f"/{m.group(1)}/:id" + ("/:title" if m.group(2) else "")),
+        (r"app\.smartsheet\.(?:com|eu)", r"^/(sheets|reports|dashboards|workspaces)/[^/]+", r"/\1/:id"),
+        (r"coda\.io", r"^/d/[^/]+(/.+)?$", lambda m: "/d/:id" + ("/:title" if m.group(1) else "")),
+        (r"app\.clickup\.com", r"^/(?:[0-9]+|:id)/v/([a-z]+)/[^/]+", r"/:team/v/\1/:id"),
+        (r"[a-z0-9-]+\.zendesk\.com", r"/agent/(users|organizations|groups)/[0-9]+", r"/agent/\1/:id"),
+        (r"[a-z0-9-]+\.freshservice\.com",
+         r"^/a/(tickets|changes|problems|releases|requesters|contacts|assets)/[0-9]+", r"/a/\1/:id"),
+        (r"app\.outreach\.io", r"/(prospects|accounts|opportunities|sequences)/[0-9]+", r"/\1/:id"),
+        (r"(?:[a-z0-9-]+\.)?pagerduty\.com",
+         r"/(incidents|services|users|schedules|escalation_policies|teams)/[A-Z0-9]+", r"/\1/:id"),
         (r"(?:[a-z0-9-]+\.)?gitlab\.com", r"/-/(merge_requests|issues)/[0-9]+", r"/-/\1/:id"),
         (r"bitbucket\.org", r"^/([^/]+)/([^/]+)/(pull-requests|issues)/[0-9]+", r"/\1/\2/\3/:id"),
         # Meeting codes work as join links.
@@ -129,7 +278,98 @@ _TITLE_SLUG_ROUTES = tuple(
 )
 
 
+_PERSON_NOUNS = frozenset({
+    "employee", "employees", "patient", "patients", "user", "users", "people", "person",
+    "candidate", "candidates", "member", "members", "contact", "contacts", "customer",
+    "customers", "client", "clients", "student", "students", "applicant", "applicants",
+    "lead", "leads", "prospect", "prospects", "profile", "profiles", "staff", "worker", "workers",
+    "athlete", "athletes", "author", "authors", "learner", "learners",
+    "doctor", "doctors", "physician", "physicians", "investor", "investors", "individual",
+    "account", "accounts", "myaccount", "journal", "journals", "beneficiary", "beneficiaries",
+})
+_ROUTE_WORDS = frozenset({
+    "new", "me", "self", "list", "all", "search", "index", "settings", "import", "export",
+    "create", "edit", "view", "overview", "home", "dashboard", "bulk", "archived", "active",
+    "sign_in", "sign_up", "signin", "signup", "login", "logout", "password", "invitation",
+    "invitations", "invite", "roles", "permissions", "groups", "preferences", "notifications",
+    "activity", "reports", "directory", "org-chart", "orgchart", "admin", "inactive", "pending",
+    "visits", "appointments", "messages", "records", "results", "billing", "documents",
+    "medications", "summary", "details", "show", "info",
+    # Account sub-pages (/account/orders) are routes, not account IDs.
+    "orders", "security", "subscriptions", "payments", "addresses", "privacy", "data",
+    "statements", "transactions", "cards", "wallet", "plan", "plans", "usage", "api",
+    "tokens", "keys", "integrations", "connections", "devices", "sessions", "verify",
+    "recovery", "delete", "close", "upgrade", "downgrade", "checkout",
+})
+# Code hosts use /<owner>/<repo>/... where owner or repo can be a person noun
+# ("client", "customers"); their object routes are masked by provider rules.
+_PERSON_RULE_SKIP_HOST = re.compile(
+    r"(?:www\.)?github\.com|(?:[a-z0-9-]+\.)?gitlab\.com|bitbucket\.org|dev\.azure\.com|[a-z0-9-]+\.visualstudio\.com")
+
+
+# First word of hyphenated action routes (/users/42/edit-profile) after a person ID.
+_ROUTE_VERBS = frozenset({
+    "edit", "view", "show", "change", "update", "manage", "reset", "new", "add",
+    "delete", "remove", "create", "set", "send", "invite", "my", "all", "account",
+    # Record sub-pages (/customers/42/order-history) are routes, not names.
+    "order", "orders", "payment", "payments", "billing", "purchase", "purchases",
+    "subscription", "subscriptions", "history", "notes", "details", "profile",
+    "contact", "address", "addresses", "settings", "activity", "timeline", "documents",
+    "files", "emails", "messages", "tasks", "tickets", "deals", "cases", "overview",
+    "info", "summary", "invoices", "invoice", "preferences", "permissions", "security",
+    "password", "data", "export", "report", "reports", "log", "logs", "events",
+    "lab", "labs", "results", "visits", "appointments", "records", "medications", "care",
+    "plan", "plans", "claims", "grades", "assignments", "courses",
+})
+
+
+def mask_person_segments(hostname: str, path: str) -> str:
+    """Person-noun masking for one host; applies in every privacy profile."""
+    if _PERSON_RULE_SKIP_HOST.fullmatch(str(hostname or "").strip().lower()):
+        return path
+    return _mask_person_segments(path)
+
+
+def _mask_person_segments(path: str) -> str:
+    """On any site, hide the identifier that follows a person noun (/employees/<id>).
+
+    Site-specific routes cannot cover every HR, CRM, health or school system, and
+    the segment after these nouns identifies a person. Route words and already
+    masked placeholders are kept, so /users/new or /people/search stay readable.
+    """
+    parts = path.split("/")
+    masked_person = False
+    for i in range(1, len(parts)):
+        prev, seg = parts[i - 1].casefold(), parts[i]
+        if len(seg) > 1 and seg.startswith("@") and not seg.startswith("@:") and seg.casefold() != "@me":
+            # @handles (Mastodon, Substack, forums) name a person on any site.
+            parts[i] = "@:person"
+            masked_person = False
+        elif (prev == "show" and i >= 2 and parts[i - 2].casefold() in _PERSON_NOUNS
+                and seg and not seg.startswith(":")):
+            # /users/show/<id> (Airbnb, Goodreads and other Rails-style routes).
+            parts[i] = ":id"
+            masked_person = True
+        elif (prev in _PERSON_NOUNS and seg and not seg.startswith(":")
+                and seg.casefold() not in _ROUTE_WORDS and seg.casefold() not in _PERSON_NOUNS):
+            parts[i] = ":id"
+            masked_person = True
+        elif (masked_person and re.fullmatch(r"[A-Za-z0-9]*[A-Za-z][A-Za-z0-9]*(?:[-_.][A-Za-z0-9]+)+|[0-9]+(?:[-_.][A-Za-z][A-Za-z0-9]*)+", seg)
+                and seg.casefold() not in _ROUTE_WORDS
+                and not _ROUTE_VERBS.intersection(re.split(r"[-_.]", seg.casefold()))):
+            # /users/<id>/<display-name-slug>: the slug is the person's name.
+            parts[i] = ":name"
+            masked_person = False
+        else:
+            masked_person = False
+    return "/".join(parts)
+
+
 def minimize_known_resource_path(hostname: str, pathname: str) -> str:
+    return mask_person_segments(hostname, _minimize_known_resource_path(hostname, pathname))
+
+
+def _minimize_known_resource_path(hostname: str, pathname: str) -> str:
     """Hide allowlisted SaaS object IDs while preserving useful route structure.
 
     Generic sanitization intentionally cannot know that a 15/18-character
@@ -357,8 +597,7 @@ def mask_url_shaped_title(title: str, *, minimize: bool = True) -> str:
                                or len(segments) >= 2):
         return title
     path = sanitize_pathname(parsed.path or "/")
-    if minimize:
-        path = minimize_known_resource_path(host, path)
+    path = minimize_known_resource_path(host, path) if minimize else mask_person_segments(host, path)
     return host + (path if path != "/" else "") + (match.group("suffix") or "")
 
 
@@ -393,21 +632,84 @@ def _url_as_title(title: str, hostname: str, pathname: str) -> str:
 # Bump whenever harden_browser_event or minimize_known_resource_path changes what
 # is kept. The local DB migration key includes it, so rows stored before an
 # upgrade are re-hardened once with the new rules instead of keeping old leaks.
-BROWSER_HARDENING_REVISION = "2026-12-07-social-handles"
+BROWSER_HARDENING_REVISION = "2026-12-07-r36"
 
 
-def _minimize_url(value: str) -> str:
+# Personal publishing hosts put the person's name in the subdomain
+# (janedoe.substack.com, janedoe.github.io). Organisation tenants
+# (acme.atlassian.net, acme.zendesk.com) are business context and are kept.
+_PERSONAL_HOST_RE = re.compile(
+    r"(?P<label>[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)\.(?P<parent>"
+    r"substack\.com|github\.io|gitlab\.io|tumblr\.com|wordpress\.com|blogspot\.com|medium\.com|"
+    r"carrd\.co|notion\.site|wixsite\.com|weebly\.com|squarespace\.com|ghost\.io|hashnode\.dev|"
+    r"bearblog\.dev|micro\.blog|gumroad\.com|neocities\.org|itch\.io|bandcamp\.com|beehiiv\.com|buttondown\.email)"
+)
+_PERSONAL_HOST_KEEP = frozenset({"www", "app", "api", "help", "support", "blog", "docs", "status", "pages"})
+PERSONAL_HOST_LABEL = "_person"
+
+
+def mask_personal_host(hostname: str) -> str:
+    host = str(hostname or "").strip().lower()
+    m = _PERSONAL_HOST_RE.fullmatch(host)
+    if not m or m.group("label") in _PERSONAL_HOST_KEEP:
+        return host
+    return f"{PERSONAL_HOST_LABEL}.{m.group('parent')}"
+
+
+def _replace_host(text: str, host: str, masked: str) -> str:
+    return re.sub(re.escape(host), masked, text, flags=re.IGNORECASE) if text else text
+
+
+def mask_personal_hosts_in_event(event: dict[str, Any]) -> dict[str, Any]:
+    """Hide the person's name in a personal-site hostname (page, titles, link URLs)."""
+    meta = event.get("metadata")
+    hosts: dict[str, str] = {}
+    if isinstance(meta, dict) and isinstance(meta.get("page"), dict):
+        host = str(meta["page"].get("hostname") or "").lower()
+        if host and mask_personal_host(host) != host:
+            hosts[host] = mask_personal_host(host)
+    title = str(event.get("window_title") or "")
+    for m in re.finditer(r"(?<![\w.-])[a-z0-9][a-z0-9.-]*\.[a-z]{2,}", title.lower()):
+        if mask_personal_host(m.group(0)) != m.group(0):
+            hosts[m.group(0)] = mask_personal_host(m.group(0))
+    if not hosts:
+        return event
+    e = dict(event)
+    for host, masked in hosts.items():
+        if e.get("window_title"):
+            e["window_title"] = _replace_host(str(e["window_title"]), host, masked)
+    if isinstance(meta, dict):
+        meta = dict(meta)
+        if isinstance(meta.get("page"), dict):
+            page = dict(meta["page"])
+            for host, masked in hosts.items():
+                if str(page.get("hostname") or "").lower() == host:
+                    page["hostname"] = masked
+                for key in ("title", "surface"):
+                    if isinstance(page.get(key), str):
+                        page[key] = _replace_host(page[key], host, masked)
+            meta["page"] = page
+        e["metadata"] = meta
+    return e
+
+
+def _minimize_url(value: str, *, person_only: bool = False) -> str:
     try:
         parsed = urlsplit(value)
     except Exception:
         return value
     if parsed.scheme not in {"http", "https"} or not parsed.hostname:
         return value
-    path = minimize_known_resource_path(parsed.hostname.lower(), parsed.path or "/")
-    return urlunsplit((parsed.scheme, parsed.netloc, path, parsed.query, parsed.fragment))
+    host = parsed.hostname.lower()
+    path = (mask_person_segments(host, parsed.path or "/") if person_only
+            else minimize_known_resource_path(host, parsed.path or "/"))
+    netloc = parsed.netloc
+    if mask_personal_host(host) != host:
+        netloc = _replace_host(netloc, host, mask_personal_host(host))
+    return urlunsplit((parsed.scheme, netloc, path, parsed.query, parsed.fragment))
 
 
-def minimize_url_fields(value: Any, *, key: str = "") -> Any:
+def minimize_url_fields(value: Any, *, key: str = "", person_only: bool = False) -> Any:
     """Apply known-provider path masking to URL-valued metadata (link targets, frames).
 
     A link to a Confluence page or HubSpot record carries the same identifiers
@@ -422,18 +724,63 @@ def minimize_url_fields(value: Any, *, key: str = "") -> Any:
             if not key and low in {"page", "resource_reference"}:
                 out[name] = child
             elif isinstance(child, str) and ("url" in low or low in {"href", "uri", "frame_url"}):
-                out[name] = _minimize_url(child)
+                out[name] = _minimize_url(child, person_only=person_only)
             else:
-                out[name] = minimize_url_fields(child, key=name)
+                out[name] = minimize_url_fields(child, key=name, person_only=person_only)
         return out
     if isinstance(value, list):
-        return [minimize_url_fields(item, key=key or "_") for item in value]
-    if isinstance(value, str) and value.startswith(("http://", "https://")):
-        return _minimize_url(value)
+        return [minimize_url_fields(item, key=key or "_", person_only=person_only) for item in value]
+    if isinstance(value, str) and value.startswith(("http://", "https://")) and not _URL_IN_TEXT_RE.search(value, 1):
+        return _minimize_url(value, person_only=person_only)
+    if isinstance(value, str) and "http" in value:
+        # Link text and labels ("see https://acme.atlassian.net/wiki/...") embed URLs.
+        return mask_urls_in_text(value, person_only=person_only)
     return value
 
 
+def mask_urls_in_text(text: str, *, person_only: bool = False) -> str:
+    """Mask every URL inside free text: provider path masking, no query or fragment.
+
+    Covers ``https://...`` URLs and scheme-less ones with a lowercase host and a
+    path ("acme.atlassian.net/wiki/..."); "node.js/v18" or "ASP.NET/Core" are left.
+    """
+    if not text:
+        return text
+
+    def one_url(raw: str) -> str:
+        url = _minimize_url(raw, person_only=person_only)
+        try:
+            parsed = urlsplit(url)
+        except Exception:
+            return url
+        if parsed.scheme not in {"http", "https"}:
+            return url
+        path = sanitize_pathname(parsed.path or "/") if parsed.path else ""
+        return urlunsplit((parsed.scheme, parsed.netloc, path, "", ""))
+
+    def bare(m: re.Match[str]) -> str:
+        host, path = m.group("host"), m.group("path")
+        if host.count(".") < 2 and path.strip("/").count("/") < 1:
+            return m.group(0)
+        return one_url("https://" + host + path)[len("https://"):]
+
+    text = _BARE_URL_IN_TEXT_RE.sub(bare, text)
+    if "http" not in text:
+        return text
+    return _URL_IN_TEXT_RE.sub(lambda m: one_url(m.group(0)), text)
+
+
+_URL_IN_TEXT_RE = re.compile(r"https?://[^\s\"'<>()\[\]]+")
+# Scheme-less URLs ("acme.atlassian.net/wiki/..."): lowercase host and a path.
+_BARE_URL_IN_TEXT_RE = re.compile(
+    r"(?<![\w@/.:-])(?P<host>(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,})(?P<path>/[^\s\"'<>()\[\]]*)")
+
+
 def reharden_synced_browser_event(event: dict[str, Any]) -> dict[str, Any]:
+    return mask_personal_hosts_in_event(_reharden_synced_browser_event(event))
+
+
+def _reharden_synced_browser_event(event: dict[str, Any]) -> dict[str, Any]:
     """Re-apply config-free browser masking to an event received from a device.
 
     The hosted gateway has no device privacy profile, so it cannot re-run
@@ -441,7 +788,8 @@ def reharden_synced_browser_event(event: dict[str, Any]) -> dict[str, Any]:
     profile: page sanitizing, known-provider path minimization (unless the
     origin device recorded that rich locators were allowed) and URL-shaped
     title replacement. Older devices synced rows hardened by earlier rules;
-    this keeps those leaks out of the gateway. Resource references and every
+    this keeps those leaks out of the gateway. Names, emails, phone and identity
+    numbers are tokenized again with the current detectors. Resource references and every
     other field are kept as the device sent them. Idempotent.
     """
     meta = event.get("metadata")
@@ -453,8 +801,7 @@ def reharden_synced_browser_event(event: dict[str, Any]) -> dict[str, Any]:
             # profile-independent part (query, fragment, token-like segments)
             # applies; devices apply provider masking per profile before upload.
             masked = mask_url_shaped_title(str(title), minimize=False)
-            if masked != title:
-                return dict(event, window_title=masked)
+            return _protect_personal_details(dict(event, window_title=masked))
         return event
     e = dict(event)
     reference = meta.get("resource_reference")
@@ -464,21 +811,40 @@ def reharden_synced_browser_event(event: dict[str, Any]) -> dict[str, Any]:
     privacy = meta.get("privacy") if isinstance(meta.get("privacy"), dict) else {}
     page = sanitize_browser_page(meta["page"])
     hostname = str(page.get("hostname") or "")
-    if privacy.get("resource_reference_locators") is not True:
+    rich = privacy.get("resource_reference_locators") is True
+    if not rich:
         page["pathname"] = minimize_known_resource_path(hostname, str(page.get("pathname") or "/"))
+    else:
+        # Rich locators keep provider paths, never person identifiers on other sites.
+        page["pathname"] = mask_person_segments(hostname, str(page.get("pathname") or "/"))
     path = str(page.get("pathname") or "/")
     if page.get("title"):
         page["title"] = _url_as_title(str(page["title"]), hostname, path)
     if e.get("window_title"):
         e["window_title"] = _url_as_title(str(e["window_title"]), hostname, path)
     meta["page"] = page
-    if privacy.get("resource_reference_locators") is not True:
-        meta = minimize_url_fields(meta)
+    meta = minimize_url_fields(meta, person_only=rich)
     e["metadata"] = meta
-    return e
+    return _protect_personal_details(e)
+
+
+def _protect_personal_details(event: dict[str, Any]) -> dict[str, Any]:
+    """Storage-time tokenization of names, emails, phone and identity numbers.
+
+    Devices apply this before upload, but older devices used fewer detectors
+    (no US SSNs, no @handles, no link URLs), so the gateway re-applies it.
+    Already-tokenized values are never re-read, so this is idempotent.
+    """
+    from .browser_title_privacy import protect_titles_at_rest
+
+    return protect_titles_at_rest(event)
 
 
 def harden_browser_event(event: dict[str, Any], config: dict[str, Any]) -> dict[str, Any]:
+    return mask_personal_hosts_in_event(_harden_browser_event(event, config))
+
+
+def _harden_browser_event(event: dict[str, Any], config: dict[str, Any]) -> dict[str, Any]:
     """Return a safe copy suitable for browser-event persistence.
 
     Excluded pages retain only structural event/action evidence. Query values,
@@ -517,8 +883,10 @@ def harden_browser_event(event: dict[str, Any], config: dict[str, Any]) -> dict[
     hostname = str(page.get("hostname") or "")
     if page and not locators_enabled:
         page["pathname"] = minimize_known_resource_path(hostname, str(page.get("pathname") or "/"))
-    if not locators_enabled:
-        meta = minimize_url_fields(meta)
+    elif page:
+        # Rich locators keep provider paths, never person identifiers on other sites.
+        page["pathname"] = mask_person_segments(hostname, str(page.get("pathname") or "/"))
+    meta = minimize_url_fields(meta, person_only=locators_enabled)
     if page:
         hardened_path = str(page.get("pathname") or "/")
         if page.get("title"):

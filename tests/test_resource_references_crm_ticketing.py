@@ -48,6 +48,12 @@ ACCEPTED = {
     "https://acme.freshdesk.com/a/tickets/4521": ("freshdesk", "ticket", "ticket:4521"),
     "https://acme.pipedrive.com/deal/4521": ("pipedrive", "deal", "deal:4521"),
     "https://acme.pipedrive.com/person/77": ("pipedrive", "person", "person:77"),
+    "https://gitlab.com/acme/sub/app/-/merge_requests/42": ("gitlab", "merge_request", "merge_request:acme/sub/app!42"),
+    "https://gitlab.com/acme/app/-/issues/7#note_1": ("gitlab", "issue", "issue:acme/app!7"),
+    "https://dev.azure.com/acme/Payroll%20Core/_workitems/edit/4521": ("azure_devops", "work_item", "work_item:acme!4521"),
+    "https://dev.azure.com/acme/Payroll/_git/payroll-api/pullrequest/77?_a=files": ("azure_devops", "pull_request", "pull_request:acme!77"),
+    "https://app.clickup.com/t/86b2xyz9q": ("clickup", "task", "task:86b2xyz9q"),
+    "https://acme.monday.com/boards/1234567890/pulses/9876543210": ("monday", "item", "item:9876543210"),
     "https://acme.atlassian.net/wiki/spaces/browse/pages/123456789/X": ("confluence", "page", "page:123456789"),
     "https://acme.atlassian.net/wiki/spaces/HR/pages/123456789/Layoff+Plan": ("confluence", "page", "page:123456789"),
     "https://acme.atlassian.net/wiki/spaces/HR/pages/123456789": ("confluence", "page", "page:123456789"),
@@ -71,6 +77,14 @@ REJECTED = [
     "https://trello.com/c/short",
     "https://acme.freshdesk.com/a/tickets/new",
     "https://acme.pipedrive.com/deal/abc",
+    "https://gitlab.com/acme/app/-/merge_requests/new",
+    "https://gitlab.com/-/merge_requests/4",
+    "https://gitlab.example.com/acme/app/-/issues/7",
+    "https://dev.azure.com/acme/P/_workitems/edit/abc",
+    "https://dev.azure.com/acme/_workitems/edit/4",
+    "https://app.clickup.com/t/12345/CU-77",
+    "https://www.monday.com/boards/1/pulses/2",
+    "https://acme.monday.com/boards/123",
     "https://acme.atlassian.net/wiki/spaces/HR/pages/edit-v2/123",
     "https://acme.atlassian.net.evil.io/wiki/spaces/HR/pages/123456789",
     "https://onedrive.live.com/edit.aspx?resid=notanid",
@@ -424,6 +438,140 @@ def test_meeting_payment_scheduling_and_service_desk_routes_are_masked(host, pat
     assert minimize_known_resource_path(host, path) == expected
 
 
+@pytest.mark.parametrize("host,path,masked", [
+    ("dev.azure.com", "/acme/Payroll%20Core/_workitems/edit/4521", "/:org/:project/_workitems/edit/:id"),
+    ("dev.azure.com", "/acme/Payroll/_git/payroll-api/pullrequest/77", "/:org/:project/_git/:name/pullrequest/:id"),
+    ("dev.azure.com", "/acme/Payroll/_boards/board/t/HR%20Team/Stories", "/:org/:project/_boards/board/t/:name/:name"),
+    ("dev.azure.com", "/acme", "/:org"),
+    ("gitlab.com", "/acme/sub/app/-/merge_requests/42", "/acme/sub/app/-/merge_requests/:id"),
+    ("acme.monday.com", "/boards/1234567890/pulses/9876543210", "/boards/:id/pulses/:id"),
+])
+def test_dev_and_pm_paths_are_masked(host, path, masked):
+    assert minimize_known_resource_path(host, path) == masked
+
+
+@pytest.mark.parametrize("provider,kind,label", [
+    ("gitlab", "merge_request", "GitLab"), ("azure_devops", "work_item", "Azure DevOps"),
+    ("clickup", "task", "ClickUp"), ("monday", "item", "monday.com"),
+])
+def test_dev_and_pm_surfaces_are_labelled(provider, kind, label):
+    from server.workflow_evidence import _resource_surface
+    assert _resource_surface({"provider": provider, "resource_kind": kind}) == label
+
+
+def test_dev_and_pm_goal_hints_and_trusted_sites():
+    from gateway.goal_context import _APP_HINTS
+    from gateway.manager_insights import _TRUSTED_SITES
+    assert {"gitlab", "azure_devops"} <= set(_APP_HINTS["pr"])
+    assert {"azure_devops", "clickup"} <= set(_APP_HINTS["ticket"])
+    sites = dict(_TRUSTED_SITES)
+    assert sites["gitlab.com"] == "GitLab" and sites["dev.azure.com"] == "Azure DevOps"
+
+
+def test_dev_flow_becomes_opaque_continuity_resources():
+    from datetime import datetime, timezone
+    from shared.core.browser_privacy import harden_browser_event
+    from mcp_server.continuity import build_continuity_context
+    now = datetime.now(timezone.utc).replace(microsecond=0)
+    urls = ["https://dev.azure.com/acme/Payroll/_workitems/edit/4521",
+            "https://gitlab.com/acme/payroll/-/merge_requests/42",
+            "https://app.clickup.com/t/86b2xyz9q"]
+    rows = []
+    for i, url in enumerate(urls):
+        ref = resource_reference_from_url(url, include_locator=True)
+        rows.append(harden_browser_event({
+            "event_id": f"d{i}", "observed_at": now.isoformat(), "event_type": "browser_navigation",
+            "app": "Google Chrome", "window_title": "work",
+            "metadata": {"page": {"hostname": ref["host"], "pathname": "/", "title": "work"},
+                         "resource_reference": {k: ref[k] for k in ("provider", "resource_kind", "host", "resolver_locator")}}},
+            {"business_object_references": True}))
+    context = build_continuity_context(rows)
+    assert {r["provider"] for r in context["resources"]} == {"azure_devops", "gitlab", "clickup"}
+    blob = json.dumps(context)
+    for leak in ("4521", "payroll", "86b2xyz9q", "Payroll"):
+        assert not _contains_identifier(leak, blob), leak
+
+
+@pytest.mark.parametrize("host,path,masked", [
+    ("acme.visualstudio.com", "/Payroll/_workitems/edit/4521", "/:project/_workitems/edit/:id"),
+    ("app.intercom.com", "/a/inbox/abcd1234/inbox/conversation/123456789012", "/a/inbox/:id/inbox/conversation/:id"),
+    ("calendar.google.com", "/calendar/u/0/r/eventedit/abc123xyz", "/calendar/u/0/r/eventedit/:id"),
+    ("app.gusto.com", "/employees/12345/compensation", "/employees/:id/compensation"),
+    ("app.rippling.com", "/employee/abcdef1234/profile", "/employee/:id/profile"),
+    ("app.datadoghq.com", "/dashboard/abc-def-ghi/payroll-latency", "/dashboard/:id/:title"),
+    ("us5.datadoghq.com", "/monitors/123456", "/monitors/:id"),
+    ("acme.datadoghq.com", "/dashboard/abc-def-ghi/payroll-layoffs", "/dashboard/:id/:title"),
+    ("app.clickup.com", "/9011234567/v/b/6-901201234567-2", "/:team/v/b/:id"),
+    ("app.clickup.com", "/t/9012345/HR-123", "/t/:id"),
+    ("dev.azure.com", "/acme/P/_workitems/edit/1234567", "/:org/:project/_workitems/edit/:id"),
+    ("app.smartsheet.com", "/sheets/AbCdEf1234567890", "/sheets/:id"),
+    ("coda.io", "/d/Payroll-Plan_dAbCdEf123/Layoffs_su1", "/d/:id/:title"),
+    ("app.clickup.com", "/12345/v/li/901234", "/:team/v/li/:id"),
+    ("acme.zendesk.com", "/agent/users/123456/requested_tickets", "/agent/users/:id/requested_tickets"),
+    ("acme.freshservice.com", "/a/tickets/4521", "/a/tickets/:id"),
+    ("app.outreach.io", "/prospects/123456/overview", "/prospects/:id/overview"),
+    ("acme.pagerduty.com", "/incidents/Q1ABCDEF2GHIJ", "/incidents/:id"),
+])
+def test_work_tool_identifiers_are_masked(host, path, masked):
+    from shared.core.browser_privacy import sanitize_pathname
+    assert minimize_known_resource_path(host, sanitize_pathname(path)) == masked
+
+
+@pytest.mark.parametrize("path,masked", [
+    ("/employees/12345/payroll", "/employees/:id/payroll"),
+    ("/patients/4521/chart", "/patients/:id/chart"),
+    ("/users/anna.svensson", "/users/:id"),
+    ("/customers/acme-corp/invoices", "/customers/:id/invoices"),
+    ("/api/v1/users/42/roles", "/api/v1/users/:id/roles"),
+    ("/users/new", "/users/new"),
+    ("/people/search", "/people/search"),
+    ("/users/me/settings", "/users/me/settings"),
+    ("/tickets/4521", "/tickets/4521"),
+    ("/projects/payroll-migration", "/projects/payroll-migration"),
+])
+def test_person_segments_are_masked_on_any_site(path, masked):
+    assert minimize_known_resource_path("intranet.example.org", path) == masked
+
+
+
+@pytest.mark.parametrize("host,path", [
+    ("dev.azure.com", "/acme/P/_workitems/edit/123"),
+    ("acme.visualstudio.com", "/Payroll/_git/api/pullrequest/77"),
+    ("app.clickup.com", "/9011234567/v/b/6-901201234567-2"),
+])
+def test_route_masking_is_idempotent(host, path):
+    from shared.core.browser_privacy import sanitize_pathname
+    once = minimize_known_resource_path(host, sanitize_pathname(path))
+    assert minimize_known_resource_path(host, once) == once
+
+
+@pytest.mark.parametrize("host,path,expected", [
+    ("github.com", "/acme/client/pull/12", "/acme/client/pull/:id"),
+    ("github.com", "/acme/client/issues", "/acme/client/issues"),
+    ("gitlab.com", "/acme/client/-/merge_requests/5", "/acme/client/-/merge_requests/:id"),
+    ("intranet.example.org", "/users/sign_in", "/users/sign_in"),
+])
+def test_person_rule_keeps_code_host_and_auth_routes(host, path, expected):
+    assert minimize_known_resource_path(host, path) == expected
+
+
+def test_person_segments_are_masked_in_rich_locator_mode_too():
+    from shared.core.browser_privacy import harden_browser_event, reharden_synced_browser_event
+    url = "https://ehr.example.org/patients/12345/chart"
+    event = {"event_type": "browser_navigation", "app": "Chrome", "window_title": "Chart",
+             "metadata": {"page": {"hostname": "ehr.example.org", "pathname": "/patients/12345/chart", "title": "Chart"},
+                          "target": {"href": url}}}
+    meta = harden_browser_event(event, {"business_object_references": True, "resource_reference_locators": True})["metadata"]
+    assert meta["page"]["pathname"] == "/patients/:id/chart"
+    assert meta["target"]["href"] == "https://ehr.example.org/patients/:id/chart"
+    legacy = dict(event, metadata=dict(event["metadata"], privacy={"resource_reference_locators": True}))
+    assert reharden_synced_browser_event(legacy)["metadata"]["page"]["pathname"] == "/patients/:id/chart"
+
+
+def test_gitlab_locator_rejects_dot_segments():
+    for locator in ("issue:../..!1", "issue:acme/..!1", "merge_request:./app!2"):
+        assert normalize_resource_reference({"provider": "gitlab", "resource_kind": locator.split(":")[0],
+                                             "host": "gitlab.com", "resolver_locator": locator}, include_locator=True) is None
 def test_manager_insights_label_confluence_routes_as_confluence():
     from gateway.manager_insights import _surface
     def row(path):
@@ -468,3 +616,282 @@ def test_url_titles_need_a_path_port_or_browser_form(title, host, expected):
 )
 def test_social_profile_handles_are_masked(host, path, expected):
     assert minimize_known_resource_path(host, path) == expected
+
+
+@pytest.mark.parametrize(
+    ("host", "path", "expected"),
+    [
+        ("stackoverflow.com", "/users/12345/jane-doe", "/users/:id/:name"),
+        ("stackoverflow.com", "/users/12345/jane-doe/activity", "/users/:id/:name/activity"),
+        ("example.com", "/users/42/edit-profile", "/users/:id/edit-profile"),
+        ("example.com", "/users/42/change_password", "/users/:id/change_password"),
+        ("example.com", "/users/new", "/users/new"),
+        ("mastodon.social", "/@jane", "/@:person"),
+        ("substack.com", "/@jane/posts", "/@:person/posts"),
+        ("example.com", "/@", "/@"),
+    ],
+)
+def test_generic_handles_and_profile_name_slugs_are_masked(host, path, expected):
+    assert minimize_known_resource_path(host, path) == expected
+
+
+@pytest.mark.parametrize(
+    ("host", "path", "expected"),
+    [
+        ("www.reddit.com", "/r/python/comments/abc123/my_private_question/", "/r/python/comments/:id/:title/"),
+        ("www.reddit.com", "/r/python/comments/abc123/", "/r/python/comments/:id/"),
+        ("www.reddit.com", "/r/python/", "/r/python/"),
+        ("app.intercom.com", "/a/inbox/abc/inbox/conversation/123", "/a/inbox/:id/inbox/conversation/:id"),
+        ("www.pinterest.com", "/janedoe/boards/", "/:person/boards/"),
+        ("www.pinterest.com", "/search/pins/", "/search/pins/"),
+    ],
+)
+def test_reddit_intercom_and_pinterest_routes_are_masked(host, path, expected):
+    assert minimize_known_resource_path(host, path) == expected
+
+
+@pytest.mark.parametrize(
+    ("host", "path", "expected"),
+    [
+        ("www.google.com", "/maps/place/123+Main+St,+Springfield/", "/maps/place/:location"),
+        ("www.google.com", "/maps/dir/Home/Work+Address/", "/maps/dir/:location"),
+        ("www.google.co.uk", "/maps/search/clinic+near+me", "/maps/search/:location"),
+        ("www.google.com", "/maps", "/maps"),
+        ("www.zillow.com", "/homedetails/123-Main-St-Springfield-IL-62701/12345_zpid/", "/homedetails/:address/:id/"),
+        ("venmo.com", "/u/Jane-Doe", "/:person"),
+        ("venmo.com", "/account/settings", "/account/settings"),
+        ("paypal.me", "/janedoe", "/:person"),
+        ("cash.app", "/$janedoe", "/$:person"),
+        ("t.me", "/janedoe", "/:person"),
+        ("www.indeed.com", "/r/Jane-Doe/abc123", "/r/:person/:id"),
+        ("app.docusign.com", "/documents/details/abc-123", "/documents/details/:id"),
+    ],
+)
+def test_map_locations_payment_handles_and_documents_are_masked(host, path, expected):
+    assert minimize_known_resource_path(host, path) == expected
+
+
+@pytest.mark.parametrize(
+    ("host", "path", "expected"),
+    [
+        ("acme.instructure.com", "/courses/123/grades/456", "/courses/123/grades/:id"),
+        ("classroom.google.com", "/c/NjU0MzIx/a/MTIz/details", "/c/:course/a/:id/details"),
+        ("classroom.google.com", "/u/0/c/NjU0MzIx", "/u/0/c/:course"),
+        ("portal.kp.org", "/patient/visits/123", "/patient/visits/123"),
+        ("app.slack.com", "/team/U12345", "/team/:user"),
+        ("www.youtube.com", "/channel/UC123abc", "/channel/:person"),
+        ("www.youtube.com", "/c/JaneDoe", "/c/:person"),
+        ("www.twitch.tv", "/janedoe", "/:person"),
+        ("www.twitch.tv", "/directory/gaming", "/directory/gaming"),
+        ("soundcloud.com", "/janedoe/my-song", "/:person/:title"),
+        ("vimeo.com", "/user12345", "/:person"),
+        ("vimeo.com", "/123456", "/123456"),
+        ("www.goodreads.com", "/user/show/123-jane-doe", "/user/show/:id"),
+        ("www.strava.com", "/athletes/12345", "/athletes/:id"),
+    ],
+)
+def test_learning_and_media_profile_routes_are_masked(host, path, expected):
+    assert minimize_known_resource_path(host, path) == expected
+
+
+@pytest.mark.parametrize(
+    ("host", "path", "expected"),
+    [
+        ("example.com", "/customers/123/order-history", "/customers/:id/order-history"),
+        ("example.com", "/users/42/account-settings", "/users/:id/account-settings"),
+        ("example.com", "/patients/9/lab-results", "/patients/:id/lab-results"),
+        ("stackoverflow.com", "/users/12345/jane-doe", "/users/:id/:name"),
+        ("www.goodreads.com", "/author/show/123-jane-doe", "/author/show/:id"),
+        ("medium.com", "/towards-data-science/my-secret-post-abc123", "/:publication/:title"),
+        ("medium.com", "/tag/python", "/tag/python"),
+        ("medium.com", "/me/stories", "/me/stories"),
+    ],
+)
+def test_record_subpages_stay_readable_and_publication_titles_are_masked(host, path, expected):
+    assert minimize_known_resource_path(host, path) == expected
+
+
+@pytest.mark.parametrize(
+    ("host", "path", "expected"),
+    [
+        ("www.instagram.com", "/direct/t/12345", "/direct/t/:id"),
+        ("x.com", "/messages/123-456", "/messages/:id"),
+        ("www.upwork.com", "/freelancers/~01abc", "/freelancers/:person"),
+        ("www.fiverr.com", "/janedoe", "/:person"),
+        ("www.fiverr.com", "/categories/graphics", "/categories/graphics"),
+        ("angel.co", "/u/jane-doe", "/u/:person"),
+        ("wellfound.com", "/u/jane-doe", "/u/:person"),
+        ("linktr.ee", "/janedoe", "/:person"),
+        ("dribbble.com", "/janedoe", "/:person"),
+        ("dribbble.com", "/shots/popular", "/shots/popular"),
+        ("crm.zoho.com", "/crm/org123/tab/Contacts/456", "/crm/:org/tab/Contacts/:id"),
+    ],
+)
+def test_portfolio_handles_and_direct_message_threads_are_masked(host, path, expected):
+    assert minimize_known_resource_path(host, path) == expected
+
+
+@pytest.mark.parametrize(
+    ("host", "path", "expected"),
+    [
+        ("app.personio.de", "/staff/details/123", "/staff/details/:id"),
+        ("acme.hibob.com", "/employee-profile/123", "/employee-profile/:id"),
+        ("app.frontapp.com", "/inboxes/teammates/123/open/0/conversation/456",
+         "/inboxes/teammates/:id/open/0/conversation/:id"),
+    ],
+)
+def test_hr_and_shared_inbox_records_are_masked(host, path, expected):
+    assert minimize_known_resource_path(host, path) == expected
+
+
+@pytest.mark.parametrize(
+    ("host", "path", "expected"),
+    [
+        ("www.loom.com", "/share/abc123", "/share/:token"),
+        ("vimeo.com", "/123456/abcdef12", "/123456/:token"),
+        ("vimeo.com", "/123456", "/123456"),
+        ("app.grain.com", "/share/recording/abc/def", "/share/recording/:token"),
+        ("otter.ai", "/u/abc123", "/u/:token"),
+        ("fireflies.ai", "/view/Jane-Doe-1-1::abc123", "/view/:title"),
+        ("app.fathom.video", "/calls/123", "/calls/:id"),
+        ("app.todoist.com", "/app/project/my-secret-project-2203", "/app/project/:title"),
+        ("app.todoist.com", "/app/today", "/app/today"),
+        ("app.clickup.com", "/9/docs/abc-123/my-doc", "/9/docs/:id/:title"),
+        ("www.figma.com", "/community/file/123/My-design", "/community/file/:id/:title"),
+        ("app.mural.co", "/t/acme/m/acme/123/abc", "/t/:workspace/m/:room/:id"),
+        ("whimsical.com", "/my-board-ABC123", "/:board"),
+        ("lucid.app", "/lucidchart/abc-123/edit", "/lucidchart/:id/edit"),
+    ],
+)
+def test_share_links_recordings_and_board_titles_are_masked(host, path, expected):
+    assert minimize_known_resource_path(host, path) == expected
+
+
+@pytest.mark.parametrize(
+    ("host", "path", "expected"),
+    [
+        ("www.npmjs.com", "/~janedoe", "/~:person"),
+        ("www.npmjs.com", "/package/express", "/package/express"),
+        ("hub.docker.com", "/r/janedoe/private-img", "/r/:person/private-img"),
+        ("hub.docker.com", "/_/postgres", "/_/postgres"),
+        # Infrastructure resource names are business objects and stay readable.
+        ("console.cloud.google.com", "/storage/browser/acme-data", "/storage/browser/acme-data"),
+    ],
+)
+def test_package_registry_user_pages_are_masked(host, path, expected):
+    assert minimize_known_resource_path(host, path) == expected
+
+
+@pytest.mark.parametrize(
+    ("host", "expected"),
+    [
+        ("janedoe.substack.com", "_person.substack.com"),
+        ("janedoe.github.io", "_person.github.io"),
+        ("jane-doe.tumblr.com", "_person.tumblr.com"),
+        ("www.substack.com", "www.substack.com"),
+        ("substack.com", "substack.com"),
+        ("acme.atlassian.net", "acme.atlassian.net"),
+        ("_person.github.io", "_person.github.io"),
+    ],
+)
+def test_personal_site_subdomains_are_masked(host, expected):
+    from shared.core.browser_privacy import mask_personal_host
+    assert mask_personal_host(host) == expected
+
+
+def test_personal_hosts_are_masked_in_page_titles_and_links():
+    from shared.core.browser_privacy import harden_browser_event, reharden_synced_browser_event
+    event = {"app": "Google Chrome", "window_title": "janedoe.substack.com/p/my-post",
+             "metadata": {"page": {"hostname": "janedoe.substack.com", "pathname": "/p/my-post"},
+                          "target": {"href": "https://janedoe.github.io/cv"}}}
+    for out in (harden_browser_event(event, {}), reharden_synced_browser_event(event)):
+        blob = repr(out)
+        assert "janedoe" not in blob and "my-post" not in blob
+        assert out["metadata"]["page"]["hostname"] == "_person.substack.com"
+    again = reharden_synced_browser_event(reharden_synced_browser_event(event))
+    assert again == reharden_synced_browser_event(again)
+
+
+@pytest.mark.parametrize(
+    ("host", "path", "expected"),
+    [
+        ("www.1177.se", "/mina-sidor/journal/12345", "/mina-sidor/journal/:id"),
+        ("www.zocdoc.com", "/doctor/jane-doe-md-123", "/doctor/:id"),
+        ("app.carta.com", "/investors/individual/123/portfolio", "/investors/individual/:id/portfolio"),
+        ("my.irs.gov", "/account/123", "/account/:id"),
+        ("example.com", "/account/settings", "/account/settings"),
+        ("example.com", "/account/orders", "/account/orders"),
+        ("example.com", "/accounts/billing", "/accounts/billing"),
+        ("www.paypal.com", "/activity/payment/ABC123", "/activity/payment/:id"),
+        ("wise.com", "/transactions/activities/by-resource/TRANSFER/123",
+         "/transactions/activities/by-resource/:type/:id"),
+        ("app.revolut.com", "/transactions/abc", "/transactions/:id"),
+        ("app.ramp.com", "/cards/abc-123", "/cards/:id"),
+    ],
+)
+def test_health_records_accounts_and_payment_ids_are_masked(host, path, expected):
+    assert minimize_known_resource_path(host, path) == expected
+
+
+@pytest.mark.parametrize(
+    ("host", "path", "expected"),
+    [
+        ("www.airbnb.com", "/users/show/123", "/users/show/:id"),
+        ("example.com", "/users/show/42/edit", "/users/show/:id/edit"),
+        ("www.airbnb.com", "/trips/v1/abc", "/trips/v1/:id"),
+        ("www.uber.com", "/trips/abc", "/trips/:id"),
+        ("dev.to", "/janedoe/my-post-1abc", "/:person/:title"),
+        ("dev.to", "/t/python", "/t/python"),
+        ("codepen.io", "/janedoe/pen/abc", "/:person/pen/abc"),
+        ("leetcode.com", "/u/janedoe/", "/u/:person/"),
+    ],
+)
+def test_rails_show_routes_trips_and_dev_profiles_are_masked(host, path, expected):
+    assert minimize_known_resource_path(host, path) == expected
+
+
+@pytest.mark.parametrize(
+    ("host", "path", "expected"),
+    [
+        ("mail.proton.me", "/u/0/inbox/abc123", "/u/0/inbox/:id"),
+        ("mail.proton.me", "/u/0/inbox", "/u/0/inbox"),
+        ("app.fastmail.com", "/mail/Inbox/abc.def", "/mail/Inbox/:id"),
+        ("mail.yahoo.com", "/d/folders/1/messages/123", "/d/folders/1/messages/:id"),
+        ("app.hey.com", "/topics/123", "/topics/:id"),
+        ("app.superhuman.com", "/jane@acme.com/thread/abc", "/:account/thread/:id"),
+        ("discord.com", "/channels/123/456", "/channels/:server/:channel"),
+        ("discord.com", "/channels/@me/789", "/channels/@me/:channel"),
+        ("chat.google.com", "/u/0/dm/abc123", "/u/0/dm/:id"),
+        ("cal.com", "/janedoe/30min", "/:person/30min"),
+        ("cal.com", "/bookings/upcoming", "/bookings/upcoming"),
+        ("meet.jit.si", "/JaneDoeStandup", "/:room"),
+        ("whereby.com", "/jane-doe", "/:room"),
+        ("app.gather.town", "/app/abc/AcmeOffice", "/app/:space/:name"),
+    ],
+)
+def test_web_mail_chat_and_meeting_room_ids_are_masked(host, path, expected):
+    assert minimize_known_resource_path(host, path) == expected
+
+
+@pytest.mark.parametrize(
+    ("host", "path", "expected"),
+    [
+        ("www.amazon.com", "/hz/wishlist/ls/ABC123", "/hz/wishlist/ls/:id"),
+        ("www.amazon.com", "/shop/janedoe", "/shop/:id"),
+        ("www.ebay.com", "/usr/janedoe", "/usr/:person"),
+        ("www.patreon.com", "/janedoe", "/:person"),
+        ("www.patreon.com", "/home", "/home"),
+        ("ko-fi.com", "/janedoe", "/:person"),
+        ("www.buymeacoffee.com", "/janedoe", "/:person"),
+        ("gumroad.com", "/janedoe", "/:person"),
+        ("gumroad.com", "/discover", "/discover"),
+    ],
+)
+def test_shopping_and_creator_handles_are_masked(host, path, expected):
+    assert minimize_known_resource_path(host, path) == expected
+
+
+def test_gumroad_creator_subdomain_is_a_personal_host():
+    from shared.core.browser_privacy import mask_personal_host
+    assert mask_personal_host("janedoe.gumroad.com") == "_person.gumroad.com"
+    assert mask_personal_host("app.gumroad.com") == "app.gumroad.com"

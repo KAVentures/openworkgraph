@@ -255,3 +255,43 @@ def test_app_startup_rehardens_in_background(tmp_path):
         while time.monotonic() < deadline and _rows(path)[0][1] == LEAKY_TITLE:
             time.sleep(0.05)
     _assert_clean(*_rows(path)[0][1:])
+
+
+def test_gateway_tokenizes_personal_details_synced_by_older_devices(tmp_path):
+    path = tmp_path / "gw.db"
+    _start(path)
+    meta = {"page": {"hostname": "example.com", "pathname": "/inbox/jane.doe@acme.com/ssn/123-45-6789",
+                     "title": "W-2 for SSN 123-45-6789"},
+            "target": {"href": "https://example.com/u/jane@acme.com"}}
+    with sqlite3.connect(path) as conn:
+        conn.execute("DELETE FROM gateway_migrations")
+        conn.executemany(
+            "INSERT INTO evidence_events(event_id, observed_at, organization_id, source, app, window_title, event_type, metadata_json, ingested_at)"
+            " VALUES (?, 't', 'org1', ?, ?, ?, 'e', ?, 't')",
+            [("page", "browser", "Chrome", "Inbox jane.doe@acme.com", json.dumps(meta)),
+             ("desk", "desktop", "Google Chrome", "SSN 123-45-6789 - Google Chrome", "{}"),
+             ("code", "desktop", "Code", "SSN 123-45-6789 - notes.txt", "{}")],
+        )
+    _start(path)
+    rows = {r[0]: r for r in _rows(path)}
+    blob = rows["page"][1] + rows["page"][2] + rows["desk"][1]
+    for leak in ("jane", "123-45-6789"):
+        assert leak not in blob, leak
+    assert "EMAIL_" in blob and "SENSITIVE_NUMBER_" in blob
+    assert rows["code"][1] == "SSN 123-45-6789 - notes.txt"  # only browser rows are re-hardened here
+    before = _rows(path)
+    _start(path)
+    assert _rows(path) == before
+
+
+def test_urls_embedded_in_link_text_are_masked_locally_and_on_gateway():
+    from shared.core.browser_privacy import harden_browser_event, reharden_synced_browser_event
+    event = {"app": "Google Chrome", "window_title": "Docs", "metadata": {
+        "page": {"hostname": "example.com", "pathname": "/"},
+        "target": {"text": "see https://acme.atlassian.net/wiki/spaces/HR/pages/123456789/Layoff-Plan",
+                   "aria_label": "Open https://app.hubspot.com/contacts/1234567/record/0-1/987"}}}
+    for out in (harden_browser_event(event, {}), reharden_synced_browser_event(event)):
+        blob = json.dumps(out["metadata"]["target"])
+        for leak in ("Layoff", "123456789", "/HR/", "1234567", "987"):
+            assert leak not in blob, leak
+        assert out["metadata"]["target"]["text"].startswith("see https://acme.atlassian.net/wiki/spaces/:space")

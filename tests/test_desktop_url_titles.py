@@ -40,7 +40,7 @@ def test_rich_mode_keeps_provider_path_but_drops_query():
     assert mask_url_shaped_title(title, minimize=False) == "acme.atlassian.net/wiki/spaces/HR/pages/:id/Layoff+Plan - Google Chrome"
 
 
-def test_only_browser_apps_are_affected_and_profile_is_honoured(tmp_path, monkeypatch):
+def test_url_titles_are_masked_in_every_app_and_profile_is_honoured(tmp_path, monkeypatch):
     import server.browser_signal_settings as settings
     path = tmp_path / "browser_signal_settings.json"
     monkeypatch.setattr(settings, "SETTINGS_PATH", path)
@@ -51,11 +51,13 @@ def test_only_browser_apps_are_affected_and_profile_is_honoured(tmp_path, monkey
         return btp.protect_titles_at_rest({"source": "desktop", "app": app, "window_title": url_title,
                                            "event_type": "app_focus", "metadata": {}})["window_title"]
 
-    assert stored("Notepad") == url_title
+    # URLs inside any app's title get provider masking (desktop apps too).
+    assert stored("Notepad") == "acme.atlassian.net/wiki/spaces/:space/pages/:id/:title - Google Chrome"
     assert stored("Google Chrome") == "acme.atlassian.net/wiki/spaces/:space/pages/:id/:title - Google Chrome"
     saved = settings.save_settings(settings.PROFILES["rich_enterprise"])
     assert saved["business_object_references"] and saved["resource_reference_locators"]
     assert stored("Google Chrome") == "acme.atlassian.net/wiki/spaces/HR/pages/:id/Plan - Google Chrome"
+    assert stored("Notepad") == "acme.atlassian.net/wiki/spaces/HR/pages/:id/Plan - Google Chrome"
 
 
 def test_stored_desktop_url_titles_are_reprotected_on_upgrade(tmp_path):
@@ -71,3 +73,326 @@ with connect() as c:
 for leak in ("Layoff", "123456789", "focusedCommentId", "/HR/"):
     assert leak not in blob and leak not in title, leak
 ''', tmp_path)
+
+
+def test_link_url_paths_get_personal_details_tokenized_at_rest():
+    event = {"source": "browser", "app": "Google Chrome", "window_title": "Calendar", "event_type": "browser_click",
+             "metadata": {"page": {"hostname": "cal.example.com", "pathname": "/", "title": "Calendar"},
+                          "target": {"label": "Open", "href": "https://cal.example.com/share/anna.svensson@acme.com/calendar"},
+                          "frame_url": "https://x.example.com/search/19850312-1234",
+                          "resource_reference": {"resource_ref": "owg:r:" + "a" * 32}}}
+    once = btp.protect_titles_at_rest(event)
+    meta = once["metadata"]
+    assert "anna.svensson" not in json.dumps(meta) and "19850312" not in json.dumps(meta)
+    assert meta["target"]["href"].startswith("https://cal.example.com/share/EMAIL_")
+    assert meta["resource_reference"] == {"resource_ref": "owg:r:" + "a" * 32}
+    assert btp.protect_titles_at_rest(once)["metadata"] == meta  # idempotent
+
+
+
+def test_title_migration_reprotects_rows_whose_only_change_is_a_link_url(tmp_path):
+    _run(r'''
+meta = {"page": {"hostname": "x.example.com", "pathname": "/", "title": "Search"},
+        "frame_url": "https://x.example.com/search/19850312-1234"}
+with connect() as c:
+    c.execute("INSERT INTO events(event_id, observed_at, device_id, session_id, app, window_title, event_type, duration_seconds, metadata_json)"
+              " VALUES ('old', ?, 'd', 's', 'Google Chrome', 'Search', 'browser_navigation', 1, ?)", (base.isoformat(), json.dumps(meta)))
+assert protect_existing_titles() == 1
+title, stored_meta = stored("old")
+assert "19850312" not in json.dumps(stored_meta), stored_meta
+''', tmp_path)
+
+
+def test_us_social_security_numbers_are_tokenized_in_titles():
+    from shared.core.sensitive_identifiers import redact_sensitive_identifiers as redact
+
+    out = redact("W-2 for SSN 123-45-6789")
+    assert "123-45-6789" not in out and "SENSITIVE_NUMBER_" in out
+    # Never-issued ranges, dates and phone numbers stay readable.
+    for text in ("000-12-3456", "666-12-3456", "912-34-5678", "2026-12-07", "555-123-4567", "123-45-6789-01"):
+        assert redact(text) == text
+
+
+def test_at_handles_are_tokenized_in_browser_titles_only():
+    from shared.core.browser_title_privacy import protect_titles_at_rest
+
+    def title(app, text):
+        return protect_titles_at_rest({"app": app, "window_title": text, "metadata": {}})["window_title"]
+
+    out = title("Google Chrome", "Jane Doe (@janedoe) / X")
+    assert "janedoe" not in out.casefold() and "@PERSON_" in out
+    assert "Jane-Doe-7" not in title("Safari", "Venmo - @Jane-Doe-7")
+    # Package scopes, email addresses and code in desktop titles are not handles.
+    assert title("Google Chrome", "@types/node - npm") == "@types/node - npm"
+    assert "@" not in title("Google Chrome", "mail jane@acme.com")
+    assert title("Code", "Foo.java @Override") == "Foo.java @Override"
+    out = protect_titles_at_rest({"app": "Google Chrome", "window_title": "",
+                                  "metadata": {"page": {"title": "@janedoe on Instagram"}}})
+    assert "janedoe" not in out["metadata"]["page"]["title"]
+
+
+def test_urls_inside_titles_are_masked_for_browser_and_desktop_apps():
+    from shared.core.browser_title_privacy import protect_titles_at_rest
+
+    leaky = "Shared: https://acme.atlassian.net/wiki/spaces/HR/pages/123456789/Layoff-Plan?token=abc#c1"
+    for app in ("Google Chrome", "Slack", "Microsoft Outlook"):
+        out = protect_titles_at_rest({"app": app, "window_title": leaky, "metadata": {}})["window_title"]
+        for leak in ("Layoff", "123456789", "/HR/", "token", "#c1"):
+            assert leak not in out, (app, leak)
+        assert "https://acme.atlassian.net/wiki/spaces/:space/pages/:id/:title" in out
+        assert protect_titles_at_rest({"app": app, "window_title": out, "metadata": {}})["window_title"] == out
+
+
+def test_scheme_less_urls_inside_titles_are_masked_and_code_paths_are_not():
+    from shared.core.browser_title_privacy import protect_titles_at_rest
+
+    def title(text):
+        return protect_titles_at_rest({"app": "Slack", "window_title": text, "metadata": {}})["window_title"]
+
+    out = title("See acme.atlassian.net/wiki/spaces/HR/pages/123456789/Layoff-Plan - Slack")
+    assert out == "See acme.atlassian.net/wiki/spaces/:space/pages/:id/:title - Slack"
+    assert title("Meet at www.google.com/maps/place/123+Main+St") == "Meet at www.google.com/maps/place/:location"
+    for unchanged in ("Notes on ASP.NET/Core and node.js/v18", "path src/app/main.py", "Q3 plan 2026/12/07"):
+        assert title(unchanged) == unchanged
+
+
+def test_nordic_and_uk_national_identity_numbers_are_tokenized():
+    from shared.core.sensitive_identifiers import redact_sensitive_identifiers as redact
+
+    for text, raw in (("Fødselsnummer 01017012181", "01017012181"), ("Ola Nordmann 010170 12181", "010170 12181"),
+                      ("Henkilötunnus 131052-308T", "131052-308T"), ("NINO AB123456C", "AB123456C")):
+        out = redact(text)
+        assert raw not in out and "SENSITIVE_NUMBER_" in out, out
+    # Failed check digits, invalid prefixes and plain numbers stay readable.
+    for text in ("invoice 01017012345", "Matti 131052-308U", "ref GB123456A", "Order 12345678901", "tel 07700900123"):
+        assert redact(text) == text
+
+
+def test_labelled_national_identity_numbers_are_tokenized_without_eating_words():
+    from shared.core.sensitive_identifiers import redact_sensitive_identifiers as redact
+
+    cases = {
+        "BSN 123456782 approved": ("123456782", " approved"),
+        "Steuer-ID 12 345 678 901 bitte": ("678 901", " bitte"),
+        "Codice fiscale RSSMRA85T10A562S ok": ("RSSMRA85T10A562S", " ok"),
+        "passport number X1234567 expires": ("X1234567", " expires"),
+        "DNI 12345678Z": ("12345678Z", ""),
+    }
+    for text, (raw, tail) in cases.items():
+        out = redact(text)
+        assert raw not in out and "SENSITIVE_NUMBER_" in out and out.endswith(tail), out
+    for text in ("dni form", "passport photo", "TIN can lid", "national id card renewal"):
+        assert redact(text) == text
+
+
+def test_labelled_and_unlabelled_identity_numbers_share_one_token():
+    from shared.core.sensitive_identifiers import redact_sensitive_identifiers as redact
+
+    for labelled, plain in (("SSN 123-45-6789", "id 123-45-6789"), ("NINO AB 12 34 56 C", "ref AB123456C"),
+                            ("Fødselsnummer 010170 12181", "x 01017012181")):
+        assert redact(labelled).split()[-1] == redact(plain).split()[-1]
+
+
+def test_phone_numbers_with_area_codes_and_international_prefixes_are_whole_tokens():
+    from shared.core.browser_title_privacy import protect_text
+
+    for text, digits in (("Ring 070-123 45 67", "070"), ("Tel: 08-123 456 78", "08-"),
+                         ("WhatsApp +4790012345", "+"), ("Fax 0049 30 12345678", "0049")):
+        out = protect_text(text)
+        assert "PHONE_" in out and digits not in out, out
+    for text in ("Order 2026-12-07 #12345", "Version 10.2.3.4", "invoice 0001-2345", "Room 4.12 at 14:30"):
+        assert protect_text(text) == text
+
+
+import pytest as _pytest
+
+
+@_pytest.mark.parametrize("app", ["Slack", "Microsoft Teams", "Discord", "Microsoft Outlook", "Mail"])
+def test_handles_in_chat_and_mail_desktop_titles_are_masked(app):
+    from shared.core.browser_title_privacy import protect_titles_at_rest
+    out = protect_titles_at_rest({"app": app, "window_title": "DM: @erik.lindqvist"})
+    assert "erik" not in out["window_title"].casefold()
+    assert out["window_title"].startswith("DM: @")
+
+
+@_pytest.mark.parametrize("app,title", [
+    ("Code", "@Override Foo.java"), ("IntelliJ IDEA", "@types/node - package.json"),
+])
+def test_handles_in_editor_titles_are_kept(app, title):
+    from shared.core.browser_title_privacy import protect_titles_at_rest
+    out = protect_titles_at_rest({"app": app, "window_title": title})
+    assert "@Override" in out["window_title"] or "@types" in out["window_title"]
+
+
+@_pytest.mark.parametrize("title,kept", [
+    ("Medical_Records_John_Smith.pdf", "Medical_Records_"),
+    ("Medical-Records-John-Smith.pdf", "Medical-Records-"),
+    ("John_Smith_CV.docx", "_CV.docx"),
+])
+def test_names_joined_by_underscores_or_dashes_are_tokenized(title, kept):
+    from shared.core.browser_title_privacy import protect_titles_at_rest
+    out = protect_titles_at_rest({"app": "Finder", "window_title": title})["window_title"]
+    assert "Smith" not in out and "John" not in out
+    assert kept in out
+
+
+@_pytest.mark.parametrize("title", [
+    "Q3_Sales_Forecast.xlsx", "Project_Phoenix_Roadmap.pptx", "snake_case_name.py",
+    "fix-login-bug - repo - Visual Studio Code", "Finance_Budget_2025.xlsx",
+])
+def test_joined_words_without_names_stay_as_written(title):
+    from shared.core.browser_title_privacy import protect_titles_at_rest
+    assert protect_titles_at_rest({"app": "Finder", "window_title": title})["window_title"] == title
+
+
+@_pytest.mark.parametrize("title,name", [
+    ("Offer Letter Priya Raman", "Priya"), ("Notes Siobhan Kelly", "Siobhan"),
+    ("Notes Kwame Mensah", "Kwame"), ("Notes Arjun Patel", "Arjun"),
+])
+def test_common_given_names_from_the_supplement_are_tokenized(title, name):
+    from shared.core.browser_title_privacy import protect_titles_at_rest
+    assert name not in protect_titles_at_rest({"app": "Finder", "window_title": title})["window_title"]
+
+
+def test_name_supplement_holds_no_ambiguous_words():
+    from server.contextual_redaction import AMBIGUOUS_NAMES, STOPWORDS, _load_names
+    extra = _load_names("first_names_supplement.txt")
+    assert extra and not (extra & set(AMBIGUOUS_NAMES)) and not (extra & set(STOPWORDS))
+
+
+def test_call_before_a_name_is_not_taken_as_a_surname():
+    from shared.core.browser_title_privacy import protect_titles_at_rest
+    out = protect_titles_at_rest({"app": "Finder", "window_title": "Call Oluwaseun Adeyemi"})["window_title"]
+    assert out.startswith("Call PERSON_") and "Adeyemi" not in out
+
+
+@_pytest.mark.parametrize("title,name", [("Hiroshi Tanaka review", "Tanaka"), ("Sync Joao Silva", "Joao")])
+def test_supplement_surnames_and_given_names_are_tokenized(title, name):
+    from shared.core.browser_title_privacy import protect_titles_at_rest
+    assert name not in protect_titles_at_rest({"app": "Finder", "window_title": title})["window_title"]
+
+
+def test_surname_supplement_holds_no_ambiguous_words():
+    from server.contextual_redaction import AMBIGUOUS_NAMES, STOPWORDS, _load_names
+    extra = _load_names("surnames_supplement.txt")
+    assert extra and not (extra & set(AMBIGUOUS_NAMES)) and not (extra & set(STOPWORDS))
+
+
+@_pytest.mark.parametrize("title,secret", [
+    ("DOB 1985-03-14 - Patient chart", "1985-03-14"), ("Born 14/03/1985", "1985"),
+    ("VIN 1HGCM82633A004352", "1HGCM"), ("MRN 00123456 - Epic", "00123456"),
+    ("Routing 021000021 Acct 123456789", "021000021"), ("Routing 021000021 Acct 123456789", "123456789"),
+    ("Account no. 12345678", "12345678"), ("Acct. no. 98765432", "98765432"),
+])
+def test_birth_dates_record_numbers_vins_and_accounts_are_tokenized(title, secret):
+    from shared.core.browser_title_privacy import protect_titles_at_rest
+    assert secret not in protect_titles_at_rest({"app": "Finder", "window_title": title})["window_title"]
+
+
+@_pytest.mark.parametrize("title", ["Routing rules", "Acct overview", "Born in 1985 Stockholm", "Account settings"])
+def test_labels_without_a_number_stay_as_written(title):
+    from shared.core.browser_title_privacy import protect_titles_at_rest
+    assert protect_titles_at_rest({"app": "Finder", "window_title": title})["window_title"] == title
+
+
+@_pytest.mark.parametrize("title,secret", [
+    ("Address: 221B Baker Street, London NW1 6XE", "Baker"), ("Address: 221B Baker Street, London NW1 6XE", "NW1"),
+    ("Ship to 1600 Amphitheatre Pkwy, Mountain View, CA 94043", "Amphitheatre"),
+    ("Ship to 1600 Amphitheatre Pkwy, Mountain View, CA 94043", "94043"),
+    ("Storgatan 12, Stockholm", "Storgatan"), ("Hauptstraße 5 Berlin", "Hauptstraße"),
+])
+def test_postal_addresses_are_tokenized(title, secret):
+    from shared.core.browser_title_privacy import protect_titles_at_rest
+    assert secret not in protect_titles_at_rest({"app": "Finder", "window_title": title})["window_title"]
+
+
+@_pytest.mark.parametrize("title", ["Release 2 Way Forward", "Top 10 Ways", "Version 3 Road Map", "ISO 9001 Standard"])
+def test_numbered_phrases_are_not_addresses(title):
+    from shared.core.browser_title_privacy import protect_titles_at_rest
+    assert protect_titles_at_rest({"app": "Finder", "window_title": title})["window_title"] == title
+
+
+def test_swedish_postcode_after_an_address_is_tokenized():
+    from shared.core.browser_title_privacy import protect_titles_at_rest
+    out = protect_titles_at_rest({"app": "Finder", "window_title": "Storgatan 12, 114 55 Stockholm"})["window_title"]
+    assert "114 55" not in out and out.endswith("Stockholm")
+
+
+@_pytest.mark.parametrize("title", ["PR 1800 Main Street fix", "Sold 100 20 Items", "Page 3 Long Road chapter"])
+def test_ticket_numbers_and_counts_are_not_addresses(title):
+    from shared.core.browser_title_privacy import protect_titles_at_rest
+    assert protect_titles_at_rest({"app": "Finder", "window_title": title})["window_title"] == title
+
+
+@_pytest.mark.parametrize("app,kept", [("Google Chrome", False), ("Slack", False), ("Code", True)])
+def test_handles_in_control_labels_follow_the_title_rule(app, kept):
+    from shared.core.browser_title_privacy import protect_titles_at_rest
+    e = {"app": app, "window_title": "x", "metadata": {"target": {"label": "Reply to @erik.lindqvist"}}}
+    label = protect_titles_at_rest(e)["metadata"]["target"]["label"]
+    assert ("erik" in label) is kept
+
+
+@_pytest.mark.parametrize("title", ["Contact jane [at] acme [dot] com", "jane(at)acme.com", "jane {at} acme.com"])
+def test_obfuscated_emails_get_the_plain_address_token(title):
+    from shared.core.browser_title_privacy import protect_titles_at_rest
+    plain = protect_titles_at_rest({"app": "Finder", "window_title": "jane@acme.com"})["window_title"]
+    out = protect_titles_at_rest({"app": "Finder", "window_title": title})["window_title"]
+    assert "jane" not in out and plain in out
+
+
+@_pytest.mark.parametrize("title", ["Look at the dot plot", "Lunch at noon dot com", "Meet at acme.com"])
+def test_plain_at_and_dot_words_are_not_emails(title):
+    from shared.core.browser_title_privacy import protect_titles_at_rest
+    assert protect_titles_at_rest({"app": "Finder", "window_title": title})["window_title"] == title
+
+
+@_pytest.mark.parametrize("title,secret", [
+    ("IP 203.0.113.42 admin", "203.0.113.42"), ("Login from 198.51.100.7", "198.51.100.7"),
+    ("ssh 203.0.113.42", "203.0.113.42"), ("curl 203.0.113.42:8080", "203.0.113.42"),
+    ("MAC 00:1A:2B:3C:4D:5E", "4D:5E"), ("2001:db8:85a3::8a2e:370:7334 - Terminal", "8a2e"),
+    ("IMEI 490154203237518", "490154203237518"), ("Serial number C02XK1ZZJG5H", "C02XK1ZZJG5H"),
+])
+def test_network_and_device_identifiers_are_tokenized(title, secret):
+    from shared.core.browser_title_privacy import protect_titles_at_rest
+    assert secret not in protect_titles_at_rest({"app": "Terminal", "window_title": title})["window_title"]
+
+
+@_pytest.mark.parametrize("title", [
+    "Python 3.11.9.1 release", "Version 10.0.0.1", "IP 192.168.1.20 admin", "Release 1.2.3.4 notes",
+    "12:30:45 meeting", "::1 localhost", "fe80::1 link", "std::vector::push_back", "dead:beef:cafe notes",
+])
+def test_versions_private_hosts_times_and_code_are_not_network_ids(title):
+    from shared.core.browser_title_privacy import protect_titles_at_rest
+    assert protect_titles_at_rest({"app": "Terminal", "window_title": title})["window_title"] == title
+
+
+@_pytest.mark.parametrize("title,secret", [
+    ("DOB: Mar 14, 1985", "1985"), ("Date of birth 14 March 1985", "March"),
+    ("Born March 14, 1985 - Profile", "March 14"), ("Geburtsdatum 14. März 1985", "März"),
+])
+def test_birth_dates_with_month_names_are_tokenized_whole(title, secret):
+    from shared.core.browser_title_privacy import protect_titles_at_rest
+    assert secret not in protect_titles_at_rest({"app": "Finder", "window_title": title})["window_title"]
+
+
+@_pytest.mark.parametrize("title", ["Due Mar 14, 2026", "Born in May"])
+def test_other_dates_stay_readable(title):
+    from shared.core.browser_title_privacy import protect_titles_at_rest
+    assert protect_titles_at_rest({"app": "Finder", "window_title": title})["window_title"] == title
+
+
+@_pytest.mark.parametrize("title,name", [
+    ("Chat with 王伟", "王伟"), ("Meeting with Иван Петров", "Петров"), ("Chat with محمد أحمد", "محمد"),
+    ("Чат: Ольга Иванова", "Ольга"), ("1:1 with Ελένη Παπαδοπούλου", "Ελένη"), ("Встреча с Анной", "Анной"),
+    ("Письмо от Сергея Иванова", "Сергея"),
+])
+def test_names_in_other_scripts_after_a_cue_are_tokenized(title, name):
+    from shared.core.browser_title_privacy import protect_titles_at_rest
+    out = protect_titles_at_rest({"app": "Slack", "window_title": title})["window_title"]
+    assert name not in out and "PERSON_" in out
+
+
+@_pytest.mark.parametrize("title", ["Отчёт Q3", "отчёт для команды", "Report for Q3"])
+def test_other_script_words_without_a_person_cue_stay_readable(title):
+    from shared.core.browser_title_privacy import protect_titles_at_rest
+    assert protect_titles_at_rest({"app": "Slack", "window_title": title})["window_title"] == title

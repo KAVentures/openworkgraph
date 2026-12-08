@@ -47,6 +47,7 @@ _DOMAIN_SURFACES = (
     ("airtable.com", "Airtable"), ("canva.com", "Canva"),
     ("freshdesk.com", "Freshdesk"), ("pipedrive.com", "Pipedrive"),
     ("monday.com", "monday.com"), ("zoom.us", "Zoom"),
+    ("gitlab.com", "GitLab"), ("dev.azure.com", "Azure DevOps"), ("clickup.com", "ClickUp"),
 )
 
 # Retain the previous title-only precedence for old observations.

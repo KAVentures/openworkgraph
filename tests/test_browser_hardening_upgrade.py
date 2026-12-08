@@ -146,3 +146,11 @@ def test_full_context_waits_for_pending_browser_rehardening(monkeypatch, tmp_pat
     with db.connect() as conn:
         conn.execute("DELETE FROM privacy_migration_progress")
     assert db.evidence_protection_complete()
+
+
+def test_hardening_revision_label_carries_no_words():
+    # The revision is stored in migration keys; a descriptive label can contain
+    # words the privacy smoke check treats as seeded sensitive content.
+    import re
+    from shared.core.browser_privacy import BROWSER_HARDENING_REVISION
+    assert re.fullmatch(r"\d{4}-\d{2}-\d{2}-r\d+", BROWSER_HARDENING_REVISION), BROWSER_HARDENING_REVISION

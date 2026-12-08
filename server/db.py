@@ -438,7 +438,7 @@ def _continue_browser_hardening_in_background(config: dict[str, Any]) -> None:
 
 # Revisit existing installations too: the first pass could miss qualified
 # lowercase person searches. Keep the same checkpointed, idempotent migration.
-TITLE_PROTECTION_MIGRATION = "titles_sensitive_details_tokenized_v0108_search_names_v4_url_titles"
+TITLE_PROTECTION_MIGRATION = "titles_sensitive_details_tokenized_v0108_search_names_v25_other_script_names"
 
 
 def _protected_text_changed(before: dict[str, Any], after: dict[str, Any]) -> bool:
@@ -447,8 +447,13 @@ def _protected_text_changed(before: dict[str, Any], after: dict[str, Any]) -> bo
         meta = event.get("metadata") if isinstance(event.get("metadata"), dict) else {}
         page = meta.get("page") if isinstance(meta.get("page"), dict) else {}
         target = meta.get("target") if isinstance(meta.get("target"), dict) else {}
+        # Every other metadata field too (link and frame URLs), except the
+        # markers protection itself adds.
+        rest = {k: v for k, v in meta.items() if k not in {"page", "target", "privacy"}}
         return (event.get("window_title"), page.get("title"), page.get("pathname"),
-                tuple(sorted((k, v) for k, v in target.items() if isinstance(v, str))))
+                tuple(sorted((k, v) for k, v in target.items() if isinstance(v, str))),
+                json.dumps(rest, sort_keys=True, default=str),
+                json.dumps({k: v for k, v in target.items() if not isinstance(v, str)}, sort_keys=True, default=str))
     return texts(before) != texts(after)
 
 
