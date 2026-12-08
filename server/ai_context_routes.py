@@ -10,7 +10,10 @@ from __future__ import annotations
   read it but never change it, so a connected app cannot widen its own access.
 """
 
+import hashlib
+import hmac
 import json
+import secrets
 from typing import Any
 
 from fastapi import Request
@@ -25,6 +28,19 @@ from .secure_app import app
 # Add conservative edge-case coverage without changing the canonical evidence
 # store or the core detector's existing contract.
 install_redaction_extensions(ai_context)
+
+
+# An ephemeral server-local key prevents callers from deriving private
+# redaction phrase lists from a bare digest. Restart invalidates in-flight
+# checks, not already issued evidence pins.
+_PROPOSAL_VISIBILITY_KEY = secrets.token_bytes(32)
+_PROPOSAL_VISIBILITY_HEADER = "X-OpenWorkGraph-Proposal-Visibility"
+
+
+def _proposal_visibility_marker(detail: dict[str, Any]) -> str:
+    material = json.dumps(detail, sort_keys=True, ensure_ascii=True,
+                          separators=(",", ":"), allow_nan=False).encode("ascii")
+    return hmac.new(_PROPOSAL_VISIBILITY_KEY, material, hashlib.sha256).hexdigest()
 
 
 def _is_ai_request(request: Request) -> bool:
@@ -42,7 +58,13 @@ async def _ai_context_middleware(request: Request, call_next):
         ai_context.exit_ai_request(token)
 
     content_type = str(response.headers.get("content-type") or "")
-    level = ai_context.effective_detail()["detail_level"]
+    proposal_check = (
+        request.method == "GET"
+        and request.url.path in {"/v1/workflow-evidence", "/v1/ai-access"}
+        and request.headers.get(_PROPOSAL_VISIBILITY_HEADER) == "check"
+    )
+    detail_before = ai_context.effective_detail()
+    level = detail_before["detail_level"]
     if "application/json" not in content_type:
         # Full is an explicit local user choice, so existing binary/text routes
         # remain usable there. Redacted must never pass an uninspected body
@@ -62,6 +84,15 @@ async def _ai_context_middleware(request: Request, call_next):
         body = b"".join(c if isinstance(c, bytes) else str(c).encode("utf-8") for c in chunks)
         payload: Any = json.loads(body.decode("utf-8")) if body else None
         safe, level = ai_context.redact_for_ai(payload)
+        marker = None
+        if proposal_check:
+            detail_after = ai_context.effective_detail()
+            if detail_before != detail_after or level != detail_after["detail_level"]:
+                return JSONResponse(
+                    {"detail": "AI context policy changed during proposal read; prepare again."},
+                    status_code=409, headers={"Cache-Control": "no-store"},
+                )
+            marker = _proposal_visibility_marker(detail_after)
     except Exception:
         return JSONResponse(
             {"detail": "OpenWorkGraph could not prepare this AI context safely."},
@@ -73,6 +104,9 @@ async def _ai_context_middleware(request: Request, call_next):
         if k.lower() not in {"content-length", "content-type"}
     }
     headers[ai_context.DETAIL_HEADER] = level
+    if marker is not None:
+        headers[_PROPOSAL_VISIBILITY_HEADER] = marker
+        headers["Cache-Control"] = "no-store"
     return JSONResponse(safe, status_code=response.status_code, headers=headers)
 
 

@@ -175,13 +175,15 @@ def register_workflow_evidence_tools(mcp: Any, runtime_module: Any) -> None:
             params["since"] = since
         if until not in (None, ""):
             params["until"] = until
-        result = runtime_module.secure_get("/v1/workflow-evidence", params)
         if wants_proposal:
+            result, evidence_detail, visibility_marker = runtime_module.secure_get_proposal(
+                "/v1/workflow-evidence", params,
+            )
             from shared import external_ai_proposal
             try:
                 visible = project_local_proposal(
                     result, protect=runtime_module.core.protect_observed_payload,
-                    detail=runtime_module.core._detail_level(),
+                    detail=evidence_detail,
                 )
                 if authored is not None:
                     response = external_ai_proposal.review(visible, evidence_sha256, authored)
@@ -203,11 +205,15 @@ def register_workflow_evidence_tools(mcp: Any, runtime_module: Any) -> None:
                 raise ValueError("Proposal review refused: " + str(exc)) from None
             # Reauthorize before release. This is a best-effort check, not a
             # lock spanning evidence retrieval, policy changes and delivery.
-            runtime_module.authorize_tool("get_workflow_evidence")
+            runtime_module.authorize_proposal_release(
+                "get_workflow_evidence", evidence_detail, visibility_marker,
+            )
             if authored is not None:
                 runtime_module.core._audit_tool("get_workflow_evidence", response)
                 return response
             result = response
+        else:
+            result = runtime_module.secure_get("/v1/workflow-evidence", params)
         result["mcp_tool_semantics"] = {
             "this_tool_is_for": "evidence_for_external_ai_skill_or_procedure_drafting",
             "skill_created_by_openworkgraph": False,

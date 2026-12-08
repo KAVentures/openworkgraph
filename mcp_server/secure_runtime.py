@@ -4,6 +4,7 @@ import contextvars
 import hashlib
 import json
 import os
+import re
 from typing import Any
 
 import httpx
@@ -40,13 +41,18 @@ def detail_level() -> str | None:
     return "full" if "full" in levels else "redacted"
 
 
-def secure_get(path: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
+def _secure_get_response(
+    path: str, params: dict[str, Any] | None = None, *, proposal_visibility: bool = False,
+) -> httpx.Response:
+    headers = _headers()
+    if proposal_visibility:
+        headers["X-OpenWorkGraph-Proposal-Visibility"] = "check"
     try:
-        with httpx.Client(timeout=15, headers=_headers()) as client:
+        with httpx.Client(timeout=15, headers=headers) as client:
             response = client.get(f"{API_URL}{path}", params=params)
             response.raise_for_status()
             _record_detail(response)
-            return response.json()
+            return response
     except httpx.TimeoutException as exc:
         # Do not reflect arbitrary query text, URLs, credentials or titles.
         # The endpoint alone is enough to explain this recoverable failure.
@@ -55,6 +61,24 @@ def secure_get(path: str, params: dict[str, Any] | None = None) -> dict[str, Any
             f"({path}). Narrow the date range or requested evidence window "
             "and retry. No absence of work was established."
         ) from exc
+
+
+def secure_get(path: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
+    return _secure_get_response(path, params).json()
+
+
+def secure_get_proposal(
+    path: str, params: dict[str, Any] | None = None,
+) -> tuple[dict[str, Any], str, str]:
+    """Read the exact response's privacy level and opaque policy marker."""
+    if path not in {"/v1/workflow-evidence", "/v1/ai-access"}:
+        raise ValueError("Unsupported proposal visibility endpoint")
+    response = _secure_get_response(path, params, proposal_visibility=True)
+    level = response.headers.get("X-OpenWorkGraph-Detail-Level", "")
+    marker = response.headers.get("X-OpenWorkGraph-Proposal-Visibility", "")
+    if level not in {"redacted", "full"} or not re.fullmatch(r"[a-f0-9]{64}", marker):
+        raise ToolError("Local proposal privacy check unavailable; update the local OWG service and retry.")
+    return response.json(), level, marker
 
 
 def secure_post(path: str, payload: dict[str, Any]) -> dict[str, Any]:
@@ -145,11 +169,17 @@ def _client_id() -> str:
     return os.getenv("OWG_MCP_CLIENT", "").strip()
 
 
-def authorize_tool(tool_name: str) -> None:
+def authorize_tool(tool_name: str, *, proposal_visibility: bool = False) -> tuple[str, str] | None:
     _DETAIL_LEVELS.set(())
     client = _client_id()
+    marker = None
     try:
-        state = secure_get("/v1/ai-access", {"client": client} if client else None)
+        params = {"client": client} if client else None
+        if proposal_visibility:
+            state, level, revision = secure_get_proposal("/v1/ai-access", params)
+            marker = (level, revision)
+        else:
+            state = secure_get("/v1/ai-access", params)
     except Exception as exc:
         raise ToolError(
             "OpenWorkGraph could not reach or authenticate its local AI-access check. "
@@ -157,7 +187,7 @@ def authorize_tool(tool_name: str) -> None:
             "OpenWorkGraph service is running and healthy, then retry."
         ) from exc
     if state.get("enabled"):
-        return
+        return marker
     try:
         secure_post("/v1/mcp-activity", {"tool": tool_name, "status": "denied", "rows": 0, "bytes": 0, "client": client})
     except Exception:
@@ -165,6 +195,12 @@ def authorize_tool(tool_name: str) -> None:
     if state.get("global_enabled", True) and state.get("client_enabled") is False:
         raise ToolError("OpenWorkGraph context is switched OFF for this app. Turn it on in the OpenWorkGraph dashboard (Connect tab).")
     raise ToolError("OpenWorkGraph AI access is OFF. Enable AI access in the local dashboard for this run.")
+
+
+def authorize_proposal_release(tool_name: str, level: str, marker: str) -> None:
+    current = authorize_tool(tool_name, proposal_visibility=True)
+    if current != (level, marker):
+        raise ToolError("AI context policy changed during proposal read; prepare again.")
 
 
 def audit_tool(tool_name: str, result: dict[str, Any]) -> None:

@@ -35,10 +35,19 @@ def _isolate_registration(monkeypatch):
         monkeypatch.setattr(workflow_evidence_tools, "_REGISTERED_SERVER_IDS", set())
 
 
-def _tools(bundle, calls, *, detail="redacted", authorize=None, audit=None, protect=protect_observed_payload):
+def _tools(bundle, calls, *, detail="redacted", authorize=None, audit=None,
+           protect=protect_observed_payload, release=None):
+    authorize = authorize or (lambda _name: None)
+
+    def get(path, params=None):
+        calls.append((path, dict(params or {})))
+        return json.loads(json.dumps(bundle))
+
     runtime = SimpleNamespace(
-        authorize_tool=authorize or (lambda _name: None),
-        secure_get=lambda path, params=None: calls.append((path, dict(params or {}))) or json.loads(json.dumps(bundle)),
+        authorize_tool=authorize,
+        secure_get=get,
+        secure_get_proposal=lambda path, params=None: (get(path, params), detail, "a" * 64),
+        authorize_proposal_release=release or (lambda name, _detail, _marker: authorize(name)),
         core=SimpleNamespace(
             _finish=lambda _name, result: protect(result),
             protect_observed_payload=protect,
@@ -216,3 +225,23 @@ def test_decoded_input_limits_are_checked_before_read(invalid):
     with pytest.raises(ValueError, match="invalid window or input"):
         get(execution_ids="run-a,run-b", proposal_json=raw, evidence_sha256=authored["evidence_sha256"])
     assert calls == []
+
+
+def test_proposal_uses_exact_evidence_response_detail_not_aggregate():
+    bundle, calls, releases = evidence(), [], []
+    get = _tools(bundle, calls, detail="redacted",
+                 release=lambda name, level, marker: releases.append((name, level, marker)))
+    result = get(execution_ids="run-a,run-b", include_proposal_request=True)
+    assert result["detail_level"] == "redacted"
+    assert releases == [("get_workflow_evidence", "redacted", "a" * 64)]
+
+
+def test_changed_privacy_marker_refuses_release_without_success_audit():
+    def changed(_name, _level, _marker):
+        raise PermissionError("AI context policy changed")
+
+    audits = []
+    get = _tools(evidence(), [], release=changed, audit=lambda name, data: audits.append(data))
+    with pytest.raises(PermissionError, match="policy changed"):
+        get(execution_ids="run-a,run-b", include_proposal_request=True)
+    assert audits == []
