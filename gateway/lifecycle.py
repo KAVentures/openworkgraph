@@ -247,6 +247,30 @@ def evidence_deletion_generation(db: GatewayDB, organization_id: str) -> int:
     return int(row[0]) if row is not None else 0
 
 
+def proposal_visibility_state(db: GatewayDB, organization_id: str) -> tuple[int, dict[str, Any]]:
+    """Capture lifecycle state before a proposal evidence read."""
+    return evidence_deletion_generation(db, organization_id), get_retention_policy(db, organization_id)
+
+
+def proposal_visibility_conflict(
+    db: GatewayDB, organization_id: str,
+    initial: tuple[int, dict[str, Any]], bundle: dict[str, Any],
+) -> str | None:
+    """Shared best-effort lifecycle fence; callers separately enforce identity."""
+    generation, retention = initial
+    current = get_retention_policy(db, organization_id)
+    if any(current.get(key) != retention.get(key) for key in ("retention_days", "updated_at")):
+        return "retention policy changed; prepare again"
+    cutoff = current.get("cutoff")
+    if cutoff:
+        first = bundle.get("provenance", {}).get("gateway_source_coverage", {}).get("first_considered_at")
+        if not first or normalize_timestamp(first) < normalize_timestamp(cutoff):
+            return "evidence retention boundary changed; prepare again"
+    if evidence_deletion_generation(db, organization_id) != generation:
+        return "evidence was deleted during retrieval; prepare again"
+    return None
+
+
 def delete_evidence(db: GatewayDB, organization_id: str, **filters: Any) -> int:
     init_lifecycle_schema(db)
     where, params = _evidence_filter(organization_id, **filters)
