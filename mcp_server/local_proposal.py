@@ -77,11 +77,13 @@ def project_local_proposal(
     must never silently change identifiers, coverage or membership flags.
     """
     source_inventory = external_ai_proposal.inventory(bundle)
+    source_ids = tuple(bundle["provenance"]["selected_execution_ids"])
+    source_limited = bundle["provenance"]["source_limit_reached"]
     visible = protect(bundle)
     if detail:
         visible["detail_level"] = detail
     if (external_ai_proposal.inventory(visible) != source_inventory
-            or visible["provenance"]["selected_execution_ids"] != bundle["provenance"]["selected_execution_ids"]
-            or visible["provenance"]["source_limit_reached"] != bundle["provenance"]["source_limit_reached"]):
+            or tuple(visible["provenance"]["selected_execution_ids"]) != source_ids
+            or visible["provenance"]["source_limit_reached"] != source_limited):
         raise ValueError("Proposal citation inventory changed during protection")
     return visible

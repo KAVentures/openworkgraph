@@ -73,7 +73,14 @@ def secure_get_proposal(
     """Read the exact response's privacy level and opaque policy marker."""
     if path not in {"/v1/workflow-evidence", "/v1/ai-access"}:
         raise ValueError("Unsupported proposal visibility endpoint")
-    response = _secure_get_response(path, params, proposal_visibility=True)
+    try:
+        response = _secure_get_response(path, params, proposal_visibility=True)
+    except httpx.HTTPStatusError as exc:
+        # Never pass the request URL (which may contain evidence selectors)
+        # or an untrusted response body through a model-facing error.
+        if exc.response.status_code == 409:
+            raise ToolError("AI context policy changed during proposal read; prepare again.") from None
+        raise ToolError("Local proposal evidence request refused; check access or narrow the selection.") from None
     level = response.headers.get("X-OpenWorkGraph-Detail-Level", "")
     marker = response.headers.get("X-OpenWorkGraph-Proposal-Visibility", "")
     if level not in {"redacted", "full"} or not re.fullmatch(r"[a-f0-9]{64}", marker):
