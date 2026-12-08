@@ -32,8 +32,9 @@ from server.procedural_memory import derive_executions
 from .db import GatewayDB
 from .settings import GatewaySettings
 from .query import workflow_trace
-from .lifecycle import get_retention_policy
+from .lifecycle import get_retention_policy, proposal_visibility_conflict, proposal_visibility_state
 from .workflow_evidence import repeated_workflows, workflow_evidence, load_gateway_evidence_window
+from shared.time_utils import normalize_optional_timestamp
 from .plugin_context import make_orientation
 from .goal_context import _looks_exceptional, gateway_goal_context
 from .browser_ai_run_recall import browser_ai_agent_runs
@@ -724,6 +725,20 @@ def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
         _audit(db, organization_id, actor_id, "plugin.repeated_work.read", {"returned": len(result.get("candidate_clusters") or [])})
         return _protected(result, detail=detail)
 
+    def check_hosted_proposal_visibility(organization_id, actor_id, visibility, bundle):
+        # The request's validated token remains the identity authority.
+        # This is not online OAuth revocation or a fresh JWT signature check.
+        current_org, current_actor, _ = _identity()
+        token = get_access_token()
+        expires = getattr(token, "expires_at", None)
+        if ((current_org, current_actor) != (organization_id, actor_id)
+                or token is None or required_scope not in token.scopes
+                or (expires is not None and expires <= datetime.now(timezone.utc).timestamp())):
+            raise ToolError("Proposal access changed; reconnect and prepare again")
+        conflict = proposal_visibility_conflict(db, organization_id, visibility, bundle)
+        if conflict:
+            raise ToolError(conflict)
+
     @server.tool(annotations=READ, meta=oauth_meta)
     def get_workflow_evidence(
         execution_ids: str = "", family_key: str = "",
@@ -731,39 +746,71 @@ def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
         max_runs: int = 3, detail: str = "compact",
         include_proposal_request: bool = False,
         proposal_json: str = "", evidence_sha256: str = "",
+        source_event_limit: int = 25_000, max_events_per_run: int = 100,
     ) -> dict[str, Any]:
         """Use after repeated-work discovery to understand, improve, or automate observed work. Prefer explicit execution_ids. Return selected evidence plus support-counted alignment; ask for business rules the evidence does not establish.
 
-        For a structured workflow proposal: call with explicit execution_ids and include_proposal_request=true, write the proposal in the returned format citing exact execution_id/event_ref pairs, then call again with the same execution_ids, since and until plus proposal_json and evidence_sha256. The review checks schema and citation membership only; it never verifies claims or authorizes execution."""
+        For a structured workflow proposal: call with explicit execution_ids and include_proposal_request=true. Cite only exact execution_id/event_id pairs from the hosted response. Replay the same selection, dates and retrieval limits plus proposal_json and evidence_sha256. Review checks schema and citation membership only; it never verifies claims or authorizes execution."""
         organization_id, actor_id, _claims = _identity()
         wants_proposal = bool(include_proposal_request or proposal_json)
-        if wants_proposal and not execution_ids.strip():
-            raise ToolError("Proposal requests and reviews need explicit execution_ids")
+        visibility = None
+        proposal = None
+        if wants_proposal:
+            if not execution_ids.strip(" ,\t\r\n") or len(execution_ids) > 5_000 or len(family_key) > 5_000:
+                raise ToolError("Proposal requests and reviews need bounded explicit execution_ids")
+            if not 1 <= max_runs <= 25 or not 1 <= source_event_limit <= 100_000 or not 1 <= max_events_per_run <= 160:
+                raise ToolError("Proposal retrieval limits are out of range")
+            if detail not in ("compact", "rich", "minimal"):
+                raise ToolError("Unsupported proposal detail")
+            try:
+                if any(len(v) > 128 for v in (since, until) if v is not None):
+                    raise ValueError("timestamp exceeds limit")
+                since = normalize_optional_timestamp(since)
+                until = normalize_optional_timestamp(until)
+                if since and until and since >= until:
+                    raise ValueError("invalid ordering")
+                if proposal_json:
+                    if len(proposal_json.encode("utf-8")) > 1_000_000:
+                        raise ValueError("proposal_json exceeds 1 MB")
+                    proposal = json.loads(proposal_json)
+                    if (not isinstance(proposal, dict) or not re.fullmatch(r"[a-f0-9]{64}", evidence_sha256)
+                            or proposal.get("evidence_sha256") != evidence_sha256):
+                        raise ValueError("proposal evidence pin does not match request")
+            except (ValueError, TypeError, RecursionError, OverflowError) as exc:
+                raise ToolError("Invalid proposal window or integrity pin") from None
+            visibility = proposal_visibility_state(db, organization_id)
         result = workflow_evidence(
             db, organization_id=organization_id, actor_id=actor_id,
             execution_ids=execution_ids, family_key=family_key,
             since=since, until=until, max_runs=max(1, min(int(max_runs), 25)),
-            # Proposal pins always cover the rich event window so a compact
-            # request and a later review rebuild the same bundle.
-            max_events_per_run=100 if detail == "rich" or wants_proposal else 12,
+            source_event_limit=max(1, min(int(source_event_limit), 100_000)),
+            # Proposal pins use the same event budget regardless of display detail.
+            max_events_per_run=max_events_per_run if wants_proposal else (100 if detail == "rich" else 12),
+            consistent_proposal_source=wants_proposal,
         )
         if wants_proposal:
             from shared import external_ai_proposal
             if proposal_json:
-                if len(proposal_json) > 1_000_000:
-                    raise ToolError("proposal_json exceeds 1 MB")
                 try:
-                    proposal = _hosted_citations_to_refs(result, json.loads(proposal_json))
+                    proposal = _hosted_citations_to_refs(result, proposal)
                     review = external_ai_proposal.review(result, evidence_sha256, proposal)
                 except (ValueError, TypeError, KeyError, RecursionError, OverflowError) as exc:
                     raise ToolError(f"Proposal review refused: {exc}") from None
+                safe = _protected(review, detail="rich")
+                check_hosted_proposal_visibility(organization_id, actor_id, visibility, result)
                 _audit(db, organization_id, actor_id, "plugin.workflow_proposal.review", {"proposal_sha256": review["proposal_sha256"]})
-                return _protected(review, detail="rich")
+                return safe
             request = external_ai_proposal.prepare(result)
             # Hosted responses expose event_id, not the local event_ref digest.
             request["citation_shape"] = {"execution_id": "exact execution_id", "event_id": "exact event_id"}
             request["instructions"] = request["instructions"].replace("citations.", "citations ({execution_id, event_id}).", 1)
+            request["review_parameters"] = {
+                "execution_ids": execution_ids, "family_key": family_key,
+                "since": since, "until": until, "max_runs": max_runs,
+                "source_event_limit": source_event_limit, "max_events_per_run": max_events_per_run,
+            }
             result["proposal_request"] = request
+        source_bundle = result
         _audit(db, organization_id, actor_id, "plugin.workflow_evidence.read", {"selected": result.get("selector", {}).get("selected_execution_count", 0)})
         if detail != "rich":
             align = result.get("structural_alignment") or {}
@@ -785,7 +832,10 @@ def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
                 "compact_projection": True,
                 "evidence_tool": "get_workflow_trace",
             }
-        return _protected(result, detail=detail)
+        safe = _protected(result, detail=detail)
+        if visibility is not None:
+            check_hosted_proposal_visibility(organization_id, actor_id, visibility, source_bundle)
+        return safe
 
     @server.tool(annotations=READ, meta=oauth_meta)
     def get_agent_runs(
