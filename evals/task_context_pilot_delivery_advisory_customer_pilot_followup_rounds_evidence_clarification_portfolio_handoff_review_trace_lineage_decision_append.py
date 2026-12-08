@@ -125,6 +125,39 @@ def project(kind, decision_result, decision_result_pin, decision_package_pin,
             'Independent exact original decision package identity required')
     jobs, outcomes, chosen, chosen_by_job = _outcomes(
         kind, decision_result, decision_result_pin, status, status_pin, selection, selection_pin)
+    rows, counts = _transition_rows(status, selection, selection_pin, next_portfolio, transition,
+                                     jobs, outcomes, chosen, chosen_by_job)
+    result = {
+        'format': FORMAT, 'decision_provenance_kind': kind,
+        'original_decision_package_sha256': decision_package_pin,
+        'original_decision_result_sha256': decision_result_pin,
+        'trace_lineage_sha256': status_pin, 'ordinary_lineage_selection_bytes_sha256': selection_pin,
+        'previous_portfolio_sha256': status['current_portfolio_sha256'],
+        'next_portfolio_sha256': next_portfolio[portfolio.PIN],
+        'previous_coverage_sha256': status['current_coverage_sha256'],
+        'next_coverage_sha256': next_portfolio['current_coverage_sha256'],
+        'portfolio_transition_sha256': transition[portfolio.TRANSITION_PIN],
+        'prepared_job_count': len(rows), 'job_state_counts': {state: counts[state] for state in STATES},
+        'new_session_count': len(chosen), 'explicitly_deferred_job_count': counts[STATES[1]],
+        'outside_decision_scope_count': counts[STATES[2]],
+        'previous_session_capacity': status['remaining_session_capacity'],
+        'next_session_capacity': next_portfolio['remaining_session_capacity'],
+        'declared_arrival_job_ordinals': [row['job_ordinal'] for row in chosen],
+        'jobs': rows, 'all_selected_occurrences_matched_transition': True,
+        'nonselected_job_retention_preserved': True,
+        'previous_session_prefix_preserved': True,
+        'selection_order_is_declared_retained_arrival_order': True,
+        'no_unobserved_review_inference': True,
+        **dict.fromkeys(FALSE_FIELDS, False),
+    }
+    result[PIN] = digest(result)
+    require(len(canonical(result)) <= MAX_BYTES, 'Private human decision append audit exceeds byte budget')
+    return result
+
+
+def _transition_rows(status, selection, selection_pin, next_portfolio, transition,
+                     jobs, outcomes, chosen, chosen_by_job):
+    """Check exact append and nonselected frozen job retention for validated outcomes."""
     _sealed(next_portfolio, next_portfolio[portfolio.PIN], portfolio.PIN, portfolio.FORMAT)
     require(transition.get('format') == portfolio.TRANSITION_FORMAT
             and transition['current_coverage_sha256'] == next_portfolio['current_coverage_sha256']
@@ -204,29 +237,4 @@ def project(kind, decision_result, decision_result_pin, decision_package_pin,
             and next_portfolio['remaining_session_capacity']
                 == status['remaining_session_capacity'] - len(chosen),
             'Exact selected append denominator or remaining capacity differs')
-    result = {
-        'format': FORMAT, 'decision_provenance_kind': kind,
-        'original_decision_package_sha256': decision_package_pin,
-        'original_decision_result_sha256': decision_result_pin,
-        'trace_lineage_sha256': status_pin, 'ordinary_lineage_selection_bytes_sha256': selection_pin,
-        'previous_portfolio_sha256': status['current_portfolio_sha256'],
-        'next_portfolio_sha256': next_portfolio[portfolio.PIN],
-        'previous_coverage_sha256': status['current_coverage_sha256'],
-        'next_coverage_sha256': next_portfolio['current_coverage_sha256'],
-        'portfolio_transition_sha256': transition[portfolio.TRANSITION_PIN],
-        'prepared_job_count': len(rows), 'job_state_counts': {state: counts[state] for state in STATES},
-        'new_session_count': len(chosen), 'explicitly_deferred_job_count': counts[STATES[1]],
-        'outside_decision_scope_count': counts[STATES[2]],
-        'previous_session_capacity': status['remaining_session_capacity'],
-        'next_session_capacity': next_portfolio['remaining_session_capacity'],
-        'declared_arrival_job_ordinals': [row['job_ordinal'] for row in chosen],
-        'jobs': rows, 'all_selected_occurrences_matched_transition': True,
-        'nonselected_job_retention_preserved': True,
-        'previous_session_prefix_preserved': True,
-        'selection_order_is_declared_retained_arrival_order': True,
-        'no_unobserved_review_inference': True,
-        **dict.fromkeys(FALSE_FIELDS, False),
-    }
-    result[PIN] = digest(result)
-    require(len(canonical(result)) <= MAX_BYTES, 'Private human decision append audit exceeds byte budget')
-    return result
+    return rows, counts
