@@ -14,7 +14,7 @@ Do not share an active DuckDB workspace with a desktop server or another
 connector worker process. The existing per-outbox lock serializes worker
 polls sharing that outbox; it is not an OS-wide workspace ownership lock.
 
-The example systemd template in deploy/enterprise/owg-connector-worker@.service
+The example systemd template in platform/deploy/enterprise/owg-connector-worker@.service
 and connector-worker.env.example are deployment examples, not an installer.
 Review them with your infrastructure administrator. Install the application
 in a root-managed, read-only /opt/openworkgraph tree, create the
