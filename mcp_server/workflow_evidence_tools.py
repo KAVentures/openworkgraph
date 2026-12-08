@@ -176,7 +176,7 @@ def register_workflow_evidence_tools(mcp: Any, runtime_module: Any) -> None:
         if until not in (None, ""):
             params["until"] = until
         if wants_proposal:
-            result, evidence_detail, visibility_marker = runtime_module.secure_get_proposal(
+            result, evidence_detail, visibility_marker, effective_params = runtime_module.secure_get_proposal(
                 "/v1/workflow-evidence", params,
             )
             from shared import external_ai_proposal
@@ -193,7 +193,7 @@ def register_workflow_evidence_tools(mcp: Any, runtime_module: Any) -> None:
                     # protected occurrence inventory, not caller text.
                     request["review_parameters"] = {
                         "execution_ids": ",".join(result["provenance"]["selected_execution_ids"]),
-                        "since": since, "until": until,
+                        "since": effective_params.get("since"), "until": effective_params.get("until"),
                         "source_event_limit": params["source_event_limit"],
                         "max_runs": params["max_runs"],
                         "max_events_per_run": params["max_events_per_run"],
@@ -206,7 +206,7 @@ def register_workflow_evidence_tools(mcp: Any, runtime_module: Any) -> None:
             # Reauthorize before release. This is a best-effort check, not a
             # lock spanning evidence retrieval, policy changes and delivery.
             runtime_module.authorize_proposal_release(
-                "get_workflow_evidence", evidence_detail, visibility_marker,
+                "get_workflow_evidence", evidence_detail, visibility_marker, effective_params,
             )
             if authored is not None:
                 runtime_module.core._audit_tool("get_workflow_evidence", response)

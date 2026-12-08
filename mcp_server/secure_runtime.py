@@ -69,8 +69,8 @@ def secure_get(path: str, params: dict[str, Any] | None = None) -> dict[str, Any
 
 def secure_get_proposal(
     path: str, params: dict[str, Any] | None = None,
-) -> tuple[dict[str, Any], str, str]:
-    """Read the exact response's privacy level and opaque policy marker."""
+) -> tuple[dict[str, Any], str, str, dict[str, Any]]:
+    """Read exact response metadata and the query actually sent to the API."""
     if path not in {"/v1/workflow-evidence", "/v1/ai-access"}:
         raise ValueError("Unsupported proposal visibility endpoint")
     try:
@@ -85,7 +85,7 @@ def secure_get_proposal(
     marker = response.headers.get("X-OpenWorkGraph-Proposal-Visibility", "")
     if level not in {"redacted", "full"} or not re.fullmatch(r"[a-f0-9]{64}", marker):
         raise ToolError("Local proposal privacy check unavailable; update the local OWG service and retry.")
-    return response.json(), level, marker
+    return response.json(), level, marker, dict(params or {})
 
 
 def secure_post(path: str, payload: dict[str, Any]) -> dict[str, Any]:
@@ -183,7 +183,7 @@ def authorize_tool(tool_name: str, *, proposal_visibility: bool = False) -> tupl
     try:
         params = {"client": client} if client else None
         if proposal_visibility:
-            state, level, revision = secure_get_proposal("/v1/ai-access", params)
+            state, level, revision, _ = secure_get_proposal("/v1/ai-access", params)
             marker = (level, revision)
         else:
             state = secure_get("/v1/ai-access", params)
@@ -204,7 +204,7 @@ def authorize_tool(tool_name: str, *, proposal_visibility: bool = False) -> tupl
     raise ToolError("OpenWorkGraph AI access is OFF. Enable AI access in the local dashboard for this run.")
 
 
-def authorize_proposal_release(tool_name: str, level: str, marker: str) -> None:
+def authorize_proposal_release(tool_name: str, level: str, marker: str, effective_params: dict[str, Any]) -> None:
     current = authorize_tool(tool_name, proposal_visibility=True)
     if current != (level, marker):
         raise ToolError("AI context policy changed during proposal read; prepare again.")

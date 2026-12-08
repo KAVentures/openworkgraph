@@ -86,7 +86,7 @@ def test_transport_uses_evidence_response_detail_not_prior_access_detail(monkeyp
 
     monkeypatch.setattr(runtime, "_secure_get_response", fetch)
     assert runtime.detail_level() == "full"
-    assert runtime.secure_get_proposal("/v1/workflow-evidence") == ({"fixture": True}, "redacted", "a" * 64)
+    assert runtime.secure_get_proposal("/v1/workflow-evidence") == ({"fixture": True}, "redacted", "a" * 64, {})
     assert calls == [("/v1/workflow-evidence", True)]
 
 
@@ -97,10 +97,10 @@ def test_transport_uses_evidence_response_detail_not_prior_access_detail(monkeyp
 def test_release_rejects_changed_policy_or_revoked_access(monkeypatch, level, marker, enabled):
     from mcp_server import secure_runtime as runtime
 
-    monkeypatch.setattr(runtime, "secure_get_proposal", lambda *a, **k: ({"enabled": enabled}, level, marker))
+    monkeypatch.setattr(runtime, "secure_get_proposal", lambda *a, **k: ({"enabled": enabled}, level, marker, {}))
     monkeypatch.setattr(runtime, "secure_post", lambda *a, **k: {})
     with pytest.raises(runtime.ToolError):
-        runtime.authorize_proposal_release("get_workflow_evidence", "redacted", "a" * 64)
+        runtime.authorize_proposal_release("get_workflow_evidence", "redacted", "a" * 64, {})
 
 
 def test_release_accepts_unchanged_policy_and_scope(monkeypatch):
@@ -111,10 +111,10 @@ def test_release_accepts_unchanged_policy_and_scope(monkeypatch):
 
     def get(path, params):
         calls.append((path, params))
-        return {"enabled": True}, "redacted", "a" * 64
+        return {"enabled": True}, "redacted", "a" * 64, dict(params)
 
     monkeypatch.setattr(runtime, "secure_get_proposal", get)
-    runtime.authorize_proposal_release("get_workflow_evidence", "redacted", "a" * 64)
+    runtime.authorize_proposal_release("get_workflow_evidence", "redacted", "a" * 64, {})
     assert calls == [("/v1/ai-access", {"client": "fixture-client"})]
 
 
@@ -131,3 +131,80 @@ def test_proposal_http_failure_does_not_echo_private_selector(monkeypatch, statu
     with pytest.raises(runtime.ToolError) as error:
         runtime.secure_get_proposal("/v1/workflow-evidence")
     assert "private-fixture" not in str(error.value)
+
+
+@pytest.mark.parametrize("lease,expected", [
+    ({"mode": "all_saved"}, {}),
+    ({"mode": "off"}, {"since": "2026-12-01T10:00:00+00:00"}),
+    ({"mode": "selected_range", "since": "2026-11-01T00:00:00Z", "until": "2026-12-01T00:00:00Z"},
+     {"since": "2026-11-01T00:00:00Z", "until": "2026-12-01T00:00:00Z"}),
+])
+def test_proposal_transport_reuses_saved_history_guard(lease, expected):
+    from types import SimpleNamespace
+    from mcp_server.history_guard import install_history_guard
+
+    def get(path, params=None):
+        if path == "/v1/history/ai-access":
+            return {"access": lease}
+        if path == "/v1/capture/status":
+            return {"run_started_at": "2026-12-01T10:00:00+00:00"}
+        return {"params": params}
+
+    def proposal_get(path, params=None):
+        return {"params": params}, "redacted", "a" * 64, dict(params or {})
+
+    runtime = SimpleNamespace(secure_get=get, secure_get_proposal=proposal_get,
+                              authorize_proposal_release=lambda *a: None)
+    install_history_guard(runtime)
+    payload, level, marker, effective = runtime.secure_get_proposal(
+        "/v1/workflow-evidence", {"execution_ids": "run-a"})
+    assert effective == {"execution_ids": "run-a", **expected}
+    assert payload["params"] == runtime.secure_get("/v1/workflow-evidence", {"execution_ids": "run-a"})["params"]
+    assert level == "redacted" and marker == "a" * 64
+    runtime.authorize_proposal_release("get_workflow_evidence", level, marker, effective)
+
+
+def test_proposal_refuses_release_after_history_lease_narrows_or_expires():
+    from types import SimpleNamespace
+    from mcp_server.history_guard import install_history_guard, ToolError
+
+    lease = {"mode": "all_saved"}
+    calls = []
+
+    def get(path, params=None):
+        if path == "/v1/history/ai-access":
+            return {"access": lease}
+        if path == "/v1/capture/status":
+            return {"run_started_at": "2026-12-01T10:00:00+00:00"}
+        raise AssertionError(path)
+
+    runtime = SimpleNamespace(
+        secure_get=get,
+        secure_get_proposal=lambda path, params: ({"ok": True}, "redacted", "a" * 64, dict(params)),
+        authorize_proposal_release=lambda *a: calls.append(a),
+    )
+    install_history_guard(runtime)
+    _, level, marker, effective = runtime.secure_get_proposal("/v1/workflow-evidence", {"execution_ids": "run-a"})
+    lease.update(mode="selected_range", since="2026-11-01T00:00:00Z", until="2026-12-01T00:00:00Z")
+    with pytest.raises(ToolError, match="history AI access changed"):
+        runtime.authorize_proposal_release("get_workflow_evidence", level, marker, effective)
+    lease.update(mode="off")
+    with pytest.raises(ToolError, match="history AI access changed"):
+        runtime.authorize_proposal_release("get_workflow_evidence", level, marker, effective)
+    assert len(calls) == 2
+
+
+def test_proposal_history_range_revalidation_compares_instants_not_spelling():
+    from types import SimpleNamespace
+    from mcp_server.history_guard import install_history_guard
+
+    lease = {"mode": "selected_range", "since": "2026-11-01T00:00:00Z", "until": "2026-12-01T00:00:00Z"}
+    runtime = SimpleNamespace(
+        secure_get=lambda path, params=None: {"access": lease},
+        secure_get_proposal=lambda path, params: ({"ok": True}, "redacted", "a" * 64, dict(params)),
+        authorize_proposal_release=lambda *a: None,
+    )
+    install_history_guard(runtime)
+    runtime.authorize_proposal_release("get_workflow_evidence", "redacted", "a" * 64, {
+        "execution_ids": "run-a", "since": "2026-11-01T00:00:00+00:00", "until": "2026-12-01T00:00:00+00:00",
+    })

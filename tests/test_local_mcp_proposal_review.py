@@ -46,8 +46,8 @@ def _tools(bundle, calls, *, detail="redacted", authorize=None, audit=None,
     runtime = SimpleNamespace(
         authorize_tool=authorize,
         secure_get=get,
-        secure_get_proposal=lambda path, params=None: (get(path, params), detail, "a" * 64),
-        authorize_proposal_release=release or (lambda name, _detail, _marker: authorize(name)),
+        secure_get_proposal=lambda path, params=None: (get(path, params), detail, "a" * 64, dict(params or {})),
+        authorize_proposal_release=release or (lambda name, _detail, _marker, _params: authorize(name)),
         core=SimpleNamespace(
             _finish=lambda _name, result: protect(result),
             protect_observed_payload=protect,
@@ -230,14 +230,14 @@ def test_decoded_input_limits_are_checked_before_read(invalid):
 def test_proposal_uses_exact_evidence_response_detail_not_aggregate():
     bundle, calls, releases = evidence(), [], []
     get = _tools(bundle, calls, detail="redacted",
-                 release=lambda name, level, marker: releases.append((name, level, marker)))
+                 release=lambda name, level, marker, params: releases.append((name, level, marker)))
     result = get(execution_ids="run-a,run-b", include_proposal_request=True)
     assert result["detail_level"] == "redacted"
     assert releases == [("get_workflow_evidence", "redacted", "a" * 64)]
 
 
 def test_changed_privacy_marker_refuses_release_without_success_audit():
-    def changed(_name, _level, _marker):
+    def changed(_name, _level, _marker, _params):
         raise PermissionError("AI context policy changed")
 
     audits = []

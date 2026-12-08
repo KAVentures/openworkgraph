@@ -115,7 +115,7 @@ def install_history_guard(runtime_module: Any) -> None:
         result["since"] = _iso_max(str(result.get("since") or "") or None, start)
         return result
 
-    def guarded_get(path: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
+    def guarded_query(path: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
         route = str(path or "")
         query = dict(params or {})
 
@@ -141,7 +141,32 @@ def install_history_guard(runtime_module: Any) -> None:
         elif route in _FULL_HISTORY_PATHS or route.startswith(_RANGELESS_HISTORICAL_PREFIXES) or route.startswith(_SESSION_PREFIXES):
             require_all_saved(route)
 
-        return original_get(route, query if query else None)
+        return query
+
+    def guarded_get(path: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
+        query = guarded_query(path, params)
+        return original_get(path, query if query else None)
+
+    # Response-level privacy metadata does not exempt proposal reads from
+    # the existing saved-history permission boundary.
+    original_proposal_get = getattr(runtime_module, "secure_get_proposal", None)
+    original_proposal_release = getattr(runtime_module, "authorize_proposal_release", None)
+    if original_proposal_get is not None and original_proposal_release is not None:
+        def guarded_proposal_get(path: str, params: dict[str, Any] | None = None):
+            query = guarded_query(path, params)
+            return original_proposal_get(path, query if query else None)
+
+        def guarded_proposal_release(tool_name: str, level: str, marker: str, effective_params: dict[str, Any]):
+            original_proposal_release(tool_name, level, marker, effective_params)
+            # If the lease expires or narrows while evidence is being prepared,
+            # do not release an earlier, more permissive result.
+            current = guarded_query("/v1/workflow-evidence", effective_params)
+            if any(_parse(current.get(key)) != _parse(effective_params.get(key))
+                   for key in ("since", "until")):
+                raise ToolError("Saved-history AI access changed during proposal read; prepare again.")
+
+        runtime_module.secure_get_proposal = guarded_proposal_get
+        runtime_module.authorize_proposal_release = guarded_proposal_release
 
     runtime_module.secure_get = guarded_get
     # Legacy tools call the transport through mcp_server.main's injected hook.
