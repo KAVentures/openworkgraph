@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import importlib
 import io
 import json
 import zipfile
@@ -28,15 +27,10 @@ def _event(event_id: str, ts: str, event_type: str = "focus_span"):
     }
 
 
-def test_session_exports_default_to_operational_layer(monkeypatch, tmp_path):
-    monkeypatch.setenv("WORKFLOW_OBSERVER_DATA", str(tmp_path))
+def test_session_exports_default_to_operational_layer(monkeypatch, isolated_evidence_db):
     monkeypatch.setenv("WORKFLOW_OBSERVER_RUN_STARTED_AT", "2026-01-01T00:00:00+00:00")
-    import server.db as db
     import server.exporter as exporter
-    import server.analytics as analytics
-    importlib.reload(db)
-    importlib.reload(analytics)
-    importlib.reload(exporter)
+    db = isolated_evidence_db
     db.init_db()
     db.insert_events([
         _event("f1", "2026-01-01T00:00:01+00:00"),
