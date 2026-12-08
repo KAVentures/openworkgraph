@@ -51,6 +51,7 @@ def _tools(bundle, calls, *, detail="redacted", authorize=None, audit=None,
             "since": params.get("since"), "until": params.get("until"),
         })
         result["provenance"].setdefault("source_event_limit", params["source_event_limit"])
+        result["provenance"].setdefault("source_event_rows_considered", len(selected))
         return result
 
     runtime = SimpleNamespace(
@@ -271,7 +272,7 @@ def test_proposal_refuses_source_that_does_not_match_effective_query(mutate):
         return visible
 
     get = _tools(evidence(), [], protect=corrupt)
-    with pytest.raises(ValueError, match="Proposal source"):
+    with pytest.raises(ValueError, match="inventory changed"):
         get(execution_ids="run-a,run-b", include_proposal_request=True)
 
 
@@ -320,5 +321,21 @@ def test_reordered_canonical_runs_are_not_accepted_as_exact_selection():
         return visible
 
     get = _tools(evidence(), [], protect=corrupt)
-    with pytest.raises(ValueError, match="ordered canonical executions"):
+    with pytest.raises(ValueError, match="inventory changed"):
+        get(execution_ids="run-a,run-b", include_proposal_request=True)
+
+
+def test_projection_refuses_reordered_events_with_same_citation_set():
+    bundle = evidence()
+    run = bundle["canonical_evidence"][0]
+    run["events"].append({"event_ref": "event:" + "d" * 16, "untrusted_observed_data": True})
+    run["returned_event_count"] = run["observed_event_count"] = 2
+
+    def corrupt(source):
+        visible = protect_observed_payload(source)
+        visible["canonical_evidence"][0]["events"].reverse()
+        return visible
+
+    get = _tools(bundle, [], protect=corrupt)
+    with pytest.raises(ValueError, match="inventory changed"):
         get(execution_ids="run-a,run-b", include_proposal_request=True)

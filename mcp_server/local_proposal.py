@@ -6,6 +6,7 @@ import math
 from typing import Any, Callable
 
 from shared import external_ai_proposal
+from shared.local_proposal_identity import proposal_evidence_identity
 from shared.time_utils import normalize_optional_timestamp
 
 MAX_PROPOSAL_BYTES = 1_000_000
@@ -77,15 +78,11 @@ def project_local_proposal(
     A projection may suppress or truncate descriptive evidence text, but
     must never silently change identifiers, coverage or membership flags.
     """
-    source_inventory = external_ai_proposal.inventory(bundle)
-    source_ids = tuple(bundle["provenance"]["selected_execution_ids"])
-    source_limited = bundle["provenance"]["source_limit_reached"]
+    source_identity = proposal_evidence_identity(bundle)
     visible = protect(bundle)
     if detail:
         visible["detail_level"] = detail
-    if (external_ai_proposal.inventory(visible) != source_inventory
-            or tuple(visible["provenance"]["selected_execution_ids"]) != source_ids
-            or visible["provenance"]["source_limit_reached"] != source_limited):
+    if proposal_evidence_identity(visible) != source_identity:
         raise ValueError("Proposal citation inventory changed during protection")
     return visible
 
