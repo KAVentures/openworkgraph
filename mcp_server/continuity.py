@@ -21,6 +21,7 @@ _STOP_TOKENS = {
     "excel", "word", "powerpoint", "drive", "sheet", "sheets", "document",
     "documents", "window", "page", "home", "inbox", "draft", "drafts",
     "github", "jira", "linear", "claude", "chatgpt", "codex", "cursor",
+    "hubspot", "zendesk", "servicenow", "asana",
     "renewal", "pricing", "price", "customer", "account", "contract", "quote",
     "invoice", "issue", "ticket", "project", "review", "update", "request",
     "order", "report", "task", "case",
@@ -400,6 +401,7 @@ def build_continuity_context(
     evidence = [item for item in recent_evidence if isinstance(item, dict)]
     rows, nonresolvable_messages = _resource_rows(evidence)
     resources = _summarize_resources(rows, max_resources)
+    observed_distinct = len({str(row["pointer"].get("resource_ref") or "") for row in rows} - {""})
     refs = {str(item.get("resource_ref") or "") for item in resources}
     internal = _resource_internal(rows, refs)
     resource_relations = _resource_relations(resources, internal)
@@ -432,6 +434,11 @@ def build_continuity_context(
             "recent_evidence_rows_considered": len(evidence),
             "resource_occurrences": len(rows),
             "distinct_stable_resources": len(resources),
+            # The graph keeps only the most recently seen resources. Say how many
+            # were observed so a bounded list is never read as everything seen.
+            "distinct_stable_resources_observed": observed_distinct,
+            "resources_truncated": observed_distinct > len(resources),
+            "older_resources_omitted": max(0, observed_distinct - len(resources)),
             "agent_runs_considered": len(agents),
             "nonresolvable_message_references_observed": nonresolvable_messages,
         },
@@ -448,6 +455,11 @@ def build_continuity_context(
         "authoritative": False,
         "derived": True,
         "purpose": "cross_app_and_cross_agent_work_continuity",
+        **({"omitted_resources_guidance": (
+            f"{observed_distinct - len(resources)} older observed resource(s) are not listed here. "
+            "Page get_workflow_trace without a query, or use search_work, before concluding "
+            "that earlier work did not involve another resource."
+        )} if observed_distinct > len(resources) else {}),
     }
 
 
