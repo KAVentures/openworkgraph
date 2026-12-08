@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import re
 import os
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from mcp.server import MCPServer
@@ -650,11 +650,15 @@ def get_current_work_context(
     # one pointer. Fill spare resource slots with distinct, independently
     # permission-scoped opaque references; never duplicate the rich rows.
     resource_limit = max(6, min(24, int(limit) * 2))
+    # Freeze one fallback clock for both independent lookups. Without a Pulse
+    # snapshot, computing each upper bound at request time would permit the
+    # later agent lookup to drift beyond the reference lookup.
+    overview_clock = datetime.now(timezone.utc)
     reference_tail_info: dict[str, Any] = {"status": "not_needed", "rows_added": 0}
     if len(observed_resource_refs(continuity_evidence)) < resource_limit:
         # Match the Pulse observation boundary, or use a bounded query-clock
         # fallback when the Pulse snapshot was absent/malformed/future.
-        reference_window = continuity_agent_window([], pulse_snapshot_at)
+        reference_window = continuity_agent_window([], pulse_snapshot_at, now=overview_clock)
         reference_snapshot = reference_window["until"]
         cutoff = _ts(reference_snapshot)
         reference_tail_info["requested_snapshot_at"] = reference_snapshot
@@ -719,7 +723,7 @@ def get_current_work_context(
                 )
 
     agent_executions: list[dict[str, Any]] = []
-    agent_window = continuity_agent_window(continuity_evidence, pulse_snapshot_at)
+    agent_window = continuity_agent_window(continuity_evidence, pulse_snapshot_at, now=overview_clock)
     agent_lookup_info: dict[str, Any] = {
         "requested_window": agent_window,
         "window_is_navigation_not_evidence": True,
