@@ -846,6 +846,8 @@ def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
                 except (ValueError, TypeError, KeyError, RecursionError, OverflowError) as exc:
                     raise ToolError(f"Proposal review refused: {exc}") from None
                 safe = _protected(review, detail="rich")
+                for name in ("evidence_sha256", "proposal_sha256", "review_sha256"):
+                    safe[name] = review[name]
                 check_hosted_proposal_visibility(organization_id, actor_id, visibility, result)
                 _audit(db, organization_id, actor_id, "plugin.workflow_proposal.review", {"proposal_sha256": review["proposal_sha256"]})
                 return safe
@@ -853,11 +855,6 @@ def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
             # Hosted responses expose event_id, not the local event_ref digest.
             request["citation_shape"] = {"execution_id": "exact execution_id", "event_id": "exact event_id"}
             request["instructions"] = request["instructions"].replace("citations.", "citations ({execution_id, event_id}).", 1)
-            request["review_parameters"] = {
-                "execution_ids": execution_ids, "family_key": family_key,
-                "since": since, "until": until, "max_runs": max_runs,
-                "source_event_limit": source_event_limit, "max_events_per_run": max_events_per_run,
-            }
             result["proposal_request"] = request
         source_bundle = result
         _audit(db, organization_id, actor_id, "plugin.workflow_evidence.read", {"selected": result.get("selector", {}).get("selected_execution_count", 0)})
@@ -889,6 +886,11 @@ def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
             # pipeline unchanged, never raw canonical identifiers.
             inventory = _hosted_proposal_pairs(source_bundle, safe)
             safe["proposal_request"]["hosted_citation_inventory"] = inventory
+            # Server-generated integrity tokens are not observed text and must
+            # survive redaction unchanged, including digit-heavy digests.
+            pin = source_bundle["proposal_request"]["evidence_sha256"]
+            safe["proposal_request"]["evidence_sha256"] = pin
+            safe["proposal_request"]["proposal_shape"]["evidence_sha256"] = pin
             # Reconstruct the public replay descriptor from validated control
             # fields, not redacted free text. Explicit IDs are server-selected
             # opaque references; the family is ignored for explicit selection.
