@@ -7,9 +7,13 @@ projection. Gateway data is only the subset the endpoint already opted to sync;
 canonical local evidence remains authoritative when richer local evidence exists.
 """
 
+from datetime import datetime, timezone
+from hashlib import sha256
+import json
 from typing import Any
 
-from shared.time_utils import normalize_timestamp
+from shared.evidence import rich_evidence_row
+from shared.time_utils import normalize_optional_timestamp, normalize_timestamp
 
 from server.workflow_evidence import (
     WorkflowEvidenceError,
@@ -17,7 +21,73 @@ from server.workflow_evidence import (
     build_workflow_evidence,
     list_workflow_evidence_candidates,
 )
+from .lifecycle import effective_since
 from .query import workflow_trace
+
+
+def load_proposal_source_window(
+    db: Any,
+    *,
+    organization_id: str,
+    actor_id: str | None,
+    since: str | None,
+    until: str | None,
+    limit: int,
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """One bounded, scoped SELECT; no cursor-page mixing during ingestion.
+
+    The query's statement snapshot is not a transaction spanning authentication,
+    retention, derivation and response delivery. Those remain independently
+    checked by the proposal route. Only privacy-hardened, projected evidence
+    contributes to the source fingerprint; no additional payload is returned.
+    """
+    bounded = max(1, min(int(limit), 100_000))
+    requested_since = normalize_optional_timestamp(since)
+    requested_until = normalize_optional_timestamp(until)
+    snapshot_until = requested_until or normalize_timestamp(datetime.now(timezone.utc).isoformat())
+    floor = effective_since(db, organization_id, requested_since)
+    candidates = db.trace_rows(
+        organization_id=organization_id, actor_id=actor_id,
+        since=floor, until=snapshot_until, limit=bounded + 1,
+        single_statement_source=True,
+    )
+    has_more = len(candidates) > bounded
+    if has_more:
+        candidates.pop()
+    # Convert in place, releasing each storage row after projection. This
+    # avoids keeping two complete bounded row lists live during derivation.
+    fingerprint = sha256(b"openworkgraph.proposal-source.v1\n")
+    for index, row in enumerate(candidates):
+        visible = rich_evidence_row(row, include_identity=True)
+        candidates[index] = visible
+        try:
+            fingerprint.update(json.dumps(visible, sort_keys=True, ensure_ascii=True,
+                                          separators=(",", ":"), allow_nan=False).encode("ascii"))
+        except (ValueError, TypeError, RecursionError, OverflowError) as exc:
+            raise WorkflowEvidenceError("proposal source contains noncanonical evidence") from exc
+        fingerprint.update(b"\n")
+    coverage = {
+        "source_event_rows_considered": len(candidates),
+        "source_event_limit": bounded,
+        "source_limit_reached": has_more,
+        "selection_order": "oldest_first",
+        "evidence_selection": "all_evidence",
+        "ordinary_work_events_intentionally_excluded": False,
+        "earlier_events_omitted_by_limit": False,
+        "later_events_omitted_by_limit": has_more,
+        "first_considered_at": candidates[0].get("observed_at") if candidates else None,
+        "last_considered_at": candidates[-1].get("observed_at") if candidates else None,
+        "snapshot_until": snapshot_until,
+        "effective_since": floor,
+        "rows_omitted_after_retention_floor_change": 0,
+        "complete_work_history": False,
+        "run_boundaries_may_be_incomplete": bool(has_more or since or until or floor),
+        "run_boundaries_verified": False,
+        "source_read_consistency": "single_database_statement",
+        "considered_source_sha256": fingerprint.hexdigest(),
+        "source_fingerprint_scope": "ordered_privacy_hardened_considered_rows_only",
+    }
+    return candidates, coverage
 
 
 def load_gateway_evidence_window(
@@ -173,8 +243,10 @@ def workflow_evidence(
     source_event_limit: int = 25_000,
     max_runs: int = 12,
     max_events_per_run: int = 100,
+    consistent_proposal_source: bool = False,
 ) -> dict[str, Any]:
-    raw, coverage = load_gateway_evidence_window(
+    loader = load_proposal_source_window if consistent_proposal_source else load_gateway_evidence_window
+    raw, coverage = loader(
         db,
         organization_id=organization_id,
         actor_id=actor_id,
