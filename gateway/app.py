@@ -118,6 +118,22 @@ def _required_event_fields(event: dict[str, Any]) -> str | None:
     return None
 
 
+def _proposal_replay_window(since: str | None, until: str | None) -> tuple[str | None, str | None]:
+    """Validate before retrieval, preserving the exact nonblank bound spelling."""
+    since = since if since and since.strip() else None
+    until = until if until and until.strip() else None
+    try:
+        if any(len(value) > 128 for value in (since, until) if value is not None):
+            raise ValueError("timestamp exceeds limit")
+        start = normalize_timestamp(since) if since is not None else None
+        end = normalize_timestamp(until) if until is not None else None
+        if start is not None and end is not None and start >= end:
+            raise ValueError("until must be after since")
+    except (ValueError, OverflowError):
+        raise HTTPException(status_code=422, detail="invalid proposal evidence time window") from None
+    return since, until
+
+
 class ProposalReviewRequest(BaseModel):
     execution_ids: str = Field(default="", max_length=5_000)
     family_key: str = Field(default="", max_length=5_000)
@@ -126,7 +142,7 @@ class ProposalReviewRequest(BaseModel):
     source_event_limit: int = Field(default=25_000, ge=1, le=100_000)
     max_runs: int = Field(default=25, ge=1, le=25)
     max_events_per_run: int = Field(default=100, ge=1, le=160)
-    evidence_sha256: str = Field(min_length=64, max_length=64)
+    evidence_sha256: str = Field(min_length=64, max_length=64, pattern=r"^[a-f0-9]{64}$")
     proposal: dict[str, Any]
     actor_id: str | None = None
     model_config = {"extra": "forbid"}
@@ -953,9 +969,14 @@ def create_app(*, settings: GatewaySettings | None = None, db: GatewayDB | None 
     ) -> dict[str, Any]:
         require(p, "evidence:read")
         actor_id = effective_actor(p, actor_id)
-        if include_proposal_request and (len(execution_ids) > 5_000 or len(family_key) > 5_000):
-            raise HTTPException(status_code=422, detail="proposal selector exceeds replay request limit")
-        initial_retention = get_retention_policy(db, p.organization_id) if include_proposal_request else None
+        initial_retention = None
+        if include_proposal_request:
+            if len(execution_ids) > 5_000 or len(family_key) > 5_000:
+                raise HTTPException(status_code=422, detail="proposal selector exceeds replay request limit")
+            if not (execution_ids.strip(" ,\t\r\n") or family_key.strip()):
+                raise HTTPException(status_code=422, detail="execution_ids or family_key is required")
+            since, until = _proposal_replay_window(since, until)
+            initial_retention = get_retention_policy(db, p.organization_id)
         try:
             result = workflow_evidence(
                 db,
@@ -995,6 +1016,7 @@ def create_app(*, settings: GatewaySettings | None = None, db: GatewayDB | None 
                 "max_events_per_run": max_events_per_run,
                 "actor_id": actor_id,
             }
+        if initial_retention is not None:
             check_proposal_visibility(p, http_request.headers.get("authorization"), initial_retention, result)
         return result
 
@@ -1015,12 +1037,15 @@ def create_app(*, settings: GatewaySettings | None = None, db: GatewayDB | None 
         actor_id = effective_actor(p, body.actor_id)
         if not (body.execution_ids.strip(" ,\t\r\n") or body.family_key.strip()):
             raise HTTPException(status_code=422, detail="execution_ids or family_key is required")
+        if body.proposal.get("evidence_sha256") != body.evidence_sha256:
+            raise HTTPException(status_code=422, detail="proposal evidence pin does not match request")
+        since, until = _proposal_replay_window(body.since, body.until)
         initial_retention = get_retention_policy(db, p.organization_id)
         try:
             bundle = workflow_evidence(
                 db, organization_id=p.organization_id, actor_id=actor_id,
                 execution_ids=body.execution_ids, family_key=body.family_key,
-                since=body.since, until=body.until,
+                since=since, until=until,
                 source_event_limit=body.source_event_limit,
                 max_runs=body.max_runs, max_events_per_run=body.max_events_per_run,
             )
