@@ -119,7 +119,8 @@ def _required_event_fields(event: dict[str, Any]) -> str | None:
 
 
 class ProposalReviewRequest(BaseModel):
-    execution_ids: str = Field(min_length=1, max_length=5_000)
+    execution_ids: str = Field(default="", max_length=5_000)
+    family_key: str = Field(default="", max_length=5_000)
     since: str | None = None
     until: str | None = None
     source_event_limit: int = Field(default=25_000, ge=1, le=100_000)
@@ -954,7 +955,24 @@ def create_app(*, settings: GatewaySettings | None = None, db: GatewayDB | None 
             # Pin is computed before this key is attached, matching what
             # POST /v1/workflow-evidence/proposal-review rebuilds.
             from shared import external_ai_proposal
-            result["proposal_request"] = external_ai_proposal.prepare(result)
+            try:
+                request = external_ai_proposal.prepare(result)
+            except (ValueError, TypeError, KeyError, RecursionError, OverflowError) as exc:
+                raise HTTPException(status_code=422, detail=f"proposal preparation refused: {exc}") from None
+            # This descriptor is navigation metadata, outside the evidence
+            # digest. Review still authorizes the actor and rebuilds the
+            # evidence from storage; copying it never confers access.
+            request["review_parameters"] = {
+                "execution_ids": execution_ids,
+                "family_key": family_key,
+                "since": since,
+                "until": until,
+                "source_event_limit": source_event_limit,
+                "max_runs": max_runs,
+                "max_events_per_run": max_events_per_run,
+                "actor_id": actor_id,
+            }
+            result["proposal_request"] = request
         return result
 
     @app.post("/v1/workflow-evidence/proposal-review")
@@ -969,10 +987,13 @@ def create_app(*, settings: GatewaySettings | None = None, db: GatewayDB | None 
 
         require(p, "evidence:read")
         actor_id = effective_actor(p, body.actor_id)
+        if not (body.execution_ids.strip(" ,\t\r\n") or body.family_key.strip()):
+            raise HTTPException(status_code=422, detail="execution_ids or family_key is required")
         try:
             bundle = workflow_evidence(
                 db, organization_id=p.organization_id, actor_id=actor_id,
-                execution_ids=body.execution_ids, since=body.since, until=body.until,
+                execution_ids=body.execution_ids, family_key=body.family_key,
+                since=body.since, until=body.until,
                 source_event_limit=body.source_event_limit,
                 max_runs=body.max_runs, max_events_per_run=body.max_events_per_run,
             )
