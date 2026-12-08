@@ -75,6 +75,60 @@ def sanitize_pathname(pathname: str) -> str:
     return result
 
 
+# Routes whose object ID is followed by a human-readable title slug (or whose
+# whole tail is IDs). Both the ID and the slug are masked; the route shape stays.
+_TITLE_SLUG_ROUTES = tuple(
+    (re.compile(host), re.compile(path), replacement)
+    for host, path, replacement in (
+        (r"(?:www\.)?figma\.com", r"^/(file|design|board|proto|slides|deck)/[^/]+(/.+)?$",
+         lambda m: f"/{m.group(1)}/:id" + ("/:title" if m.group(2) else "")),
+        # Legacy Confluence links: /wiki/display/<SPACE>/<Page+Title>.
+        (r"[a-z0-9-]+\.atlassian\.net", r"^/wiki/display/[^/]+(/.+)?$",
+         lambda m: "/wiki/display/:space" + ("/:title" if m.group(1) else "")),
+        (r"[a-z0-9-]+\.atlassian\.net", r"^/wiki/spaces/[^/]+(?:/([A-Za-z]+)(/.+)?)?/?$",
+         lambda m: "/wiki/spaces/:space" + (f"/{m.group(1)}" if m.group(1) else "")
+         + ("/:id" if m.group(2) and m.group(1).lower() == "pages" and m.group(2).count("/") == 1 else "")
+         + ("/:id/:title" if m.group(2) and (m.group(1).lower() != "pages" or m.group(2).count("/") > 1) else "")),
+        (r"trello\.com", r"^/(b|c)/[^/]+(/.+)?$",
+         lambda m: f"/{m.group(1)}/:id" + ("/:title" if m.group(2) else "")),
+        (r"miro\.com", r"^/app/board/[^/]+", "/app/board/:id"),
+        (r"airtable\.com", r"^/app[A-Za-z0-9]+(?:/.*)?$", "/:base/:path"),
+        (r"[a-z0-9-]+\.freshdesk\.com", r"^/a/tickets/[^/]+", "/a/tickets/:id"),
+        (r"[a-z0-9-]+\.pipedrive\.com", r"^/(deal|person|organization|lead)/[^/]+", r"/\1/:id"),
+        (r"(?:www\.)?canva\.com", r"^/design/[^/]+(?:/[^/]+(?=/))?", "/design/:id"),
+        # Profile slugs are people's names; thread IDs identify conversations.
+        (r"(?:www\.)?linkedin\.com", r"^/(in|company|messaging/thread)/[^/]+", r"/\1/:id"),
+        # Recording share links are capability URLs.
+        (r"(?:[a-z0-9-]+\.)?zoom\.us", r"^/rec/(share|play)/.+$", r"/rec/\1/:link"),
+        (r"[a-z0-9-]+\.my\.salesforce\.com", r"^/[A-Za-z0-9]{15}(?:[A-Za-z0-9]{3})?(?=/|$)", "/:id"),
+        (r"app\.clickup\.com", r"^/t/[^/]+", "/t/:id"),
+        (r"(?:[a-z0-9-]+\.)?gitlab\.com", r"/-/(merge_requests|issues)/[0-9]+", r"/-/\1/:id"),
+        (r"bitbucket\.org", r"^/([^/]+)/([^/]+)/(pull-requests|issues)/[0-9]+", r"/\1/\2/\3/:id"),
+        # Meeting codes work as join links.
+        (r"meet\.google\.com", r"^/[a-z]{3}-[a-z]{4}-[a-z]{3}(?=/|$)", "/:meeting"),
+        (r"docs\.google\.com", r"^/forms/d/(e/)?[^/]+", r"/forms/d/\1:id"),
+        # Customer, payment and other object IDs (cus_, pi_, ch_, in_, sub_, ...).
+        (r"dashboard\.stripe\.com", r"/[a-z]{2,6}_[A-Za-z0-9]{8,}(?=/|$)", "/:id"),
+        # Scheduling pages are named after people.
+        (r"calendly\.com", r"^/[^/]+", "/:person"),
+        # Social profiles: the first segment is a person's handle unless it is a
+        # known route word (home, explore, settings, ...).
+        (r"(?:www\.|m\.|mobile\.)?(?:facebook|instagram|threads)\.com|(?:www\.|mobile\.)?(?:twitter|x)\.com",
+         r"^/(?!(?:home|explore|search|settings|notifications|messages|i|compose|watch|groups|events|marketplace|reels?|stories|direct|accounts|p|login|hashtag|pages|gaming|friends|bookmarks|lists)(?:/|$))[^/@]+",
+         "/:person"),
+        # @handles (YouTube, Medium, Mastodon-style hosts, TikTok, Threads).
+        (r"(?:www\.|m\.)?(?:youtube|tiktok|threads)\.com", r"^/@[^/]+", "/@:person"),
+        # Medium post slugs are article titles.
+        (r"(?:www\.)?medium\.com", r"^/@[^/]+(/[^/]+)?",
+         lambda m: "/@:person" + ("/:title" if m.group(1) else "")),
+        (r"[a-z0-9-]+\.atlassian\.net", r"^(/jira/servicedesk/projects/)[^/]+(/.*)?$",
+         lambda m: m.group(1) + ":project" + re.sub(r"/[A-Z][A-Z0-9]{1,20}-[0-9]+(?=/|$)", "/:id", m.group(2) or "")),
+        (r"[a-z0-9-]+\.atlassian\.net", r"^(/jira/software/projects/)[^/]+", r"\1:project"),
+        (r"[a-z0-9-]+\.(?:my)?workday\.com", r"\$[0-9]+", "$:id"),
+    )
+)
+
+
 def minimize_known_resource_path(hostname: str, pathname: str) -> str:
     """Hide allowlisted SaaS object IDs while preserving useful route structure.
 
@@ -86,6 +140,9 @@ def minimize_known_resource_path(hostname: str, pathname: str) -> str:
     """
     host = str(hostname or "").strip().lower()
     path = sanitize_pathname(pathname)
+    for host_re, path_re, replacement in _TITLE_SLUG_ROUTES:
+        if host_re.fullmatch(host):
+            path = path_re.sub(replacement, path)
 
     if host == "docs.google.com":
         return re.sub(
@@ -95,7 +152,8 @@ def minimize_known_resource_path(hostname: str, pathname: str) -> str:
             count=1,
         )
     if host == "drive.google.com":
-        return re.sub(r"^/file/d/[^/]+", "/file/d/:id", path, count=1)
+        path = re.sub(r"^/file/d/[^/]+", "/file/d/:id", path, count=1)
+        return re.sub(r"^(/drive/(?:u/[0-9]+/)?folders/)[^/]+", r"\1:id", path, count=1)
     if host == "github.com":
         return re.sub(
             r"^/([^/]+)/([^/]+)/(pull|issues)/[^/]+",
@@ -112,6 +170,73 @@ def minimize_known_resource_path(hostname: str, pathname: str) -> str:
         )
     if host.endswith(".atlassian.net"):
         return re.sub(r"^/browse/[^/]+", "/browse/:id", path, count=1)
+    if re.fullmatch(r"app(?:-[a-z0-9]{1,20})?\.hubspot\.com", host):
+        path = re.sub(r"^/contacts/[^/]+/record/([^/]+)/[^/]+", r"/contacts/:portal/record/\1/:id", path, count=1)
+        path = re.sub(r"^/contacts/[^/]+/(contact|company|deal|ticket)/[^/]+", r"/contacts/:portal/\1/:id",
+                      path, count=1)
+        # Every other HubSpot app route carries the portal ID as its second segment.
+        return re.sub(r"^/([a-z-]+)/(?!:portal\b)[^/]+", r"/\1/:portal", path, count=1)
+    if host.endswith(".zendesk.com"):
+        return re.sub(r"^/agent/tickets/[^/]+", "/agent/tickets/:id", path, count=1)
+    if host.endswith(".service-now.com"):
+        path = re.sub(r"^(/now/(?:[^/]+/)*record/[^/]+/)[^/]+", r"\1:id", path, count=1)
+        # Classic UI wraps the whole legacy URL (incl. sys_id) in params/target/.
+        return re.sub(r"/params/target/.*$", "/params/target/:target", path, count=1)
+    if host in {"www.notion.so", "notion.so"}:
+        # Notion slugs are page titles; keep the route shape only.
+        return "/" + "/".join(":page" for part in path.split("/") if part) if path.strip("/") else path
+    if host == "app.asana.com":
+        path = re.sub(r"^/0/[^/]+/[^/]+", "/0/:project/:id", path, count=1)
+        path = re.sub(r"^/1/[^/]+", "/1/:workspace", path, count=1)
+        path = re.sub(r"/project/[^/]+", "/project/:project", path)
+        return re.sub(r"/task/[^/]+", "/task/:id", path)
+    if host in {"outlook.office.com", "outlook.office365.com", "outlook.live.com"}:
+        path = re.sub(r"^(/mail/(?:[^/]+/)*?id/)[^/]+", r"\1:id", path, count=1)
+        path = re.sub(r"^/mail/deeplink/read/[^/]+", "/mail/deeplink/read/:id", path, count=1)
+        path = re.sub(r"^(/calendar/(?:[^/]+/)*?item/)[^/]+", r"\1:id", path, count=1)
+        return re.sub(r"^(/calendar/deeplink/[a-z]+/)[^/]+", r"\1:id", path, count=1)
+    if host in {"teams.microsoft.com", "teams.cloud.microsoft"}:
+        # /l/channel/<thread>/<channel name>: both the ID and the name are masked.
+        path = re.sub(r"^/l/(message|channel)/[^/]+(?:/[^/]+)?", r"/l/\1/:thread/:id", path, count=1)
+        # chat, meetup-join, team, ... deep links carry IDs/names after the kind.
+        return re.sub(r"^/l/(?!message/:thread|channel/:thread)([^/]+)/.*$", r"/l/\1/:id", path, count=1)
+    if host == "app.slack.com":
+        # Keep only the route shape: thread/user_profile tails carry IDs too.
+        return re.sub(r"^/client/[^/]+(?:/[^/]+)?(?:/.*)?$", "/client/:team/:channel", path, count=1)
+    if host.endswith(".slack.com"):
+        path = re.sub(r"^/archives/[^/]+/[^/]+", "/archives/:channel/:id", path, count=1)
+        path = re.sub(r"^/archives/(?!:channel)[^/]+", "/archives/:channel", path, count=1)
+        return re.sub(r"^/team/[^/]+", "/team/:user", path, count=1)
+    if host in {"www.dropbox.com", "dropbox.com"}:
+        # Shared links are capability tokens; /home paths are folder and file names.
+        path = re.sub(r"^/(s|sh|scl/f[io])/.+$", r"/\1/:link", path, count=1)
+        return re.sub(r"^/home/.+$", "/home/:path", path, count=1)
+    if host == "app.box.com" or host.endswith(".app.box.com"):
+        path = re.sub(r"^/(s|v)/.+$", r"/\1/:link", path, count=1)
+        return re.sub(r"^/(file|folder)/[^/]+", r"/\1/:id", path, count=1)
+    if host.endswith(".sharepoint.com") or host in {"onedrive.live.com", "1drv.ms"}:
+        # Sharing links (/:w:/g/... or 1drv.ms/w/s!...) end in a capability token,
+        # and document-library paths carry user principals, folder and file names.
+        # Keep only the route shape and the file extension.
+        if host == "1drv.ms":
+            return re.sub(r"^(/[a-z])/.+$", r"\1/:link", path, count=1)
+        match = re.fullmatch(r"/(:[a-z]:)/([a-z])/.*", path)
+        if match:
+            return f"/{match.group(1)}/{match.group(2)}/:link"
+        parts = [part for part in path.split("/") if part]
+        if not parts:
+            return path
+        scoped = len(parts) >= 2 and parts[0].casefold() in {"sites", "teams", "personal"}
+        head = [parts[0].casefold(), ":site"] if scoped else []
+        tail = parts[2:] if scoped else parts
+        if tail and tail[0].casefold() in {"_layouts", "_api", "_vti_bin"}:
+            return "/" + "/".join([*head, *tail])
+        ext = ""
+        if tail:
+            found = re.search(r"\.([A-Za-z0-9]{1,8})$", tail[-1])
+            ext = "." + found.group(1).lower() if found else ""
+        # Root-site libraries and any other route: keep only the shape.
+        return "/" + "/".join([*head, *([":path" + ext] if tail else [])])
     if host == "linear.app":
         return re.sub(
             r"^/([^/]+)/issue/[^/]+",
@@ -197,6 +322,162 @@ def browser_event_is_excluded(*, app: str, title: str, hostname: str, config: di
     return _matches_any(hostname, config.get("excluded_browser_host_patterns") or [])
 
 
+_URL_TITLE_RE = re.compile(
+    r"^(?P<url>(?:https?://)?(?:www\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)+(?::\d+)?(?P<rest>[/?#]\S*)?)"
+    r"(?P<suffix>\s+[-\u2013\u2014]\s+.+)?$",
+    re.IGNORECASE,
+)
+
+
+def mask_url_shaped_title(title: str, *, minimize: bool = True) -> str:
+    """Mask a desktop browser window title that is really the page URL.
+
+    Before a page sets its title, browsers show the URL ("acme.atlassian.net/
+    wiki/spaces/HR/pages/123/Plan?x=1 - Google Chrome"). Real titles are kept;
+    only a URL with a path, query, fragment or scheme is reduced to host plus
+    sanitized (and, unless rich locators are allowed, provider-minimized) path.
+    """
+    text = str(title or "").strip()
+    match = _URL_TITLE_RE.match(text)
+    if not match:
+        return title
+    url = match.group("url")
+    has_scheme = url.lower().startswith(("http://", "https://"))
+    if not match.group("rest") and not has_scheme:
+        return title  # bare host or a file name such as "report.pdf"
+    parsed = urlsplit(url if "://" in url else "https://" + url)
+    host = (parsed.hostname or "").lower()
+    if not host:
+        return title
+    segments = [p for p in parsed.path.split("/") if p]
+    # "ASP.NET/Core" or "Vue.js/Nuxt" are real titles. Without a scheme, require
+    # what a browser-shown URL has: a subdomain, a port/query/fragment, or a
+    # deeper path.
+    if not has_scheme and not (host.count(".") >= 2 or parsed.port or parsed.query or parsed.fragment
+                               or len(segments) >= 2):
+        return title
+    path = sanitize_pathname(parsed.path or "/")
+    if minimize:
+        path = minimize_known_resource_path(host, path)
+    return host + (path if path != "/" else "") + (match.group("suffix") or "")
+
+
+def _url_as_title(title: str, hostname: str, pathname: str) -> str:
+    """Replace a title that is just the page URL with its hardened host + path.
+
+    Browsers report the raw URL as the tab title until the document sets one
+    (always the case for navigation_started). Without this, a URL-shaped title
+    would carry the unmasked path, query and fragment past path minimization.
+    """
+    text = str(title or "").strip()
+    host = str(hostname or "").strip().lower()
+    if not text or not host:
+        return title
+    low = text.lower()
+    # Chrome shows the URL without scheme and without a leading "www.".
+    hosts = {host, host[4:]} if host.startswith("www.") else {host}
+    for name in hosts:
+        for prefix in ("https://", "http://", ""):
+            start = prefix + name
+            if not low.startswith(start):
+                continue
+            rest = low[len(start):]
+            # ":" only as a port ("Amazon.com: Headphones" is a real title), and a
+            # bare scheme-less host only as the browser writes it (lowercase).
+            if (rest[:1] in {"/", "?", "#"} or re.match(r":\d+(?:[/?#]|$)", rest)
+                    or (rest == "" and (prefix or text == low))):
+                return host + (pathname if pathname and pathname != "/" else "")
+    return title
+
+
+# Bump whenever harden_browser_event or minimize_known_resource_path changes what
+# is kept. The local DB migration key includes it, so rows stored before an
+# upgrade are re-hardened once with the new rules instead of keeping old leaks.
+BROWSER_HARDENING_REVISION = "2026-12-07-social-handles"
+
+
+def _minimize_url(value: str) -> str:
+    try:
+        parsed = urlsplit(value)
+    except Exception:
+        return value
+    if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+        return value
+    path = minimize_known_resource_path(parsed.hostname.lower(), parsed.path or "/")
+    return urlunsplit((parsed.scheme, parsed.netloc, path, parsed.query, parsed.fragment))
+
+
+def minimize_url_fields(value: Any, *, key: str = "") -> Any:
+    """Apply known-provider path masking to URL-valued metadata (link targets, frames).
+
+    A link to a Confluence page or HubSpot record carries the same identifiers
+    and title slugs as visiting it, so it gets the same masking as the page path.
+    ``page`` and ``resource_reference`` are handled separately and left alone.
+    """
+    if isinstance(value, dict):
+        out: dict[str, Any] = {}
+        for child_key, child in value.items():
+            name = str(child_key)
+            low = name.casefold()
+            if not key and low in {"page", "resource_reference"}:
+                out[name] = child
+            elif isinstance(child, str) and ("url" in low or low in {"href", "uri", "frame_url"}):
+                out[name] = _minimize_url(child)
+            else:
+                out[name] = minimize_url_fields(child, key=name)
+        return out
+    if isinstance(value, list):
+        return [minimize_url_fields(item, key=key or "_") for item in value]
+    if isinstance(value, str) and value.startswith(("http://", "https://")):
+        return _minimize_url(value)
+    return value
+
+
+def reharden_synced_browser_event(event: dict[str, Any]) -> dict[str, Any]:
+    """Re-apply config-free browser masking to an event received from a device.
+
+    The hosted gateway has no device privacy profile, so it cannot re-run
+    ``harden_browser_event``. It can still re-apply the parts that need no
+    profile: page sanitizing, known-provider path minimization (unless the
+    origin device recorded that rich locators were allowed) and URL-shaped
+    title replacement. Older devices synced rows hardened by earlier rules;
+    this keeps those leaks out of the gateway. Resource references and every
+    other field are kept as the device sent them. Idempotent.
+    """
+    meta = event.get("metadata")
+    if not isinstance(meta, dict) or not isinstance(meta.get("page"), dict):
+        title = event.get("window_title")
+        from .browser_utils import is_browser_app
+        if title and is_browser_app(str(event.get("app") or "")):
+            # Desktop browser window titles carry no profile marker, so only the
+            # profile-independent part (query, fragment, token-like segments)
+            # applies; devices apply provider masking per profile before upload.
+            masked = mask_url_shaped_title(str(title), minimize=False)
+            if masked != title:
+                return dict(event, window_title=masked)
+        return event
+    e = dict(event)
+    reference = meta.get("resource_reference")
+    meta = sanitize_browser_metadata(meta)
+    if reference is not None:
+        meta["resource_reference"] = reference  # kept exactly as the device sent it
+    privacy = meta.get("privacy") if isinstance(meta.get("privacy"), dict) else {}
+    page = sanitize_browser_page(meta["page"])
+    hostname = str(page.get("hostname") or "")
+    if privacy.get("resource_reference_locators") is not True:
+        page["pathname"] = minimize_known_resource_path(hostname, str(page.get("pathname") or "/"))
+    path = str(page.get("pathname") or "/")
+    if page.get("title"):
+        page["title"] = _url_as_title(str(page["title"]), hostname, path)
+    if e.get("window_title"):
+        e["window_title"] = _url_as_title(str(e["window_title"]), hostname, path)
+    meta["page"] = page
+    if privacy.get("resource_reference_locators") is not True:
+        meta = minimize_url_fields(meta)
+    e["metadata"] = meta
+    return e
+
+
 def harden_browser_event(event: dict[str, Any], config: dict[str, Any]) -> dict[str, Any]:
     """Return a safe copy suitable for browser-event persistence.
 
@@ -236,6 +517,14 @@ def harden_browser_event(event: dict[str, Any], config: dict[str, Any]) -> dict[
     hostname = str(page.get("hostname") or "")
     if page and not locators_enabled:
         page["pathname"] = minimize_known_resource_path(hostname, str(page.get("pathname") or "/"))
+    if not locators_enabled:
+        meta = minimize_url_fields(meta)
+    if page:
+        hardened_path = str(page.get("pathname") or "/")
+        if page.get("title"):
+            page["title"] = _url_as_title(str(page["title"]), hostname, hardened_path)
+        if e.get("window_title"):
+            e["window_title"] = _url_as_title(str(e["window_title"]), hostname, hardened_path)
     excluded = browser_event_is_excluded(
         app=str(e.get("app") or "Browser"),
         title=title,

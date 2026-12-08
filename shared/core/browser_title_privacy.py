@@ -83,6 +83,27 @@ def cap_event_title_surfaces(event: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+_SETTINGS_CACHE: dict[str, Any] = {}
+
+
+def _minimize_url_titles() -> bool:
+    """Provider-minimize URL-shaped titles unless the user allowed rich locators."""
+    try:
+        from server.browser_signal_settings import SETTINGS_PATH, load_settings
+
+        try:
+            stamp = SETTINGS_PATH.stat().st_mtime_ns
+        except OSError:
+            stamp = None
+        if _SETTINGS_CACHE.get("stamp", object()) != (SETTINGS_PATH, stamp):
+            settings = load_settings()
+            _SETTINGS_CACHE.update(stamp=(SETTINGS_PATH, stamp), minimize=not (
+                settings.get("business_object_references") and settings.get("resource_reference_locators")))
+        return bool(_SETTINGS_CACHE["minimize"])
+    except Exception:
+        return True  # fail toward masking
+
+
 def _protect_text(text: Any) -> str:
     """Keep the text; tokenize names, contact details and personal identifiers.
 
@@ -138,6 +159,9 @@ def protect_titles_at_rest(event: dict[str, Any], *, cache: dict[str, str] | Non
         return e  # agent evidence carries no titles; its fields are allowlisted separately
     app = str(e.get("app") or "")
     original_title = str(e.get("window_title") or "")
+    if original_title and is_browser_app(app):
+        from .browser_privacy import mask_url_shaped_title
+        original_title = mask_url_shaped_title(original_title, minimize=_minimize_url_titles())
     if original_title:
         e["window_title"] = protect_text(original_title)
     if meta is None:

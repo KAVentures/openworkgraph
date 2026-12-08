@@ -7,6 +7,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from shared.core.browser_privacy import BROWSER_HARDENING_REVISION, reharden_synced_browser_event
+
 from .auth import Principal, token_hash
 from .policy import DEFAULT_ORGANIZATION_POLICY, normalize_policy
 
@@ -31,6 +33,15 @@ AGENT_RECALL_PREDICATE = (
 
 
 SQLITE_SCHEMA = """
+CREATE TABLE IF NOT EXISTS gateway_migrations (
+  migration_key TEXT PRIMARY KEY,
+  applied_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS gateway_migration_progress (
+  migration_key TEXT PRIMARY KEY,
+  last_organization_id TEXT NOT NULL,
+  last_event_id TEXT NOT NULL
+);
 PRAGMA journal_mode=WAL;
 CREATE TABLE IF NOT EXISTS evidence_events (
   event_id TEXT NOT NULL,
@@ -139,6 +150,15 @@ CREATE INDEX IF NOT EXISTS idx_gateway_org_actor_agent_instant
 
 
 POSTGRES_SCHEMA = """
+CREATE TABLE IF NOT EXISTS gateway_migrations (
+  migration_key TEXT PRIMARY KEY,
+  applied_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS gateway_migration_progress (
+  migration_key TEXT PRIMARY KEY,
+  last_organization_id TEXT NOT NULL,
+  last_event_id TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS evidence_events (
   event_id TEXT NOT NULL,
   observed_at TEXT NOT NULL,
@@ -284,6 +304,76 @@ class GatewayDB:
                 if 'device_token_id' not in columns:
                     conn.execute("ALTER TABLE recorder_heartbeats ADD COLUMN device_token_id TEXT NOT NULL DEFAULT ''")
 
+    def reharden_stored_browser_rows(self, *, batch_size: int = 500) -> int:
+        """Re-apply current browser masking to rows synced under older rules.
+
+        Ingest is insert-or-ignore, so a device re-sending a row it re-hardened
+        locally never replaces the gateway copy. Runs once per hardening
+        revision, off the startup path, in separately committed keyset batches
+        with a checkpoint so a restart resumes instead of starting over. New
+        rows are hardened at ingest meanwhile. Concurrent replicas only repeat
+        idempotent work.
+        """
+        key = f"browser_hardening:{BROWSER_HARDENING_REVISION}"
+        changed = 0
+        while True:
+            with self.connect() as conn:
+                if self._execute(conn, "SELECT 1 FROM gateway_migrations WHERE migration_key = ?", (key,)).fetchone():
+                    return changed
+                progress = self._execute(
+                    conn,
+                    "SELECT last_organization_id, last_event_id FROM gateway_migration_progress WHERE migration_key = ?",
+                    (key,),
+                ).fetchone()
+                after = (progress[0], progress[1]) if progress else ("", "")
+                rows = self._execute(
+                    conn,
+                    "SELECT organization_id, event_id, window_title, metadata_json, app FROM evidence_events"
+                    " WHERE (organization_id > ? OR (organization_id = ? AND event_id > ?))"
+                    " AND (metadata_json LIKE ? OR window_title LIKE ? OR window_title LIKE ? OR window_title LIKE ?)"
+                    " ORDER BY organization_id, event_id LIMIT ?",
+                    (after[0], after[0], after[1], '%"page"%', '%/%', '%?%', '%#%', int(batch_size)),
+                ).fetchall()
+                if not rows:
+                    self._execute(
+                        conn,
+                        "INSERT INTO gateway_migrations(migration_key, applied_at) VALUES (?, ?) ON CONFLICT(migration_key) DO NOTHING",
+                        (key, _now()),
+                    )
+                    self._execute(conn, "DELETE FROM gateway_migration_progress WHERE migration_key = ?", (key,))
+                    return changed
+                changed += self._reharden_rows(conn, rows)
+                self._execute(
+                    conn,
+                    "INSERT INTO gateway_migration_progress(migration_key, last_organization_id, last_event_id)"
+                    " VALUES (?, ?, ?) ON CONFLICT(migration_key) DO UPDATE SET"
+                    " last_organization_id = excluded.last_organization_id, last_event_id = excluded.last_event_id",
+                    (key, rows[-1][0], rows[-1][1]),
+                )
+
+    def _reharden_rows(self, conn, rows) -> int:
+        changed = 0
+        for row in rows:
+            org, event_id, title, raw, app = (row[0], row[1], row[2], row[3], row[4])
+            try:
+                meta = json.loads(raw or "{}")
+            except ValueError:
+                continue
+            before = {"window_title": title, "metadata": meta, "app": app}
+            after = reharden_synced_browser_event(before)
+            if after is before:
+                continue
+            new_meta = json.dumps(after.get("metadata") or {}, ensure_ascii=False)
+            if after.get("window_title") == title and new_meta == json.dumps(meta, ensure_ascii=False):
+                continue
+            self._execute(
+                conn,
+                "UPDATE evidence_events SET window_title = ?, metadata_json = ? WHERE organization_id = ? AND event_id = ?",
+                (after.get("window_title"), new_meta, org, event_id),
+            )
+            changed += 1
+        return changed
+
     def _execute(self, conn, sql: str, params: tuple[Any, ...] = ()):
         if self.is_postgres:
             sql = sql.replace("?", "%s")
@@ -403,6 +493,7 @@ class GatewayDB:
                 if not event_id:
                     continue
                 acknowledged.append(event_id)
+                event = reharden_synced_browser_event(event)
                 rows.append((
                     event_id,
                     str(event.get("observed_at") or now),

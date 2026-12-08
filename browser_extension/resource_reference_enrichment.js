@@ -35,6 +35,21 @@
     if (provider === "linear") return host === "linear.app";
     if (provider === "chatgpt") return host === "chatgpt.com" || host === "chat.openai.com";
     if (provider === "claude") return host === "claude.ai";
+    if (provider === "hubspot") return /^app(?:-[a-z0-9]{1,20})?\.hubspot\.com$/.test(host);
+    if (provider === "zendesk") return host.endsWith(".zendesk.com") && host.split(".").length === 3;
+    if (provider === "servicenow") return host.endsWith(".service-now.com") && host.split(".").length === 3;
+    if (provider === "notion") return host === "www.notion.so" || host === "notion.so";
+    if (provider === "asana") return host === "app.asana.com";
+    if (provider === "figma") return host === "www.figma.com" || host === "figma.com";
+    if (provider === "trello") return host === "trello.com";
+    if (provider === "freshdesk") return host.endsWith(".freshdesk.com") && host.split(".").length === 3;
+    if (provider === "pipedrive") return host.endsWith(".pipedrive.com") && host.split(".").length === 3;
+    if (provider === "confluence") return host.endsWith(".atlassian.net") && host.split(".").length === 3;
+    if (provider === "onedrive") return host === "onedrive.live.com";
+    if (provider === "sharepoint") return /^[a-z0-9-]{1,63}(?:-my)?\.sharepoint\.com$/.test(host);
+    if (provider === "teams") return host === "teams.microsoft.com" || host === "teams.cloud.microsoft";
+    if (provider === "slack") return host === "app.slack.com" || (host.endsWith(".slack.com") && host.split(".").length === 3 && host !== "api.slack.com");
+    if (provider === "outlook") return host === "outlook.office.com" || host === "outlook.office365.com" || host === "outlook.live.com";
     return false;
   }
 
@@ -52,11 +67,19 @@
     return false;
   }
 
+  // Must match _EQUIVALENT_HOSTS in shared/core/resource_references.py.
+  const EQUIVALENT_HOSTS = {
+    outlook: "outlook.office.com",
+    teams: "teams.microsoft.com",
+    notion: "www.notion.so",
+  };
+
   function canonical(candidate) {
+    const provider = String(candidate?.provider || "").toLowerCase();
     return [
-      String(candidate?.provider || "").toLowerCase(),
+      provider,
       String(candidate?.resource_kind || "").toLowerCase(),
-      String(candidate?.host || "").toLowerCase(),
+      EQUIVALENT_HOSTS[provider] || String(candidate?.host || "").toLowerCase(),
       String(candidate?.resolver_locator || ""),
     ].join("|");
   }

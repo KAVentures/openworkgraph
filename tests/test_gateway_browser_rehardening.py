@@ -1,0 +1,257 @@
+"""Gateway-side re-hardening of browser rows synced by older devices.
+
+Ingest is insert-or-ignore, so rows a device re-hardens locally after an
+upgrade are never replaced on the gateway. The gateway must mask them itself.
+"""
+from __future__ import annotations
+
+import json
+import sqlite3
+
+from gateway.auth import Principal
+from gateway.db import GatewayDB
+
+LEAKY_TITLE = "acme.atlassian.net/wiki/spaces/HR/pages/123456789/Layoff+Plan?focusedCommentId=9"
+
+
+def _start(path) -> GatewayDB:
+    """Start a gateway as the app does: schema, then the stored-row re-hardening."""
+    db = GatewayDB(f"sqlite:///{path}")
+    db.init()
+    db.reharden_stored_browser_rows()
+    return db
+
+
+def _principal() -> Principal:
+    return Principal("t1", "device", "org1", "actor1", "dev1", frozenset({"events:write"}))
+
+
+def _browser_event(event_id: str, *, locators: bool = False) -> dict:
+    return {
+        "event_id": event_id,
+        "observed_at": "2026-12-01T10:00:00+00:00",
+        "source": "browser",
+        "app": "Chrome",
+        "window_title": LEAKY_TITLE,
+        "event_type": "browser_navigation_started",
+        "metadata": {
+            "page": {
+                "hostname": "acme.atlassian.net",
+                "pathname": "/wiki/spaces/HR/pages/123456789/Layoff+Plan",
+                "title": LEAKY_TITLE,
+            },
+            "privacy": {"resource_reference_locators": locators},
+            "resource_reference": {"provider": "confluence", "token": "owg:r:abc"},
+        },
+    }
+
+
+def _rows(path) -> list[tuple]:
+    with sqlite3.connect(path) as conn:
+        return conn.execute("SELECT event_id, window_title, metadata_json FROM evidence_events ORDER BY event_id").fetchall()
+
+
+def _assert_clean(title: str, metadata_json: str) -> None:
+    blob = title + metadata_json
+    for leak in ("Layoff", "123456789", "focusedCommentId", "/HR/"):
+        assert leak not in blob, leak
+    assert title == "acme.atlassian.net/wiki/spaces/:space/pages/:id/:title"
+    meta = json.loads(metadata_json)
+    assert meta["resource_reference"] == {"provider": "confluence", "token": "owg:r:abc"}
+
+
+def test_ingest_masks_url_titles_and_provider_paths(tmp_path):
+    path = tmp_path / "gw.db"
+    db = GatewayDB(f"sqlite:///{path}")
+    db.init()
+    inserted, acked = db.insert_events(_principal(), [_browser_event("e1")])
+    assert (inserted, acked) == (1, ["e1"])
+    [(_, title, meta)] = _rows(path)
+    _assert_clean(title, meta)
+
+
+def test_upgrade_rehardens_rows_synced_by_older_devices_once(tmp_path):
+    path = tmp_path / "gw.db"
+    db = GatewayDB(f"sqlite:///{path}")
+    db.init()
+    ev = _browser_event("legacy")
+    with sqlite3.connect(path) as conn:  # row stored before this gateway version
+        conn.execute("DELETE FROM gateway_migrations")
+        conn.execute(
+            "INSERT INTO evidence_events(event_id, observed_at, organization_id, source, app, window_title, event_type, metadata_json, ingested_at)"
+            " VALUES (?, ?, 'org1', 'browser', 'Chrome', ?, ?, ?, ?)",
+            ("legacy", ev["observed_at"], ev["window_title"], ev["event_type"], json.dumps(ev["metadata"]), ev["observed_at"]),
+        )
+    _start(path)
+    [(_, title, meta)] = _rows(path)
+    _assert_clean(title, meta)
+    with sqlite3.connect(path) as conn:
+        keys = [r[0] for r in conn.execute("SELECT migration_key FROM gateway_migrations")]
+    assert len(keys) == 1 and keys[0].startswith("browser_hardening:")
+    # A second start does not rescan: a row inserted raw afterwards is untouched.
+    with sqlite3.connect(path) as conn:
+        conn.execute("UPDATE evidence_events SET window_title = ?", (LEAKY_TITLE,))
+    _start(path)
+    assert _rows(path)[0][1] == LEAKY_TITLE
+
+
+def test_rich_locator_rows_keep_provider_path_but_lose_url_title_query(tmp_path):
+    path = tmp_path / "gw.db"
+    db = GatewayDB(f"sqlite:///{path}")
+    db.init()
+    db.insert_events(_principal(), [_browser_event("rich", locators=True)])
+    [(_, title, meta)] = _rows(path)
+    page = json.loads(meta)["page"]
+    assert page["pathname"] == "/wiki/spaces/HR/pages/:id/Layoff+Plan"  # rich: no provider minimization
+    assert "focusedCommentId" not in title and "focusedCommentId" not in page["title"]
+
+
+def test_non_browser_events_are_untouched(tmp_path):
+    path = tmp_path / "gw.db"
+    db = GatewayDB(f"sqlite:///{path}")
+    db.init()
+    db.insert_events(_principal(), [{"event_id": "d1", "event_type": "app_focus", "app": "Excel", "window_title": "Budget.xlsx", "metadata": {"k": 1}}])
+    assert _rows(path)[0][1:] == ("Budget.xlsx", '{"k": 1}')
+
+
+def test_upgrade_rehardens_every_page_of_stored_rows(tmp_path):
+    path = tmp_path / "gw.db"
+    _start(path)
+    meta = json.dumps(_browser_event("x")["metadata"])
+    with sqlite3.connect(path) as conn:
+        conn.execute("DELETE FROM gateway_migrations")
+        conn.executemany(
+            "INSERT INTO evidence_events(event_id, observed_at, organization_id, source, app, window_title, event_type, metadata_json, ingested_at)"
+            " VALUES (?, 't', ?, 'browser', 'Chrome', ?, 'browser_navigation', ?, 't')",
+            [(f"e{i:05d}", f"org{i % 3}", LEAKY_TITLE, meta) for i in range(1203)],
+        )
+    _start(path)
+    rows = _rows(path)
+    assert len(rows) == 1203
+    for _, title, metadata_json in rows:
+        _assert_clean(title, metadata_json)
+
+
+LINK = "https://acme.atlassian.net/wiki/spaces/HR/pages/123456789/Layoff+Plan?token=abc#c9"
+MASKED_LINK = "https://acme.atlassian.net/wiki/spaces/:space/pages/:id/:title"
+
+
+def _click_event() -> dict:
+    return {
+        "event_id": "click", "event_type": "browser_click", "app": "Chrome", "window_title": "Inbox",
+        "metadata": {
+            "page": {"hostname": "mail.example.com", "pathname": "/", "title": "Inbox"},
+            "target": {"label": "Open plan", "href": LINK, "link_url": LINK},
+            "frame_url": LINK,
+            "links": [LINK],
+            "resource_reference": {"provider": "confluence", "token": "owg:r:abc"},
+        },
+    }
+
+
+def test_link_urls_get_provider_masking_locally():
+    from shared.core.browser_privacy import harden_browser_event
+    meta = harden_browser_event(_click_event(), {})["metadata"]
+    assert meta["target"]["href"] == meta["target"]["link_url"] == meta["frame_url"] == MASKED_LINK
+    assert meta["links"] == [MASKED_LINK]
+
+
+def test_link_urls_keep_provider_path_when_locators_allowed():
+    from shared.core.browser_privacy import harden_browser_event
+    meta = harden_browser_event(
+        _click_event(), {"business_object_references": True, "resource_reference_locators": True})["metadata"]
+    assert meta["target"]["href"] == "https://acme.atlassian.net/wiki/spaces/HR/pages/:id/Layoff+Plan"
+
+
+def test_gateway_masks_link_urls_synced_by_older_devices(tmp_path):
+    path = tmp_path / "gw.db"
+    db = GatewayDB(f"sqlite:///{path}")
+    db.init()
+    db.insert_events(_principal(), [_click_event()])
+    meta = json.loads(_rows(path)[0][2])
+    assert meta["target"]["href"] == meta["frame_url"] == MASKED_LINK and meta["links"] == [MASKED_LINK]
+    assert meta["resource_reference"] == {"provider": "confluence", "token": "owg:r:abc"}
+    blob = json.dumps(meta)
+    for leak in ("Layoff", "123456789", "token=abc", "c9", "/HR/"):
+        assert leak not in blob, leak
+
+
+def test_gateway_strips_query_from_desktop_browser_url_titles(tmp_path):
+    path = tmp_path / "gw.db"
+    _start(path)
+    leaky = "app.example.com/reset/8f3a9c2e1b7d4f6a0c5e9d1b?token=abc#x - Google Chrome"
+    with sqlite3.connect(path) as conn:
+        conn.execute("DELETE FROM gateway_migrations")
+        conn.executemany(
+            "INSERT INTO evidence_events(event_id, observed_at, organization_id, source, app, window_title, event_type, metadata_json, ingested_at)"
+            " VALUES (?, 't', 'org1', 'desktop', ?, ?, 'app_focus', '{}', 't')",
+            [("chrome", "Google Chrome", leaky), ("notes", "Notepad", "a.com/x?y=1 - Notepad"),
+             ("query", "Google Chrome", "acme.zendesk.com?token=abc123 - Google Chrome"),
+             ("docs", "Google Chrome", "Q4 plan - Google Docs - Google Chrome")],
+        )
+    _start(path)
+    titles = {r[0]: r[1] for r in _rows(path)}
+    assert titles["chrome"] == "app.example.com/reset/:token - Google Chrome", titles["chrome"]
+    assert titles["notes"] == "a.com/x?y=1 - Notepad"
+    assert titles["query"] == "acme.zendesk.com - Google Chrome", titles["query"]
+    assert titles["docs"] == "Q4 plan - Google Docs - Google Chrome"
+
+
+def test_init_does_not_scan_stored_rows_and_rehardening_resumes_from_checkpoint(tmp_path):
+    path = tmp_path / "gw.db"
+    _start(path)
+    meta = json.dumps(_browser_event("x")["metadata"])
+    with sqlite3.connect(path) as conn:
+        conn.execute("DELETE FROM gateway_migrations")
+        conn.executemany(
+            "INSERT INTO evidence_events(event_id, observed_at, organization_id, source, app, window_title, event_type, metadata_json, ingested_at)"
+            " VALUES (?, 't', 'org1', 'browser', 'Chrome', ?, 'browser_navigation', ?, 't')",
+            [(f"e{i:03d}", LEAKY_TITLE, meta) for i in range(30)],
+        )
+    db = GatewayDB(f"sqlite:///{path}")
+    db.init()
+    assert all(r[1] == LEAKY_TITLE for r in _rows(path))  # startup path no longer scans
+
+    calls = {"n": 0}
+    real = db._reharden_rows
+
+    def crash_after_first_batch(conn, rows):
+        calls["n"] += 1
+        if calls["n"] == 2:
+            raise RuntimeError("restart")
+        return real(conn, rows)
+
+    db._reharden_rows = crash_after_first_batch
+    try:
+        db.reharden_stored_browser_rows(batch_size=10)
+    except RuntimeError:
+        pass
+    db._reharden_rows = real
+    with sqlite3.connect(path) as conn:
+        assert conn.execute("SELECT last_event_id FROM gateway_migration_progress").fetchone()[0] == "e009"
+    assert db.reharden_stored_browser_rows(batch_size=10) == 20  # resumes; does not redo the first batch
+    for _, title, metadata_json in _rows(path):
+        _assert_clean(title, metadata_json)
+    with sqlite3.connect(path) as conn:
+        assert not conn.execute("SELECT 1 FROM gateway_migration_progress").fetchone()
+
+
+def test_app_startup_rehardens_in_background(tmp_path):
+    import time
+    from fastapi.testclient import TestClient
+    from gateway.app import create_app
+    path = tmp_path / "gw.db"
+    db = GatewayDB(f"sqlite:///{path}")
+    db.init()
+    ev = _browser_event("legacy")
+    with sqlite3.connect(path) as conn:
+        conn.execute(
+            "INSERT INTO evidence_events(event_id, observed_at, organization_id, source, app, window_title, event_type, metadata_json, ingested_at)"
+            " VALUES ('legacy', 't', 'org1', 'browser', 'Chrome', ?, 'browser_navigation', ?, 't')",
+            (LEAKY_TITLE, json.dumps(ev["metadata"])),
+        )
+    with TestClient(create_app(db=db)):
+        deadline = time.monotonic() + 20
+        while time.monotonic() < deadline and _rows(path)[0][1] == LEAKY_TITLE:
+            time.sleep(0.05)
+    _assert_clean(*_rows(path)[0][1:])

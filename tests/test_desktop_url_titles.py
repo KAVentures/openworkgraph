@@ -1,0 +1,73 @@
+"""Desktop browser window titles that are really the page URL get URL masking.
+
+Before a page sets its title, browsers show the raw URL as the window title.
+The extension path masked that; the desktop collector path stored it verbatim,
+so running both sensors undid the extension's masking.
+"""
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from shared.core.browser_privacy import mask_url_shaped_title
+from shared.core import browser_title_privacy as btp
+from test_title_protection_v0108 import _run
+
+
+@pytest.mark.parametrize("title,expected", [
+    ("acme.atlassian.net/wiki/spaces/HR/pages/123456789/Layoff+Plan?focusedCommentId=9 - Google Chrome",
+     "acme.atlassian.net/wiki/spaces/:space/pages/:id/:title - Google Chrome"),
+    ("https://app.example.com/reset?token=8f3a9c2e1b7d4f6a0c5e - Google Chrome", "app.example.com/reset - Google Chrome"),
+    ("www.linkedin.com/in/anna-svensson-123/ — Microsoft Edge", "www.linkedin.com/in/:id/ — Microsoft Edge"),
+    ("http://localhost.test:8080/admin#tab - Firefox", "localhost.test/admin - Firefox"),
+])
+def test_url_shaped_titles_are_masked(title, expected):
+    assert mask_url_shaped_title(title) == expected
+
+
+@pytest.mark.parametrize("title", [
+    "Q4 plan - Google Docs - Google Chrome", "report.pdf - Google Chrome", "example.com",
+    "Inbox (3) - jane@acme.com - Gmail", "Re: v2.1/v2.2 rollout - Outlook", "",
+    "ASP.NET/Core - Google Chrome", "Vue.js/Nuxt - Google Chrome",
+])
+def test_real_titles_are_kept(title):
+    assert mask_url_shaped_title(title) == title
+
+
+def test_rich_mode_keeps_provider_path_but_drops_query():
+    title = "acme.atlassian.net/wiki/spaces/HR/pages/123456789/Layoff+Plan?x=1 - Google Chrome"
+    assert mask_url_shaped_title(title, minimize=False) == "acme.atlassian.net/wiki/spaces/HR/pages/:id/Layoff+Plan - Google Chrome"
+
+
+def test_only_browser_apps_are_affected_and_profile_is_honoured(tmp_path, monkeypatch):
+    import server.browser_signal_settings as settings
+    path = tmp_path / "browser_signal_settings.json"
+    monkeypatch.setattr(settings, "SETTINGS_PATH", path)
+    btp._SETTINGS_CACHE.clear()
+    url_title = "acme.atlassian.net/wiki/spaces/HR/pages/123456789/Plan - Google Chrome"
+
+    def stored(app):
+        return btp.protect_titles_at_rest({"source": "desktop", "app": app, "window_title": url_title,
+                                           "event_type": "app_focus", "metadata": {}})["window_title"]
+
+    assert stored("Notepad") == url_title
+    assert stored("Google Chrome") == "acme.atlassian.net/wiki/spaces/:space/pages/:id/:title - Google Chrome"
+    saved = settings.save_settings(settings.PROFILES["rich_enterprise"])
+    assert saved["business_object_references"] and saved["resource_reference_locators"]
+    assert stored("Google Chrome") == "acme.atlassian.net/wiki/spaces/HR/pages/:id/Plan - Google Chrome"
+
+
+def test_stored_desktop_url_titles_are_reprotected_on_upgrade(tmp_path):
+    _run(r'''
+with connect() as c:
+    c.execute("INSERT INTO events(event_id, observed_at, device_id, session_id, app, window_title, event_type, duration_seconds, metadata_json)"
+              " VALUES ('old', ?, 'd', 's', 'Google Chrome', 'acme.atlassian.net/wiki/spaces/HR/pages/123456789/Layoff+Plan?focusedCommentId=9 - Google Chrome', 'focus_span', 60, '{}')", (base.isoformat(),))
+assert protect_existing_titles() == 1
+title, meta = stored("old")
+assert title == "acme.atlassian.net/wiki/spaces/:space/pages/:id/:title - Google Chrome", title
+with connect() as c:
+    blob = json.dumps([dict(r) for r in c.execute("SELECT * FROM normalized_events").fetchall()])
+for leak in ("Layoff", "123456789", "focusedCommentId", "/HR/"):
+    assert leak not in blob and leak not in title, leak
+''', tmp_path)

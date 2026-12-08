@@ -176,6 +176,30 @@ def _resource_surface(reference: dict[str, Any]) -> str:
         return "Jira"
     if provider == "linear":
         return "Linear"
+    if provider == "hubspot":
+        return "HubSpot"
+    if provider == "zendesk":
+        return "Zendesk"
+    if provider == "servicenow":
+        return "ServiceNow"
+    if provider == "notion":
+        return "Notion"
+    if provider == "asana":
+        return "Asana"
+    if provider == "outlook":
+        return "Outlook"
+    if provider == "slack":
+        return "Slack"
+    if provider == "teams":
+        return "Microsoft Teams"
+    if provider == "sharepoint":
+        return "SharePoint"
+    if provider == "onedrive":
+        return "OneDrive"
+    if provider == "confluence":
+        return "Confluence"
+    if provider in {"figma", "trello", "freshdesk", "pipedrive"}:
+        return provider.capitalize()
     if provider == "google_drive":
         if kind == "spreadsheet":
             return "Google Sheets"
