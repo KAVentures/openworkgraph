@@ -593,11 +593,23 @@ def compare_scenarios(log_id: str, baseline: Any, alternatives: Any, case_type: 
             "calibrated_paths_returned": False, **({"case_filter": chosen} if chosen is not None else {})}
 
 
-def automation_candidates(log_id: str, case_type: str | None = None, limit: int = 10) -> dict[str, Any]:
-    """Activities ranked by volume, routine routing and waiting (aggregates level)."""
+def _require_case_filter(log_id: str, case_type: str | None, case_filter: Any) -> None:
+    """A case filter for an aggregate tool must name at least AGENT_MIN_FILTERED_CASES cases."""
+    if not isinstance(case_filter, dict) or not case_filter:
+        raise EventLogWorkspaceError("case_filter must be a non-empty object of case-filter keys")
+    if workspace.summary(log_id, case_type, case_filter)["cases"] < AGENT_MIN_FILTERED_CASES:
+        raise EventLogWorkspaceError(f"fewer than {AGENT_MIN_FILTERED_CASES} cases match this filter; widen it")
+
+
+def automation_candidates(log_id: str, case_type: str | None = None, limit: int = 10,
+                          case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Activities ranked by volume, routine routing and waiting (aggregates level). An optional case filter
+    (at least AGENT_MIN_FILTERED_CASES cases) ranks them for one group."""
     require(log_id, "aggregates")
     from . import event_log_automation_candidates as automation
-    result = automation.candidates(log_id, case_type, limit=max(1, min(int(limit), 50)))
+    if case_filter is not None:
+        _require_case_filter(log_id, case_type, case_filter)
+    result = automation.candidates(log_id, case_type, limit=max(1, min(int(limit), 50)), cohort=case_filter)
     keep = ("case_notion", "cases", "weeks_observed", "weights", "min_cases", "activities_below_min_cases",
             "candidates", "routing_patterns", "caveat")
     return {"format": FORMAT, "log_id": log_id, **{k: result[k] for k in keep if k in result}}
@@ -690,15 +702,19 @@ def costs(log_id: str, model: dict[str, Any] | None = None, case_type: str | Non
 
 
 def decision_rules(log_id: str, activity: str | None = None, case_type: str | None = None,
-                   max_depth: int = 3) -> dict[str, Any]:
-    """Decision points of a log, or the rules learned after one activity (aggregates level)."""
+                   max_depth: int = 3, case_filter: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Decision points of a log, or the rules learned after one activity (aggregates level). An optional case
+    filter (at least AGENT_MIN_FILTERED_CASES cases) mines one group."""
     require(log_id, "aggregates")
     from . import event_log_decision_mining as decisions
+    if case_filter is not None:
+        _require_case_filter(log_id, case_type, case_filter)
     if not activity:
-        result = decisions.decision_points(log_id, case_type)
+        result = decisions.decision_points(log_id, case_type, cohort=case_filter)
         keep = ("case_notion", "cases", "min_branch_occurrences", "decision_points", "decision_points_total", "terminal_label", "note")
     else:
-        result = decisions.analyse(log_id, activity, case_type, max_depth=max(1, min(int(max_depth), 4)))
+        result = decisions.analyse(log_id, activity, case_type, max_depth=max(1, min(int(max_depth), 4)),
+                                   cohort=case_filter)
         keep = ("case_notion", "activity", "occurrences", "occurrences_used", "occurrences_capped", "terminal_label", "branches",
                 "method", "features_known_at_decision", "max_depth", "features", "feature_importance", "rules",
                 "evaluation", "learned_anything", "note", "caveat")

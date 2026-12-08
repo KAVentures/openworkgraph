@@ -74,6 +74,9 @@ FILE_TYPES = frozenset({
     "txt", "csv", "tsv", "lock", "dockerfile", "makefile", "tf", "proto", "graphql", "r", "jl", "lua",
 })
 TEST_STATUSES = frozenset({"passing", "failing", "unknown"})
+# Skills OpenWorkGraph itself generates (agent starter and runtime project). Only these fixed
+# names are ever kept: user-defined skill names can carry customer or personal text.
+OWG_SKILLS = frozenset({"reviewed-workflow-implementation", "reviewed-process-runtime"})
 _WRAPPERS = {"sudo", "time", "env", "nohup", "exec", "command", "builtin", "nice"}
 _WRAPPER_VALUE_OPTIONS = {
     "sudo": {"-u", "-g", "-C", "-D", "-h", "-p", "-r", "-t", "-U", "-T"},
@@ -367,6 +370,7 @@ def sanitize_detail(raw: Any) -> dict[str, Any]:
     listed("gh", GH_OPS)
     listed("file_types", FILE_TYPES)
     listed("file_refs", pattern=_FILE_REF_RE)
+    listed("owg_skills", OWG_SKILLS)
     test_status = str(raw.get("test_status") or "")
     if test_status in TEST_STATUSES:
         out["test_status"] = test_status
@@ -387,10 +391,14 @@ def tool_call_detail(
     paths: Iterable[Any] = (),
     patch: Any = None,
     new_file_text: Any = None,
+    skill: Any = None,
     key: bytes | None = None,
 ) -> dict[str, Any]:
     """Build sanitized detail from what an adapter holds in memory."""
     detail: dict[str, Any] = {}
+    if skill is not None:
+        # Claude Code may pass "plugin:name"; keep only an exact OWG-generated name.
+        detail["owg_skills"] = [str(skill).rsplit(":", 1)[-1].strip()]
     if command is not None:
         info = command_detail(command)
         detail.update({k: info[k] for k in ("commands", "git", "gh") if info[k]})
