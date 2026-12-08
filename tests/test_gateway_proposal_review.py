@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from copy import deepcopy
 
+import pytest
 from fastapi.testclient import TestClient
 
 from gateway.app import create_app
@@ -18,7 +19,13 @@ def _event(event_id, at, app, session):
             "metadata": {"privacy": {"typed_values": False, "clipboard_contents": False, "key_identities": False}}}
 
 
-def test_gateway_proposal_review_uses_rebuilt_evidence(tmp_path):
+@pytest.mark.parametrize("selection", [
+    {},
+    {"until": "2026-10-04T00:00:00+00:00", "source_event_limit": 10},
+    {"until": "2026-10-04T00:00:00+00:00", "max_runs": 1},
+    {"until": "2026-10-04T00:00:00+00:00", "source_event_limit": 10, "max_runs": 1},
+], ids=["default", "source-limit", "run-limit", "both-limits"])
+def test_gateway_proposal_review_uses_rebuilt_evidence(tmp_path, selection):
     db = GatewayDB(f"sqlite:///{tmp_path / 'gateway.db'}")
     app = create_app(settings=GatewaySettings(database_url=db.database_url, admin_token="admin-secret",
                                               enrollment_token="enroll-secret", max_batch=100), db=db)
@@ -38,7 +45,7 @@ def test_gateway_proposal_review_uses_rebuilt_evidence(tmp_path):
         h = {"Authorization": f"Bearer {token('alice')}"}
         families = client.get("/v1/workflow-evidence/families", params={"min_runs": 2}, headers=h).json()
         ids = ",".join(families["candidate_clusters"][0]["execution_ids"][:2])
-        got = client.get("/v1/workflow-evidence", params={"execution_ids": ids, "include_proposal_request": True}, headers=h)
+        got = client.get("/v1/workflow-evidence", params={"execution_ids": ids, "include_proposal_request": True, **selection}, headers=h)
         assert got.status_code == 200, got.text
         bundle = got.json()
         request = bundle["proposal_request"]
@@ -47,11 +54,20 @@ def test_gateway_proposal_review_uses_rebuilt_evidence(tmp_path):
         sections["goal"] = [{"kind": "observed", "text": "Mail then CRM",
                              "citations": [{"execution_id": run["execution_id"], "event_ref": run["events"][0]["event_ref"]}]}]
         proposal = {"format": FORMAT, "evidence_sha256": request["evidence_sha256"], "sections": sections}
-        body = {"execution_ids": ids, "evidence_sha256": request["evidence_sha256"], "proposal": proposal}
+        body = {"execution_ids": ids, "evidence_sha256": request["evidence_sha256"], "proposal": proposal, **selection}
         url = "/v1/workflow-evidence/proposal-review"
         ok = client.post(url, json=body, headers=h)
         assert ok.status_code == 200, ok.text
         assert ok.json()["distinct_cited_event_occurrences"] == 1 and ok.json()["execution_authorized"] is False
+        if "source_event_limit" in selection:
+            assert bundle["provenance"]["source_event_limit"] == selection["source_event_limit"]
+            assert client.post(url, json={**body, "source_event_limit": 25_000}, headers=h).status_code == 422
+        if "max_runs" in selection:
+            assert len(bundle["canonical_evidence"]) == selection["max_runs"]
+            assert client.post(url, json={**body, "max_runs": 25}, headers=h).status_code == 422
+        for invalid in ({"source_event_limit": 0}, {"source_event_limit": 100_001},
+                        {"max_runs": 0}, {"max_runs": 26}):
+            assert client.post(url, json={**body, **invalid}, headers=h).status_code == 422
         assert client.post(url, json=body).status_code == 401
         forged = deepcopy(body)
         forged["proposal"]["sections"]["goal"][0]["citations"][0]["event_ref"] = "event:" + "f" * 16
