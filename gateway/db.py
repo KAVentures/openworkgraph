@@ -627,7 +627,13 @@ class GatewayDB:
         limit: int = 101,
         descending: bool = False,
         agent_only: bool = False,
+        single_statement_source: bool = False,
     ) -> list[dict[str, Any]]:
+        # Internal bounded proposal reads use one SELECT rather than mixing
+        # snapshots across cursor pages. Ordinary trace callers retain their
+        # smaller limit and cannot enable this via the public trace API.
+        if single_statement_source and (after_at or after_event_id):
+            raise ValueError("single-statement evidence reads cannot use a cursor")
         clauses = ["organization_id = ?"]
         params: list[Any] = [organization_id]
         # observed_at is intentionally stored as portable ISO text. Valid ISO
@@ -669,7 +675,7 @@ class GatewayDB:
             clauses.append(f"({instant} {comparison} {value} OR ({instant} = {value} AND event_id {comparison} ?))")
             params.extend([after_at, after_at, after_event_id or ""])
         sql = f"SELECT * FROM evidence_events WHERE {' AND '.join(clauses)} ORDER BY {instant} {order}, event_id {order} LIMIT ?"
-        params.append(max(1, min(int(limit), 5001)))
+        params.append(max(1, min(int(limit), 100_001 if single_statement_source else 5001)))
         with self.connect() as conn:
             cur = self._execute(conn, sql, tuple(params))
             rows = cur.fetchall()
