@@ -544,3 +544,44 @@ def test_rowid_snapshot_budget_has_same_semantics_for_both_event_schemas(explici
     assert result["coverage"]["pointer_rows_scanned"] == 2
     assert not result["coverage"]["scan_truncated"]
     conn.close()
+
+
+
+@pytest.mark.parametrize("malformed", [
+    '{"resource_reference":{},"resource_reference":{}}',
+    '{"resource_reference":{"resource_ref":"not-an-opaque-reference"}}',
+    '{"resource_reference":' + "[" * 2000 + "0" + "]" * 2000 + "}",
+    '{"resource_reference":',
+])
+def test_unusable_pointer_candidate_marks_review_incomplete_without_aborting(malformed):
+    pair = {**POINTER, "file_reference": {"file_ref": "owg:f:" + "b" * 24}}
+    with database([("old", EARLIER, pair), ("now", CURRENT, pair)]) as conn:
+        clean = module.resumption_candidates(conn, lease=ALL)
+        assert not clean["event_assignment_review"]["coverage_incomplete"]
+        conn.execute(
+            "INSERT INTO events(event_id, observed_at, metadata_json) VALUES (?, ?, ?)",
+            ("malformed", CURRENT, malformed),
+        )
+        result = module.resumption_candidates(conn, lease=ALL)
+    assert result["coverage"]["pointer_rows_without_usable_metadata"] == 1
+    assert result["coverage"]["scan_truncated"] is True
+    assert result["event_assignment_review"]["coverage_incomplete"] is True
+    assert result["event_assignment_review"]["evidence_sha256"] != clean["event_assignment_review"]["evidence_sha256"]
+    assert result["observed_pair_event_assignments"] == clean["observed_pair_event_assignments"]
+    assert "malformed" not in str(result["observed_pair_event_assignments"])
+
+
+def test_disallowed_malformed_metadata_does_not_change_authorized_review_coverage():
+    pair = {**POINTER, "file_reference": {"file_ref": "owg:f:" + "b" * 24}}
+    with database([("now", CURRENT, pair)]) as conn:
+        conn.execute(
+            "INSERT INTO events(event_id, observed_at, metadata_json) VALUES (?, ?, ?)",
+            ("private", EARLIER, '{"resource_reference":'),
+        )
+        result = module.resumption_candidates(
+            conn, lease={"mode": "off"}, run_started_at="2026-10-14T00:00:00Z",
+        )
+    assert result["coverage"]["pointer_rows_scanned"] == 1
+    assert result["coverage"]["pointer_rows_without_usable_metadata"] == 0
+    assert result["coverage"]["scan_truncated"] is False
+    assert "private" not in str(result)
