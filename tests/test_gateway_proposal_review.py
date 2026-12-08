@@ -1,8 +1,10 @@
 """Gateway proposal review rebuilds evidence server-side from an actor-scoped selection."""
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 from datetime import datetime, timezone
+import sqlite3
 
 import pytest
 from fastapi.testclient import TestClient
@@ -10,7 +12,8 @@ from fastapi.testclient import TestClient
 from gateway.app import create_app
 from gateway.db import GatewayDB
 from gateway.settings import GatewaySettings
-from gateway.lifecycle import set_retention_policy
+from gateway.auth import Principal
+from gateway.lifecycle import count_evidence, delete_evidence, evidence_deletion_generation, set_retention_policy
 from gateway.workflow_evidence import workflow_evidence
 from shared.external_ai_proposal import FORMAT, SECTIONS, digest
 from shared.time_utils import normalize_timestamp
@@ -316,5 +319,104 @@ def test_gateway_proposal_review_uses_rebuilt_evidence(tmp_path, monkeypatch, se
             assert client.post("/v1/evidence/batch", headers={"Authorization": f"Bearer {alice['token']}"},
                                json={"events": [later]}).status_code == 200
             assert client.post(url, json=body, headers=h).status_code in (400, 422)
+
+            # Rebuild a fresh pin before testing in-flight physical deletion.
+            # Remove distinct rows outside the selected actor first to test
+            # the deliberately conservative organization-wide fence.
+            refreshed = client.get("/v1/workflow-evidence",
+                                   params={**selector, "include_proposal_request": True, **selection}, headers=h)
+            assert refreshed.status_code == 200, refreshed.text
+            refreshed_request = refreshed.json()["proposal_request"]
+            proposal = {**proposal, "evidence_sha256": refreshed_request["evidence_sha256"]}
+            body = {**refreshed_request["review_parameters"], "proposal": proposal,
+                    "evidence_sha256": refreshed_request["evidence_sha256"]}
+
+            def delete_no_match(*args, **kwargs):
+                result = workflow_evidence(*args, **kwargs)
+                assert delete_evidence(db, "acme", actor_id="not-present") == 0
+                return result
+
+            with monkeypatch.context() as patch:
+                patch.setattr("gateway.app.workflow_evidence", delete_no_match)
+                assert client.post(url, json=body, headers=h).status_code == 200
+
+            def delete_bob_after_read(*args, **kwargs):
+                result = workflow_evidence(*args, **kwargs)
+                assert delete_evidence(db, "acme", actor_id="bob") == 1
+                return result
+
+            with monkeypatch.context() as patch:
+                patch.setattr("gateway.app.workflow_evidence", delete_bob_after_read)
+                refused = client.get("/v1/workflow-evidence",
+                                     params={**selector, "include_proposal_request": True, **selection}, headers=h)
+                assert refused.status_code == 409, refused.text
+                assert "canonical_evidence" not in refused.json()
+            # A fresh call can proceed because Bob's removed rows were not
+            # part of Alice's pinned selection.
+            assert client.post(url, json=body, headers=h).status_code == 200
+
+            def delete_alice_after_read(*args, **kwargs):
+                result = workflow_evidence(*args, **kwargs)
+                assert delete_evidence(db, "acme", actor_id="alice", session_id="extra") == 1
+                return result
+
+            with monkeypatch.context() as patch:
+                patch.setattr("gateway.app.workflow_evidence", delete_alice_after_read)
+                refused = client.post(url, json=body, headers=h)
+                assert refused.status_code == 409, refused.text
+                assert "schema_and_citation_membership_validated" not in refused.json()
+            assert client.post(url, json=body, headers=h).status_code in (400, 422)
         body.pop("actor_id")
         assert client.post(url, json=body, headers=bob_h).status_code in (400, 422)
+
+
+def test_lifecycle_deletion_generation_is_transactional_and_organization_scoped(tmp_path):
+    db = GatewayDB(f"sqlite:///{tmp_path / 'generation.db'}")
+    db.init()
+
+    def insert(org, session):
+        principal = Principal("device-token", "device", org, "actor", "device", frozenset({"evidence:write"}))
+        inserted, _ = db.insert_events(principal, [
+            _event(session, "2026-10-01T09:00:00Z", "Gmail", session)
+        ])
+        assert inserted == 1
+
+    # Initialize and upgrade an existing evidence database without purging it.
+    for org, session in (("acme", "one"), ("acme", "two"), ("other", "one")):
+        insert(org, session)
+    assert evidence_deletion_generation(db, "acme") == 0
+    assert evidence_deletion_generation(db, "other") == 0
+    assert count_evidence(db, "acme") == 2
+
+    # The generation write fails after the DELETE statement. The database
+    # context must roll both changes back, not leave a silent deletion.
+    with db.connect() as conn:
+        conn.execute("""CREATE TRIGGER reject_generation BEFORE INSERT
+                        ON organization_evidence_deletion
+                        BEGIN SELECT RAISE(ABORT, 'generation rejected'); END""")
+    with pytest.raises(sqlite3.IntegrityError, match="generation rejected"):
+        delete_evidence(db, "acme", session_id="one")
+    assert count_evidence(db, "acme") == 2
+    assert evidence_deletion_generation(db, "acme") == 0
+    with db.connect() as conn:
+        conn.execute("DROP TRIGGER reject_generation")
+
+    # Independent connections may delete concurrently; neither increment
+    # may be lost, and unrelated organizations are not advanced.
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        futures = [pool.submit(delete_evidence, db, "acme", session_id=session)
+                   for session in ("one", "two")]
+        assert [future.result() for future in futures] == [1, 1]
+    assert count_evidence(db, "acme") == 0
+    assert evidence_deletion_generation(db, "acme") == 2
+    assert evidence_deletion_generation(db, "other") == 0
+    assert count_evidence(db, "other") == 1
+    assert delete_evidence(db, "acme", session_id="absent") == 0
+    assert evidence_deletion_generation(db, "acme") == 2
+
+    # Revision persists across new GatewayDB instances, not process memory.
+    reopened = GatewayDB(db.database_url)
+    assert evidence_deletion_generation(reopened, "acme") == 2
+    assert delete_evidence(reopened, "other") == 1
+    assert evidence_deletion_generation(reopened, "other") == 1
+    assert evidence_deletion_generation(reopened, "acme") == 2
