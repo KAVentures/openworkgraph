@@ -68,12 +68,16 @@ def test_profile_uses_exact_existing_builder_contract(stage, tmp_path):
     assert op.input_value(stage, values)['bindings'] == values
 
 
-SINGLE_ANALYSIS_CHAIN = tuple(stage for stage in op.STAGES if stage not in (
-    'returned-comparison', 'comparison-review-scope', 'comparison-review-inspection', 'comparison-review-workbench'))
-COMPARISON_CHAIN = tuple(stage for stage in op.STAGES if stage != 'returned-analysis-import')
+COMMON_CHAIN = tuple(list(op.STAGES)[:list(op.STAGES).index('question-package')+1])
+SINGLE_ANALYSIS_CHAIN = (*COMMON_CHAIN, 'returned-analysis-import')
+BATCH_CHAIN = (*COMMON_CHAIN, 'returned-analysis-batch')
+COMPARISON_CHAIN = (*COMMON_CHAIN, 'returned-comparison', 'comparison-review-scope',
+                    'comparison-review-inspection', 'comparison-review-workbench')
+EVALUATION_CHAIN = (*COMPARISON_CHAIN[:-1], 'reviewed-evaluation-scope',
+                    'reviewed-evaluation-package', 'reviewed-evaluation-import')
 
 
-@pytest.mark.parametrize('stages', [SINGLE_ANALYSIS_CHAIN, COMPARISON_CHAIN])
+@pytest.mark.parametrize('stages', [SINGLE_ANALYSIS_CHAIN, BATCH_CHAIN, COMPARISON_CHAIN, EVALUATION_CHAIN])
 def test_profile_strict_stage_extension_reuses_all_original_source_values(tmp_path, stages):
     before = op.profile(stages[0], _values(stages[0], tmp_path))
     for stage in stages[1:]:
@@ -193,8 +197,10 @@ def _fresh(stage, operation, root):
             fresh[name] = ['F001-Q01', 'F002-Q02']
         elif field.kind == 'question_aliases':
             fresh[name] = ['Q001', 'Q002']
+        elif field.kind == 'comparison_claim_aliases':
+            fresh[name] = ['B001-Q001-C01', 'B002-Q002-C01']
         elif field.kind == 'enum':
-            fresh[name] = 'items' if stage == 'evidence-plan-import' else 'questions'
+            fresh[name] = op.PAGE_FAMILIES[stage][0] if name == '--family' else field.choices[0]
         else:
             raise AssertionError('Unknown fresh field')
     return fresh
@@ -208,7 +214,7 @@ def test_every_allowlisted_operation_compiles_exact_source_and_fresh_arguments(s
     profile = op.profile(stage, values)
     pin = op.digest(profile)
     fresh = _fresh(stage, operation, tmp_path)
-    show = operation == 'page'
+    show = op.requires_private_json(stage, operation)
     argv = op.invocation(profile, pin, operation, fresh, confirmed=True, show_private_json=show)
     assert argv[:2] == [op.STAGES[stage].route, operation]
     assert argv.count('--confirm-local') == 1
@@ -367,7 +373,7 @@ def test_profile_arguments_are_accepted_by_actual_original_parser(stage, operati
     profile = op.profile(stage, _values(stage, tmp_path))
     fresh = _fresh(stage, operation, tmp_path)
     argv = op.invocation(profile, op.digest(profile), operation, fresh,
-                         confirmed=True, show_private_json=operation == 'page')
+                         confirmed=True, show_private_json=op.requires_private_json(stage, operation))
     parse = argparse.ArgumentParser.parse_args
     captured = []
 
@@ -387,7 +393,7 @@ def test_profile_arguments_are_accepted_by_actual_original_parser(stage, operati
     parsed = captured[0]
     assert parsed.operation == operation
     assert parsed.confirm_local is True
-    assert parsed.show_private_json is (operation == 'page')
+    assert parsed.show_private_json is op.requires_private_json(stage, operation)
     for flag, value in {**profile['bindings'], **fresh}.items():
         actual = getattr(parsed, flag[2:].replace('-', '_'))
         assert (str(actual) if isinstance(actual, Path) else actual) == value
@@ -496,9 +502,10 @@ def test_profile_invocation_order_independent_of_json_object_insertion(stage, tm
     pin = op.digest(original)
     operation = next(iter(op.STAGES[stage].operations))
     fresh = _fresh(stage, operation, tmp_path)
-    args = op.invocation(original, pin, operation, fresh, confirmed=True)
-    assert op.invocation(restored, pin, operation, fresh, confirmed=True) == args
-    assert op.invocation(reversed_keys, pin, operation, fresh, confirmed=True) == args
+    controls = {'confirmed': True, 'show_private_json': op.requires_private_json(stage, operation)}
+    args = op.invocation(original, pin, operation, fresh, **controls)
+    assert op.invocation(restored, pin, operation, fresh, **controls) == args
+    assert op.invocation(reversed_keys, pin, operation, fresh, **controls) == args
     assert args[2:2+len(original['bindings'])] == [
         name + '=' + str(original['bindings'][name]) for name in sorted(original['bindings'])]
 
@@ -523,7 +530,9 @@ def _history_values(stages, root):
     ['request-inspection', 'reviewed-requests'],
     ['evidence-plan-import', 'return-intake', 'returned-analysis-import'],
     SINGLE_ANALYSIS_CHAIN,
+    BATCH_CHAIN,
     COMPARISON_CHAIN,
+    EVALUATION_CHAIN,
 ])
 def test_profile_history_exact_complete_chain_and_text_free_denominators(stages, tmp_path):
     from evals import task_context_pilot_delivery_advisory_investigation_manual_evidence_profile_history_operator as history
@@ -973,3 +982,78 @@ def test_profile_tree_dispatcher_help(capsys):
         cli.main(['manual-evidence-profile-tree', '--help'])
     assert exc.value.code == 0
     assert 'usage:' in capsys.readouterr().out.lower()
+
+
+@pytest.mark.parametrize('bad', [
+    [], ['B000-Q001-C01'], ['B007-Q001-C01'], ['B001-Q000-C01'], ['B001-Q051-C01'],
+    ['B001-Q001-C00'], ['B001-Q001-C06'], ['B001-Q001-C01', 'B001-Q001-C01'],
+    ['B002-Q001-C01', 'B001-Q001-C01'], ['B００１-Q001-C01'], ['--confirm-local'], [None],
+])
+def test_reviewed_evaluation_profile_rejects_invalid_fresh_claim_aliases(tmp_path, bad):
+    stage = 'reviewed-evaluation-scope'
+    value = op.profile(stage, _values(stage, tmp_path))
+    fresh = {'--claim': bad, '--mode': 'metadata_only',
+             '--evaluation-task': 'identify_missing_verification'}
+    with pytest.raises(ValueError):
+        op.invocation(value, op.digest(value), 'scope-preview', fresh, confirmed=True)
+
+
+@pytest.mark.parametrize('mode', ['metadata_only', 'claim_and_exact_quotes'])
+@pytest.mark.parametrize('task', ['identify_missing_verification', 'propose_independent_source_check',
+                                  'assess_limits_of_supplied_evidence'])
+def test_reviewed_evaluation_profile_fresh_scope_purpose_is_never_stored(tmp_path, mode, task):
+    stage = 'reviewed-evaluation-scope'
+    value = op.profile(stage, _values(stage, tmp_path))
+    fresh = {'--claim': ['B001-Q001-C01'], '--mode': mode, '--evaluation-task': task}
+    pin = op.digest(value)
+    argv = op.invocation(value, pin, 'scope-preview', fresh, confirmed=True)
+    assert '--mode='+mode in argv and '--evaluation-task='+task in argv
+    assert '--claim=B001-Q001-C01' in argv
+    assert not set(fresh) & set(value['bindings'])
+    assert op.digest(value) == pin
+    for name in ('--mode', '--evaluation-task'):
+        bad = dict(fresh, **{name:'approve_and_execute'})
+        with pytest.raises(ValueError):
+            op.invocation(value, pin, 'scope-preview', bad, confirmed=True)
+
+
+def test_reviewed_evaluation_roster_profile_requires_fresh_disclosure(tmp_path):
+    stage = 'reviewed-evaluation-scope'
+    value = op.profile(stage, _values(stage, tmp_path))
+    pin = op.digest(value)
+    with pytest.raises(ValueError):
+        op.invocation(value, pin, 'roster', {}, confirmed=True)
+    argv = op.invocation(value, pin, 'roster', {}, confirmed=True, show_private_json=True)
+    assert '--show-private-json' in argv
+    assert op.schema(stage)['operations']['roster']['explicit_private_json_required']
+
+
+def test_batch_profile_index_cannot_print_private_paths_or_inherit_comparison_branch(tmp_path):
+    stage = 'returned-analysis-batch'
+    value = op.profile(stage, _values(stage, tmp_path))
+    fresh = _fresh(stage, 'index-preview', tmp_path)
+    pin = op.digest(value)
+    assert '--retained-analysis-batch='+fresh['--retained-analysis-batch'] in op.invocation(
+        value, pin, 'index-preview', fresh, confirmed=True)
+    with pytest.raises(ValueError):
+        op.invocation(value, pin, 'index-preview', fresh, confirmed=True, show_private_json=True)
+    comparison = _values('returned-comparison', tmp_path)
+    additions = {name: binding for name,binding in comparison.items() if name not in value['bindings']}
+    with pytest.raises(ValueError):
+        op.extend(value, pin, 'returned-comparison', additions)
+
+
+@pytest.mark.parametrize('family', op.PAGE_FAMILIES['reviewed-evaluation-import'])
+def test_reviewed_evaluation_import_profile_all_pages_are_explicit(tmp_path, family):
+    stage = 'reviewed-evaluation-import'
+    value = op.profile(stage, _values(stage, tmp_path))
+    pin = op.digest(value)
+    fresh = {'--validation-sha256': _pin('evaluation'), '--family': family}
+    assert '--family='+family in op.invocation(value, pin, 'page', fresh,
+                                                confirmed=True, show_private_json=True)
+    with pytest.raises(ValueError):
+        op.invocation(value, pin, 'page', fresh, confirmed=True)
+    for wrong in ('questions', 'exact_claim_groups', 'exact_repeated_request_groups'):
+        with pytest.raises(ValueError):
+            op.invocation(value, pin, 'page', dict(fresh, **{'--family':wrong}),
+                          confirmed=True, show_private_json=True)

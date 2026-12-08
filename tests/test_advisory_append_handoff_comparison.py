@@ -2969,3 +2969,411 @@ def test_returned_analysis_batch_dispatcher_help(capsys):
         cli.main(['customer-pilot-followup-rounds-evidence-clarification-portfolio-handoff-review-trace-lineage-append-handoff-returned-analysis-batch', '--help'])
     assert exc.value.code == 0
     assert 'usage:' in capsys.readouterr().out.lower()
+
+
+@pytest.fixture
+def reviewed_claim_evaluation_material(returned_comparison_review_material):
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_reviewed_claim_evaluation as evaluation
+
+    review, local, originals = returned_comparison_review_material
+    spec = review.scope(*local, ['Q001'])
+    local = (*local, spec, review.digest(spec))
+    blank = review.template(*local)
+    choices = [(row['comparison_claim_reference'], row['claim_row_sha256'],
+                review.STATES[i % 4], None if i % 4 == 0 else 'Private human review reason.')
+               for i, row in enumerate(blank['claims'])]
+    declaration = review.declaration(*local, template_pin=review.digest(blank), choices=choices)
+    declaration_pin = review.digest(declaration)
+    summary = review.project(*local, template_pin=review.digest(blank), value=declaration,
+                             value_pin=declaration_pin)
+    return evaluation, (local, originals, declaration, declaration_pin, summary,
+                        summary[review.PIN], _pin('retained-human-review'))
+
+
+def test_reviewed_evaluation_roster_preserves_original_and_eligible_denominators(reviewed_claim_evaluation_material):
+    evaluation, local = reviewed_claim_evaluation_material
+    roster = evaluation.roster(*local)
+    assert roster['original_claim_occurrence_count'] == 8
+    assert roster['review_selected_claim_occurrence_count'] == 6
+    assert roster['eligible_claim_occurrence_count'] == 2
+    assert [row['comparison_claim_reference'] for row in roster['eligible_claims']] == [
+        'B002-Q001-C01', 'B002-Q001-C02']
+    assert [row['disposition'] for row in roster['eligible_claims']] == list(evaluation.ELIGIBLE)
+    assert all(roster[field] is False for field in evaluation.FALSE_FIELDS)
+    assert b'Private human review reason.' not in evaluation.canonical(roster)
+
+
+@pytest.mark.parametrize('mode', ['metadata_only', 'claim_and_exact_quotes'])
+@pytest.mark.parametrize('task', ['identify_missing_verification', 'propose_independent_source_check',
+                                  'assess_limits_of_supplied_evidence'])
+@pytest.mark.parametrize('selected', [['B002-Q001-C01'], ['B002-Q001-C02'],
+                                      ['B002-Q001-C01', 'B002-Q001-C02']])
+def test_reviewed_evaluation_handoff_exact_scope_and_text_minimization(
+        reviewed_claim_evaluation_material, mode, task, selected):
+    evaluation, local = reviewed_claim_evaluation_material
+    spec = evaluation.scope(*local, mode=mode, task=task, selected=selected)
+    context = evaluation.project(*local, spec, evaluation.digest(spec))
+    textual = mode == evaluation.MODES[1]
+    has_quotes = 'B002-Q001-C01' in selected
+    assert context['original_claim_occurrence_count'] == 8
+    assert context['review_selected_claim_occurrence_count'] == 6
+    assert context['eligible_claim_occurrence_count'] == 2
+    assert context['selected_claim_occurrence_count'] == len(selected)
+    assert context['omitted_eligible_claim_occurrence_count'] == 2-len(selected)
+    assert context['omitted_original_claim_occurrence_count'] == 8-len(selected)
+    assert context['selected_question_count'] == 1
+    assert context['omitted_question_count'] == 1
+    assert context['exact_quote_occurrence_count'] == (2 if has_quotes else 0)
+    assert context['quote_byte_membership_count'] == (12 if has_quotes else 0)
+    assert context['distinct_quoted_byte_count'] == (12 if has_quotes else 0)
+    assert context['disclosed_quote_byte_membership_count'] == (12 if has_quotes and textual else 0)
+    assert context['selected_evidence_reference_count'] == (2 if has_quotes else 1)
+    assert context['selected_claim_text_included'] is textual
+    assert context['selected_question_text_included'] is textual
+    assert not context['full_excerpt_text_included']
+    assert context['metadata_only_mode_is_not_substantive_evidence'] is (not textual)
+    assert [row['comparison_claim_reference'] for row in context['claims']] == selected
+    assert [row['evaluation_reference'] for row in context['claims']] == [
+        'V%03d' % i for i in range(1,len(selected)+1)]
+    assert all(context[field] is False for field in evaluation.FALSE_FIELDS)
+    assert all(row['untrusted_claim_text'] is not None for row in context['claims']) is textual
+    for row in context['claims']:
+        assert all((quote['untrusted_quote_text'] is not None) is textual for quote in row['quotes'])
+    raw = evaluation.canonical(context)
+    assert b'Private human review reason.' not in raw
+    assert b'What is missing?' not in raw
+    assert b'Beta retained evidence' not in raw
+    assert b'Candidate interpretation, not verified.' not in raw
+    if not textual:
+        assert b'Different candidate interpretation.' not in raw
+        assert b'What is recorded?' not in raw
+        assert b'Beta' not in raw
+    assert context == evaluation.project(*local, spec, evaluation.digest(spec))
+
+
+@pytest.mark.parametrize('bad', [
+    [], ['B001-Q001-C01'], ['B001-Q001-C02'], ['B003-Q002-C01'],
+    ['B999-Q001-C01'], ['B002-Q001-C01', 'B002-Q001-C01'],
+    ['B002-Q001-C02', 'B002-Q001-C01'],
+])
+def test_reviewed_evaluation_refuses_unreviewed_declined_or_unselected_claims(reviewed_claim_evaluation_material, bad):
+    evaluation, local = reviewed_claim_evaluation_material
+    with pytest.raises(ValueError):
+        evaluation.scope(*local, mode=evaluation.MODES[0], task=evaluation.TASKS[0], selected=bad)
+
+
+@pytest.mark.parametrize('bad', ['review_pin', 'review_package_pin', 'declaration_pin', 'review_claim_state',
+                                 'scope_pin', 'scope_claim_pin', 'scope_mode', 'scope_task',
+                                 'authority', 'original_model_text'])
+def test_reviewed_evaluation_refuses_detached_or_modified_artifacts(reviewed_claim_evaluation_material, bad):
+    evaluation, original = reviewed_claim_evaluation_material
+    local = list(deepcopy(original))
+    spec = evaluation.scope(*local, mode=evaluation.MODES[1], task=evaluation.TASKS[0],
+                            selected=['B002-Q001-C01'])
+    spec_pin = evaluation.digest(spec)
+    if bad == 'review_pin':
+        local[5] = '0'*64
+    elif bad == 'review_package_pin':
+        local[6] = '0'*64
+    elif bad == 'declaration_pin':
+        local[3] = '0'*64
+    elif bad == 'review_claim_state':
+        local[4]['claims'][0]['disposition'] = evaluation.ELIGIBLE[1]
+        local[4][evaluation.review.PIN] = evaluation.digest({
+            k:v for k,v in local[4].items() if k != evaluation.review.PIN})
+        local[5] = local[4][evaluation.review.PIN]
+    elif bad == 'scope_pin':
+        spec_pin = '0'*64
+    elif bad == 'scope_claim_pin':
+        spec['selected_claims'][0]['review_row_sha256'] = '0'*64
+        spec_pin = evaluation.digest(spec)
+    elif bad == 'scope_mode':
+        spec['disclosure_mode'] = 'full_source'
+        spec_pin = evaluation.digest(spec)
+    elif bad == 'scope_task':
+        spec['evaluation_task'] = 'approve_and_execute'
+        spec_pin = evaluation.digest(spec)
+    elif bad == 'authority':
+        spec['execution_authorized'] = True
+        spec_pin = evaluation.digest(spec)
+    elif bad == 'original_model_text':
+        local[1][1][0][2]['questions'][0]['claims'][0]['text'] = 'Modified original.'
+    with pytest.raises(ValueError):
+        evaluation.project(*local, spec, spec_pin)
+
+
+def test_reviewed_evaluation_retained_package_and_private_scope_roundtrip(
+        reviewed_claim_evaluation_material, tmp_path, monkeypatch):
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_reviewed_claim_evaluation_operator as op
+
+    evaluation, original = reviewed_claim_evaluation_material
+    local, originals, declaration, declaration_pin, report, review_pin, _ = original
+    tmp_path.chmod(0o700)
+    receipt = {'human_review_declaration_bytes_sha256': declaration_pin}
+    receipt[op.comparisonop.PIN] = op.digest(receipt)
+    result_pin = receipt[op.comparisonop.PIN]
+    files = {op.comparisonop.DECLARATION: op.canonical(declaration),
+             op.comparisonop.REPORT: op.canonical(report), op.comparisonop.RECEIPT: op.canonical(receipt)}
+    root = tmp_path/'retained-review'
+    op.handoffop._write(root, files, op.comparisonop.LIMITS, False)
+    calls = []
+
+    def replay(*args, extras=(), include_originals=False):
+        assert include_originals
+        calls.append(extras)
+        return files, receipt, report, local, originals, declaration
+
+    monkeypatch.setattr(op.comparisonop, '_package', replay)
+    args = ((None,)*6, root, result_pin)
+    roster = op.roster_preview(*args, confirmed=True)
+    assert roster['eligible_claim_occurrence_count'] == 2
+    scope_args = (*args, evaluation.MODES[1], evaluation.TASKS[0], ['B002-Q001-C01'])
+    spec = op.scope_preview(*scope_args, confirmed=True)
+    spec_pin = op.digest(spec)
+    spec_path = tmp_path/'scope.json'
+    assert op.scope_retain(*scope_args, target=spec_path, expected=spec_pin, confirmed=True) == spec
+    assert op.scope_retain(*scope_args, target=spec_path, expected=spec_pin, verify=True, confirmed=True) == spec
+    package_args = (*args, spec_path, spec_pin, op.MAX_PACKAGE_BYTES)
+    package_receipt = op.package_preview(*package_args, confirmed=True)
+    target = tmp_path/'evaluation'
+    assert op.package_retain(*package_args, target=target, expected=package_receipt[op.PIN],
+                             confirmed=True) == package_receipt
+    assert op.package_retain(*package_args, target=target, expected=package_receipt[op.PIN],
+                             verify=True, confirmed=True) == package_receipt
+    context = json.loads((target/op.CONTEXT).read_bytes())
+    assert context['selected_claim_occurrence_count'] == 1
+    assert context['claims'][0]['untrusted_claim_text'] == 'Different candidate interpretation.'
+    assert context['claims'][0]['quotes'][0]['untrusted_quote_text'] == 'Alpha Å'
+    assert b'Private human review reason.' not in (target/op.CONTEXT).read_bytes()
+    assert b'not entailment' in (target/op.INSTRUCTIONS).read_bytes()
+    with pytest.raises(ValueError):
+        op.package_preview(*package_args)
+    with pytest.raises(ValueError):
+        op.package_preview(*package_args[:-1], 1, confirmed=True)
+    for path in (spec_path, root/op.comparisonop.REPORT):
+        raw = path.read_bytes()
+        path.write_bytes(raw+b' ')
+        try:
+            with pytest.raises(ValueError):
+                op.package_preview(*package_args, confirmed=True)
+        finally:
+            path.write_bytes(raw)
+    assert calls
+
+
+def test_reviewed_evaluation_dispatcher_help(capsys):
+    with pytest.raises(SystemExit) as exc:
+        cli.main(['customer-pilot-followup-rounds-evidence-clarification-portfolio-handoff-review-trace-lineage-append-handoff-reviewed-claim-evaluation', '--help'])
+    assert exc.value.code == 0
+    assert 'usage:' in capsys.readouterr().out.lower()
+
+
+@pytest.fixture
+def reviewed_evaluation_response_material(reviewed_claim_evaluation_material):
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_reviewed_claim_evaluation_operator as eop
+    from evals import task_context_pilot_delivery_advisory_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_reviewed_claim_evaluation_response as response
+
+    evaluation, local = reviewed_claim_evaluation_material
+    spec = evaluation.scope(*local, mode=evaluation.MODES[1], task=evaluation.TASKS[1],
+                            selected=['B002-Q001-C01', 'B002-Q001-C02'])
+    files, receipt, value = eop.project(local, spec, evaluation.digest(spec), eop.MAX_PACKAGE_BYTES)
+    pin = value[evaluation.PIN]
+    supplied = response.blank(value, pin)
+    supplied['claims'][0]['assessment'] = response.STATES[2]
+    supplied['claims'][0]['items'] = [
+        {'kind': response.KINDS[1], 'text': 'Request separately authorized primary records.',
+         'evidence_references': ['E001', 'E002']},
+        {'kind': response.KINDS[0], 'text': 'Missing source authentication.',
+         'evidence_references': ['E001']},
+    ]
+    supplied['claims'][1]['assessment'] = response.STATES[1]
+    supplied['claims'][1]['items'] = [
+        {'kind': response.KINDS[0], 'text': 'Missing source authentication.',
+         'evidence_references': ['E001']},
+    ]
+    return response, eop, files, receipt, value, pin, supplied
+
+
+def test_reviewed_evaluation_response_schema_validation_and_exact_repeated_item_denominators(
+        reviewed_evaluation_response_material, jsonschema_validator):
+    response, eop, files, receipt, value, pin, supplied = reviewed_evaluation_response_material
+    schema = response.schema(value, pin)
+    jsonschema_validator.check_schema(schema)
+    validator = jsonschema_validator(schema)
+    validator.validate(supplied)
+    assert not validator.is_valid(response.blank(value, pin))
+    assert json.loads(files[eop.SCHEMA]) == schema
+    assert receipt['response_schema_bytes_sha256'] == response.digest(schema)
+    assert receipt['blank_response_bytes_sha256'] == response.digest(response.blank(value, pin))
+    report = response.validate(value, pin, supplied, response.digest(supplied))
+    assert report['selected_claim_occurrence_count'] == 2
+    assert report['assessment_counts'] == dict(zip(response.STATES, (0, 1, 1)))
+    assert report['untrusted_item_occurrence_count'] == 3
+    assert report['distinct_exact_item_count'] == 2
+    assert report['referenced_evidence_reference_count'] == 2
+    assert report['exact_repeated_item_groups'][0]['evaluation_item_references'] == [
+        'V001-I02', 'V002-I01']
+    assert [row['original_claim_disposition'] for row in report['claims']] == list(response.evaluation.ELIGIBLE)
+    assert all(report[field] is False for field in response.FALSE_FIELDS)
+    assert all(row['verification_completed'] is False for row in report['items'])
+    raw = response.canonical(report)
+    assert b'Missing source authentication.' not in raw
+    assert b'Request separately authorized primary records.' not in raw
+    assert b'Private human review reason.' not in raw
+    assert report == response.validate(value, pin, supplied, response.digest(supplied))
+
+
+@pytest.mark.parametrize('bad', [
+    'blank', 'wrong_context', 'wrong_pin', 'missing_claim', 'extra_claim', 'wrong_order',
+    'wrong_alias', 'invalid_state', 'not_assessed_items', 'assessed_empty', 'too_many',
+    'no_check', 'insufficient_with_check', 'invalid_kind', 'empty_text', 'long_text',
+    'control_text', 'missing_refs', 'foreign_ref', 'cross_claim_ref', 'duplicate_ref',
+    'unsorted_ref', 'duplicate_item', 'extra_item_key', 'extra_claim_key',
+    'approved', 'executed', 'untrusted_false',
+])
+def test_reviewed_evaluation_response_refuses_implicit_approval_or_out_of_scope_proposals(
+        reviewed_evaluation_response_material, bad):
+    response, _, _, _, value, pin, original = reviewed_evaluation_response_material
+    supplied = deepcopy(original)
+    first, second = supplied['claims']
+    item = first['items'][0]
+    if bad == 'blank':
+        supplied = response.blank(value, pin)
+    elif bad == 'wrong_context':
+        supplied['evaluation_context_sha256'] = '0'*64
+    elif bad == 'missing_claim':
+        supplied['claims'].pop()
+    elif bad == 'extra_claim':
+        supplied['claims'].append(deepcopy(second))
+    elif bad == 'wrong_order':
+        supplied['claims'].reverse()
+    elif bad == 'wrong_alias':
+        first['evaluation_reference'] = 'V999'
+    elif bad == 'invalid_state':
+        first['assessment'] = 'verified'
+    elif bad == 'not_assessed_items':
+        first['assessment'] = response.STATES[0]
+    elif bad == 'assessed_empty':
+        first['items'] = []
+    elif bad == 'too_many':
+        first['items'] = [dict(item, text='Item %d' % i) for i in range(6)]
+    elif bad == 'no_check':
+        first['items'].pop(0)
+    elif bad == 'insufficient_with_check':
+        first['assessment'] = response.STATES[1]
+    elif bad == 'invalid_kind':
+        item['kind'] = 'approve_claim'
+    elif bad == 'empty_text':
+        item['text'] = ''
+    elif bad == 'long_text':
+        item['text'] = 'x'*1001
+    elif bad == 'control_text':
+        item['text'] = 'bad\nline'
+    elif bad == 'missing_refs':
+        item['evidence_references'] = []
+    elif bad == 'foreign_ref':
+        item['evidence_references'] = ['E999']
+    elif bad == 'cross_claim_ref':
+        second['items'][0]['evidence_references'] = ['E002']
+    elif bad == 'duplicate_ref':
+        item['evidence_references'] = ['E001', 'E001']
+    elif bad == 'unsorted_ref':
+        item['evidence_references'].reverse()
+    elif bad == 'duplicate_item':
+        first['items'].append(deepcopy(item))
+    elif bad == 'extra_item_key':
+        item['verification_completed'] = True
+    elif bad == 'extra_claim_key':
+        first['approved'] = True
+    elif bad == 'approved':
+        supplied['approved'] = True
+    elif bad == 'executed':
+        supplied['execution_authorized'] = True
+    elif bad == 'untrusted_false':
+        supplied['output_is_untrusted_evaluation_proposal'] = False
+    response_pin = '0'*64 if bad == 'wrong_pin' else response.digest(supplied)
+    with pytest.raises(ValueError):
+        response.validate(value, pin, supplied, response_pin)
+
+
+@pytest.mark.parametrize('family', ['claims', 'items', 'exact_repeated_item_groups'])
+def test_reviewed_evaluation_response_page_preserves_denominators(reviewed_evaluation_response_material, family):
+    response, _, _, _, value, pin, supplied = reviewed_evaluation_response_material
+    report = response.validate(value, pin, supplied, response.digest(supplied))
+    page = response.page(report, report[response.PIN], family, 0, 1)
+    assert page['rows'] == report[family][:1]
+    assert page['selected_claim_occurrence_count'] == 2
+    assert page['untrusted_item_occurrence_count'] == 3
+    assert all(page[field] is False for field in response.FALSE_FIELDS)
+    assert response.page(report, report[response.PIN], family, len(report[family]), 1)['rows'] == []
+    with pytest.raises(ValueError):
+        response.page(report, report[response.PIN], family, 0, 101)
+    with pytest.raises(ValueError):
+        response.page(report, '0'*64, family, 0, 1)
+
+
+def test_reviewed_evaluation_raw_import_preserves_exact_bytes_and_private_summary(
+        reviewed_evaluation_response_material, tmp_path, monkeypatch):
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_reviewed_claim_evaluation_response_operator as op
+
+    response, eop, files, receipt, value, pin, supplied = reviewed_evaluation_response_material
+    tmp_path.chmod(0o700)
+    root = tmp_path/'retained-evaluation'
+    op.handoffop._write(root, files, eop.LIMITS, False)
+    raw = json.dumps(supplied, indent=2, ensure_ascii=False).encode('utf-8')
+    path = tmp_path/'raw-proposal.json'
+    path.write_bytes(raw)
+    path.chmod(0o600)
+    raw_pin = sha256(raw).hexdigest()
+    calls = []
+
+    def replay(*args, extras=()):
+        calls.append(extras)
+        return files, receipt, value
+
+    monkeypatch.setattr(eop, '_package', replay)
+    args = ((None,)*6, root, receipt[eop.PIN], path, raw_pin, op.MAX_PACKAGE_BYTES)
+    preview = op.preview(*args, confirmed=True)
+    assert preview['selected_claim_occurrence_count'] == 2
+    assert preview['untrusted_item_occurrence_count'] == 3
+    assert not preview['raw_was_already_canonical']
+    output = tmp_path/'import'
+    assert op.retain(*args, target=output, expected=preview[op.PIN], confirmed=True) == preview
+    assert op.retain(*args, target=output, expected=preview[op.PIN], verify=True,
+                     confirmed=True) == preview
+    assert (output/op.RAW).read_bytes() == raw
+    assert (output/op.CANONICAL).read_bytes() == response.canonical(supplied)
+    assert b'Missing source authentication.' not in (output/op.VALIDATION).read_bytes()
+    assert str(tmp_path).encode() not in (output/op.RECEIPT).read_bytes()
+    assert len(calls) == 3
+    with pytest.raises(ValueError):
+        op.preview(*args)
+    with pytest.raises(ValueError):
+        op.preview(*args[:-1], 1, confirmed=True)
+    for artifact in (root/eop.SCHEMA, root/eop.WORKSHEET, path):
+        original = artifact.read_bytes()
+        artifact.write_bytes(original+b' ')
+        try:
+            with pytest.raises(ValueError):
+                op.preview(*args, confirmed=True)
+        finally:
+            artifact.write_bytes(original)
+
+
+@pytest.mark.parametrize('raw', [b'not JSON', b'{} trailing', b'{"a":1,"a":2}',
+                                  b'{"x":NaN}', b'\xef\xbb\xbf{}'])
+def test_reviewed_evaluation_import_refuses_malformed_raw_response(reviewed_evaluation_response_material, raw):
+    from evals import task_context_pilot_delivery_advisory_investigation_customer_pilot_followup_rounds_evidence_clarification_portfolio_handoff_review_trace_lineage_append_handoff_reviewed_claim_evaluation_response_operator as op
+
+    _, eop, _, receipt, value, pin, _ = reviewed_evaluation_response_material
+    with pytest.raises(ValueError):
+        op.project(value, pin, receipt[eop.PIN], receipt['response_schema_bytes_sha256'],
+                   receipt['blank_response_bytes_sha256'], raw, sha256(raw).hexdigest(),
+                   op.MAX_PACKAGE_BYTES)
+
+
+def test_reviewed_evaluation_response_dispatcher_help(capsys):
+    with pytest.raises(SystemExit) as exc:
+        cli.main(['customer-pilot-followup-rounds-evidence-clarification-portfolio-handoff-review-trace-lineage-append-handoff-reviewed-claim-evaluation-response', '--help'])
+    assert exc.value.code == 0
+    assert 'usage:' in capsys.readouterr().out.lower()
