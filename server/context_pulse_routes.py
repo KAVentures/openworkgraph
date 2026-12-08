@@ -9,7 +9,8 @@ from typing import Any
 from fastapi import HTTPException, Request
 from fastapi.responses import JSONResponse
 
-from shared.history_policy import active_ai_history_access, ai_history_snapshot, history_generation
+from shared.history_policy import ai_history_snapshot, history_generation
+from .continuity_history_response import checked_continuity_response
 from .context_pulse import context_pulse
 from .secure_app import app
 
@@ -146,10 +147,10 @@ def get_context_pulse(
     return _history_checked_response(result, grant, generation, run_started_at)
 
 
-@app.get("/v1/continuity-references")
+@app.get("/v1/continuity-references", response_model=dict[str, Any])
 def get_continuity_references(
     request: Request, limit: int = 24, snapshot_at: str | None = None,
-) -> dict[str, Any]:
+) -> JSONResponse:
     """Only opaque observed pointers, strictly within permitted saved history.
 
     The secured local app authenticates this /v1 endpoint; consent is still
@@ -159,8 +160,7 @@ def get_continuity_references(
         raise HTTPException(status_code=403, detail="AI-context access required")
     from .db import connect
     from .recent_resource_references import reference_tail
-    grant = active_ai_history_access()
-    generation = history_generation()
+    grant, generation = ai_history_snapshot()
     run_start = os.getenv("WORKFLOW_OBSERVER_RUN_STARTED_AT")
     try:
         with connect() as connection:
@@ -170,10 +170,10 @@ def get_continuity_references(
             )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail="Invalid reference snapshot or limit") from exc
-    if (active_ai_history_access() != grant or history_generation() != generation
-            or os.getenv("WORKFLOW_OBSERVER_RUN_STARTED_AT") != run_start):
-        raise HTTPException(status_code=403, detail="History access changed during reference lookup")
-    return result
+    return checked_continuity_response(
+        result, grant=grant, generation=generation, run_started_at=run_start,
+        denial_detail="History access changed during reference lookup",
+    )
 
 
 @app.get("/v1/work-resumption", response_model=dict[str, Any])
