@@ -6,7 +6,7 @@ import json
 from typing import Any
 from mcp.types import ToolAnnotations
 
-from .local_proposal import decode_local_proposal, project_local_proposal
+from .local_proposal import decode_local_proposal, project_local_proposal, validate_local_replay_selection
 from shared.time_utils import normalize_optional_timestamp
 
 
@@ -181,10 +181,12 @@ def register_workflow_evidence_tools(mcp: Any, runtime_module: Any) -> None:
             )
             from shared import external_ai_proposal
             try:
+                validate_local_replay_selection(result, effective_params)
                 visible = project_local_proposal(
                     result, protect=runtime_module.core.protect_observed_payload,
                     detail=evidence_detail,
                 )
+                validate_local_replay_selection(visible, effective_params)
                 if authored is not None:
                     response = external_ai_proposal.review(visible, evidence_sha256, authored)
                 else:

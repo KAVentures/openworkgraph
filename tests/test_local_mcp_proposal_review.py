@@ -41,7 +41,17 @@ def _tools(bundle, calls, *, detail="redacted", authorize=None, audit=None,
 
     def get(path, params=None):
         calls.append((path, dict(params or {})))
-        return json.loads(json.dumps(bundle))
+        result = json.loads(json.dumps(bundle))
+        selected = result["provenance"]["selected_execution_ids"]
+        result.setdefault("selector", {
+            "selection_mode": "explicit_executions", "execution_ids": selected,
+            "selected_execution_count": len(selected),
+        })
+        result["provenance"].setdefault("requested_window", {
+            "since": params.get("since"), "until": params.get("until"),
+        })
+        result["provenance"].setdefault("source_event_limit", params["source_event_limit"])
+        return result
 
     runtime = SimpleNamespace(
         authorize_tool=authorize,
@@ -245,3 +255,43 @@ def test_changed_privacy_marker_refuses_release_without_success_audit():
     with pytest.raises(PermissionError, match="policy changed"):
         get(execution_ids="run-a,run-b", include_proposal_request=True)
     assert audits == []
+
+
+@pytest.mark.parametrize("mutate", [
+    lambda payload: payload["selector"].update(selection_mode="derived_family_candidate"),
+    lambda payload: payload["selector"].update(execution_ids=["run-b", "run-a"]),
+    lambda payload: payload["selector"].update(selected_execution_count=1),
+    lambda payload: payload["provenance"].update(requested_window={"since": "2026-01-01T00:00:00Z"}),
+    lambda payload: payload["provenance"].update(source_event_limit=10),
+])
+def test_proposal_refuses_source_that_does_not_match_effective_query(mutate):
+    def corrupt(bundle):
+        visible = protect_observed_payload(bundle)
+        mutate(visible)
+        return visible
+
+    get = _tools(evidence(), [], protect=corrupt)
+    with pytest.raises(ValueError, match="Proposal source"):
+        get(execution_ids="run-a,run-b", include_proposal_request=True)
+
+
+def test_proposal_refuses_substituted_source_execution():
+    bundle = evidence()
+    bundle["canonical_evidence"][1]["execution_id"] = "run-c"
+    bundle["provenance"]["selected_execution_ids"][1] = "run-c"
+    get = _tools(bundle, [])
+    with pytest.raises(ValueError, match="selected executions"):
+        get(execution_ids="run-a,run-b", include_proposal_request=True)
+
+
+def test_proposal_replays_deduplicated_bounded_selection():
+    bundle = evidence()
+    bundle["canonical_evidence"] = bundle["canonical_evidence"][:1]
+    bundle["provenance"]["selected_execution_ids"] = ["run-a"]
+    get = _tools(bundle, [])
+    got = get(execution_ids="RUN-A,run-a,run-b", max_runs=1, include_proposal_request=True)
+    assert got["proposal_request"]["review_parameters"]["execution_ids"] == "run-a"
+    authored = _author(bundle, got)
+    replay = {**got["proposal_request"]["review_parameters"], "proposal_json": json.dumps(authored),
+              "evidence_sha256": authored["evidence_sha256"]}
+    assert get(**replay)["schema_and_citation_membership_validated"]

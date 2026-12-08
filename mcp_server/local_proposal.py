@@ -6,6 +6,7 @@ import math
 from typing import Any, Callable
 
 from shared import external_ai_proposal
+from shared.time_utils import normalize_optional_timestamp
 
 MAX_PROPOSAL_BYTES = 1_000_000
 
@@ -87,3 +88,35 @@ def project_local_proposal(
             or visible["provenance"]["source_limit_reached"] != source_limited):
         raise ValueError("Proposal citation inventory changed during protection")
     return visible
+
+
+def validate_local_replay_selection(bundle: dict[str, Any], effective_params: dict[str, Any]) -> None:
+    """Refuse a response that does not represent the exact authorized query.
+
+    Execution selection is ordered and deduplicated by the server, then
+    bounded by max_runs. Do not accept a missing or substituted run simply
+    because the remaining evidence has a valid internal citation inventory.
+    """
+    provenance = bundle["provenance"]
+    selector = bundle["selector"]
+    requested = list(dict.fromkeys(
+        token.strip().lower()
+        for token in effective_params["execution_ids"].split(",")
+        if token.strip()
+    ))
+    expected = requested[:effective_params["max_runs"]]
+    if (not expected
+            or provenance["selected_execution_ids"] != expected
+            or selector["selection_mode"] != "explicit_executions"
+            or selector["execution_ids"] != expected
+            or selector["selected_execution_count"] != len(expected)):
+        raise ValueError("Proposal source does not match the selected executions")
+    window = provenance["requested_window"]
+    if any(normalize_optional_timestamp(window.get(key)) != normalize_optional_timestamp(effective_params.get(key))
+           for key in ("since", "until")):
+        raise ValueError("Proposal source does not match the authorized evidence window")
+    if provenance["source_event_limit"] != effective_params["source_event_limit"]:
+        raise ValueError("Proposal source does not match the requested source budget")
+    if any(len(run["events"]) > effective_params["max_events_per_run"]
+           for run in bundle["canonical_evidence"]):
+        raise ValueError("Proposal source exceeds the requested excerpt budget")
