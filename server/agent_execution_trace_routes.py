@@ -150,16 +150,24 @@ def get_local_browser_ai_runs(
     _require_agent_report_read(request)
     if str(request.headers.get("X-OpenWorkGraph-Context") or "").strip().lower() != "ai":
         raise HTTPException(status_code=403, detail="AI-context access required")
-    import os
-    from shared.history_policy import active_ai_history_access
+    from shared.history_policy import active_ai_history_access, history_generation
     from .db import connect
     from .local_browser_ai_runs import local_web_ai_runs
 
-    with connect() as conn:
-        return local_web_ai_runs(
-            conn,
-            lease=active_ai_history_access(),
-            run_started_at=os.getenv("WORKFLOW_OBSERVER_RUN_STARTED_AT"),
-            limit=limit, evidence_limit=evidence_limit, execution_id=execution_id,
-            since=since,
-        )
+    grant = active_ai_history_access()
+    generation = history_generation()
+    run_start = os.getenv("WORKFLOW_OBSERVER_RUN_STARTED_AT")
+    try:
+        with connect() as conn:
+            payload = local_web_ai_runs(
+                conn, lease=grant, run_started_at=run_start,
+                limit=limit, evidence_limit=evidence_limit, execution_id=execution_id,
+                since=since,
+            )
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(status_code=422, detail="invalid browser AI run query") from exc
+    if (active_ai_history_access() != grant
+            or history_generation() != generation
+            or os.getenv("WORKFLOW_OBSERVER_RUN_STARTED_AT") != run_start):
+        raise HTTPException(status_code=403, detail="History access changed during browser AI run lookup")
+    return payload
