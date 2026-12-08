@@ -154,7 +154,7 @@ def build_connector_event_router(store,admin,reviewed,saved):
         from .html_pages import render_page
         return render_page("connector_crosswalks.html")
 
-    # Specific saved-review deletion must precede the generic grant path.
+    # Register the specific saved-review deletion before the generic grant path.
     @router.post(base+"/{organization_id}/{job_id}/{grant_id}/delete")
     async def delete(organization_id:str,job_id:str,grant_id:str,request:Request,authorization:str|None=Header(default=None)):
         principal=owner(authorization,True)
