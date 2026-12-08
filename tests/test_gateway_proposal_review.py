@@ -70,7 +70,14 @@ def test_gateway_proposal_review_uses_rebuilt_evidence(tmp_path, monkeypatch, se
         assert got.status_code == 200, got.text
         bundle = got.json()
         request = bundle.pop("proposal_request")
-        assert digest(bundle) == request["evidence_sha256"]
+        # The shared implicit-clock fix excludes the generated snapshot
+        # transport clock from the pin, but explicit windows hash verbatim.
+        if selection.get("until") is not None:
+            assert digest(bundle) == request["evidence_sha256"]
+        assert request["proposal_shape"]["evidence_sha256"] == request["evidence_sha256"]
+        coverage = bundle["provenance"]["gateway_source_coverage"]
+        assert coverage["source_read_consistency"] == "single_database_statement"
+        assert len(coverage["considered_source_sha256"]) == 64
         replay = request["review_parameters"]
         assert replay["actor_id"] == "alice"
         assert replay["execution_ids"] == selector.get("execution_ids", "")
