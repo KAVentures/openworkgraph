@@ -391,7 +391,25 @@ def _summarize_resources(rows: list[dict[str, Any]], max_resources: int) -> list
             "display_hint": "",
             "pointer_evidence_event_id": row["event_id"] or None,
             "pointer_observed_at": row["observed_at"].isoformat(),
+            "_navigation_signatures": set(),
+            "_navigation_row": None,
+            "_descriptor_values": {field: set() for field in ("provider", "resource_kind", "host")},
         })
+        # Keep the original pointer provenance, but do not expose one
+        # arbitrary locator when the same opaque token names conflicting
+        # navigation targets. Missing fields are not contradictory evidence.
+        for field, values in bucket["_descriptor_values"].items():
+            if pointer.get(field):
+                values.add(pointer[field])
+        locator = pointer.get("resolver_locator")
+        if locator:
+            signature = tuple(pointer.get(field, "") for field in ("provider", "resource_kind", "host", "resolver_locator"))
+            bucket["_navigation_signatures"].add(signature)
+            if row["event_id"] and (
+                bucket["_navigation_row"] is None
+                or row["observed_at"] >= bucket["_navigation_row"]["observed_at"]
+            ):
+                bucket["_navigation_row"] = row
         bucket["first_seen"] = min(bucket["first_seen"], row["observed_at"])
         if row["observed_at"] > bucket["last_seen"] or (
             row["observed_at"] == bucket["last_seen"] and not bucket["last_seen_event_id"]
@@ -411,8 +429,30 @@ def _summarize_resources(rows: list[dict[str, Any]], max_resources: int) -> list
     resources = sorted(grouped.values(), key=lambda item: item["last_seen"], reverse=True)[:max_resources]
     output: list[dict[str, Any]] = []
     for item in resources:
+        projected = {k: v for k, v in item.items() if not k.startswith("_") and k != "resolver_locator"}
+        conflicts = sorted(field for field, values in item["_descriptor_values"].items() if len(values) > 1)
+        if conflicts:
+            projected["conflicting_pointer_descriptor_fields"] = conflicts
+        signatures = item["_navigation_signatures"]
+        witness = item["_navigation_row"]
+        if conflicts or len(signatures) > 1:
+            projected["resolver_locator_status"] = "conflicting_observations"
+        elif signatures and witness is None:
+            projected["resolver_locator_status"] = "no_exact_event_citation"
+        elif witness is not None:
+            # The locator must be compatible with the original pointer
+            # descriptor. Do not join provider/kind/host from unrelated rows.
+            descriptor = witness["pointer"]
+            if all(descriptor.get(field) == projected.get(field)
+                   for field in ("provider", "resource_kind", "host")):
+                projected["resolver_locator"] = descriptor["resolver_locator"]
+                projected["resolver_locator_status"] = "observed"
+                projected["resolver_locator_event_id"] = witness["event_id"]
+                projected["resolver_locator_observed_at"] = witness["observed_at"].isoformat()
+            else:
+                projected["resolver_locator_status"] = "incomplete_descriptor_match"
         output.append({
-            **{k: v for k, v in item.items() if not k.startswith("_")},
+            **projected,
             "first_seen": item["first_seen"].isoformat(),
             "last_seen": item["last_seen"].isoformat(),
             "evidence_event_ids": list(item["evidence_event_ids"])[-_MAX_RESOURCE_EVENT_IDS:],
@@ -922,6 +962,12 @@ def build_continuity_context(
             # Counts describe this authorized input only, not the full store.
             "distinct_stable_resources_in_input": distinct_resource_count,
             "resources_omitted_by_limit": distinct_resource_count - len(resources),
+            "returned_resources_with_conflicting_navigation": sum(
+                resource.get("resolver_locator_status") == "conflicting_observations" for resource in resources
+            ),
+            "returned_resources_with_uncitable_navigation": sum(
+                resource.get("resolver_locator_status") == "no_exact_event_citation" for resource in resources
+            ),
             **agent_counts,
             "returned_agent_runs_without_valid_start": sum(_agent_interval(agent) is None for agent in agents),
             "resource_relations_omitted_by_limit": len(resource_relations) - len(visible_resource_edges),
