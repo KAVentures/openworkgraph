@@ -678,8 +678,12 @@ class GatewayDB:
         params.append(max(1, min(int(limit), 100_001 if single_statement_source else 5001)))
         with self.connect() as conn:
             cur = self._execute(conn, sql, tuple(params))
-            rows = cur.fetchall()
             columns = [d[0] for d in cur.description] if cur.description else None
+            if single_statement_source:
+                # The bounded proposal path can hold many more rows. Avoid
+                # simultaneously materializing a fetchall list and dict list.
+                return [self._row(row, columns) for row in cur]
+            rows = cur.fetchall()
         return [self._row(row, columns) for row in rows]
 
     def recent_rows(
