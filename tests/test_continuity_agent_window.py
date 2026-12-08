@@ -74,7 +74,7 @@ def test_agent_only_overview_exposes_observed_run_without_inventing_resources(mo
         if path == "/v1/workflow-trace":
             return {"rows": []}
         if path == "/v1/history/ai-access":
-            return {"access": {"mode": "off"}}
+            return {"access": {"mode": "off"}, "history_state_fingerprint": "a" * 64}
         if path == "/v1/context-pulse":
             return {"recent_evidence": [], "snapshot_at": snapshot}
         if path == "/v1/continuity-references":
@@ -145,7 +145,7 @@ def test_quiet_overview_uses_shared_fallback_clock_and_reports_reference_denial(
         if path == "/v1/workflow-trace":
             return {"rows": []}
         if path == "/v1/history/ai-access":
-            return {"access": {"mode": "off"}}
+            return {"access": {"mode": "off"}, "history_state_fingerprint": "a" * 64}
         if path == "/v1/context-pulse":
             return {"recent_evidence": [], "snapshot_at": snapshot}
         if path == "/v1/continuity-references":
