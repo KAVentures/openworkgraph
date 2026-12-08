@@ -33,6 +33,7 @@ def _run(code: str, tmp_path: Path, timeout: int = 120) -> str:
 
 def test_continuity_reference_route_rechecks_grant_and_history_generation(tmp_path):
     _run(r'''
+import json
 import os
 from contextlib import contextmanager
 from unittest.mock import patch
@@ -40,6 +41,7 @@ from fastapi import HTTPException, Request
 from server import context_pulse_routes as routes
 from server import db
 from server import recent_resource_references as refs
+from shared import history_policy
 
 request = Request({"type": "http", "method": "GET", "path": "/v1/continuity-references",
                    "headers": [(b"x-openworkgraph-context", b"ai")]})
@@ -57,14 +59,16 @@ def run(change):
         change()
         return {"recent_evidence": [{"event_id": "synthetic"}]}
 
-    with patch.object(routes, "active_ai_history_access", lambda: state["grant"]), \
-         patch.object(routes, "history_generation", lambda: state["generation"]), \
+    with patch.object(routes, "ai_history_snapshot", lambda: (dict(state["grant"]), state["generation"])), \
+         patch.object(history_policy, "ai_history_snapshot", lambda: (dict(state["grant"]), state["generation"])), \
          patch.object(db, "connect", connection), \
          patch.object(refs, "reference_tail", lookup):
         return routes.get_continuity_references(request, limit=1, snapshot_at="2026-10-14T10:00:00Z")
 
 os.environ["WORKFLOW_OBSERVER_RUN_STARTED_AT"] = "2026-10-14T10:00:00Z"
-assert run(lambda: None)["recent_evidence"] == [{"event_id": "synthetic"}]
+response = run(lambda: None)
+assert response.headers["Cache-Control"] == "no-store"
+assert json.loads(response.body)["recent_evidence"] == [{"event_id": "synthetic"}]
 for change in (
     lambda: state.update(grant={"mode": "off"}),
     lambda: state.update(generation=2),
