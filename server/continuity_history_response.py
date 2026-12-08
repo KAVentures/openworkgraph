@@ -1,6 +1,8 @@
 """Final release guard for AI-facing continuity evidence."""
 from __future__ import annotations
 
+import hashlib
+import json
 import os
 from typing import Any
 
@@ -28,3 +30,17 @@ def checked_continuity_response(
             or os.getenv("WORKFLOW_OBSERVER_RUN_STARTED_AT") != run_started_at):
         raise HTTPException(status_code=403, detail=denial_detail)
     return response
+
+
+def history_state_fingerprint(grant: dict[str, Any], generation: int, run_started_at: str | None) -> str:
+    """Opaque equality marker for one history grant, generation and run.
+
+    This is not a credential, authorization token, or database snapshot.
+    Include renewal fields as well as range/mode, so renewed grants and
+    deletion generations cannot silently mix with earlier retrievals.
+    """
+    raw = json.dumps(
+        {"version": 1, "grant": grant, "generation": generation, "run_started_at": run_started_at},
+        sort_keys=True, separators=(",", ":"), ensure_ascii=True, allow_nan=False,
+    ).encode("ascii")
+    return hashlib.sha256(raw).hexdigest()
