@@ -231,7 +231,7 @@
     const diverse=button('Review diverse training examples','secondary');diverse.id='owgCommsReviewDiverse';
     const previousReview=button('Previous review page','secondary'),nextReview=button('Next review page','secondary');
     previousReview.id='owgCommsReviewPrevious';nextReview.id='owgCommsReviewNext';
-    previousReview.disabled=nextReview.disabled=true;
+    prioritize.disabled=diverse.disabled=newest.disabled=previousReview.disabled=nextReview.disabled=true;
     const reviewOrder=el('div',null,'row');reviewOrder.append(prioritize,diverse,newest,previousReview,nextReview);
     let triageMode=false,triageOrder='priority',reviewOffset=0,reviewGeneration=0,queuePin=null;
     const facetControls=el('div',null,'row');facetControls.hidden=true;
@@ -356,6 +356,9 @@
               table(['Intent','Keyword correct','Learned correct','Keyword coverage','Learned coverage','Keyword recall','Learned recall','Learned only correct','Keyword only correct'],rows),
               table(['Keyword result','Learned result','Messages'],pair.transitions.map(t=>[t.keyword,t.learned,t.count])),
               el('p','Accuracy uses all cases, with abstentions not counted as correct. Recall counts positive abstentions in the denominator. Untrained intents are abstentions.','muted'),...reliabilityView);
+            const sensitivityHost=el('div'),selectedSubset=subset.value,selectedLanguage=select.value;
+            body.append(sensitivityHost);
+            import('/communications-label-sensitivity-ui.js').then(m=>{if(sensitivityHost.isConnected&&active())m.mount(sensitivityHost,{data,subset:selectedSubset,language:selectedLanguage,isCurrent:()=>sensitivityHost.isConnected&&active()&&subset.value===selectedSubset&&select.value===selectedLanguage});}).catch(()=>{if(sensitivityHost.isConnected)sensitivityHost.textContent='Annotation sensitivity unavailable; paired evaluation remains available.';});
           }
           select.onchange=draw;subset.onchange=draw;draw();
           const download=button('Download aggregate comparison JSON','secondary');
@@ -414,10 +417,10 @@
         const st=await api('/v1/communications/review/settings');if(!current())return;
         ackVersion=st.acknowledgement_version;ackText.textContent=' '+st.acknowledgement;
         reviewOn.checked=st.enabled;retention.value=String(st.retention_days||30);
+        prioritize.disabled=diverse.disabled=newest.disabled=!st.enabled;
         reviewStatus.textContent=st.enabled?st.example_count+' examples kept ('+st.labelled_count+' labelled, '+st.holdout_count+' held out).':'Review examples are off.';
         const t=await api('/v1/communications/taxonomy');if(!current())return;
         intentNames=t.taxonomy.intents.map(i=>i.name);
-        prioritize.disabled=diverse.disabled=newest.disabled=!st.enabled;
         facetControls.hidden=!st.enabled||!triageMode;facetControls.style.display=facetControls.hidden?'none':'';
         if(!st.enabled){examples.replaceChildren();reviewOffset=0;queuePin=null;}
         const params=new URLSearchParams({limit:'20',offset:String(reviewOffset),order:triageOrder});
