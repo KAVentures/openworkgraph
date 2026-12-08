@@ -12,6 +12,7 @@ import pytest
 from gateway.auth import Principal
 from gateway.db import GatewayDB
 from gateway.lifecycle import delete_evidence, evidence_deletion_generation, set_retention_policy
+from gateway.record_links import init_record_links
 from gateway.workflow_evidence import load_gateway_evidence_window, load_proposal_source_window
 
 
@@ -58,6 +59,9 @@ def db(tmp_path, request):
     try:
         value = GatewayDB(url)
         value.init()
+        # The real Gateway initializes this before lifecycle purges; avoid
+        # concurrently creating the same PostgreSQL catalog objects in tests.
+        init_record_links(value)
         yield value
     finally:
         if schema:
