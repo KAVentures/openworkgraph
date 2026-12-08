@@ -18,7 +18,7 @@ from .enrollment import active_device_exists, consume_enrollment_grant, create_e
 from .lifecycle import (get_retention_policy, init_lifecycle_schema, proposal_visibility_conflict,
                         proposal_visibility_state, set_retention_policy)
 from .policy import privacy_contract_violation
-from .proposal_input import decode_proposal_json, MAX_PROPOSAL_JSON_BYTES
+from .proposal_input import decode_proposal_json, MAX_PROPOSAL_JSON_BYTES, validate_proposal_envelope
 from .query import workflow_trace
 from .workflow_evidence import WorkflowEvidenceError, proposal_pin_bundle, repeated_workflows, workflow_evidence
 from .record_links import init_record_links, approve_record_link, revoke_record_link, list_record_links
@@ -1100,8 +1100,10 @@ def create_app(*, settings: GatewaySettings | None = None, db: GatewayDB | None 
         actor_id = effective_actor(p, body.actor_id)
         if not (body.execution_ids.strip(" ,\t\r\n") or body.family_key.strip()):
             raise HTTPException(status_code=422, detail="execution_ids or family_key is required")
-        if body.proposal.get("evidence_sha256") != body.evidence_sha256:
-            raise HTTPException(status_code=422, detail="proposal evidence pin does not match request")
+        try:
+            validate_proposal_envelope(body.proposal, body.evidence_sha256)
+        except ValueError:
+            raise HTTPException(status_code=422, detail="invalid proposal envelope or integrity pin") from None
         since, until = _proposal_replay_window(body.since, body.until)
         visibility = proposal_visibility_state(db, p.organization_id)
         try:
