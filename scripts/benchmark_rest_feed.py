@@ -141,21 +141,25 @@ def main(argv: list[str]) -> int:
             rest._now = lambda: now + timedelta(days=1, hours=1)  # one more window is due
             current = rest.inventory()["profiles"][0]
             gate, outcomes = threading.Barrier(2), []
+            attempt_finished = threading.Event()
 
-            def slow_factory(**kwargs):
-                def slow(request):
-                    time.sleep(0.2)  # keep the first run's lease held while the second starts
+            def contention_factory(**kwargs):
+                def hold_lease(request):
+                    if not attempt_finished.wait(10):
+                        raise TimeoutError("competing benchmark run did not finish")
                     return handler(request)
-                return httpx.Client(transport=httpx.MockTransport(slow), **kwargs)
+                return httpx.Client(transport=httpx.MockTransport(hold_lease), **kwargs)
 
             def attempt():
                 gate.wait()
                 try:
                     r = rest.run(current["profile_id"], current["revision"], confirm_reads=True,
-                                 confirm_retention=True, client_factory=slow_factory)
+                                 confirm_retention=True, client_factory=contention_factory)
                     outcomes.append(("ok", r["events_added"]))
                 except Exception as exc:  # noqa: BLE001 - recorded, not hidden
                     outcomes.append(("refused", str(exc)[:80]))
+                finally:
+                    attempt_finished.set()
 
             threads = [threading.Thread(target=attempt) for _ in range(2)]
             for t in threads:
@@ -164,8 +168,11 @@ def main(argv: list[str]) -> int:
                 t.join()
             ok = [o for o in outcomes if o[0] == "ok"]
             added += sum(o[1] for o in ok)
-            concurrency = {"simultaneous_runs": 2, "outcomes": sorted(outcomes),
-                           "exactly_one_ingested": len(ok) == 1}
+            outcomes.sort()
+            concurrency = {"simultaneous_runs": 2, "outcomes": outcomes,
+                           "exactly_one_ingested": outcomes == [
+                               ("ok", per_window), ("refused", "rest_run_in_progress")
+                           ]}
         cancellation = None
         if args.cancel:  # disables the profile, so run after contention
             import threading
@@ -173,13 +180,15 @@ def main(argv: list[str]) -> int:
             current = rest.inventory()["profiles"][0]
             before = workspace.list_logs()["logs"][0]["events"]
             first_page = threading.Event()
+            disable_finished = threading.Event()
 
             def cancel_factory(**kwargs):
-                def slow(request):
+                def wait_for_disable(request):
                     first_page.set()
-                    time.sleep(0.3)
+                    if not disable_finished.wait(10):
+                        raise TimeoutError("benchmark profile disable did not finish")
                     return handler(request)
-                return httpx.Client(transport=httpx.MockTransport(slow), **kwargs)
+                return httpx.Client(transport=httpx.MockTransport(wait_for_disable), **kwargs)
 
             outcome = {}
 
@@ -194,13 +203,18 @@ def main(argv: list[str]) -> int:
 
             thread = threading.Thread(target=runner)
             thread.start()
-            first_page.wait(10)
+            page_requested = first_page.wait(10)
             requested = time.perf_counter()
             try:
-                rest.change(current["profile_id"], current["revision"], False)
-                outcome["cancel_request"] = "disabled"
+                if page_requested:
+                    rest.change(current["profile_id"], current["revision"], False)
+                    outcome["cancel_request"] = "disabled"
+                else:
+                    outcome["cancel_request"] = "provider read did not start"
             except Exception as exc:  # noqa: BLE001 - e.g. refused while a run holds the lease
                 outcome["cancel_request"] = str(exc)[:80]
+            finally:
+                disable_finished.set()
             thread.join()
             after = workspace.list_logs()["logs"][0]["events"]
             cancellation = {"method": "disable the profile while a run is reading", **{k: v for k, v in outcome.items()

@@ -62,6 +62,7 @@ def test_two_simultaneous_runs_ingest_once():
     assert out.returncode == 0, out.stderr
     report = json.loads(out.stdout)
     assert report["concurrency"]["exactly_one_ingested"] is True
+    assert report["concurrency"]["outcomes"] == [["ok", 40], ["refused", "rest_run_in_progress"]]
     assert report["events_retained"] == 80
 
 
@@ -78,7 +79,7 @@ def test_disabling_a_feed_mid_run_stops_it_without_partial_data():
                          capture_output=True, text=True, timeout=120, cwd=ROOT)
     assert out.returncode == 0, out.stderr
     cancel = json.loads(out.stdout)["cancellation"]
-    assert cancel["cancel_request"] == "disabled" and cancel["result"] != "completed"
+    assert cancel["cancel_request"] == "disabled" and cancel["result"] == "rest_run_invalidated"
     assert cancel["events_retained_by_cancelled_run"] == 0
 
 
