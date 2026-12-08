@@ -1,13 +1,17 @@
 """Coherent proposal reads use a bounded, single database statement."""
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
+import os
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+from uuid import uuid4
 
 import pytest
 
 from gateway.auth import Principal
 from gateway.db import GatewayDB
-from gateway.lifecycle import set_retention_policy
+from gateway.lifecycle import delete_evidence, evidence_deletion_generation, set_retention_policy
 from gateway.workflow_evidence import load_gateway_evidence_window, load_proposal_source_window
 
 
@@ -31,11 +35,34 @@ def _read(db, limit=100, **kwargs):
                                        since=START.isoformat(), until=END, limit=limit, **kwargs)
 
 
-@pytest.fixture
-def db(tmp_path):
-    value = GatewayDB(f"sqlite:///{tmp_path / 'source.db'}")
-    value.init()
-    return value
+@pytest.fixture(params=["sqlite"] + (["postgres"] if os.getenv("OWG_PROCESS_TEST_DATABASE_URL") else []))
+def db(tmp_path, request):
+    # Match the existing enterprise CI fixture isolation: never touch the
+    # default schema or connect this destructive test to an external database.
+    schema = None
+    if request.param == "postgres":
+        import psycopg
+        from psycopg import sql
+
+        target = os.environ["OWG_PROCESS_TEST_DATABASE_URL"]
+        parts = urlsplit(target)
+        assert parts.hostname in ("localhost", "127.0.0.1", "postgres")
+        schema = "owg_proposal_test_" + uuid4().hex
+        with psycopg.connect(target) as conn:
+            conn.execute(sql.SQL("CREATE SCHEMA {}").format(sql.Identifier(schema)))
+        query = dict(parse_qsl(parts.query))
+        query["options"] = "-csearch_path=" + schema
+        url = urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(query), parts.fragment))
+    else:
+        url = f"sqlite:///{tmp_path / 'source.db'}"
+    try:
+        value = GatewayDB(url)
+        value.init()
+        yield value
+    finally:
+        if schema:
+            with psycopg.connect(target) as conn:
+                conn.execute(sql.SQL("DROP SCHEMA {} CASCADE").format(sql.Identifier(schema)))
 
 
 def test_single_statement_matches_paginated_scope_and_order(db, monkeypatch):
@@ -137,3 +164,52 @@ def test_empty_source_and_retention_are_honest(db, monkeypatch):
     assert coverage["source_event_rows_considered"] == 2
     assert coverage["first_considered_at"] == (START + timedelta(seconds=2)).isoformat()
     assert coverage["considered_source_sha256"] != _read(db, limit=1)[1]["considered_source_sha256"]
+
+
+def test_ingestion_commits_while_source_cursor_is_open(db, monkeypatch):
+    _insert(db, "acme", "alice", [0, 2, 4, 6])
+    original = db._row
+    injected = False
+
+    def project_row(row, columns=None):
+        nonlocal injected
+        result = original(row, columns)
+        if "event_id" in result and not injected:
+            injected = True
+            # The reader is still consuming its SELECT. Use an independent
+            # connection via the normal ingestion path, including PostgreSQL.
+            _insert(db, "acme", "alice", [1, 3, 5])
+        return result
+
+    with monkeypatch.context() as patch:
+        patch.setattr(db, "_row", project_row)
+        before, coverage = _read(db)
+    after, current = _read(db)
+    assert injected
+    assert [row["event_id"] for row in before] == [
+        "alice-000000", "alice-000002", "alice-000004", "alice-000006"
+    ]
+    assert [row["event_id"] for row in after] == [f"alice-{i:06}" for i in range(7)]
+    assert coverage["considered_source_sha256"] != current["considered_source_sha256"]
+
+
+def test_concurrent_lifecycle_purges_advance_durable_generation(db):
+    _insert(db, "acme", "alice", [0, 1])
+    _insert(db, "acme", "bob", [0, 1])
+    _insert(db, "other", "alice", [0, 1])
+    assert evidence_deletion_generation(db, "acme") == 0
+    assert evidence_deletion_generation(db, "other") == 0
+
+    # Exercise the actual DELETE + revision upsert on independent connections.
+    def purge(actor):
+        return delete_evidence(GatewayDB(db.database_url), "acme", actor_id=actor)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        assert list(pool.map(purge, ("alice", "bob"))) == [2, 2]
+    assert evidence_deletion_generation(GatewayDB(db.database_url), "acme") == 2
+    assert evidence_deletion_generation(db, "other") == 0
+    assert delete_evidence(db, "acme", actor_id="alice") == 0
+    assert evidence_deletion_generation(db, "acme") == 2
+    assert _read(db)[0] == []
+    assert len(load_proposal_source_window(db, organization_id="other", actor_id="alice",
+                                          since=START.isoformat(), until=END, limit=10)[0]) == 2
