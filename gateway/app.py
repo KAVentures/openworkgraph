@@ -18,6 +18,7 @@ from .enrollment import active_device_exists, consume_enrollment_grant, create_e
 from .lifecycle import (get_retention_policy, init_lifecycle_schema, proposal_visibility_conflict,
                         proposal_visibility_state, set_retention_policy)
 from .policy import privacy_contract_violation
+from .proposal_input import decode_proposal_json, MAX_PROPOSAL_JSON_BYTES
 from .query import workflow_trace
 from .workflow_evidence import WorkflowEvidenceError, proposal_pin_bundle, repeated_workflows, workflow_evidence
 from .record_links import init_record_links, approve_record_link, revoke_record_link, list_record_links
@@ -1063,9 +1064,28 @@ def create_app(*, settings: GatewaySettings | None = None, db: GatewayDB | None 
             check_proposal_visibility(p, http_request.headers.get("authorization"), visibility, result)
         return result
 
-    @app.post("/v1/workflow-evidence/proposal-review")
+    async def bounded_proposal_review_body(
+        http_request: Request, p: Principal = Depends(principal),
+    ) -> ProposalReviewRequest:
+        require(p, "evidence:read")
+        raw = bytearray()
+        async for chunk in http_request.stream():
+            if len(chunk) > MAX_PROPOSAL_JSON_BYTES - len(raw):
+                raise HTTPException(status_code=413, detail="proposal JSON byte budget exceeded")
+            raw.extend(chunk)
+        try:
+            return ProposalReviewRequest.model_validate(decode_proposal_json(raw))
+        except (ValueError, TypeError, RecursionError, OverflowError):
+            raise HTTPException(status_code=422, detail="invalid proposal review payload") from None
+
+    @app.post("/v1/workflow-evidence/proposal-review", openapi_extra={
+        "requestBody": {"required": True, "content": {
+            "application/json": {"schema": ProposalReviewRequest.model_json_schema()}
+        }}
+    })
     def review_workflow_proposal(
-        body: ProposalReviewRequest, http_request: Request, p: Principal = Depends(principal),
+        http_request: Request, p: Principal = Depends(principal),
+        body: ProposalReviewRequest = Depends(bounded_proposal_review_body),
     ) -> dict[str, Any]:
         """Review an external AI proposal against evidence rebuilt from this gateway.
 
