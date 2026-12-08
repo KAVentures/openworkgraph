@@ -46,7 +46,12 @@ def secure_get(path: str, params: dict[str, Any] | None = None) -> dict[str, Any
             response = client.get(f"{API_URL}{path}", params=params)
             response.raise_for_status()
             _record_detail(response)
-            return response.json()
+            payload = response.json()
+            if path == "/v1/history/ai-access" and isinstance(payload, dict):
+                # Only this authenticated endpoint can supply the equality
+                # marker. Never accept a similarly named body field.
+                payload["history_state_fingerprint"] = response.headers.get("X-OpenWorkGraph-History-State")
+            return payload
     except httpx.TimeoutException as exc:
         # Do not reflect arbitrary query text, URLs, credentials or titles.
         # The endpoint alone is enough to explain this recoverable failure.
