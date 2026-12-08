@@ -33,6 +33,7 @@ from .db import GatewayDB
 from .settings import GatewaySettings
 from .query import workflow_trace
 from .lifecycle import get_retention_policy, proposal_visibility_conflict, proposal_visibility_state
+from .proposal_input import decode_proposal_json
 from .workflow_evidence import repeated_workflows, workflow_evidence, load_gateway_evidence_window, proposal_pin_bundle
 from shared.time_utils import normalize_optional_timestamp
 from .plugin_context import make_orientation
@@ -831,9 +832,7 @@ def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
                 if since and until and since >= until:
                     raise ValueError("invalid ordering")
                 if proposal_json:
-                    if len(proposal_json.encode("utf-8")) > 1_000_000:
-                        raise ValueError("proposal_json exceeds 1 MB")
-                    proposal = json.loads(proposal_json)
+                    proposal = decode_proposal_json(proposal_json)
                     if (not isinstance(proposal, dict) or not re.fullmatch(r"[a-f0-9]{64}", evidence_sha256)
                             or proposal.get("evidence_sha256") != evidence_sha256):
                         raise ValueError("proposal evidence pin does not match request")
