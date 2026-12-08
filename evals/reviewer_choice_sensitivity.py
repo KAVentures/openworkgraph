@@ -12,7 +12,7 @@ from fractions import Fraction
 from itertools import product
 from math import prod
 
-from .continuity.scoring import decision, score_episode
+from .continuity.scoring import _episode_id, _index, decision, score_episode
 from .product_value import ARMS
 
 FORMAT = "owg.reviewer-choice-sensitivity.v1"
@@ -33,7 +33,13 @@ STOP = "stop_or_pause_product_pivot"
 
 
 def _vector(episode,row):
-    score=score_episode(episode,row)
+    # Reviewer sheets deliberately contain opaque review IDs, not episode
+    # IDs. Restore the exact private binding only here, after unblinding.
+    # Do not silently overwrite an explicitly contradictory episode ID.
+    eid = _episode_id(episode)
+    if "episode_id" in row and row["episode_id"] != eid:
+        raise ValueError("review episode_id does not match frozen binding")
+    score=score_episode(episode,{**row,"episode_id":eid})
     # Match statistics.mean's exact binary-float sum and final float/round
     # in the canonical scorer. Booleans become exact zero/one.
     return tuple(Fraction(int(score[k])) if isinstance(score[k],bool)
@@ -106,7 +112,7 @@ def review_sensitivity(episodes,mapping,first,second,final):
     The returned report is private, after unblinding. It contains aggregate
     statistics, no reviewer IDs, entry IDs, source facts or model output.
     """
-    truth={str(row["episode_id"]).strip():row for row in episodes}
+    truth=_index(episodes,"ground truth")
     n=len(truth)
     if not n or set(mapping)!=set(first) or set(mapping)!=set(second) or set(mapping)!=set(final):
         raise ValueError("sensitivity requires every frozen review entry")
