@@ -201,6 +201,28 @@ def create_app(*, settings: GatewaySettings | None = None, db: GatewayDB | None 
             return restricted
         return requested_value or None
 
+    def check_proposal_visibility(
+        p: Principal, authorization: str | None,
+        initial_retention: dict[str, Any], bundle: dict[str, Any],
+    ) -> None:
+        """Best-effort end-of-read fence, not a transactional authorization lock."""
+        current = get_retention_policy(db, p.organization_id)
+        if any(current.get(key) != initial_retention.get(key)
+               for key in ("retention_days", "updated_at")):
+            raise HTTPException(status_code=409, detail="retention policy changed; prepare again")
+        cutoff = current.get("cutoff")
+        if cutoff:
+            coverage = bundle.get("provenance", {}).get("gateway_source_coverage", {})
+            first = coverage.get("first_considered_at")
+            if not first or normalize_timestamp(first) < normalize_timestamp(cutoff):
+                raise HTTPException(status_code=409, detail="evidence retention boundary changed; prepare again")
+        # Repeat authentication with the original credential, never a caller-
+        # supplied actor ID or the replay descriptor as proof of authorization.
+        now_principal = principal(authorization)
+        require(now_principal, "evidence:read")
+        if now_principal != p:
+            raise HTTPException(status_code=403, detail="evidence access changed; prepare again")
+
     def trace_or_400(**kwargs: Any) -> dict[str, Any]:
         try:
             return workflow_trace(db, **kwargs)
@@ -917,6 +939,7 @@ def create_app(*, settings: GatewaySettings | None = None, db: GatewayDB | None 
 
     @app.get("/v1/workflow-evidence")
     def selected_workflow_evidence(
+        http_request: Request,
         family_key: str = "",
         execution_ids: str = "",
         since: str | None = None,
@@ -932,6 +955,7 @@ def create_app(*, settings: GatewaySettings | None = None, db: GatewayDB | None 
         actor_id = effective_actor(p, actor_id)
         if include_proposal_request and (len(execution_ids) > 5_000 or len(family_key) > 5_000):
             raise HTTPException(status_code=422, detail="proposal selector exceeds replay request limit")
+        initial_retention = get_retention_policy(db, p.organization_id) if include_proposal_request else None
         try:
             result = workflow_evidence(
                 db,
@@ -971,10 +995,13 @@ def create_app(*, settings: GatewaySettings | None = None, db: GatewayDB | None 
                 "max_events_per_run": max_events_per_run,
                 "actor_id": actor_id,
             }
+            check_proposal_visibility(p, http_request.headers.get("authorization"), initial_retention, result)
         return result
 
     @app.post("/v1/workflow-evidence/proposal-review")
-    def review_workflow_proposal(body: ProposalReviewRequest, p: Principal = Depends(principal)) -> dict[str, Any]:
+    def review_workflow_proposal(
+        body: ProposalReviewRequest, http_request: Request, p: Principal = Depends(principal),
+    ) -> dict[str, Any]:
         """Review an external AI proposal against evidence rebuilt from this gateway.
 
         Replay proposal_request.review_parameters from the preparation response.
@@ -988,6 +1015,7 @@ def create_app(*, settings: GatewaySettings | None = None, db: GatewayDB | None 
         actor_id = effective_actor(p, body.actor_id)
         if not (body.execution_ids.strip(" ,\t\r\n") or body.family_key.strip()):
             raise HTTPException(status_code=422, detail="execution_ids or family_key is required")
+        initial_retention = get_retention_policy(db, p.organization_id)
         try:
             bundle = workflow_evidence(
                 db, organization_id=p.organization_id, actor_id=actor_id,
@@ -1001,6 +1029,7 @@ def create_app(*, settings: GatewaySettings | None = None, db: GatewayDB | None 
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         except (ValueError, TypeError, KeyError, RecursionError, OverflowError) as exc:
             raise HTTPException(status_code=422, detail=f"proposal review refused: {exc}") from None
+        check_proposal_visibility(p, http_request.headers.get("authorization"), initial_retention, bundle)
         db.audit(
             organization_id=p.organization_id, principal_id=p.token_id,
             action="workflow_evidence.proposal_review",
