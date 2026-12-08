@@ -15,7 +15,8 @@ from shared.time_utils import normalize_timestamp
 from .auth import ALLOWED_INTEGRATION_SCOPES, DEVICE_SCOPES, Principal, env_token_matches, issue_token, normalize_scopes
 from .db import GatewayDB
 from .enrollment import active_device_exists, consume_enrollment_grant, create_enrollment_grant, init_enrollment_schema
-from .lifecycle import evidence_deletion_generation, get_retention_policy, init_lifecycle_schema, set_retention_policy
+from .lifecycle import (get_retention_policy, init_lifecycle_schema, proposal_visibility_conflict,
+                        proposal_visibility_state, set_retention_policy)
 from .policy import privacy_contract_violation
 from .query import workflow_trace
 from .workflow_evidence import WorkflowEvidenceError, repeated_workflows, workflow_evidence
@@ -247,28 +248,16 @@ def create_app(*, settings: GatewaySettings | None = None, db: GatewayDB | None 
 
     def check_proposal_visibility(
         p: Principal, authorization: str | None,
-        initial_retention: dict[str, Any], initial_deletion_generation: int,
-        bundle: dict[str, Any],
+        initial: tuple[int, dict[str, Any]], bundle: dict[str, Any],
     ) -> None:
         """Best-effort end-of-read fence, not a transactional authorization lock."""
-        current = get_retention_policy(db, p.organization_id)
-        if any(current.get(key) != initial_retention.get(key)
-               for key in ("retention_days", "updated_at")):
-            raise HTTPException(status_code=409, detail="retention policy changed; prepare again")
-        cutoff = current.get("cutoff")
-        if cutoff:
-            coverage = bundle.get("provenance", {}).get("gateway_source_coverage", {})
-            first = coverage.get("first_considered_at")
-            if not first or normalize_timestamp(first) < normalize_timestamp(cutoff):
-                raise HTTPException(status_code=409, detail="evidence retention boundary changed; prepare again")
-        # Repeat authentication with the original credential, never a caller-
-        # supplied actor ID or the replay descriptor as proof of authorization.
         now_principal = principal(authorization)
         require(now_principal, "evidence:read")
         if now_principal != p:
             raise HTTPException(status_code=403, detail="evidence access changed; prepare again")
-        if evidence_deletion_generation(db, p.organization_id) != initial_deletion_generation:
-            raise HTTPException(status_code=409, detail="evidence was deleted during retrieval; prepare again")
+        conflict = proposal_visibility_conflict(db, p.organization_id, initial, bundle)
+        if conflict:
+            raise HTTPException(status_code=409, detail=conflict)
 
     def trace_or_400(**kwargs: Any) -> dict[str, Any]:
         try:
@@ -1003,8 +992,7 @@ def create_app(*, settings: GatewaySettings | None = None, db: GatewayDB | None 
         actor_id = effective_actor(p, actor_id)
         if freeze_replay_window and not include_proposal_request:
             raise HTTPException(status_code=422, detail="freeze_replay_window requires include_proposal_request")
-        initial_retention = None
-        initial_deletion_generation = 0
+        visibility = None
         original_window = None
         if include_proposal_request:
             if len(execution_ids) > 5_000 or len(family_key) > 5_000:
@@ -1012,11 +1000,10 @@ def create_app(*, settings: GatewaySettings | None = None, db: GatewayDB | None 
             if not (execution_ids.strip(" ,\t\r\n") or family_key.strip()):
                 raise HTTPException(status_code=422, detail="execution_ids or family_key is required")
             since, until = _proposal_replay_window(since, until)
-            initial_deletion_generation = evidence_deletion_generation(db, p.organization_id)
-            initial_retention = get_retention_policy(db, p.organization_id)
+            visibility = proposal_visibility_state(db, p.organization_id)
             if freeze_replay_window:
                 original_window = {"since": since, "until": until}
-                since, until = stable_proposal_window(p, actor_id, since, until, initial_retention)
+                since, until = stable_proposal_window(p, actor_id, since, until, visibility[1])
         try:
             result = workflow_evidence(
                 db,
@@ -1071,9 +1058,8 @@ def create_app(*, settings: GatewaySettings | None = None, db: GatewayDB | None 
                                       "Late arrivals inside it can invalidate the pin. "
                                       "Reprepare when earlier or later evidence is needed.",
                 }
-        if initial_retention is not None:
-            check_proposal_visibility(p, http_request.headers.get("authorization"),
-                                      initial_retention, initial_deletion_generation, result)
+        if visibility is not None:
+            check_proposal_visibility(p, http_request.headers.get("authorization"), visibility, result)
         return result
 
     @app.post("/v1/workflow-evidence/proposal-review")
@@ -1096,8 +1082,7 @@ def create_app(*, settings: GatewaySettings | None = None, db: GatewayDB | None 
         if body.proposal.get("evidence_sha256") != body.evidence_sha256:
             raise HTTPException(status_code=422, detail="proposal evidence pin does not match request")
         since, until = _proposal_replay_window(body.since, body.until)
-        initial_deletion_generation = evidence_deletion_generation(db, p.organization_id)
-        initial_retention = get_retention_policy(db, p.organization_id)
+        visibility = proposal_visibility_state(db, p.organization_id)
         try:
             bundle = workflow_evidence(
                 db, organization_id=p.organization_id, actor_id=actor_id,
@@ -1112,8 +1097,7 @@ def create_app(*, settings: GatewaySettings | None = None, db: GatewayDB | None 
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         except (ValueError, TypeError, KeyError, RecursionError, OverflowError) as exc:
             raise HTTPException(status_code=422, detail=f"proposal review refused: {exc}") from None
-        check_proposal_visibility(p, http_request.headers.get("authorization"),
-                                  initial_retention, initial_deletion_generation, bundle)
+        check_proposal_visibility(p, http_request.headers.get("authorization"), visibility, bundle)
         db.audit(
             organization_id=p.organization_id, principal_id=p.token_id,
             action="workflow_evidence.proposal_review",
