@@ -14,7 +14,7 @@ from gateway.db import GatewayDB
 from gateway.settings import GatewaySettings
 from gateway.auth import Principal
 from gateway.lifecycle import count_evidence, delete_evidence, evidence_deletion_generation, set_retention_policy
-from gateway.workflow_evidence import workflow_evidence
+from gateway.workflow_evidence import proposal_pin_bundle, workflow_evidence
 from shared.external_ai_proposal import FORMAT, SECTIONS, digest
 from shared.time_utils import normalize_timestamp
 
@@ -70,10 +70,10 @@ def test_gateway_proposal_review_uses_rebuilt_evidence(tmp_path, monkeypatch, se
         assert got.status_code == 200, got.text
         bundle = got.json()
         request = bundle.pop("proposal_request")
-        # The shared implicit-clock fix excludes the generated snapshot
-        # transport clock from the pin, but explicit windows hash verbatim.
-        if selection.get("until") is not None:
-            assert digest(bundle) == request["evidence_sha256"]
+        # Preparation returns exactly the normalized pin bundle. Implicit
+        # transport clocks are absent; explicit snapshot bounds remain pinned.
+        assert digest(bundle) == request["evidence_sha256"]
+        assert ("snapshot_until" in bundle["provenance"]["gateway_source_coverage"]) == (selection.get("until") is not None)
         assert request["proposal_shape"]["evidence_sha256"] == request["evidence_sha256"]
         coverage = bundle["provenance"]["gateway_source_coverage"]
         assert coverage["source_read_consistency"] == "single_database_statement"
@@ -427,3 +427,40 @@ def test_lifecycle_deletion_generation_is_transactional_and_organization_scoped(
     assert delete_evidence(reopened, "other") == 1
     assert evidence_deletion_generation(reopened, "other") == 1
     assert evidence_deletion_generation(reopened, "acme") == 2
+
+
+@pytest.mark.parametrize("field, replacement", [
+    ("effective_since", "2026-09-01T00:00:00Z"),
+    ("considered_source_sha256", "b" * 64),
+    ("source_limit_reached", True),
+    ("source_event_rows_considered", 3),
+])
+def test_proposal_pin_preserves_material_coverage_but_not_implicit_read_clock(field, replacement):
+    bundle = {
+        "provenance": {
+            "requested_window": {"since": None, "until": None},
+            "gateway_source_coverage": {
+                "snapshot_until": "2026-12-07T10:00:00Z",
+                "effective_since": None,
+                "considered_source_sha256": "a" * 64,
+                "source_limit_reached": False,
+                "source_event_rows_considered": 2,
+            },
+        },
+        "canonical_evidence": [{"events": [{"event_ref": "event:1111111111111111"}]}],
+    }
+    later = deepcopy(bundle)
+    later["provenance"]["gateway_source_coverage"]["snapshot_until"] = "2026-12-07T10:00:01Z"
+    assert digest(proposal_pin_bundle(later)) == digest(proposal_pin_bundle(bundle))
+    assert "snapshot_until" in bundle["provenance"]["gateway_source_coverage"]
+    later["provenance"]["gateway_source_coverage"][field] = replacement
+    assert digest(proposal_pin_bundle(later)) != digest(proposal_pin_bundle(bundle))
+    changed = deepcopy(bundle)
+    changed["canonical_evidence"][0]["events"][0]["event_ref"] = "event:2222222222222222"
+    assert digest(proposal_pin_bundle(changed)) != digest(proposal_pin_bundle(bundle))
+    explicit = deepcopy(bundle)
+    explicit["provenance"]["requested_window"]["until"] = "2026-12-07T10:00:00Z"
+    assert proposal_pin_bundle(explicit) == explicit
+    changed = deepcopy(explicit)
+    changed["provenance"]["gateway_source_coverage"]["snapshot_until"] = "2026-12-07T10:00:01Z"
+    assert digest(proposal_pin_bundle(changed)) != digest(proposal_pin_bundle(explicit))
