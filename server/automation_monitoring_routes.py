@@ -19,6 +19,8 @@ from . import event_log_workspace as workspace
 from .local_auth import dashboard_session_valid
 
 router = APIRouter()
+from .automation_incident_batch_routes import router as incident_batch_router
+router.include_router(incident_batch_router)
 _SCRIPT = Path(__file__).resolve().parents[1] / "dashboard" / "automation_monitoring.js"
 
 
@@ -65,6 +67,16 @@ def automation_monitoring_script() -> FileResponse:
 async def get_deployment_portfolio(request: Request, recent_days: int = Query(default=30, ge=1, le=365)):
     _require_dashboard(request)
     return await _respond(deployment_portfolio.portfolio, recent_days=recent_days)
+
+
+@router.post("/v1/automation-monitoring/rollout-review")
+async def rollout_review(request: Request):
+    from . import automation_rollout_review as rollout
+    from .event_log_routes import _json_body
+    _require_dashboard(request)
+    spec = await _json_body(request, "version rollout evidence review", strict=True, limit=16384)
+    _require_dashboard(request)
+    return await _respond(rollout.review, spec)
 
 
 @router.get("/v1/automation-monitoring/deployments")

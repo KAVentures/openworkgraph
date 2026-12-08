@@ -342,7 +342,7 @@ export function inspectCandidates(raw,w){
 }
 const el=(tag,text)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=String(text);return n;};
 const button=t=>{const n=el('button',t);n.type='button';return n;};
-const field=(label,n)=>{const l=el('label',label+' ');l.style.display='block';l.style.margin='.4rem 0';l.append(n);return l;};
+const field=(label,n)=>{const l=el('label',label+' ');l.style.display='block';l.style.margin='.4rem 0';if(n.tagName==='SELECT')n.setAttribute('aria-label',label);l.append(n);return l;};
 const input=(max,placeholder='')=>{const n=el('input');n.maxLength=max;n.placeholder=placeholder;return n;};
 const area=(max,placeholder='')=>{const n=el('textarea');n.maxLength=max;n.rows=3;n.style.width='100%';n.placeholder=placeholder;return n;};
 const check=()=>{const n=el('input');n.type='checkbox';return n;};
