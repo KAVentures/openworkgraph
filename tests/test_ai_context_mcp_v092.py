@@ -143,6 +143,19 @@ def test_every_context_mcp_tool_respects_detail_level(tmp_path):
         )
         assert lease.status_code == 200 and lease.json()["access"]["mode"] == "all_saved"
 
+        def history_marker(expected_detail: str) -> str:
+            result = httpx.get(base + "/v1/history/ai-access", headers={**headers, "X-OpenWorkGraph-Context": "ai"})
+            assert result.status_code == 200, result.text
+            assert result.headers["Cache-Control"] == "no-store"
+            assert result.headers["X-OpenWorkGraph-Detail-Level"] == expected_detail
+            marker = result.headers["X-OpenWorkGraph-History-State"]
+            assert re.fullmatch(r"[0-9a-f]{64}", marker)
+            assert result.json()["access"]["mode"] == "all_saved"
+            assert "history_state_fingerprint" not in result.json()
+            return marker
+
+        redacted_marker = history_marker("redacted")
+
         async def call_all() -> dict[str, tuple[str, dict]]:
             params = StdioServerParameters(
                 command=sys.executable,
@@ -170,6 +183,9 @@ def test_every_context_mcp_tool_respects_detail_level(tmp_path):
 
         # --- Redacted (default) ---
         redacted = asyncio.run(call_all())
+        assert history_marker("redacted") == redacted_marker
+        assert redacted["get_current_work_context"][1]["history_consistency"]["authorization_state_rechecked"] is True
+        assert redacted_marker not in redacted["get_current_work_context"][0]
         combined = "\n".join(text for text, _ in redacted.values())
         for name, (text, structured) in redacted.items():
             assert "Anna" not in text and "Svensson" not in text, (name, text[:800])
@@ -180,6 +196,7 @@ def test_every_context_mcp_tool_respects_detail_level(tmp_path):
         # --- Full (user choice) ---
         setting = httpx.post(base + "/v1/ai-context", json={"detail": "full"}, headers=headers)
         assert setting.status_code == 200 and setting.json()["detail_level"] == "full"
+        assert history_marker("full") == redacted_marker
         full = asyncio.run(call_all())
         combined = "\n".join(text for text, _ in full.values())
         # Full = all stored context. Names were tokenized before storage (v0.108),
@@ -187,6 +204,8 @@ def test_every_context_mcp_tool_respects_detail_level(tmp_path):
         assert "Open email from PERSON_" in combined and "Re: Contract for PERSON_" in combined
         assert "Anna" not in combined and "Svensson" not in combined
         assert all(s.get("detail_level") == "full" for _, s in full.values())
+        assert full["get_current_work_context"][1]["history_consistency"]["authorization_state_rechecked"] is True
+        assert redacted_marker not in full["get_current_work_context"][0]
 
         # An AI-context request can read but never change the setting.
         blocked = httpx.post(
@@ -202,6 +221,7 @@ def test_every_context_mcp_tool_respects_detail_level(tmp_path):
         state = httpx.get(base + "/v1/ai-context", headers=headers).json()
         assert state["user_setting"] == "full" and state["detail_level"] == "redacted"
         assert state["locked_by_organization"] is True
+        assert history_marker("redacted") == redacted_marker
         forced = asyncio.run(call_all())
         combined = "\n".join(text for text, _ in forced.values())
         assert "Anna" not in combined and "Svensson" not in combined
