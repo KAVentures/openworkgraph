@@ -246,6 +246,8 @@ def test_current_context_orients_ai_to_repeated_and_agent_evidence(monkeypatch):
     def fake_get(path, params=None):
         if path == "/v1/ai-access":
             return {"enabled": True, "detail_level": "redacted"}
+        if path == "/v1/history/ai-access":
+            return {"access": {"mode": "off"}, "history_state_fingerprint": "a" * 64}
         if path == "/v1/workflow-trace":
             return {"rows": [{"event_id": "e1", "observed_at": "2026-10-06T10:00:00+00:00", "app": "Gmail"}]}
         if path == "/v1/context-pulse":
@@ -294,7 +296,7 @@ def test_current_context_supplements_sparse_rich_tail_and_bounds_agent_lookup(mo
         if path == "/v1/workflow-trace":
             return {"rows": [rich]}
         if path == "/v1/history/ai-access":
-            return {"access": {"mode": "off"}}
+            return {"access": {"mode": "off"}, "history_state_fingerprint": "a" * 64}
         if path == "/v1/context-pulse":
             return {"recent_evidence": [rich], "snapshot_at": "2026-10-06T10:01:00+00:00"}
         if path == "/v1/continuity-references":
@@ -343,7 +345,7 @@ def test_current_context_distinguishes_unavailable_agent_lookup_from_empty_runs(
         if path == "/v1/workflow-trace":
             return {"rows": [rich]}
         if path == "/v1/history/ai-access":
-            return {"access": {"mode": "off"}}
+            return {"access": {"mode": "off"}, "history_state_fingerprint": "a" * 64}
         if path == "/v1/context-pulse":
             return {"recent_evidence": [rich]}
         if path == "/v1/continuity-references":
