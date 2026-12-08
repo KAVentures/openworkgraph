@@ -442,11 +442,13 @@ def get_record_state_receipt(resource_ref: str, source_type: str, confirm_source
     import os
     from datetime import datetime,timezone
     from .ai_access import ai_access_enabled
-    from shared.history_policy import active_ai_history_access
+    from shared.history_policy import ai_history_snapshot
     from shared.capture_control import read_state
     if not ai_access_enabled():
         raise HTTPException(status_code=403,detail='AI access is off')
-    lease=active_ai_history_access();mode=lease.get('mode');window={}
+    lease, generation = ai_history_snapshot()
+    mode = lease.get('mode')
+    window = {}
     if mode!='all_saved':
         if mode=='selected_range':
             window={'since':lease.get('since'),'until':lease.get('until')}
@@ -459,7 +461,13 @@ def get_record_state_receipt(resource_ref: str, source_type: str, confirm_source
             window={key:stamp.astimezone(timezone.utc).isoformat() for key,stamp in zip(window,stamps)}
         except (ValueError,TypeError,OverflowError):
             raise HTTPException(status_code=403,detail='No valid permitted evidence window is available') from None
-    return JSONResponse(current_source_state_receipt(selection,evidence_window=window),headers={'Cache-Control':'no-store'})
+    response = JSONResponse(
+        current_source_state_receipt(selection, evidence_window=window),
+        headers={"Cache-Control": "no-store"},
+    )
+    if not ai_access_enabled() or ai_history_snapshot() != (lease, generation):
+        raise HTTPException(status_code=403, detail="History access changed during the source read")
+    return response
 
 
 @app.get("/v1/record-graph/operation-receipt")
