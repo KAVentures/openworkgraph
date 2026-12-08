@@ -123,6 +123,37 @@ def test_gateway_proposal_review_uses_rebuilt_evidence(tmp_path, monkeypatch, se
                               headers=h).status_code == 422
             assert client.post(url, json={**body, **oversized}, headers=h).status_code == 422
         if selector_kind == "explicit" and selection == {"until": _END}:
+            # Malformed requests should not start a potentially expensive
+            # evidence scan or derivation at all.
+            def unexpected_read(*args, **kwargs):
+                pytest.fail("invalid proposal request reached evidence storage")
+
+            with monkeypatch.context() as patch:
+                patch.setattr("gateway.app.workflow_evidence", unexpected_read)
+                for invalid_window in (
+                    {"since": "not-a-date"},
+                    {"until": "2026-10-04T00:00:00"},
+                    {"since": _END, "until": _END},
+                    {"since": "2026-10-05T00:00:00Z", "until": _END},
+                    {"until": "x" * 129},
+                ):
+                    refused = client.get("/v1/workflow-evidence",
+                                         params={**selector, "include_proposal_request": True, **selection, **invalid_window},
+                                         headers=h)
+                    assert refused.status_code == 422, refused.text
+                    assert client.post(url, json={**body, **invalid_window}, headers=h).status_code == 422
+                for invalid_pin in ("g" * 64, "0" * 64, "A" * 64, "0" * 63):
+                    assert client.post(url, json={**body, "evidence_sha256": invalid_pin}, headers=h).status_code == 422
+
+            # Blank optional bounds are absent, not a second representation
+            # of the implicit snapshot clock.
+            blank = client.get("/v1/workflow-evidence",
+                               params={**selector, "include_proposal_request": True, "since": " ", "until": " "},
+                               headers=h)
+            assert blank.status_code == 200, blank.text
+            assert blank.json()["proposal_request"]["review_parameters"]["since"] is None
+            assert blank.json()["proposal_request"]["review_parameters"]["until"] is None
+
             # Inject the policy change after the real evidence rebuild, not
             # before the request. Both routes must discard the result.
             def change_retention_after_read(*args, **kwargs):
