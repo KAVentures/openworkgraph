@@ -69,7 +69,7 @@ async def _ai_context_middleware(request: Request, call_next):
         ai_context.exit_ai_request(token)
 
     content_type = str(response.headers.get("content-type") or "")
-    level = ai_context.effective_detail()["detail_level"]
+    level = policy.detail["detail_level"] if policy is not None else ai_context.effective_detail()["detail_level"]
     if "application/json" not in content_type:
         if policy is not None:
             return _overview_rejected()

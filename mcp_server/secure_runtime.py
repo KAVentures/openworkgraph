@@ -47,6 +47,7 @@ def detail_level() -> str | None:
 class _OverviewTransportState:
     client: str
     marker: str | None = None
+    detail: str | None = None
     failed: bool = False
 
 
@@ -96,13 +97,19 @@ def secure_get(path: str, params: dict[str, Any] | None = None) -> dict[str, Any
             response = client.get(f"{API_URL}{path}", params=params)
             if guarded:
                 marker = response.headers.get(_OVERVIEW_HEADER)
+                detail = response.headers.get("X-OpenWorkGraph-Detail-Level")
                 if (not isinstance(marker, str) or not re.fullmatch(r"[0-9a-f]{64}", marker)
+                        or detail not in ("full", "redacted")
                         or (state.marker is not None and marker != state.marker)
+                        or (state.detail is not None and detail != state.detail)
                         or (state.marker is None and not response.is_success)):
                     _overview_rejected(state)
-                state.marker = marker
+                state.marker, state.detail = marker, detail
             response.raise_for_status()
-            _record_detail(response)
+            # The unguarded access preflight is not evidence; do not let an
+            # earlier detail setting affect the guarded overview's projection.
+            if state is None or guarded:
+                _record_detail(response)
             payload = response.json()
             if path == "/v1/history/ai-access" and isinstance(payload, dict):
                 # Only this authenticated endpoint can supply the equality
@@ -123,7 +130,8 @@ def secure_post(path: str, payload: dict[str, Any]) -> dict[str, Any]:
     with httpx.Client(timeout=15, headers=_headers()) as client:
         response = client.post(f"{API_URL}{path}", json=payload)
         response.raise_for_status()
-        _record_detail(response)
+        if _OVERVIEW_STATE.get() is None:
+            _record_detail(response)
         return response.json()
 
 
