@@ -1,0 +1,60 @@
+"""Proposal input parsing is bounded before any Gateway evidence scan."""
+import json
+
+import pytest
+
+from gateway import proposal_input as parser
+
+
+@pytest.mark.parametrize("value", [
+    b'{"a":1,"a":2}',
+    b'{"x":{"a":1,"a":2}}',
+    b'{"x":NaN}',
+    b'{"x":Infinity}',
+    b'{"x":-Infinity}',
+    b'{"x":1e999}',
+    b'{"x":-1e999}',
+    b'{"x":"\\ud800"}',
+    b'{"\\udfff":1}',
+    b'{"x":"\xff"}',
+    b'[]',
+    b'null',
+    b'1',
+    b'',
+    b'{}{}',
+])
+def test_strict_decoder_refuses_ambiguous_or_invalid_json(value):
+    with pytest.raises(ValueError):
+        parser.decode_proposal_json(value)
+
+
+def test_valid_unicode_and_finite_values_preserve_shape():
+    value = {"label": "Svensk vård 🔒", "nested": [True, None, 123, 1.25]}
+    for raw in (json.dumps(value), json.dumps(value, ensure_ascii=False).encode(), bytearray(json.dumps(value).encode())):
+        assert parser.decode_proposal_json(raw) == value
+
+
+def test_byte_budget_measures_utf8_not_characters(monkeypatch):
+    raw = json.dumps({"x": "å" * 10}, ensure_ascii=False)
+    monkeypatch.setattr(parser, "MAX_PROPOSAL_JSON_BYTES", len(raw.encode()))
+    assert parser.decode_proposal_json(raw) == {"x": "å" * 10}
+    monkeypatch.setattr(parser, "MAX_PROPOSAL_JSON_BYTES", len(raw.encode()) - 1)
+    with pytest.raises(ValueError, match="byte budget"):
+        parser.decode_proposal_json(raw)
+
+
+def test_depth_budget_and_large_container(monkeypatch):
+    monkeypatch.setattr(parser, "MAX_PROPOSAL_JSON_DEPTH", 4)
+    assert parser.decode_proposal_json('{"a":[[0]]}') == {"a": [[0]]}
+    with pytest.raises(ValueError, match="complexity"):
+        parser.decode_proposal_json('{"a":[[[0]]]}')
+    monkeypatch.setattr(parser, "MAX_PROPOSAL_JSON_NODES", 4)
+    assert parser.decode_proposal_json('{"a":[0,1]}') == {"a": [0, 1]}
+    with pytest.raises(ValueError, match="complexity"):
+        parser.decode_proposal_json('{"a":[0,1,2]}')
+
+
+def test_decoder_does_not_echo_private_input():
+    with pytest.raises(ValueError) as error:
+        parser.decode_proposal_json('{"private-fixture-key":1,"private-fixture-key":2}')
+    assert "private-fixture-key" not in str(error.value)
