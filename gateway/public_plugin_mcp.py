@@ -33,7 +33,7 @@ from .db import GatewayDB
 from .settings import GatewaySettings
 from .query import workflow_trace
 from .lifecycle import get_retention_policy, proposal_visibility_conflict, proposal_visibility_state
-from .proposal_input import decode_proposal_json
+from .proposal_input import decode_proposal_json, validate_proposal_envelope
 from .workflow_evidence import repeated_workflows, workflow_evidence, load_gateway_evidence_window, proposal_pin_bundle
 from shared.time_utils import normalize_optional_timestamp
 from .plugin_context import make_orientation
@@ -833,9 +833,7 @@ def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
                     raise ValueError("invalid ordering")
                 if proposal_json:
                     proposal = decode_proposal_json(proposal_json)
-                    if (not isinstance(proposal, dict) or not re.fullmatch(r"[a-f0-9]{64}", evidence_sha256)
-                            or proposal.get("evidence_sha256") != evidence_sha256):
-                        raise ValueError("proposal evidence pin does not match request")
+                    validate_proposal_envelope(proposal, evidence_sha256)
             except (ValueError, TypeError, RecursionError, OverflowError) as exc:
                 raise ToolError("Invalid proposal window or integrity pin") from None
             visibility = proposal_visibility_state(db, organization_id)
