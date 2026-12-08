@@ -788,13 +788,36 @@ def get_current_work_context(
     # that share stable pointers with the latest one. Pointer overlap only;
     # elapsed time never creates or strengthens a candidate.
     try:
-        continuity_context["resumption"] = secure_runtime.secure_get(
-            "/v1/work-resumption", {"limit": max(3, min(10, int(limit)))},
+        resumption = secure_runtime.secure_get(
+            "/v1/work-resumption",
+            {"limit": max(3, min(10, int(limit))), "snapshot_at": agent_window["until"]},
         )
-    except Exception:
+        if not isinstance(resumption, dict) or not isinstance(resumption.get("candidates"), list):
+            raise ValueError("Invalid resumption response")
+        coverage = resumption.get("coverage")
+        reported = _ts(coverage.get("observation_snapshot_at")) if isinstance(coverage, dict) else None
+        requested = _ts(agent_window["until"])
+        continuity_context["resumption"] = {
+            **resumption,
+            "source_status": "available",
+            "requested_snapshot_at": agent_window["until"],
+            "server_snapshot_confirmed": requested is not None and reported == requested,
+        }
+        if not continuity_context["resumption"]["server_snapshot_confirmed"]:
+            # An older endpoint may ignore the cutoff. Do not mix its
+            # unconfirmed navigation evidence into a cutoff-scoped overview.
+            # The direct resumption tool remains available for a fresh read.
+            continuity_context["resumption"] = {
+                "candidates": [],
+                "source_status": "snapshot_unconfirmed",
+                "requested_snapshot_at": agent_window["until"],
+                "server_snapshot_confirmed": False,
+                "notice": "Resumption lookup did not confirm the requested observation boundary. Use a fresh authorized lookup before relying on its evidence.",
+            }
+    except Exception as exc:
         continuity_context["resumption"] = {
             "candidates": [],
-            "source_status": "unavailable",
+            "source_status": "history_access_limited" if _history_access_problem(exc) else "unavailable",
             "notice": "Earlier-session lookup could not be checked; no absence of resumed work was established.",
         }
     resumption_count = len(list(continuity_context["resumption"].get("candidates") or []))
