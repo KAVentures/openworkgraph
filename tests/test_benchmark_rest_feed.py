@@ -26,6 +26,24 @@ def test_benchmark_refuses_settings_beyond_feed_limits():
     assert out.returncode != 0
 
 
+@pytest.mark.parametrize(("args", "message"), [
+    (["--help"], "usage:"),
+    (["--crsh"], "unrecognized arguments: --crsh"),
+    (["10", "1", "10", "--crash"], "--crash requires events_per_window greater than page_size"),
+    (["--profiles=0"], "--profiles requires"),
+])
+def test_benchmark_validates_requested_scenarios_before_running(args, message):
+    out = subprocess.run(
+        [sys.executable, str(ROOT / "scripts" / "benchmark_rest_feed.py"), *args],
+        capture_output=True, text=True, timeout=60, cwd=ROOT,
+    )
+    if args == ["--help"]:
+        assert out.returncode == 0 and message in out.stdout
+    else:
+        assert out.returncode == 2 and message in out.stderr
+        assert not out.stdout
+
+
 def test_crash_mid_window_keeps_nothing_partial_and_retry_completes():
     out = subprocess.run([sys.executable, str(ROOT / "scripts" / "benchmark_rest_feed.py"), "60", "2", "10", "--crash"],
                          capture_output=True, text=True, timeout=120, cwd=ROOT)

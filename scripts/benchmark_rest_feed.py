@@ -9,6 +9,7 @@ Reports wall time, events per second, peak RSS and correctness checks as JSON. B
 """
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import platform
@@ -30,17 +31,23 @@ ENV = "OWG_REST_TOKEN_BENCH"
 
 
 def main(argv: list[str]) -> int:
-    argv = list(argv)
-    flags = [a for a in argv if a.startswith("--")]
-    argv = [a for a in argv if not a.startswith("--")] + flags
-    per_window = int(argv[0]) if argv and not argv[0].startswith("--") else 2000
-    numbers = [a for a in argv if not a.startswith("--")]
-    windows = int(numbers[1]) if len(numbers) > 1 else 3
-    page_size = int(numbers[2]) if len(numbers) > 2 else 500
-    crash = "--crash" in argv
+    parser = argparse.ArgumentParser(description="Run the synthetic REST feed ingestion benchmark.")
+    parser.add_argument("events_per_window", nargs="?", type=int, default=2000)
+    parser.add_argument("windows", nargs="?", type=int, default=3)
+    parser.add_argument("page_size", nargs="?", type=int, default=500)
+    parser.add_argument("--crash", action="store_true", help="fail page two of the final window and retry")
+    parser.add_argument("--concurrent", action="store_true", help="race two runs of the same profile")
+    parser.add_argument("--cancel", action="store_true", help="disable the profile during a run")
+    parser.add_argument("--profiles", type=int, metavar="N", help="run 2–19 additional profiles in parallel")
+    args = parser.parse_args(argv)
+    per_window, windows, page_size = args.events_per_window, args.windows, args.page_size
     if not (1 <= per_window <= 10000 and 1 <= windows <= 7 and 1 <= page_size <= 500
             and -(-per_window // page_size) <= 20):
-        raise SystemExit("events_per_window <= 10000, windows <= 7, page_size <= 500, at most 20 pages per window")
+        parser.error("events_per_window <= 10000, windows <= 7, page_size <= 500, at most 20 pages per window")
+    if args.crash and per_window <= page_size:
+        parser.error("--crash requires events_per_window greater than page_size")
+    if args.profiles is not None and not 2 <= args.profiles <= 19:
+        parser.error("--profiles requires 2–19 additional profiles")
     with tempfile.TemporaryDirectory(prefix="owg-rest-bench-") as directory:
         os.environ.update(WORKFLOW_OBSERVER_DATA=directory, WORKFLOW_OBSERVER_AUTH_DIR=str(Path(directory) / "auth"),
                           OWG_REST_ALLOWED_ENDPOINTS=json.dumps([URL]), **{ENV: "synthetic-benchmark-token-123456"})
@@ -93,7 +100,7 @@ def main(argv: list[str]) -> int:
         timings, added, recovery = [], 0, None
         for number in range(windows):
             current = rest.inventory()["profiles"][0]
-            if crash and number == windows - 1 and -(-per_window // page_size) > 1:
+            if args.crash and number == windows - 1:
                 # Fail the last window part-way (second page), then run it again as a scheduler retry would.
                 failure["armed"] = True
                 before = workspace.list_logs()["logs"][0]["events"] if workspace.list_logs()["logs"] else 0
@@ -120,7 +127,7 @@ def main(argv: list[str]) -> int:
                 baseline_retained == baseline_added == per_window * windows
             )
         concurrency = None
-        if "--concurrent" in argv:
+        if args.concurrent:
             import threading
             rest._now = lambda: now + timedelta(days=1, hours=1)  # one more window is due
             current = rest.inventory()["profiles"][0]
@@ -151,7 +158,7 @@ def main(argv: list[str]) -> int:
             concurrency = {"simultaneous_runs": 2, "outcomes": sorted(outcomes),
                            "exactly_one_ingested": len(ok) == 1}
         cancellation = None
-        if "--cancel" in argv:  # disables the profile, so run after contention
+        if args.cancel:  # disables the profile, so run after contention
             import threading
             rest._now = lambda: now + timedelta(days=2, hours=1)  # another window is due
             current = rest.inventory()["profiles"][0]
@@ -193,11 +200,9 @@ def main(argv: list[str]) -> int:
                             "events_retained_by_cancelled_run": after - before}
         retained = workspace.list_logs()["logs"][0]["events"]  # only the benchmark profile's log exists yet
         parallel = None
-        count = next((int(a.split("=", 1)[1]) for a in argv if a.startswith("--profiles=")), 0)
-        if count:
+        count = args.profiles
+        if count is not None:
             import threading
-            if not 2 <= count <= 19:
-                raise SystemExit("--profiles=N takes 2..19 (the feed allows 20 profiles, one is in use)")
             extra = [rest.create({**profile["config"], "name": f"Parallel {i}", "credential_env": ENV,
                                   "confirm_configuration": True, "confirm_activity_labels": True})
                      for i in range(count)]
