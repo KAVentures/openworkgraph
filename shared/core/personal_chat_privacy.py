@@ -63,7 +63,12 @@ def suppress_personal_chat_evidence(value: Any) -> Any:
         return tuple(suppress_personal_chat_evidence(item) for item in value)
     if not isinstance(value, dict):
         return value
-    if personal_chat_record(value):
+    already_excluded = (
+        value.get("app") == "Excluded"
+        and value.get("excluded") is True
+        and value.get("excluded_by") == "personal_chat_default"
+    )
+    if personal_chat_record(value) or already_excluded:
         structural = {
             field: value[field]
             for field in ("event_id", "observed_at", "source", "event_type", "duration_seconds")
