@@ -351,3 +351,45 @@ def test_new_gateway_ingest_excludes_before_persisting_legacy_payload(tmp_path):
     assert (app, title) == ("Excluded", "")
     assert json.loads(meta)["excluded_by"] == "personal_chat_default"
     assert "SECRET" not in meta
+
+
+def test_gateway_migration_keeps_canonical_source_and_aliases_on_legacy_rows(tmp_path):
+    path = tmp_path / "gw.db"
+    db = GatewayDB(f"sqlite:///{path}")
+    db.init()
+    rows = [
+        ("org1", "same", "Excluded", "browser_extension", "app_focus", "SYNTHETIC_SECRET", "{}"),
+        ("org1", "alias", "Editor", "desktop", "app_focus", "SYNTHETIC_SECRET",
+         json.dumps({"container_app": "Signal.exe", "target": {"label": "SYNTHETIC_SECRET"}})),
+        ("org1", "whitespace", "\tSignal.exe\n", "desktop", "focus_span", "SYNTHETIC_SECRET", "{}"),
+        ("org1", "corrupt", "msedge.exe", "desktop", "focus_span", "SYNTHETIC_SECRET (InPrivate)", "not-json"),
+        ("org1", "scalar", "Signal", "desktop", "focus_span", "SYNTHETIC_SECRET", '"SYNTHETIC_SECRET"'),
+        ("org1", "bad-excluded", "Excluded", "browser_extension", "app_focus", "SYNTHETIC_SECRET", "[]"),
+        ("org2", "same", "Excluded", "desktop", "focus_span", "", '{"time": 17, "excluded": true}'),
+        ("org2", "corrupt", "Editor", "desktop", "focus_span", "Work", "not-json"),
+        ("org2", "whitespace", "Signal Desktop Helper", "desktop", "focus_span", "Work", "{}"),
+        ("org2", "alias", "Editor", "desktop", "focus_span", "Work", '{"container_app": "Editor"}'),
+    ]
+    with sqlite3.connect(path) as conn:
+        conn.executemany(
+            "INSERT INTO evidence_events(organization_id, event_id, app, source, event_type, window_title, metadata_json, observed_at, ingested_at)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, 't', 't')", rows,
+        )
+    assert db.reharden_stored_browser_rows(batch_size=2) == 6
+    with sqlite3.connect(path) as conn:
+        actual = conn.execute(
+            "SELECT organization_id, event_id, app, source, event_type, window_title, metadata_json "
+            "FROM evidence_events ORDER BY organization_id, event_id"
+        ).fetchall()
+    assert len(actual) == len(rows)
+    original = {(row[0], row[1]): row for row in rows}
+    for row in actual:
+        if row[0] == "org1":
+            assert row[2] == "Excluded"
+            assert row[3:5] == original[row[:2]][3:5]
+            assert row[5] == ""
+            assert json.loads(row[6])["excluded"] is True
+            assert "SYNTHETIC_SECRET" not in row[6]
+        else:
+            assert row == original[row[:2]]
+    assert db.reharden_stored_browser_rows(batch_size=2) == 0
