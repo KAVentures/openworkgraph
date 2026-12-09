@@ -46,6 +46,22 @@ def _load_names(name: str) -> frozenset[str]:
     return frozenset(line.strip() for line in lines if line.strip() and not line.startswith("#"))
 
 
+# Common lower-case words that are also listed surnames ("can", "do", "back",
+# "page"). In lower-case chat text they are never read as a surname, and a
+# given name followed by one of them still counts as a name ("hej anna can you").
+LOWERCASE_COMMON_WORDS = frozenset("""
+a about after again all also am an and any are as ask at back be been before best block but by can
+check come could day did do does done down early fast fine for from get go good got had has have he
+head her here high him his how i if in into is it its just key know last later law lay let light like
+link long look main make may me means more most much must my need new next no not now of off ok on
+one only or our out over page please post price quick ready right said see self send set she short
+should small so some soon still such sure take tell than thanks that the their them then there these
+they this time to today tomorrow too try up us was way we well were what when where which who why
+will with would yes yet you your
+att av bara bra de det du där efter eller en ett för gärna han har hon hur här idag imorgon inte
+jag kan kanske men med mig nu när och om på sen ska som tack till var vi vill är
+""".split())
+
 # Curated non-ambiguous given names below the source lists' frequency thresholds.
 FIRST_NAMES = _load_names("first_names.txt") | _load_names("first_names_supplement.txt")
 SURNAMES = _load_names("surnames.txt") | _load_names("surnames_supplement.txt")

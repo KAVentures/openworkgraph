@@ -118,3 +118,18 @@ def test_list_artifacts_stay_readable_as_words(text):
 @pytest.mark.parametrize("text,name", [("Don Draper called", "Draper"), ("Meeting with Al Pacino", "Pacino")])
 def test_list_artifacts_still_count_beside_a_surname(text, name):
     assert name not in redact_contextually(text)
+
+
+@pytest.mark.parametrize(
+    "text,kept",
+    [
+        ("hej anna can you check", " can you check"),
+        ("hi sara do you have time", " do you have time"),
+        ("call with lars back later", " back later"),
+        ("meeting with anna page 2", " page 2"),
+    ],
+)
+def test_common_words_after_a_lowercase_name_stay_readable(text, kept):
+    name = text.split()[2] if text.startswith(("call", "meeting")) else text.split()[1]
+    for out in _both(text):
+        assert out.endswith(kept) and name not in out and "PERSON_" in out

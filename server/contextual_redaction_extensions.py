@@ -14,7 +14,7 @@ import re
 from typing import Any, Callable
 
 from . import presentation
-from .contextual_redaction import AMBIGUOUS_NAMES, FIRST_NAMES, SURNAMES, STOPWORDS, ORGANIZATIONS, PLACE_ORG_NOUNS
+from .contextual_redaction import AMBIGUOUS_NAMES, FIRST_NAMES, LOWERCASE_COMMON_WORDS, SURNAMES, STOPWORDS, ORGANIZATIONS, PLACE_ORG_NOUNS
 
 _WORD = r"[A-Za-zÀ-ÖØ-öø-ÿ][A-Za-zÀ-ÖØ-öø-ÿ'’-]*"
 _TOKEN = r"(?:OWNER|PERSON(?:_[0-9A-F]{4,})?|[A-Z][A-Z_]*_[0-9A-F]{4,})"
@@ -23,7 +23,7 @@ _POSSESSIVE_RE = re.compile(rf"\b({_WORD})\s+({_WORD})(['’]s)\b")
 # "Jan van Berg", "Jan van der Berg", "María de la Cruz": one to three particles.
 _PARTICLE_RE = re.compile(rf"\b({_WORD})((?:\s+(?i:{'|'.join(sorted(_PARTICLES))})){{1,3}})\s+({_WORD})\b")
 _LOWER_PAIR_RE = re.compile(rf"\b({_WORD})\s+({_WORD})\b")
-_LOWER_SINGLE_RE = re.compile(r"(?<![\w'’-])(?P<name>[a-zà-öø-ÿ][a-zà-öø-ÿ'’-]{1,30})(?![\w'’@-]|\.\w|\s+(?!(?:about|om|re|regarding|today|tomorrow|tonight|at|on|in|kl|idag|imorgon|ikväll|på|i|och|and|for|för|tomorrow)\b)[a-zà-öø-ÿ]|\s*[\[({]\s*at\s*[\])}])")
+_LOWER_SINGLE_RE = re.compile(r"(?<![\w'’-])(?P<name>[a-zà-öø-ÿ][a-zà-öø-ÿ'’-]{1,30})(?![\w'’@-]|\.\w|\s+(?!(?:" + "|".join(sorted(LOWERCASE_COMMON_WORDS | {"regarding", "tonight", "kl", "ikväll", "i"})) + r")\b)[a-zà-öø-ÿ]|\s*[\[({]\s*at\s*[\])}])")
 _WORD_START_RE = re.compile(r"(?<![A-Za-zÀ-ÖØ-öø-ÿ'’-])(?=[A-Za-zÀ-ÖØ-öø-ÿ])")
 _TOKEN_COMMA_RE = re.compile(rf"\b({_TOKEN}),\s+({_WORD})\b")
 _TOKEN_SLASH_AFTER_RE = re.compile(rf"\b({_TOKEN})\s*/\s*({_WORD})\b")
@@ -108,7 +108,7 @@ def _pre_redact(text: str, never: tuple[str, ...]) -> str:
         fk, lk = _base(first), _base(last)
         if first != first.lower() or last != last.lower():
             continue
-        if fk not in _FIRST or fk in _AMBIG or lk in _AMBIG:
+        if fk not in _FIRST or fk in _AMBIG or lk in _AMBIG or lk in LOWERCASE_COMMON_WORDS:
             continue
         search_lead = match.start() == 0 and bool(_SEARCH_TITLE_RE.search(out[match.end():]))
         search_surname = search_lead and lk not in _SEARCH_NON_NAMES and len(lk) >= 3

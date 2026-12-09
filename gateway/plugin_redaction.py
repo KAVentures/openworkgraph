@@ -13,7 +13,7 @@ import hmac
 import re
 from typing import Any, Iterable
 
-from server.contextual_redaction import AMBIGUOUS_NAMES, FIRST_NAMES, SURNAMES, Detector, Settings, STOPWORDS, ORGANIZATIONS
+from server.contextual_redaction import AMBIGUOUS_NAMES, FIRST_NAMES, LOWERCASE_COMMON_WORDS, SURNAMES, Detector, Settings, STOPWORDS, ORGANIZATIONS
 from shared.core.sensitive_identifiers import redact_sensitive_identifiers, shield_uuids, token_minter, unshield_uuids
 from shared.core.identity_cues import redact_explicit_person_cues, redact_labeled_person_fields
 
@@ -141,7 +141,7 @@ _LOWER_CUE_PAIR = re.compile(
 )
 
 # "Chat with priya": one lower-case listed given name after the same cues.
-_LOWER_CUE_SINGLE = re.compile(_LOWER_CUE_PAIR.pattern.split("(?P<first>")[0] + r"(?P<first>[a-zà-öø-ÿ][a-zà-öø-ÿ'’-]+)(?![\w'’@-]|\.\w|\s+(?!(?:about|om|re|regarding|today|tomorrow|tonight|at|on|in|kl|idag|imorgon|ikväll|på|i|och|and|for|för|tomorrow)\b)[a-zà-öø-ÿ]|\s*[\[({]\s*at\s*[\])}])")
+_LOWER_CUE_SINGLE = re.compile(_LOWER_CUE_PAIR.pattern.split("(?P<first>")[0] + r"(?P<first>[a-zà-öø-ÿ][a-zà-öø-ÿ'’-]+)(?![\w'’@-]|\.\w|\s+(?!(?:" + "|".join(sorted(LOWERCASE_COMMON_WORDS | {"regarding", "tonight", "kl", "ikväll", "i"})) + r")\b)[a-zà-öø-ÿ]|\s*[\[({]\s*at\s*[\])}])")
 
 class PublicRedactor:
     def __init__(self, *, secret: str, principal: str, owner_names: Iterable[str] = ()):
@@ -225,6 +225,7 @@ class PublicRedactor:
             lambda m: m.group(0)[: m.start("first") - m.start()] + self._token("PERSON", f"{m.group('first')} {m.group('last')}")
             if m.group("first") in FIRST_NAMES and m.group("last") in SURNAMES
             and m.group("first") not in AMBIGUOUS_NAMES and m.group("last") not in AMBIGUOUS_NAMES
+            and m.group("last") not in LOWERCASE_COMMON_WORDS
             else m.group(0),
             text,
         )
