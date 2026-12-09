@@ -464,6 +464,9 @@ class Detector:
             return False
         if key in SURNAMES or _fold(key) in SURNAMES:
             return True
+        # "O'Brien", "D’Angelo": the lists spell these without the apostrophe.
+        if ("'" in key or "’" in key) and re.sub(r"['’]", "", key) in SURNAMES:
+            return True
         # Swedish genitive "Svenssons", compound "Lindqvist-Berg".
         if key.endswith("s") and key[:-1] in SURNAMES:
             return True

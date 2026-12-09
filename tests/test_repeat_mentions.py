@@ -61,3 +61,14 @@ def test_display_name_mentions_are_one_token(text, leaks):
 def test_mention_before_a_capitalised_sentence_word_keeps_it():
     for out in _both("@Anna Please review"):
         assert out.endswith(" Please review"), out
+
+
+@pytest.mark.parametrize("text", ["From: O'Brien, Mary", "Meeting with Mary O'Brien"])
+def test_apostrophe_surnames_are_recognised(text):
+    for out in _both(text):
+        assert "Brien" not in out and "Mary" not in out, out
+
+
+def test_apostrophe_surname_alone_stays_readable():
+    for out in _both("the O'Brien case"):
+        assert out == "the O'Brien case"
