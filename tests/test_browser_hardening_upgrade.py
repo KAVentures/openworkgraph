@@ -573,3 +573,66 @@ def test_exclusion_rewrite_rolls_back_canonical_and_derived_rows_together(monkey
     with db.connect() as conn:
         assert not conn.execute("SELECT 1 FROM privacy_migrations WHERE migration_key = ?",
                                 (db._browser_privacy_migration_key({}),)).fetchone()
+
+
+@pytest.mark.parametrize("identity", [
+    {"app": "msedge.exe", "window_title": "SYNTHETIC_SECRET (InPrivate)"},
+    {"app": "Signal.exe", "window_title": "SYNTHETIC_SECRET"},
+    {"app": "Excluded", "window_title": ""},
+    {"app": "Chrome", "window_title": "Work", "excluded": True},
+])
+def test_legacy_excluded_interactions_are_not_available_in_local_review(monkeypatch, tmp_path, identity):
+    from datetime import datetime, timezone
+    from server import db, capture_depth
+
+    monkeypatch.setattr(db, "DB_PATH", tmp_path / "workflow_observer.db")
+    db.init_db()
+    points = [[0, 0.1, 0.1], [250, 0.2, 0.2]]
+    meta = {"page": {"hostname": "example.org", "pathname": "/work"}}
+    hidden_meta = dict(meta)
+    if identity.get("excluded"):
+        hidden_meta["excluded"] = True
+    base = dict(_legacy_event(), observed_at=datetime.now(timezone.utc).isoformat(),
+                event_type="browser_pointer_trajectory", app="Chrome", window_title="Work",
+                metadata=meta)
+    hidden = dict(base, event_id="hidden", app=identity["app"],
+                  window_title=identity["window_title"], metadata=hidden_meta)
+    ordinary = dict(base, event_id="work")
+    with db.connect() as conn:
+        for event in (hidden, ordinary):
+            db._insert_event(conn, "events", event)
+            conn.execute("INSERT INTO pointer_trajectory_points VALUES (?, ?)",
+                         (event["event_id"], json.dumps(points)))
+        db._insert_event(conn, "events", dict(hidden, event_id="hidden-click", event_type="browser_click"))
+        db._insert_event(conn, "events", dict(ordinary, event_id="work-click", event_type="browser_click"))
+        conn.execute("INSERT INTO pointer_trajectory_points VALUES (?, ?)", ("orphan", json.dumps(points)))
+    assert db.pointer_trajectory_points("hidden") is None
+    assert db.pointer_trajectory_points("orphan") is None
+    assert db.pointer_trajectory_points("work") == points
+    heatmap = capture_depth.pointer_heatmap(hostname="example.org", pathname="/work")
+    assert heatmap["samples"] == 2 and heatmap["batches"] == 1
+    assert heatmap["pages"] == [{"page": "example.org/work", "samples": 2}]
+    playback = capture_depth.interaction_playback(hostname="example.org", pathname="/work")
+    assert playback["path_points_recorded"] == 2
+    assert len(playback["items"]) == 1
+    assert playback["items"][0]["kind"] == "click"
+    # This is read protection: no claim that the historical bytes were erased.
+    with db.connect() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM pointer_trajectory_points").fetchone()[0] == 3
+
+
+@pytest.mark.parametrize("metadata", ["not-json", "null", "[]", "42"])
+def test_local_interaction_review_fails_closed_for_invalid_metadata(monkeypatch, tmp_path, metadata):
+    from datetime import datetime, timezone
+    from server import db, capture_depth
+
+    monkeypatch.setattr(db, "DB_PATH", tmp_path / "workflow_observer.db")
+    db.init_db()
+    with db.connect() as conn:
+        db._insert_event(conn, "events", dict(_legacy_event(), event_id="broken",
+            observed_at=datetime.now(timezone.utc).isoformat(), event_type="browser_pointer_trajectory"))
+        conn.execute("UPDATE events SET metadata_json = ? WHERE event_id = 'broken'", (metadata,))
+        conn.execute("INSERT INTO pointer_trajectory_points VALUES ('broken', '[[0,0.5,0.5]]')")
+    assert db.pointer_trajectory_points("broken") is None
+    assert capture_depth.pointer_heatmap()["pages"] == []
+    assert capture_depth.interaction_playback(hostname="")["path"] == []
