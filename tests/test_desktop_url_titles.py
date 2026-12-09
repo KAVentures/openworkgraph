@@ -492,3 +492,19 @@ def test_accented_names_and_labelled_passcodes_are_tokenized(app, title, leaked)
 @pytest.mark.parametrize("title", ["Pin 2024 roadmap", "access code review notes", "Security code review for PR 42", "Café opening hours"])
 def test_passcode_and_accent_rules_leave_ordinary_titles(title):
     assert btp.protect_titles_at_rest({"app": "Notes", "window_title": title})["window_title"] == title
+
+
+@pytest.mark.parametrize("app,title,leaked", [
+    ("Excel", "payroll_jane.doe_2026.xlsx", ["jane", "doe"]),
+    ("Finder", "john.smith resume.pdf", ["john", "smith"]),
+    ("Excel", "anna.svensson.xlsx", ["anna", "svensson"]),
+    ("Terminal", "git log --author=jane.doe", ["jane.doe"]),
+])
+def test_dotted_account_names_in_file_names_are_tokenized(app, title, leaked):
+    out = btp.protect_titles_at_rest({"app": app, "window_title": title})["window_title"]
+    assert not [v for v in leaked if v in out.lower()], out
+
+
+@pytest.mark.parametrize("title", ["config.yaml - repo", "main.py - app", "mail.google.com - Inbox", "app.module.ts", "user.service.ts", "os.path join", "self.name", "report.final draft"])
+def test_dotted_name_rule_leaves_file_and_code_names(title):
+    assert btp.protect_titles_at_rest({"app": "Code", "window_title": title})["window_title"] == title
