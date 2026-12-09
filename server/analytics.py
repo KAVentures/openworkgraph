@@ -13,6 +13,7 @@ from typing import Any
 from .db import rows, normalized_rows, table_revision
 from shared.core.normalizer import normalize_event, safe_surface
 from shared.core.browser_utils import is_browser_app
+from shared.work_text_context import cut_at_word
 
 
 def _workflow_label(e: dict[str, Any]) -> str:
@@ -20,7 +21,7 @@ def _workflow_label(e: dict[str, Any]) -> str:
     title = (e.get("window_title") or "").strip()
     if is_browser_app(app) and title:
         if len(title) > 80:
-            title = title[:77] + "…"
+            title = cut_at_word(title, 77) + "…"
         return f"{app} · {title}"
     return app
 

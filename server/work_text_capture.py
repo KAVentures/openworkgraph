@@ -19,7 +19,7 @@ import threading
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
-from shared.work_text_context import bounded_context
+from shared.work_text_context import bounded_context, cut_at_word
 
 from .db import DATA_DIR
 
@@ -390,10 +390,10 @@ def cloud_sync_snapshot() -> dict[str, Any]:
                 "hostname": row["hostname"],
                 "page_title": row["page_title"],
                 "kind": row["kind"],
-                "redacted_text": str(row["redacted_text"])[:1600],
+                "redacted_text": (synced := cut_at_word(str(row["redacted_text"]), 1600)),
                 "context": {**bounded_context(json.loads(row["context_json"])),
-                            "sync_truncated": len(row["redacted_text"]) > 1600,
-                            "synced_characters": min(len(row["redacted_text"]), 1600)},
+                            "sync_truncated": len(row["redacted_text"]) > len(synced),
+                            "synced_characters": len(synced)},
             })
         return {"items": items, "consent_version": CLOUD_ACK_VERSION,
                 "granted_at": granted_at.isoformat()}
