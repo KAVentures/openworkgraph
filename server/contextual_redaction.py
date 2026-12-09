@@ -173,7 +173,7 @@ _MESSAGE_CUE_RE = re.compile(
 )
 # A signature line: "— Johanna" on its own line, with a listed given name.
 _DASH_SIGNATURE_RE = re.compile(
-    r"(?P<lead>(?:^|\n)[ \t]*[—–-]{1,2}[ \t]*)(?P<name>[A-ZÀ-ÖØ-Þ][a-zà-öø-ÿ]+)(?=[ \t]*(?:\n|$))")
+    r"(?P<lead>(?:^|\n)[ \t]*[—–-]{1,2}[ \t]*)(?P<name>[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿ]+)(?=[ \t]*(?:\n|$))")
 # Account handles after a person cue: "Assignee: dmitri.ivanov", "Owner = priya.k",
 # "PR by olle-svensson". The first part must be a listed given name and the
 # second a listed surname or an initial.
@@ -262,7 +262,7 @@ _VI_NAME_RE = re.compile(
 # "J. Smith", "A. Svensson": a single initial before a known surname. A
 # following lowercase word ("Vitamin D. Brown rice") reads as a phrase instead.
 _INITIAL_SURNAME_RE = re.compile(
-    r"(?<![\w.])[A-Z]\.\s?(?P<surname>[A-ZÀ-ÖØ-Þ][a-zà-öø-ÿ'’-]+)(?![\w])")
+    r"(?<![\w.])[A-Z]\.\s?(?P<surname>[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿ'’-]+)(?![\w])")
 # An honorific is a strong person cue, so a particle surname after it is a name
 # even when the surname is unknown: "mevrouw de Vries", "Herr von Weizsäcker",
 # "Mme de la Tour". The honorific itself stays readable.
@@ -271,12 +271,12 @@ _PARTICLE_HINT_RE = re.compile(r"\s(?:van|von|de|del|della|der|den|da|das|dos|du
 _HONORIFIC_PARTICLE_RE = re.compile(
     rf"(?<![\w])(?P<honorific>(?:{HONORIFICS}|{_LOWER_HONORIFICS})\s+)"
     r"(?P<name>(?:(?:van|von|de|del|della|der|den|da|das|dos|du|di|la|le|ter|ten|af|av|zu)\s+){1,3}"
-    r"[A-ZÀ-ÖØ-Þ][a-zà-öø-ÿ'’-]+(?:-[A-ZÀ-ÖØ-Þ][a-zà-öø-ÿ'’-]+)?)(?![\w])"
+    r"[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿ'’-]+(?:-[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿ'’-]+)?)(?![\w])"
 )
-_SLASH_SIGNOFF_RE = re.compile(r"(?P<lead>(?:^|(?<=[\s,]))\s*)/(?P<name>[A-ZÀ-ÖØ-Þ][a-zà-öø-ÿ]+)(?=[ \t]*(?:\n|$))")
+_SLASH_SIGNOFF_RE = re.compile(r"(?P<lead>(?:^|(?<=[\s,]))\s*)/(?P<name>[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿ]+)(?=[ \t]*(?:\n|$))")
 # "Vitamin D. Brown rice", "Plan B. Smith": a capitalised word directly before
 # the initial makes it part of a product/plan name, not a person's initial.
-_CAPITALISED_BEFORE_RE = re.compile(r"[A-ZÀ-ÖØ-Þ][\w'’-]*\s+$")
+_CAPITALISED_BEFORE_RE = re.compile(r"[A-ZÀ-ÖØ-ÞĀ-ɏ][\w'’-]*\s+$")
 # Surnames that are also everyday words: "Q. Brown fox", "A. Green light".
 # Followed by a lowercase word these read as phrases, so they stay readable;
 # "J. Smith approved" is still a person.
@@ -299,10 +299,10 @@ _CHAT_NICK_RE = re.compile(
     r"(?m)(?P<lead>^[ \t]*(?:\[?\d{1,2}:\d{2}(?::\d{2})?(?:\s?[AP]M)?\]?[ \t]*)?)<(?P<nick>[A-Za-z][A-Za-z0-9._-]{1,30})>(?=[ \t])"
 )
 _PAIRED_NAMES_RE = re.compile(
-    r"(?<![\w-])(?P<a>[A-ZÀ-ÖØ-Þ][a-zà-öø-ÿ]+)(?P<mark>\s+(?:x|×|<>|<->|\+)\s+)(?P<b>[A-ZÀ-ÖØ-Þ][a-zà-öø-ÿ]+)(?![\w-])"
+    r"(?<![\w-])(?P<a>[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿ]+)(?P<mark>\s+(?:x|×|<>|<->|\+)\s+)(?P<b>[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿ]+)(?![\w-])"
 )
 _NAME_PARTICLES = frozenset("van von de del della der den da das dos du di la le ter ten af av zu".split())
-_ARABIC_ARTICLE_SURNAME_RE = re.compile(r"(?:[Aa][lnrsdtz]|[Ee]l|[Aa]sh|[Uu]l|[Aa]bd)-[A-ZÀ-ÖØ-Þ][a-zà-öø-ÿ'’]+")
+_ARABIC_ARTICLE_SURNAME_RE = re.compile(r"(?:[Aa][lnrsdtz]|[Ee]l|[Aa]sh|[Uu]l|[Aa]bd)-[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿ'’]+")
 _LOWER_NEXT_RE = re.compile(r"\s+[a-zà-öø-ÿ]")
 # Team, department and group words in scripts without capitals: a cue
 # before "销售团队" (sales team) or "فريق المبيعات" names a group, not a person.
@@ -313,7 +313,7 @@ _GROUP_WORD_RE = re.compile(
 # Names with surname particles: "Jan van der Berg", "María de la Cruz",
 # "Fatima Zahra El Amrani", "Omar bin Khalid". Accepted when the first word is
 # a known given name; the whole name becomes one token.
-_NAME_CAP = r"[A-ZÀ-ÖØ-Þ][a-zà-öø-ÿ'’-]+"
+_NAME_CAP = r"[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿ'’-]+"
 _PARTICLE_NAME_RE = re.compile(
     r"(?<![\w])(?P<first>" + _NAME_CAP + r")(?:\s+" + _NAME_CAP + r"){0,2}"
     r"(?:\s+(?:van|von|de|del|della|der|den|da|das|dos|du|di|la|le|el|al|El|Al|bin|ben|ibn|abu|Abu|ter|ten|af|av|zu|y)){1,3}"
@@ -325,7 +325,7 @@ _PARTICLE_NAME_RE = re.compile(
 _MENTION_RE = re.compile(r"(?<![\w@/.])@(?P<handle>[A-Za-z][A-Za-z0-9._-]{1,38}[A-Za-z0-9])(?![\w/@-]|\.\w)")
 # "jane.doe" in body text and handles: a first name and surname joined by a dot.
 _DOTTED_NAME_RE = re.compile(r"(?<![A-Za-z0-9.@])([A-Za-z]{2,})\.([A-Za-z]{2,})(?![A-Za-z0-9@])")
-_WORD_RE = re.compile(r"[A-Za-zÀ-ÖØ-öø-ÿ][A-Za-zÀ-ÖØ-öø-ÿ'’-]*")
+_WORD_RE = re.compile(r"[A-Za-zÀ-ÖØ-öø-ÿĀ-ɏ][A-Za-zÀ-ÖØ-öø-ÿĀ-ɏ'’-]*")
 _TOKEN_RE = re.compile(r"\b(?:OWNER(?:_EMAIL|_PHONE)?|PERSON|[A-Z][A-Z_]*_[0-9A-F]{4,})\b")
 _URL_RE = re.compile(r"(?:https?://|www\.)\S+", re.IGNORECASE)
 _LONG_ID_RE = re.compile(r"(?<![\w+-])\d{10,}(?![\w-])")  # "+4790012345" is a phone number

@@ -30,3 +30,16 @@ def test_greeted_and_inflected_names_are_protected(text, leak):
 def test_groups_and_lowercase_nouns_stay_readable(text):
     for out in _both(text):
         assert out == text
+
+
+@pytest.mark.parametrize("text,leaks", [
+    ("Toplantı: Ayşe Yılmaz", ("Ayşe", "Yılmaz")),
+    ("Meeting with Łukasz Wiśniewski", ("Łukasz", "Wiśniewski")),
+    ("Call with Ștefan Popescu", ("Ștefan", "Popescu")),
+    ("Şule Kılıç approved the PR", ("Şule", "Kılıç")),
+    ("Attendees: Ayşe, Łukasz", ("Ayşe", "Łukasz")),
+    ("Mehmet Yilmaz approved the PR", ("Mehmet", "Yilmaz")),
+])
+def test_names_with_latin_extended_letters_are_whole_words(text, leaks):
+    for out in _both(text):
+        assert not any(leak in out for leak in leaks), out

@@ -16,7 +16,7 @@ from typing import Any, Callable
 from . import presentation
 from .contextual_redaction import AMBIGUOUS_NAMES, FIRST_NAMES, LOWERCASE_COMMON_WORDS, SURNAMES, STOPWORDS, ORGANIZATIONS, PLACE_ORG_NOUNS
 
-_WORD = r"[A-Za-zÀ-ÖØ-öø-ÿ][A-Za-zÀ-ÖØ-öø-ÿ'’-]*"
+_WORD = r"[A-Za-zÀ-ÖØ-öø-ÿĀ-ɏ][A-Za-zÀ-ÖØ-öø-ÿĀ-ɏ'’-]*"
 _TOKEN = r"(?:OWNER|PERSON(?:_[0-9A-F]{4,})?|[A-Z][A-Z_]*_[0-9A-F]{4,})"
 _PARTICLES = frozenset({"van", "von", "de", "da", "del", "della", "der", "den", "af", "bin", "al", "el", "la", "le", "di", "du"})
 _POSSESSIVE_RE = re.compile(rf"\b({_WORD})\s+({_WORD})(['’]s)\b")
@@ -24,7 +24,7 @@ _POSSESSIVE_RE = re.compile(rf"\b({_WORD})\s+({_WORD})(['’]s)\b")
 _PARTICLE_RE = re.compile(rf"\b({_WORD})((?:\s+(?i:{'|'.join(sorted(_PARTICLES))})){{1,3}})\s+({_WORD})\b")
 _LOWER_PAIR_RE = re.compile(rf"\b({_WORD})\s+({_WORD})\b")
 _LOWER_SINGLE_RE = re.compile(r"(?<![\w'’-])(?P<name>[a-zà-öø-ÿ][a-zà-öø-ÿ'’-]{1,30})(?![\w'’@-]|\.\w|\s+(?!(?:" + "|".join(sorted(LOWERCASE_COMMON_WORDS | {"regarding", "tonight", "kl", "ikväll", "i"})) + r")\b)[a-zà-öø-ÿ]|\s*[\[({]\s*at\s*[\])}])")
-_WORD_START_RE = re.compile(r"(?<![A-Za-zÀ-ÖØ-öø-ÿ'’-])(?=[A-Za-zÀ-ÖØ-öø-ÿ])")
+_WORD_START_RE = re.compile(r"(?<![A-Za-zÀ-ÖØ-öø-ÿĀ-ɏ'’-])(?=[A-Za-zÀ-ÖØ-öø-ÿĀ-ɏ])")
 _TOKEN_COMMA_RE = re.compile(rf"\b({_TOKEN}),\s+({_WORD})\b")
 _TOKEN_SLASH_AFTER_RE = re.compile(rf"\b({_TOKEN})\s*/\s*({_WORD})\b")
 _TOKEN_SLASH_BEFORE_RE = re.compile(rf"\b({_WORD})\s*/\s*({_TOKEN})\b")

@@ -104,8 +104,8 @@ _LABELED_PERSON = re.compile(
     r"(?:first|last|full|given|family|middle|legal|display)[\s_]*name|surname|"
     r"f[öo]rnamn|efternamn|mellannamn|vorname|nachname|pr[ée]nom|nom\s+de\s+famille|apellidos?|"
     r"etunimi|sukunimi|fornavn|etternavn|efternavn)(?:[\"']\s*[:=]\s*[\"']|\s*[:=]\s*))"
-    r"([A-Za-zÀ-ÖØ-öø-ÿ][A-Za-zÀ-ÖØ-öø-ÿ'’-]{1,39}"
-    r"(?:[ \t]+(?!(?i:first|last|family|given|middle|sur)\s*name\b)(?![^\s:=\"']+\s*[:=])[A-Za-zÀ-ÖØ-öø-ÿ][A-Za-zÀ-ÖØ-öø-ÿ'’-]{1,39})?)(?![\w])"
+    r"([A-Za-zÀ-ÖØ-öø-ÿĀ-ɏ][A-Za-zÀ-ÖØ-öø-ÿĀ-ɏ'’-]{1,39}"
+    r"(?:[ \t]+(?!(?i:first|last|family|given|middle|sur)\s*name\b)(?![^\s:=\"']+\s*[:=])[A-Za-zÀ-ÖØ-öø-ÿĀ-ɏ][A-Za-zÀ-ÖØ-öø-ÿĀ-ɏ'’-]{1,39})?)(?![\w])"
 )
 _QUOTED_NAME_KEY = re.compile(
     r"(?i)(?:first|last|full|given|family|middle|legal)[\s_]*name|surname|f[öo]rnamn|efternamn|vorname|nachname|pr[ée]nom|"
@@ -128,7 +128,7 @@ _FIELD_NON_NAMES = frozenset(
 # "Attendees: Oskar, Lars, Priya" - a participant label followed by nothing
 # but a list of one/two-word capitalised names. A line with any other text
 # ("Attendees: see the calendar invite") is not a list and stays as it is.
-_NAME_ITEM = r"[A-ZÀ-ÖØ-Þ][A-Za-zÀ-ÖØ-öø-ÿ'’-]{1,39}(?:[ \t]+[A-ZÀ-ÖØ-Þ][A-Za-zÀ-ÖØ-öø-ÿ'’-]{1,39})?"
+_NAME_ITEM = r"[A-ZÀ-ÖØ-ÞĀ-ɏ][A-Za-zÀ-ÖØ-öø-ÿĀ-ɏ'’-]{1,39}(?:[ \t]+[A-ZÀ-ÖØ-ÞĀ-ɏ][A-Za-zÀ-ÖØ-öø-ÿĀ-ɏ'’-]{1,39})?"
 _LIST_SEP = r"(?:[ \t]*[,;][ \t]*(?:(?:and|och|und|og|en|et|y)[ \t]+)?|[ \t]+(?:and|och|und|og|en|et|y|&)[ \t]+)"
 _PARTICIPANT_LIST = re.compile(
     r"(?im:^(?P<label>[ \t]*(?:attendees|participants|invitees|guests|"
