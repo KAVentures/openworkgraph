@@ -430,3 +430,19 @@ def test_password_in_a_connection_string_is_not_read_as_a_prompt_user():
     from shared.core.browser_title_privacy import protect_titles_at_rest
     out = protect_titles_at_rest({"app": "Terminal", "window_title": "psql postgres://admin:Sup3rS3cret@db.prod.internal:5432/app"})["window_title"]
     assert "Sup3rS3cret" not in out and "USER_" not in out
+
+
+@_pytest.mark.parametrize("title,secret", [
+    ("CPF 123.456.789-09", "789"), ("Cliente 529.982.247-25 - CRM", "247"), ("Aadhaar 2345 6789 0123", "6789"),
+    ("PAN ABCDE1234F", "ABCDE1234F"), ("SIN 046 454 286", "454"), ("TFN 123 456 782", "782"),
+    ("CURP GODE561231HDFRRN09", "GODE561231"), ("NRIC S1234567D", "S1234567D"), ("RUT 12.345.678-5", "345"),
+])
+def test_more_national_ids_are_tokenized(title, secret):
+    from shared.core.browser_title_privacy import protect_titles_at_rest
+    assert secret not in protect_titles_at_rest({"app": "Finder", "window_title": title})["window_title"]
+
+
+@_pytest.mark.parametrize("title", ["Ref 529.982.247-26", "Fin 2024 report", "Run 2024 results", "Pan 12 recipe", "Sin 2 errors"])
+def test_invalid_cpf_and_everyday_words_stay_readable(title):
+    from shared.core.browser_title_privacy import protect_titles_at_rest
+    assert protect_titles_at_rest({"app": "Finder", "window_title": title})["window_title"] == title

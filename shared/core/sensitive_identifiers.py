@@ -63,6 +63,8 @@ _EXPLICIT_ID_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
             r"passport(?:\s+(?:number|no\.?))?|passnummer|tax\s+id|tin|vin|"
             r"date\s+of\s+birth|dob|birth\s*date|born|födelsedatum|fødselsdato|geburtsdatum|"
             r"imei|imsi|iccid|serial(?:\s+(?:number|no))?|"
+            r"cpf|cnpj|aadhaar|aadhar|pan(?=\s*[:=#-]?\s*[A-Z]{5}\d{4}[A-Z]\b)|sin|tfn|curp|rfc|nric|rut|nik|"
+            r"resident\s+registration(?:\s+number)?|"
             r"account\s+no|acct\.?(?:\s*(?:no|number))?|routing(?:\s+(?:number|no))?)(?:\b\.?|(?<=\.))\s*[:=#-]?\s*)"
             r"(?P<value>[A-Za-z0-9]*\d[A-Za-z0-9./-]*[A-Za-z0-9](?: [A-Za-z0-9./-]*\d[A-Za-z0-9./-]*){0,4})",
             re.IGNORECASE,
@@ -351,6 +353,20 @@ def _redact_user_paths(text: str) -> str:
     text = _HOME_DIR_RE.sub(lambda m: m.group("pre") + account(m.group("user")), text)
     text = _PROMPT_RE.sub(lambda m: account(m.group("user")) + "@" + m.group("host"), text)
     return _PERSONAL_HOST_RE.sub(lambda m: stable_token("USER", m.group(0).casefold()), text)
+
+
+_BR_CPF_RE = re.compile(r"(?<![\w.-])\d{3}\.\d{3}\.\d{3}-\d{2}(?![\w.-])")
+
+
+def _cpf_valid(value: str) -> bool:
+    d = [int(c) for c in re.sub(r"\D", "", value)]
+    if len(d) != 11 or len(set(d)) == 1:
+        return False
+    for n in (9, 10):
+        check = sum(d[i] * (n + 1 - i) for i in range(n)) * 10 % 11 % 10
+        if check != d[n]:
+            return False
+    return True
 
 
 _ISSUE_NUMBER_BEFORE_RE = re.compile(
@@ -643,6 +659,8 @@ def redact_sensitive_identifiers(text: str, *, redact_adjacent_name: bool = Fals
         return value
 
     out = _IBAN_RE.sub(iban_repl, out)
+    out = _BR_CPF_RE.sub(lambda m: stable_token("SENSITIVE_NUMBER", re.sub(r"\D", "", m.group(0)))
+                         if _cpf_valid(m.group(0)) else m.group(0), out)
     out = _US_SSN_RE.sub(lambda m: stable_token("SENSITIVE_NUMBER", m.group(0).replace("-", "")), out)
 
     def fnr_repl(m: re.Match[str]) -> str:
