@@ -77,6 +77,8 @@ def test_admin_sees_team_patterns_only_above_the_floor(tmp_path):
     assert sorted(p["apps"][0] for p in teams["finance"]["patterns"]) == ["Gmail", "Zendesk"]
     invoice = teams["engineering"]["patterns"][0]
     assert invoice["contributing_people"] == 3 and invoice["also_in_other_teams"] == 1  # 4 is reported as the floor
+    # Coverage is coarse like the pattern counts: 4 assigned engineers, all with evidence, read as the floor.
+    assert (teams["engineering"]["assigned_members"], teams["engineering"]["members_with_evidence"]) == (3, 3)
     assert report["cross_team_patterns"] == [{"apps": ["Gmail", "Excel", "Fortnox", "Gmail"],
                                              "teams": ["engineering", "finance"], "team_count": 2,
                                              "each_team_meets_minimum_independently": True}]
@@ -98,6 +100,7 @@ def test_work_before_a_team_assignment_never_counts(tmp_path):
     report = client.get("/v1/admin/team-insights/acme", headers=ADMIN, params=WINDOW).json()
     teams = {team["team_id"]: team for team in report["teams"]}
     assert teams["engineering"]["patterns"] == [] and report["cross_team_patterns"] == []
+    assert teams["engineering"]["members_with_evidence"] == "fewer_than_3"
     # Assignments made after the window ends do not count at all.
     for index in range(3):
         _assign(client, app, f"fin-{index}", ["finance"], at="2026-10-01T00:00:00.000000Z")

@@ -7,6 +7,10 @@
   const MAX_STEPS = 24;
   const LIMIT = 30;
   let candidates = [];
+  let windowContributors = 0;
+  // Groups beyond the first page stay one explicit click away (the service returns at most 100).
+  let candidateLimit = LIMIT;
+  let candidateTotal = 0;
   let selectedId = '';
   let latestRequest = 0;
   let latestEvidenceRequest = 0;
@@ -120,6 +124,8 @@
       ++latestRequest;
       invalidateEvidence();
       candidates = [];
+      candidateLimit = LIMIT;
+      candidateTotal = 0;
       selectedId = '';
       selectedExample = null;
       currentWindow = {};
@@ -156,6 +162,7 @@
     const changeDiscovery=()=>{
       discoveryMode=mode.value;discoveryMinRuns=runs.value;discoveryMultiApp=multi.checked;
       ++latestRequest;invalidateEvidence();candidates=[];selectedId='';selectedExample=null;currentWindow={};
+      candidateLimit=LIMIT;candidateTotal=0;
       refreshButton.disabled=false;renderCandidates();
       clearDetail('Discovery settings changed. Select Explore workflows to load new candidates.');
       status('Discovery settings changed. Previous candidates and evidence cleared.');
@@ -226,6 +233,7 @@
     invalidateEvidence();
     if (refreshButton) refreshButton.disabled = true;
     candidates = [];
+    candidateTotal = 0;
     activeBundle = null;
     selectedId = '';
     selectedExample = null;
@@ -237,7 +245,7 @@
       if (requestId !== latestRequest) return;
       currentWindow = sinceWindow(chosenPeriod);
       const params = new URLSearchParams({
-        min_runs: discoveryMinRuns, limit: String(LIMIT),
+        min_runs: discoveryMinRuns, limit: String(candidateLimit),
         rank_by_quality: String(discoveryMode==='specificity'),
         rank_by_navigation: String(discoveryMode==='navigation'),
         require_multi_surface: String(discoveryMultiApp),
@@ -248,6 +256,8 @@
       const payload = await response.json();
       if (requestId !== latestRequest) return;
       candidates = safeArray(payload.candidate_clusters);
+      windowContributors = count(payload.window_contributors);
+      candidateTotal = count(payload.total);
       status(
         candidates.length + ' candidate groups shown' +
         (count(payload.total) > candidates.length ? ' of ' + count(payload.total) + ' returned groups.' : '.') +
@@ -287,10 +297,23 @@
       append(b, element('strong', titleFor(candidate)),
         element('div', count(candidate.execution_count) + ' observed runs · ' +
           count(candidate.exact_variant_count) + ' variants · median ' +
-          Math.round(Number(candidate.median_duration_seconds) || 0) + 's', 'muted'));
+          Math.round(Number(candidate.median_duration_seconds) || 0) + 's' +
+          (candidate.total_observed_duration_seconds != null
+            ? ' · ' + (Number(candidate.total_observed_duration_seconds) / 3600).toFixed(1) + ' h observed' : '') +
+          (candidate.runs_off_most_common_variant
+            ? ' · ' + count(candidate.runs_off_most_common_variant) + ' differ from the most common variant' : '') +
+          (candidate.distinct_contributors
+            ? ' · observed for ' + count(candidate.distinct_contributors) +
+              (windowContributors > 1 ? ' of ' + windowContributors : '') +
+              (candidate.distinct_contributors === 1 && windowContributors <= 1 ? ' person or device' : ' people or devices') : ''), 'muted'));
       host.appendChild(b);
     });
     if (!matches.length && candidates.length) host.appendChild(element('p', 'No candidates match this filter.', 'muted'));
+    if (candidateTotal > candidates.length && candidateLimit < 100) {
+      const more = button('Show up to 100 candidate groups', () => { candidateLimit = 100; load(); });
+      more.id = 'owgExplorerMore';
+      host.appendChild(more);
+    }
   }
   function choose(id) {
     const candidate = candidates.find(item => item.candidate_cluster_id === id);
@@ -312,6 +335,48 @@
       'Observed candidate · ' + count(candidate.execution_count) + ' executions · ' +
       count(candidate.exact_variant_count) + ' exact sequence variants · structural specificity ' +
       Number(candidate.cluster_quality || 0).toFixed(2) + ' (not task confidence)', 'muted'));
+    // Structural hints from discovery; never proof, never regrouping.
+    const mixed = safeArray(candidate.possibly_interleaved_execution_ids);
+    const mixedOf = safeArray(candidate.possibly_interleaved_of);
+    if (mixed.length) {
+      const note = element('p', mixedOf.length >= 2
+        ? 'This whole candidate combines the steps of ' + count(mixedOf.length) + ' other candidates and may be cases worked at the same time. Prefer runs of those candidates as examples.'
+        : count(mixed.length) + ' of these runs also contain most of another candidate\'s steps and may mix two cases worked at once. Prefer other runs as examples.', 'muted');
+      note.id = 'owgExplorerInterleaveHint';
+      host.appendChild(note);
+      const review = button('Review these runs separately', () => stageForReview(
+        mixed.slice(0, 25), 'Possibly mixed: ' + titleFor(candidate)), true);
+      review.id = 'owgExplorerInterleaveReview';
+      host.appendChild(review);
+    }
+    const parents = safeArray(candidate.possible_fragment_of);
+    if (parents.length) {
+      const parent = candidates.find(c => c.candidate_cluster_id === parents[0]);
+      const note = element('p', 'These runs look like pieces of a longer run that was paused' +
+        (parent ? ' (see “' + titleFor(parent) + '”)' : '') + '. They may not be a separate workflow.', 'muted');
+      note.id = 'owgExplorerFragmentHint';
+      host.appendChild(note);
+      if (parent) {
+        const review = button('Review with the complete workflow', () => stageForReview(
+          [...new Set([...safeArray(parent.execution_ids), ...safeArray(candidate.execution_ids)])].slice(0, 25),
+          titleFor(parent)), true);
+        review.id = 'owgExplorerFragmentReview';
+        host.appendChild(review);
+      }
+    }
+    const partners = safeArray(candidate.possible_complement_of);
+    const partner = partners.length ? candidates.find(c => c.candidate_cluster_id === partners[0]) : null;
+    if (partner) {
+      const note = element('p', 'These runs often share a session with “' + titleFor(partner) +
+        '” and have no steps in common with it; the two may be halves of one paused workflow.', 'muted');
+      note.id = 'owgExplorerComplementHint';
+      host.appendChild(note);
+      const review = button('Review both halves together', () => stageForReview(
+        [...new Set([...safeArray(candidate.execution_ids), ...safeArray(partner.execution_ids)])].slice(0, 25),
+        titleFor(candidate) + ' + ' + titleFor(partner)), true);
+      review.id = 'owgExplorerComplementReview';
+      host.appendChild(review);
+    }
     const lanes = buildLanes(candidate);
     if (!lanes.length) {
       host.appendChild(element('p', 'No readable steps are available for this candidate.', 'muted'));
@@ -742,10 +807,22 @@
       ' candidate executions; up to ' + lane.ids.length +
       ' evidence references available. This is an observation, not a required step.';
   }
+  // Hand a discovery hint to the reviewed-grouping editor. The person checks
+  // which runs belong and saves; inferred clusters and evidence are unchanged.
+  function stageForReview(executionIds, title) {
+    if (!window.owgWorkflowGroups?.stage) { status('Reviewed grouping controls unavailable. Reopen the local dashboard.'); return; }
+    window.owgWorkflowGroups.stage({execution_ids: executionIds, title, ...currentWindow});
+  }
   function selectedIds(candidate, lane) {
     // An explicitly selected variant with no retained refs must not borrow
     // another variant's candidate-wide examples as its own evidence.
-    const ids = lane ? safeArray(lane.ids) : safeArray(candidate.execution_ids);
+    let ids = lane ? safeArray(lane.ids) : safeArray(candidate.execution_ids);
+    if (!lane) {
+      // Candidate-wide examples: list runs not flagged as possibly interleaved
+      // first. Flagged runs stay available; an explicit variant is unchanged.
+      const mixed = new Set(safeArray(candidate.possibly_interleaved_execution_ids));
+      ids = ids.filter(id => !mixed.has(id)).concat(ids.filter(id => mixed.has(id)));
+    }
     return ids.filter(id => /^execution:[a-zA-Z0-9_-]+$/.test(String(id))).slice(0, 12);
   }
   // Inspect the selected executions themselves, rather than only aggregate lanes.
@@ -1366,7 +1443,7 @@
         await window.__owgAuthReady;
         if(!current())return;
         const params=new URLSearchParams({...currentWindow,execution_ids:id,max_runs:'1',
-          source_event_limit:'25000',max_events_per_run:'160',include_canonical_evidence:'true'});
+          source_event_limit:'25000',max_events_per_run:'160',include_canonical_evidence:'true',omit_derived_indexes:'true'});
         const response=await fetch('/v1/workflow-evidence?'+params,{cache:'no-store'});
         if(!response.ok)throw Error('Run evidence unavailable ('+response.status+').');
         const payload=await response.json();
@@ -1473,6 +1550,11 @@
       output.replaceChildren();
       output.appendChild(element('h4', 'Evidence for ' +
         count(bundle.selector && bundle.selector.selected_execution_count) + ' selected executions'));
+      const refs = bundle.case_reference_coverage;
+      if (refs && count(refs.runs_total) > count(refs.runs_with_resource_reference)) {
+        output.appendChild(element('p', (count(refs.runs_total) - count(refs.runs_with_resource_reference)) + ' of ' +
+          count(refs.runs_total) + ' runs carry no exact record reference; their case link is unknown, not absent.', 'muted'));
+      }
       const rows = safeArray(bundle.structural_alignment && bundle.structural_alignment.high_support_steps);
       if (rows.length) {
         const list = element('ul');
