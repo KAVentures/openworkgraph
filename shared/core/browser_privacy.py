@@ -14,7 +14,7 @@ from urllib.parse import urlsplit, urlunsplit
 
 from collector.privacy import should_exclude
 from .personal_chat_privacy import personal_chat_surface
-from .private_browsing import excluded_evidence_record, explicit_surface_exclusion_reason, private_browser_window
+from .private_browsing import browser_or_explicit_exclusion_reason, excluded_evidence_record, private_browser_window
 from .resource_references import normalize_resource_reference, remember_normalized_reference
 
 SENSITIVE_PATH_PREDECESSORS = {
@@ -777,32 +777,6 @@ _BARE_URL_IN_TEXT_RE = re.compile(
     r"(?<![\w@/.:-])(?P<host>(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,})(?P<path>/[^\s\"'<>()\[\]]*)")
 
 
-def _explicit_exclusion_reason(event: dict[str, Any]) -> str | None:
-    """Recognize exclusion before title normalization or locator processing."""
-    reason = explicit_surface_exclusion_reason(event)
-    if reason is not None:
-        return reason
-    if event.get("app") != "Excluded":
-        return None
-    meta = event.get("metadata")
-    meta = meta if isinstance(meta, dict) else {}
-    previous = meta.get("excluded_by")
-    if meta.get("excluded") is True and previous in (
-        "private_browser_window", "personal_chat_default", "previously_excluded",
-    ):
-        return previous
-    # Metadata can be stripped by a restrictive device sharing policy.
-    # An explicit Excluded browser app remains excluded even when the flag
-    # or reason is absent. Never infer a specific cause from that absence.
-    event_type = event.get("event_type")
-    if ((isinstance(event_type, str) and event_type.startswith("browser_"))
-            or event.get("source") == "browser_extension"
-            or meta.get("source") == "browser_extension"):
-        return "never_record_list" if meta.get("excluded") is True and previous == "never_record_list" else "previously_excluded"
-    # Preserve ordinary desktop aggregate exclusions.
-    return None
-
-
 def _excluded_browser_evidence(event: dict[str, Any], reason: str) -> dict[str, Any]:
     # Reuse the disclosure allowlist at persistence boundaries. In particular,
     # do not retain arbitrary metadata or learn locators from excluded pages.
@@ -846,7 +820,7 @@ def _excluded_browser_evidence(event: dict[str, Any], reason: str) -> dict[str, 
 
 
 def reharden_synced_browser_event(event: dict[str, Any]) -> dict[str, Any]:
-    reason = _explicit_exclusion_reason(event)
+    reason = browser_or_explicit_exclusion_reason(event)
     if reason is not None:
         return _excluded_browser_evidence(event, reason)
     return mask_personal_hosts_in_event(_reharden_synced_browser_event(event))
@@ -938,7 +912,7 @@ def _local_excluded_browser_evidence(
 
 
 def harden_browser_event(event: dict[str, Any], config: dict[str, Any]) -> dict[str, Any]:
-    reason = _explicit_exclusion_reason(event)
+    reason = browser_or_explicit_exclusion_reason(event)
     if reason is not None:
         return _local_excluded_browser_evidence(event, reason, config)
     return mask_personal_hosts_in_event(_harden_browser_event(event, config))
