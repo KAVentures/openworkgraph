@@ -226,7 +226,7 @@ _SECRET_RE = re.compile(
 
 _SECRET_NAME = (
     r"[A-Za-z0-9_.-]*"
-    r"(?:secret|token|api[_-]?key|access[_-]?key|private[_-]?key|password|passwd|pwd)"
+    r"(?:secret|token|api[_-]?key|access[_-]?key|private[_-]?key|password|passwd|pwd|passcode|pin[_-]?code|access[_-]?code)"
     r"[A-Za-z0-9_.-]*"
 )
 _SECRET_QUOTED_ASSIGN_RE = re.compile(
@@ -238,6 +238,15 @@ _SECRET_ASSIGN_RE = re.compile(
     rf"(?P<label>(?<![A-Za-z0-9])(?:export\s+)?{_SECRET_NAME}\s*[:=]\s*)"
     r"(?P<value>[^\s\"',;]{8,})",
     re.IGNORECASE,
+)
+# Short numeric/alphanumeric codes are only secrets when labelled: meeting
+# passcodes, PINs, one-time and verification codes. A bare "PIN" needs a colon
+# so "Pin 2024 roadmap" stays readable.
+_PASSCODE_RE = re.compile(
+    r"(?i)(?<![A-Za-z0-9])(?P<label>(?:(?:meeting\s+)?pass\s?code|pin[\s_-]?code|access\s?code|"
+    r"(?:one[- ]time|verification|security|login|sms)\s+code|otp)\s*(?:is\s+|[:#=]\s*)?"
+    r"|pin\s*[:#=]\s*)"
+    r"(?P<value>\d{4,10}|(?=[A-Za-z]*\d)[A-Za-z0-9]{4,12})(?![A-Za-z0-9])"
 )
 _BEARER_RE = re.compile(
     r"(?i)\b(?P<label>(?:authorization\s*:\s*)?bearer\s+)"
@@ -724,6 +733,7 @@ def redact_sensitive_identifiers(text: str, *, redact_adjacent_name: bool = Fals
         return f"{match.group('label')}{stable_token('SECRET', value)}"
 
     out = _SECRET_ASSIGN_RE.sub(secret_assignment_repl, out)
+    out = _PASSCODE_RE.sub(secret_assignment_repl, out)
 
     def bearer_repl(match: re.Match[str]) -> str:
         value = match.group("value")

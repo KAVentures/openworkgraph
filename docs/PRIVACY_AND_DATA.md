@@ -335,6 +335,7 @@ Current classes include:
 - Norwegian fødselsnummer, Finnish henkilötunnus (check digits validated) and UK National Insurance numbers
 - identity, tax and passport numbers named by their label (BSN, PESEL, DNI/NIE, codice fiscale, Steuer-ID, AHV, kennitala, CPF, Aadhaar, PAN, SIN, TFN, CURP, NRIC, RUT, NHS, Medicare, insurance member, policy and EHIC numbers, passport number, tax ID and similar; vehicle number plates named by their label), and Brazilian CPF numbers with a valid check digit even without a label; dates of birth (`DOB`, `Born`, `Date of birth`, numeric or with a month name), medical record numbers (`MRN`), vehicle identification numbers (`VIN`) and bank account and routing numbers named by their label; postal addresses (house number with a street word, Nordic, German and Dutch street names with their number), UK postcodes, Nordic postcodes before a town name and US state-and-ZIP codes (a number after `PR`, `issue`, `ticket`, `version` or `page` is not read as a house number); email addresses written as `jane [at] acme [dot] com` or `jane(at)acme.com` get the same token as the plain address; public IP addresses after a network word (`IP`, `from`, `host`, `ssh` and similar) or with a port, IPv6 addresses, MAC addresses, and IMEI, IMSI, ICCID and serial numbers named by their label (version numbers and private network addresses stay readable)
 - US Social Security numbers in dashed form (`123-45-6789`; never-issued ranges are left alone)
+- Accented spellings of known names (`María`, `García`, `Zoë`) match their unaccented lexicon entries
 - Names in Cyrillic, Greek, Arabic, Hebrew, Chinese, Japanese and Korean script after a person cue (`Chat with Иван Петров`, `Чат: Ольга Иванова`, `Meeting with 王伟`); scripts without capital letters can also mask a team name written after such a cue
 - Account names in home folders and shell prompts (`/Users/<name>`, `/home/<name>`, `C:\Users\<name>`, `<name>@host:`) and computer names such as `Janes-MacBook-Pro`; generic accounts (`root`, `me`, `Shared`, `admin` and similar) stay readable
 - Names inside words joined by `_` or `-`, such as file names (`Medical_Records_John_Smith.pdf`); other joined words stay as written
@@ -342,7 +343,7 @@ Current classes include:
 - explicitly labelled patient/journal/case/account identifiers
 - IBANs
 - recognized payment-card numbers
-- credential-shaped secrets
+- credential-shaped secrets, and short codes after a label: meeting passcodes, PIN codes (`PIN:` needs the colon), one-time, verification and security codes (`Passcode: 4411`, `Your verification code is 839201`)
 - secret-bearing environment variables/config assignments
 - bearer tokens
 - passwords embedded in connection strings

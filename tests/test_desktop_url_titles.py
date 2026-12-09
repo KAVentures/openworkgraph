@@ -472,3 +472,23 @@ def test_one_plate_gets_one_token_with_or_without_a_space():
 def test_health_and_vehicle_words_without_a_number_stay_readable(title):
     from shared.core.browser_title_privacy import protect_titles_at_rest
     assert protect_titles_at_rest({"app": "Finder", "window_title": title})["window_title"] == title
+
+
+@pytest.mark.parametrize("app,title,leaked", [
+    ("Slack", "DM with María José García", ["María", "García"]),
+    ("Teams", "Call with Zoë Müller", ["Zoë", "Müller"]),
+    ("Zoom", "Meeting ID 812 3456 7890 passcode 4411", ["4411"]),
+    ("Zoom", "Passcode: 4411", ["4411"]),
+    ("Word", "Pin code: 1234", ["1234"]),
+    ("Mail", "PIN: 9921", ["9921"]),
+    ("Mail", "Your verification code is 839201", ["839201"]),
+    ("Mail", "OTP 551203 for login", ["551203"]),
+])
+def test_accented_names_and_labelled_passcodes_are_tokenized(app, title, leaked):
+    out = btp.protect_titles_at_rest({"app": app, "window_title": title})["window_title"]
+    assert not [v for v in leaked if v in out], out
+
+
+@pytest.mark.parametrize("title", ["Pin 2024 roadmap", "access code review notes", "Security code review for PR 42", "Café opening hours"])
+def test_passcode_and_accent_rules_leave_ordinary_titles(title):
+    assert btp.protect_titles_at_rest({"app": "Notes", "window_title": title})["window_title"] == title

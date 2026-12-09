@@ -189,6 +189,14 @@ def _base(word: str) -> str:
     return word.strip("'’-").casefold()
 
 
+def _fold(key: str) -> str:
+    """Accent-folded lexicon key: "maría" -> "maria", "garcía" -> "garcia"."""
+    if key.isascii():
+        return key
+    import unicodedata
+    return "".join(c for c in unicodedata.normalize("NFD", key) if not unicodedata.combining(c))
+
+
 def _possessive_base(word: str) -> str:
     low = _base(word)
     for suffix in ("'s", "’s"):
@@ -231,7 +239,7 @@ class Detector:
         key = _possessive_base(word)
         if not _is_capitalized(word) or self._stop(key):
             return False
-        if key in FIRST_NAMES or self._is_learned(key):
+        if key in FIRST_NAMES or self._is_learned(key) or _fold(key) in FIRST_NAMES:
             return True
         # Hyphenated given names: "Per-Olof", "Anna-Karin".
         parts = [p for p in key.split("-") if p]
@@ -241,7 +249,7 @@ class Detector:
         key = _possessive_base(word)
         if not _is_capitalized(word) or self._stop(key) or key in ORGANIZATIONS or key in PLACE_ORG_NOUNS:
             return False
-        if key in SURNAMES:
+        if key in SURNAMES or _fold(key) in SURNAMES:
             return True
         # Swedish genitive "Svenssons", compound "Lindqvist-Berg".
         if key.endswith("s") and key[:-1] in SURNAMES:
