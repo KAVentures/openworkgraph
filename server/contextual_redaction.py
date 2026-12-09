@@ -269,6 +269,17 @@ _WORD_SURNAMES = frozenset({
     "price", "best", "love", "hope", "page", "story", "case", "major", "golden", "sharp",
 })
 _GERMANIC_PARTICLES = frozenset("van von ter ten zu af av".split())
+_HTML_TAGS = frozenset(
+    "html head body main div span section article aside nav header footer p a ul ol li dl dt dd table thead tbody "
+    "tfoot tr td th form input button label select option textarea img picture video audio source script style "
+    "link meta title code pre em strong b i u s small sub sup template slot summary details dialog figure "
+    "figcaption caption br hr iframe canvas svg path g circle rect text tspan defs use mark time abbr cite "
+    "blockquote q kbd samp var output progress meter fieldset legend datalist optgroup noscript object embed "
+    "area map track wbr bdi bdo ruby rt rp data search menu address hgroup center font frame frameset".split()
+)
+_CHAT_NICK_RE = re.compile(
+    r"(?m)(?P<lead>^[ \t]*(?:\[?\d{1,2}:\d{2}(?::\d{2})?(?:\s?[AP]M)?\]?[ \t]*)?)<(?P<nick>[A-Za-z][A-Za-z0-9._-]{1,30})>(?=[ \t])"
+)
 _PAIRED_NAMES_RE = re.compile(
     r"(?<![\w-])(?P<a>[A-ZÀ-ÖØ-Þ][a-zà-öø-ÿ]+)(?P<mark>\s+(?:x|×|<>|<->|\+)\s+)(?P<b>[A-ZÀ-ÖØ-Þ][a-zà-öø-ÿ]+)(?![\w-])"
 )
@@ -712,6 +723,20 @@ class Detector:
             return m.group(0)
 
         out = _PAIRED_NAMES_RE.sub(paired, out)
+
+        # "[10:42] <erik> deploy done", "<anna.berg> ok": a chat log speaker
+        # whose nickname carries a clear given name or a listed surname.
+        def chat_nick(m: re.Match[str]) -> str:
+            nick = m.group("nick")
+            if nick.casefold() in _HTML_TAGS:
+                return m.group(0)
+            parts = [p.capitalize() for p in re.split(r"[._\d-]+", nick) if len(p) > 1]
+            timed = bool(m.group("lead").strip())
+            if any((self._first(p) and not self._ambiguous(p)) or (timed and self._surname(p)) for p in parts):
+                return m.group("lead") + "<" + self.person_token(m.group("nick")) + ">"
+            return m.group(0)
+
+        out = _CHAT_NICK_RE.sub(chat_nick, out)
         out = _VI_NAME_RE.sub(lambda m: self.person_token(m.group(0)), out)
         def mention(m: re.Match[str]) -> str:
             if _TOKEN_RE.fullmatch(m.group("handle")):
