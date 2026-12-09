@@ -1,4 +1,4 @@
-"""Stacked titles, French M. and lower-case Nordic forms of address protect the surname."""
+"""Forms of address, regional name lists and reply-author lines protect the person."""
 import pytest
 
 from gateway.plugin_redaction import PublicRedactor
@@ -57,3 +57,19 @@ def test_french_everyday_word_stays_readable():
 def test_hungarian_surname_first_names_are_protected(text, leaks):
     for out in _both(text):
         assert not any(leak in out for leak in leaks), out
+
+
+@pytest.mark.parametrize("text,leaks", [
+    ("Иван Петров написал:", ("Иван", "Петров")),
+    ("Γιώργος Παπαδόπουλος έγραψε:", ("Γιώργος", "Παπαδόπουλος")),
+    ("> Ольга ответила", ("Ольга",)),
+])
+def test_other_script_reply_authors_are_protected(text, leaks):
+    for out in _both(text):
+        assert not any(leak in out for leak in leaks), out
+
+
+@pytest.mark.parametrize("text", ["Компания написала", "Η Εταιρεία έγραψε", "Банк написал", "Отдел продаж написал"])
+def test_other_script_organisations_before_reply_verbs_stay_readable(text):
+    for out in _both(text):
+        assert out == text

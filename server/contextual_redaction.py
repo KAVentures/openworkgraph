@@ -236,6 +236,13 @@ _OTHER_SCRIPT_NAME_RE = re.compile(
     r"(?P<cue>(?:^|(?<=[\s:(\[\-–—|·,]))(?i:" + _OTHER_SCRIPT_CUES + r")\s*[:,]?\s*)"
     r"(?P<name>" + _OTHER_SCRIPT_WORD + r"(?:\s" + _OTHER_SCRIPT_WORD + r"){0,2})(?![\w])"
 )
+# The same names before a "wrote"/"replied" verb, the way mail clients quote a
+# reply: "Иван Петров написал:", "Γιώργος Παπαδόπουλος έγραψε:".
+_OTHER_SCRIPT_AUTHOR_RE = re.compile(
+    r"(?:^|(?<=[\s:(\[\-–—|·,>]))(?P<name>" + _OTHER_SCRIPT_WORD + r"(?:\s" + _OTHER_SCRIPT_WORD + r"){0,2})"
+    r"(?P<verb>\s+(?:написал|написала|написав|пишет|ответил|ответила|відповів|відповіла|"
+    r"έγραψε|απάντησε|γράφει))(?![\w])"
+)
 # Polish and Czech put a name after "with" in the instrumental case, so the
 # inflected form is not in any list: "Spotkanie z Łukaszem Wiśniewskim",
 # "Schůzka s Petrem Novákem". A meeting or call cue plus "z"/"s" and two
@@ -321,7 +328,8 @@ _LOWER_NEXT_RE = re.compile(r"\s+[a-zà-öø-ÿ]")
 # before "销售团队" (sales team) or "فريق المبيعات" names a group, not a person.
 _GROUP_WORD_RE = re.compile(
     r"团队|團隊|小组|小組|部门|部門|(?<=\S\S)(?:部|组|組|中心)(?=\s|$)|委员会|委員会|チーム|部署|グループ|팀|부서|그룹|"
-    r"فريق|قسم|إدارة|مجموعة|לצוות|צוות|מחלקת|מחלקה|קבוצת|ομάδα|τμήμα|отдел|команд|групп"
+    r"فريق|قسم|إدارة|مجموعة|לצוות|צוות|מחלקת|מחלקה|קבוצת|[Οο]μάδα|[Ττ]μήμα|[Εε]ταιρ|[Υυ]ποστήριξ|отдел|команд|групп|"
+    r"(?<!\w)(?:[Кк]омпани|[Фф]ирм|[Сс]лужб|[Пп]оддержк|[Бб]анк(?!\w)|[Аа]дминистрац|[Рр]уководств|[Дд]ирекци)"
 )
 # Names with surname particles: "Jan van der Berg", "María de la Cruz",
 # "Fatima Zahra El Amrani", "Omar bin Khalid". Accepted when the first word is
@@ -795,6 +803,9 @@ class Detector:
         out = _OTHER_SCRIPT_NAME_RE.sub(
             lambda m: m.group(0) if _GROUP_WORD_RE.search(m.group("name"))
             else m.group("cue") + self.person_token(m.group("name")), out)
+        out = _OTHER_SCRIPT_AUTHOR_RE.sub(
+            lambda m: m.group(0) if _GROUP_WORD_RE.search(m.group("name"))
+            else self.person_token(m.group("name")) + m.group("verb"), out)
         def particle_name(m: re.Match[str]) -> str:
             words = m.group(0).split()
             first, last = m.group("first"), words[-1]
