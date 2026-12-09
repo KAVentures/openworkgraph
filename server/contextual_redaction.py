@@ -174,6 +174,12 @@ _VI_NAME_RE = re.compile(
 # following lowercase word ("Vitamin D. Brown rice") reads as a phrase instead.
 _INITIAL_SURNAME_RE = re.compile(
     r"(?<![\w.])[A-Z]\.\s?(?P<surname>[A-ZÀ-ÖØ-Þ][a-zà-öø-ÿ'’-]+)(?![\w])(?!\s+[a-zà-öø-ÿ])")
+# Team, department and group words in scripts without capitals: a cue
+# before "销售团队" (sales team) or "فريق المبيعات" names a group, not a person.
+_GROUP_WORD_RE = re.compile(
+    r"团队|團隊|小组|小組|部门|部門|(?<=\S\S)(?:部|组|組|中心)(?=\s|$)|委员会|委員会|チーム|部署|グループ|팀|부서|그룹|"
+    r"فريق|قسم|إدارة|مجموعة|לצוות|צוות|מחלקת|מחלקה|קבוצת|ομάδα|τμήμα|отдел|команд|групп"
+)
 _WORD_RE = re.compile(r"[A-Za-zÀ-ÖØ-öø-ÿ][A-Za-zÀ-ÖØ-öø-ÿ'’-]*")
 _TOKEN_RE = re.compile(r"\b(?:OWNER(?:_EMAIL|_PHONE)?|PERSON|[A-Z][A-Z_]*_[0-9A-F]{4,})\b")
 _URL_RE = re.compile(r"(?:https?://|www\.)\S+", re.IGNORECASE)
@@ -501,7 +507,8 @@ class Detector:
             blocked_names=STOPWORDS | self._never_words | ORGANIZATIONS,
         )
         out = _OTHER_SCRIPT_NAME_RE.sub(
-            lambda m: m.group("cue") + self.person_token(m.group("name")), out)
+            lambda m: m.group(0) if _GROUP_WORD_RE.search(m.group("name"))
+            else m.group("cue") + self.person_token(m.group("name")), out)
         out = _VI_NAME_RE.sub(lambda m: self.person_token(m.group(0)), out)
         out = _INITIAL_SURNAME_RE.sub(
             lambda m: self.person_token(m.group(0)) if self._surname(m.group("surname")) and not self._ambiguous(m.group("surname")) else m.group(0), out)

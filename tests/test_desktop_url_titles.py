@@ -641,3 +641,15 @@ def test_cached_json_settings_pick_up_edits_and_return_copies(tmp_path):
     st = path.stat()
     os.utime(path, ns=(st.st_atime_ns, st.st_mtime_ns + 1_000_000))
     assert presentation.read_json_cached(path) == {"owner_aliases": ["Bee"]}
+
+
+@pytest.mark.parametrize("title", ["Meeting with 销售团队", "Chat with 開発チーム", "Meeting with 마케팅팀", "مع فريق المبيعات",
+                                   "Meeting with 技术部", "与 市场部 会议", "Чат: команда продаж"])
+def test_team_names_after_other_script_cues_stay_readable(title):
+    assert btp.protect_titles_at_rest({"app": "Teams", "window_title": title})["window_title"] == title
+
+
+@pytest.mark.parametrize("title,name", [("Meeting with 王伟", "王伟"), ("Meeting with 阿部", "阿部"), ("Meeting with 阿部 太郎", "太郎"),
+                                        ("مع أحمد علي", "أحمد"), ("Meeting with 김민준", "김민준")])
+def test_person_names_after_other_script_cues_are_still_tokenized(title, name):
+    assert name not in btp.protect_titles_at_rest({"app": "Teams", "window_title": title})["window_title"]
