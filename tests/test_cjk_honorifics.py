@@ -43,3 +43,22 @@ def test_roles_and_groups_with_honorifics_stay_readable(text):
 def test_token_against_cjk_text_is_masked_once():
     for out in _both("RE: 山田様"):
         assert re.fullmatch(r"RE: PERSON_[0-9A-F]+様", out), out
+
+
+@pytest.mark.parametrize("text,name", [
+    ("发件人：张伟", "张伟"),
+    ("收件人: 李娜", "李娜"),
+    ("差出人: 山田 太郎", "山田"),
+    ("宛先：鈴木一郎", "鈴木"),
+    ("보낸 사람: 김민수", "김민수"),
+    ("寄件者：陳小明", "陳小明"),
+])
+def test_names_after_cjk_mail_headers_are_protected(text, name):
+    for out in _both(text):
+        assert name not in out, out
+
+
+@pytest.mark.parametrize("text", ["收件人：销售团队", "참조: 마케팅팀"])
+def test_teams_after_cjk_mail_headers_stay_readable(text):
+    for out in _both(text):
+        assert out == text
