@@ -270,6 +270,25 @@ _UK_NINO_RE = re.compile(
     r"\s?\d{2}\s?\d{2}\s?\d{2}\s?[A-D])(?![\w-])"
 )
 _FI_HETU_CHECK = "0123456789ABCDEFHJKLMNPRSTUVWXY"
+# Chinese resident identity numbers (region, yyyymmdd, sequence, ISO 7064
+# mod 11-2 check character) and Korean resident registration numbers
+# (yymmdd-, a 1-8 century/sex digit, six digits). Both are often written
+# straight after a CJK label ("身份证号11010519491231002X"), so only ASCII
+# letters and digits count as a word edge.
+_CN_RIC_RE = re.compile(
+    r"(?<![0-9A-Za-z_-])(?P<value>[1-9]\d{5}(?:18|19|20)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])\d{3}[\dXx])"
+    r"(?![0-9A-Za-z_-])"
+)
+_KR_RRN_RE = re.compile(
+    r"(?<![0-9A-Za-z_-])(?P<value>\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])-[1-8]\d{6})(?![0-9A-Za-z_-])"
+)
+
+_KR_CONTEXT_RE = re.compile(r"[가-힯]|(?i:\bRRN\b|resident\s+registration)")
+
+
+def _cn_ric_valid(value: str) -> bool:
+    total = sum(int(c) * w for c, w in zip(value[:17], (7, 9, 10, 5, 8, 4, 2, 1, 6, 3, 7, 9, 10, 5, 8, 4, 2)))
+    return "10X98765432"[total % 11] == value[17].upper()
 
 
 def _no_fnr_valid(digits: str) -> bool:
@@ -1307,6 +1326,12 @@ def redact_sensitive_identifiers(text: str, *, redact_adjacent_name: bool = Fals
         out,
     )
     out = _UK_NINO_RE.sub(lambda m: stable_token("SENSITIVE_NUMBER", re.sub(r"\s", "", m.group("value"))), out)
+    out = _CN_RIC_RE.sub(
+        lambda m: stable_token("SENSITIVE_NUMBER", m.group("value").upper()) if _cn_ric_valid(m.group("value")) else m.group(0),
+        out,
+    )
+    if _KR_CONTEXT_RE.search(out):  # the same shape is a common date-based order number elsewhere
+        out = _KR_RRN_RE.sub(lambda m: stable_token("SENSITIVE_NUMBER", m.group("value").replace("-", "")), out)
     out = redact_fr_nir(out)
     for _pattern, _valid in ((_ES_DNI_RE, _es_dni_valid), (_CH_AHV_RE, _ch_ahv_valid), (_IT_CF_RE, _it_cf_valid)):
         out = _pattern.sub(
