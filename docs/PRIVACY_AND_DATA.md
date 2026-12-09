@@ -336,6 +336,7 @@ Current classes include:
 - identity, tax and passport numbers named by their label (BSN, PESEL, DNI/NIE, codice fiscale, Steuer-ID, AHV, kennitala, CPF, Aadhaar, PAN, SIN, TFN, CURP, NRIC, RUT, NHS, Medicare, insurance member, policy and EHIC numbers, passport number, tax ID and similar; vehicle number plates named by their label), and Brazilian CPF numbers with a valid check digit even without a label; dates of birth (`DOB`, `Born`, `Date of birth`, numeric or with a month name), medical record numbers (`MRN`), vehicle identification numbers (`VIN`) and bank account and routing numbers named by their label; postal addresses (house number with a street word, Nordic, German and Dutch street names with their number), UK postcodes, Nordic postcodes before a town name and US state-and-ZIP codes (a number after `PR`, `issue`, `ticket`, `version` or `page` is not read as a house number); email addresses written as `jane [at] acme [dot] com` or `jane(at)acme.com` get the same token as the plain address; public IP addresses after a network word (`IP`, `from`, `host`, `ssh` and similar) or with a port, IPv6 addresses, MAC addresses, and IMEI, IMSI, ICCID and serial numbers named by their label (version numbers and private network addresses stay readable)
 - US Social Security numbers in dashed form (`123-45-6789`; never-issued ranges are left alone)
 - Dotted account-style names in file names and handles (`payroll_jane.doe_2026.xlsx`, `--author=jane.doe`) when both halves are a known first name and surname; `config.yaml`, `user.service.ts` stay as written
+- An initial before a known surname (`from J. Smith`), unless a lowercase word follows (`Vitamin D. Brown rice`)
 - Vietnamese names written surname first with a Văn/Thị middle name (`Nguyen Van An`, `Trần Thị Mai`); short surnames that are English words (Do, Ho, Lam, Ly) count only with their accents
 - Accented spellings of known names (`María`, `García`, `Zoë`) match their unaccented lexicon entries
 - Names in Cyrillic, Greek, Arabic, Hebrew, Chinese, Japanese and Korean script after a person cue (`Chat with Иван Петров`, `Чат: Ольга Иванова`, `Meeting with 王伟`); scripts without capital letters can also mask a team name written after such a cue
@@ -345,7 +346,7 @@ Current classes include:
 - explicitly labelled patient/journal/case/account identifiers
 - IBANs
 - recognized payment-card numbers
-- credential-shaped secrets, and short codes after a label: meeting passcodes, PIN codes (`PIN:` needs the colon), one-time, verification and security codes (`Passcode: 4411`, `Your verification code is 839201`)
+- credential-shaped secrets, including values after password labels in other languages (`Lösenord:`, `Passwort:`, `mot de passe:`, `contraseña:`), a bare `Account:`/`Konto:` before an account number, and short codes after a label: meeting passcodes, PIN codes (`PIN:` needs the colon), one-time, verification and security codes (`Passcode: 4411`, `Your verification code is 839201`)
 - secret-bearing environment variables/config assignments
 - bearer tokens
 - passwords embedded in connection strings

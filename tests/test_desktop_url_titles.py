@@ -524,3 +524,23 @@ def test_vietnamese_surname_first_names_are_tokenized(title, leaked):
 @pytest.mark.parametrize("title", ["Van Halen tour", "Do Van Gogh prints sell", "Lam Van Rental quote"])
 def test_vietnamese_rule_leaves_english_van_phrases(title):
     assert btp.protect_titles_at_rest({"app": "Notes", "window_title": title})["window_title"] == title
+
+
+@pytest.mark.parametrize("title,leaked", [
+    ("Fwd: from J. Smith", ["Smith"]),
+    ("Sent to M. Johansson - Outlook", ["Johansson"]),
+    ("J. Smith, A. Jones (cc)", ["Smith", "Jones"]),
+    ("Account: 1234-5678-9012", ["1234-5678-9012"]),
+    ("Konto: 12345678", ["12345678"]),
+    ("Lösenord: hemligt123", ["hemligt123"]),
+    ("Passwort: geheim12345", ["geheim12345"]),
+    ("mot de passe: abcdefgh1", ["abcdefgh1"]),
+])
+def test_initials_bare_account_labels_and_localized_passwords_are_tokenized(title, leaked):
+    out = btp.protect_titles_at_rest({"app": "Mail", "window_title": title})["window_title"]
+    assert not [v for v in leaked if v in out], out
+
+
+@pytest.mark.parametrize("title", ["Vitamin D. Brown rice", "Plan B. Taylor made", "Q. Brown fox", "Plan B. Final", "Account: Settings", "U.S. Bank statement"])
+def test_initial_and_account_rules_leave_ordinary_titles(title):
+    assert btp.protect_titles_at_rest({"app": "Mail", "window_title": title})["window_title"] == title

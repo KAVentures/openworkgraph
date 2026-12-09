@@ -170,6 +170,10 @@ _VI_SURNAMES = (
 _VI_NAME_RE = re.compile(
     r"(?<![\w])(?:" + _VI_SURNAMES + r")\s+(?:Văn|Van|Thị|Thi)\s+[A-ZÀ-ỸĐ][a-zà-ỹđ]+(?:\s+[A-ZÀ-ỸĐ][a-zà-ỹđ]+)?(?![\w])"
 )
+# "J. Smith", "A. Svensson": a single initial before a known surname. A
+# following lowercase word ("Vitamin D. Brown rice") reads as a phrase instead.
+_INITIAL_SURNAME_RE = re.compile(
+    r"(?<![\w.])[A-Z]\.\s?(?P<surname>[A-ZÀ-ÖØ-Þ][a-zà-öø-ÿ'’-]+)(?![\w])(?!\s+[a-zà-öø-ÿ])")
 _WORD_RE = re.compile(r"[A-Za-zÀ-ÖØ-öø-ÿ][A-Za-zÀ-ÖØ-öø-ÿ'’-]*")
 _TOKEN_RE = re.compile(r"\b(?:OWNER(?:_EMAIL|_PHONE)?|PERSON|[A-Z][A-Z_]*_[0-9A-F]{4,})\b")
 _URL_RE = re.compile(r"(?:https?://|www\.)\S+", re.IGNORECASE)
@@ -499,6 +503,8 @@ class Detector:
         out = _OTHER_SCRIPT_NAME_RE.sub(
             lambda m: m.group("cue") + self.person_token(m.group("name")), out)
         out = _VI_NAME_RE.sub(lambda m: self.person_token(m.group(0)), out)
+        out = _INITIAL_SURNAME_RE.sub(
+            lambda m: self.person_token(m.group(0)) if self._surname(m.group("surname")) and not self._ambiguous(m.group("surname")) else m.group(0), out)
         spans = self.spans(out)
         # Build once rather than repeatedly copying the remaining full string.
         # Existing token, punctuation and possessive semantics are unchanged.

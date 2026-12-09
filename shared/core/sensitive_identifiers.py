@@ -106,6 +106,15 @@ _EXPLICIT_ID_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
         ),
     ),
     (
+        # "Account: 1234-5678-9012" - a bare account label only counts before digits.
+        "ACCOUNT_ID",
+        re.compile(
+            r"(?P<label>\b(?:account|konto)\s*[:#]\s*)"
+            r"(?P<value>\d[\d-]{6,}\d)(?![\w-])",
+            re.IGNORECASE,
+        ),
+    ),
+    (
         "ACCOUNT_ID",
         re.compile(
             r"(?P<label>\b(?:account\s*(?:id|number|nr)|konto(?:[_\s-]?(?:id|nr|nummer)))\b\s*[:=#-]?\s*)"
@@ -226,7 +235,9 @@ _SECRET_RE = re.compile(
 
 _SECRET_NAME = (
     r"[A-Za-z0-9_.-]*"
-    r"(?:secret|token|api[_-]?key|access[_-]?key|private[_-]?key|password|passwd|pwd|passcode|pin[_-]?code|access[_-]?code)"
+    r"(?:secret|token|api[_-]?key|access[_-]?key|private[_-]?key|password|passwd|pwd|passcode|"
+    r"l[öo]senord|passwort|kennwort|mot[ _-]de[ _-]passe|contrase[ñn]a|senha|wachtwoord|salasana|"
+    r"passord|adgangskode|has[łl]o|parola|пароль|pin[_-]?code|access[_-]?code)"
     r"[A-Za-z0-9_.-]*"
 )
 _SECRET_QUOTED_ASSIGN_RE = re.compile(
