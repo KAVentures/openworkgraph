@@ -124,7 +124,7 @@ _EXPLICIT_ID_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
         # "Username: mthompson" - a sign-in name after its label (a colon or =).
         "USER",
         re.compile(
-            r"(?P<label>\b(?:user\s*name|login(?:\s+name)?|user\s*id|sign[- ]in\s+name|"
+            r"(?P<label>\b(?:user\s*name|login(?:\s+name)?|user\s*id|user(?=\s*=)|sign[- ]in\s+name|"
             r"anv[äa]ndarnamn|benutzername|nom\s+d.utilisateur|nombre\s+de\s+usuario|brukernavn|brugernavn)\s*[:=]\s*)"
             r"(?P<value>(?![A-Z][A-Z_]*_[0-9A-F]{6}\b)[A-Za-z0-9][A-Za-z0-9._-]{1,62}[A-Za-z0-9_-])(?![\w@-]|\.\w)",
             re.IGNORECASE,
@@ -136,6 +136,30 @@ _EXPLICIT_ID_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
         re.compile(
             r"(?P<label>\b(?:account|konto)\s*[:#]\s*)"
             r"(?P<value>\d[\d-]{6,}\d)(?![\w-])",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        # "Account 1234-5678901" - without a colon only a clearing-and-account shape
+        # or a long digit run counts ("account 2024" and "Konto 3" stay readable).
+        "ACCOUNT_ID",
+        re.compile(
+            r"(?P<label>\b(?:account|konto)\s+)"
+            r"(?P<value>\d{4,5}[- ]\d{6,12}|\d{4,5}-\d{1,2}-\d{5,10}|\d{8,17})(?![\w-]|[.,]\d)",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        # Booking references and confirmation codes open the booking to anyone
+        # who also knows the traveller's surname, so they are treated as secrets.
+        # The value needs a digit, or is a 5-8 letter capitalised record locator.
+        "SECRET",
+        re.compile(
+            r"(?P<label>\b(?:booking\s+(?:ref(?:erence)?|code|number|no\.?|id)|confirmation\s+(?:code|number|no\.?|#|id)|"
+            r"reservation\s+(?:code|number|no\.?|id|ref(?:erence)?)|record\s+locator|pnr|"
+            r"bokningsnummer|bokningsreferens|bokningskod|bokningsnr|buchungsnummer|buchungscode|"
+            r"r[ée]f[ée]rence\s+de\s+r[ée]servation)(?:\b\.?|(?<=[.#]))\s*[:=#-]?\s*)"
+            r"(?P<value>(?=[A-Za-z0-9-]*\d)[A-Za-z0-9][A-Za-z0-9-]{3,18}[A-Za-z0-9]|(?-i:(?!(?:PENDING|STATUS|UNKNOWN|NUMBER|REQUIRED|MISSING|INVALID|LOOKUP|SEARCH|CHANGE|CANCEL|EXPIRED|ISSUED|CLOSED|ACTIVE|NEEDED|LOCATOR|BOOKING|DETAILS)\b)[A-Z]{5,8}))(?![\w-])",
             re.IGNORECASE,
         ),
     ),

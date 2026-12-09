@@ -136,7 +136,7 @@ STRONG_CUES = (
     r"chat\s+with|chatting\s+with|meeting\s+with|meet\s+with|call\s+with|call|called|calling|"
     r"message\s+from|email\s+from|mail\s+from|reply\s+to|cc|bcc|attendee|assigned\s+to|assignee|"
     r"owner|contact|dear|hi|hello|hej|hejsan|möte\s+med|samtal\s+med|ring|ringa|"
-    r"skickat\s+av|tilldelad|mottagare|avsändare|patient|"
+    r"skickat\s+av|tilldelad|mottagare|avsändare|patient|c/o|care\s+of|attn\.?|"
     r"reporter|lead|interview|interviewing|candidate|1:1|one-on-one|"
     r"wife|husband|daughter|son|mother|father|colleague|"
     r"dotter|son|mor|mamma|far|pappa|make|maka|sambo|kollega|anhörig"
