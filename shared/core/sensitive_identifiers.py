@@ -330,13 +330,36 @@ def _redact_network_ids(text: str) -> str:
     return _IPV6_RE.sub(v6, text)
 
 
+# Account names in home folders and shell prompts usually carry the person's
+# name: "/Users/priya.raman/...", "C:\Users\JaneDoe\...", "jdoe@host: ~".
+_GENERIC_ACCOUNTS = frozenset({
+    "me", "root", "admin", "administrator", "user", "users", "guest", "public", "shared", "default",
+    "default user", "all users", "runner", "ubuntu", "ec2-user", "vagrant", "docker", "node", "www-data",
+    "nobody", "postgres", "git", "pi", "dev", "developer", "test", "home", "~",
+})
+_HOME_DIR_RE = re.compile(r"(?i)(?P<pre>(?:^|(?<=[\s\"'(=:]))(?:[A-Z]:)?[\\/](?:users|home)[\\/])(?P<user>[^\\/\s:\"'<>|]{1,64})")
+_PROMPT_RE = re.compile(r"(?<![\w.@-])(?P<user>[A-Za-z_][A-Za-z0-9._-]{0,31})@(?P<host>[A-Za-z0-9][A-Za-z0-9.-]{0,62})(?=:)")
+_PERSONAL_HOST_RE = re.compile(r"\b[A-Z][a-z]+(?:'s|s)?-(?:MacBook(?:-(?:Pro|Air))?|iMac|Mac(?:-mini)?|PC|Laptop|Desktop)\b")
+
+
+def _redact_user_paths(text: str) -> str:
+    def account(name: str) -> str:
+        # "\ue000" marks an already-tokenized value shielded from the detectors.
+        return name if (name.casefold() in _GENERIC_ACCOUNTS or _ALREADY_TOKEN_RE.fullmatch(name)
+                        or "\ue000" in name) \
+            else stable_token("USER", name.casefold())
+    text = _HOME_DIR_RE.sub(lambda m: m.group("pre") + account(m.group("user")), text)
+    text = _PROMPT_RE.sub(lambda m: account(m.group("user")) + "@" + m.group("host"), text)
+    return _PERSONAL_HOST_RE.sub(lambda m: stable_token("USER", m.group(0).casefold()), text)
+
+
 _ISSUE_NUMBER_BEFORE_RE = re.compile(
     r"\b(?:pr|pull\s+request|issue|ticket|bug|version|v|release|build|sprint|step|chapter|page|line|item)\s*$",
     re.IGNORECASE)
 
 
 _ALREADY_TOKEN_RE = re.compile(
-    r"^(?:PERSONNUMMER|PATIENT_ID|JOURNAL_ID|CASE_ID|ACCOUNT_ID|BANK_ACCOUNT|ORG_ID|IBAN|PAYMENT_CARD|SENSITIVE_NUMBER|SECRET|PERSON|OCR_REFERENCE|ADDRESS|POSTCODE|IP_ADDRESS|DEVICE_ID)_[0-9A-F]{6}$"
+    r"^(?:PERSONNUMMER|PATIENT_ID|JOURNAL_ID|CASE_ID|ACCOUNT_ID|BANK_ACCOUNT|ORG_ID|IBAN|PAYMENT_CARD|SENSITIVE_NUMBER|SECRET|PERSON|OCR_REFERENCE|ADDRESS|POSTCODE|IP_ADDRESS|DEVICE_ID|USER)_[0-9A-F]{6}$"
 )
 _LEGACY_OCR_TOKEN_RE = re.compile(
     r"(?P<cue>\b(?:ocr(?:[-\s]?(?:nummer|nr))?|referens(?:nummer)?|betalningsreferens|payment\s*reference)\b"
@@ -606,7 +629,7 @@ def redact_sensitive_identifiers(text: str, *, redact_adjacent_name: bool = Fals
                 value = re.sub(r"[\s./-]", "", value)
             return f"{match.group('label')}{stable_token(_kind, value)}"
         out = pattern.sub(repl, out)
-    out = _redact_network_ids(_redact_addresses(_deobfuscate_emails(out)))
+    out = _redact_user_paths(_redact_network_ids(_redact_addresses(_deobfuscate_emails(out))))
 
     def iban_repl(match: re.Match[str]) -> str:
         value = match.group("value")

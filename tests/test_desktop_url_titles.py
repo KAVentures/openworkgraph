@@ -396,3 +396,31 @@ def test_names_in_other_scripts_after_a_cue_are_tokenized(title, name):
 def test_other_script_words_without_a_person_cue_stay_readable(title):
     from shared.core.browser_title_privacy import protect_titles_at_rest
     assert protect_titles_at_rest({"app": "Slack", "window_title": title})["window_title"] == title
+
+
+@_pytest.mark.parametrize("app,title,secret", [
+    ("Code", "report.py - C:\\Users\\JaneDoe\\projects\\app", "JaneDoe"),
+    ("Terminal", "jdoe@macbook-pro: ~/projects", "jdoe"),
+    ("Terminal", "/home/erik.lindqvist/work - zsh", "erik"),
+    ("Finder", "/Users/priya.raman/Documents", "priya"),
+    ("Terminal", "koyar@Janes-MacBook-Pro: ~", "Janes"),
+])
+def test_account_names_in_home_folders_and_prompts_are_tokenized(app, title, secret):
+    from shared.core.browser_title_privacy import protect_titles_at_rest
+    assert secret not in protect_titles_at_rest({"app": app, "window_title": title})["window_title"]
+
+
+def test_each_account_name_keeps_its_own_token():
+    from shared.core.browser_title_privacy import protect_titles_at_rest
+    a = protect_titles_at_rest({"app": "Finder", "window_title": "/Users/priya.raman/Documents"})["window_title"]
+    b = protect_titles_at_rest({"app": "Finder", "window_title": "/Users/JaneDoe/Documents"})["window_title"]
+    assert a != b
+
+
+@_pytest.mark.parametrize("app,title", [
+    ("Terminal", "root@server: /var/log"), ("Code", "main.py - /Users/me/src"),
+    ("Code", "src/users/views.py - app"), ("Finder", "/Users/Shared/Projects"),
+])
+def test_generic_accounts_and_code_paths_stay_readable(app, title):
+    from shared.core.browser_title_privacy import protect_titles_at_rest
+    assert protect_titles_at_rest({"app": app, "window_title": title})["window_title"] == title
