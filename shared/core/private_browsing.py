@@ -59,7 +59,8 @@ def explicit_surface_exclusion_reason(value: dict[str, Any]) -> str | None:
     if personal_chat_record(value):
         return "personal_chat_default"
     meta = value.get("metadata")
-    if value.get("app") == "Excluded" and isinstance(meta, dict) and meta.get("excluded") is True:
+    excluded_surface = value.get("app") == "Excluded" or value.get("surface") == "Excluded"
+    if excluded_surface and isinstance(meta, dict) and meta.get("excluded") is True:
         reason = meta.get("excluded_by")
         if reason in ("private_browser_window", "personal_chat_default"):
             return reason
