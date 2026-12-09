@@ -19,6 +19,7 @@ from typing import Any
 from fastapi import Request
 from fastapi.responses import JSONResponse, Response
 
+from shared import evidence_deletion, history_policy
 from shared.local_proposal_identity import proposal_evidence_identity
 from shared.local_proposal_json import decode_strict_json_object
 from shared.local_proposal_limits import (
@@ -43,8 +44,24 @@ _PROPOSAL_VISIBILITY_KEY = secrets.token_bytes(32)
 _PROPOSAL_VISIBILITY_HEADER = "X-OpenWorkGraph-Proposal-Visibility"
 
 
-def _proposal_visibility_marker(detail: dict[str, Any]) -> str:
-    material = json.dumps(detail, sort_keys=True, ensure_ascii=True,
+def _proposal_history_state() -> dict[str, Any]:
+    """Reuse the local history/deletion boundaries without disclosing them.
+
+    Range tombstones are persisted before the physical deletion. Sampling
+    both the registry and generation also detects a newly started purge,
+    including one that does not reach the generation bump.
+    """
+    policy = history_policy.read_policy()
+    return {
+        "generation": policy["history_generation"],
+        "human_retention": policy["human_retention"],
+        "agent_retention": policy["agent_retention"],
+        "range_deletions": evidence_deletion.read_state(),
+    }
+
+
+def _proposal_visibility_marker(detail: dict[str, Any], history: dict[str, Any]) -> str:
+    material = json.dumps({"detail": detail, "history": history}, sort_keys=True, ensure_ascii=True,
                           separators=(",", ":"), allow_nan=False).encode("ascii")
     return hmac.new(_PROPOSAL_VISIBILITY_KEY, material, hashlib.sha256).hexdigest()
 
@@ -64,6 +81,22 @@ async def _ai_context_middleware(request: Request, call_next):
     if not _is_ai_request(request) or not request.url.path.startswith("/v1/"):
         return await call_next(request)
 
+    proposal_check = (
+        request.method == "GET"
+        and request.url.path in {"/v1/workflow-evidence", "/v1/ai-access"}
+        and request.headers.get(_PROPOSAL_VISIBILITY_HEADER) == "check"
+    )
+    history_before = None
+    if proposal_check:
+        try:
+            # Take this sample before reconstruction, not just before
+            # serializing the result: deletion may race the source read.
+            history_before = _proposal_history_state()
+        except Exception:
+            return JSONResponse(
+                {"detail": "Local proposal history boundary unavailable; retry."},
+                status_code=409, headers={"Cache-Control": "no-store"},
+            )
     token = ai_context.enter_ai_request()
     try:
         response = await call_next(request)
@@ -71,11 +104,6 @@ async def _ai_context_middleware(request: Request, call_next):
         ai_context.exit_ai_request(token)
 
     content_type = str(response.headers.get("content-type") or "")
-    proposal_check = (
-        request.method == "GET"
-        and request.url.path in {"/v1/workflow-evidence", "/v1/ai-access"}
-        and request.headers.get(_PROPOSAL_VISIBILITY_HEADER) == "check"
-    )
     # Only successful responses can attest to the proposal privacy boundary.
     # Do not reflect a route's error body (which may contain evidence-derived
     # values), consume it, redact it, or attach a success marker.
@@ -142,7 +170,13 @@ async def _ai_context_middleware(request: Request, call_next):
                     {"detail": "AI context policy changed during proposal read; prepare again."},
                     status_code=409, headers={"Cache-Control": "no-store"},
                 )
-            marker = _proposal_visibility_marker(detail_after)
+            history_after = _proposal_history_state()
+            if history_before != history_after:
+                return JSONResponse(
+                    {"detail": "Local proposal history boundary changed; prepare again."},
+                    status_code=409, headers={"Cache-Control": "no-store"},
+                )
+            marker = _proposal_visibility_marker(detail_after, history_after)
     except ProposalResponseTooLarge:
         return _proposal_response_too_large()
     except Exception:

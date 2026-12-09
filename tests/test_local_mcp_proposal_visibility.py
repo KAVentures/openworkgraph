@@ -475,3 +475,67 @@ with TestClient(app) as c:
             assert "private-fixture" not in refused.text
             project.assert_not_called()
 ''', tmp_path)
+
+
+def test_history_boundary_changes_invalidate_proposal_marker(tmp_path):
+    _run(_SETUP + r'''
+import sys
+sys.path.insert(0,"tests")
+from unittest.mock import patch
+from copy import deepcopy
+from shared import evidence_deletion, history_policy
+from server import workflow_evidence_routes
+from test_local_proposal_identity import fixture_bundle
+VIS="X-OpenWorkGraph-Proposal-Visibility"
+CHECK={**AI,VIS:"check"}
+def marker(c):
+    result=c.get('/v1/ai-access',headers=CHECK)
+    assert result.status_code==200,result.text
+    return result.headers[VIS]
+source=fixture_bundle()
+with TestClient(app) as c:
+    first=marker(c)
+    assert marker(c)==first
+    history_policy.bump_history_generation(reason="fixture deletion")
+    second=marker(c)
+    assert second!=first
+    evidence_deletion.add_tombstone("2026-01-01T00:00:00Z","2026-01-02T00:00:00Z")
+    third=marker(c)
+    assert third!=second
+    policy=history_policy.read_policy()
+    history_policy.update_retention(human_mode="days",human_days=17,
+                                     agent_mode=policy["agent_retention"]["mode"],
+                                     agent_days=policy["agent_retention"].get("days"))
+    fourth=marker(c)
+    assert fourth!=third
+    # The marker is opaque; no deletion dates or retention values in the
+    # access response or marker itself.
+    access=c.get('/v1/ai-access',headers=CHECK)
+    assert "2026-01-01" not in access.text
+    # Simulate a generation change while the real route reconstructs data.
+    def changed(**kw):
+        history_policy.bump_history_generation(reason="fixture in-flight deletion")
+        return deepcopy(source)
+    with patch.object(workflow_evidence_routes,"build_workflow_evidence",side_effect=changed):
+        refused=c.get('/v1/workflow-evidence',headers=CHECK)
+        assert refused.status_code==409,refused.text
+        assert VIS not in refused.headers
+        assert "private fixture" not in refused.text
+    # A range tombstone precedes the successful purge's generation update.
+    def tombstoned(**kw):
+        evidence_deletion.add_tombstone("2026-02-01T00:00:00Z","2026-02-02T00:00:00Z")
+        return deepcopy(source)
+    with patch.object(workflow_evidence_routes,"build_workflow_evidence",side_effect=tombstoned):
+        refused=c.get('/v1/workflow-evidence',headers=CHECK)
+        assert refused.status_code==409,refused.text
+        assert VIS not in refused.headers
+    # Failure to establish the registry is not an empty deletion state.
+    with patch.object(evidence_deletion,"read_state",side_effect=RuntimeError("private registry path")):
+        with patch.object(workflow_evidence_routes,"build_workflow_evidence",side_effect=AssertionError("unexpected source read")) as read:
+            refused=c.get('/v1/workflow-evidence',headers=CHECK)
+            assert refused.status_code==409,refused.text
+            assert VIS not in refused.headers
+            assert "private registry path" not in refused.text
+            read.assert_not_called()
+        assert c.get('/v1/ai-access',headers=AI).status_code==200
+''', tmp_path)
