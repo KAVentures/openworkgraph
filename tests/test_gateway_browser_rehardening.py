@@ -419,3 +419,63 @@ def test_gateway_migration_keeps_canonical_source_and_aliases_on_legacy_rows(tmp
         else:
             assert row == original[row[:2]]
     assert db.reharden_stored_browser_rows(batch_size=batch_size) == 0
+
+
+@pytest.mark.parametrize("batch_size", [0, -1, True, 1.5, "2", None])
+def test_gateway_migration_rejects_invalid_batch_size_without_marking_complete(tmp_path, batch_size):
+    db = GatewayDB(f"sqlite:///{tmp_path / 'gw.db'}")
+    db.init()
+    with db.connect() as conn:
+        conn.execute(
+            "INSERT INTO evidence_events(event_id, observed_at, organization_id, source, app, window_title, event_type, metadata_json, ingested_at)"
+            " VALUES ('legacy', 't', 'org1', 'desktop', 'Signal.exe', 'SYNTHETIC_SECRET', 'focus_span', '{}', 't')"
+        )
+    with pytest.raises(ValueError, match="positive integer"):
+        db.reharden_stored_browser_rows(batch_size=batch_size)
+    with db.connect() as conn:
+        assert not conn.execute("SELECT 1 FROM gateway_migrations").fetchone()
+        assert not conn.execute("SELECT 1 FROM gateway_migration_progress").fetchone()
+        assert conn.execute("SELECT window_title FROM evidence_events").fetchone()[0] == "SYNTHETIC_SECRET"
+    assert db.reharden_stored_browser_rows(batch_size=1) == 1
+
+
+def test_concurrent_gateway_migration_replicas_share_checkpoint(tmp_path):
+    import threading
+    import time
+    from concurrent.futures import ThreadPoolExecutor
+
+    path = tmp_path / "gw.db"
+    db = GatewayDB(f"sqlite:///{path}")
+    db.init()
+    with db.connect() as conn:
+        conn.executemany(
+            "INSERT INTO evidence_events(event_id, observed_at, organization_id, source, app, window_title, event_type, metadata_json, ingested_at)"
+            " VALUES (?, 't', ?, 'desktop', 'Signal.exe', 'SYNTHETIC_SECRET', 'focus_span', '{}', 't')",
+            [(f"e{i:03d}", org) for org in ("org1", "org2") for i in range(40)],
+        )
+    ready = threading.Barrier(4)
+
+    def run(batch_size):
+        replica = GatewayDB(f"sqlite:///{path}")
+        original = replica._reharden_rows
+
+        def slow_batch(conn, rows):
+            # Widen the race window between selecting and writing a batch.
+            time.sleep(0.005)
+            return original(conn, rows)
+
+        replica._reharden_rows = slow_batch
+        ready.wait(timeout=10)
+        return replica.reharden_stored_browser_rows(batch_size=batch_size)
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        counts = list(pool.map(run, (1, 3, 5, 7)))
+    assert sum(counts) == 80
+    with db.connect() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM gateway_migrations").fetchone()[0] == 1
+        assert conn.execute("SELECT COUNT(*) FROM gateway_migration_progress").fetchone()[0] == 0
+        actual = conn.execute("SELECT organization_id, event_id, app, window_title, metadata_json FROM evidence_events").fetchall()
+    assert len(actual) == 80
+    assert len({(row[0], row[1]) for row in actual}) == 80
+    assert all(row[2] == "Excluded" and row[3] == "" and json.loads(row[4])["excluded"] for row in actual)
+    assert db.reharden_stored_browser_rows(batch_size=1) == 0
