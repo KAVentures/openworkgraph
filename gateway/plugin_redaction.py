@@ -215,7 +215,12 @@ class PublicRedactor:
         )
         text = unshield_uuids(text, uuids)
         max_chars = max(40, min(int(max_chars), 1200))
-        return text[:max_chars] + "…[truncated]" if len(text) > max_chars else text
+        if len(text) <= max_chars:
+            return text
+        from shared.work_text_context import cut_at_word
+
+        # Never end inside a word or a privacy token ("PERSON_1F" is neither).
+        return (cut_at_word(text, max_chars) or text[:max_chars]) + "…[truncated]"
 
     def target_label(self, value: str, *, token_kind: str = "TARGET") -> str:
         """Mask sensitive spans, retaining Swedish UI, PR numbers and resources.

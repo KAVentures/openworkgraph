@@ -45,3 +45,14 @@ def test_hosted_goal_context_target_labels_are_cut_at_a_word():
     event = goal._safe_event({"event_id": "e1",
                               "metadata": {"target": {"title": label}}})
     assert "lena" not in event["target_label"] and len(event["target_label"]) <= 180
+
+
+def test_hosted_text_limit_never_ends_inside_a_word(tmp_path, monkeypatch):
+    monkeypatch.setenv("WORKFLOW_OBSERVER_DATA", str(tmp_path))
+    from gateway.plugin_redaction import PublicRedactor
+
+    text = "Meeting notes about the quarterly budget " * 3 + "with Anna Berg afterwards"
+    out = PublicRedactor(secret="k" * 32, principal="o|a", owner_names=[]).text(text, max_chars=120)
+    body = out.removesuffix("…[truncated]")
+    assert out.endswith("…[truncated]") and len(body) <= 120
+    assert text.startswith(body) and text[len(body)] == " "
