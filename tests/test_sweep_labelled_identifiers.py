@@ -36,6 +36,7 @@ def test_local_and_hosted_mask(text, secret, kind):
     "Medical record review today", "patient-id abcd", "Reg nr updated", "phone 2024 roadmap",
     "Phone: 2024-12-09", "phone call 10.30 tomorrow", "Pin 2024 roadmap", "PIN code reset",
     "wifi password reset", "Ask Jeeves", "Tell Apple support", "Ask Questions", "/Anders said",
+    "scope_ref TEXT COLLATE NOCASE changes", "PING Björn",
 ])
 def test_ordinary_text_stays_readable(text):
     assert redact_contextually(text) == text

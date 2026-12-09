@@ -139,9 +139,14 @@ STRONG_CUES = (
     r"skickat\s+av|tilldelad|mottagare|avsändare|patient|"
     r"reporter|lead|interview|interviewing|candidate|1:1|one-on-one|"
     r"wife|husband|daughter|son|mother|father|colleague|"
-    r"dotter|son|mor|mamma|far|pappa|make|maka|sambo|kollega|anhörig|"
-    # Messaging verbs: the next word must still be a listed given name or surname.
-    r"ping|pinga|dm|sms|text|remind|ask|tell|thanks|thank|tack|fråga|påminn|sms:a"
+    r"dotter|son|mor|mamma|far|pappa|make|maka|sambo|kollega|anhörig"
+)
+# Messaging verbs ("Ping Björn", "text Sara"). Weaker than STRONG_CUES: written in
+# lower or sentence case (not "TEXT COLLATE NOCASE"), and the next word must be
+# a listed given name or surname -- never two unlisted name-shaped words.
+_MESSAGE_CUE_RE = re.compile(
+    r"(?:^|(?<=[\s:(\[\-–—|·,]))(?:[Pp]ing|[Pp]inga|DM|dm|[Ss]ms|SMS|[Tt]ext|[Rr]emind|[Aa]sk|[Tt]ell|"
+    r"[Tt]hanks|[Tt]hank|[Tt]ack|[Ff]råga|[Pp]åminn)\s*:?\s*$"
 )
 # Weak cues: common prepositions; the next word must already be a listed name.
 WEAK_CUES = (
@@ -397,6 +402,11 @@ class Detector:
                 continue
             before = prefix(i)
             strong = bool(_STRONG_CUE_RE.search(before) or _HONORIFIC_RE.search(before))
+            if not strong and _MESSAGE_CUE_RE.search(before) and (self._first(w.text) or self._surname(w.text)):
+                end = self._extend_surnames(words, i, text, loose=True)
+                if not self._before_place_or_org(words, end, text):
+                    add(i, end)
+                continue
             weak = bool(_WEAK_CUE_RE.search(before))
             key = _possessive_base(w.text)
 
