@@ -9,7 +9,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
-from shared.core.private_browsing import excluded_evidence_record, explicit_surface_exclusion_reason
+from shared.core.private_browsing import excluded_evidence_record, browser_or_explicit_exclusion_reason
 from shared.core.sensitive_identifiers import sanitize_event_identifiers
 from shared.evidence_deletion import event_overlaps_range, normalize_range
 from shared.history_policy import event_kind
@@ -60,7 +60,7 @@ def decode_queued_event(event_id: str | bytes, payload: str | bytes) -> dict[str
 
 def _protect_explicit_exclusion(event: dict[str, Any]) -> dict[str, Any]:
     """Apply the existing explicit policy without changing ordinary envelopes."""
-    reason = explicit_surface_exclusion_reason(event)
+    reason = browser_or_explicit_exclusion_reason(event)
     if reason is None:
         return event
     safe = excluded_evidence_record(event, reason=reason)
