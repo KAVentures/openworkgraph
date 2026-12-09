@@ -17,7 +17,7 @@ def _both(text):
 @pytest.mark.parametrize("text,title,leak", [
     ("Termin mit Frau Dr. Schmidt-Weber", "Frau Dr. PERSON_", "Schmidt"),
     ("Mrs Prof. Lind", "Mrs Prof. PERSON_", "Lind"),
-    ("Rendez-vous avec M. Dupont", "M. PERSON_", "Dupont"),
+    ("Rendez-vous avec M. Vautrin", "M. PERSON_", "Vautrin"),
     ("Møde med fru Nielsen", "fru PERSON_", "Nielsen"),
     ("möte med herr Andersson", "herr PERSON_", "Andersson"),
     ("hr. Hansen ringede", "hr. PERSON_", "Hansen"),
@@ -37,6 +37,7 @@ def test_letters_and_words_that_look_like_titles_stay_readable(text):
     ("Mail de Thierry Fournier", ("Thierry", "Fournier")),
     ("Réunion avec Sébastien Moreau", ("Sébastien", "Moreau")),
     ("Hervé Lefèvre a écrit :", ("Hervé", "Lefèvre")),
+    ("Rendez-vous avec M. Dupont", ("Dupont",)),
 ])
 def test_french_names_are_protected(text, leaks):
     for out in _both(text):
