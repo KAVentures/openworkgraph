@@ -436,3 +436,42 @@ with TestClient(app) as c:
         ordinary=c.get('/v1/workflow-evidence',headers=AI)
         assert ordinary.status_code==422,ordinary.text
 ''', tmp_path)
+
+
+@pytest.mark.parametrize("body", [
+    b'{"enabled":false,"enabled":true}',
+    b'{"enabled":true,"other":{"event_ref":"a","event_ref":"b"}}',
+    b'{"enabled":true,"number":1e999}',
+    b'{"enabled":true,"invalid":"\xff"}',
+    b'{"enabled":true,"invalid":"\\ud800"}',
+    b'[]',
+])
+def test_proposal_transport_rejects_ambiguous_success_json(monkeypatch, body):
+    from mcp_server import secure_runtime as runtime
+
+    monkeypatch.setattr(runtime, "_secure_get_response", lambda *a, **k: httpx.Response(
+        200, content=body, headers={
+            "X-OpenWorkGraph-Detail-Level": "redacted",
+            "X-OpenWorkGraph-Proposal-Visibility": "a" * 64,
+        }))
+    with pytest.raises(runtime.ToolError, match="valid JSON object"):
+        runtime.secure_get_proposal("/v1/ai-access")
+
+
+def test_proposal_http_rejects_duplicate_source_keys_before_projection(tmp_path):
+    _run(_SETUP + r'''
+from unittest.mock import patch
+from fastapi.responses import Response
+from server import ai_context, workflow_evidence_routes
+VIS="X-OpenWorkGraph-Proposal-Visibility"
+CHECK={**AI,VIS:"check"}
+malformed=Response(content=b'{"private-fixture":false,"private-fixture":true}',media_type="application/json")
+with TestClient(app) as c:
+    with patch.object(workflow_evidence_routes,"build_workflow_evidence",return_value=malformed):
+        with patch.object(ai_context,"redact_for_ai",side_effect=AssertionError("ambiguous response reached projection")) as project:
+            refused=c.get('/v1/workflow-evidence',headers=CHECK)
+            assert refused.status_code==500,refused.text
+            assert VIS not in refused.headers
+            assert "private-fixture" not in refused.text
+            project.assert_not_called()
+''', tmp_path)

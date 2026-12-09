@@ -20,6 +20,7 @@ from fastapi import Request
 from fastapi.responses import JSONResponse, Response
 
 from shared.local_proposal_identity import proposal_evidence_identity
+from shared.local_proposal_json import decode_strict_json_object
 from shared.local_proposal_limits import (
     ProposalResponseTooLarge, append_response_chunk, check_response_size,
 )
@@ -114,7 +115,8 @@ async def _ai_context_middleware(request: Request, call_next):
         else:
             chunks = [chunk async for chunk in response.body_iterator]
             body = b"".join(c if isinstance(c, bytes) else str(c).encode("utf-8") for c in chunks)
-        payload: Any = json.loads(body.decode("utf-8")) if body else None
+        payload: Any = (decode_strict_json_object(body) if proposal_check
+                        else json.loads(body.decode("utf-8")) if body else None)
         source_identity = None
         if proposal_check and request.url.path == "/v1/workflow-evidence" and 200 <= response.status_code < 300:
             source_identity = proposal_evidence_identity(payload)

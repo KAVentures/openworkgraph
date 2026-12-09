@@ -12,6 +12,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 
 from server.local_auth import ensure_api_token
 from shared.local_proposal_limits import ProposalResponseTooLarge, append_response_chunk
+from shared.local_proposal_json import decode_strict_json_object
 from . import main as core
 
 API_URL = os.getenv("WORKFLOW_OBSERVER_API", "http://127.0.0.1:8787").rstrip("/")
@@ -110,9 +111,7 @@ def secure_get_proposal(
     if level not in {"redacted", "full"} or not re.fullmatch(r"[a-f0-9]{64}", marker):
         raise ToolError("Local proposal privacy check unavailable; update the local OWG service and retry.")
     try:
-        payload = response.json()
-        if not isinstance(payload, dict):
-            raise ValueError("not a JSON object")
+        payload = decode_strict_json_object(response.content)
     except (ValueError, TypeError, RecursionError, OverflowError):
         raise ToolError("Local proposal response was not a valid JSON object; retry.") from None
     return payload, level, marker, dict(params or {})

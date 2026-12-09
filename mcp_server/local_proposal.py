@@ -1,12 +1,11 @@
 """Local MCP proposal boundary: the reviewed bundle is the protected bundle."""
 from __future__ import annotations
 
-import json
-import math
 from typing import Any, Callable
 
 from shared import external_ai_proposal
 from shared.local_proposal_identity import proposal_evidence_identity
+from shared.local_proposal_json import decode_strict_json_object
 from shared.time_utils import normalize_optional_timestamp
 
 MAX_PROPOSAL_BYTES = 1_000_000
@@ -17,24 +16,7 @@ def decode_local_proposal(raw: str, pin: str) -> dict[str, Any]:
     if len(raw) > MAX_PROPOSAL_BYTES or len(raw.encode("utf-8")) > MAX_PROPOSAL_BYTES:
         raise ValueError("Proposal byte budget exceeded")
 
-    def pairs(items):
-        output = {}
-        for key, value in items:
-            if key in output:
-                raise ValueError("Duplicate proposal key")
-            output[key] = value
-        return output
-
-    def constant(_):
-        raise ValueError("Nonfinite proposal number")
-
-    def finite(value):
-        result = float(value)
-        if not math.isfinite(result):
-            raise ValueError("Nonfinite proposal number")
-        return result
-
-    proposal = json.loads(raw, object_pairs_hook=pairs, parse_constant=constant, parse_float=finite)
+    proposal = decode_strict_json_object(raw, max_depth=32, max_nodes=50_000)
     if (not isinstance(pin, str) or not external_ai_proposal.HEX.fullmatch(pin)
             or not isinstance(proposal, dict)
             or set(proposal) != {"format", "evidence_sha256", "sections"}
@@ -43,28 +25,6 @@ def decode_local_proposal(raw: str, pin: str) -> dict[str, Any]:
             or not isinstance(proposal["sections"], dict)
             or set(proposal["sections"]) != set(external_ai_proposal.SECTIONS)):
         raise ValueError("Invalid proposal envelope or integrity pin")
-    # Bound decoded complexity and reject malformed Unicode before a costly
-    # source read. Avoid recursively traversing attacker-controlled values.
-    pending = [(proposal, 1)]
-    count = 0
-    while pending:
-        item, depth = pending.pop()
-        count += 1
-        if depth > 32 or count + len(pending) > 50_000:
-            raise ValueError("Proposal complexity budget exceeded")
-        if isinstance(item, dict):
-            for key in item:
-                key.encode("utf-8")
-            children = item.values()
-        elif isinstance(item, list):
-            children = item
-        else:
-            if isinstance(item, str):
-                item.encode("utf-8")
-            continue
-        if count + len(pending) + len(children) > 50_000:
-            raise ValueError("Proposal complexity budget exceeded")
-        pending.extend((child, depth + 1) for child in children)
     return proposal
 
 
