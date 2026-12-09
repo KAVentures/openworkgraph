@@ -433,7 +433,18 @@ _SHORT_PASSWORD_RE = re.compile(
 # so "Pin 2024 roadmap" stays readable.
 _PASSCODE_RE = re.compile(
     r"(?i)(?<![A-Za-z0-9])(?P<label>(?:(?:meeting\s+)?pass\s?code|pin[\s_-]?code|access\s?code|"
-    r"(?:one[- ]time|verification|security|login|sms)\s+code|otp)\s*(?:is\s+|[:#=]\s*)?"
+    r"(?:one[- ]time|verification|security|login|sms)\s+code|otp|"
+    # The same codes in other languages ("Din engångskod är 482913",
+    # "Ihr Bestätigungscode lautet 4829", "votre code de vérification : 4829").
+    r"eng[åa]ngs-?kod(?:en)?|engangs-?kode(?:n)?|verifierings-?kod(?:en)?|verifiserings-?kode(?:n)?|"
+    r"bekr[äa]ftelse-?kod(?:en)?|bekr[æa]ftelses-?kode(?:n)?|s[äa]kerhets-?kod(?:en)?|sikkerheds-?kode(?:n)?|"
+    r"sikkerhets-?kode(?:n)?|inloggnings-?kod(?:en)?|sms-?kod(?:en)?|"
+    r"(?:best[äa]tigungs|verifizierungs|sicherheits|einmal|anmelde)-?code|einmalpasswort|tan|"
+    r"code\s+de\s+(?:v[ée]rification|confirmation|s[ée]curit[ée])|"
+    r"c[óo]digo\s+de\s+(?:verificaci[óo]n|seguridad|confirmaci[óo]n)|verificatie-?code|beveiligingscode)"
+    r"\s*(?:is\s+|[äe]r\s+|lautet\s+|est\s+|es\s+|[:#=]\s*)?"
+    r"|(?:din|ditt|deine?|ihre?|votre|tu|su|uw|je)\s+(?:kod|kode|code|c[óo]digo)\s+(?:[äe]r|ist|lautet|est|es|is)\s*:?\s*"
+    r"|kod(?:en)?\s+[äe]r\s*:?\s*|koden?\s+(?=\d{5,10}(?![A-Za-z0-9]))"
     r"|pin\s*[:#=]\s*|(?-i:PIN)\s+(?:is\s+)?)"
     r"(?P<value>\d{4,10}|(?=[A-Za-z]*\d)[A-Za-z0-9]{4,12})(?![A-Za-z0-9])"
 )
