@@ -470,16 +470,38 @@ _ADDRESS_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     # Italian/Iberian/Polish style: street word, name, then number ("Via Roma 1,",
     # "Rua Augusta 20", "ul. Marszałkowska 1").
     ("ADDRESS", re.compile(
-        r"\b(?:Via|Viale|Piazza|Largo|Vicolo|Rua|Travessa|Carrer|Passeig|Paseo|Plaza|Avenida|Avda\.|ul\.|al\.)\s*"
-        r"(?:(?:de|del|della|dei|degli|da|do|dos|das)\s+)*[A-ZÀ-ÝĄĆĘŁŃÓŚŹŻ][\wąćęłńóśźż'’-]+(?:\s+[A-ZÀ-ÝĄĆĘŁŃÓŚŹŻ][\wąćęłńóśźż'’-]+){0,2},?\s+\d{1,4}[A-Za-z]?\b"
+        r"\b(?:Via|Viale|Piazza|Largo|Vicolo|Rua|Travessa|Carrer|Passeig|Paseo|Plaza|Avenida|Avda\.|ul\.|al\.|"
+        r"Calle|Carrera|Camino|Ronda|Rambla|Rue|Chemin|Quai|Boulevard)\s*"
+        r"(?:(?:de|del|della|dei|degli|da|do|dos|das|la|le|les)\s+|l['’]|d['’])*[A-ZÀ-ÝĄĆĘŁŃÓŚŹŻ][\wąćęłńóśźż'’-]+(?:\s+[A-ZÀ-ÝĄĆĘŁŃÓŚŹŻ][\wąćęłńóśźż'’-]+){0,2},?\s+\d{1,4}[A-Za-z]?\b"
         # Then a comma, the end of the line or a postcode -- not "Via Slack 2 times".
         r"(?=\s*(?:,|$|\n|\d{2}-?\d{3}\b|\d{4,5}\b))")),
+    # Norwegian/Danish street word after a genitive name: "Karl Johans gate 22",
+    # "Thorvald Meyers gate 5", "Kongens gade 3".
+    ("ADDRESS", re.compile(
+        r"\b(?:[A-ZÆØÅ][\w'’-]+\s+){0,2}[A-ZÆØÅ][\w'’-]*s\s+(?:gate|gata|gade|vei|vej|allé|plass|plads|torg)\s+\d{1,4}[A-Za-z]?\b")),
     # Post office boxes: "PO Box 1234", or "Box 77," followed by a town.
     ("ADDRESS", re.compile(r"\b(?:P\.?\s?O\.?\s?Box|Postbox|Postfach|Boîte postale)\s+\d{1,6}\b|\bBox\s+\d{1,6}(?=,\s*[A-ZÅÄÖ][a-zåäö]{2,})")),
     ("POSTCODE", re.compile(r"\b[A-Z]{1,2}\d[A-Z\d]?\s\d[A-Z]{2}\b")),
     # Swedish/Finnish/Greek-style "114 55 Stockholm": only with the town after it.
     ("POSTCODE", re.compile(r"(?:(?<=, )|(?<=^))\d{3} \d{2}(?=\s+[A-ZÅÄÖ][a-zåäö]{2,})")),
     ("POSTCODE", re.compile(r"\b(?:" + _US_STATES + r")\s\d{5}(?:-\d{4})?\b")),
+    # Dutch "1012 LG Amsterdam" after a comma, with the town after it.
+    ("POSTCODE", re.compile(r"(?:(?<=, )|(?<=^))\d{4} ?(?!SA|SD|SS|MB|KB|GB|TB|PB|AM|PM|AD|BC|CE)[A-Z]{2}(?=\s+[A-Z][a-z]{2,})")),
+    # Canadian "ON M5H 2M9" and Australian "NSW 2000" after their province/state.
+    ("POSTCODE", re.compile(r"\b(?:AB|BC|MB|NB|NL|NS|NT|NU|ON|PE|QC|SK|YT)\s[A-Z]\d[A-Z]\s?\d[A-Z]\d\b")),
+    ("POSTCODE", re.compile(r"\b(?:NSW|VIC|QLD|TAS|ACT)\s\d{4}\b")),
+    # Brazilian CEP after a state ("SP, 01310-200") and Japanese "〒100-0005".
+    ("POSTCODE", re.compile(r"(?<=\b[A-Z]{2}, )\d{5}-\d{3}\b|〒\s?\d{3}-\d{4}")),
+)
+# A labelled postcode: "ZIP 94105", "PLZ 80331", "Postnummer 114 51", "CEP 01310-200".
+_LABELLED_POSTCODE_RE = re.compile(
+    r"(?P<label>\b(?i:zip(?:\s*code)?|post\s*code|postal\s+code|postnummer|postnr|plz|cep|code\s+postal|c[óo]digo\s+postal)"
+    r"\s*[:#.]?\s*)(?P<value>\d{3}\s?\d{2}|\d{5}(?:-\d{3,4})?|\d{4}(?:\s?[A-Z]{2})?|[A-Z]\d[A-Z]\s?\d[A-Z]\d)(?![\w-])"
+)
+# The postcode right after an address token: "ADDRESS_x, 10115 Berlin".
+_POSTCODE_AFTER_ADDRESS_RE = re.compile(
+    r"(?P<lead>ADDRESS_[0-9A-F]{6,10},?\s+)(?P<value>\d{4,5}|\d{2}-\d{3}|\d{5}-\d{3}|\d{4}\s?[A-Z]{2})"
+    r"(?=\s+[A-ZÅÄÖÆØÉ][\w-]{2,}|\s*(?:,|$))"
 )
 
 
@@ -490,7 +512,11 @@ def _redact_addresses(text: str) -> str:
         return stable_token(kind, re.sub(r"\s+", " ", m.group(0)).casefold())
     for kind, pattern in _ADDRESS_PATTERNS:
         text = pattern.sub(lambda m, _k=kind: repl(m, _k), text)
-    return text
+    text = _LABELLED_POSTCODE_RE.sub(
+        lambda m: m.group(0) if m.group("label").casefold().startswith("zip") and not re.fullmatch(r"\d{5}(?:-\d{4})?", m.group("value"))
+        else m.group("label") + stable_token("POSTCODE", re.sub(r"\s+", " ", m.group("value")).casefold()), text)
+    return _POSTCODE_AFTER_ADDRESS_RE.sub(
+        lambda m: m.group("lead") + stable_token("POSTCODE", re.sub(r"\s+", " ", m.group("value")).casefold()), text)
 
 
 # "jane [at] acme [dot] com", "jane(at)acme.com": written
