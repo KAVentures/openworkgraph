@@ -522,7 +522,7 @@ _ADDRESS_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("ADDRESS", re.compile(
         r"\b(?:Via|Viale|Piazza|Largo|Vicolo|Rua|Travessa|Carrer|Passeig|Paseo|Plaza|Avenida|Avda\.|ul\.|al\.|"
         r"Calle|Carrera|Camino|Ronda|Rambla|Rue|Chemin|Quai|Boulevard)\s*"
-        r"(?:(?:de|del|della|dei|degli|da|do|dos|das|la|le|les)\s+|l['’]|d['’])*[A-ZÀ-ÝĄĆĘŁŃÓŚŹŻ][\wąćęłńóśźż'’-]+(?:\s+[A-ZÀ-ÝĄĆĘŁŃÓŚŹŻ][\wąćęłńóśźż'’-]+){0,2},?\s+\d{1,4}[A-Za-z]?\b"
+        r"(?:(?:de|del|della|dei|degli|da|do|dos|das|la|le|les)\s+|l['’]|d['’])*[A-ZÀ-ÝĄĆĘŁŃÓŚŹŻ][\wąćęłńóśźż'’-]+(?:\s+[A-ZÀ-ÝĄĆĘŁŃÓŚŹŻ][\wąćęłńóśźż'’-]+){0,2},?\s+\d{1,4}[A-Za-z]?(?:/\d{1,4}[A-Za-z]?)?\b"
         # Then a comma, the end of the line or a postcode -- not "Via Slack 2 times".
         r"(?=\s*(?:,|$|\n|\d{2}-?\d{3}\b|\d{4,5}\b))")),
     # Norwegian/Danish street word after a genitive name: "Karl Johans gate 22",
@@ -530,7 +530,10 @@ _ADDRESS_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("ADDRESS", re.compile(
         r"\b(?:[A-ZÆØÅ][\w'’-]+\s+){0,2}[A-ZÆØÅ][\w'’-]*s\s+(?:gate|gata|gade|vei|vej|allé|plass|plads|torg)\s+\d{1,4}[A-Za-z]?\b")),
     # Post office boxes: "PO Box 1234", or "Box 77," followed by a town.
-    ("ADDRESS", re.compile(r"\b(?:P\.?\s?O\.?\s?Box|Postbox|Postfach|Boîte postale)\s+\d{1,6}\b|\bBox\s+\d{1,6}(?=,\s*[A-ZÅÄÖ][a-zåäö]{2,})")),
+    ("ADDRESS", re.compile(r"\b(?:P\.?\s?O\.?\s?Box|Postbox|Boîte postale)\s+\d{1,6}\b|\bPostfach\s+\d{1,6}(?:\s\d{2}){0,3}\b"
+                            r"|\bBox\s+\d{1,6}(?=,\s*(?:[A-ZÅÄÖ][a-zåäö]{2,}|\d{3}\s?\d{2}\b))")),
+    # Swedish flat numbers ("lgh 1102", "Lägenhetsnummer 1102") are always four digits.
+    ("ADDRESS", re.compile(r"\b(?i:lgh\.?|l[äa]genhet(?:snummer|snr)?|lgh-?nr\.?)\s*:?\s*\d{4}\b")),
     ("POSTCODE", re.compile(r"\b[A-Z]{1,2}\d[A-Z\d]?\s\d[A-Z]{2}\b")),
     # Swedish/Finnish/Greek-style "114 55 Stockholm": only with the town after it.
     ("POSTCODE", re.compile(r"(?:(?<=, )|(?<=^))\d{3} \d{2}(?=\s+[A-ZÅÄÖ][a-zåäö]{2,})")),
