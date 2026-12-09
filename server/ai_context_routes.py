@@ -20,6 +20,9 @@ from fastapi import Request
 from fastapi.responses import JSONResponse, Response
 
 from shared.local_proposal_identity import proposal_evidence_identity
+from shared.local_proposal_limits import (
+    ProposalResponseTooLarge, append_response_chunk, check_response_size,
+)
 
 from . import ai_context
 from .contextual_redaction import lexicon_stats
@@ -43,6 +46,13 @@ def _proposal_visibility_marker(detail: dict[str, Any]) -> str:
     material = json.dumps(detail, sort_keys=True, ensure_ascii=True,
                           separators=(",", ":"), allow_nan=False).encode("ascii")
     return hmac.new(_PROPOSAL_VISIBILITY_KEY, material, hashlib.sha256).hexdigest()
+
+
+def _proposal_response_too_large() -> JSONResponse:
+    return JSONResponse(
+        {"detail": "Local proposal response exceeds byte budget; narrow the evidence selection."},
+        status_code=413, headers={"Cache-Control": "no-store"},
+    )
 
 
 def _is_ai_request(request: Request) -> bool:
@@ -88,8 +98,13 @@ async def _ai_context_middleware(request: Request, call_next):
         )
 
     try:
-        chunks = [chunk async for chunk in response.body_iterator]
-        body = b"".join(c if isinstance(c, bytes) else str(c).encode("utf-8") for c in chunks)
+        if proposal_check:
+            body = bytearray()
+            async for chunk in response.body_iterator:
+                append_response_chunk(body, chunk.encode("utf-8") if isinstance(chunk, str) else bytes(chunk))
+        else:
+            chunks = [chunk async for chunk in response.body_iterator]
+            body = b"".join(c if isinstance(c, bytes) else str(c).encode("utf-8") for c in chunks)
         payload: Any = json.loads(body.decode("utf-8")) if body else None
         source_identity = None
         if proposal_check and request.url.path == "/v1/workflow-evidence" and 200 <= response.status_code < 300:
@@ -117,6 +132,8 @@ async def _ai_context_middleware(request: Request, call_next):
                     status_code=409, headers={"Cache-Control": "no-store"},
                 )
             marker = _proposal_visibility_marker(detail_after)
+    except ProposalResponseTooLarge:
+        return _proposal_response_too_large()
     except Exception:
         return JSONResponse(
             {"detail": "OpenWorkGraph could not prepare this AI context safely."},
@@ -131,6 +148,20 @@ async def _ai_context_middleware(request: Request, call_next):
     if marker is not None:
         headers[_PROPOSAL_VISIBILITY_HEADER] = marker
         headers["Cache-Control"] = "no-store"
+    if proposal_check:
+        # Redaction can expand strings. Check the actual serialized response
+        # before returning its marker; never silently truncate the evidence.
+        try:
+            projected = JSONResponse(safe, status_code=response.status_code, headers=headers)
+            check_response_size(len(projected.body))
+        except ProposalResponseTooLarge:
+            return _proposal_response_too_large()
+        except (ValueError, TypeError, RecursionError, OverflowError):
+            return JSONResponse(
+                {"detail": "OpenWorkGraph could not serialize this proposal safely."},
+                status_code=500, headers={"Cache-Control": "no-store"},
+            )
+        return projected
     return JSONResponse(safe, status_code=response.status_code, headers=headers)
 
 

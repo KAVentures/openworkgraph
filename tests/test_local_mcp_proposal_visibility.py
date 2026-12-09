@@ -302,3 +302,88 @@ with TestClient(app) as c:
             assert VIS in accepted.headers and "private fixture" not in accepted.text
 '''.replace("from test_local_proposal_identity import fixture_bundle",
              "import sys; sys.path.insert(0, 'tests'); from test_local_proposal_identity import fixture_bundle"), tmp_path)
+
+
+def test_proposal_response_budget_rejects_raw_and_expanded_projection(tmp_path):
+    _run(_SETUP + r'''
+import sys
+sys.path.insert(0,"tests")
+from copy import deepcopy
+from unittest.mock import patch
+from server import ai_context, workflow_evidence_routes
+from shared import local_proposal_limits
+from test_local_proposal_identity import fixture_bundle
+VIS="X-OpenWorkGraph-Proposal-Visibility"
+CHECK={**AI,VIS:"check"}
+source=fixture_bundle()
+private="private-fixture-"*512
+with TestClient(app) as c:
+    with patch.object(local_proposal_limits,"MAX_PROPOSAL_RESPONSE_BYTES",2048):
+        oversized=deepcopy(source)
+        oversized["canonical_evidence"][0]["events"][0]["window_title"]=private
+        with patch.object(workflow_evidence_routes,"build_workflow_evidence",return_value=oversized):
+            with patch.object(ai_context,"redact_for_ai",side_effect=AssertionError("oversized source reached redaction")):
+                refused=c.get('/v1/workflow-evidence',headers=CHECK)
+                assert refused.status_code==413,refused.text
+                assert VIS not in refused.headers and "private-fixture" not in refused.text
+        def expand(payload, *, detail=None):
+            safe=deepcopy(payload)
+            safe["canonical_evidence"][0]["events"][0]["window_title"]=private
+            return safe,"redacted"
+        with patch.object(workflow_evidence_routes,"build_workflow_evidence",return_value=source):
+            with patch.object(ai_context,"redact_for_ai",side_effect=expand):
+                refused=c.get('/v1/workflow-evidence',headers=CHECK)
+                assert refused.status_code==413,refused.text
+                assert VIS not in refused.headers and "private-fixture" not in refused.text
+                # Ordinary navigation is not subject to the proposal budget.
+                ordinary=c.get('/v1/workflow-evidence',headers=AI)
+                assert ordinary.status_code==200,ordinary.text
+''', tmp_path)
+
+
+def test_proposal_transport_stops_stream_when_budget_is_exceeded(monkeypatch):
+    import httpx
+    from mcp_server import secure_runtime as runtime
+    from shared import local_proposal_limits
+
+    consumed = []
+
+    class Chunks(httpx.SyncByteStream):
+        def __iter__(self):
+            for index in range(3):
+                consumed.append(index)
+                yield b"x" * (64 * 1024)
+
+    def serve(request):
+        assert request.headers["Accept-Encoding"] == "identity"
+        assert request.headers["X-OpenWorkGraph-Proposal-Visibility"] == "check"
+        return httpx.Response(200, stream=Chunks(), headers={
+            "X-OpenWorkGraph-Detail-Level": "redacted",
+            "X-OpenWorkGraph-Proposal-Visibility": "a" * 64,
+        })
+
+    original_client = httpx.Client
+    monkeypatch.setattr(runtime.httpx, "Client", lambda **kw: original_client(transport=httpx.MockTransport(serve), **kw))
+    monkeypatch.setattr(runtime, "_headers", lambda: {})
+    monkeypatch.setattr(local_proposal_limits, "MAX_PROPOSAL_RESPONSE_BYTES", 64 * 1024)
+    with pytest.raises(runtime.ToolError, match="byte budget"):
+        runtime.secure_get_proposal("/v1/workflow-evidence")
+    assert consumed == [0, 1]
+
+
+def test_proposal_transport_preserves_metadata_on_bounded_success(monkeypatch):
+    import httpx
+    from mcp_server import secure_runtime as runtime
+    from shared import local_proposal_limits
+
+    def serve(request):
+        return httpx.Response(200, json={"fixture": True}, headers={
+            "X-OpenWorkGraph-Detail-Level": "redacted",
+            "X-OpenWorkGraph-Proposal-Visibility": "a" * 64,
+        })
+
+    original_client = httpx.Client
+    monkeypatch.setattr(runtime.httpx, "Client", lambda **kw: original_client(transport=httpx.MockTransport(serve), **kw))
+    monkeypatch.setattr(runtime, "_headers", lambda: {})
+    monkeypatch.setattr(local_proposal_limits, "MAX_PROPOSAL_RESPONSE_BYTES", 64)
+    assert runtime.secure_get_proposal("/v1/workflow-evidence") == ({"fixture": True}, "redacted", "a" * 64, {})
