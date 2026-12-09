@@ -625,6 +625,20 @@ _POSTCODE_AFTER_ADDRESS_RE = re.compile(
     r"(?=\s+[A-ZÅÄÖÆØÉ][\w-]{2,}|\s*(?:,|$))"
 )
 
+# The flat, floor or stairwell part written next to a street address belongs
+# to it: "Calle Mayor 5, 3º B", "Mannerheimintie 5 A 7", "Keizersgracht 123-H",
+# "Flat 2, 14 Baker Street", "Main St 5 Apt 4B".
+_ADDRESS_UNIT_AFTER_RE = re.compile(
+    r"(?P<tok>ADDRESS_[0-9A-F]{6,10})(?P<unit>-(?:[A-H]|I{1,3}|hs|bis)(?![\w-])"
+    r"|\s(?:[A-H]\s)?\d{1,2}\s?tr\.?(?![\w-])"  # Swedish floor: "Storgatan 5 B 2 tr"
+    r"|\s[A-H]\s?\d{1,3}(?![\w-])"
+    r"|,?\s*\d{1,2}\s?[ºª°]\s?(?:[A-H]|izq(?:da|uierda)?\.?|dcha\.?|derecha|dr\.?|th\.?|tv\.?)?(?![\w-])"
+    r"|,?\s(?i:apt\.?|apartment|unit|suite|ste\.?|lgh\.?|flat)\s*#?\s*\d{1,5}[A-Za-z]?(?![\w-]))"
+)
+_ADDRESS_UNIT_BEFORE_RE = re.compile(
+    r"(?P<unit>\b(?:Flat|Apt\.?|Apartment|Unit|Suite)\s+#?\d{1,5}[A-Za-z]?,?\s+)(?P<tok>ADDRESS_[0-9A-F]{6,10})"
+)
+
 
 def _redact_addresses(text: str) -> str:
     def repl(m: re.Match[str], kind: str) -> str:
@@ -633,6 +647,11 @@ def _redact_addresses(text: str) -> str:
         return stable_token(kind, re.sub(r"\s+", " ", m.group(0)).casefold())
     for kind, pattern in _ADDRESS_PATTERNS:
         text = pattern.sub(lambda m, _k=kind: repl(m, _k), text)
+    for _ in range(2):  # "Flat 2, 14 Baker St Apt 3" can carry both
+        text = _ADDRESS_UNIT_AFTER_RE.sub(
+            lambda m: stable_token("ADDRESS", (m.group("tok") + re.sub(r"\s+", " ", m.group("unit"))).casefold()), text)
+        text = _ADDRESS_UNIT_BEFORE_RE.sub(
+            lambda m: stable_token("ADDRESS", (re.sub(r"\s+", " ", m.group("unit")) + m.group("tok")).casefold()), text)
     text = _LABELLED_POSTCODE_RE.sub(
         lambda m: m.group(0) if m.group("label").casefold().startswith("zip") and not re.fullmatch(r"\d{5}(?:-\d{4})?", m.group("value"))
         else m.group("label") + stable_token("POSTCODE", re.sub(r"\s+", " ", m.group("value")).casefold()), text)
