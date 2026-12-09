@@ -223,7 +223,7 @@ _HONORIFIC_RE = re.compile(rf"(?:^|(?<=[\s:(\[\-–—|·,]))(?:{HONORIFICS}|{_L
 # Greek words must be capitalised; scripts without case are taken as written.
 _OTHER_SCRIPT_WORD = (
     r"(?:[Α-ΩΆΈ-ΏЁА-Я][Ͱ-Ͽἀ-῿Ѐ-ӿ'’-]*"
-    r"|[؀-ۿ]{2,}|[֐-׿]{2,}|[぀-ヿ㐀-鿿]{1,4}|[가-힯]{2,4})"
+    r"|[؀-ۿ]{2,}|[֐-׿]{2,}|[぀-ヿ㐀-鿿]{1,4}|[가-힯]{2,4}|[ऀ-ॣ]{2,})"
 )
 _OTHER_SCRIPT_CUES = (
     STRONG_CUES + r"|with|from|to|for|by|чат|с|со|от|для|встреча\s+с|звонок|"
@@ -232,8 +232,23 @@ _OTHER_SCRIPT_CUES = (
     r"привет|здравствуйте|добрый\s+день|уважаемый|уважаемая|дорогой|дорогая|привіт|шановний|шановна|"
     r"γεια\s+σου|γεια\s+σας|αγαπητέ|αγαπητή|"
     # Mail headers: "发件人：张伟", "差出人: 山田 太郎", "보낸 사람: 김민수".
-    r"发件人|收件人|抄送人|寄件者|收件者|副本|差出人|宛先|送信者|受信者|보낸\s*사람|받는\s*사람|참조"
+    r"发件人|收件人|抄送人|寄件者|收件者|副本|差出人|宛先|送信者|受信者|보낸\s*사람|받는\s*사람|참조|"
+    # Arabic, Hebrew and Hindi forms of address: "السيد أحمد علي", "מר דוד כהן", "श्री राजेश कुमार".
+    r"السيد|السيدة|الأستاذ|الأستاذة|الاستاذ|الاستاذة|الدكتور|الدكتورة|د\.|المهندس|المهندسة|الشيخ|عزيزي|عزيزتي|"
+    r"מר|גב'|גברת|ד\"ר|עם|מאת|לכבוד|פגישה\s+עם|שיחה\s+עם|"
+    r"श्री|श्रीमती|सुश्री|डॉ\.|आदरणीय|प्रिय"
 )
+# Thai writes the polite "คุณ" straight against the given name ("คุณสมชาย");
+# "ขอบคุณ" (thank you) and nouns built on คุณ ("คุณภาพ", quality) are not names.
+# A second chunk that ends the title or comes before a separator is the
+# surname ("คุณสมชาย ใจดี - Inbox").
+_THAI_KHUN_RE = re.compile(
+    r"(?<!ขอบ)คุณ(?P<name>[ก-ฮ][ก-๎]{1,19}(?:\s[ก-ฮเ-ไ][ก-๎]{1,19}(?=\s*(?:$|[-–—|:,(])))?)"
+)
+_THAI_KHUN_NOUNS = ("ภาพ", "สมบัติ", "ค่า", "ธรรม", "ประโยชน์", "ลักษณะ", "วุฒิ", "ูป", "งาม", "ความ", "ครู", "พ่อ", "แม่")
+# Hindi adds the respectful "जी" after the name ("राहुल जी से मीटिंग").
+_HINDI_JI_RE = re.compile(r"(?<![ऀ-ॣ])(?P<name>[ऀ-ॣ]{2,})(?P<ji>\sजी)(?![ऀ-ॣ])")
+_HINDI_NOT_NAMES = frozenset("हाँ हां आप सर मैडम नहीं जी बहन भाई माता पिता गुरु".split())
 _OTHER_SCRIPT_NAME_RE = re.compile(
     r"(?P<cue>(?:^|(?<=[\s:(\[\-–—|·,]))(?i:" + _OTHER_SCRIPT_CUES + r")\s*[:,：，]?\s*)"
     r"(?P<name>" + _OTHER_SCRIPT_WORD + r"(?:\s" + _OTHER_SCRIPT_WORD + r"){0,2})(?![\w])"
@@ -890,6 +905,12 @@ class Detector:
             if _cjk_role(name) or _GROUP_WORD_RE.search(name):
                 return m.group(0)
             return self.person_token(name) + suffix
+        out = _THAI_KHUN_RE.sub(
+            lambda m: m.group(0) if m.group("name").startswith(_THAI_KHUN_NOUNS)
+            else "คุณ" + self.person_token(m.group("name")), out)
+        out = _HINDI_JI_RE.sub(
+            lambda m: m.group(0) if m.group("name") in _HINDI_NOT_NAMES
+            else self.person_token(m.group("name")) + m.group("ji"), out)
         if _CJK_CHAR_RE.search(out):
             out = _CJK_HONORIFIC_NAME_RE.sub(cjk_honorific, out)
             out = _CJK_SURNAME_TITLE_RE.sub(lambda m: self.person_token(m.group(0)), out)
