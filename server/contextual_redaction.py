@@ -141,6 +141,8 @@ STRONG_CUES = (
     r"student|elev|pupil|applicant|sökande|trainee|praktikant|"
     r"reporter|lead|interview|interviewing|candidate|1:1|one-on-one|"
     r"wife|husband|daughter|son|mother|father|colleague|"
+    r"farmor|farfar|mormor|morfar|moster|faster|morbror|farbror|kusin|syster|bror|mamma|pappa|sambo|dotter|"
+    r"svärmor|svärfar|bestemor|bestefar|oma|opa|tante|onkel|"
     r"dotter|son|mor|mamma|far|pappa|make|maka|sambo|kollega|anhörig"
 )
 # Messaging verbs ("Ping Björn", "text Sara"). Weaker than STRONG_CUES: written in

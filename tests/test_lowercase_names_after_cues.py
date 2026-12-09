@@ -80,3 +80,23 @@ def test_company_surnames_after_a_given_name_are_protected(text, surname):
 @pytest.mark.parametrize("text", ["Lunch at McDonald's", "Ericsson Q3 report"])
 def test_company_names_alone_stay_readable_locally(text):
     assert redact_contextually(text) == text
+
+
+@pytest.mark.parametrize(
+    "text,name",
+    [
+        ("Slack | DM with priya | Acme", "priya"),
+        ("Chat with priya", "priya"),
+        ("hej anna", "anna"),
+        ("Messenger - Farmor Gunnel", "Gunnel"),
+    ],
+)
+def test_single_names_after_cues_and_family_words_are_protected(text, name):
+    for out in _both(text):
+        assert name not in out and "PERSON_" in out
+
+
+@pytest.mark.parametrize("text", ["chat with support", "meeting with will", "email from marketing", "Mamma", "Farmor ringde"])
+def test_single_words_after_cues_stay_readable(text):
+    for out in _both(text):
+        assert out == text

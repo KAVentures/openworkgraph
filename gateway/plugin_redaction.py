@@ -135,11 +135,13 @@ _GREETING_GENERIC = frozenset(
 # "meeting with anna berg": a lower-case listed given name and surname right
 # after a strong person cue (the same rule as local AI-context cleaning).
 _LOWER_CUE_PAIR = re.compile(
-    r"(?i:(?<![\w])(?:(?:chat|meeting|meet|call|message|email|mail|reply|lunch|fika|1:1|möte|samtal)\s+"
+    r"(?i:(?<![\w])(?:(?:chat|meeting|meet|call|message|email|mail|reply|lunch|fika|1:1|dm|möte|samtal)\s+"
     r"(?:with|from|to|med|från)|cc|bcc|attendee|assigned\s+to|assignee|owner|contact|dear|hi|hello|hej)"
     r"\s*:?\s+)(?P<first>[a-zà-öø-ÿ][a-zà-öø-ÿ'’-]+)\s+(?P<last>[a-zà-öø-ÿ][a-zà-öø-ÿ'’-]+)(?![\w'’-])"
 )
 
+# "Chat with priya": one lower-case listed given name after the same cues.
+_LOWER_CUE_SINGLE = re.compile(_LOWER_CUE_PAIR.pattern.split("(?P<first>")[0] + r"(?P<first>[a-zà-öø-ÿ][a-zà-öø-ÿ'’-]+)(?![\w'’@-]|\.\w|\s+[a-zà-öø-ÿ]|\s*[\[({]\s*at\s*[\])}])")
 
 class PublicRedactor:
     def __init__(self, *, secret: str, principal: str, owner_names: Iterable[str] = ()):
@@ -223,6 +225,12 @@ class PublicRedactor:
             lambda m: m.group(0)[: m.start("first") - m.start()] + self._token("PERSON", f"{m.group('first')} {m.group('last')}")
             if m.group("first") in FIRST_NAMES and m.group("last") in SURNAMES
             and m.group("first") not in AMBIGUOUS_NAMES and m.group("last") not in AMBIGUOUS_NAMES
+            else m.group(0),
+            text,
+        )
+        text = _LOWER_CUE_SINGLE.sub(
+            lambda m: m.group(0)[: m.start("first") - m.start()] + self._token("PERSON", m.group("first"))
+            if m.group("first") in FIRST_NAMES and m.group("first") not in AMBIGUOUS_NAMES and m.group("first") not in STOPWORDS
             else m.group(0),
             text,
         )

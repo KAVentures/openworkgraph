@@ -23,6 +23,7 @@ _POSSESSIVE_RE = re.compile(rf"\b({_WORD})\s+({_WORD})(['’]s)\b")
 # "Jan van Berg", "Jan van der Berg", "María de la Cruz": one to three particles.
 _PARTICLE_RE = re.compile(rf"\b({_WORD})((?:\s+(?i:{'|'.join(sorted(_PARTICLES))})){{1,3}})\s+({_WORD})\b")
 _LOWER_PAIR_RE = re.compile(rf"\b({_WORD})\s+({_WORD})\b")
+_LOWER_SINGLE_RE = re.compile(r"(?<![\w'’-])(?P<name>[a-zà-öø-ÿ][a-zà-öø-ÿ'’-]{1,30})(?![\w'’@-]|\.\w|\s+[a-zà-öø-ÿ]|\s*[\[({]\s*at\s*[\])}])")
 _WORD_START_RE = re.compile(r"(?<![A-Za-zÀ-ÖØ-öø-ÿ'’-])(?=[A-Za-zÀ-ÖØ-öø-ÿ])")
 _TOKEN_COMMA_RE = re.compile(rf"\b({_TOKEN}),\s+({_WORD})\b")
 _TOKEN_SLASH_AFTER_RE = re.compile(rf"\b({_TOKEN})\s*/\s*({_WORD})\b")
@@ -30,7 +31,7 @@ _TOKEN_SLASH_BEFORE_RE = re.compile(rf"\b({_WORD})\s*/\s*({_TOKEN})\b")
 _SEGMENT_SPLIT_RE = re.compile(r"\s+[-–—|·]\s+|\s*[|·]\s*|:\s+")
 _SEARCH_TITLE_RE = re.compile(r"\s[-–—]\s(?:Google Search|Sök på Google)(?:\s[-–—].*)?$", re.I)
 _STRONG_CUE_RE = re.compile(
-    r"(?:chat|meeting|meet|call|message|email|mail|reply|lunch|fika|1:1|cc|bcc|attendee|assigned|assignee|owner|contact|"
+    r"(?:chat|meeting|meet|call|message|email|mail|reply|lunch|fika|1:1|dm|cc|bcc|attendee|assigned|assignee|owner|contact|"
     r"dear|hi|hello|hej|möte|samtal|ring|patient|candidate)\s+(?:with|from|to|med|från)?\s*$",
     re.I,
 )
@@ -126,7 +127,20 @@ def _pre_redact(text: str, never: tuple[str, ...]) -> str:
         parts.append(_token(match.group(0)))
         last_end = match.end()
     parts.append(out[last_end:])
-    return "".join(parts)
+    out = "".join(parts)
+
+    # "Chat with priya": one lower-case, unambiguous listed given name right
+    # after a strong person cue.
+    def single(match: re.Match[str]) -> str:
+        name = match.group("name")
+        key = _base(name)
+        if key not in _FIRST or key in _AMBIG or key in _SEARCH_NON_NAMES or _in_never(out, match.start("name"), match.end("name"), never):
+            return match.group(0)
+        if not _STRONG_CUE_RE.search(out[max(0, match.start("name") - 60):match.start("name")]):
+            return match.group(0)
+        return match.group(0)[: match.start("name") - match.start()] + _token(name)
+
+    return _LOWER_SINGLE_RE.sub(single, out)
 
 
 def _post_redact(text: str, never: tuple[str, ...]) -> str:
