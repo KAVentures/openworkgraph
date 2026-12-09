@@ -79,13 +79,15 @@ def _parse_execution_ids(value: str | Iterable[str] | None) -> list[str]:
     return result
 
 
-def _load(*, limit: int, since: str | None, until: str | None) -> list[dict[str, Any]]:
+def _load(*, limit: int, since: str | None, until: str | None, exact_window: bool = False) -> list[dict[str, Any]]:
     bounded = max(1, min(int(limit), MAX_SOURCE_EVENTS))
     for name, value in (("since", since), ("until", until)):
         if value and _ts(value) is None:
             raise WorkflowEvidenceError(f"{name} must be an ISO-8601 timestamp")
     if since and until and _ts(since) >= _ts(until):
         raise WorkflowEvidenceError("until must be after since")
+    if exact_window:
+        return load_recent_evidence(limit=bounded, since=since, until=until, exact_window=True)
     return load_recent_evidence(limit=bounded, since=since, until=until)
 
 
@@ -797,7 +799,12 @@ def build_workflow_evidence(
     require_clean_source: bool = False,
 ) -> dict[str, Any]:
     ids = _parse_execution_ids(execution_ids)
-    raw = _load(limit=source_event_limit, since=since, until=until) if _raw_events is None else _raw_events
+    if _raw_events is not None:
+        raw = _raw_events
+    elif require_clean_source:
+        raw = _load(limit=source_event_limit, since=since, until=until, exact_window=True)
+    else:
+        raw = _load(limit=source_event_limit, since=since, until=until)
     if require_clean_source:
         # Refuse the entire selected source before reconstruction if an
         # observation crosses the exact query boundary or a deletion tombstone.

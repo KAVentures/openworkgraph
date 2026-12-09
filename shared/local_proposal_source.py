@@ -49,3 +49,49 @@ def require_clean_proposal_source(
                 raise ValueError("Selected source overlaps a deleted evidence range")
         except (evidence_deletion.DeletionStateUnavailable, OSError, ValueError, TypeError, KeyError, OverflowError):
             raise ValueError("Local proposal source could not be established as outside deleted ranges") from None
+
+
+def sqlite_proposal_instant_us(value: Any) -> int | None:
+    """SQLite scalar returning an exact integer instant, or NULL if invalid."""
+    try:
+        instant = _instant(value)
+        return ((instant.toordinal() * 86400 + instant.hour * 3600
+                 + instant.minute * 60 + instant.second) * 1_000_000
+                + instant.microsecond)
+    except (ValueError, TypeError, OverflowError):
+        return None
+
+
+def proposal_source_sql(
+    *, since: str | None, until: str | None, limit: int, agent_only: bool = False,
+) -> tuple[str, tuple[Any, ...]]:
+    """Select an exact bounded observation window before applying the row cap.
+
+    Keep an indexed julianday prefilter, widened by one second on each side
+    to accommodate SQLite's fractional-second rounding. The integer predicate
+    is authoritative for inclusion and ordering. The caller must register
+    owg_proposal_instant_us on its read connection. Legacy timestamp formats
+    unsupported by SQLite's julianday remain outside bounded source coverage.
+    """
+    clauses, params = [], []
+    start = normalize_optional_timestamp(since)
+    end = normalize_optional_timestamp(until)
+    if start and end and _instant(start) >= _instant(end):
+        raise ValueError("Invalid proposal source window")
+    if not start and not end:
+        raise ValueError("Exact proposal source query requires a time bound")
+    if type(limit) is not int or not 1 <= limit <= 100_000:
+        raise ValueError("Invalid proposal source limit")
+    if agent_only:
+        clauses.append("(source = 'agent' OR event_type GLOB 'agent_*')")
+    if start:
+        clauses.append("julianday(observed_at) >= julianday(?) - 1.0/86400")
+        clauses.append("owg_proposal_instant_us(observed_at) >= ?")
+        params.extend((start, sqlite_proposal_instant_us(start)))
+    if end:
+        clauses.append("julianday(observed_at) <= julianday(?) + 1.0/86400")
+        clauses.append("owg_proposal_instant_us(observed_at) < ?")
+        params.extend((end, sqlite_proposal_instant_us(end)))
+    return ("SELECT * FROM events WHERE " + " AND ".join(clauses)
+            + " ORDER BY owg_proposal_instant_us(observed_at) DESC, event_id DESC LIMIT ?",
+            tuple(params + [limit]))
