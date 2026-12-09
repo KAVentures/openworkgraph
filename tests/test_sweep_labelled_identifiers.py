@@ -41,3 +41,22 @@ def test_local_and_hosted_mask(text, secret, kind):
 def test_ordinary_text_stays_readable(text):
     assert redact_contextually(text) == text
     assert _hosted(text) == text
+
+
+@pytest.mark.parametrize("text,secret", [
+    ("pw: sunshine", "sunshine"), ("Password: sunshine.", "sunshine"),
+    ("wifi\npassword=dragon\nuser=bob", "dragon"), ("lösenord: sommar, ring mig", "sommar"),
+    ("Passwort: Geheim!", "Geheim"),
+])
+def test_letters_only_passwords_that_end_a_line_are_secrets(text, secret):
+    for out in (redact_contextually(text), _hosted(text)):
+        assert secret not in out and "SECRET_" in out, out
+
+
+@pytest.mark.parametrize("text", [
+    "Password: required", "Password: Required.", "password: forgotten", "Password: ********",
+    "password: click here", "api_key: required", "The password is weak.", "password: reset link sent",
+])
+def test_password_help_text_stays_readable(text):
+    assert redact_contextually(text) == text
+    assert _hosted(text) == text

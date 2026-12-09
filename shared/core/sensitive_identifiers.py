@@ -281,6 +281,22 @@ _SECRET_ASSIGN_RE = re.compile(
 # or "is" protects 4+ characters that include a digit or symbol
 # (so "the password is required" stays readable), keeping a trailing sentence full stop.
 # Path-like values stay readable so shell "pwd: /home/me" output is not masked.
+# Letters-only passwords ("pw: sunshine") cannot be told from help text by shape,
+# so they count only after "label:" / "label=" when the value ends the line or
+# sentence and is not a common form/help word ("Password: required").
+_PASSWORD_HELP_WORDS = frozenset({
+    "required", "optional", "incorrect", "invalid", "wrong", "correct", "forgotten", "forgot", "reset",
+    "changed", "change", "expired", "expires", "hidden", "protected", "empty", "none", "null", "unset",
+    "click", "here", "see", "below", "above", "enter", "set", "updated", "update", "needed", "missing",
+    "weak", "strong", "medium", "ok", "okay", "yes", "no", "true", "false", "same", "blank", "sent",
+    "saved", "masked", "redacted", "removed", "unknown", "default", "match", "matches", "mismatch",
+    "obligatoriskt", "krävs", "glömt", "fel", "ändrat", "dolt", "tomt", "erforderlich", "requis",
+})
+_LETTERS_PASSWORD_RE = re.compile(
+    r"(?i)(?<![A-Za-z0-9_])(?P<label>(?:pw|pwd|passwd|password|l[öo]senord|passwort|kennwort|wachtwoord|"
+    r"salasana|passord|senha|contrase[ñn]a)\s*[:=]\s*)"
+    r"(?P<value>[^\W\d_]{4,32})(?=[ \t]*(?:[.!]?[ \t]*(?:\n|$)|[.!;,][ \t]))"
+)
 _SHORT_PASSWORD_RE = re.compile(
     r"(?i)(?<![A-Za-z0-9_])(?P<label>(?:pw|pwd|passwd|password|l[öo]senord|passwort|kennwort|"
     r"mot[ _-]de[ _-]passe|contrase[ñn]a|senha|wachtwoord|salasana|passord|has[łl]o|пароль)"
@@ -897,11 +913,16 @@ def redact_sensitive_identifiers(text: str, *, redact_adjacent_name: bool = Fals
         value = match.group("value")
         if _ALREADY_TOKEN_RE.fullmatch(value):
             return match.group(0)
+        # Help text and already-masked values are not secrets:
+        # "Password: required", "password: forgotten", "Password: ********".
+        if value.casefold().rstrip(".!") in _PASSWORD_HELP_WORDS or re.fullmatch(r"[*•●·xX]{3,}", value):
+            return match.group(0)
         return f"{match.group('label')}{stable_token('SECRET', value)}"
 
     out = _SECRET_ASSIGN_RE.sub(secret_assignment_repl, out)
     out = _PASSCODE_RE.sub(secret_assignment_repl, out)
     out = _SHORT_PASSWORD_RE.sub(secret_assignment_repl, out)
+    out = _LETTERS_PASSWORD_RE.sub(secret_assignment_repl, out)
     out = _CVV_RE.sub(secret_assignment_repl, out)
 
     def bearer_repl(match: re.Match[str]) -> str:
