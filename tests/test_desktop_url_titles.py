@@ -16,6 +16,12 @@ from shared.core import browser_title_privacy as btp
 from test_title_protection_v0108 import _run
 
 
+def _untok(text):
+    """Hide tokens: their digests are random hex and can contain short digit runs by chance."""
+    import re
+    return re.sub(r"\b[A-Z][A-Z_]*_[0-9A-F]{6,10}\b", "TOKEN", text)
+
+
 @pytest.mark.parametrize("title,expected", [
     ("acme.atlassian.net/wiki/spaces/HR/pages/123456789/Layoff+Plan?focusedCommentId=9 - Google Chrome",
      "acme.atlassian.net/wiki/spaces/:space/pages/:id/:title - Google Chrome"),
@@ -202,7 +208,7 @@ def test_phone_numbers_with_area_codes_and_international_prefixes_are_whole_toke
     for text, digits in (("Ring 070-123 45 67", "070"), ("Tel: 08-123 456 78", "08-"),
                          ("WhatsApp +4790012345", "+"), ("Fax 0049 30 12345678", "0049")):
         out = protect_text(text)
-        assert "PHONE_" in out and digits not in out, out
+        assert "PHONE_" in out and digits not in _untok(out), out
     for text in ("Order 2026-12-07 #12345", "Version 10.2.3.4", "invoice 0001-2345", "Room 4.12 at 14:30"):
         assert protect_text(text) == text
 
@@ -447,11 +453,9 @@ def test_password_in_a_connection_string_is_not_read_as_a_prompt_user():
     ("CURP GODE561231HDFRRN09", "GODE561231"), ("NRIC S1234567D", "S1234567D"), ("RUT 12.345.678-5", "345"),
 ])
 def test_more_national_ids_are_tokenized(title, secret):
-    import re
     from shared.core.browser_title_privacy import protect_titles_at_rest
     out = protect_titles_at_rest({"app": "Finder", "window_title": title})["window_title"]
-    # Token digests are random hex and can contain short digit runs by chance.
-    assert secret not in re.sub(r"\b[A-Z][A-Z_]*_[0-9A-F]{6,10}\b", "TOKEN", out), out
+    assert secret not in _untok(out), out
 
 
 @_pytest.mark.parametrize("title", ["Ref 529.982.247-26", "Fin 2024 report", "Run 2024 results", "Pan 12 recipe", "Sin 2 errors"])
@@ -606,7 +610,7 @@ def test_wallet_key_and_coordinate_rules_leave_ordinary_titles(title):
     ("BSB 062-000 12345678", "12345678"),
 ])
 def test_bank_sort_codes_routing_and_clearing_numbers_are_tokenized(title, leaked):
-    assert leaked not in btp.protect_titles_at_rest({"app": "Mail", "window_title": title})["window_title"]
+    assert leaked not in _untok(btp.protect_titles_at_rest({"app": "Mail", "window_title": title})["window_title"])
 
 
 @pytest.mark.parametrize("title", ["Bank: holiday hours", "acc 3 items", "ABA therapy notes", "Bank: Q3 2024 results"])
@@ -703,7 +707,7 @@ def test_relationship_words_after_contact_labels_are_not_the_name(text, kept, go
     ("username = j_smith", "j_smith"),
 ])
 def test_card_security_codes_and_labelled_usernames_are_tokenized(text, leaked):
-    assert leaked not in _body(text)
+    assert leaked not in _untok(_body(text))
 
 
 def test_labelled_username_shares_the_home_folder_token():
@@ -751,8 +755,8 @@ def test_form_field_particle_and_employee_rules_leave_ordinary_text(text):
     ("Geachte Dhr. Bakker", "Bakker"),
 ])
 def test_sentence_final_emails_and_european_honorifics_are_tokenized(text, gone):
-    assert gone not in _body(text)
-    assert gone not in btp.protect_titles_at_rest({"app": "Mail", "window_title": text})["window_title"]
+    assert gone not in _untok(_body(text))
+    assert gone not in _untok(btp.protect_titles_at_rest({"app": "Mail", "window_title": text})["window_title"])
 
 
 def test_sentence_final_email_keeps_its_full_stop_and_matches_the_plain_token():
@@ -782,7 +786,7 @@ def test_ip_boundary_fix_keeps_version_numbers(text):
 
 @pytest.mark.parametrize("text,gone", [("see @sara.lind. ok", "sara"), ("thanks @erik_n!", "erik"), ("cc @mark", "mark")])
 def test_name_like_mentions_in_captured_text_are_tokenized(text, gone):
-    assert gone not in _body(text).lower()
+    assert gone not in _untok(_body(text)).lower()
 
 
 @pytest.mark.parametrize("text", ["@decorator usage", "npm i @types/node", "@everyone standup", "@here please"])
@@ -798,7 +802,7 @@ def test_mention_token_matches_chat_title_token():
 @pytest.mark.parametrize("text,gone", [("Beste mevrouw Jansen,", "Jansen"), ("Bonjour madame Dubois,", "Dubois"),
                                        ("Hola señor Pérez", "Pérez")])
 def test_lowercase_forms_of_address_mark_the_surname(text, gone):
-    assert gone not in _body(text)
+    assert gone not in _untok(_body(text))
 
 
 def test_lowercase_form_of_address_before_a_lowercase_word_stays():
