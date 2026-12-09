@@ -39,3 +39,8 @@ def test_config_secrets_are_protected(text, leak):
 ])
 def test_descriptions_and_placeholders_stay_readable(text):
     assert redact_contextually(text) == text
+
+
+def test_connection_string_keeps_its_host_after_the_password_is_protected():
+    out = redact_contextually("mongodb+srv://user:Pa55word@cluster0.x.mongodb.net/db")
+    assert "Pa55word" not in out and "SECRET_" in out and "@cluster0.x.mongodb.net/db" in out

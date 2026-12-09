@@ -374,7 +374,7 @@ Current classes include:
 - credential-shaped secrets, including values after password labels in other languages (`Lösenord:`, `Passwort:`, `mot de passe:`, `contraseña:`), a bare `Account:`/`Konto:` before an account number, card security codes after `CVV`/`CVC`/`CSC`, sign-in names after `Username:`/`Login:`/`User ID:` (same token as the account in a home folder path), and short codes after a label: meeting passcodes, PIN codes (`PIN:` needs the colon), one-time, verification and security codes (`Passcode: 4411`, `Your verification code is 839201`)
 - secret-bearing environment variables/config assignments
 - bearer tokens
-- passwords embedded in connection strings
+- passwords embedded in connection strings (the host after the protected password stays readable and is not mistaken for an email address)
 - common API/token formats
 - full PEM private-key blocks
 

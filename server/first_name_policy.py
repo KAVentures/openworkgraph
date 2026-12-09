@@ -421,7 +421,9 @@ def build_redactor(presentation: Any, *, persist_registry: bool = False):
             text,
         )
         out = presentation.EMAIL_RE.sub(
-            lambda m: (
+            # "SECRET_x@db.example.com" is a connection string whose password
+            # is already protected, not an email address: keep the host.
+            lambda m: m.group(0) if re.match(r"SECRET_[0-9A-F]{6,10}@", m.group(1)) else (
                 "OWNER_EMAIL"
                 if m.group(1).casefold() in owner_emails
                 else presentation._token("EMAIL", m.group(1).casefold())
