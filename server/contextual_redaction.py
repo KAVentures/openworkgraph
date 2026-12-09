@@ -137,6 +137,7 @@ STRONG_CUES = (
     r"message\s+from|email\s+from|mail\s+from|reply\s+to|cc|bcc|attendee|assigned\s+to|assignee|"
     r"owner|contact|dear|hi|hello|hej|hejsan|möte\s+med|samtal\s+med|ring|ringa|"
     r"skickat\s+av|tilldelad|mottagare|avsändare|patient|c/o|care\s+of|attn\.?|"
+    r"student|elev|pupil|applicant|sökande|trainee|praktikant|"
     r"reporter|lead|interview|interviewing|candidate|1:1|one-on-one|"
     r"wife|husband|daughter|son|mother|father|colleague|"
     r"dotter|son|mor|mamma|far|pappa|make|maka|sambo|kollega|anhörig"
@@ -160,6 +161,13 @@ _DASH_SIGNATURE_RE = re.compile(
 # Chat and meeting presence lines: "Femi Adeyemi joined the meeting", "Ngozi
 # left the channel", "Anna Berg reagerade". The name must be a listed given name
 # or surname, or two or three name-shaped words ("Sales Team joined" is vocabulary).
+# A bare "Name:" field is also used for projects, branches and files, so it only
+# counts before an unambiguous listed given name ("Name: Tove Lindahl", not
+# "Name: Main Branch" or "Name: Rose Garden").
+_NAME_FIELD_RE = re.compile(
+    r"(?<![\w-])(?P<label>(?i:name|namn|nome|nombre|nom)\s*[:=]\s*)"
+    r"(?P<first>[A-ZÅÄÖÆØÉ][\w'’-]+)(?: (?P<last>[A-ZÅÄÖÆØÉ][\w'’-]+))?(?![\w'’-])"
+)
 _PRESENCE_LEAD_WORDS = frozenset({"today", "yesterday", "tomorrow", "now", "just", "also", "idag", "igår", "nu", "heute"})
 _PRESENCE_RE = re.compile(
     r"(?:^|(?<=[\s:(\[\-–—|·,>]))(?P<name>[A-ZÅÄÖÆØÉ][\w'’-]+(?: [A-ZÅÄÖÆØÉ][\w'’-]+){0,3})"
@@ -653,6 +661,18 @@ class Detector:
             return m.group(0)[: len(m.group(0)) - len(name)] + self.person_token(name)
 
         out = _PRESENCE_RE.sub(presence, out)
+
+        def name_field(m: re.Match[str]) -> str:
+            first, last = m.group("first"), m.group("last")
+            if not self._first(first) or self._ambiguous(first) or _possessive_base(first) in ORGANIZATIONS:
+                return m.group(0)
+            if last and _base(last) in PLACE_ORG_NOUNS:
+                return m.group(0)  # "Name: Carter Lake"
+            if last and (self._surname(last) or (self._plain_name_word(last) and _possessive_base(last) not in ORGANIZATIONS)):
+                return m.group("label") + self.person_token(f"{first} {last}")
+            return m.group("label") + self.person_token(first) + (m.group(0)[m.end("first") - m.start():])
+
+        out = _NAME_FIELD_RE.sub(name_field, out)
         out = _DOTTED_NAME_RE.sub(
             lambda m: self.person_token(f"{m.group(1).capitalize()} {m.group(2).capitalize()}")
             if self._first(m.group(1).capitalize()) and self._surname(m.group(2).capitalize()) else m.group(0), out)

@@ -181,6 +181,18 @@ _EXPLICIT_ID_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
         ),
     ),
     (
+        # Customer, client and membership numbers identify one person's account.
+        # Order and invoice numbers are business references and stay readable.
+        "ACCOUNT_ID",
+        re.compile(
+            r"(?P<label>\b(?:kundnummer|kundnr|kund-?id|kundennummer|customer\s+(?:number|no\.?|id|#)|"
+            r"client\s+(?:number|no\.?|id)|member(?:ship)?\s+(?:number|no\.?|#)|medlemsnummer|medlemsnr|"
+            r"loyalty\s+(?:number|no\.?|id)|num[ée]ro\s+(?:de\s+)?client)(?:\b\.?|(?<=[.#]))\s*[:=#-]?\s*)"
+            r"(?P<value>(?=[A-Za-z0-9-]*\d)[A-Za-z0-9][A-Za-z0-9-]{3,30}[A-Za-z0-9])(?![\w-])",
+            re.IGNORECASE,
+        ),
+    ),
+    (
         # Parcel tracking numbers lead to a delivery address.
         "SENSITIVE_NUMBER",
         re.compile(
