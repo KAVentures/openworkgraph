@@ -268,6 +268,9 @@ _WORD_SURNAMES = frozenset({
     "park", "lake", "field", "rich", "west", "north", "south", "east", "moon", "star",
     "price", "best", "love", "hope", "page", "story", "case", "major", "golden", "sharp",
 })
+_GERMANIC_PARTICLES = frozenset("van von ter ten zu af av".split())
+_NAME_PARTICLES = frozenset("van von de del della der den da das dos du di la le ter ten af av zu".split())
+_ARABIC_ARTICLE_SURNAME_RE = re.compile(r"(?:[Aa][lnrsdtz]|[Ee]l|[Aa]sh|[Uu]l|[Aa]bd)-[A-ZÀ-ÖØ-Þ][a-zà-öø-ÿ'’]+")
 _LOWER_NEXT_RE = re.compile(r"\s+[a-zà-öø-ÿ]")
 # Team, department and group words in scripts without capitals: a cue
 # before "销售团队" (sales team) or "فريق المبيعات" names a group, not a person.
@@ -444,6 +447,10 @@ class Detector:
         while end < len(words) and end - j < 3 and text[words[end - 1].end:words[end].start] == " ":
             nxt = words[end].text
             if self._surname(nxt) or (self._first(nxt) and not self._ambiguous(nxt)):
+                end += 1
+            elif _ARABIC_ARTICLE_SURNAME_RE.fullmatch(nxt):
+                # "Mohammed al-Rashid", "Ali el-Sayed": the article joined to the
+                # surname by a hyphen is part of the name after a given name.
                 end += 1
             elif (_is_capitalized(nxt) and _base(nxt) in ORGANIZATIONS and _base(nxt) in SURNAMES
                   and not re.search(r"['’]s$", nxt)):
@@ -677,7 +684,17 @@ class Detector:
             first, last = m.group("first"), words[-1]
             arabic = any(w in {"bin", "ben", "ibn", "abu", "Abu", "el", "al", "El", "Al"} for w in words[1:-1])
             given = self._first(first) or first.casefold() in MONTHS_DAYS  # "Jan van der Berg"
-            if given and (self._surname(last) or (arabic and self._first(first))):
+            # Two particles ("van der", "de la") after a clear given name are a
+            # surname shape even when the surname itself is not listed.
+            particles = sum(1 for w in words[1:-1] if w.casefold() in _NAME_PARTICLES)
+            spelled = (particles >= 2 or (
+                # One Germanic particle only: "de"/"da"/"di" also join place
+                # names ("Rio de Janeiro", "Santiago de Chile").
+                particles == 1 and self._first(first) and not self._ambiguous(first)
+                and any(w.casefold() in _GERMANIC_PARTICLES for w in words[1:-1])
+                and _base(last) not in ORGANIZATIONS and not self._ambiguous(last))) and (
+                (self._first(first) and not self._ambiguous(first)) or first.casefold() in MONTHS_DAYS)
+            if given and (self._surname(last) or (arabic and self._first(first)) or spelled):
                 return self.person_token(m.group(0))
             return m.group(0)
 
