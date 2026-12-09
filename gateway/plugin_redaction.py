@@ -14,6 +14,7 @@ import re
 from typing import Any, Iterable
 
 from server.contextual_redaction import Detector, Settings, STOPWORDS, ORGANIZATIONS
+from shared.core.sensitive_identifiers import redact_sensitive_identifiers, token_minter
 from shared.core.identity_cues import redact_explicit_person_cues, redact_labeled_person_fields
 
 _EMAIL = re.compile(r"(?<![\w.])([\w.+-]+@[\w.-]+\.[A-Za-z]{2,})(?![\w]|\.\w)")  # "mail a@b.se." ends at the dot
@@ -157,6 +158,10 @@ class PublicRedactor:
 
     def text(self, value: str, *, max_chars: int = _MAX_TEXT) -> str:
         text = str(value)
+        # Same identifier/secret detectors as on-device capture, re-applied at
+        # read time so text stored by older devices gets current protection.
+        with token_minter(self._token):
+            text = redact_sensitive_identifiers(text)
         text = _CREDENTIAL.sub(lambda m: self._token("SECRET", m.group(0)), text)
         text = _EMAIL.sub(lambda m: self._token("EMAIL", m.group(0)), text)
         text = _SWEDISH_ID.sub(lambda m: self._token("PERSONNUMMER", m.group(0)), text)

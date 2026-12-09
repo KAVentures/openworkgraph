@@ -8,6 +8,8 @@ analysis while preserving stable local correlation.
 """
 
 import copy
+import contextlib
+import contextvars
 import hashlib
 import hmac
 import json
@@ -261,6 +263,17 @@ _SECRET_ASSIGN_RE = re.compile(
     rf"(?P<label>(?<![A-Za-z0-9])(?:export\s+)?{_SECRET_NAME}\s*[:=]\s*)"
     r"(?P<value>[^\s\"',;]{8,})",
     re.IGNORECASE,
+)
+# Human-typed passwords are often shorter than the 8 characters the generic
+# assignment rule needs ("pw: hunter2"). A password label followed by ":", "="
+# or "is" protects 4+ characters that include a digit or symbol
+# (so "the password is required" stays readable), keeping a trailing sentence full stop.
+# Path-like values stay readable so shell "pwd: /home/me" output is not masked.
+_SHORT_PASSWORD_RE = re.compile(
+    r"(?i)(?<![A-Za-z0-9_])(?P<label>(?:pw|pwd|passwd|password|l[öo]senord|passwort|kennwort|"
+    r"mot[ _-]de[ _-]passe|contrase[ñn]a|senha|wachtwoord|salasana|passord|has[łl]o|пароль)"
+    r"(?:\s*[:=]\s*|\s+is\s+))"
+    r"(?P<value>(?![/~$.{\[(<])(?=[^\s\"',;]*[^\W_])(?=[^\s\"',;]*[\d!#%&*+?@^_|-])[^\s\"',;]{3,63}[^\s\"',;.])(?=[\s\"',;]|\.(?:\s|$)|$)"
 )
 # Short numeric/alphanumeric codes are only secrets when labelled: meeting
 # passcodes, PINs, one-time and verification codes. A bare "PIN" needs a colon
@@ -588,8 +601,27 @@ def _local_key() -> bytes:
     return key
 
 
+# Hosted callers (the gateway) must not read or create a device-local key file
+# and need principal-scoped tokens; they install a minting function here for
+# the duration of one redaction call.
+_TOKEN_MINTER: contextvars.ContextVar[Any] = contextvars.ContextVar("owg_token_minter", default=None)
+
+
+@contextlib.contextmanager
+def token_minter(mint):
+    """Route stable_token(kind, canonical) through ``mint`` inside this block."""
+    handle = _TOKEN_MINTER.set(mint)
+    try:
+        yield
+    finally:
+        _TOKEN_MINTER.reset(handle)
+
+
 def stable_token(kind: str, canonical: str) -> str:
     normalized = re.sub(r"\s+", "", str(canonical or "")).casefold()
+    mint = _TOKEN_MINTER.get()
+    if mint is not None:
+        return mint(kind.upper(), kind.casefold() + ":" + normalized)
     digest = hmac.new(
         _local_key(),
         (kind.casefold() + ":" + normalized).encode("utf-8", errors="ignore"),
@@ -857,6 +889,7 @@ def redact_sensitive_identifiers(text: str, *, redact_adjacent_name: bool = Fals
 
     out = _SECRET_ASSIGN_RE.sub(secret_assignment_repl, out)
     out = _PASSCODE_RE.sub(secret_assignment_repl, out)
+    out = _SHORT_PASSWORD_RE.sub(secret_assignment_repl, out)
     out = _CVV_RE.sub(secret_assignment_repl, out)
 
     def bearer_repl(match: re.Match[str]) -> str:
