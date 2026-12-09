@@ -43,3 +43,23 @@ def test_groups_and_lowercase_nouns_stay_readable(text):
 def test_names_with_latin_extended_letters_are_whole_words(text, leaks):
     for out in _both(text):
         assert not any(leak in out for leak in leaks), out
+
+
+@pytest.mark.parametrize("text,leaks", [
+    ("meeting with ayşe yılmaz", ("ayşe", "yılmaz")),
+    ("hej łukasz", ("łukasz",)),
+    ("Cc: şule, gökhan", ("şule", "gökhan")),
+])
+def test_lowercase_names_with_extended_letters_are_protected(text, leaks):
+    for out in _both(text):
+        assert not any(leak in out for leak in leaks), out
+
+
+def test_capitalised_extended_name_is_one_token_not_a_lowercase_single():
+    for out in _both("Meeting with Łukasz Wiśniewski"):
+        assert out.count("PERSON_") == 1 and "Wiśniewski" not in out, out
+
+
+def test_folding_keeps_nordic_words_readable():
+    for out in _both("lön och bonus"):
+        assert out == "lön och bonus"

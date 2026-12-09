@@ -13,7 +13,7 @@ import hmac
 import re
 from typing import Any, Iterable
 
-from server.contextual_redaction import AMBIGUOUS_NAMES, FIRST_NAMES, LOWERCASE_COMMON_WORDS, SURNAMES, Detector, Settings, STOPWORDS, ORGANIZATIONS
+from server.contextual_redaction import _fold, AMBIGUOUS_NAMES, FIRST_NAMES, LOWERCASE_COMMON_WORDS, SURNAMES, Detector, Settings, STOPWORDS, ORGANIZATIONS
 from shared.core.sensitive_identifiers import redact_sensitive_identifiers, shield_uuids, token_minter, unshield_uuids
 from shared.core.identity_cues import redact_explicit_person_cues, redact_labeled_person_fields
 
@@ -138,18 +138,23 @@ _LOWER_CUE_PAIR = re.compile(
     r"(?i:(?<![\w])(?:(?:chat|meeting|meet|call|message|email|mail|reply|lunch|fika|1:1|dm|möte|samtal)\s+"
     r"(?:with|from|to|med|från)|(?:edited|shared|sent|created|added|invited|modified|updated|uploaded|posted|reviewed|approved|signed|seen)\s+by|"
     r"cc|bcc|attendee|assigned\s+to|assignee|owner|contact|dear|hi|hello|hej|ring|patient|candidate)"
-    r"\s*:?\s+)(?P<first>[a-zà-öø-ÿ][a-zà-öø-ÿ'’-]+)\s+(?P<last>[a-zà-öø-ÿ][a-zà-öø-ÿ'’-]+)(?![\w'’-])"
+    r"\s*:?\s+)(?P<first>[a-zà-öø-ÿā-ɏ][a-zà-öø-ÿā-ɏ'’-]+)\s+(?P<last>[a-zà-öø-ÿā-ɏ][a-zà-öø-ÿā-ɏ'’-]+)(?![\w'’-])"
 )
+
+def _listed(word: str, names) -> bool:
+    """A lexicon hit with or without accents: "ayşe" and "łukasz" match "ayse" and "lukasz"."""
+    return word in names or _fold(word) in names
+
 
 # "Cc: anna, lars": a lower-case listed given name right after a masked person in a list.
 _LOWER_LIST_NEXT = re.compile(
     r"(?P<lead>\bPERSON_[0-9A-F]{10}(?:[ \t]*,[ \t]*(?:(?:and|och|und|og)[ \t]+)?|[ \t]+(?:and|och|und|og|&)[ \t]+))"
-    r"(?P<first>[A-ZÀ-ÖØ-Þa-zà-öø-ÿ][a-zà-öø-ÿ'’-]+)(?=[ \t]*(?:[,;.]|$)|[ \t]+(?:and|och|und|og|&)[ \t]+)",
+    r"(?P<first>[A-ZÀ-ÖØ-Þa-zà-öø-ÿā-ɏ][a-zà-öø-ÿā-ɏ'’-]+)(?=[ \t]*(?:[,;.]|$)|[ \t]+(?:and|och|und|og|&)[ \t]+)",
     re.MULTILINE,
 )
 
 # "Chat with priya": one lower-case listed given name after the same cues.
-_LOWER_CUE_SINGLE = re.compile(_LOWER_CUE_PAIR.pattern.split("(?P<first>")[0] + r"(?P<first>[a-zà-öø-ÿ][a-zà-öø-ÿ'’-]+)(?![\w'’@-]|\.\w|\s+(?!(?:" + "|".join(sorted(LOWERCASE_COMMON_WORDS | {"regarding", "tonight", "kl", "ikväll", "i"})) + r")\b)[a-zà-öø-ÿ]|\s*[\[({]\s*at\s*[\])}])")
+_LOWER_CUE_SINGLE = re.compile(_LOWER_CUE_PAIR.pattern.split("(?P<first>")[0] + r"(?P<first>[a-zà-öø-ÿā-ɏ][a-zà-öø-ÿā-ɏ'’-]+)(?![\w'’@-]|\.\w|\s+(?!(?:" + "|".join(sorted(LOWERCASE_COMMON_WORDS | {"regarding", "tonight", "kl", "ikväll", "i"})) + r")\b)[a-zà-öø-ÿā-ɏ]|\s*[\[({]\s*at\s*[\])}])")
 
 class PublicRedactor:
     def __init__(self, *, secret: str, principal: str, owner_names: Iterable[str] = ()):
@@ -231,7 +236,8 @@ class PublicRedactor:
         )
         text = _LOWER_CUE_PAIR.sub(
             lambda m: m.group(0)[: m.start("first") - m.start()] + self._token("PERSON", f"{m.group('first')} {m.group('last')}")
-            if m.group("first") in FIRST_NAMES and m.group("last") in SURNAMES
+            if f"{m.group('first')} {m.group('last')}".islower()
+            and _listed(m.group("first"), FIRST_NAMES) and _listed(m.group("last"), SURNAMES)
             and m.group("first") not in AMBIGUOUS_NAMES and m.group("last") not in AMBIGUOUS_NAMES
             and m.group("last") not in LOWERCASE_COMMON_WORDS
             else m.group(0),
@@ -239,7 +245,7 @@ class PublicRedactor:
         )
         text = _LOWER_CUE_SINGLE.sub(
             lambda m: m.group(0)[: m.start("first") - m.start()] + self._token("PERSON", m.group("first"))
-            if m.group("first") in FIRST_NAMES and m.group("first") not in AMBIGUOUS_NAMES and m.group("first") not in STOPWORDS
+            if m.group("first").islower() and _listed(m.group("first"), FIRST_NAMES) and m.group("first") not in AMBIGUOUS_NAMES and m.group("first") not in STOPWORDS
             else m.group(0),
             text,
         )
@@ -247,7 +253,7 @@ class PublicRedactor:
 
         def list_next(m: re.Match[str]) -> str:
             first = m.group("first").casefold()
-            if first in FIRST_NAMES and first not in AMBIGUOUS_NAMES and first not in STOPWORDS:
+            if _listed(first, FIRST_NAMES) and first not in AMBIGUOUS_NAMES and first not in STOPWORDS:
                 return m.group("lead") + self._token("PERSON", m.group("first"))
             return m.group(0)
 

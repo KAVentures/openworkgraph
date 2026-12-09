@@ -380,6 +380,9 @@ def _fold(key: str) -> str:
     # å, ä, ö, æ and ø are letters of their own in the Nordic languages, not
     # accents: folding them turns words into names ("lön" salary -> "lon",
     # "bö" -> "bo"), so they are kept and other accents are folded.
+    # Letters with a stroke or without a dot do not decompose: "łukasz" ->
+    # "lukasz", "yılmaz" -> "yilmaz".
+    key = key.translate(_UNDECOMPOSABLE)
     return "".join(
         c if c in _NORDIC_LETTERS else "".join(
             d for d in unicodedata.normalize("NFD", c) if not unicodedata.combining(d)
@@ -389,6 +392,7 @@ def _fold(key: str) -> str:
 
 
 _NORDIC_LETTERS = frozenset("åäöæøÅÄÖÆØ")
+_UNDECOMPOSABLE = str.maketrans({"ł": "l", "Ł": "L", "ı": "i", "đ": "d", "Đ": "D", "ħ": "h"})
 
 
 def _possessive_base(word: str) -> str:

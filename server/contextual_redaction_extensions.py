@@ -14,7 +14,7 @@ import re
 from typing import Any, Callable
 
 from . import presentation
-from .contextual_redaction import AMBIGUOUS_NAMES, FIRST_NAMES, LOWERCASE_COMMON_WORDS, SURNAMES, STOPWORDS, ORGANIZATIONS, PLACE_ORG_NOUNS
+from .contextual_redaction import _fold, AMBIGUOUS_NAMES, FIRST_NAMES, LOWERCASE_COMMON_WORDS, SURNAMES, STOPWORDS, ORGANIZATIONS, PLACE_ORG_NOUNS
 
 _WORD = r"[A-Za-zÀ-ÖØ-öø-ÿĀ-ɏ][A-Za-zÀ-ÖØ-öø-ÿĀ-ɏ'’-]*"
 _TOKEN = r"(?:OWNER|PERSON(?:_[0-9A-F]{4,})?|[A-Z][A-Z_]*_[0-9A-F]{4,})"
@@ -23,7 +23,7 @@ _POSSESSIVE_RE = re.compile(rf"\b({_WORD})\s+({_WORD})(['’]s)\b")
 # "Jan van Berg", "Jan van der Berg", "María de la Cruz": one to three particles.
 _PARTICLE_RE = re.compile(rf"\b({_WORD})((?:\s+(?i:{'|'.join(sorted(_PARTICLES))})){{1,3}})\s+({_WORD})\b")
 _LOWER_PAIR_RE = re.compile(rf"\b({_WORD})\s+({_WORD})\b")
-_LOWER_SINGLE_RE = re.compile(r"(?<![\w'’-])(?P<name>[a-zà-öø-ÿ][a-zà-öø-ÿ'’-]{1,30})(?![\w'’@-]|\.\w|\s+(?!(?:" + "|".join(sorted(LOWERCASE_COMMON_WORDS | {"regarding", "tonight", "kl", "ikväll", "i"})) + r")\b)[a-zà-öø-ÿ]|\s*[\[({]\s*at\s*[\])}])")
+_LOWER_SINGLE_RE = re.compile(r"(?<![\w'’-])(?P<name>[a-zà-öø-ÿā-ɏ][a-zà-öø-ÿā-ɏ'’-]{1,30})(?![\w'’@-]|\.\w|\s+(?!(?:" + "|".join(sorted(LOWERCASE_COMMON_WORDS | {"regarding", "tonight", "kl", "ikväll", "i"})) + r")\b)[a-zà-öø-ÿā-ɏ]|\s*[\[({]\s*at\s*[\])}])")
 _WORD_START_RE = re.compile(r"(?<![A-Za-zÀ-ÖØ-öø-ÿĀ-ɏ'’-])(?=[A-Za-zÀ-ÖØ-öø-ÿĀ-ɏ])")
 _TOKEN_COMMA_RE = re.compile(rf"\b({_TOKEN}),\s+({_WORD})\b")
 _TOKEN_SLASH_AFTER_RE = re.compile(rf"\b({_TOKEN})\s*/\s*({_WORD})\b")
@@ -43,6 +43,14 @@ _LIST_AFTER_PERSON_RE = re.compile(
 _LIST_ITEM_END_RE = re.compile(r"[ \t]*(?:[,;.]|$)|[ \t]+(?:and|och|und|og|&)[ \t]+", re.MULTILINE)
 _FIRST = frozenset(name.casefold() for name in FIRST_NAMES)
 _LAST = frozenset(name.casefold() for name in SURNAMES)
+
+
+def _is_first(key: str) -> bool:
+    return key in _FIRST or _fold(key) in _FIRST
+
+
+def _is_last(key: str) -> bool:
+    return key in _LAST or _fold(key) in _LAST
 _AMBIG = frozenset(name.casefold() for name in AMBIGUOUS_NAMES)
 _SEARCH_NON_NAMES = frozenset(x.casefold() for x in STOPWORDS | ORGANIZATIONS | PLACE_ORG_NOUNS) | {
     "price", "pricing", "weather", "invoice", "template", "calculator", "cardiology",
@@ -70,7 +78,7 @@ def _pre_redact(text: str, never: tuple[str, ...]) -> str:
 
     def possessive(match: re.Match[str]) -> str:
         first, last, suffix = match.group(1), match.group(2), match.group(3)
-        if _base(first) in _FIRST and _base(last) in _LAST and not _in_never(match.string, match.start(), match.end(2), never):
+        if _is_first(_base(first)) and _is_last(_base(last)) and not _in_never(match.string, match.start(), match.end(2), never):
             return _token(f"{first} {last}") + suffix
         return match.group(0)
 
@@ -79,9 +87,9 @@ def _pre_redact(text: str, never: tuple[str, ...]) -> str:
     def particle(match: re.Match[str]) -> str:
         first, middle, last = match.group(1), match.group(2).strip(), match.group(3)
         if (
-            _base(first) in _FIRST
+            _is_first(_base(first))
             and all(_base(word) in _PARTICLES for word in middle.split())
-            and _base(last) in _LAST
+            and _is_last(_base(last))
             and not _in_never(match.string, match.start(), match.end(), never)
         ):
             return _token(f"{first} {' '.join(middle.split())} {last}")
@@ -113,11 +121,11 @@ def _pre_redact(text: str, never: tuple[str, ...]) -> str:
         fk, lk = _base(first), _base(last)
         if first != first.lower() or last != last.lower():
             continue
-        if fk not in _FIRST or fk in _AMBIG or lk in _AMBIG or lk in LOWERCASE_COMMON_WORDS:
+        if not _is_first(fk) or fk in _AMBIG or lk in _AMBIG or lk in LOWERCASE_COMMON_WORDS:
             continue
         search_lead = match.start() == 0 and bool(_SEARCH_TITLE_RE.search(out[match.end():]))
         search_surname = search_lead and lk not in _SEARCH_NON_NAMES and len(lk) >= 3
-        if lk not in _LAST and not search_surname:
+        if not _is_last(lk) and not search_surname:
             continue
         a, b = segment_bounds[bisect.bisect_right(segment_starts, match.start()) - 1]
         seg_exact = match.end() <= b and out[a:b].strip(" ,;()[]") == match.group(0)
@@ -139,7 +147,7 @@ def _pre_redact(text: str, never: tuple[str, ...]) -> str:
     def single(match: re.Match[str]) -> str:
         name = match.group("name")
         key = _base(name)
-        if key not in _FIRST or key in _AMBIG or key in _SEARCH_NON_NAMES or _in_never(out, match.start("name"), match.end("name"), never):
+        if not name.islower() or not _is_first(key) or key in _AMBIG or key in _SEARCH_NON_NAMES or _in_never(out, match.start("name"), match.end("name"), never):
             return match.group(0)
         before = out[max(0, match.start("name") - 60):match.start("name")]
         # "Cc: anna, lars, priya": the next name in a list after a masked person.
@@ -161,7 +169,7 @@ def _post_redact(text: str, never: tuple[str, ...]) -> str:
     def comma(match: re.Match[str]) -> str:
         token, given = match.group(1), match.group(2)
         key = _base(given)
-        if key in _FIRST and key not in _AMBIG and not _in_never(match.string, match.start(2), match.end(2), never):
+        if _is_first(key) and key not in _AMBIG and not _in_never(match.string, match.start(2), match.end(2), never):
             return f"{token}, {_token(given)}"
         return match.group(0)
 
@@ -170,14 +178,14 @@ def _post_redact(text: str, never: tuple[str, ...]) -> str:
     def slash_after(match: re.Match[str]) -> str:
         token, given = match.group(1), match.group(2)
         key = _base(given)
-        if key in _FIRST and key not in _AMBIG and not _in_never(match.string, match.start(2), match.end(2), never):
+        if _is_first(key) and key not in _AMBIG and not _in_never(match.string, match.start(2), match.end(2), never):
             return f"{token} / {_token(given)}"
         return match.group(0)
 
     def slash_before(match: re.Match[str]) -> str:
         given, token = match.group(1), match.group(2)
         key = _base(given)
-        if key in _FIRST and key not in _AMBIG and not _in_never(match.string, match.start(1), match.end(1), never):
+        if _is_first(key) and key not in _AMBIG and not _in_never(match.string, match.start(1), match.end(1), never):
             return f"{_token(given)} / {token}"
         return match.group(0)
 
