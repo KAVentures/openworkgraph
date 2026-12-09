@@ -72,7 +72,7 @@ _EXPLICIT_ID_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
         # Birth dates with a month name: "DOB: Mar 14, 1985", "Born 14 March 1985".
         "SENSITIVE_NUMBER",
         re.compile(
-            r"(?P<label>\b(?:date\s+of\s+birth|dob|birth\s*date|birthday|born(?:\s+on)?|f\u00f6dd|f\u00f6delsedatum|f\u00f8dselsdato|geburtsdatum|geboren(?:\s+am)?|n[ée]e?\s+le|date\s+de\s+naissance|fecha\s+de\s+nacimiento|geboortedatum)\b\s*[:=-]?\s*)"
+            r"(?P<label>\b(?:date[\s_]*of[\s_]*birth|dob|birth[\s_]*date|birthday|geburtstag|f\u00f6delsedag|f\u00f8dselsdag|verjaardag|cumplea\u00f1os|born(?:\s+on)?|f\u00f6dd|f\u00f6delsedatum|f\u00f8dselsdato|geburtsdatum|geboren(?:\s+am)?|n[ée]e?\s+le|date\s+de\s+naissance|fecha\s+de\s+nacimiento|geboortedatum)\b[\"']?\s*[:=-]?\s*[\"']?)"
             r"(?P<value>(?:\d{1,2}(?:st|nd|rd|th)?\.?\s+" + _MONTH + r"\.?,?\s+\d{4}"
             r"|" + _MONTH + r"\.?\s+\d{1,2}(?:st|nd|rd|th)?,?\s+\d{4}))\b",
             re.IGNORECASE,
@@ -89,7 +89,7 @@ _EXPLICIT_ID_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
             r"fødselsnummer|fodselsnummer|henkilötunnus|hetu|cpr(?:-?nr|-?nummer)?|kennitala|"
             r"passport(?:\s+(?:number|no\.?))?|passnummer|employee\s+(?:id|number|no\.?)|personnel\s+(?:number|no\.?)|staff\s+(?:id|number|no\.?)|anst[äa]llningsnummer|personalnummer|personalausweis(?:nummer)?|ausweis(?:nummer|-?nr\.?)|id[- ]card(?:\s+(?:number|no\.?))?|identity\s+card(?:\s+(?:number|no\.?))?|carte\s+d.identit[ée]|id-kort(?:snummer)?|tax\s+id|tin|vin|"
             r"driver.?s?\s+licen[cs]e(?:\s+(?:number|no\.?))?|driving\s+licen[cs]e(?:\s+(?:number|no\.?))?|k[öo]rkort(?:snummer|s-?nr\.?)?|f[üu]hrerschein(?:nummer)?|permis\s+de\s+conduire|rijbewijs(?:nummer)?|k[øo]rekort(?:nummer)?|f[øo]rerkort(?:nummer)?|ajokortti(?:numero)?|"
-            r"date\s+of\s+birth|dob|birth\s*date|born(?:\s+on)?|född|födelsedatum|fødselsdato|geburtsdatum|geboren(?:\s+am)?|"
+            r"date[\s_]*of[\s_]*birth|dob|birth[\s_]*date|birthday|geburtstag|födelsedag|fødselsdag|verjaardag|cumpleaños|born(?:\s+on)?|född|födelsedatum|fødselsdato|geburtsdatum|geboren(?:\s+am)?|"
             r"n[ée]e?\s+le|date\s+de\s+naissance|fecha\s+de\s+nacimiento|geboortedatum|syntym[äa]aika|data\s+di\s+nascita|data\s+de\s+nascimento|data\s+urodzenia|"
             r"imei|imsi|iccid|serial(?:\s+(?:number|no))?|"
             r"cpf|cnpj|aadhaar|aadhar|pan(?=\s*[:=#-]?\s*[A-Z]{5}\d{4}[A-Z]\b)|sin|tfn|curp|rfc|nric|rut|nik|"
@@ -97,7 +97,7 @@ _EXPLICIT_ID_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
             r"nhs\s+(?:number|no)|nhs(?=\s*[:=#-]?\s*\d{3}\s?\d{3}\s?\d{4}\b)|medicare(?:\s+(?:number|no))?|ehic|"
             r"member\s+id|policy\s+(?:number|no)|insurance\s+(?:number|no)|health\s+(?:card|insurance)\s+(?:number|no)|"
             r"account\s+no|acct\.?(?:\s*(?:no|number))?|acc\.?(?=\s*[:=#-]?\s*\d{6,})|routing(?:\s+(?:number|no))?|aba(?:\s+(?:number|no|routing))?|"
-            r"sort\s*code|bsb)(?:\b\.?|(?<=\.))\s*[:=#-]?\s*)"
+            r"sort\s*code|bsb)(?:\b\.?|(?<=\.))(?:[\"']\s*[:=]\s*[\"']|\s*[:=#-]?\s*))"
             r"(?P<value>[A-Za-z0-9]*(?:-[A-Za-z0-9]*)?\d[A-Za-z0-9./-]*[A-Za-z0-9](?: (?-i:[A-Z])(?= \d)| [A-Za-z0-9./-]*\d[A-Za-z0-9./-]*){0,4})",
             re.IGNORECASE,
         ),
@@ -891,7 +891,7 @@ def _redact_wallets_and_locations(text: str) -> str:
 
 
 _BIRTH_LABEL_RE = re.compile(
-    r"(?i)\b(?:date\s+of\s+birth|dob|birth\s*date|birthday|born|f\u00f6delsedatum|f\u00f8dselsdato|geburtsdatum)\b"
+    r"(?i)\b(?:date[\s_]*of[\s_]*birth|dob|birth[\s_]*date|birthday|geburtstag|f\u00f6delsedag|f\u00f8dselsdag|verjaardag|cumplea\u00f1os|born|f\u00f6delsedatum|f\u00f8dselsdato|geburtsdatum)\b"
 )
 _DATE_SHAPED_RE = re.compile(r"\d{1,4}[-./]\d{1,2}[-./]\d{1,4}|\d{6,8}")
 _MONTH_NUMBERS = {
