@@ -219,3 +219,97 @@ def test_direct_insert_excludes_before_persisting_derived_evidence(monkeypatch, 
             stored = dict(conn.execute(f"SELECT * FROM {table} WHERE event_id = 'chat'").fetchone())
             assert "SECRET" not in json.dumps(stored)
             assert json.loads(stored["metadata_json"])["excluded"] is True
+
+
+def test_preupgrade_derived_reads_follow_exact_canonical_exclusions(monkeypatch, tmp_path):
+    from server import db
+
+    monkeypatch.setattr(db, "DB_PATH", tmp_path / "workflow_observer.db")
+    db.init_db()
+    private = dict(_legacy_event(), event_id="hidden", app="msedge.exe",
+                   window_title="SECRET (InPrivate)", metadata={})
+    public = dict(private, event_id="work", app="Chrome", window_title="Work ticket")
+    with db.connect() as conn:
+        for event in (private, public):
+            db._insert_event(conn, "events", event)
+            # Old derivatives may have lost every private-window marker.
+            db._insert_event(conn, "normalized_events", dict(
+                event, app="Browser", window_title="same-title",
+                metadata={"target": {"label": "SYNTHETIC_TEXT"}}))
+            db._insert_context(conn, dict(
+                event, surface="Browser", resource_title="same-title",
+                action="click", context_text="SYNTHETIC_TEXT",
+                target_label="SYNTHETIC_TEXT", resource_locator="example.org/SYNTHETIC_TEXT",
+                metadata={"event_type": "browser_click", "duration_seconds": 4,
+                          "arbitrary": "SYNTHETIC_TEXT"}))
+        # A previous version's completion cannot bypass this upgrade guard.
+        conn.execute("INSERT INTO privacy_migrations(migration_key) VALUES (?)",
+                     ("browser_privacy_v39:old:digest",))
+    for table, reader in (("normalized_events", db.normalized_rows),
+                          ("context_events", db.context_rows),
+                          ("context_events", db.rows)):
+        result = reader(f"SELECT * FROM {table} ORDER BY id")
+        assert [row["event_id"] for row in result] == ["hidden", "work"]
+        assert all(type(row["id"]) is int for row in result)
+        hidden, work = result
+        assert hidden["app"] == "Excluded"
+        assert hidden["metadata"]["excluded_by"] == "private_browser_window"
+        assert "SYNTHETIC_TEXT" not in json.dumps(hidden)
+        assert "SYNTHETIC_TEXT" in json.dumps(work)
+        if table == "context_events":
+            assert hidden["surface"] == "Excluded"
+            assert hidden["context_text"] == hidden["resource_locator"] == ""
+            assert hidden["metadata"]["duration_seconds"] == 4
+            assert hidden["metadata"]["event_type"] == "browser_click"
+    assert db.normalized_rows("SELECT COUNT(*) AS n FROM normalized_events") == [{"n": 2}]
+    with db.connect() as conn:
+        # Guarded reads are projections, not writes.
+        assert conn.execute("SELECT context_text FROM context_events WHERE event_id = 'hidden'").fetchone()[0] == "SYNTHETIC_TEXT"
+    assert db.harden_existing_browser_events({}, time_budget_seconds=None) >= 1
+    with db.connect() as conn:
+        assert db._canonical_exclusion_reasons(conn, [{"event_id": "hidden"}]) == {}
+    assert db.context_rows("SELECT * FROM context_events WHERE event_id = 'hidden'")[0]["metadata"]["excluded"]
+
+
+def test_preupgrade_derived_lookup_has_consistent_read_snapshot(monkeypatch, tmp_path):
+    from server import db
+
+    monkeypatch.setattr(db, "DB_PATH", tmp_path / "workflow_observer.db")
+    db.init_db()
+    raw = dict(_legacy_event(), event_id="hidden", app="Signal.exe",
+               window_title="PRIVATE_SOURCE", metadata={})
+    with db.connect() as conn:
+        db._insert_event(conn, "events", raw)
+        db._insert_context(conn, dict(raw, surface="Browser", context_text="PRIVATE_DERIVATIVE"))
+    original = db._canonical_exclusion_reasons
+
+    def delete_after_fetch(conn, values):
+        # A second WAL connection removes the source after the derivative
+        # was selected but before the privacy lookup.
+        with db.connect() as writer:
+            writer.execute("DELETE FROM events WHERE event_id = 'hidden'")
+            writer.execute("DELETE FROM context_events WHERE event_id = 'hidden'")
+        return original(conn, values)
+
+    monkeypatch.setattr(db, "_canonical_exclusion_reasons", delete_after_fetch)
+    result = db.context_rows("SELECT * FROM context_events")
+    assert result[0]["event_id"] == "hidden"
+    assert result[0]["surface"] == "Excluded"
+    assert "PRIVATE_DERIVATIVE" not in json.dumps(result)
+    assert db.context_rows("SELECT * FROM context_events") == []
+
+
+def test_preupgrade_source_lookup_chunks_and_deduplicates_event_ids(monkeypatch, tmp_path):
+    from server import db
+
+    monkeypatch.setattr(db, "DB_PATH", tmp_path / "workflow_observer.db")
+    db.init_db()
+    raw = dict(_legacy_event(), app="Signal.exe", window_title="Private conversation", metadata={})
+    with db.connect() as conn:
+        for index in range(1001):
+            db._insert_event(conn, "events", dict(raw, event_id=f"chat-{index}"))
+        values = [{"event_id": f"chat-{index}"} for index in range(1001)]
+        values += [{"event_id": "chat-0"}, {"event_id": "missing"}, {"event_id": None}, {}]
+        result = db._canonical_exclusion_reasons(conn, values)
+    assert len(result) == 1001
+    assert set(result.values()) == {"personal_chat_default"}
