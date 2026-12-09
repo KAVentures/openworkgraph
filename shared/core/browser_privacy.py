@@ -805,6 +805,12 @@ def _excluded_browser_evidence(event: dict[str, Any], reason: str) -> dict[str, 
     if isinstance(event_type, str) and event_type.startswith("browser_"):
         safe["metadata"].update(source="browser_extension", action=event_type.removeprefix("browser_"))
     meta = event.get("metadata")
+    # Preserve the numeric legacy focus-span timing counter, not text or
+    # arbitrary activity metadata from the excluded window.
+    if event_type == "focus_span" and isinstance(meta, dict):
+        timing = meta.get("time")
+        if type(timing) in (int, float) and 0 <= timing < float("inf"):
+            safe["metadata"]["time"] = timing
     privacy = meta.get("privacy") if isinstance(meta, dict) else None
     if isinstance(privacy, dict):
         flags = {key: privacy[key] for key in (
