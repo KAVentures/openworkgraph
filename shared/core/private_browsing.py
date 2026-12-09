@@ -8,6 +8,8 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from .browser_utils import DEFAULT_BROWSER_APP_PATTERNS
+
 _BROWSER = re.compile(r"chrome|chromium|safari|firefox|microsoft edge|brave|vivaldi|opera", re.I)
 _MARKER = re.compile(
     r"(?:\(\s*(?:incognito|inkognito|inprivate)\s*\)|"
@@ -15,8 +17,15 @@ _MARKER = re.compile(
 )
 
 
+def _browser_application(app: str) -> bool:
+    # Windows capture reports executable names. Reuse the supported browser
+    # registry, but not its fuzzy matching: privacy suppression is destructive.
+    normalized = " ".join(app.strip().casefold().removesuffix(".exe").split())
+    return bool(_BROWSER.search(app) or normalized in DEFAULT_BROWSER_APP_PATTERNS)
+
+
 def private_browser_window(app: str = "", title: str = "") -> bool:
-    return bool((_BROWSER.search(str(app)) or _BROWSER.search(str(title)))
+    return bool((_browser_application(str(app)) or _BROWSER.search(str(title)))
                 and _MARKER.search(str(title)))
 
 
@@ -33,7 +42,7 @@ def suppress_private_browsing(value: Any) -> Any:
     ))
     browser_app = next((str(value[field]) for field in (
         "app", "container_app", "app_or_surface", "surface", "work_surface",
-    ) if value.get(field) and _BROWSER.search(str(value[field]))), "")
+    ) if value.get(field) and _browser_application(str(value[field]))), "")
     if any(private_browser_window(browser_app, title) for title in titles if title):
         # An allowlist prevents new target/file/clipboard/screenshot fields from
         # accidentally bypassing the boundary. Keep structural event linkage.
