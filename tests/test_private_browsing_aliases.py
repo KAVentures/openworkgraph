@@ -82,3 +82,47 @@ def test_short_or_partial_browser_names_do_not_extend_private_window_policy(app)
     from shared.core.private_browsing import private_browser_window
 
     assert not private_browser_window(app, "Draft (Incognito)")
+
+
+@pytest.mark.parametrize("app,title", [
+    ("Operations", "Draft (Incognito)"),
+    ("Operations Dashboard", "Draft - InPrivate"),
+    ("Editor", "Operations handbook (Incognito)"),
+    ("Editor", "Cooperation guide - Private Browsing"),
+    ("Chromebook Inventory", "Draft (Incognito)"),
+    ("Editor", "Chromebook inventory (Incognito)"),
+    ("Bravery Training", "Draft (Incognito)"),
+    ("Editor", "Bravery training - InPrivate"),
+])
+def test_browser_name_substrings_do_not_destroy_ordinary_work(app, title):
+    from shared.core.private_browsing import private_browser_window, private_browser_record
+
+    row = {"app": app, "window_title": title, "metadata": {"target": {"label": "Work ticket"}}}
+    assert not private_browser_window(app, title)
+    assert not private_browser_record(row)
+    assert suppress_private_browsing(row) == row
+
+
+@pytest.mark.parametrize("app,title", [
+    ("Opera", "Page (Incognito)"),
+    ("Opera GX.exe", "Page (Incognito)"),
+    ("Google Chrome Beta", "Page (Incognito)"),
+    ("chrome.exe", "Page (Incognito)"),
+    ("Firefox ESR", "Page - Private Browsing"),
+    ("Microsoft Edge", "Page - InPrivate"),
+    ("msedge.exe", "Page - InPrivate"),
+    ("Arc", "Page (Incognito)"),
+    ("Editor", "Page - Firefox - Private Browsing"),
+    ("Editor", "Page - Google Chrome (Incognito)"),
+    ("Safari Technology Preview", "Page - Private Browsing"),
+    ("Brave Browser", "Page (Incognito)"),
+])
+def test_complete_browser_names_still_protect_private_windows(app, title):
+    from shared.core.private_browsing import private_browser_window
+
+    row = {"app": app, "window_title": title, "target_label": "SYNTHETIC_SECRET"}
+    assert private_browser_window(app, title)
+    safe = suppress_private_browsing(row)
+    assert safe["app"] == "Excluded"
+    assert safe["metadata"]["excluded_by"] == "private_browser_window"
+    assert "SYNTHETIC_SECRET" not in repr(safe)
