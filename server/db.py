@@ -331,51 +331,114 @@ def _browser_privacy_migration_key(config: dict[str, Any]) -> str:
         "excluded_browser_host_patterns": config.get("excluded_browser_host_patterns") or [],
     }
     digest = hashlib.sha256(json.dumps(relevant, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()[:12]
-    return f"browser_privacy_v39:{digest}"
+    from shared.core.browser_privacy import BROWSER_HARDENING_REVISION
+    return f"browser_privacy_v39:{BROWSER_HARDENING_REVISION}:{digest}"
 
 
-def harden_existing_browser_events(config: dict[str, Any]) -> int:
-    """Sanitize legacy browser rows once for each effective privacy config."""
+def harden_existing_browser_events(
+    config: dict[str, Any], *, time_budget_seconds: float | None = 20.0, batch_size: int = 1000,
+) -> int:
+    """Sanitize legacy browser rows once for each effective privacy config.
+
+    Runs in short checkpointed batches. At startup it works for at most
+    ``time_budget_seconds`` (the launcher's first health probe has a 60 s
+    deadline and large histories take longer); any remainder continues on a
+    background thread from the same checkpoint. ``None`` means no budget.
+    """
+    import time as _time
+
     changed = 0
     migration_key = _browser_privacy_migration_key(config)
+    deadline = None if time_budget_seconds is None else _time.monotonic() + time_budget_seconds
     with connect() as conn:
         if conn.execute(
             "SELECT 1 FROM privacy_migrations WHERE migration_key = ?", (migration_key,)
         ).fetchone():
             return 0
-        existing = conn.execute(
-            "SELECT * FROM events WHERE event_type LIKE 'browser_%' ORDER BY id ASC"
-        ).fetchall()
-        for row in existing:
-            raw = _row_to_event(row)
-            safe = harden_browser_event(raw, config)
-            if safe == raw:
-                continue
-            conn.execute(
-                """
-                UPDATE events SET app = ?, window_title = ?, screenshot_path = ?, metadata_json = ?
-                WHERE event_id = ?
-                """,
-                (
-                    safe.get("app"), safe.get("window_title"), safe.get("screenshot_path"),
-                    json.dumps(safe.get("metadata") or {}, ensure_ascii=False),
-                    safe.get("event_id"),
-                ),
-            )
-            conn.execute("DELETE FROM normalized_events WHERE event_id = ?", (safe.get("event_id"),))
-            conn.execute("DELETE FROM context_events WHERE event_id = ?", (safe.get("event_id"),))
-            _insert_event(conn, "normalized_events", normalize_event(safe))
-            _insert_context(conn, contextualize_event(safe))
-            changed += 1
         conn.execute(
-            "INSERT OR IGNORE INTO privacy_migrations(migration_key) VALUES (?)", (migration_key,)
+            "CREATE TABLE IF NOT EXISTS privacy_migration_progress "
+            "(migration_key TEXT PRIMARY KEY, last_id INTEGER NOT NULL)"
         )
-    return changed
+    while True:
+        with connect() as conn:
+            # Read and rewrite each batch under one write lock: the title
+            # migration and evidence deletion run concurrently, and a batch
+            # computed from rows read outside the lock could overwrite their
+            # committed changes or re-insert derived rows for purged events.
+            conn.execute("BEGIN IMMEDIATE")
+            row = conn.execute(
+                "SELECT last_id FROM privacy_migration_progress WHERE migration_key = ?", (migration_key,)
+            ).fetchone()
+            last_id = int(row[0]) if row else 0
+            batch = conn.execute(
+                "SELECT * FROM events WHERE id > ? AND event_type LIKE 'browser_%' ORDER BY id ASC LIMIT ?",
+                (last_id, int(batch_size)),
+            ).fetchall()
+            if not batch:
+                conn.execute(
+                    "INSERT OR IGNORE INTO privacy_migrations(migration_key) VALUES (?)", (migration_key,)
+                )
+                conn.execute("DELETE FROM privacy_migration_progress WHERE migration_key = ?", (migration_key,))
+                return changed
+            for item in batch:
+                raw = _row_to_event(item)
+                safe = harden_browser_event(raw, config)
+                if safe == raw:
+                    continue
+                conn.execute(
+                    """
+                    UPDATE events SET app = ?, window_title = ?, screenshot_path = ?, metadata_json = ?
+                    WHERE event_id = ?
+                    """,
+                    (
+                        safe.get("app"), safe.get("window_title"), safe.get("screenshot_path"),
+                        json.dumps(safe.get("metadata") or {}, ensure_ascii=False),
+                        safe.get("event_id"),
+                    ),
+                )
+                conn.execute("DELETE FROM normalized_events WHERE event_id = ?", (safe.get("event_id"),))
+                conn.execute("DELETE FROM context_events WHERE event_id = ?", (safe.get("event_id"),))
+                _insert_event(conn, "normalized_events", normalize_event(safe))
+                _insert_context(conn, contextualize_event(safe))
+                changed += 1
+            conn.execute(
+                "INSERT INTO privacy_migration_progress(migration_key, last_id) VALUES (?, ?) "
+                "ON CONFLICT(migration_key) DO UPDATE SET last_id = excluded.last_id",
+                (migration_key, int(batch[-1]["id"])),
+            )
+        if deadline is not None and _time.monotonic() >= deadline:
+            _continue_browser_hardening_in_background(config)
+            return changed
+
+
+_BROWSER_HARDENING_WORKERS: set[str] = set()
+_BROWSER_HARDENING_WORKERS_LOCK = threading.Lock()
+
+
+def _continue_browser_hardening_in_background(config: dict[str, Any]) -> None:
+    key = str(DB_PATH)
+    with _BROWSER_HARDENING_WORKERS_LOCK:
+        if key in _BROWSER_HARDENING_WORKERS:
+            return
+        _BROWSER_HARDENING_WORKERS.add(key)
+
+    def run() -> None:
+        try:
+            harden_existing_browser_events(config, time_budget_seconds=None)
+        except Exception as exc:
+            # Never log row contents; the checkpoint lets the next start resume.
+            logging.getLogger(__name__).warning(
+                "Browser re-hardening will resume after restart (%s)", type(exc).__name__)
+        finally:
+            with _BROWSER_HARDENING_WORKERS_LOCK:
+                _BROWSER_HARDENING_WORKERS.discard(key)
+
+    threading.Thread(target=run, name="owg-browser-rehardening", daemon=True).start()
 
 
 # Revisit existing installations too: the first pass could miss qualified
 # lowercase person searches. Keep the same checkpointed, idempotent migration.
-TITLE_PROTECTION_MIGRATION = "titles_sensitive_details_tokenized_v0108_search_names_v3"
+TITLE_PROTECTION_MIGRATION = "titles_sensitive_details_tokenized_v0108_search_names_v25_other_script_names"
 
 
 def _protected_text_changed(before: dict[str, Any], after: dict[str, Any]) -> bool:
@@ -384,8 +447,13 @@ def _protected_text_changed(before: dict[str, Any], after: dict[str, Any]) -> bo
         meta = event.get("metadata") if isinstance(event.get("metadata"), dict) else {}
         page = meta.get("page") if isinstance(meta.get("page"), dict) else {}
         target = meta.get("target") if isinstance(meta.get("target"), dict) else {}
+        # Every other metadata field too (link and frame URLs), except the
+        # markers protection itself adds.
+        rest = {k: v for k, v in meta.items() if k not in {"page", "target", "privacy"}}
         return (event.get("window_title"), page.get("title"), page.get("pathname"),
-                tuple(sorted((k, v) for k, v in target.items() if isinstance(v, str))))
+                tuple(sorted((k, v) for k, v in target.items() if isinstance(v, str))),
+                json.dumps(rest, sort_keys=True, default=str),
+                json.dumps({k: v for k, v in target.items() if not isinstance(v, str)}, sort_keys=True, default=str))
     return texts(before) != texts(after)
 
 
@@ -414,6 +482,30 @@ def title_protection_complete() -> bool:
     if done:
         _TITLE_PROTECTION_DONE.add(key)
     return done
+
+
+def browser_hardening_pending() -> bool:
+    """True while a checkpointed browser re-hardening has rows left to process.
+
+    Startup works within a time budget and a background thread finishes; until
+    then older rows may still hold paths or titles hardened by earlier rules.
+    """
+    try:
+        with connect() as conn:
+            conn.execute(
+                "CREATE TABLE IF NOT EXISTS privacy_migration_progress "
+                "(migration_key TEXT PRIMARY KEY, last_id INTEGER NOT NULL)"
+            )
+            return bool(conn.execute(
+                "SELECT 1 FROM privacy_migration_progress WHERE migration_key LIKE 'browser_privacy_v39:%' LIMIT 1"
+            ).fetchone())
+    except Exception:
+        return True  # fail closed
+
+
+def evidence_protection_complete() -> bool:
+    """Both historical migrations are done: Full AI context and raw export may proceed."""
+    return title_protection_complete() and not browser_hardening_pending()
 
 
 def mark_title_protection_complete_if_empty() -> bool:
@@ -508,6 +600,8 @@ def protect_existing_titles(*, batch_size: int = 1000, pause_seconds: float = 0.
         last_id = int(row[0]) if row else 0
     while True:
         with connect() as conn:
+            # Same write lock as the browser re-hardening batches (see there).
+            conn.execute("BEGIN IMMEDIATE")
             rows = conn.execute(
                 "SELECT * FROM events WHERE id > ? AND source != 'agent' ORDER BY id ASC LIMIT ?", (last_id, int(batch_size))
             ).fetchall()
