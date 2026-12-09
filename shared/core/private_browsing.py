@@ -72,7 +72,10 @@ def browser_or_explicit_exclusion_reason(value: dict[str, Any]) -> str | None:
     reason = explicit_surface_exclusion_reason(value)
     if reason is not None:
         return reason
-    if value.get("app") != "Excluded":
+    # Derived context rows use surface instead of app. Do not infer
+    # an exclusion from arbitrary metadata or a partial application name.
+    context_row = "app" not in value and value.get("surface") == "Excluded"
+    if value.get("app") != "Excluded" and not context_row:
         return None
     meta = value.get("metadata")
     meta = meta if isinstance(meta, dict) else {}
@@ -82,6 +85,8 @@ def browser_or_explicit_exclusion_reason(value: dict[str, Any]) -> str | None:
     ):
         return previous
     event_type = value.get("event_type")
+    if context_row and event_type is None:
+        event_type = meta.get("event_type")
     if ((isinstance(event_type, str) and event_type.startswith("browser_"))
             or value.get("source") == "browser_extension"
             or meta.get("source") == "browser_extension"):
