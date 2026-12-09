@@ -298,7 +298,18 @@ def _fold(key: str) -> str:
     if key.isascii():
         return key
     import unicodedata
-    return "".join(c for c in unicodedata.normalize("NFD", key) if not unicodedata.combining(c))
+    # å, ä, ö, æ and ø are letters of their own in the Nordic languages, not
+    # accents: folding them turns words into names ("lön" salary -> "lon",
+    # "bö" -> "bo"), so they are kept and other accents are folded.
+    return "".join(
+        c if c in _NORDIC_LETTERS else "".join(
+            d for d in unicodedata.normalize("NFD", c) if not unicodedata.combining(d)
+        )
+        for c in key
+    )
+
+
+_NORDIC_LETTERS = frozenset("åäöæøÅÄÖÆØ")
 
 
 def _possessive_base(word: str) -> str:
