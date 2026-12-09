@@ -63,9 +63,9 @@ def _agent_context_metadata(meta: dict[str, Any]) -> dict[str, Any]:
 def contextualize_event(event: dict[str, Any]) -> dict[str, Any]:
     # Standalone rebuilds and direct callers must not derive searchable
     # context from explicitly excluded legacy evidence.
-    from .private_browsing import explicit_surface_exclusion_reason
+    from .private_browsing import browser_or_explicit_exclusion_reason
 
-    if explicit_surface_exclusion_reason(event) is not None:
+    if browser_or_explicit_exclusion_reason(event) is not None:
         from .browser_privacy import reharden_synced_browser_event
 
         event = reharden_synced_browser_event(event)
