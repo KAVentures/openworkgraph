@@ -32,10 +32,13 @@ _SEGMENT_SPLIT_RE = re.compile(r"\s+[-–—|·]\s+|\s*[|·]\s*|:\s+")
 _SEARCH_TITLE_RE = re.compile(r"\s[-–—]\s(?:Google Search|Sök på Google)(?:\s[-–—].*)?$", re.I)
 _STRONG_CUE_RE = re.compile(
     r"(?<![\w:])(?:chat|meeting|meet|call|message|email|mail|reply|lunch|fika|1:1|dm|cc|bcc|attendee|assigned|assignee|owner|contact|"
-    r"dear|hi|hello|hej|möte|samtal|ring|patient|candidate)\s+(?:with|from|to|med|från)?\s*$",
+    r"dear|hi|hello|hej|möte|samtal|ring|patient|candidate)\s*:?\s+(?:with|from|to|med|från)?\s*$",
     re.I,
 )
 
+_LIST_AFTER_PERSON_RE = re.compile(
+    r"\bPERSON_[0-9A-F]{4,}(?:[ \t]*,[ \t]*(?:(?:and|och|und|og)[ \t]+)?|[ \t]+(?:and|och|und|og|&)[ \t]+)$")
+_LIST_ITEM_END_RE = re.compile(r"[ \t]*(?:[,;.]|$)|[ \t]+(?:and|och|und|og|&)[ \t]+", re.MULTILINE)
 _FIRST = frozenset(name.casefold() for name in FIRST_NAMES)
 _LAST = frozenset(name.casefold() for name in SURNAMES)
 _AMBIG = frozenset(name.casefold() for name in AMBIGUOUS_NAMES)
@@ -136,11 +139,20 @@ def _pre_redact(text: str, never: tuple[str, ...]) -> str:
         key = _base(name)
         if key not in _FIRST or key in _AMBIG or key in _SEARCH_NON_NAMES or _in_never(out, match.start("name"), match.end("name"), never):
             return match.group(0)
-        if not _STRONG_CUE_RE.search(out[max(0, match.start("name") - 60):match.start("name")]):
+        before = out[max(0, match.start("name") - 60):match.start("name")]
+        # "Cc: anna, lars, priya": the next name in a list after a masked person.
+        listed = _LIST_AFTER_PERSON_RE.search(before) and _LIST_ITEM_END_RE.match(out, match.end("name"))
+        if not (_STRONG_CUE_RE.search(before) or listed):
             return match.group(0)
         return match.group(0)[: match.start("name") - match.start()] + _token(name)
 
-    return _LOWER_SINGLE_RE.sub(single, out)
+    # A list ("anna, lars, priya") resolves one name per pass.
+    for _ in range(8):
+        nxt = _LOWER_SINGLE_RE.sub(single, out)
+        if nxt == out:
+            break
+        out = nxt
+    return out
 
 
 def _post_redact(text: str, never: tuple[str, ...]) -> str:

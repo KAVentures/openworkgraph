@@ -133,3 +133,25 @@ def test_common_words_after_a_lowercase_name_stay_readable(text, kept):
     name = text.split()[2] if text.startswith(("call", "meeting")) else text.split()[1]
     for out in _both(text):
         assert out.endswith(kept) and name not in out and "PERSON_" in out
+
+
+@pytest.mark.parametrize("text,names", [
+    ("Cc: anna", ("anna",)),
+    ("Patient: maria", ("maria",)),
+    ("Cc: anna, lars, priya", ("anna", "lars", "priya")),
+    ("Cc: anna, lars och priya", ("anna", "lars", "priya")),
+    ("To: Karin Lindqvist, erik", ("Karin", "erik")),
+])
+def test_labelled_lowercase_names_and_list_items_are_masked(text, names):
+    for out in _both(text):
+        assert not any(name in out for name in names), out
+
+
+@pytest.mark.parametrize("text,kept", [
+    ("Cc: anna and the team", "and the team"),
+    ("Contact: anna, then call support", "then call support"),
+    ("Owner: platform", "platform"),
+])
+def test_lowercase_list_rule_keeps_ordinary_words(text, kept):
+    for out in _both(text):
+        assert out.endswith(kept), out
