@@ -544,3 +544,19 @@ def test_initials_bare_account_labels_and_localized_passwords_are_tokenized(titl
 @pytest.mark.parametrize("title", ["Vitamin D. Brown rice", "Plan B. Taylor made", "Q. Brown fox", "Plan B. Final", "Account: Settings", "U.S. Bank statement"])
 def test_initial_and_account_rules_leave_ordinary_titles(title):
     assert btp.protect_titles_at_rest({"app": "Mail", "window_title": title})["window_title"] == title
+
+
+@pytest.mark.parametrize("title,value", [
+    ("Personalausweis L01X00T47", "L01X00T47"),
+    ("Ausweisnummer: T22000129", "T22000129"),
+    ("ID card number 123456789", "123456789"),
+    ("Identity card AB1234567", "AB1234567"),
+    ("id-kort 12345678", "12345678"),
+])
+def test_identity_card_numbers_are_tokenized(title, value):
+    assert value not in btp.protect_titles_at_rest({"app": "Mail", "window_title": title})["window_title"]
+
+
+@pytest.mark.parametrize("title", ["ID card renewal form", "Identity card photo guidelines"])
+def test_identity_card_labels_without_numbers_stay(title):
+    assert btp.protect_titles_at_rest({"app": "Mail", "window_title": title})["window_title"] == title

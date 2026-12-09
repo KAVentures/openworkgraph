@@ -69,7 +69,7 @@ _EXPLICIT_ID_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
             r"steueridentifikationsnummer|sozialversicherungsnummer|svnr|ahv(?:-?nr)?|"
             r"national\s+(?:id|insurance)(?:\s+(?:number|no\.?))?|nino|ssn|social\s+security(?:\s+number)?|"
             r"fødselsnummer|fodselsnummer|henkilötunnus|hetu|cpr(?:-?nr|-?nummer)?|kennitala|"
-            r"passport(?:\s+(?:number|no\.?))?|passnummer|tax\s+id|tin|vin|"
+            r"passport(?:\s+(?:number|no\.?))?|passnummer|personalausweis(?:nummer)?|ausweis(?:nummer|-?nr\.?)|id[- ]card(?:\s+(?:number|no\.?))?|identity\s+card(?:\s+(?:number|no\.?))?|carte\s+d.identit[ée]|id-kort(?:snummer)?|tax\s+id|tin|vin|"
             r"date\s+of\s+birth|dob|birth\s*date|born|födelsedatum|fødselsdato|geburtsdatum|"
             r"imei|imsi|iccid|serial(?:\s+(?:number|no))?|"
             r"cpf|cnpj|aadhaar|aadhar|pan(?=\s*[:=#-]?\s*[A-Z]{5}\d{4}[A-Z]\b)|sin|tfn|curp|rfc|nric|rut|nik|"
