@@ -386,6 +386,13 @@ _SECRET_NAME = (
     r"account[_-]?key|shared[_-]?access[_-]?(?:key|signature))"
     r"[A-Za-z0-9_.-]*"
 )
+# Secrets in a link's query string: OAuth codes and tokens, signed-URL
+# signatures and session ids ("?code=4/0AY0e-g7ab", "X-Amz-Signature=…", "sid=…").
+_URL_QUERY_SECRET_RE = re.compile(
+    r"(?i)(?P<label>[?&;](?:code|sid|session(?:[_-]?id)?|jsessionid|phpsessid|sig|signature|x-amz-signature|"
+    r"x-goog-signature|access_token|id_token|refresh_token|auth(?:_token)?|ticket|otp|key|sas)=)"
+    r"(?P<value>(?![A-Z][A-Z_]*_[0-9A-F]{6}\b)[^\s&#\"'<>]{8,})"
+)
 _SECRET_QUOTED_ASSIGN_RE = re.compile(
     rf"(?P<label>(?<![A-Za-z0-9])(?:export\s+)?{_SECRET_NAME}[\"']?\s*[:=]\s*)"
     r"(?P<quote>[\"'])(?P<value>[^\r\n\"']{4,})(?P=quote)",
@@ -1233,6 +1240,7 @@ def redact_sensitive_identifiers(text: str, *, redact_adjacent_name: bool = Fals
         out,
     )
     out = _SECRET_RE.sub(lambda m: stable_token("SECRET", m.group(0)), out)
+    out = _URL_QUERY_SECRET_RE.sub(lambda m: m.group("label") + stable_token("SECRET", m.group("value")), out)
 
     def quoted_secret_assignment_repl(match: re.Match[str]) -> str:
         value = match.group("value")

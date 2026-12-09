@@ -26,7 +26,9 @@ ROOT = Path(__file__).resolve().parents[1]
 
 EMAIL_RE = re.compile(
     # A sentence-ending full stop is not part of the address ("mail lena@firma.se.").
-    r"(?<![\w.+-])([A-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Z0-9-]+(?:\.[A-Z0-9-]+)+)(?![\w-]|\.[\w-])",
+    # "/", "?", "=" and "&" separate URL parts, so "?email=anna@firma.se" masks
+    # only the address and the rest of the link stays.
+    r"(?<![\w.+-])([A-Z0-9.!#$%'*+^_`{|}~-]+@[A-Z0-9-]+(?:\.[A-Z0-9-]+)+)(?![\w-]|\.[\w-])",
     re.IGNORECASE,
 )
 DISPLAY_EMAIL_RE = re.compile(

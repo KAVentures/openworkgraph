@@ -381,6 +381,7 @@ Current classes include:
 - secret-bearing environment variables/config assignments
 - bearer tokens
 - passwords embedded in connection strings (the host after the protected password stays readable and is not mistaken for an email address)
+- secrets in a link's query string: OAuth `code=` and token parameters, signed-URL signatures (`X-Amz-Signature=`, `X-Goog-Signature=`, `sig=`), session ids (`sid=`, `JSESSIONID=`) and `key=` values of eight or more characters; an email address in a link (`?email=anna@firma.se`) is masked on its own and the rest of the link stays
 - common API/token formats
 - full PEM private-key blocks, and a block cut off before its END line (its header fields and base64 body lines; a bare `BEGIN PRIVATE KEY` header in prose stays readable)
 
