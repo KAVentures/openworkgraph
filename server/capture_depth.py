@@ -335,6 +335,26 @@ def _valid_browser_points(points: Any) -> bool:
     return True
 
 
+def _valid_desktop_points(points: Any) -> bool:
+    """Preserve signed screen-pixel coordinates and the desktop ingest bounds."""
+    return (
+        isinstance(points, list)
+        and 0 < len(points) <= MAX_TRAJECTORY_POINTS
+        and all(isinstance(p, list) and len(p) == 3
+                and all(type(v) in (int, float) and abs(v) <= 10 ** 6 for v in p)
+                for p in points)
+    )
+
+
+def valid_trajectory_points(event_type: str, points: Any) -> bool:
+    """Choose bounds by the canonical trajectory event type, not metadata."""
+    if event_type == "browser_pointer_trajectory":
+        return _valid_browser_points(points)
+    if event_type == "screen_pointer_trajectory":
+        return _valid_desktop_points(points)
+    return False
+
+
 def _review_browser_points(meta: dict[str, Any], points_json: Any) -> list[list[float]]:
     # Only an absent sidecar permits the legacy inline representation.
     # A corrupt sidecar is not evidence that the inline copy is trustworthy.
@@ -600,9 +620,7 @@ def filter_desktop_events(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
             event = {**event, "metadata": meta}
         if signal == "pointer_trajectory":
             points = meta.get("points")
-            if (not isinstance(points, list) or not 0 < len(points) <= MAX_TRAJECTORY_POINTS
-                    or not all(isinstance(p, list) and len(p) == 3 and all(isinstance(v, (int, float)) and not isinstance(v, bool)
-                                                                            and abs(v) <= 10 ** 6 for v in p) for p in points)):
+            if not _valid_desktop_points(points):
                 continue
         kept.append(event)
     return kept
