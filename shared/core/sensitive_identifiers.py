@@ -43,6 +43,15 @@ _MONTH = (
 )
 _EXPLICIT_ID_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     (
+        # Vehicle number plates named by their label: letters and digits together.
+        "SENSITIVE_NUMBER",
+        re.compile(
+            r"(?P<label>\b(?i:license\s+plate|licence\s+plate|number\s+plate|plate|registration(?:\s+(?:number|no))?|"
+            r"reg(?:\s+(?:number|no))?|regnr|registreringsnummer|kennzeichen)(?:\b\.?|(?<=\.))\s*[:=#-]?\s*)"
+            r"(?P<value>[A-Z]{1,3}[ -]?\d{1,4}[A-Z]{0,3}|\d{1,4}[ -]?[A-Z]{1,3})\b",
+        ),
+    ),
+    (
         # Birth dates with a month name: "DOB: Mar 14, 1985", "Born 14 March 1985".
         "SENSITIVE_NUMBER",
         re.compile(
@@ -65,8 +74,10 @@ _EXPLICIT_ID_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
             r"imei|imsi|iccid|serial(?:\s+(?:number|no))?|"
             r"cpf|cnpj|aadhaar|aadhar|pan(?=\s*[:=#-]?\s*[A-Z]{5}\d{4}[A-Z]\b)|sin|tfn|curp|rfc|nric|rut|nik|"
             r"resident\s+registration(?:\s+number)?|"
+            r"nhs\s+(?:number|no)|nhs(?=\s*[:=#-]?\s*\d{3}\s?\d{3}\s?\d{4}\b)|medicare(?:\s+(?:number|no))?|ehic|"
+            r"member\s+id|policy\s+(?:number|no)|insurance\s+(?:number|no)|health\s+(?:card|insurance)\s+(?:number|no)|"
             r"account\s+no|acct\.?(?:\s*(?:no|number))?|routing(?:\s+(?:number|no))?)(?:\b\.?|(?<=\.))\s*[:=#-]?\s*)"
-            r"(?P<value>[A-Za-z0-9]*\d[A-Za-z0-9./-]*[A-Za-z0-9](?: [A-Za-z0-9./-]*\d[A-Za-z0-9./-]*){0,4})",
+            r"(?P<value>[A-Za-z0-9]*(?:-[A-Za-z0-9]*)?\d[A-Za-z0-9./-]*[A-Za-z0-9](?: [A-Za-z0-9./-]*\d[A-Za-z0-9./-]*){0,4})",
             re.IGNORECASE,
         ),
     ),

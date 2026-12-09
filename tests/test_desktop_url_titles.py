@@ -446,3 +446,29 @@ def test_more_national_ids_are_tokenized(title, secret):
 def test_invalid_cpf_and_everyday_words_stay_readable(title):
     from shared.core.browser_title_privacy import protect_titles_at_rest
     assert protect_titles_at_rest({"app": "Finder", "window_title": title})["window_title"] == title
+
+
+@_pytest.mark.parametrize("title,secret", [
+    ("NHS 943 476 5919", "5919"), ("NHS number 9434765919", "9434765919"), ("Medicare 2123 45670 1", "45670"),
+    ("Member ID XJH123456789 - Aetna", "XJH123"), ("Policy number POL-88231977", "88231977"),
+    ("Insurance no. 7788 9911 22", "9911"), ("License plate ABC 123", "ABC 123"), ("Reg. ABC123 - Fleet", "ABC123"),
+])
+def test_health_insurance_and_plate_numbers_are_tokenized(title, secret):
+    from shared.core.browser_title_privacy import protect_titles_at_rest
+    assert secret not in protect_titles_at_rest({"app": "Finder", "window_title": title})["window_title"]
+
+
+def test_one_plate_gets_one_token_with_or_without_a_space():
+    from shared.core.browser_title_privacy import protect_titles_at_rest
+    a = protect_titles_at_rest({"app": "Finder", "window_title": "License plate ABC 123"})["window_title"].split()[-1]
+    b = protect_titles_at_rest({"app": "Finder", "window_title": "Reg. ABC123"})["window_title"].split()[-1]
+    assert a == b
+
+
+@_pytest.mark.parametrize("title", [
+    "NHS England updates", "Policy 2024 review", "Registration 2024 opens", "Plate 3 recipes",
+    "Registration form", "Member ID card design",
+])
+def test_health_and_vehicle_words_without_a_number_stay_readable(title):
+    from shared.core.browser_title_privacy import protect_titles_at_rest
+    assert protect_titles_at_rest({"app": "Finder", "window_title": title})["window_title"] == title
