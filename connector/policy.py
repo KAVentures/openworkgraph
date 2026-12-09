@@ -143,7 +143,7 @@ def prepare_event_for_gateway(event: dict[str, Any], policy: dict[str, Any]) -> 
             safe_metadata = {}
         safe_metadata["gateway_sync"] = {
             "source": "local_privacy_hardened_store",
-            "raw_metadata_preserved": not bool(blocked),
+            "raw_metadata_preserved": reason is None and not bool(blocked),
         }
         result["metadata"] = safe_metadata
 
