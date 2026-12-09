@@ -1,6 +1,10 @@
 """Personal chat remains excluded for old desktop configs and browser tabs."""
 from __future__ import annotations
 
+from copy import deepcopy
+
+import pytest
+
 from server.capture_exclusions import apply_to_desktop_event
 from shared.core.browser_privacy import browser_event_is_excluded, harden_browser_event
 from shared.core.personal_chat_privacy import (
@@ -89,3 +93,74 @@ def test_legacy_ai_history_scrubbed_even_when_app_was_chrome():
     assert safe["rows"][0]["app"] == "Excluded"
     assert safe["rows"][1]["app"] == "Excluded"
     assert safe["rows"][2]["window_title"] == "Support workflow"
+
+
+@pytest.mark.parametrize("app,title,expected", [
+    ("Signal.exe", "Conversation", True),
+    ("WhatsApp.exe", "Conversation", True),
+    ("Telegram", "Conversation", True),
+    ("Chrome", "Conversation - WhatsApp", True),
+    ("msedge.exe", "Page (InPrivate)", True),
+    ("Slack", "Work team", False),
+    ("Microsoft Teams", "Support meeting", False),
+    ("Chrome", "GitHub pull requests", False),
+])
+def test_collector_foreground_exclusion_with_legacy_config(app, title, expected):
+    from collector.privacy import should_exclude
+
+    assert should_exclude(app, title, [], []) is expected
+
+
+@pytest.mark.parametrize("metadata", [None, [], "invalid", 0])
+def test_desktop_filter_tolerates_non_mapping_metadata(metadata):
+    ordinary = {"source": "desktop", "app": "Slack", "window_title": "Work",
+                "event_type": "focus_span", "metadata": metadata}
+    assert apply_to_desktop_event(ordinary, {}) == ordinary
+    hidden = dict(ordinary, app="Signal.exe", window_title="SECRET", screenshot_path="/SECRET")
+    result = apply_to_desktop_event(hidden, {})
+    assert result["app"] == "Excluded"
+    assert result["screenshot_path"] is None
+    assert result["metadata"]["excluded_by"] == "personal_chat_default"
+    assert "SECRET" not in repr(result)
+
+
+@pytest.mark.parametrize("event", [
+    {"app": "Signal.exe", "window_title": "SECRET"},
+    {"app": "Chrome", "window_title": "Work",
+     "metadata": {"page": {"hostname": "web.whatsapp.com"}}},
+    {"app": "Excluded", "window_title": "SECRET",
+     "metadata": {"excluded": True, "excluded_by": "private_browser_window"}},
+])
+def test_desktop_boundary_scrubs_explicit_evidence_before_identity_learning(event):
+    raw = {"event_id": "id1", "source": "desktop", "event_type": "focus_span",
+           "duration_seconds": 4, "screenshot_path": "/SECRET", **deepcopy(event)}
+    raw.setdefault("metadata", {}).update(time=4, target={"label": "SECRET"},
+                                         resource_reference={"locator": "SECRET"},
+                                         custom="SECRET")
+    original = deepcopy(raw)
+    result = apply_to_desktop_event(raw, {})
+    assert raw == original
+    assert result["event_id"] == "id1"
+    assert result["duration_seconds"] == 4
+    assert result["metadata"]["time"] == 4
+    assert result["screenshot_path"] is None
+    assert "SECRET" not in repr(result)
+    assert apply_to_desktop_event(result, {}) == result
+
+
+@pytest.mark.parametrize("time", [True, -1, "SECRET", {"value": "SECRET"}, float("inf")])
+def test_explicit_desktop_exclusion_drops_invalid_legacy_timing(time):
+    result = apply_to_desktop_event({
+        "app": "Signal.exe", "source": "desktop", "event_type": "focus_span",
+        "metadata": {"time": time},
+    }, {})
+    assert "time" not in result["metadata"]
+
+
+@pytest.mark.parametrize("source,event_type", [
+    ("agent", "agent_tool_call"), ("browser_extension", "browser_click"),
+])
+def test_desktop_boundary_does_not_apply_configured_rules_to_other_sources(source, event_type):
+    raw = {"source": source, "event_type": event_type, "app": "Chrome",
+           "window_title": "Ordinary work", "metadata": {"target": {"label": "Open"}}}
+    assert apply_to_desktop_event(raw, {"excluded_apps": ["Chrome"]}) == raw
