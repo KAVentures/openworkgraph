@@ -428,3 +428,65 @@ def test_superseded_checkpoint_survives_incomplete_scan(monkeypatch, tmp_path):
     assert db.browser_hardening_pending()
     assert db.harden_existing_browser_events({}, time_budget_seconds=None) == 0
     assert not db.browser_hardening_pending()
+
+
+def test_concurrent_same_config_workers_do_not_restart_completed_migration(monkeypatch, tmp_path):
+    import threading
+    from server import db
+
+    monkeypatch.setattr(db, "DB_PATH", tmp_path / "workflow_observer.db")
+    db.init_db()
+    raw = dict(_legacy_event(), app="Signal.exe", window_title="SYNTHETIC_SECRET",
+               event_type="focus_span", source="desktop", metadata={})
+    with db.connect() as conn:
+        for i in range(50):
+            db._insert_event(conn, "events", dict(raw, event_id=f"hidden-{i}"))
+    counts = []
+    errors = []
+
+    def run():
+        try:
+            counts.append(db.harden_existing_browser_events({}, time_budget_seconds=None, batch_size=3))
+        except Exception as exc:
+            errors.append(exc)
+
+    workers = [threading.Thread(target=run) for _ in range(4)]
+    for worker in workers:
+        worker.start()
+    for worker in workers:
+        worker.join(timeout=20)
+    assert not any(worker.is_alive() for worker in workers)
+    assert not errors
+    assert sum(counts) == 50
+    assert not db.browser_hardening_pending()
+    with db.connect() as conn:
+        for table in ("events", "normalized_events", "context_events"):
+            records = [dict(row) for row in conn.execute(f"SELECT * FROM {table}")]
+            assert len(records) == 50
+            assert "SYNTHETIC_SECRET" not in repr(records)
+            assert all(json.loads(row["metadata_json"])["excluded"] for row in records)
+
+
+def test_checkpoint_retirement_rolls_back_with_completion_marker(monkeypatch, tmp_path):
+    import pytest
+    from server import db
+
+    monkeypatch.setattr(db, "DB_PATH", tmp_path / "workflow_observer.db")
+    db.init_db()
+    key = db._browser_privacy_migration_key({})
+    old = "browser_privacy_v39:2026-12-09-r38:" + key.rsplit(":", 1)[1]
+    with db.connect() as conn:
+        conn.execute("CREATE TABLE IF NOT EXISTS privacy_migration_progress "
+                     "(migration_key TEXT PRIMARY KEY, last_id INTEGER NOT NULL)")
+        conn.execute("INSERT INTO privacy_migration_progress VALUES (?, 9)", (old,))
+    with pytest.raises(RuntimeError, match="simulated failure"):
+        with db.connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            conn.execute("INSERT INTO privacy_migrations(migration_key) VALUES (?)", (key,))
+            db._clear_completed_browser_checkpoints(conn, key)
+            raise RuntimeError("simulated failure")
+    with db.connect() as conn:
+        assert conn.execute("SELECT last_id FROM privacy_migration_progress WHERE migration_key = ?",
+                            (old,)).fetchone()[0] == 9
+        assert not conn.execute("SELECT 1 FROM privacy_migrations WHERE migration_key = ?", (key,)).fetchone()
+    assert db.browser_hardening_pending()
