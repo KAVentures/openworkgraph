@@ -97,7 +97,7 @@ def config_path() -> Path:
 
 def _read_config() -> dict[str, Any]:
     try:
-        value = json.loads(config_path().read_text(encoding="utf-8"))
+        value = _presentation.read_json_cached(config_path())
         return value if isinstance(value, dict) else {}
     except Exception:
         return {}

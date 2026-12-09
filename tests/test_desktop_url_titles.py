@@ -627,3 +627,17 @@ def test_birth_labels_need_a_date_shaped_value(title):
 
 def test_compact_birth_date_shares_the_iso_token():
     assert _token("DOB 19850314") == _token("DOB 1985-03-14")
+
+
+def test_cached_json_settings_pick_up_edits_and_return_copies(tmp_path):
+    import os
+    from server import presentation
+    path = tmp_path / "config.json"
+    path.write_text('{"owner_aliases": ["A"]}', encoding="utf-8")
+    first = presentation.read_json_cached(path)
+    first["owner_aliases"].append("mutated")
+    assert presentation.read_json_cached(path) == {"owner_aliases": ["A"]}
+    path.write_text('{"owner_aliases": ["Bee"]}', encoding="utf-8")
+    st = path.stat()
+    os.utime(path, ns=(st.st_atime_ns, st.st_mtime_ns + 1_000_000))
+    assert presentation.read_json_cached(path) == {"owner_aliases": ["Bee"]}

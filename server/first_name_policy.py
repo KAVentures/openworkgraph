@@ -84,7 +84,9 @@ def build_redactor(presentation: Any, *, persist_registry: bool = False):
 
     def load_file_registry() -> dict[str, set[str]]:
         try:
-            data = json.loads(presentation._people_registry_path().read_text(encoding="utf-8"))
+            reader = getattr(presentation, "read_json_cached", None)
+            path = presentation._people_registry_path()
+            data = reader(path) if reader else json.loads(path.read_text(encoding="utf-8"))
             if not isinstance(data, dict):
                 return {}
             out: dict[str, set[str]] = {}

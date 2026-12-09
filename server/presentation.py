@@ -89,6 +89,26 @@ _KEY_CACHE: dict[str, bytes] = {}
 _OWNER_CACHE: dict[str, tuple[dict[str, str], set[str], set[str]]] = {}
 _REGISTRY_LOCK = threading.RLock()
 _RESOLVED_DATA_DIRS: dict[str, str] = {}
+_JSON_FILE_CACHE: dict[str, tuple[tuple[int, int, int], Any]] = {}
+
+
+def read_json_cached(path: Path) -> Any:
+    """Parsed JSON of a small settings file, re-read only when the file changes.
+
+    Title protection consults the config and people registry for every title;
+    re-reading them each time dominated its cost. A change to the file's
+    mtime, size or inode is picked up on the next call. Callers get a deep
+    copy, so they may mutate the result. Raises like ``read_text`` would.
+    """
+    import copy
+
+    st = path.stat()
+    stamp = (st.st_mtime_ns, st.st_size, st.st_ino)
+    key = str(path)
+    hit = _JSON_FILE_CACHE.get(key)
+    if hit is None or hit[0] != stamp:
+        hit = _JSON_FILE_CACHE[key] = (stamp, json.loads(path.read_text(encoding="utf-8")))
+    return copy.deepcopy(hit[1])
 
 
 def _data_dir() -> Path:
@@ -265,7 +285,11 @@ def _posix_display_name() -> str:
 
 
 def _owner_identity() -> tuple[dict[str, str], set[str], set[str]]:
-    cache_key = str(_config_path().resolve()) + "|" + str(_data_dir().resolve())
+    raw = (str(_config_path()), str(_data_dir()))
+    cache_key = _RESOLVED_DATA_DIRS.get("|".join(raw))
+    if cache_key is None:
+        cache_key = _RESOLVED_DATA_DIRS["|".join(raw)] = (
+            str(_config_path().resolve()) + "|" + str(_data_dir().resolve()))
     if cache_key in _OWNER_CACHE:
         return _OWNER_CACHE[cache_key]
 
