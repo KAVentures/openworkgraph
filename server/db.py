@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import sqlite3
 import threading
 import time
@@ -11,11 +12,11 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Iterable
 
-from shared.core.browser_privacy import harden_browser_event, reharden_synced_browser_event
+from shared.core.browser_privacy import BROWSER_HARDENING_REVISION, harden_browser_event, reharden_synced_browser_event
 from shared.core.browser_title_privacy import protect_titles_at_rest
 from shared.core.contextualizer import contextualize_event
 from shared.core.normalizer import normalize_event
-from shared.core.private_browsing import explicit_surface_exclusion_reason, suppress_private_browsing
+from shared.core.private_browsing import excluded_evidence_record, explicit_surface_exclusion_reason, suppress_private_browsing
 from shared.core.sensitive_identifiers import sanitize_event_identifiers
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -186,12 +187,20 @@ def _decode_event_row(row: sqlite3.Row | dict[str, Any]) -> dict[str, Any]:
     return d
 
 
-def _protect_read_row(value: dict[str, Any]) -> dict[str, Any]:
+def _protect_read_row(value: dict[str, Any], *, source_reason: str | None = None) -> dict[str, Any]:
     """Protect identifiable excluded rows without losing SQLite pagination keys."""
-    reason = explicit_surface_exclusion_reason(value)
+    own_reason = explicit_surface_exclusion_reason(value)
+    reason = source_reason or own_reason
     if reason is None:
         return suppress_private_browsing(value)
-    safe = reharden_synced_browser_event(value)
+    if source_reason is not None and source_reason != own_reason:
+        # The canonical source established exclusion; the stale derivative
+        # may not have any private marker left. Never rehydrate its text.
+        safe = excluded_evidence_record(value, reason=source_reason)
+        if "screenshot_path" in value:
+            safe["screenshot_path"] = None
+    else:
+        safe = reharden_synced_browser_event(value)
     # This is the database-generated integer, not a caller-supplied identifier.
     if type(value.get("id")) is int:
         safe["id"] = value["id"]
@@ -385,7 +394,6 @@ def _browser_privacy_migration_key(config: dict[str, Any]) -> str:
         "excluded_browser_host_patterns": config.get("excluded_browser_host_patterns") or [],
     }
     digest = hashlib.sha256(json.dumps(relevant, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()[:12]
-    from shared.core.browser_privacy import BROWSER_HARDENING_REVISION
     return f"browser_privacy_v39:{BROWSER_HARDENING_REVISION}:{digest}"
 
 
@@ -856,12 +864,56 @@ def _merge_agent_structure(conn: sqlite3.Connection, table: str, e: dict[str, An
         )
 
 
+_DERIVED_READ = re.compile(r"\b(?:normalized_events|context_events)\b", re.IGNORECASE)
+_SOURCE_LOOKUP_BATCH = 500
+
+
+def _canonical_exclusion_reasons(
+    conn: sqlite3.Connection, values: list[dict[str, Any]],
+) -> dict[str, str]:
+    """During upgrade, check exact source identity for returned derived rows.
+
+    The caller holds a consistent read snapshot. After a successful current
+    revision migration, new and rebuilt derivatives already have protection,
+    so no extra canonical row lookup is needed on the normal read path.
+    """
+    if conn.execute(
+        "SELECT 1 FROM privacy_migrations WHERE migration_key LIKE ? LIMIT 1",
+        (f"browser_privacy_v39:{BROWSER_HARDENING_REVISION}:%",),
+    ).fetchone():
+        return {}
+    event_ids = list(dict.fromkeys(
+        value["event_id"] for value in values
+        if isinstance(value.get("event_id"), str) and value["event_id"]
+    ))
+    reasons: dict[str, str] = {}
+    for start in range(0, len(event_ids), _SOURCE_LOOKUP_BATCH):
+        batch = event_ids[start:start + _SOURCE_LOOKUP_BATCH]
+        placeholders = ",".join("?" for _ in batch)
+        for row in conn.execute(
+            "SELECT event_id, app, window_title, metadata_json FROM events "
+            f"WHERE event_id IN ({placeholders})", batch,
+        ):
+            canonical = _decode_event_row(row)
+            reason = explicit_surface_exclusion_reason(canonical)
+            if reason is not None:
+                reasons[canonical["event_id"]] = reason
+    return reasons
+
+
 def rows(query: str, params: tuple[Any, ...] = ()) -> list[dict[str, Any]]:
     with connect() as conn:
-        result = []
-        for row in conn.execute(query, params).fetchall():
-            result.append(_protect_read_row(_decode_event_row(row)))
-        return result
+        derived = bool(_DERIVED_READ.search(query))
+        if derived:
+            # Fetch the derivative and its source under the same snapshot,
+            # even if a concurrent migration replaces a derived row.
+            conn.execute("BEGIN")
+        values = [_decode_event_row(row) for row in conn.execute(query, params)]
+        reasons = _canonical_exclusion_reasons(conn, values) if derived and values else {}
+        return [
+            _protect_read_row(value, source_reason=reasons.get(value.get("event_id")))
+            for value in values
+        ]
 
 
 def normalized_rows(query: str, params: tuple[Any, ...] = ()) -> list[dict[str, Any]]:
