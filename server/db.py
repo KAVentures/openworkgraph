@@ -309,10 +309,26 @@ def _backfill_derived(conn: sqlite3.Connection) -> None:
 SENSITIVE_IDENTIFIERS_MIGRATION_KEY = "sensitive_identifiers_v45"
 
 
+def _rewrite_excluded_event(conn: sqlite3.Connection, safe: dict[str, Any]) -> None:
+    """Replace canonical and derived evidence together, never a partial exclusion."""
+    event_id = safe["event_id"]
+    conn.execute(
+        "UPDATE events SET app = ?, window_title = ?, screenshot_path = ?, metadata_json = ? WHERE event_id = ?",
+        (safe.get("app"), safe.get("window_title"), safe.get("screenshot_path"),
+         json.dumps(safe.get("metadata") or {}, ensure_ascii=False), event_id),
+    )
+    conn.execute("DELETE FROM pointer_trajectory_points WHERE event_id = ?", (event_id,))
+    conn.execute("DELETE FROM normalized_events WHERE event_id = ?", (event_id,))
+    conn.execute("DELETE FROM context_events WHERE event_id = ?", (event_id,))
+    _insert_event(conn, "normalized_events", normalize_event(safe))
+    _insert_context(conn, contextualize_event(safe))
+
+
 def harden_existing_sensitive_identifiers() -> int:
     """One-time migration for identifiers that should never remain literal at rest."""
     changed = 0
     with connect() as conn:
+        conn.execute("BEGIN IMMEDIATE")
         if conn.execute(
             "SELECT 1 FROM privacy_migrations WHERE migration_key = ?",
             (SENSITIVE_IDENTIFIERS_MIGRATION_KEY,),
@@ -320,7 +336,13 @@ def harden_existing_sensitive_identifiers() -> int:
             return 0
         existing = conn.execute("SELECT * FROM events ORDER BY id ASC").fetchall()
         for row in existing:
-            raw = _row_to_event(row)
+            raw = _row_to_event(row, protect=False)
+            if browser_or_explicit_exclusion_reason(raw) is not None:
+                safe = reharden_synced_browser_event(raw)
+                if safe != raw:
+                    _rewrite_excluded_event(conn, safe)
+                    changed += 1
+                continue
             safe = sanitize_event_identifiers(raw)
             if safe == raw:
                 continue
@@ -501,6 +523,10 @@ def harden_existing_browser_events(
                 excluded = (safe.get("metadata") or {}).get("excluded") is True
                 if safe == raw and not (excluded and reason is not None):
                     continue
+                if excluded:
+                    _rewrite_excluded_event(conn, safe)
+                    changed += 1
+                    continue
                 conn.execute(
                     """
                     UPDATE events SET app = ?, window_title = ?, screenshot_path = ?, metadata_json = ?
@@ -512,8 +538,6 @@ def harden_existing_browser_events(
                         safe.get("event_id"),
                     ),
                 )
-                if excluded:
-                    conn.execute("DELETE FROM pointer_trajectory_points WHERE event_id = ?", (safe.get("event_id"),))
                 conn.execute("DELETE FROM normalized_events WHERE event_id = ?", (safe.get("event_id"),))
                 conn.execute("DELETE FROM context_events WHERE event_id = ?", (safe.get("event_id"),))
                 _insert_event(conn, "normalized_events", normalize_event(safe))
@@ -728,7 +752,13 @@ def protect_existing_titles(*, batch_size: int = 1000, pause_seconds: float = 0.
                 conn.execute("DELETE FROM privacy_migration_progress WHERE migration_key = ?", (TITLE_PROTECTION_MIGRATION,))
                 return changed
             for row in rows:
-                raw = _row_to_event(row)
+                raw = _row_to_event(row, protect=False)
+                if browser_or_explicit_exclusion_reason(raw) is not None:
+                    safe = reharden_synced_browser_event(raw)
+                    if safe != raw:
+                        _rewrite_excluded_event(conn, safe)
+                        changed += 1
+                    continue
                 safe = protect_titles_at_rest(raw, cache=cache)
                 if not _protected_text_changed(raw, safe):
                     continue  # nothing personal found: leave the row exactly as it was
