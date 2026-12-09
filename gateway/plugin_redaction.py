@@ -141,7 +141,7 @@ _LOWER_CUE_PAIR = re.compile(
 )
 
 # "Chat with priya": one lower-case listed given name after the same cues.
-_LOWER_CUE_SINGLE = re.compile(_LOWER_CUE_PAIR.pattern.split("(?P<first>")[0] + r"(?P<first>[a-zà-öø-ÿ][a-zà-öø-ÿ'’-]+)(?![\w'’@-]|\.\w|\s+[a-zà-öø-ÿ]|\s*[\[({]\s*at\s*[\])}])")
+_LOWER_CUE_SINGLE = re.compile(_LOWER_CUE_PAIR.pattern.split("(?P<first>")[0] + r"(?P<first>[a-zà-öø-ÿ][a-zà-öø-ÿ'’-]+)(?![\w'’@-]|\.\w|\s+(?!(?:about|om|re|regarding|today|tomorrow|tonight|at|on|in|kl|idag|imorgon|ikväll|på|i|och|and|for|för|tomorrow)\b)[a-zà-öø-ÿ]|\s*[\[({]\s*at\s*[\])}])")
 
 class PublicRedactor:
     def __init__(self, *, secret: str, principal: str, owner_names: Iterable[str] = ()):

@@ -23,7 +23,7 @@ _POSSESSIVE_RE = re.compile(rf"\b({_WORD})\s+({_WORD})(['’]s)\b")
 # "Jan van Berg", "Jan van der Berg", "María de la Cruz": one to three particles.
 _PARTICLE_RE = re.compile(rf"\b({_WORD})((?:\s+(?i:{'|'.join(sorted(_PARTICLES))})){{1,3}})\s+({_WORD})\b")
 _LOWER_PAIR_RE = re.compile(rf"\b({_WORD})\s+({_WORD})\b")
-_LOWER_SINGLE_RE = re.compile(r"(?<![\w'’-])(?P<name>[a-zà-öø-ÿ][a-zà-öø-ÿ'’-]{1,30})(?![\w'’@-]|\.\w|\s+[a-zà-öø-ÿ]|\s*[\[({]\s*at\s*[\])}])")
+_LOWER_SINGLE_RE = re.compile(r"(?<![\w'’-])(?P<name>[a-zà-öø-ÿ][a-zà-öø-ÿ'’-]{1,30})(?![\w'’@-]|\.\w|\s+(?!(?:about|om|re|regarding|today|tomorrow|tonight|at|on|in|kl|idag|imorgon|ikväll|på|i|och|and|for|för|tomorrow)\b)[a-zà-öø-ÿ]|\s*[\[({]\s*at\s*[\])}])")
 _WORD_START_RE = re.compile(r"(?<![A-Za-zÀ-ÖØ-öø-ÿ'’-])(?=[A-Za-zÀ-ÖØ-öø-ÿ])")
 _TOKEN_COMMA_RE = re.compile(rf"\b({_TOKEN}),\s+({_WORD})\b")
 _TOKEN_SLASH_AFTER_RE = re.compile(rf"\b({_TOKEN})\s*/\s*({_WORD})\b")
@@ -31,7 +31,7 @@ _TOKEN_SLASH_BEFORE_RE = re.compile(rf"\b({_WORD})\s*/\s*({_TOKEN})\b")
 _SEGMENT_SPLIT_RE = re.compile(r"\s+[-–—|·]\s+|\s*[|·]\s*|:\s+")
 _SEARCH_TITLE_RE = re.compile(r"\s[-–—]\s(?:Google Search|Sök på Google)(?:\s[-–—].*)?$", re.I)
 _STRONG_CUE_RE = re.compile(
-    r"(?:chat|meeting|meet|call|message|email|mail|reply|lunch|fika|1:1|dm|cc|bcc|attendee|assigned|assignee|owner|contact|"
+    r"(?<![\w:])(?:chat|meeting|meet|call|message|email|mail|reply|lunch|fika|1:1|dm|cc|bcc|attendee|assigned|assignee|owner|contact|"
     r"dear|hi|hello|hej|möte|samtal|ring|patient|candidate)\s+(?:with|from|to|med|från)?\s*$",
     re.I,
 )

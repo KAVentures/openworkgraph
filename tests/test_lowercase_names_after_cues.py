@@ -89,6 +89,8 @@ def test_company_names_alone_stay_readable_locally(text):
         ("Chat with priya", "priya"),
         ("hej anna", "anna"),
         ("Messenger - Farmor Gunnel", "Gunnel"),
+        ("call with anna about the plan", "anna"),
+        ("möte med erik idag", "erik"),
     ],
 )
 def test_single_names_after_cues_and_family_words_are_protected(text, name):
@@ -96,7 +98,13 @@ def test_single_names_after_cues_and_family_words_are_protected(text, name):
         assert name not in out and "PERSON_" in out
 
 
-@pytest.mark.parametrize("text", ["chat with support", "meeting with will", "email from marketing", "Mamma", "Farmor ringde"])
+@pytest.mark.parametrize("text", ["chat with support", "meeting with will", "email from marketing", "Mamma", "Farmor ringde", "chat with support about billing", "meeting with will today"])
 def test_single_words_after_cues_stay_readable(text):
     for out in _both(text):
         assert out == text
+
+
+def test_cue_words_inside_longer_words_are_not_cues():
+    # "ring" (Swedish: call) at the end of "clearing" is not a person cue.
+    text = "Swedish clearing numbers and an account"
+    assert redact_contextually(text) == text
