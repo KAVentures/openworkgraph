@@ -27,6 +27,7 @@ person cue. App/site names, UI vocabulary, month/day names and the user's
 """
 
 import functools
+import bisect
 import re
 import threading
 from shared.core.identity_cues import redact_explicit_person_cues, redact_labeled_person_fields
@@ -299,6 +300,25 @@ def _base(word: str) -> str:
     return word.strip("'’-").casefold()
 
 
+def _starts_in_ranges(starts: list[int], ranges: list[tuple[int, int]]) -> list[bool]:
+    """For each position, whether some half-open (a, b) range contains it."""
+    if not ranges:
+        return [False] * len(starts)
+    ordered = sorted(ranges)
+    lefts = [a for a, _ in ordered]
+    # Furthest end reached by any range starting at or before index k.
+    reach: list[int] = []
+    best = -1
+    for _, b in ordered:
+        best = max(best, b)
+        reach.append(best)
+    out = []
+    for pos in starts:
+        k = bisect.bisect_right(lefts, pos) - 1
+        out.append(k >= 0 and pos < reach[k])
+    return out
+
+
 def _fold(key: str) -> str:
     """Accent-folded lexicon key: "maría" -> "maria", "garcía" -> "garcia"."""
     if key.isascii():
@@ -429,10 +449,12 @@ class Detector:
         }
         found: list[tuple[int, int]] = []
         taken = [False] * len(words)
+        # Whether each word starts inside a blocked range (a URL, a token…),
+        # computed once: checking every range for every word was quadratic.
+        in_blocked = _starts_in_ranges([w.start for w in words], blocked)
 
         def free(i: int) -> bool:
-            w = words[i]
-            return not taken[i] and not any(a <= w.start < b for a, b in blocked)
+            return not taken[i] and not in_blocked[i]
 
         def add(i: int, j: int) -> None:
             if j <= i or not all(free(k) for k in range(i, j)):

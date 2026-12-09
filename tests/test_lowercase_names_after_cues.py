@@ -46,3 +46,23 @@ def test_long_text_with_many_lowercase_pairs_stays_fast():
     started = time.monotonic()
     redact_contextually("anna berg met lars ek about the plan. " * 1500)
     assert time.monotonic() - started < 15
+
+
+def test_long_text_with_links_and_names_stays_fast():
+    redact_contextually("warm up")
+    started = time.monotonic()
+    out = redact_contextually("Hej Anna, see https://x.com/a?b=1 and BG 5050-1055. " * 1500)
+    assert time.monotonic() - started < 20
+    assert "Anna" not in out and "5050-1055" not in out
+
+
+def test_blocked_range_lookup_matches_a_plain_scan():
+    import random
+
+    from server.contextual_redaction import _starts_in_ranges
+
+    rng = random.Random(7)
+    for _ in range(500):
+        ranges = [(a, a + rng.randint(0, 15)) for a in (rng.randint(0, 80) for _ in range(rng.randint(0, 6)))]
+        starts = [rng.randint(0, 100) for _ in range(20)]
+        assert _starts_in_ranges(starts, ranges) == [any(a <= p < b for a, b in ranges) for p in starts]
