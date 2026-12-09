@@ -44,7 +44,7 @@ def personal_chat_record(value: dict[str, Any]) -> bool:
         "window_title", "page_title", "context_title", "resource_title", "display_hint",
     ))
     hosts = (value.get("page_host"), value.get("browser_hostname"), page.get("hostname"))
-    return (any(personal_chat_surface(app=app) for app in apps if isinstance(app, str))
+    return (any(personal_chat_surface(app=app) for app in (*apps, meta.get("container_app")) if isinstance(app, str))
         or any(personal_chat_surface(title=title) for title in (*titles, page.get("title"))
                if isinstance(title, str))
         or any(personal_chat_surface(hostname=host) for host in hosts if isinstance(host, str)))
