@@ -60,7 +60,7 @@ guy hardy hazel heather holly hope hunter ion iris ivy jack jade jewel joy june 
 lane lava lily line lion love luna mark max may melody miles misty nova odd olive opal pat pearl penny
 per prince queen rain ray reed rex river rob robin rocky rod rose ruby rusty sage said sandy set sol
 son sonny sterling summer tea tone urban van viking violet ward will young win
-bo dag rut maj sten saga tove gun mi my lo lee tor ester sol vera juni ros liv alva nova ella elsa
+bo dag rut maj sten saga tove md numbers nor git don aria lone lon al gun mi my lo lee tor ester sol vera juni ros liv alva nova ella elsa
 paris florence jordan victoria georgia virginia austin dallas sydney madison chelsea brooklyn india asia
 lima sierra dakota carolina savannah phoenix denver houston charlotte lincoln jackson washington orlando
 claude julia siri alexa cortana gemini mercedes tesla jaguar porsche jenkins oracle harmony skye sky

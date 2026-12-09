@@ -108,3 +108,13 @@ def test_cue_words_inside_longer_words_are_not_cues():
     # "ring" (Swedish: call) at the end of "clearing" is not a person cue.
     text = "Swedish clearing numbers and an account"
     assert redact_contextually(text) == text
+
+
+@pytest.mark.parametrize("text", ["Git commit SHA for Git sources", "chat with git", "call with md", "hej don"])
+def test_list_artifacts_stay_readable_as_words(text):
+    assert redact_contextually(text) == text
+
+
+@pytest.mark.parametrize("text,name", [("Don Draper called", "Draper"), ("Meeting with Al Pacino", "Pacino")])
+def test_list_artifacts_still_count_beside_a_surname(text, name):
+    assert name not in redact_contextually(text)
