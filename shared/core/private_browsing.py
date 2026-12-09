@@ -34,13 +34,16 @@ def private_browser_record(value: dict[str, Any]) -> bool:
     # Projected and legacy rows may carry several aliases at once. A generic
     # display label must never hide an explicit private-window marker elsewhere
     # on the same row. Do not combine identity from different nested records.
+    meta = value.get("metadata")
+    page = meta.get("page") if isinstance(meta, dict) else None
     titles = (value.get(field) for field in (
         "window_title", "page_title", "context_title", "resource_title", "display_hint",
     ))
+    page_title = page.get("title") if isinstance(page, dict) else None
     browser_app = next((value[field] for field in (
         "app", "container_app", "app_or_surface", "surface", "work_surface",
     ) if isinstance(value.get(field), str) and _browser_application(value[field])), "")
-    return any(private_browser_window(browser_app, title) for title in titles
+    return any(private_browser_window(browser_app, title) for title in (*titles, page_title)
                if isinstance(title, str))
 
 
