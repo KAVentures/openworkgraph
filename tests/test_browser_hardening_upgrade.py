@@ -636,3 +636,78 @@ def test_local_interaction_review_fails_closed_for_invalid_metadata(monkeypatch,
     assert db.pointer_trajectory_points("broken") is None
     assert capture_depth.pointer_heatmap()["pages"] == []
     assert capture_depth.interaction_playback(hostname="")["path"] == []
+
+
+@pytest.mark.parametrize("bad", [
+    "not-json", "null", "[]", "{}", '[[0,"x",0]]', "[[0,true,0]]",
+    "[[0,NaN,0]]", "[[Infinity,0,0]]", "[[-1,0,0]]", "[[120001,0,0]]",
+    "[[0,1.1,0]]", "[[0,0,-0.1]]", "[[0,0]]",
+    json.dumps([[0, 0, 0]] * 201), '[[0,0,0], [1,"bad",0]]',
+])
+def test_local_review_rejects_malformed_pointer_batch_without_inline_fallback(monkeypatch, tmp_path, bad):
+    from datetime import datetime, timezone
+    from server import db, capture_depth
+
+    monkeypatch.setattr(db, "DB_PATH", tmp_path / "workflow_observer.db")
+    db.init_db()
+    meta = {"page": {"hostname": "example.org", "pathname": "/work"},
+            "points": [[0, 0.7, 0.7]]}
+    base = dict(_legacy_event(), observed_at=datetime.now(timezone.utc).isoformat(),
+                event_type="browser_pointer_trajectory", app="Chrome", window_title="Work",
+                metadata=meta)
+    with db.connect() as conn:
+        for event_id, payload in (("bad", bad), ("good", "[[0,0.1,0.1],[250,0.2,0.2]]")):
+            db._insert_event(conn, "events", dict(base, event_id=event_id))
+            conn.execute("INSERT INTO pointer_trajectory_points VALUES (?, ?)", (event_id, payload))
+    heatmap = capture_depth.pointer_heatmap(hostname="example.org", pathname="/work")
+    assert heatmap["samples"] == 2 and heatmap["batches"] == 1
+    assert heatmap["pages"] == [{"page": "example.org/work", "samples": 2}]
+    playback = capture_depth.interaction_playback(hostname="example.org", pathname="/work")
+    assert playback["path_points_recorded"] == 2
+    assert playback["visits"][0]["items"] == 1
+
+
+@pytest.mark.parametrize("points", [
+    [[0, 0, 0], [120000, 1, 1]],
+    [[250, 0.1, 0.2], [0, 0.3, 0.4]],
+])
+def test_local_review_preserves_valid_boundary_and_unordered_points(monkeypatch, tmp_path, points):
+    from datetime import datetime, timezone
+    from server import db, capture_depth
+
+    monkeypatch.setattr(db, "DB_PATH", tmp_path / "workflow_observer.db")
+    db.init_db()
+    with db.connect() as conn:
+        db._insert_event(conn, "events", dict(_legacy_event(), event_id="good",
+            observed_at=datetime.now(timezone.utc).isoformat(), app="Chrome",
+            window_title="Work", event_type="browser_pointer_trajectory",
+            metadata={"page": {"hostname": "example.org", "pathname": "/work"}}))
+        conn.execute("INSERT INTO pointer_trajectory_points VALUES (?, ?)", ("good", json.dumps(points)))
+    assert capture_depth.bound_metadata("pointer_trajectory", {"points": points}) is not None
+    assert capture_depth.pointer_heatmap(hostname="example.org", pathname="/work")["samples"] == 2
+    playback = capture_depth.interaction_playback(hostname="example.org", pathname="/work")
+    assert playback["path_points_recorded"] == 2
+    assert playback["path"][0][0] == 0
+    assert abs(playback["path"][-1][0] - max(p[0] for p in points)) <= 1
+
+
+@pytest.mark.parametrize("points,valid", [
+    ([[0, 0.1, 0.2], [250, 0.3, 0.4]], True),
+    ([[0, "SYNTHETIC_SECRET", 0.5]], False),
+])
+def test_local_playback_legacy_inline_points_require_same_bounds(monkeypatch, tmp_path, points, valid):
+    from datetime import datetime, timezone
+    from server import db, capture_depth
+
+    monkeypatch.setattr(db, "DB_PATH", tmp_path / "workflow_observer.db")
+    db.init_db()
+    with db.connect() as conn:
+        db._insert_event(conn, "events", dict(_legacy_event(), event_id="legacy",
+            observed_at=datetime.now(timezone.utc).isoformat(), app="Chrome",
+            window_title="Work", event_type="browser_pointer_trajectory",
+            metadata={"page": {"hostname": "example.org", "pathname": "/work"}, "points": points}))
+    playback = capture_depth.interaction_playback(hostname="example.org", pathname="/work")
+    if valid:
+        assert playback["path_points_recorded"] == 2
+    else:
+        assert playback["visits"] == [] and playback["path"] == []
