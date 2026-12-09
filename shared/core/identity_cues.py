@@ -34,6 +34,12 @@ _SOCIAL_ACTIVITY = re.compile(
     r"skrev|commented|liked|shared|replied|har\s+lagt\s+till|"
     r"är\s+frånvarande|is\s+absent|is\s+away)\b)"
 )
+# Bots and integrations comment and reply too ("Dependabot commented",
+# "GitHub Actions commented"): they are not people.
+_ACTIVITY_NON_PERSONS = frozenset(
+    "actions bot dependabot renovate copilot codecov sonarcloud sonarqube vercel netlify jenkins "
+    "slackbot zapier sentry snyk coderabbit automation workflow system admin integration".split()
+)
 # Imperative requests name the addressee but are not a generic invitation
 # to classify every capitalized UI noun as a person's name.
 _DIRECT_ADDRESS = re.compile(
@@ -77,7 +83,12 @@ def redact_explicit_person_cues(
         else match.group(0),
         text,
     )
-    text = _SOCIAL_ACTIVITY.sub(replace, text)
+    text = _SOCIAL_ACTIVITY.sub(
+        lambda match: match.group(0)
+        if match.group(1).casefold() in _ACTIVITY_NON_PERSONS or (len(match.group(1)) >= 7 and match.group(1).casefold().endswith("bot"))
+        else replace(match),
+        text,
+    )
     text = _DIRECT_ADDRESS.sub(replace, text)
     return text
 

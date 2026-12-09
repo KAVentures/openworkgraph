@@ -157,6 +157,19 @@ _DASH_SIGNATURE_RE = re.compile(
 # Account handles after a person cue: "Assignee: dmitri.ivanov", "Owner = priya.k",
 # "PR by olle-svensson". The first part must be a listed given name and the
 # second a listed surname or an initial.
+# Chat and meeting presence lines: "Femi Adeyemi joined the meeting", "Ngozi
+# left the channel", "Anna Berg reagerade". The name must be a listed given name
+# or surname, or two or three name-shaped words ("Sales Team joined" is vocabulary).
+_PRESENCE_LEAD_WORDS = frozenset({"today", "yesterday", "tomorrow", "now", "just", "also", "idag", "igår", "nu", "heute"})
+_PRESENCE_RE = re.compile(
+    r"(?:^|(?<=[\s:(\[\-–—|·,>]))(?P<name>[A-ZÅÄÖÆØÉ][\w'’-]+(?: [A-ZÅÄÖÆØÉ][\w'’-]+){0,3})"
+    r"(?= (?:has |was |is |have )?(?:joined|left|rejoined|added (?:you|\w+ to)|removed|is typing|are typing|reacted|"
+    r"invited you|mentioned you|replied|commented|accepted|declined|tentatively accepted|"
+    r"(?:started |stopped )?presenting|raised (?:their|a|his|her) hand|lowered (?:their|his|her) hand|"
+    r"shared (?:a|the|their|his|her) (?:screen|file|link|document)|"
+    r"anslöt|lämnade|gick med|har anslutit|har lämnat|reagerade|svarade|kommenterade|tackade (?:ja|nej)|"
+    r"ist beigetreten|hat (?:den|die|das) \w+ verlassen|a rejoint|a quitté)\b)"
+)
 _HANDLE_AFTER_CUE_RE = re.compile(
     r"(?P<cue>(?i:(?<![\w-])(?:assignee|assigned\s+to|owner|reviewer|author|approver|requester|reporter|by|from|cc|to)(?:\s*[:=]\s*|\s+)))"
     r"(?P<first>[a-z]{2,})(?P<sep>[._-])(?P<second>[a-z]{1,})(?![\w@.-])")
@@ -623,6 +636,23 @@ class Detector:
         out = _SLASH_SIGNOFF_RE.sub(
             lambda m: m.group("lead") + "/" + self.person_token(m.group("name"))
             if self._first(m.group("name")) else m.group(0), out)
+        def presence(m: re.Match[str]) -> str:
+            words = m.group("name").split()
+            while words and (self._stop(_possessive_base(words[0])) or _possessive_base(words[0]) in ORGANIZATIONS
+                             or _base(words[0]) in MONTHS_DAYS or _base(words[0]) in _PRESENCE_LEAD_WORDS):
+                words = words[1:]  # "Today Anna Berg joined" -> "Anna Berg"
+            if not words or not all(self._plain_name_word(w) and _possessive_base(w) not in ORGANIZATIONS for w in words):
+                return m.group(0)
+            if len(words) == 1:
+                # One word must be an unambiguous given name ("Ngozi left", not "Dependabot commented").
+                if not (self._first(words[0]) and not self._ambiguous(words[0])):
+                    return m.group(0)
+            elif not (self._first(words[0]) or any(self._surname(w) for w in words[1:])):
+                return m.group(0)
+            name = " ".join(words)
+            return m.group(0)[: len(m.group(0)) - len(name)] + self.person_token(name)
+
+        out = _PRESENCE_RE.sub(presence, out)
         out = _DOTTED_NAME_RE.sub(
             lambda m: self.person_token(f"{m.group(1).capitalize()} {m.group(2).capitalize()}")
             if self._first(m.group(1).capitalize()) and self._surname(m.group(2).capitalize()) else m.group(0), out)
