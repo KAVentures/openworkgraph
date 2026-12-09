@@ -174,10 +174,10 @@ def summarize_pointer_trajectories(value: Any) -> Any:
     if isinstance(value, dict):
         out = {k: summarize_pointer_trajectories(v) for k, v in value.items()}
         meta = out.get("metadata")
-        if isinstance(meta, dict) and isinstance(meta.get("points"), list) and (
+        if isinstance(meta, dict) and isinstance(meta.get("points"), (list, tuple)) and (
                 str(out.get("event_type") or "").endswith("pointer_trajectory") or meta.get("action") == "pointer_trajectory"):
             points = meta["points"]
-            last = points[-1] if points and isinstance(points[-1], list) and points[-1] else [0]
+            last = points[-1] if points and isinstance(points[-1], (list, tuple)) and points[-1] else [0]
             summary = {k: v for k, v in meta.items() if k != "points"}
             summary.update(point_count=len(points), duration_ms=last[0] if isinstance(last[0], (int, float)) else None,
                            raw_points_shared=False)
