@@ -1269,11 +1269,11 @@ def clear_summary_cache() -> None:
 
 
 def summary(limit: int = 10000, since: str | None = None, *, operational: bool = False) -> dict[str, Any]:
-    """Cached summary keyed by append-only DB revision.
+    """Cached summary keyed by the committed evidence revision.
 
-    The returned value is deep-copied because API code adds live collector/browser
-    state after analytics.  Late queued events change MAX(id)/COUNT and therefore
-    invalidate the cache even when their observed_at timestamp is old.
+    Appends advance the maximum row ID; in-place rewrites and deletions
+    advance the persisted mutation generation. The returned value is
+    deep-copied because API code adds live collector/browser state.
     """
     bounded = max(1, min(int(limit), 100000))
     revision = table_revision(operational=operational)
@@ -1297,6 +1297,11 @@ def summary(limit: int = 10000, since: str | None = None, *, operational: bool =
 
     if cacheable:
         with _SUMMARY_CACHE_LOCK:
+            # A migration or writer may have committed while analytics ran.
+            # Do not publish a result against an obsolete cache revision or
+            # replace an entry populated by a newer calculation.
+            if table_revision(operational=operational) != revision:
+                return copy.deepcopy(result)
             _SUMMARY_CACHE[key] = (revision, copy.deepcopy(result))
             # Keep only a handful of active scope/limit combinations.
             if len(_SUMMARY_CACHE) > 8:
