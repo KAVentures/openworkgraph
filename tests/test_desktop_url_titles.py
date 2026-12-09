@@ -560,3 +560,26 @@ def test_identity_card_numbers_are_tokenized(title, value):
 @pytest.mark.parametrize("title", ["ID card renewal form", "Identity card photo guidelines"])
 def test_identity_card_labels_without_numbers_stay(title):
     assert btp.protect_titles_at_rest({"app": "Mail", "window_title": title})["window_title"] == title
+
+
+@pytest.mark.parametrize("title,leaked,kind", [
+    ("0x52908400098527886E0F7030069857D2E4169EE7 tx", "52908400098527886", "CRYPTO_ADDRESS_"),
+    ("wallet bc1qxy2kgdygjrsqtzq2n0yrf2493p83kkfjhx0wlh", "bc1q", "CRYPTO_ADDRESS_"),
+    ("BTC 1BoatSLRHtKNngkdXEeobR76b8LxL4Ym5h", "1Boat", "CRYPTO_ADDRESS_"),
+    ("seed phrase: abandon ability able about above absent absorb abstract absurd abuse access accident", "absurd", "SECRET_"),
+    ("License key ABCDE-12345-FGHIJ-67890-KLMNO", "ABCDE", "SECRET_"),
+    ("Recovery code 8f3k-2m9p-x7q1", "8f3k", "SECRET_"),
+    ("Lat 59.3293, Lon 18.0686", "59.3293", "LOCATION_"),
+    ("59.3293° N, 18.0686° E", "18.0686", "LOCATION_"),
+    ("59.329321, 18.068581 - Google Maps", "59.329321", "LOCATION_"),
+    ("Location: 59.3293, 18.0686", "59.3293", "LOCATION_"),
+])
+def test_wallets_seed_phrases_keys_and_coordinates_are_tokenized(title, leaked, kind):
+    out = btp.protect_titles_at_rest({"app": "Mail", "window_title": title})["window_title"]
+    assert leaked not in out and kind in out, out
+
+
+@pytest.mark.parametrize("title", ["Price 12.5000, 13.2500 USD", "FX 1.0845, 1.0912", "version 1.2345, build 2.3456",
+                                   "Recovery codes settings", "Product key activation help", "commit 0xdeadbeef"])
+def test_wallet_key_and_coordinate_rules_leave_ordinary_titles(title):
+    assert btp.protect_titles_at_rest({"app": "Mail", "window_title": title})["window_title"] == title

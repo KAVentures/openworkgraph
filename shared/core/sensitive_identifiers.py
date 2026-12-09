@@ -405,8 +405,56 @@ _ISSUE_NUMBER_BEFORE_RE = re.compile(
     re.IGNORECASE)
 
 
+# Wallet addresses identify a person's funds; precise coordinates their location.
+_ETH_ADDRESS_RE = re.compile(r"(?<![\w])0x[0-9a-fA-F]{40}(?![\w])")
+_BECH32_ADDRESS_RE = re.compile(r"(?<![\w])(?:bc|tb|ltc)1[ac-hj-np-z02-9]{25,87}(?![\w])")
+_LEGACY_BTC_RE = re.compile(
+    r"(?i:(?P<cue>\b(?:wallet|btc|bitcoin|address)\b\s*[:=#-]?\s*))(?P<value>[13][a-km-zA-HJ-NP-Z1-9]{25,34})(?![\w])"
+)
+_SEED_PHRASE_RE = re.compile(
+    r"(?i)(?P<label>\b(?:(?:secret\s+)?(?:seed|recovery|backup)\s+phrase|mnemonic(?:\s+phrase)?|seed\s+words)\s*[:=-]?\s*)"
+    r"(?P<value>[a-z]{3,8}(?:[\s,]+[a-z]{3,8}){11,23})\b"
+)
+_KEY_CODE_RE = re.compile(
+    r"(?i)(?P<label>\b(?:(?:recovery|backup|restore)\s+codes?|licen[cs]e\s+key|product\s+key|activation\s+(?:key|code)|"
+    r"serial\s+key|registration\s+key)\s*[:=#-]?\s*)"
+    r"(?P<value>(?=[A-Za-z0-9-]*\d)[A-Za-z0-9]{2,}(?:-[A-Za-z0-9]{2,}){1,9}|(?=[A-Za-z]*\d)[A-Za-z0-9]{8,64})(?![\w-])"
+)
+_COORD = r"-?\d{1,3}\.\d{4,}"
+_GEO_RE = re.compile(
+    r"(?i)(?<![\w.])(?:lat(?:itude)?\.?\s*[:=]?\s*)?(?P<lat>" + _COORD + r")(?:\s*°)?(?:\s*(?P<ns>[NS]))?"
+    r"\s*[,;/]?\s*(?:lon(?:g|gitude)?\.?\s*[:=]?\s*)?(?P<lon>" + _COORD + r")(?:\s*°)?(?:\s*(?P<ew>[EW]))?(?![\w.])"
+)
+
+
+_GEO_CUE_RE = re.compile(r"(?i)\b(?:gps|location|loc|coords?|coordinates|position|pos|pin|map|geo|lat/?lon[g]?)\b\W*$")
+
+
+def _redact_wallets_and_locations(text: str) -> str:
+    text = _ETH_ADDRESS_RE.sub(lambda m: stable_token("CRYPTO_ADDRESS", m.group(0).lower()), text)
+    text = _BECH32_ADDRESS_RE.sub(lambda m: stable_token("CRYPTO_ADDRESS", m.group(0).lower()), text)
+    text = _LEGACY_BTC_RE.sub(lambda m: m.group("cue") + stable_token("CRYPTO_ADDRESS", m.group("value")), text)
+    text = _SEED_PHRASE_RE.sub(lambda m: m.group("label") + stable_token("SECRET", " ".join(m.group("value").split())), text)
+    text = _KEY_CODE_RE.sub(lambda m: m.group("label") + stable_token("SECRET", m.group("value")), text)
+
+    def geo(m: re.Match[str]) -> str:
+        lat, lon = float(m.group("lat")), float(m.group("lon"))
+        if abs(lat) > 90 or abs(lon) > 180:
+            return m.group(0)
+        # A bare pair of decimals ("Price 12.5000, 13.2500") is not a place:
+        # require a lat/lon label, a hemisphere letter, a location cue or
+        # GPS-like precision on both numbers.
+        labelled = m.group(0)[:1].isalpha() or m.group("ns") or m.group("ew")
+        cued = _GEO_CUE_RE.search(text[max(0, m.start() - 24):m.start()])
+        precise = min(len(m.group("lat").split(".")[1]), len(m.group("lon").split(".")[1])) >= 5
+        if not (labelled or cued or precise):
+            return m.group(0)
+        return stable_token("LOCATION", f"{lat:.4f},{lon:.4f}")
+    return _GEO_RE.sub(geo, text)
+
+
 _ALREADY_TOKEN_RE = re.compile(
-    r"^(?:PERSONNUMMER|PATIENT_ID|JOURNAL_ID|CASE_ID|ACCOUNT_ID|BANK_ACCOUNT|ORG_ID|IBAN|PAYMENT_CARD|SENSITIVE_NUMBER|SECRET|PERSON|OCR_REFERENCE|ADDRESS|POSTCODE|IP_ADDRESS|DEVICE_ID|USER)_[0-9A-F]{6}$"
+    r"^(?:PERSONNUMMER|PATIENT_ID|JOURNAL_ID|CASE_ID|ACCOUNT_ID|BANK_ACCOUNT|ORG_ID|IBAN|PAYMENT_CARD|SENSITIVE_NUMBER|SECRET|PERSON|OCR_REFERENCE|ADDRESS|POSTCODE|IP_ADDRESS|DEVICE_ID|USER|CRYPTO_ADDRESS|LOCATION)_[0-9A-F]{6}$"
 )
 _LEGACY_OCR_TOKEN_RE = re.compile(
     r"(?P<cue>\b(?:ocr(?:[-\s]?(?:nummer|nr))?|referens(?:nummer)?|betalningsreferens|payment\s*reference)\b"
@@ -677,6 +725,7 @@ def redact_sensitive_identifiers(text: str, *, redact_adjacent_name: bool = Fals
             return f"{match.group('label')}{stable_token(_kind, value)}"
         out = pattern.sub(repl, out)
     out = _redact_user_paths(_redact_network_ids(_redact_addresses(_deobfuscate_emails(out))))
+    out = _redact_wallets_and_locations(out)
 
     def iban_repl(match: re.Match[str]) -> str:
         value = match.group("value")
