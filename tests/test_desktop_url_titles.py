@@ -788,3 +788,13 @@ def test_code_and_broadcast_mentions_stay_readable(text):
 def test_mention_token_matches_chat_title_token():
     body = _body("see @sara.lind ok").split()[1]
     assert body in btp.protect_titles_at_rest({"app": "Slack", "window_title": "DM @sara.lind"})["window_title"]
+
+
+@pytest.mark.parametrize("text,gone", [("Beste mevrouw Jansen,", "Jansen"), ("Bonjour madame Dubois,", "Dubois"),
+                                       ("Hola señor Pérez", "Pérez")])
+def test_lowercase_forms_of_address_mark_the_surname(text, gone):
+    assert gone not in _body(text)
+
+
+def test_lowercase_form_of_address_before_a_lowercase_word_stays():
+    assert _body("the madame said Hello") == "the madame said Hello"

@@ -148,7 +148,9 @@ WEAK_CUES = (
 )
 _STRONG_CUE_RE = re.compile(rf"(?:^|(?<=[\s:(\[\-–—|·,]))(?:{STRONG_CUES})\s*:?\s*$", re.IGNORECASE)
 _WEAK_CUE_RE = re.compile(rf"(?:^|(?<=[\s:(\[\-–—|·,]))(?:{WEAK_CUES})\s*:?\s*$", re.IGNORECASE)
-_HONORIFIC_RE = re.compile(rf"(?:^|(?<=[\s:(\[\-–—|·,])){HONORIFICS}\s*$")
+# Written in lowercase mid-sentence in Dutch, French and Spanish ("Beste mevrouw Jansen").
+_LOWER_HONORIFICS = r"(?:mevrouw|meneer|madame|monsieur|mademoiselle|señor|señora|señorita|signora|signor)"
+_HONORIFIC_RE = re.compile(rf"(?:^|(?<=[\s:(\[\-–—|·,]))(?:{HONORIFICS}|{_LOWER_HONORIFICS})\s*$")
 
 # Names in other scripts after a person cue: "Chat with Иван Петров",
 # "Чат: Ольга Иванова", "Meeting with 王伟", "Chat with محمد أحمد". Cyrillic and

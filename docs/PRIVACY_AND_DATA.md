@@ -337,7 +337,7 @@ Current classes include:
 - US Social Security numbers in dashed form (`123-45-6789`; never-issued ranges are left alone)
 - Dotted account-style names in file names and handles (`payroll_jane.doe_2026.xlsx`, `--author=jane.doe`) when both halves are a known first name and surname; `config.yaml`, `user.service.ts` stay as written
 - An initial before a known surname (`from J. Smith`), unless a lowercase word follows (`Vitamin D. Brown rice`)
-- Surnames after German, French, Spanish, Italian and Dutch forms of address (`Frau`, `Herrn`, `Mme`, `Monsieur`, `Sr.`, `Sra.`, `Signora`, `Dhr.`, `Mevr.`)
+- Surnames after German, French, Spanish, Italian and Dutch forms of address (`Frau`, `Herrn`, `Mme`, `Monsieur`, `Sr.`, `Sra.`, `Signora`, `Dhr.`, `Mevr.`, and lowercase `mevrouw`, `madame`, `señor` mid-sentence)
 - Email addresses, IP addresses, coordinates and labelled usernames at the end of a sentence (`mail lena@firma.se.`, `ssh 203.0.113.42.`): the full stop is kept, the value is tokenized
 - @mentions in captured text whose parts include a known given name or surname (`@sara.lind`, `@erik_n`), with the same token as in chat-app titles; `@decorator`, `@types/node`, `@everyone` and handles without a name part (`@jsmith`) stay readable
 - Form fields (`First name:`, `Last name:`, `Surname:`, `Förnamn:`, `Efternamn:`, `Vorname:`, `Nachname:` …), with placeholders such as `required` kept; names with one to three surname particles (`Jan van der Berg`, `María de la Cruz`, `Fatima Zahra El Amrani`, `Omar bin Khalid`) as one token; `Rio de Janeiro` and `Notre Dame de Paris` stay readable
