@@ -786,14 +786,24 @@ def protect_existing_titles(*, batch_size: int = 1000, pause_seconds: float = 0.
 def _split_pointer_trajectory(e: dict[str, Any]) -> tuple[dict[str, Any], list[Any] | None]:
     """Move sampled pointer coordinates out of the event, leaving a count and duration (#634)."""
     meta = e.get("metadata")
-    if not isinstance(meta, dict) or not isinstance(meta.get("points"), list) or not (
+    if not isinstance(meta, dict) or not (
             str(e.get("event_type") or "").endswith("pointer_trajectory") or meta.get("action") == "pointer_trajectory"):
         return e, None
+    if "points" not in meta:
+        return e, None
+    from .capture_depth import valid_trajectory_points
+
     points = meta["points"]
-    last = points[-1] if points and isinstance(points[-1], list) and points[-1] else [None]
     summary = {k: v for k, v in meta.items() if k != "points"}
-    summary.update(point_count=len(points),
-                   duration_ms=last[0] if isinstance(last[0], (int, float)) and not isinstance(last[0], bool) else None,
+    if (e.get("app") == "Excluded" or meta.get("excluded")
+            or browser_or_explicit_exclusion_reason(e) is not None
+            or not valid_trajectory_points(str(e.get("event_type") or ""), points)):
+        # Keep the structural observation, but do not claim a stored point set
+        # or promote an invalid count/duration into downstream evidence.
+        summary.update(point_count=0, duration_ms=None,
+                       raw_points_stored_locally=False, raw_points_shared=False)
+        return {**e, "metadata": summary}, None
+    summary.update(point_count=len(points), duration_ms=max(point[0] for point in points),
                    raw_points_stored_locally=True, raw_points_shared=False)
     return {**e, "metadata": summary}, points
 
@@ -833,7 +843,9 @@ def pointer_trajectory_points(event_id: str) -> list[Any] | None:
         value = json.loads(row["points_json"])
     except (TypeError, ValueError, RecursionError):
         return None
-    return value if isinstance(value, list) else None
+    from .capture_depth import valid_trajectory_points
+
+    return value if valid_trajectory_points(row["event_type"], value) else None
 
 
 def insert_events(events: Iterable[dict[str, Any]]) -> int:
