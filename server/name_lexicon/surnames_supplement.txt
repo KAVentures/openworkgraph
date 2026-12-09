@@ -16,3 +16,14 @@ raman
 iyer
 reddy
 oliveira
+# Dutch surnames that usually follow van/de ("van Dijk", "de Vries").
+dijk
+vries
+jong
+leeuw
+heuvel
+bosch
+velde
+linden
+graaf
+bruijn

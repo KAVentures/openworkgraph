@@ -703,3 +703,27 @@ def test_labelled_username_shares_the_home_folder_token():
 @pytest.mark.parametrize("text", ["Username field help", "login page", "cvv field validation", "CID 1234 is the card code"])
 def test_username_and_cvv_rules_leave_ordinary_text(text):
     assert _body(text) == text
+
+
+@pytest.mark.parametrize("text,gone", [
+    ("First name: Jonas  Last name: Berg", ["Jonas", "Berg"]),
+    ("Förnamn: Anna Efternamn: Lind", ["Anna", "Lind"]),
+    ("Surname: Okafor", ["Okafor"]),
+    ("Employee ID: E-20391", ["20391"]),
+    ("Anställningsnummer: 10023", ["10023"]),
+    ("Meeting with Jan van der Berg", ["Jan", "Berg"]),
+    ("Call with María de la Cruz", ["María", "Cruz"]),
+    ("Name: Fatima Zahra El Amrani", ["Fatima", "Amrani"]),
+    ("Chat with Omar bin Khalid", ["Omar", "Khalid"]),
+    ("Anna van Dijk", ["Anna", "Dijk"]),
+])
+def test_form_fields_employee_ids_and_particle_names_are_tokenized(text, gone):
+    out = _body(text)
+    assert not [w for w in gone if w in out], out
+
+
+@pytest.mark.parametrize("text", ["Last name: required", "Customer name: Acme Holdings", "Rio de Janeiro trip",
+                                  "Notre Dame de Paris", "Universidad de la Rioja", "Employee ID badge design",
+                                  "first name field validation"])
+def test_form_field_particle_and_employee_rules_leave_ordinary_text(text):
+    assert _body(text) == text

@@ -19,7 +19,8 @@ _WORD = r"[A-Za-zÀ-ÖØ-öø-ÿ][A-Za-zÀ-ÖØ-öø-ÿ'’-]*"
 _TOKEN = r"(?:OWNER|PERSON(?:_[0-9A-F]{4,})?|[A-Z][A-Z_]*_[0-9A-F]{4,})"
 _PARTICLES = frozenset({"van", "von", "de", "da", "del", "della", "der", "den", "af", "bin", "al", "el", "la", "le", "di", "du"})
 _POSSESSIVE_RE = re.compile(rf"\b({_WORD})\s+({_WORD})(['’]s)\b")
-_PARTICLE_RE = re.compile(rf"\b({_WORD})\s+({_WORD})\s+({_WORD})\b")
+# "Jan van Berg", "Jan van der Berg", "María de la Cruz": one to three particles.
+_PARTICLE_RE = re.compile(rf"\b({_WORD})((?:\s+(?i:{'|'.join(sorted(_PARTICLES))})){{1,3}})\s+({_WORD})\b")
 _LOWER_PAIR_RE = re.compile(rf"\b({_WORD})\s+({_WORD})\b")
 _TOKEN_COMMA_RE = re.compile(rf"\b({_TOKEN}),\s+({_WORD})\b")
 _TOKEN_SLASH_AFTER_RE = re.compile(rf"\b({_TOKEN})\s*/\s*({_WORD})\b")
@@ -68,14 +69,14 @@ def _pre_redact(text: str, never: tuple[str, ...]) -> str:
     out = _POSSESSIVE_RE.sub(possessive, out)
 
     def particle(match: re.Match[str]) -> str:
-        first, middle, last = match.group(1), match.group(2), match.group(3)
+        first, middle, last = match.group(1), match.group(2).strip(), match.group(3)
         if (
             _base(first) in _FIRST
-            and _base(middle) in _PARTICLES
+            and all(_base(word) in _PARTICLES for word in middle.split())
             and _base(last) in _LAST
             and not _in_never(match.string, match.start(), match.end(), never)
         ):
-            return _token(f"{first} {middle} {last}")
+            return _token(f"{first} {' '.join(middle.split())} {last}")
         return match.group(0)
 
     out = _PARTICLE_RE.sub(particle, out)

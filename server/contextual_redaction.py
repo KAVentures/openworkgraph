@@ -180,6 +180,15 @@ _GROUP_WORD_RE = re.compile(
     r"团队|團隊|小组|小組|部门|部門|(?<=\S\S)(?:部|组|組|中心)(?=\s|$)|委员会|委員会|チーム|部署|グループ|팀|부서|그룹|"
     r"فريق|قسم|إدارة|مجموعة|לצוות|צוות|מחלקת|מחלקה|קבוצת|ομάδα|τμήμα|отдел|команд|групп"
 )
+# Names with surname particles: "Jan van der Berg", "María de la Cruz",
+# "Fatima Zahra El Amrani", "Omar bin Khalid". Accepted when the first word is
+# a known given name; the whole name becomes one token.
+_NAME_CAP = r"[A-ZÀ-ÖØ-Þ][a-zà-öø-ÿ'’-]+"
+_PARTICLE_NAME_RE = re.compile(
+    r"(?<![\w])(?P<first>" + _NAME_CAP + r")(?:\s+" + _NAME_CAP + r"){0,2}"
+    r"(?:\s+(?:van|von|de|del|della|der|den|da|das|dos|du|di|la|le|el|al|El|Al|bin|ben|ibn|abu|Abu|ter|ten|af|av|zu|y)){1,3}"
+    r"\s+" + _NAME_CAP + r"(?![\w])"
+)
 # "jane.doe" in body text and handles: a first name and surname joined by a dot.
 _DOTTED_NAME_RE = re.compile(r"(?<![A-Za-z0-9.@])([A-Za-z]{2,})\.([A-Za-z]{2,})(?![A-Za-z0-9@])")
 _WORD_RE = re.compile(r"[A-Za-zÀ-ÖØ-öø-ÿ][A-Za-zÀ-ÖØ-öø-ÿ'’-]*")
@@ -511,6 +520,16 @@ class Detector:
         out = _OTHER_SCRIPT_NAME_RE.sub(
             lambda m: m.group(0) if _GROUP_WORD_RE.search(m.group("name"))
             else m.group("cue") + self.person_token(m.group("name")), out)
+        def particle_name(m: re.Match[str]) -> str:
+            words = m.group(0).split()
+            first, last = m.group("first"), words[-1]
+            arabic = any(w in {"bin", "ben", "ibn", "abu", "Abu", "el", "al", "El", "Al"} for w in words[1:-1])
+            given = self._first(first) or first.casefold() in MONTHS_DAYS  # "Jan van der Berg"
+            if given and (self._surname(last) or (arabic and self._first(first))):
+                return self.person_token(m.group(0))
+            return m.group(0)
+
+        out = _PARTICLE_NAME_RE.sub(particle_name, out)
         out = _VI_NAME_RE.sub(lambda m: self.person_token(m.group(0)), out)
         out = _DOTTED_NAME_RE.sub(
             lambda m: self.person_token(f"{m.group(1).capitalize()} {m.group(2).capitalize()}")

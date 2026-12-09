@@ -87,10 +87,14 @@ def redact_explicit_person_cues(
 # The final (?![\w]) prevents matching just "EMAIL" in EMAIL_A1B2...,
 # or a prefix of a previously tokenized PERSON/OWNER identifier.
 _LABELED_PERSON = re.compile(
-    r"(?i:(?<!\w)(?:customer|client|requester|recipient|contact|"
-    r"kund|kundnamn|kontaktperson|mottagare)\s*(?:name|namn)?\s*[:=]\s*)"
+    r"(?i:(?<!\w)(?:(?:customer|client|requester|recipient|contact|"
+    r"kund|kundnamn|kontaktperson|mottagare)\s*(?:name|namn)?|"
+    # Form fields: "First name: Jonas  Last name: Berg", "Förnamn: Anna".
+    r"(?:first|last|full|given|family|middle|legal|display)\s*name|surname|"
+    r"f[öo]rnamn|efternamn|mellannamn|vorname|nachname|pr[ée]nom|nom\s+de\s+famille|apellidos?|"
+    r"etunimi|sukunimi|fornavn|etternavn|efternavn)\s*[:=]\s*)"
     r"([A-Za-zÀ-ÖØ-öø-ÿ][A-Za-zÀ-ÖØ-öø-ÿ'’-]{1,39}"
-    r"(?:[ \t]+[A-Za-zÀ-ÖØ-öø-ÿ][A-Za-zÀ-ÖØ-öø-ÿ'’-]{1,39})?)(?![\w])"
+    r"(?:[ \t]+(?!(?i:first|last|family|given|middle|sur)\s*name\b)(?![^\s:=]+\s*[:=])[A-Za-zÀ-ÖØ-öø-ÿ][A-Za-zÀ-ÖØ-öø-ÿ'’-]{1,39})?)(?![\w])"
 )
 _FIELD_NON_NAMES = frozenset(
     "none unknown pending refund refunds status paid unpaid open closed "
@@ -100,7 +104,9 @@ _FIELD_NON_NAMES = frozenset(
     # "Contact: his wife Karin" tokenizes Karin, not "his wife".
     "his her my our their your its the a an this that "
     "wife husband partner spouse daughter son mother father mom mum dad brother sister "
-    "colleague manager friend neighbour neighbor parent guardian".split()
+    "colleague manager friend neighbour neighbor parent guardian "
+    # Form placeholders shown in an empty name field.
+    "required optional mandatory missing enter n/a na tbd".split()
 )
 
 
