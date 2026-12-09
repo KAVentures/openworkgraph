@@ -633,7 +633,7 @@ def _url_as_title(title: str, hostname: str, pathname: str) -> str:
 # Bump whenever harden_browser_event or minimize_known_resource_path changes what
 # is kept. The local DB migration key includes it, so rows stored before an
 # upgrade are re-hardened once with the new rules instead of keeping old leaks.
-BROWSER_HARDENING_REVISION = "2026-12-09-r37"
+BROWSER_HARDENING_REVISION = "2026-12-09-r38"
 
 
 # Personal publishing hosts put the person's name in the subdomain
@@ -782,17 +782,24 @@ def _explicit_exclusion_reason(event: dict[str, Any]) -> str | None:
     reason = explicit_surface_exclusion_reason(event)
     if reason is not None:
         return reason
+    if event.get("app") != "Excluded":
+        return None
     meta = event.get("metadata")
-    if event.get("app") == "Excluded" and isinstance(meta, dict) and meta.get("excluded") is True:
-        previous = meta.get("excluded_by")
-        if previous in ("private_browser_window", "personal_chat_default", "previously_excluded"):
-            return previous
-        # Older browser exclusions lack a reason. Do not reinterpret unrelated
-        # desktop exclusions or discard their legitimate aggregate timings.
-        event_type = event.get("event_type")
-        if (isinstance(event_type, str) and event_type.startswith("browser_")
-                or meta.get("source") == "browser_extension"):
-            return "never_record_list" if previous == "never_record_list" else "previously_excluded"
+    meta = meta if isinstance(meta, dict) else {}
+    previous = meta.get("excluded_by")
+    if meta.get("excluded") is True and previous in (
+        "private_browser_window", "personal_chat_default", "previously_excluded",
+    ):
+        return previous
+    # Metadata can be stripped by a restrictive device sharing policy.
+    # An explicit Excluded browser app remains excluded even when the flag
+    # or reason is absent. Never infer a specific cause from that absence.
+    event_type = event.get("event_type")
+    if ((isinstance(event_type, str) and event_type.startswith("browser_"))
+            or event.get("source") == "browser_extension"
+            or meta.get("source") == "browser_extension"):
+        return "never_record_list" if meta.get("excluded") is True and previous == "never_record_list" else "previously_excluded"
+    # Preserve ordinary desktop aggregate exclusions.
     return None
 
 
@@ -811,6 +818,22 @@ def _excluded_browser_evidence(event: dict[str, Any], reason: str) -> dict[str, 
         timing = meta.get("time")
         if type(timing) in (int, float) and 0 <= timing < float("inf"):
             safe["metadata"]["time"] = timing
+    # Retain only fixed-vocabulary synchronization provenance. Do not
+    # manufacture device attestation, copy free-form values, or claim that
+    # raw metadata remains after reduction.
+    sync = meta.get("gateway_sync") if isinstance(meta, dict) else None
+    if isinstance(sync, dict):
+        provenance = {}
+        if sync.get("source") in ("device_local_projection", "local_privacy_hardened_store"):
+            provenance["source"] = sync["source"]
+        if sync.get("device_redaction_version") == "device-v1":
+            provenance["device_redaction_version"] = "device-v1"
+        if type(sync.get("raw_metadata_preserved")) is bool:
+            provenance["raw_metadata_preserved"] = False
+        if type(sync.get("preview_text_dropped")) is bool:
+            provenance["preview_text_dropped"] = sync["preview_text_dropped"]
+        if provenance:
+            safe["metadata"]["gateway_sync"] = provenance
     privacy = meta.get("privacy") if isinstance(meta, dict) else None
     if isinstance(privacy, dict):
         flags = {key: privacy[key] for key in (
