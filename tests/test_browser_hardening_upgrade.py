@@ -367,3 +367,64 @@ def test_stripped_browser_exclusion_direct_insert_has_no_private_derivatives(mon
             row = dict(conn.execute(f"SELECT * FROM {table} WHERE event_id = 'hidden'").fetchone())
         assert "SYNTHETIC_SECRET" not in repr(row)
         assert json.loads(row["metadata_json"])["excluded_by"] == "previously_excluded"
+
+
+def test_completed_scan_retires_only_superseded_checkpoints(monkeypatch, tmp_path):
+    from server import db
+
+    monkeypatch.setattr(db, "DB_PATH", tmp_path / "workflow_observer.db")
+    db.init_db()
+    config = {}
+    key = db._browser_privacy_migration_key(config)
+    digest = key.rsplit(":", 1)[1]
+    legacy = f"browser_privacy_v39:{digest}"
+    old = f"browser_privacy_v39:2026-12-09-r38:{digest}"
+    other = db._browser_privacy_migration_key({"excluded_apps": ["Editor"]})
+    future = f"browser_privacy_v39:2099-01-01-r1:{digest}"
+    unknown = "browser_privacy_v39:unknown"
+    unrelated = db.TITLE_PROTECTION_MIGRATION
+    with db.connect() as conn:
+        conn.execute("CREATE TABLE IF NOT EXISTS privacy_migration_progress "
+                     "(migration_key TEXT PRIMARY KEY, last_id INTEGER NOT NULL)")
+        conn.executemany("INSERT INTO privacy_migration_progress VALUES (?, 0)",
+                         [(x,) for x in (key, legacy, old, other, future, unknown, unrelated)])
+    assert db.harden_existing_browser_events(config, time_budget_seconds=None) == 0
+    with db.connect() as conn:
+        remaining = {row[0] for row in conn.execute(
+            "SELECT migration_key FROM privacy_migration_progress")}
+        assert remaining == {other, future, unknown, unrelated}
+        assert conn.execute("SELECT 1 FROM privacy_migrations WHERE migration_key = ?", (key,)).fetchone()
+        # Simulate a stale progress record arriving after completion.
+        conn.execute("INSERT INTO privacy_migration_progress VALUES (?, 10)", (old,))
+    assert db.harden_existing_browser_events(config, time_budget_seconds=None) == 0
+    with db.connect() as conn:
+        assert not conn.execute("SELECT 1 FROM privacy_migration_progress WHERE migration_key = ?", (old,)).fetchone()
+        conn.executemany("DELETE FROM privacy_migration_progress WHERE migration_key = ?",
+                         [(x,) for x in (other, future, unknown)])
+    assert not db.browser_hardening_pending()
+
+
+def test_superseded_checkpoint_survives_incomplete_scan(monkeypatch, tmp_path):
+    from server import db
+
+    monkeypatch.setattr(db, "DB_PATH", tmp_path / "workflow_observer.db")
+    monkeypatch.setattr(db, "_continue_browser_hardening_in_background", lambda config: None)
+    db.init_db()
+    key = db._browser_privacy_migration_key({})
+    old = "browser_privacy_v39:2026-12-09-r38:" + key.rsplit(":", 1)[1]
+    raw = dict(_legacy_event(), event_id="hidden", app="Signal.exe",
+               event_type="focus_span", source="desktop", window_title="SYNTHETIC_SECRET",
+               metadata={})
+    with db.connect() as conn:
+        db._insert_event(conn, "events", raw)
+        conn.execute("CREATE TABLE IF NOT EXISTS privacy_migration_progress "
+                     "(migration_key TEXT PRIMARY KEY, last_id INTEGER NOT NULL)")
+        conn.execute("INSERT INTO privacy_migration_progress VALUES (?, 500)", (old,))
+    assert db.harden_existing_browser_events({}, time_budget_seconds=0, batch_size=1) == 1
+    with db.connect() as conn:
+        assert {row[0] for row in conn.execute(
+            "SELECT migration_key FROM privacy_migration_progress")} == {key, old}
+        assert not conn.execute("SELECT 1 FROM privacy_migrations WHERE migration_key = ?", (key,)).fetchone()
+    assert db.browser_hardening_pending()
+    assert db.harden_existing_browser_events({}, time_budget_seconds=None) == 0
+    assert not db.browser_hardening_pending()
