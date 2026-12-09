@@ -209,6 +209,17 @@ def _protect_read_row(value: dict[str, Any], *, source_reason: str | None = None
     for field in ("action", "resource_locator", "target_label", "context_text"):
         if field in value:
             safe[field] = ""
+    if "context_text" in value and isinstance(value.get("metadata"), dict):
+        # The context schema nests event type and duration rather than using
+        # top-level columns. Keep only these structural fields for pagination
+        # and timing, not arbitrary metadata from a stale derivative.
+        meta = value["metadata"]
+        event_type = meta.get("event_type")
+        if isinstance(event_type, str) and re.fullmatch(r"[a-zA-Z0-9_]{1,120}", event_type):
+            safe["metadata"]["event_type"] = event_type
+        duration = meta.get("duration_seconds")
+        if type(duration) in (int, float) and 0 <= duration < float("inf"):
+            safe["metadata"]["duration_seconds"] = duration
     return safe
 
 
@@ -878,8 +889,8 @@ def _canonical_exclusion_reasons(
     so no extra canonical row lookup is needed on the normal read path.
     """
     if conn.execute(
-        "SELECT 1 FROM privacy_migrations WHERE migration_key LIKE ? LIMIT 1",
-        (f"browser_privacy_v39:{BROWSER_HARDENING_REVISION}:%",),
+        "SELECT 1 FROM privacy_migrations WHERE migration_key GLOB ? LIMIT 1",
+        (f"browser_privacy_v39:{BROWSER_HARDENING_REVISION}:*",),
     ).fetchone():
         return {}
     event_ids = list(dict.fromkeys(
