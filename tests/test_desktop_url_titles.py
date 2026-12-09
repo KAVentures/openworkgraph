@@ -600,3 +600,21 @@ def test_bank_sort_codes_routing_and_clearing_numbers_are_tokenized(title, leake
 @pytest.mark.parametrize("title", ["Bank: holiday hours", "acc 3 items", "ABA therapy notes", "Bank: Q3 2024 results"])
 def test_bank_labels_without_account_numbers_stay(title):
     assert btp.protect_titles_at_rest({"app": "Mail", "window_title": title})["window_title"] == title
+
+
+def _token(title):
+    out = btp.protect_titles_at_rest({"app": "Mail", "window_title": title})["window_title"]
+    return out.split()[-1]
+
+
+def test_one_birth_date_gets_one_token_in_every_format():
+    forms = ["DOB: 1985-03-14", "DOB 14.03.1985", "Born 14 March 1985", "DOB: Mar 14, 1985",
+             "Date of birth 14/03/1985", "DOB 03/14/1985", "Födelsedatum 1985-03-14"]
+    tokens = {_token(t) for t in forms}
+    assert len(tokens) == 1 and next(iter(tokens)).startswith("SENSITIVE_NUMBER_"), tokens
+    assert _token("DOB 1990-04-04") not in tokens
+
+
+def test_ambiguous_slash_birth_date_is_still_tokenized_but_not_merged():
+    out = _token("DOB 03/04/1985")
+    assert out.startswith("SENSITIVE_NUMBER_") and out not in {_token("DOB 1985-03-04"), _token("DOB 1985-04-03")}

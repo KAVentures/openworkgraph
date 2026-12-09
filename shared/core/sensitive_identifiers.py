@@ -455,6 +455,45 @@ def _redact_wallets_and_locations(text: str) -> str:
     return _GEO_RE.sub(geo, text)
 
 
+_BIRTH_LABEL_RE = re.compile(
+    r"(?i)\b(?:date\s+of\s+birth|dob|birth\s*date|birthday|born|f\u00f6delsedatum|f\u00f8dselsdato|geburtsdatum)\b"
+)
+_MONTH_NUMBERS = {
+    "jan": 1, "feb": 2, "mar": 3, "m\u00e4r": 3, "apr": 4, "mai": 5, "may": 5, "jun": 6, "jul": 7, "aug": 8,
+    "sep": 9, "okt": 10, "oct": 10, "nov": 11, "dec": 12, "dez": 12,
+}
+
+
+def _canonical_birth_date(value: str) -> str | None:
+    """ISO form of a birth date, or None when the format or day/month order is unclear."""
+    import datetime as _dt
+
+    v = value.strip().casefold()
+    y = m = d = None
+    if iso := re.fullmatch(r"(\d{4})[-./](\d{1,2})[-./](\d{1,2})", v):
+        y, m, d = (int(x) for x in iso.groups())
+    elif num := re.fullmatch(r"(\d{1,2})([-./])(\d{1,2})\2(\d{4})", v):
+        a, sep, b, y = int(num.group(1)), num.group(2), int(num.group(3)), int(num.group(4))
+        if sep == "." or a > 12:  # dotted dates are day-first everywhere they are used
+            d, m = a, b
+        elif b > 12:
+            m, d = a, b
+        else:
+            return None  # 03/04/1985 could be either
+    else:
+        words = re.findall(r"[a-z\u00e4]+|\d+", v)
+        month = next((n for w in words if not w.isdigit() for k, n in _MONTH_NUMBERS.items() if w.startswith(k)), None)
+        digits = [int(w) for w in words if w.isdigit()]
+        years = [x for x in digits if x > 31]
+        days = [x for x in digits if x <= 31]
+        if month and len(years) == 1 and len(days) == 1:
+            y, m, d = years[0], month, days[0]
+    try:
+        return _dt.date(y, m, d).isoformat() if y else None
+    except (TypeError, ValueError):
+        return None
+
+
 _ALREADY_TOKEN_RE = re.compile(
     r"^(?:PERSONNUMMER|PATIENT_ID|JOURNAL_ID|CASE_ID|ACCOUNT_ID|BANK_ACCOUNT|ORG_ID|IBAN|PAYMENT_CARD|SENSITIVE_NUMBER|SECRET|PERSON|OCR_REFERENCE|ADDRESS|POSTCODE|IP_ADDRESS|DEVICE_ID|USER|CRYPTO_ADDRESS|LOCATION)_[0-9A-F]{6}$"
 )
@@ -720,6 +759,10 @@ def redact_sensitive_identifiers(text: str, *, redact_adjacent_name: bool = Fals
             value = match.group("value")
             if _ALREADY_TOKEN_RE.fullmatch(value):
                 return match.group(0)
+            birth = _canonical_birth_date(value) if _BIRTH_LABEL_RE.search(match.group("label")) else None
+            if birth:
+                # One birth date, one token, whichever way it was written.
+                return f"{match.group('label')}{stable_token(_kind, 'dob:' + birth)}"
             if _kind == "SENSITIVE_NUMBER":
                 # Same canonical form as the unlabelled detectors ("123-45-6789" ->
                 # "123456789"), so one person's number gets one token.
