@@ -262,7 +262,7 @@ def ingest(payload: Any) -> dict[str, Any]:
     kind = str(payload.get("kind") or "")
     text = payload.get("text")
     hostname = str(payload.get("hostname") or "")
-    title = str(payload.get("title") or "")[:240]
+    title = cut_at_word(str(payload.get("title") or ""), 240)  # never split an identifier before redaction
     path = str(payload.get("pathname") or "")[:512]
     if kind not in {"page", "draft"} or not isinstance(text, str) or not (1 <= len(text) <= MAX_CHARS):
         raise ValueError("Invalid work-content snapshot")

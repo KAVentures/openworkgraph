@@ -22,8 +22,22 @@
   const DENY_SELECTOR = 'script,style,noscript,template,svg,iframe,input,textarea,select,option,[hidden],[aria-hidden="true"],[data-private],[data-sensitive],[contenteditable]';
   const MAX_TEXT = 4000;
 
+  function clean(value) {
+    return String(value || '').replace(/[\u0000-\u001F\u007F]/g, ' ').replace(/\s+/g, ' ').trim();
+  }
+
+  // Shorten without splitting a word: a cut through an email, IBAN or card
+  // number leaves a fragment the local detectors can no longer recognise.
+  function cutAtWord(text, max) {
+    if (text.length <= max) return text;
+    const cut = text.slice(0, max);
+    if (/\s/.test(text[max])) return cut.trimEnd();
+    const space = cut.lastIndexOf(' ');
+    return space > 0 ? cut.slice(0, space).trimEnd() : '';
+  }
+
   function normal(value, max=MAX_TEXT) {
-    return String(value || '').replace(/[\u0000-\u001F\u007F]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
+    return cutAtWord(clean(value), max);
   }
 
   function isTop() {
@@ -100,7 +114,7 @@
       const el = node.parentElement;
       if (!safeElement(el)) continue;
       const value = normal(node.nodeValue, MAX_TEXT);
-      nodeTruncated ||= normal(node.nodeValue, MAX_TEXT + 1).length > MAX_TEXT;
+      nodeTruncated ||= clean(node.nodeValue).length > MAX_TEXT;
       if (!value) continue;
       try {
         // A styled child can appear "display:inline" beneath a hidden parent.

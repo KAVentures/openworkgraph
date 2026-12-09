@@ -177,7 +177,7 @@
     const candidateHost = String(candidate.host || "").toLowerCase();
     if (!candidateHost || candidateHost !== String(page.hostname || "").toLowerCase()) return;
 
-    const title = String(currentTab?.title || "").slice(0, 240);
+    const title = owgCutAtWord(currentTab?.title || "", 240);
     if (matchesPattern(page.hostname, policy.excluded_browser_host_patterns)) return;
     // If title exclusions exist, do not emit until a title is actually known.
     // That prevents a rich locator from entering the retry queue before the
