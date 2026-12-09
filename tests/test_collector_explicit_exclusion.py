@@ -139,3 +139,40 @@ def test_ordinary_foreground_and_custom_exclusion_remain_compatible(config, monk
     assert generic["excluded"] is True
     assert generic["business_context"] == {}
     assert "excluded_by" not in generic
+
+
+@pytest.mark.parametrize("identity", [
+    {"app": "Signal.exe", "window_title": "SECRET"},
+    {"app": "msedge.exe", "window_title": "SECRET (InPrivate)"},
+    {"app": "Excluded", "window_title": "SECRET",
+     "metadata": {"excluded": True, "excluded_by": "personal_chat_default"}},
+])
+def test_direct_durable_persistence_cannot_bypass_explicit_exclusion(identity, tmp_path, monkeypatch):
+    from contextlib import nullcontext
+    from copy import deepcopy
+    from collector.outbox import EventOutbox
+
+    monkeypatch.setattr(recorder, "LOCAL_DIR", tmp_path)
+    monkeypatch.setattr(recorder, "local_evidence_write_lock", lambda root: nullcontext())
+    monkeypatch.setattr(recorder, "read_deletion_state", lambda **kwargs: {})
+    monkeypatch.setattr(recorder, "event_intersects_deleted_range", lambda *args, **kwargs: False)
+    outbox = EventOutbox(tmp_path / "outbox.db")
+    raw = {"event_id": "e", "observed_at": "2026-12-01T10:00:00Z",
+           "source": "desktop", "event_type": "focus_span", "duration_seconds": 4,
+           "device_id": "d", "session_id": "s", "screenshot_path": "/SECRET",
+           **deepcopy(identity)}
+    raw.setdefault("metadata", {})["target"] = {"label": "SECRET"}
+    raw["metadata"]["resource_reference"] = {"locator": "SECRET"}
+    original = deepcopy(raw)
+    assert recorder.persist_event(raw, outbox)
+    assert raw == original
+    pending = outbox.pending()
+    assert len(pending) == 1
+    assert pending[0]["event_id"] == "e"
+    assert pending[0]["app"] == "Excluded"
+    assert pending[0]["metadata"]["excluded"] is True
+    assert pending[0]["screenshot_path"] is None
+    assert "SECRET" not in repr(pending)
+    import json
+    auxiliary = json.loads((tmp_path / "events.jsonl").read_text())
+    assert auxiliary == pending[0]
