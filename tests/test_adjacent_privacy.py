@@ -327,3 +327,45 @@ def test_pointer_trajectory_disclosure_handles_both_sequence_types(outer, points
     }
     assert summarize_pointer_trajectories(safe) == safe
     assert raw == original
+
+
+@pytest.mark.parametrize("event,reason", [
+    ({"app": "Browser", "window_title": "SECRET (InPrivate)",
+      "metadata": {"container_app": "msedge.exe"}}, "private_browser_window"),
+    ({"app": "Workspace", "window_title": "SECRET",
+      "metadata": {"container_app": "Signal.exe"}}, "personal_chat_default"),
+])
+def test_original_container_identity_survives_normalized_aliases(event, reason):
+    from shared.core.private_browsing import explicit_surface_exclusion_reason
+
+    assert explicit_surface_exclusion_reason(event) == reason
+    ordinary = dict(event, window_title="Work ticket", metadata={"container_app": "Slack"})
+    assert explicit_surface_exclusion_reason(ordinary) is None
+
+
+@pytest.mark.parametrize("derive", ["normalize_event", "contextualize_event"])
+@pytest.mark.parametrize("identity,reason", [
+    ({"app": "msedge.exe", "window_title": "SECRET (InPrivate)"}, "private_browser_window"),
+    ({"app": "Signal.exe", "window_title": "SECRET"}, "personal_chat_default"),
+    ({"app": "Excluded", "window_title": "SECRET",
+      "metadata": {"excluded": True, "excluded_by": "private_browser_window"}},
+     "private_browser_window"),
+])
+def test_standalone_derivation_cannot_reintroduce_explicitly_excluded_text(derive, identity, reason):
+    from shared.core import normalizer, contextualizer
+
+    raw = {"event_id": "e1", "source": "desktop", "observed_at": "2026-12-01T10:00:00Z",
+           "event_type": "focus_span", "duration_seconds": 4.0, "session_id": "s1",
+           **deepcopy(identity)}
+    raw.setdefault("metadata", {})["target"] = {"label": "SECRET"}
+    raw["metadata"]["page"] = {"hostname": "example.org", "title": "SECRET"}
+    original = deepcopy(raw)
+    fn = normalizer.normalize_event if derive == "normalize_event" else contextualizer.contextualize_event
+    safe = fn(raw)
+    assert safe["event_id"] == "e1"
+    assert safe["session_id"] == "s1"
+    assert safe.get("app", safe.get("surface")) == "Excluded"
+    assert safe["metadata"]["excluded"] is True
+    assert safe["metadata"]["excluded_by"] == reason
+    assert "SECRET" not in str(safe)
+    assert raw == original
