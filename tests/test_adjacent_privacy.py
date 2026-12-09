@@ -86,3 +86,33 @@ def test_structural_allowlist_rejects_non_scalar_values(filter_fn, private, bad)
     assert "event_id" not in safe
     assert "duration_seconds" not in safe
     assert "SECRET" not in str(safe)
+
+
+@pytest.mark.parametrize("detail", ["compact", "rich"])
+def test_hosted_projection_applies_both_exclusion_policies_before_redaction(detail):
+    from gateway.plugin_redaction import project
+
+    base = {"observed_at": "2026-12-01T10:00:00Z", "event_type": "browser_click",
+            "source": "browser_extension", "app": "Chrome"}
+    ordinary = dict(base, event_id="ordinary", window_title="Work ticket",
+                    target_label="Open ticket")
+    chat = dict(base, event_id="chat", window_title="Generic workspace",
+                page_host="example.org", browser_hostname="web.whatsapp.com",
+                target_label="Private message text", metadata={
+                    "resource_reference": {"resource_ref": "owg:r:chatsecret"},
+                })
+    private = dict(base, event_id="private", window_title="Generic workspace",
+                   page_title="Private window (Incognito)", target_label="Private tab text",
+                   metadata={"resource_reference": {"resource_ref": "owg:r:tabsecret"}})
+    raw = {"rows": (ordinary, chat, private), "next_cursor": "next"}
+    original = deepcopy(raw)
+    safe = project(raw, secret="synthetic-key", principal="actor", detail=detail)
+    assert safe["next_cursor"] == "next"
+    assert [row["event_id"] for row in safe["rows"]] == ["ordinary", "chat", "private"]
+    assert safe["rows"][0]["target_label"] == "Open ticket"
+    for row in safe["rows"][1:]:
+        assert "window_title" not in row
+        assert "target_label" not in row
+        assert "resource_ref" not in row
+        assert "metadata" not in row
+    assert raw == original
