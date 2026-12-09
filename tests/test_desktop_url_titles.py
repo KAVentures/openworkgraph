@@ -653,3 +653,10 @@ def test_team_names_after_other_script_cues_stay_readable(title):
                                         ("مع أحمد علي", "أحمد"), ("Meeting with 김민준", "김민준")])
 def test_person_names_after_other_script_cues_are_still_tokenized(title, name):
     assert name not in btp.protect_titles_at_rest({"app": "Teams", "window_title": title})["window_title"]
+
+
+def test_dotted_names_in_captured_text_get_the_full_name_token():
+    from server.ai_context import redact_contextually
+    body = redact_contextually({"body": "ping jane.doe on it; see config.yaml and user.service.ts", "page_title": "x"})["body"]
+    full = btp.protect_titles_at_rest({"app": "Mail", "window_title": "Jane Doe"})["window_title"]
+    assert "doe" not in body and full in body and "config.yaml" in body and "user.service.ts" in body, body
