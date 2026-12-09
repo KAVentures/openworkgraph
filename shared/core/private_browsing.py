@@ -10,7 +10,11 @@ from typing import Any
 
 from .browser_utils import DEFAULT_BROWSER_APP_PATTERNS
 
-_BROWSER = re.compile(r"chrome|chromium|safari|firefox|microsoft edge|brave|vivaldi|opera", re.I)
+# A browser name must be a complete word, not a substring of ordinary work
+# vocabulary (e.g. Operations). Exact registered process names remain valid.
+_BROWSER = re.compile(
+    r"(?<!\w)(?:chrome|chromium|safari|firefox|microsoft edge|brave|vivaldi|opera)(?!\w)", re.I,
+)
 _MARKER = re.compile(
     r"(?:\(\s*(?:incognito|inkognito|inprivate)\s*\)|"
     r"[-–—]\s*(?:inprivate|private browsing|privat surfning))\s*$", re.I,
