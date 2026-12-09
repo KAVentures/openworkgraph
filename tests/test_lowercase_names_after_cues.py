@@ -155,3 +155,19 @@ def test_labelled_lowercase_names_and_list_items_are_masked(text, names):
 def test_lowercase_list_rule_keeps_ordinary_words(text, kept):
     for out in _both(text):
         assert out.endswith(kept), out
+
+
+@pytest.mark.parametrize("text,names", [
+    ("Last edited by mohammed 5 min ago", ("mohammed",)),
+    ("Shared by anna berg", ("anna", "berg")),
+    ("Seen by Lars, Priya and 3 others", ("Lars", "Priya")),
+])
+def test_names_after_by_cues_and_in_seen_by_lists(text, names):
+    for out in _both(text):
+        assert not any(name in out for name in names), out
+
+
+@pytest.mark.parametrize("text", ["created by design", "approved by legal"])
+def test_by_cue_keeps_ordinary_words(text):
+    for out in _both(text):
+        assert out == text

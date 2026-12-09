@@ -32,7 +32,9 @@ _SEGMENT_SPLIT_RE = re.compile(r"\s+[-–—|·]\s+|\s*[|·]\s*|:\s+")
 _SEARCH_TITLE_RE = re.compile(r"\s[-–—]\s(?:Google Search|Sök på Google)(?:\s[-–—].*)?$", re.I)
 _STRONG_CUE_RE = re.compile(
     r"(?<![\w:])(?:chat|meeting|meet|call|message|email|mail|reply|lunch|fika|1:1|dm|cc|bcc|attendee|assigned|assignee|owner|contact|"
-    r"dear|hi|hello|hej|möte|samtal|ring|patient|candidate)\s*:?\s+(?:with|from|to|med|från)?\s*$",
+    r"dear|hi|hello|hej|möte|samtal|ring|patient|candidate|"
+    r"(?:edited|shared|sent|created|added|invited|modified|updated|uploaded|posted|reviewed|approved|signed|seen)\s+by)"
+    r"\s*:?\s+(?:with|from|to|med|från)?\s*$",
     re.I,
 )
 

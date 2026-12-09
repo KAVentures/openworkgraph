@@ -136,14 +136,15 @@ _GREETING_GENERIC = frozenset(
 # after a strong person cue (the same rule as local AI-context cleaning).
 _LOWER_CUE_PAIR = re.compile(
     r"(?i:(?<![\w])(?:(?:chat|meeting|meet|call|message|email|mail|reply|lunch|fika|1:1|dm|möte|samtal)\s+"
-    r"(?:with|from|to|med|från)|cc|bcc|attendee|assigned\s+to|assignee|owner|contact|dear|hi|hello|hej|ring|patient|candidate)"
+    r"(?:with|from|to|med|från)|(?:edited|shared|sent|created|added|invited|modified|updated|uploaded|posted|reviewed|approved|signed|seen)\s+by|"
+    r"cc|bcc|attendee|assigned\s+to|assignee|owner|contact|dear|hi|hello|hej|ring|patient|candidate)"
     r"\s*:?\s+)(?P<first>[a-zà-öø-ÿ][a-zà-öø-ÿ'’-]+)\s+(?P<last>[a-zà-öø-ÿ][a-zà-öø-ÿ'’-]+)(?![\w'’-])"
 )
 
 # "Cc: anna, lars": a lower-case listed given name right after a masked person in a list.
 _LOWER_LIST_NEXT = re.compile(
     r"(?P<lead>\bPERSON_[0-9A-F]{10}(?:[ \t]*,[ \t]*(?:(?:and|och|und|og)[ \t]+)?|[ \t]+(?:and|och|und|og|&)[ \t]+))"
-    r"(?P<first>[a-zà-öø-ÿ][a-zà-öø-ÿ'’-]+)(?=[ \t]*(?:[,;.]|$)|[ \t]+(?:and|och|und|og|&)[ \t]+)",
+    r"(?P<first>[A-ZÀ-ÖØ-Þa-zà-öø-ÿ][a-zà-öø-ÿ'’-]+)(?=[ \t]*(?:[,;.]|$)|[ \t]+(?:and|och|und|og|&)[ \t]+)",
     re.MULTILINE,
 )
 
@@ -245,9 +246,9 @@ class PublicRedactor:
         text = self.person_detector.redact(text)
 
         def list_next(m: re.Match[str]) -> str:
-            first = m.group("first")
+            first = m.group("first").casefold()
             if first in FIRST_NAMES and first not in AMBIGUOUS_NAMES and first not in STOPWORDS:
-                return m.group("lead") + self._token("PERSON", first)
+                return m.group("lead") + self._token("PERSON", m.group("first"))
             return m.group(0)
 
         for _ in range(8):
