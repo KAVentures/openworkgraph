@@ -408,6 +408,34 @@ def _browser_privacy_migration_key(config: dict[str, Any]) -> str:
     return f"browser_privacy_v39:{BROWSER_HARDENING_REVISION}:{digest}"
 
 
+_BROWSER_MIGRATION_KEY = re.compile(
+    r"browser_privacy_v39:(?:(\d{4}-\d{2}-\d{2})-r(\d+):)?([0-9a-f]{12})"
+)
+
+
+def _clear_completed_browser_checkpoints(conn: sqlite3.Connection, migration_key: str) -> None:
+    """Retire only checkpoints superseded by a complete scan of the same config."""
+    current = _BROWSER_MIGRATION_KEY.fullmatch(migration_key)
+    if current is None or current[1] is None:
+        return
+    revision = (current[1], int(current[2]))
+    obsolete = []
+    for row in conn.execute(
+        "SELECT migration_key FROM privacy_migration_progress WHERE migration_key GLOB 'browser_privacy_v39:*'"
+    ):
+        key = row[0]
+        candidate = _BROWSER_MIGRATION_KEY.fullmatch(key)
+        if candidate is None or candidate[3] != current[3]:
+            # Unknown formats and other privacy configurations may represent
+            # unfinished work that this scan does not supersede.
+            continue
+        if key == migration_key or candidate[1] is None or (
+            candidate[1], int(candidate[2])
+        ) < revision:
+            obsolete.append((key,))
+    conn.executemany("DELETE FROM privacy_migration_progress WHERE migration_key = ?", obsolete)
+
+
 def harden_existing_browser_events(
     config: dict[str, Any], *, time_budget_seconds: float | None = 20.0, batch_size: int = 1000,
 ) -> int:
@@ -424,10 +452,6 @@ def harden_existing_browser_events(
     migration_key = _browser_privacy_migration_key(config)
     deadline = None if time_budget_seconds is None else _time.monotonic() + time_budget_seconds
     with connect() as conn:
-        if conn.execute(
-            "SELECT 1 FROM privacy_migrations WHERE migration_key = ?", (migration_key,)
-        ).fetchone():
-            return 0
         conn.execute(
             "CREATE TABLE IF NOT EXISTS privacy_migration_progress "
             "(migration_key TEXT PRIMARY KEY, last_id INTEGER NOT NULL)"
@@ -439,6 +463,13 @@ def harden_existing_browser_events(
             # computed from rows read outside the lock could overwrite their
             # committed changes or re-insert derived rows for purged events.
             conn.execute("BEGIN IMMEDIATE")
+            # A second worker may have finished while this worker waited
+            # for the write lock. Never reopen a completed migration.
+            if conn.execute(
+                "SELECT 1 FROM privacy_migrations WHERE migration_key = ?", (migration_key,)
+            ).fetchone():
+                _clear_completed_browser_checkpoints(conn, migration_key)
+                return changed
             row = conn.execute(
                 "SELECT last_id FROM privacy_migration_progress WHERE migration_key = ?", (migration_key,)
             ).fetchone()
@@ -451,7 +482,7 @@ def harden_existing_browser_events(
                 conn.execute(
                     "INSERT OR IGNORE INTO privacy_migrations(migration_key) VALUES (?)", (migration_key,)
                 )
-                conn.execute("DELETE FROM privacy_migration_progress WHERE migration_key = ?", (migration_key,))
+                _clear_completed_browser_checkpoints(conn, migration_key)
                 return changed
             for item in batch:
                 # Read-time projection must not hide a change from the
