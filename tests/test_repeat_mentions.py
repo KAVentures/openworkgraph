@@ -47,3 +47,17 @@ def test_ambiguous_words_and_unrelated_texts_stay_readable(text, kept):
 ])
 def test_links_and_paths_keep_their_segments(text, kept):
     assert redact_contextually(text).endswith(kept)
+
+
+@pytest.mark.parametrize("text,leaks", [
+    ("@Priya Shah can you check", ("Priya", "Shah")),
+    ("@Erik Johansson and @Lars Holm", ("Erik", "Johansson", "Lars", "Holm")),
+])
+def test_display_name_mentions_are_one_token(text, leaks):
+    for out in _both(text):
+        assert not any(leak in out for leak in leaks), out
+
+
+def test_mention_before_a_capitalised_sentence_word_keeps_it():
+    for out in _both("@Anna Please review"):
+        assert out.endswith(" Please review"), out

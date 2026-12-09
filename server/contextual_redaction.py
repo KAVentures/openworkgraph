@@ -335,6 +335,9 @@ _PARTICLE_NAME_RE = re.compile(
 # known given name or surname part count, so "@decorator", "@types/node",
 # "@everyone" and "@here" stay readable.
 _MENTION_RE = re.compile(r"(?<![\w@/.])@(?P<handle>[A-Za-z][A-Za-z0-9._-]{1,38}[A-Za-z0-9])(?![\w/@-]|\.\w)")
+_FULL_MENTION_RE = re.compile(
+    r"(?<![\w@/.])@(?P<first>[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ]+) (?P<last>[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ'’-]+)(?![\w@-])"
+)
 # "jane.doe" in body text and handles: a first name and surname joined by a dot.
 _DOTTED_NAME_RE = re.compile(r"(?<![A-Za-z0-9.@])([A-Za-z]{2,})\.([A-Za-z]{2,})(?![A-Za-z0-9@])")
 _WORD_RE = re.compile(r"[A-Za-zÀ-ÖØ-öø-ÿĀ-ɏ][A-Za-zÀ-ÖØ-öø-ÿĀ-ɏ'’-]*")
@@ -865,6 +868,16 @@ class Detector:
                 return "@" + stable_token("PERSON", m.group("handle").casefold())  # same token as chat titles
             return m.group(0)
 
+        # "@Priya Shah can you check": chat apps write the display name after @.
+        def full_mention(m: re.Match[str]) -> str:
+            first, last = m.group("first"), m.group("last")
+            if (self._first(first) and not self._ambiguous(first) and self._surname(last)
+                    and not self._ambiguous(last)):
+                from shared.core.sensitive_identifiers import stable_token
+                return "@" + stable_token("PERSON", f"{first} {last}".casefold())
+            return m.group(0)
+
+        out = _FULL_MENTION_RE.sub(full_mention, out)
         out = _MENTION_RE.sub(mention, out)
         out = _DASH_SIGNATURE_RE.sub(
             lambda m: m.group("lead") + self.person_token(m.group("name"))
