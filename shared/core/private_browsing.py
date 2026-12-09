@@ -47,6 +47,22 @@ def private_browser_record(value: dict[str, Any]) -> bool:
                if isinstance(title, str))
 
 
+def explicit_surface_exclusion_reason(value: dict[str, Any]) -> str | None:
+    """Apply the shared never-capture policy before transforming an event."""
+    from .personal_chat_privacy import personal_chat_record
+
+    if private_browser_record(value):
+        return "private_browser_window"
+    if personal_chat_record(value):
+        return "personal_chat_default"
+    meta = value.get("metadata")
+    if value.get("app") == "Excluded" and isinstance(meta, dict) and meta.get("excluded") is True:
+        reason = meta.get("excluded_by")
+        if reason in ("private_browser_window", "personal_chat_default"):
+            return reason
+    return None
+
+
 def excluded_evidence_record(value: dict[str, Any], *, reason: str) -> dict[str, Any]:
     """Retain the same structural envelope at capture and disclosure boundaries."""
     # An allowlist prevents new target/file/clipboard/screenshot fields from
