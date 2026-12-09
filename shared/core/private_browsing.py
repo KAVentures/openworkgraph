@@ -126,4 +126,28 @@ def suppress_private_browsing(value: Any) -> Any:
         return value
     if private_browser_record(value):
         return excluded_evidence_record(value, reason="private_browser_window")
+    # Earlier producers can blank the foreground identity before removing
+    # target/resource details. A recognized exclusion must remain a content
+    # boundary even when the original private-window marker is gone.
+    if value.get("app") == "Excluded" or (
+        "app" not in value and value.get("surface") == "Excluded"
+    ):
+        reason = browser_or_explicit_exclusion_reason(value)
+        if reason is not None:
+            safe = excluded_evidence_record(value, reason=reason)
+            # Preserve structural pagination and numeric context timing,
+            # never stale text, arbitrary metadata or screenshot pointers.
+            if type(value.get("id")) is int:
+                safe["id"] = value["id"]
+            metadata = value.get("metadata")
+            if "context_text" in value and isinstance(metadata, dict):
+                duration = metadata.get("duration_seconds")
+                if type(duration) in (int, float) and 0 <= duration < float("inf"):
+                    safe["metadata"]["duration_seconds"] = duration
+            for key in ("action", "resource_locator", "target_label", "context_text"):
+                if key in value:
+                    safe[key] = ""
+            if "screenshot_path" in value:
+                safe["screenshot_path"] = None
+            return safe
     return {key: suppress_private_browsing(child) for key, child in value.items()}
