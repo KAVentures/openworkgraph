@@ -31,12 +31,16 @@ _PERSONNUMMER_CUE_RE = re.compile(
 )
 _PERSON_WORD = r"[A-ZÅÄÖÉÜ][A-Za-zÅÄÖåäöÉéÜüÀ-ÖØ-öø-ÿ'’.-]*"
 _NAME_BEFORE_ID_RE = re.compile(
-    rf"(?P<name>{_PERSON_WORD}(?:\s+{_PERSON_WORD}){{1,3}})\s*,?\s*"
+    rf"(?P<name>{_PERSON_WORD}(?:[ \t]+{_PERSON_WORD}){{1,3}})\s*,?\s*"
     r"(?:personnummer|personnr|person\s*nr|pnr|samordningsnummer|samordningsnr|ssn)\s*[:=#-]?\s*$",
     re.IGNORECASE,
 )
+ID_NAME_LABEL_RE = re.compile(
+    r"(?i:patient|patienten|customer|kund|kunden|client|klient|elev|student|employee|anställd|medarbetare|"
+    r"name|namn|sökande|applicant|member|medlem|brukare|vårdtagare|boende)[ \t]+"
+)
 _NAME_DIRECTLY_BEFORE_ID_RE = re.compile(
-    rf"(?P<name>{_PERSON_WORD}(?:\s+{_PERSON_WORD}){{1,3}})\s+$"
+    rf"(?P<name>{_PERSON_WORD}(?:[ \t]+{_PERSON_WORD}){{1,3}})\s+$"
 )
 
 _MONTH = (
@@ -1052,6 +1056,10 @@ def redact_sensitive_identifiers(text: str, *, redact_adjacent_name: bool = Fals
                 name_match = _NAME_DIRECTLY_BEFORE_ID_RE.search(prefix)
             if name_match:
                 start, end = name_match.span("name")
+                # A field label before the name stays: "Patient Ulla Berg 19450312-1234".
+                lead = ID_NAME_LABEL_RE.match(raw, start, end)
+                if lead and lead.end() < end:
+                    start = lead.end()
                 replacements.append((start, end, _person_token_for_personnummer(canonical)))
 
     out = raw

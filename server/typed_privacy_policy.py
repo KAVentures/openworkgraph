@@ -15,6 +15,7 @@ from typing import Any
 from shared.core.browser_privacy import sanitize_pathname, sanitize_url_value
 from shared.core.sensitive_identifiers import (
     _ALREADY_TOKEN_RE,
+    ID_NAME_LABEL_RE,
     redact_sensitive_identifiers,
     structured_identifier_kind,
     tokenize_structured_identifier,
@@ -37,15 +38,15 @@ PATIENT_NAME_FIELDS = {
 _WORD = r"[A-ZÅÄÖÉÜ][A-Za-zÅÄÖåäöÉéÜüÀ-ÖØ-öø-ÿ'’.-]*"
 _PATIENT_LABEL_RE = re.compile(
     rf"(?P<prefix>\b(?i:patient|patientnamn|patient name|patientens namn)\s*[:\-]\s*)"
-    rf"(?P<name>{_WORD}(?:\s+{_WORD}){{0,3}})(?![\w])"
+    rf"(?P<name>{_WORD}(?:[ \t]+{_WORD}){{0,3}})(?![\w])"
 )
 _NAME_BEFORE_TOKEN_RE = re.compile(
-    rf"(?P<name>{_WORD}(?:\s+{_WORD}){{1,3}})\s*,?\s*"
+    rf"(?P<name>{_WORD}(?:[ \t]+{_WORD}){{1,3}})\s*,?\s*"
     r"(?:(?i:personnummer|personnr|person\s*nr|pnr|samordningsnummer|samordningsnr|ssn)\s*[:=#-]?\s*)"
     r"(?P<token>PERSONNUMMER_[0-9A-F]{6})"
 )
 _NAME_DIRECT_TOKEN_RE = re.compile(
-    rf"(?P<name>{_WORD}(?:\s+{_WORD}){{1,3}})\s+(?P<token>PERSONNUMMER_[0-9A-F]{{6}})"
+    rf"(?P<name>{_WORD}(?:[ \t]+{_WORD}){{1,3}})\s+(?P<token>PERSONNUMMER_[0-9A-F]{{6}})"
 )
 _PATIENT_CUE_RE = re.compile(
     r"\b(?:patient|patientnamn|patient\s+name|patientens\s+namn)\s*[:\-]?\s+",
@@ -94,6 +95,15 @@ def _redact_evidence_bound_names(text: str, presentation: Any) -> str:
             else presentation._token("PERSON", token)
         )
         whole = match.group(0)
+        lead = ID_NAME_LABEL_RE.match(match.string, match.start("name"), match.end("name"))
+        if lead and lead.end() < match.end("name"):
+            # "Patient Ulla Berg PERSONNUMMER_x": the field label stays readable.
+            name_start = lead.end()
+            name = match.string[name_start:match.end("name")]
+            replacement = "OWNER" if name.casefold() in owner_aliases else replacement
+            rel_start = name_start - match.start(0)
+            rel_end = match.end("name") - match.start(0)
+            return whole[:rel_start] + replacement + whole[rel_end:]
         rel_start = match.start("name") - match.start(0)
         rel_end = match.end("name") - match.start(0)
         return whole[:rel_start] + replacement + whole[rel_end:]
