@@ -470,6 +470,8 @@ def harden_existing_browser_events(
     """
     import time as _time
 
+    if type(batch_size) is not int or batch_size <= 0:
+        raise ValueError("browser hardening batch_size must be a positive integer")
     changed = 0
     migration_key = _browser_privacy_migration_key(config)
     deadline = None if time_budget_seconds is None else _time.monotonic() + time_budget_seconds
@@ -732,18 +734,22 @@ def protect_existing_titles(*, batch_size: int = 1000, pause_seconds: float = 0.
     left unchanged) and is marked done once finished. It only ever removes
     personal details; it cannot restore browser titles older versions reduced.
     """
+    if type(batch_size) is not int or batch_size <= 0:
+        raise ValueError("title protection batch_size must be a positive integer")
     changed = 0
     cache: dict[str, str] = {}  # histories repeat the same titles; protect each once
     with connect() as conn:
-        if conn.execute("SELECT 1 FROM privacy_migrations WHERE migration_key = ?", (TITLE_PROTECTION_MIGRATION,)).fetchone():
-            return 0
         conn.execute("CREATE TABLE IF NOT EXISTS privacy_migration_progress (migration_key TEXT PRIMARY KEY, last_id INTEGER NOT NULL)")
-        row = conn.execute("SELECT last_id FROM privacy_migration_progress WHERE migration_key = ?", (TITLE_PROTECTION_MIGRATION,)).fetchone()
-        last_id = int(row[0]) if row else 0
     while True:
         with connect() as conn:
-            # Same write lock as the browser re-hardening batches (see there).
+            # Read the shared checkpoint only after acquiring the writer lock.
+            # Multiple processes may run the same upgrade; a stale local
+            # cursor must not repeat work or reopen a completed migration.
             conn.execute("BEGIN IMMEDIATE")
+            if conn.execute("SELECT 1 FROM privacy_migrations WHERE migration_key = ?", (TITLE_PROTECTION_MIGRATION,)).fetchone():
+                return changed
+            row = conn.execute("SELECT last_id FROM privacy_migration_progress WHERE migration_key = ?", (TITLE_PROTECTION_MIGRATION,)).fetchone()
+            last_id = int(row[0]) if row else 0
             rows = conn.execute(
                 "SELECT * FROM events WHERE id > ? AND source != 'agent' ORDER BY id ASC LIMIT ?", (last_id, int(batch_size))
             ).fetchall()
