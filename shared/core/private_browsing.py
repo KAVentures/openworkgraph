@@ -40,9 +40,12 @@ def private_browser_record(value: dict[str, Any]) -> bool:
         "window_title", "page_title", "context_title", "resource_title", "display_hint",
     ))
     page_title = page.get("title") if isinstance(page, dict) else None
-    browser_app = next((value[field] for field in (
+    apps = (value.get(field) for field in (
         "app", "container_app", "app_or_surface", "surface", "work_surface",
-    ) if isinstance(value.get(field), str) and _browser_application(value[field])), "")
+    ))
+    container_app = meta.get("container_app") if isinstance(meta, dict) else None
+    browser_app = next((app for app in (*apps, container_app)
+                        if isinstance(app, str) and _browser_application(app)), "")
     return any(private_browser_window(browser_app, title) for title in (*titles, page_title)
                if isinstance(title, str))
 
