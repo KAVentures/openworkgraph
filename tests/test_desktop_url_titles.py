@@ -325,12 +325,18 @@ def test_ticket_numbers_and_counts_are_not_addresses(title):
     assert protect_titles_at_rest({"app": "Finder", "window_title": title})["window_title"] == title
 
 
-@_pytest.mark.parametrize("app,kept", [("Google Chrome", False), ("Slack", False), ("Code", True)])
-def test_handles_in_control_labels_follow_the_title_rule(app, kept):
+@_pytest.mark.parametrize("app", ["Google Chrome", "Slack", "Code"])
+def test_handles_in_control_labels_follow_the_title_rule(app):
+    # Name-like handles are people in every app; code decorators stay readable in editors.
     from shared.core.browser_title_privacy import protect_titles_at_rest
     e = {"app": app, "window_title": "x", "metadata": {"target": {"label": "Reply to @erik.lindqvist"}}}
-    label = protect_titles_at_rest(e)["metadata"]["target"]["label"]
-    assert ("erik" in label) is kept
+    assert "erik" not in protect_titles_at_rest(e)["metadata"]["target"]["label"]
+
+
+def test_code_decorators_in_editor_labels_stay_readable():
+    from shared.core.browser_title_privacy import protect_titles_at_rest
+    e = {"app": "Code", "window_title": "x", "metadata": {"target": {"label": "Go to @dataclass"}}}
+    assert protect_titles_at_rest(e)["metadata"]["target"]["label"] == "Go to @dataclass"
 
 
 @_pytest.mark.parametrize("title", ["Contact jane [at] acme [dot] com", "jane(at)acme.com", "jane {at} acme.com"])
