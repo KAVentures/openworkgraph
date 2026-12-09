@@ -440,6 +440,20 @@ _URL_QUERY_SECRET_RE = re.compile(
     r"x-goog-signature|access_token|id_token|refresh_token|auth(?:_token)?|ticket|otp|key|sas)=)"
     r"(?P<value>(?![A-Z][A-Z_]*_[0-9A-F]{6}\b)[^\s&#\"'<>]{8,})"
 )
+# Personal profile and payment links: the handle names one person
+# ("linkedin.com/in/jane-doe-123", "paypal.me/janedoe", "x.com/janedoe").
+# Site sections ("x.com/home", "instagram.com/explore") stay readable; code
+# hosts are left alone, where the path is usually a project or organisation.
+_PROFILE_LINK_RE = re.compile(
+    r"(?i)(?<![\w.-])(?P<host>(?:https?://)?(?:(?:www|m|mobile)\.)?"
+    r"(?:linkedin\.com/(?:in|pub)/|paypal\.me/|paypal\.com/paypalme/|venmo\.com/(?:u/)?|cash\.app/\$|"
+    r"revolut\.me/|t\.me/|(?:twitter|x|instagram|facebook|fb|tiktok|threads)\.(?:com|net)/@?|"
+    r"youtube\.com/@|medium\.com/@|bsky\.app/profile/|mastodon\.social/@))"
+    r"(?P<value>(?!(?:home|explore|settings|search|i|intent|share|hashtag|login|signup|messages|notifications|"
+    r"groups|events|watch|marketplace|pages|reel|reels|p|stories|accounts|about|help|policies|privacy|legal|"
+    r"terms|jobs|feed|company|school|profile\.php|sharer|dialog|tag|discover|trending|for-you|foryou|"
+    r"[A-Z][A-Z_]*_[0-9A-F]{6})(?![\w.-]))[A-Za-z0-9][A-Za-z0-9._-]{1,99})(?<![.])"
+)
 _SECRET_QUOTED_ASSIGN_RE = re.compile(
     rf"(?P<label>(?<![A-Za-z0-9])(?:export\s+)?{_SECRET_NAME}[\"']?\s*[:=]\s*)"
     r"(?P<quote>[\"'])(?P<value>[^\r\n\"']{4,})(?P=quote)",
@@ -1289,6 +1303,7 @@ def redact_sensitive_identifiers(text: str, *, redact_adjacent_name: bool = Fals
     )
     out = _SECRET_RE.sub(lambda m: stable_token("SECRET", m.group(0)), out)
     out = _URL_QUERY_SECRET_RE.sub(lambda m: m.group("label") + stable_token("SECRET", m.group("value")), out)
+    out = _PROFILE_LINK_RE.sub(lambda m: m.group("host") + stable_token("USER", m.group("value").casefold()), out)
 
     def quoted_secret_assignment_repl(match: re.Match[str]) -> str:
         value = match.group("value")
