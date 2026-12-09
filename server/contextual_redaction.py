@@ -475,6 +475,11 @@ class Detector:
                 continue
 
             # 5. "Surname, Firstname" / "Surname Firstname" (EHR / directory order).
+            if self._surname(w.text) and not self._ambiguous(w.text) and i + 1 >= len(words):
+                # A surname that ends the text after a cue: "Invoice from Lindqvist".
+                if weak and key not in AMBIGUOUS_NAMES:
+                    add(i, i + 1)
+                continue
             if self._surname(w.text) and not self._ambiguous(w.text) and i + 1 < len(words):
                 gap = text[w.end:words[i + 1].start]
                 # Same line only: "Best,\nRose" is a sign-off and a name, not "Surname, First".
@@ -488,7 +493,12 @@ class Detector:
                     add(i, i + 2)
                     continue
                 if weak and key not in AMBIGUOUS_NAMES:
-                    add(i, i + 1)
+                    # "with Bartholomew Quist": both listed surnames are one name.
+                    end = self._extend_surnames(words, i, text, loose=False)
+                    if end == i:  # "with Lindqvist Bygg AB" is a company
+                        continue
+                    if not self._before_place_or_org(words, end, text):
+                        add(i, end)
                     continue
 
             # 6. Already learned full identities: "Koyar Afrasyab".

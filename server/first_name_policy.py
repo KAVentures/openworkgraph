@@ -18,6 +18,7 @@ import json
 import re
 import threading
 from typing import Any
+from shared.core.sensitive_identifiers import UUID_RE
 
 AMBIGUOUS_SINGLE_NAME_WORDS = {
     "april", "august", "bill", "charity", "chase", "dawn", "faith", "grace",
@@ -428,8 +429,13 @@ def build_redactor(presentation: Any, *, persist_registry: bool = False):
             out,
         )
 
+        # Digit groups inside a UUID ("0fc8eedf-0292-4205-9376-...") are not a phone number.
+        uuid_spans = [m.span() for m in UUID_RE.finditer(out)]
+
         def phone_replacement(match: re.Match[str]) -> str:
             value = match.group(0)
+            if any(a <= match.start() < b for a, b in uuid_spans):
+                return value
             digits = re.sub(r"\D", "", value)
             if not 7 <= len(digits) <= 15:
                 return value

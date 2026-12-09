@@ -975,6 +975,32 @@ def _shield_tokens(text: str) -> tuple[str, list[str]]:
     return _OWG_TOKEN_RE.sub(keep, text), tokens
 
 
+# Canonical UUIDs are record and resource references, not personal numbers.
+# Their digit groups must never be read as a card, personnummer or phone number
+# ("55721795-8346-..." is not a card), so they are shielded whole.
+UUID_RE = re.compile(r"(?<![\w-])[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}(?![\w-])")
+_UUID_SHIELD_RE = re.compile("\ue002([\uf000-\uf8ff])\ue003")
+
+
+def shield_uuids(text: str) -> tuple[str, list[str]]:
+    """Swap canonical UUIDs for placeholders no detector matches; see unshield_uuids."""
+    found: list[str] = []
+
+    def keep(match: re.Match[str]) -> str:
+        if len(found) > 0xF8FF - 0xF000:
+            return match.group(0)
+        found.append(match.group(0))
+        return "\ue002" + chr(0xF000 + len(found) - 1) + "\ue003"
+
+    return UUID_RE.sub(keep, text), found
+
+
+def unshield_uuids(text: str, found: list[str]) -> str:
+    if not found:
+        return text
+    return _UUID_SHIELD_RE.sub(lambda m: found[ord(m.group(1)) - 0xF000], text)
+
+
 def _unshield_tokens(text: str, tokens: list[str]) -> str:
     if not tokens:
         return text
@@ -996,6 +1022,7 @@ def redact_sensitive_identifiers(text: str, *, redact_adjacent_name: bool = Fals
     # re-read by any detector: "PERSON_AD8327 call 12 ..." must not become an
     # IBAN. They are swapped for placeholders no detector can match.
     raw, shields = _shield_tokens(original)
+    raw, uuids = shield_uuids(raw)
 
     replacements: list[tuple[int, int, str]] = []
 
@@ -1145,7 +1172,7 @@ def redact_sensitive_identifiers(text: str, *, redact_adjacent_name: bool = Fals
 
     out = _CONN_PW_RE.sub(conn_repl, out)
 
-    out = _unshield_tokens(out, shields)
+    out = _unshield_tokens(unshield_uuids(out, uuids), shields)
 
     # Old v0.45 rows may already have lost the literal OCR value. We cannot
     # reconstruct it, but we can repair the semantics so an AI no longer reads

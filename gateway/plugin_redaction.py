@@ -14,7 +14,7 @@ import re
 from typing import Any, Iterable
 
 from server.contextual_redaction import Detector, Settings, STOPWORDS, ORGANIZATIONS
-from shared.core.sensitive_identifiers import redact_sensitive_identifiers, token_minter
+from shared.core.sensitive_identifiers import redact_sensitive_identifiers, shield_uuids, token_minter, unshield_uuids
 from shared.core.identity_cues import redact_explicit_person_cues, redact_labeled_person_fields
 
 _EMAIL = re.compile(r"(?<![\w.])([\w.+-]+@[\w.-]+\.[A-Za-z]{2,})(?![\w]|\.\w)")  # "mail a@b.se." ends at the dot
@@ -157,7 +157,8 @@ class PublicRedactor:
         return f"{kind}_{digest}"
 
     def text(self, value: str, *, max_chars: int = _MAX_TEXT) -> str:
-        text = str(value)
+        # UUIDs are references, not phone or card numbers: no detector sees them.
+        text, uuids = shield_uuids(str(value))
         # Same identifier/secret detectors as on-device capture, re-applied at
         # read time so text stored by older devices gets current protection.
         with token_minter(self._token):
@@ -212,6 +213,7 @@ class PublicRedactor:
             text, person_token=lambda name: self._token("PERSON", name),
             blocked_names=_SAFE_SINGLE_UI | STOPWORDS | ORGANIZATIONS,
         )
+        text = unshield_uuids(text, uuids)
         max_chars = max(40, min(int(max_chars), 1200))
         return text[:max_chars] + "…[truncated]" if len(text) > max_chars else text
 
