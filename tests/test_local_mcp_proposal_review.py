@@ -36,8 +36,14 @@ def _isolate_registration(monkeypatch):
 
 
 def _tools(bundle, calls, *, detail="redacted", authorize=None, audit=None,
-           protect=protect_observed_payload, release=None):
+           protect=protect_observed_payload, release=None, initial_visibility=None):
     authorize = authorize or (lambda _name: None)
+
+    def begin(name, *, proposal_visibility=False):
+        authorize(name)
+        if proposal_visibility:
+            return initial_visibility() if initial_visibility is not None else (detail, "a" * 64)
+        return None
 
     def get(path, params=None):
         calls.append((path, dict(params or {})))
@@ -55,7 +61,7 @@ def _tools(bundle, calls, *, detail="redacted", authorize=None, audit=None,
         return result
 
     runtime = SimpleNamespace(
-        authorize_tool=authorize,
+        authorize_tool=begin,
         secure_get=get,
         secure_get_proposal=lambda path, params=None: (get(path, params), detail, "a" * 64, dict(params or {})),
         authorize_proposal_release=release or (lambda name, _detail, _marker, _params: authorize(name)),
@@ -382,3 +388,36 @@ def test_projected_source_budget_applies_before_hashing_during_review(monkeypatc
     assert not releases and not audits
     # Ordinary navigation keeps its pre-existing behavior.
     assert "proposal_request" not in get(execution_ids="run-a,run-b")
+
+
+@pytest.mark.parametrize("initial", [None, ("full", "a" * 64), ("redacted", "b" * 64)])
+def test_proposal_refuses_missing_or_changed_initial_privacy_state(initial):
+    calls, releases, audits = [], [], []
+    get = _tools(evidence(), calls, initial_visibility=lambda: initial,
+                 release=lambda *args: releases.append(args),
+                 audit=lambda name, data: audits.append(data))
+    with pytest.raises(ValueError, match="privacy check unavailable|policy changed"):
+        get(execution_ids="run-a,run-b", include_proposal_request=True)
+    assert len(calls) == (0 if initial is None else 1)
+    assert not releases and not audits
+
+
+def test_initial_authorization_denial_never_reads_proposal_evidence():
+    calls = []
+
+    def denied(name):
+        raise PermissionError("initial access denied")
+
+    get = _tools(evidence(), calls, authorize=denied)
+    with pytest.raises(PermissionError, match="initial access denied"):
+        get(execution_ids="run-a,run-b", include_proposal_request=True)
+    assert not calls
+
+
+@pytest.mark.parametrize("prepare", [False, True])
+def test_pin_without_proposal_does_not_fall_back_to_evidence_navigation(prepare):
+    calls = []
+    get = _tools(evidence(), calls)
+    with pytest.raises(ValueError, match="requires proposal_json"):
+        get(execution_ids="run-a,run-b", evidence_sha256="a" * 64, include_proposal_request=prepare)
+    assert not calls
