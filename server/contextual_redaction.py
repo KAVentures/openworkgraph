@@ -181,6 +181,12 @@ _PRESENCE_RE = re.compile(
 _HANDLE_AFTER_CUE_RE = re.compile(
     r"(?P<cue>(?i:(?<![\w-])(?:assignee|assigned\s+to|owner|reviewer|author|approver|requester|reporter|by|from|cc|to)(?:\s*[:=]\s*|\s+)))"
     r"(?P<first>[a-z]{2,})(?P<sep>[._-])(?P<second>[a-z]{1,})(?![\w@.-])")
+# "Assigned to: mkowalski", "Reviewer: jsmith": an initial and a listed
+# surname of five or more letters as one sign-in name after a role label with a colon.
+_INITIAL_SURNAME_HANDLE_RE = re.compile(
+    r"(?P<cue>(?i:(?<![\w-])(?:assignee|assigned\s+to|owner|reviewer|author|approver|requester|reporter|"
+    r"handl[äa]ggare|tilldelad)\s*[:=]\s*@?))"
+    r"(?P<handle>(?P<initial>[a-z])(?P<surname>[a-z]{5,}))(?![\w@.-])")
 # Weak cues: common prepositions; the next word must already be a listed name.
 WEAK_CUES = (
     r"from|for|to|with|by|about|re|regarding|per|"
@@ -651,6 +657,14 @@ class Detector:
             if self._first(m.group("first").capitalize())
             and (len(m.group("second")) <= 2 or self._surname(m.group("second").capitalize()))
             else m.group(0), out)
+        def initial_surname(m: re.Match[str]) -> str:
+            surname = m.group("surname")
+            if (self._surname(surname.capitalize()) and not self._stop(surname) and not self._stop(m.group("handle"))
+                    and not re.search(r"(?:ing|ers|tion|sion|ness|ment|able|ible|ous|ive|ful|less|ly)$", m.group("handle"))):
+                return m.group("cue") + self.person_token(m.group("handle"))
+            return m.group(0)
+
+        out = _INITIAL_SURNAME_HANDLE_RE.sub(initial_surname, out)
         # Swedish/Nordic mail sign-off "/Anders" at the end of a line.
         out = _SLASH_SIGNOFF_RE.sub(
             lambda m: m.group("lead") + "/" + self.person_token(m.group("name"))
