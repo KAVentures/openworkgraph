@@ -63,7 +63,8 @@ _EXPLICIT_ID_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
         "PHONE",
         re.compile(
             r"(?P<label>\b(?:phone|tel(?:ephone)?|mobile|mob|cell(?:phone)?|telefon(?:nummer)?|mobil(?:nummer)?|"
-            r"tfn|fax|telefax|direct\s+line|direkt(?:nummer)?)(?:\b\.?|(?<=\.))\s*(?:no\.?\s*|nr\.?\s*|number\s*)?[:=#-]?\s*)"
+            r"tfn|fax|telefax|direct\s+line|direkt(?:nummer)?)(?:_?(?:number|no|nr)\b)?(?:\b\.?|(?<=\.))"
+            r"(?:[\"']\s*[:=]\s*[\"']|\s*(?:no\.?\s*|nr\.?\s*|number\s*)?[:=#-]?\s*))"
             r"(?P<value>(?!\d{4}-\d\d-\d\d|\d{1,2}[.:]\d\d\b)\+?\d(?:[\s.-]?\d){4,14})(?![\w-]|\.\d)",
             re.IGNORECASE,
         ),
@@ -131,8 +132,9 @@ _EXPLICIT_ID_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
         # "Username: mthompson" - a sign-in name after its label (a colon or =).
         "USER",
         re.compile(
-            r"(?P<label>\b(?:user\s*name|login(?:\s+name)?|user\s*id|user(?=\s*=)|sign[- ]in\s+name|"
-            r"anv[äa]ndarnamn|benutzername|nom\s+d.utilisateur|nombre\s+de\s+usuario|brukernavn|brugernavn)\s*[:=]\s*)"
+            r"(?P<label>\b(?:user[\s_]*name|login(?:[\s_]+name)?|user[\s_]*id|user(?=\s*=)|sign[- ]in\s+name|"
+            r"anv[äa]ndarnamn|benutzername|nom\s+d.utilisateur|nombre\s+de\s+usuario|brukernavn|brugernavn)"
+            r"(?:[\"']\s*[:=]\s*[\"']|\s*[:=]\s*))"
             r"(?P<value>(?![A-Z][A-Z_]*_[0-9A-F]{6}\b)[A-Za-z0-9][A-Za-z0-9._-]{1,62}[A-Za-z0-9_-])(?![\w@-]|\.\w)",
             re.IGNORECASE,
         ),

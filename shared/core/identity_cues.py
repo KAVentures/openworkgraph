@@ -101,11 +101,15 @@ _LABELED_PERSON = re.compile(
     r"(?i:(?<!\w)(?:(?:customer|client|requester|recipient|contact|"
     r"kund|kundnamn|kontaktperson|mottagare)\s*(?:name|namn)?|"
     # Form fields: "First name: Jonas  Last name: Berg", "Förnamn: Anna".
-    r"(?:first|last|full|given|family|middle|legal|display)\s*name|surname|"
+    r"(?:first|last|full|given|family|middle|legal|display)[\s_]*name|surname|"
     r"f[öo]rnamn|efternamn|mellannamn|vorname|nachname|pr[ée]nom|nom\s+de\s+famille|apellidos?|"
-    r"etunimi|sukunimi|fornavn|etternavn|efternavn)\s*[:=]\s*)"
+    r"etunimi|sukunimi|fornavn|etternavn|efternavn)(?:[\"']\s*[:=]\s*[\"']|\s*[:=]\s*))"
     r"([A-Za-zÀ-ÖØ-öø-ÿ][A-Za-zÀ-ÖØ-öø-ÿ'’-]{1,39}"
-    r"(?:[ \t]+(?!(?i:first|last|family|given|middle|sur)\s*name\b)(?![^\s:=]+\s*[:=])[A-Za-zÀ-ÖØ-öø-ÿ][A-Za-zÀ-ÖØ-öø-ÿ'’-]{1,39})?)(?![\w])"
+    r"(?:[ \t]+(?!(?i:first|last|family|given|middle|sur)\s*name\b)(?![^\s:=\"']+\s*[:=])[A-Za-zÀ-ÖØ-öø-ÿ][A-Za-zÀ-ÖØ-öø-ÿ'’-]{1,39})?)(?![\w])"
+)
+_QUOTED_NAME_KEY = re.compile(
+    r"(?i)(?:first|last|full|given|family|middle|legal)[\s_]*name|surname|f[öo]rnamn|efternamn|vorname|nachname|pr[ée]nom|"
+    r"apellidos?|etunimi|sukunimi|fornavn|etternavn|efternavn|(?:customer|client|contact|kund)[\s_]*(?:name|namn)"
 )
 _FIELD_NON_NAMES = frozenset(
     "none unknown pending refund refunds status paid unpaid open closed "
@@ -163,6 +167,11 @@ def redact_labeled_person_fields(
     def replace(match: re.Match[str]) -> str:
         name = match.group(1)
         words = name.split()
+        label = match.group(0)[: match.start(1) - match.start()]
+        # A quoted key is code or config ("client": "entra", "displayName":
+        # "Analysts"): only explicit personal-name keys count there.
+        if ('"' in label or "'" in label) and not _QUOTED_NAME_KEY.search(label):
+            return match.group(0)
         if any(word.casefold() in blocked() for word in words):
             return match.group(0)
         if "_" in name or any(re.fullmatch(r"[A-Z][A-Z_]*_[0-9A-F]{4,}", w) for w in words):
