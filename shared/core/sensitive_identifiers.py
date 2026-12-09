@@ -358,6 +358,7 @@ _SECRET_RE = re.compile(
     r"|(?:sk|rk)_test_[A-Za-z0-9]{16,}"
     r"|dop_v1_[a-f0-9]{64}"
     r"|pypi-[A-Za-z0-9_-]{50,}"
+    r"|whsec_[A-Za-z0-9+/]{24,}"
     r"|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}"
     r")(?![A-Za-z0-9])"
 )
@@ -366,16 +367,36 @@ _SECRET_NAME = (
     r"[A-Za-z0-9_.-]*"
     r"(?:secret|token|api[_-]?key|access[_-]?key|private[_-]?key|password|passwd|pwd|passcode|"
     r"l[öo]senord|passwort|kennwort|mot[ _-]de[ _-]passe|contrase[ñn]a|senha|wachtwoord|salasana|"
-    r"passord|adgangskode|has[łl]o|parola|пароль|pin[_-]?code|access[_-]?code)"
+    r"passord|adgangskode|has[łl]o|parola|пароль|pin[_-]?code|access[_-]?code|"
+    r"account[_-]?key|shared[_-]?access[_-]?(?:key|signature))"
     r"[A-Za-z0-9_.-]*"
 )
 _SECRET_QUOTED_ASSIGN_RE = re.compile(
-    rf"(?P<label>(?<![A-Za-z0-9])(?:export\s+)?{_SECRET_NAME}\s*[:=]\s*)"
+    rf"(?P<label>(?<![A-Za-z0-9])(?:export\s+)?{_SECRET_NAME}[\"']?\s*[:=]\s*)"
     r"(?P<quote>[\"'])(?P<value>[^\r\n\"']{4,})(?P=quote)",
     re.IGNORECASE,
 )
+# Settings that describe a secret rather than hold one: "token_url", "token_type",
+# "password_policy", "secret_name", "api_key_header"; and URL values.
+_SECRET_METADATA_NAME_RE = re.compile(
+    r"(?:url|uri|endpoint|type|path|file|name|length|expiry|expires(?:_in|_at)?|ttl|policy|hint|field|label|"
+    r"count|header|prefix|format|version|provider|scope|scopes|id_?field|env|location|ref)[\"']?\s*[:=]\s*$",
+    re.IGNORECASE,
+)
+
+
+def _secret_metadata(label: str, value: str) -> bool:
+    name = re.sub(r"^\s*(?:export\s+)?", "", label)
+    if _SECRET_METADATA_NAME_RE.search(name) or "://" in value:
+        return True
+    # Documentation placeholders ("<current edit token>", "aaaa...aaaa") are not secrets.
+    return bool(re.fullmatch(r"<[^<>]{1,80}>", value) or re.fullmatch(r"(.)\1{7,}", value))
+
+
+# Docker/registry config: "auth": "dXNlcjpwYXNzd29yZA==" is base64 user:password.
+_JSON_AUTH_RE = re.compile(r"(?P<label>[\"']auth[\"']\s*:\s*)(?P<quote>[\"'])(?P<value>[A-Za-z0-9+/]{12,}={0,2})(?P=quote)")
 _SECRET_ASSIGN_RE = re.compile(
-    rf"(?P<label>(?<![A-Za-z0-9])(?:export\s+)?{_SECRET_NAME}\s*[:=]\s*)"
+    rf"(?P<label>(?<![A-Za-z0-9])(?:export\s+)?{_SECRET_NAME}[\"']?\s*[:=]\s*)"
     r"(?P<value>[^\s\"',;]{8,})",
     re.IGNORECASE,
 )
@@ -438,7 +459,7 @@ _BEARER_RE = re.compile(
     r"(?P<value>[A-Za-z0-9._~+/-]{16,}=*)"
 )
 _CONN_PW_RE = re.compile(
-    r"(?i)\b(?P<pre>[a-z][a-z0-9+.-]*://[^\s:/@]+:)"
+    r"(?i)\b(?P<pre>[a-z][a-z0-9+.-]*://[^\s:/@]*:)"
     r"(?P<value>[^\s@]{4,})(?P<post>@)"
 )
 _PRIVATE_KEY_BLOCK_RE = re.compile(
@@ -1024,6 +1045,10 @@ UUID_RE = re.compile(r"(?<![\w-])[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0
 _UUID_SHIELD_RE = re.compile("\ue002([\uf000-\uf8ff])\ue003")
 
 
+_SECRET_BEFORE_UUID_RE = re.compile(
+    rf"(?:{_SECRET_NAME}[\"']?\s*[:=]\s*[\"']?|\bbearer\s+|\b(?:pass\s?code|pin|otp)\s*[:=]?\s*)$", re.IGNORECASE)
+
+
 def shield_uuids(text: str) -> tuple[str, list[str]]:
     """Swap canonical UUIDs for placeholders no detector matches; see unshield_uuids."""
     found: list[str] = []
@@ -1031,6 +1056,8 @@ def shield_uuids(text: str) -> tuple[str, list[str]]:
     def keep(match: re.Match[str]) -> str:
         if len(found) > 0xF8FF - 0xF000:
             return match.group(0)
+        if _SECRET_BEFORE_UUID_RE.search(match.string, max(0, match.start() - 80), match.start()):
+            return match.group(0)  # "_authToken=<uuid>", "Bearer <uuid>": a credential, not a reference
         found.append(match.group(0))
         return "\ue002" + chr(0xF000 + len(found) - 1) + "\ue003"
 
@@ -1177,16 +1204,17 @@ def redact_sensitive_identifiers(text: str, *, redact_adjacent_name: bool = Fals
 
     def quoted_secret_assignment_repl(match: re.Match[str]) -> str:
         value = match.group("value")
-        if _ALREADY_TOKEN_RE.fullmatch(value):
+        if _ALREADY_TOKEN_RE.fullmatch(value) or _secret_metadata(match.group("label"), value):
             return match.group(0)
         quote = match.group("quote")
         return f"{match.group('label')}{quote}{stable_token('SECRET', value)}{quote}"
 
     out = _SECRET_QUOTED_ASSIGN_RE.sub(quoted_secret_assignment_repl, out)
+    out = _JSON_AUTH_RE.sub(quoted_secret_assignment_repl, out)
 
     def secret_assignment_repl(match: re.Match[str]) -> str:
         value = match.group("value")
-        if _ALREADY_TOKEN_RE.fullmatch(value):
+        if _ALREADY_TOKEN_RE.fullmatch(value) or _secret_metadata(match.group("label"), value):
             return match.group(0)
         # Help text and already-masked values are not secrets:
         # "Password: required", "password: forgotten", "Password: ********".
