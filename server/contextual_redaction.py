@@ -303,6 +303,10 @@ _ABSENCE_NOTE_RE = re.compile(
 _GENITIVE_S_RE = re.compile(
     r"(?<![\w'’-])(?P<word>[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ]{2,}s)(?=\s+[A-Za-zÀ-ÖØ-öø-ÿĀ-ɏ])"
 )
+_NAMES_SEEN = threading.local()
+_CAPITALISED_MENTION_RE = re.compile(
+    r"(?<![\w'’-])(?P<word>[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ]+(?:-[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ]+)?)(?P<poss>['’]s)?(?![\w-])"
+)
 _CHAT_NICK_RE = re.compile(
     r"(?m)(?P<lead>^[ \t]*(?:\[?\d{1,2}:\d{2}(?::\d{2})?(?:\s?[AP]M)?\]?[ \t]*)?)<(?P<nick>[A-Za-z][A-Za-z0-9._-]{1,30})>(?=[ \t])"
 )
@@ -691,6 +695,9 @@ class Detector:
         for suffix in ("'s", "’s"):
             if normalized.endswith(suffix):
                 normalized = normalized[: -len(suffix)]
+        seen = getattr(_NAMES_SEEN, "names", None)
+        if seen is not None:
+            seen.append(normalized)
         if normalized in self._owner:
             return "OWNER"
         return self._learned_token(normalized) or self._token("PERSON", normalized)
@@ -698,6 +705,48 @@ class Detector:
     def redact(self, text: str) -> str:
         if not text or not any(ch.isalpha() or ch.isdigit() for ch in text):
             return text
+        outer = getattr(_NAMES_SEEN, "names", None)
+        _NAMES_SEEN.names = []
+        try:
+            out = self._redact_once(text)
+            return self._repeat_mentions(out, _NAMES_SEEN.names)
+        finally:
+            _NAMES_SEEN.names = outer
+
+    def _repeat_mentions(self, out: str, names: list[str]) -> str:
+        """Later bare mentions of a person found in this text get that person's token.
+
+        "Meeting with Anna Berg. Later Berg said..." and "Hej Anna! Anna, kan
+        du..." name the same person twice; the second mention has no cue of its
+        own. Only capitalised words that are part of a detected name count, and
+        ambiguous given names, stop words and parts shared by two people do not.
+        """
+        if not names:
+            return out
+        parts: dict[str, str] = {}
+        shared: set[str] = set()
+        for name in dict.fromkeys(names):
+            for word in name.split():
+                key = word.strip("'’-.")
+                if (len(key) < 3 or not key.isalpha() or key in STOPWORDS or key in AMBIGUOUS_NAMES
+                        or key in ORGANIZATIONS or key in LOWERCASE_COMMON_WORDS or key in self._never_words):
+                    continue
+                if parts.get(key, name) != name:
+                    shared.add(key)
+                parts.setdefault(key, name)
+        for key in shared:
+            parts.pop(key, None)
+        if not parts:
+            return out
+
+        def mention(m: re.Match[str]) -> str:
+            word, suffix = m.group("word"), m.group("poss") or ""
+            name = parts.get(word.casefold())
+            return self.person_token(name) + suffix if name else m.group(0)
+
+        return _CAPITALISED_MENTION_RE.sub(mention, out)
+
+    def _redact_once(self, text: str) -> str:
         out = text
         # User "always redact" phrases first (whole-word, case-insensitive).
         for phrase in self._always:

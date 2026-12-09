@@ -1,0 +1,41 @@
+"""Later bare mentions of a person found in the same text get that person's token."""
+import re
+
+import pytest
+
+from gateway.plugin_redaction import PublicRedactor
+from server.ai_context import redact_contextually
+
+
+@pytest.fixture(autouse=True)
+def _data(tmp_path, monkeypatch):
+    monkeypatch.setenv("WORKFLOW_OBSERVER_DATA", str(tmp_path))
+
+
+def _both(text):
+    return redact_contextually(text), PublicRedactor(secret="k" * 32, principal="o|a", owner_names=[]).text(text)
+
+
+@pytest.mark.parametrize("text,leak", [
+    ("Meeting with Anna Berg. Later Berg said it was fine.", "Berg"),
+    ("Hej Anna! Anna, kan du kolla?", "Anna"),
+    ("Call with Priya Shah. Shah will send the deck.", "Shah"),
+])
+def test_later_mentions_share_the_token(text, leak):
+    for out in _both(text):
+        tokens = re.findall(r"PERSON_[0-9A-F]{6,10}", out)
+        assert leak not in out and len(tokens) == 2 and tokens[0] == tokens[1], out
+
+
+def test_a_part_shared_by_two_people_stays_readable():
+    for out in _both("Meeting with Anna Berg and Anna Lind. Anna said ok."):
+        assert out.endswith("Anna said ok."), out
+
+
+@pytest.mark.parametrize("text,kept", [
+    ("Mail from Will Smith. Will you join?", "Will you join?"),
+    ("Berg is a mountain.", "Berg is a mountain."),
+])
+def test_ambiguous_words_and_unrelated_texts_stay_readable(text, kept):
+    for out in _both(text):
+        assert out.endswith(kept), out
