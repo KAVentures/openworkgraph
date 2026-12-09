@@ -98,6 +98,31 @@ CREATE TABLE IF NOT EXISTS privacy_migrations (
   migration_key TEXT PRIMARY KEY,
   applied_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+
+-- Appends change MAX(id); in-place rewrites and non-tail deletions do not.
+-- A persistent generation makes those mutations visible across connections,
+-- and rolls back together with the evidence mutation on failure.
+CREATE TABLE IF NOT EXISTS evidence_cache_revision (
+  singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+  generation INTEGER NOT NULL DEFAULT 0
+);
+INSERT OR IGNORE INTO evidence_cache_revision(singleton, generation) VALUES (1, 0);
+CREATE TRIGGER IF NOT EXISTS trg_events_cache_update AFTER UPDATE ON events
+BEGIN
+  UPDATE evidence_cache_revision SET generation = generation + 1 WHERE singleton = 1;
+END;
+CREATE TRIGGER IF NOT EXISTS trg_events_cache_delete AFTER DELETE ON events
+BEGIN
+  UPDATE evidence_cache_revision SET generation = generation + 1 WHERE singleton = 1;
+END;
+CREATE TRIGGER IF NOT EXISTS trg_normalized_cache_update AFTER UPDATE ON normalized_events
+BEGIN
+  UPDATE evidence_cache_revision SET generation = generation + 1 WHERE singleton = 1;
+END;
+CREATE TRIGGER IF NOT EXISTS trg_normalized_cache_delete AFTER DELETE ON normalized_events
+BEGIN
+  UPDATE evidence_cache_revision SET generation = generation + 1 WHERE singleton = 1;
+END;
 """
 
 
@@ -305,12 +330,18 @@ def harden_existing_sensitive_identifiers() -> int:
 
 
 def table_revision(*, operational: bool = False) -> tuple[int, int]:
-    """Cheap append-only cache revision; late queued events always receive a new id."""
+    """Cheap cache revision covering appends and transactional evidence rewrites."""
     table = "normalized_events" if operational else "events"
     try:
         with connect() as conn:
-            row = conn.execute(f"SELECT COALESCE(MAX(id), 0) AS max_id FROM {table}").fetchone()
-            return int(row["max_id"] or 0), 0
+            row = conn.execute(
+                f"SELECT COALESCE(MAX(id), 0) AS max_id, "
+                "(SELECT generation FROM evidence_cache_revision WHERE singleton = 1) AS generation "
+                f"FROM {table}"
+            ).fetchone()
+            if row["generation"] is None:
+                return -1, 0  # an incomplete revision is never cacheable
+            return int(row["max_id"] or 0), int(row["generation"])
     except sqlite3.OperationalError:
         # Analytics unit tests can supply an in-memory event loader without
         # initializing SQLite. Production startup always initializes the DB.
