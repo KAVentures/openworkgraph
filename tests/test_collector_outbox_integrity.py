@@ -547,3 +547,98 @@ def test_queue_health_reports_retry_deferred_separately_without_changing_legacy_
         "total": 3, "deliverable": 2, "blocked": 1,
         "retry_deferred": 0, "blocked_without_retry": 1,
     }
+
+
+@pytest.mark.parametrize("stage", ["enqueue", "reopen", "late", "retry"])
+@pytest.mark.parametrize("identity,reason", [
+    ({"app": "Signal.exe", "window_title": "SYNTHETIC_SECRET"}, "personal_chat_default"),
+    ({"app": "msedge.exe", "window_title": "SYNTHETIC_SECRET (InPrivate)"}, "private_browser_window"),
+    ({"app": "Excluded", "window_title": "SYNTHETIC_SECRET",
+      "metadata": {"excluded": True, "excluded_by": "private_browser_window"}}, "private_browser_window"),
+])
+def test_explicit_queue_exclusion_survives_all_delivery_entry_points(tmp_path, stage, identity, reason):
+    from copy import deepcopy
+
+    path = tmp_path / "queue.db"
+    queue = EventOutbox(path)
+    raw = event("hidden", **deepcopy(identity))
+    raw["metadata"]["target"] = {"label": "SYNTHETIC_SECRET"}
+    raw["screenshot_path"] = "/SYNTHETIC_SECRET"
+    original = deepcopy(raw)
+    if stage == "enqueue":
+        queue.enqueue(raw)
+    else:
+        insert_raw(path, [("hidden", json.dumps(raw))])
+        if stage == "reopen":
+            queue = EventOutbox(path)
+        elif stage == "retry":
+            with sqlite3.connect(path) as conn:
+                conn.execute("UPDATE pending_events SET blocked_reason = 'server_validation_rejected', "
+                             "retry_after = 0, attempts = 3 WHERE event_id = 'hidden'")
+    queue.enqueue(event("work"))
+    result = queue.pending()
+    assert raw == original
+    assert [row["event_id"] for row in result] == ["hidden", "work"]
+    hidden = result[0]
+    assert hidden["app"] == "Excluded"
+    assert hidden["window_title"] == ""
+    assert hidden["screenshot_path"] is None
+    assert hidden["metadata"]["excluded_by"] == reason
+    assert "SYNTHETIC_SECRET" not in repr(hidden)
+    with sqlite3.connect(path) as conn:
+        payload, attempts = conn.execute(
+            "SELECT payload_json, attempts FROM pending_events WHERE event_id = 'hidden'"
+        ).fetchone()
+        assert json.loads(payload) == hidden
+        assert attempts == (3 if stage == "retry" else 0)
+    assert queue.still_deliverable(result) == result
+    assert queue.defer_rejected([hidden], "server_validation_rejected") == 1
+    assert queue.acknowledge_sent([result[1]]) == 1
+    assert queue.count() == 1
+
+
+@pytest.mark.parametrize("mutation", ["replace", "delete"])
+def test_late_explicit_queue_rewrite_does_not_send_stale_snapshot(tmp_path, monkeypatch, mutation):
+    from collector import outbox as module
+
+    path = tmp_path / "queue.db"
+    queue = EventOutbox(path)
+    raw = event("hidden", app="Signal.exe", window_title="SYNTHETIC_SECRET")
+    insert_raw(path, [("hidden", json.dumps(raw))])
+    queue.enqueue(event("work"))
+    original = module._protect_explicit_exclusion
+    fired = False
+
+    def mutate_after_read(value):
+        nonlocal fired
+        if value["event_id"] == "hidden" and not fired:
+            fired = True
+            with sqlite3.connect(path) as writer:
+                if mutation == "replace":
+                    writer.execute("UPDATE pending_events SET payload_json = ? WHERE event_id = 'hidden'",
+                                   (json.dumps(event("hidden", window_title="replacement")),))
+                else:
+                    writer.execute("DELETE FROM pending_events WHERE event_id = 'hidden'")
+        return original(value)
+
+    monkeypatch.setattr(module, "_protect_explicit_exclusion", mutate_after_read)
+    assert [row["event_id"] for row in queue.pending()] == ["work"]
+    assert fired
+    with sqlite3.connect(path) as conn:
+        row = conn.execute("SELECT payload_json FROM pending_events WHERE event_id = 'hidden'").fetchone()
+    if mutation == "replace":
+        assert json.loads(row[0])["window_title"] == "replacement"
+        assert queue.pending()[0]["window_title"] == "replacement"
+    else:
+        assert row is None
+
+
+def test_ordinary_late_queue_payload_is_not_rewritten(tmp_path):
+    path = tmp_path / "queue.db"
+    queue = EventOutbox(path)
+    raw = event("ordinary", window_title="Work ticket", metadata={"target": {"label": "Review"}})
+    payload = json.dumps(raw, indent=2)
+    insert_raw(path, [("ordinary", payload)])
+    assert queue.pending() == [raw]
+    with sqlite3.connect(path) as conn:
+        assert conn.execute("SELECT payload_json FROM pending_events").fetchone()[0] == payload
