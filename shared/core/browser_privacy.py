@@ -786,9 +786,13 @@ def _explicit_exclusion_reason(event: dict[str, Any]) -> str | None:
     meta = event.get("metadata")
     if event.get("app") == "Excluded" and isinstance(meta, dict) and meta.get("excluded") is True:
         previous = meta.get("excluded_by")
-        if previous in ("private_browser_window", "personal_chat_default", "never_record_list"):
+        if previous in ("private_browser_window", "personal_chat_default", "previously_excluded"):
             return previous
-        return "previously_excluded"
+        # Older browser exclusions lack a reason. Do not reinterpret unrelated
+        # desktop exclusions or discard their legitimate aggregate timings.
+        event_type = event.get("event_type")
+        if isinstance(event_type, str) and event_type.startswith("browser_"):
+            return "previously_excluded"
     return None
 
 
@@ -800,6 +804,15 @@ def _excluded_browser_evidence(event: dict[str, Any], reason: str) -> dict[str, 
     event_type = safe.get("event_type")
     if isinstance(event_type, str) and event_type.startswith("browser_"):
         safe["metadata"].update(source="browser_extension", action=event_type.removeprefix("browser_"))
+    meta = event.get("metadata")
+    privacy = meta.get("privacy") if isinstance(meta, dict) else None
+    if isinstance(privacy, dict):
+        flags = {key: privacy[key] for key in (
+            "typed_values", "clipboard_contents", "url_query", "url_fragment",
+            "token_like_path_segments", "business_object_references", "resource_reference_locators",
+        ) if key in privacy and isinstance(privacy[key], bool)}
+        if flags:
+            safe["metadata"]["privacy"] = flags
     return safe
 
 
@@ -929,6 +942,11 @@ def _harden_browser_event(event: dict[str, Any], config: dict[str, Any]) -> dict
     excluded = browser_event_is_excluded(
         app=str(e.get("app") or "Browser"),
         title=title,
+        hostname=hostname,
+        config=config,
+    ) or browser_event_is_excluded(
+        app=str(e.get("app") or "Browser"),
+        title=str(event.get("window_title") or ""),
         hostname=hostname,
         config=config,
     )
