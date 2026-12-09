@@ -69,6 +69,15 @@ COMMANDS = (
     Command('manual-evidence-profile-branch-review-ledger-comparison-membership-tables-query-compact-gap-checkpoint-verify', 'manual_evidence_profile_branch_review_ledger_comparison_membership_tables_query_compact_gap_checkpoint_verification_operator', 'Reconstruct exact original, selected and final checkpoint scope from retained packet bytes.', 'Pilot evaluation'),
     Command('manual-evidence-profile-branch-review-ledger-comparison-membership-tables-query-compact-gap-checkpoint-full-query-replay', 'manual_evidence_profile_branch_review_ledger_comparison_membership_tables_query_compact_gap_checkpoint_full_query_replay_operator', 'Independently replay every checkpoint packet projection from the original retained full query.', 'Pilot evaluation'),
     Command('manual-evidence-profile-branch-review-ledger-comparison-membership-tables-query-compact-gap-checkpoint-target-evidence', 'manual_evidence_profile_branch_review_ledger_comparison_membership_tables_query_compact_gap_checkpoint_target_evidence_operator', 'Project bounded exact target evidence and supplying packet provenance from a verified checkpoint.', 'Pilot evaluation'),
+    Command('manual-evidence-profile-branch-review-ledger-comparison-membership-tables-query-compact-gap-checkpoint-target-evidence-bundle', 'manual_evidence_profile_branch_review_ledger_comparison_membership_tables_query_compact_gap_checkpoint_target_evidence_bundle_operator', 'Retain exact bounded checkpoint evidence pages and optional structural predicate catalog.', 'Pilot evaluation'),
+    Command('manual-evidence-profile-branch-review-ledger-comparison-membership-tables-query-compact-gap-checkpoint-target-evidence-bundle-integrity', 'manual_evidence_profile_branch_review_ledger_comparison_membership_tables_query_compact_gap_checkpoint_target_evidence_bundle_integrity_operator', 'Check fixed evidence bundle bytes and internal arithmetic offline without claiming underlying checkpoint replay.', 'Pilot evaluation'),
+    Command('manual-evidence-profile-branch-review-ledger-comparison-membership-tables-query-compact-gap-checkpoint-target-evidence-normalized-context', 'manual_evidence_profile_branch_review_ledger_comparison_membership_tables_query_compact_gap_checkpoint_target_evidence_normalized_context_operator', 'Normalize verified evidence rows into lossless readable tables with exact byte accounting.', 'Pilot evaluation'),
+    Command('manual-evidence-profile-branch-review-ledger-comparison-membership-tables-query-compact-gap-checkpoint-target-evidence-normalized-context-integrity', 'manual_evidence_profile_branch_review_ledger_comparison_membership_tables_query_compact_gap_checkpoint_target_evidence_normalized_context_integrity_operator', 'Verify normalized context exact bytes and expanded consistency without original bundle replay.', 'Pilot evaluation'),
+    Command('manual-evidence-profile-branch-review-ledger-comparison-membership-tables-query-compact-gap-checkpoint-target-evidence-normalized-context-references', 'manual_evidence_profile_branch_review_ledger_comparison_membership_tables_query_compact_gap_checkpoint_target_evidence_normalized_context_references_operator', 'Resolve explicit exact measurement and predicate row references against a pinned private context.', 'Pilot evaluation'),
+    Command('manual-evidence-profile-branch-review-ledger-comparison-membership-tables-query-compact-gap-checkpoint-target-evidence-normalized-context-citation-index', 'manual_evidence_profile_branch_review_ledger_comparison_membership_tables_query_compact_gap_checkpoint_target_evidence_normalized_context_citation_index_operator', 'Page exact precomputed citation row digests from a pinned private context.', 'Pilot evaluation'),
+    Command('manual-evidence-profile-branch-review-ledger-comparison-membership-tables-query-compact-gap-checkpoint-target-evidence-normalized-context-comparison', 'manual_evidence_profile_branch_review_ledger_comparison_membership_tables_query_compact_gap_checkpoint_target_evidence_normalized_context_comparison_operator', 'Compare disclosed rows across independently pinned normalized evidence contexts.', 'Pilot evaluation'),
+    Command('manual-evidence-profile-branch-review-ledger-comparison-membership-tables-query-compact-gap-checkpoint-target-evidence-normalized-context-citation-attachment', 'manual_evidence_profile_branch_review_ledger_comparison_membership_tables_query_compact_gap_checkpoint_target_evidence_normalized_context_citation_attachment_operator', 'Audit untrusted exact citation attachments to existing claim occurrences without semantic adjudication.', 'Pilot evaluation'),
+    Command('manual-evidence-profile-branch-review-ledger-comparison-membership-tables-query-compact-gap-checkpoint-target-evidence-normalized-context-citation-workset', 'manual_evidence_profile_branch_review_ledger_comparison_membership_tables_query_compact_gap_checkpoint_target_evidence_normalized_context_citation_workset_operator', 'Prepare explicit citation worksets and enforce exact selected claim and evidence scope.', 'Pilot evaluation'),
     Command('manual-evidence-profile-branch-review-ledger-comparison-membership-tables-query-compact-gap-fulfillment', 'manual_evidence_profile_branch_review_ledger_comparison_membership_tables_query_compact_gap_fulfillment_operator', 'Fulfill one exact retained gap request from independently replayed full query and prior compact packets.', 'Pilot evaluation'),
     Command('manual-evidence-profile-branch-review-ledger-comparison-membership-tables-query-compact-gap-requests', 'manual_evidence_profile_branch_review_ledger_comparison_membership_tables_query_compact_gap_requests_operator', 'Produce exact explicit retrieval scopes for missing compact query measurements without dispatching them.', 'Pilot evaluation'),
     Command('manual-evidence-profile-branch-review-ledger-comparison-membership-tables-query-compact-coverage', 'manual_evidence_profile_branch_review_ledger_comparison_membership_tables_query_compact_coverage_operator', 'Reconcile explicitly supplied compact query packets without inferring missing pair or joint measurements.', 'Pilot evaluation'),
@@ -205,6 +214,30 @@ COMMANDS = (
 _GROUPS = ('Local review', 'Advisory exchange', 'Opt-in external client', 'Pilot evaluation')
 _BY_NAME = {command.name: command for command in COMMANDS}
 
+# Fixed aliases keep the existing canonical registry and module bindings intact.
+ALIASES = {
+    'gap-checkpoint': 'manual-evidence-profile-branch-review-ledger-comparison-membership-tables-query-compact-gap-checkpoint',
+    'gap-checkpoint-verify': 'manual-evidence-profile-branch-review-ledger-comparison-membership-tables-query-compact-gap-checkpoint-verify',
+    'gap-checkpoint-replay': 'manual-evidence-profile-branch-review-ledger-comparison-membership-tables-query-compact-gap-checkpoint-full-query-replay',
+    'gap-checkpoint-evidence': 'manual-evidence-profile-branch-review-ledger-comparison-membership-tables-query-compact-gap-checkpoint-target-evidence',
+    'gap-checkpoint-bundle': 'manual-evidence-profile-branch-review-ledger-comparison-membership-tables-query-compact-gap-checkpoint-target-evidence-bundle',
+    'gap-checkpoint-bundle-integrity': 'manual-evidence-profile-branch-review-ledger-comparison-membership-tables-query-compact-gap-checkpoint-target-evidence-bundle-integrity',
+    'gap-checkpoint-context': 'manual-evidence-profile-branch-review-ledger-comparison-membership-tables-query-compact-gap-checkpoint-target-evidence-normalized-context',
+    'gap-checkpoint-context-integrity': 'manual-evidence-profile-branch-review-ledger-comparison-membership-tables-query-compact-gap-checkpoint-target-evidence-normalized-context-integrity',
+    'gap-checkpoint-context-refs': 'manual-evidence-profile-branch-review-ledger-comparison-membership-tables-query-compact-gap-checkpoint-target-evidence-normalized-context-references',
+    'gap-checkpoint-citations': 'manual-evidence-profile-branch-review-ledger-comparison-membership-tables-query-compact-gap-checkpoint-target-evidence-normalized-context-citation-index',
+    'gap-checkpoint-context-compare': 'manual-evidence-profile-branch-review-ledger-comparison-membership-tables-query-compact-gap-checkpoint-target-evidence-normalized-context-comparison',
+    'gap-checkpoint-citation-audit': 'manual-evidence-profile-branch-review-ledger-comparison-membership-tables-query-compact-gap-checkpoint-target-evidence-normalized-context-citation-attachment',
+    'gap-checkpoint-citation-workset': 'manual-evidence-profile-branch-review-ledger-comparison-membership-tables-query-compact-gap-checkpoint-target-evidence-normalized-context-citation-workset',
+    'gap-chain-select': 'manual-evidence-profile-branch-review-ledger-comparison-membership-tables-query-compact-gap-chain-select',
+    'gap-chain-select-verify': 'manual-evidence-profile-branch-review-ledger-comparison-membership-tables-query-compact-gap-chain-select-verify',
+    'gap-chain-continue': 'manual-evidence-profile-branch-review-ledger-comparison-membership-tables-query-compact-gap-chain-continue',
+    'gap-chain-continue-verify': 'manual-evidence-profile-branch-review-ledger-comparison-membership-tables-query-compact-gap-chain-continue-verify',
+    'gap-chain-batch-export': 'manual-evidence-profile-branch-review-ledger-comparison-membership-tables-query-compact-gap-chain-continue-batch-export',
+    'gap-chain-compare': 'manual-evidence-profile-branch-review-ledger-comparison-membership-tables-query-compact-gap-chain-compare',
+    'gap-chain-report': 'manual-evidence-profile-branch-review-ledger-comparison-membership-tables-query-compact-gap-chain-report',
+}
+
 
 def help_text():
     lines = ['Usage: python -m evals.advisory_investigation COMMAND [OPERATION AND OPTIONS]', '',
@@ -217,6 +250,10 @@ def help_text():
             if command.group == group:
                 lines.append(f'  {command.name:<16} {command.description}')
         lines.append('')
+    lines.append('Short private gap workflow aliases (same confirmations and digests):')
+    for alias, name in ALIASES.items():
+        lines.append(f'  {alias:<30} {_BY_NAME[name].description}')
+    lines.append('')
     lines.extend(['External transmission is available only through the explicit client send operation.',
                   'The client requires separate exact disclosure and transmission confirmations.',
                   'Do not include provider credentials in command-line arguments.',
@@ -230,9 +267,9 @@ def main(argv=None):
         print(help_text())
         return 0
     if values == ['commands']:
-        print('\n'.join(command.name for command in COMMANDS))
+        print('\n'.join([*(command.name for command in COMMANDS), *ALIASES]))
         return 0
-    command = _BY_NAME.get(values[0])
+    command = _BY_NAME.get(ALIASES.get(values[0], values[0]))
     if command is None:
         # Do not echo arbitrary arguments, including accidental credentials
         # or private source paths, in the top-level error message.
