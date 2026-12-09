@@ -20,7 +20,7 @@ from typing import Any
 
 from collector.privacy import should_exclude
 from shared.core.browser_privacy import reharden_synced_browser_event
-from shared.core.private_browsing import explicit_surface_exclusion_reason
+from shared.core.private_browsing import browser_or_explicit_exclusion_reason
 
 DEFAULTS: dict[str, list[str]] = {
     "excluded_apps": ["1Password", "Bitwarden", "KeePass", "Keychain Access", "Messages", "iMessage", "WhatsApp", "Signal", "Telegram"],
@@ -104,7 +104,7 @@ def apply_to_desktop_event(event: dict[str, Any], config: dict[str, Any]) -> dic
     including events already marked with the explicit exclusion reason.
     """
     meta = event.get("metadata") if isinstance(event.get("metadata"), dict) else {}
-    if explicit_surface_exclusion_reason(event) is not None:
+    if browser_or_explicit_exclusion_reason(event) is not None:
         return reharden_synced_browser_event(event)
     source = str(event.get("source") or meta.get("source") or "desktop").lower()
     if source in {"agent", "browser_extension"} or str(event.get("event_type") or "").startswith("browser_"):
