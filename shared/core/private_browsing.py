@@ -64,6 +64,10 @@ def explicit_surface_exclusion_reason(value: dict[str, Any]) -> str | None:
         reason = meta.get("excluded_by")
         if reason in ("private_browser_window", "personal_chat_default"):
             return reason
+    if excluded_surface and value.get("excluded") is True:
+        reason = value.get("excluded_by")
+        if reason in ("private_browser_window", "personal_chat_default"):
+            return reason
     return None
 
 
@@ -133,6 +137,14 @@ def suppress_private_browsing(value: Any) -> Any:
         "app" not in value and value.get("surface") == "Excluded"
     ):
         reason = browser_or_explicit_exclusion_reason(value)
+        if reason == "personal_chat_default" and value.get("app") == "Excluded" and (
+            value.get("excluded") is True and value.get("excluded_by") == reason
+        ):
+            # Older AI payloads use top-level personal-chat markers.
+            # Keep their established projection shape across repeated passes.
+            from .personal_chat_privacy import suppress_personal_chat_evidence
+
+            return suppress_personal_chat_evidence(value)
         if reason is not None:
             safe = excluded_evidence_record(value, reason=reason)
             # Preserve structural pagination and numeric context timing,
