@@ -84,7 +84,8 @@ _EXPLICIT_ID_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
         re.compile(
             r"(?P<label>\b(?:bsn|burgerservicenummer|pesel|dni|nie|nif|codice\s+fiscale|steuer-?id|"
             r"steueridentifikationsnummer|sozialversicherungsnummer|svnr|ahv(?:-?nr)?|"
-            r"national\s+(?:id|insurance)(?:\s+(?:number|no\.?))?|nino|ssn|social\s+security(?:\s+number)?|"
+            r"national\s+(?:id|insurance)(?:\s+(?:number|no\.?))?|nino|ssn|itin|(?-i:EIN|ABN)|social\s+(?:security|insurance)(?:\s+number)?|"
+            r"num[ée]ro\s+de\s+s[ée]curit[ée]\s+sociale|n[úu]mero\s+de\s+(?:la\s+)?seguridad\s+social|"
             r"fødselsnummer|fodselsnummer|henkilötunnus|hetu|cpr(?:-?nr|-?nummer)?|kennitala|"
             r"passport(?:\s+(?:number|no\.?))?|passnummer|employee\s+(?:id|number|no\.?)|personnel\s+(?:number|no\.?)|staff\s+(?:id|number|no\.?)|anst[äa]llningsnummer|personalnummer|personalausweis(?:nummer)?|ausweis(?:nummer|-?nr\.?)|id[- ]card(?:\s+(?:number|no\.?))?|identity\s+card(?:\s+(?:number|no\.?))?|carte\s+d.identit[ée]|id-kort(?:snummer)?|tax\s+id|tin|vin|"
             r"driver.?s?\s+licen[cs]e(?:\s+(?:number|no\.?))?|driving\s+licen[cs]e(?:\s+(?:number|no\.?))?|k[öo]rkort(?:snummer|s-?nr\.?)?|f[üu]hrerschein(?:nummer)?|permis\s+de\s+conduire|rijbewijs(?:nummer)?|k[øo]rekort(?:nummer)?|f[øo]rerkort(?:nummer)?|ajokortti(?:numero)?|"
@@ -97,7 +98,7 @@ _EXPLICIT_ID_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
             r"member\s+id|policy\s+(?:number|no)|insurance\s+(?:number|no)|health\s+(?:card|insurance)\s+(?:number|no)|"
             r"account\s+no|acct\.?(?:\s*(?:no|number))?|acc\.?(?=\s*[:=#-]?\s*\d{6,})|routing(?:\s+(?:number|no))?|aba(?:\s+(?:number|no|routing))?|"
             r"sort\s*code|bsb)(?:\b\.?|(?<=\.))\s*[:=#-]?\s*)"
-            r"(?P<value>[A-Za-z0-9]*(?:-[A-Za-z0-9]*)?\d[A-Za-z0-9./-]*[A-Za-z0-9](?: [A-Za-z0-9./-]*\d[A-Za-z0-9./-]*){0,4})",
+            r"(?P<value>[A-Za-z0-9]*(?:-[A-Za-z0-9]*)?\d[A-Za-z0-9./-]*[A-Za-z0-9](?: (?-i:[A-Z])(?= \d)| [A-Za-z0-9./-]*\d[A-Za-z0-9./-]*){0,4})",
             re.IGNORECASE,
         ),
     ),
