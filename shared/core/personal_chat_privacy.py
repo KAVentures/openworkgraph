@@ -22,9 +22,8 @@ _TITLE_CHAT = re.compile(
 
 
 def personal_chat_surface(*, app: str = "", title: str = "", hostname: str = "") -> bool:
-    application = str(app or "").strip().casefold()
-    host = str(hostname or "").strip().casefold().removesuffix(".")
-    host = host.split(":", 1)[0]
+    application = str(app or "").strip().casefold().removesuffix(".exe")
+    host = str(hostname or "").strip().casefold().split(":", 1)[0].removesuffix(".")
     return (
         application in _PERSONAL_APPS
         or host in _PERSONAL_HOSTS
@@ -41,21 +40,29 @@ def suppress_personal_chat_evidence(value: Any) -> Any:
     """
     if isinstance(value, list):
         return [suppress_personal_chat_evidence(item) for item in value]
+    if isinstance(value, tuple):
+        return tuple(suppress_personal_chat_evidence(item) for item in value)
     if not isinstance(value, dict):
         return value
     meta = value.get("metadata") if isinstance(value.get("metadata"), dict) else {}
     page = meta.get("page") if isinstance(meta.get("page"), dict) else {}
-    hostname = (value.get("page_host") or value.get("browser_hostname")
-                or page.get("hostname") or "")
-    title = (value.get("window_title") or value.get("display_hint")
-             or value.get("resource_title") or "")
-    if personal_chat_surface(
-        app=str(value.get("app") or ""), title=str(title), hostname=str(hostname),
-    ):
+    # Any explicit personal surface on this record takes precedence over
+    # generic aliases. Do not combine identity across neighboring records.
+    apps = (value.get(field) for field in (
+        "app", "container_app", "app_or_surface", "surface", "work_surface",
+    ))
+    titles = (value.get(field) for field in (
+        "window_title", "page_title", "context_title", "resource_title", "display_hint",
+    ))
+    hosts = (value.get("page_host"), value.get("browser_hostname"), page.get("hostname"))
+    if (any(personal_chat_surface(app=app) for app in apps if isinstance(app, str))
+        or any(personal_chat_surface(title=title) for title in (*titles, page.get("title"))
+               if isinstance(title, str))
+        or any(personal_chat_surface(hostname=host) for host in hosts if isinstance(host, str))):
         structural = {
             field: value[field]
             for field in ("event_id", "observed_at", "source", "event_type", "duration_seconds")
-            if field in value and not isinstance(value[field], (dict, list))
+            if field in value and (value[field] is None or isinstance(value[field], (str, int, float, bool)))
         }
         structural.update(
             app="Excluded",
