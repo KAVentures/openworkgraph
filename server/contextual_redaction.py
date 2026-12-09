@@ -261,6 +261,28 @@ _SLAVIC_CUE_NAME_RE = re.compile(
     r"sastanak|sastanka|razgovor|poziv|poruka|sestanek|pogovor|klic|sporočilo)\s+(?i:ze|z|se|sa|s)\s+)"
     r"(?P<name>" + _SLAVIC_LATIN_WORD + r"(?:\s" + _SLAVIC_LATIN_WORD + r")?)(?![\w])"
 )
+# Japanese, Chinese and Korean put the honorific after the name, with no
+# space in Japanese and Chinese: "山田太郎様", "田中さん", "王伟先生",
+# "김민수님", "박지영 씨". Words that take the same suffix but name a role
+# or a group ("お客様", "皆さん", "고객님", "선생님") stay readable.
+_CJK_HONORIFIC_NAME_RE = re.compile(
+    r"(?P<name>[㐀-鿿]{1,4}|[ァ-ヺー]{2,10})(?P<suffix>様|さま|さん|殿|くん|ちゃん|先生|女士|小姐|夫人)"
+    # Korean particles may follow the suffix: "김민수님께", "박지영 씨에게".
+    r"|(?<![가-힯])(?P<kname>[가-힯]{2,4})(?P<ksuffix>님|\s?씨(?=$|[^가-힯]|께|에게|가|는|를|의|와|도|한테))"
+)
+_CJK_ROLE_WORDS = frozenset(
+    "客 お客 皆 皆々 各位 担当 担当者 ご担当者 神 王 奥 父 母 兄 姉 弟 妹 子 先方 貴社 御社 社長 部長 課長 "
+    "会員 利用者 購入者 申込者 関係者 当選者 参加者 応募者 患者 女 男 大家 医 各 亲爱的 尊敬的 "
+    "ユーザー メンバー スタッフ オーナー ゲスト ファン チーム ママ パパ カスタマー クライアント お嬢 "
+    "고객 선생 사장 부장 팀장 과장 대표 회장 교수 원장 실장 이사 차장 대리 주임 매니저 관리자 담당자 "
+    "여러분 회원 학생 부모 아버 어머 형 누나 언니 오빠 손 고객센터 작가 기사 의사 목사 신부".split()
+)
+
+
+def _cjk_role(name: str) -> bool:
+    return name in _CJK_ROLE_WORDS or name.endswith(("者", "員", "方", "様", "达", "们"))
+
+
 # Vietnamese names are written surname first with a Văn/Thị middle name
 # ("Nguyen Van An", "Trần Thị Mai"); the middle name marks the whole span.
 _VI_SURNAMES = (
@@ -353,7 +375,8 @@ _FULL_MENTION_RE = re.compile(
 # "jane.doe" in body text and handles: a first name and surname joined by a dot.
 _DOTTED_NAME_RE = re.compile(r"(?<![A-Za-z0-9.@])([A-Za-z]{2,})\.([A-Za-z]{2,})(?![A-Za-z0-9@])")
 _WORD_RE = re.compile(r"[A-Za-zÀ-ÖØ-öø-ÿĀ-ɏ][A-Za-zÀ-ÖØ-öø-ÿĀ-ɏ'’-]*")
-_TOKEN_RE = re.compile(r"\b(?:OWNER(?:_EMAIL|_PHONE)?|PERSON|[A-Z][A-Z_]*_[0-9A-F]{4,})\b")
+# ASCII edges: a token is often written straight against CJK text ("PERSON_1A2B3C様").
+_TOKEN_RE = re.compile(r"(?<![0-9A-Za-z_])(?:OWNER(?:_EMAIL|_PHONE)?|PERSON|[A-Z][A-Z_]*_[0-9A-F]{4,})(?![0-9A-Za-z_])")
 _URL_RE = re.compile(r"(?:https?://|www\.)\S+", re.IGNORECASE)
 _LONG_ID_RE = re.compile(r"(?<![\w+-])\d{10,}(?![\w-])")  # "+4790012345" is a phone number
 _SEGMENT_SPLIT_RE = re.compile(r"\s+[-–—|·]\s+|\s*[|·]\s*|:\s+")
@@ -809,6 +832,13 @@ class Detector:
         out = _OTHER_SCRIPT_AUTHOR_RE.sub(
             lambda m: m.group(0) if _GROUP_WORD_RE.search(m.group("name"))
             else self.person_token(m.group("name")) + m.group("verb"), out)
+        def cjk_honorific(m: re.Match[str]) -> str:
+            name = m.group("name") or m.group("kname")
+            suffix = m.group("suffix") or m.group("ksuffix")
+            if _cjk_role(name) or _GROUP_WORD_RE.search(name):
+                return m.group(0)
+            return self.person_token(name) + suffix
+        out = _CJK_HONORIFIC_NAME_RE.sub(cjk_honorific, out)
         def particle_name(m: re.Match[str]) -> str:
             words = m.group(0).split()
             first, last = m.group("first"), words[-1]
