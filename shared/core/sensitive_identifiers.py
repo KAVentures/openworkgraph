@@ -136,6 +136,20 @@ _EXPLICIT_ID_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
         ),
     ),
     (
+        # "Reviewer: j.doe", "Assigned to: anna.berg" - a person-shaped handle
+        # (lowercase name parts joined by a dot, or an initial and underscore)
+        # after a role label; file names and domains such as "package.json"
+        # or "example.com" stay readable.
+        "PERSON",
+        re.compile(
+            r"(?P<label>\b(?:assign(?:ed\s+to|ee)|reviewers?|reporter|author|owner|requested\s+by|created\s+by|"
+            r"approved\s+by|handl[äa]ggare|tilldelad|ansvarig|zugewiesen(?:\s+an)?|bearbeiter)\s*:\s*@?)"
+            r"(?P<value>(?-i:(?!(?:github|gitlab|system|service|admin|root|team|ci|bot|noreply|dependabot|renovate)\.)[a-z]{1,20}\.(?!(?:bot|actions|service|system|admin|team|json|js|ts|tsx|py|md|txt|yml|yaml|toml|lock|html|css|io|com|org|net|dev|app|se|exe|sh)\b)[a-z]{2,30}"
+            r"|[a-z]_[a-z]{2,30}))(?![\w@.-])",
+            re.IGNORECASE,
+        ),
+    ),
+    (
         # "Account: 1234-5678-9012" - a bare account label only counts before digits.
         "ACCOUNT_ID",
         re.compile(
