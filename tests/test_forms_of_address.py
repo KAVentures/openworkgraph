@@ -31,3 +31,18 @@ def test_surname_after_form_of_address_is_protected(text, title, leak):
 def test_letters_and_words_that_look_like_titles_stay_readable(text):
     for out in _both(text):
         assert out == text
+
+
+@pytest.mark.parametrize("text,leaks", [
+    ("Mail de Thierry Fournier", ("Thierry", "Fournier")),
+    ("Réunion avec Sébastien Moreau", ("Sébastien", "Moreau")),
+    ("Hervé Lefèvre a écrit :", ("Hervé", "Lefèvre")),
+])
+def test_french_names_are_protected(text, leaks):
+    for out in _both(text):
+        assert not any(leak in out for leak in leaks), out
+
+
+def test_french_everyday_word_stays_readable():
+    for out in _both("le Bonnet rouge"):
+        assert out == "le Bonnet rouge"
