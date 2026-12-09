@@ -338,7 +338,7 @@ _GENERIC_ACCOUNTS = frozenset({
     "nobody", "postgres", "git", "pi", "dev", "developer", "test", "home", "~",
 })
 _HOME_DIR_RE = re.compile(r"(?i)(?P<pre>(?:^|(?<=[\s\"'(=:]))(?:[A-Z]:)?[\\/](?:users|home)[\\/])(?P<user>[^\\/\s:\"'<>|]{1,64})")
-_PROMPT_RE = re.compile(r"(?<![\w.@-])(?P<user>[A-Za-z_][A-Za-z0-9._-]{0,31})@(?P<host>[A-Za-z0-9][A-Za-z0-9.-]{0,62})(?=:)")
+_PROMPT_RE = re.compile(r"(?<![\w.@:/-])(?P<user>[A-Za-z_][A-Za-z0-9._-]{0,31})@(?P<host>[A-Za-z0-9][A-Za-z0-9.-]{0,62})(?=:)")
 _PERSONAL_HOST_RE = re.compile(r"\b[A-Z][a-z]+(?:'s|s)?-(?:MacBook(?:-(?:Pro|Air))?|iMac|Mac(?:-mini)?|PC|Laptop|Desktop)\b")
 
 

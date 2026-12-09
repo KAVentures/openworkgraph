@@ -424,3 +424,9 @@ def test_each_account_name_keeps_its_own_token():
 def test_generic_accounts_and_code_paths_stay_readable(app, title):
     from shared.core.browser_title_privacy import protect_titles_at_rest
     assert protect_titles_at_rest({"app": app, "window_title": title})["window_title"] == title
+
+
+def test_password_in_a_connection_string_is_not_read_as_a_prompt_user():
+    from shared.core.browser_title_privacy import protect_titles_at_rest
+    out = protect_titles_at_rest({"app": "Terminal", "window_title": "psql postgres://admin:Sup3rS3cret@db.prod.internal:5432/app"})["window_title"]
+    assert "Sup3rS3cret" not in out and "USER_" not in out
