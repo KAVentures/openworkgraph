@@ -183,6 +183,8 @@ _INITIAL_SURNAME_RE = re.compile(
 # An honorific is a strong person cue, so a particle surname after it is a name
 # even when the surname is unknown: "mevrouw de Vries", "Herr von Weizsäcker",
 # "Mme de la Tour". The honorific itself stays readable.
+# Cheap pre-check so the honorific alternation only runs on text with a particle.
+_PARTICLE_HINT_RE = re.compile(r"\s(?:van|von|de|del|della|der|den|da|das|dos|du|di|la|le|ter|ten|af|av|zu)\s")
 _HONORIFIC_PARTICLE_RE = re.compile(
     rf"(?<![\w])(?P<honorific>(?:{HONORIFICS}|{_LOWER_HONORIFICS})\s+)"
     r"(?P<name>(?:(?:van|von|de|del|della|der|den|da|das|dos|du|di|la|le|ter|ten|af|av|zu)\s+){1,3}"
@@ -576,9 +578,10 @@ class Detector:
         out = _DOTTED_NAME_RE.sub(
             lambda m: self.person_token(f"{m.group(1).capitalize()} {m.group(2).capitalize()}")
             if self._first(m.group(1).capitalize()) and self._surname(m.group(2).capitalize()) else m.group(0), out)
-        out = _HONORIFIC_PARTICLE_RE.sub(
-            lambda m: m.group(0) if _CAPITALISED_BEFORE_RE.search(m.string[max(0, m.start() - 40):m.start()])
-            else m.group("honorific") + self.person_token(m.group("name")), out)
+        if _PARTICLE_HINT_RE.search(out):
+            out = _HONORIFIC_PARTICLE_RE.sub(
+                lambda m: m.group(0) if _CAPITALISED_BEFORE_RE.search(m.string[max(0, m.start() - 40):m.start()])
+                else m.group("honorific") + self.person_token(m.group("name")), out)
         out = _INITIAL_SURNAME_RE.sub(
             lambda m: self.person_token(m.group(0))
             if self._surname(m.group("surname")) and not self._ambiguous(m.group("surname"))
