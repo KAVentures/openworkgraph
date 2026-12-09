@@ -139,7 +139,9 @@ STRONG_CUES = (
     r"skickat\s+av|tilldelad|mottagare|avsändare|patient|"
     r"reporter|lead|interview|interviewing|candidate|1:1|one-on-one|"
     r"wife|husband|daughter|son|mother|father|colleague|"
-    r"dotter|son|mor|mamma|far|pappa|make|maka|sambo|kollega|anhörig"
+    r"dotter|son|mor|mamma|far|pappa|make|maka|sambo|kollega|anhörig|"
+    # Messaging verbs: the next word must still be a listed given name or surname.
+    r"ping|pinga|dm|sms|text|remind|ask|tell|thanks|thank|tack|fråga|påminn|sms:a"
 )
 # Weak cues: common prepositions; the next word must already be a listed name.
 WEAK_CUES = (
@@ -190,6 +192,7 @@ _HONORIFIC_PARTICLE_RE = re.compile(
     r"(?P<name>(?:(?:van|von|de|del|della|der|den|da|das|dos|du|di|la|le|ter|ten|af|av|zu)\s+){1,3}"
     r"[A-ZÀ-ÖØ-Þ][a-zà-öø-ÿ'’-]+(?:-[A-ZÀ-ÖØ-Þ][a-zà-öø-ÿ'’-]+)?)(?![\w])"
 )
+_SLASH_SIGNOFF_RE = re.compile(r"(?P<lead>(?:^|(?<=[\s,]))\s*)/(?P<name>[A-ZÀ-ÖØ-Þ][a-zà-öø-ÿ]+)(?=[ \t]*(?:\n|$))")
 # "Vitamin D. Brown rice", "Plan B. Smith": a capitalised word directly before
 # the initial makes it part of a product/plan name, not a person's initial.
 _CAPITALISED_BEFORE_RE = re.compile(r"[A-ZÀ-ÖØ-Þ][\w'’-]*\s+$")
@@ -575,6 +578,10 @@ class Detector:
             return m.group(0)
 
         out = _MENTION_RE.sub(mention, out)
+        # Swedish/Nordic mail sign-off "/Anders" at the end of a line.
+        out = _SLASH_SIGNOFF_RE.sub(
+            lambda m: m.group("lead") + "/" + self.person_token(m.group("name"))
+            if self._first(m.group("name")) else m.group(0), out)
         out = _DOTTED_NAME_RE.sub(
             lambda m: self.person_token(f"{m.group(1).capitalize()} {m.group(2).capitalize()}")
             if self._first(m.group(1).capitalize()) and self._surname(m.group(2).capitalize()) else m.group(0), out)

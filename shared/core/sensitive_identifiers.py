@@ -49,8 +49,19 @@ _EXPLICIT_ID_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
         "SENSITIVE_NUMBER",
         re.compile(
             r"(?P<label>\b(?i:license\s+plate|licence\s+plate|number\s+plate|plate|registration(?:\s+(?:number|no))?|"
-            r"reg(?:\s+(?:number|no))?|regnr|registreringsnummer|kennzeichen)(?:\b\.?|(?<=\.))\s*[:=#-]?\s*)"
+            r"reg(?:\.?\s*(?:number|no|nr))?|regnr|registreringsnummer|kennzeichen)(?:\b\.?|(?<=\.))\s*[:=#-]?\s*)"
             r"(?P<value>[A-Z]{1,3}[ -]?\d{1,4}[A-Z]{0,3}|\d{1,4}[ -]?[A-Z]{1,3})\b",
+        ),
+    ),
+    (
+        # Short phone numbers are only recognisable by their label
+        # ("phone: 555-0132", "Tel 123 45 67"); unlabelled 7-digit runs stay readable.
+        "PHONE",
+        re.compile(
+            r"(?P<label>\b(?:phone|tel(?:ephone)?|mobile|mob|cell(?:phone)?|telefon(?:nummer)?|mobil(?:nummer)?|"
+            r"tfn|direct\s+line|direkt(?:nummer)?)(?:\b\.?|(?<=\.))\s*(?:no\.?\s*|nr\.?\s*|number\s*)?[:=#-]?\s*)"
+            r"(?P<value>(?!\d{4}-\d\d-\d\d|\d{1,2}[.:]\d\d\b)\+?\d(?:[\s.-]?\d){4,14})(?![\w-]|\.\d)",
+            re.IGNORECASE,
         ),
     ),
     (
@@ -87,8 +98,9 @@ _EXPLICIT_ID_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     (
         "PATIENT_ID",
         re.compile(
-            r"(?P<label>\b(?:patient(?:[_\s-]?(?:id|nr|nummer))|patient-id|mrn|medical\s+record(?:\s+(?:number|no\.?))?)\b\s*[:=#-]?\s*)"
-            r"(?P<value>[A-Za-z0-9][A-Za-z0-9._/-]{3,63})",
+            r"(?P<label>\b(?:patient(?:[_\s-]?(?:id|nr|nummer))|patient-id|mrn|med(?:ical|\.)?\s+record(?:\s+(?:number|no\.?|nr\.?|#))?|"
+            r"journalnummer|journal\s+(?:number|no\.?|nr\.?)|patientnummer)(?:\b|(?<=[.#]))\s*[:=#-]?\s*)"
+            r"(?P<value>(?=[A-Za-z0-9._/-]*\d)[A-Za-z0-9][A-Za-z0-9._/-]{2,62}[A-Za-z0-9])",
             re.IGNORECASE,
         ),
     ),
@@ -272,7 +284,7 @@ _SECRET_ASSIGN_RE = re.compile(
 _SHORT_PASSWORD_RE = re.compile(
     r"(?i)(?<![A-Za-z0-9_])(?P<label>(?:pw|pwd|passwd|password|l[öo]senord|passwort|kennwort|"
     r"mot[ _-]de[ _-]passe|contrase[ñn]a|senha|wachtwoord|salasana|passord|has[łl]o|пароль)"
-    r"(?:\s*[:=]\s*|\s+is\s+))"
+    r"(?:\s*[:=]\s*|\s+is\s+)|(?:wi-?fi|wlan|network|router)\s+(?:password|l[öo]senord|key|nyckel)\s+)"
     r"(?P<value>(?![/~$.{\[(<])(?=[^\s\"',;]*[^\W_])(?=[^\s\"',;]*[\d!#%&*+?@^_|-])[^\s\"',;]{3,63}[^\s\"',;.])(?=[\s\"',;]|\.(?:\s|$)|$)"
 )
 # Short numeric/alphanumeric codes are only secrets when labelled: meeting
@@ -281,7 +293,7 @@ _SHORT_PASSWORD_RE = re.compile(
 _PASSCODE_RE = re.compile(
     r"(?i)(?<![A-Za-z0-9])(?P<label>(?:(?:meeting\s+)?pass\s?code|pin[\s_-]?code|access\s?code|"
     r"(?:one[- ]time|verification|security|login|sms)\s+code|otp)\s*(?:is\s+|[:#=]\s*)?"
-    r"|pin\s*[:#=]\s*)"
+    r"|pin\s*[:#=]\s*|(?-i:PIN)\s+(?:is\s+)?)"
     r"(?P<value>\d{4,10}|(?=[A-Za-z]*\d)[A-Za-z0-9]{4,12})(?![A-Za-z0-9])"
 )
 # Card security codes are three or four digits after their label.

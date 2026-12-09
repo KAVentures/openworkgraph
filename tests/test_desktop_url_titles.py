@@ -165,8 +165,10 @@ def test_nordic_and_uk_national_identity_numbers_are_tokenized():
         out = redact(text)
         assert raw not in out and "SENSITIVE_NUMBER_" in out, out
     # Failed check digits, invalid prefixes and plain numbers stay readable.
-    for text in ("invoice 01017012345", "Matti 131052-308U", "ref GB123456A", "Order 12345678901", "tel 07700900123"):
+    for text in ("invoice 01017012345", "Matti 131052-308U", "ref GB123456A", "Order 12345678901"):
         assert redact(text) == text
+    # A labelled UK mobile is a phone number, not a national identity number.
+    assert redact("tel 07700900123").startswith("tel PHONE_")
 
 
 def test_labelled_national_identity_numbers_are_tokenized_without_eating_words():
