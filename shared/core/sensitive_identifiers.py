@@ -181,6 +181,17 @@ _EXPLICIT_ID_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
         ),
     ),
     (
+        # Parcel tracking numbers lead to a delivery address.
+        "SENSITIVE_NUMBER",
+        re.compile(
+            r"(?P<label>\b(?:tracking(?:\s+(?:number|no\.?|id|code|#))?|sendungsnummer|kollinummer|kolli-?id|"
+            r"consignment\s+(?:number|no\.?)|parcel\s+(?:number|no\.?|id)|waybill(?:\s+(?:number|no\.?))?|"
+            r"s[äa]ndnings-?(?:id|nummer)|fraktsedelnummer)(?:\b\.?|(?<=[.#]))\s*[:=#-]?\s*)"
+            r"(?P<value>(?=[A-Za-z0-9]*\d)[A-Za-z0-9]{8,35})(?![\w-])",
+            re.IGNORECASE,
+        ),
+    ),
+    (
         "ORG_ID",
         re.compile(
             r"(?P<label>\b(?:org\.?\s*(?:nr|nummer)|organisationsnummer|vat(?:\s*(?:nr|number))?|moms(?:reg(?:istrerings)?nummer)?)\b\s*[:=#-]?\s*)"
@@ -346,6 +357,22 @@ _PASSCODE_RE = re.compile(
     r"(?:one[- ]time|verification|security|login|sms)\s+code|otp)\s*(?:is\s+|[:#=]\s*)?"
     r"|pin\s*[:#=]\s*|(?-i:PIN)\s+(?:is\s+)?)"
     r"(?P<value>\d{4,10}|(?=[A-Za-z]*\d)[A-Za-z0-9]{4,12})(?![A-Za-z0-9])"
+)
+# "password hunter22" without a colon: the value must mix letters and digits so
+# "password reset", "password 2" and "password 1Password" stay readable.
+_SPACED_PASSWORD_RE = re.compile(
+    r"(?i)(?<![A-Za-z0-9_])(?P<label>(?:password|passwd|l[öo]senord|passwort|kennwort|wachtwoord|salasana|passord)\s+)"
+    r"(?P<value>(?!1password\b)(?=[^\s\"',;]*[A-Za-z])(?=[^\s\"',;]*\d)[^\s\"',;/~$.{\[(<][^\s\"',;]{3,62}[^\s\"',;.])"
+    r"(?=[\s\"',;]|\.(?:\s|$)|$)"
+)
+# Physical access codes open a home or building: door, gate, alarm and key box
+# codes and lock combinations ("door code 4711", "Portkod 1234", "combination 12-34-56").
+_ACCESS_CODE_RE = re.compile(
+    r"(?i)(?<![A-Za-z0-9])(?P<label>(?:(?:front\s+)?(?:door|gate|entry|entrance|building|alarm|garage|keypad|key\s*box|"
+    r"lock\s*box|lockbox|lock|safe|locker|padlock)\s+(?:code|combination|combo|pin)|"
+    r"port(?:kod|koden)|d[öo]rrkod(?:en)?|larmkod(?:en)?|kodl[åa]s(?:et)?|t[üu]rcode|alarmcode|ovikoodi)"
+    r"\s*(?:is\s+|[:#=-]\s*)?)"
+    r"(?P<value>\d{2,4}(?:[-\s]\d{2,4}){1,3}(?![\d.])|[A-Za-z]?\d{3,10}[#*A-Za-z]?)(?![A-Za-z0-9])"
 )
 # Card security codes are three or four digits after their label.
 _CVV_RE = re.compile(r"(?i)(?<![A-Za-z0-9])(?P<label>(?:cvv2?|cvc2?|csc)\s*(?:code\s*)?[:#=]?\s*)(?P<value>\d{3,4})(?!\d)")
@@ -557,13 +584,51 @@ _SEED_PHRASE_RE = re.compile(
 _KEY_CODE_RE = re.compile(
     r"(?i)(?P<label>\b(?:(?:recovery|backup|restore)\s+codes?|licen[cs]e\s+key|product\s+key|activation\s+(?:key|code)|"
     r"serial\s+key|registration\s+key)\s*[:=#-]?\s*)"
-    r"(?P<value>(?=[A-Za-z0-9-]*\d)[A-Za-z0-9]{2,}(?:-[A-Za-z0-9]{2,}){1,9}|(?=[A-Za-z]*\d)[A-Za-z0-9]{8,64})(?![\w-])"
+    r"(?P<value>(?=[A-Za-z0-9-]*\d)[A-Za-z0-9]{2,}(?:-[A-Za-z0-9]{2,}){1,9}|(?=[A-Za-z]*\d)[A-Za-z0-9]{8,64}|"
+    r"(?-i:[A-Z0-9]{4,6}(?:-[A-Z0-9]{4,6}){3,7}))(?![\w-])"
 )
+# Further codes in a backup/recovery code list ("backup codes 1234 5678 8765 4321")
+# after the first one has become a token.
+_KEY_CODE_LIST_TAIL_RE = re.compile(
+    r"(?P<head>SECRET_[0-9A-F]{6,10}(?:[ \t]*[,;]?[ \t]+SECRET_[0-9A-F]{6,10}){0,15}[ \t]*[,;]?[ \t]+)"
+    r"(?P<value>(?=[A-Za-z0-9-]*\d)[A-Za-z0-9]{2,}(?:-[A-Za-z0-9]{2,}){0,5})(?![\w-])"
+)
+_KEY_CODE_LIST_LABEL_RE = re.compile(r"(?i)\b(?:recovery|backup|restore)\s+codes\s*[:=#-]?\s*$")
 _COORD = r"-?\d{1,3}\.\d{4,}"
 _GEO_RE = re.compile(
     r"(?i)(?<![\w.])(?:lat(?:itude)?\.?\s*[:=]?\s*)?(?P<lat>" + _COORD + r")(?:\s*°)?(?:\s*(?P<ns>[NS]))?"
     r"\s*[,;/]?\s*(?:lon(?:g|gitude)?\.?\s*[:=]?\s*)?(?P<lon>" + _COORD + r")(?:\s*°)?(?:\s*(?P<ew>[EW]))?(?![\w]|\.\d)"
 )
+
+
+# Degrees-minutes-seconds coordinates ("59°19'46\"N 18°04'07\"E") name a place by
+# their hemisphere letters; they get the same token as the decimal form.
+_DMS_RE = re.compile(
+    r"(?<![\w.])(?P<lad>\d{1,2})\s*°\s*(?P<lam>\d{1,2})\s*['′]\s*(?:(?P<las>\d{1,2}(?:\.\d+)?)\s*(?:[\"″]|'')\s*)?(?P<ns>[NS])"
+    r"[\s,;/]*(?P<lod>\d{1,3})\s*°\s*(?P<lom>\d{1,2})\s*['′]\s*(?:(?P<los>\d{1,2}(?:\.\d+)?)\s*(?:[\"″]|'')\s*)?(?P<ew>[EWO])(?![\w])"
+)
+
+
+def _dms_token(m: re.Match[str]) -> str:
+    lat = int(m.group("lad")) + int(m.group("lam")) / 60 + float(m.group("las") or 0) / 3600
+    lon = int(m.group("lod")) + int(m.group("lom")) / 60 + float(m.group("los") or 0) / 3600
+    if lat > 90 or lon > 180 or int(m.group("lam")) >= 60 or int(m.group("lom")) >= 60:
+        return m.group(0)
+    lat = -lat if m.group("ns") == "S" else lat
+    lon = -lon if m.group("ew") == "W" else lon
+    return stable_token("LOCATION", f"{lat:.4f},{lon:.4f}")
+
+
+def _redact_code_list_tails(text: str) -> str:
+    def repl(m: re.Match[str]) -> str:
+        if not _KEY_CODE_LIST_LABEL_RE.search(text[max(0, m.start() - 40):m.start()]):
+            return m.group(0)
+        return m.group("head") + stable_token("SECRET", m.group("value"))
+    previous = None
+    while previous != text:  # one more code of the list per pass
+        previous = text
+        text = _KEY_CODE_LIST_TAIL_RE.sub(repl, text)
+    return text
 
 
 _GEO_CUE_RE = re.compile(r"(?i)\b(?:gps|location|loc|coords?|coordinates|position|pos|pin|map|geo|lat/?lon[g]?)\b\W*$")
@@ -575,6 +640,8 @@ def _redact_wallets_and_locations(text: str) -> str:
     text = _LEGACY_BTC_RE.sub(lambda m: m.group("cue") + stable_token("CRYPTO_ADDRESS", m.group("value")), text)
     text = _SEED_PHRASE_RE.sub(lambda m: m.group("label") + stable_token("SECRET", " ".join(m.group("value").split())), text)
     text = _KEY_CODE_RE.sub(lambda m: m.group("label") + stable_token("SECRET", m.group("value")), text)
+    text = _redact_code_list_tails(text)
+    text = _DMS_RE.sub(_dms_token, text)
 
     def geo(m: re.Match[str]) -> str:
         lat, lon = float(m.group("lat")), float(m.group("lon"))
@@ -1012,6 +1079,8 @@ def redact_sensitive_identifiers(text: str, *, redact_adjacent_name: bool = Fals
     out = _SHORT_PASSWORD_RE.sub(secret_assignment_repl, out)
     out = _LETTERS_PASSWORD_RE.sub(secret_assignment_repl, out)
     out = _CVV_RE.sub(secret_assignment_repl, out)
+    out = _SPACED_PASSWORD_RE.sub(secret_assignment_repl, out)
+    out = _ACCESS_CODE_RE.sub(secret_assignment_repl, out)
 
     def bearer_repl(match: re.Match[str]) -> str:
         value = match.group("value")
