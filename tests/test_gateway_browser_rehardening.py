@@ -295,3 +295,59 @@ def test_urls_embedded_in_link_text_are_masked_locally_and_on_gateway():
         for leak in ("Layoff", "123456789", "/HR/", "1234567", "987"):
             assert leak not in blob, leak
         assert out["metadata"]["target"]["text"].startswith("see https://acme.atlassian.net/wiki/spaces/:space")
+
+
+def test_retained_exclusions_reharden_app_and_metadata_without_losing_event_identity(tmp_path):
+    path = tmp_path / "gw.db"
+    db = GatewayDB(f"sqlite:///{path}")
+    db.init()
+    rows = [
+        ("org1", "same", "msedge.exe", "SECRET (InPrivate)", {}),
+        ("org1", "chat", "Signal.exe", "SECRET", {}),
+        ("org1", "page", "Chrome", "Work", {"page": {"hostname": "web.whatsapp.com"}}),
+        ("org1", "dash", "Firefox", "SECRET — Private Browsing", {}),
+        ("org2", "same", "Slack", "Work messages", {"time": 17}),
+    ]
+    with sqlite3.connect(path) as conn:
+        conn.executemany(
+            "INSERT INTO evidence_events(event_id, observed_at, organization_id, source, app, window_title, event_type, metadata_json, ingested_at)"
+            " VALUES (?, 't', ?, 'browser', ?, ?, 'browser_click', ?, 't')",
+            [(event_id, org, app, title, json.dumps(dict(meta, target={"label": "SECRET"}) if org == "org1" else meta))
+             for org, event_id, app, title, meta in rows],
+        )
+    assert db.reharden_stored_browser_rows(batch_size=2) == 4
+    with sqlite3.connect(path) as conn:
+        actual = conn.execute(
+            "SELECT organization_id, event_id, app, window_title, metadata_json FROM evidence_events ORDER BY organization_id, event_id"
+        ).fetchall()
+    assert len(actual) == 5
+    for org, event_id, app, title, metadata_json in actual:
+        if org == "org1":
+            assert app == "Excluded"
+            assert title == ""
+            assert "SECRET" not in metadata_json
+            assert json.loads(metadata_json)["excluded"] is True
+        else:
+            assert event_id == "same"
+            assert (app, title, json.loads(metadata_json)) == ("Slack", "Work messages", {"time": 17})
+    assert db.reharden_stored_browser_rows(batch_size=2) == 0
+
+
+def test_new_gateway_ingest_excludes_before_persisting_legacy_payload(tmp_path):
+    path = tmp_path / "gw.db"
+    db = GatewayDB(f"sqlite:///{path}")
+    db.init()
+    raw = {"event_id": "chat", "source": "browser_extension", "event_type": "browser_click",
+           "app": "Chrome", "window_title": "Work", "metadata": {
+               "page": {"hostname": "web.whatsapp.com", "title": "SECRET"},
+               "target": {"label": "SECRET"},
+               "resource_reference": {"locator": "SECRET"},
+           }}
+    assert db.insert_events(_principal(), [raw]) == (1, ["chat"])
+    with sqlite3.connect(path) as conn:
+        app, title, meta = conn.execute(
+            "SELECT app, window_title, metadata_json FROM evidence_events WHERE event_id = 'chat'"
+        ).fetchone()
+    assert (app, title) == ("Excluded", "")
+    assert json.loads(meta)["excluded_by"] == "personal_chat_default"
+    assert "SECRET" not in meta
