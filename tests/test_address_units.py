@@ -30,3 +30,17 @@ def test_unit_parts_join_the_address(text, leaks):
 
 def test_street_name_without_a_house_number_stays_readable():
     assert redact_contextually("Baker Street 14 A new office") == "Baker Street 14 A new office"
+
+
+def test_many_addresses_in_long_text_stay_linear():
+    # The ticket-number check before each address used to rescan the whole
+    # prefix (17 s per 100 KB); it now looks only at the words just before.
+    import time
+
+    from shared.core.sensitive_identifiers import redact_sensitive_identifiers
+
+    text = "Calle Mayor 5, 3º B, 28013 Madrid; Storgatan 5 B 2 tr, 114 51 Stockholm. " * 1500
+    started = time.perf_counter()
+    out = redact_sensitive_identifiers(text)
+    assert time.perf_counter() - started < 8
+    assert "Storgatan" not in out and "PR 1800 Main Street" in redact_sensitive_identifiers("x " * 100 + "PR 1800 Main Street")

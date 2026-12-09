@@ -652,7 +652,7 @@ _ADDRESS_UNIT_BEFORE_RE = re.compile(
 
 def _redact_addresses(text: str) -> str:
     def repl(m: re.Match[str], kind: str) -> str:
-        if _ISSUE_NUMBER_BEFORE_RE.search(m.string, 0, m.start()):
+        if _ISSUE_NUMBER_BEFORE_RE.search(m.string, max(0, m.start() - 40), m.start()):
             return m.group(0)  # "PR 1800 Main Street fix": a ticket number, not a house
         return stable_token(kind, re.sub(r"\s+", " ", m.group(0)).casefold())
     for kind, pattern in _ADDRESS_PATTERNS:
