@@ -739,12 +739,24 @@ class Detector:
         if not parts:
             return out
 
-        def mention(m: re.Match[str]) -> str:
-            word, suffix = m.group("word"), m.group("poss") or ""
-            name = parts.get(word.casefold())
-            return self.person_token(name) + suffix if name else m.group(0)
-
-        return _CAPITALISED_MENTION_RE.sub(mention, out)
+        # URLs, tokens and path segments stay as they are, like in detection.
+        blocked = self._blocked_ranges(out)
+        candidates = [m for m in _CAPITALISED_MENTION_RE.finditer(out) if m.group("word").casefold() in parts]
+        if not candidates:
+            return out
+        inside = _starts_in_ranges([m.start() for m in candidates], blocked)
+        pieces: list[str] = []
+        last = 0
+        for m, in_blocked in zip(candidates, inside):
+            before = out[m.start() - 1] if m.start() else ""
+            after = out[m.end()] if m.end() < len(out) else ""
+            if in_blocked or (before and before in "/\\") or (after and after in "/\\"):
+                continue
+            pieces.append(out[last:m.start()])
+            pieces.append(self.person_token(parts[m.group("word").casefold()]) + (m.group("poss") or ""))
+            last = m.end()
+        pieces.append(out[last:])
+        return "".join(pieces)
 
     def _redact_once(self, text: str) -> str:
         out = text

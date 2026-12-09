@@ -39,3 +39,11 @@ def test_a_part_shared_by_two_people_stays_readable():
 def test_ambiguous_words_and_unrelated_texts_stay_readable(text, kept):
     for out in _both(text):
         assert out.endswith(kept), out
+
+
+@pytest.mark.parametrize("text,kept", [
+    ("Meeting with Anna Berg about https://wiki.acme.com/Berg/Plan", "https://wiki.acme.com/Berg/Plan"),
+    ("Meeting with Anna Berg in /Users/shared/Berg/docs", "/Users/shared/Berg/docs"),
+])
+def test_links_and_paths_keep_their_segments(text, kept):
+    assert redact_contextually(text).endswith(kept)
