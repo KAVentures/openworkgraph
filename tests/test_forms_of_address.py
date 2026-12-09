@@ -47,3 +47,13 @@ def test_french_names_are_protected(text, leaks):
 def test_french_everyday_word_stays_readable():
     for out in _both("le Bonnet rouge"):
         assert out == "le Bonnet rouge"
+
+
+@pytest.mark.parametrize("text,leaks", [
+    ("Kovács Péter: jelentés", ("Kovács", "Péter")),
+    ("Varga Zsófia írta", ("Varga", "Zsófia")),
+    ("Molnár Eszter", ("Molnár", "Eszter")),
+])
+def test_hungarian_surname_first_names_are_protected(text, leaks):
+    for out in _both(text):
+        assert not any(leak in out for leak in leaks), out
