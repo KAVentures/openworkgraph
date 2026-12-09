@@ -791,8 +791,9 @@ def _explicit_exclusion_reason(event: dict[str, Any]) -> str | None:
         # Older browser exclusions lack a reason. Do not reinterpret unrelated
         # desktop exclusions or discard their legitimate aggregate timings.
         event_type = event.get("event_type")
-        if isinstance(event_type, str) and event_type.startswith("browser_"):
-            return "previously_excluded"
+        if (isinstance(event_type, str) and event_type.startswith("browser_")
+                or meta.get("source") == "browser_extension"):
+            return "never_record_list" if previous == "never_record_list" else "previously_excluded"
     return None
 
 
@@ -883,10 +884,35 @@ def _protect_personal_details(event: dict[str, Any]) -> dict[str, Any]:
     return protect_titles_at_rest(event)
 
 
+def _browser_privacy_flags(references_enabled: bool, locators_enabled: bool) -> dict[str, bool]:
+    return {
+        "typed_values": False,
+        "clipboard_contents": False,
+        "url_query": False,
+        "url_fragment": False,
+        "token_like_path_segments": False,
+        "business_object_references": references_enabled,
+        "resource_reference_locators": locators_enabled,
+    }
+
+
+def _local_excluded_browser_evidence(
+    event: dict[str, Any], reason: str, config: dict[str, Any],
+) -> dict[str, Any]:
+    safe = _excluded_browser_evidence(event, reason)
+    references_enabled = bool(config.get("business_object_references", False))
+    locators_enabled = references_enabled and bool(config.get("resource_reference_locators", False))
+    safe["metadata"].update(
+        source="browser_extension",
+        privacy=_browser_privacy_flags(references_enabled, locators_enabled),
+    )
+    return safe
+
+
 def harden_browser_event(event: dict[str, Any], config: dict[str, Any]) -> dict[str, Any]:
     reason = _explicit_exclusion_reason(event)
     if reason is not None:
-        return _excluded_browser_evidence(event, reason)
+        return _local_excluded_browser_evidence(event, reason, config)
     return mask_personal_hosts_in_event(_harden_browser_event(event, config))
 
 
@@ -952,27 +978,10 @@ def _harden_browser_event(event: dict[str, Any], config: dict[str, Any]) -> dict
     )
 
     privacy = dict(incoming_privacy)
-    privacy.update({
-        "typed_values": False,
-        "clipboard_contents": False,
-        "url_query": False,
-        "url_fragment": False,
-        "token_like_path_segments": False,
-        "business_object_references": references_enabled,
-        "resource_reference_locators": locators_enabled,
-    })
+    privacy.update(_browser_privacy_flags(references_enabled, locators_enabled))
 
     if excluded:
-        e["app"] = "Excluded"
-        e["window_title"] = ""
-        e["screenshot_path"] = None
-        e["metadata"] = {
-            "source": "browser_extension",
-            "action": str(meta.get("action") or str(e.get("event_type") or "").replace("browser_", "")),
-            "excluded": True,
-            "privacy": privacy,
-        }
-        return e
+        return _local_excluded_browser_evidence(event, "never_record_list", config)
 
     if reference and hostname and reference["host"] != hostname:
         # Browser enrichment observes the currently identified page. A valid
