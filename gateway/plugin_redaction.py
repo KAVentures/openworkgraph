@@ -26,6 +26,16 @@ _PHONE = re.compile(
 )
 _CREDENTIAL = re.compile(r"\b(?:Bearer\s+[A-Za-z0-9._~-]{10,}|sk-[A-Za-z0-9_-]{18,}|(?:sk|ghp|gho|github_pat|glpat)_[A-Za-z0-9_-]{15,})", re.I)
 _URL = re.compile(r"https?://[^\s<>]+", re.I)
+# Outlook writes the display name surname first: "Kessling, Torvald <tk@…>".
+_CAP = r"[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ'’]+"
+_SURNAME_FIRST_DISPLAY = re.compile(
+    r"(?<![\w,])(?P<last>" + _CAP + r"(?:-" + _CAP + r")?),[ \t]+(?P<first>" + _CAP + r"(?:[ \t]+" + _CAP + r")?)"
+    r"(?=[ \t]*<[^<>\s]+@[^<>\s]+>)"
+)
+_NOT_SURNAME_BEFORE_COMMA = frozenset(
+    "hi hello hey dear hej hallo hola bonjour ciao hei moi ahoj olá oi thanks tack danke merci gracias "
+    "on am le el il em den op mon tue wed thu fri sat sun".split()
+)
 _META_SIMPLE = frozenset({
     "action", "semantic_action", "semantic_action_confidence",
     "tab_id", "tab_context_id", "browser_session_id",
@@ -193,6 +203,9 @@ class PublicRedactor:
         with token_minter(self._token):
             text = redact_sensitive_identifiers(text)
         text = _CREDENTIAL.sub(lambda m: self._token("SECRET", m.group(0)), text)
+        text = _SURNAME_FIRST_DISPLAY.sub(
+            lambda m: m.group(0) if m.group("last").casefold() in _NOT_SURNAME_BEFORE_COMMA
+            else self._token("PERSON", f"{m.group('first')} {m.group('last')}"), text)
         text = _EMAIL.sub(lambda m: self._token("EMAIL", m.group(0)), text)
         text = _SWEDISH_ID.sub(lambda m: self._token("PERSONNUMMER", m.group(0)), text)
         # Avoid mistaking timestamps and stable ID tokens for telephone numbers.

@@ -346,6 +346,14 @@ _CJK_SURNAME_TITLE_RE = re.compile(
     r"님?(?:께서|께|에게|이|은|을|의|과|가|는|를|와|도|한테)?(?![가-힯]))"
 )
 _CJK_CHAR_RE = re.compile(r"[぀-ヿ㐀-鿿가-힯]")
+# Reply-quote headers name the author before "wrote:" in the mail client's
+# language: "…, Gaëlle Morvan a écrit :", "… Nunzia Esposito ha scritto:".
+_REPLY_AUTHOR_WORD = r"[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ'’-]+"
+_REPLY_AUTHOR_RE = re.compile(
+    r"(?:^|(?<=[\s,]))(?P<name>" + _REPLY_AUTHOR_WORD + r"(?:\s" + _REPLY_AUTHOR_WORD + r"){1,3})"
+    r"(?P<tail>(?:\s<[^<>\s]{1,120}>)?\s(?:wrote|a\s+écrit|escribió|ha\s+scritto|escreveu|schrieb|skrev|schreef|"
+    r"pisze|napsal|napísal|kirjoitti|írta|kirjutas|rakstīja|rašė|a\s+scris|έγραψε|yazdı)\s?:)"
+)
 _JA_FULL_NAME_RE = re.compile(
     r"(?<![㐀-鿿])(?P<name>(?:" + _alternation(_JA_SURNAMES) + r")(?:\s|　)[㐀-鿿]{1,3})(?![㐀-鿿぀-ヿ])"
 )
@@ -897,6 +905,10 @@ class Detector:
         out = _OTHER_SCRIPT_NAME_RE.sub(
             lambda m: m.group(0) if _GROUP_WORD_RE.search(m.group("name"))
             else m.group("cue") + self.person_token(m.group("name")), out)
+        reply_blocked = STOPWORDS | self._never_words | ORGANIZATIONS
+        out = _REPLY_AUTHOR_RE.sub(
+            lambda m: m.group(0) if any(w.casefold() in reply_blocked for w in m.group("name").split())
+            else self.person_token(m.group("name")) + m.group("tail"), out)
         out = _OTHER_SCRIPT_AUTHOR_RE.sub(
             lambda m: m.group(0) if _GROUP_WORD_RE.search(m.group("name"))
             else self.person_token(m.group("name")) + m.group("verb"), out)

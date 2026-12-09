@@ -1,0 +1,47 @@
+"""Reply-quote headers and Name <email> display names in several mail clients."""
+import pytest
+
+from gateway.plugin_redaction import PublicRedactor
+from server.ai_context import redact_contextually
+
+
+@pytest.fixture(autouse=True)
+def _data(tmp_path, monkeypatch):
+    monkeypatch.setenv("WORKFLOW_OBSERVER_DATA", str(tmp_path))
+
+
+def _both(text):
+    return redact_contextually(text), PublicRedactor(secret="k" * 32, principal="o|a", owner_names=[]).text(text)
+
+
+@pytest.mark.parametrize("text,leaks,kept", [
+    ("Le mar. 3 déc. 2026 à 10:02, Gaëlle Morvan a écrit :", ("Gaëlle", "Morvan"), "a écrit :"),
+    ("El mar, 3 dic 2026 a las 10:02, Itziar Etxeberria escribió:", ("Itziar", "Etxeberria"), "escribió:"),
+    ("Il giorno mar 3 dic 2026 alle 10:02 Nunzia Esposito ha scritto:", ("Nunzia", "Esposito"), "ha scritto:"),
+    ("Em ter., 3 de dez. de 2026 às 10:02, Iracema Tavares escreveu:", ("Iracema", "Tavares"), "escreveu:"),
+])
+def test_reply_authors_are_protected(text, leaks, kept):
+    for out in _both(text):
+        assert not any(leak in out for leak in leaks) and kept in out, out
+
+
+@pytest.mark.parametrize("text", ["The Support Team wrote:", "GitHub Actions wrote:"])
+def test_non_person_authors_stay_readable(text):
+    for out in _both(text):
+        assert out == text
+
+
+@pytest.mark.parametrize("text,kept", [
+    ("Hi, Torvald Kessling <tk@example.org>", "Hi, "),
+    ("On Tue, Torvald Kessling <tk@example.org> wrote:", "On Tue, "),
+])
+def test_greeting_before_display_name_stays_readable(text, kept):
+    for out in _both(text):
+        assert out.startswith(kept) and "Torvald" not in out and "Kessling" not in out, out
+
+
+@pytest.mark.parametrize("text", ["Kessling, Torvald <tk@example.org>", "From: Berg, Anna <anna@example.org>"])
+def test_surname_first_display_name_is_protected(text):
+    for out in _both(text):
+        assert not any(w in out for w in ("Kessling", "Torvald", "Berg", "Anna")), out
+        assert "," not in out, out

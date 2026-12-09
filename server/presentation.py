@@ -227,8 +227,30 @@ def _looks_like_person_name(value: str, *, allow_single: bool = False) -> bool:
     return True
 
 
+# Words that open a line before "Name <email>" and are never the surname half
+# of an Outlook-style "Kessling, Torvald": "Hi, Anna Berg <…>", "On Tue, … <…>".
+_NOT_SURNAME_BEFORE_COMMA = frozenset(
+    "hi hello hey dear hej hallo hola bonjour ciao hei moi ahoj cześć olá oi thanks tack danke merci gracias "
+    "on am le el il em den op w mon tue wed thu fri sat sun mån tis ons tor fre lör sön mo di mi do fr sa so "
+    "lun mar mer jeu ven sam dim mié jue vie sáb lu ma me gi ve seg ter qua qui sex sáb".split()
+)
+
+
 def _tail_name_candidate(value: str) -> tuple[str, str]:
     raw = str(value or "")
+    head, comma, tail = raw.rpartition(",")
+    if comma and tail.strip():
+        candidate = _clean_name_candidate(tail)
+        if candidate and _looks_like_person_name(candidate, allow_single=True):
+            surname = re.split(r"\b(?:from|to|cc|bcc|sender|recipient)\s*:\s*", head, flags=re.I)[-1]
+            first = _clean_name_candidate(surname)
+            # "Kessling, Torvald": one surname word before the only comma.
+            if not ("," in surname or " " in first or not first[:1].isupper()
+                    or first.casefold().rstrip(".") in _NOT_SURNAME_BEFORE_COMMA):
+                if _looks_like_person_name(f"{candidate} {first}", allow_single=False):
+                    start = len(head) - len(surname.lstrip())
+                    return raw[:start], _clean_name_candidate(raw[start:])
+            return raw[: len(raw) - len(tail)] + tail[: len(tail) - len(tail.lstrip())], candidate
     pieces = re.split(r"(\s+(?:[-–—|·])\s+|\b(?:from|to|cc|bcc|sender|recipient)\s*:\s*)", raw, flags=re.I)
     for i in range(len(pieces) - 1, -1, -1):
         candidate = _clean_name_candidate(pieces[i])
