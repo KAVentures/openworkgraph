@@ -8,6 +8,8 @@ from __future__ import annotations
 import json
 import sqlite3
 
+import pytest
+
 from gateway.auth import Principal
 from gateway.db import GatewayDB
 
@@ -353,7 +355,11 @@ def test_new_gateway_ingest_excludes_before_persisting_legacy_payload(tmp_path):
     assert "SECRET" not in meta
 
 
-def test_gateway_migration_keeps_canonical_source_and_aliases_on_legacy_rows(tmp_path):
+@pytest.mark.parametrize("batch_size,interrupt", [
+    (1, False), (2, False), (3, False), (7, False), (500, False),
+    (1, True), (2, True), (3, True),
+])
+def test_gateway_migration_keeps_canonical_source_and_aliases_on_legacy_rows(tmp_path, batch_size, interrupt):
     path = tmp_path / "gw.db"
     db = GatewayDB(f"sqlite:///{path}")
     db.init()
@@ -375,8 +381,28 @@ def test_gateway_migration_keeps_canonical_source_and_aliases_on_legacy_rows(tmp
             "INSERT INTO evidence_events(organization_id, event_id, app, source, event_type, window_title, metadata_json, observed_at, ingested_at)"
             " VALUES (?, ?, ?, ?, ?, ?, ?, 't', 't')", rows,
         )
-    assert db.reharden_stored_browser_rows(batch_size=2) == 6
+    if interrupt:
+        original_reharden = db._reharden_rows
+        calls = 0
+
+        def interrupt_after_first_batch(conn, rows):
+            nonlocal calls
+            calls += 1
+            if calls == 2:
+                raise RuntimeError("interrupted")
+            return original_reharden(conn, rows)
+
+        db._reharden_rows = interrupt_after_first_batch
+        with pytest.raises(RuntimeError, match="interrupted"):
+            db.reharden_stored_browser_rows(batch_size=batch_size)
+        db._reharden_rows = original_reharden
+        with sqlite3.connect(path) as conn:
+            assert conn.execute("SELECT COUNT(*) FROM gateway_migration_progress").fetchone()[0] == 1
+        assert db.reharden_stored_browser_rows(batch_size=batch_size) == 6 - batch_size
+    else:
+        assert db.reharden_stored_browser_rows(batch_size=batch_size) == 6
     with sqlite3.connect(path) as conn:
+        assert conn.execute("SELECT COUNT(*) FROM gateway_migration_progress").fetchone()[0] == 0
         actual = conn.execute(
             "SELECT organization_id, event_id, app, source, event_type, window_title, metadata_json "
             "FROM evidence_events ORDER BY organization_id, event_id"
@@ -392,4 +418,4 @@ def test_gateway_migration_keeps_canonical_source_and_aliases_on_legacy_rows(tmp
             assert "SYNTHETIC_SECRET" not in row[6]
         else:
             assert row == original[row[:2]]
-    assert db.reharden_stored_browser_rows(batch_size=2) == 0
+    assert db.reharden_stored_browser_rows(batch_size=batch_size) == 0
