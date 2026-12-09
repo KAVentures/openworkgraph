@@ -19,7 +19,8 @@ from pathlib import Path
 from typing import Any
 
 from collector.privacy import should_exclude
-from shared.core.personal_chat_privacy import personal_chat_surface
+from shared.core.browser_privacy import reharden_synced_browser_event
+from shared.core.private_browsing import explicit_surface_exclusion_reason
 
 DEFAULTS: dict[str, list[str]] = {
     "excluded_apps": ["1Password", "Bitwarden", "KeePass", "Keychain Access", "Messages", "iMessage", "WhatsApp", "Signal", "Telegram"],
@@ -98,26 +99,19 @@ def update(payload: dict[str, Any]) -> dict[str, Any]:
 def apply_to_desktop_event(event: dict[str, Any], config: dict[str, Any]) -> dict[str, Any]:
     """Blank an incoming desktop event the way the recorder would have.
 
-    Agent and browser-extension evidence is left alone (it has its own
-    allowlists and privacy path). Already-excluded events are returned as is.
+    Agent and browser-extension evidence keeps its own configurable privacy
+    path. Explicit never-capture surfaces are protected before identity learning,
+    including events already marked with the explicit exclusion reason.
     """
     meta = event.get("metadata") if isinstance(event.get("metadata"), dict) else {}
-    from shared.core.private_browsing import suppress_private_browsing
-    protected = suppress_private_browsing(event)
-    if protected.get("metadata", {}).get("excluded_by") == "private_browser_window":
-        return protected
+    if explicit_surface_exclusion_reason(event) is not None:
+        return reharden_synced_browser_event(event)
     source = str(event.get("source") or meta.get("source") or "desktop").lower()
     if source in {"agent", "browser_extension"} or str(event.get("event_type") or "").startswith("browser_"):
         return event
     if meta.get("excluded") or str(event.get("app") or "") == "Excluded":
         return event
-    # Existing installations may have persisted an older default exclusion
-    # list. Never let personal chat evidence through just because the stored
-    # list predates the current release or Chrome reports a generic app name.
-    if not personal_chat_surface(
-        app=str(event.get("app") or ""),
-        title=str(event.get("window_title") or ""),
-    ) and not should_exclude(
+    if not should_exclude(
         str(event.get("app") or ""),
         str(event.get("window_title") or ""),
         config.get("excluded_apps") or [],
