@@ -151,6 +151,15 @@ _EXPLICIT_ID_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
         ),
     ),
     (
+        # Swedish bank account: clearing number (with its check digit) and the
+        # account number, often written "8327-9, 123 456 789-0".
+        "BANK_ACCOUNT",
+        re.compile(
+            r"(?P<label>\b(?i:kontonummer|kontonr\.?|konto)\s*[:#]?\s*)"
+            r"(?P<value>\d{4,5}(?:-\d)?,?\s+\d{1,4}(?:[ -]\d{2,4}){1,4}(?:-\d)?)(?![\w-])"
+        ),
+    ),
+    (
         # "Account: 1234-5678-9012" - a bare account label only counts before digits.
         "ACCOUNT_ID",
         re.compile(

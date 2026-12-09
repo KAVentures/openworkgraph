@@ -24,3 +24,21 @@ def test_bg_and_bankgiro_share_a_token():
 @pytest.mark.parametrize("text", ["BG 2024", "PG-13 movie", "bg 5050-1055 lowercase"])
 def test_other_bg_and_pg_text_stays_readable(text):
     assert redact_contextually(text) == text
+
+
+@pytest.mark.parametrize(
+    "text,parts",
+    [
+        ("Kontonummer 8327-9, 123 456 789-0", ["8327", "123 456", "789"]),
+        ("Kontonr 3300 12 34 56", ["3300", "12 34 56"]),
+        ("Konto: 6000 123 456 789", ["6000", "123 456"]),
+    ],
+)
+def test_swedish_clearing_and_account_numbers_are_protected_whole(text, parts):
+    for out in _both(text):
+        assert not any(part in out for part in parts), out
+
+
+@pytest.mark.parametrize("text", ["Konto 2024 budget", "Konto: 1234", "Konto 3 av 5"])
+def test_short_konto_values_stay_readable(text):
+    assert redact_contextually(text) == text
