@@ -597,7 +597,7 @@ def test_explicit_queue_exclusion_survives_all_delivery_entry_points(tmp_path, s
     assert queue.count() == 1
 
 
-@pytest.mark.parametrize("mutation", ["replace", "delete"])
+@pytest.mark.parametrize("mutation", ["replace", "delete", "block"])
 def test_late_explicit_queue_rewrite_does_not_send_stale_snapshot(tmp_path, monkeypatch, mutation):
     from collector import outbox as module
 
@@ -617,8 +617,10 @@ def test_late_explicit_queue_rewrite_does_not_send_stale_snapshot(tmp_path, monk
                 if mutation == "replace":
                     writer.execute("UPDATE pending_events SET payload_json = ? WHERE event_id = 'hidden'",
                                    (json.dumps(event("hidden", window_title="replacement")),))
-                else:
+                elif mutation == "delete":
                     writer.execute("DELETE FROM pending_events WHERE event_id = 'hidden'")
+                else:
+                    writer.execute("UPDATE pending_events SET blocked_reason = 'unreadable_local_payload' WHERE event_id = 'hidden'")
         return original(value)
 
     monkeypatch.setattr(module, "_protect_explicit_exclusion", mutate_after_read)
@@ -629,8 +631,12 @@ def test_late_explicit_queue_rewrite_does_not_send_stale_snapshot(tmp_path, monk
     if mutation == "replace":
         assert json.loads(row[0])["window_title"] == "replacement"
         assert queue.pending()[0]["window_title"] == "replacement"
-    else:
+    elif mutation == "delete":
         assert row is None
+    else:
+        assert row is not None
+        assert queue.blocked_count() == 1
+        assert "SYNTHETIC_SECRET" in row[0]  # never overwrite a newly blocked envelope
 
 
 def test_ordinary_late_queue_payload_is_not_rewritten(tmp_path):
@@ -642,3 +648,19 @@ def test_ordinary_late_queue_payload_is_not_rewritten(tmp_path):
     assert queue.pending() == [raw]
     with sqlite3.connect(path) as conn:
         assert conn.execute("SELECT payload_json FROM pending_events").fetchone()[0] == payload
+
+
+def test_explicit_queue_startup_rehardening_spans_multiple_pages(tmp_path):
+    path = tmp_path / "queue.db"
+    queue = EventOutbox(path)
+    insert_raw(path, [(f"hidden-{i}", json.dumps(event(
+        f"hidden-{i}", app="Signal.exe", window_title="SYNTHETIC_SECRET")))
+        for i in range(600)])
+    reopened = EventOutbox(path)
+    assert reopened.count() == 600
+    with sqlite3.connect(path) as conn:
+        payloads = [json.loads(row[0]) for row in conn.execute(
+            "SELECT payload_json FROM pending_events")]
+    assert len(payloads) == 600
+    assert all(row["app"] == "Excluded" for row in payloads)
+    assert all("SYNTHETIC_SECRET" not in repr(row) for row in payloads)
