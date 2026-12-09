@@ -13,7 +13,7 @@ import hmac
 import re
 from typing import Any, Iterable
 
-from server.contextual_redaction import Detector, Settings, STOPWORDS, ORGANIZATIONS
+from server.contextual_redaction import AMBIGUOUS_NAMES, FIRST_NAMES, SURNAMES, Detector, Settings, STOPWORDS, ORGANIZATIONS
 from shared.core.sensitive_identifiers import redact_sensitive_identifiers, shield_uuids, token_minter, unshield_uuids
 from shared.core.identity_cues import redact_explicit_person_cues, redact_labeled_person_fields
 
@@ -132,6 +132,15 @@ _GREETING_GENERIC = frozenset(
     "alla all back everyone everybody team world there kollegor vänner tillbaka welt mundo monde världen verden wereld google siri alexa cortana jude folks guys kollegen kolleginnen leute freunde amigos amigas todos todas tous collègues alle iedereen allemaal zusammen".split()
 )
 
+# "meeting with anna berg": a lower-case listed given name and surname right
+# after a strong person cue (the same rule as local AI-context cleaning).
+_LOWER_CUE_PAIR = re.compile(
+    r"(?i:(?<![\w])(?:(?:chat|meeting|meet|call|message|email|mail|reply|lunch|fika|1:1|möte|samtal)\s+"
+    r"(?:with|from|to|med|från)|cc|bcc|attendee|assigned\s+to|assignee|owner|contact|dear|hi|hello|hej)"
+    r"\s*:?\s+)(?P<first>[a-zà-öø-ÿ][a-zà-öø-ÿ'’-]+)\s+(?P<last>[a-zà-öø-ÿ][a-zà-öø-ÿ'’-]+)(?![\w'’-])"
+)
+
+
 class PublicRedactor:
     def __init__(self, *, secret: str, principal: str, owner_names: Iterable[str] = ()):
         if not secret or not principal:
@@ -209,6 +218,13 @@ class PublicRedactor:
         text = redact_labeled_person_fields(
             text, person_token=lambda name: self._token("PERSON", name),
             blocked_names=STOPWORDS | ORGANIZATIONS,
+        )
+        text = _LOWER_CUE_PAIR.sub(
+            lambda m: m.group(0)[: m.start("first") - m.start()] + self._token("PERSON", f"{m.group('first')} {m.group('last')}")
+            if m.group("first") in FIRST_NAMES and m.group("last") in SURNAMES
+            and m.group("first") not in AMBIGUOUS_NAMES and m.group("last") not in AMBIGUOUS_NAMES
+            else m.group(0),
+            text,
         )
         text = self.person_detector.redact(text)
         # The high-precision identity/signature cues are shared with local

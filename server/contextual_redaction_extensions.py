@@ -9,6 +9,7 @@ slash-separated people, lower-case full names, possessives, and common surname
 particles. It only replaces spans supported by the bundled first/surname lists.
 """
 
+import bisect
 import re
 from typing import Any, Callable
 
@@ -22,13 +23,14 @@ _POSSESSIVE_RE = re.compile(rf"\b({_WORD})\s+({_WORD})(['’]s)\b")
 # "Jan van Berg", "Jan van der Berg", "María de la Cruz": one to three particles.
 _PARTICLE_RE = re.compile(rf"\b({_WORD})((?:\s+(?i:{'|'.join(sorted(_PARTICLES))})){{1,3}})\s+({_WORD})\b")
 _LOWER_PAIR_RE = re.compile(rf"\b({_WORD})\s+({_WORD})\b")
+_WORD_START_RE = re.compile(r"(?<![A-Za-zÀ-ÖØ-öø-ÿ'’-])(?=[A-Za-zÀ-ÖØ-öø-ÿ])")
 _TOKEN_COMMA_RE = re.compile(rf"\b({_TOKEN}),\s+({_WORD})\b")
 _TOKEN_SLASH_AFTER_RE = re.compile(rf"\b({_TOKEN})\s*/\s*({_WORD})\b")
 _TOKEN_SLASH_BEFORE_RE = re.compile(rf"\b({_WORD})\s*/\s*({_TOKEN})\b")
 _SEGMENT_SPLIT_RE = re.compile(r"\s+[-–—|·]\s+|\s*[|·]\s*|:\s+")
 _SEARCH_TITLE_RE = re.compile(r"\s[-–—]\s(?:Google Search|Sök på Google)(?:\s[-–—].*)?$", re.I)
 _STRONG_CUE_RE = re.compile(
-    r"(?:chat|meeting|meet|call|message|email|mail|reply|cc|bcc|attendee|assigned|assignee|owner|contact|"
+    r"(?:chat|meeting|meet|call|message|email|mail|reply|lunch|fika|1:1|cc|bcc|attendee|assigned|assignee|owner|contact|"
     r"dear|hi|hello|hej|möte|samtal|ring|patient|candidate)\s+(?:with|from|to|med|från)?\s*$",
     re.I,
 )
@@ -84,41 +86,47 @@ def _pre_redact(text: str, never: tuple[str, ...]) -> str:
     # Lower-case pairs are accepted only when the whole title segment is the
     # pair or it follows a strong person cue. This keeps common words/products
     # from becoming names merely because they occur in the lexicons.
-    rebuilt = out
-    offset = 0
-    pieces = list(_SEGMENT_SPLIT_RE.finditer(out))
+    # Linear in the text length: long OCR pages hold thousands of word pairs.
     segment_bounds = []
     left = 0
-    for split in pieces:
+    for split in _SEGMENT_SPLIT_RE.finditer(out):
         segment_bounds.append((left, split.start()))
         left = split.end()
     segment_bounds.append((left, len(out)))
+    segment_starts = [a for a, _ in segment_bounds]
 
-    for match in list(_LOWER_PAIR_RE.finditer(out)):
+    # Every pair of adjacent words, overlapping: "hej anna berg" must see
+    # "anna berg", not only "hej anna" followed by a lone "berg".
+    parts: list[str] = []
+    last_end = 0
+    for start_at in _WORD_START_RE.finditer(out):
+        match = _LOWER_PAIR_RE.match(out, start_at.start())
+        if not match or match.start() < last_end:
+            continue
         first, last = match.group(1), match.group(2)
         fk, lk = _base(first), _base(last)
         if first != first.lower() or last != last.lower():
             continue
+        if fk not in _FIRST or fk in _AMBIG or lk in _AMBIG:
+            continue
         search_lead = match.start() == 0 and bool(_SEARCH_TITLE_RE.search(out[match.end():]))
         search_surname = search_lead and lk not in _SEARCH_NON_NAMES and len(lk) >= 3
-        if fk not in _FIRST or (lk not in _LAST and not search_surname) or fk in _AMBIG or lk in _AMBIG:
+        if lk not in _LAST and not search_surname:
             continue
-        seg_exact = any(
-            out[a:b].strip(" ,;()[]") == match.group(0)
-            for a, b in segment_bounds
-            if a <= match.start() and match.end() <= b
-        )
-        cue = bool(_STRONG_CUE_RE.search(out[:match.start()]))
+        a, b = segment_bounds[bisect.bisect_right(segment_starts, match.start()) - 1]
+        seg_exact = match.end() <= b and out[a:b].strip(" ,;()[]") == match.group(0)
+        # The cue regex is anchored at the end, so a short window before the pair is enough.
+        cue = bool(_STRONG_CUE_RE.search(out[max(0, match.start() - 60):match.start()]))
         # A non-ambiguous given name leading a person-shaped search can have
         # an uncommon surname absent from the bundled list. Preserve qualifiers.
         # Ordinary product/business query terms above remain untouched.
         if not (seg_exact or cue or search_lead) or _in_never(out, match.start(), match.end(), never):
             continue
-        start, end = match.start() + offset, match.end() + offset
-        replacement = _token(match.group(0))
-        rebuilt = rebuilt[:start] + replacement + rebuilt[end:]
-        offset += len(replacement) - (match.end() - match.start())
-    return rebuilt
+        parts.append(out[last_end:match.start()])
+        parts.append(_token(match.group(0)))
+        last_end = match.end()
+    parts.append(out[last_end:])
+    return "".join(parts)
 
 
 def _post_redact(text: str, never: tuple[str, ...]) -> str:
