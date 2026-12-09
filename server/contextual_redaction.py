@@ -295,6 +295,14 @@ _HTML_TAGS = frozenset(
     "blockquote q kbd samp var output progress meter fieldset legend datalist optgroup noscript object embed "
     "area map track wbr bdi bdo ruby rt rp data search menu address hgroup center font frame frameset".split()
 )
+_ABSENCE_NOTE_RE = re.compile(
+    r"(?<![\w-])(?P<name>[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ'’-]+(?:\s[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ'’-]+)?)"
+    r"(?P<note>\s*\((?i:ooo|out\s+of\s+(?:the\s+)?office|away|pto|sick|vacation|holiday|on\s+leave|parental\s+leave|"
+    r"wfh|remote|semester|ledig|sjuk|föräldraledig|tjänstledig|urlaub|krank|abwesend|vacances|congé)\))"
+)
+_GENITIVE_S_RE = re.compile(
+    r"(?<![\w'’-])(?P<word>[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ]{2,}s)(?=\s+[A-Za-zÀ-ÖØ-öø-ÿĀ-ɏ])"
+)
 _CHAT_NICK_RE = re.compile(
     r"(?m)(?P<lead>^[ \t]*(?:\[?\d{1,2}:\d{2}(?::\d{2})?(?:\s?[AP]M)?\]?[ \t]*)?)<(?P<nick>[A-Za-z][A-Za-z0-9._-]{1,30})>(?=[ \t])"
 )
@@ -762,6 +770,29 @@ class Detector:
             return m.group(0)
 
         out = _CHAT_NICK_RE.sub(chat_nick, out)
+
+        # "Anna (OOO)", "Lars Holm (PTO)": a clear given name with an absence note.
+        def absent(m: re.Match[str]) -> str:
+            words = m.group("name").split()
+            if self._first(words[0]) and not self._ambiguous(words[0]) and (
+                    len(words) == 1 or self._surname(words[1]) or self._plain_name_word(words[1])):
+                return self.person_token(m.group("name")) + m.group("note")
+            return m.group(0)
+
+        out = _ABSENCE_NOTE_RE.sub(absent, out)
+
+        # "Annas födelsedag", "Eriks bil", "Saras Geburtstag": a genitive -s on a
+        # clear given name. Names that end in s themselves ("Lars", "Jonas") are
+        # their own entries and stay with the normal rules.
+        def genitive(m: re.Match[str]) -> str:
+            word = m.group("word")
+            stem = word[:-1]
+            if (self._first(stem) and not self._ambiguous(stem) and not self._first(word)
+                    and not self._surname(word) and not self._ambiguous(word) and not self._stop(word.casefold())):
+                return self.person_token(stem)  # one token per person; the -s would merge into it
+            return m.group(0)
+
+        out = _GENITIVE_S_RE.sub(genitive, out)
         out = _VI_NAME_RE.sub(lambda m: self.person_token(m.group(0)), out)
         def mention(m: re.Match[str]) -> str:
             if _TOKEN_RE.fullmatch(m.group("handle")):
