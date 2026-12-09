@@ -6,7 +6,7 @@ from server import review_choice_routes as routes
 
 def test_review_choice_workbench_contract():
     root = Path(__file__).resolve().parents[1]
-    script = (root / 'dashboard/review_choice_workbench.js').read_text()
+    script = (root / 'dashboard/review_choice_workbench.js').read_text(encoding='utf-8')
     assert 'Review basis changed. Inspect again' in script
     assert 'window.__owgAuthReady' in script
     assert 'fresh.process_reference' in script
@@ -49,7 +49,7 @@ def test_authenticated_choice_and_review_blockers(monkeypatch):
 
 def test_review_refresh_fail_closed_browser_contract():
     """A failed or inconsistent second fetch must invalidate the prior choice."""
-    script = (Path(__file__).resolve().parents[1] / 'dashboard/review_choice_workbench.js').read_text()
+    script = (Path(__file__).resolve().parents[1] / 'dashboard/review_choice_workbench.js').read_text(encoding='utf-8')
     assert "data.source_read_authorized!==false" in script
     assert "data.verified_business_outcomes!==false" in script
     assert "fresh.execution_authorized!==false" in script
@@ -76,7 +76,7 @@ def test_unknown_idea_and_invalid_identifier_fail_closed(monkeypatch):
 
 def test_project_switch_invalidates_previously_inspected_review():
     """A different export must not inherit the preceding export's reviewed evidence."""
-    script = (Path(__file__).resolve().parents[1] / 'dashboard/review_choice_workbench.js').read_text()
+    script = (Path(__file__).resolve().parents[1] / 'dashboard/review_choice_workbench.js').read_text(encoding='utf-8')
     assert "choice.addEventListener('change',()=>{generation++;" in script
     assert "details.replaceChildren();review.disabled=!snapshot;" in script
     assert "choice.value!==projectId||input.value.trim()!==id" in script
@@ -164,8 +164,8 @@ def test_ambiguous_project_and_oversized_provenance_fail_closed(monkeypatch):
 
 def test_preflight_continue_uses_existing_pipeline_decision_not_implicit_approval():
     """The UX bridge must invoke the actual pipeline, never issue a grant."""
-    script = (Path(__file__).resolve().parents[1] / 'dashboard/review_choice_workbench.js').read_text()
-    pipeline = (Path(__file__).resolve().parents[1] / 'dashboard/automation_pipeline.js').read_text()
+    script = (Path(__file__).resolve().parents[1] / 'dashboard/review_choice_workbench.js').read_text(encoding='utf-8')
+    pipeline = (Path(__file__).resolve().parents[1] / 'dashboard/automation_pipeline.js').read_text(encoding='utf-8')
     assert "Open opportunity decision and handoff" in script
     assert "new CustomEvent('owg-pipeline-open',{detail:{idea_id:id,project_id:projectId" in script
     assert "window.addEventListener('owg-pipeline-open'" in pipeline
@@ -395,7 +395,7 @@ def test_emergency_review_revocation_survives_stale_evidence(monkeypatch, tmp_pa
 
 def test_saved_review_recovery_ui_uses_authenticated_revision_checked_revocation():
     """Recovery remains accessible without an inspectable opportunity."""
-    script = (Path(__file__).resolve().parents[1] / 'dashboard/review_choice_workbench.js').read_text()
+    script = (Path(__file__).resolve().parents[1] / 'dashboard/review_choice_workbench.js').read_text(encoding='utf-8')
     assert "Recover or revoke a saved review" in script
     assert "card.append(heading,intro,label,input,load,status,results,details,recovery)" in script
     assert "const state=await request(recoveryPath(idea,project))" in script
@@ -414,7 +414,7 @@ def test_review_load_does_not_race_with_save_or_revocation():
     mutation, and a failed initial read must leave mutation controls disabled.
     """
     script = (Path(__file__).resolve().parents[1] /
-              'dashboard/review_choice_workbench.js').read_text()
+              'dashboard/review_choice_workbench.js').read_text(encoding='utf-8')
     assert 'let reviewRequestGeneration=0;' in script
     assert 'for(const b of [saveDraft,approve,revoke])b.disabled=true;' in script
     assert 'const requestGeneration=++reviewRequestGeneration;' in script
@@ -425,7 +425,7 @@ def test_review_load_does_not_race_with_save_or_revocation():
 
 def test_review_mutation_uncertain_result_fails_closed_browser_contract():
     """An HTTP failure may follow a committed write; reload revision before retry."""
-    script = (Path(__file__).resolve().parents[1] / 'dashboard/review_choice_workbench.js').read_text()
+    script = (Path(__file__).resolve().parents[1] / 'dashboard/review_choice_workbench.js').read_text(encoding='utf-8')
     assert script.count("Reloading authoritative review revision") == 2
     assert script.count("try{await refreshReview();}") == 2
     assert script.count("Review state uncertain. Inspect again before editing:") == 2

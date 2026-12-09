@@ -174,3 +174,16 @@ with TestClient(app) as client:
     proc=subprocess.run([sys.executable,"-c","import sys;sys.path.insert(0,'tests');"+code],
         cwd=Path(__file__).resolve().parents[1],env=env,capture_output=True,text=True,timeout=120)
     assert proc.returncode==0,proc.stdout+proc.stderr
+
+
+def test_scenario_can_plan_against_the_upper_end_of_cost_ranges():
+    ranged=p.create({"title":"Ranged"})
+    ranged=p.plan(ranged["idea_id"],{"expected_revision":1,"budget":{"amount":40,"amount_high":80,"currency":"SEK"}})
+    fixed=idea("Fixed",50)
+    low=s.solve(request([(ranged,10),(fixed,10)],limit=100))
+    assert low["cost_end"]=="low" and low["alternatives"][0]["selected_count"]==2
+    high=s.solve(request([(ranged,10),(fixed,10)],limit=100,cost_end="high"))
+    assert high["cost_end"]=="high" and high["alternatives"][0]["selected_count"]==1
+    assert high["scenario_sha256"]!=low["scenario_sha256"]
+    # The default leaves existing scenario digests unchanged.
+    assert low["scenario_sha256"]==s.solve(request([(ranged,10),(fixed,10)],limit=100,cost_end="low"))["scenario_sha256"]
