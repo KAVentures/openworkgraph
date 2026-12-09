@@ -16,7 +16,11 @@ _PERSONAL_HOSTS = frozenset({
     "www.messenger.com", "web.signal.org",
 })
 _TITLE_CHAT = re.compile(
-    r"(?:^|\s[-–—|·:]\s)(?:WhatsApp|Telegram|Signal|iMessage|Messages)(?=\s|$|[-–—|·:])",
+    # Signal and Messages are also ordinary work vocabulary. A title alone
+    # needs a complete application label, rather than a leading prose word.
+    # Exact app and hostname checks remain authoritative.
+    r"(?:^|\s[-–—|·:]\s)(?:(?:WhatsApp|Telegram|iMessage)(?=\s|$|[-–—|·:])|"
+    r"(?:Signal|Messages)(?=\s*(?:$|[-–—|·:])))",
     re.IGNORECASE,
 )
 
