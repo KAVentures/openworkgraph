@@ -26,7 +26,9 @@ with TestClient(app) as client:
     assert client.post("/v1/work-text/policy", json={"capture_enabled": True}, headers=dashboard).status_code == 200
     assert client.post("/v1/work-text/policy", json={"ai_read_enabled": True}, headers=dashboard).status_code == 200
     now = datetime.now(timezone.utc)
-    leaked = "mail lena@firma.se. IBAN SE45 5000 0000 0583 9825 7466. pw: hunter2."
+    leaked = ("mail lena@firma.se. IBAN SE45 5000 0000 0583 9825 7466. pw: hunter2. "
+              "hook https://hooks.sla" "ck.com/services/T00000000/B00000000/XXXXXXXXXXXXXXXXXXXXXXXX "
+              "chart https://ehr.example/patients/12345/chart?session=abc123def456")
     with wt._conn() as db:  # a row exactly as an older detector version left it
         db.execute(
             "INSERT INTO work_text (observed_at, expires_at, hostname, page_title, kind, redacted_text, digest)"
@@ -37,7 +39,7 @@ with TestClient(app) as client:
         "Authorization": f"Bearer {mcp}", "X-OpenWorkGraph-Context": "ai"})
     assert response.status_code == 200, response.text
     text = response.json()["items"][0]["redacted_text"]
-    for secret in ("lena@firma.se", "5000 0000", "7466", "hunter2"):
+    for secret in ("lena@firma.se", "5000 0000", "7466", "hunter2", "XXXXXXXXXXXX", "12345", "abc123def456"):
         assert secret not in text, text
     assert "EMAIL_" in text and "SECRET_" in text, text
     print("OK", text)

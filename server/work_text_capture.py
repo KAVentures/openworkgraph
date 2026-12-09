@@ -59,6 +59,19 @@ _SECRETS = re.compile(
 )
 
 
+def _mask_urls(text: str) -> str:
+    """Provider-path masking for URLs inside captured text, as for page titles.
+
+    Query strings and fragments (reset tokens, signatures, session IDs) are
+    removed and secret/person path segments (invite tokens, webhook secrets,
+    /patients/<id>) masked. Rich enterprise locators keep provider paths but
+    still mask person segments and drop queries.
+    """
+    from shared.core.browser_privacy import mask_urls_in_text
+    from shared.core.browser_title_privacy import _minimize_url_titles
+    return mask_urls_in_text(str(text), person_only=not _minimize_url_titles())
+
+
 def _now() -> datetime:
     return datetime.now(timezone.utc)
 
@@ -279,7 +292,7 @@ def ingest(payload: Any) -> dict[str, Any]:
         # A tab without a document title reports its URL; keep host + masked path only.
         title = _url_as_title(title, hostname.lower(),
                               minimize_known_resource_path(hostname.lower(), sanitize_pathname(path)))
-        safe = redact_contextually({"body": text, "page_title": title})
+        safe = redact_contextually({"body": _mask_urls(text), "page_title": title})
         body = str(safe["body"]).strip()
         safe_title = str(safe["page_title"]).strip()[:160]
     except Exception as exc:
@@ -390,9 +403,9 @@ def cloud_sync_snapshot() -> dict[str, Any]:
                 "hostname": row["hostname"],
                 "page_title": row["page_title"],
                 "kind": row["kind"],
-                "redacted_text": (synced := cut_at_word(str(row["redacted_text"]), 1600)),
+                "redacted_text": (synced := cut_at_word(_mask_urls(row["redacted_text"]), 1600)),
                 "context": {**bounded_context(json.loads(row["context_json"])),
-                            "sync_truncated": len(row["redacted_text"]) > len(synced),
+                            "sync_truncated": len(_mask_urls(row["redacted_text"])) > len(synced),
                             "synced_characters": len(synced)},
             })
         return {"items": items, "consent_version": CLOUD_ACK_VERSION,
@@ -417,7 +430,8 @@ def recent_for_ai(*, limit: int = 20) -> dict[str, Any]:
                 (max(1, min(int(limit), 50)),),
             ).fetchall()
     return {
-        "items": [{**{k: row[k] for k in row.keys() if k != "context_json"},
+        "items": [{**{k: (_mask_urls(row[k]) if k == "redacted_text" else row[k])
+                      for k in row.keys() if k != "context_json"},
                    "context": bounded_context(json.loads(row["context_json"]))}
                   for row in _outside_deleted_ranges(rows, deletion_state=deletion_state)],
         "source": "local_opt_in_browser_text",
