@@ -632,7 +632,7 @@ def _url_as_title(title: str, hostname: str, pathname: str) -> str:
 # Bump whenever harden_browser_event or minimize_known_resource_path changes what
 # is kept. The local DB migration key includes it, so rows stored before an
 # upgrade are re-hardened once with the new rules instead of keeping old leaks.
-BROWSER_HARDENING_REVISION = "2026-12-07-r36"
+BROWSER_HARDENING_REVISION = "2026-12-09-r37"
 
 
 # Personal publishing hosts put the person's name in the subdomain
@@ -802,6 +802,14 @@ def _reharden_synced_browser_event(event: dict[str, Any]) -> dict[str, Any]:
             # applies; devices apply provider masking per profile before upload.
             masked = mask_url_shaped_title(str(title), minimize=False)
             return _protect_personal_details(dict(event, window_title=masked))
+        if title:
+            # Desktop titles synced by older devices missed later detectors
+            # (other-script names, IP addresses, labelled ID numbers). Devices
+            # tokenize desktop titles in every profile, so the gateway re-applies
+            # only that: the title, never the metadata the device sent.
+            protected = _protect_personal_details({"app": event.get("app"), "window_title": title})
+            if protected.get("window_title") != title:
+                return dict(event, window_title=protected.get("window_title"))
         return event
     e = dict(event)
     reference = meta.get("resource_reference")
