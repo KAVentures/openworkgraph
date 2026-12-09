@@ -59,7 +59,7 @@ def _interaction_label(e: dict[str, Any]) -> str:
     label = target.get("title") or target.get("description") or target.get("identifier") or ""
     if label:
         if len(str(label)) > 80:
-            label = str(label)[:77] + "…"
+            label = cut_at_word(str(label), 77) + "…"
         return f"{action}: {label}" + (f" ({role})" if role else "")
     if role:
         return f"{action}: {role}"
@@ -75,7 +75,7 @@ def _browser_label(e: dict[str, Any]) -> str:
     label = str(target.get("label") or target.get("name") or "")
     role = str(target.get("role") or target.get("tag") or "")
     if len(label) > 100:
-        label = label[:97] + "…"
+        label = cut_at_word(label, 97) + "…"
     action_text = action.replace("_", " ")
     if label:
         return f"{action_text}: {label}" + (f" ({role})" if role else "")
@@ -372,7 +372,7 @@ def _canonical_task_label(events: list[dict[str, Any]], primary_surface: str) ->
         label = _target_label(e)
         if label:
             norm = _normalize_task_anchor(label)
-            return label[:100], "low", f"{surface_low}|{norm}", label
+            return cut_at_word(label, 100) or "Unlabelled control", "low", f"{surface_low}|{norm}", label
     return f"Work in {primary_surface}", "low", f"{surface_low}|work", ""
 
 

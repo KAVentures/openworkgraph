@@ -28,3 +28,20 @@ def test_time_allocation_titles_are_cut_at_a_word():
     import server.analytics as analytics
     label = analytics._workflow_label({"app": "Google Chrome", "window_title": "x " * 37 + "lena.svensson@firma.se more"})
     assert "lena" not in label and label.endswith("…")
+
+
+def test_browser_action_labels_are_cut_at_a_word():
+    import server.analytics as analytics
+    label = analytics._browser_label({"event_type": "browser_click", "metadata": {
+        "action": "click", "page": {"hostname": "mail.example"},
+        "target": {"label": "y " * 48 + "lena.svensson@firma.se more", "role": "button"}}})
+    assert "lena" not in label and "…" in label
+
+
+
+def test_hosted_goal_context_target_labels_are_cut_at_a_word():
+    import gateway.goal_context as goal
+    label = "z " * 85 + "lena.svensson@firma.se more"
+    event = goal._safe_event({"event_id": "e1",
+                              "metadata": {"target": {"title": label}}})
+    assert "lena" not in event["target_label"] and len(event["target_label"]) <= 180
