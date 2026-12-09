@@ -282,3 +282,48 @@ def test_direct_device_upload_projection_never_transmits_private_content(identit
     assert "resource_reference" not in safe["metadata"]
     assert "SECRET" not in str(safe)
     assert raw == original
+
+
+@pytest.mark.parametrize("entry", ["redact_for_display", "redact_for_display_now"])
+@pytest.mark.parametrize("active_ai_request", [False, True])
+def test_local_presentation_enforces_exclusions_before_optional_redaction(monkeypatch, entry, active_ai_request):
+    from server import privacy_pipeline, ai_context
+
+    # Test the non-optional boundary in isolation from name dictionaries.
+    monkeypatch.setattr(privacy_pipeline, "_redactor", lambda value: value)
+    monkeypatch.setattr(ai_context, "ai_request_active", lambda: active_ai_request)
+    ordinary = {"event_id": "work", "app": "Slack", "window_title": "Work ticket"}
+    chat = {"event_id": "chat", "app": "Chrome", "window_title": "Work",
+            "metadata": {"page": {"hostname": "web.whatsapp.com"},
+                         "target": {"label": "PRIVATE CHAT SECRET"}}}
+    private = {"event_id": "private", "app": "msedge.exe", "window_title": "Work",
+               "metadata": {"page": {"title": "SECRET (InPrivate)"}}}
+    raw = {"rows": [ordinary, chat, private], "next_cursor": "next"}
+    original = deepcopy(raw)
+    safe = getattr(privacy_pipeline, entry)(raw)
+    assert safe["next_cursor"] == "next"
+    assert safe["rows"][0] == ordinary
+    assert [row["event_id"] for row in safe["rows"]] == ["work", "chat", "private"]
+    assert safe["rows"][1]["app"] == safe["rows"][2]["app"] == "Excluded"
+    assert "SECRET" not in str(safe)
+    assert raw == original
+
+
+@pytest.mark.parametrize("outer", [list, tuple])
+@pytest.mark.parametrize("points_type", [list, tuple])
+def test_pointer_trajectory_disclosure_handles_both_sequence_types(outer, points_type):
+    from server.privacy_pipeline import summarize_pointer_trajectories
+
+    points = points_type([points_type([0, .1, .2]), points_type([45, .2, .3])])
+    raw = {"rows": outer([{"event_id": "point-event",
+                           "event_type": "browser_pointer_trajectory",
+                           "metadata": {"points": points, "sample_hz": 10}}])}
+    original = deepcopy(raw)
+    safe = summarize_pointer_trajectories(raw)
+    assert isinstance(safe["rows"], outer)
+    assert safe["rows"][0]["event_id"] == "point-event"
+    assert safe["rows"][0]["metadata"] == {
+        "sample_hz": 10, "point_count": 2, "duration_ms": 45, "raw_points_shared": False,
+    }
+    assert summarize_pointer_trajectories(safe) == safe
+    assert raw == original
