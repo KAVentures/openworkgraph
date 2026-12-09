@@ -598,7 +598,10 @@ def search(db: GatewayDB, *, organization_id: str, actor_id: str,
             "reference": row["public_ref"],
             "observed_at": row["observed_at"],
             "hostname": row["hostname"], "page_title": row["page_title"],
-            "kind": row["kind"], "preview": str(row["redacted_text"])[:180],
+            "kind": row["kind"],
+            # A wide slice: the MCP layer cleans it first and only then cuts the
+            # preview, so an identifier is never split before detection.
+            "preview": str(row["redacted_text"])[:2000],
             "context": context,
         })
         if len(result) >= max(1, min(int(limit), 20)):

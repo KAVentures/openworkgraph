@@ -831,8 +831,8 @@ def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
         safe = dict(raw)
         if isinstance(safe.get("results"), list):
             safe["results"] = [
-                {key: cleaner.text(value) if isinstance(value, str) and
-                    key in {"page_title", "hostname", "preview"} else value
+                {key: cleaner.text(value, max_chars=180 if key == "preview" else 240)
+                    if isinstance(value, str) and key in {"page_title", "hostname", "preview"} else value
                  for key, value in entry.items()}
                 for entry in safe["results"] if isinstance(entry, dict)
             ]
