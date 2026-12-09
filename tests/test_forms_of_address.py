@@ -73,3 +73,25 @@ def test_other_script_reply_authors_are_protected(text, leaks):
 def test_other_script_organisations_before_reply_verbs_stay_readable(text):
     for out in _both(text):
         assert out == text
+
+
+@pytest.mark.parametrize("text,title,leak", [
+    ("Ing. Bianchetti ha scritto", "Ing.", "Bianchetti"),
+    ("Avv. Verdone", "Avv.", "Verdone"),
+    ("Sig.ra Russello", "Sig.ra", "Russello"),
+    ("Prof.ssa Galli", "Prof.ssa", "Galli"),
+    ("Lic. Zavala", "Lic.", "Zavala"),
+    ("Dra. Figueiredo", "Dra.", "Figueiredo"),
+    ("Mag. Huber", "Mag.", "Huber"),
+    ("Dipl.-Ing. Brandstätter", "Dipl.-Ing.", "Brandstätter"),
+    ("Mgr. Novotná", "Mgr.", "Novotná"),
+])
+def test_professional_titles_with_dot_protect_the_surname(text, title, leak):
+    for out in _both(text):
+        assert leak not in out and title in out, out
+
+
+@pytest.mark.parametrize("text", ["Arch Linux setup", "Ing Bank app", "Arch. Review notes"])
+def test_title_words_without_a_dot_stay_readable(text):
+    for out in _both(text):
+        assert out == text

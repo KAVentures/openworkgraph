@@ -143,9 +143,13 @@ skolan universitet parken hotell museet bank banken stiftelse
 """.split())
 
 HONORIFICS = (
+    # Italian, Spanish, Portuguese, Austrian and Czech professional titles only
+    # count with their dot ("Ing. Bianchi", "Avv. Verdi", "Mgr. Novotná").
+    r"(?:Sig\.ra|Sig\.na|Prof\.ssa|Dott\.ssa|Gent\.mo|Gent\.ma|Dipl\.-Ing\.|"
+    r"(?:Ing|Avv|Arch|Geom|Egr|Lic|Licda|Dña|Dra|Mag|Mgr|PhDr|RNDr|MUDr|JUDr|Ph\.D)\.|"
     r"(?:Dr|Doktor|Mr|Mrs|Ms|Mx|Miss|Prof|Professor|Fru|Fröken|Herr|Herrn|Frau|Sir|Madam|Dame|"
     r"Mme|Mlle|Madame|Mademoiselle|Monsieur|Sr|Sra|Srta|Señor|Señora|Señorita|Doña|"
-    r"Sig|Signor|Signora|Dott|Dottssa|Mevr|Mevrouw|Dhr|Meneer|Sra|Snr|Srª|M(?=\.)|MM(?=\.))\.?"
+    r"Sig|Signor|Signora|Dott|Dottssa|Mevr|Mevrouw|Dhr|Meneer|Sra|Snr|Srª|M(?=\.)|MM(?=\.))\.?)"
 )
 
 # Strong cues: the next name-shaped words refer to a person.
