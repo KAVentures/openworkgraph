@@ -13,8 +13,8 @@ from typing import Any, Iterable
 from urllib.parse import urlsplit, urlunsplit
 
 from collector.privacy import should_exclude
-from .personal_chat_privacy import personal_chat_record, personal_chat_surface
-from .private_browsing import excluded_evidence_record, private_browser_record, private_browser_window
+from .personal_chat_privacy import personal_chat_surface
+from .private_browsing import excluded_evidence_record, explicit_surface_exclusion_reason, private_browser_window
 from .resource_references import normalize_resource_reference, remember_normalized_reference
 
 SENSITIVE_PATH_PREDECESSORS = {
@@ -779,10 +779,9 @@ _BARE_URL_IN_TEXT_RE = re.compile(
 
 def _explicit_exclusion_reason(event: dict[str, Any]) -> str | None:
     """Recognize exclusion before title normalization or locator processing."""
-    if private_browser_record(event):
-        return "private_browser_window"
-    if personal_chat_record(event):
-        return "personal_chat_default"
+    reason = explicit_surface_exclusion_reason(event)
+    if reason is not None:
+        return reason
     meta = event.get("metadata")
     if event.get("app") == "Excluded" and isinstance(meta, dict) and meta.get("excluded") is True:
         previous = meta.get("excluded_by")
