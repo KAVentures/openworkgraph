@@ -161,6 +161,15 @@ _OTHER_SCRIPT_NAME_RE = re.compile(
     r"(?P<cue>(?:^|(?<=[\s:(\[\-–—|·,]))(?i:" + _OTHER_SCRIPT_CUES + r")\s*:?\s*)"
     r"(?P<name>" + _OTHER_SCRIPT_WORD + r"(?:\s" + _OTHER_SCRIPT_WORD + r"){0,2})(?![\w])"
 )
+# Vietnamese names are written surname first with a Văn/Thị middle name
+# ("Nguyen Van An", "Trần Thị Mai"); the middle name marks the whole span.
+_VI_SURNAMES = (
+    "Nguyễn|Nguyen|Trần|Tran|Lê|Phạm|Pham|Hoàng|Hoang|Huỳnh|Huynh|Phan|Vũ|Vu|Võ|Vo|"
+    "Đặng|Dang|Bùi|Bui|Đỗ|Hồ|Ngô|Ngo|Dương|Duong|Lý|Le|Trương|Truong|Đinh|Dinh|Lâm"
+)
+_VI_NAME_RE = re.compile(
+    r"(?<![\w])(?:" + _VI_SURNAMES + r")\s+(?:Văn|Van|Thị|Thi)\s+[A-ZÀ-ỸĐ][a-zà-ỹđ]+(?:\s+[A-ZÀ-ỸĐ][a-zà-ỹđ]+)?(?![\w])"
+)
 _WORD_RE = re.compile(r"[A-Za-zÀ-ÖØ-öø-ÿ][A-Za-zÀ-ÖØ-öø-ÿ'’-]*")
 _TOKEN_RE = re.compile(r"\b(?:OWNER(?:_EMAIL|_PHONE)?|PERSON|[A-Z][A-Z_]*_[0-9A-F]{4,})\b")
 _URL_RE = re.compile(r"(?:https?://|www\.)\S+", re.IGNORECASE)
@@ -489,6 +498,7 @@ class Detector:
         )
         out = _OTHER_SCRIPT_NAME_RE.sub(
             lambda m: m.group("cue") + self.person_token(m.group("name")), out)
+        out = _VI_NAME_RE.sub(lambda m: self.person_token(m.group(0)), out)
         spans = self.spans(out)
         # Build once rather than repeatedly copying the remaining full string.
         # Existing token, punctuation and possessive semantics are unchanged.

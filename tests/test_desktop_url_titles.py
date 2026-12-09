@@ -508,3 +508,19 @@ def test_dotted_account_names_in_file_names_are_tokenized(app, title, leaked):
 @pytest.mark.parametrize("title", ["config.yaml - repo", "main.py - app", "mail.google.com - Inbox", "app.module.ts", "user.service.ts", "os.path join", "self.name", "report.final draft"])
 def test_dotted_name_rule_leaves_file_and_code_names(title):
     assert btp.protect_titles_at_rest({"app": "Code", "window_title": title})["window_title"] == title
+
+
+@pytest.mark.parametrize("title,leaked", [
+    ("Re: Invoice for Dr. Nguyen Van An", ["Nguyen", "An"]),
+    ("Trần Thị Mai", ["Trần", "Mai"]),
+    ("Call with Le Van Thanh Hai", ["Thanh", "Hai"]),
+    ("Đỗ Văn Hùng", ["Hùng"]),
+])
+def test_vietnamese_surname_first_names_are_tokenized(title, leaked):
+    out = btp.protect_titles_at_rest({"app": "Mail", "window_title": title})["window_title"]
+    assert not [v for v in leaked if v in out.split()], out
+
+
+@pytest.mark.parametrize("title", ["Van Halen tour", "Do Van Gogh prints sell", "Lam Van Rental quote"])
+def test_vietnamese_rule_leaves_english_van_phrases(title):
+    assert btp.protect_titles_at_rest({"app": "Notes", "window_title": title})["window_title"] == title
