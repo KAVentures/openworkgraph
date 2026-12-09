@@ -313,9 +313,11 @@ class GatewayDB:
         locally never replaces the gateway copy. Runs once per hardening
         revision, off the startup path, in separately committed keyset batches
         with a checkpoint so a restart resumes instead of starting over. New
-        rows are hardened at ingest meanwhile. Concurrent replicas only repeat
-        idempotent work.
+        rows are hardened at ingest meanwhile. Each batch serializes the
+        checkpoint read and update across concurrent replicas.
         """
+        if type(batch_size) is not int or batch_size <= 0:
+            raise ValueError("browser hardening batch_size must be a positive integer")
         key = f"browser_hardening:{BROWSER_HARDENING_REVISION}"
         changed = 0
         # The SQL is only a candidate superset; the shared Python policy makes
@@ -330,6 +332,14 @@ class GatewayDB:
         chat_title_patterns = tuple("%" + name + "%" for name in chat_names)
         while True:
             with self.connect() as conn:
+                # The checkpoint and evidence rewrite must share a writer
+                # transaction. PostgreSQL uses a transaction-scoped lock
+                # reserved for this migration family (independent of revision).
+                # SQLite serializes writers before selecting any candidate rows.
+                if self.is_postgres:
+                    self._execute(conn, "SELECT pg_advisory_xact_lock(?, ?)", (0x4F574747, 1))
+                else:
+                    conn.execute("BEGIN IMMEDIATE")
                 if self._execute(conn, "SELECT 1 FROM gateway_migrations WHERE migration_key = ?", (key,)).fetchone():
                     return changed
                 progress = self._execute(
@@ -346,7 +356,8 @@ class GatewayDB:
                     " OR window_title LIKE ? OR window_title LIKE ? OR window_title LIKE ?"
                     " OR window_title LIKE ? OR window_title LIKE ?"
                     f" OR {app_predicate} OR {chat_title_predicate})"
-                    " ORDER BY organization_id, event_id LIMIT ?",
+                    " ORDER BY organization_id, event_id LIMIT ?"
+                    + (" FOR UPDATE" if self.is_postgres else ""),
                     (after[0], after[0], after[1], '%"page"%', '%"container_app"%', '%/%', '%?%', '%#%', '%@%', '%-%',
                      '%(%', '%–%', '%—%', *app_patterns, *chat_title_patterns, int(batch_size)),
                 ).fetchall()
