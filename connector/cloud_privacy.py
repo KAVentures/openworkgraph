@@ -22,8 +22,7 @@ from typing import Any, Iterable
 
 from gateway.plugin_redaction import PublicRedactor
 from server.contextual_redaction import ORGANIZATIONS, STOPWORDS
-from shared.core.personal_chat_privacy import personal_chat_record
-from shared.core.private_browsing import excluded_evidence_record, private_browser_record
+from shared.core.private_browsing import excluded_evidence_record, explicit_surface_exclusion_reason
 
 DEVICE_REDACTION_VERSION = "device-v1"
 # No email bodies, messages, snippets, previews, typed inputs, clipboard or
@@ -313,8 +312,7 @@ class DeviceUploadRedactor:
             raise ValueError("invalid event")
         # Preserve canonical structural ordering/IDs, never original metadata
         # blobs. This is a projection, not a mutation of the local evidence DB.
-        reason = ("private_browser_window" if private_browser_record(event)
-                  else "personal_chat_default" if personal_chat_record(event) else None)
+        reason = explicit_surface_exclusion_reason(event)
         original = (excluded_evidence_record(event, reason=reason)
                     if reason is not None else copy.deepcopy(event))
         result = {k: original[k] for k in (
