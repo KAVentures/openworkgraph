@@ -29,6 +29,42 @@ def private_browser_window(app: str = "", title: str = "") -> bool:
                 and _MARKER.search(str(title)))
 
 
+def private_browser_record(value: dict[str, Any]) -> bool:
+    """Check only explicit window identity on this evidence record."""
+    # Projected and legacy rows may carry several aliases at once. A generic
+    # display label must never hide an explicit private-window marker elsewhere
+    # on the same row. Do not combine identity from different nested records.
+    titles = (value.get(field) for field in (
+        "window_title", "page_title", "context_title", "resource_title", "display_hint",
+    ))
+    browser_app = next((value[field] for field in (
+        "app", "container_app", "app_or_surface", "surface", "work_surface",
+    ) if isinstance(value.get(field), str) and _browser_application(value[field])), "")
+    return any(private_browser_window(browser_app, title) for title in titles
+               if isinstance(title, str))
+
+
+def excluded_evidence_record(value: dict[str, Any], *, reason: str) -> dict[str, Any]:
+    """Retain the same structural envelope at capture and disclosure boundaries."""
+    # An allowlist prevents new target/file/clipboard/screenshot fields from
+    # accidentally bypassing the boundary. Keep structural event linkage.
+    safe = {key: value[key] for key in (
+        "event_id", "observed_at", "event_type", "source", "session_id",
+        "schema_version", "organization_id", "actor_id", "device_id", "sensor_id",
+        "duration_seconds", "started_at", "ended_at", "context_id",
+    ) if key in value and (value[key] is None or isinstance(value[key], (str, int, float, bool)))}
+    safe.update(app="Excluded", window_title="", metadata={
+        "excluded": True, "excluded_by": reason,
+    })
+    for field in ("surface", "work_surface", "container_app", "app_or_surface"):
+        if field in value:
+            safe[field] = "Excluded"
+    for field in ("resource_title", "page_title", "context_title", "display_hint"):
+        if field in value:
+            safe[field] = ""
+    return safe
+
+
 def suppress_private_browsing(value: Any) -> Any:
     if isinstance(value, list):
         return [suppress_private_browsing(item) for item in value]
@@ -36,31 +72,6 @@ def suppress_private_browsing(value: Any) -> Any:
         return tuple(suppress_private_browsing(item) for item in value)
     if not isinstance(value, dict):
         return value
-    # Projected and legacy rows may carry several aliases at once. A generic
-    # display label must never hide an explicit private-window marker elsewhere
-    # on the same row. Do not combine identity from different nested records.
-    titles = (str(value.get(field) or "") for field in (
-        "window_title", "page_title", "context_title", "resource_title", "display_hint",
-    ))
-    browser_app = next((str(value[field]) for field in (
-        "app", "container_app", "app_or_surface", "surface", "work_surface",
-    ) if value.get(field) and _browser_application(str(value[field]))), "")
-    if any(private_browser_window(browser_app, title) for title in titles if title):
-        # An allowlist prevents new target/file/clipboard/screenshot fields from
-        # accidentally bypassing the boundary. Keep structural event linkage.
-        safe = {key: value[key] for key in (
-            "event_id", "observed_at", "event_type", "source", "session_id",
-            "schema_version", "organization_id", "actor_id", "device_id", "sensor_id",
-            "duration_seconds", "started_at", "ended_at", "context_id",
-        ) if key in value and (value[key] is None or isinstance(value[key], (str, int, float, bool)))}
-        safe.update(app="Excluded", window_title="", metadata={
-            "excluded": True, "excluded_by": "private_browser_window",
-        })
-        for field in ("surface", "work_surface", "container_app", "app_or_surface"):
-            if field in value:
-                safe[field] = "Excluded"
-        for field in ("resource_title", "page_title", "context_title", "display_hint"):
-            if field in value:
-                safe[field] = ""
-        return safe
+    if private_browser_record(value):
+        return excluded_evidence_record(value, reason="private_browser_window")
     return {key: suppress_private_browsing(child) for key, child in value.items()}
