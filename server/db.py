@@ -11,10 +11,11 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Iterable
 
-from shared.core.browser_privacy import harden_browser_event
+from shared.core.browser_privacy import harden_browser_event, reharden_synced_browser_event
 from shared.core.browser_title_privacy import protect_titles_at_rest
 from shared.core.contextualizer import contextualize_event
 from shared.core.normalizer import normalize_event
+from shared.core.private_browsing import explicit_surface_exclusion_reason, suppress_private_browsing
 from shared.core.sensitive_identifiers import sanitize_event_identifiers
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -152,13 +153,35 @@ def _decoded_metadata(value: Any) -> dict[str, Any]:
     return metadata
 
 
-def _row_to_event(row: sqlite3.Row | dict[str, Any]) -> dict[str, Any]:
+def _decode_event_row(row: sqlite3.Row | dict[str, Any]) -> dict[str, Any]:
+    """Decode stored evidence without transforming it; migrations compare this copy."""
     d = dict(row)
-    d.pop("id", None)
     if "metadata_json" in d:
         d["metadata"] = _decoded_metadata(d.pop("metadata_json"))
-    from shared.core.private_browsing import suppress_private_browsing
-    return suppress_private_browsing(d)
+    return d
+
+
+def _protect_read_row(value: dict[str, Any]) -> dict[str, Any]:
+    """Protect identifiable excluded rows without losing SQLite pagination keys."""
+    reason = explicit_surface_exclusion_reason(value)
+    if reason is None:
+        return suppress_private_browsing(value)
+    safe = reharden_synced_browser_event(value)
+    # This is the database-generated integer, not a caller-supplied identifier.
+    if type(value.get("id")) is int:
+        safe["id"] = value["id"]
+    # Context queries expect these columns to exist even when their content
+    # is withheld. Do not retain arbitrary derived text or locators.
+    for field in ("action", "resource_locator", "target_label", "context_text"):
+        if field in value:
+            safe[field] = ""
+    return safe
+
+
+def _row_to_event(row: sqlite3.Row | dict[str, Any], *, protect: bool = True) -> dict[str, Any]:
+    d = _decode_event_row(row)
+    d.pop("id", None)
+    return _protect_read_row(d) if protect else d
 
 
 def _identity_value(e: dict[str, Any], key: str, default: str = "") -> str:
@@ -371,7 +394,7 @@ def harden_existing_browser_events(
             ).fetchone()
             last_id = int(row[0]) if row else 0
             batch = conn.execute(
-                "SELECT * FROM events WHERE id > ? AND event_type LIKE 'browser_%' ORDER BY id ASC LIMIT ?",
+                "SELECT * FROM events WHERE id > ? ORDER BY id ASC LIMIT ?",
                 (last_id, int(batch_size)),
             ).fetchall()
             if not batch:
@@ -381,9 +404,21 @@ def harden_existing_browser_events(
                 conn.execute("DELETE FROM privacy_migration_progress WHERE migration_key = ?", (migration_key,))
                 return changed
             for item in batch:
-                raw = _row_to_event(item)
-                safe = harden_browser_event(raw, config)
-                if safe == raw:
+                # Read-time projection must not hide a change from the
+                # migration comparison or leave the original derivatives intact.
+                raw = _row_to_event(item, protect=False)
+                reason = explicit_surface_exclusion_reason(raw)
+                browser_event = str(raw.get("event_type") or "").startswith("browser_")
+                if browser_event:
+                    safe = harden_browser_event(raw, config)
+                elif reason is not None:
+                    # Do not apply current configurable browser rules
+                    # retroactively to unrelated desktop/agent events.
+                    safe = reharden_synced_browser_event(raw)
+                else:
+                    continue
+                excluded = (safe.get("metadata") or {}).get("excluded") is True
+                if safe == raw and not (excluded and reason is not None):
                     continue
                 conn.execute(
                     """
@@ -396,6 +431,8 @@ def harden_existing_browser_events(
                         safe.get("event_id"),
                     ),
                 )
+                if excluded:
+                    conn.execute("DELETE FROM pointer_trajectory_points WHERE event_id = ?", (safe.get("event_id"),))
                 conn.execute("DELETE FROM normalized_events WHERE event_id = ?", (safe.get("event_id"),))
                 conn.execute("DELETE FROM context_events WHERE event_id = ?", (safe.get("event_id"),))
                 _insert_event(conn, "normalized_events", normalize_event(safe))
@@ -688,6 +725,10 @@ def insert_events(events: Iterable[dict[str, Any]]) -> int:
     for raw in events:
         prepared = prepare_discovery_event(dict(raw), state=discovery_state)
         if prepared is not None:
+            # Classify before capping titles or learning identities. Existing
+            # discovery and deletion gates remain authoritative for retention.
+            if explicit_surface_exclusion_reason(prepared) is not None:
+                prepared = reharden_synced_browser_event(prepared)
             prepared_events.append(cap_event_title_surfaces(prepared))
     if not prepared_events:
         return 0
@@ -788,11 +829,7 @@ def rows(query: str, params: tuple[Any, ...] = ()) -> list[dict[str, Any]]:
     with connect() as conn:
         result = []
         for row in conn.execute(query, params).fetchall():
-            d = dict(row)
-            if "metadata_json" in d:
-                d["metadata"] = _decoded_metadata(d.pop("metadata_json"))
-            from shared.core.private_browsing import suppress_private_browsing
-            result.append(suppress_private_browsing(d))
+            result.append(_protect_read_row(_decode_event_row(row)))
         return result
 
 
