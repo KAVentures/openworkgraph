@@ -381,11 +381,46 @@ _OBFUSCATED_EMAIL_RE = re.compile(
     r"(?P<tld>[A-Za-z]{2,24})(?![\w@])", re.IGNORECASE)
 
 
+# Fully spelled out, without brackets: "lena at firma dot se". Both bare words
+# must be present and the last label must be a common top-level domain, so
+# "meet at noon" or "at home dot matrix" stay readable.
+_SPELLED_EMAIL_RE = re.compile(
+    r"(?<![\w.@-])(?P<local>[a-z0-9][a-z0-9._%+-]*)\s+at\s+"
+    r"(?P<domain>[a-z0-9-]+(?:\s+dot\s+[a-z0-9-]+)*)\s+dot\s+"
+    r"(?P<tld>com|org|net|io|se|nu|fi|no|dk|de|nl|be|fr|es|it|pt|ch|at|pl|uk|ie|us|ca|au|nz|in|co|edu|gov|eu|me|dev|ai)(?![\w@])",
+    re.IGNORECASE)
+# UK National Insurance numbers written in groups: "QQ 12 34 56 C".
+# With an "NI number" label any two prefix letters count (HMRC's own examples
+# use the otherwise invalid "QQ"); without one only valid prefixes and spaces.
+_NINO_SPACED_RE = re.compile(
+    r"(?P<label>(?i:\b(?:ni\s+(?:number|no\.?)|nino|national\s+insurance(?:\s+(?:number|no\.?))?)\s*[:#]?\s*))?"
+    r"(?<![A-Za-z0-9])(?P<value>[A-Z]{2}\s?\d{2}\s?\d{2}\s?\d{2}\s?[A-D])(?![A-Za-z0-9])")
+_NINO_PREFIX_RE = re.compile(r"[A-CEGHJ-PR-TW-Z][A-CEGHJ-NPR-TW-Z]")
+
+
+def _is_given_name(word: str) -> bool:
+    try:
+        from server.contextual_redaction import FIRST_NAMES
+    except Exception:
+        return False
+    return word.casefold() in FIRST_NAMES
+
+
 def _deobfuscate_emails(text: str) -> str:
     def repl(m: re.Match[str]) -> str:
         domain = re.sub(_DOT, ".", m.group("domain"), flags=re.IGNORECASE)
         return f"{m.group('local')}@{domain}.{m.group('tld')}"
-    return _OBFUSCATED_EMAIL_RE.sub(repl, text)
+    def spelled(m: re.Match[str]) -> str:
+        local = m.group("local")
+        # "find us at acme dot com" is a website, not a mailbox: the local part
+        # must look like an address (a separator or digit) or be a given name.
+        if not re.search(r"[._%+\-\d]", local) and not _is_given_name(local):
+            return m.group(0)
+        domain = re.sub(r"\s+dot\s+", ".", m.group("domain"), flags=re.IGNORECASE)
+        return f"{m.group('local')}@{domain}.{m.group('tld')}"
+
+    text = _OBFUSCATED_EMAIL_RE.sub(repl, text)
+    return _SPELLED_EMAIL_RE.sub(spelled, text)
 
 
 _MAC_RE = re.compile(r"(?<![\w:-])[0-9A-Fa-f]{2}([:-])(?:[0-9A-Fa-f]{2}\1){4}[0-9A-Fa-f]{2}(?![\w:-])")
@@ -860,6 +895,10 @@ def redact_sensitive_identifiers(text: str, *, redact_adjacent_name: bool = Fals
         out = pattern.sub(repl, out)
     out = _redact_user_paths(_redact_network_ids(_redact_addresses(_deobfuscate_emails(out))))
     out = _redact_wallets_and_locations(out)
+    out = _NINO_SPACED_RE.sub(
+        lambda m: (m.group("label") or "") + stable_token("SENSITIVE_NUMBER", re.sub(r"\s", "", m.group("value")))
+        if m.group("label") or (_NINO_PREFIX_RE.match(m.group("value")) and " " in m.group("value"))
+        else m.group(0), out)
 
     def iban_repl(match: re.Match[str]) -> str:
         value = match.group("value")
