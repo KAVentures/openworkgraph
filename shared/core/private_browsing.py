@@ -32,6 +32,8 @@ def private_browser_window(app: str = "", title: str = "") -> bool:
 def suppress_private_browsing(value: Any) -> Any:
     if isinstance(value, list):
         return [suppress_private_browsing(item) for item in value]
+    if isinstance(value, tuple):
+        return tuple(suppress_private_browsing(item) for item in value)
     if not isinstance(value, dict):
         return value
     # Projected and legacy rows may carry several aliases at once. A generic
@@ -50,7 +52,7 @@ def suppress_private_browsing(value: Any) -> Any:
             "event_id", "observed_at", "event_type", "source", "session_id",
             "schema_version", "organization_id", "actor_id", "device_id", "sensor_id",
             "duration_seconds", "started_at", "ended_at", "context_id",
-        ) if key in value and not isinstance(value[key], (dict, list))}
+        ) if key in value and (value[key] is None or isinstance(value[key], (str, int, float, bool)))}
         safe.update(app="Excluded", window_title="", metadata={
             "excluded": True, "excluded_by": "private_browser_window",
         })
