@@ -799,9 +799,9 @@ def build_workflow_evidence(
     ids = _parse_execution_ids(execution_ids)
     raw = _load(limit=source_event_limit, since=since, until=until) if _raw_events is None else _raw_events
     if require_clean_source:
-        # Refuse the entire selected source before any reconstruction or
-        # derived summaries can incorporate a previously deleted interval.
-        require_clean_proposal_source(raw)
+        # Refuse the entire selected source before reconstruction if an
+        # observation crosses the exact query boundary or a deletion tombstone.
+        require_clean_proposal_source(raw, since=since, until=until)
     executions = (derive_executions(raw, split_human_hosts=partition_host_switches,
                                    split_human_idle=partition_idle_gaps)
                   if (partition_host_switches or partition_idle_gaps)

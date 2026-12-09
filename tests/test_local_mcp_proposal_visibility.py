@@ -564,3 +564,23 @@ with TestClient(app) as c:
             assert "private-deleted-fixture" not in refused.text
             derive.assert_not_called()
 ''', tmp_path)
+
+
+def test_proposal_refuses_source_rounded_across_authorized_window(tmp_path):
+    _run(_SETUP + r'''
+from unittest.mock import patch
+from server import workflow_evidence
+VIS="X-OpenWorkGraph-Proposal-Visibility"
+CHECK={**AI,VIS:"check"}
+raw=[{"observed_at":"2026-01-01T10:00:00.000100Z",
+      "duration_seconds":0,"window_title":"private-outside-window"}]
+with TestClient(app) as c:
+    with patch.object(workflow_evidence,"_load",return_value=raw):
+        with patch.object(workflow_evidence,"derive_executions",side_effect=AssertionError("outside-window source reached reconstruction")) as derive:
+            refused=c.get('/v1/workflow-evidence',headers=CHECK,
+                          params={"since":"2026-01-01T10:00:00.000400Z"})
+            assert refused.status_code==422,refused.text
+            assert VIS not in refused.headers
+            assert "private-outside-window" not in refused.text
+            derive.assert_not_called()
+''', tmp_path)
