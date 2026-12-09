@@ -10,6 +10,7 @@ from .local_proposal import (
     decode_local_proposal, local_replay_parameters, project_local_proposal,
     validate_local_replay_selection,
 )
+from shared.local_proposal_limits import check_proposal_object_size
 from shared.time_utils import normalize_optional_timestamp
 
 
@@ -194,6 +195,9 @@ def register_workflow_evidence_tools(mcp: Any, runtime_module: Any) -> None:
                 # when a changed budget happens to return identical rows.
                 replay = local_replay_parameters(visible, effective_params)
                 visible["local_mcp_replay_parameters"] = replay
+                # Bound the protected representation before the shared
+                # reviewer serializes and hashes the entire object.
+                check_proposal_object_size(visible)
                 if authored is not None:
                     response = external_ai_proposal.review(visible, evidence_sha256, authored)
                 else:
@@ -206,31 +210,35 @@ def register_workflow_evidence_tools(mcp: Any, runtime_module: Any) -> None:
                     response = {**visible, "proposal_request": request}
             except (ValueError, TypeError, KeyError, RecursionError, OverflowError) as exc:
                 raise ValueError("Proposal review refused: " + str(exc)) from None
-            # Reauthorize before release. This is a best-effort check, not a
-            # lock spanning evidence retrieval, policy changes and delivery.
-            runtime_module.authorize_proposal_release(
-                "get_workflow_evidence", evidence_detail, visibility_marker, effective_params,
-            )
-            if authored is not None:
-                runtime_module.core._audit_tool("get_workflow_evidence", response)
-                return response
             result = response
         else:
             result = runtime_module.secure_get("/v1/workflow-evidence", params)
-        result["mcp_tool_semantics"] = {
-            "this_tool_is_for": "evidence_for_external_ai_skill_or_procedure_drafting",
-            "skill_created_by_openworkgraph": False,
-            "family_key_is_ground_truth": False,
-            "candidate_cluster_is_ground_truth": False,
-            "canonical_evidence_overrides_derived_indexes": True,
-            "canonical_trace_tool": "get_workflow_trace",
-            "evidence_is_pre_privacy_capture": False,
-            "stored_evidence_is_privacy_hardened": True,
-            "connected_ai_should_author_and_review_with_user": True,
-        }
+        if authored is None:
+            result["mcp_tool_semantics"] = {
+                "this_tool_is_for": "evidence_for_external_ai_skill_or_procedure_drafting",
+                "skill_created_by_openworkgraph": False,
+                "family_key_is_ground_truth": False,
+                "candidate_cluster_is_ground_truth": False,
+                "canonical_evidence_overrides_derived_indexes": True,
+                "canonical_trace_tool": "get_workflow_trace",
+                "evidence_is_pre_privacy_capture": False,
+                "stored_evidence_is_privacy_hardened": True,
+                "connected_ai_should_author_and_review_with_user": True,
+            }
         if wants_proposal:
-            # Evidence has already passed the observed-data filter. Keep
-            # trusted generated schema and guidance outside that filter.
+            # The final model-facing object includes trusted schema, replay
+            # controls and semantics, which may expand a bounded source.
+            try:
+                check_proposal_object_size(result)
+            except (ValueError, TypeError, RecursionError, OverflowError) as exc:
+                raise ValueError("Proposal review refused: " + str(exc)) from None
+            # Reauthorize only after the final response passes validation.
+            # This remains a best-effort check, not an atomic delivery lock.
+            runtime_module.authorize_proposal_release(
+                "get_workflow_evidence", evidence_detail, visibility_marker, effective_params,
+            )
+            # Preserve the trusted schema and guidance outside the observed
+            # data filter, and audit exactly the result being returned.
             runtime_module.core._audit_tool("get_workflow_evidence", result)
             return result
         return runtime_module.core._finish("get_workflow_evidence", result)

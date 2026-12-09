@@ -339,3 +339,46 @@ def test_projection_refuses_reordered_events_with_same_citation_set():
     get = _tools(bundle, [], protect=corrupt)
     with pytest.raises(ValueError, match="inventory changed"):
         get(execution_ids="run-a,run-b", include_proposal_request=True)
+
+
+def test_final_proposal_budget_includes_trusted_metadata_and_refuses_before_release(monkeypatch):
+    from shared import local_proposal_limits
+
+    bundle = evidence()
+    prepared = _tools(bundle, [])(execution_ids="run-a,run-b", include_proposal_request=True)
+    visible_size = local_proposal_limits.check_proposal_object_size(_visible_bundle(prepared))
+    total_size = local_proposal_limits.check_proposal_object_size(prepared)
+    assert total_size > visible_size
+    releases, audits = [], []
+    get = _tools(bundle, [], release=lambda *args: releases.append(args),
+                 audit=lambda name, data: audits.append(data))
+    monkeypatch.setattr(local_proposal_limits, "MAX_PROPOSAL_RESPONSE_BYTES", visible_size)
+    with pytest.raises(ValueError, match="byte budget"):
+        get(execution_ids="run-a,run-b", include_proposal_request=True)
+    assert not releases and not audits
+    # Exact final budget permits the same prepared response.
+    monkeypatch.setattr(local_proposal_limits, "MAX_PROPOSAL_RESPONSE_BYTES", total_size)
+    assert get(execution_ids="run-a,run-b", include_proposal_request=True) == prepared
+    assert len(releases) == len(audits) == 1
+
+
+def test_projected_source_budget_applies_before_hashing_during_review(monkeypatch):
+    from shared import external_ai_proposal, local_proposal_limits
+
+    bundle = evidence()
+    got = _tools(bundle, [])(execution_ids="run-a,run-b", include_proposal_request=True)
+    request = got["proposal_request"]
+    authored = _author(bundle, got)
+    replay = {**request["review_parameters"], "proposal_json": json.dumps(authored),
+              "evidence_sha256": request["evidence_sha256"]}
+    visible_size = local_proposal_limits.check_proposal_object_size(_visible_bundle(got))
+    monkeypatch.setattr(local_proposal_limits, "MAX_PROPOSAL_RESPONSE_BYTES", visible_size - 1)
+    monkeypatch.setattr(external_ai_proposal, "review", lambda *args: pytest.fail("over-budget source reached review"))
+    releases, audits = [], []
+    get = _tools(bundle, [], release=lambda *args: releases.append(args),
+                 audit=lambda name, data: audits.append(data))
+    with pytest.raises(ValueError, match="byte budget"):
+        get(**replay)
+    assert not releases and not audits
+    # Ordinary navigation keeps its pre-existing behavior.
+    assert "proposal_request" not in get(execution_ids="run-a,run-b")
