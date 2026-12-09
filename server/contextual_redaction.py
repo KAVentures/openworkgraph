@@ -179,7 +179,28 @@ _VI_NAME_RE = re.compile(
 # "J. Smith", "A. Svensson": a single initial before a known surname. A
 # following lowercase word ("Vitamin D. Brown rice") reads as a phrase instead.
 _INITIAL_SURNAME_RE = re.compile(
-    r"(?<![\w.])[A-Z]\.\s?(?P<surname>[A-ZÀ-ÖØ-Þ][a-zà-öø-ÿ'’-]+)(?![\w])(?!\s+[a-zà-öø-ÿ])")
+    r"(?<![\w.])[A-Z]\.\s?(?P<surname>[A-ZÀ-ÖØ-Þ][a-zà-öø-ÿ'’-]+)(?![\w])")
+# An honorific is a strong person cue, so a particle surname after it is a name
+# even when the surname is unknown: "mevrouw de Vries", "Herr von Weizsäcker",
+# "Mme de la Tour". The honorific itself stays readable.
+_HONORIFIC_PARTICLE_RE = re.compile(
+    rf"(?<![\w])(?P<honorific>(?:{HONORIFICS}|{_LOWER_HONORIFICS})\s+)"
+    r"(?P<name>(?:(?:van|von|de|del|della|der|den|da|das|dos|du|di|la|le|ter|ten|af|av|zu)\s+){1,3}"
+    r"[A-ZÀ-ÖØ-Þ][a-zà-öø-ÿ'’-]+(?:-[A-ZÀ-ÖØ-Þ][a-zà-öø-ÿ'’-]+)?)(?![\w])"
+)
+# "Vitamin D. Brown rice", "Plan B. Smith": a capitalised word directly before
+# the initial makes it part of a product/plan name, not a person's initial.
+_CAPITALISED_BEFORE_RE = re.compile(r"[A-ZÀ-ÖØ-Þ][\w'’-]*\s+$")
+# Surnames that are also everyday words: "Q. Brown fox", "A. Green light".
+# Followed by a lowercase word these read as phrases, so they stay readable;
+# "J. Smith approved" is still a person.
+_WORD_SURNAMES = frozenset({
+    "brown", "green", "white", "black", "gray", "grey", "young", "king", "little", "long",
+    "rice", "fox", "wood", "stone", "hill", "bell", "rose", "may", "hunt", "cook", "baker",
+    "park", "lake", "field", "rich", "west", "north", "south", "east", "moon", "star",
+    "price", "best", "love", "hope", "page", "story", "case", "major", "golden", "sharp",
+})
+_LOWER_NEXT_RE = re.compile(r"\s+[a-zà-öø-ÿ]")
 # Team, department and group words in scripts without capitals: a cue
 # before "销售团队" (sales team) or "فريق المبيعات" names a group, not a person.
 _GROUP_WORD_RE = re.compile(
@@ -555,8 +576,15 @@ class Detector:
         out = _DOTTED_NAME_RE.sub(
             lambda m: self.person_token(f"{m.group(1).capitalize()} {m.group(2).capitalize()}")
             if self._first(m.group(1).capitalize()) and self._surname(m.group(2).capitalize()) else m.group(0), out)
+        out = _HONORIFIC_PARTICLE_RE.sub(
+            lambda m: m.group(0) if _CAPITALISED_BEFORE_RE.search(m.string[max(0, m.start() - 40):m.start()])
+            else m.group("honorific") + self.person_token(m.group("name")), out)
         out = _INITIAL_SURNAME_RE.sub(
-            lambda m: self.person_token(m.group(0)) if self._surname(m.group("surname")) and not self._ambiguous(m.group("surname")) else m.group(0), out)
+            lambda m: self.person_token(m.group(0))
+            if self._surname(m.group("surname")) and not self._ambiguous(m.group("surname"))
+            and not _CAPITALISED_BEFORE_RE.search(m.string[max(0, m.start() - 40):m.start()])
+            and not (m.group("surname").casefold() in _WORD_SURNAMES and _LOWER_NEXT_RE.match(m.string, m.end()))
+            else m.group(0), out)
         spans = self.spans(out)
         # Build once rather than repeatedly copying the remaining full string.
         # Existing token, punctuation and possessive semantics are unchanged.
