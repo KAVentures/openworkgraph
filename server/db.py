@@ -798,15 +798,40 @@ def _split_pointer_trajectory(e: dict[str, Any]) -> tuple[dict[str, Any], list[A
     return {**e, "metadata": summary}, points
 
 
+def local_interaction_metadata(row: sqlite3.Row | dict[str, Any]) -> dict[str, Any] | None:
+    """Return canonical metadata only for an eligible local interaction review.
+
+    The caller selects identity and interaction data in the same SQL snapshot.
+    A legacy exclusion or an unreadable metadata envelope cannot grant access
+    to high-fidelity evidence. This does not change ordinary capture policy.
+    """
+    event = dict(row)
+    try:
+        meta = json.loads(event.pop("metadata_json"))
+    except (KeyError, TypeError, ValueError, RecursionError):
+        return None
+    if not isinstance(meta, dict):
+        return None
+    event["metadata"] = meta
+    if (event.get("app") == "Excluded" or meta.get("excluded")
+            or browser_or_explicit_exclusion_reason(event) is not None):
+        return None
+    return meta
+
+
 def pointer_trajectory_points(event_id: str) -> list[Any] | None:
-    """The locally stored coordinates of one trajectory event, for on-device use only."""
+    """Locally stored coordinates of a non-excluded trajectory, for on-device use."""
     with connect() as conn:
-        row = conn.execute("SELECT points_json FROM pointer_trajectory_points WHERE event_id = ?", (event_id,)).fetchone()
-    if row is None:
+        row = conn.execute(
+            "SELECT e.app, e.window_title, e.event_type, e.source, e.metadata_json, p.points_json "
+            "FROM pointer_trajectory_points p JOIN events e ON e.event_id = p.event_id "
+            "WHERE p.event_id = ?", (event_id,),
+        ).fetchone()
+    if row is None or local_interaction_metadata(row) is None:
         return None
     try:
-        value = json.loads(row[0])
-    except ValueError:
+        value = json.loads(row["points_json"])
+    except (TypeError, ValueError, RecursionError):
         return None
     return value if isinstance(value, list) else None
 
