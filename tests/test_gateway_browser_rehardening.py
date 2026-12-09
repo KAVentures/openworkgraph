@@ -439,7 +439,8 @@ def test_gateway_migration_rejects_invalid_batch_size_without_marking_complete(t
     assert db.reharden_stored_browser_rows(batch_size=1) == 1
 
 
-def test_concurrent_gateway_migration_replicas_share_checkpoint(tmp_path):
+@pytest.mark.parametrize("sizes", [(1, 3, 5, 7), (2, 2, 2, 2), (40, 5, 10, 1)])
+def test_concurrent_gateway_migration_replicas_share_checkpoint(tmp_path, sizes):
     import threading
     import time
     from concurrent.futures import ThreadPoolExecutor
@@ -469,7 +470,7 @@ def test_concurrent_gateway_migration_replicas_share_checkpoint(tmp_path):
         return replica.reharden_stored_browser_rows(batch_size=batch_size)
 
     with ThreadPoolExecutor(max_workers=4) as pool:
-        counts = list(pool.map(run, (1, 3, 5, 7)))
+        counts = list(pool.map(run, sizes))
     assert sum(counts) == 80
     with db.connect() as conn:
         assert conn.execute("SELECT COUNT(*) FROM gateway_migrations").fetchone()[0] == 1
@@ -479,3 +480,30 @@ def test_concurrent_gateway_migration_replicas_share_checkpoint(tmp_path):
     assert len({(row[0], row[1]) for row in actual}) == 80
     assert all(row[2] == "Excluded" and row[3] == "" and json.loads(row[4])["excluded"] for row in actual)
     assert db.reharden_stored_browser_rows(batch_size=1) == 0
+
+
+def test_gateway_migration_batch_rewrite_rolls_back_without_advancing_checkpoint(tmp_path):
+    db = GatewayDB(f"sqlite:///{tmp_path / 'gw.db'}")
+    db.init()
+    with db.connect() as conn:
+        conn.executemany(
+            "INSERT INTO evidence_events(event_id, observed_at, organization_id, source, app, window_title, event_type, metadata_json, ingested_at)"
+            " VALUES (?, 't', 'org1', 'desktop', 'Signal.exe', 'SYNTHETIC_SECRET', 'focus_span', '{}', 't')",
+            [(f"e{i}",) for i in range(8)],
+        )
+    original = db._reharden_rows
+
+    def fail_after_rewrite(conn, rows):
+        original(conn, rows)
+        raise RuntimeError("interrupted after rewrite")
+
+    db._reharden_rows = fail_after_rewrite
+    with pytest.raises(RuntimeError, match="interrupted after rewrite"):
+        db.reharden_stored_browser_rows(batch_size=2)
+    db._reharden_rows = original
+    with db.connect() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM evidence_events WHERE window_title = 'SYNTHETIC_SECRET'").fetchone()[0] == 8
+        assert not conn.execute("SELECT 1 FROM gateway_migration_progress").fetchone()
+        assert not conn.execute("SELECT 1 FROM gateway_migrations").fetchone()
+    assert db.reharden_stored_browser_rows(batch_size=2) == 8
+    assert db.reharden_stored_browser_rows(batch_size=2) == 0
