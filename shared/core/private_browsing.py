@@ -67,6 +67,30 @@ def explicit_surface_exclusion_reason(value: dict[str, Any]) -> str | None:
     return None
 
 
+def browser_or_explicit_exclusion_reason(value: dict[str, Any]) -> str | None:
+    """Also recognize an already-excluded browser event after metadata stripping."""
+    reason = explicit_surface_exclusion_reason(value)
+    if reason is not None:
+        return reason
+    if value.get("app") != "Excluded":
+        return None
+    meta = value.get("metadata")
+    meta = meta if isinstance(meta, dict) else {}
+    previous = meta.get("excluded_by")
+    if meta.get("excluded") is True and previous in (
+        "private_browser_window", "personal_chat_default", "previously_excluded",
+    ):
+        return previous
+    event_type = value.get("event_type")
+    if ((isinstance(event_type, str) and event_type.startswith("browser_"))
+            or value.get("source") == "browser_extension"
+            or meta.get("source") == "browser_extension"):
+        if meta.get("excluded") is True and previous == "never_record_list":
+            return "never_record_list"
+        return "previously_excluded"
+    return None
+
+
 def excluded_evidence_record(value: dict[str, Any], *, reason: str) -> dict[str, Any]:
     """Retain the same structural envelope at capture and disclosure boundaries."""
     # An allowlist prevents new target/file/clipboard/screenshot fields from
