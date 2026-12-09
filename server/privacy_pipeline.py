@@ -149,10 +149,19 @@ def reset_persistent_identities() -> bool:
         return False
 
 
+def _protect_disclosed_evidence(value: Any) -> Any:
+    """Apply non-optional exclusions before any configurable redaction."""
+    from shared.core.personal_chat_privacy import suppress_personal_chat_evidence
+    from shared.core.private_browsing import suppress_private_browsing
+
+    return summarize_pointer_trajectories(
+        suppress_private_browsing(suppress_personal_chat_evidence(value))
+    )
+
+
 def redact_for_display_now(value: Any) -> Any:
     """Apply the presentation pipeline unconditionally (also used by contextual export redaction)."""
-    from shared.core.private_browsing import suppress_private_browsing
-    return _redactor(summarize_pointer_trajectories(suppress_private_browsing(value)))
+    return _redactor(_protect_disclosed_evidence(value))
 
 
 def summarize_pointer_trajectories(value: Any) -> Any:
@@ -176,12 +185,13 @@ def summarize_pointer_trajectories(value: Any) -> Any:
         return out
     if isinstance(value, list):
         return [summarize_pointer_trajectories(v) for v in value]
+    if isinstance(value, tuple):
+        return tuple(summarize_pointer_trajectories(v) for v in value)
     return value
 
 
 def redact_for_display(value: Any) -> Any:
-    from shared.core.private_browsing import suppress_private_browsing
-    value = summarize_pointer_trajectories(suppress_private_browsing(value))
+    value = _protect_disclosed_evidence(value)
     # AI-context requests (MCP) are redacted once, for the whole response, by
     # server.ai_context according to the effective detail level. Redacting here
     # too would make "Full" impossible and double-process every string.
