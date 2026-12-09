@@ -353,7 +353,21 @@ _ADDRESS_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
         r"Parkway|Pkwy|Terrace|Close|Crescent|Highway|Hwy)\b\.?")),
     ("ADDRESS", re.compile(
         r"\b[A-ZÅÄÖÆØÜ][a-zåäöæøüß]+(?:gatan|gata|vägen|väg|gränd|torget|straße|strasse|gasse|"
-        r"gade|vej|veien|vegen|gaten|straat|laan|gracht|weg|katu|tie)\s+\d{1,4}[A-Za-z]?\b")),
+        r"gade|vej|veien|vegen|gaten|straat|laan|gracht|weg|katu|tie|stræde|strede|allé|plads|plass|"
+        r"str\.)\s*\d{1,4}[A-Za-z]?\b")),
+    # French-style: house number first ("12 rue de la Paix", "5 bis avenue Foch").
+    ("ADDRESS", re.compile(
+        r"(?<![\w/.-])\d{1,4}(?:\s?(?:bis|ter))?,?\s+(?:rue|avenue|av\.|boulevard|bd|chemin|allée|impasse|place|quai|cours)\s+"
+        r"(?:(?:de|du|des|la|le|l'|d')\s*)*[A-ZÀ-Ý][\w'’-]+(?:\s+[A-ZÀ-Ý][\w'’-]+){0,2}")),
+    # Italian/Iberian/Polish style: street word, name, then number ("Via Roma 1,",
+    # "Rua Augusta 20", "ul. Marszałkowska 1").
+    ("ADDRESS", re.compile(
+        r"\b(?:Via|Viale|Piazza|Largo|Vicolo|Rua|Travessa|Carrer|Passeig|Paseo|Plaza|Avenida|Avda\.|ul\.|al\.)\s*"
+        r"(?:(?:de|del|della|dei|degli|da|do|dos|das)\s+)*[A-ZÀ-ÝĄĆĘŁŃÓŚŹŻ][\wąćęłńóśźż'’-]+(?:\s+[A-ZÀ-ÝĄĆĘŁŃÓŚŹŻ][\wąćęłńóśźż'’-]+){0,2},?\s+\d{1,4}[A-Za-z]?\b"
+        # Then a comma, the end of the line or a postcode -- not "Via Slack 2 times".
+        r"(?=\s*(?:,|$|\n|\d{2}-?\d{3}\b|\d{4,5}\b))")),
+    # Post office boxes: "PO Box 1234", or "Box 77," followed by a town.
+    ("ADDRESS", re.compile(r"\b(?:P\.?\s?O\.?\s?Box|Postbox|Postfach|Boîte postale)\s+\d{1,6}\b|\bBox\s+\d{1,6}(?=,\s*[A-ZÅÄÖ][a-zåäö]{2,})")),
     ("POSTCODE", re.compile(r"\b[A-Z]{1,2}\d[A-Z\d]?\s\d[A-Z]{2}\b")),
     # Swedish/Finnish/Greek-style "114 55 Stockholm": only with the town after it.
     ("POSTCODE", re.compile(r"(?:(?<=, )|(?<=^))\d{3} \d{2}(?=\s+[A-ZÅÄÖ][a-zåäö]{2,})")),
