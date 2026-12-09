@@ -34,11 +34,11 @@ with TestClient(app) as c:
     assert changed.status_code==200 and changed.headers[LEVEL]=="redacted"
     assert changed.headers[VIS]!=first.headers[VIS]
     assert "Private Fixture Phrase" not in changed.text
-    # Both allowed endpoints use the identical effective-policy marker.
-    # An empty evidence selection can be refused, but its projection still
-    # cannot receive a different marker at the same policy.
+    # Errors never carry the success marker, even if the policy is unchanged.
     evidence=c.get('/v1/workflow-evidence',headers=CHECK)
-    assert evidence.headers[VIS]==changed.headers[VIS]
+    assert evidence.status_code==422,evidence.text
+    assert VIS not in evidence.headers
+    assert evidence.headers["Cache-Control"]=="no-store"
     assert VIS not in c.get('/v1/workflow-trace?scope=all',headers=CHECK).headers
     # Process restart or another local server invalidates in-flight markers.
     with patch.object(ai_context_routes,"_PROPOSAL_VISIBILITY_KEY",b"x"*32):
@@ -387,3 +387,52 @@ def test_proposal_transport_preserves_metadata_on_bounded_success(monkeypatch):
     monkeypatch.setattr(runtime, "_headers", lambda: {})
     monkeypatch.setattr(local_proposal_limits, "MAX_PROPOSAL_RESPONSE_BYTES", 64)
     assert runtime.secure_get_proposal("/v1/workflow-evidence") == ({"fixture": True}, "redacted", "a" * 64, {})
+
+
+@pytest.mark.parametrize("enabled", ["false", "off", "true", 1, [], {"value": True}, None])
+def test_proposal_release_requires_literal_boolean_consent(monkeypatch, enabled):
+    from mcp_server import secure_runtime as runtime
+
+    monkeypatch.setattr(runtime, "secure_get_proposal",
+                        lambda *a, **k: ({"enabled": enabled}, "redacted", "a" * 64, {}))
+    monkeypatch.setattr(runtime, "secure_post", lambda *a, **k: {})
+    with pytest.raises(runtime.ToolError):
+        runtime.authorize_proposal_release("get_workflow_evidence", "redacted", "a" * 64, {})
+
+
+@pytest.mark.parametrize("error_type", [httpx.ConnectError, httpx.RemoteProtocolError, httpx.DecodingError])
+def test_proposal_transport_failure_does_not_disclose_request_details(monkeypatch, error_type):
+    from mcp_server import secure_runtime as runtime
+
+    def fail(*args, **kwargs):
+        request = httpx.Request("GET", "http://localhost/v1/workflow-evidence?family_key=private-fixture")
+        raise error_type("private-fixture", request=request)
+
+    monkeypatch.setattr(runtime, "_secure_get_response", fail)
+    with pytest.raises(runtime.ToolError, match="transport failed") as error:
+        runtime.secure_get_proposal("/v1/workflow-evidence")
+    assert "private-fixture" not in str(error.value)
+    assert error.value.__cause__ is None
+
+
+def test_proposal_http_errors_are_content_free_even_in_full_detail(tmp_path):
+    _run(_SETUP + r'''
+from unittest.mock import patch
+from fastapi import HTTPException
+from server import ai_context, workflow_evidence_routes
+VIS="X-OpenWorkGraph-Proposal-Visibility"
+CHECK={**AI,VIS:"check"}
+with TestClient(app) as c:
+    settings=c.post('/v1/ai-context',headers=H,json={"detail":"full"})
+    assert settings.status_code==200,settings.text
+    with patch.object(workflow_evidence_routes,"build_workflow_evidence",
+                      side_effect=ValueError("private-fixture")):
+        with patch.object(ai_context,"redact_for_ai",side_effect=AssertionError("error reached projection")):
+            refused=c.get('/v1/workflow-evidence',headers=CHECK)
+            assert refused.status_code==422,refused.text
+            assert VIS not in refused.headers
+            assert "private-fixture" not in refused.text
+            assert refused.headers["Cache-Control"]=="no-store"
+        ordinary=c.get('/v1/workflow-evidence',headers=AI)
+        assert ordinary.status_code==422,ordinary.text
+''', tmp_path)

@@ -101,6 +101,10 @@ def secure_get_proposal(
         if exc.response.status_code == 413:
             raise ToolError("Local proposal response exceeds byte budget; narrow the evidence selection.") from None
         raise ToolError("Local proposal evidence request refused; check access or narrow the selection.") from None
+    except httpx.RequestError:
+        # Connection, protocol and decoding exceptions may contain a private
+        # endpoint URL or selector. Keep those details outside model output.
+        raise ToolError("Local proposal transport failed; check the local service and retry.") from None
     level = response.headers.get("X-OpenWorkGraph-Detail-Level", "")
     marker = response.headers.get("X-OpenWorkGraph-Proposal-Visibility", "")
     if level not in {"redacted", "full"} or not re.fullmatch(r"[a-f0-9]{64}", marker):
@@ -219,7 +223,12 @@ def authorize_tool(tool_name: str, *, proposal_visibility: bool = False) -> tupl
             "This is different from AI access being switched OFF. Make sure the local "
             "OpenWorkGraph service is running and healthy, then retry."
         ) from exc
-    if state.get("enabled"):
+    if proposal_visibility:
+        # A malformed or outdated access response must not be interpreted
+        # as consent (e.g. the strings "false" or "off" are truthy).
+        if state.get("enabled") is True:
+            return marker
+    elif state.get("enabled"):
         return marker
     try:
         secure_post("/v1/mcp-activity", {"tool": tool_name, "status": "denied", "rows": 0, "bytes": 0, "client": client})

@@ -75,6 +75,15 @@ async def _ai_context_middleware(request: Request, call_next):
         and request.url.path in {"/v1/workflow-evidence", "/v1/ai-access"}
         and request.headers.get(_PROPOSAL_VISIBILITY_HEADER) == "check"
     )
+    # Only successful responses can attest to the proposal privacy boundary.
+    # Do not reflect a route's error body (which may contain evidence-derived
+    # values), consume it, redact it, or attach a success marker.
+    if proposal_check and not 200 <= response.status_code < 300:
+        return JSONResponse(
+            {"detail": "Local proposal request refused; check access or narrow the selection."},
+            status_code=response.status_code if response.status_code >= 400 else 502,
+            headers={"Cache-Control": "no-store"},
+        )
     detail_before = ai_context.effective_detail()
     level = detail_before["detail_level"]
     if "application/json" not in content_type:
