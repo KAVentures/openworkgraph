@@ -339,7 +339,7 @@ Current classes include:
 - An initial before a known surname (`from J. Smith`), unless a lowercase word follows (`Vitamin D. Brown rice`)
 - Vietnamese names written surname first with a Văn/Thị middle name (`Nguyen Van An`, `Trần Thị Mai`); short surnames that are English words (Do, Ho, Lam, Ly) count only with their accents
 - Accented spellings of known names (`María`, `García`, `Zoë`) match their unaccented lexicon entries
-- Names in Cyrillic, Greek, Arabic, Hebrew, Chinese, Japanese and Korean script after a person cue (`Chat with Иван Петров`, `Чат: Ольга Иванова`, `Meeting with 王伟`); scripts without capital letters can also mask a team name written after such a cue
+- Names in Cyrillic, Greek, Arabic, Hebrew, Chinese, Japanese and Korean script after a person cue (`Chat with Иван Петров`, `Чат: Ольга Иванова`, `Meeting with 王伟`); team and department names after such a cue (`销售团队`, `開発チーム`, `마케팅팀`, `فريق المبيعات`, `отдел продаж`) stay readable
 - Account names in home folders and shell prompts (`/Users/<name>`, `/home/<name>`, `C:\Users\<name>`, `<name>@host:`) and computer names such as `Janes-MacBook-Pro`; generic accounts (`root`, `me`, `Shared`, `admin` and similar) stay readable
 - Names inside words joined by `_` or `-`, such as file names (`Medical_Records_John_Smith.pdf`); other joined words stay as written
 - `@handles` in web page titles, control labels, and chat and mail desktop app titles (Slack, Teams, Discord, Outlook, Mail and similar); code editor titles such as `@Override` are kept
