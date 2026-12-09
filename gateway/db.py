@@ -9,6 +9,7 @@ from typing import Any
 
 from shared.core.browser_privacy import BROWSER_HARDENING_REVISION, reharden_synced_browser_event
 from shared.core.personal_chat_privacy import PERSONAL_CHAT_APP_NAMES
+from shared.core.private_browsing import browser_or_explicit_exclusion_reason
 
 from .auth import Principal, token_hash
 from .policy import DEFAULT_ORGANIZATION_POLICY, normalize_policy
@@ -321,8 +322,10 @@ class GatewayDB:
         # the actual exclusion decision. Include native personal-chat apps and
         # private-window title markers, not just URL-shaped browser titles.
         chat_names = tuple(sorted(PERSONAL_CHAT_APP_NAMES))
-        app_names = ("excluded", *chat_names, *(name + ".exe" for name in chat_names))
-        app_placeholders = ", ".join("?" for _ in app_names)
+        # Python normalizes more whitespace than SQL TRIM. Use broad
+        # candidates only; the shared classifier still requires exact identity.
+        app_predicate = " OR ".join("LOWER(app) LIKE ?" for _ in ("excluded", *chat_names))
+        app_patterns = tuple("%" + name + "%" for name in ("excluded", *chat_names))
         chat_title_predicate = " OR ".join("LOWER(window_title) LIKE ?" for _ in chat_names)
         chat_title_patterns = tuple("%" + name + "%" for name in chat_names)
         while True:
@@ -337,15 +340,15 @@ class GatewayDB:
                 after = (progress[0], progress[1]) if progress else ("", "")
                 rows = self._execute(
                     conn,
-                    "SELECT organization_id, event_id, window_title, metadata_json, app, event_type FROM evidence_events"
+                    "SELECT organization_id, event_id, window_title, metadata_json, app, event_type, source FROM evidence_events"
                     " WHERE (organization_id > ? OR (organization_id = ? AND event_id > ?))"
-                    " AND (metadata_json LIKE ? OR window_title LIKE ? OR window_title LIKE ? OR window_title LIKE ?"
+                    " AND (metadata_json LIKE ? OR metadata_json LIKE ? OR window_title LIKE ? OR window_title LIKE ? OR window_title LIKE ?"
                     " OR window_title LIKE ? OR window_title LIKE ? OR window_title LIKE ?"
                     " OR window_title LIKE ? OR window_title LIKE ?"
-                    f" OR LOWER(TRIM(app)) IN ({app_placeholders}) OR {chat_title_predicate})"
+                    f" OR {app_predicate} OR {chat_title_predicate})"
                     " ORDER BY organization_id, event_id LIMIT ?",
-                    (after[0], after[0], after[1], '%"page"%', '%/%', '%?%', '%#%', '%@%', '%-%',
-                     '%(%', '%–%', '%—%', *app_names, *chat_title_patterns, int(batch_size)),
+                    (after[0], after[0], after[1], '%"page"%', '%"container_app"%', '%/%', '%?%', '%#%', '%@%', '%-%',
+                     '%(%', '%–%', '%—%', *app_patterns, *chat_title_patterns, int(batch_size)),
                 ).fetchall()
                 if not rows:
                     self._execute(
@@ -367,18 +370,28 @@ class GatewayDB:
     def _reharden_rows(self, conn, rows) -> int:
         changed = 0
         for row in rows:
-            org, event_id, title, raw, app, event_type = (row[0], row[1], row[2], row[3], row[4], row[5])
+            org, event_id, title, raw, app, event_type, source = tuple(row)
+            malformed = False
             try:
                 meta = json.loads(raw or "{}")
-            except ValueError:
+            except (TypeError, ValueError, RecursionError):
+                meta = {}
+                malformed = True
+            if not isinstance(meta, dict):
+                meta = {}
+                malformed = True
+            before = {"window_title": title, "metadata": meta, "app": app,
+                      "event_type": event_type, "source": source}
+            # A corrupt metadata envelope cannot hide an independently
+            # identifiable exclusion. Do not repair unrelated corrupt rows.
+            if malformed and browser_or_explicit_exclusion_reason(before) is None:
                 continue
-            before = {"window_title": title, "metadata": meta, "app": app, "event_type": event_type}
             after = reharden_synced_browser_event(before)
             if after is before:
                 continue
             new_meta = json.dumps(after.get("metadata") or {}, ensure_ascii=False)
             if (after.get("app") == app and after.get("window_title") == title
-                    and new_meta == json.dumps(meta, ensure_ascii=False)):
+                    and not malformed and new_meta == json.dumps(meta, ensure_ascii=False)):
                 continue
             self._execute(
                 conn,
