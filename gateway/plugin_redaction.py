@@ -19,7 +19,11 @@ from shared.core.identity_cues import redact_explicit_person_cues, redact_labele
 
 _EMAIL = re.compile(r"(?<![\w.])([\w.+-]+@[\w.-]+\.[A-Za-z]{2,})(?![\w]|\.\w)")  # "mail a@b.se." ends at the dot
 _SWEDISH_ID = re.compile(r"\b(?:\d{8}[-+]?\d{4}|\d{6}[-+]\d{4})\b")
-_PHONE = re.compile(r"(?<![\w])(?:\+\d{1,3}[\s.()-]*|\()?(?:\d[\s.()-]*){8,14}\d(?![\w])")
+# A number with an explicit "+country" prefix needs fewer digits after it
+# ("+46 8 123 456", a Stockholm landline) than a bare run of digits.
+_PHONE = re.compile(
+    r"(?<![\w])(?:\+\d{1,3}[\s.()-]*(?:\d[\s.()-]*){5,13}\d|\(?(?:\d[\s.()-]*){8,14}\d)(?![\w])"
+)
 _CREDENTIAL = re.compile(r"\b(?:Bearer\s+[A-Za-z0-9._~-]{10,}|sk-[A-Za-z0-9_-]{18,}|(?:sk|ghp|gho|github_pat|glpat)_[A-Za-z0-9_-]{15,})", re.I)
 _URL = re.compile(r"https?://[^\s<>]+", re.I)
 _META_SIMPLE = frozenset({
@@ -169,7 +173,7 @@ class PublicRedactor:
         # Avoid mistaking timestamps and stable ID tokens for telephone numbers.
         text = _PHONE.sub(
             lambda m: self._token("PHONE", m.group(0))
-            if len(re.sub(r"\D", "", m.group(0))) >= 10
+            if len(re.sub(r"\D", "", m.group(0))) >= (9 if m.group(0).startswith("+") else 10)
             and not re.search(r"\d{4}-\d\d-\d\d", m.group(0))
             else m.group(0),
             text,

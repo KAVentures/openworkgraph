@@ -63,7 +63,7 @@ _EXPLICIT_ID_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
         "PHONE",
         re.compile(
             r"(?P<label>\b(?:phone|tel(?:ephone)?|mobile|mob|cell(?:phone)?|telefon(?:nummer)?|mobil(?:nummer)?|"
-            r"tfn|direct\s+line|direkt(?:nummer)?)(?:\b\.?|(?<=\.))\s*(?:no\.?\s*|nr\.?\s*|number\s*)?[:=#-]?\s*)"
+            r"tfn|fax|telefax|direct\s+line|direkt(?:nummer)?)(?:\b\.?|(?<=\.))\s*(?:no\.?\s*|nr\.?\s*|number\s*)?[:=#-]?\s*)"
             r"(?P<value>(?!\d{4}-\d\d-\d\d|\d{1,2}[.:]\d\d\b)\+?\d(?:[\s.-]?\d){4,14})(?![\w-]|\.\d)",
             re.IGNORECASE,
         ),
