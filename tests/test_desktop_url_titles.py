@@ -746,3 +746,24 @@ def test_sentence_final_emails_and_european_honorifics_are_tokenized(text, gone)
 
 def test_sentence_final_email_keeps_its_full_stop_and_matches_the_plain_token():
     assert _body("mail jane@acme.com.") == _body("mail jane@acme.com") + "."
+
+
+@pytest.mark.parametrize("value,core", [
+    ("ssh 203.0.113.42", "203.0.113.42"), ("from 2001:db8::1", "2001:db8"), ("GPS 59.3293, 18.0686", "59.3293"),
+    ("+46 70 123 45 67", "123 45"), ("SE45 5000 0000 0583 9825 7466", "0583"), ("SSN 123-45-6789", "6789"),
+    ("jane@acme.com", "jane"), ("Username: mthompson", "mthompson"), ("passcode 4411", "4411"),
+])
+@pytest.mark.parametrize("end", [".", ",", ";", ")", "!"])
+def test_detectors_work_before_sentence_punctuation(value, core, end):
+    text = f"({value}{end}" if end == ")" else f"see {value}{end} ok"
+    assert core not in _body(text), _body(text)
+
+
+def test_gateway_plugin_email_ends_at_a_sentence_full_stop():
+    from gateway.plugin_redaction import _EMAIL
+    assert _EMAIL.findall("mail a@b.se. ok") == ["a@b.se"]
+
+
+@pytest.mark.parametrize("text", ["Python 3.11.9.1 release", "host 1.2.3.4.5 bad", "version 10.0.0.1 private"])
+def test_ip_boundary_fix_keeps_version_numbers(text):
+    assert _body(text) == text

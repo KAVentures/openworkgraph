@@ -112,7 +112,7 @@ _EXPLICIT_ID_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
         re.compile(
             r"(?P<label>\b(?:user\s*name|login(?:\s+name)?|user\s*id|sign[- ]in\s+name|"
             r"anv[äa]ndarnamn|benutzername|nom\s+d.utilisateur|nombre\s+de\s+usuario|brukernavn|brugernavn)\s*[:=]\s*)"
-            r"(?P<value>(?![A-Z][A-Z_]*_[0-9A-F]{6}\b)[A-Za-z0-9][A-Za-z0-9._-]{2,63})(?![\w@.-])",
+            r"(?P<value>(?![A-Z][A-Z_]*_[0-9A-F]{6}\b)[A-Za-z0-9][A-Za-z0-9._-]{1,62}[A-Za-z0-9_-])(?![\w@-]|\.\w)",
             re.IGNORECASE,
         ),
     ),
@@ -342,9 +342,9 @@ _MAC_RE = re.compile(r"(?<![\w:-])[0-9A-Fa-f]{2}([:-])(?:[0-9A-Fa-f]{2}\1){4}[0-
 _IPV4_RE = re.compile(
     r"(?:(?P<cue>\b(?:ip|ipv4|ip\s+address|from|host|server|client|remote|peer|ssh|ping|via|src|dst|source|destination)\b\s*[:=]?\s*)"
     r"|(?<=@))?"
-    r"(?<![\w.])(?P<ip>(?:\d{1,3}\.){3}\d{1,3})(?![\w.])(?P<port>(?::\d{1,5}|/\d{1,2})(?!\d))?",
+    r"(?<![\w.])(?P<ip>(?:\d{1,3}\.){3}\d{1,3})(?![\w]|\.\d)(?P<port>(?::\d{1,5}|/\d{1,2})(?!\d))?",
     re.IGNORECASE)
-_IPV6_RE = re.compile(r"(?<![\w:.])(?P<ip>(?=[0-9A-Fa-f:]*:[0-9A-Fa-f:]*:)[0-9A-Fa-f:]{3,39})(?![\w:.])")
+_IPV6_RE = re.compile(r"(?<![\w:.])(?P<ip>(?=[0-9A-Fa-f:]*:[0-9A-Fa-f:]*:)[0-9A-Fa-f:]{3,39})(?![\w:]|\.\w)")
 _PRIVATE_V4 = ("10.", "127.", "169.254.", "192.168.", "0.") + tuple(f"172.{n}." for n in range(16, 32))
 
 
@@ -437,7 +437,7 @@ _KEY_CODE_RE = re.compile(
 _COORD = r"-?\d{1,3}\.\d{4,}"
 _GEO_RE = re.compile(
     r"(?i)(?<![\w.])(?:lat(?:itude)?\.?\s*[:=]?\s*)?(?P<lat>" + _COORD + r")(?:\s*°)?(?:\s*(?P<ns>[NS]))?"
-    r"\s*[,;/]?\s*(?:lon(?:g|gitude)?\.?\s*[:=]?\s*)?(?P<lon>" + _COORD + r")(?:\s*°)?(?:\s*(?P<ew>[EW]))?(?![\w.])"
+    r"\s*[,;/]?\s*(?:lon(?:g|gitude)?\.?\s*[:=]?\s*)?(?P<lon>" + _COORD + r")(?:\s*°)?(?:\s*(?P<ew>[EW]))?(?![\w]|\.\d)"
 )
 
 
