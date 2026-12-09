@@ -5,6 +5,8 @@ migration key, so changed hardening rules never reached their stored rows.
 """
 import json
 
+import pytest
+
 LEGACY_TITLE = "acme.atlassian.net/wiki/spaces/HR/pages/123456789/Layoff+Plan?focusedCommentId=1"
 
 
@@ -490,3 +492,84 @@ def test_checkpoint_retirement_rolls_back_with_completion_marker(monkeypatch, tm
                             (old,)).fetchone()[0] == 9
         assert not conn.execute("SELECT 1 FROM privacy_migrations WHERE migration_key = ?", (key,)).fetchone()
     assert db.browser_hardening_pending()
+
+
+@pytest.mark.parametrize("migration", ["identifiers", "titles", "browser"])
+def test_migrations_exclude_actual_stored_row_before_transforming(monkeypatch, tmp_path, migration):
+    from server import db
+
+    monkeypatch.setattr(db, "DB_PATH", tmp_path / "workflow_observer.db")
+    db.init_db()
+    hidden = dict(_legacy_event(), event_id="hidden", app="msedge.exe",
+                  event_type="browser_click", window_title="SYNTHETIC_SECRET (InPrivate)",
+                  screenshot_path="/SYNTHETIC_SECRET", metadata={"target": {"label": "SYNTHETIC_SECRET"}})
+    ordinary = dict(hidden, event_id="work", app="Editor", source="desktop",
+                    event_type="focus_span", window_title="Work ticket",
+                    screenshot_path=None, metadata={})
+    with db.connect() as conn:
+        for event in (hidden, ordinary):
+            db._insert_event(conn, "events", event)
+            db._insert_event(conn, "normalized_events", dict(event, app="Browser"))
+            db._insert_context(conn, dict(event, surface="Browser", context_text="old context"))
+        conn.execute("INSERT INTO pointer_trajectory_points VALUES (?, ?)", ("hidden", "[[0,1,2]]"))
+        conn.execute("DELETE FROM privacy_migrations WHERE migration_key IN (?, ?)",
+                     (db.SENSITIVE_IDENTIFIERS_MIGRATION_KEY, db.TITLE_PROTECTION_MIGRATION))
+        before = dict(conn.execute("SELECT * FROM events WHERE event_id = 'work'").fetchone())
+
+    calls = []
+
+    def transform(event, **kwargs):
+        assert event["event_id"] == "work"
+        calls.append(event["event_id"])
+        return event
+
+    monkeypatch.setattr(db, "sanitize_event_identifiers", transform)
+    monkeypatch.setattr(db, "protect_titles_at_rest", transform)
+    if migration == "identifiers":
+        assert db.harden_existing_sensitive_identifiers() == 1
+    elif migration == "titles":
+        assert db.protect_existing_titles() == 1
+    else:
+        assert db.harden_existing_browser_events({}, time_budget_seconds=None) == 1
+    assert calls == ([] if migration == "browser" else ["work"])
+    with db.connect() as conn:
+        for table in ("events", "normalized_events", "context_events"):
+            row = dict(conn.execute(f"SELECT * FROM {table} WHERE event_id = 'hidden'").fetchone())
+            assert "SYNTHETIC_SECRET" not in repr(row)
+            assert json.loads(row["metadata_json"])["excluded"] is True
+        assert conn.execute("SELECT app, screenshot_path FROM events WHERE event_id = 'hidden'").fetchone()[:] == ("Excluded", None)
+        assert not conn.execute("SELECT 1 FROM pointer_trajectory_points WHERE event_id = 'hidden'").fetchone()
+        assert dict(conn.execute("SELECT * FROM events WHERE event_id = 'work'").fetchone()) == before
+
+
+def test_exclusion_rewrite_rolls_back_canonical_and_derived_rows_together(monkeypatch, tmp_path):
+    from server import db
+
+    monkeypatch.setattr(db, "DB_PATH", tmp_path / "workflow_observer.db")
+    db.init_db()
+    raw = dict(_legacy_event(), event_id="hidden", app="Signal.exe",
+               event_type="focus_span", source="desktop", window_title="SYNTHETIC_SECRET",
+               screenshot_path="/SYNTHETIC_SECRET", metadata={})
+    with db.connect() as conn:
+        db._insert_event(conn, "events", raw)
+        db._insert_event(conn, "normalized_events", raw)
+        db._insert_context(conn, dict(raw, context_text="old context"))
+        conn.execute("INSERT INTO pointer_trajectory_points VALUES (?, ?)", ("hidden", "[[0,1,2]]"))
+    tables = ("events", "normalized_events", "context_events", "pointer_trajectory_points")
+
+    def snapshot():
+        with db.connect() as conn:
+            return {table: [tuple(row) for row in conn.execute(f"SELECT * FROM {table}")] for table in tables}
+
+    before = snapshot()
+
+    def fail(*args, **kwargs):
+        raise RuntimeError("simulated derived rebuild failure")
+
+    monkeypatch.setattr(db, "_insert_context", fail)
+    with pytest.raises(RuntimeError, match="simulated derived rebuild failure"):
+        db.harden_existing_browser_events({}, time_budget_seconds=None)
+    assert snapshot() == before
+    with db.connect() as conn:
+        assert not conn.execute("SELECT 1 FROM privacy_migrations WHERE migration_key = ?",
+                                (db._browser_privacy_migration_key({}),)).fetchone()
