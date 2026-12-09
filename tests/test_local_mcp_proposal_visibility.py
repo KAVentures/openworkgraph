@@ -539,3 +539,28 @@ with TestClient(app) as c:
             read.assert_not_called()
         assert c.get('/v1/ai-access',headers=AI).status_code==200
 ''', tmp_path)
+
+
+def test_proposal_refuses_preexisting_tombstoned_source_before_reconstruction(tmp_path):
+    _run(_SETUP + r'''
+from unittest.mock import patch
+from shared import evidence_deletion
+from server import workflow_evidence
+VIS="X-OpenWorkGraph-Proposal-Visibility"
+CHECK={**AI,VIS:"check"}
+start="2026-01-01T10:00:00Z"
+end="2026-01-01T11:00:00Z"
+evidence_deletion.add_tombstone(start,end)
+# A partially purged database may still contain an event starting before
+# the range but overlapping it. Never let it enter derived summaries.
+raw=[{"observed_at":"2026-01-01T09:59:50Z","duration_seconds":20,
+      "window_title":"private-deleted-fixture"}]
+with TestClient(app) as c:
+    with patch.object(workflow_evidence,"_load",return_value=raw):
+        with patch.object(workflow_evidence,"derive_executions",side_effect=AssertionError("deleted source reached reconstruction")) as derive:
+            refused=c.get('/v1/workflow-evidence',headers=CHECK)
+            assert refused.status_code==422,refused.text
+            assert VIS not in refused.headers
+            assert "private-deleted-fixture" not in refused.text
+            derive.assert_not_called()
+''', tmp_path)

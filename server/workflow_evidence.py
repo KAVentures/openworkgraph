@@ -17,6 +17,7 @@ from typing import Any, Iterable
 
 from . import analytics
 from shared.agent_workflow_map import build_agent_workflow_map
+from shared.local_proposal_source import require_clean_proposal_source
 from .procedural_memory import derive_executions, load_recent_evidence, _surface_key
 from .execution_foreground_coverage import build_foreground_coverage
 from .work_profile import _canonical_surface
@@ -793,9 +794,14 @@ def build_workflow_evidence(
     partition_host_switches: bool = False,
     partition_idle_gaps: bool = False,
     _raw_events: list[dict[str, Any]] | None = None,
+    require_clean_source: bool = False,
 ) -> dict[str, Any]:
     ids = _parse_execution_ids(execution_ids)
     raw = _load(limit=source_event_limit, since=since, until=until) if _raw_events is None else _raw_events
+    if require_clean_source:
+        # Refuse the entire selected source before any reconstruction or
+        # derived summaries can incorporate a previously deleted interval.
+        require_clean_proposal_source(raw)
     executions = (derive_executions(raw, split_human_hosts=partition_host_switches,
                                    split_human_idle=partition_idle_gaps)
                   if (partition_host_switches or partition_idle_gaps)
