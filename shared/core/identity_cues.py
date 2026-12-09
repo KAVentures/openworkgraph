@@ -55,11 +55,17 @@ def redact_explicit_person_cues(
     and already-tokenized names cannot be matched as ordinary first names.
     """
     text = str(value or "")
-    blocked = frozenset(str(word).casefold() for word in blocked_names)
+    # Built on first match only: most texts have no cue at all.
+    cache: list[frozenset[str]] = []
+
+    def blocked() -> frozenset[str]:
+        if not cache:
+            cache.append(frozenset(str(word).casefold() for word in blocked_names))
+        return cache[0]
 
     def replace(match: re.Match[str]) -> str:
         name = match.group(1)
-        if name.casefold() in blocked:
+        if name.casefold() in blocked():
             return match.group(0)
         return match.group(0)[:-len(name)] + person_token(name)
 
@@ -105,12 +111,17 @@ def redact_labeled_person_fields(
     multiword UI prose as people. Email, OWNER, PERSON and other pre-tokenized
     values are immutable; callers supply their own stable token function.
     """
-    blocked = _FIELD_NON_NAMES | frozenset(str(v).casefold() for v in blocked_names)
+    cache: list[frozenset[str]] = []
+
+    def blocked() -> frozenset[str]:
+        if not cache:
+            cache.append(_FIELD_NON_NAMES | frozenset(str(v).casefold() for v in blocked_names))
+        return cache[0]
 
     def replace(match: re.Match[str]) -> str:
         name = match.group(1)
         words = name.split()
-        if any(word.casefold() in blocked for word in words):
+        if any(word.casefold() in blocked() for word in words):
             return match.group(0)
         if "_" in name or any(re.fullmatch(r"[A-Z][A-Z_]*_[0-9A-F]{4,}", w) for w in words):
             return match.group(0)

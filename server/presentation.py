@@ -88,6 +88,7 @@ _TOKEN_CACHE: dict[tuple[str, str], str] = {}
 _KEY_CACHE: dict[str, bytes] = {}
 _OWNER_CACHE: dict[str, tuple[dict[str, str], set[str], set[str]]] = {}
 _REGISTRY_LOCK = threading.RLock()
+_RESOLVED_DATA_DIRS: dict[str, str] = {}
 
 
 def _data_dir() -> Path:
@@ -97,7 +98,12 @@ def _data_dir() -> Path:
 def _local_key() -> bytes:
     """Return a stable installation-local key without an external service."""
     data_dir = _data_dir()
-    cache_key = str(data_dir.resolve())
+    # Resolving the path costs filesystem calls on every token; remember it per
+    # configured data-directory string (a new WORKFLOW_OBSERVER_DATA is a new entry).
+    raw_dir = str(data_dir)
+    cache_key = _RESOLVED_DATA_DIRS.get(raw_dir)
+    if cache_key is None:
+        cache_key = _RESOLVED_DATA_DIRS[raw_dir] = str(data_dir.resolve())
     if cache_key in _KEY_CACHE:
         return _KEY_CACHE[cache_key]
 
