@@ -269,6 +269,9 @@ _WORD_SURNAMES = frozenset({
     "price", "best", "love", "hope", "page", "story", "case", "major", "golden", "sharp",
 })
 _GERMANIC_PARTICLES = frozenset("van von ter ten zu af av".split())
+_PAIRED_NAMES_RE = re.compile(
+    r"(?<![\w-])(?P<a>[A-ZÀ-ÖØ-Þ][a-zà-öø-ÿ]+)(?P<mark>\s+(?:x|×|<>|<->|\+)\s+)(?P<b>[A-ZÀ-ÖØ-Þ][a-zà-öø-ÿ]+)(?![\w-])"
+)
 _NAME_PARTICLES = frozenset("van von de del della der den da das dos du di la le ter ten af av zu".split())
 _ARABIC_ARTICLE_SURNAME_RE = re.compile(r"(?:[Aa][lnrsdtz]|[Ee]l|[Aa]sh|[Uu]l|[Aa]bd)-[A-ZÀ-ÖØ-Þ][a-zà-öø-ÿ'’]+")
 _LOWER_NEXT_RE = re.compile(r"\s+[a-zà-öø-ÿ]")
@@ -699,6 +702,16 @@ class Detector:
             return m.group(0)
 
         out = _PARTICLE_NAME_RE.sub(particle_name, out)
+
+        # "Anna x Lars sync", "Anna <> Lars": two clear given names joined by a
+        # pairing mark name two people.
+        def paired(m: re.Match[str]) -> str:
+            a, b = m.group("a"), m.group("b")
+            if all(self._first(w) and not self._ambiguous(w) for w in (a, b)):
+                return self.person_token(a) + m.group("mark") + self.person_token(b)
+            return m.group(0)
+
+        out = _PAIRED_NAMES_RE.sub(paired, out)
         out = _VI_NAME_RE.sub(lambda m: self.person_token(m.group(0)), out)
         def mention(m: re.Match[str]) -> str:
             if _TOKEN_RE.fullmatch(m.group("handle")):

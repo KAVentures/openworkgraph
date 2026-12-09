@@ -133,9 +133,12 @@ _LIST_SEP = r"(?:[ \t]*[,;][ \t]*(?:(?:and|och|und|og|en|et|y)[ \t]+)?|[ \t]+(?:
 _PARTICIPANT_LIST = re.compile(
     r"(?im:^(?P<label>[ \t]*(?:attendees|participants|invitees|guests|"
     r"deltagare|inbjudna|deltakere|deltagere|teilnehmer(?:innen)?|participantes|deelnemers|"
-    r"osallistujat|cc|bcc)[ \t]*:[ \t]*)"
+    r"osallistujat|cc|bcc)(?:[ \t]*\(\d{1,3}\))?[ \t]*:[ \t]*)"
     r"(?P<items>" + _NAME_ITEM + r"(?:" + _LIST_SEP + _NAME_ITEM + r")+)[ \t]*\.?[ \t]*$)"
 )
+
+# The viewer listed among the participants ("Anna, Lars, You") is not a name.
+_SELF_WORDS = frozenset("you me myself du jag mig dig sie ich moi toi yo".split())
 
 # Teams and departments in a participant list are not people.
 _GROUP_WORDS = frozenset(
@@ -187,6 +190,7 @@ def redact_labeled_person_fields(
             out.append(items[last:item.start()])
             if (
                 words[0].casefold() in ("and", "och", "und", "og", "en", "et", "y")
+                or name.casefold() in _SELF_WORDS
                 or any(word.casefold() in blocked() or word.casefold() in _GROUP_WORDS for word in words)
                 or any(re.fullmatch(r"[A-Z][A-Z_]*_[0-9A-F]{4,}", w) for w in words)
             ):
