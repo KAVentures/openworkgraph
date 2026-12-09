@@ -363,7 +363,11 @@ class PublicRedactor:
 
 
 def project(value: dict[str, Any], *, secret: str, principal: str, detail: str = "compact", owner_names: Iterable[str] = ()) -> dict[str, Any]:
+    from shared.core.personal_chat_privacy import suppress_personal_chat_evidence
     from shared.core.private_browsing import suppress_private_browsing
+
+    # Legacy synced rows require the same never-disclose rules as local AI.
+    value = suppress_personal_chat_evidence(value)
     value = suppress_private_browsing(value)
     if detail not in {"compact", "rich"}:
         raise ValueError("detail must be compact or rich")
