@@ -11,6 +11,7 @@ from datetime import datetime
 from typing import Any
 
 from mcp.server.mcpserver.exceptions import ToolError
+from shared.time_utils import normalize_optional_timestamp
 
 
 _FULL_HISTORY_PATHS = {
@@ -94,12 +95,23 @@ def install_history_guard(runtime_module: Any) -> None:
                 "All saved history, or use list_history/get_workflow_trace/get_agent_runs with an allowed date range."
             )
 
-    def bounded_range(params: dict[str, Any], *, use_current_when_off: bool) -> dict[str, Any]:
+    def bounded_range(
+        params: dict[str, Any], *, use_current_when_off: bool, strict_history: bool = False,
+    ) -> dict[str, Any]:
         result = dict(params)
         lease = access()
         mode = str(lease.get("mode") or "off")
         if mode == "all_saved":
             return result
+        if strict_history:
+            if mode not in {"off", "selected_range", "all_saved"}:
+                raise ValueError("unrecognized saved-history mode")
+            if mode == "selected_range":
+                start = normalize_optional_timestamp(lease.get("since"))
+                end = normalize_optional_timestamp(lease.get("until"))
+                if not start or not end or start >= end:
+                    raise ValueError("invalid selected history grant")
+                lease = {**lease, "since": start, "until": end}
         if mode == "selected_range":
             result["since"] = _iso_max(str(result.get("since") or "") or None, str(lease.get("since") or "") or None)
             result["until"] = _iso_min(str(result.get("until") or "") or None, str(lease.get("until") or "") or None)
@@ -112,10 +124,16 @@ def install_history_guard(runtime_module: Any) -> None:
         start = current_start()
         if not start:
             raise ToolError("OpenWorkGraph could not establish the current recording boundary; saved-history access remains off.")
+        if strict_history:
+            start = normalize_optional_timestamp(start)
+            if not start:
+                raise ValueError("invalid current recording boundary")
         result["since"] = _iso_max(str(result.get("since") or "") or None, start)
         return result
 
-    def guarded_get(path: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
+    def guarded_query(
+        path: str, params: dict[str, Any] | None = None, *, strict_history: bool = False,
+    ) -> dict[str, Any]:
         route = str(path or "")
         query = dict(params or {})
 
@@ -133,7 +151,7 @@ def install_history_guard(runtime_module: Any) -> None:
             # Skill/procedure evidence may use the current run without saved-history
             # access. Older evidence is bounded to exactly the range the person
             # granted, including derived-family discovery.
-            query = bounded_range(query, use_current_when_off=True)
+            query = bounded_range(query, use_current_when_off=True, strict_history=strict_history)
         elif route in _SCOPE_PATHS:
             scope = str(query.get("scope") or "current")
             if scope != "current":
@@ -141,7 +159,48 @@ def install_history_guard(runtime_module: Any) -> None:
         elif route in _FULL_HISTORY_PATHS or route.startswith(_RANGELESS_HISTORICAL_PREFIXES) or route.startswith(_SESSION_PREFIXES):
             require_all_saved(route)
 
-        return original_get(route, query if query else None)
+        return query
+
+    def guarded_get(path: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
+        query = guarded_query(path, params)
+        return original_get(path, query if query else None)
+
+    # Response-level privacy metadata does not exempt proposal reads from
+    # the existing saved-history permission boundary.
+    original_proposal_get = getattr(runtime_module, "secure_get_proposal", None)
+    original_proposal_release = getattr(runtime_module, "authorize_proposal_release", None)
+    if original_proposal_get is not None and original_proposal_release is not None:
+        def proposal_query(params: dict[str, Any] | None) -> dict[str, Any]:
+            try:
+                query = guarded_query("/v1/workflow-evidence", params, strict_history=True)
+                for key in ("since", "until"):
+                    if key in query:
+                        normalized = normalize_optional_timestamp(query[key])
+                        if normalized is None:
+                            query.pop(key)
+                        else:
+                            query[key] = normalized
+                if query.get("since") and query.get("until") and query["since"] >= query["until"]:
+                    raise ValueError("invalid effective interval")
+                return query
+            except (TypeError, ValueError, OverflowError):
+                raise ToolError("Invalid saved-history boundary; refresh access and prepare again.") from None
+
+        def guarded_proposal_get(path: str, params: dict[str, Any] | None = None):
+            query = proposal_query(params) if path == "/v1/workflow-evidence" else guarded_query(path, params)
+            return original_proposal_get(path, query if query else None)
+
+        def guarded_proposal_release(tool_name: str, level: str, marker: str, effective_params: dict[str, Any]):
+            original_proposal_release(tool_name, level, marker, effective_params)
+            # If the lease expires or narrows while evidence is being prepared,
+            # do not release an earlier, more permissive result.
+            current = proposal_query(effective_params)
+            if any(current.get(key) != normalize_optional_timestamp(effective_params.get(key))
+                   for key in ("since", "until")):
+                raise ToolError("Saved-history AI access changed during proposal read; prepare again.")
+
+        runtime_module.secure_get_proposal = guarded_proposal_get
+        runtime_module.authorize_proposal_release = guarded_proposal_release
 
     runtime_module.secure_get = guarded_get
     # Legacy tools call the transport through mcp_server.main's injected hook.

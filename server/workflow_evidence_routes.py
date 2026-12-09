@@ -46,6 +46,7 @@ def _build(
     max_runs: int,
     max_events_per_run: int,
     include_canonical_evidence: bool,
+    require_clean_source: bool = False,
 ) -> dict[str, Any]:
     try:
         return build_workflow_evidence(
@@ -57,6 +58,7 @@ def _build(
             max_runs=max_runs,
             max_events_per_run=max_events_per_run,
             include_canonical_evidence=include_canonical_evidence,
+            require_clean_source=require_clean_source,
         )
     except (TypeError, ValueError, WorkflowEvidenceError) as exc:
         raise HTTPException(status_code=422, detail=str(exc) or "invalid workflow-evidence query") from exc
@@ -564,6 +566,7 @@ def get_workflow_evidence_families(
 
 @app.get("/v1/workflow-evidence")
 def get_workflow_evidence(
+    request: Request,
     family_key: str = "",
     execution_ids: str = "",
     since: str | None = None,
@@ -589,6 +592,10 @@ def get_workflow_evidence(
         max_runs=max_runs,
         max_events_per_run=max_events_per_run,
         include_canonical_evidence=_bool(include_canonical_evidence),
+        require_clean_source=(
+            request.headers.get("X-OpenWorkGraph-Context", "").strip().lower() == "ai"
+            and request.headers.get("X-OpenWorkGraph-Proposal-Visibility") == "check"
+        ),
     )
 
 

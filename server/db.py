@@ -784,8 +784,11 @@ def _merge_agent_structure(conn: sqlite3.Connection, table: str, e: dict[str, An
         )
 
 
-def rows(query: str, params: tuple[Any, ...] = ()) -> list[dict[str, Any]]:
+def rows(query: str, params: tuple[Any, ...] = (), *, exact_observation_time: bool = False) -> list[dict[str, Any]]:
     with connect() as conn:
+        if exact_observation_time:
+            from shared.local_proposal_source import sqlite_proposal_instant_us
+            conn.create_function("owg_proposal_instant_us", 1, sqlite_proposal_instant_us, deterministic=True)
         result = []
         for row in conn.execute(query, params).fetchall():
             d = dict(row)
