@@ -226,11 +226,29 @@ _OTHER_SCRIPT_WORD = (
 )
 _OTHER_SCRIPT_CUES = (
     STRONG_CUES + r"|with|from|to|for|by|чат|с|со|от|для|встреча\s+с|звонок|"
-    r"письмо\s+от|με|από|συνάντηση\s+με|مع|من|إلى|与|和|跟|給|与の"
+    r"письмо\s+от|με|από|συνάντηση\s+με|مع|من|إلى|与|和|跟|給|与の|"
+    # Greetings: "Привет, Ольга!", "Здравствуйте, Иван Петрович", "Γεια σου Μαρία".
+    r"привет|здравствуйте|добрый\s+день|уважаемый|уважаемая|дорогой|дорогая|привіт|шановний|шановна|"
+    r"γεια\s+σου|γεια\s+σας|αγαπητέ|αγαπητή"
 )
 _OTHER_SCRIPT_NAME_RE = re.compile(
-    r"(?P<cue>(?:^|(?<=[\s:(\[\-–—|·,]))(?i:" + _OTHER_SCRIPT_CUES + r")\s*:?\s*)"
+    r"(?P<cue>(?:^|(?<=[\s:(\[\-–—|·,]))(?i:" + _OTHER_SCRIPT_CUES + r")\s*[:,]?\s*)"
     r"(?P<name>" + _OTHER_SCRIPT_WORD + r"(?:\s" + _OTHER_SCRIPT_WORD + r"){0,2})(?![\w])"
+)
+# Polish and Czech put a name after "with" in the instrumental case, so the
+# inflected form is not in any list: "Spotkanie z Łukaszem Wiśniewskim",
+# "Schůzka s Petrem Novákem". A meeting or call cue plus "z"/"s" and two
+# capitalised words is a person.
+_SLAVIC_LATIN_WORD = r"[A-ZÀ-ÖØ-ÞĀ-ŽŁŚŹŻĆŃČŘŠŽĎŤŇ][a-zà-öø-ÿā-žłśźżćńčřšžďťňůě]+"
+# Boards, teams, departments, customers and companies after the same cue.
+_SLAVIC_GROUP_STEMS = (
+    "zarząd", "zesp", "dział", "klient", "firm", "spółk", "dostawc", "partner", "kierownict", "prezes",
+    "vedení", "tým", "odděl", "společ", "zákazn", "dodavatel", "firmou", "klientem", "ředitel", "predstav",
+)
+_SLAVIC_CUE_NAME_RE = re.compile(
+    r"(?P<cue>(?<![\w])(?i:spotkanie|spotkania|rozmowa|rozmowy|czat|wiadomość|telefon|połączenie|"
+    r"schůzka|schůzky|hovor|zpráva|porada|stretnutie|rozhovor|správa)\s+(?i:ze|z|se|s)\s+)"
+    r"(?P<name>" + _SLAVIC_LATIN_WORD + r"(?:\s" + _SLAVIC_LATIN_WORD + r")?)(?![\w])"
 )
 # Vietnamese names are written surname first with a Văn/Thị middle name
 # ("Nguyen Van An", "Trần Thị Mai"); the middle name marks the whole span.
@@ -713,6 +731,9 @@ class Detector:
             return m.group(0)
 
         out = _PARTICLE_NAME_RE.sub(particle_name, out)
+        out = _SLAVIC_CUE_NAME_RE.sub(
+            lambda m: m.group(0) if m.group("name").casefold().startswith(_SLAVIC_GROUP_STEMS)
+            else m.group("cue") + self.person_token(m.group("name")), out)
 
         # "Anna x Lars sync", "Anna <> Lars": two clear given names joined by a
         # pairing mark name two people.
