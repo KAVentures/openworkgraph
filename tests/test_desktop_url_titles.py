@@ -618,3 +618,12 @@ def test_one_birth_date_gets_one_token_in_every_format():
 def test_ambiguous_slash_birth_date_is_still_tokenized_but_not_merged():
     out = _token("DOB 03/04/1985")
     assert out.startswith("SENSITIVE_NUMBER_") and out not in {_token("DOB 1985-03-04"), _token("DOB 1985-04-03")}
+
+
+@pytest.mark.parametrize("title", ["Born 2000s playlist", "Born to Run", "Born in 1985"])
+def test_birth_labels_need_a_date_shaped_value(title):
+    assert btp.protect_titles_at_rest({"app": "Notes", "window_title": title})["window_title"] == title
+
+
+def test_compact_birth_date_shares_the_iso_token():
+    assert _token("DOB 19850314") == _token("DOB 1985-03-14")

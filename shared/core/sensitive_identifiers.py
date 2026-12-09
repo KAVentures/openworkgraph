@@ -458,6 +458,7 @@ def _redact_wallets_and_locations(text: str) -> str:
 _BIRTH_LABEL_RE = re.compile(
     r"(?i)\b(?:date\s+of\s+birth|dob|birth\s*date|birthday|born|f\u00f6delsedatum|f\u00f8dselsdato|geburtsdatum)\b"
 )
+_DATE_SHAPED_RE = re.compile(r"\d{1,4}[-./]\d{1,2}[-./]\d{1,4}|\d{6,8}")
 _MONTH_NUMBERS = {
     "jan": 1, "feb": 2, "mar": 3, "m\u00e4r": 3, "apr": 4, "mai": 5, "may": 5, "jun": 6, "jul": 7, "aug": 8,
     "sep": 9, "okt": 10, "oct": 10, "nov": 11, "dec": 12, "dez": 12,
@@ -470,7 +471,7 @@ def _canonical_birth_date(value: str) -> str | None:
 
     v = value.strip().casefold()
     y = m = d = None
-    if iso := re.fullmatch(r"(\d{4})[-./](\d{1,2})[-./](\d{1,2})", v):
+    if iso := re.fullmatch(r"(\d{4})[-./]?(\d{1,2})[-./]?(\d{1,2})", v) if not v.isdigit() or len(v) == 8 else None:
         y, m, d = (int(x) for x in iso.groups())
     elif num := re.fullmatch(r"(\d{1,2})([-./])(\d{1,2})\2(\d{4})", v):
         a, sep, b, y = int(num.group(1)), num.group(2), int(num.group(3)), int(num.group(4))
@@ -759,7 +760,10 @@ def redact_sensitive_identifiers(text: str, *, redact_adjacent_name: bool = Fals
             value = match.group("value")
             if _ALREADY_TOKEN_RE.fullmatch(value):
                 return match.group(0)
-            birth = _canonical_birth_date(value) if _BIRTH_LABEL_RE.search(match.group("label")) else None
+            is_birth = bool(_BIRTH_LABEL_RE.search(match.group("label")))
+            birth = _canonical_birth_date(value) if is_birth else None
+            if is_birth and not birth and not _DATE_SHAPED_RE.fullmatch(value.strip()):
+                return match.group(0)  # "Born 2000s playlist" is not a birth date
             if birth:
                 # One birth date, one token, whichever way it was written.
                 return f"{match.group('label')}{stable_token(_kind, 'dob:' + birth)}"
