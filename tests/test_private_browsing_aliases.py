@@ -64,3 +64,21 @@ def test_nested_private_row_does_not_erase_ordinary_sibling_or_envelope():
     assert out["rows"][1]["event_id"] == "private"
     assert out["rows"][1]["app"] == "Excluded"
     assert "Secret record" not in str(out)
+
+
+@pytest.mark.parametrize("app", ["msedge.exe", "MSEDGE.EXE", "Arc", "Tor Browser", "librewolf.exe", "Orion"])
+def test_explicit_private_marker_with_known_browser_process_or_app_name(app):
+    from shared.core.private_browsing import private_browser_window
+
+    title = "Sensitive - InPrivate"
+    assert private_browser_window(app, title)
+    row = {"app": "Workspace", "container_app": app, "page_title": title}
+    assert suppress_private_browsing(row)["app"] == "Excluded"
+    assert not private_browser_window(app, "Normal work")
+
+
+@pytest.mark.parametrize("app", ["ar", "Architecture", "Shift Planner", "Edge report"])
+def test_short_or_partial_browser_names_do_not_extend_private_window_policy(app):
+    from shared.core.private_browsing import private_browser_window
+
+    assert not private_browser_window(app, "Draft (Incognito)")
