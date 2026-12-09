@@ -116,3 +116,94 @@ def test_hosted_projection_applies_both_exclusion_policies_before_redaction(deta
         assert "resource_ref" not in row
         assert "metadata" not in row
     assert raw == original
+
+
+@pytest.mark.parametrize("boundary", ["local", "gateway"])
+@pytest.mark.parametrize("app,window_title,page,reason", [
+    ("msedge.exe", "SECRET (InPrivate)", {"title": "Work", "hostname": "example.org"},
+     "private_browser_window"),
+    ("Chrome", "Work", {"title": "SECRET (Incognito)", "hostname": "example.org"},
+     "private_browser_window"),
+    ("Chrome", "WhatsApp - SECRET", {"title": "Work", "hostname": "example.org"},
+     "personal_chat_default"),
+    ("Chrome", "Work", {"title": "Work", "hostname": "web.whatsapp.com"},
+     "personal_chat_default"),
+    ("Signal.exe", "SECRET", {"title": "Work", "hostname": "example.org"},
+     "personal_chat_default"),
+])
+def test_explicit_exclusion_at_persistence_before_reference_processing(
+    monkeypatch, boundary, app, window_title, page, reason,
+):
+    from shared.core import browser_privacy as privacy
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("Excluded events must not enter reference normalization or lookup")
+
+    monkeypatch.setattr(privacy, "normalize_resource_reference", unexpected)
+    monkeypatch.setattr(privacy, "remember_normalized_reference", unexpected)
+    raw = {"event_id": "e1", "observed_at": "2026-12-01T10:00:00Z",
+           "source": "browser_extension", "event_type": "browser_click",
+           "session_id": "session-1", "device_id": "device-1", "duration_seconds": 3,
+           "app": app, "window_title": window_title, "target_label": "SECRET",
+           "screenshot_path": "/SECRET", "metadata": {
+               "page": page, "target": {"label": "SECRET"},
+               "resource_reference": {"locator": "SECRET"},
+               "privacy": {"typed_values": False, "unexpected": "SECRET"},
+           }}
+    original = deepcopy(raw)
+    config = {"business_object_references": True, "resource_reference_locators": True}
+    harden = (lambda event: privacy.harden_browser_event(event, config)) if boundary == "local" else privacy.reharden_synced_browser_event
+    safe = harden(raw)
+    assert safe["app"] == "Excluded"
+    assert safe["window_title"] == ""
+    assert safe["event_id"] == "e1"
+    assert safe["session_id"] == "session-1"
+    assert safe["device_id"] == "device-1"
+    assert safe["duration_seconds"] == 3
+    assert safe["screenshot_path"] is None
+    assert safe["metadata"]["excluded"] is True
+    assert safe["metadata"]["excluded_by"] == reason
+    assert safe["metadata"]["action"] == "click"
+    assert "SECRET" not in str(safe)
+    assert "resource_reference" not in safe["metadata"]
+    assert harden(safe) == safe
+    assert raw == original
+
+
+def test_local_configured_exclusion_cannot_be_shadowed_and_is_idempotent():
+    from shared.core.browser_privacy import harden_browser_event
+
+    raw = {"event_id": "e1", "source": "browser_extension", "event_type": "browser_click",
+           "app": "Chrome", "window_title": "Restricted SECRET",
+           "metadata": {"page": {"title": "Work", "hostname": "example.org"},
+                        "target": {"label": "SECRET"}}}
+    safe = harden_browser_event(raw, {"excluded_title_patterns": ["Restricted"]})
+    assert safe["app"] == "Excluded"
+    assert safe["metadata"]["excluded"] is True
+    assert safe["metadata"]["excluded_by"] == "never_record_list"
+    assert "SECRET" not in str(safe)
+    # A later config change is not evidence that the old event was observed.
+    assert harden_browser_event(safe, {}) == safe
+
+
+def test_legacy_browser_exclusion_stays_excluded_without_a_reason():
+    from shared.core.browser_privacy import harden_browser_event, reharden_synced_browser_event
+
+    raw = {"event_id": "e1", "source": "browser_extension", "event_type": "browser_click",
+           "app": "Excluded", "window_title": "", "metadata": {
+               "source": "browser_extension", "excluded": True, "target": {"label": "SECRET"},
+           }}
+    for harden in (lambda event: harden_browser_event(event, {}), reharden_synced_browser_event):
+        safe = harden(raw)
+        assert safe["metadata"]["excluded"] is True
+        assert safe["metadata"]["excluded_by"] == "previously_excluded"
+        assert "SECRET" not in str(safe)
+        assert harden(safe) == safe
+
+
+def test_gateway_preserves_ordinary_desktop_aggregate_exclusion():
+    from shared.core.browser_privacy import reharden_synced_browser_event
+
+    raw = {"app": "Excluded", "window_title": "", "event_type": "focus_span",
+           "metadata": {"excluded": True, "excluded_by": "never_record_list", "time": 120}}
+    assert reharden_synced_browser_event(raw) == raw
