@@ -19,7 +19,7 @@ from shared.core.identity_cues import redact_explicit_person_cues, redact_labele
 
 _EMAIL = re.compile(r"(?<![\w.])([\w.+-]+@[\w.-]+\.[A-Za-z]{2,})(?![\w]|\.\w)")  # "mail a@b.se." ends at the dot
 _SWEDISH_ID = re.compile(r"\b(?:\d{8}[-+]?\d{4}|\d{6}[-+]\d{4})\b")
-_PHONE = re.compile(r"(?<![\w])(?:\+\d{1,3}[\s.()-]*)?(?:\d[\s.()-]*){9,15}(?![\w])")
+_PHONE = re.compile(r"(?<![\w])(?:\+\d{1,3}[\s.()-]*|\()?(?:\d[\s.()-]*){8,14}\d(?![\w])")
 _CREDENTIAL = re.compile(r"\b(?:Bearer\s+[A-Za-z0-9._~-]{10,}|sk-[A-Za-z0-9_-]{18,}|(?:sk|ghp|gho|github_pat|glpat)_[A-Za-z0-9_-]{15,})", re.I)
 _URL = re.compile(r"https?://[^\s<>]+", re.I)
 _META_SIMPLE = frozenset({

@@ -61,3 +61,14 @@ def test_password_prose_stays_readable(text, tmp_path, monkeypatch):
 
 def test_gateway_masks_short_password_on_read():
     assert "hunter2" not in _redactor().text("pw: hunter2.")
+
+
+@pytest.mark.parametrize("text,kept", [
+    ("Call +46 70 123 45 67.", "Call PHONE_"),
+    ("Ring 070-123 45 67, then", ", then"),
+    ("(08) 123 456 78 ok", " ok"),
+])
+def test_gateway_phone_tokens_keep_surrounding_punctuation(text, kept):
+    out = _redactor().text(text)
+    assert kept in out and "123" not in out
+    assert out.endswith(text[-1]) and "(" not in out
