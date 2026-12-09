@@ -16,7 +16,7 @@ from shared.core.browser_privacy import BROWSER_HARDENING_REVISION, harden_brows
 from shared.core.browser_title_privacy import protect_titles_at_rest
 from shared.core.contextualizer import contextualize_event
 from shared.core.normalizer import normalize_event
-from shared.core.private_browsing import excluded_evidence_record, explicit_surface_exclusion_reason, suppress_private_browsing
+from shared.core.private_browsing import excluded_evidence_record, browser_or_explicit_exclusion_reason, suppress_private_browsing
 from shared.core.sensitive_identifiers import sanitize_event_identifiers
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -189,7 +189,7 @@ def _decode_event_row(row: sqlite3.Row | dict[str, Any]) -> dict[str, Any]:
 
 def _protect_read_row(value: dict[str, Any], *, source_reason: str | None = None) -> dict[str, Any]:
     """Protect identifiable excluded rows without losing SQLite pagination keys."""
-    own_reason = explicit_surface_exclusion_reason(value)
+    own_reason = browser_or_explicit_exclusion_reason(value)
     reason = source_reason or own_reason
     if reason is None:
         return suppress_private_browsing(value)
@@ -457,7 +457,7 @@ def harden_existing_browser_events(
                 # Read-time projection must not hide a change from the
                 # migration comparison or leave the original derivatives intact.
                 raw = _row_to_event(item, protect=False)
-                reason = explicit_surface_exclusion_reason(raw)
+                reason = browser_or_explicit_exclusion_reason(raw)
                 browser_event = str(raw.get("event_type") or "").startswith("browser_")
                 if browser_event:
                     safe = harden_browser_event(raw, config)
@@ -777,7 +777,7 @@ def insert_events(events: Iterable[dict[str, Any]]) -> int:
         if prepared is not None:
             # Classify before capping titles or learning identities. Existing
             # discovery and deletion gates remain authoritative for retention.
-            if explicit_surface_exclusion_reason(prepared) is not None:
+            if browser_or_explicit_exclusion_reason(prepared) is not None:
                 prepared = reharden_synced_browser_event(prepared)
             prepared_events.append(cap_event_title_surfaces(prepared))
     if not prepared_events:
@@ -902,11 +902,11 @@ def _canonical_exclusion_reasons(
         batch = event_ids[start:start + _SOURCE_LOOKUP_BATCH]
         placeholders = ",".join("?" for _ in batch)
         for row in conn.execute(
-            "SELECT event_id, app, window_title, metadata_json FROM events "
+            "SELECT event_id, app, window_title, event_type, source, metadata_json FROM events "
             f"WHERE event_id IN ({placeholders})", batch,
         ):
             canonical = _decode_event_row(row)
-            reason = explicit_surface_exclusion_reason(canonical)
+            reason = browser_or_explicit_exclusion_reason(canonical)
             if reason is not None:
                 reasons[canonical["event_id"]] = reason
     return reasons
