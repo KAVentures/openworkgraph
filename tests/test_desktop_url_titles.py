@@ -767,3 +767,18 @@ def test_gateway_plugin_email_ends_at_a_sentence_full_stop():
 @pytest.mark.parametrize("text", ["Python 3.11.9.1 release", "host 1.2.3.4.5 bad", "version 10.0.0.1 private"])
 def test_ip_boundary_fix_keeps_version_numbers(text):
     assert _body(text) == text
+
+
+@pytest.mark.parametrize("text,gone", [("see @sara.lind. ok", "sara"), ("thanks @erik_n!", "erik"), ("cc @mark", "mark")])
+def test_name_like_mentions_in_captured_text_are_tokenized(text, gone):
+    assert gone not in _body(text).lower()
+
+
+@pytest.mark.parametrize("text", ["@decorator usage", "npm i @types/node", "@everyone standup", "@here please"])
+def test_code_and_broadcast_mentions_stay_readable(text):
+    assert _body(text) == text
+
+
+def test_mention_token_matches_chat_title_token():
+    body = _body("see @sara.lind ok").split()[1]
+    assert body in btp.protect_titles_at_rest({"app": "Slack", "window_title": "DM @sara.lind"})["window_title"]

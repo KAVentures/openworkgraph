@@ -339,6 +339,7 @@ Current classes include:
 - An initial before a known surname (`from J. Smith`), unless a lowercase word follows (`Vitamin D. Brown rice`)
 - Surnames after German, French, Spanish, Italian and Dutch forms of address (`Frau`, `Herrn`, `Mme`, `Monsieur`, `Sr.`, `Sra.`, `Signora`, `Dhr.`, `Mevr.`)
 - Email addresses, IP addresses, coordinates and labelled usernames at the end of a sentence (`mail lena@firma.se.`, `ssh 203.0.113.42.`): the full stop is kept, the value is tokenized
+- @mentions in captured text whose parts include a known given name or surname (`@sara.lind`, `@erik_n`), with the same token as in chat-app titles; `@decorator`, `@types/node`, `@everyone` and handles without a name part (`@jsmith`) stay readable
 - Form fields (`First name:`, `Last name:`, `Surname:`, `Förnamn:`, `Efternamn:`, `Vorname:`, `Nachname:` …), with placeholders such as `required` kept; names with one to three surname particles (`Jan van der Berg`, `María de la Cruz`, `Fatima Zahra El Amrani`, `Omar bin Khalid`) as one token; `Rio de Janeiro` and `Notre Dame de Paris` stay readable
 - Vietnamese names written surname first with a Văn/Thị middle name (`Nguyen Van An`, `Trần Thị Mai`); short surnames that are English words (Do, Ho, Lam, Ly) count only with their accents
 - Accented spellings of known names (`María`, `García`, `Zoë`) match their unaccented lexicon entries

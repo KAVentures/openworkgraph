@@ -193,6 +193,10 @@ _PARTICLE_NAME_RE = re.compile(
     r"(?:\s+(?:van|von|de|del|della|der|den|da|das|dos|du|di|la|le|el|al|El|Al|bin|ben|ibn|abu|Abu|ter|ten|af|av|zu|y)){1,3}"
     r"\s+" + _NAME_CAP + r"(?![\w])"
 )
+# @mentions in captured chat text ("@sara.lind", "@erik_n"). Only handles with a
+# known given name or surname part count, so "@decorator", "@types/node",
+# "@everyone" and "@here" stay readable.
+_MENTION_RE = re.compile(r"(?<![\w@/.])@(?P<handle>[A-Za-z][A-Za-z0-9._-]{1,38}[A-Za-z0-9])(?![\w/@-]|\.\w)")
 # "jane.doe" in body text and handles: a first name and surname joined by a dot.
 _DOTTED_NAME_RE = re.compile(r"(?<![A-Za-z0-9.@])([A-Za-z]{2,})\.([A-Za-z]{2,})(?![A-Za-z0-9@])")
 _WORD_RE = re.compile(r"[A-Za-zÀ-ÖØ-öø-ÿ][A-Za-zÀ-ÖØ-öø-ÿ'’-]*")
@@ -535,6 +539,17 @@ class Detector:
 
         out = _PARTICLE_NAME_RE.sub(particle_name, out)
         out = _VI_NAME_RE.sub(lambda m: self.person_token(m.group(0)), out)
+        def mention(m: re.Match[str]) -> str:
+            if _TOKEN_RE.fullmatch(m.group("handle")):
+                return m.group(0)  # "@PERSON_1FD818" was already masked
+            parts = [p for p in re.split(r"[._-]+", m.group("handle")) if len(p) > 1]
+            if any(_fold(p.casefold()) in FIRST_NAMES or _fold(p.casefold()) in SURNAMES for p in parts) and not any(
+                    p.casefold() in STOPWORDS for p in parts[:1]):
+                from shared.core.sensitive_identifiers import stable_token
+                return "@" + stable_token("PERSON", m.group("handle").casefold())  # same token as chat titles
+            return m.group(0)
+
+        out = _MENTION_RE.sub(mention, out)
         out = _DOTTED_NAME_RE.sub(
             lambda m: self.person_token(f"{m.group(1).capitalize()} {m.group(2).capitalize()}")
             if self._first(m.group(1).capitalize()) and self._surname(m.group(2).capitalize()) else m.group(0), out)
