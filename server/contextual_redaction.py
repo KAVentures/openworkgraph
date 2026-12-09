@@ -427,6 +427,11 @@ class Detector:
             nxt = words[end].text
             if self._surname(nxt) or (self._first(nxt) and not self._ambiguous(nxt)):
                 end += 1
+            elif (_is_capitalized(nxt) and _base(nxt) in ORGANIZATIONS and _base(nxt) in SURNAMES
+                  and not re.search(r"['’]s$", nxt)):
+                # "Ian McDonald", "Lars Ericsson": a surname shared with a company
+                # is the person's surname right after their given name.
+                end += 1
             elif loose and self._plain_name_word(nxt) and not self._ambiguous(nxt):
                 end += 1
             else:

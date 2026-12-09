@@ -66,3 +66,17 @@ def test_blocked_range_lookup_matches_a_plain_scan():
         ranges = [(a, a + rng.randint(0, 15)) for a in (rng.randint(0, 80) for _ in range(rng.randint(0, 6)))]
         starts = [rng.randint(0, 100) for _ in range(20)]
         assert _starts_in_ranges(starts, ranges) == [any(a <= p < b for a, b in ranges) for p in starts]
+
+
+@pytest.mark.parametrize(
+    "text,surname",
+    [("1:1 with Ian McDonald", "McDonald"), ("Call with Lars Ericsson", "Ericsson"), ("Meeting with Anna Ford", "Ford")],
+)
+def test_company_surnames_after_a_given_name_are_protected(text, surname):
+    for out in _both(text):
+        assert surname not in out
+
+
+@pytest.mark.parametrize("text", ["Lunch at McDonald's", "Ericsson Q3 report"])
+def test_company_names_alone_stay_readable_locally(text):
+    assert redact_contextually(text) == text
