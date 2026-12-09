@@ -46,6 +46,10 @@ _MEMORY_LOCK = threading.RLock()
 _MEMORY_REGISTRY: dict[str, dict[str, set[str]]] = {}
 _MEMORY_VERSION = [0]
 
+_CURRENCY_AFTER_RE = re.compile(
+    r"[ \u00a0\u202f]?(?:kr\b|sek|nok|dkk|eur|usd|gbp|chf|jpy|:-|€|\$|£|%)", re.IGNORECASE
+)
+
 
 def memory_registry(presentation: Any) -> dict[str, set[str]]:
     with _MEMORY_LOCK:
@@ -442,6 +446,15 @@ def build_redactor(presentation: Any, *, persist_registry: bool = False):
             if not 7 <= len(digits) <= 15:
                 return value
             if re.fullmatch(r"20\d{2}[ -]\d{1,2}[ -]\d{1,2}", value.strip()):
+                return value
+            # Signed amounts are not phone numbers: "+1 234 567" cannot be a
+            # North American number (always 11 digits with the 1), and a
+            # thousands-grouped "+12 345 678 SEK" is followed by its currency.
+            if re.match(r"\+1(?!\d)", value) and len(digits) != 11:
+                return value
+            if re.fullmatch(r"\+\d{1,3}(?:[ \u00a0\u202f]\d{3})+", value) and _CURRENCY_AFTER_RE.match(
+                out, match.end()
+            ):
                 return value
             return (
                 "OWNER_PHONE"
