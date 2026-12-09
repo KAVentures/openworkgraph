@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from shared.core.private_browsing import excluded_evidence_record, explicit_surface_exclusion_reason
+from shared.core.private_browsing import browser_or_explicit_exclusion_reason, excluded_evidence_record
 from shared.core.sensitive_identifiers import sanitize_event_identifiers
 
 DEFAULT_LOCAL_POLICY: dict[str, Any] = {
@@ -112,7 +112,7 @@ def prepare_event_for_gateway(event: dict[str, Any], policy: dict[str, Any]) -> 
     # Decide on the original evidence before policy stripping can erase a
     # private title or personal-chat hostname. Sharing excluded activity only
     # permits its structural envelope, never the underlying private content.
-    reason = explicit_surface_exclusion_reason(event)
+    reason = browser_or_explicit_exclusion_reason(event)
     if reason is not None:
         event = excluded_evidence_record(event, reason=reason)
     metadata = event.get("metadata")
