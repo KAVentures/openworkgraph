@@ -201,6 +201,15 @@ _EXPLICIT_ID_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
         ),
     ),
     (
+        # Swedish giro abbreviations: "BG 5050-1055" (bankgiro) and
+        # "PG 90 20 03-0" (plusgiro), uppercase only so "PG-13" stays.
+        "BANK_ACCOUNT",
+        re.compile(
+            r"(?P<label>\b(?:BG|PG)\s*[:=#]?\s*)"
+            r"(?P<value>\d{3,4}-\d{4}|\d{1,7}-\d|\d{1,2}(?: \d{2}){1,3}-\d)(?![\w-])"
+        ),
+    ),
+    (
         # Customer, client and membership numbers identify one person's account.
         # Order and invoice numbers are business references and stay readable.
         "ACCOUNT_ID",
