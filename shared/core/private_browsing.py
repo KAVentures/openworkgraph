@@ -25,11 +25,16 @@ def suppress_private_browsing(value: Any) -> Any:
         return [suppress_private_browsing(item) for item in value]
     if not isinstance(value, dict):
         return value
-    title = (value.get("window_title") or value.get("page_title") or value.get("context_title")
-             or value.get("resource_title") or value.get("display_hint") or "")
-    app = (value.get("app") or value.get("container_app") or value.get("app_or_surface")
-           or value.get("surface") or value.get("work_surface") or "")
-    if private_browser_window(str(app), str(title)):
+    # Projected and legacy rows may carry several aliases at once. A generic
+    # display label must never hide an explicit private-window marker elsewhere
+    # on the same row. Do not combine identity from different nested records.
+    titles = (str(value.get(field) or "") for field in (
+        "window_title", "page_title", "context_title", "resource_title", "display_hint",
+    ))
+    browser_app = next((str(value[field]) for field in (
+        "app", "container_app", "app_or_surface", "surface", "work_surface",
+    ) if value.get(field) and _BROWSER.search(str(value[field]))), "")
+    if any(private_browser_window(browser_app, title) for title in titles if title):
         # An allowlist prevents new target/file/clipboard/screenshot fields from
         # accidentally bypassing the boundary. Keep structural event linkage.
         safe = {key: value[key] for key in (
