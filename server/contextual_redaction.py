@@ -125,7 +125,11 @@ gatan vägen gata väg torg torget plan station stationen sjukhus sjukhuset vår
 skolan universitet parken hotell museet bank banken stiftelse
 """.split())
 
-HONORIFICS = r"(?:Dr|Doktor|Mr|Mrs|Ms|Miss|Prof|Professor|Fru|Herr|Sir|Madam)\.?"
+HONORIFICS = (
+    r"(?:Dr|Doktor|Mr|Mrs|Ms|Mx|Miss|Prof|Professor|Fru|Fröken|Herr|Herrn|Frau|Sir|Madam|Dame|"
+    r"Mme|Mlle|Madame|Mademoiselle|Monsieur|Sr|Sra|Srta|Señor|Señora|Señorita|Doña|"
+    r"Sig|Signor|Signora|Dott|Dottssa|Mevr|Mevrouw|Dhr|Meneer|Sra|Snr|Srª)\.?"
+)
 
 # Strong cues: the next name-shaped words refer to a person.
 STRONG_CUES = (

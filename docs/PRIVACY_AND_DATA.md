@@ -337,6 +337,8 @@ Current classes include:
 - US Social Security numbers in dashed form (`123-45-6789`; never-issued ranges are left alone)
 - Dotted account-style names in file names and handles (`payroll_jane.doe_2026.xlsx`, `--author=jane.doe`) when both halves are a known first name and surname; `config.yaml`, `user.service.ts` stay as written
 - An initial before a known surname (`from J. Smith`), unless a lowercase word follows (`Vitamin D. Brown rice`)
+- Surnames after German, French, Spanish, Italian and Dutch forms of address (`Frau`, `Herrn`, `Mme`, `Monsieur`, `Sr.`, `Sra.`, `Signora`, `Dhr.`, `Mevr.`)
+- Email addresses at the end of a sentence (`mail lena@firma.se.`): the full stop is kept, the address is tokenized
 - Form fields (`First name:`, `Last name:`, `Surname:`, `Förnamn:`, `Efternamn:`, `Vorname:`, `Nachname:` …), with placeholders such as `required` kept; names with one to three surname particles (`Jan van der Berg`, `María de la Cruz`, `Fatima Zahra El Amrani`, `Omar bin Khalid`) as one token; `Rio de Janeiro` and `Notre Dame de Paris` stay readable
 - Vietnamese names written surname first with a Văn/Thị middle name (`Nguyen Van An`, `Trần Thị Mai`); short surnames that are English words (Do, Ho, Lam, Ly) count only with their accents
 - Accented spellings of known names (`María`, `García`, `Zoë`) match their unaccented lexicon entries

@@ -400,7 +400,7 @@ def _redact_user_paths(text: str) -> str:
     return _PERSONAL_HOST_RE.sub(lambda m: stable_token("USER", m.group(0).casefold()), text)
 
 
-_BR_CPF_RE = re.compile(r"(?<![\w.-])\d{3}\.\d{3}\.\d{3}-\d{2}(?![\w.-])")
+_BR_CPF_RE = re.compile(r"(?<![\w.-])\d{3}\.\d{3}\.\d{3}-\d{2}(?![\w-]|\.\d)")
 
 
 def _cpf_valid(value: str) -> bool:

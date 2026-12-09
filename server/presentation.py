@@ -25,7 +25,8 @@ from typing import Any
 ROOT = Path(__file__).resolve().parents[1]
 
 EMAIL_RE = re.compile(
-    r"(?<![\w.+-])([A-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Z0-9-]+(?:\.[A-Z0-9-]+)+)(?![\w.-])",
+    # A sentence-ending full stop is not part of the address ("mail lena@firma.se.").
+    r"(?<![\w.+-])([A-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Z0-9-]+(?:\.[A-Z0-9-]+)+)(?![\w-]|\.[\w-])",
     re.IGNORECASE,
 )
 DISPLAY_EMAIL_RE = re.compile(

@@ -727,3 +727,22 @@ def test_form_fields_employee_ids_and_particle_names_are_tokenized(text, gone):
                                   "first name field validation"])
 def test_form_field_particle_and_employee_rules_leave_ordinary_text(text):
     assert _body(text) == text
+
+
+@pytest.mark.parametrize("text,gone", [
+    ("mejla lena.karlsson@firma.se.", "lena"),
+    ("contact jane@acme.com.", "jane"),
+    ("jane@acme.com, bob@acme.com.", "bob"),
+    ("CPF 529.982.247-25.", "529"),
+    ("Sehr geehrte Frau Müller, vielen Dank.", "Müller"),
+    ("Bonjour Mme Dubois,", "Dubois"),
+    ("Estimado Sr. García,", "García"),
+    ("Geachte Dhr. Bakker", "Bakker"),
+])
+def test_sentence_final_emails_and_european_honorifics_are_tokenized(text, gone):
+    assert gone not in _body(text)
+    assert gone not in btp.protect_titles_at_rest({"app": "Mail", "window_title": text})["window_title"]
+
+
+def test_sentence_final_email_keeps_its_full_stop_and_matches_the_plain_token():
+    assert _body("mail jane@acme.com.") == _body("mail jane@acme.com") + "."
