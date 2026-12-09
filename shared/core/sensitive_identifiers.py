@@ -465,8 +465,11 @@ _CONN_PW_RE = re.compile(
 )
 _PRIVATE_KEY_BLOCK_RE = re.compile(
     r"-----BEGIN (?P<kind>[A-Z0-9 ]*PRIVATE KEY)-----"
-    r".*?"
-    r"-----END (?P=kind)-----",
+    r"(?:.*?-----END (?P=kind)-----"
+    # A block cut off before its END line (an excerpt, a truncated paste or
+    # one OCR line) still hides its header fields and base64 body lines.
+    r"|(?:\s*(?:(?:Proc-Type|DEK-Info|Comment):[^\n]*"
+    r"|[A-Za-z0-9+/]{16,}={0,2}|(?![a-z]{1,15}\b)[A-Za-z0-9+/]{1,15}={0,2}(?=[ \t]*(?:\r?\n|$))))+)",
     re.DOTALL,
 )
 

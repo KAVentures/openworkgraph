@@ -376,7 +376,7 @@ Current classes include:
 - bearer tokens
 - passwords embedded in connection strings (the host after the protected password stays readable and is not mistaken for an email address)
 - common API/token formats
-- full PEM private-key blocks
+- full PEM private-key blocks, and a block cut off before its END line (its header fields and base64 body lines; a bare `BEGIN PRIVATE KEY` header in prose stays readable)
 
 Tokens are installation-local stable pseudonyms such as:
 
