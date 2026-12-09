@@ -369,3 +369,79 @@ def test_standalone_derivation_cannot_reintroduce_explicitly_excluded_text(deriv
     assert safe["metadata"]["excluded_by"] == reason
     assert "SECRET" not in str(safe)
     assert raw == original
+
+
+@pytest.mark.parametrize("metadata", [None, {}, {"excluded": False},
+    {"page": {"hostname": "example.org", "title": "SYNTHETIC_SECRET"},
+     "target": {"label": "SYNTHETIC_SECRET"}},
+    {"excluded_by": "private_browser_window", "excluded": False}])
+def test_browser_excluded_sentinel_survives_metadata_stripping(metadata):
+    from shared.core.browser_privacy import harden_browser_event, reharden_synced_browser_event
+    from shared.core.private_browsing import browser_or_explicit_exclusion_reason
+
+    raw = {"event_id": "e1", "app": "Excluded", "window_title": "SYNTHETIC_SECRET",
+           "event_type": "browser_click", "source": "browser_extension",
+           "metadata": deepcopy(metadata), "screenshot_path": "/SYNTHETIC_SECRET"}
+    original = deepcopy(raw)
+    assert browser_or_explicit_exclusion_reason(raw) == "previously_excluded"
+    for harden in (lambda event: harden_browser_event(event, {}), reharden_synced_browser_event):
+        result = harden(raw)
+        assert result["app"] == "Excluded"
+        assert result["window_title"] == ""
+        assert result["metadata"]["excluded"] is True
+        assert result["metadata"]["excluded_by"] == "previously_excluded"
+        assert result["metadata"]["action"] == "click"
+        assert result["screenshot_path"] is None
+        assert "SYNTHETIC_SECRET" not in repr(result)
+        assert harden(result) == result
+    assert raw == original
+
+
+@pytest.mark.parametrize("share_metadata", [False, True])
+def test_excluded_browser_sentinel_is_safe_through_sync_projection(share_metadata):
+    from connector.policy import prepare_event_for_gateway
+    from connector.cloud_privacy import project_event_for_upload
+    from shared.core.browser_privacy import reharden_synced_browser_event
+
+    raw = {"event_id": "e1", "app": "Excluded", "window_title": "SYNTHETIC_SECRET",
+           "event_type": "browser_click", "source": "browser_extension",
+           "metadata": {"target": {"label": "SYNTHETIC_SECRET"}}}
+    assert prepare_event_for_gateway(raw, {}) is None
+    prepared = prepare_event_for_gateway(raw, {"share_excluded": True, "share_metadata": share_metadata})
+    assert prepared["app"] == "Excluded"
+    if not share_metadata:
+        assert set(prepared["metadata"]) == {"gateway_sync"}
+    assert "SYNTHETIC_SECRET" not in repr(prepared)
+    # Test the direct device projection independently of sharing policy.
+    for event in (raw, prepared):
+        projected = project_event_for_upload(event, secret="synthetic-regression-secret")
+        assert "SYNTHETIC_SECRET" not in repr(projected)
+        stored = reharden_synced_browser_event(projected)
+        assert stored["metadata"]["excluded"] is True
+        assert stored["metadata"]["excluded_by"] == "previously_excluded"
+        assert stored["metadata"]["gateway_sync"] == projected["metadata"]["gateway_sync"]
+        assert reharden_synced_browser_event(stored) == stored
+
+
+def test_exclusion_keeps_only_bounded_sync_provenance_without_forging_attestation():
+    from shared.core.browser_privacy import reharden_synced_browser_event
+
+    raw = {"app": "Excluded", "event_type": "browser_click", "metadata": {
+        "gateway_sync": {"source": "SYNTHETIC_SECRET", "device_redaction_version": "SYNTHETIC_SECRET",
+                         "raw_metadata_preserved": True, "preview_text_dropped": "SYNTHETIC_SECRET",
+                         "additional": "SYNTHETIC_SECRET"}}}
+    safe = reharden_synced_browser_event(raw)
+    assert safe["metadata"]["gateway_sync"] == {"raw_metadata_preserved": False}
+    assert "SYNTHETIC_SECRET" not in repr(safe)
+    assert reharden_synced_browser_event(safe) == safe
+
+
+@pytest.mark.parametrize("event", [
+    {"app": "Excluded", "event_type": "focus_span", "source": "desktop",
+     "metadata": {"excluded": True, "time": 12}},
+    {"app": "Chrome", "event_type": "browser_click", "metadata": {}},
+    {"app": "Excluded tools", "event_type": "browser_click", "metadata": {}},
+])
+def test_metadata_independent_exclusion_requires_exact_browser_sentinel(event):
+    from shared.core.private_browsing import browser_or_explicit_exclusion_reason
+    assert browser_or_explicit_exclusion_reason(event) is None
