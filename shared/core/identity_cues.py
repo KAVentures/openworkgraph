@@ -121,6 +121,26 @@ _FIELD_NON_NAMES = frozenset(
 )
 
 
+# "Attendees: Oskar, Lars, Priya" - a participant label followed by nothing
+# but a list of one/two-word capitalised names. A line with any other text
+# ("Attendees: see the calendar invite") is not a list and stays as it is.
+_NAME_ITEM = r"[A-ZÀ-ÖØ-Þ][A-Za-zÀ-ÖØ-öø-ÿ'’-]{1,39}(?:[ \t]+[A-ZÀ-ÖØ-Þ][A-Za-zÀ-ÖØ-öø-ÿ'’-]{1,39})?"
+_LIST_SEP = r"(?:[ \t]*[,;][ \t]*(?:(?:and|och|und|og|en|et|y)[ \t]+)?|[ \t]+(?:and|och|und|og|en|et|y|&)[ \t]+)"
+_PARTICIPANT_LIST = re.compile(
+    r"(?im:^(?P<label>[ \t]*(?:attendees|participants|invitees|guests|"
+    r"deltagare|inbjudna|deltakere|deltagere|teilnehmer(?:innen)?|participantes|deelnemers|"
+    r"osallistujat|cc|bcc)[ \t]*:[ \t]*)"
+    r"(?P<items>" + _NAME_ITEM + r"(?:" + _LIST_SEP + _NAME_ITEM + r")+)[ \t]*\.?[ \t]*$)"
+)
+
+# Teams and departments in a participant list are not people.
+_GROUP_WORDS = frozenset(
+    "engineering design sales marketing support finance legal hr product ops operations admin "
+    "admins everyone all team teams staff management board leadership security platform data "
+    "infra infrastructure devops qa it ekonomi juridik försäljning ledningsgrupp styrelsen alla".split()
+)
+
+
 def redact_labeled_person_fields(
     value: str,
     *,
@@ -149,6 +169,26 @@ def redact_labeled_person_fields(
             return match.group(0)
         return match.group(0)[:match.start(1)-match.start()] + person_token(name)
 
-    return _LABELED_PERSON.sub(replace, str(value or ""))
+    def replace_list(match: re.Match[str]) -> str:
+        items = match.group("items")
+        out, last = [], 0
+        for item in re.finditer(_NAME_ITEM, items):
+            name = item.group(0)
+            words = name.split()
+            out.append(items[last:item.start()])
+            if (
+                words[0].casefold() in ("and", "och", "und", "og", "en", "et", "y")
+                or any(word.casefold() in blocked() or word.casefold() in _GROUP_WORDS for word in words)
+                or any(re.fullmatch(r"[A-Z][A-Z_]*_[0-9A-F]{4,}", w) for w in words)
+            ):
+                out.append(name)
+            else:
+                out.append(person_token(name))
+            last = item.end()
+        out.append(items[last:])
+        return match.group("label") + "".join(out) + match.group(0)[match.end("items") - match.start():]
+
+    text = _PARTICIPANT_LIST.sub(replace_list, str(value or ""))
+    return _LABELED_PERSON.sub(replace, text)
 
 __all__ = ["redact_explicit_person_cues", "redact_labeled_person_fields"]
