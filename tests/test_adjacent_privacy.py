@@ -207,3 +207,78 @@ def test_gateway_preserves_ordinary_desktop_aggregate_exclusion():
     raw = {"app": "Excluded", "window_title": "", "event_type": "focus_span",
            "metadata": {"excluded": True, "excluded_by": "never_record_list", "time": 120}}
     assert reharden_synced_browser_event(raw) == raw
+
+
+@pytest.mark.parametrize("event", [
+    {"app": "msedge.exe", "window_title": "SECRET (InPrivate)"},
+    {"app": "Chrome", "window_title": "Work", "metadata": {
+        "page": {"hostname": "web.whatsapp.com"}}},
+    {"app": "Signal.exe", "window_title": "SECRET"},
+    {"app": "Excluded", "window_title": "SECRET", "metadata": {
+        "excluded": True, "excluded_by": "private_browser_window"}},
+])
+@pytest.mark.parametrize("share_excluded", [False, True])
+@pytest.mark.parametrize("share_metadata", [False, True])
+def test_device_policy_excludes_before_stripping_identity(event, share_excluded, share_metadata):
+    from connector.policy import prepare_event_for_gateway
+
+    raw = {"event_id": "evt-1", "observed_at": "2026-12-01T10:00:00Z",
+           "source": "browser_extension", "event_type": "browser_click",
+           "session_id": "session-1", "duration_seconds": 3, **deepcopy(event)}
+    raw.setdefault("metadata", {})["target"] = {"label": "SECRET"}
+    raw["metadata"]["resource_reference"] = {"resource_ref": "owg:r:secret"}
+    before = deepcopy(raw)
+    result = prepare_event_for_gateway(raw, {
+        "share_excluded": share_excluded, "share_window_titles": False,
+        "share_metadata": share_metadata, "strip_metadata_keys": ["page"],
+    })
+    assert raw == before
+    if not share_excluded:
+        assert result is None
+        return
+    assert result["app"] == "Excluded"
+    assert result["window_title"] == ""
+    assert result["event_id"] == "evt-1"
+    assert result["session_id"] == "session-1"
+    assert result["duration_seconds"] == 3
+    assert "secret" not in str(result).lower()
+    assert result["metadata"]["gateway_sync"]["raw_metadata_preserved"] is False
+    if not share_metadata:
+        assert set(result["metadata"]) == {"gateway_sync"}
+
+
+def test_device_policy_does_not_restore_restricted_ordinary_work_metadata():
+    from connector.policy import prepare_event_for_gateway
+
+    raw = {"event_id": "normal", "app": "Slack", "window_title": "Work ticket",
+           "event_type": "focus_span", "metadata": {"target": {"label": "Open ticket"}}}
+    safe = prepare_event_for_gateway(raw, {"share_window_titles": False, "share_metadata": False})
+    assert safe["app"] == "Slack"
+    assert safe["window_title"] == ""
+    assert set(safe["metadata"]) == {"gateway_sync"}
+
+
+@pytest.mark.parametrize("identity", [
+    {"app": "msedge.exe", "window_title": "SECRET (InPrivate)"},
+    {"app": "Chrome", "window_title": "Work", "metadata": {
+        "page": {"hostname": "web.whatsapp.com"}}},
+    {"app": "Excluded", "window_title": "SECRET", "metadata": {
+        "excluded": True, "excluded_by": "personal_chat_default"}},
+])
+def test_direct_device_upload_projection_never_transmits_private_content(identity):
+    from connector.cloud_privacy import project_event_for_upload
+
+    raw = {"event_id": "evt-1", "source": "browser_extension",
+           "event_type": "browser_click", **deepcopy(identity)}
+    raw.setdefault("metadata", {})["target"] = {"label": "SECRET"}
+    raw["metadata"]["resource_reference"] = {"resource_ref": "owg:r:secret"}
+    original = deepcopy(raw)
+    safe = project_event_for_upload(raw, secret="synthetic-device-secret-for-test")
+    assert safe["event_id"] == "evt-1"
+    assert safe["app"] == "Excluded"
+    assert safe["window_title"] == ""
+    assert safe["metadata"]["excluded"] is True
+    assert "target" not in safe["metadata"]
+    assert "resource_reference" not in safe["metadata"]
+    assert "SECRET" not in str(safe)
+    assert raw == original
