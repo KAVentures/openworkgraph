@@ -447,8 +447,11 @@ def test_password_in_a_connection_string_is_not_read_as_a_prompt_user():
     ("CURP GODE561231HDFRRN09", "GODE561231"), ("NRIC S1234567D", "S1234567D"), ("RUT 12.345.678-5", "345"),
 ])
 def test_more_national_ids_are_tokenized(title, secret):
+    import re
     from shared.core.browser_title_privacy import protect_titles_at_rest
-    assert secret not in protect_titles_at_rest({"app": "Finder", "window_title": title})["window_title"]
+    out = protect_titles_at_rest({"app": "Finder", "window_title": title})["window_title"]
+    # Token digests are random hex and can contain short digit runs by chance.
+    assert secret not in re.sub(r"\b[A-Z][A-Z_]*_[0-9A-F]{6,10}\b", "TOKEN", out), out
 
 
 @_pytest.mark.parametrize("title", ["Ref 529.982.247-26", "Fin 2024 report", "Run 2024 results", "Pan 12 recipe", "Sin 2 errors"])

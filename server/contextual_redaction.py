@@ -146,8 +146,20 @@ STRONG_CUES = (
 # a listed given name or surname -- never two unlisted name-shaped words.
 _MESSAGE_CUE_RE = re.compile(
     r"(?:^|(?<=[\s:(\[\-–—|·,]))(?:[Pp]ing|[Pp]inga|DM|dm|[Ss]ms|SMS|[Tt]ext|[Rr]emind|[Aa]sk|[Tt]ell|"
-    r"[Tt]hanks|[Tt]hank|[Tt]ack|[Ff]råga|[Pp]åminn)\s*:?\s*$"
+    r"[Tt]hanks|[Tt]hank|[Tt]ack|[Ff]råga|[Pp]åminn|w/|W/|"
+    # Mail sign-offs, usually followed by a comma or a line break: "Mvh, Lotta".
+    r"[Mm]vh|MVH|[Hh]älsningar|[Hh]ilsen|[Rr]egards|[Kk]ind\s+regards|[Bb]est\s+regards|[Bb]est|[Cc]heers|BR|"
+    r"[Tt]erveisin|[Gg]rüße|[Gg]ruß|[Cc]ordialement|[Ss]aludos|[Gg]roetjes)\s*[:,]?\s*$"
 )
+# A signature line: "— Johanna" on its own line, with a listed given name.
+_DASH_SIGNATURE_RE = re.compile(
+    r"(?P<lead>(?:^|\n)[ \t]*[—–-]{1,2}[ \t]*)(?P<name>[A-ZÀ-ÖØ-Þ][a-zà-öø-ÿ]+)(?=[ \t]*(?:\n|$))")
+# Account handles after a person cue: "Assignee: dmitri.ivanov", "Owner = priya.k",
+# "PR by olle-svensson". The first part must be a listed given name and the
+# second a listed surname or an initial.
+_HANDLE_AFTER_CUE_RE = re.compile(
+    r"(?P<cue>(?i:(?<![\w-])(?:assignee|assigned\s+to|owner|reviewer|author|approver|requester|reporter|by|from|cc|to)(?:\s*[:=]\s*|\s+)))"
+    r"(?P<first>[a-z]{2,})(?P<sep>[._-])(?P<second>[a-z]{1,})(?![\w@.-])")
 # Weak cues: common prepositions; the next word must already be a listed name.
 WEAK_CUES = (
     r"from|for|to|with|by|about|re|regarding|per|"
@@ -465,7 +477,8 @@ class Detector:
             # 5. "Surname, Firstname" / "Surname Firstname" (EHR / directory order).
             if self._surname(w.text) and not self._ambiguous(w.text) and i + 1 < len(words):
                 gap = text[w.end:words[i + 1].start]
-                if gap.strip() == "," and self._first(words[i + 1].text):
+                # Same line only: "Best,\nRose" is a sign-off and a name, not "Surname, First".
+                if gap.strip() == "," and "\n" not in gap and self._first(words[i + 1].text):
                     add(i, i + 2)
                     continue
                 nxt = words[i + 1].text
@@ -588,6 +601,14 @@ class Detector:
             return m.group(0)
 
         out = _MENTION_RE.sub(mention, out)
+        out = _DASH_SIGNATURE_RE.sub(
+            lambda m: m.group("lead") + self.person_token(m.group("name"))
+            if self._first(m.group("name")) else m.group(0), out)
+        out = _HANDLE_AFTER_CUE_RE.sub(
+            lambda m: m.group("cue") + self.person_token(f"{m.group('first').capitalize()} {m.group('second').capitalize()}")
+            if self._first(m.group("first").capitalize())
+            and (len(m.group("second")) <= 2 or self._surname(m.group("second").capitalize()))
+            else m.group(0), out)
         # Swedish/Nordic mail sign-off "/Anders" at the end of a line.
         out = _SLASH_SIGNOFF_RE.sub(
             lambda m: m.group("lead") + "/" + self.person_token(m.group("name"))
