@@ -456,6 +456,12 @@ def _public_window(w, cfg: dict, *, include_business_context: bool = True) -> di
 def _change_key(state: dict, cfg: dict):
     """Key whose change ends a span immediately (application, browser page, raw title)."""
     app = state["app"]
+    # Do not merge a generic excluded interval with one whose explicit
+    # never-capture provenance requires a stricter structural envelope.
+    if app == "Excluded" and state.get("excluded_by") in (
+        "private_browser_window", "personal_chat_default",
+    ):
+        return (app, state["excluded_by"])
     if is_browser_app(app, cfg.get("browser_app_patterns")):
         return (app, normalized_browser_title(state["window_title"]))
     if cfg.get("change_detection") == "application_and_title":
@@ -930,7 +936,7 @@ def _interaction_worker(
                     continue
             persisted = persist_event(event, outbox, health=capture_health)
             if (persisted and source_candidate is not None
-                    and not (event.get("metadata") or {}).get("excluded_by") in (
+                    and (event.get("metadata") or {}).get("excluded_by") not in (
                         "private_browser_window", "personal_chat_default",
                     )):
                 last_clipboard_source = source_candidate
