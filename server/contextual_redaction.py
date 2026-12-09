@@ -285,6 +285,53 @@ def _cjk_role(name: str) -> bool:
     return name in _CJK_ROLE_WORDS or name.endswith(("者", "員", "方", "様", "达", "们"))
 
 
+# A common surname followed by a job title is how colleagues are named in
+# Japanese, Chinese and Korean ("佐藤部長", "王经理", "김부장님"); a surname
+# and a given name separated by a space are a Japanese full name ("高橋 健").
+_JA_SURNAMES = (
+    "佐藤 鈴木 高橋 田中 伊藤 渡辺 渡邊 山本 中村 小林 加藤 吉田 山田 佐々木 山口 松本 井上 木村 斎藤 斉藤 "
+    "清水 山崎 池田 橋本 阿部 石川 山下 中島 石井 小川 前田 岡田 長谷川 藤田 後藤 近藤 村上 遠藤 青木 坂本 "
+    "福田 太田 西村 藤井 金子 岡本 藤原 中野 三浦 原田 中川 松田 竹内 小野 田村 中山 和田 石田 森田 上田 "
+    "内田 酒井 宮崎 横山 高木 安藤 宮本 大野 小島 谷口 工藤 今井 高田 丸山 増田 杉山 村田 大塚 小山 平野 "
+    "藤本 河野 上野 野口 武田 松井 千葉 岩崎 菅原 木下 久保 佐野 野村 松尾 菊地 杉本 市川 古川 大西 島田 "
+    "水野 桜井 高野 渡部 吉川 山内 西田 菊池 飯田 北村 中田 服部 樋口 西川 永井 関 森 林"
+).split()
+_ZH_SURNAMES = (
+    "王 李 张 張 刘 劉 陈 陳 杨 楊 黄 黃 赵 趙 吴 吳 周 徐 孙 孫 马 馬 朱 胡 郭 何 林 罗 羅 郑 鄭 梁 谢 謝 "
+    "宋 唐 许 許 韩 韓 冯 馮 邓 鄧 曹 彭 曾 肖 蕭 董 袁 潘 蒋 蔣 蔡 余 杜 叶 葉 程 苏 蘇 魏 吕 呂 丁 沈 姚 卢 盧 "
+    "姜 崔 钟 鍾 谭 譚 陆 陸 汪 范 廖 贾 賈 夏 韦 邹 鄒 孟 熊 秦 邱 尹 薛 闫 段 雷 侯 史 陶 黎 贺 賀 顾 顧 "
+    "毛 郝 龚 龔 邵 钱 錢 严 嚴 覃 戴 莫 孔 汤 湯 欧阳 歐陽 司马 司馬 诸葛 諸葛 上官"
+).split()
+_KO_SURNAMES = (
+    "김 이 박 최 정 강 조 윤 장 임 한 오 서 신 권 황 안 송 류 전 홍 고 문 양 손 배 백 허 유 남 심 노 하 곽 "
+    "성 차 주 우 구 민 진 나 지 엄 채 원 천 방 공 현 함 변 염 추 도 석 선 설 마 길 연 위 표 명 기 반 라 "
+    "왕 금 옥 육 인 맹 제 모 탁 국 어 은 편 용 남궁 황보 제갈 선우"
+).split()
+_JA_TITLES = "部長|課長|社長|係長|主任|専務|常務|取締役|室長|所長|支店長|本部長|会長|副社長|先輩|教授|先生"
+_ZH_TITLES = (
+    "经理|經理|总经理|總經理|总监|總監|老师|老師|主任|部长|部長|处长|處長|科长|科長|局长|局長|院长|院長|"
+    "校长|校長|董事长|董事長|教授|博士|律师|律師|医生|醫生|总|總|姐|哥"
+)
+_KO_TITLES = "부장|과장|팀장|사장|대리|차장|실장|이사|대표|교수|선생|주임|본부장|상무|전무|회장|원장|소장"
+
+
+def _alternation(words: list[str]) -> str:
+    return "|".join(sorted({re.escape(w) for w in words}, key=len, reverse=True))
+
+
+_CJK_SURNAME_TITLE_RE = re.compile(
+    r"(?P<name>(?:" + _alternation(_JA_SURNAMES) + r")(?=" + _JA_TITLES + r"|(?:\s|　)?(?:さん|様|くん|ちゃん|殿))"
+    # Chinese runs together; a surname may follow a short verb or particle ("请李老师审核").
+    r"|(?:(?<![㐀-鿿])|(?<=[请請给給和跟与與向找问問对對让讓叫由被把是的]))(?:" + _alternation(_ZH_SURNAMES) + r")(?=" + _ZH_TITLES + r"))"
+    r"|(?<![가-힯])(?P<kname>(?:" + _alternation(_KO_SURNAMES) + r"))(?=\s?(?:" + _KO_TITLES + r")"
+    r"님?(?:께서|께|에게|이|은|을|의|과|가|는|를|와|도|한테)?(?![가-힯]))"
+)
+_CJK_CHAR_RE = re.compile(r"[぀-ヿ㐀-鿿가-힯]")
+_JA_FULL_NAME_RE = re.compile(
+    r"(?<![㐀-鿿])(?P<name>(?:" + _alternation(_JA_SURNAMES) + r")(?:\s|　)[㐀-鿿]{1,3})(?![㐀-鿿぀-ヿ])"
+)
+
+
 # Vietnamese names are written surname first with a Văn/Thị middle name
 # ("Nguyen Van An", "Trần Thị Mai"); the middle name marks the whole span.
 _VI_SURNAMES = (
@@ -837,10 +884,16 @@ class Detector:
         def cjk_honorific(m: re.Match[str]) -> str:
             name = m.group("name") or m.group("kname")
             suffix = m.group("suffix") or m.group("ksuffix")
+            title = re.search(r"(?:" + _KO_TITLES + r")$", name) if m.group("kname") else None
+            if title and name[:title.start()] in _KO_SURNAMES:  # "김부장님": keep the title readable
+                return self.person_token(name[:title.start()]) + title.group(0) + suffix
             if _cjk_role(name) or _GROUP_WORD_RE.search(name):
                 return m.group(0)
             return self.person_token(name) + suffix
-        out = _CJK_HONORIFIC_NAME_RE.sub(cjk_honorific, out)
+        if _CJK_CHAR_RE.search(out):
+            out = _CJK_HONORIFIC_NAME_RE.sub(cjk_honorific, out)
+            out = _CJK_SURNAME_TITLE_RE.sub(lambda m: self.person_token(m.group(0)), out)
+            out = _JA_FULL_NAME_RE.sub(lambda m: self.person_token(m.group("name")), out)
         def particle_name(m: re.Match[str]) -> str:
             words = m.group(0).split()
             first, last = m.group("first"), words[-1]

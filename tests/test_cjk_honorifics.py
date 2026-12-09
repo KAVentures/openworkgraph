@@ -62,3 +62,29 @@ def test_names_after_cjk_mail_headers_are_protected(text, name):
 def test_teams_after_cjk_mail_headers_stay_readable(text):
     for out in _both(text):
         assert out == text
+
+
+@pytest.mark.parametrize("text,name,title", [
+    ("佐藤部長 Re: 見積", "佐藤", "部長"),
+    ("高橋課長への報告", "高橋", "課長"),
+    ("王经理的邮件", "王", "经理"),
+    ("请李老师审核", "李", "老师"),
+    ("김부장님 회의", "김", "부장님"),
+    ("박팀장님께", "박", "팀장님께"),
+    ("박 과장에게", "박", "과장에게"),
+])
+def test_surname_before_job_title_is_protected_and_title_kept(text, name, title):
+    for out in _both(text):
+        assert name not in out.replace(title, "") and title in out, out
+
+
+@pytest.mark.parametrize("text,leak", [("Zoom会議 - 高橋 健", "高橋"), ("中村 様", "中村")])
+def test_spaced_japanese_names_are_protected(text, leak):
+    for out in _both(text):
+        assert leak not in out, out
+
+
+@pytest.mark.parametrize("text", ["営業部長", "提高经理效率", "总经理办公室", "森の中", "마케팅팀님"])
+def test_titles_without_a_surname_stay_readable(text):
+    for out in _both(text):
+        assert out == text
