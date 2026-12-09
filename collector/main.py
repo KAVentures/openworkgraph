@@ -274,6 +274,12 @@ def persist_event(event: dict, outbox: EventOutbox, *, health: dict[str, int] | 
     """
     persisted = False
     try:
+        # Final local persistence boundary: a direct caller or legacy
+        # producer must not bypass the foreground exclusion decision.
+        reason = explicit_surface_exclusion_reason(event)
+        if reason is not None:
+            event = excluded_evidence_record(event, reason=reason)
+            event["screenshot_path"] = None
         safe = sanitize_event_identifiers(event)
         with local_evidence_write_lock(LOCAL_DIR):
             deletion_state = read_deletion_state(root=LOCAL_DIR)
@@ -936,9 +942,7 @@ def _interaction_worker(
                     continue
             persisted = persist_event(event, outbox, health=capture_health)
             if (persisted and source_candidate is not None
-                    and (event.get("metadata") or {}).get("excluded_by") not in (
-                        "private_browser_window", "personal_chat_default",
-                    )):
+                    and explicit_surface_exclusion_reason(event) is None):
                 last_clipboard_source = source_candidate
         except Exception:
             capture_health["interaction_worker_errors"] = capture_health.get("interaction_worker_errors", 0) + 1
