@@ -328,20 +328,26 @@ def pointer_heatmap(*, hostname: str | None = None, pathname: str | None = None,
     page is chosen. This is not an attention, effort or performance measure.
     """
     from datetime import timedelta
-    from .db import connect
+    from .db import connect, local_interaction_metadata
     since = (datetime.now(timezone.utc) - timedelta(hours=hours)).isoformat()
     with connect() as conn:
-        rows = conn.execute("""SELECT e.metadata_json, p.points_json FROM events e
+        rows = conn.execute("""SELECT e.app, e.window_title, e.event_type, e.source,
+            e.metadata_json, p.points_json FROM events e
             JOIN pointer_trajectory_points p ON p.event_id = e.event_id
             WHERE e.event_type = 'browser_pointer_trajectory' AND julianday(e.observed_at) >= julianday(?)
             ORDER BY e.observed_at DESC LIMIT 5000""", (since,)).fetchall()
     pages: dict[str, int] = {}
     grid = [[0] * HEATMAP_GRID for _ in range(HEATMAP_GRID)]
     samples = batches = 0
-    for meta_json, points_json in rows:
+    for row in rows:
+        meta = local_interaction_metadata(row)
+        if meta is None:
+            continue
         try:
-            meta, points = json.loads(meta_json or "{}"), json.loads(points_json or "[]")
-        except ValueError:
+            points = json.loads(row["points_json"] or "[]")
+        except (TypeError, ValueError, RecursionError):
+            continue
+        if not isinstance(points, list):
             continue
         page = meta.get("page") if isinstance(meta.get("page"), dict) else {}
         host, path = str(page.get("hostname") or ""), str(page.get("pathname") or "")
@@ -387,18 +393,24 @@ def interaction_playback(*, hostname: str, pathname: str | None = None, hours: i
     approximate: a pointer batch is stored when it is flushed. This is not an
     attention, effort or performance measure.
     """
-    from .db import connect
+    from .db import connect, local_interaction_metadata
     since = (datetime.now(timezone.utc) - timedelta(hours=hours)).isoformat()
     placeholders = ",".join("?" for _ in _PLAYBACK_TYPES)
     with connect() as conn:
-        rows = conn.execute(f"""SELECT e.event_id, e.event_type, e.observed_at, e.metadata_json, p.points_json
+        rows = conn.execute(f"""SELECT e.event_id, e.event_type, e.observed_at, e.app,
+            e.window_title, e.source, e.metadata_json, p.points_json
             FROM events e LEFT JOIN pointer_trajectory_points p ON p.event_id = e.event_id
             WHERE e.event_type IN ({placeholders}) AND julianday(e.observed_at) >= julianday(?)
             ORDER BY e.observed_at DESC, e.event_id DESC LIMIT 20000""", (*_PLAYBACK_TYPES, since)).fetchall()
     events = []
-    for event_id, event_type, observed_at, meta_json, points_json in rows:
+    for row in rows:
+        meta = local_interaction_metadata(row)
+        if meta is None:
+            continue
+        event_id, event_type, observed_at, points_json = (
+            row["event_id"], row["event_type"], row["observed_at"], row["points_json"],
+        )
         try:
-            meta = json.loads(meta_json or "{}")
             at = datetime.fromisoformat(str(observed_at).replace("Z", "+00:00"))
         except ValueError:
             continue
