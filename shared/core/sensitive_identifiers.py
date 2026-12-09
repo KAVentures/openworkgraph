@@ -76,7 +76,8 @@ _EXPLICIT_ID_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
             r"resident\s+registration(?:\s+number)?|"
             r"nhs\s+(?:number|no)|nhs(?=\s*[:=#-]?\s*\d{3}\s?\d{3}\s?\d{4}\b)|medicare(?:\s+(?:number|no))?|ehic|"
             r"member\s+id|policy\s+(?:number|no)|insurance\s+(?:number|no)|health\s+(?:card|insurance)\s+(?:number|no)|"
-            r"account\s+no|acct\.?(?:\s*(?:no|number))?|routing(?:\s+(?:number|no))?)(?:\b\.?|(?<=\.))\s*[:=#-]?\s*)"
+            r"account\s+no|acct\.?(?:\s*(?:no|number))?|acc\.?(?=\s*[:=#-]?\s*\d{6,})|routing(?:\s+(?:number|no))?|aba(?:\s+(?:number|no|routing))?|"
+            r"sort\s*code|bsb)(?:\b\.?|(?<=\.))\s*[:=#-]?\s*)"
             r"(?P<value>[A-Za-z0-9]*(?:-[A-Za-z0-9]*)?\d[A-Za-z0-9./-]*[A-Za-z0-9](?: [A-Za-z0-9./-]*\d[A-Za-z0-9./-]*){0,4})",
             re.IGNORECASE,
         ),
@@ -125,8 +126,9 @@ _EXPLICIT_ID_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     (
         "BANK_ACCOUNT",
         re.compile(
-            r"(?P<label>\b(?:bankgiro|plusgiro|bank\s*account|bankkonto)\b\s*[:=#-]?\s*)"
-            r"(?P<value>[0-9][0-9 .-]{5,24}[0-9])",
+            r"(?P<label>\b(?:bankgiro|plusgiro|bank\s*account|bankkonto|clearing(?:nummer|\s+(?:number|no))?|"
+            r"bank\s*[:=#-]\s*(?:[A-ZÅÄÖ][\wÅÄÖåäö&]+\s+){0,2})\s*[:=#-]?\s*)"
+            r"(?P<value>[0-9][0-9 .,-]{5,24}[0-9])",
             re.IGNORECASE,
         ),
     ),

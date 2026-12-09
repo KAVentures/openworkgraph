@@ -583,3 +583,20 @@ def test_wallets_seed_phrases_keys_and_coordinates_are_tokenized(title, leaked, 
                                    "Recovery codes settings", "Product key activation help", "commit 0xdeadbeef"])
 def test_wallet_key_and_coordinate_rules_leave_ordinary_titles(title):
     assert btp.protect_titles_at_rest({"app": "Mail", "window_title": title})["window_title"] == title
+
+
+@pytest.mark.parametrize("title,leaked", [
+    ("Bank: Nordea 3300 12 34567", "34567"),
+    ("sortcode 12-34-56 acc 12345678", "12345678"),
+    ("Sort code: 12-34-56", "12-34-56"),
+    ("ABA 021000021", "021000021"),
+    ("clearing 8327-9, 123 456 789-0", "789"),
+    ("BSB 062-000 12345678", "12345678"),
+])
+def test_bank_sort_codes_routing_and_clearing_numbers_are_tokenized(title, leaked):
+    assert leaked not in btp.protect_titles_at_rest({"app": "Mail", "window_title": title})["window_title"]
+
+
+@pytest.mark.parametrize("title", ["Bank: holiday hours", "acc 3 items", "ABA therapy notes", "Bank: Q3 2024 results"])
+def test_bank_labels_without_account_numbers_stay(title):
+    assert btp.protect_titles_at_rest({"app": "Mail", "window_title": title})["window_title"] == title
