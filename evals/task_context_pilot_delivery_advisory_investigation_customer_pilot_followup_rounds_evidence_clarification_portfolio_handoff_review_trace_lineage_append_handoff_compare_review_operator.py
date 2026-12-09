@@ -34,18 +34,32 @@ digest = matrix.digest
 canonical = matrix.canonical
 
 
-def _context(args, comparison_root, comparison_pin, extras=()):
+def _context(args, comparison_root, comparison_pin, extras=(), *, include_context=False):
     require(isinstance(args, (tuple, list)) and len(args) == 7 and matrix.pin(comparison_pin),
             'Exact complete original comparison package bindings required')
     root = clientop._root(Path(comparison_root), verify=True)
     protected = [root, *map(Path, extras)]
-    files, receipt = compareop._package(*args, extras=protected)
+    context = None
+    if include_context:
+        original, handoff_root, handoff_pin, index_path, index_pin, input_maximum, maximum = args
+        report, total, context, _ = compareop._material(
+            original, handoff_root, handoff_pin, index_path, index_pin, input_maximum,
+            extras=protected, include_originals=True)
+        files, receipt = compareop._package_from_report(report, total, handoff_pin, index_pin,
+                                                         input_maximum, maximum)
+    else:
+        files, receipt = compareop._package(*args, extras=protected)
     require(receipt[compareop.PIN] == comparison_pin, 'Original exact comparison package changed')
     reconcileop._repeat(root, files, compareop.LIMITS)
     report = json.loads(files[compareop.REPORT])
     require(report[compare.PIN] == receipt['response_comparison_sha256'],
             'Exact comparison report identity differs from retained receipt')
-    return report, (root, files, receipt)
+    retained = (root, files, receipt)
+    if include_context:
+        require(context[handoff.PIN] == report['handoff_sha256'],
+                'Exact original comparison evidence context differs')
+        return report, retained, context
+    return report, retained
 
 
 def _repeat(args, comparison_root, comparison_pin, retained, extras):
@@ -133,13 +147,14 @@ def declaration_retain(*args, target, expected, verify=False, confirmed=False):
 
 
 def _package(args, comparison_root, comparison_pin, template_path, template_pin,
-             declaration_path, declaration_pin, maximum, extras=()):
+             declaration_path, declaration_pin, maximum, extras=(), *, include_context=False):
     matrix.integer(maximum, 1, MAX_PACKAGE_BYTES)
     template_path, declaration_path = Path(template_path), Path(declaration_path)
     protected = [template_path, declaration_path, *extras]
     raw_template, blank = reviewop._read(template_path, template_pin, review.MAX_TEMPLATE_BYTES)
     raw, declared = reviewop._read(declaration_path, declaration_pin, review.MAX_SPEC_BYTES)
-    report, retained = _context(args, comparison_root, comparison_pin, protected)
+    local = _context(args, comparison_root, comparison_pin, protected, include_context=include_context)
+    report, retained = local[:2]
     require(review.template(report, report[compare.PIN], comparison_pin) == blank,
             'Original retained comparison review worksheet differs from exact reproduction')
     summary = review.project(report, report[compare.PIN], comparison_pin, template_pin, declared, declaration_pin)
@@ -172,7 +187,7 @@ def _package(args, comparison_root, comparison_pin, template_path, template_pin,
     _repeat(args, comparison_root, comparison_pin, retained, protected)
     reviewop._repeat(template_path, raw_template, review.MAX_TEMPLATE_BYTES)
     reviewop._repeat(declaration_path, raw, review.MAX_SPEC_BYTES)
-    return files, receipt, summary
+    return (files, receipt, summary, report, local[2]) if include_context else (files, receipt, summary)
 
 
 def package_preview(*args, confirmed=False):
