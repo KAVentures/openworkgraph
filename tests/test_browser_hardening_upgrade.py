@@ -154,3 +154,68 @@ def test_hardening_revision_label_carries_no_words():
     import re
     from shared.core.browser_privacy import BROWSER_HARDENING_REVISION
     assert re.fullmatch(r"\d{4}-\d{2}-\d{2}-r\d+", BROWSER_HARDENING_REVISION), BROWSER_HARDENING_REVISION
+
+
+def test_legacy_explicit_exclusions_rebuild_stale_derived_rows_and_remove_pointer_points(monkeypatch, tmp_path):
+    from server import db
+
+    monkeypatch.setattr(db, "DB_PATH", tmp_path / "workflow_observer.db")
+    db.init_db()
+    private = dict(_legacy_event(), event_id="private", app="msedge.exe",
+                   window_title="SECRET (InPrivate)", event_type="browser_pointer_trajectory",
+                   screenshot_path="/SECRET", metadata={"target": {"label": "SECRET"}})
+    personal = dict(_legacy_event(), event_id="personal", app="Signal.exe",
+                    window_title="SECRET", event_type="focus_span", source="desktop",
+                    metadata={"target": {"label": "SECRET"}})
+    ordinary = dict(_legacy_event(), event_id="work", app="Slack", window_title="Work ticket",
+                    event_type="focus_span", source="desktop", metadata={"time": 12})
+    with db.connect() as conn:
+        for event in (private, personal, ordinary):
+            assert db._insert_event(conn, "events", event) == 1
+        for event in (private, personal):
+            # Simulate derivatives built before the exclusion policy was fixed.
+            db._insert_event(conn, "normalized_events", dict(event, app="Browser",
+                window_title="SECRET-derived", metadata={"target": {"label": "SECRET-derived"}}))
+            db._insert_context(conn, dict(event, surface="Browser", action="click",
+                resource_title="SECRET-derived", target_label="SECRET-derived",
+                context_text="SECRET-derived", resource_locator="example.org/SECRET"))
+        conn.execute("INSERT INTO pointer_trajectory_points(event_id, points_json) VALUES (?, ?)",
+                     ("private", "[[0,0.1,0.2]]"))
+        stored = conn.execute("SELECT * FROM events WHERE event_id = 'private'").fetchone()
+        assert db._row_to_event(stored, protect=False)["window_title"] == "SECRET (InPrivate)"
+        assert db._row_to_event(stored)["app"] == "Excluded"
+        assert db._row_to_event(stored)["window_title"] == ""
+        raw_before = dict(conn.execute("SELECT * FROM events WHERE event_id = 'work'").fetchone())
+    # Read protection must not break cursor advancement or pretend the storage was rewritten.
+    initial = db.rows("SELECT * FROM events ORDER BY id")
+    assert len(initial) == 3
+    assert all(type(row["id"]) is int for row in initial)
+    assert initial[0]["app"] == initial[1]["app"] == "Excluded"
+    assert db.harden_existing_browser_events({}, time_budget_seconds=None, batch_size=1) == 2
+    with db.connect() as conn:
+        for table in ("events", "normalized_events", "context_events"):
+            records = [dict(row) for row in conn.execute(
+                f"SELECT * FROM {table} WHERE event_id IN ('private','personal')"
+            ).fetchall()]
+            assert len(records) == 2
+            assert "SECRET" not in json.dumps(records)
+            assert all(json.loads(row["metadata_json"])["excluded"] for row in records)
+        assert not conn.execute("SELECT 1 FROM pointer_trajectory_points WHERE event_id = 'private'").fetchone()
+        assert dict(conn.execute("SELECT * FROM events WHERE event_id = 'work'").fetchone()) == raw_before
+    assert db.harden_existing_browser_events({}, time_budget_seconds=None) == 0
+
+
+def test_direct_insert_excludes_before_persisting_derived_evidence(monkeypatch, tmp_path):
+    from server import db
+
+    monkeypatch.setattr(db, "DB_PATH", tmp_path / "workflow_observer.db")
+    db.init_db()
+    raw = dict(_legacy_event(), event_id="chat", app="Signal.exe", window_title="SECRET",
+               event_type="focus_span", source="desktop",
+               metadata={"target": {"label": "SECRET"}})
+    assert db.insert_events([raw]) == 1
+    with db.connect() as conn:
+        for table in ("events", "normalized_events", "context_events"):
+            stored = dict(conn.execute(f"SELECT * FROM {table} WHERE event_id = 'chat'").fetchone())
+            assert "SECRET" not in json.dumps(stored)
+            assert json.loads(stored["metadata_json"])["excluded"] is True
