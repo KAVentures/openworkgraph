@@ -135,7 +135,7 @@ HONORIFICS = (
 STRONG_CUES = (
     r"chat\s+with|chatting\s+with|meeting\s+with|meet\s+with|call\s+with|call|called|calling|"
     r"message\s+from|email\s+from|mail\s+from|reply\s+to|cc|bcc|attendee|assigned\s+to|assignee|"
-    r"owner|contact|dear|hi|hello|hej|hejsan|möte\s+med|samtal\s+med|ring|ringa|"
+    r"owner|contact|dear|hi|hello|hej|hejsan|kära|käre|hallå|tjena|hei|hallo|liebe|lieber|bonjour|hola|querid[oa]|estimad[oa]|möte\s+med|samtal\s+med|ring|ringa|"
     r"skickat\s+av|tilldelad|mottagare|avsändare|patient|c/o|care\s+of|attn\.?|"
     r"student|elev|pupil|applicant|sökande|trainee|praktikant|"
     r"reporter|lead|interview|interviewing|candidate|1:1|one-on-one|"

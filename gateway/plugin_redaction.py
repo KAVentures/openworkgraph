@@ -125,11 +125,11 @@ _KNOWN_ORG_BRANDS = re.compile(
 # Treat common greetings as contexts for PERSON spans, even if the greeting is
 # protected as a safe UI word. This never classifies the greeting itself.
 _GREETING_NAME_CUE = re.compile(
-    r"(?i:(?<!\w)(?:välkommen|hej|hejsan|hello|hi|dear|welcome))"
+    r"(?i:(?<!\w)(?:välkommen|hej|hejsan|hello|hi|hey|dear|welcome|kära|käre|hallå|tjena|hei|hallo|liebe|lieber|bonjour|cher|chère|hola|querido|querida|estimado|estimada|beste))"
     r"[ \t]*[,!]?\s+([A-ZÅÄÖ][a-zåäö]{2,40})(?=[\s!,.?:;]|$)"
 )
 _GREETING_GENERIC = frozenset(
-    "alla all back everyone everybody team world there kollegor vänner tillbaka".split()
+    "alla all back everyone everybody team world there kollegor vänner tillbaka welt mundo monde världen verden wereld google siri alexa cortana jude folks guys kollegen kolleginnen leute freunde amigos amigas todos todas tous collègues alle iedereen allemaal zusammen".split()
 )
 
 class PublicRedactor:
