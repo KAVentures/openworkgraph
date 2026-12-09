@@ -285,6 +285,15 @@ _KR_RRN_RE = re.compile(
 
 _KR_CONTEXT_RE = re.compile(r"[가-힯]|(?i:\bRRN\b|resident\s+registration)")
 
+# Singapore NRIC/FIN (S/T/F/G, seven digits, mod-11 check letter).
+_SG_NRIC_RE = re.compile(r"(?<![0-9A-Za-z_-])(?P<value>[STFG]\d{7}[A-Z])(?![0-9A-Za-z_-])")
+
+
+def _sg_nric_valid(value: str) -> bool:
+    total = sum(int(c) * w for c, w in zip(value[1:8], (2, 7, 6, 5, 4, 3, 2))) + (4 if value[0] in "TG" else 0)
+    letters = "JZIHGFEDCBA" if value[0] in "ST" else "XWUTRQPNMLK"
+    return letters[total % 11] == value[8]
+
 
 def _cn_ric_valid(value: str) -> bool:
     total = sum(int(c) * w for c, w in zip(value[:17], (7, 9, 10, 5, 8, 4, 2, 1, 6, 3, 7, 9, 10, 5, 8, 4, 2)))
@@ -1328,6 +1337,10 @@ def redact_sensitive_identifiers(text: str, *, redact_adjacent_name: bool = Fals
     out = _UK_NINO_RE.sub(lambda m: stable_token("SENSITIVE_NUMBER", re.sub(r"\s", "", m.group("value"))), out)
     out = _CN_RIC_RE.sub(
         lambda m: stable_token("SENSITIVE_NUMBER", m.group("value").upper()) if _cn_ric_valid(m.group("value")) else m.group(0),
+        out,
+    )
+    out = _SG_NRIC_RE.sub(
+        lambda m: stable_token("SENSITIVE_NUMBER", m.group("value")) if _sg_nric_valid(m.group("value")) else m.group(0),
         out,
     )
     if _KR_CONTEXT_RE.search(out):  # the same shape is a common date-based order number elsewhere

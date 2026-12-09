@@ -28,3 +28,15 @@ def test_national_ids_are_protected(text, value):
 
 def test_order_number_of_the_same_shape_stays_readable_locally():
     assert redact_contextually("Order 240115-1234567") == "Order 240115-1234567"
+
+
+@pytest.mark.parametrize("value", ["S1234567D", "T0123456G", "F1234567N"])
+def test_singapore_nric_is_protected(value):
+    for out in _both(f"{value} signed in"):
+        assert value not in out, out
+
+
+@pytest.mark.parametrize("text", ["S1234567A signed in", "Part S1234567X"])
+def test_nric_shape_with_wrong_check_letter_stays_readable(text):
+    for out in _both(text):
+        assert out == text
