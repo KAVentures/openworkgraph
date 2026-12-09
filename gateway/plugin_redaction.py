@@ -146,6 +146,7 @@ def _listed(word: str, names) -> bool:
     return word in names or _fold(word) in names
 
 
+_LOWER_REPEAT = re.compile(r"(?<![\w'’@./\\-])[a-zà-öø-ÿā-ɏ]{2,}(?![\w'’@/\\-]|\.\w)")
 # "Cc: anna, lars": a lower-case listed given name right after a masked person in a list.
 _LOWER_LIST_NEXT = re.compile(
     r"(?P<lead>\bPERSON_[0-9A-F]{10}(?:[ \t]*,[ \t]*(?:(?:and|och|und|og)[ \t]+)?|[ \t]+(?:and|och|und|og|&)[ \t]+))"
@@ -234,21 +235,33 @@ class PublicRedactor:
             text, person_token=lambda name: self._token("PERSON", name),
             blocked_names=STOPWORDS | ORGANIZATIONS,
         )
-        text = _LOWER_CUE_PAIR.sub(
-            lambda m: m.group(0)[: m.start("first") - m.start()] + self._token("PERSON", f"{m.group('first')} {m.group('last')}")
-            if f"{m.group('first')} {m.group('last')}".islower()
-            and _listed(m.group("first"), FIRST_NAMES) and _listed(m.group("last"), SURNAMES)
-            and m.group("first") not in AMBIGUOUS_NAMES and m.group("last") not in AMBIGUOUS_NAMES
-            and m.group("last") not in LOWERCASE_COMMON_WORDS
-            else m.group(0),
-            text,
-        )
-        text = _LOWER_CUE_SINGLE.sub(
-            lambda m: m.group(0)[: m.start("first") - m.start()] + self._token("PERSON", m.group("first"))
-            if m.group("first").islower() and _listed(m.group("first"), FIRST_NAMES) and m.group("first") not in AMBIGUOUS_NAMES and m.group("first") not in STOPWORDS
-            else m.group(0),
-            text,
-        )
+        found: dict[str, str] = {}  # lower-case given name -> the name it was tokenized as
+
+        def lower_pair(m: re.Match[str]) -> str:
+            first, last = m.group("first"), m.group("last")
+            if (f"{first} {last}".islower() and _listed(first, FIRST_NAMES) and _listed(last, SURNAMES)
+                    and first not in AMBIGUOUS_NAMES and last not in AMBIGUOUS_NAMES
+                    and last not in LOWERCASE_COMMON_WORDS):
+                found.setdefault(first, f"{first} {last}")
+                return m.group(0)[: m.start("first") - m.start()] + self._token("PERSON", f"{first} {last}")
+            return m.group(0)
+
+        def lower_single(m: re.Match[str]) -> str:
+            first = m.group("first")
+            if (first.islower() and _listed(first, FIRST_NAMES) and first not in AMBIGUOUS_NAMES
+                    and first not in STOPWORDS):
+                found.setdefault(first, first)
+                return m.group(0)[: m.start("first") - m.start()] + self._token("PERSON", first)
+            return m.group(0)
+
+        text = _LOWER_CUE_PAIR.sub(lower_pair, text)
+        text = _LOWER_CUE_SINGLE.sub(lower_single, text)
+        # "hej anna! anna, kan du kolla?": a later lower-case mention of a given
+        # name found above is the same person (surnames are often everyday words).
+        repeat = {k: v for k, v in found.items() if k not in LOWERCASE_COMMON_WORDS}
+        if repeat:
+            text = _LOWER_REPEAT.sub(
+                lambda m: self._token("PERSON", repeat[m.group(0)]) if m.group(0) in repeat else m.group(0), text)
         text = self.person_detector.redact(text)
 
         def list_next(m: re.Match[str]) -> str:

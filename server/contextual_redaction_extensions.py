@@ -38,6 +38,7 @@ _STRONG_CUE_RE = re.compile(
     re.I,
 )
 
+_LOWER_REPEAT_RE = re.compile(r"(?<![\w'’@./\\-])[a-zà-öø-ÿā-ɏ]{2,}(?![\w'’@/\\-]|\.\w)")
 _LIST_AFTER_PERSON_RE = re.compile(
     r"\bPERSON_[0-9A-F]{4,}(?:[ \t]*,[ \t]*(?:(?:and|och|und|og)[ \t]+)?|[ \t]+(?:and|och|und|og|&)[ \t]+)$")
 _LIST_ITEM_END_RE = re.compile(r"[ \t]*(?:[,;.]|$)|[ \t]+(?:and|och|und|og|&)[ \t]+", re.MULTILINE)
@@ -101,6 +102,7 @@ def _pre_redact(text: str, never: tuple[str, ...]) -> str:
     # pair or it follows a strong person cue. This keeps common words/products
     # from becoming names merely because they occur in the lexicons.
     # Linear in the text length: long OCR pages hold thousands of word pairs.
+    found: dict[str, str] = {}  # lower-case given name -> the name it was tokenized as
     segment_bounds = []
     left = 0
     for split in _SEGMENT_SPLIT_RE.finditer(out):
@@ -138,6 +140,7 @@ def _pre_redact(text: str, never: tuple[str, ...]) -> str:
             continue
         parts.append(out[last_end:match.start()])
         parts.append(_token(match.group(0)))
+        found.setdefault(fk, match.group(0))
         last_end = match.end()
     parts.append(out[last_end:])
     out = "".join(parts)
@@ -154,6 +157,7 @@ def _pre_redact(text: str, never: tuple[str, ...]) -> str:
         listed = _LIST_AFTER_PERSON_RE.search(before) and _LIST_ITEM_END_RE.match(out, match.end("name"))
         if not (_STRONG_CUE_RE.search(before) or listed):
             return match.group(0)
+        found.setdefault(key, name)
         return match.group(0)[: match.start("name") - match.start()] + _token(name)
 
     # A list ("anna, lars, priya") resolves one name per pass.
@@ -162,6 +166,15 @@ def _pre_redact(text: str, never: tuple[str, ...]) -> str:
         if nxt == out:
             break
         out = nxt
+
+    # "hej anna! anna, kan du kolla?": a later lower-case mention of a given
+    # name found above is the same person. Surnames are not carried over,
+    # since many are everyday words in lower case ("berg", "holm").
+    repeat = {k: v for k, v in found.items() if k not in LOWERCASE_COMMON_WORDS and k not in _SEARCH_NON_NAMES}
+    if repeat:
+        out = _LOWER_REPEAT_RE.sub(
+            lambda m: _token(repeat[m.group(0)])
+            if m.group(0) in repeat and not _in_never(out, m.start(), m.end(), never) else m.group(0), out)
     return out
 
 

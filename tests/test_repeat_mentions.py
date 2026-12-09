@@ -72,3 +72,19 @@ def test_apostrophe_surnames_are_recognised(text):
 def test_apostrophe_surname_alone_stays_readable():
     for out in _both("the O'Brien case"):
         assert out == "the O'Brien case"
+
+
+def test_lowercase_given_name_repeats_share_the_token():
+    for out in _both("hej anna! anna, kan du kolla?"):
+        tokens = re.findall(r"PERSON_[0-9A-F]{6,10}", out)
+        assert "anna" not in out and len(tokens) == 2 and tokens[0] == tokens[1], out
+
+
+def test_lowercase_surname_is_not_carried_over():
+    for out in _both("meeting with lars berg. lars will send it, berg too"):
+        assert "lars" not in out and out.endswith("berg too"), out
+
+
+def test_lowercase_repeat_leaves_domains_alone():
+    for out in _both("chat with priya. see priya.example.com"):
+        assert out.endswith("priya.example.com"), out
