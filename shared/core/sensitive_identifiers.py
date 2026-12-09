@@ -228,6 +228,47 @@ def _no_fnr_valid(digits: str) -> bool:
     return k1 != 10 and k2 != 10 and d[9] == k1 and d[10] == k2
 
 
+# Spanish DNI/NIE (8 digits or X/Y/Z + 7 digits, mod-23 check letter), Swiss
+# AHV numbers (756.xxxx.xxxx.xx, EAN-13 check digit) and Italian codici fiscali
+# (16 characters, check letter). Validated, so codes of the same shape stay readable.
+_ES_DNI_RE = re.compile(
+    r"(?<![\w-])(?!(?:19|20)\d\d(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])Z\b)"  # compact UTC dates
+    r"(?P<value>[XYZ]?\d{7,8}-?[A-HJ-NP-TV-Z])(?![\w-])"
+)
+_CH_AHV_RE = re.compile(r"(?<![\w.-])(?P<value>756[.\s]?\d{4}[.\s]?\d{4}[.\s]?\d{2})(?![\w-]|\.\d)")
+_IT_CF_RE = re.compile(r"(?<![\w-])(?P<value>[A-Z]{6}\d{2}[A-EHLMPR-T]\d{2}[A-Z]\d{3}[A-Z])(?![\w-])")
+_CF_ODD = dict(zip("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ",
+                   [1, 0, 5, 7, 9, 13, 15, 17, 19, 21, 1, 0, 5, 7, 9, 13, 15, 17, 19, 21,
+                    2, 4, 18, 20, 11, 3, 6, 8, 12, 14, 16, 10, 22, 25, 24, 23]))
+
+
+def _es_dni_valid(value: str) -> bool:
+    v = value.replace("-", "")
+    body, letter = v[:-1], v[-1]
+    if body[0] in "XYZ":
+        if len(body) != 8:
+            return False
+        body = str("XYZ".index(body[0])) + body[1:]
+    elif len(body) != 8:
+        return False
+    return "TRWAGMYFPDXBNJZSQVHLCKE"[int(body) % 23] == letter
+
+
+def _ch_ahv_valid(value: str) -> bool:
+    digits = re.sub(r"\D", "", value)
+    if len(digits) != 13:
+        return False
+    total = sum(int(d) * (3 if i % 2 else 1) for i, d in enumerate(digits[:12]))
+    return (10 - total % 10) % 10 == int(digits[12])
+
+
+def _it_cf_valid(value: str) -> bool:
+    total = 0
+    for i, ch in enumerate(value[:15]):
+        total += _CF_ODD[ch] if i % 2 == 0 else (int(ch) if ch.isdigit() else ord(ch) - 65)
+    return chr(65 + total % 26) == value[15]
+
+
 def _fi_hetu_valid(value: str) -> bool:
     return _FI_HETU_CHECK[int(value[:6] + value[7:10]) % 31] == value[10]
 
@@ -1031,6 +1072,12 @@ def redact_sensitive_identifiers(text: str, *, redact_adjacent_name: bool = Fals
         out,
     )
     out = _UK_NINO_RE.sub(lambda m: stable_token("SENSITIVE_NUMBER", re.sub(r"\s", "", m.group("value"))), out)
+    for _pattern, _valid in ((_ES_DNI_RE, _es_dni_valid), (_CH_AHV_RE, _ch_ahv_valid), (_IT_CF_RE, _it_cf_valid)):
+        out = _pattern.sub(
+            lambda m, _valid=_valid: stable_token("SENSITIVE_NUMBER", re.sub(r"[\s.-]", "", m.group("value")))
+            if _valid(m.group("value")) else m.group(0),
+            out,
+        )
 
     def pan_repl(match: re.Match[str]) -> str:
         value = match.group("value")
