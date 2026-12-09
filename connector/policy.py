@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from shared.core.personal_chat_privacy import personal_chat_record
+from shared.core.private_browsing import excluded_evidence_record, private_browser_record
 from shared.core.sensitive_identifiers import sanitize_event_identifiers
 
 DEFAULT_LOCAL_POLICY: dict[str, Any] = {
@@ -108,6 +110,13 @@ LOCAL_ONLY_EVENT_TYPES = frozenset({"away_span"})
 
 
 def prepare_event_for_gateway(event: dict[str, Any], policy: dict[str, Any]) -> dict[str, Any] | None:
+    # Decide on the original evidence before policy stripping can erase a
+    # private title or personal-chat hostname. Sharing excluded activity only
+    # permits its structural envelope, never the underlying private content.
+    reason = ("private_browser_window" if private_browser_record(event)
+              else "personal_chat_default" if personal_chat_record(event) else None)
+    if reason is not None:
+        event = excluded_evidence_record(event, reason=reason)
     metadata = event.get("metadata")
     if not isinstance(metadata, dict):
         metadata = {}
@@ -115,7 +124,7 @@ def prepare_event_for_gateway(event: dict[str, Any], policy: dict[str, Any]) -> 
         return None
     if str(event.get("source") or "") == "agent" and policy.get("allow_agent_events") is not True:
         return None
-    if bool(metadata.get("excluded")) and not policy.get("share_excluded", False):
+    if (event.get("app") == "Excluded" or bool(metadata.get("excluded"))) and not policy.get("share_excluded", False):
         return None
     if policy.get("_deny_all_event_types", False):
         return None
