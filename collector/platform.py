@@ -5,6 +5,8 @@ import platform as _platform
 import subprocess
 from dataclasses import dataclass
 
+from shared.work_text_context import cut_at_word
+
 @dataclass
 class ActiveWindow:
     app: str
@@ -39,7 +41,7 @@ def _macos_active_window() -> ActiveWindow:
             return ActiveWindow(app, "")
         status, value = AX.AXUIElementCopyAttributeValue(focused, "AXTitle", None)
         if status == 0 and value is not None:
-            return ActiveWindow(app, str(value).strip()[:240])
+            return ActiveWindow(app, cut_at_word(str(value).strip(), 240))
     except Exception:
         pass
     return ActiveWindow(app, "")
