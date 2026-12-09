@@ -313,3 +313,57 @@ def test_preupgrade_source_lookup_chunks_and_deduplicates_event_ids(monkeypatch,
         result = db._canonical_exclusion_reasons(conn, values)
     assert len(result) == 1001
     assert set(result.values()) == {"personal_chat_default"}
+
+
+def test_stripped_browser_exclusion_guards_derivatives_before_and_after_migration(monkeypatch, tmp_path):
+    from server import db
+
+    monkeypatch.setattr(db, "DB_PATH", tmp_path / "workflow_observer.db")
+    db.init_db()
+    hidden = dict(_legacy_event(), event_id="hidden", app="Excluded",
+                  window_title="SYNTHETIC_SECRET", event_type="browser_click",
+                  metadata={}, screenshot_path="/SYNTHETIC_SECRET")
+    ordinary = dict(hidden, event_id="work", app="Editor", source="desktop",
+                    event_type="focus_span", window_title="Work", screenshot_path=None)
+    with db.connect() as conn:
+        for event in (hidden, ordinary):
+            db._insert_event(conn, "events", event)
+            db._insert_event(conn, "normalized_events", dict(
+                event, app="Browser", window_title="SYNTHETIC_SECRET",
+                metadata={"target": {"label": "SYNTHETIC_SECRET"}}))
+            db._insert_context(conn, dict(
+                event, surface="Browser", resource_title="SYNTHETIC_SECRET",
+                context_text="SYNTHETIC_SECRET", target_label="SYNTHETIC_SECRET",
+                metadata={"event_type": event["event_type"], "duration_seconds": 4}))
+        conn.execute("INSERT INTO privacy_migrations(migration_key) VALUES (?)",
+                     ("browser_privacy_v39:2026-12-09-r38:prior",))
+    for table, reader in (("events", db.rows), ("normalized_events", db.normalized_rows),
+                          ("context_events", db.context_rows)):
+        result = reader(f"SELECT * FROM {table} ORDER BY id")
+        assert len(result) == 2
+        assert result[0]["metadata"]["excluded_by"] == "previously_excluded"
+        assert "SYNTHETIC_SECRET" not in repr(result[0])
+        assert not result[1]["metadata"].get("excluded")
+    assert db.harden_existing_browser_events({}, time_budget_seconds=None) == 1
+    for table in ("events", "normalized_events", "context_events"):
+        with db.connect() as conn:
+            row = dict(conn.execute(f"SELECT * FROM {table} WHERE event_id = 'hidden'").fetchone())
+        assert "SYNTHETIC_SECRET" not in repr(row)
+        assert json.loads(row["metadata_json"])["excluded"] is True
+    assert db.harden_existing_browser_events({}, time_budget_seconds=None) == 0
+
+
+def test_stripped_browser_exclusion_direct_insert_has_no_private_derivatives(monkeypatch, tmp_path):
+    from server import db
+
+    monkeypatch.setattr(db, "DB_PATH", tmp_path / "workflow_observer.db")
+    db.init_db()
+    raw = dict(_legacy_event(), event_id="hidden", app="Excluded",
+               window_title="SYNTHETIC_SECRET", event_type="browser_click",
+               metadata={"target": {"label": "SYNTHETIC_SECRET"}})
+    assert db.insert_events([raw]) == 1
+    for table in ("events", "normalized_events", "context_events"):
+        with db.connect() as conn:
+            row = dict(conn.execute(f"SELECT * FROM {table} WHERE event_id = 'hidden'").fetchone())
+        assert "SYNTHETIC_SECRET" not in repr(row)
+        assert json.loads(row["metadata_json"])["excluded_by"] == "previously_excluded"
