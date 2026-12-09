@@ -17,7 +17,7 @@ from server.contextual_redaction import AMBIGUOUS_NAMES, FIRST_NAMES, LOWERCASE_
 from shared.core.sensitive_identifiers import redact_sensitive_identifiers, shield_uuids, token_minter, unshield_uuids
 from shared.core.identity_cues import redact_explicit_person_cues, redact_labeled_person_fields
 
-_EMAIL = re.compile(r"(?<![\w.])([\w.+-]+@[\w.-]+\.[A-Za-z]{2,})(?![\w]|\.\w)")  # "mail a@b.se." ends at the dot
+_EMAIL = re.compile(r"(?<![\w.])(?!SECRET_[0-9A-F]{6,10}@)([\w.+-]+@[\w.-]+\.[A-Za-z]{2,})(?![\w]|\.\w)")  # "mail a@b.se." ends at the dot
 _SWEDISH_ID = re.compile(r"\b(?:\d{8}[-+]?\d{4}|\d{6}[-+]\d{4})\b")
 # A number with an explicit "+country" prefix needs fewer digits after it
 # ("+46 8 123 456", a Stockholm landline) than a bare run of digits.

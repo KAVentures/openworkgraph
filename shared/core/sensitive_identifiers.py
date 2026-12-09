@@ -454,6 +454,14 @@ _PROFILE_LINK_RE = re.compile(
     r"terms|jobs|feed|company|school|profile\.php|sharer|dialog|tag|discover|trending|for-you|foryou|"
     r"[A-Z][A-Z_]*_[0-9A-F]{6})(?![\w.-]))[A-Za-z0-9][A-Za-z0-9._-]{1,99})(?<![.])"
 )
+# Incoming-webhook URLs carry their credential in the path: anyone holding
+# the URL can post. The host stays readable, the path becomes one secret.
+_WEBHOOK_URL_RE = re.compile(
+    r"(?i)(?P<host>(?:https?://)?(?:hooks\.slack\.com/(?:services|workflows|triggers)/|"
+    r"(?:discord(?:app)?\.com)/api/webhooks/|[\w-]+\.webhook\.office\.com/webhookb2/|"
+    r"outlook\.office\.com/webhook/|chat\.googleapis\.com/v1/spaces/))"
+    r"(?P<value>(?![A-Z][A-Z_]*_[0-9A-F]{6}\b)[^\s\"'<>]{8,})"
+)
 _SECRET_QUOTED_ASSIGN_RE = re.compile(
     rf"(?P<label>(?<![A-Za-z0-9])(?:export\s+)?{_SECRET_NAME}[\"']?\s*[:=]\s*)"
     r"(?P<quote>[\"'])(?P<value>[^\r\n\"']{4,})(?P=quote)",
@@ -1322,6 +1330,7 @@ def redact_sensitive_identifiers(text: str, *, redact_adjacent_name: bool = Fals
     )
     out = _SECRET_RE.sub(lambda m: stable_token("SECRET", m.group(0)), out)
     out = _URL_QUERY_SECRET_RE.sub(lambda m: m.group("label") + stable_token("SECRET", m.group("value")), out)
+    out = _WEBHOOK_URL_RE.sub(lambda m: m.group("host") + stable_token("SECRET", m.group("value")), out)
     out = _PROFILE_LINK_RE.sub(lambda m: m.group("host") + stable_token("USER", m.group("value").casefold()), out)
 
     def quoted_secret_assignment_repl(match: re.Match[str]) -> str:
