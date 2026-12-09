@@ -20,13 +20,17 @@ def _both(text):
     ("Γεια σου Μαρία", "Μαρία"),
     ("Spotkanie z Łukaszem Wiśniewskim", "Wiśniewskim"),
     ("Schůzka s Petrem Novákem", "Novákem"),
+    ("Sastanak s Ivanom Horvatom", "Horvatom"),
+    ("Poziv sa Markom Petrovićem", "Petrovićem"),
+    ("Sestanek z Anjo Novak", "Anjo"),
+    ("Sastanak s Timom Horvatom", "Timom"),
 ])
 def test_greeted_and_inflected_names_are_protected(text, leak):
     for out in _both(text):
         assert leak not in out and "PERSON_" in out, out
 
 
-@pytest.mark.parametrize("text", ["Rozmowa z Zarządem", "Schůzka s Vedením", "Spotkanie z klientem", "с PR"])
+@pytest.mark.parametrize("text", ["Rozmowa z Zarządem", "Schůzka s Vedením", "Sastanak s Upravom", "Razgovor s Klijentom", "Spotkanie z klientem", "с PR"])
 def test_groups_and_lowercase_nouns_stay_readable(text):
     for out in _both(text):
         assert out == text

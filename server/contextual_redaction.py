@@ -252,10 +252,13 @@ _SLAVIC_LATIN_WORD = r"[A-ZÀ-ÖØ-ÞĀ-ŽŁŚŹŻĆŃČŘŠŽĎŤŇ][a-zà-öø
 _SLAVIC_GROUP_STEMS = (
     "zarząd", "zesp", "dział", "klient", "firm", "spółk", "dostawc", "partner", "kierownict", "prezes",
     "vedení", "tým", "odděl", "společ", "zákazn", "dodavatel", "firmou", "klientem", "ředitel", "predstav",
+    "odjel", "odjeljen", "uprav", "klijent", "tvrtk", "kupc", "dobavljač", "direktor", "ekip", "vodstv",
 )
 _SLAVIC_CUE_NAME_RE = re.compile(
     r"(?P<cue>(?<![\w])(?i:spotkanie|spotkania|rozmowa|rozmowy|czat|wiadomość|telefon|połączenie|"
-    r"schůzka|schůzky|hovor|zpráva|porada|stretnutie|rozhovor|správa)\s+(?i:ze|z|se|s)\s+)"
+    r"schůzka|schůzky|hovor|zpráva|porada|stretnutie|rozhovor|správa|"
+    # Croatian, Serbian, Bosnian and Slovene: "Sastanak s Ivanom Horvatom".
+    r"sastanak|sastanka|razgovor|poziv|poruka|sestanek|pogovor|klic|sporočilo)\s+(?i:ze|z|se|sa|s)\s+)"
     r"(?P<name>" + _SLAVIC_LATIN_WORD + r"(?:\s" + _SLAVIC_LATIN_WORD + r")?)(?![\w])"
 )
 # Vietnamese names are written surname first with a Văn/Thị middle name
