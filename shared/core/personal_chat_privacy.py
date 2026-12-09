@@ -9,7 +9,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-_PERSONAL_APPS = frozenset({"messages", "imessage", "whatsapp", "signal", "telegram"})
+PERSONAL_CHAT_APP_NAMES = frozenset({"messages", "imessage", "whatsapp", "signal", "telegram"})
 _PERSONAL_HOSTS = frozenset({
     "web.whatsapp.com", "whatsapp.com", "web.telegram.org",
     "web.telegram.com", "messages.google.com", "messenger.com",
@@ -25,7 +25,7 @@ def personal_chat_surface(*, app: str = "", title: str = "", hostname: str = "")
     application = str(app or "").strip().casefold().removesuffix(".exe")
     host = str(hostname or "").strip().casefold().split(":", 1)[0].removesuffix(".")
     return (
-        application in _PERSONAL_APPS
+        application in PERSONAL_CHAT_APP_NAMES
         or host in _PERSONAL_HOSTS
         or bool(_TITLE_CHAT.search(str(title or "")))
     )
@@ -79,4 +79,5 @@ def suppress_personal_chat_evidence(value: Any) -> Any:
     return {key: suppress_personal_chat_evidence(child) for key, child in value.items()}
 
 
-__all__ = ["personal_chat_surface", "suppress_personal_chat_evidence"]
+__all__ = ["PERSONAL_CHAT_APP_NAMES", "personal_chat_record", "personal_chat_surface",
+           "suppress_personal_chat_evidence"]
