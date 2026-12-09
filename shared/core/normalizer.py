@@ -230,6 +230,14 @@ def _safe_agent_structure(meta: dict[str, Any]) -> dict[str, Any]:
 
 
 def normalize_event(event: dict[str, Any]) -> dict[str, Any]:
+    # Standalone rebuilds and direct callers must not derive searchable
+    # context from explicitly excluded legacy evidence.
+    from .private_browsing import explicit_surface_exclusion_reason
+
+    if explicit_surface_exclusion_reason(event) is not None:
+        from .browser_privacy import reharden_synced_browser_event
+
+        event = reharden_synced_browser_event(event)
     e = dict(event)
     meta = dict(e.get("metadata") or {})
     page = dict(meta.get("page") or {}) if isinstance(meta.get("page"), dict) else {}
@@ -253,6 +261,11 @@ def normalize_event(event: dict[str, Any]) -> dict[str, Any]:
             "full_url_paths": False,
         },
     }
+    if meta.get("excluded") is True:
+        normalized_meta["excluded"] = True
+        reason = meta.get("excluded_by")
+        if reason in ("private_browser_window", "personal_chat_default", "never_record_list", "previously_excluded"):
+            normalized_meta["excluded_by"] = reason
     agent_structure = _safe_agent_structure(meta)
     if agent_structure:
         normalized_meta.update(agent_structure)
