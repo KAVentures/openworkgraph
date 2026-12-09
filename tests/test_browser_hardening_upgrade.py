@@ -711,3 +711,70 @@ def test_local_playback_legacy_inline_points_require_same_bounds(monkeypatch, tm
         assert playback["path_points_recorded"] == 2
     else:
         assert playback["visits"] == [] and playback["path"] == []
+
+
+@pytest.mark.parametrize("migration", ["browser", "titles"])
+@pytest.mark.parametrize("batch_size", [0, -1, True, 1.5, "2", None])
+def test_local_migrations_reject_invalid_batch_size_without_marking_complete(monkeypatch, tmp_path, migration, batch_size):
+    from server import db
+
+    monkeypatch.setattr(db, "DB_PATH", tmp_path / "workflow_observer.db")
+    db.init_db()
+    key = db._browser_privacy_migration_key({}) if migration == "browser" else db.TITLE_PROTECTION_MIGRATION
+    with db.connect() as conn:
+        db._insert_event(conn, "events", dict(_legacy_event(), event_id="hidden",
+            app="Signal.exe", source="desktop", event_type="focus_span", window_title="SYNTHETIC_SECRET", metadata={}))
+        conn.execute("DELETE FROM privacy_migrations WHERE migration_key = ?", (key,))
+    run = (lambda size: db.harden_existing_browser_events({}, batch_size=size, time_budget_seconds=None)) if migration == "browser" else (
+        lambda size: db.protect_existing_titles(batch_size=size))
+    with pytest.raises(ValueError, match="positive integer"):
+        run(batch_size)
+    with db.connect() as conn:
+        assert not conn.execute("SELECT 1 FROM privacy_migrations WHERE migration_key = ?", (key,)).fetchone()
+        assert conn.execute("SELECT window_title FROM events WHERE event_id = 'hidden'").fetchone()[0] == "SYNTHETIC_SECRET"
+    assert run(1) == 1
+    assert run(1) == 0
+
+
+@pytest.mark.parametrize("sizes", [(1, 3, 5, 7), (2, 2, 2, 2)])
+def test_concurrent_title_workers_do_not_repeat_transforms(monkeypatch, tmp_path, sizes):
+    import threading
+    import time
+    from collections import Counter
+    from concurrent.futures import ThreadPoolExecutor
+    from server import db
+
+    monkeypatch.setattr(db, "DB_PATH", tmp_path / "workflow_observer.db")
+    db.init_db()
+    with db.connect() as conn:
+        conn.execute("DELETE FROM privacy_migrations WHERE migration_key = ?", (db.TITLE_PROTECTION_MIGRATION,))
+        for i in range(40):
+            db._insert_event(conn, "events", dict(_legacy_event(), event_id=f"e{i:03d}",
+                app="Editor", source="desktop", event_type="focus_span", window_title="Work ticket", metadata={}))
+    seen = Counter()
+    seen_lock = threading.Lock()
+    ready = threading.Barrier(4)
+
+    def protect(event, **kwargs):
+        with seen_lock:
+            seen[event["event_id"]] += 1
+        time.sleep(0.002)
+        return dict(event, window_title="Protected ticket")
+
+    monkeypatch.setattr(db, "protect_titles_at_rest", protect)
+
+    def run(size):
+        ready.wait(timeout=10)
+        return db.protect_existing_titles(batch_size=size, pause_seconds=0.005)
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        counts = list(pool.map(run, sizes))
+    assert sum(counts) == 40
+    assert seen == Counter({f"e{i:03d}": 1 for i in range(40)})
+    assert db.protect_existing_titles(batch_size=1) == 0
+    with db.connect() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM events WHERE window_title = 'Protected ticket'").fetchone()[0] == 40
+        assert conn.execute("SELECT COUNT(*) FROM normalized_events").fetchone()[0] == 40
+        assert conn.execute("SELECT COUNT(*) FROM context_events").fetchone()[0] == 40
+        assert not conn.execute("SELECT 1 FROM privacy_migration_progress WHERE migration_key = ?",
+                                (db.TITLE_PROTECTION_MIGRATION,)).fetchone()
