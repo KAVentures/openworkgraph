@@ -14,6 +14,7 @@ from typing import Any
 
 from shared.core.browser_privacy import sanitize_pathname, sanitize_url_value
 from shared.core.sensitive_identifiers import (
+    _ALREADY_TOKEN_RE,
     redact_sensitive_identifiers,
     structured_identifier_kind,
     tokenize_structured_identifier,
@@ -36,7 +37,7 @@ PATIENT_NAME_FIELDS = {
 _WORD = r"[A-ZÅÄÖÉÜ][A-Za-zÅÄÖåäöÉéÜüÀ-ÖØ-öø-ÿ'’.-]*"
 _PATIENT_LABEL_RE = re.compile(
     rf"(?P<prefix>\b(?i:patient|patientnamn|patient name|patientens namn)\s*[:\-]\s*)"
-    rf"(?P<name>{_WORD}(?:\s+{_WORD}){{0,3}})"
+    rf"(?P<name>{_WORD}(?:\s+{_WORD}){{0,3}})(?![\w])"
 )
 _NAME_BEFORE_TOKEN_RE = re.compile(
     rf"(?P<name>{_WORD}(?:\s+{_WORD}){{1,3}})\s*,?\s*"
@@ -66,13 +67,20 @@ def _redact_evidence_bound_names(text: str, presentation: Any) -> str:
 
     def patient_repl(match: re.Match[str]) -> str:
         name = match.group("name")
+        if _ALREADY_TOKEN_RE.fullmatch(name.split()[0]) or re.fullmatch(r"[A-Z][A-Z_]*", name):
+            return match.group(0)  # "Patient: PERSON_266744" is already protected
+        stripped = name.rstrip(".")
+        if stripped != name:  # "Patient: Sven-Erik Holm." keeps its full stop
+            return match.group("prefix") + patient_repl_name(stripped) + name[len(stripped):]
+        return match.group("prefix") + patient_repl_name(name)
+
+    def patient_repl_name(name: str) -> str:
         owner_aliases, _emails, _phones = presentation._owner_identity()
-        replacement = (
+        return (
             "OWNER"
             if name.casefold() in owner_aliases
             else presentation._token("PERSON", name)
         )
-        return match.group("prefix") + replacement
 
     out = _PATIENT_LABEL_RE.sub(patient_repl, out)
 

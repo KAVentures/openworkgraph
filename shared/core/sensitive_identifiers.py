@@ -107,6 +107,16 @@ _EXPLICIT_ID_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
         ),
     ),
     (
+        # "Username: mthompson" - a sign-in name after its label (a colon or =).
+        "USER",
+        re.compile(
+            r"(?P<label>\b(?:user\s*name|login(?:\s+name)?|user\s*id|sign[- ]in\s+name|"
+            r"anv[äa]ndarnamn|benutzername|nom\s+d.utilisateur|nombre\s+de\s+usuario|brukernavn|brugernavn)\s*[:=]\s*)"
+            r"(?P<value>(?![A-Z][A-Z_]*_[0-9A-F]{6}\b)[A-Za-z0-9][A-Za-z0-9._-]{2,63})(?![\w@.-])",
+            re.IGNORECASE,
+        ),
+    ),
+    (
         # "Account: 1234-5678-9012" - a bare account label only counts before digits.
         "ACCOUNT_ID",
         re.compile(
@@ -261,6 +271,8 @@ _PASSCODE_RE = re.compile(
     r"|pin\s*[:#=]\s*)"
     r"(?P<value>\d{4,10}|(?=[A-Za-z]*\d)[A-Za-z0-9]{4,12})(?![A-Za-z0-9])"
 )
+# Card security codes are three or four digits after their label.
+_CVV_RE = re.compile(r"(?i)(?<![A-Za-z0-9])(?P<label>(?:cvv2?|cvc2?|csc)\s*(?:code\s*)?[:#=]?\s*)(?P<value>\d{3,4})(?!\d)")
 _BEARER_RE = re.compile(
     r"(?i)\b(?P<label>(?:authorization\s*:\s*)?bearer\s+)"
     r"(?P<value>[A-Za-z0-9._~+/-]{16,}=*)"
@@ -767,6 +779,8 @@ def redact_sensitive_identifiers(text: str, *, redact_adjacent_name: bool = Fals
             if birth:
                 # One birth date, one token, whichever way it was written.
                 return f"{match.group('label')}{stable_token(_kind, 'dob:' + birth)}"
+            if _kind == "USER":
+                value = value.casefold()  # same token as the account in /Users/<name>
             if _kind == "SENSITIVE_NUMBER":
                 # Same canonical form as the unlabelled detectors ("123-45-6789" ->
                 # "123456789"), so one person's number gets one token.
@@ -843,6 +857,7 @@ def redact_sensitive_identifiers(text: str, *, redact_adjacent_name: bool = Fals
 
     out = _SECRET_ASSIGN_RE.sub(secret_assignment_repl, out)
     out = _PASSCODE_RE.sub(secret_assignment_repl, out)
+    out = _CVV_RE.sub(secret_assignment_repl, out)
 
     def bearer_repl(match: re.Match[str]) -> str:
         value = match.group("value")

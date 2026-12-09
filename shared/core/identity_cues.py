@@ -95,7 +95,12 @@ _LABELED_PERSON = re.compile(
 _FIELD_NON_NAMES = frozenset(
     "none unknown pending refund refunds status paid unpaid open closed "
     "new unassigned empty redacted withheld unavailable loading approved rejected "
-    "sent error failed processing draft email person owner org phone".split()
+    "sent error failed processing draft email person owner org phone "
+    # Possessives and relationship words introduce a person; they are not one:
+    # "Contact: his wife Karin" tokenizes Karin, not "his wife".
+    "his her my our their your its the a an this that "
+    "wife husband partner spouse daughter son mother father mom mum dad brother sister "
+    "colleague manager friend neighbour neighbor parent guardian".split()
 )
 
 

@@ -7,6 +7,7 @@ so running both sensors undid the extension's masking.
 from __future__ import annotations
 
 import json
+import re
 
 import pytest
 
@@ -660,3 +661,45 @@ def test_dotted_names_in_captured_text_get_the_full_name_token():
     body = redact_contextually({"body": "ping jane.doe on it; see config.yaml and user.service.ts", "page_title": "x"})["body"]
     full = btp.protect_titles_at_rest({"app": "Mail", "window_title": "Jane Doe"})["window_title"]
     assert "doe" not in body and full in body and "config.yaml" in body and "user.service.ts" in body, body
+
+
+def _body(text):
+    from server.ai_context import redact_contextually
+    return redact_contextually({"body": text, "page_title": "x"})["body"]
+
+
+def test_patient_label_does_not_retokenize_an_existing_person_token():
+    out = _body("Patient: Sven-Erik Holm, personnummer 19850314-1234.")
+    assert "Sven" not in out and "Holm" not in out and not re.search(r"PERSON_[0-9A-F]{6}_", out), out
+    assert _body("Patient: Sven-Erik Holm.").endswith("."), _body("Patient: Sven-Erik Holm.")
+
+
+@pytest.mark.parametrize("text,kept,gone", [
+    ("Emergency contact: his wife Karin (070-123 45 67).", "his wife", "Karin"),
+    ("contact: wife Karin", "wife", "Karin"),
+    ("Contact: my colleague Erik", "my colleague", "Erik"),
+])
+def test_relationship_words_after_contact_labels_are_not_the_name(text, kept, gone):
+    out = _body(text)
+    assert kept in out and gone not in out, out
+
+
+@pytest.mark.parametrize("text,leaked", [
+    ("Card ending 4242 expires 09/27, CVV 123.", "123"),
+    ("CVC: 4321", "4321"),
+    ("Username: mthompson  Password: Summer2026!", "mthompson"),
+    ("Användarnamn: kalle123", "kalle123"),
+    ("username = j_smith", "j_smith"),
+])
+def test_card_security_codes_and_labelled_usernames_are_tokenized(text, leaked):
+    assert leaked not in _body(text)
+
+
+def test_labelled_username_shares_the_home_folder_token():
+    a = btp.protect_titles_at_rest({"app": "Finder", "window_title": "Username: JSmith"})["window_title"].split()[-1]
+    assert a in btp.protect_titles_at_rest({"app": "Finder", "window_title": "/Users/jsmith/Documents"})["window_title"]
+
+
+@pytest.mark.parametrize("text", ["Username field help", "login page", "cvv field validation", "CID 1234 is the card code"])
+def test_username_and_cvv_rules_leave_ordinary_text(text):
+    assert _body(text) == text
