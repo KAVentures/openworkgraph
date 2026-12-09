@@ -122,3 +122,35 @@ def test_missing_generation_disables_cache(local_db):
     with db.connect() as conn:
         conn.execute("DELETE FROM evidence_cache_revision")
     assert _revisions(db) == ((-1, 0), (-1, 0))
+
+
+def test_old_calculation_cannot_overwrite_new_revision(local_db, monkeypatch):
+    from server import analytics, browser_context_policy
+
+    db = local_db
+    _seed(db, "events")
+    calls = []
+
+    def calculate(limit, since=None, *, operational=False):
+        calls.append(1)
+        if len(calls) == 1:
+            # Simulate another request calculating a newer result while the
+            # original request is still in flight.
+            with db.connect() as conn:
+                conn.execute("UPDATE events SET window_title = '' WHERE event_id = 'events-0'")
+            assert analytics.summary()["titles"] == ["", "later"]
+            return {"titles": ["private", "later"]}
+        return {"titles": ["", "later"]}
+
+    monkeypatch.setattr(analytics, "_summary_uncached", calculate)
+    monkeypatch.setattr(browser_context_policy, "enrich_summary",
+                        lambda result, *args, **kwargs: result)
+    analytics.clear_summary_cache()
+    try:
+        # Already in-flight reads are not revoked; future requests must use
+        # the newer committed revision.
+        analytics.summary()
+        assert analytics.summary()["titles"] == ["", "later"]
+        assert len(calls) == 2
+    finally:
+        analytics.clear_summary_cache()
