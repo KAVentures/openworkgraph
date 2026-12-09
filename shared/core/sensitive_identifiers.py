@@ -255,6 +255,17 @@ _SECRET_RE = re.compile(
     r"|xox[baprs]-[A-Za-z0-9-]{10,}"
     r"|(?:sk|rk|pk)_live_[A-Za-z0-9]{16,}"
     r"|AIza[0-9A-Za-z_-]{35}"
+    # Other vendor tokens with fixed prefixes: GitLab, npm, Hugging Face,
+    # SendGrid, Shopify, Twilio API keys, Stripe test keys, DigitalOcean, PyPI.
+    r"|glpat-[A-Za-z0-9_-]{20,}"
+    r"|npm_[A-Za-z0-9]{36}"
+    r"|hf_[A-Za-z0-9]{30,}"
+    r"|SG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{20,}"
+    r"|shp(?:at|ss|ca|pa)_[a-fA-F0-9]{32}"
+    r"|SK[0-9a-f]{32}"
+    r"|(?:sk|rk)_test_[A-Za-z0-9]{16,}"
+    r"|dop_v1_[a-f0-9]{64}"
+    r"|pypi-[A-Za-z0-9_-]{50,}"
     r"|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}"
     r")(?![A-Za-z0-9])"
 )
@@ -315,7 +326,7 @@ _PASSCODE_RE = re.compile(
 # Card security codes are three or four digits after their label.
 _CVV_RE = re.compile(r"(?i)(?<![A-Za-z0-9])(?P<label>(?:cvv2?|cvc2?|csc)\s*(?:code\s*)?[:#=]?\s*)(?P<value>\d{3,4})(?!\d)")
 _BEARER_RE = re.compile(
-    r"(?i)\b(?P<label>(?:authorization\s*:\s*)?bearer\s+)"
+    r"(?i)\b(?P<label>(?:authorization\s*:\s*)?bearer\s+|authorization\s*:\s*basic\s+)"
     r"(?P<value>[A-Za-z0-9._~+/-]{16,}=*)"
 )
 _CONN_PW_RE = re.compile(
