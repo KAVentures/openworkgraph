@@ -13,7 +13,8 @@ from typing import Any, Iterable
 from urllib.parse import urlsplit, urlunsplit
 
 from collector.privacy import should_exclude
-from .personal_chat_privacy import personal_chat_surface
+from .personal_chat_privacy import personal_chat_record, personal_chat_surface
+from .private_browsing import excluded_evidence_record, private_browser_record, private_browser_window
 from .resource_references import normalize_resource_reference, remember_normalized_reference
 
 SENSITIVE_PATH_PREDECESSORS = {
@@ -550,7 +551,7 @@ def sanitize_browser_page(page: dict[str, Any] | None) -> dict[str, Any]:
 
 
 def browser_event_is_excluded(*, app: str, title: str, hostname: str, config: dict[str, Any]) -> bool:
-    if personal_chat_surface(app=app, title=title, hostname=hostname):
+    if private_browser_window(app, title) or personal_chat_surface(app=app, title=title, hostname=hostname):
         return True
     if should_exclude(
         app,
@@ -776,7 +777,36 @@ _BARE_URL_IN_TEXT_RE = re.compile(
     r"(?<![\w@/.:-])(?P<host>(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,})(?P<path>/[^\s\"'<>()\[\]]*)")
 
 
+def _explicit_exclusion_reason(event: dict[str, Any]) -> str | None:
+    """Recognize exclusion before title normalization or locator processing."""
+    if private_browser_record(event):
+        return "private_browser_window"
+    if personal_chat_record(event):
+        return "personal_chat_default"
+    meta = event.get("metadata")
+    if event.get("app") == "Excluded" and isinstance(meta, dict) and meta.get("excluded") is True:
+        previous = meta.get("excluded_by")
+        if previous in ("private_browser_window", "personal_chat_default", "never_record_list"):
+            return previous
+        return "previously_excluded"
+    return None
+
+
+def _excluded_browser_evidence(event: dict[str, Any], reason: str) -> dict[str, Any]:
+    # Reuse the disclosure allowlist at persistence boundaries. In particular,
+    # do not retain arbitrary metadata or learn locators from excluded pages.
+    safe = excluded_evidence_record(event, reason=reason)
+    safe["screenshot_path"] = None
+    event_type = safe.get("event_type")
+    if isinstance(event_type, str) and event_type.startswith("browser_"):
+        safe["metadata"].update(source="browser_extension", action=event_type.removeprefix("browser_"))
+    return safe
+
+
 def reharden_synced_browser_event(event: dict[str, Any]) -> dict[str, Any]:
+    reason = _explicit_exclusion_reason(event)
+    if reason is not None:
+        return _excluded_browser_evidence(event, reason)
     return mask_personal_hosts_in_event(_reharden_synced_browser_event(event))
 
 
@@ -841,6 +871,9 @@ def _protect_personal_details(event: dict[str, Any]) -> dict[str, Any]:
 
 
 def harden_browser_event(event: dict[str, Any], config: dict[str, Any]) -> dict[str, Any]:
+    reason = _explicit_exclusion_reason(event)
+    if reason is not None:
+        return _excluded_browser_evidence(event, reason)
     return mask_personal_hosts_in_event(_harden_browser_event(event, config))
 
 
