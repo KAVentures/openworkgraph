@@ -145,7 +145,7 @@ skolan universitet parken hotell museet bank banken stiftelse
 HONORIFICS = (
     r"(?:Dr|Doktor|Mr|Mrs|Ms|Mx|Miss|Prof|Professor|Fru|Fröken|Herr|Herrn|Frau|Sir|Madam|Dame|"
     r"Mme|Mlle|Madame|Mademoiselle|Monsieur|Sr|Sra|Srta|Señor|Señora|Señorita|Doña|"
-    r"Sig|Signor|Signora|Dott|Dottssa|Mevr|Mevrouw|Dhr|Meneer|Sra|Snr|Srª)\.?"
+    r"Sig|Signor|Signora|Dott|Dottssa|Mevr|Mevrouw|Dhr|Meneer|Sra|Snr|Srª|M(?=\.)|MM(?=\.))\.?"
 )
 
 # Strong cues: the next name-shaped words refer to a person.
@@ -214,7 +214,8 @@ WEAK_CUES = (
 _STRONG_CUE_RE = re.compile(rf"(?:^|(?<=[\s:(\[\-–—|·,]))(?:{STRONG_CUES})\s*:?\s*$", re.IGNORECASE)
 _WEAK_CUE_RE = re.compile(rf"(?:^|(?<=[\s:(\[\-–—|·,]))(?:{WEAK_CUES})\s*:?\s*$", re.IGNORECASE)
 # Written in lowercase mid-sentence in Dutch, French and Spanish ("Beste mevrouw Jansen").
-_LOWER_HONORIFICS = r"(?:mevrouw|meneer|madame|monsieur|mademoiselle|señor|señora|señorita|signora|signor)"
+_LOWER_HONORIFICS = r"(?:mevrouw|meneer|madame|monsieur|mademoiselle|señor|señora|señorita|signora|signor|fru|fröken|frøken|herr|hr\.|frk\.)"
+_HONORIFIC_WORD_RE = re.compile(HONORIFICS)
 _HONORIFIC_RE = re.compile(rf"(?:^|(?<=[\s:(\[\-–—|·,]))(?:{HONORIFICS}|{_LOWER_HONORIFICS})\s*$")
 
 # Names in other scripts after a person cue: "Chat with Иван Петров",
@@ -565,6 +566,10 @@ class Detector:
                 continue
             weak = bool(_WEAK_CUE_RE.search(before))
             key = _possessive_base(w.text)
+            # "Frau Dr. Schmidt-Weber", "Mrs Prof. Lind": a second title is not
+            # the name; the name follows it.
+            if strong and _HONORIFIC_WORD_RE.fullmatch(w.text):
+                continue
 
             # 1. Honorific / strong cue: "Dr. Lindqvist", "Chat with Sara Ek".
             if strong and (self._first(w.text) or self._surname(w.text) or (
