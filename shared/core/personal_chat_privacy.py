@@ -31,6 +31,25 @@ def personal_chat_surface(*, app: str = "", title: str = "", hostname: str = "")
     )
 
 
+def personal_chat_record(value: dict[str, Any]) -> bool:
+    """Check explicit personal-messaging identity on this evidence record."""
+    meta = value.get("metadata") if isinstance(value.get("metadata"), dict) else {}
+    page = meta.get("page") if isinstance(meta.get("page"), dict) else {}
+    # Any explicit personal surface on this record takes precedence over
+    # generic aliases. Do not combine identity across neighboring records.
+    apps = (value.get(field) for field in (
+        "app", "container_app", "app_or_surface", "surface", "work_surface",
+    ))
+    titles = (value.get(field) for field in (
+        "window_title", "page_title", "context_title", "resource_title", "display_hint",
+    ))
+    hosts = (value.get("page_host"), value.get("browser_hostname"), page.get("hostname"))
+    return (any(personal_chat_surface(app=app) for app in apps if isinstance(app, str))
+        or any(personal_chat_surface(title=title) for title in (*titles, page.get("title"))
+               if isinstance(title, str))
+        or any(personal_chat_surface(hostname=host) for host in hosts if isinstance(host, str)))
+
+
 def suppress_personal_chat_evidence(value: Any) -> Any:
     """Strip personal chat evidence from current/legacy AI payloads.
 
@@ -44,21 +63,7 @@ def suppress_personal_chat_evidence(value: Any) -> Any:
         return tuple(suppress_personal_chat_evidence(item) for item in value)
     if not isinstance(value, dict):
         return value
-    meta = value.get("metadata") if isinstance(value.get("metadata"), dict) else {}
-    page = meta.get("page") if isinstance(meta.get("page"), dict) else {}
-    # Any explicit personal surface on this record takes precedence over
-    # generic aliases. Do not combine identity across neighboring records.
-    apps = (value.get(field) for field in (
-        "app", "container_app", "app_or_surface", "surface", "work_surface",
-    ))
-    titles = (value.get(field) for field in (
-        "window_title", "page_title", "context_title", "resource_title", "display_hint",
-    ))
-    hosts = (value.get("page_host"), value.get("browser_hostname"), page.get("hostname"))
-    if (any(personal_chat_surface(app=app) for app in apps if isinstance(app, str))
-        or any(personal_chat_surface(title=title) for title in (*titles, page.get("title"))
-               if isinstance(title, str))
-        or any(personal_chat_surface(hostname=host) for host in hosts if isinstance(host, str))):
+    if personal_chat_record(value):
         structural = {
             field: value[field]
             for field in ("event_id", "observed_at", "source", "event_type", "duration_seconds")
