@@ -3,6 +3,7 @@ import pytest
 
 from gateway.plugin_redaction import PublicRedactor
 from server.ai_context import redact_contextually
+from token_text import plain
 
 
 @pytest.fixture(autouse=True)
@@ -23,7 +24,7 @@ def _both(text):
 ])
 def test_valid_ids_are_protected(text, leak):
     for out in _both(text):
-        assert leak not in out and "SENSITIVE_NUMBER_" in out, out
+        assert leak not in plain(out) and "SENSITIVE_NUMBER_" in out, out
 
 
 def test_labelled_and_unlabelled_dni_share_a_token():

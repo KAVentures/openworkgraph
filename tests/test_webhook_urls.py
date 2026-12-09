@@ -3,6 +3,7 @@ import pytest
 
 from gateway.plugin_redaction import PublicRedactor
 from server.ai_context import redact_contextually
+from token_text import plain
 
 
 @pytest.fixture(autouse=True)
@@ -20,7 +21,7 @@ def _both(text):
 ])
 def test_webhook_path_is_a_secret(text, leak):
     for out in _both(text):
-        assert leak not in out and "SECRET_" in out and out.split("/")[0] == text.split("/")[0], out
+        assert leak not in plain(out) and "SECRET_" in out and out.split("/")[0] == text.split("/")[0], out
 
 
 def test_local_full_webhook_url_keeps_host():

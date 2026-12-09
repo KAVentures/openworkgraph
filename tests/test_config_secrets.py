@@ -3,6 +3,7 @@ import pytest
 
 from gateway.plugin_redaction import PublicRedactor
 from server.ai_context import redact_contextually
+from token_text import plain
 
 
 @pytest.fixture(autouse=True)
@@ -28,7 +29,7 @@ def _both(text):
 ])
 def test_config_secrets_are_protected(text, leak):
     for out in _both(text):
-        assert leak not in out and "SECRET_" in out, out
+        assert leak not in plain(out) and "SECRET_" in out, out
 
 
 @pytest.mark.parametrize("text", [

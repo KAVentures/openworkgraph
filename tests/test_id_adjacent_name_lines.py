@@ -2,6 +2,7 @@
 import pytest
 
 from server.ai_context import redact_contextually
+from token_text import plain
 
 
 @pytest.fixture(autouse=True)
@@ -18,7 +19,7 @@ def _data(tmp_path, monkeypatch):
 def test_label_survives_and_name_is_protected(text, label):
     out = redact_contextually(text)
     assert out.startswith(label) and "PERSON_" in out and "PERSONNUMMER_" in out
-    assert "Berg" not in out and "Lind" not in out and "1234" not in out
+    assert "Berg" not in out and "Lind" not in out and "1234" not in plain(out)
 
 
 def test_name_directly_before_id_is_still_protected():

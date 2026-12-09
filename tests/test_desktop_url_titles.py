@@ -14,6 +14,7 @@ import pytest
 from shared.core.browser_privacy import mask_url_shaped_title
 from shared.core import browser_title_privacy as btp
 from test_title_protection_v0108 import _run
+from token_text import plain
 
 
 def _untok(text):
@@ -145,7 +146,7 @@ def test_urls_inside_titles_are_masked_for_browser_and_desktop_apps():
     for app in ("Google Chrome", "Slack", "Microsoft Outlook"):
         out = protect_titles_at_rest({"app": app, "window_title": leaky, "metadata": {}})["window_title"]
         for leak in ("Layoff", "123456789", "/HR/", "token", "#c1"):
-            assert leak not in out, (app, leak)
+            assert leak not in plain(out), (app, leak)
         assert "https://acme.atlassian.net/wiki/spaces/:space/pages/:id/:title" in out
         assert protect_titles_at_rest({"app": app, "window_title": out, "metadata": {}})["window_title"] == out
 
@@ -592,7 +593,7 @@ def test_identity_card_labels_without_numbers_stay(title):
 ])
 def test_wallets_seed_phrases_keys_and_coordinates_are_tokenized(title, leaked, kind):
     out = btp.protect_titles_at_rest({"app": "Mail", "window_title": title})["window_title"]
-    assert leaked not in out and kind in out, out
+    assert leaked not in plain(out) and kind in out, out
 
 
 @pytest.mark.parametrize("title", ["Price 12.5000, 13.2500 USD", "FX 1.0845, 1.0912", "version 1.2345, build 2.3456",

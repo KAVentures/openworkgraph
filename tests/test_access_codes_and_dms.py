@@ -3,6 +3,7 @@ import pytest
 
 from gateway.plugin_redaction import PublicRedactor
 from server.ai_context import redact_contextually
+from token_text import plain
 
 
 @pytest.fixture(autouse=True)
@@ -29,7 +30,7 @@ def _both(text):
 ])
 def test_protected(text, leaks, kind):
     for out in _both(text):
-        assert kind in out and not any(leak in out for leak in leaks), out
+        assert kind in out and not any(leak in plain(out) for leak in leaks), out
 
 
 def test_dms_and_decimal_share_a_token():

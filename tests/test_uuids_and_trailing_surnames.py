@@ -6,6 +6,7 @@ import pytest
 from gateway.plugin_redaction import PublicRedactor
 from server.ai_context import redact_contextually
 from shared.core.browser_title_privacy import protect_titles_at_rest
+from token_text import plain
 
 
 @pytest.fixture(autouse=True)
@@ -45,4 +46,4 @@ def test_random_uuids_stay_whole_and_neighbours_are_still_protected():
 ])
 def test_surnames_after_weak_cues(text, leak):
     for out in _both(text):
-        assert leak not in out and "PERSON_" in out, out
+        assert leak not in plain(out) and "PERSON_" in out, out

@@ -2,6 +2,7 @@
 import os
 
 from gateway.plugin_redaction import PublicRedactor
+from token_text import plain
 
 
 def _redactor(principal="org|actor"):
@@ -11,7 +12,7 @@ def _redactor(principal="org|actor"):
 def test_identifiers_stored_by_older_devices_are_masked_on_read(tmp_path, monkeypatch):
     monkeypatch.setenv("WORKFLOW_OBSERVER_DATA", str(tmp_path / "gw"))
     out = _redactor().text("IBAN SE45 5000 0000 0583 9825 7466. Born 1984-03-02. mail lena@firma.se.")
-    assert "5000" not in out and "7466" not in out
+    assert "5000" not in plain(out) and "7466" not in plain(out)
     assert "1984-03-02" not in out
     assert "lena@firma.se" not in out and out.endswith(".")
     # Hosted cleaning never touches a device-local key file.
@@ -70,5 +71,5 @@ def test_gateway_masks_short_password_on_read():
 ])
 def test_gateway_phone_tokens_keep_surrounding_punctuation(text, kept):
     out = _redactor().text(text)
-    assert kept in out and "123" not in out
+    assert kept in out and "123" not in plain(out)
     assert out.endswith(text[-1]) and "(" not in out

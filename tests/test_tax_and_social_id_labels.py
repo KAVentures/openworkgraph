@@ -1,4 +1,6 @@
 """US ITIN/EIN, Australian ABN and social insurance numbers named by their label are protected."""
+import re
+
 import pytest
 
 from gateway.plugin_redaction import PublicRedactor
@@ -8,6 +10,11 @@ from server.ai_context import redact_contextually
 @pytest.fixture(autouse=True)
 def _data(tmp_path, monkeypatch):
     monkeypatch.setenv("WORKFLOW_OBSERVER_DATA", str(tmp_path))
+
+
+def _plain(out):
+    """Output with tokens removed, so a short leak check cannot hit a token's random hex."""
+    return re.sub(r"\b[A-Z][A-Z_]*_[0-9A-F]{6,10}\b", "TOKEN", out)
 
 
 def _both(text):
@@ -24,7 +31,7 @@ def _both(text):
 ])
 def test_labelled_tax_and_social_ids_are_protected(text, leak):
     for out in _both(text):
-        assert leak not in out and "SENSITIVE_NUMBER_" in out, out
+        assert leak not in _plain(out) and "SENSITIVE_NUMBER_" in out, out
 
 
 def test_spaced_and_compact_german_insurance_numbers_share_a_token():

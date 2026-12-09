@@ -1,4 +1,6 @@
 """Flat, floor and stairwell parts join the street address, so the postcode after them is protected."""
+import re
+
 import pytest
 
 from gateway.plugin_redaction import PublicRedactor
@@ -8,6 +10,11 @@ from server.ai_context import redact_contextually
 @pytest.fixture(autouse=True)
 def _data(tmp_path, monkeypatch):
     monkeypatch.setenv("WORKFLOW_OBSERVER_DATA", str(tmp_path))
+
+
+def _plain(out):
+    """Output with tokens removed, so a short leak check cannot hit a token's random hex."""
+    return re.sub(r"\b[A-Z][A-Z_]*_[0-9A-F]{6,10}\b", "TOKEN", out)
 
 
 def _both(text):
@@ -24,7 +31,7 @@ def _both(text):
 ])
 def test_unit_parts_join_the_address(text, leaks):
     for out in _both(text):
-        assert not any(leak in out for leak in leaks), out
+        assert not any(leak in _plain(out) for leak in leaks), out
         assert out.count("ADDRESS_") == 1, out
 
 

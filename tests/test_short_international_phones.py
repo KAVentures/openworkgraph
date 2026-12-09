@@ -2,6 +2,7 @@ import pytest
 
 from gateway.plugin_redaction import PublicRedactor
 from server.ai_context import redact_contextually
+from token_text import plain
 
 
 def _hosted(text):
@@ -11,7 +12,7 @@ def _hosted(text):
 @pytest.mark.parametrize("text", ["+46 8 123 456", "+46 8 12 34 56", "Fax +46 8 123 456"])
 def test_short_number_with_a_country_code_is_protected_in_hosted_output(text):
     out = _hosted(text)
-    assert "123" not in out and "PHONE_" in out
+    assert "123" not in plain(out) and "PHONE_" in out
 
 
 def test_labelled_fax_number_is_protected_locally():

@@ -2,6 +2,7 @@ import pytest
 
 from gateway.plugin_redaction import PublicRedactor
 from server.ai_context import redact_contextually
+from token_text import plain
 
 
 @pytest.mark.parametrize(
@@ -20,7 +21,7 @@ from server.ai_context import redact_contextually
 def test_one_time_codes_are_protected_in_other_languages(text):
     hosted = PublicRedactor(secret="s" * 32, principal="p").text
     for out in (redact_contextually(text), hosted(text)):
-        assert "482913" not in out and "SECRET_" in out
+        assert "482913" not in plain(out) and "SECRET_" in out
 
 
 @pytest.mark.parametrize(

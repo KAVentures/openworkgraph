@@ -12,6 +12,11 @@ def _data(tmp_path, monkeypatch):
     monkeypatch.setenv("WORKFLOW_OBSERVER_DATA", str(tmp_path))
 
 
+def _plain(out):
+    """Output with tokens removed, so a short leak check cannot hit a token's random hex."""
+    return re.sub(r"\b[A-Z][A-Z_]*_[0-9A-F]{6,10}\b", "TOKEN", out)
+
+
 def _both(text):
     return redact_contextually(text), PublicRedactor(secret="k" * 32, principal="o|a", owner_names=[]).text(text)
 
@@ -29,7 +34,7 @@ FORMS = [
 @pytest.mark.parametrize("text", FORMS)
 def test_birth_date_forms_are_protected(text):
     for out in _both(text):
-        assert "1987" not in out and "SENSITIVE_NUMBER_" in out, out
+        assert "1987" not in _plain(out) and "SENSITIVE_NUMBER_" in out, out
 
 
 def test_one_birth_date_gets_one_token_across_forms():
@@ -39,7 +44,7 @@ def test_one_birth_date_gets_one_token_across_forms():
 
 def test_quoted_labelled_id_value_is_protected():
     for out in _both('"ssn": "123-45-6789"'):
-        assert "6789" not in out and out.startswith('"ssn": "SENSITIVE_NUMBER_'), out
+        assert "6789" not in _plain(out) and out.startswith('"ssn": "SENSITIVE_NUMBER_'), out
 
 
 def test_birthday_wish_stays_readable():
