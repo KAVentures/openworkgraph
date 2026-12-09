@@ -445,3 +445,36 @@ def test_exclusion_keeps_only_bounded_sync_provenance_without_forging_attestatio
 def test_metadata_independent_exclusion_requires_exact_browser_sentinel(event):
     from shared.core.private_browsing import browser_or_explicit_exclusion_reason
     assert browser_or_explicit_exclusion_reason(event) is None
+
+
+@pytest.mark.parametrize("derive", ["normalize_event", "contextualize_event"])
+@pytest.mark.parametrize("metadata", [{}, {"target": {"label": "SYNTHETIC_SECRET"}}, None])
+def test_stripped_browser_exclusion_safe_in_standalone_derivation(derive, metadata):
+    from shared.core import normalizer, contextualizer
+
+    raw = {"event_id": "e1", "app": "Excluded", "source": "browser_extension",
+           "event_type": "browser_click", "window_title": "SYNTHETIC_SECRET",
+           "observed_at": "2026-12-01T10:00:00Z", "duration_seconds": 4,
+           "metadata": deepcopy(metadata)}
+    original = deepcopy(raw)
+    module = normalizer if derive == "normalize_event" else contextualizer
+    safe = getattr(module, derive)(raw)
+    assert safe.get("app", safe.get("surface")) == "Excluded"
+    assert safe["metadata"]["excluded"] is True
+    assert safe["metadata"]["excluded_by"] == "previously_excluded"
+    assert "SYNTHETIC_SECRET" not in repr(safe)
+    assert raw == original
+
+
+@pytest.mark.parametrize("metadata,expected", [
+    ({"event_type": "browser_click"}, "previously_excluded"),
+    ({"event_type": "browser_click", "excluded": True, "excluded_by": "never_record_list"},
+     "never_record_list"),
+    ({"event_type": "focus_span", "excluded": True, "excluded_by": "never_record_list"}, None),
+])
+def test_browser_exclusion_classifier_understands_context_event_schema(metadata, expected):
+    from shared.core.private_browsing import browser_or_explicit_exclusion_reason
+
+    assert browser_or_explicit_exclusion_reason({
+        "surface": "Excluded", "metadata": metadata,
+    }) == expected
