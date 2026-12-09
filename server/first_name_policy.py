@@ -18,7 +18,7 @@ import json
 import re
 import threading
 from typing import Any
-from shared.core.sensitive_identifiers import UUID_RE
+from shared.core.sensitive_identifiers import UUID_RE, redact_fr_nir
 
 AMBIGUOUS_SINGLE_NAME_WORDS = {
     "april", "august", "bill", "charity", "chase", "dawn", "faith", "grace",
@@ -462,6 +462,8 @@ def build_redactor(presentation: Any, *, persist_registry: bool = False):
                 else presentation._token("PHONE", digits)
             )
 
+        # A grouped French social security number is not a phone number.
+        out = redact_fr_nir(out)
         out = presentation.PHONE_CANDIDATE_RE.sub(phone_replacement, out)
 
         # Owner aliases are explicit/local identity and can safely match globally.

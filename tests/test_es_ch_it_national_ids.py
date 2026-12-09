@@ -33,3 +33,12 @@ def test_labelled_and_unlabelled_dni_share_a_token():
 @pytest.mark.parametrize("text", ["12345678A", "X1234567A", "RSSMRA85T10A562A", "20240106Z", "build 20240106Z"])
 def test_invalid_or_date_shaped_values_stay_readable(text):
     assert redact_contextually(text) == text
+
+
+@pytest.mark.parametrize("text", ["Patient 1 85 03 75 116 238 81", "NIR: 185037511623881", "N° sécu 2 90 12 2A 123 456 44"])
+def test_valid_french_social_security_numbers_are_one_token(text):
+    import re
+
+    for out in (redact_contextually(text), PublicRedactor(secret="s" * 32, principal="p").text(text)):
+        rest = re.sub(r"[A-Z_]+_[0-9A-F]{6,10}", "", out)
+        assert "SENSITIVE_NUMBER_" in out and not re.search(r"\d|2A", rest), out

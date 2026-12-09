@@ -286,6 +286,33 @@ def _es_dni_valid(value: str) -> bool:
     return "TRWAGMYFPDXBNJZSQVHLCKE"[int(body) % 23] == letter
 
 
+# French social security number (NIR / numéro INSEE): sex, year, month,
+# department (2A/2B for Corsica), commune, order and a mod-97 key, often
+# written in groups ("1 85 03 75 116 238 81").
+_FR_NIR_RE = re.compile(
+    r"(?<![\w.-])(?P<value>[12][ .]?\d{2}[ .]?(?:0[1-9]|1[0-2]|[2-9]\d)[ .]?(?:\d{2}|2[AB])[ .]?\d{3}[ .]?\d{3}[ .]?\d{2})(?![\w-]|\.\d)"
+)
+
+
+def _fr_nir_valid(value: str) -> bool:
+    compact = re.sub(r"[ .]", "", value).upper()
+    if len(compact) != 15:
+        return False
+    body = compact[:13].replace("2A", "19").replace("2B", "18")
+    if not body.isdigit():
+        return False
+    return 97 - int(body) % 97 == int(compact[13:])
+
+
+def redact_fr_nir(text: str) -> str:
+    """Replace valid French social security numbers with one stable token."""
+    return _FR_NIR_RE.sub(
+        lambda m: stable_token("SENSITIVE_NUMBER", re.sub(r"[ .]", "", m.group("value")).upper())
+        if _fr_nir_valid(m.group("value")) else m.group(0),
+        text,
+    )
+
+
 def _ch_ahv_valid(value: str) -> bool:
     digits = re.sub(r"\D", "", value)
     if len(digits) != 13:
@@ -1212,6 +1239,7 @@ def redact_sensitive_identifiers(text: str, *, redact_adjacent_name: bool = Fals
         out,
     )
     out = _UK_NINO_RE.sub(lambda m: stable_token("SENSITIVE_NUMBER", re.sub(r"\s", "", m.group("value"))), out)
+    out = redact_fr_nir(out)
     for _pattern, _valid in ((_ES_DNI_RE, _es_dni_valid), (_CH_AHV_RE, _ch_ahv_valid), (_IT_CF_RE, _it_cf_valid)):
         out = _pattern.sub(
             lambda m, _valid=_valid: stable_token("SENSITIVE_NUMBER", re.sub(r"[\s.-]", "", m.group("value")))
