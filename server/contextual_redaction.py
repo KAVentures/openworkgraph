@@ -181,6 +181,7 @@ STRONG_CUES = (
     r"farewell\s+to|in\s+memory\s+of|vidarebefordrat\s+av|på\s+uppdrag\s+av|eskalerad\s+till|"
     r"shared\s+with|seen\s+by|viewed\s+by|liked\s+by|you\s+and|du\s+och|"
     r"läst\s+av|sett\s+av|delad\s+med|gesehen\s+von|gelesen\s+von|vu\s+par|visto\s+por|"
+    r"meeting\s+notes|notes\s+(?:on|from)|feedback\s+(?:for|on|from)|reference\s+check|mötesanteckningar|feedback\s+till|"
     r"congratulate|happy\s+birthday,?|grattis(?:\s+på\s+födelsedagen)?,?|"
     r"message\s+from|email\s+from|mail\s+from|reply\s+to|cc|bcc|attendee|assigned\s+to|assignee|dm\s+with|"
     r"owner|contact|dear|hi|hello|hej|hejsan|kära|käre|hallå|tjena|hei|hallo|liebe|lieber|bonjour|hola|querid[oa]|estimad[oa]|möte\s+med|samtal\s+med|ring|ringa|"
@@ -242,7 +243,8 @@ WEAK_CUES = (
     r"from|for|to|with|by|about|re|regarding|per|"
     r"från|för|till|med|av|hos|om|åt|inför|angående"
 )
-_STRONG_CUE_RE = re.compile(rf"(?:^|(?<=[\s:(\[\-–—|·,]))(?:{STRONG_CUES})\s*:?\s*$", re.IGNORECASE)
+# An en or em dash after the cue counts like a colon: "Interview – Ylvi Brennecke – Backend".
+_STRONG_CUE_RE = re.compile(rf"(?:^|(?<=[\s:(\[\-–—|·,]))(?:{STRONG_CUES})\s*[:–—]?\s*$", re.IGNORECASE)
 _WEAK_CUE_RE = re.compile(rf"(?:^|(?<=[\s:(\[\-–—|·,]))(?:{WEAK_CUES})\s*:?\s*$", re.IGNORECASE)
 # Written in lowercase mid-sentence in Dutch, French and Spanish ("Beste mevrouw Jansen").
 _LOWER_HONORIFICS = r"(?:mevrouw|meneer|madame|monsieur|mademoiselle|señor|señora|señorita|signora|signor|fru|fröken|frøken|herr|hr\.|frk\.)"

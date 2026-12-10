@@ -374,3 +374,24 @@ def test_possessive_keeps_a_leading_verb():
 def test_possessive_companies_and_phrases_stay_readable(text):
     for out in _both(text):
         assert out == text
+
+
+@pytest.mark.parametrize("text,leaks", [
+    ("Meeting notes – Quirin Habermehl – 2026-12-10", ("Quirin", "Habermehl")),
+    ("Interview – Ylvi Brennecke – Backend", ("Ylvi", "Brennecke")),
+    ("Feedback for Quirin Habermehl", ("Quirin", "Habermehl")),
+    ("Notes on Ylvi Brennecke", ("Ylvi", "Brennecke")),
+    ("Mötesanteckningar – Ylvi Brennecke", ("Ylvi", "Brennecke")),
+])
+def test_note_feedback_and_interview_titles_are_protected(text, leaks):
+    for out in _both(text):
+        assert not any(leak in out for leak in leaks), out
+
+
+@pytest.mark.parametrize("text", [
+    "Meeting notes – Product Review – Q4", "Interview – Backend Engineer – Round 2", "Call – Marketing Sync",
+    "Contact – Help Center", "Feedback for Mobile App", "Notes on Release Planning", "Meeting notes – Weekly Standup",
+])
+def test_note_and_interview_topics_stay_readable(text):
+    for out in _both(text):
+        assert out == text
