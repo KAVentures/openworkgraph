@@ -2960,3 +2960,20 @@ def test_invitation_pairs_and_word_joined_full_names_pseudonymize_both_people():
                  "Invitation: Rock and Roll @ Fri", "Salt and Pepper Planning", "Search and Rescue Planning"]:
         for out in _both(text):
             assert out == text, (text, out)
+
+
+def test_clinical_and_therapy_records_pseudonymize_the_patient():
+    for text, name in [("Session notes - Ylvi Brennecke", "Brennecke"),
+                       ("Patient chart - Quirin Habermehl", "Habermehl"),
+                       ("Behandlungsplan Quirin Habermehl", "Habermehl"),
+                       ("Intake form - Ylvi Brennecke", "Brennecke"),
+                       ("Vaccinationskort Ylvi Brennecke", "Brennecke"),
+                       ("Befund Quirin Habermehl", "Habermehl"),
+                       ("Anamnes Ylvi Brennecke", "Brennecke")]:
+        for out in _both(text):
+            assert name not in out and "PERSON_" in out, (text, out)
+    for text in ["Session notes template", "Intake form - Google Forms", "Session Notes - Sprint Planning",
+                 "Progress Notes Q4 Roadmap", "Befund Normal Werte", "Behandlungsplan Vorlage",
+                 "Session notes - Product Design Review"]:
+        for out in _both(text):
+            assert out == text, (text, out)

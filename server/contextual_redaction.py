@@ -697,6 +697,10 @@ _HR_DOCS = (
     r"(?:agreement|contract|avtal|vertrag|vereinbarung)(?=\s+(?:with|med|mit)\s)\s+(?:with|med|mit)|"
     r"(?:avtal|vertrag|agreement|contract)(?=\s+\S+\s+\S+\s*[-–—|]\s*(?:scrive|oneflow|penneo|assently|docusign|adobe\s+sign)\b)|"
     # Celebrations and condolences for one person: "Baby shower - Ylvi Brennecke", "Kondoleans Quirin Habermehl".
+    # Clinical and therapy records: "Session notes - Ylvi Brennecke", "Behandlungsplan Quirin Habermehl".
+    r"session\s+notes|progress\s+notes|patient\s+(?:chart|file|record|summary)|intake\s+(?:form|notes|assessment)|"
+    r"behandlungsplan|behandlingsplan|vårdplanering|vaccinationskort|vaccinationsintyg|impfbescheinigung|"
+    r"anamnes|anamnese|befund(?:bericht)?|röntgensvar|remissvar|"
     r"surprise\s+party|baby\s+shower|bridal\s+shower|condolence\s+card|sympathy\s+card|get\s+well\s+card|"
     r"kondoleans(?:kort)?|beileidskarte|gift\s+ideas?|presenttips|geschenkideen|"
     r"(?:booking|reservation|order)\s+confirmation|bokningsbekräftelse|orderbekräftelse|buchungsbestätigung|"
@@ -712,7 +716,7 @@ _DOCUMENT_WORDS = frozenset(
     "form forms renewal application template templates guidelines guide policy checklist scan copy front back "
     "seiten portal konto inloggning auskunft kostenlos gratis universitet universität university högskola hochschule "
     "college gymnasium supplement region regionen landsting buchung buchungen neue neuer termine rights holder "
-    "holders requirements eligibility dagens nyheter tidning zeitung news bahn airlines airways railways telekom telecom mall mallar vorlage kollektivavtal hyresrätt bostadsrätt "
+    "holders requirements eligibility dagens nyheter tidning zeitung news bahn airlines airways railways telekom telecom mall mallar vorlage kollektivavtal hyresrätt bostadsrätt werte normalwerte "
     "drug drugs disease diseases disorder disorders syndrome symptoms treatment treatments pharmacy pharmacies "
     "apotek apotheke coverage codes infection cancer diabetes schedule schema stad kommun höstlov sportlov "
     "jullov sommarlov påsklov lov ferien features sidor credit permit permits work visa visas "
