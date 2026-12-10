@@ -3227,3 +3227,14 @@ def test_responsibility_labels_protect_the_person():
     for text in ("Supervisor: Not Assigned", "Verantwortlich: IT Abteilung", "Project Lead: Platform Team",
                  "Projektledare: Ej Tilldelad", "Supervisor: Night Shift", "Case officer: Migrationsverket"):
         assert _both(text) == (text, text), text
+
+
+def test_session_partners_and_guests_are_protected():
+    for text in ("Rdv avec Quirin Schneider", "Coaching with Quirin Schneider", "Lesson with Quirin Schneider",
+                 "Gäst: Quirin Schneider", "Speaker: Quirin Schneider"):
+        local, hosted = _both(text)
+        assert "Quirin" not in local and "Quirin" not in hosted, (text, local, hosted)
+    for text in ("Lesson with Python", "Coaching with Purpose", "Speaker: Bluetooth Settings", "Speaker: Default Output",
+                 "Gäst: Wifi Lösenord", "Workout with Kettlebells", "Training with Large Datasets",
+                 "Avsnitt 5: Hösten Kommer"):
+        assert _both(text) == (text, text), text

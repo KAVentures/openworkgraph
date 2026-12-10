@@ -238,7 +238,7 @@ STRONG_CUES = (
     r"ansprechpartner(?:in)?\s*:|sachbearbeiter(?:in)?\s*:|interlocut(?:eur|rice)\s*:|contact\s+person\s*:|"
     r"chef\s*:|anställd\s*:|hyresgäst\s*:|mieter(?:in)?\s*:|vermieter(?:in)?\s*:|hyresvärd\s*:|landlord\s*:|debtor\s*:|gäldenär\s*:|schuldner(?:in)?\s*:|creditor\s*:|borgenär\s*:|gläubiger(?:in)?\s*:|guarantor\s*:|borgensman\s*:|bürge\s*:|resenär\s*:|rekryterare\s*:|närmaste\s+chef\s*:|"
     # Approvers: "Approver: Quirin Habermehl", "Godkännare: …".
-    r"approver\s*:|case\s+officer\s*:|caseworker\s*:|verantwortlich(?:e|er)?\s*:|projektledare\s*:|projektleiter(?:in)?\s*:|project\s+(?:manager|lead)\s*:|supervisor\s*:|godkännare\s*:|attestant\s*:|genehmiger(?:in)?\s*:|"
+    r"approver\s*:|rdv\s+avec|coaching\s+(?:with|med|mit)|(?:lesson|workout)\s+with|gäst\s*:|speaker\s*:|case\s+officer\s*:|caseworker\s*:|verantwortlich(?:e|er)?\s*:|projektledare\s*:|projektleiter(?:in)?\s*:|project\s+(?:manager|lead)\s*:|supervisor\s*:|godkännare\s*:|attestant\s*:|genehmiger(?:in)?\s*:|"
     r"ticket\s+#?\d+\s+from|application\s+from|new\s+application\s*:|referred\s+by|booked\s+by|reports\s+to|"
     r"ansökan\s+från|bokad\s+av|rapporterar\s+till|"
     r"forwarded\s+by|(?:sent\s+)?on\s+behalf\s+of|delegated\s+to|escalated\s+to|handed\s+over\s+to|reach\s+out\s+to|"
