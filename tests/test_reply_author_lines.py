@@ -3217,3 +3217,13 @@ def test_payment_and_hosting_counterparties_are_protected():
     for text in ("Sent to Printer", "Sent to Review Queue", "Paid to Date", "Hosted by GitHub Pages", "Hosted by Vercel",
                  "Received from Customer Service", "Rechnung an Kunden", "Sent to Accounting"):
         assert _both(text) == (text, text), text
+
+
+def test_responsibility_labels_protect_the_person():
+    for text in ("Case officer: Quirin Schneider", "Verantwortlich: Quirin Schneider", "Projektledare: Quirin Schneider",
+                 "Supervisor: Quirin Schneider", "Project manager: Quirin Schneider"):
+        local, hosted = _both(text)
+        assert "Quirin" not in local and "Quirin" not in hosted, (text, local, hosted)
+    for text in ("Supervisor: Not Assigned", "Verantwortlich: IT Abteilung", "Project Lead: Platform Team",
+                 "Projektledare: Ej Tilldelad", "Supervisor: Night Shift", "Case officer: Migrationsverket"):
+        assert _both(text) == (text, text), text
