@@ -269,6 +269,21 @@ _HEALTH_WORDS = (
     r"sick|ill|sjuk|sjukskriven|krank|krankgeschrieben|malade|enfermo|enferma|vab|föräldraledig|"
     r"(?:parental|sick|maternity|paternity|medical)\s+leave|elternzeit|mutterschutz"
 )
+# A child's single first name in pickups, drop-offs and child appointments:
+# "Hämta Ylvi på förskolan", "Pickup Ylvi from school", "BVC - Ylvi",
+# "Utvecklingssamtal Ylvi", "Tandläkare Ylvi".
+_CHILD_CARE_NAME = re.compile(
+    r"(?:^|(?<=[\n|]))[ \t]*(?:(?i:hämta|lämna|pick[ \t-]?up|drop[ \t-]?off|abholen)[ \t]+"
+    r"(?P<name>[A-ZÅÄÖ][a-zåäöéü]{2,30})(?=[ \t]+(?i:från|på|vid|kl\.?|from|at|von|aus|um|to|till)\b|[ \t]*$)"
+    r"|(?i:utvecklingssamtal|bvc|tandläkare|tandläkartid|vaccination|vaccin|läkartid|läkarbesök|elevhälsa|"
+    r"elevhälsomöte|iep[ \t]+meeting|parent-teacher[ \t]+(?:conference|meeting)|kinderarzt|zahnarzt|u-untersuchung)"
+    r"[ \t]*[-–—:]?[ \t]+(?P<name2>[A-ZÅÄÖ][a-zåäöéü]{2,30})(?=[ \t]*(?:$|[-–—|(,]|\d)))"
+)
+_CHILD_CARE_NON_NAMES = frozenset(
+    "paket posten bilen nycklar mat maten barnen kids children package packages groceries order ordern "
+    "dry cleaning tvätten medicin mall template mallen info stockholm göteborg malmö schedule schema calendar "
+    "kalender program appointments appointment booking bokning bokningar".split()
+)
 _HEALTH_NON_NAMES = frozenset(
     "policy policies guidelines guide rules overview info information form forms template templates request requests "
     "application applications process procedure calculator rights benefits pay payment compensation days hours "
@@ -497,6 +512,19 @@ def redact_explicit_person_cues(
         return match.group(0)[:start] + person_token(name) + match.group(0)[start + len(name):]
 
     text = _SINGLE_HEALTH_NAME.sub(single_health, text)
+
+    def child_care(match: re.Match[str]) -> str:
+        key = "name" if match.group("name") else "name2"
+        name = match.group(key)
+        folded = name.casefold()
+        if (folded in blocked() or folded in _GENERIC_GREETING or folded in _MEETING_TOPIC_WORDS
+                or folded in _HEALTH_NON_NAMES or folded in _CHILD_CARE_NON_NAMES
+                or folded in _SYSTEM_SPEAKERS or folded in _ACTIVITY_NON_PERSONS):
+            return match.group(0)
+        start = match.start(key) - match.start()
+        return match.group(0)[:start] + person_token(name) + match.group(0)[start + len(name):]
+
+    text = _CHILD_CARE_NAME.sub(child_care, text)
     text = _GREETING_NAME_CUE.sub(
         greeting,
         text,

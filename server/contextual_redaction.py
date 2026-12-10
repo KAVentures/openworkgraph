@@ -269,7 +269,7 @@ STRONG_CUES = (
     r"(?:re)?assigned\s+(?:this|the)\s+(?:issue|task|ticket|card|item)\s+to|comment\s+from|kommentar\s+från|kommentar\s+von|commentaire\s+de|comentario\s+de|reviewers?\s*:|requested\s+reviewers?\s*:|granskare\s*:|prüfer(?:in)?\s*:|relecteur\s*:|revisor(?:a)?\s*:|"
     r"owner|contact|dear|hi|hello|hej|hejsan|kära|käre|hallå|tjena|hei|hallo|liebe|lieber|bonjour|hola|querid[oa]|estimad[oa]|möte\s+med|samtal\s+med|ring|ringa|"
     r"skickat\s+av|tilldelad|mottagare|avsändare|patient|c/o|care\s+of|attn\.?|"
-    r"student|elev|pupil|applicant|sökande|trainee|praktikant|"
+    r"student|elev|pupil|applicant|sökande|trainee|praktikant|barn\s*:|child\s*:|child['’]s\s+name\s*:|barnets\s+namn\s*:|"
     r"reporter|lead|interview|interviewing|candidate|1:1|one-on-one|"
     r"wife|husband|daughter|son|mother|father|colleague|"
     r"farmor|farfar|mormor|morfar|moster|faster|morbror|farbror|kusin|syster|bror|mamma|pappa|sambo|dotter|"
@@ -563,6 +563,9 @@ _HR_DOCS = (
     r"rehab(?:ilitation)?\s+(?:meeting|plan)|rehabiliteringsmöte|rehabiliteringsplan|return\s+to\s+work(?:\s+plan)?|"
     r"bem-gespräch|wiedereingliederung(?:splan)?|medical\s+appointment|läkarbesök|läkartid|arzttermin|"
     r"pregnancy|graviditet|schwangerschaft|"
+    # A child's school and care records.
+    r"förskola|förskolan|fritids|frånvaro|bvc|barnavårdscentral(?:en)?|elevhälsa|elevhälsomöte|föräldramöte|"
+    r"iep(?:\s+meeting)?|parent-teacher\s+(?:conference|meeting)|klass\s+\d\w?|klasse\s+\d\w?|årskurs\s+\d|"
     # Medical records about one patient.
     r"patient(?:in)?|patientjournal|medical\s+records?|journalanteckning|prescriptions?|lab\s+results?|"
     r"provsvar|labbsvar|vaccination\s+(?:record|certificate)|vaccinationsintyg|impfpass|diagnos(?:is|e)?|remiss|"
@@ -599,7 +602,8 @@ _HR_DOCS = (
 _DOCUMENT_WORDS = frozenset(
     "form forms renewal application template templates guidelines guide policy checklist scan copy front back "
     "drug drugs disease diseases disorder disorders syndrome symptoms treatment treatments pharmacy pharmacies "
-    "apotek apotheke coverage codes infection cancer diabetes "
+    "apotek apotheke coverage codes infection cancer diabetes schedule schema stad kommun höstlov sportlov "
+    "jullov sommarlov påsklov lov ferien "
     "signed final draft request instructions process brand sample example blank mutual standard version "
     "overview summary handbook manual requirements requirement damage status fees deadline deadlines faq tips "
     "documents rules portal tracker modern professional simple creative minimal minimalist clean basic ats "

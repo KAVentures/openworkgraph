@@ -1950,3 +1950,38 @@ def test_medical_pages_without_a_patient_stay_readable(text):
     local, hosted = _both(text)
     assert local == text
     assert "PERSON_" not in hosted
+
+
+@pytest.mark.parametrize(
+    "text,leaked",
+    [
+        ("Utvecklingssamtal Ylvi", "Ylvi"),
+        ("Förskola - Ylvi Brennecke", "Brennecke"),
+        ("Frånvaro: Ylvi Brennecke", "Brennecke"),
+        ("Ylvi Brennecke - Klass 3B", "Brennecke"),
+        ("Barn: Ylvi Brennecke", "Brennecke"),
+        ("Child: Ylvi Brennecke", "Brennecke"),
+        ("Pickup Ylvi from school", "Ylvi"),
+        ("Hämta Ylvi på förskolan", "Ylvi"),
+        ("Ylvi Brennecke - IEP meeting", "Brennecke"),
+        ("Parent-teacher conference - Ylvi Brennecke", "Brennecke"),
+        ("Lämna Ylvi kl 8", "Ylvi"),
+        ("Tandläkare Ylvi", "Ylvi"),
+        ("Vaccination Ylvi 12 mån", "Ylvi"),
+        ("BVC - Ylvi", "Ylvi"),
+    ],
+)
+def test_child_school_and_care_titles_pseudonymize_the_child(text, leaked):
+    for out in _both(text):
+        assert leaked not in out
+
+
+@pytest.mark.parametrize("text", ["Klass 3B - Skolplattformen", "Utvecklingssamtal - Mall", "Hämta Paket på Posten",
+                                  "Pickup Order from Store", "Drop off Package at UPS", "Vaccination Schedule 2027",
+                                  "Tandläkare Folktandvården", "Förskola - Stockholms Stad", "Frånvaro - Skolplattformen",
+                                  "Fritids - Höstlov Schema", "Bring Snacks to Party", "Barn Owl Sanctuary",
+                                  "Pickup Truck Deals", "Pick up Groceries", "Klasse 4a - Elternabend"])
+def test_school_errands_and_schedules_stay_readable(text):
+    local, hosted = _both(text)
+    assert local == text
+    assert "PERSON_" not in hosted
