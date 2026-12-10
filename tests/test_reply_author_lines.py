@@ -959,3 +959,23 @@ def test_greeting_pairs_and_thanks_names_are_pseudonymized(text, leaked):
 def test_greeting_teams_and_code_handles_stay_readable(text):
     for out in _both(text):
         assert out == text
+
+
+@pytest.mark.parametrize(
+    "text, leaked",
+    [
+        ("License plate: 7ABC123", "7ABC123"),
+        ("Kennzeichen: B-AB 1234", "AB 1234"),
+        ("Plaque: AB-123-CD", "AB-123"),
+        ("Matrícula: 1234 BCD", "1234 BCD"),
+        ("Targa: AB 123CD", "123CD"),
+    ],
+)
+def test_international_number_plates_are_protected(text, leaked):
+    for out in _both(text):
+        assert leaked not in out
+
+
+def test_plate_label_with_words_stays_readable():
+    for out in _both("Plate: Dinner Plate"):
+        assert "Dinner Plate" in out

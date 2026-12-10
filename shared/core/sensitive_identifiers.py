@@ -53,8 +53,12 @@ _EXPLICIT_ID_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
         "SENSITIVE_NUMBER",
         re.compile(
             r"(?P<label>\b(?i:license\s+plate|licence\s+plate|number\s+plate|plate|registration(?:\s+(?:number|no))?|"
-            r"reg(?:\.?\s*(?:number|no|nr))?|regnr|registreringsnummer|kennzeichen)(?:\b\.?|(?<=\.))\s*[:=#-]?\s*)"
-            r"(?P<value>[A-Z]{1,3}[ -]?\d{1,4}[A-Z]{0,3}|\d{1,4}[ -]?[A-Z]{1,3})\b",
+            r"reg(?:\.?\s*(?:number|no|nr))?|regnr|registreringsnummer|kennzeichen|kfz-kennzeichen|"
+            r"plaque(?:\s+d'immatriculation)?|immatriculation|matr[ií]cula|targa|nummerplade|registreringsnummer|"
+            r"rekisterinumero)(?:\b\.?|(?<=\.))\s*[:=#-]?\s*)"
+            # "ABC 123", "123 ABC", "AB-123-CD" (France), "7ABC123" (US), "B-AB 1234" (Germany).
+            r"(?P<value>[A-Z]{2}-\d{3}-[A-Z]{2}|[A-ZÄÖÜ]{1,3}-[A-Z]{1,2}[ -]?\d{1,4}[EH]?|[A-Z]{1,3}[ -]?\d{1,4}[A-Z]{0,3}|"
+            r"\d{1,4}[ -]?[A-Z]{1,3}(?:\d{1,4})?)\b",
         ),
     ),
     (
