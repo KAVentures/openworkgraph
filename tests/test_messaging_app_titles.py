@@ -112,3 +112,18 @@ def test_profile_pages_are_protected(text, leaks, kept):
 def test_site_pages_and_posts_stay_readable(text):
     for out in _both(text):
         assert out == text
+
+
+@pytest.mark.parametrize("url,leak", [
+    ("https://calendly.com/ylvi-brennecke/30min", "ylvi"),
+    ("https://acme.zoom.us/my/ylvi.brennecke", "ylvi"),
+    ("https://cal.com/quirin", "quirin"),
+    ("https://whereby.com/ottilie-room", "ottilie"),
+])
+def test_personal_booking_links_are_protected(url, leak):
+    assert leak not in redact_contextually(url)
+
+
+@pytest.mark.parametrize("url", ["https://calendly.com/pricing", "https://cal.com/docs"])
+def test_booking_site_pages_stay_readable(url):
+    assert redact_contextually(url) == url

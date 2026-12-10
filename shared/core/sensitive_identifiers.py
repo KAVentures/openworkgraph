@@ -478,10 +478,13 @@ _PROFILE_LINK_RE = re.compile(
     r"(?i)(?<![\w.-])(?P<host>(?:https?://)?(?:(?:www|m|mobile)\.)?"
     r"(?:linkedin\.com/(?:in|pub)/|paypal\.me/|paypal\.com/paypalme/|venmo\.com/(?:u/)?|cash\.app/\$|"
     r"revolut\.me/|t\.me/|(?:twitter|x|instagram|facebook|fb|tiktok|threads)\.(?:com|net)/@?|"
-    r"youtube\.com/@|medium\.com/@|bsky\.app/profile/|mastodon\.social/@))"
+    r"youtube\.com/@|medium\.com/@|bsky\.app/profile/|mastodon\.social/@|"
+    # Personal booking and meeting-room links: "calendly.com/jane-doe/30min", "acme.zoom.us/my/jane.doe".
+    r"calendly\.com/|cal\.com/|savvycal\.com/|tidycal\.com/|(?:[\w-]+\.)?zoom\.us/my/|whereby\.com/))"
     r"(?P<value>(?!(?:home|explore|settings|search|i|intent|share|hashtag|login|signup|messages|notifications|"
     r"groups|events|watch|marketplace|pages|reel|reels|p|stories|accounts|about|help|policies|privacy|legal|"
     r"terms|jobs|feed|company|school|profile\.php|sharer|dialog|tag|discover|trending|for-you|foryou|"
+    r"pricing|blog|features|integrations|resources|app|docs|signin|enterprise|teams|customers|"
     r"[A-Z][A-Z_]*_[0-9A-F]{6})(?![\w.-]))[A-Za-z0-9][A-Za-z0-9._-]{1,99})(?<![.])"
 )
 # Incoming-webhook URLs carry their credential in the path: anyone holding
