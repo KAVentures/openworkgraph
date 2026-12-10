@@ -1471,3 +1471,31 @@ def test_school_roles_and_pupil_records_are_pseudonymized(text, leaked):
 def test_school_departments_and_terms_stay_readable(text):
     for out in _both(text):
         assert out == text
+
+
+@pytest.mark.parametrize(
+    "text, leaked",
+    [
+        ("Plaintiff: Ylvi Brennecke", "Brennecke"),
+        ("Defendant: Quirin Habermehl", "Quirin"),
+        ("Kärande: Ylvi Brennecke", "Ylvi"),
+        ("Lawyer: Ylvi Brennecke", "Brennecke"),
+        ("Dödsbo efter Quirin Habermehl", "Habermehl"),
+        ("Power of attorney for Ylvi Brennecke", "Brennecke"),
+        ("Fullmakt för Quirin Habermehl", "Quirin"),
+        ("Will of Quirin Habermehl", "Habermehl"),
+        ("Divorce - Ylvi Brennecke", "Ylvi"),
+        ("Loan application - Ylvi Brennecke", "Brennecke"),
+    ],
+)
+def test_legal_parties_and_personal_matters_are_pseudonymized(text, leaked):
+    for out in _both(text):
+        assert leaked not in out
+
+
+@pytest.mark.parametrize("text", ["Defendant: Acme Corp", "Plaintiff: State of California", "Estate of Grace Vineyards",
+                                  "Divorce - Legal Guide", "Loan application - Small Business", "Will of the People",
+                                  "Attorney: District Attorney Office", "Counsel: Legal Department"])
+def test_legal_organizations_and_guides_stay_readable(text):
+    for out in _both(text):
+        assert out == text

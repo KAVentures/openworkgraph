@@ -93,6 +93,7 @@ måndag tisdag onsdag torsdag fredag lördag söndag
 # Capitalized words that are never a person on their own in work titles:
 # app/site names, UI and business vocabulary, English/Swedish function words.
 STOPWORDS = frozenset("""
+attorney attorneys lawyer lawyers counsel district
 program programme programmet season seasons shift shifts clinic clinics klinik kliniken hospital sjukhus sjukhuset vårdcentral vårdcentralen
 folktandvården tandvården mottagning mottagningen praxis vårdgivare healthcare
 inbox outbox sent drafts draft spam trash archive starred important unread read all mail email e-mail
@@ -192,6 +193,12 @@ STRONG_CUES = (
     r"beneficiario\s*:|titular\s*:|"
     r"klient\s*:|pat\.\s*:|(?:hiring\s+)?manager\s*:|employee\s*:|guest\s*:|tenant\s*:|passenger\s*:|interviewer\s*:|recruiter\s*:|"
     r"handläggare\s*:|ansvarig\s*:|beställare\s*:|vårdnadshavare\s*:|förälder\s*:|läkare\s*:|"
+    # Parties and counsel in legal matters: "Plaintiff: Ylvi Brennecke", "Dödsbo efter Quirin Habermehl".
+    r"(?:plaintiff|defendant|claimant|respondent|appellant|kärande|svarande|klagande|kläger|klägerin|beklagte|"
+    r"beklagter|lawyer|attorney|advokat|ombud|anwalt|anwältin|rechtsanwalt|rechtsanwältin|avocat|avocate|"
+    r"abogado|abogada|solicitor|counsel)\s*:|"
+    r"estate\s+of\s+the\s+late|dödsbo\s+efter|nachlass\s+von|power\s+of\s+attorney\s+for|fullmakt\s+för|"
+    r"vollmacht\s+für|(?:last\s+)?will\s+of|"
     # School roles and family links: "Teacher: Ylvi Brennecke", "Förälder till Quirin Habermehl".
     r"(?:teacher|lärare|lärarinna|klassföreståndare|lehrer|lehrerin|klassenlehrer|klassenlehrerin|professeur|"
     r"profesor|profesora|tutor|handledare|schüler|schülerin|pupil|élève|alumno|alumna)\s*:|"
@@ -537,7 +544,11 @@ _HR_DOCS = (
     r"uppsägningsbesked|kündigungsschreiben|certificate\s+of\s+employment|employment\s+certificate|"
     r"tjänstgöringsintyg|arbetsgivarintyg|tax\s+return|steuererklärung|insurance\s+claim|skadeanmälan|"
     # School records about one pupil.
-    r"grades|betyg|report\s+card|absence\s+report|frånvaroanmälan|sjukanmälan|krankmeldung"
+    r"grades|betyg|report\s+card|absence\s+report|frånvaroanmälan|sjukanmälan|krankmeldung|"
+    # Personal legal and credit matters.
+    r"loan\s+application|mortgage\s+application|credit\s+application|låneansökan|kreditansökan|kreditantrag|"
+    r"testamente|testament|divorce|skilsmässa|scheidung|custody\s+agreement|vårdnadsavtal|bodelning|"
+    r"prenup|prenuptial\s+agreement|äktenskapsförord|ehevertrag"
 )
 # Words that describe a document rather than name its subject:
 # "Passport_Renewal_Form.pdf", "NDA_Mutual_Template.docx".
