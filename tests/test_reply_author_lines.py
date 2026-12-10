@@ -3323,3 +3323,12 @@ def test_founder_named_firms_stay_readable_but_personal_names_stay_protected():
     for text in ("Email from Edward Jones", "Meeting with Roland Berger", "Call with Morgan Freeman"):
         local, hosted = _both(text)
         assert "PERSON_" in local and "PERSON_" in hosted, (text, local, hosted)
+
+
+def test_unlisted_pairs_ending_in_org_nouns_stay_readable():
+    for text in ("Lunch with Nobel Committee", "Email from Nobel Prize", "Meeting with Acme Foundation",
+                 "Meeting with Polar Prize Committee"):
+        assert _both(text) == (text, text), text
+    for text in ("Chat with Priya Patel", "Call with Priya Hall"):
+        local, hosted = _both(text)
+        assert "Priya" not in local and "Priya" not in hosted, (text, local, hosted)

@@ -143,7 +143,7 @@ capio karolinska sahlgrenska aleris praktikertjänst medlink
 PLACE_ORG_NOUNS = frozenset("""
 street st road rd avenue ave lane boulevard square station airport park garden gardens hall room
 building tower center centre museum hotel hospital clinic university college school library
-bank capital partners foundation institute group stadium arena bridge island beach
+bank capital partners foundation institute group committee kommittén kommitté komitee prize award awards stadium arena bridge island beach
 gatan vägen gata väg torg torget plan station stationen sjukhus sjukhuset vårdcentral skola
 skolan universitet parken hotell museet bank banken stiftelse
 """.split())
@@ -1408,7 +1408,7 @@ class Detector:
                     and self._plain_name_word(nxt.text)
                     and not self._ambiguous(w.text)
                     and _base(w.text) not in _PLACE_WORDS and _base(nxt.text) not in _PLACE_WORDS
-                    and _base(nxt.text) not in _PUBLICATION_WORDS
+                    and _base(nxt.text) not in _PUBLICATION_WORDS and _base(nxt.text) not in PLACE_ORG_NOUNS
                     and not (i + 2 < len(words) and _base(words[i + 2].text) in _COMPANY_SUFFIXES)
                     and not self._before_place_or_org(words, i + 2, text)
                 ):
