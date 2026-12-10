@@ -1142,3 +1142,27 @@ def test_delivery_and_booking_names_are_pseudonymized(text, leaked):
 def test_delivery_and_booking_non_people_stay_readable(text):
     for out in _both(text):
         assert out == text
+
+
+@pytest.mark.parametrize(
+    "text, leaked",
+    [
+        ("Ylvi Brennecke is on parental leave", "Brennecke"),
+        ("Quirin Habermehl är sjuk idag", "Habermehl"),
+        ("Ylvi Brennecke har semester", "Brennecke"),
+        ("Quirin Habermehl ist im Urlaub", "Habermehl"),
+        ("Quirin Habermehl (Away)", "Habermehl"),
+        ("Ylvi Brennecke • Active now", "Brennecke"),
+        ("Ylvi Brennecke was last seen 5 min ago", "Brennecke"),
+    ],
+)
+def test_absence_and_presence_statuses_are_pseudonymized(text, leaked):
+    for out in _both(text):
+        assert leaked not in out
+
+
+@pytest.mark.parametrize("text", ["Product Team is out of office", "Help Desk is away", "Build Server (Offline)",
+                                  "Status Page - Offline"])
+def test_team_and_system_statuses_stay_readable(text):
+    for out in _both(text):
+        assert out == text

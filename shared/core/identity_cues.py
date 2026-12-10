@@ -77,7 +77,12 @@ _PARTICIPANT_TAG = (
 _PARTICIPANT_NAME = r"[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ'’-]{1,40}(?:[ \t]+[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ'’-]{1,40}){1,2}"
 _MEETING_PARTICIPANT = re.compile(
     r"(?<![\w'’-])(" + _PARTICIPANT_NAME + r")(?=[ \t]*(?:" + _PARTICIPANT_TAG + r"|[ \t](?i:and|och|und|et|y)[ \t]+\d{1,4}[ \t]+(?i:others?|more|andra|till|weitere|autres|otros)(?![\w])|[ \t]·[ \t](?:1st|2nd|3rd\+?)(?:[ \t]|$)|\[[^\]\n]{1,40}\][ \t]+"
-    r"(?i:joined|left|is\s+presenting|is\s+sharing)))"
+    r"(?i:joined|left|is\s+presenting|is\s+sharing))"
+    # Presence shown beside a name: "Quirin Habermehl (Away)", "Ylvi Brennecke • Active now".
+    r"|[ \t]*\((?i:away|busy|offline|available|do\s+not\s+disturb|dnd|out\s+of\s+office|ooo|in\s+a\s+meeting|"
+    r"borta|upptagen|ledig|abwesend|beschäftigt|absent|occupé)\)"
+    r"|[ \t]+[-•·][ \t]+(?i:do\s+not\s+disturb|active\s+now|active\s+\d+\s*[mh]\s+ago|away|busy|offline|"
+    r"aktiv\s+nu|upptagen|abwesend)(?=[ \t]*$))"
     r"|(?<![\w'’-])(" + _PARTICIPANT_NAME + r")(?=[ \t]+(?i:is\s+typing|is\s+presenting|is\s+sharing|"
     r"is\s+speaking|raised\s+(?:their|a|her|his)\s+hand|has\s+joined|has\s+left|joined\s+the|left\s+the|"
     r"skriver|tippt|schreibt|écrit\s+un|está\s+escribiendo|"
@@ -99,6 +104,13 @@ _MEETING_PARTICIPANT = re.compile(
     r"merged\s+(?:pull\s+request|merge\s+request|PR|commit)|pushed\s+to|opened\s+(?:issue|pull\s+request|PR|a\s+pull\s+request)|"
     r"paid\s+you|requested\s+\$|sent\s+you\s+\$|is\s+your\s+(?:driver|dasher|courier|shopper)|"
     r"closed\s+this|reopened\s+this|"
+    # Absence and presence: "Quirin Habermehl is on parental leave", "… är sjuk idag".
+    r"is\s+(?:out\s+of\s+(?:the\s+)?office|ooo|away|off\s+today|sick|ill|on\s+(?:parental|sick|maternity|paternity|"
+    r"annual|medical|bereavement)\s+leave|on\s+leave|on\s+vacation|on\s+holiday|working\s+(?:remotely|from\s+home)|"
+    r"in\s+a\s+(?:meeting|call)|now\s+(?:online|offline|active|available))|was\s+last\s+seen|"
+    r"är\s+(?:sjuk|ledig|föräldraledig|tjänstledig|borta|frånvarande|på\s+semester|vabbar)|har\s+semester|vabbar|"
+    r"ist\s+(?:im\s+urlaub|krank|abwesend|in\s+elternzeit|im\s+home\s*office)|"
+    r"est\s+(?:en\s+congé|absente?|malade)|está\s+(?:de\s+vacaciones|enfermo|enferma|ausente)|"
     # Work-tracker and document activity feeds: "Quirin Habermehl changed the
     # status to Done", "Ylvi Brennecke created this page".
     r"changed\s+the\s+(?:status|priority|assignee|due\s+date|title|description|sprint|labels?|estimate)|"
@@ -218,7 +230,8 @@ _SOCIAL_ACTIVITY = re.compile(
 # "GitHub Actions commented"): they are not people.
 _ACTIVITY_NON_PERSONS = frozenset(
     "actions bot dependabot renovate copilot codecov sonarcloud sonarqube vercel netlify jenkins "
-    "slackbot zapier sentry snyk coderabbit automation workflow system admin integration".split()
+    "slackbot zapier sentry snyk coderabbit automation workflow system admin integration "
+    "desk helpdesk support service services server servers pipeline queue channel room office".split()
 )
 # Imperative requests name the addressee but are not a generic invitation
 # to classify every capitalized UI noun as a person's name.
