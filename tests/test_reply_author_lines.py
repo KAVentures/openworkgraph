@@ -3474,3 +3474,20 @@ def test_everyday_surname_pairs_in_mail_subjects_stay_readable() -> None:
     ):
         for out in _both(text):
             assert name not in out, (text, out)
+
+
+def test_german_and_swedish_chat_membership_notices_protect_the_name() -> None:
+    for tail in (
+        "hat den Kanal verlassen",
+        "hat ein Foto gesendet",
+        "ist jetzt online",
+        "är inte tillgänglig",
+        "lade till dig i gruppen",
+        "hat dich zur Gruppe hinzugefügt",
+        "gick med i gruppen",
+    ):
+        for out in _both(f"Quirin Habermehl {tail}"):
+            assert "Habermehl" not in out, (tail, out)
+    for text in ("Neues Feature ist jetzt online", "Die Website ist jetzt online", "Sidan är inte tillgänglig"):
+        for out in _both(text):
+            assert out == text, (text, out)

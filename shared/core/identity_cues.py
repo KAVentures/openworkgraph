@@ -105,6 +105,12 @@ _MEETING_PARTICIPANT = re.compile(
     r"|(?<![\w'’-])(" + _PARTICIPANT_NAME + r")(?=[ \t]+(?i:is\s+typing|is\s+presenting|is\s+sharing|"
     r"is\s+speaking|raised\s+(?:their|a|her|his)\s+hand|has\s+joined|has\s+left|joined\s+the|left\s+the|"
     r"skriver|tippt|schreibt|écrit\s+un|está\s+escribiendo|"
+    # Chat membership, presence and media notices in German and Swedish.
+    r"hat\s+(?:den\s+(?:kanal|chat)|die\s+gruppe|das\s+meeting)\s+verlassen|ist\s+(?:dem\s+(?:kanal|chat)|der\s+gruppe)\s+beigetreten|"
+    r"hat\s+(?:ein|eine|einen)\s+(?:foto|bild|video|datei|sprachnachricht|gif|sticker|link)\s+gesendet|"
+    r"ist\s+jetzt\s+(?:online|offline|abwesend)|är\s+(?:inte\s+tillgänglig|upptagen|nu\s+(?:online|tillgänglig))|"
+    r"(?:lade|har\s+lagt)\s+till\s+dig|hat\s+(?:dich|Sie)\s+(?:zur|zum|zu)\s+\S+(?:\s+\S+)?\s+hinzugefügt|"
+    r"gick\s+med\s+i\s+(?:gruppen|kanalen|chatten|mötet)|lämnade\s+(?:gruppen|kanalen|chatten)|"
     r"reacted\s+\S{1,8}\s+to\s+(?:your|a|the)\s+message|reagerade\s+(?:med\s+)?\S{1,8}\s+på|"
     # Calendar and sharing notices: "Quirin Habermehl has accepted this invitation",
     # "Ylvi Brennecke invited you to …", "Ottilie Brandauer shared a document with you".
