@@ -404,6 +404,13 @@ _REPLY_AUTHOR_RE = re.compile(
     r"(?P<tail>(?:\s<[^<>\s]{1,120}>)?\s(?:wrote|a\s+écrit|escribió|ha\s+scritto|escreveu|schrieb|skrev|schreef|"
     r"pisze|napsal|napísal|kirjoitti|írta|kirjutas|rakstīja|rašė|a\s+scris|έγραψε|yazdı)\s?:)"
 )
+# German, Swedish, Danish, Norwegian and Dutch clients put the verb first:
+# "Am 10.12.2026 um 10:00 schrieb Quirin Habermehl:", "Den 10 dec. 2026
+# kl. 10:00 skrev Ylvi Brennecke <ylvi@…>:".
+_REPLY_VERB_FIRST_RE = re.compile(
+    r"(?<![\w])(?P<verb>(?:schrieb|skrev|schreef|kirjoitti)\s+)(?P<name>" + _REPLY_AUTHOR_WORD
+    + r"(?:\s" + _REPLY_AUTHOR_WORD + r"){1,3})(?P<tail>(?:\s<[^<>\s]{1,120}>)?\s?:)"
+)
 # A messaging or social app's window title names the conversation partner
 # in a segment of its own: "Chat | Ylvi Brennecke | Microsoft Teams",
 # "WhatsApp - Quirin Habermehl", "(3) Ylvi Brennecke | LinkedIn".
@@ -1282,6 +1289,11 @@ class Detector:
         out = _REPLY_AUTHOR_RE.sub(
             lambda m: m.group(0) if any(w.casefold() in reply_blocked for w in m.group("name").split())
             else self.person_token(m.group("name")) + m.group("tail"), out)
+        # The header carries the sent time on the same line: "… kl. 10:00 skrev …".
+        out = _REPLY_VERB_FIRST_RE.sub(
+            lambda m: m.group(0) if any(w.casefold() in reply_blocked for w in m.group("name").split())
+            or not re.search(r"\d{1,2}[:.]\d\d[^\n]{0,40}$", m.string[max(0, m.start() - 80):m.start()])
+            else m.group("verb") + self.person_token(m.group("name")) + m.group("tail"), out)
         out = _OTHER_SCRIPT_AUTHOR_RE.sub(
             lambda m: m.group(0) if _GROUP_WORD_RE.search(m.group("name"))
             else self.person_token(m.group("name")) + m.group("verb"), out)

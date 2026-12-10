@@ -150,6 +150,22 @@ _ROOM_WORDS = frozenset(
     "room rooms raum räume zimmer saal rum rummet rummen sal salen lilla stora hus huset våning plan "
     "salle sala salon building floor hall hallen kontor kontoret office lounge kitchen köket kök".split()
 )
+# Mail header lines name the sender and recipients at the start of a line:
+# "From: Quirin Habermehl", "Till: Ylvi Brennecke <ylvi@…>", "Von: …".
+_MAIL_HEADER_NAME = re.compile(
+    r"(?im)^([ \t]*(?:from|to|cc|bcc|reply-to|sender|från|till|kopia|avsändare|mottagare|von|an|absender|"
+    r"empfänger|de|à|para|da|a|fra|til)[ \t]*:[ \t]*)([^\n]+)$"
+)
+_MAIL_HEADER_ENTRY = re.compile(
+    r"(?:^|(?<=;))([ \t]*)(" + _PARTICIPANT_NAME + r")(?=[ \t]*(?:<[^<>\n]*>)?[ \t]*(?:;|$|\())"
+)
+# Departments that send mail ("De: Recursos Humanos", "From: Human Resources").
+_DEPARTMENT_WORDS = frozenset(
+    "human resources recursos humanos ressources humaines personalabteilung personal finance finances finanzas "
+    "finanzen accounting contabilidad comptabilité buchhaltung payroll nómina lohnbuchhaltung sales ventas ventes "
+    "vertrieb support soporte service servicio kundenservice kundtjänst customer cliente clientes clients "
+    "marketing legal jurídico juridique recht ekonomi it helpdesk administration administración".split()
+)
 # Teams and Outlook list external participants surname first with a tag:
 # "Habermehl, Quirin (External)", "Brennecke, Ylvi (EXT)".
 _SURNAME_FIRST_TAGGED = re.compile(
@@ -279,6 +295,20 @@ def redact_explicit_person_cues(
         return person_token(f"{first} {last}")
 
     text = _SURNAME_FIRST_TAGGED.sub(surname_first, text)
+    if ":" in text:
+        def mail_header(match: re.Match[str]) -> str:
+            def entry(e: re.Match[str]) -> str:
+                name = e.group(2)
+                if _UNIT_NAME_RE.search(name) or any(
+                        w.casefold() in blocked() or w.casefold() in _MEETING_TOPIC_WORDS
+                        or w.casefold() in _SYSTEM_SPEAKERS or w.casefold() in _ACTIVITY_NON_PERSONS
+                        or w.casefold() in _ROOM_WORDS or w.casefold() in _DEPARTMENT_WORDS for w in name.split()):
+                    return e.group(0)
+                return e.group(1) + person_token(name)
+
+            return match.group(1) + _MAIL_HEADER_ENTRY.sub(entry, match.group(2))
+
+        text = _MAIL_HEADER_NAME.sub(mail_header, text)
     if ":" in text:
         def calendar_notice(match: re.Match[str]) -> str:
             group = 1 if match.group(1) else 2

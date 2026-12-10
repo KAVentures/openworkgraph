@@ -1018,3 +1018,35 @@ def test_every_name_in_an_and_others_list_is_pseudonymized():
 def test_team_in_an_and_others_list_stays_readable():
     for out in _both("Product Team, Quirin Habermehl and 2 others"):
         assert "Product Team" in out and "Habermehl" not in out
+
+
+@pytest.mark.parametrize(
+    "text, leaked",
+    [
+        ("From: Quirin Habermehl", "Habermehl"),
+        ("Till: Quirin Habermehl", "Habermehl"),
+        ("To: Quirin Habermehl; Ylvi Brennecke", "Brennecke"),
+        ("Ylvi Brennecke <ylvi@example.se>", "Brennecke"),
+        ("Am 10.12.2026 um 10:00 schrieb Quirin Habermehl:", "Habermehl"),
+        ("Den 10 dec. 2026 kl. 10:00 skrev Ylvi Brennecke:", "Brennecke"),
+    ],
+)
+def test_mail_header_names_are_pseudonymized(text, leaked):
+    for out in _both(text):
+        assert leaked not in out
+
+
+@pytest.mark.parametrize(
+    "text, kept",
+    [
+        ("Från: Ylvi Brennecke <ylvi@example.se>", "Från:"),
+        ("Von: Ylvi Brennecke <ylvi@example.se>", "Von:"),
+        ("From: Product Team", "Product Team"),
+        ("De: Recursos Humanos", "Recursos Humanos"),
+        ("Acme Support <support@acme.com>", "Acme Support"),
+        ("Google Calendar <calendar-notification@google.com>", "Google Calendar"),
+    ],
+)
+def test_mail_header_labels_and_senders_stay_readable(text, kept):
+    for out in _both(text):
+        assert kept in out

@@ -243,13 +243,21 @@ _NOT_SURNAME_BEFORE_COMMA = frozenset(
 )
 
 
+# Mail header labels in the client's language: "Från: Ylvi Brennecke <…>"
+# keeps its label, as "From:" does.
+_HEADER_LABELS = (
+    r"from|to|cc|bcc|sender|recipient|reply-to|från|till|kopia|avsändare|mottagare|von|an|absender|empfänger|"
+    r"kopie|de|à|para|da|fra|til|kopi"
+)
+
+
 def _tail_name_candidate(value: str) -> tuple[str, str]:
     raw = str(value or "")
     head, comma, tail = raw.rpartition(",")
     if comma and tail.strip():
         candidate = _clean_name_candidate(tail)
         if candidate and _looks_like_person_name(candidate, allow_single=True):
-            surname = re.split(r"\b(?:from|to|cc|bcc|sender|recipient)\s*:\s*", head, flags=re.I)[-1]
+            surname = re.split(r"\b(?:" + _HEADER_LABELS + r")\s*:\s*", head, flags=re.I)[-1]
             first = _clean_name_candidate(surname)
             # "Kessling, Torvald": one surname word before the only comma.
             if not ("," in surname or " " in first or not first[:1].isupper()
@@ -258,7 +266,7 @@ def _tail_name_candidate(value: str) -> tuple[str, str]:
                     start = len(head) - len(surname.lstrip())
                     return raw[:start], _clean_name_candidate(raw[start:])
             return raw[: len(raw) - len(tail)] + tail[: len(tail) - len(tail.lstrip())], candidate
-    pieces = re.split(r"(\s+(?:[-–—|·])\s+|\b(?:from|to|cc|bcc|sender|recipient)\s*:\s*)", raw, flags=re.I)
+    pieces = re.split(r"(\s+(?:[-–—|·])\s+|\b(?:" + _HEADER_LABELS + r")\s*:\s*)", raw, flags=re.I)
     for i in range(len(pieces) - 1, -1, -1):
         candidate = _clean_name_candidate(pieces[i])
         if candidate and _looks_like_person_name(candidate, allow_single=True):

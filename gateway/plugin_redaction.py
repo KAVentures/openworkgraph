@@ -14,6 +14,7 @@ import re
 from typing import Any, Iterable
 
 from server.contextual_redaction import _SURNAME_FIRST_ENTRY_RE, _SURNAME_FIRST_FIELD_RE, _TEAM_WORDS, _PLACE_WORDS, _fold, AMBIGUOUS_NAMES, FIRST_NAMES, LOWERCASE_COMMON_WORDS, SURNAMES, Detector, Settings, STOPWORDS, ORGANIZATIONS
+from server.presentation import GENERIC_LOCALPARTS
 from shared.core.sensitive_identifiers import redact_sensitive_identifiers, shield_uuids, token_minter, unshield_uuids
 from shared.core.identity_cues import redact_explicit_person_cues, redact_labeled_person_fields
 
@@ -44,6 +45,10 @@ _CAP = r"[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ'’]+"
 _SURNAME_FIRST_DISPLAY = re.compile(
     r"(?<![\w,])(?P<last>" + _CAP + r"(?:-" + _CAP + r")?),[ \t]+(?P<first>" + _CAP + r"(?:[ \t]+" + _CAP + r")?)"
     r"(?=[ \t]*<[^<>\s]+@[^<>\s]+>)"
+)
+# "Ylvi Brennecke <ylvi@example.se>": a display name before a personal address.
+_DISPLAY_NAME_BEFORE_EMAIL = re.compile(
+    r"(?<![\w,])(?P<name>" + _CAP + r"(?:[ \t]+" + _CAP + r"){1,2})(?=[ \t]*<(?P<local>[^<>\s@]+)@[^<>\s]+>)"
 )
 _NOT_SURNAME_BEFORE_COMMA = frozenset(
     "hi hello hey dear hej hallo hola bonjour ciao hei moi ahoj olá oi thanks tack danke merci gracias "
@@ -223,6 +228,16 @@ class PublicRedactor:
             text = _SURNAME_FIRST_FIELD_RE.sub(
                 lambda m: m.group(0) if m.group("rest").count(",") > 1 and ";" not in m.group("rest")
                 else m.group("head") + _SURNAME_FIRST_ENTRY_RE.sub(entry, m.group("rest")), text)
+        if "<" in text and "@" in text:
+            display_blocked = STOPWORDS | ORGANIZATIONS | LOWERCASE_COMMON_WORDS | _TEAM_WORDS | _PLACE_WORDS
+
+            def display_name(m: re.Match[str]) -> str:
+                if m.group("local").casefold() in GENERIC_LOCALPARTS or any(
+                        w.casefold() in display_blocked for w in m.group("name").split()):
+                    return m.group(0)
+                return self._token("PERSON", m.group("name"))
+
+            text = _DISPLAY_NAME_BEFORE_EMAIL.sub(display_name, text)
         text = _EMAIL.sub(lambda m: self._token("EMAIL", m.group(0)), text)
         text = _SWEDISH_ID.sub(lambda m: self._token("PERSONNUMMER", m.group(0)), text)
         # Avoid mistaking timestamps and stable ID tokens for telephone numbers.
