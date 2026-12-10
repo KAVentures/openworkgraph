@@ -320,6 +320,7 @@ STRONG_CUES = (
     r"återkoppling\s+till|återkoppla\s+till|"
     r"e-?mail\s+von|nouveau\s+message\s+de|nuevo\s+mensaje\s+de|nachricht\s+an|meddelande\s+till|antwort\s+an|"
     r"svar\s+till|weiterleiten\s+an|vidarebefordra\s+till|entwurf\s+an|utkast\s+till|"
+    r"taufe\s+von|begräbnis\s+von|beerdigung\s+von|begravning\s+för|trauerfeier\s+für|"
     r"student|elev|pupil|applicant|sökande|trainee|praktikant|barn\s*:|child\s*:|child['’]s\s+name\s*:|barnets\s+namn\s*:|"
     r"reporter|lead|interview|interviewing|candidate|1:1|one-on-one|kandidat\s*:|bewerber(?:in)?\s*:|candidat(?:e)?\s*:|"
     r"antragsteller(?:in)?\s*:|demandeur\s*:|solicitante\s*:|"
@@ -380,7 +381,9 @@ WEAK_CUES = (
     # Swedish to-do verbs: "Hämta Anna på förskolan", "Träffa Erik Berg"; listed names only.
     r"hämta|träffa|mejla|maila|"
     # English to-do verbs: "Email Anna Lindqvist", "Ask Erik about budget", "Intro Anna to Erik".
-    r"email|e-mail|thank|intro|introduce|ask"
+    r"email|e-mail|thank|intro|introduce|ask|"
+    # Funerals and baptisms: "Begravning Anna Lindqvist", "Beerdigung Thomas Schneider"; listed names only.
+    r"begräbnis|beerdigung|begravning|trauerfeier|taufe|dop"
 )
 # An en or em dash after the cue counts like a colon: "Interview – Ylvi Brennecke – Backend".
 # Quotes and markup may open a captured title: '"Meeting with …"', "*Call with …*",

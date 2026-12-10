@@ -3776,3 +3776,17 @@ def test_message_senders_and_recipients_protect_the_person() -> None:
     ):
         for out in _both(text):
             assert out == text, (text, out)
+
+
+def test_funerals_and_baptisms_protect_the_person() -> None:
+    for text, name in (
+        ("Taufe von Quirin Habermehl", "Habermehl"),
+        ("Trauerfeier für Quirin Habermehl", "Habermehl"),
+        ("Begravning Anna Lindqvist", "Lindqvist"),
+        ("Beerdigung Thomas Schneider", "Schneider"),
+    ):
+        for out in _both(text):
+            assert name not in out, (text, out)
+    for text in ("Begravning Information Kyrkan", "Beerdigung Kosten Übersicht", "Trauerfeier Ablauf Musik"):
+        for out in _both(text):
+            assert out == text, (text, out)
