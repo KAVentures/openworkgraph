@@ -72,3 +72,23 @@ def test_team_pairs_stay_readable(text):
 def test_project_after_a_person_stays_readable():
     for out in _both("Anna Berg / Q3 Planning"):
         assert out.endswith(" / Q3 Planning") and "Anna" not in out, out
+
+
+@pytest.mark.parametrize("text,leak", [
+    ("@ylvi.b mentioned you in #general", "ylvi"),
+    ("assigned to @qhabermehl", "qhabermehl"),
+    ("Review requested from @ybrennecke", "ybrennecke"),
+    ("@Ottilie Brandauer replied", "Ottilie"),
+])
+def test_handles_in_a_persons_place_are_protected(text, leak):
+    for out in _both(text):
+        assert leak not in out, out
+
+
+@pytest.mark.parametrize("text", [
+    "npm install @types/node", "@media (max-width: 600px)", "@Sales Team please", "@channel heads up",
+    "@here standup", "by @dependabot", "by @github-actions", "@Microsoft Teams",
+])
+def test_non_person_handles_stay_readable(text):
+    for out in _both(text):
+        assert out == text

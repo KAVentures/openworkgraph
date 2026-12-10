@@ -526,6 +526,28 @@ _FULL_MENTION_RE = re.compile(
 )
 # "jane.doe" in body text and handles: a first name and surname joined by a dot.
 _DOTTED_NAME_RE = re.compile(r"(?<![A-Za-z0-9.@])([A-Za-z]{2,})\.([A-Za-z]{2,})(?![A-Za-z0-9@])")
+# A handle in a person's place: "assigned to @qhabermehl", "@ylvi.b mentioned
+# you", "review requested from @ybrennecke". Package scopes and CSS at-rules
+# (`@types/node`, `@media`) never sit there.
+_HANDLE_CUE_BEFORE_RE = re.compile(
+    r"(?i:(?<![\w])(?:assigned\s+to|assignee|reviewers?|requested\s+from|review\s+from|by|cc|ping|thanks|"
+    r"owner|author|reporter|tilldelad\s+till|tilldelad)\s*:?\s*(?:@\S+\s*,?\s*(?:and\s+|och\s+)?)*)$"
+)
+_HANDLE_BOTS = frozenset(
+    "renovate copilot codecov sonarcloud vercel netlify jenkins github-actions actions circleci travis "
+    "snyk mergify sentry linear jira slackbot zapier".split()
+)
+_DECORATORS = frozenset(
+    "override deprecated test before after beforeeach aftereach beforeall afterall autowired component service "
+    "bean entity table column id inject injectable input output get post put delete patch mapping requestmapping "
+    "restcontroller controller value data getter setter builder transactional suppresswarnings functionalinterface "
+    "nullable nonnull notnull param query configuration repository module directive pipe hostlistener viewchild "
+    "property staticmethod classmethod dataclass pytest fixture parametrize interface types media import keyframes".split()
+)
+_HANDLE_CUE_AFTER_RE = re.compile(
+    r"\s+(?i:mentioned|replied|commented|reacted|approved|assigned|requested|reviewed|wrote|said|joined|left|"
+    r"pushed|merged|opened|closed|liked|shared|nämnde|svarade|kommenterade)(?![\w])"
+)
 _WORD_RE = re.compile(r"[A-Za-zÀ-ÖØ-öø-ÿĀ-ɏ][A-Za-zÀ-ÖØ-öø-ÿĀ-ɏ'’-]*")
 # ASCII edges: a token is often written straight against CJK text ("PERSON_1A2B3C様").
 _TOKEN_RE = re.compile(r"(?<![0-9A-Za-z_])(?:OWNER(?:_EMAIL|_PHONE)?|PERSON|[A-Z][A-Z_]*_[0-9A-F]{4,})(?![0-9A-Za-z_])")
@@ -1130,8 +1152,14 @@ class Detector:
             if _TOKEN_RE.fullmatch(m.group("handle")):
                 return m.group(0)  # "@PERSON_1FD818" was already masked
             parts = [p for p in re.split(r"[._-]+", m.group("handle")) if len(p) > 1]
-            if any(_fold(p.casefold()) in FIRST_NAMES or _fold(p.casefold()) in SURNAMES for p in parts) and not any(
-                    p.casefold() in STOPWORDS for p in parts[:1]):
+            in_person_place = bool(
+                _HANDLE_CUE_BEFORE_RE.search(m.string[max(0, m.start() - 80):m.start()])
+                or _HANDLE_CUE_AFTER_RE.match(m.string, m.end()))
+            handle = m.group("handle").casefold()
+            is_bot = handle.endswith(("bot", "[bot]", "-actions")) or handle in _HANDLE_BOTS
+            if (in_person_place and handle not in STOPWORDS and not is_bot) or (
+                    any(_fold(p.casefold()) in FIRST_NAMES or _fold(p.casefold()) in SURNAMES for p in parts)
+                    and not any(p.casefold() in STOPWORDS for p in parts[:1])):
                 from shared.core.sensitive_identifiers import stable_token
                 return "@" + stable_token("PERSON", m.group("handle").casefold())  # same token as chat titles
             return m.group(0)
@@ -1139,8 +1167,14 @@ class Detector:
         # "@Priya Shah can you check": chat apps write the display name after @.
         def full_mention(m: re.Match[str]) -> str:
             first, last = m.group("first"), m.group("last")
-            if (self._first(first) and not self._ambiguous(first) and self._surname(last)
-                    and not self._ambiguous(last)):
+            mention_blocked = STOPWORDS | self._never_words | ORGANIZATIONS | LOWERCASE_COMMON_WORDS | _TEAM_WORDS
+            listed = (self._first(first) and not self._ambiguous(first) and self._surname(last)
+                      and not self._ambiguous(last))
+            # An unlisted "@Display Name" is a person unless either word is
+            # ordinary vocabulary ("@Sales Team", "@Microsoft Teams") or it is
+            # code: a decorator ("@Override Foo.java") or a file or call after it.
+            code = first.casefold() in _DECORATORS or re.match(r"\.\w|\(", m.string[m.end():m.end() + 2])
+            if listed or not (code or any(w.casefold() in mention_blocked for w in (first, last))):
                 from shared.core.sensitive_identifiers import stable_token
                 return "@" + stable_token("PERSON", f"{first} {last}".casefold())
             return m.group(0)
