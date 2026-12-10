@@ -583,6 +583,8 @@ _FILE_STEM_RE = re.compile(
     r"(?<![\w/\\.-])(?P<stem>[A-Za-zÀ-ÖØ-öø-ÿ0-9][A-Za-zÀ-ÖØ-öø-ÿ0-9_.-]{3,160})"
     r"(?P<ext>\.(?i:pdf|docx?|xlsx?|pptx?|png|jpe?g|heic|gif|tiff?|txt|csv|odt|ods|rtf|pages|key|numbers|zip|mov|mp4|m4a|wav))(?![\w])"
 )
+# A handle that is a given name and surname run together: "@annalindqvist".
+_CONCAT_HANDLE_RE = re.compile(r"(?<![\w@.])@(?P<h>[a-zà-öø-ÿ]{7,30})(?![\w.@-])")
 _CAMEL_PAIR_RE = re.compile(r"[A-ZÀ-ÖØ-Þ][a-zà-öø-ÿ]{2,}(?=[A-ZÀ-ÖØ-Þ])|[A-ZÀ-ÖØ-Þ][a-zà-öø-ÿ]{2,}$")
 # A wedding or engagement names the couple: "Wedding - Anna & Erik", "Bröllop Anna och Erik Lindqvist".
 _COUPLE_EVENT_RE = re.compile(
@@ -1691,6 +1693,17 @@ class Detector:
 
         if "." in out:
             out = _FILE_STEM_RE.sub(file_stem, out)
+
+        def concat_handle(m: re.Match[str]) -> str:
+            h = m.group("h")
+            splits = [(h[:i], h[i:]) for i in range(3, len(h) - 2) if full_listed(h[:i], h[i:])]
+            # One reading only: "@annalindqvist" splits one way; ambiguous run-togethers stay.
+            if len(splits) != 1:
+                return m.group(0)
+            return "@" + self.person_token(" ".join(p.capitalize() for p in splits[0]))
+
+        if "@" in out:
+            out = _CONCAT_HANDLE_RE.sub(concat_handle, out)
         profile = _PROFILE_TITLE_RE.match(out)
         if profile:
             name = profile.group("name") or profile.group("name2") or profile.group("name3")
