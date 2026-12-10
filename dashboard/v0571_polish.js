@@ -18,6 +18,10 @@
     [/jira/i, 'Jira'],
     [/confluence/i, 'Confluence'],
     [/cursor/i, 'Cursor'],
+    [/hubspot/i, 'HubSpot'],
+    [/zendesk/i, 'Zendesk'],
+    [/servicenow|service-now\.com/i, 'ServiceNow'],
+    [/asana/i, 'Asana'],
   ];
   const PALETTE = [
     '#2f6b4f','#8a4b2a','#315a8a','#7a4f9a','#9a6b1f','#3f7a7a',
