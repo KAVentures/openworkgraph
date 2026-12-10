@@ -639,6 +639,7 @@ _HR_DOCS = (
     # Identity documents name their holder: "Passport - Ylvi Brennecke", "Körkort Quirin Habermehl".
     r"passport(?:\s+(?:scan|copy|photo|page))?|reisepass|id[\s-]?card|id-?kort|legitimation|körkort|"
     r"driving\s+licen[cs]e|driver['’]?s\s+licen[cs]e|personalausweis|führerschein|bankid|"
+    r"green\s+card|citizenship(?:\s+application)?|medborgarskap(?:sansökan)?|einbürgerung|naturali[sz]ation|"
     r"timesheet|tidrapport|stundenzettel|löneförhöjning|gehaltserhöhung|lohnerhöhung|"
     r"promotion\s+(?:case|packet|letter|nomination)|befordran|beförderung|compensation\s+(?:review|letter|statement|change)|"
     r"bonus\s+(?:letter|statement|payout)|equity\s+grant|(?:stock\s+)?option\s+grant|tjänstgöringsintyg|arbetsgivarintyg|tax\s+returns?|steuererklärung|deklaration|inkomstdeklaration|"
@@ -669,7 +670,8 @@ _HR_DOCS = (
 _DOCUMENT_WORDS = frozenset(
     "form forms renewal application template templates guidelines guide policy checklist scan copy front back "
     "seiten portal konto inloggning auskunft kostenlos gratis universitet universität university högskola hochschule "
-    "college gymnasium supplement region regionen landsting buchung buchungen neue neuer termine "
+    "college gymnasium supplement region regionen landsting buchung buchungen neue neuer termine rights holder "
+    "holders requirements eligibility "
     "drug drugs disease diseases disorder disorders syndrome symptoms treatment treatments pharmacy pharmacies "
     "apotek apotheke coverage codes infection cancer diabetes schedule schema stad kommun höstlov sportlov "
     "jullov sommarlov påsklov lov ferien features sidor credit permit permits work visa visas "

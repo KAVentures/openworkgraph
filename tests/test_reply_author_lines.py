@@ -2773,3 +2773,16 @@ def test_identity_document_titles_pseudonymize_the_holder():
                  "Driving Licence Renewal", "Passport Office", "BankID Säkerhetsapp"]:
         for out in _both(text):
             assert out == text, (text, out)
+
+
+def test_citizenship_and_green_card_papers_pseudonymize_the_person():
+    for text, name in [("Green card - Ylvi Brennecke", "Brennecke"),
+                       ("Citizenship application - Quirin Habermehl", "Habermehl"),
+                       ("Medborgarskap - Ylvi Brennecke", "Brennecke"),
+                       ("Einbürgerung Quirin Habermehl", "Habermehl")]:
+        for out in _both(text):
+            assert name not in out and "PERSON_" in out, (text, out)
+    for text in ["Medborgarskap - Migrationsverket", "Green Card Lottery", "Citizenship Test Questions",
+                 "Einbürgerung Voraussetzungen", "Green Card - Holder Rights"]:
+        for out in _both(text):
+            assert out == text, (text, out)
