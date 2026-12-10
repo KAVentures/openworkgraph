@@ -624,6 +624,11 @@ _HR_DOCS = (
     r"(?:onboarding|offboarding)(?:\s+(?:checklist|plan|tasks|schedule))?|employee\s+(?:profile|record|file)|"
     r"time\s+off\s+request|absence\s+request|vacation\s+request|ledighetsansökan|semesteransökan|urlaubsantrag|"
     r"reference\s+check|background\s+check|referenzen|"
+    # IT and HR tickets about one person: "Offboard Quirin Habermehl", "New hire: Ylvi Brennecke".
+    r"pip(?=\s+(?:for|för|für)\s)|onboard|offboard|create\s+(?:an?\s+)?account|(?:user\s+)?account\s+(?:creation|setup)|"
+    r"(?:laptop|equipment|hardware|phone|badge)(?=\s+(?:for|för|für)\s)|equipment\s+return|access\s+request|"
+    r"revoke\s+access|remove\s+access|deactivate|disable\s+account|new\s+hire|nyanställd|ny\s+medarbetare|"
+    r"neue[rn]?\s+mitarbeiter(?:in)?|"
     # Employment proofs and recommendations: "Anställningsbevis Ylvi Brennecke", "Letter of recommendation for …".
     r"employment\s+(?:verification|certificate|letter)|proof\s+of\s+(?:employment|income)|anställningsbevis|"
     r"arbeitsbescheinigung|arbeitgeberbescheinigung|letter\s+of\s+recommendation|recommendation\s+letter|"
@@ -743,7 +748,7 @@ _DOCUMENT_WORDS = frozenset(
     "form forms renewal application template templates guidelines guide policy checklist scan copy front back "
     "seiten portal konto inloggning auskunft kostenlos gratis universitet universität university högskola hochschule "
     "college gymnasium supplement region regionen landsting buchung buchungen neue neuer termine rights holder "
-    "holders requirements eligibility dagens nyheter tidning zeitung news bahn airlines airways railways telekom telecom mall mallar vorlage kollektivavtal hyresrätt bostadsrätt werte normalwerte bürgeramt einwohnermeldeamt bürgerbüro rathaus "
+    "holders requirements eligibility dagens nyheter tidning zeitung news bahn airlines airways railways telekom telecom mall mallar vorlage kollektivavtal hyresrätt bostadsrätt werte normalwerte bürgeramt einwohnermeldeamt bürgerbüro rathaus production staging database databases windows defender server servers environment repository "
     "drug drugs disease diseases disorder disorders syndrome symptoms treatment treatments pharmacy pharmacies "
     "apotek apotheke coverage codes infection cancer diabetes schedule schema stad kommun höstlov sportlov "
     "jullov sommarlov påsklov lov ferien features sidor credit permit permits work visa visas "

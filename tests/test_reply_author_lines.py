@@ -3089,3 +3089,21 @@ def test_approver_labels_pseudonymize_the_approver():
     for text in ["Name: Default Workspace", "Name: Main Branch", "Branch name: Feature Login", "Approver: Jira Automation"]:
         for out in _both(text):
             assert out == text, (text, out)
+
+
+def test_it_and_hr_tickets_pseudonymize_the_person():
+    for text, name in [("PIP for Quirin Habermehl - Jira", "Habermehl"), ("Onboard Ylvi Brennecke", "Brennecke"),
+                       ("Offboard Quirin Habermehl", "Habermehl"), ("Create account for Ylvi Brennecke", "Brennecke"),
+                       ("Laptop for Quirin Habermehl", "Habermehl"), ("Access request: Ylvi Brennecke", "Brennecke"),
+                       ("Deactivate Quirin Habermehl", "Habermehl"), ("Revoke access - Ylvi Brennecke", "Brennecke"),
+                       ("New hire: Quirin Habermehl", "Habermehl"), ("Nyanställd: Ylvi Brennecke", "Brennecke"),
+                       ("Neuer Mitarbeiter: Quirin Habermehl", "Habermehl"),
+                       ("Equipment return - Ylvi Brennecke", "Brennecke")]:
+        for out in _both(text):
+            assert name not in out and "PERSON_" in out, (text, out)
+    for text in ["Create account for Service Desk", "Deactivate Legacy Users", "New hire: Onboarding Checklist",
+                 "pip install Requests Library", "PIP Install Guide", "Laptop for Students - Best Buy",
+                 "Access request: Production Database", "Deactivate Windows Defender", "Onboard New Clients",
+                 "Phone for Seniors", "Access request: Staging Server"]:
+        for out in _both(text):
+            assert out == text, (text, out)
