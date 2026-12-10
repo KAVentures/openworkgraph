@@ -35,7 +35,9 @@ _UNFORMATTED_PHONE = re.compile(
     r"|(?:46|47|45|358|354|49|43|41|44|353|33|32|31|352|34|351|39|48|420|36|30|90|91|61|64|81|82|86|27|55|52|971|972)"
     r"[1-9]\d{7,10}"
 )
-_CREDENTIAL = re.compile(r"\b(?:Bearer\s+[A-Za-z0-9._~-]{10,}|sk-[A-Za-z0-9_-]{18,}|(?:sk|ghp|gho|github_pat|glpat)_[A-Za-z0-9_-]{15,})", re.I)
+# A bearer value has a digit or is long and random: "bearer fingerprint" and
+# "bearer authorization token" are prose.
+_CREDENTIAL = re.compile(r"\b(?:Bearer\s+(?=[A-Za-z0-9._~-]*\d|[A-Za-z0-9._~-]{20,})[A-Za-z0-9._~-]{10,}|sk-[A-Za-z0-9_-]{18,}|(?:sk|ghp|gho|github_pat|glpat)_[A-Za-z0-9_-]{15,})", re.I)
 _URL = re.compile(r"https?://[^\s<>]+", re.I)
 # Outlook writes the display name surname first: "Kessling, Torvald <tk@…>".
 _CAP = r"[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ'’]+"
@@ -216,6 +218,8 @@ class PublicRedactor:
             if len(re.sub(r"\D", "", m.group(0))) >= (9 if m.group(0).startswith("+") else 10)
             and not re.search(r"\d{4}-\d\d-\d\d", m.group(0))
             and (not m.group(0).isdigit() or _UNFORMATTED_PHONE.fullmatch(m.group(0)))
+            # A decimal such as "45355.5868055556" or "3.14159265358979" is a measurement.
+            and not re.fullmatch(r"(?:0|[1-9]\d{0,5})\.\d{5,}", m.group(0))
             else m.group(0),
             text,
         )

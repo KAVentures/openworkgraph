@@ -546,3 +546,35 @@ def test_version_pins_and_code_identifiers_are_not_emails(text):
     from server.ai_context import redact_contextually
 
     assert redact_contextually(text) == text
+
+
+@pytest.mark.parametrize("text", [
+    "per bearer fingerprint when present", "a bearer authorization token;", "AI bearer credentials cannot list",
+])
+def test_hosted_bearer_prose_stays_readable(text):
+    assert PublicRedactor(secret="x" * 32, principal="p").text(text) == text
+
+
+@pytest.mark.parametrize("text", [
+    "Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.abc", "Bearer abcdefghijklmnopqrstuvwxyzABCD",
+    "Bearer 9f8e7d6c5b4a3210",
+])
+def test_hosted_bearer_tokens_are_hidden(text):
+    assert "SECRET_" in PublicRedactor(secret="x" * 32, principal="p").text(text)
+
+
+@pytest.mark.parametrize("text", [
+    "Excel serial (`45355.5868055556` for 4 March)", "value 3.14159265358979 here", "ratio 0.1234567890123",
+    "Date 01.02.2026 ok",
+])
+def test_long_decimals_and_dotted_dates_stay_readable(text):
+    for out in _both(text):
+        assert out == text
+
+
+def test_dotted_phone_is_hidden_with_the_dashed_token():
+    from server.ai_context import redact_contextually
+
+    assert redact_contextually("ring 070.123.45.67") == redact_contextually("ring 070-123 45 67")
+    assert "PHONE_" in redact_contextually("ring 070.123.45.67")
+    assert "PHONE_" in PublicRedactor(secret="x" * 32, principal="p").text("ring 070.123.45.67")

@@ -656,7 +656,8 @@ _WORD_RE = re.compile(r"[A-Za-zÀ-ÖØ-öø-ÿĀ-ɏ][A-Za-zÀ-ÖØ-öø-ÿĀ-ɏ'
 # ASCII edges: a token is often written straight against CJK text ("PERSON_1A2B3C様").
 _TOKEN_RE = re.compile(r"(?<![0-9A-Za-z_])(?:OWNER(?:_EMAIL|_PHONE)?|PERSON|[A-Z][A-Z_]*_[0-9A-F]{4,})(?![0-9A-Za-z_])")
 _URL_RE = re.compile(r"(?:https?://|www\.)\S+", re.IGNORECASE)
-_LONG_ID_RE = re.compile(r"(?<![\w+-])\d{10,}(?![\w-])")  # "+4790012345" is a phone number
+# "+4790012345" is a phone number; "45355.5868055556" and "3.14159265358979" are decimals.
+_LONG_ID_RE = re.compile(r"(?<![\w+-])(?<!\d\.)\d{10,}(?![\w-])(?!\.\d)")
 _SEGMENT_SPLIT_RE = re.compile(r"\s+[-–—|·]\s+|\s*[|·]\s*|:\s+")
 
 

@@ -43,7 +43,10 @@ PHONE_CANDIDATE_RE = re.compile(
     r"(?<!\w)(?:\+\d[\d\s().-]{6,}\d|\(\d{2,4}\)[\d\s.-]{5,}\d|00\d{1,3}[\s-]\d{1,4}(?:[\s-]\d{2,8}){1,3}"
     r"|0\d{1,3}-\d{2,4}(?:[\s-]\d{2,4}){1,3}|\d{2,4}[\s]\d{2,4}(?:[\s-]\d{2,4}){1,3}"
     # An area code and an unbroken subscriber number: "030 12345678", "089/1234567".
-    r"|(?<!/)0\d{1,4}[ /]\d{6,8}(?!/))(?!\w)"
+    r"|(?<!/)0\d{1,4}[ /]\d{6,8}(?!/)"
+    # Dotted groups with a trunk 0 and at least nine digits: "070.123.45.67";
+    # "01.02.2026" is a date.
+    r"|(?!\d{1,2}\.\d{1,2}\.(?:19|20)\d\d)0(?=(?:\.?\d){9})\d{1,3}\.\d{2,4}(?:\.\d{2,4}){1,3}(?!\.\d))(?!\w)"
 )
 CUE_RE = re.compile(
     r"\b(reply\s+to|from|to|cc|bcc|sender|recipient|message|call|meeting\s+with|assigned\s+to|owner|contact|participant|attendee)\s*[:\-]?\s+",
