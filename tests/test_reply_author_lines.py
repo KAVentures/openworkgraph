@@ -1591,3 +1591,16 @@ def test_delegation_and_introduction_phrases_are_pseudonymized(text, leaked):
 def test_delegation_to_desks_and_teams_stays_readable(text):
     for out in _both(text):
         assert out == text
+
+
+@pytest.mark.parametrize("text", ["Privacy Policy - Telegram", "Terms of Service - Signal", "Help Center - WhatsApp",
+                                  "Log In - Messenger"])
+def test_messenger_site_pages_stay_readable(text):
+    for out in _both(text):
+        assert out == text
+
+
+@pytest.mark.parametrize("text, leaked", [("Quirin Habermehl - Signal", "Habermehl"), ("WhatsApp - Ylvi Brennecke", "Ylvi")])
+def test_messenger_chats_still_pseudonymized(text, leaked):
+    for out in _both(text):
+        assert leaked not in out
