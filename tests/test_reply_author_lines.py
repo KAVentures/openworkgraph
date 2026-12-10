@@ -1400,3 +1400,22 @@ def test_paired_meeting_layouts_and_slash_signoffs_are_pseudonymized(text, leake
 def test_topic_pairs_stay_readable(text):
     for out in _both(text):
         assert out == text
+
+
+@pytest.mark.parametrize(
+    "text, leaked",
+    [
+        ("Melding fra Quirin Habermehl", "Habermehl"),
+        ("Besked fra Ylvi Brennecke", "Brennecke"),
+        ("Viesti henkilöltä Quirin Habermehl", "Quirin"),
+    ],
+)
+def test_nordic_message_senders_are_pseudonymized(text, leaked):
+    for out in _both(text):
+        assert leaked not in out
+
+
+@pytest.mark.parametrize("text", ["Besked fra IT-afdelingen", "Melding fra Kundeservice"])
+def test_nordic_department_senders_stay_readable(text):
+    for out in _both(text):
+        assert out == text
