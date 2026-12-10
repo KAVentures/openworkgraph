@@ -2461,3 +2461,25 @@ def test_school_and_credit_headings_with_institutions_stay_readable():
                  "Examensbevis - Lunds Universitet", "Diploma - Stockholm University"]:
         for out in _both(text):
             assert out == text, (text, out)
+
+
+def test_possessives_before_hr_pay_and_legal_papers_are_pseudonymized():
+    for text, name in [
+        ("Fwd: Quirin's termination", "Quirin"),
+        ("Quirin's severance agreement", "Quirin"),
+        ("Ylvi's payslip November 2026", "Ylvi"),
+        ("Quirin's performance review", "Quirin"),
+        ("Ylvi's CV", "Ylvi"),
+        ("Quirin's warning letter", "Quirin"),
+        ("Ylvi's tax return 2025", "Ylvi"),
+    ]:
+        for out in _both(text):
+            assert name not in out and "PERSON_" in out, (text, out)
+
+
+def test_possessives_of_roles_parties_and_companies_before_hr_papers_stay_readable():
+    for text in ["Python's performance review", "Apple's severance agreement", "Today's payslip run",
+                 "Everyone's performance review", "The Manager's CV", "The Candidate's resume",
+                 "The Tenant's contract", "Customer's bank statement", "CEO's contract"]:
+        for out in _both(text):
+            assert out == text, (text, out)

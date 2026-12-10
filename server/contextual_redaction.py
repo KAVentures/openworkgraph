@@ -540,7 +540,14 @@ _POSSESSIVE_OWNER_RE = re.compile(
     # Life events of one person: "Ylvi's farewell party", "Quirin's funeral".
     r"(?:\d{1,3}(?:st|nd|rd|th)\s+)?birthday(?:\s+(?:party|dinner|lunch|gift|card))?|farewell(?:\s+(?:party|lunch|drinks|card))?|"
     r"leaving\s+(?:party|drinks|card)|retirement(?:\s+party)?|wedding|funeral|memorial(?:\s+service)?|baby\s+shower|"
-    r"engagement\s+party|divorce)(?=\s*(?:$|[-–—|:,(.!])))"
+    r"engagement\s+party|divorce|"
+    # HR, pay and legal papers of one person: "Quirin's termination letter", "Ylvi's payslip November".
+    r"termination(?:\s+letter)?|severance(?:\s+(?:agreement|package|pay))?|pay\s*slips?|salary(?:\s+slip)?|"
+    r"performance\s+(?:review|evaluation|improvement\s+plan)|pip|warning\s+letter|disciplinary(?:\s+(?:hearing|meeting))?|"
+    r"cv|resume|résumé|offer\s+letter|(?:employment\s+)?contract|tax\s+returns?|background\s+check|credit\s+report|"
+    r"exit\s+interview|reference\s+letter|bank\s+statements?|personnel\s+file|visa\s+application|residence\s+permit)"
+    r"(?=(?:\s+(?:(?i:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:tember)?|"
+    r"oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)|(?:19|20)\d{2}|Q[1-4]))*\s*(?:$|[-–—|:,(.!])))"
     # Everyday nouns need a two- or three-word name: "Apple's birthday event" is not a person.
     r"|(?<![\w'’-])(?P<full>" + _REPLY_AUTHOR_WORD + r"(?:\s" + _REPLY_AUTHOR_WORD + r"){1,2})(?P<fs>['’]s)"
     r"(?=\s(?i:meeting|birthday|1:1|schedule|cv|resume|résumé|portfolio|availability|booking\s+page|office\s+hours|notion|to-?do\s+list|"
@@ -552,6 +559,13 @@ _POSSESSIVE_OWNER_RE = re.compile(
     r"|(?<![\w'’-])(?P<sv>" + _REPLY_AUTHOR_WORD + r"\s" + _REPLY_AUTHOR_WORD + r")(?P<svs>s)"
     r"(?=\s(?:kalender|möte|möten|födelsedag|anteckningar|inkorg|profil|schema|semester|sjukskrivning|"
     r"läkartid|läkarbesök|diagnos|recept|provsvar|terapi|journal|vårdplan|remiss)(?![\w]))"
+)
+# Parties named by their role, not a person: "The Candidate's resume", "The Tenant's contract".
+_POSSESSIVE_PARTY_WORDS = frozenset(
+    "candidate candidates applicant applicants employee employees user users customer customers client clients "
+    "student students child kid baby teacher tenant tenants landlord owner member members person worker contractor "
+    "consultant intern buyer seller vendor supplier partner partners spouse family kandidat sökande anställd kund "
+    "elev hyresgäst hyresvärd bewerber mitarbeiter kunde mieter vermieter".split()
 )
 _POSSESSIVE_LEAD_WORDS = frozenset(
     "join open view see check edit accept decline update cancel reschedule next this last my our your their the "
@@ -1422,7 +1436,8 @@ class Detector:
             # "Join Quirin Habermehl's meeting": a leading verb or determiner is not the name.
             health = m.group("health") is not None
             if health and any(w.casefold() in LOWERCASE_COMMON_WORDS or w.casefold() in _HEALTH_NON_NAMES
-                              or w.casefold() in _GENERIC_GREETING for w in words[-1:]):
+                              or w.casefold() in _GENERIC_GREETING or w.casefold() in _ROLE_WORDS
+                              or w.casefold() in _POSSESSIVE_PARTY_WORDS for w in words[-1:]):
                 return m.group(0)
             if words[0].casefold() in _POSSESSIVE_LEAD_WORDS:
                 if len(words) < (2 if health else 3):
