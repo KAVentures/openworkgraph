@@ -3804,3 +3804,19 @@ def test_household_surnames_are_protected() -> None:
     for text in ("Family Guy", "Family Link", "Familjen Semester", "Familie Urlaub Planung", "Familie & Freunde"):
         for out in _both(text):
             assert out == text, (text, out)
+
+
+def test_personal_workspaces_and_recordings_protect_the_name() -> None:
+    for text in (
+        "Quirin Habermehl's team library - Figma",
+        "Quirin Habermehl's Miro board",
+        "Recording by Quirin Habermehl - Loom",
+        "Personal space - Quirin Habermehl",
+        "Persönlicher Bereich - Quirin Habermehl",
+        "Personligt utrymme - Quirin Habermehl",
+    ):
+        for out in _both(text):
+            assert "Habermehl" not in out, (text, out)
+    for text in ("Today's Board", "Recording by Zoom Cloud", "Personal space - Settings"):
+        for out in _both(text):
+            assert out == text, (text, out)

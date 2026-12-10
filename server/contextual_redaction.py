@@ -107,7 +107,7 @@ måndag tisdag onsdag torsdag fredag lördag söndag
 STOPWORDS = frozenset("""
 attorney attorneys lawyer lawyers counsel district
 korset stadsmissionen unicef netflix spotify youtube disney hbo hulu twitch reddit wikipedia foundation stiftelse stiftung management förvaltning hausverwaltung charity property properties fastigheter fastighetsbolag bostadsrättsförening brf friskis svettis intrum justitia lowell svea klarna kronofogden
-kids children teens toddlers babies men women him her them everyone everybody someone somebody nobody friends mother's father's mothers fathers valentine's valentines christmas xmas united states kingdom emirates mother father valentine sidor ärenden bokningar inställningar meddelanden dokument keine einträge ergebnisse träffar hela teamet ideas ideen idéer idées secret size founders neue neues neuer neuen första tredje linjen företag företaget swish ihr ihre dein deine mein meine unser unsere ausbildung weiterbildung fortbildung deutsche deutscher deutschen alle neukunde neukunden bestandskunde svenska matematik engelska biologi kemi fysik geografi samhällskunskap slöjd mathematik englisch town tilldelad tilldelat otilldelad zugewiesen klass plus premium creative rated private person privat privatperson wlan zugang wifi zwei drei erwachsene erwachsener
+kids children teens toddlers babies men women him her them everyone everybody someone somebody nobody friends mother's father's mothers fathers valentine's valentines christmas xmas united states kingdom emirates mother father valentine sidor ärenden bokningar inställningar meddelanden dokument keine einträge ergebnisse träffar hela teamet ideas ideen idéer idées secret size founders neue neues neuer neuen första tredje linjen företag företaget swish ihr ihre dein deine mein meine unser unsere ausbildung weiterbildung fortbildung deutsche deutscher deutschen alle today tomorrow yesterday tonight neukunde neukunden bestandskunde svenska matematik engelska biologi kemi fysik geografi samhällskunskap slöjd mathematik englisch town tilldelad tilldelat otilldelad zugewiesen klass plus premium creative rated private person privat privatperson wlan zugang wifi zwei drei erwachsene erwachsener
 program programme programmet season seasons shift shifts clinic clinics klinik kliniken hospital sjukhus sjukhuset vårdcentral vårdcentralen
 folktandvården tandvården mottagning mottagningen praxis vårdgivare healthcare
 inbox outbox sent drafts draft spam trash archive starred important unread read all mail email e-mail
@@ -322,6 +322,7 @@ STRONG_CUES = (
     r"svar\s+till|weiterleiten\s+an|vidarebefordra\s+till|entwurf\s+an|utkast\s+till|"
     r"taufe\s+von|begräbnis\s+von|beerdigung\s+von|begravning\s+för|trauerfeier\s+für|"
     r"familie|familjen|famille|familia|"
+    r"recording\s+by|recorded\s+by|aufnahme\s+von|inspelning\s+(?:av|från)|"
     r"student|elev|pupil|applicant|sökande|trainee|praktikant|barn\s*:|child\s*:|child['’]s\s+name\s*:|barnets\s+namn\s*:|"
     r"reporter|lead|interview|interviewing|candidate|1:1|one-on-one|kandidat\s*:|bewerber(?:in)?\s*:|candidat(?:e)?\s*:|"
     r"antragsteller(?:in)?\s*:|demandeur\s*:|solicitante\s*:|"
@@ -641,7 +642,8 @@ _POSSESSIVE_OWNER_RE = re.compile(
     r"tasks|out\s+of\s+office|photos?|pictures?|headshot|selfie|voicemail|(?:work\s+)?anniversary|wedding|"
     r"funeral|retirement|farewell|pr|pull\s+request|merge\s+request|commit|branch|fork|draft|slides|deck|presentation|"
     r"spreadsheet|timesheet|expense\s+report|travel|trip|leave|vacation|parental\s+leave|sick\s+leave|"
-    r"library|wish\s?list|playlist|watchlist|reading\s+list)(?![\w]))"
+    r"library|wish\s?list|playlist|watchlist|reading\s+list|team\s+library|(?:miro\s+)?board|whiteboard|canvas|drafts|"
+    r"personal\s+space)(?![\w]))"
     # Swedish genitive without an apostrophe, only for two-word names before a
     # personal noun: "Quirin Habermehls kalender", "Ylvi Brenneckes möte".
     r"|(?<![\w'’-])(?P<sv>" + _REPLY_AUTHOR_WORD + r"\s" + _REPLY_AUTHOR_WORD + r")(?P<svs>s)"
@@ -730,6 +732,7 @@ _HR_DOCS = (
     r"offer\s+letter|offer|cv|resume|résumé|curriculum\s+vitae|lebenslauf|cover\s+letter|anschreiben|"
     r"payslip|pay\s+slip|salary\s+slip|lohnabrechnung|gehaltsabrechnung|lönespecifikation|payroll|"
     r"kaufvertrag|köpekontrakt|köpeavtal|purchase\s+agreement|bürgschaft|borgensåtagande|"
+    r"personal\s+space|persönlicher\s+bereich|personligt\s+utrymme|"
     r"steuerbescheid|(?:slut)?skattebesked|föräldrapenning|elterngeld(?:antrag|\s+antrag)?|kindergeld(?:antrag)?|barnbidrag|"
     r"bostadsbidrag|wohngeld(?:antrag)?|sjukpenning|krankengeld|arbeitslosengeld|bürgergeld|"
     r"reisekostenabrechnung|spesenabrechnung|reseräkning|utläggsredovisning|expense\s+(?:report|claim)|"
