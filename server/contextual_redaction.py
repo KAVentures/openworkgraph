@@ -577,6 +577,13 @@ _POSSESSIVE_OWNER_RE = re.compile(
 )
 # Chat channel slugs carry names: "#hr-anna-lindqvist", "#anna-erik".
 _CHANNEL_SLUG_RE = re.compile(r"(?<![\w#&])#(?P<slug>[a-z][a-z0-9_-]{2,80})(?![\w-])")
+# File names carry a given name and surname anywhere in the stem:
+# "Scan_Erik_Johansson_ID.pdf", "headshot_anna_lindqvist.png", "AnnaLindqvist_Resume.docx".
+_FILE_STEM_RE = re.compile(
+    r"(?<![\w/\\.-])(?P<stem>[A-Za-zÀ-ÖØ-öø-ÿ0-9][A-Za-zÀ-ÖØ-öø-ÿ0-9_.-]{3,160})"
+    r"(?P<ext>\.(?i:pdf|docx?|xlsx?|pptx?|png|jpe?g|heic|gif|tiff?|txt|csv|odt|ods|rtf|pages|key|numbers|zip|mov|mp4|m4a|wav))(?![\w])"
+)
+_CAMEL_PAIR_RE = re.compile(r"[A-ZÀ-ÖØ-Þ][a-zà-öø-ÿ]{2,}(?=[A-ZÀ-ÖØ-Þ])|[A-ZÀ-ÖØ-Þ][a-zà-öø-ÿ]{2,}$")
 # A wedding or engagement names the couple: "Wedding - Anna & Erik", "Bröllop Anna och Erik Lindqvist".
 _COUPLE_EVENT_RE = re.compile(
     r"(?<![\w])(?i:wedding|bröllop|hochzeit|engagement(?:\s+party)?|förlovning(?:sfest)?|verlobung|mariage|boda|"
@@ -1656,6 +1663,34 @@ class Detector:
 
         if "#" in out:
             out = _CHANNEL_SLUG_RE.sub(channel_slug, out)
+
+        def full_listed(a: str, b: str) -> bool:
+            a, b = a.capitalize(), b.capitalize()
+            return (len(a) > 2 and len(b) > 2 and self._first(a) and not self._ambiguous(a)
+                    and self._surname(b) and not self._ambiguous(b))
+
+        def file_stem(m: re.Match[str]) -> str:
+            parts = re.split(r"([-_.])", m.group("stem"))
+            changed = False
+            for idx in range(0, len(parts), 2):
+                camel = _CAMEL_PAIR_RE.findall(parts[idx])
+                if len(camel) == 2 and "".join(camel) == parts[idx] and full_listed(*camel):
+                    parts[idx] = self.person_token(" ".join(camel))
+                    changed = True
+            idx = 0
+            while idx + 2 < len(parts):
+                a, b = parts[idx], parts[idx + 2]
+                if a.isalpha() and b.isalpha() and (a.islower() == b.islower()) and full_listed(a, b):
+                    parts[idx] = self.person_token(f"{a.capitalize()} {b.capitalize()}")
+                    parts[idx + 1] = parts[idx + 2] = ""
+                    changed = True
+                    idx += 4
+                    continue
+                idx += 2
+            return "".join(parts) + m.group("ext") if changed else m.group(0)
+
+        if "." in out:
+            out = _FILE_STEM_RE.sub(file_stem, out)
         profile = _PROFILE_TITLE_RE.match(out)
         if profile:
             name = profile.group("name") or profile.group("name2") or profile.group("name3")

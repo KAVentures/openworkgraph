@@ -3043,3 +3043,16 @@ def test_channel_slug_names_and_owned_rooms_are_pseudonymized():
                  "Mother's Room - Floor 3", "Ladies' Room"]:
         for out in _both(text):
             assert out == text, (text, out)
+
+
+def test_listed_names_anywhere_in_file_names_are_pseudonymized():
+    for text, names in [("AnnaLindqvist_Resume.docx", ["Anna", "Lindqvist"]),
+                        ("Scan_Erik_Johansson_ID.pdf", ["Erik", "Johansson"]),
+                        ("headshot_anna_lindqvist.png", ["anna", "lindqvist"]),
+                        ("Medical_Records_John_Smith.pdf", ["John", "Smith"])]:
+        for out in _both(text):
+            assert all(n not in out for n in names) and "PERSON_" in out, (text, out)
+    for text in ["report_final_v2.pdf", "q4_planning_deck.pptx", "MarkDown_Guide.pdf", "jordan_river_map.png",
+                 "Sales_Forecast_Q4.xlsx", "JavaScript_Basics.pdf", "PowerPoint_Template.pptx", "www.example.com"]:
+        for out in _both(text):
+            assert out == text, (text, out)
