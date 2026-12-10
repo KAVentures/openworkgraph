@@ -3278,3 +3278,15 @@ def test_photo_library_people_pages_protect_the_person():
     for text in ("Recents - Photos", "Favorites - Google Photos", "Shared Albums - Photos", "People & Pets - Google Photos",
                  "Personer - Inställningar", "Memories with Friends", "Photos of Northern Lights", "Bilder von Berlin"):
         assert _both(text) == (text, text), text
+
+
+def test_travellers_are_protected_and_city_destinations_stay_readable():
+    for text in ("Passagerare: Quirin Schneider", "Reisender: Quirin Schneider", "Biljett för Quirin Schneider",
+                 "Gast: Quirin Schneider", "Meeting with Anna Berlin", "Invoice from Lindqvist"):
+        local, hosted = _both(text)
+        assert "PERSON_" in local and "PERSON_" in hosted, (text, local, hosted)
+        assert "Quirin" not in local and "Lindqvist" not in hosted, (text, local, hosted)
+    for text in ("Flight to Berlin", "Stockholm to London", "Trip to Berlin - Notes", "Move to Berlin",
+                 "Flights to London | Skyscanner", "Gast: WLAN Zugang", "Reisende: Zwei Erwachsene",
+                 "Biljett för Vuxen", "Biljett till Göteborg"):
+        assert _both(text) == (text, text), text

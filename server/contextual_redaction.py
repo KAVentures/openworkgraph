@@ -95,7 +95,7 @@ måndag tisdag onsdag torsdag fredag lördag söndag
 STOPWORDS = frozenset("""
 attorney attorneys lawyer lawyers counsel district
 korset stadsmissionen unicef netflix spotify youtube disney hbo hulu twitch reddit wikipedia foundation stiftelse stiftung management förvaltning hausverwaltung charity property properties fastigheter fastighetsbolag bostadsrättsförening brf friskis svettis intrum justitia lowell svea klarna kronofogden
-kids children teens toddlers babies men women him her them everyone everybody someone somebody nobody friends mother's father's mothers fathers valentine's valentines christmas xmas united states kingdom emirates mother father valentine sidor ärenden bokningar inställningar meddelanden dokument keine einträge ergebnisse träffar hela teamet ideas ideen idéer idées secret size founders neue town tilldelad tilldelat otilldelad zugewiesen klass
+kids children teens toddlers babies men women him her them everyone everybody someone somebody nobody friends mother's father's mothers fathers valentine's valentines christmas xmas united states kingdom emirates mother father valentine sidor ärenden bokningar inställningar meddelanden dokument keine einträge ergebnisse träffar hela teamet ideas ideen idéer idées secret size founders neue town tilldelad tilldelat otilldelad zugewiesen klass wlan zugang wifi zwei drei erwachsene erwachsener
 program programme programmet season seasons shift shifts clinic clinics klinik kliniken hospital sjukhus sjukhuset vårdcentral vårdcentralen
 folktandvården tandvården mottagning mottagningen praxis vårdgivare healthcare
 inbox outbox sent drafts draft spam trash archive starred important unread read all mail email e-mail
@@ -241,6 +241,7 @@ STRONG_CUES = (
     r"(?:edit\s+contact|redigera\s+kontakt|kontakt\s+bearbeiten|kontaktkarte|contact\s+card|voicemail|röstbrevlåda|mailbox)\s*[-–—:]|"
     r"(?:people\s*&\s*pets|personer)\s*[-–—:]|"
     r"(?:memories|minnen|erinnerungen)\s+(?:with|med|mit)|"
+    r"passagerare\s*:|reisende[rn]?\s*:|fahrgast\s*:|gast\s*:|biljett\s+(?:för|till)|fahrkarte\s+für|"
     r"approver\s*:|kalas\s+(?:för|till)|barnkalas\s+(?:för|hos)|playdate\s+(?:with|med)|lekträff\s+(?:med|hos)|rdv\s+avec|coaching\s+(?:with|med|mit)|(?:lesson|workout)\s+with|gäst\s*:|speaker\s*:|case\s+officer\s*:|caseworker\s*:|verantwortlich(?:e|er)?\s*:|projektledare\s*:|projektleiter(?:in)?\s*:|project\s+(?:manager|lead)\s*:|supervisor\s*:|godkännare\s*:|attestant\s*:|genehmiger(?:in)?\s*:|"
     r"ticket\s+#?\d+\s+from|application\s+from|new\s+application\s*:|referred\s+by|booked\s+by|reports\s+to|"
     r"ansökan\s+från|bokad\s+av|rapporterar\s+till|"
@@ -894,6 +895,18 @@ _AND_AFTER_TOKEN_RE = re.compile(
     r"(?<![0-9A-Za-z_])(?P<tok>PERSON_[0-9A-F]{4,})(?P<mark>,?\s+(?:and|och|und|et|y|og)\s+|,[ \t]+(?=\S+[ \t]+\S))(?P<name>" + _PAIR_NAME + r")(?![\w'’-])"
 )
 # Job titles and seniority after a hidden name: "PERSON_…, Senior Engineer".
+# Cities and regions that are also listed surnames; a bare one ending a title is a destination.
+_CITY_SURNAMES = frozenset(
+    "berlin london paris lund boston houston dallas austin denver phoenix orlando york sydney melbourne "
+    "jackson lincoln washington madison cleveland florence oxford cambridge bristol leeds hull derby chester "
+    "lancaster bath preston kent essex holland dresden bremen essen ulm trier halle kassel bonn münster "
+    "gotha uppsala falun mora ystad vienna wien geneva milan rom roma lisbon dublin brighton hamilton "
+    "wellington victoria richmond salem camden jersey troy aurora montgomery charlotte sheffield norwich "
+    "worcester gloucester lincolnshire stirling perth hobart adelaide darwin calgary halifax kingston "
+    "malmö göteborg örebro karlstad kalmar visby borås hamburg köln frankfurt stuttgart münchen leipzig "
+    "bergen oslo aarhus odense lyon nice nancy metz zurich zürich basel bern luzern graz linz salzburg".split()
+)
+
 _HR_APP_NON_NAMES = frozenset(
     "talent pool pools payroll pipeline board portal career careers hiring recruiting recruitment "
     "headcount compensation benefits absence absences vacation holiday holidays shift shifts "
@@ -1410,7 +1423,8 @@ class Detector:
             # 5. "Surname, Firstname" / "Surname Firstname" (EHR / directory order).
             if self._surname(w.text) and not self._ambiguous(w.text) and i + 1 >= len(words):
                 # A surname that ends the text after a cue: "Invoice from Lindqvist".
-                if weak and key not in AMBIGUOUS_NAMES:
+                # Cities that are also surnames end travel titles: "Flight to Berlin".
+                if weak and key not in AMBIGUOUS_NAMES and _fold(key) not in _CITY_SURNAMES:
                     add(i, i + 1)
                 continue
             if self._surname(w.text) and not self._ambiguous(w.text) and i + 1 < len(words):
@@ -1429,6 +1443,8 @@ class Detector:
                     # "with Bartholomew Quist": both listed surnames are one name.
                     end = self._extend_surnames(words, i, text, loose=False)
                     if end == i:  # "with Lindqvist Bygg AB" is a company
+                        continue
+                    if end == i + 1 and _fold(key) in _CITY_SURNAMES:  # "Trip to Berlin - Notes"
                         continue
                     if not self._before_place_or_org(words, end, text):
                         add(i, end)
