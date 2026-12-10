@@ -2860,3 +2860,24 @@ def test_signature_notices_and_agreements_pseudonymize_the_signer():
                  "Completed: Agreement with Acme Corp", "Avtalet Gäller Från"]:
         for out in _both(text):
             assert out == text, (text, out)
+
+
+def test_loan_insurance_vehicle_and_tax_papers_pseudonymize_the_holder():
+    for text, name in [("Insurance policy - Ylvi Brennecke", "Brennecke"),
+                       ("Försäkringsbrev Quirin Habermehl", "Habermehl"),
+                       ("Versicherungsschein Ylvi Brennecke", "Brennecke"),
+                       ("Registreringsbevis Ylvi Brennecke", "Brennecke"),
+                       ("Fahrzeugschein Quirin Habermehl", "Habermehl"),
+                       ("Lånelöfte Ylvi Brennecke", "Brennecke"),
+                       ("Loan agreement Ylvi Brennecke", "Brennecke"),
+                       ("Pay stub Quirin Habermehl", "Habermehl"),
+                       ("W-2 Ylvi Brennecke", "Brennecke"),
+                       ("1099 - Quirin Habermehl", "Habermehl"),
+                       ("Blue Brennecke - CV", "Brennecke")]:
+        for out in _both(text):
+            assert name not in out and "PERSON_" in out, (text, out)
+    for text in ["Insurance policy comparison", "Lånelöfte - SBAB", "W-2 Form Instructions",
+                 "1099-NEC Instructions - IRS", "Insurance Card - Blue Cross", "Vehicle Registration - DMV",
+                 "Registreringsbevis Transportstyrelsen", "Form 1040 Schedule C"]:
+        for out in _both(text):
+            assert out == text, (text, out)

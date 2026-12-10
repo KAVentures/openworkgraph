@@ -670,6 +670,11 @@ _HR_DOCS = (
     r"grades|betyg|report\s+card|absence\s+report|frånvaroanmälan|sjukanmälan|krankmeldung|"
     # Personal legal and credit matters.
     r"loan\s+application|mortgage\s+application|credit\s+application|låneansökan|kreditansökan|kreditantrag|"
+    # Loans, insurance, vehicles and tax forms held by one person: "Lånelöfte Ylvi Brennecke", "W-2 Quirin Habermehl".
+    r"bolåneansökan|lånelöfte|(?:loan|mortgage)\s+(?:agreement|approval|offer|statement)|darlehensvertrag|kreditvertrag|"
+    r"insurance\s+(?:policy|certificate|card)(?!\s*[-–—|:]\s*Blue\s+(?:Cross|Shield))|försäkringsbrev|försäkringsbesked|versicherungsschein|versicherungspolice|"
+    r"vehicle\s+(?:registration|title)|registreringsbevis|fahrzeugschein|fahrzeugbrief|zulassungsbescheinigung|"
+    r"pay\s+stubs?|w-?2|1099(?:-\w+)?|1040|"
     r"testamente|testament|divorce|skilsmässa|scheidung|custody\s+agreement|vårdnadsavtal|bodelning|"
     r"prenup|prenuptial\s+agreement|äktenskapsförord|ehevertrag|"
     # Travel documents issued to one traveller.
