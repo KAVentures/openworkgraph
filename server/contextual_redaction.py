@@ -94,7 +94,7 @@ måndag tisdag onsdag torsdag fredag lördag söndag
 # app/site names, UI and business vocabulary, English/Swedish function words.
 STOPWORDS = frozenset("""
 attorney attorneys lawyer lawyers counsel district
-korset stadsmissionen unicef
+korset stadsmissionen unicef intrum justitia lowell svea klarna kronofogden
 kids children teens toddlers babies men women him her them mother's father's mothers fathers valentine's valentines christmas xmas united states kingdom emirates mother father valentine
 program programme programmet season seasons shift shifts clinic clinics klinik kliniken hospital sjukhus sjukhuset vårdcentral vårdcentralen
 folktandvården tandvården mottagning mottagningen praxis vårdgivare healthcare
@@ -563,6 +563,9 @@ _HR_DOCS = (
     r"rehab(?:ilitation)?\s+(?:meeting|plan)|rehabiliteringsmöte|rehabiliteringsplan|return\s+to\s+work(?:\s+plan)?|"
     r"bem-gespräch|wiedereingliederung(?:splan)?|medical\s+appointment|läkarbesök|läkartid|arzttermin|"
     r"pregnancy|graviditet|schwangerschaft|"
+    # Pay, debt and collection records about one person.
+    r"lön|salary|gehalt|skuld|debt\s+collection|inkasso|kronofogden|betalningsanmärkning|"
+    r"betalningsföreläggande|faktura\s+till|invoice\s+to|lån\s+till|loan\s+to|"
     # A child's school and care records.
     r"förskola|förskolan|fritids|frånvaro|bvc|barnavårdscentral(?:en)?|elevhälsa|elevhälsomöte|föräldramöte|"
     r"iep(?:\s+meeting)?|parent-teacher\s+(?:conference|meeting)|klass\s+\d\w?|klasse\s+\d\w?|årskurs\s+\d|"
@@ -603,7 +606,7 @@ _DOCUMENT_WORDS = frozenset(
     "form forms renewal application template templates guidelines guide policy checklist scan copy front back "
     "drug drugs disease diseases disorder disorders syndrome symptoms treatment treatments pharmacy pharmacies "
     "apotek apotheke coverage codes infection cancer diabetes schedule schema stad kommun höstlov sportlov "
-    "jullov sommarlov påsklov lov ferien "
+    "jullov sommarlov påsklov lov ferien features sidor credit "
     "signed final draft request instructions process brand sample example blank mutual standard version "
     "overview summary handbook manual requirements requirement damage status fees deadline deadlines faq tips "
     "documents rules portal tracker modern professional simple creative minimal minimalist clean basic ats "

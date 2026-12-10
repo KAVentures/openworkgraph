@@ -1985,3 +1985,30 @@ def test_school_errands_and_schedules_stay_readable(text):
     local, hosted = _both(text)
     assert local == text
     assert "PERSON_" not in hosted
+
+
+@pytest.mark.parametrize(
+    "text,leaked",
+    [
+        ("Lön - Ylvi Brennecke", "Brennecke"),
+        ("Salary: Quirin Habermehl", "Habermehl"),
+        ("Gehalt Ylvi Brennecke", "Brennecke"),
+        ("Faktura till Quirin Habermehl", "Habermehl"),
+        ("Skuld - Ylvi Brennecke", "Brennecke"),
+        ("Debt collection - Quirin Habermehl", "Habermehl"),
+        ("Inkasso: Ylvi Brennecke", "Brennecke"),
+        ("Kronofogden - Quirin Habermehl", "Habermehl"),
+    ],
+)
+def test_pay_and_debt_titles_pseudonymize_the_person(text, leaked):
+    for out in _both(text):
+        assert leaked not in out
+
+
+@pytest.mark.parametrize("text", ["Salary Benchmark - Levels.fyi", "Bonus Structure 2027", "Lön - Utbetalningsdag",
+                                  "Bonus - Extra Features", "Salary - Software Engineer", "Debt - Credit Karma",
+                                  "Inkasso - Intrum Justitia", "Gehalt Rechner - Brutto Netto", "Salary: Senior Developer"])
+def test_pay_benchmarks_and_agencies_stay_readable(text):
+    local, hosted = _both(text)
+    assert local == text
+    assert "PERSON_" not in hosted
