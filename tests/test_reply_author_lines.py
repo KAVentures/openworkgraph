@@ -3701,3 +3701,11 @@ def test_school_portals_and_records_protect_the_pupil() -> None:
     for text in ("Omdöme Svenska Matematik", "Klassenbuch Klasse 4b", "Tempus Fugit Bar"):
         for out in _both(text):
             assert out == text, (text, out)
+
+
+def test_class_in_brackets_before_a_school_portal_still_protects_the_pupil() -> None:
+    for text in ("Quirin Habermehl (åk 4) - Unikum", "Quirin Habermehl (Klasse 4b) - Sdui"):
+        for out in _both(text):
+            assert "Habermehl" not in out and "(" in out, (text, out)
+    for out in _both("Schema (åk 4) - Unikum"):
+        assert out == "Schema (åk 4) - Unikum", out
