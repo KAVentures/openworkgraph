@@ -3683,3 +3683,21 @@ def test_english_todo_verbs_protect_listed_names() -> None:
     for text in ("Email Address Verification", "Intro Video Script", "Email Summer Sale", "Email Sequence Builder"):
         for out in _both(text):
             assert out == text, (text, out)
+
+
+def test_school_portals_and_records_protect_the_pupil() -> None:
+    for text, name in (
+        ("Omdöme Quirin Habermehl", "Habermehl"),
+        ("Utvecklingssamtal Quirin Habermehl åk 4", "Habermehl"),
+        ("Klassenbuch Quirin Habermehl", "Habermehl"),
+        ("Quirin Habermehl - Sdui", "Habermehl"),
+        ("Quirin Habermehl | WebUntis", "Habermehl"),
+        ("Omdöme Anna Engelska", "Anna"),
+    ):
+        for out in _both(text):
+            assert name not in out, (text, out)
+    for out in _both("Utvecklingssamtal Quirin Habermehl åk 4"):
+        assert out.endswith(" åk 4"), out
+    for text in ("Omdöme Svenska Matematik", "Klassenbuch Klasse 4b", "Tempus Fugit Bar"):
+        for out in _both(text):
+            assert out == text, (text, out)

@@ -107,7 +107,7 @@ måndag tisdag onsdag torsdag fredag lördag söndag
 STOPWORDS = frozenset("""
 attorney attorneys lawyer lawyers counsel district
 korset stadsmissionen unicef netflix spotify youtube disney hbo hulu twitch reddit wikipedia foundation stiftelse stiftung management förvaltning hausverwaltung charity property properties fastigheter fastighetsbolag bostadsrättsförening brf friskis svettis intrum justitia lowell svea klarna kronofogden
-kids children teens toddlers babies men women him her them everyone everybody someone somebody nobody friends mother's father's mothers fathers valentine's valentines christmas xmas united states kingdom emirates mother father valentine sidor ärenden bokningar inställningar meddelanden dokument keine einträge ergebnisse träffar hela teamet ideas ideen idéer idées secret size founders neue neues neuer neuen första tredje linjen företag företaget swish ihr ihre dein deine mein meine unser unsere ausbildung weiterbildung fortbildung town tilldelad tilldelat otilldelad zugewiesen klass plus premium creative rated private person privat privatperson wlan zugang wifi zwei drei erwachsene erwachsener
+kids children teens toddlers babies men women him her them everyone everybody someone somebody nobody friends mother's father's mothers fathers valentine's valentines christmas xmas united states kingdom emirates mother father valentine sidor ärenden bokningar inställningar meddelanden dokument keine einträge ergebnisse träffar hela teamet ideas ideen idéer idées secret size founders neue neues neuer neuen första tredje linjen företag företaget swish ihr ihre dein deine mein meine unser unsere ausbildung weiterbildung fortbildung svenska matematik engelska biologi kemi fysik geografi samhällskunskap slöjd mathematik englisch town tilldelad tilldelat otilldelad zugewiesen klass plus premium creative rated private person privat privatperson wlan zugang wifi zwei drei erwachsene erwachsener
 program programme programmet season seasons shift shifts clinic clinics klinik kliniken hospital sjukhus sjukhuset vårdcentral vårdcentralen
 folktandvården tandvården mottagning mottagningen praxis vårdgivare healthcare
 inbox outbox sent drafts draft spam trash archive starred important unread read all mail email e-mail
@@ -646,6 +646,11 @@ _POSSESSIVE_OWNER_RE = re.compile(
     r"lönesamtal|begravning|skilsmässa|Kündigung|Krankschreibung|Krankmeldung|Elternzeit|Diagnose|"
     r"Lohnabrechnung|Gehaltsabrechnung|Beerdigung|Scheidung|Abmahnung)(?![\w]))"
 )
+# Months and school subjects that may follow a name in a record title: "Omdöme Anna Engelska".
+_TRAILING_QUALIFIERS = frozenset(
+    "januari februari mars maj juni juli augusti oktober januar februar märz dezember "
+    "svenska matematik engelska biologi kemi fysik geografi samhällskunskap slöjd mathematik englisch".split()
+)
 _DEVICE_AFTER_RE = re.compile(r"\s(?:iPhone|iPad|MacBook|iMac|AirPods|Apple\s+Watch|Galaxy|Pixel)(?![\w])")
 # Chat channel slugs carry names: "#hr-anna-lindqvist", "#anna-erik".
 # A social post or article is titled by its author: "Quirin Schneider on LinkedIn: We're hiring",
@@ -788,6 +793,7 @@ _HR_DOCS = (
     # "1177 Vårdguiden - Ylvi Brennecke", "MyChart - Quirin Habermehl", "Vklass - Emil Brennecke".
     r"(?:1177\s+)?vårdguiden|1177|journalen|mychart|doctolib|doktolib|kry|min\s+doktor|livi|"
     r"försäkringskassan|elternportal|skolplattformen|unikum|vklass|infomentor|schoolsoft|termin(?=\s+für\s)|"
+    r"sdui|webuntis|schulmanager|omdöme|klassenbuch|åtgärdsprogram|förderplan|schülerakte|elevakt|"
     # Identity documents name their holder: "Passport - Ylvi Brennecke", "Körkort Quirin Habermehl".
     r"passport(?:\s+(?:scan|copy|photo|page))?|reisepass|id[\s-]?card|id-?kort|legitimation|körkort|"
     r"driving\s+licen[cs]e|driver['’]?s\s+licen[cs]e|personalausweis|führerschein|bankid|"
@@ -865,7 +871,7 @@ _DOCUMENT_WORDS = frozenset(
 _HR_NAME = _REPLY_AUTHOR_WORD + r"(?:\s" + _REPLY_AUTHOR_WORD + r"){1,2}"
 _HR_DOC_NAME_RE = re.compile(
     r"(?i:(?<![\w])(?:" + _HR_DOCS + r"))(?P<sep>(?:\s+(?:19|20)\d{2})?\s*[-–—:|]\s*|(?:\s+(?:19|20)\d{2})?\s+(?:for|für|för|pour|para)\s+|(?:\s+(?:19|20)\d{2})?\s+)"
-    r"(?P<name>" + _HR_NAME + r")(?=\s*(?:$|[-–—|(.,;:]|\d))"
+    r"(?P<name>" + _HR_NAME + r")(?=\s*(?:$|[-–—|(.,;:]|\d)|\s(?:åk|klass|Klasse|class|grade)\s)"
     r"|(?:^|(?<=[\s:|/\\]))(?P<name2>" + _HR_NAME + r")(?=\s*[-–—:|]\s*(?i:" + _HR_DOCS + r")(?![\w])"
     # A forwarded or replied application: "Fwd: Ylvi Brennecke CV", "Re: Quirin Habermehl application".
     r"|\s+(?i:cv|resume|résumé|lebenslauf|ansökan|bewerbung|application|candidature|candidatura)(?:\s+\d{4})?\s*$"
@@ -1725,7 +1731,9 @@ class Detector:
             # "Reisekostenabrechnung Quirin Habermehl März": a trailing month is not part of the name.
             tail = ""
             parts = name.split(" ")
-            while len(parts) > 2 and parts[-1].casefold() in reply_blocked:
+            while (len(parts) > 2 or (len(parts) == 2 and self._first(parts[0]) and not self._ambiguous(parts[0])
+                                       and parts[-1].casefold() in _TRAILING_QUALIFIERS)) \
+                    and parts[-1].casefold() in reply_blocked:
                 tail = " " + parts.pop() + tail
             if tail:
                 name = " ".join(parts)
