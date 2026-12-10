@@ -80,3 +80,22 @@ def test_multi_line_signatures_are_protected(text, leaks, kept):
 def test_headings_before_role_words_stay_readable(text):
     for out in _both(text):
         assert out == text
+
+
+@pytest.mark.parametrize("text,leaks", [
+    ("[10:42] Ylvi Brennecke: deploy done", ("Ylvi", "Brennecke")),
+    ("10:42 - Quirin Habermehl: lgtm", ("Quirin", "Habermehl")),
+    ("Quirin Habermehl  10:42 AM\nshipping it", ("Quirin", "Habermehl")),
+    ("Ottilie Brandauer, 10:42\nok", ("Ottilie", "Brandauer")),
+])
+def test_timed_chat_speakers_are_protected(text, leaks):
+    for out in _both(text):
+        assert not any(leak in out for leak in leaks) and "10:42" in out, out
+
+
+@pytest.mark.parametrize("text", [
+    "[10:42] Build Server: ok", "10:00 Release Notes: v2", "09:30 Daily Standup: notes", "Meeting Room  10:42 AM",
+])
+def test_systems_and_headings_next_to_a_time_stay_readable(text):
+    for out in _both(text):
+        assert out == text

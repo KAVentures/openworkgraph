@@ -38,6 +38,20 @@ _SIGNATURE_BLOCK_NAME = re.compile(
     r"(?:^|(?<=\n))[ \t]*([A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ]{1,40}(?:[ \t]+[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ'’-]{1,40}){1,2})"
     r"(?=[ \t]*\n[^\n]{0,80}?(?i:(?<![\w])(?:" + _JOB_TITLE_WORDS + r"))(?![\w]))"
 )
+# Chat transcript speakers next to a timestamp: "[10:42] Ylvi Brennecke: …",
+# "10:42 - Quirin Habermehl: …", Slack's "Quirin Habermehl  10:42 AM" and
+# WhatsApp's "Ottilie Brandauer, 10:42".
+_SPEAKER_NAME = r"[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ'’-]{1,40}(?:[ \t]+[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ'’-]{1,40}){1,2}"
+_TIME = r"\d{1,2}[:.]\d{2}(?::\d{2})?(?:[ \t]?(?:[AaPp]\.?[Mm]\.?))?"
+_TIMED_SPEAKER = re.compile(
+    r"(?:^|(?<=\n))[ \t]*(?:\[?" + _TIME + r"\]?[ \t]*[-–—]?[ \t]*)(" + _SPEAKER_NAME + r")(?=[ \t]*:)"
+    r"|(?:^|(?<=\n))[ \t]*(" + _SPEAKER_NAME + r")(?=(?:[ \t]{2,}|,[ \t]*|[ \t]+[-–—][ \t]+)" + _TIME + r"[ \t]*(?:\n|$))"
+)
+_SYSTEM_SPEAKERS = frozenset(
+    "server build deploy deployment monitor monitoring alert alerts alertmanager pipeline scheduler cron service "
+    "assistant agent support helpdesk notification notifications reminder calendar meeting room standup notes "
+    "release daily weekly agenda update updates summary log logs error warning info debug".split()
+)
 _SLASH_SIGNATURE = re.compile(
     r"(?<![\w/])/[ \t]+([A-ZÅÄÖ][a-zåäö]{2,40})(?=\s*(?:$|[\n.,;]))"
 )
@@ -104,6 +118,17 @@ def redact_explicit_person_cues(
 
     text = _SELF_NAME_CUE.sub(replace, text)
     text = _SLASH_SIGNATURE.sub(replace, text)
+    def speaker(match: re.Match[str]) -> str:
+        group = 1 if match.group(1) else 2
+        name = match.group(group)
+        if any(w.casefold() in blocked() or w.casefold() in _ACTIVITY_NON_PERSONS or w.casefold() in _SYSTEM_SPEAKERS
+               for w in name.split()):
+            return match.group(0)
+        start = match.start(group) - match.start()
+        return match.group(0)[:start] + person_token(name) + match.group(0)[start + len(name):]
+
+    if re.search(r"\d[:.]\d\d", text):
+        text = _TIMED_SPEAKER.sub(speaker, text)
     if "\n" in text:
         text = _THANKS_SIGNATURE.sub(replace, text)
 
