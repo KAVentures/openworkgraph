@@ -1594,7 +1594,7 @@ def test_delegation_to_desks_and_teams_stays_readable(text):
 
 
 @pytest.mark.parametrize("text", ["Privacy Policy - Telegram", "Terms of Service - Signal", "Help Center - WhatsApp",
-                                  "Log In - Messenger"])
+                                  "Log In - Messenger", "Gaming Video | Facebook", "Business Suite | Facebook"])
 def test_messenger_site_pages_stay_readable(text):
     for out in _both(text):
         assert out == text

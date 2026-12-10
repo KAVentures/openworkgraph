@@ -495,7 +495,8 @@ _APP_SEGMENT_WORDS = frozenset(
     "lever ashby teamtailor recruitee workable successfactors hubspot salesforce pipedrive zoho crm lime upsales "
     "freshsales contact contacts kontakt kontakter lead leads deal deals privacy policy terms service conditions "
     "cookie cookies legal faq support download downloads pricing features blog careers press security help "
-    "center centre login sign log account".split()
+    "center centre login sign log account gaming video videos business suite marketplace reels watch explore events "
+    "pages page ads insights memories friends birthdays photos stories top trending".split()
 )
 # An owner's room, calendar or notebook names them in the possessive: Zoom's
 # "Torvald Kessling's Personal Meeting Room", "Anna's Calendar".
