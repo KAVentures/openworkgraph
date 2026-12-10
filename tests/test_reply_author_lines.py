@@ -527,3 +527,22 @@ def test_hosted_does_not_label_timestamps_and_limits_as_phones(text):
 def test_hosted_still_hides_dialable_digit_runs(text):
     out = PublicRedactor(secret="x" * 32, principal="p").text(text)
     assert "PHONE_" in out and not any(ch.isdigit() for ch in out.replace(out.split()[1], ""))
+
+
+def test_wrapped_email_gets_the_same_token_as_the_bare_address():
+    from server.ai_context import redact_contextually
+
+    bare = redact_contextually("see jane@acme.com now").split()[1]
+    for wrapped in ("`jane@acme.com`", "{jane@acme.com}", "'jane@acme.com'"):
+        out = redact_contextually(f"see {wrapped} now")
+        assert out == f"see {wrapped[0]}{bare}{wrapped[-1]} now"
+
+
+@pytest.mark.parametrize("text", [
+    "**Version:** `employee_onboarding@1.0.0`. This", "react@18.3.1", "user@192.168.1.1",
+    "requires an integer `@odata.count` equal",
+])
+def test_version_pins_and_code_identifiers_are_not_emails(text):
+    from server.ai_context import redact_contextually
+
+    assert redact_contextually(text) == text

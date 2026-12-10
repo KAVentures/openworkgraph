@@ -28,7 +28,11 @@ EMAIL_RE = re.compile(
     # A sentence-ending full stop is not part of the address ("mail lena@firma.se.").
     # "/", "?", "=" and "&" separate URL parts, so "?email=anna@firma.se" masks
     # only the address and the rest of the link stays.
-    r"(?<![\w.+-])([A-Z0-9.!#$%'*+^_`{|}~-]+@[A-Z0-9-]+(?:\.[A-Z0-9-]+)+)(?![\w-]|\.[\w-])",
+    # The address starts with a letter, digit or underscore, so wrapping quotes,
+    # backticks and braces ("`jane@acme.com`", "{jane@acme.com}") stay outside it
+    # and the token matches the bare address.
+    # The top-level domain is alphabetic: "employee_onboarding@1.0.0" is a version pin.
+    r"(?<![\w.+-])([A-Z0-9_][A-Z0-9.!#$%'*+^_`{|}~-]*@[A-Z0-9-]+(?:\.[A-Z0-9-]+)*\.[A-Z][A-Z-]*[A-Z])(?![\w-]|\.[\w-])",
     re.IGNORECASE,
 )
 DISPLAY_EMAIL_RE = re.compile(
