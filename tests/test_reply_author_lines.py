@@ -3917,3 +3917,32 @@ def test_onboarding_references_and_salary_talks_protect_the_person():
     ):
         for out in _both(text):
             assert out == text, (text, out)
+
+
+def test_travel_and_celebrations_protect_the_person():
+    for text, name in (
+        ("Hochzeit von Quirin Habermehl", "Habermehl"),
+        ("Wedding of Quirin Habermehl", "Habermehl"),
+        ("Farewell for Quirin Habermehl", "Habermehl"),
+        ("Avtackning av Quirin Habermehl", "Habermehl"),
+        ("Abholung von Quirin Habermehl", "Habermehl"),
+        ("Flug für Thomas Schneider", "Schneider"),
+        ("Flyg för Anna Lindqvist", "Lindqvist"),
+        ("Tågbiljett för Anna Lindqvist", "Lindqvist"),
+        ("Hochzeit Thomas Schneider", "Schneider"),
+        ("Bröllop Anna Lindqvist", "Lindqvist"),
+    ):
+        for out in _both(text):
+            assert name not in out, (text, out)
+    for text in (
+        "Flug für Frankfurt München",
+        "Flight for London Heathrow",
+        "Ticket für Champions League",
+        "Ticket für Rock Am Ring",
+        "Hochzeit Location Ideen",
+        "Hochzeit von Figaro",
+        "Abschied Kollegen Geschenk",
+        "Hämtning Paket Postnord",
+    ):
+        for out in _both(text):
+            assert out == text, (text, out)

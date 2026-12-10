@@ -324,6 +324,8 @@ STRONG_CUES = (
     r"familie|familjen|famille|familia|"
     r"recording\s+by|recorded\s+by|aufnahme\s+von|inspelning\s+(?:av|från)|"
     r"(?:bestellung|beställning|gutschein|presentkort|geschenkkarte|gift\s+card|voucher)\s+(?:für|för|for|till|to)|order\s+for|versand\s+an|"
+    r"(?:hochzeit|geburtstag|geburtstagsfeier|abschied|abschiedsfeier|abholung|verabschiedung)\s+von|"
+    r"(?:bröllop|födelsedagskalas|kalas|avtackning|hämtning)\s+(?:för|av)|(?:wedding|farewell|pick\s*up|pickup)\s+(?:of|for)|"
     r"(?:liefer|rechnungs)adresse\s*:|(?:leverans|fakturerings)adress\s*:|(?:shipping|delivery|billing)\s+address\s*:|"
     r"automatische\s+antwort|automatic\s+reply|auto-?reply|autosvar|abwesenheitsnotiz|"
     r"student|elev|pupil|applicant|sökande|trainee|praktikant|barn\s*:|child\s*:|child['’]s\s+name\s*:|barnets\s+namn\s*:|"
@@ -390,7 +392,9 @@ WEAK_CUES = (
     # Funerals and baptisms: "Begravning Anna Lindqvist", "Beerdigung Thomas Schneider"; listed names only.
     r"begräbnis|beerdigung|begravning|trauerfeier|taufe|dop|"
     # Leave: "Urlaub Thomas Schneider", "Semester Anna Lindqvist"; listed names only.
-    r"urlaub|semester|vacation|ledighet|föräldraledighet|elternzeit|(?:e-?)?rezept\s+für|(?:e-?)?recept\s+för|prescription\s+for"
+    r"urlaub|semester|vacation|ledighet|föräldraledighet|elternzeit|(?:e-?)?rezept\s+für|(?:e-?)?recept\s+för|prescription\s+for|"
+    r"(?:flug|flyg|flight|hotel|hotell|bahnticket|zugticket|tågbiljett|reise|resa)\s+(?:für|för|for)|"
+    r"hochzeit|bröllop|wedding|abschied|avtackning|farewell|abholung|hämtning|geburtstagsfeier|födelsedagskalas"
 )
 # An en or em dash after the cue counts like a colon: "Interview – Ylvi Brennecke – Backend".
 # Quotes and markup may open a captured title: '"Meeting with …"', "*Call with …*",
