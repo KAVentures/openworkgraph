@@ -885,7 +885,7 @@ _PLACE_WORDS = _TEAM_WORDS | frozenset(
     "help helpdesk network wifi wi-fi plan process manager director engineer lead owner admin user users".split()
 )
 _PAIR_MEETING_RE = re.compile(
-    r"(?<![\w'’-])(?P<a>" + _PAIR_NAME + r")(?P<mark>" + _PAIR_MARK + r")(?P<b>" + _PAIR_NAME + r")"
+    r"(?<![\w'’-])(?P<a>" + _PAIR_NAME + r")(?P<mark>" + _PAIR_MARK + r"|\s+(?:and|och|und)\s+)(?P<b>" + _PAIR_NAME + r")"
     r"(?=\s*(?:[-–—:|]\s*)?(?i:1:1|1-1|sync|catch-?up|check-?in|weekly|meeting|call|lunch|coffee|fika|intro|chat|"
     r"planning|standup|stand-up|avstämning)(?![\w]))"
     # The meeting word first: "Weekly 1:1 Ylvi/Quirin", "Sync: Ylvi Brennecke / Quirin Habermehl".
@@ -894,6 +894,11 @@ _PAIR_MEETING_RE = re.compile(
     # Two full names paired on their own: "Ylvi Brennecke <> Quirin Habermehl".
     r"|(?:^|(?<=[\n|]))[ \t]*(?P<a3>" + _REPLY_AUTHOR_WORD + r"\s" + _REPLY_AUTHOR_WORD + r")"
     r"(?P<mark3>\s*(?:<>|<->|×)\s*|\s+x\s+)(?P<b3>" + _REPLY_AUTHOR_WORD + r"\s" + _REPLY_AUTHOR_WORD + r")[ \t]*$"
+    # Calendar invitations: "Invitation: Ylvi Brennecke <> Quirin @ Thu Dec 10, 2026".
+    r"|(?i:(?:updated\s+)?invitation|(?:uppdaterad\s+)?inbjudan|(?:aktualisierte\s+)?einladung|"
+    r"(?:tentatively\s+)?accepted|declined|accepterad|avböjd|angenommen|abgelehnt)\s*:\s*"
+    r"(?P<a4>" + _PAIR_NAME + r")(?P<mark4>" + _PAIR_MARK + r"|\s+(?:and|och|und)\s+)(?P<b4>" + _PAIR_NAME + r")"
+    r"(?=\s+(?:(?i:1:1|1-1|sync|weekly|intro|chat|call)\s+)?@\s)"
 )
 _JA_FULL_NAME_RE = re.compile(
     r"(?<![㐀-鿿])(?P<name>(?:" + _alternation(_JA_SURNAMES) + r")(?:\s|　)[㐀-鿿]{1,3})(?![㐀-鿿぀-ヿ])"
@@ -1761,8 +1766,12 @@ class Detector:
             return not any(w.casefold() in pair_blocked for w in name.split())
 
         def pair_meeting(m: re.Match[str]) -> str:
-            k = "" if m.group("a") else "2" if m.group("a2") else "3"
+            k = "" if m.group("a") else "2" if m.group("a2") else "3" if m.group("a3") else "4"
             a, b = m.group("a" + k), m.group("b" + k)
+            # "Black and White Photography Meeting": a word joiner needs full or listed given names.
+            if m.group("mark" + k).strip() in ("and", "och", "und") and not all(
+                    len(n.split()) >= 2 or self._first(n) for n in (a, b)):
+                return m.group(0)
             if pair_ok(a) and pair_ok(b):
                 lead = m.group(0)[:m.start("a" + k) - m.start()]
                 return lead + self.person_token(a) + m.group("mark" + k) + self.person_token(b)

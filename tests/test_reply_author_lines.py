@@ -2942,3 +2942,21 @@ def test_meals_visits_and_catch_ups_pseudonymize_the_person():
                  "Drinks: Happy Hour Menu", "Sync w/ Design Team", "Catch Up - Netflix", "Catch-up TV - SVT Play"]:
         for out in _both(text):
             assert out == text, (text, out)
+
+
+def test_invitation_pairs_and_word_joined_full_names_pseudonymize_both_people():
+    for text, names in [("Invitation: Ylvi Brennecke <> Quirin @ Thu Dec 10, 2026", ["Brennecke", "Quirin"]),
+                        ("Invitation: Ylvi Brennecke <> Quirin Habermehl @ Thu Dec 10, 2026", ["Brennecke", "Habermehl"]),
+                        ("Accepted: Anna / Erik 1:1 @ Weekly from 10am", ["Anna", "Erik"]),
+                        ("Einladung: Anna und Erik @ Do 10. Dez. 2026", ["Anna", "Erik"]),
+                        ("Ylvi Brennecke and Quirin Habermehl 1:1", ["Brennecke", "Habermehl"]),
+                        ("Anna and Erik weekly", ["Anna", "Erik"])]:
+        for out in _both(text):
+            assert all(n not in out for n in names) and "PERSON_" in out, (text, out)
+    for text in ["Sales and Marketing sync", "Product and Engineering weekly", "Design and Research Planning",
+                 "Invitation: Acme <> Globex @ Thu Dec 10, 2026", "Invitation: Product Review @ Thu Dec 10",
+                 "Invitation: Design / Eng sync @ Mon", "Invitation: Q4 Planning & Budget @ Fri",
+                 "Ops and Finance call", "Black and White Photography Meeting", "Invitation: Black and White @ Mon Dec 14",
+                 "Invitation: Rock and Roll @ Fri", "Salt and Pepper Planning", "Search and Rescue Planning"]:
+        for out in _both(text):
+            assert out == text, (text, out)
