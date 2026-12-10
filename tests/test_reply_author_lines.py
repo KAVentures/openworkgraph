@@ -3332,3 +3332,8 @@ def test_unlisted_pairs_ending_in_org_nouns_stay_readable():
     for text in ("Chat with Priya Patel", "Call with Priya Hall"):
         local, hosted = _both(text)
         assert "Priya" not in local and "Priya" not in hosted, (text, local, hosted)
+
+
+def test_product_tier_names_after_cues_stay_readable():
+    for text in ("Email from Duolingo Plus", "Email from Adobe Creative Cloud", "Email from Acme Premium", "Adobe Acrobat"):
+        assert _both(text) == (text, text), text
