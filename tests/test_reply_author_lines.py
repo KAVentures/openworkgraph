@@ -1075,3 +1075,27 @@ def test_identity_document_file_names_are_pseudonymized(text, leaked):
 def test_identity_document_templates_stay_readable(text):
     for out in _both(text):
         assert out == text
+
+
+@pytest.mark.parametrize(
+    "text, leaked",
+    [
+        ("Vergadering met Quirin Habermehl", "Habermehl"),
+        ("Gemiste oproep van Ylvi Brennecke", "Brennecke"),
+        ("Chiamata persa da Ylvi Brennecke", "Brennecke"),
+        ("Wiadomość od Ylvi Brennecke", "Brennecke"),
+        ("Reunião com Quirin Habermehl", "Habermehl"),
+        ("Ciao Ylvi,", "Ylvi"),
+        ("Cześć Quirin,", "Quirin"),
+    ],
+)
+def test_dutch_italian_polish_portuguese_cues_protect_names(text, leaked):
+    for out in _both(text):
+        assert leaked not in out
+
+
+@pytest.mark.parametrize("text, kept", [("Olá Ylvi,", "Olá "), ("Ciao a tutti,", "Ciao a tutti"),
+                                        ("Messaggio da Google", "Google")])
+def test_greeting_words_and_senders_stay_readable(text, kept):
+    for out in _both(text):
+        assert kept in out

@@ -120,6 +120,7 @@ terminal xcode cursor vscode code chatgpt openai claude anthropic copilot gemini
 whatsapp telegram signal messenger facebook linkedin twitter instagram youtube reddit wikipedia
 cosmic cambio epic cerner melior takecare take care pmo journalen 1177 inera
 acme corp inc ltd llc gmbh ab aktiebolag oy as asa plc co group holding holdings
+hola olá ola oi ciao salve cześć witaj hoi goedemorgen buongiorno bonjour salut
 """.split()) | MONTHS_DAYS
 
 _COMPANY_SUFFIXES = frozenset("ab inc ltd llc gmbh oy as asa plc corp co aktiebolag".split())
@@ -202,6 +203,10 @@ STRONG_CUES = (
     r"meeting\s+notes|notes\s+(?:on|from)|feedback\s+(?:for|on|from)|reference\s+check|mötesanteckningar|feedback\s+till|"
     r"congratulate|happy\s+birthday,?|grattis(?:\s+på\s+födelsedagen)?,?|"
     r"message\s+from|email\s+from|mail\s+from|reply\s+to|cc|bcc|attendee|assigned\s+to|assignee|dm\s+with|"
+    r"vergadering\s+met|gesprek\s+met|overleg\s+met|(?:gemiste\s+)?oproep\s+van|bericht\s+van|e-?mail\s+van|"
+    r"incontro\s+con|riunione\s+con|chiamata(?:\s+persa)?\s+da|messaggio\s+da|e-?mail\s+da|"
+    r"rozmowa\s+z|(?:nieodebrane\s+)?połączenie\s+od|wiadomość\s+od|"
+    r"reunião\s+com|conversa\s+com|chamada(?:\s+perdida)?\s+de|mensagem\s+de|"
     r"(?:re)?assigned\s+(?:this|the)\s+(?:issue|task|ticket|card|item)\s+to|comment\s+from|kommentar\s+från|kommentar\s+von|commentaire\s+de|comentario\s+de|reviewers?\s*:|requested\s+reviewers?\s*:|granskare\s*:|prüfer(?:in)?\s*:|relecteur\s*:|revisor(?:a)?\s*:|"
     r"owner|contact|dear|hi|hello|hej|hejsan|kära|käre|hallå|tjena|hei|hallo|liebe|lieber|bonjour|hola|querid[oa]|estimad[oa]|möte\s+med|samtal\s+med|ring|ringa|"
     r"skickat\s+av|tilldelad|mottagare|avsändare|patient|c/o|care\s+of|attn\.?|"

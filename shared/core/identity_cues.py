@@ -185,7 +185,7 @@ _SLASH_SIGNATURE = re.compile(
     r"(?<![\w/])/[ \t]+([A-ZÅÄÖ][a-zåäö]{2,40})(?=\s*(?:$|[\n.,;]))"
 )
 _GREETING_NAME_CUE = re.compile(
-    r"(?i:(?<!\w)(?:välkommen|hej|hejsan|hello|hi|hey|dear|welcome|kära|käre|hallå|tjena|hei|hallo|liebe|lieber|bonjour|cher|chère|hola|querido|querida|estimado|estimada|beste))"
+    r"(?i:(?<!\w)(?:välkommen|hej|hejsan|hello|hi|hey|dear|welcome|ciao|salve|cześć|witaj|olá|ola|oi|hoi|goedemorgen|buongiorno|bom\s+dia|kära|käre|hallå|tjena|hei|hallo|liebe|lieber|bonjour|cher|chère|hola|querido|querida|estimado|estimada|beste))"
     r"[ \t]*[,!]?\s+@?([A-ZÅÄÖ][a-zåäö]{2,40}(?:[ \t]+[A-ZÅÄÖ][a-zåäö]{2,40}(?=[ \t]*(?:[!,.?:;]|$|to\s+the\b|till\s+)))?)(?=[\s!,.?:;]|$)"
 )
 # Two people greeted together: "Hi Quirin and Ylvi,", "Hej Ylvi och Quirin!".
