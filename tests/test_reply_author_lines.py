@@ -4338,3 +4338,23 @@ def test_norwegian_and_danish_hr_records_protect_the_person():
     ):
         for out in _both(text):
             assert out == text, (text, out)
+
+
+def test_finnish_hr_records_protect_the_person():
+    for text in (
+        "Työsopimus Quirin Habermehl",
+        "Palkkalaskelma Quirin Habermehl",
+        "Sairauslomatodistus Quirin Habermehl",
+        "Irtisanominen Quirin Habermehl",
+        "Kehityskeskustelu Quirin Habermehl",
+        "Työtodistus Quirin Habermehl",
+    ):
+        for out in _both(text):
+            assert "Habermehl" not in out, (text, out)
+    for text in (
+        "Työsopimus Malli Pohja",
+        "Kehityskeskustelu Kysymykset Lista",
+        "Irtisanominen Ohjeet Esimerkki",
+    ):
+        for out in _both(text):
+            assert out == text, (text, out)
