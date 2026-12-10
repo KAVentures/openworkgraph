@@ -327,7 +327,11 @@ _HR_SINGLE_NAME = re.compile(
 # ADDRESS_1A2B3C", "Quirin Habermehl - ADDRESS_…".
 _NAME_BY_ADDRESS = re.compile(
     r"(?<![\w'’@-])(?P<name>[A-ZÅÄÖ][a-zåäöéü'’-]{1,30}(?:[ \t][A-ZÅÄÖ][a-zåäöéü'’-]{1,30}){1,2})"
-    r"(?=[ \t]*(?:,|[-–—|])[ \t]*ADDRESS_[0-9A-F]{6,})"
+    r"(?=[ \t]*(?:,|[-–—|])[ \t]*(?:ADDRESS|PHONE|EMAIL|PERSONNUMMER|SENSITIVE_NUMBER|ID)_[0-9A-F]{6,}"
+    # Birth dates and ages describe one person: "Quirin Habermehl (born 1988)",
+    # "Ylvi Brennecke f. 1990", "Quirin Habermehl geb. 12.03.1985", "Ylvi Brennecke, 34 år".
+    r"|[ \t]*,?[ \t]*\(?(?i:born|b\.|f\.|född|geb\.|geboren|né|née)[ \t]+(?:(?:\d{1,2}[./][ \t]?\d{1,2}[./][ \t]?)?(?:19|20)\d{2}|(?:SENSITIVE_NUMBER|DATE)_[0-9A-F]{6,})"
+    r"|[ \t]*,[ \t]*\d{1,2}[ \t]*(?i:år|years?(?:[ \t]+old)?|y/o|jahre)(?![\w]))"
 )
 _HR_SINGLE_NON_NAMES = frozenset(
     "questions question checklist experience day week status process agenda notes note template templates "

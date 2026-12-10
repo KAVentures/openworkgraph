@@ -2664,3 +2664,23 @@ def test_talk_to_cues_pseudonymize_full_names_but_not_teams():
                  "Speak with Customer Service", "Talk to Marketing", "@user.name"]:
         for out in _both(text):
             assert out == text, (text, out)
+
+
+def test_full_names_beside_birth_dates_ages_and_contact_tokens_are_pseudonymized():
+    for text, name in [
+        ("Quirin Habermehl (born 1988)", "Habermehl"),
+        ("Ylvi Brennecke f. 1990", "Brennecke"),
+        ("Quirin Habermehl geb. 12.03.1985", "Habermehl"),
+        ("Quirin Habermehl, född 1985-03-12", "Habermehl"),
+        ("Ylvi Brennecke, 34 år", "Brennecke"),
+        ("Ylvi Brennecke, 34 years old", "Brennecke"),
+        ("Ylvi Brennecke - 0701234567", "Brennecke"),
+    ]:
+        for out in _both(text):
+            assert name not in out and "PERSON_" in out, (text, out)
+    for text in ["Version History, 12, Main", "Windows Server, 2019, Datacenter", "Python Release (born 1991)",
+                 "Sprint Review, 14 days"]:
+        for out in _both(text):
+            assert out == text, (text, out)
+    for out in _both("Customer Support - 0701234567"):
+        assert out.startswith("Customer Support - "), out
