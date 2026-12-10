@@ -250,3 +250,28 @@ def test_payment_and_delivery_names_are_protected(text, leaks):
 def test_places_and_accounts_after_payment_cues_stay_readable(text):
     for out in _both(text):
         assert out == text
+
+
+@pytest.mark.parametrize("text,leaks", [
+    ("Ticket #4821 from Quirin Habermehl", ("Quirin", "Habermehl")),
+    ("Application from Ylvi Brennecke", ("Ylvi", "Brennecke")),
+    ("New application: Quirin Habermehl – Senior Engineer", ("Quirin", "Habermehl")),
+    ("Referred by Ylvi Brennecke", ("Ylvi", "Brennecke")),
+    ("Hiring manager: Quirin Habermehl", ("Quirin", "Habermehl")),
+    ("Employee: Quirin Habermehl", ("Quirin", "Habermehl")),
+    ("Närmaste chef: Ylvi Brennecke", ("Ylvi", "Brennecke")),
+    ("Reports to Quirin Habermehl", ("Quirin", "Habermehl")),
+    ("Guest: Ylvi Brennecke", ("Ylvi", "Brennecke")),
+])
+def test_support_recruiting_and_hr_fields_are_protected(text, leaks):
+    for out in _both(text):
+        assert not any(leak in out for leak in leaks), out
+
+
+@pytest.mark.parametrize("text", [
+    "Manager: Process Manager", "Owner: Process Manager", "Guest: Wi-Fi Network", "Employee Self Service",
+    "Reports to Finance", "Hiring Manager Dashboard",
+])
+def test_role_and_setting_phrases_stay_readable(text):
+    for out in _both(text):
+        assert out == text
