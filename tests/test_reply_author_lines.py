@@ -1166,3 +1166,27 @@ def test_absence_and_presence_statuses_are_pseudonymized(text, leaked):
 def test_team_and_system_statuses_stay_readable(text):
     for out in _both(text):
         assert out == text
+
+
+@pytest.mark.parametrize(
+    "text, leaked",
+    [
+        ("Birthday: Quirin Habermehl", "Habermehl"),
+        ("Quirin Habermehl fyller 40 idag", "Habermehl"),
+        ("Ylvi Brennecke turns 35 today", "Brennecke"),
+        ("Ylvi Brennecke's work anniversary", "Brennecke"),
+        ("Wedding of Quirin Habermehl and Ylvi Brennecke", "Brennecke"),
+        ("Funeral of Quirin Habermehl", "Habermehl"),
+        ("Farewell party for Quirin Habermehl", "Habermehl"),
+    ],
+)
+def test_life_event_names_are_pseudonymized(text, leaked):
+    for out in _both(text):
+        assert leaked not in out
+
+
+@pytest.mark.parametrize("text", ["Product Launch turns 10 today", "Farewell party for Office Building",
+                                  "Birthday: Company Anniversary"])
+def test_life_event_phrases_without_a_person_stay_readable(text):
+    for out in _both(text):
+        assert out == text

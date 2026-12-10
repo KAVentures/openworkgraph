@@ -203,6 +203,11 @@ STRONG_CUES = (
     r"meeting\s+notes|notes\s+(?:on|from)|feedback\s+(?:for|on|from)|reference\s+check|mötesanteckningar|feedback\s+till|"
     r"congratulate|happy\s+birthday,?|grattis(?:\s+på\s+födelsedagen)?,?|"
     r"message\s+from|email\s+from|mail\s+from|reply\s+to|cc|bcc|attendee|assigned\s+to|assignee|dm\s+with|"
+    r"birthday\s*:|födelsedag\s*:|geburtstag\s*:|anniversaire\s*:|cumpleaños\s*:|"
+    r"(?:wedding|funeral|memorial(?:\s+service)?|bröllop|begravning|hochzeit|beerdigung)\s+(?:of|for|för|av|von)|"
+    r"in\s+loving\s+memory\s+of|till\s+minne\s+av|minnesstund\s+för|"
+    r"(?:baby\s+shower|farewell\s+(?:party|lunch|drinks)|retirement\s+party|leaving\s+(?:party|drinks|do)|"
+    r"going-away\s+party|send-off|avtackning|avskedsfest|abschiedsfeier)\s+(?:for|of|för|av|till|für)|"
     r"(?:package|parcel|delivery|shipment|paket|försändelse)\s+(?:for|till|för|für)|"
     r"(?:reservation|booking|table|bokning|bordsbokning|reservierung|buchung|réservation|reserva)(?:\s+confirmed)?\s+(?:for|för|für|pour|para)|"
     r"booking\s+confirmed\s+for|ticket\s*holder\s*:|(?:guest|passenger|traveller|traveler|holder|customer|"
@@ -466,7 +471,8 @@ _POSSESSIVE_OWNER_RE = re.compile(
     # Everyday nouns need a two- or three-word name: "Apple's birthday event" is not a person.
     r"|(?<![\w'’-])(?P<full>" + _REPLY_AUTHOR_WORD + r"(?:\s" + _REPLY_AUTHOR_WORD + r"){1,2})(?P<fs>['’]s)"
     r"(?=\s(?i:meeting|birthday|1:1|schedule|cv|resume|résumé|portfolio|availability|booking\s+page|office\s+hours|notion|to-?do\s+list|"
-    r"tasks|out\s+of\s+office|photos?|pictures?|headshot|selfie|voicemail|pr|pull\s+request|merge\s+request|commit|branch|fork|draft|slides|deck|presentation|"
+    r"tasks|out\s+of\s+office|photos?|pictures?|headshot|selfie|voicemail|(?:work\s+)?anniversary|wedding|"
+    r"funeral|retirement|farewell|pr|pull\s+request|merge\s+request|commit|branch|fork|draft|slides|deck|presentation|"
     r"spreadsheet|timesheet|expense\s+report|travel|trip|leave|vacation|parental\s+leave|sick\s+leave)(?![\w]))"
     # Swedish genitive without an apostrophe, only for two-word names before a
     # personal noun: "Quirin Habermehls kalender", "Ylvi Brenneckes möte".

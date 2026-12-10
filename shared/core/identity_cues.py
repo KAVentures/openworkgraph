@@ -104,6 +104,8 @@ _MEETING_PARTICIPANT = re.compile(
     r"merged\s+(?:pull\s+request|merge\s+request|PR|commit)|pushed\s+to|opened\s+(?:issue|pull\s+request|PR|a\s+pull\s+request)|"
     r"paid\s+you|requested\s+\$|sent\s+you\s+\$|is\s+your\s+(?:driver|dasher|courier|shopper)|"
     r"closed\s+this|reopened\s+this|"
+    # Birthdays: "Quirin Habermehl fyller 40 idag", "Ylvi Brennecke turns 35 today".
+    r"fyller\s+(?:\d{2,3}|år)|turns\s+\d{2,3}|wird\s+\d{2,3}|has\s+a\s+birthday|har\s+födelsedag|hat\s+geburtstag|"
     # Absence and presence: "Quirin Habermehl is on parental leave", "… är sjuk idag".
     r"is\s+(?:out\s+of\s+(?:the\s+)?office|ooo|away|off\s+today|sick|ill|on\s+(?:parental|sick|maternity|paternity|"
     r"annual|medical|bereavement)\s+leave|on\s+leave|on\s+vacation|on\s+holiday|working\s+(?:remotely|from\s+home)|"
@@ -231,7 +233,8 @@ _SOCIAL_ACTIVITY = re.compile(
 _ACTIVITY_NON_PERSONS = frozenset(
     "actions bot dependabot renovate copilot codecov sonarcloud sonarqube vercel netlify jenkins "
     "slackbot zapier sentry snyk coderabbit automation workflow system admin integration "
-    "desk helpdesk support service services server servers pipeline queue channel room office".split()
+    "desk helpdesk support service services server servers pipeline queue channel room office "
+    "product launch project app company blog website site podcast newsletter brand store shop".split()
 )
 # Imperative requests name the addressee but are not a generic invitation
 # to classify every capitalized UI noun as a person's name.
