@@ -3709,3 +3709,25 @@ def test_class_in_brackets_before_a_school_portal_still_protects_the_pupil() -> 
             assert "Habermehl" not in out and "(" in out, (text, out)
     for out in _both("Schema (åk 4) - Unikum"):
         assert out == "Schema (åk 4) - Unikum", out
+
+
+def test_inquiries_customers_and_callbacks_protect_the_person() -> None:
+    for text in (
+        "Anfrage von Quirin Habermehl",
+        "Förfrågan från Quirin Habermehl",
+        "Kunde: Quirin Habermehl",
+        "Rückrufbitte Quirin Habermehl",
+        "Rückruf an Quirin Habermehl",
+        "Återkoppling till Quirin Habermehl",
+    ):
+        for out in _both(text):
+            assert "Habermehl" not in out, (text, out)
+    for text in (
+        "Kunde: Deutsche Telekom",
+        "Kunde: Neukunde Berlin",
+        "Förfrågan från Skatteverket",
+        "Återkoppling till Ledningsgruppen",
+        "Rückruf Produkt Serie",
+    ):
+        for out in _both(text):
+            assert out == text, (text, out)
