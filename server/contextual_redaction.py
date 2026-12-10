@@ -907,6 +907,12 @@ _CITY_SURNAMES = frozenset(
     "bergen oslo aarhus odense lyon nice nancy metz zurich zürich basel bern luzern graz linz salzburg".split()
 )
 
+_PUBLICATION_WORDS = frozenset(
+    "post times globe news journal herald tribune gazette chronicle telegraph courier dispatch "
+    "inquirer examiner observer guardian independent bulletin digest weekly daily magazine "
+    "tidning tidningen zeitung allehanda kuriren posten nyheter".split()
+)
+
 _HR_APP_NON_NAMES = frozenset(
     "talent pool pools payroll pipeline board portal career careers hiring recruiting recruitment "
     "headcount compensation benefits absence absences vacation holiday holidays shift shifts "
@@ -1371,6 +1377,10 @@ class Detector:
                 # "Reports to Head Office", "Owner: Billing Service": a surname-like
                 # word followed by a place or service noun names a unit, not a person.
                 if end > i + 1 and _base(words[end - 1].text) in _PLACE_WORDS and not self._first(w.text):
+                    continue
+                # "Email from Washington Post", "Wall Street Journal": a publication, not a person.
+                if ((not self._first(w.text) or _fold(key) in _CITY_SURNAMES)
+                        and any(_base(x.text) in _PUBLICATION_WORDS for x in words[i + 1:min(end + 1, len(words))])):
                     continue
                 # "Sync with London team", "Call with Berlin office": a city that is also a surname.
                 if (end == i + 1 and end < len(words) and _fold(key) in _CITY_SURNAMES

@@ -3298,3 +3298,12 @@ def test_city_surnames_before_team_nouns_name_a_unit():
     for text in ("Sync with Anna London", "Call with Quirin London"):
         local, hosted = _both(text)
         assert "London" not in local and "London" not in hosted, (text, local, hosted)
+
+
+def test_publications_after_cues_stay_readable():
+    for text in ("Message from Washington Post", "Email from Boston Globe", "Email from Wall Street Journal",
+                 "Email from Dallas Morning News"):
+        assert _both(text) == (text, text), text
+    for text in ("Call with Anna Post", "Email from Emily Post"):
+        local, hosted = _both(text)
+        assert "Post" not in local and "Post" not in hosted, (text, local, hosted)
