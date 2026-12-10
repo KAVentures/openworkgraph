@@ -2613,3 +2613,21 @@ def test_leave_requests_and_hr_workflow_notifications_are_pseudonymized():
                  "Everyone's leave request"]:
         for out in _both(text):
             assert out == text, (text, out)
+
+
+def test_names_on_pay_rise_promotion_and_equity_documents_are_pseudonymized():
+    for text, name in [
+        ("Löneförhöjning - Ylvi Brennecke", "Brennecke"),
+        ("Gehaltserhöhung Quirin Habermehl", "Habermehl"),
+        ("Promotion case: Quirin Habermehl", "Habermehl"),
+        ("Compensation review - Ylvi Brennecke", "Brennecke"),
+        ("Equity grant - Ylvi Brennecke", "Brennecke"),
+        ("Bonus letter - Quirin Habermehl", "Habermehl"),
+        ("Beförderung Ylvi Brennecke", "Brennecke"),
+    ]:
+        for out in _both(text):
+            assert name not in out and "PERSON_" in out, (text, out)
+    for text in ["Promotion - Black Friday", "Compensation Review Process", "Equity Grant Guidelines",
+                 "Beförderung Richtlinien", "Löneförhöjning 2026 - Unionen", "Bonus - Q4 Targets"]:
+        for out in _both(text):
+            assert out == text, (text, out)
