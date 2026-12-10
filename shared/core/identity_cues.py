@@ -313,7 +313,8 @@ _GREETING_PAIR_CUE = re.compile(
 # Thanks, congratulations and time-of-day greetings before a full name:
 # "Thanks Quirin Habermehl!", "Tack Ylvi Brennecke för hjälpen".
 _THANKS_FULL_NAME_CUE = re.compile(
-    r"(?i:(?<!\w)(?:thanks|thank\s+you|many\s+thanks|tack(?:\s+så\s+mycket)?|danke(?:\s+schön)?|vielen\s+dank|merci|"
+    r"(?i:(?<!\w)(?:thanks|thank\s+you|many\s+thanks|tack(?:\s+så\s+mycket|\s+för\s+senast|\s+för\s+idag)?|"
+    r"danke(?:\s+schön|\s+für\s+heute)?|vielen\s+dank|merci|"
     r"gracias|grazie|good\s+(?:morning|afternoon|evening)|god\s+(?:morgon|kväll|eftermiddag)|guten\s+(?:morgen|tag|abend)|"
     r"congrats|congratulations|grattis|glückwunsch))"
     r"[ \t]*[,!]?[ \t]+([A-ZÀ-ÖØ-Þ][a-zà-öø-ÿ'’-]{1,40}[ \t]+[A-ZÀ-ÖØ-Þ][a-zà-öø-ÿ'’-]{1,40})"

@@ -3647,3 +3647,11 @@ def test_therapy_and_lab_records_protect_the_patient() -> None:
     for text in ("Physiotherapie Berlin Mitte", "Physiotherapie Praxis Müller", "Psychotherapie Ausbildung Berlin"):
         for out in _both(text):
             assert out == text, (text, out)
+
+
+def test_thanks_with_a_time_phrase_protects_the_full_name() -> None:
+    for text in ("Tack för senast, Quirin Habermehl", "Tack för idag, Quirin Habermehl", "Danke für heute, Quirin Habermehl"):
+        for out in _both(text):
+            assert "Habermehl" not in out, (text, out)
+    for out in _both("Tack för senast, Hela Teamet"):
+        assert out == "Tack för senast, Hela Teamet", out
