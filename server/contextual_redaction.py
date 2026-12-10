@@ -632,6 +632,10 @@ _HR_DOCS = (
     r"visa\s+application|work\s+permit|residence\s+permit|arbetstillstånd|uppehållstillstånd|arbeitserlaubnis|"
     r"aufenthaltstitel|(?:reference|recommendation|termination|dismissal|resignation)\s+letter|"
     r"uppsägningsbesked|kündigungsschreiben|certificate\s+of\s+employment|employment\s+certificate|"
+    # Health, benefits and school portals show the patient, claimant or pupil:
+    # "1177 Vårdguiden - Ylvi Brennecke", "MyChart - Quirin Habermehl", "Vklass - Emil Brennecke".
+    r"(?:1177\s+)?vårdguiden|1177|journalen|mychart|doctolib|doktolib|kry|min\s+doktor|livi|"
+    r"försäkringskassan|elternportal|skolplattformen|unikum|vklass|infomentor|schoolsoft|termin(?=\s+für\s)|"
     r"timesheet|tidrapport|stundenzettel|löneförhöjning|gehaltserhöhung|lohnerhöhung|"
     r"promotion\s+(?:case|packet|letter|nomination)|befordran|beförderung|compensation\s+(?:review|letter|statement|change)|"
     r"bonus\s+(?:letter|statement|payout)|equity\s+grant|(?:stock\s+)?option\s+grant|tjänstgöringsintyg|arbetsgivarintyg|tax\s+returns?|steuererklärung|deklaration|inkomstdeklaration|"
@@ -662,7 +666,7 @@ _HR_DOCS = (
 _DOCUMENT_WORDS = frozenset(
     "form forms renewal application template templates guidelines guide policy checklist scan copy front back "
     "seiten portal konto inloggning auskunft kostenlos gratis universitet universität university högskola hochschule "
-    "college gymnasium supplement "
+    "college gymnasium supplement region regionen landsting buchung buchungen neue neuer termine "
     "drug drugs disease diseases disorder disorders syndrome symptoms treatment treatments pharmacy pharmacies "
     "apotek apotheke coverage codes infection cancer diabetes schedule schema stad kommun höstlov sportlov "
     "jullov sommarlov påsklov lov ferien features sidor credit permit permits work visa visas "

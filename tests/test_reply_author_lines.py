@@ -2684,3 +2684,24 @@ def test_full_names_beside_birth_dates_ages_and_contact_tokens_are_pseudonymized
             assert out == text, (text, out)
     for out in _both("Customer Support - 0701234567"):
         assert out.startswith("Customer Support - "), out
+
+
+def test_names_beside_health_benefit_and_school_portals_are_pseudonymized():
+    for text, name in [
+        ("1177 Vårdguiden - Ylvi Brennecke", "Brennecke"),
+        ("Journalen - Quirin Habermehl", "Habermehl"),
+        ("MyChart - Ylvi Brennecke", "Brennecke"),
+        ("Doktolib - Termin für Quirin Habermehl", "Habermehl"),
+        ("Kry - Ylvi Brennecke", "Brennecke"),
+        ("Min Doktor | Quirin Habermehl", "Habermehl"),
+        ("Försäkringskassan - Ylvi Brennecke", "Brennecke"),
+        ("Vklass - Ylvi Brennecke", "Brennecke"),
+    ]:
+        for out in _both(text):
+            assert name not in out and "PERSON_" in out, (text, out)
+    for text in ["1177 Vårdguiden - Logga in", "MyChart - Test Results", "Skolplattformen - Startsida",
+                 "Försäkringskassan - Mina Sidor", "Termin - Neue Buchung", "Kry - Video Call",
+                 "Livi - Book Appointment", "Journalen - Provsvar", "Försäkringskassan - Sjukpenning",
+                 "1177 Vårdguiden - Region Stockholm"]:
+        for out in _both(text):
+            assert out == text, (text, out)
