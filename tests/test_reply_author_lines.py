@@ -2140,3 +2140,33 @@ def test_dating_app_pages_stay_readable(text):
     local, hosted = _both(text)
     assert local == text
     assert "PERSON_" not in hosted
+
+
+@pytest.mark.parametrize(
+    "text,leaked",
+    [
+        ("Ylvi is at Home", "Ylvi"),
+        ("Quirin arrived at Work", "Quirin"),
+        ("Ylvi left School", "Ylvi"),
+        ("Find My - Ylvi", "Ylvi"),
+        ("Ylvi's location", "Ylvi"),
+        ("Life360 - Quirin", "Quirin"),
+        ("Ylvi is 2 km away", "Ylvi"),
+        ("Hitta - Ylvi", "Ylvi"),
+        ("Ylvi Brennecke checked in at Espresso House", "Brennecke"),
+        ("Quirin är hemma", "Quirin"),
+        ("Ylvi har lämnat skolan", "Ylvi"),
+    ],
+)
+def test_shared_location_updates_pseudonymize_the_person(text, leaked):
+    for out in _both(text):
+        assert leaked not in out
+
+
+@pytest.mark.parametrize("text", ["Find My - Devices", "Life360 - Family Locator", "Release is at Risk",
+                                  "Everything is at Stake", "Google's location", "Office location",
+                                  "Server is 5 ms away", "The meeting is at Noon", "Python is at Version 3"])
+def test_location_idioms_and_app_pages_stay_readable(text):
+    local, hosted = _both(text)
+    assert local == text
+    assert "PERSON_" not in hosted

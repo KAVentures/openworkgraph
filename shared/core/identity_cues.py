@@ -296,6 +296,23 @@ _DATING_CUE = re.compile(
     r"|(?<![\w'’@-])(?P<name3>" + _DATING_NAME + r")(?=[ \t]+(?i:sent[ \t]+you[ \t]+a[ \t]+(?:like|super[ \t]*like|rose)|"
     r"(?:super[ \t]*)?liked[ \t]+you|gillar[ \t]+dig|vill[ \t]+matcha))"
 )
+# Shared locations place one person: "Ylvi is at Home", "Quirin arrived at
+# Work", "Find My - Ylvi", "Life360 - Quirin", "Ylvi is 2 km away".
+_LOCATION_CUE = re.compile(
+    r"(?<![\w'’@-])(?P<name>" + _DATING_NAME + r")(?=[ \t]+(?:"
+    r"(?i:arrived)[ \t]+at[ \t]+[A-ZÅÄÖ]|"
+    r"(?i:is|arrived)[ \t]+at[ \t]+(?i:home|work|school|the[ \t]+office|the[ \t]+gym|gym|the[ \t]+hospital|hospital)(?![\w])|"
+    r"(?i:left|has[ \t]+left)[ \t]+(?i:home|work|school|the[ \t]+office)(?![\w])|"
+    r"(?i:is[ \t]+)?\d+(?:[.,]\d+)?[ \t]*(?i:km|mi|m|miles)[ \t]+(?i:away|bort)|"
+    r"(?i:checked[ \t]+in[ \t]+at|last[ \t]+seen[ \t]+near|is[ \t]+near|är[ \t]+hemma|är[ \t]+på[ \t]+(?:jobbet|skolan|förskolan)|"
+    r"har[ \t]+(?:lämnat|kommit[ \t]+till|kommit[ \t]+hem)|kom[ \t]+fram[ \t]+till|ist[ \t]+(?:zu[ \t]+hause|angekommen))))"
+    r"|(?:^|(?<=[\n|]))[ \t]*(?:Find[ \t]+My|Hitta|Life360|Location[ \t]+sharing|Platsdelning)[ \t]*[-–—|:][ \t]*"
+    r"(?P<name2>" + _DATING_NAME + r")(?=[ \t]*(?:$|[\n|(]))"
+)
+_LOCATION_NON_NAMES = frozenset(
+    "devices device people items family locator friends me settings map maps help support login "
+    "release build deploy server version".split()
+)
 _DATING_NON_NAMES = frozenset(
     "dating app apps destiny night nights ideas idea friends tinder hinge bumble grindr happn badoo okcupid feeld "
     "raya match group premium gold platinum plus login sign profile settings safety help center blog stories "
@@ -556,6 +573,18 @@ def redact_explicit_person_cues(
         return match.group(0)[:start] + person_token(name) + match.group(0)[start + len(name):]
 
     text = _DATING_CUE.sub(dating, text)
+
+    def located(match: re.Match[str]) -> str:
+        key = "name" if match.group("name") else "name2"
+        name = match.group(key)
+        if any(w.casefold() in blocked() or w.casefold() in _GENERIC_GREETING or w.casefold() in _MEETING_TOPIC_WORDS
+               or w.casefold() in _HEALTH_NON_NAMES or w.casefold() in _SYSTEM_SPEAKERS
+               or w.casefold() in _ACTIVITY_NON_PERSONS or w.casefold() in _LOCATION_NON_NAMES for w in name.split()):
+            return match.group(0)
+        start = match.start(key) - match.start()
+        return match.group(0)[:start] + person_token(name) + match.group(0)[start + len(name):]
+
+    text = _LOCATION_CUE.sub(located, text)
     text = _GREETING_NAME_CUE.sub(
         greeting,
         text,

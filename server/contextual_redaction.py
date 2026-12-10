@@ -531,7 +531,7 @@ _POSSESSIVE_OWNER_RE = re.compile(
     r"|\s(?P<health>)(?i:diagnosis|prescriptions?|medications?|therapy(?:\s+(?:session|appointment|notes))?|"
     r"(?:doctor['’]?s?|dentist|gp)\s+appointment|lab\s+results|test\s+results|blood\s+test|x-ray|mri|surgery|"
     r"treatment(?:\s+plan)?|sick\s+(?:leave|note)|pregnancy|rehab(?:ilitation)?|iep|care\s+plan|"
-    r"medical\s+(?:records?|appointment|history))(?=\s*(?:$|[-–—|:,(.])))"
+    r"medical\s+(?:records?|appointment|history)|(?:current\s+|live\s+)?location|whereabouts)(?=\s*(?:$|[-–—|:,(.])))"
     # Everyday nouns need a two- or three-word name: "Apple's birthday event" is not a person.
     r"|(?<![\w'’-])(?P<full>" + _REPLY_AUTHOR_WORD + r"(?:\s" + _REPLY_AUTHOR_WORD + r"){1,2})(?P<fs>['’]s)"
     r"(?=\s(?i:meeting|birthday|1:1|schedule|cv|resume|résumé|portfolio|availability|booking\s+page|office\s+hours|notion|to-?do\s+list|"
