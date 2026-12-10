@@ -3740,3 +3740,19 @@ def test_purchase_contracts_protect_the_party_and_keep_the_object() -> None:
     for text in ("Mietvertrag Wohnung Berlin", "Hyresavtal Lägenhet Stockholm", "Köpekontrakt Villa Solbacken"):
         for out in _both(text):
             assert out == text, (text, out)
+
+
+def test_tax_and_benefit_records_protect_the_person() -> None:
+    for text in (
+        "Steuerbescheid Quirin Habermehl",
+        "Slutskattebesked Quirin Habermehl",
+        "Föräldrapenning Quirin Habermehl",
+        "Elterngeld Antrag Quirin Habermehl",
+        "Kindergeld Quirin Habermehl",
+        "Wohngeldantrag Quirin Habermehl",
+    ):
+        for out in _both(text):
+            assert "Habermehl" not in out, (text, out)
+    for text in ("Föräldrapenning Försäkringskassan Regler", "Elterngeld Rechner Online", "Kindergeld Erhöhung 2026"):
+        for out in _both(text):
+            assert out == text, (text, out)

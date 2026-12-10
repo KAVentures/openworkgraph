@@ -719,6 +719,8 @@ _HR_DOCS = (
     r"offer\s+letter|offer|cv|resume|résumé|curriculum\s+vitae|lebenslauf|cover\s+letter|anschreiben|"
     r"payslip|pay\s+slip|salary\s+slip|lohnabrechnung|gehaltsabrechnung|lönespecifikation|payroll|"
     r"kaufvertrag|köpekontrakt|köpeavtal|purchase\s+agreement|bürgschaft|borgensåtagande|"
+    r"steuerbescheid|(?:slut)?skattebesked|föräldrapenning|elterngeld(?:antrag|\s+antrag)?|kindergeld(?:antrag)?|barnbidrag|"
+    r"bostadsbidrag|wohngeld(?:antrag)?|sjukpenning|krankengeld|arbeitslosengeld|bürgergeld|"
     r"reisekostenabrechnung|spesenabrechnung|reseräkning|utläggsredovisning|expense\s+(?:report|claim)|"
     r"performance\s+review|appraisal|mitarbeitergespräch|utvecklingssamtal|medarbetarsamtal|"
     r"(?:onboarding|offboarding)(?:\s+(?:checklist|plan|tasks|schedule))?|employee\s+(?:profile|record|file)|"
@@ -1742,6 +1744,7 @@ class Detector:
                 name = " ".join(parts)
             if any(w.casefold() in reply_blocked or w.casefold() in LOWERCASE_COMMON_WORDS
                    or w.casefold() in _DOCUMENT_WORDS or w.casefold() in _ROLE_WORDS or w.casefold() in _PLACE_WORDS
+                   or w.casefold() in PLACE_ORG_NOUNS
                    for w in re.split(r"[\s_-]+", name)):
                 return m.group(0)
             # "Reseräkning Stockholm Göteborg" names a trip, not a person.
