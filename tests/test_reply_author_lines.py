@@ -1330,3 +1330,26 @@ def test_spaced_personal_file_names_are_pseudonymized(text, leaked):
 def test_role_and_template_file_names_stay_readable(text):
     for out in _both(text):
         assert out == text
+
+
+@pytest.mark.parametrize(
+    "text, leaked",
+    [
+        ("Reported by: Ylvi Brennecke", "Brennecke"),
+        ("Inlämnad av Quirin Habermehl", "Quirin"),
+        ("Opened by Quirin Habermehl 3 days ago", "Habermehl"),
+        ("Refund request from Quirin Habermehl", "Habermehl"),
+        ("Access request from Ylvi Brennecke", "Ylvi"),
+    ],
+)
+def test_ticket_reporters_are_pseudonymized(text, leaked):
+    for out in _both(text):
+        assert leaked not in out
+
+
+@pytest.mark.parametrize("text", ["Reported by: Automated Monitoring", "Submitted by Automated Monitoring",
+                                  "Opened by Release Bot", "Raised by Customer Success",
+                                  "Feature request from Enterprise Customers"])
+def test_automated_and_team_reporters_stay_readable(text):
+    for out in _both(text):
+        assert out == text
