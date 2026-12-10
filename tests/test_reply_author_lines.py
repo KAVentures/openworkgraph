@@ -1546,3 +1546,25 @@ def test_housing_utility_and_membership_records_are_pseudonymized(text, leaked):
 def test_plans_tiers_and_offices_stay_readable(text):
     for out in _both(text):
         assert out == text
+
+
+@pytest.mark.parametrize(
+    "text, leaked",
+    [
+        ("Chatt med Quirin Habermehl", "Habermehl"),
+        ("Unterhaltung mit Ylvi Brennecke", "Brennecke"),
+        ("Conversation avec Quirin Habermehl", "Quirin"),
+        ("Conversación con Ylvi Brennecke", "Ylvi"),
+        ("Chat mit Ylvi Brennecke", "Brennecke"),
+        ("Direktmeddelande: Quirin Habermehl", "Habermehl"),
+    ],
+)
+def test_localized_chat_titles_are_pseudonymized(text, leaked):
+    for out in _both(text):
+        assert leaked not in out
+
+
+@pytest.mark.parametrize("text", ["Chatt med Kundtjänst", "Chat mit dem Support", "Conversation avec Service Client"])
+def test_localized_support_chats_stay_readable(text):
+    for out in _both(text):
+        assert out == text
