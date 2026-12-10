@@ -1050,3 +1050,28 @@ def test_mail_header_names_are_pseudonymized(text, leaked):
 def test_mail_header_labels_and_senders_stay_readable(text, kept):
     for out in _both(text):
         assert kept in out
+
+
+@pytest.mark.parametrize(
+    "text, leaked",
+    [
+        ("Quirin_Habermehl_Passport.pdf", "Habermehl"),
+        ("passport-ylvi-brennecke.jpg", "brennecke"),
+        ("Habermehl_Quirin_ID.png", "Habermehl"),
+        ("NDA_Quirin_Habermehl_signed.pdf", "Habermehl"),
+        ("Ylvi_Brennecke_Headshot.jpg", "Brennecke"),
+    ],
+)
+def test_identity_document_file_names_are_pseudonymized(text, leaked):
+    for out in _both(text):
+        assert leaked not in out
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["Passport_Renewal_Form.pdf", "NDA_Mutual_Template.docx", "Headshot_Guidelines_Brand.pdf",
+     "passport-front-scan.jpg", "id-card-back-side.png"],
+)
+def test_identity_document_templates_stay_readable(text):
+    for out in _both(text):
+        assert out == text

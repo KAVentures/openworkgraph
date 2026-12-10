@@ -482,6 +482,13 @@ _HR_DOCS = (
     r"termination|kündigung|uppsägning|personnel\s+file|personalakte|interview\s+notes|scorecard|"
     r"invoice\s+for|expense\s+report|travel\s+request|leave\s+request|sick\s+note|krankmeldung"
 )
+# Words that describe a document rather than name its subject:
+# "Passport_Renewal_Form.pdf", "NDA_Mutual_Template.docx".
+_DOCUMENT_WORDS = frozenset(
+    "form forms renewal application template templates guidelines guide policy checklist scan copy front back "
+    "signed final draft request instructions process brand sample example blank mutual standard version "
+    "overview summary handbook manual".split()
+)
 _HR_NAME = _REPLY_AUTHOR_WORD + r"(?:\s" + _REPLY_AUTHOR_WORD + r"){1,2}"
 _HR_DOC_NAME_RE = re.compile(
     r"(?i:(?<![\w])(?:" + _HR_DOCS + r"))(?P<sep>\s*[-–—:|]\s*|\s+(?:for|für|för|pour|para)\s+|\s+)"
@@ -490,10 +497,19 @@ _HR_DOC_NAME_RE = re.compile(
 )
 _HR_FILE_RE = re.compile(
     r"(?i:(?<![A-Za-z])(?:cv|resume|lebenslauf|payslip|lohnabrechnung|gehaltsabrechnung|offer|contract|"
-    r"arbeitsvertrag|zeugnis|arbeitszeugnis|coverletter|cover_letter|anschreiben|reference|payroll))[_-]"
+    r"arbeitsvertrag|zeugnis|arbeitszeugnis|coverletter|cover_letter|anschreiben|reference|payroll|"
+    # Identity documents, signed agreements and photos of one person.
+    r"passport|reisepass|idcard|id-card|id_card|idkort|ausweis|personalausweis|driving_licen[cs]e|"
+    r"drivers_licen[cs]e|körkort|führerschein|nda))[_-]"
     r"(?P<name>[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ]+(?:[_-][A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ]+){1,2})(?=[_.\- ]|$)"
     r"|(?<![\w])(?P<name2>[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ]+(?:_[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ]+){1,2})"
-    r"(?=_(?i:cv|resume|lebenslauf|payslip|contract|offer)(?:[_.]|$))"
+    r"(?=_(?i:cv|resume|lebenslauf|payslip|contract|offer|passport|reisepass|id|idcard|id_card|ausweis|"
+    r"personalausweis|körkort|führerschein|nda|headshot|portrait|selfie|photo)(?:[_.]|$))"
+    # Lower-case names after an identity document word in a file name:
+    # "passport-ylvi-brennecke.jpg".
+    r"|(?i:(?<![A-Za-z])(?:passport|reisepass|id-card|id_card|idkort|ausweis|personalausweis|"
+    r"driving[-_]licen[cs]e|drivers[-_]licen[cs]e|körkort|führerschein))[-_]"
+    r"(?P<name3>[a-zà-öø-ÿ]{2,}[-_][a-zà-öø-ÿ]{2,})(?=[-_]?[^/\s]*\.(?i:pdf|jpe?g|png|heic|tiff?|webp))"
 )
 # The other half of a pair whose first half is already a person token
 # ("Ylvi Brennecke / PERSON_1A2B3C 1:1"), and two unlisted names joined by a
@@ -1179,15 +1195,24 @@ class Detector:
             lambda m: m.group(0) if _GROUP_WORD_RE.search(m.group("name"))
             else m.group("cue") + self.person_token(m.group("name")), out)
         reply_blocked = STOPWORDS | self._never_words | ORGANIZATIONS
+        def hr_name_lower(m: re.Match[str]) -> str:
+            words = re.split(r"[-_]", m.group("name3"))
+            if any(w in reply_blocked or w in LOWERCASE_COMMON_WORDS or w in _PLACE_WORDS
+                   or w in _DOCUMENT_WORDS or w in {"page", "photo", "old", "new"}
+                   for w in words):
+                return m.group(0)
+            s0, e0 = m.start("name3") - m.start(), m.end("name3") - m.start()
+            return m.group(0)[:s0] + self.person_token(" ".join(w.capitalize() for w in words)) + m.group(0)[e0:]
         def hr_name(m: re.Match[str]) -> str:
-            key = "name" if m.group("name") else "name2"
+            key = "name" if m.group("name") else "name2" if m.group("name2") else "name3"
             name = m.group(key)
             if any(w.casefold() in reply_blocked or w.casefold() in LOWERCASE_COMMON_WORDS
-                   for w in re.split(r"[\s_-]+", name)):
+                   or w.casefold() in _DOCUMENT_WORDS for w in re.split(r"[\s_-]+", name)):
                 return m.group(0)
             s0, e0 = m.start(key) - m.start(), m.end(key) - m.start()
             return m.group(0)[:s0] + self.person_token(name.replace("_", " ")) + m.group(0)[e0:]
-        out = _HR_FILE_RE.sub(hr_name, out)
+        out = _HR_FILE_RE.sub(
+            lambda m: hr_name(m) if m.groupdict().get("name") or m.groupdict().get("name2") else hr_name_lower(m), out)
         out = _HR_DOC_NAME_RE.sub(hr_name, out)
         def possessive_owner(m: re.Match[str]) -> str:
             name = m.group("name") or m.group("full") or m.group("sv")
