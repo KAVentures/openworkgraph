@@ -3206,3 +3206,14 @@ def test_everyday_phrases_after_strong_cues_stay_readable():
     for text in ("Birthday: Anna Lindqvist", "Recording of Anna Hall", "Dinner with Anna Lindqvist"):
         local, hosted = _both(text)
         assert "Anna" not in local and "Anna" not in hosted, (text, local, hosted)
+
+
+def test_payment_and_hosting_counterparties_are_protected():
+    for text in ("Sent to Quirin Schneider - Venmo", "You paid Anna Lindqvist", "Received from Quirin Schneider - PayPal",
+                 "Rechnung an Quirin Schneider", "Hosted by Quirin Schneider - Airbnb", "Värd: Anna Lindqvist"):
+        local, hosted = _both(text)
+        for name in ("Quirin", "Anna"):
+            assert name not in local and name not in hosted, (text, local, hosted)
+    for text in ("Sent to Printer", "Sent to Review Queue", "Paid to Date", "Hosted by GitHub Pages", "Hosted by Vercel",
+                 "Received from Customer Service", "Rechnung an Kunden", "Sent to Accounting"):
+        assert _both(text) == (text, text), text

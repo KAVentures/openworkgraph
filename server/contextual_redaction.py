@@ -186,6 +186,7 @@ STRONG_CUES = (
     r"(?:reviewed|acked|tested|reported|suggested|helped|approved)-by\s*:|"
     r"(?:you\s+)?(?:sent|paid)\s+[$€£]?\d[\d.,]*\s*(?:kr|sek|nok|dkk|eur|usd|€|\$)?\s+to|"
     r"überweisung\s+an|zahlung\s+(?:von|an)|virement\s+(?:à|de)|request\s+from|"
+    r"(?:sent|paid|you\s+sent|you\s+paid)\s+to|received\s+from|rechnung\s+an|hosted\s+by|värd\s*:|gastgeber(?:in)?\s*:|"
     r"happy\s+birthday,?|grattis\s+på\s+födelsedagen,?|alles\s+gute\s+zum\s+geburtstag,?|joyeux\s+anniversaire,?|"
     r"feliz\s+cumpleaños,?|welcome\s+aboard,?|herzlich\s+willkommen,?|bienvenue,?|bienvenid[oa],?|"
     r"say\s+(?:hi|hello)\s+to|shout-?out\s+to|kudos\s+to|big\s+thanks\s+to|"
