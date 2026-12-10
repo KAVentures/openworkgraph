@@ -4200,3 +4200,35 @@ def test_mixed_language_meetings_and_office_hours_protect_the_person():
     ):
         for out in _both(text):
             assert out == text, (text, out)
+
+
+def test_deputies_successors_and_signature_marks_protect_the_person():
+    for text in (
+        "Vertretung für Quirin Habermehl",
+        "In Vertretung Quirin Habermehl",
+        "Stellvertretung Quirin Habermehl",
+        "Vikarie för Quirin Habermehl",
+        "Cover for Quirin Habermehl",
+        "Übergabe von Quirin Habermehl",
+        "Nachfolge Quirin Habermehl",
+        "Efterträdare Quirin Habermehl",
+        "i.V. Quirin Habermehl",
+        "i.A. Quirin Habermehl",
+        "gez. Quirin Habermehl",
+        "ppa. Quirin Habermehl",
+    ):
+        for out in _both(text):
+            assert "Habermehl" not in out, (text, out)
+    for text in (
+        "Vertretungsplan Woche",
+        "Vertretung für Lehrkraft Mathe",
+        "Vertretung Montag Klasse",
+        "Cover for Night Shift",
+        "Cover for Annual Report",
+        "Nachfolge Planung Prozess",
+        "Stellvertretung Geschäftsführung",
+        "Übergabe von Projekt Dokumentation",
+        "Vikarie för Klass",
+    ):
+        for out in _both(text):
+            assert out == text, (text, out)
