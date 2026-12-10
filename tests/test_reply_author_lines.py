@@ -602,3 +602,23 @@ def test_conversation_and_follow_up_notes_are_protected(text, leaks):
 def test_conversation_notes_without_people_stay_readable(text):
     for out in _both(text):
         assert out == text
+
+
+@pytest.mark.parametrize("text,leaks", [
+    ("Mvh Quirin Habermehl", ("Quirin", "Habermehl")),
+    ("MVH Anna Berg", ("Anna", "Berg")),
+    ("Med vänlig hälsning Ylvi Brennecke", ("Ylvi", "Brennecke")),
+    ("Hilsen Quirin", ("Quirin",)),
+])
+def test_mvh_and_hilsen_sign_offs_are_protected(text, leaks):
+    for out in _both(text):
+        assert not any(leak in out for leak in leaks), out
+
+
+@pytest.mark.parametrize("text", [
+    "Hälsningar, Ekonomiavdelningen", "Mvh Kundtjänstteamet", "Viele Grüße, Vertriebsabteilung",
+    "Kind regards, Customer Support",
+])
+def test_department_sign_offs_stay_readable(text):
+    for out in _both(text):
+        assert out == text

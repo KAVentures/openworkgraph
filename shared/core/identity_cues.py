@@ -12,13 +12,17 @@ from collections.abc import Callable, Collection
 _SELF_NAME_CUE = re.compile(
     r"(?i:(?<!\w)(?:mitt\s+namn\s+är|jag\s+heter|namnet\s+är|"
     r"my\s+name\s+is|vänliga\s+hälsningar|med\s+vänliga\s+hälsningar|"
-    r"hälsningar|best\s+regards|kind\s+regards|warm\s+regards|regards|cheers|best\s+wishes|"
+    r"hälsningar|vänlig\s+hälsning|mvh\.?|hilsen|best\s+regards|kind\s+regards|warm\s+regards|regards|cheers|best\s+wishes|"
     r"mit\s+freundlichen\s+grüßen|freundliche\s+grüße|viele\s+grüße|liebe\s+grüße|beste\s+grüße|"
     r"cordialement|bien\s+à\s+vous|saludos|un\s+saludo|atentamente|cordiali\s+saluti|distinti\s+saluti|"
     r"atenciosamente|cumprimentos|met\s+vriendelijke\s+groet|groeten|venlig\s+hilsen|med\s+vennlig\s+hilsen|"
     r"ystävällisin\s+terveisin|terveisin|pozdrawiam|s\s+pozdravem))"
     # The given name, and a surname on the same line: "Best regards, Quirin Habermehl".
     r"[ \t]*[,:\-]?\s*([A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ]{2,40}(?:[ \t]+[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ'’-]{1,40})?)(?![\w'’-])"
+)
+_UNIT_NAME_RE = re.compile(
+    r"(?i)(?:avdelningen|avdelning|teamet|gruppen|enheten|kontoret|kansliet|sektionen|redaktionen|ledningen|"
+    r"abteilung|team|gruppe|sekretariat|service|support|desk)$"
 )
 # "Thanks," on its own line, then the sender's name on the next line.
 _THANKS_SIGNATURE = re.compile(
@@ -151,7 +155,10 @@ def redact_explicit_person_cues(
             return match.group(0)[:-len(name)] + person_token(first) + name[len(first):]
         return match.group(0)[:-len(name)] + person_token(name)
 
-    text = _SELF_NAME_CUE.sub(replace, text)
+    # "Hälsningar, Ekonomiavdelningen", "Grüße, Vertriebsabteilung": a
+    # department signs, not a person.
+    text = _SELF_NAME_CUE.sub(
+        lambda match: match.group(0) if _UNIT_NAME_RE.search(match.group(1)) else replace(match), text)
     text = _SLASH_SIGNATURE.sub(replace, text)
     def speaker(match: re.Match[str]) -> str:
         group = 1 if match.group(1) else 2
