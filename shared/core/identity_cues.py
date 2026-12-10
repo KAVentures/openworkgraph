@@ -383,13 +383,23 @@ _HEALTH_NON_NAMES = frozenset(
     "intyg anmälan antrag formular regeln richtlinie richtlinien heute morgen idag imorgon vecka måndag tisdag "
     "onsdag torsdag fredag lördag söndag python java node linux windows chrome docker yesterday tonight "
     "child kid kids baby mom mum dad mother father parent partner wife husband son daughter dog cat pet family "
-    "user customer client employee member someone somebody nobody patient grandma grandpa".split()
+    "user customer client employee member someone somebody nobody patient grandma grandpa "
+    "event events webhook webhooks trigger triggers alarm alarms alert alerts hook hooks callback callbacks handler "
+    "handlers job jobs cron timer timers interrupt signal rule rules notification notifications action actions "
+    "listener listeners function lambda task tasks worker workers pipeline build deploy".split()
 )
 _SINGLE_HEALTH_NAME = re.compile(
     r"(?<![\w'’@-])(?P<name>[A-ZÅÄÖ][a-zåäöéü]{2,30})(?=[ \t]*\((?i:" + _HEALTH_WORDS + r")\)"
     r"|[ \t]+(?i:is[ \t]+(?:out|off|home)[ \t]+sick|is[ \t]+(?:sick|ill|pregnant)|is[ \t]+on[ \t]+(?:parental|sick|maternity|paternity|medical)[ \t]+leave|"
     r"är[ \t]+(?:sjukskriven|sjuk|hemma[ \t]+sjuk|gravid|föräldraledig)|vabbar|"
-    r"ist[ \t]+(?:krankgeschrieben|krank|schwanger|in[ \t]+elternzeit))(?![\w]))"
+    r"ist[ \t]+(?:krankgeschrieben|krank|schwanger|in[ \t]+elternzeit)|"
+    # Hospital stays, illness, dismissal and death of one person: "Quirin passed away",
+    # "Ylvi är på sjukhuset", "Quirin got fired", "Ylvi hat Krebs".
+    r"is[ \t]+(?:in|at)[ \t]+(?:the[ \t]+)?hospital|är[ \t]+på[ \t]+sjukhus(?:et)?|ist[ \t]+im[ \t]+krankenhaus|"
+    r"has[ \t]+cancer|har[ \t]+(?:fått[ \t]+)?cancer|hat[ \t]+krebs|"
+    r"(?:got|was|has[ \t]+been)[ \t]+(?:fired|let[ \t]+go|laid[ \t]+off)|blev[ \t]+uppsagd|har[ \t]+blivit[ \t]+uppsagd|"
+    r"wurde[ \t]+(?:gekündigt|entlassen)|passed[ \t]+away|has[ \t]+died|died[ \t]+(?:today|yesterday|last)|"
+    r"(?:har[ \t]+)?gått[ \t]+bort|gick[ \t]+bort|ist[ \t]+(?:verstorben|gestorben))(?![\w]))"
     r"|(?:^|(?<=[\n|]))[ \t]*(?i:sick[ \t]+leave|sjukskriven|sjukskrivning|sjukanmälan|krankmeldung|krankschreibung|vab|"
     r"(?:parental|maternity|paternity)[ \t]+leave|föräldraledig)[ \t]*[-–—:][ \t]*(?P<name2>[A-ZÅÄÖ][a-zåäöéü]{2,30})(?=[ \t]*(?:$|[\n|,(]))"
 )

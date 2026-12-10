@@ -2531,3 +2531,29 @@ def test_title_case_message_headings_and_relatives_stay_readable():
                  "Miss you Everyone", "Godnatt Sverige"]:
         for out in _both(text):
             assert out == text, (text, out)
+
+
+def test_single_names_in_hospital_illness_dismissal_and_death_statements_are_pseudonymized():
+    for text, name in [
+        ("Ylvi är på sjukhuset", "Ylvi"),
+        ("Quirin ist im Krankenhaus", "Quirin"),
+        ("Quirin is in hospital", "Quirin"),
+        ("Ylvi har fått cancer", "Ylvi"),
+        ("Quirin has cancer", "Quirin"),
+        ("Quirin got fired", "Quirin"),
+        ("Ylvi blev uppsagd", "Ylvi"),
+        ("Quirin wurde gekündigt", "Quirin"),
+        ("Quirin passed away", "Quirin"),
+        ("Ylvi gick bort", "Ylvi"),
+        ("Quirin ist verstorben", "Quirin"),
+    ]:
+        for out in _both(text):
+            assert name not in out and "PERSON_" in out, (text, out)
+
+
+def test_relatives_and_system_objects_in_life_statements_stay_readable():
+    for text in ["Python got fired", "Everyone got fired", "Mom is in hospital", "Event got fired twice",
+                 "Webhook got fired", "Trigger was fired", "Grandma passed away", "Server has died",
+                 "Lambda has died"]:
+        for out in _both(text):
+            assert out == text, (text, out)
