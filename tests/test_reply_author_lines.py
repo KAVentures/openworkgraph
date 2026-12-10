@@ -3125,3 +3125,17 @@ def test_complaints_and_investigations_pseudonymize_the_person():
                  "Complaint about Amazon Prime", "Incident Report Form Template"]:
         for out in _both(text):
             assert out == text, (text, out)
+
+
+def test_payment_reminders_pseudonymize_the_debtor():
+    for text, name in [("Mahnung Quirin Habermehl", "Habermehl"), ("Zahlungserinnerung Ylvi Brennecke", "Brennecke"),
+                       ("Payment reminder for Ylvi Brennecke", "Brennecke"),
+                       ("Påminnelse faktura Quirin Habermehl", "Habermehl"),
+                       ("Overdue invoice - Ylvi Brennecke", "Brennecke")]:
+        for out in _both(text):
+            assert name not in out and "PERSON_" in out, (text, out)
+    for text in ["Mahnung Muster Vorlage", "Payment reminder template", "Påminnelse Tandläkare Tid",
+                 "Final Notice - Netflix Account", "Påminnelse - Google Kalender", "Overdue Invoice Email Template",
+                 "Påminnelse Möte Imorgon"]:
+        for out in _both(text):
+            assert out == text, (text, out)

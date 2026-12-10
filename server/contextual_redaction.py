@@ -624,6 +624,9 @@ _HR_DOCS = (
     r"(?:onboarding|offboarding)(?:\s+(?:checklist|plan|tasks|schedule))?|employee\s+(?:profile|record|file)|"
     r"time\s+off\s+request|absence\s+request|vacation\s+request|ledighetsansökan|semesteransökan|urlaubsantrag|"
     r"reference\s+check|background\s+check|referenzen|"
+    # Payment reminders and overdue notices: "Mahnung Quirin Habermehl", "Overdue invoice - Ylvi Brennecke".
+    r"mahnung|zahlungserinnerung|payment\s+reminder|overdue\s+(?:invoice|notice|payment)|påminnelse\s+(?:om\s+)?faktura|"
+    r"betalningspåminnelse|final\s+notice|letzte\s+mahnung|"
     # Complaints, investigations and incident reports about one person:
     # "Complaint about Ylvi Brennecke", "Utredning Quirin Habermehl".
     r"(?:concerns?|complaints?|notes|grievance)\s+(?:about|regarding|on)|allegations?\s+(?:about|regarding|against)|"
