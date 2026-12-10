@@ -94,7 +94,7 @@ måndag tisdag onsdag torsdag fredag lördag söndag
 # app/site names, UI and business vocabulary, English/Swedish function words.
 STOPWORDS = frozenset("""
 attorney attorneys lawyer lawyers counsel district
-korset stadsmissionen unicef foundation stiftelse stiftung management förvaltning hausverwaltung charity property properties fastigheter fastighetsbolag bostadsrättsförening brf friskis svettis intrum justitia lowell svea klarna kronofogden
+korset stadsmissionen unicef netflix spotify youtube disney hbo hulu twitch reddit wikipedia foundation stiftelse stiftung management förvaltning hausverwaltung charity property properties fastigheter fastighetsbolag bostadsrättsförening brf friskis svettis intrum justitia lowell svea klarna kronofogden
 kids children teens toddlers babies men women him her them everyone everybody someone somebody nobody friends mother's father's mothers fathers valentine's valentines christmas xmas united states kingdom emirates mother father valentine
 program programme programmet season seasons shift shifts clinic clinics klinik kliniken hospital sjukhus sjukhuset vårdcentral vårdcentralen
 folktandvården tandvården mottagning mottagningen praxis vårdgivare healthcare
@@ -536,7 +536,11 @@ _POSSESSIVE_OWNER_RE = re.compile(
     r"(?:doctor['’]?s?|dentist|gp)\s+appointment|lab\s+results|test\s+results|blood\s+test|x-ray|mri|surgery|"
     r"treatment(?:\s+plan)?|sick\s+(?:leave|note)|pregnancy|rehab(?:ilitation)?|iep|care\s+plan|"
     r"medical\s+(?:records?|appointment|history)|(?:current\s+|live\s+)?location|whereabouts|"
-    r"(?:home\s+)?address|phone\s+number|mobile\s+number|e-?mail(?:\s+address)?|contact\s+(?:info|details))(?=\s*(?:$|[-–—|:,(.])))"
+    r"(?:home\s+)?address|phone\s+number|mobile\s+number|e-?mail(?:\s+address)?|contact\s+(?:info|details)|"
+    # Life events of one person: "Ylvi's farewell party", "Quirin's funeral".
+    r"(?:\d{1,3}(?:st|nd|rd|th)\s+)?birthday(?:\s+(?:party|dinner|lunch|gift|card))?|farewell(?:\s+(?:party|lunch|drinks|card))?|"
+    r"leaving\s+(?:party|drinks|card)|retirement(?:\s+party)?|wedding|funeral|memorial(?:\s+service)?|baby\s+shower|"
+    r"engagement\s+party|divorce)(?=\s*(?:$|[-–—|:,(.!])))"
     # Everyday nouns need a two- or three-word name: "Apple's birthday event" is not a person.
     r"|(?<![\w'’-])(?P<full>" + _REPLY_AUTHOR_WORD + r"(?:\s" + _REPLY_AUTHOR_WORD + r"){1,2})(?P<fs>['’]s)"
     r"(?=\s(?i:meeting|birthday|1:1|schedule|cv|resume|résumé|portfolio|availability|booking\s+page|office\s+hours|notion|to-?do\s+list|"

@@ -2311,3 +2311,28 @@ def test_group_words_are_never_names(text):
     local, hosted = _both(text)
     assert local == text
     assert "PERSON_" not in hosted
+
+
+@pytest.mark.parametrize(
+    "text,leaked",
+    [
+        ("Ylvi's farewell party", "Ylvi"),
+        ("Quirin's funeral", "Quirin"),
+        ("Ylvi's 40th birthday", "Ylvi"),
+        ("Quirin's birthday!", "Quirin"),
+        ("Ylvi's wedding - Photos", "Ylvi"),
+        ("Quirin's baby shower", "Quirin"),
+    ],
+)
+def test_possessive_life_events_pseudonymize_the_person(text, leaked):
+    for out in _both(text):
+        assert leaked not in out
+
+
+@pytest.mark.parametrize("text", ["Apple's birthday event", "Mom's birthday", "Google's birthday",
+                                  "Today's birthday", "Netflix's wedding", "Everyone's birthday",
+                                  "Python's birthday", "Sweden's wedding"])
+def test_possessive_events_of_things_stay_readable(text):
+    local, hosted = _both(text)
+    assert local == text
+    assert "PERSON_" not in hosted
