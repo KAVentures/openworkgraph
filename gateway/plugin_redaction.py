@@ -48,7 +48,8 @@ _SURNAME_FIRST_DISPLAY = re.compile(
 )
 # "Ylvi Brennecke <ylvi@example.se>": a display name before a personal address.
 _DISPLAY_NAME_BEFORE_EMAIL = re.compile(
-    r"(?<![\w,])(?P<name>" + _CAP + r"(?:[ \t]+" + _CAP + r"){1,2})(?=[ \t]*<(?P<local>[^<>\s@]+)@[^<>\s]+>)"
+    # The display name may be quoted: "\"Quirin Habermehl\" <q@example.com>".
+    r"(?<![\w,])(?P<name>" + _CAP + r"(?:[ \t]+" + _CAP + r"){1,2})(?=[\"”]?[ \t]*<(?P<local>[^<>\s@]+)@[^<>\s]+>)"
 )
 _NOT_SURNAME_BEFORE_COMMA = frozenset(
     "hi hello hey dear hej hallo hola bonjour ciao hei moi ahoj olá oi thanks tack danke merci gracias "

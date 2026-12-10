@@ -4425,3 +4425,27 @@ def test_tax_and_pension_statements_protect_the_person():
     ):
         for out in _both(text):
             assert out == text, (text, out)
+
+
+def test_mail_headers_protect_people_in_hosted_results_too():
+    for text in (
+        '"Quirin Habermehl" <q@example.com>',
+        "“Quirin Habermehl” <q@example.com>",
+        "Till: Quirin Habermehl, Anna Lindqvist",
+        "Gesendet von Quirin Habermehl",
+        "Skickat från Quirin Habermehl",
+        "Sent from Quirin Habermehl",
+    ):
+        for out in _both(text):
+            assert "Habermehl" not in out, (text, out)
+    for text in (
+        "Sent from my iPhone",
+        "Gesendet von meinem iPhone",
+        "Skickat från min iPhone",
+        "Gesendet von Microsoft Outlook",
+        "Sent from Mail for Windows",
+        "Till: Alla Medarbetare",
+        "Till: Samtliga Chefer",
+    ):
+        for out in _both(text):
+            assert out == text, (text, out)
