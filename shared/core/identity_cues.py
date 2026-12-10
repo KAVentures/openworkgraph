@@ -106,7 +106,7 @@ _MEETING_PARTICIPANT = re.compile(
     r"voice\s+message|file|sticker|gif|link|message|attachment)|skickade\s+(?:en|ett)|"
     r"har\s+delat|delade\s+(?:ett|en)|bjöd\s+in\s+dig|har\s+bjudit\s+in\s+dig|har\s+accepterat|har\s+avböjt|"
     r"hat\s+(?:ein|eine|einen)\s+\w+\s+(?:mit\s+ihnen|mit\s+dir)\s+geteilt|hat\s+sie\s+eingeladen|"
-    r"reacted\s+(?:with|to)|left\s+a\s+comment|commented\s+on|approved\s+these\s+changes|"
+    r"reacted\s+(?:with|to)|left\s+(?:you\s+)?a\s+(?:voicemail|voice\s+message|message)|lämnade\s+ett\s+röstmeddelande|left\s+a\s+comment|commented\s+on|approved\s+these\s+changes|"
     r"requested\s+changes|mentioned\s+you|replied\s+to\s+(?:your|you)|is\s+now\s+following\s+you|"
     r"viewed\s+your\s+profile|endorsed\s+you|wants\s+to\s+connect|posted\s+in|tagged\s+you|"
     # Code-review timeline: "Quirin Habermehl pushed 3 commits", "Ylvi Brennecke opened this pull request".

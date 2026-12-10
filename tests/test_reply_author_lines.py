@@ -1842,3 +1842,30 @@ def test_title_cased_wish_items_stay_readable(text):
     local, hosted = _both(text)
     assert local == text
     assert "PERSON_" not in hosted
+
+
+@pytest.mark.parametrize(
+    "text,leaked",
+    [
+        ("Gift for Quirin Habermehl", "Habermehl"),
+        ("Present till Ylvi Brennecke", "Brennecke"),
+        ("Delivery to Quirin Habermehl", "Habermehl"),
+        ("Leverans till Ylvi Brennecke", "Brennecke"),
+        ("Quirin Habermehl left a voicemail", "Habermehl"),
+        ("Quirin Habermehl left you a voice message", "Habermehl"),
+        ("Please sign: Employment Agreement - Quirin Habermehl", "Habermehl"),
+        ("Offer letter - Quirin Habermehl.pdf", "Habermehl"),
+    ],
+)
+def test_gift_delivery_voicemail_and_offer_names_are_pseudonymized(text, leaked):
+    for out in _both(text):
+        assert leaked not in out
+
+
+@pytest.mark.parametrize("text", ["Gift for Mother's Day", "Gift for Him - Amazon", "Gifts for Kids Under 10",
+                                  "Delivery to Stockholm", "Delivery to Home Address", "Free Delivery to United States",
+                                  "Employment Agreement Template", "Presents for Christmas", "Gifts for Women - Etsy"])
+def test_gift_and_delivery_audiences_stay_readable(text):
+    local, hosted = _both(text)
+    assert local == text
+    assert "PERSON_" not in hosted

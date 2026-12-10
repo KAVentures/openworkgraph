@@ -95,6 +95,7 @@ måndag tisdag onsdag torsdag fredag lördag söndag
 STOPWORDS = frozenset("""
 attorney attorneys lawyer lawyers counsel district
 korset stadsmissionen unicef
+kids children teens toddlers babies men women him her them mother's father's mothers fathers valentine's valentines christmas xmas united states kingdom emirates mother father valentine
 program programme programmet season seasons shift shifts clinic clinics klinik kliniken hospital sjukhus sjukhuset vårdcentral vårdcentralen
 folktandvården tandvården mottagning mottagningen praxis vårdgivare healthcare
 inbox outbox sent drafts draft spam trash archive starred important unread read all mail email e-mail
@@ -255,6 +256,8 @@ STRONG_CUES = (
     r"(?:baby\s+shower|farewell\s+(?:party|lunch|drinks)|retirement\s+party|leaving\s+(?:party|drinks|do)|"
     r"going-away\s+party|send-off|avtackning|avskedsfest|abschiedsfeier)\s+(?:for|of|för|av|till|für)|"
     r"(?:package|parcel|delivery|shipment|paket|försändelse)\s+(?:for|till|för|für)|"
+    r"(?:gift|present|presents|gifts|geschenk|cadeau|regalo)\s+(?:for|to|till|för|für|pour|para)|"
+    r"(?:delivery|leverans|lieferung|livraison|entrega)\s+(?:to|till|an|à|a)|"
     r"(?:reservation|booking|table|bokning|bordsbokning|reservierung|buchung|réservation|reserva)(?:\s+confirmed)?\s+(?:for|för|für|pour|para)|"
     r"booking\s+confirmed\s+for|ticket\s*holder\s*:|(?:guest|passenger|traveller|traveler|holder|customer|"
     r"cardholder|recipient)\s+name\s*:|gästnamn\s*:|resenärens\s+namn\s*:|"
@@ -549,7 +552,7 @@ _HR_DOCS = (
     r"(?:onboarding|offboarding)(?:\s+(?:checklist|plan|tasks|schedule))?|employee\s+(?:profile|record|file)|"
     r"time\s+off\s+request|absence\s+request|vacation\s+request|ledighetsansökan|semesteransökan|urlaubsantrag|"
     r"reference\s+check|background\s+check|referenzen|"
-    r"employment\s+contract|contract|arbeitsvertrag|anstellungsvertrag|anställningsavtal|arbeitszeugnis|zeugnis|"
+    r"employment\s+(?:contract|agreement)|offer\s+letter|anställningserbjudande|contract|arbeitsvertrag|anstellungsvertrag|anställningsavtal|arbeitszeugnis|zeugnis|"
     r"termination|kündigung|uppsägning|personnel\s+file|personalakte|interview\s+notes|scorecard|"
     r"invoice\s+for|expense\s+report|travel\s+request|leave\s+request|sick\s+note|krankmeldung|"
     r"signed\s+nda|nda|non-disclosure\s+agreement|recording|inspelning|aufzeichnung|"
