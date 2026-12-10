@@ -4616,3 +4616,21 @@ def test_timesheets_rosters_and_absences_protect_the_employee():
                  "Dienstplan Station 3", "Krank: Was tun?", "Zeiterfassung Pflicht Urteil"):
         local, _hosted = _both(text)
         assert local == text, local
+
+
+def test_call_notices_protect_the_caller():
+    for text in (
+        "Verpasster Anruf: Quirin Habermehl",
+        "WhatsApp-Anruf Quirin Habermehl",
+        "Rückruf bei Quirin Habermehl",
+        "Direct message - Quirin Habermehl - Slack",
+    ):
+        local, hosted = _both(text)
+        assert "Habermehl" not in local, local
+        assert "Habermehl" not in hosted, hosted
+    local, hosted = _both("Rückruf Anna Schneider")
+    assert "Schneider" not in local and "Schneider" not in hosted, (local, hosted)
+    for text in ("Rückruf Kundenservice Vodafone", "Rückruf Garantie Samsung", "Rückruf Service Telekom",
+                 "WhatsApp-Anruf aufnehmen iPhone", "Direct message - Slack Help Center"):
+        local, _hosted = _both(text)
+        assert local == text, local
