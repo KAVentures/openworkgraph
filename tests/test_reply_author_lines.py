@@ -200,3 +200,28 @@ def test_attributions_and_reactions_are_protected(text, leaks):
 def test_team_and_product_attributions_stay_readable(text):
     for out in _both(text):
         assert out == text
+
+
+@pytest.mark.parametrize("text,leaks", [
+    ("Quirin Habermehl viewed your profile", ("Quirin", "Habermehl")),
+    ("Quirin Habermehl endorsed you for Python", ("Quirin", "Habermehl")),
+    ("Congratulate Quirin Habermehl on 5 years at Acme", ("Quirin", "Habermehl")),
+    ("Happy birthday, Quirin Habermehl!", ("Quirin", "Habermehl")),
+    ("Grattis på födelsedagen, Ylvi Brennecke", ("Ylvi", "Brennecke")),
+    ("Ylvi Brennecke · 2nd · Product Manager at Acme", ("Ylvi", "Brennecke")),
+    ("Quirin Habermehl added you to Planning", ("Quirin", "Habermehl")),
+    ("Quirin Habermehl merged pull request #42", ("Quirin", "Habermehl")),
+    ("Quirin Habermehl pushed to main", ("Quirin", "Habermehl")),
+])
+def test_social_and_code_hosting_notices_are_protected(text, leaks):
+    for out in _both(text):
+        assert not any(leak in out for leak in leaks), out
+
+
+@pytest.mark.parametrize("text", [
+    "Release Bot merged pull request #42", "GitHub Actions pushed to main", "Sales Team posted in #general",
+    "Google Calendar added you to Planning", "Happy birthday, everyone!", "Happy Birthday Song",
+])
+def test_bot_and_team_notices_stay_readable(text):
+    for out in _both(text):
+        assert out == text

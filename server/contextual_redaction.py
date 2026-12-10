@@ -167,6 +167,7 @@ STRONG_CUES = (
     r"(?:senast\s+)?ändrad\s+av|skapad\s+av|godkänd\s+av|delad\s+av|uppladdad\s+av|"
     r"(?:zuletzt\s+)?bearbeitet\s+von|erstellt\s+von|geändert\s+von|genehmigt\s+von|"
     r"modifié\s+par|créé\s+par|approuvé\s+par|modificado\s+por|creado\s+por|aprobado\s+por|"
+    r"congratulate|happy\s+birthday,?|grattis(?:\s+på\s+födelsedagen)?,?|"
     r"message\s+from|email\s+from|mail\s+from|reply\s+to|cc|bcc|attendee|assigned\s+to|assignee|dm\s+with|"
     r"owner|contact|dear|hi|hello|hej|hejsan|kära|käre|hallå|tjena|hei|hallo|liebe|lieber|bonjour|hola|querid[oa]|estimad[oa]|möte\s+med|samtal\s+med|ring|ringa|"
     r"skickat\s+av|tilldelad|mottagare|avsändare|patient|c/o|care\s+of|attn\.?|"

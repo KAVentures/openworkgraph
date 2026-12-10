@@ -63,7 +63,7 @@ _PARTICIPANT_TAG = (
 )
 _PARTICIPANT_NAME = r"[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ'’-]{1,40}(?:[ \t]+[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ'’-]{1,40}){1,2}"
 _MEETING_PARTICIPANT = re.compile(
-    r"(?<![\w'’-])(" + _PARTICIPANT_NAME + r")(?=[ \t]*(?:" + _PARTICIPANT_TAG + r"|\[[^\]\n]{1,40}\][ \t]+"
+    r"(?<![\w'’-])(" + _PARTICIPANT_NAME + r")(?=[ \t]*(?:" + _PARTICIPANT_TAG + r"|[ \t]·[ \t](?:1st|2nd|3rd\+?)(?:[ \t]|$)|\[[^\]\n]{1,40}\][ \t]+"
     r"(?i:joined|left|is\s+presenting|is\s+sharing)))"
     r"|(?<![\w'’-])(" + _PARTICIPANT_NAME + r")(?=[ \t]+(?i:is\s+typing|is\s+presenting|is\s+sharing|"
     r"is\s+speaking|raised\s+(?:their|a|her|his)\s+hand|has\s+joined|has\s+left|joined\s+the|left\s+the|"
@@ -79,6 +79,10 @@ _MEETING_PARTICIPANT = re.compile(
     r"hat\s+(?:ein|eine|einen)\s+\w+\s+(?:mit\s+ihnen|mit\s+dir)\s+geteilt|hat\s+sie\s+eingeladen|"
     r"reacted\s+(?:with|to)|left\s+a\s+comment|commented\s+on|approved\s+these\s+changes|"
     r"requested\s+changes|mentioned\s+you|replied\s+to\s+(?:your|you)|is\s+now\s+following\s+you|"
+    r"viewed\s+your\s+profile|endorsed\s+you|wants\s+to\s+connect|posted\s+in|tagged\s+you|"
+    r"added\s+you\s+to|removed\s+you\s+from|assigned\s+you|requested\s+your\s+review|"
+    r"merged\s+(?:pull\s+request|merge\s+request|PR|commit)|pushed\s+to|opened\s+(?:issue|pull\s+request|PR|a\s+pull\s+request)|"
+    r"closed\s+this|reopened\s+this|"
     r"started\s+following\s+you|liked\s+your|reagerade|kommenterade|nämnde\s+dig|"
     r"a\s+partagé|vous\s+a\s+invité|ha\s+compartido|te\s+ha\s+invitado)(?![\w]))"
 )
