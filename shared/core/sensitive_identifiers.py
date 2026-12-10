@@ -659,7 +659,7 @@ _LABELLED_POSTCODE_RE = re.compile(
 )
 # The postcode right after an address token: "ADDRESS_x, 10115 Berlin".
 _POSTCODE_AFTER_ADDRESS_RE = re.compile(
-    r"(?P<lead>ADDRESS_[0-9A-F]{6,10},?\s+)(?P<value>\d{4,5}|\d{2}-\d{3}|\d{5}-\d{3}|\d{4}\s?[A-Z]{2})"
+    r"(?P<lead>ADDRESS_[0-9A-F]{6,10},?\s+)(?P<value>\d{4,5}|\d{2}-\d{3}|\d{5}-\d{3}|\d{4}-\d{3}|\d{4}\s?[A-Z]{2})"
     r"(?=\s+[A-ZÅÄÖÆØÉ][\w-]{2,}|\s*(?:,|$))"
 )
 

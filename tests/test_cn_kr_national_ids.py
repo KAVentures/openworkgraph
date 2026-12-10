@@ -40,3 +40,9 @@ def test_singapore_nric_is_protected(value):
 def test_nric_shape_with_wrong_check_letter_stays_readable(text):
     for out in _both(text):
         assert out == text
+
+
+@pytest.mark.parametrize("text", ["Rua Augusta 100, 1100-053 Lisboa", "Avenida da Liberdade 110, 1269-046 Lisboa"])
+def test_portuguese_postcode_after_an_address_is_protected(text):
+    for out in _both(text):
+        assert "-0" not in out and out.endswith(" Lisboa"), out
