@@ -242,6 +242,7 @@ STRONG_CUES = (
     r"(?:people\s*&\s*pets|personer)\s*[-–—:]|"
     r"(?:memories|minnen|erinnerungen)\s+(?:with|med|mit)|"
     r"passagerare\s*:|reisende[rn]?\s*:|fahrgast\s*:|gast\s*:|biljett\s+(?:för|till)|fahrkarte\s+für|"
+    r"bäste|bästa|klient(?:in)?\s*:|mandant(?:in)?\s*:|"
     r"approver\s*:|kalas\s+(?:för|till)|barnkalas\s+(?:för|hos)|playdate\s+(?:with|med)|lekträff\s+(?:med|hos)|rdv\s+avec|coaching\s+(?:with|med|mit)|(?:lesson|workout)\s+with|gäst\s*:|speaker\s*:|case\s+officer\s*:|caseworker\s*:|verantwortlich(?:e|er)?\s*:|projektledare\s*:|projektleiter(?:in)?\s*:|project\s+(?:manager|lead)\s*:|supervisor\s*:|godkännare\s*:|attestant\s*:|genehmiger(?:in)?\s*:|"
     r"ticket\s+#?\d+\s+from|application\s+from|new\s+application\s*:|referred\s+by|booked\s+by|reports\s+to|"
     r"ansökan\s+från|bokad\s+av|rapporterar\s+till|"
@@ -618,6 +619,15 @@ _SOCIAL_AUTHOR_RE = re.compile(
     r"(?<![\w'’-])(?P<name>" + _REPLY_AUTHOR_WORD + r"(?:\s" + _REPLY_AUTHOR_WORD + r"){1,2})"
     r"(?=\s(?:(?:on|på|auf|sur|en|su|op)\s(?:LinkedIn|X|Twitter|Threads|Instagram|Facebook|Bluesky|Mastodon)\s?:"
     r"|[•·]\s\d{1,3}\s(?:min|minute|minuters?|Min\.?)\s(?:read|läsning|Lesezeit)))"
+)
+# German court captions name both parties: "Habermehl ./. Brennecke - Klage", "Az. 12/34 Müller ./. Schulz".
+_CASE_CAPTION_RE = re.compile(
+    r"(?<![\w'’-])(?P<a>" + _REPLY_AUTHOR_WORD + r"(?:\s" + _REPLY_AUTHOR_WORD + r"){0,2})(?=\s+\./\.\s)"
+    r"|(?<=\./\.\s)(?P<b>" + _REPLY_AUTHOR_WORD + r"(?:\s" + _REPLY_AUTHOR_WORD + r"){0,2})(?![\w'’-])"
+)
+_CASE_PUBLIC_PARTIES = frozenset(
+    "stadt gemeinde land landkreis kreis republik freistaat bundesrepublik staatsanwaltschaft finanzamt "
+    "jobcenter bundesagentur agentur kommune staat".split()
 )
 _CHANNEL_SLUG_RE = re.compile(r"(?<![\w#&])#(?P<slug>[a-z][a-z0-9_-]{2,80})(?![\w-])")
 # File names carry a given name and surname anywhere in the stem:
@@ -1842,6 +1852,20 @@ class Detector:
 
         if ":" in out or "•" in out or "·" in out:
             out = _SOCIAL_AUTHOR_RE.sub(social_author, out)
+
+        def case_caption(m: re.Match[str]) -> str:
+            name = m.group("a") or m.group("b")
+            words = name.split()
+            if any(w.casefold() in reply_blocked or w.casefold() in LOWERCASE_COMMON_WORDS
+                   or w.casefold() in _DOCUMENT_WORDS or w.casefold() in ORGANIZATIONS or w.casefold() in _PLACE_WORDS
+                   or w.casefold() in _CASE_PUBLIC_PARTIES or w.casefold() in _COMPANY_SUFFIXES for w in words):
+                return name
+            if m.group("b") and re.match(r"\s+(?i:gmbh|ag|ab|kg|ohg|ug|se|e\.\s?v\.|inc|ltd)(?![\w])", out[m.end():]):
+                return name
+            return self.person_token(name)
+
+        if "./." in out:
+            out = _CASE_CAPTION_RE.sub(case_caption, out)
         if "github" in out or "gitlab" in out or "bitbucket" in out:
             out = _CODE_HOST_OWNER_RE.sub(code_host_owner, out)
         profile = _PROFILE_TITLE_RE.match(out)

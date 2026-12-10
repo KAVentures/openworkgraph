@@ -3337,3 +3337,21 @@ def test_unlisted_pairs_ending_in_org_nouns_stay_readable():
 def test_product_tier_names_after_cues_stay_readable():
     for text in ("Email from Duolingo Plus", "Email from Adobe Creative Cloud", "Email from Acme Premium", "Adobe Acrobat"):
         assert _both(text) == (text, text), text
+
+
+def test_greeting_titles_stay_readable_and_case_captions_protect_parties():
+    for text, kept in (("Hallo Herr Habermehl", "Hallo Herr "), ("Liebe Frau Brennecke", "Liebe Frau "),
+                       ("Sehr geehrter Herr Habermehl", "Sehr geehrter Herr ")):
+        local, hosted = _both(text)
+        assert local.startswith(kept) and hosted.startswith(kept), (text, local, hosted)
+        assert "Habermehl" not in local + hosted and "Brennecke" not in local + hosted
+    for text in ("Habermehl ./. Brennecke - Klage", "Quirin Habermehl ./. Ylvi Brennecke",
+                 "Bäste Quirin Habermehl", "Klientin: Ylvi Brennecke", "Mandant: Quirin Habermehl"):
+        local, hosted = _both(text)
+        for name in ("Habermehl", "Brennecke"):
+            assert name not in local and name not in hosted, (text, local, hosted)
+    for text, kept in (("Müller GmbH ./. Schulz", "Müller GmbH"), ("Stadt München ./. Habermehl", "Stadt München"),
+                       ("Habermehl ./. Deutsche Bahn AG", "Deutsche Bahn AG")):
+        local, _ = _both(text)
+        assert kept in local, (text, local)
+    assert _both("Bästa Hälsningar") == ("Bästa Hälsningar", "Bästa Hälsningar")

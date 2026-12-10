@@ -274,7 +274,11 @@ _GREETING_NAME_CUE = re.compile(
     r"(?:my\s+|our\s+|sincere\s+|deepest\s+)?condolences(?:\s+to)?|kondoleanser(?:\s+till)?|beileid(?:\s+an)?|"
     r"farewell|good\s+luck|lycka\s+till|viel\s+glück|bonne\s+chance|herzlichen\s+glückwunsch|"
     r"välkommen|hej|hejsan|hello|hi|hey|dear|welcome|ciao|salve|cześć|witaj|olá|ola|oi|hoi|goedemorgen|buongiorno|bom\s+dia|kära|käre|hallå|tjena|hei|hallo|liebe|lieber|bonjour|cher|chère|hola|querido|querida|estimado|estimada|beste)))"
-    r"[ \t]*[,!]?\s+@?([A-ZÅÄÖ][a-zåäö]{2,40}(?:[ \t]+[A-ZÅÄÖ][a-zåäö]{2,40}(?=[ \t]*(?:[!,.?:;]|$|to\s+the\b|till\s+)))?)(?=[\s!,.?:;]|$)"
+    r"[ \t]*[,!]?\s+@?(?:(?:Herr|Frau|Fru|Mr|Mrs|Ms|Dr|Prof|Monsieur|Madame|Señor|Señora)\.?[ \t]+)?"
+    r"([A-ZÅÄÖ][a-zåäö]{2,40}(?:[ \t]+[A-ZÅÄÖ][a-zåäö]{2,40}(?=[ \t]*(?:[!,.?:;]|$|to\s+the\b|till\s+)))?)(?=[\s!,.?:;]|$)"
+)
+_GREETING_TITLES = frozenset(
+    "herr frau fru fröken mr mrs ms miss dr prof monsieur madame mademoiselle señor señora signor signora".split()
 )
 # Two people greeted together: "Hi Quirin and Ylvi,", "Hej Ylvi och Quirin!".
 _GREETING_PAIR_CUE = re.compile(
@@ -625,7 +629,9 @@ def redact_explicit_person_cues(
     text = _GREETING_PAIR_CUE.sub(greeting_pair, text)
 
     def greeting(match: re.Match[str]) -> str:
-        if match.group(1).split()[0].casefold() in _GENERIC_GREETING:
+        first = match.group(1).split()[0].casefold()
+        # "Hallo Herr PERSON_…": the title is not the name.
+        if first in _GENERIC_GREETING or first in _GREETING_TITLES:
             return match.group(0)
         # A title-cased "Happy Birthday Song" names a thing; a wish to a
         # person written in title case ends with punctuation.
