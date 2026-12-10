@@ -115,6 +115,10 @@ _MEETING_PARTICIPANT = re.compile(
     r"hat\s+(?:dich|Sie)\s+(?:zu\s+\S+(?:\s+\S+)?\s+)?eingeladen|hat\s+(?:\S+\s+){1,3}kommentiert|"
     r"hat\s+(?:dir|Ihnen)\s+(?:\S+\s+){1,2}zugewiesen|bittet\s+um\s+zugriff|hat\s+(?:deine|Ihre)\s+anfrage\s+(?:genehmigt|abgelehnt)|"
     r"tilldelade\s+dig|(?:begär|har\s+begärt)\s+åtkomst|"
+    # Social notices: messages, reactions, shares, profile views and birthdays.
+    r"hat\s+(?:dir\s+|Ihnen\s+)?eine\s+(?:nachricht|sprachnachricht)\s+hinterlassen|hat\s+auf\s+(?:deine|Ihre|deinen|Ihren|dein|Ihr)\s+\S+\s+reagiert|"
+    r"delade\s+(?:ditt|din|dina)|hat\s+(?:dein|Ihr)\s+profil\s+(?:angesehen|besucht)|har\s+(?:besökt|tittat\s+på)\s+din\s+profil|"
+    r"gratuliert\s+(?:dir|Ihnen)|gratulerar\s+dig|hat\s+heute\s+geburtstag|fyller\s+år\s+idag|has\s+a\s+birthday\s+today|"
     r"reacted\s+\S{1,8}\s+to\s+(?:your|a|the)\s+message|reagerade\s+(?:med\s+)?\S{1,8}\s+på|"
     # Calendar and sharing notices: "Quirin Habermehl has accepted this invitation",
     # "Ylvi Brennecke invited you to …", "Ottilie Brandauer shared a document with you".

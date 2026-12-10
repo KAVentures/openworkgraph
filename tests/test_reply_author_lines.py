@@ -3508,3 +3508,21 @@ def test_invitations_and_task_notices_protect_names_and_public_bodies_stay_reada
     for text in ("Möte med Lunds Kommun", "Möte med Region Skåne", "Inbjudan från Stockholms Stad", "Termin mit Stadt Köln"):
         for out in _both(text):
             assert out == text, (text, out)
+
+
+def test_german_and_swedish_social_notices_protect_the_name() -> None:
+    for tail in (
+        "hat eine Nachricht hinterlassen",
+        "hat auf deine Nachricht reagiert",
+        "delade ditt inlägg",
+        "hat Ihr Profil angesehen",
+        "har besökt din profil",
+        "gratuliert dir",
+        "hat heute Geburtstag",
+        "fyller år idag",
+    ):
+        for out in _both(f"Quirin Habermehl {tail}"):
+            assert "Habermehl" not in out, (tail, out)
+    for text in ("Das Team gratuliert dir", "Acme Support hat auf deine Anfrage reagiert"):
+        for out in _both(text):
+            assert out == text, (text, out)
