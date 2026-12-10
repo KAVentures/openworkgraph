@@ -1808,7 +1808,8 @@ def test_birthday_and_congratulation_first_names_are_pseudonymized(text, leaked)
 
 
 @pytest.mark.parametrize("text", ["Happy Birthday Party", "Grattis Sverige!", "Congratulations Team!", "Congrats Everyone",
-                                  "Happy birthday to you", "Congratulations on your promotion"])
+                                  "Happy birthday to you", "Congratulations on your promotion",
+                                  "Happy Birthday Song", "Congratulations Card Template"])
 def test_celebrations_for_groups_stay_readable(text):
     for out in _both(text):
         assert out == text

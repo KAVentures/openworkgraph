@@ -253,11 +253,13 @@ _THANKS_FULL_NAME_CUE = re.compile(
     r"[ \t]*[,!]?[ \t]+([A-ZÀ-ÖØ-Þ][a-zà-öø-ÿ'’-]{1,40}[ \t]+[A-ZÀ-ÖØ-Þ][a-zà-öø-ÿ'’-]{1,40})"
     r"(?=[ \t]*(?:[!,.?:;]|$|(?i:for|för|für|on|på|zu)\b))"
 )
+_TITLE_WISH = re.compile(r"[ \t]*Happy[ \t]+Birthday\b")
 _GENERIC_GREETING = frozenset(
     "alla all back everyone everybody team world there kollegor vänner tillbaka welt mundo monde världen verden wereld google siri alexa cortana jude folks guys kollegen kolleginnen leute freunde amigos amigas todos todas tous collègues alle iedereen allemaal zusammen "
     # Birthday and congratulation wishes also go to parties, countries and teams.
     "party parties celebration cake sverige sweden norge norway danmark denmark suomi finland deutschland "
-    "germany france españa spain winners winner graduates class".split()
+    "germany france españa spain winners winner graduates class song songs card cards gift gifts wishes video "
+    "playlist message messages banner".split()
 )
 # A high-precision social-activity cue: an unknown first name followed by an
 # observed social verb should not be stored/shown in clear text. Do not infer
@@ -439,10 +441,18 @@ def redact_explicit_person_cues(
 
     text = _GREETING_PAIR_CUE.sub(greeting_pair, text)
 
+    def greeting(match: re.Match[str]) -> str:
+        if match.group(1).split()[0].casefold() in _GENERIC_GREETING:
+            return match.group(0)
+        # A title-cased "Happy Birthday Song" names a thing; a wish to a
+        # person written in title case ends with punctuation.
+        lead = match.group(0)[: match.start(1) - match.start()]
+        if _TITLE_WISH.match(lead) and not re.match(r"[ \t]*[!,.]", text[match.end():]):
+            return match.group(0)
+        return replace(match)
+
     text = _GREETING_NAME_CUE.sub(
-        lambda match: replace(match)
-        if match.group(1).split()[0].casefold() not in _GENERIC_GREETING
-        else match.group(0),
+        greeting,
         text,
     )
     def thanks_full_name(match: re.Match[str]) -> str:
