@@ -74,7 +74,10 @@ _MEETING_PARTICIPANT = re.compile(
     r"invited\s+you|has\s+invited\s+you|shared\s+(?:a|an|the)\s+\w+\s+with\s+you|has\s+shared|"
     r"\(via\s+[A-Z][\w ]{1,30}\)|hat\s+(?:zugesagt|abgesagt)|har\s+(?:tackat|bjudit)|"
     r"is\s+calling|ringer|ruft\s+an|vous\s+appelle|sent\s+you\s+(?:a|an)|sent\s+(?:a|an)\s+(?:photo|video|"
-    r"voice\s+message|file|sticker|gif|link|message|attachment)|skickade\s+(?:en|ett))(?![\w]))"
+    r"voice\s+message|file|sticker|gif|link|message|attachment)|skickade\s+(?:en|ett)|"
+    r"har\s+delat|delade\s+(?:ett|en)|bjöd\s+in\s+dig|har\s+bjudit\s+in\s+dig|har\s+accepterat|har\s+avböjt|"
+    r"hat\s+(?:ein|eine|einen)\s+\w+\s+(?:mit\s+ihnen|mit\s+dir)\s+geteilt|hat\s+sie\s+eingeladen|"
+    r"a\s+partagé|vous\s+a\s+invité|ha\s+compartido|te\s+ha\s+invitado)(?![\w]))"
 )
 _SLASH_SIGNATURE = re.compile(
     r"(?<![\w/])/[ \t]+([A-ZÅÄÖ][a-zåäö]{2,40})(?=\s*(?:$|[\n.,;]))"

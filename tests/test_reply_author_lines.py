@@ -156,3 +156,22 @@ def test_call_and_message_notifications_are_protected(text, leaks):
 def test_notifications_without_a_person_stay_readable(text):
     for out in _both(text):
         assert out == text
+
+
+@pytest.mark.parametrize("text,leaks", [
+    ("Samtal från Quirin Habermehl", ("Quirin", "Habermehl")),
+    ("Ylvi Brennecke har delat ett dokument med dig", ("Ylvi", "Brennecke")),
+    ("Ylvi Brennecke bjöd in dig till Planering", ("Ylvi", "Brennecke")),
+    ("Kallelse: Avstämning med Quirin Habermehl", ("Quirin", "Habermehl")),
+    ("Termin mit Ottilie Brandauer", ("Ottilie", "Brandauer")),
+    ("Réunion avec Gaëlle Morvan", ("Gaëlle", "Morvan")),
+])
+def test_european_notices_are_protected(text, leaks):
+    for out in _both(text):
+        assert not any(leak in out for leak in leaks), out
+
+
+@pytest.mark.parametrize("text", ["Avstämning med Marknad", "Samtal från Okänd"])
+def test_european_notices_without_a_person_stay_readable(text):
+    for out in _both(text):
+        assert out == text
