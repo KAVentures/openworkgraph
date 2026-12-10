@@ -3160,3 +3160,13 @@ def test_person_named_brands_stay_readable():
     for text, name in [("Call with Tommy Johansson", "Johansson"), ("Chat with Tiffany Lindqvist", "Lindqvist")]:
         for out in _both(text):
             assert name not in out and "PERSON_" in out, (text, out)
+
+
+def test_multilingual_candidate_labels_pseudonymize_the_person():
+    for text, name in [("Kandidat: Quirin Habermehl", "Habermehl"), ("Bewerber: Ylvi Brennecke", "Brennecke"),
+                       ("Antragsteller: Ylvi Brennecke", "Brennecke")]:
+        for out in _both(text):
+            assert name not in out and "PERSON_" in out, (text, out)
+    for text in ["Kandidat: Backend Utvecklare", "Bewerber: Keine Einträge", "Kandidat: Nya Moderaterna"]:
+        for out in _both(text):
+            assert out == text, (text, out)
