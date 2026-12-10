@@ -67,7 +67,7 @@ _TIMED_SPEAKER = re.compile(
     r"|(?:^|(?<=\n))[ \t]*(" + _SPEAKER_NAME + r")(?=(?:[ \t]{2,}|,[ \t]*|[ \t]+[-–—][ \t]+)" + _TIME + r"[ \t]*(?:\n|$))"
 )
 _SYSTEM_SPEAKERS = frozenset(
-    "server build deploy deployment monitor monitoring alert alerts alertmanager pipeline scheduler cron service "
+    "server adobe premiere photoshop build deploy deployment monitor monitoring alert alerts alertmanager pipeline scheduler cron service "
     "assistant agent support helpdesk notification notifications reminder calendar meeting room standup notes "
     "release daily weekly agenda update updates summary log logs error warning info debug screen sharing recording "
     "transcription captions whiteboard poll breakout lobby waiting bahn telekom airlines airways bank kundtjänst "
@@ -136,6 +136,10 @@ _MEETING_PARTICIPANT = re.compile(
     r"marked\s+this\s+pull\s+request|converted\s+this|dismissed\s+\w+\s+stale\s+review|"
     r"started\s+(?:a\s+new\s+(?:position|job|role)|following\s+you)|(?:followed|is\s+following)\s+you|is\s+hiring|"
     r"började\s+följa\s+dig|följer\s+dig|folgt\s+dir|hat\s+eine\s+neue\s+stelle|"
+    r"shared\s+[\"“«„][^\"”»“\n]{1,80}[\"”»“]\s+with\s+you|"
+    r"hat\s+[\"“«„][^\"”»“\n]{1,80}[\"”»“]\s+für\s+(?:sie|dich)\s+freigegeben|"
+    r"edited(?=\s+(?:the\s+)?(?:document|file|page|sheet|spreadsheet|doc|presentation|[\"“«„A-Z]))|"
+    r"hat\s+(?:[\"“«„][^\"”»“\n]{1,80}[\"”»“]|\S+(?:\s+\S+)?)\s+bearbeitet|"
     r"delar\s+(?:sin\s+)?skärm(?:en)?|teilt\s+(?:(?:den|seinen|ihren)\s+)?bildschirm|lämnade\s+mötet|anslöt\s+till\s+mötet|"
     r"hat\s+die\s+besprechung\s+verlassen|ist\s+der\s+besprechung\s+beigetreten|räckte\s+upp\s+handen|"
     r"hat\s+die\s+hand\s+gehoben|a\s+quitté\s+la\s+réunion|partage\s+son\s+écran|"

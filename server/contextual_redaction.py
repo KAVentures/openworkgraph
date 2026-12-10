@@ -242,6 +242,7 @@ STRONG_CUES = (
     r"(?:people\s*&\s*pets|personer)\s*[-–—:]|"
     r"(?:memories|minnen|erinnerungen)\s+(?:with|med|mit)|"
     r"passagerare\s*:|reisende[rn]?\s*:|fahrgast\s*:|gast\s*:|biljett\s+(?:för|till)|fahrkarte\s+für|"
+    r"(?<=[\"”»]\s)(?:by|av|von)|"
     r"bäste|bästa|klient(?:in)?\s*:|mandant(?:in)?\s*:|besprechungsraum\s+von|meetingraum\s+von|"
     r"approver\s*:|kalas\s+(?:för|till)|barnkalas\s+(?:för|hos)|playdate\s+(?:with|med)|lekträff\s+(?:med|hos)|rdv\s+avec|coaching\s+(?:with|med|mit)|(?:lesson|workout)\s+with|gäst\s*:|speaker\s*:|case\s+officer\s*:|caseworker\s*:|verantwortlich(?:e|er)?\s*:|projektledare\s*:|projektleiter(?:in)?\s*:|project\s+(?:manager|lead)\s*:|supervisor\s*:|godkännare\s*:|attestant\s*:|genehmiger(?:in)?\s*:|"
     r"ticket\s+#?\d+\s+from|application\s+from|new\s+application\s*:|referred\s+by|booked\s+by|reports\s+to|"

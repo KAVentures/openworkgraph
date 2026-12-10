@@ -3368,3 +3368,15 @@ def test_swedish_and_german_meeting_notices_protect_participants():
     for text in ("Rum Stora (Värd)", "Room Alpha (Host)", "Zoom delar sin skärm", "Projektor teilt den Bildschirm",
                  "Besprechungsraum von Konferenzzentrum"):
         assert _both(text) == (text, text), text
+
+
+def test_share_and_edit_notices_protect_the_person():
+    for text in ('Quirin Habermehl shared "Budget 2026" with you', 'Quirin Habermehl hat "Budget 2026" für Sie freigegeben',
+                 'Document shared with you: "Budget" by Quirin Habermehl', "Quirin Habermehl edited Budget 2026",
+                 "Quirin Habermehl hat Budget bearbeitet", '"Budget" av Quirin Habermehl'):
+        local, hosted = _both(text)
+        assert "Habermehl" not in local and "Habermehl" not in hosted, (text, local, hosted)
+    for text in ("Photos Edited Today", "Video Edited Version", '"Budget" by Finance Team', "Recently Edited Files",
+                 "Adobe Premiere edited Clip", 'Google Drive shared "Budget" with you',
+                 "Microsoft Word hat Dokument bearbeitet"):
+        assert _both(text) == (text, text), text
