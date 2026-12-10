@@ -924,6 +924,9 @@ class Detector:
         self._never = tuple(p.casefold() for p in settings.never_redact if p.strip())
         self._always = tuple(sorted({p.strip() for p in settings.always_redact if p.strip()}, key=len, reverse=True))
         self._never_words = frozenset(w for p in self._never for w in p.split())
+        # Built once: unions of the large word lists are costly per title.
+        self._name_blocked = STOPWORDS | self._never_words | ORGANIZATIONS
+        self._pair_blocked = self._name_blocked | LOWERCASE_COMMON_WORDS | _TEAM_WORDS
 
     # -- word classification --------------------------------------------------------
 
@@ -1273,7 +1276,7 @@ class Detector:
         )
         # Surname-first entries ("Patient: Habermehl, Quirin") run before the
         # field cues, which would otherwise take the surname alone.
-        surname_blocked = STOPWORDS | self._never_words | ORGANIZATIONS | LOWERCASE_COMMON_WORDS | _TEAM_WORDS
+        surname_blocked = self._pair_blocked
         def surname_first_field(m: re.Match[str]) -> str:
             def entry(e: re.Match[str]) -> str:
                 last, first = e.group("last"), e.group("first")
@@ -1294,12 +1297,12 @@ class Detector:
         # as a third component of an uncommon name.
         out = redact_labeled_person_fields(
             out, person_token=self.person_token,
-            blocked_names=STOPWORDS | self._never_words | ORGANIZATIONS,
+            blocked_names=self._name_blocked,
         )
         out = _OTHER_SCRIPT_NAME_RE.sub(
             lambda m: m.group(0) if _GROUP_WORD_RE.search(m.group("name"))
             else m.group("cue") + self.person_token(m.group("name")), out)
-        reply_blocked = STOPWORDS | self._never_words | ORGANIZATIONS
+        reply_blocked = self._name_blocked
         def hr_name_lower(m: re.Match[str]) -> str:
             words = re.split(r"[-_]", m.group("name3"))
             if any(w in reply_blocked or w in LOWERCASE_COMMON_WORDS or w in _PLACE_WORDS
@@ -1480,7 +1483,7 @@ class Detector:
             return m.group(0)
 
         out = _PAIRED_NAMES_RE.sub(paired, out)
-        pair_blocked = STOPWORDS | self._never_words | ORGANIZATIONS | LOWERCASE_COMMON_WORDS | _TEAM_WORDS
+        pair_blocked = self._pair_blocked
 
         def pair_ok(name: str) -> bool:
             return not any(w.casefold() in pair_blocked for w in name.split())
@@ -1551,7 +1554,7 @@ class Detector:
         # "@Priya Shah can you check": chat apps write the display name after @.
         def full_mention(m: re.Match[str]) -> str:
             first, last = m.group("first"), m.group("last")
-            mention_blocked = STOPWORDS | self._never_words | ORGANIZATIONS | LOWERCASE_COMMON_WORDS | _TEAM_WORDS
+            mention_blocked = self._pair_blocked
             listed = (self._first(first) and not self._ambiguous(first) and self._surname(last)
                       and not self._ambiguous(last))
             # An unlisted "@Display Name" is a person unless either word is
@@ -1645,7 +1648,7 @@ class Detector:
             fragments.append(out[previous:])
             out = "".join(fragments)
         # The other half of a pair whose first half is now a person token.
-        pair_blocked = STOPWORDS | self._never_words | ORGANIZATIONS | LOWERCASE_COMMON_WORDS | _TEAM_WORDS
+        pair_blocked = self._pair_blocked
 
         def pair_ok(name: str, mark: str = "&") -> bool:
             words = name.split()
@@ -1675,7 +1678,7 @@ class Detector:
         # cues as the hosted projection, retaining local token identity.
         return redact_explicit_person_cues(
             out, person_token=self.person_token,
-            blocked_names=STOPWORDS | self._never_words | ORGANIZATIONS,
+            blocked_names=self._name_blocked,
         )
 
 

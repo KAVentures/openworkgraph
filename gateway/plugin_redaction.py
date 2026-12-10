@@ -112,6 +112,11 @@ openworkgraph owg github gmail chatgpt claude oneflow
 välkommen ring jobbar arbetar svar uppdatering hälsa
 ny hämta spara sök avbryt fortsätt tillbaka inställningar rapportering
 """.split())
+# Built once: unions of the large word lists are costly per text.
+_NAME_BLOCKED = STOPWORDS | ORGANIZATIONS
+_CUE_BLOCKED = _SAFE_SINGLE_UI | STOPWORDS | ORGANIZATIONS
+_SAFE_UI_OR_STOP = _SAFE_SINGLE_UI | STOPWORDS
+_WIDE_BLOCKED = STOPWORDS | ORGANIZATIONS | LOWERCASE_COMMON_WORDS | _TEAM_WORDS | _PLACE_WORDS
 _SINGLE_CAPTION = re.compile(r"^[A-ZÅÄÖ][A-Za-zÅÄÖåäö-]{2,49}$")
 # High-precision cues for uncommon single names absent from the lexicon.
 # Make only the *cue* case insensitive. The name itself must start with an
@@ -218,7 +223,7 @@ class PublicRedactor:
         if "," in text and ":" in text:
             # Header and record fields that list people surname first
             # ("Kund: Brennecke, Ylvi"), before the single-word field cues.
-            blocked = STOPWORDS | ORGANIZATIONS | LOWERCASE_COMMON_WORDS | _TEAM_WORDS | _PLACE_WORDS
+            blocked = _WIDE_BLOCKED
 
             def entry(e: re.Match[str]) -> str:
                 if any(w.casefold() in blocked for w in (e.group("last"), e.group("first"))):
@@ -229,7 +234,7 @@ class PublicRedactor:
                 lambda m: m.group(0) if m.group("rest").count(",") > 1 and ";" not in m.group("rest")
                 else m.group("head") + _SURNAME_FIRST_ENTRY_RE.sub(entry, m.group("rest")), text)
         if "<" in text and "@" in text:
-            display_blocked = STOPWORDS | ORGANIZATIONS | LOWERCASE_COMMON_WORDS | _TEAM_WORDS | _PLACE_WORDS
+            display_blocked = _WIDE_BLOCKED
 
             def display_name(m: re.Match[str]) -> str:
                 if m.group("local").casefold() in GENERIC_LOCALPARTS or any(
@@ -281,7 +286,7 @@ class PublicRedactor:
             text = pattern.sub(self.owner_token, text)
         text = redact_labeled_person_fields(
             text, person_token=lambda name: self._token("PERSON", name),
-            blocked_names=STOPWORDS | ORGANIZATIONS,
+            blocked_names=_NAME_BLOCKED,
         )
         found: dict[str, str] = {}  # lower-case given name -> the name it was tokenized as
 
@@ -327,7 +332,7 @@ class PublicRedactor:
         # at-rest redaction. Hosted tokens keep their existing account-scoped key.
         text = redact_explicit_person_cues(
             text, person_token=lambda name: self._token("PERSON", name),
-            blocked_names=_SAFE_SINGLE_UI | STOPWORDS | ORGANIZATIONS,
+            blocked_names=_CUE_BLOCKED,
         )
         text = unshield_uuids(text, uuids)
         max_chars = max(40, min(int(max_chars), 1200))
@@ -353,16 +358,16 @@ class PublicRedactor:
         def contact(match: re.Match[str]) -> str:
             caption = match.group(2)
             # Do not mask clearly generic UI terms after a cue.
-            if caption.casefold() in (_SAFE_SINGLE_UI | STOPWORDS):
+            if caption.casefold() in _SAFE_UI_OR_STOP:
                 return match.group(0)
             return match.group(1) + self._token("PERSON", caption)
 
         safe = _CONTACT_CUE.sub(contact, safe)
         safe = _LEADING_CONTACT.sub(
             lambda m: self._token("PERSON", m.group(1))
-            if m.group(1).casefold() not in (_SAFE_SINGLE_UI | STOPWORDS) else m.group(1), safe)
+            if m.group(1).casefold() not in _SAFE_UI_OR_STOP else m.group(1), safe)
         if (_SINGLE_CAPTION.fullmatch(safe)
-                and safe.casefold() not in (_SAFE_SINGLE_UI | STOPWORDS)):
+                and safe.casefold() not in _SAFE_UI_OR_STOP):
             return self._token(token_kind, safe)
         return safe[:_MAX_TEXT] + "…[truncated]" if len(safe) > _MAX_TEXT else safe
 

@@ -6,6 +6,7 @@ function. One conservative cue grammar avoids drifting privacy behavior.
 """
 from __future__ import annotations
 
+import functools
 import re
 from collections.abc import Callable, Collection
 
@@ -278,6 +279,12 @@ _DIRECT_ADDRESS = re.compile(
 )
 
 
+@functools.lru_cache(maxsize=16)
+def _casefolded(words: frozenset[str]) -> frozenset[str]:
+    """Callers pass the same few word-list unions; fold each once."""
+    return frozenset(str(word).casefold() for word in words)
+
+
 def redact_explicit_person_cues(
     value: str,
     *,
@@ -296,7 +303,8 @@ def redact_explicit_person_cues(
 
     def blocked() -> frozenset[str]:
         if not cache:
-            cache.append(frozenset(str(word).casefold() for word in blocked_names))
+            cache.append(_casefolded(blocked_names) if isinstance(blocked_names, frozenset)
+                         else frozenset(str(word).casefold() for word in blocked_names))
         return cache[0]
 
     def replace(match: re.Match[str]) -> str:
