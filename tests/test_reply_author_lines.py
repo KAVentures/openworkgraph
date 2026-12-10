@@ -1376,3 +1376,27 @@ def test_professional_network_notices_are_pseudonymized(text, leaked):
 def test_company_network_notices_stay_readable(text):
     for out in _both(text):
         assert out == text
+
+
+@pytest.mark.parametrize(
+    "text, leaked",
+    [
+        ("Ylvi Brennecke / Quirin Habermehl - Weekly", "Habermehl"),
+        ("Ylvi + Quirin: planning", "Ylvi"),
+        ("Weekly 1:1 Ylvi/Quirin", "Quirin"),
+        ("Sync: Ylvi Brennecke / Quirin Habermehl", "Brennecke"),
+        ("Thanks / Quirin", "Quirin"),
+        ("Cheers / Ylvi.", "Ylvi"),
+    ],
+)
+def test_paired_meeting_layouts_and_slash_signoffs_are_pseudonymized(text, leaked):
+    for out in _both(text):
+        assert leaked not in out
+
+
+@pytest.mark.parametrize("text", ["Frontend / Backend", "Sync: Frontend / Design", "### TypeScript / Node",
+                                  "Sales / Marketing - Weekly", "Weekly 1:1 Design/Engineering", "Q1 / Q2 planning",
+                                  "Read / Write: planning"])
+def test_topic_pairs_stay_readable(text):
+    for out in _both(text):
+        assert out == text

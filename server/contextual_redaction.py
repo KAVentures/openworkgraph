@@ -635,7 +635,11 @@ _PLACE_WORDS = _TEAM_WORDS | frozenset(
 )
 _PAIR_MEETING_RE = re.compile(
     r"(?<![\w'’-])(?P<a>" + _PAIR_NAME + r")(?P<mark>" + _PAIR_MARK + r")(?P<b>" + _PAIR_NAME + r")"
-    r"(?=\s+(?i:1:1|1-1|sync|catch-?up|check-?in|weekly|meeting|call|lunch|coffee|fika|intro|chat)(?![\w]))"
+    r"(?=\s*(?:[-–—:|]\s*)?(?i:1:1|1-1|sync|catch-?up|check-?in|weekly|meeting|call|lunch|coffee|fika|intro|chat|"
+    r"planning|standup|stand-up|avstämning)(?![\w]))"
+    # The meeting word first: "Weekly 1:1 Ylvi/Quirin", "Sync: Ylvi Brennecke / Quirin Habermehl".
+    r"|(?<![\w-])(?i:1:1|1-1|sync|weekly|catch-?up)(?:\s+(?i:1:1|1-1|sync))?:?\s+(?P<a2>" + _PAIR_NAME + r")(?P<mark2>" + _PAIR_MARK + r")"
+    r"(?P<b2>" + _PAIR_NAME + r")(?=\s*$|\s*[-–—|(])"
 )
 _JA_FULL_NAME_RE = re.compile(
     r"(?<![㐀-鿿])(?P<name>(?:" + _alternation(_JA_SURNAMES) + r")(?:\s|　)[㐀-鿿]{1,3})(?![㐀-鿿぀-ヿ])"
@@ -1426,9 +1430,11 @@ class Detector:
             return not any(w.casefold() in pair_blocked for w in name.split())
 
         def pair_meeting(m: re.Match[str]) -> str:
-            a, b = m.group("a"), m.group("b")
+            k = "" if m.group("a") else "2"
+            a, b = m.group("a" + k), m.group("b" + k)
             if pair_ok(a) and pair_ok(b):
-                return self.person_token(a) + m.group("mark") + self.person_token(b)
+                lead = m.group(0)[:m.start("a" + k) - m.start()]
+                return lead + self.person_token(a) + m.group("mark" + k) + self.person_token(b)
             return m.group(0)
 
         out = _PAIR_MEETING_RE.sub(pair_meeting, out)

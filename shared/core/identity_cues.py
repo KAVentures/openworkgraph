@@ -208,6 +208,10 @@ _MEETING_TOPIC_WORDS = frozenset(
     "interview offsite social party celebration lunch fika breakfast dinner "
     "forum group working frontend backend mobile web infra devops qa ux ui research analytics ai ml api client".split()
 )
+_SLASH_SIGNOFF_WORDS = frozenset(
+    "thanks thx ty cheers regards best br mvh tack hälsningar hälsning danke gruß grüße merci cordialement "
+    "gracias saludos obrigado grazie".split()
+)
 _SLASH_SIGNATURE = re.compile(
     r"(?<![\w/])/[ \t]+([A-ZÅÄÖ][a-zåäö]{2,40})(?=\s*(?:$|[\n.,;]))"
 )
@@ -292,7 +296,16 @@ def redact_explicit_person_cues(
     # department signs, not a person.
     text = _SELF_NAME_CUE.sub(
         lambda match: match.group(0) if _UNIT_NAME_RE.search(match.group(1)) else replace(match), text)
-    text = _SLASH_SIGNATURE.sub(replace, text)
+    def slash_signature(match: re.Match[str]) -> str:
+        # "Frontend / Backend", "Sales / Design": a pair of topics, not a
+        # sign-off like "Thanks / Quirin".
+        name = match.group(1)
+        before = re.search(r"([A-Za-zÅÄÖåäöÜüß]+)[ \t]*$", text[:match.start()])
+        if name.casefold() in blocked() or name.casefold() in _MEETING_TOPIC_WORDS or (
+                before and before.group(1)[0].isupper() and before.group(1).casefold() not in _SLASH_SIGNOFF_WORDS):
+            return match.group(0)
+        return replace(match)
+    text = _SLASH_SIGNATURE.sub(slash_signature, text)
     def dash_signature(match: re.Match[str]) -> str:
         name = match.group(1)
         if _UNIT_NAME_RE.search(name) or any(
