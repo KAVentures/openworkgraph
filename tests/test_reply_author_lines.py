@@ -3181,3 +3181,18 @@ def test_hr_app_record_titles_protect_the_person():
                  "Payroll Fischer - Workday", "Reports - Workday", "Benefits Enrollment - Workday",
                  "Employee Directory - HiBob", "Stockholm Office - Personio"):
         assert _both(text) == (text, text), text
+
+
+def test_social_authors_booking_pages_and_absence_labels_protect_people():
+    for text in ("Quirin Schneider on LinkedIn: We are hiring", "Ylvi Andersson på LinkedIn: Vi söker",
+                 "Anna Lindqvist auf LinkedIn: Wir suchen", "Quirin Schneider • 3 min read - Medium",
+                 "Quirin Schneider - Calendly", "Quirin Schneider's screen - Zoom Meeting",
+                 "Geburtstag von Quirin Schneider", "Frånvarande: Quirin Schneider", "Abwesend: Anna Lindqvist"):
+        local, hosted = _both(text)
+        for name in ("Quirin Schneider", "Ylvi Andersson", "Anna Lindqvist"):
+            assert name not in local and name not in hosted, (text, local, hosted)
+    for text in ("Klarna on LinkedIn: Q3 results", "Google DeepMind on X: Introducing Gemini",
+                 "The Economist on X: Chart of the day", "Event Types - Calendly", "Scheduled Events - Calendly",
+                 "Frånvarande: Hela Teamet", "Abwesenheit: Urlaub bis Montag", "Apple's screen time"):
+        local, hosted = _both(text)
+        assert "PERSON_" not in local and "PERSON_" not in hosted, (text, local, hosted)

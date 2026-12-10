@@ -95,7 +95,7 @@ måndag tisdag onsdag torsdag fredag lördag söndag
 STOPWORDS = frozenset("""
 attorney attorneys lawyer lawyers counsel district
 korset stadsmissionen unicef netflix spotify youtube disney hbo hulu twitch reddit wikipedia foundation stiftelse stiftung management förvaltning hausverwaltung charity property properties fastigheter fastighetsbolag bostadsrättsförening brf friskis svettis intrum justitia lowell svea klarna kronofogden
-kids children teens toddlers babies men women him her them everyone everybody someone somebody nobody friends mother's father's mothers fathers valentine's valentines christmas xmas united states kingdom emirates mother father valentine sidor ärenden bokningar inställningar meddelanden dokument keine einträge ergebnisse träffar
+kids children teens toddlers babies men women him her them everyone everybody someone somebody nobody friends mother's father's mothers fathers valentine's valentines christmas xmas united states kingdom emirates mother father valentine sidor ärenden bokningar inställningar meddelanden dokument keine einträge ergebnisse träffar hela teamet
 program programme programmet season seasons shift shifts clinic clinics klinik kliniken hospital sjukhus sjukhuset vårdcentral vårdcentralen
 folktandvården tandvården mottagning mottagningen praxis vårdgivare healthcare
 inbox outbox sent drafts draft spam trash archive starred important unread read all mail email e-mail
@@ -262,6 +262,7 @@ STRONG_CUES = (
     r"congratulate|happy\s+birthday,?|grattis(?:\s+på\s+födelsedagen)?,?|"
     r"message\s+from|email\s+from|mail\s+from|reply\s+to|cc|bcc|attendee|assigned\s+to|assignee|dm\s+with|"
     r"(?:sticky\s+)?note\s+(?:from|by)|anteckning\s+från|notiz\s+von|comment\s+by|kommentar\s+av|birthday\s*:|födelsedag\s*:|geburtstag\s*:|anniversaire\s*:|cumpleaños\s*:|"
+    r"geburtstag\s+von|cumpleaños\s+de|anniversaire\s+de|frånvarande\s*:|abwesend\s*:|abwesenheit\s*:|"
     r"(?:wedding|funeral|memorial(?:\s+service)?|bröllop|begravning|hochzeit|beerdigung)\s+(?:of|for|för|av|von)|"
     r"in\s+loving\s+memory\s+of|till\s+minne\s+av|minnesstund\s+för|"
     r"(?:baby\s+shower|farewell\s+(?:party|lunch|drinks)|retirement\s+party|leaving\s+(?:party|drinks|do)|"
@@ -511,7 +512,7 @@ _PEOPLE_APP_RE = re.compile(
     r"gitlab|github|medium|stack\s+overflow|instagram|facebook|mastodon|bluesky|x|twitter|reddit|substack|"
     r"xing|behance|dribbble|"
     # HR and recruiting systems: a person-shaped segment is an employee or candidate.
-    r"workday|personio|bamboohr|hibob|greenhouse|lever|ashby|teamtailor|recruitee|workable|successfactors|"
+    r"workday|personio|bamboohr|hibob|greenhouse|lever|ashby|teamtailor|recruitee|workable|successfactors|calendly|"
     # CRMs: a record segment is a person only beside a "Contact" or "Lead" segment.
     r"hubspot|salesforce|pipedrive|zoho\s+crm|lime\s+crm|upsales|freshsales)(?![\w])"
 )
@@ -576,7 +577,7 @@ _POSSESSIVE_OWNER_RE = re.compile(
     r"oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)|(?:19|20)\d{2}|Q[1-4]))*\s*(?:$|[-–—|:,(.!])))"
     # Everyday nouns need a two- or three-word name: "Apple's birthday event" is not a person.
     r"|(?<![\w'’-])(?P<full>" + _REPLY_AUTHOR_WORD + r"(?:\s" + _REPLY_AUTHOR_WORD + r"){1,2})(?P<fs>['’]s)"
-    r"(?=\s(?i:meeting|room|office|birthday|1:1|schedule|cv|resume|résumé|portfolio|availability|booking\s+page|office\s+hours|notion|to-?do\s+list|"
+    r"(?=\s(?i:meeting|room|office|birthday|screen|1:1|schedule|cv|resume|résumé|portfolio|availability|booking\s+page|office\s+hours|notion|to-?do\s+list|"
     r"tasks|out\s+of\s+office|photos?|pictures?|headshot|selfie|voicemail|(?:work\s+)?anniversary|wedding|"
     r"funeral|retirement|farewell|pr|pull\s+request|merge\s+request|commit|branch|fork|draft|slides|deck|presentation|"
     r"spreadsheet|timesheet|expense\s+report|travel|trip|leave|vacation|parental\s+leave|sick\s+leave)(?![\w]))"
@@ -593,6 +594,13 @@ _POSSESSIVE_OWNER_RE = re.compile(
     r"Lohnabrechnung|Gehaltsabrechnung|Beerdigung|Scheidung|Abmahnung)(?![\w]))"
 )
 # Chat channel slugs carry names: "#hr-anna-lindqvist", "#anna-erik".
+# A social post or article is titled by its author: "Quirin Schneider on LinkedIn: We're hiring",
+# "Ylvi Andersson på LinkedIn: Vi söker", "Quirin Schneider • 3 min read".
+_SOCIAL_AUTHOR_RE = re.compile(
+    r"(?<![\w'’-])(?P<name>" + _REPLY_AUTHOR_WORD + r"(?:\s" + _REPLY_AUTHOR_WORD + r"){1,2})"
+    r"(?=\s(?:(?:on|på|auf|sur|en|su|op)\s(?:LinkedIn|X|Twitter|Threads|Instagram|Facebook|Bluesky|Mastodon)\s?:"
+    r"|[•·]\s\d{1,3}\s(?:min|minute|minuters?|Min\.?)\s(?:read|läsning|Lesezeit)))"
+)
 _CHANNEL_SLUG_RE = re.compile(r"(?<![\w#&])#(?P<slug>[a-z][a-z0-9_-]{2,80})(?![\w-])")
 # File names carry a given name and surname anywhere in the stem:
 # "Scan_Erik_Johansson_ID.pdf", "headshot_anna_lindqvist.png", "AnnaLindqvist_Resume.docx".
@@ -882,7 +890,8 @@ _AND_AFTER_TOKEN_RE = re.compile(
 # Job titles and seniority after a hidden name: "PERSON_…, Senior Engineer".
 _HR_APP_NON_NAMES = frozenset(
     "talent pool pools payroll pipeline board portal career careers hiring recruiting recruitment "
-    "headcount compensation benefits absence absences vacation holiday holidays shift shifts".split()
+    "headcount compensation benefits absence absences vacation holiday holidays shift shifts "
+    "event events types type scheduled availability routing workflows integrations meetings".split()
 )
 
 _ROLE_WORDS = frozenset(
@@ -1773,6 +1782,18 @@ class Detector:
                 return m.group(0)
             return m.group(0)[:m.start("h") - m.start()] + self.person_token(name)
 
+        def social_author(m: re.Match[str]) -> str:
+            words = m.group("name").split()
+            if any(w.casefold() in reply_blocked or w.casefold() in LOWERCASE_COMMON_WORDS
+                   or w.casefold() in _DOCUMENT_WORDS or w.casefold() in _ROLE_WORDS
+                   or w.casefold() in _TEAM_WORDS or w.casefold() in ORGANIZATIONS for w in words):
+                return m.group(0)
+            if not ((self._first(words[0]) and not self._ambiguous(words[0])) or self._surname(words[-1])):
+                return m.group(0)
+            return self.person_token(m.group("name"))
+
+        if ":" in out or "•" in out or "·" in out:
+            out = _SOCIAL_AUTHOR_RE.sub(social_author, out)
         if "github" in out or "gitlab" in out or "bitbucket" in out:
             out = _CODE_HOST_OWNER_RE.sub(code_host_owner, out)
         profile = _PROFILE_TITLE_RE.match(out)
@@ -1796,11 +1817,11 @@ class Detector:
             messenger = not re.fullmatch(
                 r"(?i)(?:microsoft\s+)?teams|slack|discord|webex|element|wire|google\s+chat|github|gitlab|x|"
                 r"medium|substack|reddit|stack\s+overflow|workday|personio|bamboohr|hibob|greenhouse|lever|ashby|"
-                r"teamtailor|recruitee|workable|successfactors|hubspot|salesforce|pipedrive|zoho\s+crm|lime\s+crm|"
+                r"teamtailor|recruitee|workable|successfactors|calendly|hubspot|salesforce|pipedrive|zoho\s+crm|lime\s+crm|"
                 r"upsales|freshsales",
                 app.group(0))
             hr_app = bool(re.fullmatch(
-                r"(?i)workday|personio|bamboohr|hibob|greenhouse|lever|ashby|teamtailor|recruitee|workable|successfactors",
+                r"(?i)workday|personio|bamboohr|hibob|greenhouse|lever|ashby|teamtailor|recruitee|workable|successfactors|calendly",
                 app.group(0)))
             if len(parts) > 1:
                 def bad_word(w: str) -> bool:
