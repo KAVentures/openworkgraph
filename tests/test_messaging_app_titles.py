@@ -35,3 +35,18 @@ def test_conversation_partner_is_protected(text, leaks, kept):
 def test_channels_and_teams_stay_readable(text):
     for out in _both(text):
         assert out == text
+
+
+@pytest.mark.parametrize("text,leaks,kept", [
+    ("Torvald Kessling's Personal Meeting Room", ("Torvald", "Kessling"), "'s Personal Meeting Room"),
+    ("Anna's Personal Room", ("Anna",), "'s Personal Room"),
+    ("Quirin Habermehl's Notes", ("Quirin", "Habermehl"), "'s Notes"),
+])
+def test_possessive_owner_is_protected_and_room_kept(text, leaks, kept):
+    for out in _both(text):
+        assert not any(leak in out for leak in leaks) and out.endswith(kept), out
+
+
+def test_organisation_possessive_stays_readable():
+    for out in _both("Microsoft's Calendar"):
+        assert out == "Microsoft's Calendar"

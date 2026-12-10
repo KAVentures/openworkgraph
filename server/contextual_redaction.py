@@ -374,6 +374,13 @@ _APP_SEGMENT_WORDS = frozenset(
     "signal messenger linkedin telegram discord imessage facetime skype google webex viber threema element wire "
     "web desktop new group groups notes".split()
 )
+# An owner's room, calendar or notebook names them in the possessive: Zoom's
+# "Torvald Kessling's Personal Meeting Room", "Anna's Calendar".
+_POSSESSIVE_OWNER_RE = re.compile(
+    r"(?<![\w'’-])(?P<name>" + _REPLY_AUTHOR_WORD + r"(?:\s" + _REPLY_AUTHOR_WORD + r"){0,2})(?P<s>['’]s)"
+    r"(?=\s(?:Personal\s+Meeting\s+Room|Personal\s+Room|Zoom\s+Meeting|Meeting\s+Room|Calendar|Inbox|OneDrive|"
+    r"Notebook|Workspace|Profile|Notes|Desk|Team\s+Site|Files|Drive|Board)(?![\w]))"
+)
 _JA_FULL_NAME_RE = re.compile(
     r"(?<![㐀-鿿])(?P<name>(?:" + _alternation(_JA_SURNAMES) + r")(?:\s|　)[㐀-鿿]{1,3})(?![㐀-鿿぀-ヿ])"
 )
@@ -926,6 +933,9 @@ class Detector:
             lambda m: m.group(0) if _GROUP_WORD_RE.search(m.group("name"))
             else m.group("cue") + self.person_token(m.group("name")), out)
         reply_blocked = STOPWORDS | self._never_words | ORGANIZATIONS
+        out = _POSSESSIVE_OWNER_RE.sub(
+            lambda m: m.group(0) if any(w.casefold() in reply_blocked for w in m.group("name").split())
+            else self.person_token(m.group("name")) + m.group("s"), out)
         app = _PEOPLE_APP_RE.search(out)
         if app:
             parts = _TITLE_SEGMENT_SPLIT_RE.split(out)
