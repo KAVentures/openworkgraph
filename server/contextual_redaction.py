@@ -193,6 +193,7 @@ STRONG_CUES = (
     r"meeting\s+notes|notes\s+(?:on|from)|feedback\s+(?:for|on|from)|reference\s+check|mötesanteckningar|feedback\s+till|"
     r"congratulate|happy\s+birthday,?|grattis(?:\s+på\s+födelsedagen)?,?|"
     r"message\s+from|email\s+from|mail\s+from|reply\s+to|cc|bcc|attendee|assigned\s+to|assignee|dm\s+with|"
+    r"reviewers?\s*:|requested\s+reviewers?\s*:|granskare\s*:|prüfer(?:in)?\s*:|relecteur\s*:|revisor(?:a)?\s*:|"
     r"owner|contact|dear|hi|hello|hej|hejsan|kära|käre|hallå|tjena|hei|hallo|liebe|lieber|bonjour|hola|querid[oa]|estimad[oa]|möte\s+med|samtal\s+med|ring|ringa|"
     r"skickat\s+av|tilldelad|mottagare|avsändare|patient|c/o|care\s+of|attn\.?|"
     r"student|elev|pupil|applicant|sökande|trainee|praktikant|"
@@ -433,7 +434,8 @@ _POSSESSIVE_OWNER_RE = re.compile(
     # Everyday nouns need a two- or three-word name: "Apple's birthday event" is not a person.
     r"|(?<![\w'’-])(?P<full>" + _REPLY_AUTHOR_WORD + r"(?:\s" + _REPLY_AUTHOR_WORD + r"){1,2})(?P<fs>['’]s)"
     r"(?=\s(?i:meeting|birthday|1:1|schedule|cv|resume|résumé|portfolio|availability|booking\s+page|office\s+hours|notion|to-?do\s+list|"
-    r"tasks|out\s+of\s+office)(?![\w]))"
+    r"tasks|out\s+of\s+office|pr|pull\s+request|merge\s+request|commit|branch|fork|draft|slides|deck|presentation|"
+    r"spreadsheet|timesheet|expense\s+report|travel|trip|leave|vacation|parental\s+leave|sick\s+leave)(?![\w]))"
     # Swedish genitive without an apostrophe, only for two-word names before a
     # personal noun: "Quirin Habermehls kalender", "Ylvi Brenneckes möte".
     r"|(?<![\w'’-])(?P<sv>" + _REPLY_AUTHOR_WORD + r"\s" + _REPLY_AUTHOR_WORD + r")(?P<svs>s)"

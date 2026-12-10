@@ -20,6 +20,15 @@ _SELF_NAME_CUE = re.compile(
     # The given name, and a surname on the same line: "Best regards, Quirin Habermehl".
     r"[ \t]*[,:\-]?\s*([A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ]{2,40}(?:[ \t]+[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ'’-]{1,40})?)(?![\w'’-])"
 )
+# A signature as the last line of a message after a dash ("...\n— Quirin
+# Habermehl", "...\n-- Ylvi Brennecke"), or after a mobile sign-off ("Sent
+# from my iPhone, Quirin Habermehl"), names the author. A lone dash line
+# elsewhere is a list item ("- Action Items"), so it is left alone.
+_DASH_SIGNATURE = re.compile(
+    r"(?m)(?:(?<=\n)[ \t]*(?:[—–]|--)(?=[^\n]*\s*\Z)|^[ \t]*(?i:sent\s+from\s+my\s+(?:iphone|ipad|android|phone|mobile|samsung\s+galaxy)|"
+    r"skickat\s+från\s+min\s+(?:iphone|ipad|mobil|telefon)|von\s+meinem\s+(?:iphone|handy|smartphone)\s+gesendet)[ \t]*,)"
+    r"[ \t]*([A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ]{2,40}[ \t]+[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ'’-]{1,40})[ \t]*$"
+)
 _UNIT_NAME_RE = re.compile(
     r"(?i)(?:avdelningen|avdelning|teamet|gruppen|enheten|kontoret|kansliet|sektionen|redaktionen|ledningen|"
     r"abteilung|team|gruppe|sekretariat|service|support|desk)$"
@@ -187,6 +196,16 @@ def redact_explicit_person_cues(
     text = _SELF_NAME_CUE.sub(
         lambda match: match.group(0) if _UNIT_NAME_RE.search(match.group(1)) else replace(match), text)
     text = _SLASH_SIGNATURE.sub(replace, text)
+    def dash_signature(match: re.Match[str]) -> str:
+        name = match.group(1)
+        if _UNIT_NAME_RE.search(name) or any(
+                w.casefold() in blocked() or w.casefold() in _MEETING_TOPIC_WORDS or w.casefold() in _SYSTEM_SPEAKERS
+                for w in name.split()):
+            return match.group(0)
+        return match.group(0)[:match.start(1) - match.start()] + person_token(name) + match.group(0)[match.end(1) - match.start():]
+
+    if "-" in text or "—" in text or "–" in text or "," in text:
+        text = _DASH_SIGNATURE.sub(dash_signature, text)
     def speaker(match: re.Match[str]) -> str:
         group = 1 if match.group(1) else 2
         name = match.group(group)

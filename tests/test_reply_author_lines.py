@@ -744,3 +744,34 @@ def test_tagged_surname_first_participants_are_pseudonymized(text, leaked):
 def test_tagged_department_pair_stays_readable():
     for out in _both("Sales, Marketing (External)"):
         assert "Sales, Marketing" in out
+
+
+@pytest.mark.parametrize(
+    "text, leaked",
+    [
+        ("Reviewer: Ylvi Brennecke", "Brennecke"),
+        ("Reviewers: Quirin Habermehl, Ylvi Brennecke", "Habermehl"),
+        ("Quirin Habermehl's PR #123", "Habermehl"),
+        ("Thanks for the update!\n— Quirin Habermehl", "Habermehl"),
+        ("See you\n-- Ylvi Brennecke\n", "Brennecke"),
+        ("Sent from my iPhone, Quirin Habermehl", "Habermehl"),
+    ],
+)
+def test_reviewer_fields_and_signatures_are_pseudonymized(text, leaked):
+    for out in _both(text):
+        assert leaked not in out
+
+
+@pytest.mark.parametrize(
+    "text, kept",
+    [
+        ("Agenda\n- Action Items", "Action Items"),
+        ("Notes\n— Release Notes\nmore", "Release Notes"),
+        ("Done\n— Product Team", "Product Team"),
+        ("Reviewer: Security Team", "Security Team"),
+        ("Apple's slides", "Apple"),
+    ],
+)
+def test_dash_list_items_and_team_signatures_stay_readable(text, kept):
+    for out in _both(text):
+        assert kept in out
