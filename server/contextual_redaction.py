@@ -181,6 +181,9 @@ STRONG_CUES = (
     r"farewell\s+to|in\s+memory\s+of|vidarebefordrat\s+av|på\s+uppdrag\s+av|eskalerad\s+till|"
     r"shared\s+with|seen\s+by|viewed\s+by|liked\s+by|you\s+and|du\s+och|"
     r"läst\s+av|sett\s+av|delad\s+med|gesehen\s+von|gelesen\s+von|vu\s+par|visto\s+por|"
+    r"talked\s+(?:to|with)|spoke\s+(?:to|with)|speaking\s+with|waiting\s+(?:on|for)|blocked\s+by|"
+    r"follow\s+up\s+with|following\s+up\s+with|pratade\s+med|prata\s+med|väntar\s+på|följ\s+upp\s+med|"
+    r"sprach\s+mit|gesprochen\s+mit|parlé\s+avec|hablé\s+con|parlato\s+con|"
     r"direct\s+message\s+with|dm\s*:|conversation\s+with|konversation\s+med|thread\s+with|huddle\s+with|"
     r"screen\s+share\s+from|recording\s+of|inspelning\s+av|group\s+chat\s+with|gruppchatt\s+med|"
     r"meeting\s+notes|notes\s+(?:on|from)|feedback\s+(?:for|on|from)|reference\s+check|mötesanteckningar|feedback\s+till|"
@@ -527,6 +530,8 @@ _PLACE_WORDS = _TEAM_WORDS | frozenset(
     "center centre lobby building floor cloud bank savings checking wallet hub portal gate door entrance front "
     "main home house depot locker box point station pickup dock mailroom amazon google microsoft apple "
     "visual studio code change advisory let's encrypt me forever card visa mastercard amex paypal machine learning "
+    "build failure failures firewall rules rule error errors bug bugs issue issues ci test tests deploy "
+    "outage incident migration release dependency dependencies upstream vendor ticket tickets "
     "head time full part not assigned unassigned none unknown pending tbd vacant open "
     "help helpdesk network wifi wi-fi plan process manager director engineer lead owner admin user users".split()
 )

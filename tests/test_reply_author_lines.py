@@ -578,3 +578,27 @@ def test_dotted_phone_is_hidden_with_the_dashed_token():
     assert redact_contextually("ring 070.123.45.67") == redact_contextually("ring 070-123 45 67")
     assert "PHONE_" in redact_contextually("ring 070.123.45.67")
     assert "PHONE_" in PublicRedactor(secret="x" * 32, principal="p").text("ring 070.123.45.67")
+
+
+@pytest.mark.parametrize("text,leaks", [
+    ("I talked to Quirin Habermehl yesterday", ("Quirin", "Habermehl")),
+    ("Spoke with Ylvi Brennecke about the budget", ("Ylvi", "Brennecke")),
+    ("Pratade med Quirin Habermehl igår", ("Quirin", "Habermehl")),
+    ("Waiting on Ylvi Brennecke", ("Ylvi", "Brennecke")),
+    ("Blocked by Quirin Habermehl", ("Quirin", "Habermehl")),
+    ("Väntar på Ylvi Brennecke", ("Ylvi", "Brennecke")),
+    ("Follow up with Quirin Habermehl", ("Quirin", "Habermehl")),
+    ("J'ai parlé avec Gaëlle Morvan", ("Gaëlle", "Morvan")),
+])
+def test_conversation_and_follow_up_notes_are_protected(text, leaks):
+    for out in _both(text):
+        assert not any(leak in out for leak in leaks), out
+
+
+@pytest.mark.parametrize("text", [
+    "Talked to Customer Success", "Waiting on Legal Review", "Blocked by Build Failure", "Blocked by Firewall Rules",
+    "Follow up with Finance Team", "Frequently Asked Questions", "Asked Questions Today", "Waiting for Godot",
+])
+def test_conversation_notes_without_people_stay_readable(text):
+    for out in _both(text):
+        assert out == text
