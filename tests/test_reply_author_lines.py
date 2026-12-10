@@ -3670,3 +3670,16 @@ def test_visits_and_swedish_todo_verbs() -> None:
     for text in ("Träffa Svenska Kyrkan", "Hämta Barnen Förskolan", "Träffa Nya Kollegor"):
         for out in _both(text):
             assert out == text, (text, out)
+
+
+def test_english_todo_verbs_protect_listed_names() -> None:
+    for text, names in (
+        ("Email Anna Lindqvist", ("Lindqvist",)),
+        ("Intro Anna Lindqvist to Erik Berg", ("Lindqvist", "Berg")),
+        ("Thank Lindqvist", ("Lindqvist",)),
+    ):
+        for out in _both(text):
+            assert not any(n in out for n in names), (text, out)
+    for text in ("Email Address Verification", "Intro Video Script", "Email Summer Sale", "Email Sequence Builder"):
+        for out in _both(text):
+            assert out == text, (text, out)

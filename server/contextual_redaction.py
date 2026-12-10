@@ -369,7 +369,9 @@ WEAK_CUES = (
     r"from|for|to|with|by|about|re|regarding|per|"
     r"från|för|till|med|av|hos|om|åt|inför|angående|"
     # Swedish to-do verbs: "Hämta Anna på förskolan", "Träffa Erik Berg"; listed names only.
-    r"hämta|träffa|mejla|maila"
+    r"hämta|träffa|mejla|maila|"
+    # English to-do verbs: "Email Anna Lindqvist", "Ask Erik about budget", "Intro Anna to Erik".
+    r"email|e-mail|thank|intro|introduce|ask"
 )
 # An en or em dash after the cue counts like a colon: "Interview – Ylvi Brennecke – Backend".
 # Quotes and markup may open a captured title: '"Meeting with …"', "*Call with …*",
