@@ -25,6 +25,16 @@ _PHONE = re.compile(
     # Not part of a longer hyphenated reference: "Order #123-4567890-1234567".
     r"(?<![\w#-])(?:\+\d{1,3}[\s.()-]*(?:\d[\s.()-]*){5,13}\d|\(?(?:\d[\s.()-]*){8,14}\d|0\d{1,4}/\d{6,8})(?![\w/]|-\d)"
 )
+# A bare run of digits is a phone number only in a dialable shape: a national
+# trunk prefix ("0701234567"), a ten-digit North American number
+# ("4155550132") or a listed country code with a national number
+# ("46701234567"). Unix timestamps ("1709561100123"), round limits
+# ("1000000000") and other long identifiers stay readable.
+_UNFORMATTED_PHONE = re.compile(
+    r"0\d{9,12}|[2-9]\d{2}[2-9]\d{6}|1[2-9]\d{2}[2-9]\d{6}"
+    r"|(?:46|47|45|358|354|49|43|41|44|353|33|32|31|352|34|351|39|48|420|36|30|90|91|61|64|81|82|86|27|55|52|971|972)"
+    r"[1-9]\d{7,10}"
+)
 _CREDENTIAL = re.compile(r"\b(?:Bearer\s+[A-Za-z0-9._~-]{10,}|sk-[A-Za-z0-9_-]{18,}|(?:sk|ghp|gho|github_pat|glpat)_[A-Za-z0-9_-]{15,})", re.I)
 _URL = re.compile(r"https?://[^\s<>]+", re.I)
 # Outlook writes the display name surname first: "Kessling, Torvald <tk@…>".
@@ -205,6 +215,7 @@ class PublicRedactor:
             lambda m: self._token("PHONE", m.group(0))
             if len(re.sub(r"\D", "", m.group(0))) >= (9 if m.group(0).startswith("+") else 10)
             and not re.search(r"\d{4}-\d\d-\d\d", m.group(0))
+            and (not m.group(0).isdigit() or _UNFORMATTED_PHONE.fullmatch(m.group(0)))
             else m.group(0),
             text,
         )

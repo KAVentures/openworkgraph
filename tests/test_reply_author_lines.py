@@ -515,3 +515,15 @@ def test_hyphenated_order_numbers_are_not_phone_numbers(text):
 def test_phone_numbers_are_still_hidden(text):
     for out in _both(text):
         assert "PHONE_" in out
+
+
+@pytest.mark.parametrize("text", ["such as 1709561100123 at most", "between 1 and 1000000000", "FNV-1a 2981341425 hash"])
+def test_hosted_does_not_label_timestamps_and_limits_as_phones(text):
+    out = PublicRedactor(secret="x" * 32, principal="p").text(text)
+    assert "PHONE_" not in out
+
+
+@pytest.mark.parametrize("text", ["ring 0701234567 nu", "call 4155550132 today", "tel 46701234567"])
+def test_hosted_still_hides_dialable_digit_runs(text):
+    out = PublicRedactor(secret="x" * 32, principal="p").text(text)
+    assert "PHONE_" in out and not any(ch.isdigit() for ch in out.replace(out.split()[1], ""))
