@@ -563,6 +563,12 @@ _HR_DOCS = (
     r"rehab(?:ilitation)?\s+(?:meeting|plan)|rehabiliteringsmöte|rehabiliteringsplan|return\s+to\s+work(?:\s+plan)?|"
     r"bem-gespräch|wiedereingliederung(?:splan)?|medical\s+appointment|läkarbesök|läkartid|arzttermin|"
     r"pregnancy|graviditet|schwangerschaft|"
+    # Medical records about one patient.
+    r"patient(?:in)?|patientjournal|medical\s+records?|journalanteckning|prescriptions?|lab\s+results?|"
+    r"provsvar|labbsvar|vaccination\s+(?:record|certificate)|vaccinationsintyg|impfpass|diagnos(?:is|e)?|remiss|"
+    r"referral|x-ray|röntgen(?:svar)?|mri(?:\s+report)?|ct\s+scan|blood\s+test|blodprov|blutbild|"
+    r"allergy\s+list|medication\s+list|läkemedelslista|medikationsplan|care\s+plan|vårdplan|befund|arztbrief|"
+    r"epikris|discharge\s+summary|"
     # Employment decisions about one person.
     r"exit\s+interview|avgångssamtal|austrittsgespräch|performance\s+improvement\s+plan|salary\s+review|"
     r"compensation\s+review|lönesamtal|lönerevision|gehaltsgespräch|disciplinary(?:\s+meeting|\s+hearing)?|"
@@ -592,6 +598,8 @@ _HR_DOCS = (
 # "Passport_Renewal_Form.pdf", "NDA_Mutual_Template.docx".
 _DOCUMENT_WORDS = frozenset(
     "form forms renewal application template templates guidelines guide policy checklist scan copy front back "
+    "drug drugs disease diseases disorder disorders syndrome symptoms treatment treatments pharmacy pharmacies "
+    "apotek apotheke coverage codes infection cancer diabetes "
     "signed final draft request instructions process brand sample example blank mutual standard version "
     "overview summary handbook manual requirements requirement damage status fees deadline deadlines faq tips "
     "documents rules portal tracker modern professional simple creative minimal minimalist clean basic ats "

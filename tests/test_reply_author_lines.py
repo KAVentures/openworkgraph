@@ -1914,3 +1914,39 @@ def test_absence_policies_and_places_stay_readable(text):
     local, hosted = _both(text)
     assert local == text
     assert "PERSON_" not in hosted
+
+
+@pytest.mark.parametrize(
+    "text,leaked",
+    [
+        ("Patient: Ylvi Brennecke", "Brennecke"),
+        ("Prescription for Ylvi Brennecke", "Brennecke"),
+        ("Lab results - Quirin Habermehl", "Habermehl"),
+        ("Provsvar Ylvi Brennecke", "Brennecke"),
+        ("Vaccination record - Ylvi Brennecke", "Brennecke"),
+        ("Diagnosis: Ylvi Brennecke", "Brennecke"),
+        ("Remiss - Ylvi Brennecke", "Brennecke"),
+        ("Referral for Quirin Habermehl", "Habermehl"),
+        ("X-ray - Ylvi Brennecke.jpg", "Brennecke"),
+        ("MRI report Quirin Habermehl.pdf", "Habermehl"),
+        ("Blood test Ylvi Brennecke", "Brennecke"),
+        ("Medication list: Quirin Habermehl", "Habermehl"),
+        ("Care plan - Ylvi Brennecke", "Brennecke"),
+        ("Vårdplan Ylvi Brennecke", "Brennecke"),
+        ("Befund - Quirin Habermehl", "Habermehl"),
+    ],
+)
+def test_medical_record_titles_pseudonymize_the_patient(text, leaked):
+    for out in _both(text):
+        assert leaked not in out
+
+
+@pytest.mark.parametrize("text", ["Lab Results Dashboard", "Patient Portal - Login", "Prescription Drug List - Medicare",
+                                  "Test Results - CI Pipeline", "Care Plan Template", "Referral Program - Dropbox",
+                                  "Überweisung - Deutsche Bank", "Diagnosis - Kidney Disease", "Rezept: Apfel Strudel",
+                                  "Prescriptions - Walgreens Pharmacy", "Blood Test Results Explained",
+                                  "Patient Zero - Netflix"])
+def test_medical_pages_without_a_patient_stay_readable(text):
+    local, hosted = _both(text)
+    assert local == text
+    assert "PERSON_" not in hosted
