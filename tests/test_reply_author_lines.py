@@ -4358,3 +4358,32 @@ def test_finnish_hr_records_protect_the_person():
     ):
         for out in _both(text):
             assert out == text, (text, out)
+
+
+def test_dutch_french_and_spanish_hr_records_protect_the_person():
+    for text in (
+        "Arbeidscontract Quirin Habermehl",
+        "Loonstrook Quirin Habermehl",
+        "Ziekmelding Quirin Habermehl",
+        "Ontslag Quirin Habermehl",
+        "Functioneringsgesprek Quirin Habermehl",
+        "Contrat de travail Quirin Habermehl",
+        "Fiche de paie Quirin Habermehl",
+        "Licenciement Quirin Habermehl",
+        "Entretien annuel Quirin Habermehl",
+        "Contrato de trabajo Quirin Habermehl",
+        "Nómina Quirin Habermehl",
+        "Despido Quirin Habermehl",
+    ):
+        for out in _both(text):
+            assert "Habermehl" not in out, (text, out)
+    for text in (
+        "Loonstrook Uitleg Voorbeeld",
+        "Fiche de paie Modèle Gratuit",
+        "Contrato de trabajo Plantilla Ejemplo",
+        "Ontslag Nemen Tips",
+        "Licenciement Économique Procédure",
+        "Entretien annuel Questions Exemple",
+    ):
+        for out in _both(text):
+            assert out == text, (text, out)
