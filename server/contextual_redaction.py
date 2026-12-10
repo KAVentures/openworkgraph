@@ -94,7 +94,7 @@ måndag tisdag onsdag torsdag fredag lördag söndag
 # app/site names, UI and business vocabulary, English/Swedish function words.
 STOPWORDS = frozenset("""
 attorney attorneys lawyer lawyers counsel district
-korset stadsmissionen unicef friskis svettis intrum justitia lowell svea klarna kronofogden
+korset stadsmissionen unicef foundation stiftelse stiftung management förvaltning hausverwaltung charity property properties fastigheter fastighetsbolag bostadsrättsförening brf friskis svettis intrum justitia lowell svea klarna kronofogden
 kids children teens toddlers babies men women him her them mother's father's mothers fathers valentine's valentines christmas xmas united states kingdom emirates mother father valentine
 program programme programmet season seasons shift shifts clinic clinics klinik kliniken hospital sjukhus sjukhuset vårdcentral vårdcentralen
 folktandvården tandvården mottagning mottagningen praxis vårdgivare healthcare
@@ -209,7 +209,8 @@ STRONG_CUES = (
     r"fadder\s*:|mötesledare\s*:|presentatör\s*:|sekreterare\s*:|justerare\s*:|unterzeichnet\s*:|zeuge\s*:|zeugin\s*:|"
     r"begünstigte[rn]?\s*:|kontoinhaber(?:in)?\s*:|versicherungsnehmer(?:in)?\s*:|vermieter(?:in)?\s*:|"
     r"referent(?:in)?\s*:|protokollführer(?:in)?\s*:|témoin\s*:|bénéficiaire\s*:|titulaire\s*:|testigo\s*:|"
-    r"beneficiario\s*:|titular\s*:|"
+    r"beneficiario\s*:|titular\s*:|payee\s*:|betalningsmottagare\s*:|zahlungsempfänger(?:in)?\s*:|"
+    r"fordonsägare\s*:|(?:fahrzeug)?halter(?:in)?\s*:|registered\s+keeper\s*:|"
     r"klient\s*:|pat\.\s*:|(?:hiring\s+)?manager\s*:|employee\s*:|guest\s*:|tenant\s*:|passenger\s*:|interviewer\s*:|recruiter\s*:|"
     r"handläggare\s*:|ansvarig\s*:|beställare\s*:|vårdnadshavare\s*:|förälder\s*:|läkare\s*:|"
     # Parties and counsel in legal matters: "Plaintiff: Ylvi Brennecke", "Dödsbo efter Quirin Habermehl".

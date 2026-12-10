@@ -2233,3 +2233,25 @@ def test_company_contact_details_stay_readable(text):
     local, hosted = _both(text)
     assert local == text
     assert "PERSON_" not in hosted
+
+
+@pytest.mark.parametrize(
+    "text,leaked",
+    [
+        ("Payee: Quirin Habermehl", "Habermehl"),
+        ("Betalningsmottagare: Ylvi Brennecke", "Brennecke"),
+        ("Fordonsägare: Quirin Habermehl", "Habermehl"),
+    ],
+)
+def test_payee_and_vehicle_owner_fields_pseudonymize_the_person(text, leaked):
+    for out in _both(text):
+        assert leaked not in out
+
+
+@pytest.mark.parametrize("text", ["Beneficiary: Charity Foundation", "Landlord: Property Management",
+                                  "Payee: Electric Company", "Hyresvärd: Brf Solgläntan",
+                                  "Account holder: Business Account"])
+def test_organizations_in_ownership_fields_stay_readable(text):
+    local, hosted = _both(text)
+    assert local == text
+    assert "PERSON_" not in hosted
