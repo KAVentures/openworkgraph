@@ -97,10 +97,18 @@ _NAME_BEFORE_MEETING = re.compile(
     r"(?<![\w'’-])(" + _PARTICIPANT_NAME + r")(?=[ \t]+(?i:1:1|1-1|1on1|sync|catch-?up|check-?in|coffee|fika|"
     r"intro|one-on-one|avstämning)(?=$|[\s.,;:!)\]|–—-]))"
 )
+# An agenda line: a time or time range, a name, then the call app in
+# parentheses: "09:00 Ylvi Brennecke (Zoom)", "10:00–10:30 Quirin Habermehl (Teams)".
+_AGENDA_CALL = re.compile(
+    r"(?:^|(?<=\n))[ \t]*" + _TIME + r"(?:[ \t]*[-–—][ \t]*" + _TIME + r")?[ \t]+(" + _PARTICIPANT_NAME + r")"
+    r"(?=[ \t]*\((?i:zoom|teams|microsoft\s+teams|google\s+meet|meet|webex|facetime|phone|call|slack\s+huddle|whereby)\))"
+)
 _MEETING_TOPIC_WORDS = frozenset(
     "team design engineering product sales marketing finance legal support ops platform data security growth "
     "weekly daily monthly quarterly planning sprint release roadmap project program leadership board all hands "
     "standup review budget hiring onboarding customer partner vendor guild chapter squad tribe crew council committee "
+    "town hall kickoff demo retro retrospective workshop training webinar session meeting call office hours "
+    "interview offsite social party celebration lunch fika breakfast dinner "
     "forum group working frontend backend mobile web infra devops qa ux ui research analytics ai ml api client".split()
 )
 _SLASH_SIGNATURE = re.compile(
@@ -184,6 +192,9 @@ def redact_explicit_person_cues(
     if re.search(r"\d[:.]\d\d", text):
         text = _TIMED_SPEAKER.sub(speaker, text)
     text = _MEETING_PARTICIPANT.sub(speaker, text)
+    text = _AGENDA_CALL.sub(
+        lambda match: match.group(0) if any(w.casefold() in _MEETING_TOPIC_WORDS for w in match.group(1).split())
+        else speaker(match), text)
     text = _NAME_BEFORE_MEETING.sub(
         lambda match: match.group(0) if any(w.casefold() in _MEETING_TOPIC_WORDS for w in match.group(1).split())
         else speaker(match), text)

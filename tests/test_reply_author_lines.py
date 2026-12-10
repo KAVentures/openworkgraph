@@ -688,3 +688,21 @@ def test_meal_cues_with_a_separator_are_protected(text, leaks):
 def test_meal_phrases_without_people_stay_readable(text):
     for out in _both(text):
         assert out == text
+
+
+@pytest.mark.parametrize("text,leaks", [
+    ("09:00 Ylvi Brennecke (Zoom)", ("Ylvi", "Brennecke")),
+    ("10:00–10:30 Quirin Habermehl (Teams)", ("Quirin", "Habermehl")),
+])
+def test_agenda_call_lines_are_protected(text, leaks):
+    for out in _both(text):
+        assert not any(leak in out for leak in leaks), out
+
+
+@pytest.mark.parametrize("text", [
+    "09:00 Weekly Planning (Zoom)", "11:00 Design Review (Google Meet)", "09:00 Town Hall (Zoom)",
+    "09:00 Office Hours (Zoom)", "09:00 Sprint Demo (Zoom)",
+])
+def test_agenda_event_lines_stay_readable(text):
+    for out in _both(text):
+        assert out == text
