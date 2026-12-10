@@ -3992,3 +3992,28 @@ def test_social_post_titles_protect_the_author():
     ):
         for out in _both(text):
             assert out == text, (text, out)
+
+
+def test_debits_loans_and_debts_protect_the_person():
+    for text in (
+        "Lastschrift Quirin Habermehl",
+        "Gutschrift von Quirin Habermehl",
+        "Darlehen Quirin Habermehl",
+        "Schulden Quirin Habermehl",
+        "Skuldebrev Quirin Habermehl",
+        "Loan agreement Quirin Habermehl",
+    ):
+        for out in _both(text):
+            assert "Habermehl" not in out, (text, out)
+    for text in (
+        "Lastschrift Stadtwerke München",
+        "Überweisung an Stadtwerke München",
+        "Darlehen Sparkasse Köln",
+        "Darlehen Zinsen Vergleich",
+        "Schulden Bund Länder",
+        "Schulden Abbauen Tipps",
+        "Lastschrift Mandat Formular",
+        "Gutschrift von Amazon Marketplace",
+    ):
+        for out in _both(text):
+            assert out == text, (text, out)
