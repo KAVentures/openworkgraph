@@ -117,3 +117,23 @@ def test_meeting_participants_are_protected(text, leaks, kept):
 def test_meeting_systems_stay_readable(text):
     for out in _both(text):
         assert out == text
+
+
+@pytest.mark.parametrize("text,leaks", [
+    ("Invitation: Sync with Ylvi Brennecke @ Thu Dec 10, 2026 10am", ("Ylvi", "Brennecke")),
+    ("Quirin Habermehl has accepted this invitation.", ("Quirin", "Habermehl")),
+    ("Ylvi Brennecke invited you to Design review", ("Ylvi", "Brennecke")),
+    ("Ottilie Brandauer shared a document with you", ("Ottilie", "Brandauer")),
+    ("Ottilie Brandauer (via Google Docs)", ("Ottilie", "Brandauer")),
+])
+def test_calendar_and_sharing_notices_are_protected(text, leaks):
+    for out in _both(text):
+        assert not any(leak in out for leak in leaks), out
+
+
+@pytest.mark.parametrize("text", [
+    "Sync with Marketing", "Lunch with the Team", "Google Drive (via Google Docs)", "Design Team invited you to Review",
+])
+def test_calendar_notices_about_teams_stay_readable(text):
+    for out in _both(text):
+        assert out == text

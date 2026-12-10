@@ -67,7 +67,12 @@ _MEETING_PARTICIPANT = re.compile(
     r"(?i:joined|left|is\s+presenting|is\s+sharing)))"
     r"|(?<![\w'’-])(" + _PARTICIPANT_NAME + r")(?=[ \t]+(?i:is\s+typing|is\s+presenting|is\s+sharing|"
     r"is\s+speaking|raised\s+(?:their|a|her|his)\s+hand|has\s+joined|has\s+left|joined\s+the|left\s+the|"
-    r"skriver|tippt|schreibt|écrit\s+un|está\s+escribiendo)(?![\w]))"
+    r"skriver|tippt|schreibt|écrit\s+un|está\s+escribiendo|"
+    # Calendar and sharing notices: "Quirin Habermehl has accepted this invitation",
+    # "Ylvi Brennecke invited you to …", "Ottilie Brandauer shared a document with you".
+    r"has\s+accepted|has\s+declined|has\s+tentatively|has\s+proposed|accepted\s+your|declined\s+your|"
+    r"invited\s+you|has\s+invited\s+you|shared\s+(?:a|an|the)\s+\w+\s+with\s+you|has\s+shared|"
+    r"\(via\s+[A-Z][\w ]{1,30}\)|hat\s+(?:zugesagt|abgesagt)|har\s+(?:tackat|bjudit))(?![\w]))"
 )
 _SLASH_SIGNATURE = re.compile(
     r"(?<![\w/])/[ \t]+([A-ZÅÄÖ][a-zåäö]{2,40})(?=\s*(?:$|[\n.,;]))"
