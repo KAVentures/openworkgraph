@@ -45,3 +45,22 @@ def test_surname_first_display_name_is_protected(text):
     for out in _both(text):
         assert not any(w in out for w in ("Kessling", "Torvald", "Berg", "Anna")), out
         assert "," not in out, out
+
+
+@pytest.mark.parametrize("text,leaks,kept", [
+    ("Best regards, Quirin Habermehl", ("Quirin", "Habermehl"), "Best regards, "),
+    ("Mit freundlichen Grüßen Quirin Habermehl", ("Quirin", "Habermehl"), "Mit freundlichen Grüßen "),
+    ("Med vänliga hälsningar Ylvi Brennecke", ("Ylvi", "Brennecke"), "Med vänliga hälsningar "),
+    ("Cordialement, Gaëlle Morvan", ("Gaëlle", "Morvan"), "Cordialement, "),
+    ("Saludos, Itziar Etxeberria", ("Itziar", "Etxeberria"), "Saludos, "),
+    ("Cheers, Quirin", ("Quirin",), "Cheers, "),
+])
+def test_full_name_after_sign_off_is_protected(text, leaks, kept):
+    for out in _both(text):
+        assert not any(leak in out for leak in leaks) and out.startswith(kept), out
+
+
+@pytest.mark.parametrize("text", ["Best Practices", "Kind regards, The Team", "Viele Grüße aus Berlin"])
+def test_sign_off_words_without_a_name_stay_readable(text):
+    for out in _both(text):
+        assert out == text

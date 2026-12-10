@@ -12,8 +12,13 @@ from collections.abc import Callable, Collection
 _SELF_NAME_CUE = re.compile(
     r"(?i:(?<!\w)(?:mitt\s+namn\s+är|jag\s+heter|namnet\s+är|"
     r"my\s+name\s+is|vänliga\s+hälsningar|med\s+vänliga\s+hälsningar|"
-    r"hälsningar|best\s+regards|kind\s+regards|regards))"
-    r"\s*[, :\-]?\s*([A-ZÅÄÖ][a-zåäö]{2,40})\b"
+    r"hälsningar|best\s+regards|kind\s+regards|warm\s+regards|regards|cheers|best\s+wishes|"
+    r"mit\s+freundlichen\s+grüßen|freundliche\s+grüße|viele\s+grüße|liebe\s+grüße|beste\s+grüße|"
+    r"cordialement|bien\s+à\s+vous|saludos|un\s+saludo|atentamente|cordiali\s+saluti|distinti\s+saluti|"
+    r"atenciosamente|cumprimentos|met\s+vriendelijke\s+groet|groeten|venlig\s+hilsen|med\s+vennlig\s+hilsen|"
+    r"ystävällisin\s+terveisin|terveisin|pozdrawiam|s\s+pozdravem))"
+    # The given name, and a surname on the same line: "Best regards, Quirin Habermehl".
+    r"[ \t]*[,:\-]?\s*([A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ]{2,40}(?:[ \t]+[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ'’-]{1,40})?)(?![\w'’-])"
 )
 _SLASH_SIGNATURE = re.compile(
     r"(?<![\w/])/[ \t]+([A-ZÅÄÖ][a-zåäö]{2,40})(?=\s*(?:$|[\n.,;]))"
@@ -71,8 +76,12 @@ def redact_explicit_person_cues(
 
     def replace(match: re.Match[str]) -> str:
         name = match.group(1)
-        if name.casefold() in blocked():
+        words = name.split()
+        if words[0].casefold() in blocked():
             return match.group(0)
+        if len(words) > 1 and words[-1].casefold() in blocked():  # "Regards, Anna Sales"
+            first = words[0]
+            return match.group(0)[:-len(name)] + person_token(first) + name[len(first):]
         return match.group(0)[:-len(name)] + person_token(name)
 
     text = _SELF_NAME_CUE.sub(replace, text)

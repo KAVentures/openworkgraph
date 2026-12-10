@@ -106,17 +106,8 @@ _CONTACT_CUE = re.compile(
 _LEADING_CONTACT = re.compile(
     r"^([A-ZÅÄÖ][a-zåäö]{2,35})(?=\s+(?i:at|hos|på|from|från|to|med|with)\b)"
 )
-# Explicit grammatical identity and closing-signature cues cover unfamiliar
-# names missing from the first-name dictionary, including Swedish email bodies.
-_SELF_NAME_CUE = re.compile(
-    r"(?i:(?<!\w)(?:mitt\s+namn\s+är|jag\s+heter|namnet\s+är|"
-    r"my\s+name\s+is|vänliga\s+hälsningar|med\s+vänliga\s+hälsningar|"
-    r"hälsningar|best\s+regards|kind\s+regards|regards))"
-    r"\s*[,:\-]?\s*([A-ZÅÄÖ][a-zåäö]{2,40})\b"
-)
-_SLASH_SIGNATURE = re.compile(
-    r"(?<![\w/])/[ \t]+([A-ZÅÄÖ][a-zåäö]{2,40})(?=\s*(?:$|[\n.,;]))"
-)
+# Introduction and closing-signature cues live in shared.core.identity_cues,
+# which this module applies through redact_explicit_person_cues.
 _EMPLOYER_CUE = re.compile(
     r"(?i:(?<!\w)(?:jag\s+jobbar|jag\s+arbetar|jobbar|arbetar|"
     r"anställd|employed|i\s+work|work)\s+(?:på|hos|at|for)\s+)"
