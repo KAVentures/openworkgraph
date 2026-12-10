@@ -606,6 +606,11 @@ _HR_DOCS = (
     r"(?:onboarding|offboarding)(?:\s+(?:checklist|plan|tasks|schedule))?|employee\s+(?:profile|record|file)|"
     r"time\s+off\s+request|absence\s+request|vacation\s+request|ledighetsansökan|semesteransökan|urlaubsantrag|"
     r"reference\s+check|background\s+check|referenzen|"
+    # Employment proofs and recommendations: "Anställningsbevis Ylvi Brennecke", "Letter of recommendation for …".
+    r"employment\s+(?:verification|certificate|letter)|proof\s+of\s+(?:employment|income)|anställningsbevis|"
+    r"arbeitsbescheinigung|arbeitgeberbescheinigung|letter\s+of\s+recommendation|recommendation\s+letter|"
+    r"rekommendationsbrev|empfehlungsschreiben|salary\s+certificate|lönebesked|gehaltsnachweis|einkommensnachweis|"
+    r"visa\s+invitation\s+letter|invitation\s+letter|inbjudningsbrev|"
     # Recruitment and probation records: "Interview feedback: Ylvi Brennecke", "Provanställning Quirin Habermehl".
     r"interview\s+(?:feedback|scorecard|debrief|evaluation|assessment)|intervjuanteckningar|intervju(?=\s+[A-ZÅÄÖ])|referenstagning|"
     r"referenskontroll|vorstellungsgespräch|bewerbungsgespräch|probation(?:ary)?\s+(?:review|period|assessment)|"

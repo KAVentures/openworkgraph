@@ -2996,3 +2996,23 @@ def test_housing_applications_and_moves_pseudonymize_the_applicant():
                  "Ummeldung Berlin Bürgeramt", "Ummeldung München Rathaus"]:
         for out in _both(text):
             assert out == text, (text, out)
+
+
+def test_employment_proofs_and_recommendations_pseudonymize_the_person():
+    for text, name in [("Employment verification - Ylvi Brennecke", "Brennecke"),
+                       ("Proof of employment Quirin Habermehl", "Habermehl"),
+                       ("Anställningsbevis Ylvi Brennecke", "Brennecke"),
+                       ("Arbeitsbescheinigung Quirin Habermehl", "Habermehl"),
+                       ("Letter of recommendation for Ylvi Brennecke", "Brennecke"),
+                       ("Rekommendationsbrev Quirin Habermehl", "Habermehl"),
+                       ("Empfehlungsschreiben Ylvi Brennecke", "Brennecke"),
+                       ("Salary certificate Quirin Habermehl", "Habermehl"),
+                       ("Lönebesked Ylvi Brennecke", "Brennecke"),
+                       ("Visa invitation letter - Quirin Habermehl", "Habermehl")]:
+        for out in _both(text):
+            assert name not in out and "PERSON_" in out, (text, out)
+    for text in ["Letter of recommendation template", "Employment verification - The Work Number",
+                 "Arbeitsbescheinigung Agentur für Arbeit", "Invitation letter - Web Summit 2026",
+                 "Lönebesked December", "Proof of Income Requirements"]:
+        for out in _both(text):
+            assert out == text, (text, out)
