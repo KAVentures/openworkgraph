@@ -381,6 +381,32 @@ _POSSESSIVE_OWNER_RE = re.compile(
     r"(?=\s(?:Personal\s+Meeting\s+Room|Personal\s+Room|Zoom\s+Meeting|Meeting\s+Room|Calendar|Inbox|OneDrive|"
     r"Notebook|Workspace|Profile|Notes|Desk|Team\s+Site|Files|Drive|Board)(?![\w]))"
 )
+# HR and recruiting documents are about one person, named next to the
+# document type: "Re: Offer letter - Ylvi Brennecke", "Onboarding: Quirin
+# Habermehl", "Ylvi Brennecke - Performance Review 2026",
+# "CV_Ylvi_Brennecke.pdf", "Payslip_Quirin_Habermehl_Nov2026.pdf".
+_HR_DOCS = (
+    r"offer\s+letter|offer|cv|resume|résumé|curriculum\s+vitae|lebenslauf|cover\s+letter|anschreiben|"
+    r"payslip|pay\s+slip|salary\s+slip|lohnabrechnung|gehaltsabrechnung|lönespecifikation|payroll|"
+    r"performance\s+review|appraisal|mitarbeitergespräch|utvecklingssamtal|medarbetarsamtal|"
+    r"onboarding|offboarding|reference\s+check|background\s+check|referenzen|"
+    r"employment\s+contract|contract|arbeitsvertrag|anstellungsvertrag|anställningsavtal|arbeitszeugnis|zeugnis|"
+    r"termination|kündigung|uppsägning|personnel\s+file|personalakte|interview\s+notes|scorecard|"
+    r"invoice\s+for|expense\s+report|travel\s+request|leave\s+request|sick\s+note|krankmeldung"
+)
+_HR_NAME = _REPLY_AUTHOR_WORD + r"(?:\s" + _REPLY_AUTHOR_WORD + r"){1,2}"
+_HR_DOC_NAME_RE = re.compile(
+    r"(?i:(?<![\w])(?:" + _HR_DOCS + r"))(?P<sep>\s*[-–—:|]\s*|\s+(?:for|für|för|pour|para)\s+|\s+)"
+    r"(?P<name>" + _HR_NAME + r")(?=\s*(?:$|[-–—|(.,;:]|\d))"
+    r"|(?:^|(?<=[\s:|]))(?P<name2>" + _HR_NAME + r")(?=\s*[-–—:|]\s*(?i:" + _HR_DOCS + r")(?![\w]))"
+)
+_HR_FILE_RE = re.compile(
+    r"(?i:(?<![A-Za-z])(?:cv|resume|lebenslauf|payslip|lohnabrechnung|gehaltsabrechnung|offer|contract|"
+    r"arbeitsvertrag|zeugnis|arbeitszeugnis|coverletter|cover_letter|anschreiben|reference|payroll))[_-]"
+    r"(?P<name>[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ]+(?:[_-][A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ]+){1,2})(?=[_.\- ]|$)"
+    r"|(?<![\w])(?P<name2>[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ]+(?:_[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ]+){1,2})"
+    r"(?=_(?i:cv|resume|lebenslauf|payslip|contract|offer)(?:[_.]|$))"
+)
 _JA_FULL_NAME_RE = re.compile(
     r"(?<![㐀-鿿])(?P<name>(?:" + _alternation(_JA_SURNAMES) + r")(?:\s|　)[㐀-鿿]{1,3})(?![㐀-鿿぀-ヿ])"
 )
@@ -933,6 +959,16 @@ class Detector:
             lambda m: m.group(0) if _GROUP_WORD_RE.search(m.group("name"))
             else m.group("cue") + self.person_token(m.group("name")), out)
         reply_blocked = STOPWORDS | self._never_words | ORGANIZATIONS
+        def hr_name(m: re.Match[str]) -> str:
+            key = "name" if m.group("name") else "name2"
+            name = m.group(key)
+            if any(w.casefold() in reply_blocked or w.casefold() in LOWERCASE_COMMON_WORDS
+                   for w in re.split(r"[\s_-]+", name)):
+                return m.group(0)
+            s0, e0 = m.start(key) - m.start(), m.end(key) - m.start()
+            return m.group(0)[:s0] + self.person_token(name.replace("_", " ")) + m.group(0)[e0:]
+        out = _HR_FILE_RE.sub(hr_name, out)
+        out = _HR_DOC_NAME_RE.sub(hr_name, out)
         out = _POSSESSIVE_OWNER_RE.sub(
             lambda m: m.group(0) if any(w.casefold() in reply_blocked for w in m.group("name").split())
             else self.person_token(m.group("name")) + m.group("s"), out)
