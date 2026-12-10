@@ -79,7 +79,8 @@ _SYSTEM_SPEAKERS = frozenset(
 _PARTICIPANT_TAG = (
     r"\((?i:she/her|he/him|they/them|she/they|he/they|they/she|they/he|sie/ihr|er/ihm|hon/henne|han/honom|"
     r"external|extern|externe?|guest|gast|gäst|invité|host|co-host|cohost|organi[sz]er|organisateur|presenter|"
-    r"moderator|unverified|me|you|ich|du|jag)\)"
+    r"moderator|unverified|me|you|ich|du|jag|värd|medvärd|organisatör|presentatör|veranstalter(?:in)?|"
+    r"organisator(?:in)?|gastgeber(?:in)?|nicht\s+verifiziert|overifierad)\)"
 )
 _PARTICIPANT_NAME = r"[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ'’-]{1,40}(?:[ \t]+[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ'’-]{1,40}){1,2}"
 _MEETING_PARTICIPANT = re.compile(
@@ -135,6 +136,9 @@ _MEETING_PARTICIPANT = re.compile(
     r"marked\s+this\s+pull\s+request|converted\s+this|dismissed\s+\w+\s+stale\s+review|"
     r"started\s+(?:a\s+new\s+(?:position|job|role)|following\s+you)|(?:followed|is\s+following)\s+you|is\s+hiring|"
     r"började\s+följa\s+dig|följer\s+dig|folgt\s+dir|hat\s+eine\s+neue\s+stelle|"
+    r"delar\s+(?:sin\s+)?skärm(?:en)?|teilt\s+(?:(?:den|seinen|ihren)\s+)?bildschirm|lämnade\s+mötet|anslöt\s+till\s+mötet|"
+    r"hat\s+die\s+besprechung\s+verlassen|ist\s+der\s+besprechung\s+beigetreten|räckte\s+upp\s+handen|"
+    r"hat\s+die\s+hand\s+gehoben|a\s+quitté\s+la\s+réunion|partage\s+son\s+écran|"
     r"gillar\s+(?:ditt|din|dina)|gefällt\s+(?:dir|ihnen|dein|deine|ihr|ihre)|"
     r"hat\s+(?:(?:dir|ihnen|eine?n?)\s+)?(?:\w+\s+)?(?:datei|dokument|beitrag|foto|link|ordner)\s+geteilt|"
     r"added\s+you\s+to|removed\s+you\s+from|assigned\s+you|requested\s+your\s+review|"
@@ -558,7 +562,7 @@ def redact_explicit_person_cues(
         group = 1 if match.group(1) else 2
         name = match.group(group)
         if any(w.casefold() in blocked() or w.casefold() in _ACTIVITY_NON_PERSONS or w.casefold() in _SYSTEM_SPEAKERS
-               for w in name.split()):
+               for w in name.split()) or name.split()[0].casefold() in _ROOM_WORDS:
             return match.group(0)
         start = match.start(group) - match.start()
         return match.group(0)[:start] + person_token(name) + match.group(0)[start + len(name):]

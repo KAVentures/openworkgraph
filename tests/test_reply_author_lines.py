@@ -3355,3 +3355,16 @@ def test_greeting_titles_stay_readable_and_case_captions_protect_parties():
         local, _ = _both(text)
         assert kept in local, (text, local)
     assert _both("Bästa Hälsningar") == ("Bästa Hälsningar", "Bästa Hälsningar")
+
+
+def test_swedish_and_german_meeting_notices_protect_participants():
+    for text in ("Quirin Habermehl (Värd)", "Quirin Habermehl (Organisatör)", "Quirin Habermehl delar sin skärm",
+                 "Quirin Habermehl teilt den Bildschirm", "Quirin Habermehl lämnade mötet",
+                 "Quirin Habermehl hat die Besprechung verlassen", "Quirin Habermehls Zoom-möte",
+                 "Persönlicher Besprechungsraum von Quirin Habermehl", "Anna Hall (Host)"):
+        local, hosted = _both(text)
+        for name in ("Habermehl", "Hall"):
+            assert name not in local and name not in hosted, (text, local, hosted)
+    for text in ("Rum Stora (Värd)", "Room Alpha (Host)", "Zoom delar sin skärm", "Projektor teilt den Bildschirm",
+                 "Besprechungsraum von Konferenzzentrum"):
+        assert _both(text) == (text, text), text

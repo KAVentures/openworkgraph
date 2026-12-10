@@ -242,7 +242,7 @@ STRONG_CUES = (
     r"(?:people\s*&\s*pets|personer)\s*[-–—:]|"
     r"(?:memories|minnen|erinnerungen)\s+(?:with|med|mit)|"
     r"passagerare\s*:|reisende[rn]?\s*:|fahrgast\s*:|gast\s*:|biljett\s+(?:för|till)|fahrkarte\s+für|"
-    r"bäste|bästa|klient(?:in)?\s*:|mandant(?:in)?\s*:|"
+    r"bäste|bästa|klient(?:in)?\s*:|mandant(?:in)?\s*:|besprechungsraum\s+von|meetingraum\s+von|"
     r"approver\s*:|kalas\s+(?:för|till)|barnkalas\s+(?:för|hos)|playdate\s+(?:with|med)|lekträff\s+(?:med|hos)|rdv\s+avec|coaching\s+(?:with|med|mit)|(?:lesson|workout)\s+with|gäst\s*:|speaker\s*:|case\s+officer\s*:|caseworker\s*:|verantwortlich(?:e|er)?\s*:|projektledare\s*:|projektleiter(?:in)?\s*:|project\s+(?:manager|lead)\s*:|supervisor\s*:|godkännare\s*:|attestant\s*:|genehmiger(?:in)?\s*:|"
     r"ticket\s+#?\d+\s+from|application\s+from|new\s+application\s*:|referred\s+by|booked\s+by|reports\s+to|"
     r"ansökan\s+från|bokad\s+av|rapporterar\s+till|"
@@ -603,7 +603,7 @@ _POSSESSIVE_OWNER_RE = re.compile(
     # Swedish genitive without an apostrophe, only for two-word names before a
     # personal noun: "Quirin Habermehls kalender", "Ylvi Brenneckes möte".
     r"|(?<![\w'’-])(?P<sv>" + _REPLY_AUTHOR_WORD + r"\s" + _REPLY_AUTHOR_WORD + r")(?P<svs>s)"
-    r"(?=\s(?:kalender|möte|möten|födelsedag|anteckningar|inkorg|profil|schema|semester|sjukskrivning|"
+    r"(?=\s(?:kalender|möte|möten|[Zz]oom-möte|[Tt]eams-möte|mötesrum|skärm|födelsedag|anteckningar|inkorg|profil|schema|semester|sjukskrivning|"
     r"läkartid|läkarbesök|diagnos|recept|provsvar|terapi|journal|vårdplan|remiss)(?![\w]))"
     # A single first name in the genitive only before a dismissal, leave, pay or
     # health noun: "Quirins uppsägning", "Ylvis sjukskrivning", "Quirins Kündigung".
