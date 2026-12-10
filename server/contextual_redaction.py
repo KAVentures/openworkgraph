@@ -172,6 +172,8 @@ STRONG_CUES = (
     r"leverans\s+till|levereras\s+till|swish\s+till|swish\s+från|överföring\s+till|överföring\s+från|"
     r"betalning\s+till|betalning\s+från|kortinnehavare|din\s+förare|ditt\s+bud|"
     r"(?:hiring\s+)?manager\s*:|employee\s*:|guest\s*:|tenant\s*:|passenger\s*:|interviewer\s*:|recruiter\s*:|"
+    r"handläggare\s*:|ansvarig\s*:|beställare\s*:|vårdnadshavare\s*:|förälder\s*:|läkare\s*:|"
+    r"ansprechpartner(?:in)?\s*:|sachbearbeiter(?:in)?\s*:|interlocut(?:eur|rice)\s*:|contact\s+person\s*:|"
     r"chef\s*:|anställd\s*:|hyresgäst\s*:|resenär\s*:|rekryterare\s*:|närmaste\s+chef\s*:|"
     r"ticket\s+#?\d+\s+from|application\s+from|new\s+application\s*:|referred\s+by|booked\s+by|reports\s+to|"
     r"ansökan\s+från|bokad\s+av|rapporterar\s+till|"
@@ -466,7 +468,7 @@ _PLACE_WORDS = _TEAM_WORDS | frozenset(
     "desk office offices services service account accounts department dept reception warehouse store shop room "
     "center centre lobby building floor cloud bank savings checking wallet hub portal gate door entrance front "
     "main home house depot locker box point station pickup dock mailroom amazon google microsoft apple "
-    "network wifi wi-fi plan process manager director engineer lead owner admin user users".split()
+    "help helpdesk network wifi wi-fi plan process manager director engineer lead owner admin user users".split()
 )
 _PAIR_MEETING_RE = re.compile(
     r"(?<![\w'’-])(?P<a>" + _PAIR_NAME + r")(?P<mark>" + _PAIR_MARK + r")(?P<b>" + _PAIR_NAME + r")"

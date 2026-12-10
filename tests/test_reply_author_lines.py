@@ -299,3 +299,23 @@ def test_delegation_and_full_name_greetings_are_protected(text, leaks):
 def test_team_delegation_and_generic_greetings_stay_readable(text):
     for out in _both(text):
         assert out == text
+
+
+@pytest.mark.parametrize("text,leaks", [
+    ("Handläggare: Quirin Habermehl", ("Quirin", "Habermehl")),
+    ("Ansvarig: Ylvi Brennecke", ("Ylvi", "Brennecke")),
+    ("Vårdnadshavare: Ylvi Brennecke", ("Ylvi", "Brennecke")),
+    ("Läkare: Ylvi Brennecke", ("Ylvi", "Brennecke")),
+    ("Ansprechpartner: Ottilie Brandauer", ("Ottilie", "Brandauer")),
+    ("Interlocuteur : Gaëlle Morvan", ("Gaëlle", "Morvan")),
+    ("Contact person: Ylvi Brennecke", ("Ylvi", "Brennecke")),
+])
+def test_administrative_contact_fields_are_protected(text, leaks):
+    for out in _both(text):
+        assert not any(leak in out for leak in leaks), out
+
+
+@pytest.mark.parametrize("text", ["Ansvarig: Ekonomiavdelningen", "Ansvarig: Team Ekonomi"])
+def test_administrative_fields_with_departments_stay_readable(text):
+    for out in _both(text):
+        assert out == text
