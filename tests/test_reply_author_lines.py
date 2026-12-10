@@ -2412,3 +2412,29 @@ def test_role_file_names_templates_and_swedish_portal_titles_stay_readable():
     ]:
         for out in _both(text):
             assert out == text, (text, out)
+
+
+def test_names_on_legal_family_and_bank_documents_are_pseudonymized():
+    for text, name in [
+        ("Kontoutdrag - Ylvi Brennecke", "Brennecke"),
+        ("Bank statement - Ylvi Brennecke", "Brennecke"),
+        ("Divorce papers - Quirin Habermehl", "Habermehl"),
+        ("Last will - Quirin Habermehl", "Habermehl"),
+        ("Power of attorney - Quirin Habermehl", "Habermehl"),
+        ("Fullmakt Quirin Habermehl", "Habermehl"),
+        ("Bouppteckning - Quirin Habermehl", "Habermehl"),
+        ("Vollmacht Quirin Habermehl", "Habermehl"),
+        ("Vårdnad - Ylvi Brennecke", "Brennecke"),
+        ("Death certificate - Quirin Habermehl", "Habermehl"),
+        ("Marriage certificate - Ylvi Brennecke", "Brennecke"),
+    ]:
+        for out in _both(text):
+            assert name not in out and "PERSON_" in out, (text, out)
+
+
+def test_legal_document_forms_and_agencies_stay_readable():
+    for text in ["Power of Attorney Form", "Bank Statement - November 2026", "Fullmakt - Skatteverket",
+                 "Fullmakt Mall", "Divorce Rates In Europe", "Personbevis - Skatteverket",
+                 "Vollmacht Vorlage", "Last Will Template"]:
+        for out in _both(text):
+            assert out == text, (text, out)

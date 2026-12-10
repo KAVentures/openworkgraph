@@ -615,7 +615,11 @@ _HR_DOCS = (
     r"uppsägningsbesked|kündigungsschreiben|certificate\s+of\s+employment|employment\s+certificate|"
     r"tjänstgöringsintyg|arbetsgivarintyg|tax\s+returns?|steuererklärung|deklaration|inkomstdeklaration|"
     r"skattedeklaration|warning\s+letter|varningsbrev|skriftlig\s+varning|abmahnung|severance(?:\s+(?:agreement|package|letter))?|"
-    r"avgångsvederlag|abfindung(?:svereinbarung)?|aufhebungsvertrag|insurance\s+claim|skadeanmälan|"
+    r"avgångsvederlag|abfindung(?:svereinbarung)?|aufhebungsvertrag|kontoutdrag|bank\s+statements?|kontoauszug|"
+    r"divorce(?:\s+papers)?|skilsmässa|scheidung|last\s+will|will\s+and\s+testament|power\s+of\s+attorney|"
+    r"fullmakt|vollmacht|bouppteckning|estate\s+inventory|vårdnad(?:stvist)?|sorgerecht|"
+    r"adoption\s+(?:papers|application|agreement)|adoptionsansökan|(?:death|birth|marriage)\s+certificates?|"
+    r"dödsbevis|födelsebevis|personbevis|vigselbevis|sterbeurkunde|geburtsurkunde|heiratsurkunde|insurance\s+claim|skadeanmälan|"
     # School records about one pupil.
     r"grades|betyg|report\s+card|absence\s+report|frånvaroanmälan|sjukanmälan|krankmeldung|"
     # Personal legal and credit matters.
