@@ -1499,3 +1499,27 @@ def test_legal_parties_and_personal_matters_are_pseudonymized(text, leaked):
 def test_legal_organizations_and_guides_stay_readable(text):
     for out in _both(text):
         assert out == text
+
+
+@pytest.mark.parametrize(
+    "text, leaked",
+    [
+        ("Boarding pass - Ylvi Brennecke", "Brennecke"),
+        ("Boardingkort Quirin Habermehl", "Quirin"),
+        ("E-ticket: Quirin Habermehl", "Habermehl"),
+        ("Flight itinerary for Quirin Habermehl", "Habermehl"),
+        ("Resplan för Ylvi Brennecke", "Ylvi"),
+        ("Itinerary - Quirin Habermehl - SAS", "Quirin"),
+        ("Check-in: Quirin Habermehl", "Habermehl"),
+    ],
+)
+def test_travel_documents_are_pseudonymized(text, leaked):
+    for out in _both(text):
+        assert leaked not in out
+
+
+@pytest.mark.parametrize("text", ["Boarding pass - Mobile App", "Check-in - Online Help", "Itinerary - Day Trip Ideas",
+                                  "Itinerary for Rome Weekend", "Check-in: Weekly Team"])
+def test_travel_app_and_help_pages_stay_readable(text):
+    for out in _both(text):
+        assert out == text

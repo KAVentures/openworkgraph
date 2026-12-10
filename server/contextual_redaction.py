@@ -548,7 +548,10 @@ _HR_DOCS = (
     # Personal legal and credit matters.
     r"loan\s+application|mortgage\s+application|credit\s+application|låneansökan|kreditansökan|kreditantrag|"
     r"testamente|testament|divorce|skilsmässa|scheidung|custody\s+agreement|vårdnadsavtal|bodelning|"
-    r"prenup|prenuptial\s+agreement|äktenskapsförord|ehevertrag"
+    r"prenup|prenuptial\s+agreement|äktenskapsförord|ehevertrag|"
+    # Travel documents issued to one traveller.
+    r"boarding\s+pass|boardingkort|bordkarte|carte\s+d'embarquement|tarjeta\s+de\s+embarque|e-?ticket|"
+    r"(?:flight\s+|travel\s+)?itinerary|resplan|reiseplan|check-?in|incheckning"
 )
 # Words that describe a document rather than name its subject:
 # "Passport_Renewal_Form.pdf", "NDA_Mutual_Template.docx".
@@ -557,7 +560,8 @@ _DOCUMENT_WORDS = frozenset(
     "signed final draft request instructions process brand sample example blank mutual standard version "
     "overview summary handbook manual requirements requirement damage status fees deadline deadlines faq tips "
     "documents rules portal tracker modern professional simple creative minimal minimalist clean basic ats "
-    "elegant executive classic term terms termin semester spring autumn fall winter summer".split()
+    "elegant executive classic term terms termin semester spring autumn fall winter summer "
+    "mobile app online help weekend trip ideas wallet desk counter".split()
 )
 _HR_NAME = _REPLY_AUTHOR_WORD + r"(?:\s" + _REPLY_AUTHOR_WORD + r"){1,2}"
 _HR_DOC_NAME_RE = re.compile(
