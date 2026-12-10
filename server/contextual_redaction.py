@@ -423,7 +423,7 @@ _POSSESSIVE_OWNER_RE = re.compile(
     r"Notebook|Workspace|Profile|Notes|Desk|Team\s+Site|Files|Drive|Board)(?![\w]))"
     # Everyday nouns need a two- or three-word name: "Apple's birthday event" is not a person.
     r"|(?<![\w'’-])(?P<full>" + _REPLY_AUTHOR_WORD + r"(?:\s" + _REPLY_AUTHOR_WORD + r"){1,2})(?P<fs>['’]s)"
-    r"(?=\s(?i:meeting|birthday|1:1|schedule|availability|booking\s+page|office\s+hours|notion|to-?do\s+list|"
+    r"(?=\s(?i:meeting|birthday|1:1|schedule|cv|resume|résumé|portfolio|availability|booking\s+page|office\s+hours|notion|to-?do\s+list|"
     r"tasks|out\s+of\s+office)(?![\w]))"
     # Swedish genitive without an apostrophe, only for two-word names before a
     # personal noun: "Quirin Habermehls kalender", "Ylvi Brenneckes möte".
@@ -482,6 +482,22 @@ _ROLE_WORDS = frozenset(
     "analyst architect scientist researcher specialist coordinator officer president founder partner associate advisor "
     "recruiter assistant intern student teacher professor nurse doctor owner administrator representative product "
     "office room hq campus floor".split()
+)
+_ROLE_SEGMENT_RE = re.compile(
+    r"(?i:(?:senior|junior|lead|principal|staff|chief|head\s+of|vice|associate|assistant|sr\.?|jr\.?)\s+)?"
+    r"(?i:software\s+|product\s+|data\s+|marketing\s+|sales\s+|project\s+|program\s+|engineering\s+|design\s+)?"
+    r"(?i:engineer|developer|designer|manager|director|consultant|analyst|architect|scientist|researcher|"
+    r"recruiter|founder|co-founder|ceo|cto|cfo|coo|vp|president|partner|professor|lecturer|attorney|lawyer|"
+    r"projektledare|utvecklare|konsult|säljare|chef|vd|geschäftsführer(?:in)?|entwickler(?:in)?|"
+    r"directeur|directrice|ingénieur|desarrollador(?:a)?)(?![\w])"
+)
+_NAME_THEN_ROLE_HINT_RE = re.compile(
+    r"\s[|\-–—·]\s+" + _ROLE_SEGMENT_RE.pattern
+)
+_DEGREE_SUFFIX_RE = re.compile(
+    r"(?<![\w'’-])(?P<name>[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ'’-]{1,40}(?:[ \t]+[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ'’-]{1,40}){1,2})"
+    r"(?P<deg>,[ \t]*(?:PhD|Ph\.D\.|MBA|MD|M\.D\.|MSc|M\.Sc\.|CPA|CFA|Esq\.?|RN|DDS|JD|PMP|FRCS))"
+    r"(?![\w])(?=[ \t]*(?:$|[|\-–—·,;)\n]))"
 )
 # Outlook's surname-first recipients in a mail or invitation header field:
 # "From: Habermehl, Quirin", "To: Habermehl, Quirin; Brennecke, Ylvi",
@@ -1142,7 +1158,8 @@ class Detector:
                     m = _PERSON_SEGMENT_RE.fullmatch(parts[i].strip())
                     words = re.split(r"[\s-]+", m.group("name")) if m else []
                     if not m or any(w.casefold() in reply_blocked or w.casefold() in _APP_SEGMENT_WORDS
-                                    or w.casefold() in LOWERCASE_COMMON_WORDS for w in words):
+                                    or w.casefold() in LOWERCASE_COMMON_WORDS or w.casefold() in _ROLE_WORDS
+                                    for w in words):
                         continue
                     after_chat = (i >= 2 and parts[i - 2].strip().casefold() in {"chat", "chatt", "chats", "dm"}) or (
                         i + 2 < len(parts) and parts[i + 2].strip().casefold() in {"profile", "profil", "user profile"})
@@ -1153,6 +1170,29 @@ class Detector:
                     start = seg.find(m.group("name"))
                     parts[i] = seg[:start] + self.person_token(m.group("name")) + seg[start + len(m.group("name")):]
                 out = "".join(parts)
+        # A name segment followed by a job-title segment, as on profile, team and
+        # speaker pages: "Quirin Habermehl - Senior Engineer - Acme",
+        # "Ylvi Brennecke | Product Manager at Acme"; or a name with a degree
+        # suffix: "Quirin Habermehl, PhD".
+        if _NAME_THEN_ROLE_HINT_RE.search(out):
+            parts = _TITLE_SEGMENT_SPLIT_RE.split(out)
+            for i in range(0, len(parts) - 2, 2):
+                role = _ROLE_SEGMENT_RE.match(parts[i + 2].strip())
+                m = _PERSON_SEGMENT_RE.fullmatch(parts[i].strip())
+                if not role or not m or m.group("lead"):
+                    continue
+                words = re.split(r"[\s-]+", m.group("name"))
+                if any(w.casefold() in reply_blocked or w.casefold() in _APP_SEGMENT_WORDS or w.casefold() in _ROLE_WORDS
+                       or w.casefold() in _PLACE_WORDS or w.casefold() in LOWERCASE_COMMON_WORDS for w in words):
+                    continue
+                seg = parts[i]
+                start = seg.find(m.group("name"))
+                parts[i] = seg[:start] + self.person_token(m.group("name")) + seg[start + len(m.group("name")):]
+            out = "".join(parts)
+        out = _DEGREE_SUFFIX_RE.sub(
+            lambda m: m.group(0) if any(w.casefold() in reply_blocked or w.casefold() in _ROLE_WORDS
+                                        for w in m.group("name").split())
+            else self.person_token(m.group("name")) + m.group("deg"), out)
         out = _REPLY_AUTHOR_RE.sub(
             lambda m: m.group(0) if any(w.casefold() in reply_blocked for w in m.group("name").split())
             else self.person_token(m.group("name")) + m.group("tail"), out)

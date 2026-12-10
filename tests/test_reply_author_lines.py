@@ -456,3 +456,30 @@ def test_places_and_titles_after_a_hidden_name_stay_readable(text, kept):
 def test_conversation_titles_without_people_stay_readable(text):
     for out in _both(text):
         assert out == text
+
+
+@pytest.mark.parametrize("text,leaks", [
+    ("Quirin Habermehl - Senior Engineer - Acme", ("Quirin", "Habermehl")),
+    ("Ylvi Brennecke | Product Manager at Acme", ("Ylvi", "Brennecke")),
+    ("Quirin Habermehl, PhD", ("Quirin", "Habermehl")),
+    ("Ylvi Brennecke, MBA – Acme", ("Ylvi", "Brennecke")),
+    ("Quirin Habermehl's CV", ("Quirin", "Habermehl")),
+])
+def test_names_beside_job_titles_and_degrees_are_protected(text, leaks):
+    for out in _both(text):
+        assert not any(leak in out for leak in leaks), out
+
+
+def test_linkedin_title_keeps_the_job_title_readable():
+    for out in _both("Quirin Habermehl – Senior Engineer – Acme | LinkedIn"):
+        assert "Quirin" not in out and "– Senior Engineer – Acme | LinkedIn" in out
+
+
+@pytest.mark.parametrize("text", [
+    "Product Manager – Acme Careers", "Senior Engineer - Remote - Acme Jobs", "Release Notes - Engineering Manager Guide",
+    "Acme Corp - Software Engineer - Stockholm", "Stockholm Office - Engineering Manager", "Data Science, PhD Program",
+    "Big Data | Senior Engineer",
+])
+def test_job_titles_without_a_person_stay_readable(text):
+    for out in _both(text):
+        assert out == text
