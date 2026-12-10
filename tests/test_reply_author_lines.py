@@ -319,3 +319,32 @@ def test_administrative_contact_fields_are_protected(text, leaks):
 def test_administrative_fields_with_departments_stay_readable(text):
     for out in _both(text):
         assert out == text
+
+
+@pytest.mark.parametrize("text,leaks", [
+    ("Quirin Habermehl and 3 others", ("Quirin", "Habermehl")),
+    ("Ylvi Brennecke och 2 andra", ("Ylvi", "Brennecke")),
+    ("You and Quirin Habermehl", ("Quirin", "Habermehl")),
+    ("Shared with Quirin Habermehl and Ylvi Brennecke", ("Quirin", "Habermehl", "Ylvi", "Brennecke")),
+    ("Seen by Quirin Habermehl", ("Quirin", "Habermehl")),
+    ("Läst av Ylvi Brennecke", ("Ylvi", "Brennecke")),
+    ("Liked by Quirin Habermehl and others", ("Quirin", "Habermehl")),
+    ("Möte med Anna Berg och Erik Lund", ("Anna", "Berg", "Erik", "Lund")),
+])
+def test_audience_and_read_receipt_names_are_protected(text, leaks):
+    for out in _both(text):
+        assert not any(leak in out for leak in leaks), out
+
+
+@pytest.mark.parametrize("text", [
+    "Shared with Everyone", "Shared with Marketing Team", "Seen by All Members", "Read by Screen Readers",
+    "You and Your Team", "Product Updates and 3 others", "Viewed by Google Search",
+])
+def test_audience_lines_without_people_stay_readable(text):
+    for out in _both(text):
+        assert out == text
+
+
+def test_and_after_a_hidden_name_keeps_teams_and_topics():
+    for out in _both("Meeting with Anna Berg and Design Review"):
+        assert out.endswith("and Design Review") and "Anna" not in out

@@ -179,6 +179,8 @@ STRONG_CUES = (
     r"ansökan\s+från|bokad\s+av|rapporterar\s+till|"
     r"forwarded\s+by|(?:sent\s+)?on\s+behalf\s+of|delegated\s+to|escalated\s+to|handed\s+over\s+to|reach\s+out\s+to|"
     r"farewell\s+to|in\s+memory\s+of|vidarebefordrat\s+av|på\s+uppdrag\s+av|eskalerad\s+till|"
+    r"shared\s+with|seen\s+by|viewed\s+by|liked\s+by|you\s+and|du\s+och|"
+    r"läst\s+av|sett\s+av|delad\s+med|gesehen\s+von|gelesen\s+von|vu\s+par|visto\s+por|"
     r"congratulate|happy\s+birthday,?|grattis(?:\s+på\s+födelsedagen)?,?|"
     r"message\s+from|email\s+from|mail\s+from|reply\s+to|cc|bcc|attendee|assigned\s+to|assignee|dm\s+with|"
     r"owner|contact|dear|hi|hello|hej|hejsan|kära|käre|hallå|tjena|hei|hallo|liebe|lieber|bonjour|hola|querid[oa]|estimad[oa]|möte\s+med|samtal\s+med|ring|ringa|"
@@ -452,6 +454,11 @@ _PAIR_BEFORE_TOKEN_RE = re.compile(
 )
 _PAIR_AFTER_TOKEN_RE = re.compile(
     r"(?<![0-9A-Za-z_])(?P<tok>PERSON_[0-9A-F]{4,})(?P<mark>" + _PAIR_MARK + r")(?P<name>" + _PAIR_NAME + r")(?![\w'’-])"
+)
+# "Shared with PERSON_… and Ylvi Brennecke": a full name joined to a person
+# already found. A single word must be a listed name ("PERSON_… and Design" is not).
+_AND_AFTER_TOKEN_RE = re.compile(
+    r"(?<![0-9A-Za-z_])(?P<tok>PERSON_[0-9A-F]{4,})(?P<mark>,?\s+(?:and|och|und|et|y|og)\s+)(?P<name>" + _PAIR_NAME + r")(?![\w'’-])"
 )
 # Teams and functions that meet in pairs too: "Design <> Engineering sync".
 _TEAM_WORDS = frozenset(
@@ -1338,6 +1345,10 @@ class Detector:
             out = _PAIR_AFTER_TOKEN_RE.sub(
                 lambda m: m.group("tok") + m.group("mark") + self.person_token(m.group("name"))
                 if pair_ok(m.group("name"), m.group("mark")) else m.group(0),
+                out)
+            out = _AND_AFTER_TOKEN_RE.sub(
+                lambda m: m.group("tok") + m.group("mark") + self.person_token(m.group("name"))
+                if pair_ok(m.group("name"), "/") else m.group(0),
                 out)
         # Use the same high-precision explicit Swedish/English personal-name
         # cues as the hosted projection, retaining local token identity.

@@ -63,7 +63,7 @@ _PARTICIPANT_TAG = (
 )
 _PARTICIPANT_NAME = r"[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ'’-]{1,40}(?:[ \t]+[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ'’-]{1,40}){1,2}"
 _MEETING_PARTICIPANT = re.compile(
-    r"(?<![\w'’-])(" + _PARTICIPANT_NAME + r")(?=[ \t]*(?:" + _PARTICIPANT_TAG + r"|[ \t]·[ \t](?:1st|2nd|3rd\+?)(?:[ \t]|$)|\[[^\]\n]{1,40}\][ \t]+"
+    r"(?<![\w'’-])(" + _PARTICIPANT_NAME + r")(?=[ \t]*(?:" + _PARTICIPANT_TAG + r"|[ \t](?i:and|och|und|et|y)[ \t]+\d{1,4}[ \t]+(?i:others?|more|andra|till|weitere|autres|otros)(?![\w])|[ \t]·[ \t](?:1st|2nd|3rd\+?)(?:[ \t]|$)|\[[^\]\n]{1,40}\][ \t]+"
     r"(?i:joined|left|is\s+presenting|is\s+sharing)))"
     r"|(?<![\w'’-])(" + _PARTICIPANT_NAME + r")(?=[ \t]+(?i:is\s+typing|is\s+presenting|is\s+sharing|"
     r"is\s+speaking|raised\s+(?:their|a|her|his)\s+hand|has\s+joined|has\s+left|joined\s+the|left\s+the|"
