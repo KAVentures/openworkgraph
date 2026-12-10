@@ -1766,3 +1766,27 @@ def test_welcomes_and_kudos_are_pseudonymized(text, leaked):
 def test_welcomes_for_products_and_teams_stay_readable(text):
     for out in _both(text):
         assert out == text
+
+
+@pytest.mark.parametrize(
+    "text, leaked",
+    [
+        ("Organizer: Ylvi Brennecke", "Brennecke"),
+        ("Arrangör: Quirin Habermehl", "Quirin"),
+        ("Organisateur : Ylvi Brennecke", "Ylvi"),
+        ("Teilnehmer: Ylvi Brennecke", "Brennecke"),
+        ("Invitees: Quirin Habermehl (organizer), Ylvi Brennecke", "Brennecke"),
+        ("Attendees: Quirin Habermehl (Organizer), Ylvi Brennecke (Optional)", "Ylvi"),
+        ("Required: Habermehl, Quirin; Brennecke, Ylvi", "Habermehl"),
+    ],
+)
+def test_calendar_organizer_and_participant_fields_are_pseudonymized(text, leaked):
+    for out in _both(text):
+        assert leaked not in out
+
+
+@pytest.mark.parametrize("text", ["Required: Laptop, Charger", "Optional: Lunch Provided", "Organizer: Platform Team",
+                                  "Organizer: Meetup Stockholm", "Participant: Guest User"])
+def test_calendar_items_and_teams_stay_readable(text):
+    for out in _both(text):
+        assert out == text

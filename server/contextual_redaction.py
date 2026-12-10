@@ -185,6 +185,8 @@ STRONG_CUES = (
     r"happy\s+birthday,?|grattis\s+på\s+födelsedagen,?|alles\s+gute\s+zum\s+geburtstag,?|joyeux\s+anniversaire,?|"
     r"feliz\s+cumpleaños,?|welcome\s+aboard,?|herzlich\s+willkommen,?|bienvenue,?|bienvenid[oa],?|"
     r"say\s+(?:hi|hello)\s+to|shout-?out\s+to|kudos\s+to|big\s+thanks\s+to|"
+    r"organi[sz]er\s*:|arrangör\s*:|organisatör\s*:|organisateur\s*:|organizador[a]?\s*:|veranstalter(?:in)?\s*:|"
+    r"teilnehmer(?:in)?\s*:|participantes?\s*:|participant\s*:|"
     r"appointment\s+with|booking\s+(?:confirmed\s+)?with|(?:bokad\s+)?tid\s+hos|besök\s+hos|termin\s+bei|"
     r"cita\s+con|appuntamento\s+con|afspraak\s+met|"
     r"melding\s+fra|besked\s+fra|beskjed\s+fra|viesti\s+henkilöltä|e-?post\s+fra|"
@@ -655,7 +657,10 @@ _DEGREE_SUFFIX_RE = re.compile(
 # "Organizer: Brennecke, Ylvi (EXT)". Each entry must be exactly two
 # name-shaped words, ending the entry.
 _SURNAME_FIRST_FIELD_RE = re.compile(
-    r"(?im)^(?P<head>[ \t]*(?:from|to|cc|bcc|organi[sz]er|attendees?|required|optional|reply-to|"
+    r"(?im)^(?P<head>[ \t]*(?:from|to|cc|bcc|organi[sz]er|attendees?|reply-to|"
+    # "Required: Laptop, Charger" is a packing list; Outlook's recipient
+    # fields carry a separator, address or tag.
+    r"(?:required|optional)(?=[ \t]*:[^\n]*[;<(@])|"
     r"från|till|kopia|organisatör|deltagare|von|an|de|à|para|da|a|"
     # Records list the subject surname first too: "Patient: Habermehl, Quirin".
     r"patient(?:in)?|pat\.|client|klient|kund|customer|candidate|kandidat|applicant|sökande|employee|anställd|"

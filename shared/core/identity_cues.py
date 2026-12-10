@@ -220,7 +220,7 @@ _MEETING_TOPIC_WORDS = frozenset(
 )
 # A mail thread's sender list with the reader as "me" and a message count:
 # "me, Quirin 3", "Ylvi Brennecke, me (4)", "Quirin Habermehl, Ylvi .. me 7".
-_SELF_WORDS = frozenset("me jag ich moi yo mig eu io".split())
+_READER_WORDS = frozenset("me jag ich moi yo mig eu io".split())
 _SENDER_ITEM = r"(?:[A-ZÅÄÖ][\w'’-]{1,30}(?:[ \t][A-ZÅÄÖ][\w'’-]{1,30}){0,2}|me|jag|ich|moi|yo|mig|eu|io)"
 _SENDER_LIST = re.compile(
     r"(?:^|(?<=\n))[ \t]*(" + _SENDER_ITEM + r"(?:(?:,|[ \t]\.\.)[ \t]+" + _SENDER_ITEM + r")+)"
@@ -324,11 +324,11 @@ def redact_explicit_person_cues(
     def sender_list(match: re.Match[str]) -> str:
         items = re.split(r"(,[ \t]+|[ \t]\.\.[ \t]+)", match.group(1))
         names = items[0::2]
-        if not any(n in _SELF_WORDS for n in names):
+        if not any(n in _READER_WORDS for n in names):
             return match.group(0)
         def done(n: str) -> bool:  # already a privacy token: "PERSON_F888713B30"
             return re.fullmatch(r"[A-Z][A-Z_]*_[0-9A-F]{6,}", n) is not None
-        others = [n for n in names if n not in _SELF_WORDS and not done(n)]
+        others = [n for n in names if n not in _READER_WORDS and not done(n)]
         if not others:
             return match.group(0)
         if any(w.casefold() in blocked() or w.casefold() in _MEETING_TOPIC_WORDS
@@ -336,7 +336,7 @@ def redact_explicit_person_cues(
             return match.group(0)
         if any(_UNIT_NAME_RE.search(n) for n in others):
             return match.group(0)
-        items[0::2] = [n if n in _SELF_WORDS or done(n) else person_token(n) for n in names]
+        items[0::2] = [n if n in _READER_WORDS or done(n) else person_token(n) for n in names]
         start = match.start(1) - match.start()
         return match.group(0)[:start] + "".join(items) + match.group(0)[match.end(1) - match.start():]
     text = _SENDER_LIST.sub(sender_list, text)
@@ -499,11 +499,14 @@ _FIELD_NON_NAMES = frozenset(
 # ("Attendees: see the calendar invite") is not a list and stays as it is.
 _NAME_ITEM = r"[A-ZÀ-ÖØ-ÞĀ-ɏ][A-Za-zÀ-ÖØ-öø-ÿĀ-ɏ'’-]{1,39}(?:[ \t]+[A-ZÀ-ÖØ-ÞĀ-ɏ][A-Za-zÀ-ÖØ-öø-ÿĀ-ɏ'’-]{1,39})?"
 _LIST_SEP = r"(?:[ \t]*[,;][ \t]*(?:(?:and|och|und|og|en|et|y)[ \t]+)?|[ \t]+(?:and|och|und|og|en|et|y|&)[ \t]+)"
+# A role tag after a listed name: "Quirin Habermehl (organizer), Ylvi Brennecke".
+_ROLE_TAG = (r"(?:[ \t]*\((?i:organi[sz]er|host|optional|required|external|ext|guest|presenter|arrangör|"
+             r"organisatör|veranstalter(?:in)?|organisateur|organizador[a]?)\))?")
 _PARTICIPANT_LIST = re.compile(
     r"(?im:^(?P<label>[ \t]*(?:attendees|participants|invitees|guests|"
     r"deltagare|inbjudna|deltakere|deltagere|teilnehmer(?:innen)?|participantes|deelnemers|"
     r"osallistujat|cc|bcc)(?:[ \t]*\(\d{1,3}\))?[ \t]*:[ \t]*)"
-    r"(?P<items>" + _NAME_ITEM + r"(?:" + _LIST_SEP + _NAME_ITEM + r")+)[ \t]*\.?[ \t]*$)"
+    r"(?P<items>" + _NAME_ITEM + _ROLE_TAG + r"(?:" + _LIST_SEP + _NAME_ITEM + _ROLE_TAG + r")+)[ \t]*\.?[ \t]*$)"
 )
 
 # The viewer listed among the participants ("Anna, Lars, You") is not a name.
@@ -515,6 +518,11 @@ _GROUP_WORDS = frozenset(
     "admins everyone all team teams staff management board leadership security platform data "
     "infra infrastructure devops qa it ekonomi juridik försäljning ledningsgrupp styrelsen alla".split()
 )
+
+
+@functools.lru_cache(maxsize=16)
+def _field_blocked(words: frozenset[str]) -> frozenset[str]:
+    return _FIELD_NON_NAMES | _casefolded(words)
 
 
 def redact_labeled_person_fields(
@@ -533,7 +541,8 @@ def redact_labeled_person_fields(
 
     def blocked() -> frozenset[str]:
         if not cache:
-            cache.append(_FIELD_NON_NAMES | frozenset(str(v).casefold() for v in blocked_names))
+            cache.append(_field_blocked(blocked_names) if isinstance(blocked_names, frozenset)
+                         else _FIELD_NON_NAMES | frozenset(str(v).casefold() for v in blocked_names))
         return cache[0]
 
     def replace(match: re.Match[str]) -> str:
@@ -558,7 +567,8 @@ def redact_labeled_person_fields(
             words = name.split()
             out.append(items[last:item.start()])
             if (
-                words[0].casefold() in ("and", "och", "und", "og", "en", "et", "y")
+                items[:item.start()].endswith("(")  # a role tag: "(Organizer)"
+                or words[0].casefold() in ("and", "och", "und", "og", "en", "et", "y")
                 or name.casefold() in _SELF_WORDS
                 or any(word.casefold() in blocked() or word.casefold() in _GROUP_WORDS for word in words)
                 or any(re.fullmatch(r"[A-Z][A-Z_]*_[0-9A-F]{4,}", w) for w in words)
