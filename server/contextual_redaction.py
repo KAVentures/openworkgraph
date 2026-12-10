@@ -202,7 +202,7 @@ STRONG_CUES = (
 # lower or sentence case (not "TEXT COLLATE NOCASE"), and the next word must be
 # a listed given name or surname -- never two unlisted name-shaped words.
 _MESSAGE_CUE_RE = re.compile(
-    r"(?:^|(?<=[\s:(\[\-–—|·,]))(?:[Pp]ing|[Pp]inga|DM|dm|[Ss]ms|SMS|[Tt]ext|[Rr]emind|[Aa]sk|[Tt]ell|"
+    r"(?:^|(?<=[\s:(\[\-–—|·,\"'`*_{=«»„“”‘’]))(?:[Pp]ing|[Pp]inga|DM|dm|[Ss]ms|SMS|[Tt]ext|[Rr]emind|[Aa]sk|[Tt]ell|"
     r"[Tt]hanks|[Tt]hank|[Tt]ack|[Ff]råga|[Pp]åminn|w/|W/|"
     # Mail sign-offs, usually followed by a comma or a line break: "Mvh, Lotta".
     r"[Mm]vh|MVH|[Hh]älsningar|[Hh]ilsen|[Rr]egards|[Kk]ind\s+regards|[Bb]est\s+regards|[Bb]est|[Cc]heers|BR|"
@@ -249,12 +249,14 @@ WEAK_CUES = (
     r"från|för|till|med|av|hos|om|åt|inför|angående"
 )
 # An en or em dash after the cue counts like a colon: "Interview – Ylvi Brennecke – Backend".
-_STRONG_CUE_RE = re.compile(rf"(?:^|(?<=[\s:(\[\-–—|·,]))(?:{STRONG_CUES})\s*[:–—]?\s*$", re.IGNORECASE)
-_WEAK_CUE_RE = re.compile(rf"(?:^|(?<=[\s:(\[\-–—|·,]))(?:{WEAK_CUES})\s*:?\s*$", re.IGNORECASE)
+# Quotes and markup may open a captured title: '"Meeting with …"', "*Call with …*",
+# '{"title": "Chat with …"}'.
+_STRONG_CUE_RE = re.compile(rf"(?:^|(?<=[\s:(\[\-–—|·,\"'`*_{{=«»„“”‘’]))(?:{STRONG_CUES})\s*[:–—]?\s*$", re.IGNORECASE)
+_WEAK_CUE_RE = re.compile(rf"(?:^|(?<=[\s:(\[\-–—|·,\"'`*_{{=«»„“”‘’]))(?:{WEAK_CUES})\s*:?\s*$", re.IGNORECASE)
 # Written in lowercase mid-sentence in Dutch, French and Spanish ("Beste mevrouw Jansen").
 _LOWER_HONORIFICS = r"(?:mevrouw|meneer|madame|monsieur|mademoiselle|señor|señora|señorita|signora|signor|fru|fröken|frøken|herr|hr\.|frk\.)"
 _HONORIFIC_WORD_RE = re.compile(HONORIFICS)
-_HONORIFIC_RE = re.compile(rf"(?:^|(?<=[\s:(\[\-–—|·,]))(?:{HONORIFICS}|{_LOWER_HONORIFICS})\s*$")
+_HONORIFIC_RE = re.compile(rf"(?:^|(?<=[\s:(\[\-–—|·,\"'`*_{{=«»„“”‘’]))(?:{HONORIFICS}|{_LOWER_HONORIFICS})\s*$")
 
 # Names in other scripts after a person cue: "Chat with Иван Петров",
 # "Чат: Ольга Иванова", "Meeting with 王伟", "Chat with محمد أحمد". Cyrillic and
@@ -288,7 +290,7 @@ _THAI_KHUN_NOUNS = ("ภาพ", "สมบัติ", "ค่า", "ธรร�
 _HINDI_JI_RE = re.compile(r"(?<![ऀ-ॣ])(?P<name>[ऀ-ॣ]{2,})(?P<ji>\sजी)(?![ऀ-ॣ])")
 _HINDI_NOT_NAMES = frozenset("हाँ हां आप सर मैडम नहीं जी बहन भाई माता पिता गुरु".split())
 _OTHER_SCRIPT_NAME_RE = re.compile(
-    r"(?P<cue>(?:^|(?<=[\s:(\[\-–—|·,]))(?i:" + _OTHER_SCRIPT_CUES + r")\s*[:,：，]?\s*)"
+    r"(?P<cue>(?:^|(?<=[\s:(\[\-–—|·,\"'`*_{=«»„“”‘’]))(?i:" + _OTHER_SCRIPT_CUES + r")\s*[:,：，]?\s*)"
     r"(?P<name>" + _OTHER_SCRIPT_WORD + r"(?:\s" + _OTHER_SCRIPT_WORD + r"){0,2})(?![\w])"
 )
 # The same names before a "wrote"/"replied" verb, the way mail clients quote a
@@ -657,7 +659,12 @@ _HANDLE_CUE_AFTER_RE = re.compile(
     r"\s+(?i:mentioned|replied|commented|reacted|approved|assigned|requested|reviewed|wrote|said|joined|left|"
     r"pushed|merged|opened|closed|liked|shared|nämnde|svarade|kommenterade)(?![\w])"
 )
-_WORD_RE = re.compile(r"[A-Za-zÀ-ÖØ-öø-ÿĀ-ɏ][A-Za-zÀ-ÖØ-öø-ÿĀ-ɏ'’-]*")
+# A word ends on a letter, so a closing quote or dash stays outside the name
+# ("'Chat with Ylvi Brennecke'"); a trailing apostrophe after s, x or z is
+# a possessive ("Mats' bil") and stays.
+_WORD_RE = re.compile(
+    r"[A-Za-zÀ-ÖØ-öø-ÿĀ-ɏ](?:[A-Za-zÀ-ÖØ-öø-ÿĀ-ɏ'’-]*[A-Za-zÀ-ÖØ-öø-ÿĀ-ɏ])?"
+    r"(?:(?<=[sxzSXZ])['’](?![A-Za-zÀ-ÖØ-öø-ÿĀ-ɏ]))?")
 # ASCII edges: a token is often written straight against CJK text ("PERSON_1A2B3C様").
 _TOKEN_RE = re.compile(r"(?<![0-9A-Za-z_])(?:OWNER(?:_EMAIL|_PHONE)?|PERSON|[A-Z][A-Z_]*_[0-9A-F]{4,})(?![0-9A-Za-z_])")
 _URL_RE = re.compile(r"(?:https?://|www\.)\S+", re.IGNORECASE)

@@ -622,3 +622,31 @@ def test_mvh_and_hilsen_sign_offs_are_protected(text, leaks):
 def test_department_sign_offs_stay_readable(text):
     for out in _both(text):
         assert out == text
+
+
+@pytest.mark.parametrize("text,leaks", [
+    ('"Meeting with Quirin Habermehl"', ("Quirin", "Habermehl")),
+    ("'Chat with Ylvi Brennecke'", ("Ylvi", "Brennecke")),
+    ("«Möte med Ylvi Brennecke»", ("Ylvi", "Brennecke")),
+    ("„Termin mit Ottilie Brandauer“", ("Ottilie", "Brandauer")),
+    ("`Ping Anna`", ("Anna",)),
+    ("*Meeting with Quirin Habermehl*", ("Quirin", "Habermehl")),
+    ('{"title": "Meeting with Quirin Habermehl"}', ("Quirin", "Habermehl")),
+    ('title="Chat with Ylvi Brennecke"', ("Ylvi", "Brennecke")),
+])
+def test_cues_after_quotes_and_markup_are_recognized(text, leaks):
+    for out in _both(text):
+        assert not any(leak in out for leak in leaks), out
+
+
+def test_closing_quote_stays_outside_the_name_token():
+    for out in _both("'Chat with Ylvi Brennecke'"):
+        assert out.startswith("'Chat with PERSON_") and out.endswith("'")
+    from server.ai_context import redact_contextually
+
+    assert redact_contextually("'Chat with Ylvi Brennecke'")[11:-1] == redact_contextually("Chat with Ylvi Brennecke")[10:]
+
+
+def test_possessive_apostrophe_after_s_is_kept():
+    for out in _both("Mats' bil"):
+        assert out == "Mats' bil"
