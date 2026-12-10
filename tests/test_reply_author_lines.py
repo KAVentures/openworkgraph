@@ -1604,3 +1604,25 @@ def test_messenger_site_pages_stay_readable(text):
 def test_messenger_chats_still_pseudonymized(text, leaked):
     for out in _both(text):
         assert leaked not in out
+
+
+@pytest.mark.parametrize(
+    "text, leaked",
+    [
+        ("Senast redigerad av Quirin Habermehl", "Habermehl"),
+        ("Ägare: Quirin Habermehl", "Quirin"),
+        ("Besitzer: Ylvi Brennecke", "Brennecke"),
+        ("Geteilt mit Ylvi Brennecke", "Ylvi"),
+        ("Partagé avec Quirin Habermehl", "Habermehl"),
+    ],
+)
+def test_localized_document_metadata_is_pseudonymized(text, leaked):
+    for out in _both(text):
+        assert leaked not in out
+
+
+@pytest.mark.parametrize("text", ["Ägare: Ekonomiavdelningen", "Geteilt mit dem Team", "Redigerad av Release Bot",
+                                  "Propriétaire: Service Juridique"])
+def test_localized_document_metadata_for_units_stays_readable(text):
+    for out in _both(text):
+        assert out == text

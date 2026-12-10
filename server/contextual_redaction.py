@@ -176,6 +176,8 @@ STRONG_CUES = (
     r"message\s+direct\s*:|mensaje\s+directo\s*:|"
     r"å\s+vegne\s+av|på\s+vegne\s+af|im\s+auftrag\s+von|de\s+la\s+part\s+de|en\s+nombre\s+de|"
     r"(?:delegerad|delegerat|delegerade)\s+till|delegiert\s+an|introduced\s+by|presented\s+by|"
+    r"(?:senast\s+)?redigerad\s+av|ägare\s*:|besitzer(?:in)?\s*:|eigentümer(?:in)?\s*:|propriétaire\s*:|"
+    r"propietario\s*:|geteilt\s+mit|partagé\s+avec|compartido\s+con|"
     r"melding\s+fra|besked\s+fra|beskjed\s+fra|viesti\s+henkilöltä|e-?post\s+fra|"
     r"people\s+you\s+may\s+know:?|personer\s+du\s+kanske\s+känner:?|"
     r"reported\s+by:?|opened\s+by|raised\s+by|inlämnad\s+av|rapporterad\s+av|anmäld\s+av|gemeldet\s+von|"
