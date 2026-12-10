@@ -225,3 +225,28 @@ def test_social_and_code_hosting_notices_are_protected(text, leaks):
 def test_bot_and_team_notices_stay_readable(text):
     for out in _both(text):
         assert out == text
+
+
+@pytest.mark.parametrize("text,leaks", [
+    ("Delivered to Ylvi Brennecke", ("Ylvi", "Brennecke")),
+    ("Ship to: Ylvi Brennecke", ("Ylvi", "Brennecke")),
+    ("Billing name: Quirin Habermehl", ("Quirin", "Habermehl")),
+    ("Cardholder: QUIRIN HABERMEHL", ("QUIRIN", "HABERMEHL")),
+    ("Payment to Quirin Habermehl", ("Quirin", "Habermehl")),
+    ("You paid Quirin Habermehl $25.00", ("Quirin", "Habermehl")),
+    ("Quirin Habermehl paid you $25.00", ("Quirin", "Habermehl")),
+    ("Swish till Ylvi Brennecke", ("Ylvi", "Brennecke")),
+    ("Överföring från Ylvi Brennecke", ("Ylvi", "Brennecke")),
+])
+def test_payment_and_delivery_names_are_protected(text, leaks):
+    for out in _both(text):
+        assert not any(leak in out for leak in leaks), out
+
+
+@pytest.mark.parametrize("text", [
+    "Delivered to Front Desk", "Payment to Amazon Web Services", "Transfer to Savings Account",
+    "Assigned to Front Desk", "Payment from Stripe", "Delivered to Mailroom",
+])
+def test_places_and_accounts_after_payment_cues_stay_readable(text):
+    for out in _both(text):
+        assert out == text

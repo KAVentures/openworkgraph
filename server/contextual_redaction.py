@@ -167,6 +167,10 @@ STRONG_CUES = (
     r"(?:senast\s+)?ändrad\s+av|skapad\s+av|godkänd\s+av|delad\s+av|uppladdad\s+av|"
     r"(?:zuletzt\s+)?bearbeitet\s+von|erstellt\s+von|geändert\s+von|genehmigt\s+von|"
     r"modifié\s+par|créé\s+par|approuvé\s+par|modificado\s+por|creado\s+por|aprobado\s+por|"
+    r"delivered\s+to|deliver\s+to|ship\s+to|shipping\s+to|billing\s+name|cardholder|card\s+holder|name\s+on\s+card|"
+    r"payment\s+to|payment\s+from|you\s+paid|transfer\s+to|transfer\s+from|your\s+driver|your\s+courier|your\s+dasher|"
+    r"leverans\s+till|levereras\s+till|swish\s+till|swish\s+från|överföring\s+till|överföring\s+från|"
+    r"betalning\s+till|betalning\s+från|kortinnehavare|din\s+förare|ditt\s+bud|"
     r"congratulate|happy\s+birthday,?|grattis(?:\s+på\s+födelsedagen)?,?|"
     r"message\s+from|email\s+from|mail\s+from|reply\s+to|cc|bcc|attendee|assigned\s+to|assignee|dm\s+with|"
     r"owner|contact|dear|hi|hello|hej|hejsan|kära|käre|hallå|tjena|hei|hallo|liebe|lieber|bonjour|hola|querid[oa]|estimad[oa]|möte\s+med|samtal\s+med|ring|ringa|"
@@ -448,6 +452,14 @@ _TEAM_WORDS = frozenset(
     "vendor vendors team qa devops it recruiting people accounting procurement analytics frontend backend mobile "
     "web ux ui pm cs success revenue strategy comms communications editorial content events facilities admin "
     "input output client server frontend api ml ai".split()
+)
+# Places, desks and accounts after a delivery, payment or assignment cue:
+# "Delivered to Front Desk", "Ship to: Main Office", "Payment to Amazon Web
+# Services". Only checked for two unlisted words, never for listed names.
+_PLACE_WORDS = _TEAM_WORDS | frozenset(
+    "desk office offices services service account accounts department dept reception warehouse store shop room "
+    "center centre lobby building floor cloud bank savings checking wallet hub portal gate door entrance front "
+    "main home house depot locker box point station pickup dock mailroom amazon google microsoft apple".split()
 )
 _PAIR_MEETING_RE = re.compile(
     r"(?<![\w'’-])(?P<a>" + _PAIR_NAME + r")(?P<mark>" + _PAIR_MARK + r")(?P<b>" + _PAIR_NAME + r")"
@@ -817,6 +829,7 @@ class Detector:
                     text[w.end:nxt.start] == " "
                     and self._plain_name_word(nxt.text)
                     and not self._ambiguous(w.text)
+                    and _base(w.text) not in _PLACE_WORDS and _base(nxt.text) not in _PLACE_WORDS
                     and not (i + 2 < len(words) and _base(words[i + 2].text) in _COMPANY_SUFFIXES)
                     and not self._before_place_or_org(words, i + 2, text)
                 ):
