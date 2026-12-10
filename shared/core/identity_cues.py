@@ -83,7 +83,7 @@ _PARTICIPANT_TAG = (
 )
 _PARTICIPANT_NAME = r"[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ'’-]{1,40}(?:[ \t]+[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ'’-]{1,40}){1,2}"
 _MEETING_PARTICIPANT = re.compile(
-    r"(?<![\w'’-])(" + _PARTICIPANT_NAME + r")(?=[ \t]*(?:" + _PARTICIPANT_TAG + r"|[ \t](?i:and|och|und|et|y)[ \t]+\d{1,4}[ \t]+(?i:others?|more|andra|till|weitere|autres|otros)(?![\w])|[ \t]·[ \t](?:1st|2nd|3rd\+?)(?:[ \t]|$)|\[[^\]\n]{1,40}\][ \t]+"
+    r"(?<![\w'’-])(" + _PARTICIPANT_NAME + r")(?=[ \t]*(?:" + _PARTICIPANT_TAG + r"|[ \t](?i:and|och|und|et|y)[ \t]+\d{1,4}[ \t]+(?i:others?|more|andra|till|weitere|autres|otros)(?![\w])|[ \t]\+[ \t]?\d{1,3}(?=[ \t]+[-–—|][ \t])|[ \t]·[ \t](?:1st|2nd|3rd\+?)(?:[ \t]|$)|\[[^\]\n]{1,40}\][ \t]+"
     r"(?i:joined|left|is\s+presenting|is\s+sharing))"
     # Presence shown beside a name: "Quirin Habermehl (Away)", "Ylvi Brennecke • Active now".
     r"|[ \t]*\((?i:away|busy|offline|available|do\s+not\s+disturb|dnd|out\s+of\s+office|ooo|in\s+a\s+meeting|"
@@ -135,6 +135,8 @@ _MEETING_PARTICIPANT = re.compile(
     r"marked\s+this\s+pull\s+request|converted\s+this|dismissed\s+\w+\s+stale\s+review|"
     r"started\s+(?:a\s+new\s+(?:position|job|role)|following\s+you)|(?:followed|is\s+following)\s+you|is\s+hiring|"
     r"började\s+följa\s+dig|följer\s+dig|folgt\s+dir|hat\s+eine\s+neue\s+stelle|"
+    r"gillar\s+(?:ditt|din|dina)|gefällt\s+(?:dir|ihnen|dein|deine|ihr|ihre)|"
+    r"hat\s+(?:(?:dir|ihnen|eine?n?)\s+)?(?:\w+\s+)?(?:datei|dokument|beitrag|foto|link|ordner)\s+geteilt|"
     r"added\s+you\s+to|removed\s+you\s+from|assigned\s+you|requested\s+your\s+review|"
     r"merged\s+(?:pull\s+request|merge\s+request|PR|commit)|pushed\s+to|opened\s+(?:issue|pull\s+request|PR|a\s+pull\s+request)|"
     r"paid\s+you|requested\s+\$|sent\s+you\s+\$|is\s+your\s+(?:driver|dasher|courier|shopper)|"

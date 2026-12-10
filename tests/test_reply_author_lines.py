@@ -3238,3 +3238,13 @@ def test_session_partners_and_guests_are_protected():
                  "Gäst: Wifi Lösenord", "Workout with Kettlebells", "Training with Large Datasets",
                  "Avsnitt 5: Hösten Kommer"):
         assert _both(text) == (text, text), text
+
+
+def test_like_share_notices_and_plus_n_group_chats_protect_people():
+    for text in ("Quirin Schneider + 2 - Teams", "Quirin Schneider gillar ditt inlägg", "Quirin Schneider gefällt Ihr Beitrag",
+                 "Quirin Schneider hat eine Datei geteilt", "Quirin Schneider hat Ihnen einen Ordner geteilt"):
+        local, hosted = _both(text)
+        assert "Quirin" not in local and "Quirin" not in hosted, (text, local, hosted)
+    for text in ("Google Docs + 2 - Teams", "Notion + 3 - Slack", "Photoshop gefällt dir", "Das gefällt mir",
+                 "Version 2 + 3 - Release"):
+        assert _both(text) == (text, text), text
