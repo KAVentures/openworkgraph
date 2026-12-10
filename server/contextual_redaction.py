@@ -585,6 +585,11 @@ _FILE_STEM_RE = re.compile(
 )
 # A handle that is a given name and surname run together: "@annalindqvist".
 _CONCAT_HANDLE_RE = re.compile(r"(?<![\w@.])@(?P<h>[a-zà-öø-ÿ]{7,30})(?![\w.@-])")
+# Code-host owners are usually projects or organisations; a person's account
+# shows as a given name and surname: "github.com/annalindqvist", "gitlab.com/erik-johansson".
+_CODE_HOST_OWNER_RE = re.compile(
+    r"(?i:(?<![\w.-])(?:https?://)?(?:www\.)?(?:github|gitlab|bitbucket)\.(?:com|org)/)(?P<h>[a-z][a-z-]{5,38})(?=[/?#\s)\]]|$)"
+)
 _CAMEL_PAIR_RE = re.compile(r"[A-ZÀ-ÖØ-Þ][a-zà-öø-ÿ]{2,}(?=[A-ZÀ-ÖØ-Þ])|[A-ZÀ-ÖØ-Þ][a-zà-öø-ÿ]{2,}$")
 # A wedding or engagement names the couple: "Wedding - Anna & Erik", "Bröllop Anna och Erik Lindqvist".
 _COUPLE_EVENT_RE = re.compile(
@@ -1704,6 +1709,23 @@ class Detector:
 
         if "@" in out:
             out = _CONCAT_HANDLE_RE.sub(concat_handle, out)
+
+        def code_host_owner(m: re.Match[str]) -> str:
+            h = m.group("h")
+            if "-" in h:
+                bits = h.split("-")
+                ok = len(bits) == 2 and full_listed(*bits)
+                name = " ".join(b.capitalize() for b in bits) if ok else ""
+            else:
+                splits = [(h[:i], h[i:]) for i in range(3, len(h) - 2) if full_listed(h[:i], h[i:])]
+                ok = len(splits) == 1
+                name = " ".join(p.capitalize() for p in splits[0]) if ok else ""
+            if not ok:
+                return m.group(0)
+            return m.group(0)[:m.start("h") - m.start()] + self.person_token(name)
+
+        if "github" in out or "gitlab" in out or "bitbucket" in out:
+            out = _CODE_HOST_OWNER_RE.sub(code_host_owner, out)
         profile = _PROFILE_TITLE_RE.match(out)
         if profile:
             name = profile.group("name") or profile.group("name2") or profile.group("name3")

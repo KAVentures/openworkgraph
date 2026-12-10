@@ -3067,3 +3067,15 @@ def test_concatenated_name_handles_are_pseudonymized():
                  "@pythonista", "@nodejs", "@microsoft", "@verified", "@helpdesk", "@dependabot"]:
         for out in _both(text):
             assert out == text, (text, out)
+
+
+def test_code_host_person_accounts_are_pseudonymized():
+    for text, name in [("https://github.com/annalindqvist/dotfiles", "annalindqvist"),
+                       ("gitlab.com/erik-johansson/thesis", "erik-johansson")]:
+        for out in _both(text):
+            assert name not in out, (text, out)
+    from server.ai_context import redact_contextually
+    assert "PERSON_" in redact_contextually("https://github.com/johnsmith")
+    for text in ["https://github.com/kubernetes/kubernetes", "https://github.com/facebook/react",
+                 "https://github.com/torvalds/linux", "https://github.com/settings/profile"]:
+        assert redact_contextually(text) == text, text
