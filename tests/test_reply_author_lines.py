@@ -395,3 +395,30 @@ def test_note_feedback_and_interview_titles_are_protected(text, leaks):
 def test_note_and_interview_topics_stay_readable(text):
     for out in _both(text):
         assert out == text
+
+
+@pytest.mark.parametrize("text,leaks", [
+    ("From: Habermehl, Quirin", ("Quirin", "Habermehl")),
+    ("To: Habermehl, Quirin; Brennecke, Ylvi", ("Quirin", "Habermehl", "Ylvi", "Brennecke")),
+    ("Organizer: Brennecke, Ylvi", ("Ylvi", "Brennecke")),
+    ("Till: Brennecke, Ylvi (Extern)", ("Ylvi", "Brennecke")),
+    ("De: Morvan, Gaëlle", ("Gaëlle", "Morvan")),
+])
+def test_surname_first_header_recipients_are_protected(text, leaks):
+    for out in _both(text):
+        assert not any(leak in out for leak in leaks), out
+
+
+def test_surname_first_recipient_matches_given_name_first_token():
+    from server.ai_context import redact_contextually
+
+    assert redact_contextually("From: Habermehl, Quirin")[6:] == redact_contextually("Meeting with Quirin Habermehl")[13:]
+
+
+@pytest.mark.parametrize("text", [
+    "From: Sales, Marketing", "Re: Budget, Planning", "Date: Monday, December", "Subject: Hello, World",
+    "To: Engineering, Design; Product",
+])
+def test_comma_lists_in_headers_without_people_stay_readable(text):
+    for out in _both(text):
+        assert out == text

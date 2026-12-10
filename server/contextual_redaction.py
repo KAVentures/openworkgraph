@@ -474,6 +474,18 @@ _PAIR_AFTER_TOKEN_RE = re.compile(
 _AND_AFTER_TOKEN_RE = re.compile(
     r"(?<![0-9A-Za-z_])(?P<tok>PERSON_[0-9A-F]{4,})(?P<mark>,?\s+(?:and|och|und|et|y|og)\s+)(?P<name>" + _PAIR_NAME + r")(?![\w'’-])"
 )
+# Outlook's surname-first recipients in a mail or invitation header field:
+# "From: Habermehl, Quirin", "To: Habermehl, Quirin; Brennecke, Ylvi",
+# "Organizer: Brennecke, Ylvi (EXT)". Each entry must be exactly two
+# name-shaped words, ending the entry.
+_SURNAME_FIRST_FIELD_RE = re.compile(
+    r"(?im)^(?P<head>[ \t]*(?:from|to|cc|bcc|organi[sz]er|attendees?|required|optional|reply-to|"
+    r"från|till|kopia|organisatör|deltagare|von|an|de|à|para|da|a)[ \t]*:[ \t]*)(?P<rest>[^\n]+)$"
+)
+_SURNAME_FIRST_ENTRY_RE = re.compile(
+    r"(?<![\w'’-])(?P<last>[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ'’-]{1,40}(?:-[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ]{1,40})?),[ \t]+"
+    r"(?P<first>[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ'’-]{1,40})(?=[ \t]*(?:$|;|<|\(|\[))"
+)
 # Teams and functions that meet in pairs too: "Design <> Engineering sync".
 _TEAM_WORDS = frozenset(
     "design engineering eng sales marketing product finance legal hr ops operations support data security platform "
@@ -1377,6 +1389,16 @@ class Detector:
                 lambda m: m.group("tok") + m.group("mark") + self.person_token(m.group("name"))
                 if pair_ok(m.group("name"), "/") else m.group(0),
                 out)
+        def surname_first_field(m: re.Match[str]) -> str:
+            def entry(e: re.Match[str]) -> str:
+                last, first = e.group("last"), e.group("first")
+                if any(w.casefold() in pair_blocked or w.casefold() in _PLACE_WORDS for w in (last, first)):
+                    return e.group(0)
+                return self.person_token(f"{first} {last}")
+            return m.group("head") + _SURNAME_FIRST_ENTRY_RE.sub(entry, m.group("rest"))
+
+        if "," in out and ":" in out:
+            out = _SURNAME_FIRST_FIELD_RE.sub(surname_first_field, out)
         # Use the same high-precision explicit Swedish/English personal-name
         # cues as the hosted projection, retaining local token identity.
         return redact_explicit_person_cues(
