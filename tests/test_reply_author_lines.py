@@ -4121,3 +4121,22 @@ def test_initial_and_surname_after_a_person_cue_is_protected():
     ):
         for out in _both(text):
             assert out == text, (text, out)
+
+
+def test_birth_dates_and_surname_first_names_are_protected():
+    for text in (
+        "Habermehl, Quirin (geb. 12.03.1985)",
+        "Quirin Habermehl geb. 12.03.1985",
+        "Brennecke, Ylvi född 1990",
+    ):
+        for out in _both(text):
+            assert "Habermehl" not in out and "Brennecke" not in out, (text, out)
+            assert "1985" not in out and "1990" not in out, (text, out)
+    local_a, hosted_a = _both("Habermehl, Quirin (geb. 12.03.1985)")
+    local_b, hosted_b = _both("Quirin Habermehl (geb. 12.03.1985)")
+    assert local_a == local_b and hosted_a == hosted_b
+    for out in _both("Meldebescheinigung Quirin Habermehl"):
+        assert "Habermehl" not in out, out
+    for text in ("Meldebescheinigung Bürgeramt Termin", "Körkort Teori Prov", "Stockholm, Sweden (founded 1252)"):
+        for out in _both(text):
+            assert out == text, (text, out)

@@ -94,7 +94,7 @@ _EXPLICIT_ID_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
             r"fødselsnummer|fodselsnummer|henkilötunnus|hetu|cpr(?:-?nr|-?nummer)?|kennitala|"
             r"passport(?:\s+(?:number|no\.?))?|passnummer|employee\s+(?:id|number|no\.?)|personnel\s+(?:number|no\.?)|staff\s+(?:id|number|no\.?)|anst[äa]llningsnummer|personalnummer|personalausweis(?:nummer)?|ausweis(?:nummer|-?nr\.?)|id[- ]card(?:\s+(?:number|no\.?))?|identity\s+card(?:\s+(?:number|no\.?))?|carte\s+d.identit[ée]|id-kort(?:snummer)?|tax\s+id|tin|vin|"
             r"driver.?s?\s+licen[cs]e(?:\s+(?:number|no\.?))?|driving\s+licen[cs]e(?:\s+(?:number|no\.?))?|k[öo]rkort(?:snummer|s-?nr\.?)?|f[üu]hrerschein(?:nummer)?|permis\s+de\s+conduire|rijbewijs(?:nummer)?|k[øo]rekort(?:nummer)?|f[øo]rerkort(?:nummer)?|ajokortti(?:numero)?|"
-            r"date[\s_]*of[\s_]*birth|dob|birth[\s_]*date|birthday|geburtstag|födelsedag|fødselsdag|verjaardag|cumpleaños|born(?:\s+on)?|född|födelsedatum|fødselsdato|geburtsdatum|geboren(?:\s+am)?|"
+            r"date[\s_]*of[\s_]*birth|dob|birth[\s_]*date|birthday|geburtstag|födelsedag|fødselsdag|verjaardag|cumpleaños|born(?:\s+on)?|född|födelsedatum|fødselsdato|geburtsdatum|geboren(?:\s+am)?|geb(?=\.\s*\d)|"
             r"n[ée]e?\s+le|date\s+de\s+naissance|fecha\s+de\s+nacimiento|geboortedatum|syntym[äa]aika|data\s+di\s+nascita|data\s+de\s+nascimento|data\s+urodzenia|"
             r"imei|imsi|iccid|serial(?:\s+(?:number|no))?|"
             r"cpf|cnpj|aadhaar|aadhar|pan(?=\s*[:=#-]?\s*[A-Z]{5}\d{4}[A-Z]\b)|sin|tfn|curp|rfc|nric|rut|nik|"

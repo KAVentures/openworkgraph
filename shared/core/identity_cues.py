@@ -385,6 +385,13 @@ _NAME_BY_ADDRESS = re.compile(
     r"|[ \t]*,?[ \t]*\(?(?i:born|b\.|f\.|född|geb\.|geboren|né|née)[ \t]+(?:(?:\d{1,2}[./][ \t]?\d{1,2}[./][ \t]?)?(?:19|20)\d{2}|(?:SENSITIVE_NUMBER|DATE)_[0-9A-F]{6,})"
     r"|[ \t]*,[ \t]*\d{1,2}[ \t]*(?i:år|years?(?:[ \t]+old)?|y/o|jahre)(?![\w]))"
 )
+# A surname-first name before a birth date: "Habermehl, Quirin (geb. 12.03.1985)",
+# "Brennecke, Ylvi född 1990". Tokenised in first-last order so both forms agree.
+_SURNAME_FIRST_BY_BIRTH = re.compile(
+    r"(?<![\w'’@-])(?P<last>[A-ZÅÄÖ][a-zåäöéü'’-]{1,30}),[ \t]+(?P<first>[A-ZÅÄÖ][a-zåäöéü'’-]{1,30})"
+    r"(?=[ \t]*,?[ \t]*\(?(?i:born|b\.|f\.|född|geb\.|geboren|né|née)[ \t]+"
+    r"(?:(?:\d{1,2}[./][ \t]?\d{1,2}[./][ \t]?)?(?:19|20)\d{2}|(?:SENSITIVE_NUMBER|DATE)_[0-9A-F]{6,}))"
+)
 _HR_SINGLE_NON_NAMES = frozenset(
     "questions question checklist experience day week status process agenda notes note template templates "
     "guide feedback form forms plan plans portal pipeline tracker summary overview prep preparation tips "
@@ -699,6 +706,10 @@ def redact_explicit_person_cues(
         lambda m: m.group(0) if any(w.casefold() in blocked() or w.casefold() in _ACTIVITY_NON_PERSONS
                                     or w.casefold() in _SYSTEM_SPEAKERS for w in m.group("name").split())
         else person_token(m.group("name")), text)
+    text = _SURNAME_FIRST_BY_BIRTH.sub(
+        lambda m: m.group(0) if any(w.casefold() in blocked() or w.casefold() in _ACTIVITY_NON_PERSONS
+                                    for w in (m.group("last"), m.group("first")))
+        else person_token(f"{m.group('first')} {m.group('last')}"), text)
     text = _HR_SINGLE_NAME.sub(
         lambda m: m.group(0) if m.group("name").casefold() in _HR_SINGLE_NON_NAMES else child_care(m), text)
 
