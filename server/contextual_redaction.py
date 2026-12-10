@@ -570,6 +570,14 @@ _POSSESSIVE_OWNER_RE = re.compile(
     r"lönesamtal|begravning|skilsmässa|Kündigung|Krankschreibung|Krankmeldung|Elternzeit|Diagnose|"
     r"Lohnabrechnung|Gehaltsabrechnung|Beerdigung|Scheidung|Abmahnung)(?![\w]))"
 )
+# A wedding or engagement names the couple: "Wedding - Anna & Erik", "Bröllop Anna och Erik Lindqvist".
+_COUPLE_EVENT_RE = re.compile(
+    r"(?<![\w])(?i:wedding|bröllop|hochzeit|engagement(?:\s+party)?|förlovning(?:sfest)?|verlobung|mariage|boda|"
+    r"anniversary|bröllopsdag|hochzeitstag)(?P<sep>\s*[-–—:|]\s*|\s+(?i:of|för|von|for)\s+|\s+)"
+    r"(?P<a>" + _REPLY_AUTHOR_WORD + r"(?:\s" + _REPLY_AUTHOR_WORD + r")?)"
+    r"(?P<join>\s*(?:&|\+)\s*|\s+(?:and|och|und|et|y)\s+)"
+    r"(?P<b>" + _REPLY_AUTHOR_WORD + r"(?:\s" + _REPLY_AUTHOR_WORD + r")?)(?![\w'’-])"
+)
 # Parties named by their role, not a person: "The Candidate's resume", "The Tenant's contract".
 _POSSESSIVE_PARTY_WORDS = frozenset(
     "candidate candidates applicant applicants employee employees user users customer customers client clients "
@@ -683,6 +691,9 @@ _HR_DOCS = (
     # Signed agreements with one person: "Completed: Agreement with Quirin Habermehl", "Avtal Ylvi Brennecke - Scrive".
     r"(?:agreement|contract|avtal|vertrag|vereinbarung)(?=\s+(?:with|med|mit)\s)\s+(?:with|med|mit)|"
     r"(?:avtal|vertrag|agreement|contract)(?=\s+\S+\s+\S+\s*[-–—|]\s*(?:scrive|oneflow|penneo|assently|docusign|adobe\s+sign)\b)|"
+    # Celebrations and condolences for one person: "Baby shower - Ylvi Brennecke", "Kondoleans Quirin Habermehl".
+    r"surprise\s+party|baby\s+shower|bridal\s+shower|condolence\s+card|sympathy\s+card|get\s+well\s+card|"
+    r"kondoleans(?:kort)?|beileidskarte|gift\s+ideas?|presenttips|geschenkideen|"
     r"(?:booking|reservation|order)\s+confirmation|bokningsbekräftelse|orderbekräftelse|buchungsbestätigung|"
     r"reservierungsbestätigung|bestellbestätigung|confirmation\s+de\s+réservation|"
     # Housing, utility and membership records for one person.
@@ -1576,6 +1587,23 @@ class Detector:
 
         out = _POSSESSIVE_OWNER_RE.sub(
             possessive_owner, out)
+
+        def couple_event(m: re.Match[str]) -> str:
+            sides = [m.group("a"), m.group("b")]
+            for side in sides:
+                words = side.split()
+                if any(w.casefold() in reply_blocked or w.casefold() in LOWERCASE_COMMON_WORDS
+                       or w.casefold() in _DOCUMENT_WORDS or w.casefold() in _PLACE_WORDS
+                       or w.casefold() in _GENERIC_GREETING for w in words):
+                    return m.group(0)
+                # A lone first name must be a listed given name: "Wedding - Salt & Pepper" is not a couple.
+                if len(words) == 1 and not self._first(words[0]):
+                    return m.group(0)
+            prefix = m.group(0)[:m.start("a") - m.start()]
+            return prefix + self.person_token(sides[0]) + m.group("join") + self.person_token(sides[1])
+
+        if "&" in out or "+" in out or re.search(r"\s(?:and|och|und|et|y)\s", out):
+            out = _COUPLE_EVENT_RE.sub(couple_event, out)
         profile = _PROFILE_TITLE_RE.match(out)
         if profile:
             name = profile.group("name") or profile.group("name2") or profile.group("name3")

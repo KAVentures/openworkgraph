@@ -2881,3 +2881,25 @@ def test_loan_insurance_vehicle_and_tax_papers_pseudonymize_the_holder():
                  "Registreringsbevis Transportstyrelsen", "Form 1040 Schedule C"]:
         for out in _both(text):
             assert out == text, (text, out)
+
+
+def test_celebrations_and_couples_pseudonymize_the_people():
+    for text, names in [("Surprise party for Quirin Habermehl", ["Habermehl"]),
+                        ("Baby shower - Ylvi Brennecke", ["Brennecke"]),
+                        ("Condolence card for Quirin Habermehl", ["Habermehl"]),
+                        ("Kondoleans Ylvi Brennecke", ["Brennecke"]),
+                        ("Gift ideas for Ylvi Brennecke", ["Brennecke"]),
+                        ("Wedding - Anna & Erik", ["Anna", "Erik"]),
+                        ("Bröllop Anna och Erik", ["Anna", "Erik"]),
+                        ("Hochzeit Anna und Erik", ["Anna", "Erik"]),
+                        ("Förlovningsfest Sara + Johan", ["Sara", "Johan"]),
+                        ("Wedding of Ylvi Brennecke and Quirin Habermehl", ["Brennecke", "Habermehl"])]:
+        for out in _both(text):
+            assert all(n not in out for n in names) and "PERSON_" in out, (text, out)
+    for text in ["Gift ideas for dad", "Gift Ideas For Men - Amazon", "Baby Shower Games - Pinterest",
+                 "Wedding - Salt & Pepper", "Wedding Dresses & Suits", "Wedding Planning and Budget",
+                 "Hochzeit Planung und Checkliste", "Bröllop Inspiration och Tips", "Anniversary Sale & Clearance",
+                 "Wedding Photography Stockholm & Uppsala", "Bröllop Stockholm och Göteborg",
+                 "Wedding planning checklist"]:
+        for out in _both(text):
+            assert out == text, (text, out)
