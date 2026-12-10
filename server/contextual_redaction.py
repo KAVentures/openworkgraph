@@ -107,7 +107,7 @@ måndag tisdag onsdag torsdag fredag lördag söndag
 STOPWORDS = frozenset("""
 attorney attorneys lawyer lawyers counsel district
 korset stadsmissionen unicef netflix spotify youtube disney hbo hulu twitch reddit wikipedia foundation stiftelse stiftung management förvaltning hausverwaltung charity property properties fastigheter fastighetsbolag bostadsrättsförening brf friskis svettis intrum justitia lowell svea klarna kronofogden
-kids children teens toddlers babies men women him her them everyone everybody someone somebody nobody friends mother's father's mothers fathers valentine's valentines christmas xmas united states kingdom emirates mother father valentine sidor ärenden bokningar inställningar meddelanden dokument keine einträge ergebnisse träffar hela teamet ideas ideen idéer idées secret size founders neue neues neuer neuen första tredje linjen företag företaget swish ihr ihre dein deine mein meine unser unsere town tilldelad tilldelat otilldelad zugewiesen klass plus premium creative rated private person privat privatperson wlan zugang wifi zwei drei erwachsene erwachsener
+kids children teens toddlers babies men women him her them everyone everybody someone somebody nobody friends mother's father's mothers fathers valentine's valentines christmas xmas united states kingdom emirates mother father valentine sidor ärenden bokningar inställningar meddelanden dokument keine einträge ergebnisse träffar hela teamet ideas ideen idéer idées secret size founders neue neues neuer neuen första tredje linjen företag företaget swish ihr ihre dein deine mein meine unser unsere ausbildung weiterbildung fortbildung town tilldelad tilldelat otilldelad zugewiesen klass plus premium creative rated private person privat privatperson wlan zugang wifi zwei drei erwachsene erwachsener
 program programme programmet season seasons shift shifts clinic clinics klinik kliniken hospital sjukhus sjukhuset vårdcentral vårdcentralen
 folktandvården tandvården mottagning mottagningen praxis vårdgivare healthcare
 inbox outbox sent drafts draft spam trash archive starred important unread read all mail email e-mail
@@ -812,7 +812,7 @@ _HR_DOCS = (
     r"insurance\s+(?:policy|certificate|card)(?!\s*[-–—|:]\s*Blue\s+(?:Cross|Shield))|försäkringsbrev|försäkringsbesked|versicherungsschein|versicherungspolice|"
     r"vehicle\s+(?:registration|title)|registreringsbevis|fahrzeugschein|fahrzeugbrief|zulassungsbescheinigung|"
     r"pay\s+stubs?|w-?2|1099(?:-\w+)?|1040|"
-    r"laborwerte|laborbefund|patientenakte|überweisung(?=\s+für\s)\s+für|"
+    r"laborwerte|laborbefund|laborergebnis(?:se)?|labbsvar|zahnarzttermin|termin\s+(?:beim\s+)?zahnarzt|tandläkartid|tandläkarbesök|physiotherapie|sjukgymnastik|fysioterapi|ergotherapie|logopädie|psychotherapie|psykoterapi|patientenakte|überweisung(?=\s+für\s)\s+für|"
     r"testamente|testament|divorce|skilsmässa|scheidung|custody\s+agreement|vårdnadsavtal|bodelning|"
     r"prenup|prenuptial\s+agreement|äktenskapsförord|ehevertrag|"
     # Travel documents issued to one traveller.
@@ -1731,6 +1731,10 @@ class Detector:
             # "Reseräkning Stockholm Göteborg" names a trip, not a person.
             if all(_fold(w) in _CITY_SURNAMES or w.casefold() in _CITY_SURNAMES
                    for w in re.split(r"[\s_-]+", name) if w):
+                return m.group(0)
+            # "Physiotherapie Berlin Mitte": a city first is a place, unless it is also a given name ("Victoria").
+            first_word = re.split(r"[\s_-]+", name)[0]
+            if first_word.casefold() in _CITY_SURNAMES and not self._first(first_word):
                 return m.group(0)
             s0, e0 = m.start(key) - m.start(), m.end(key) - m.start()
             return m.group(0)[:s0] + self.person_token(name.replace("_", " ")) + tail + m.group(0)[e0:]

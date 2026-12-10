@@ -3632,3 +3632,18 @@ def test_personal_lists_and_device_names_protect_the_owner() -> None:
     for text in ("Apple Stores iPhone", "Media Markts iPhone"):
         for out in _both(text):
             assert out == text, (text, out)
+
+
+def test_therapy_and_lab_records_protect_the_patient() -> None:
+    for text in (
+        "Laborergebnis - Quirin Habermehl",
+        "Termin Zahnarzt Quirin Habermehl",
+        "Tandläkartid Quirin Habermehl",
+        "Physiotherapie Quirin Habermehl",
+        "Psykoterapi Quirin Habermehl",
+    ):
+        for out in _both(text):
+            assert "Habermehl" not in out, (text, out)
+    for text in ("Physiotherapie Berlin Mitte", "Physiotherapie Praxis Müller", "Psychotherapie Ausbildung Berlin"):
+        for out in _both(text):
+            assert out == text, (text, out)
