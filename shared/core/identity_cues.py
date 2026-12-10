@@ -242,12 +242,19 @@ _SLASH_SIGNATURE = re.compile(
     r"(?<![\w/])/[ \t]+([A-ZÅÄÖ][a-zåäö]{2,40})(?=\s*(?:$|[\n.,;]))"
 )
 _GREETING_NAME_CUE = re.compile(
-    r"(?i:(?<!\w)(?:happy\s+birthday|grattis(?:\s+på\s+födelsedagen)?|congrats|congratulations|"
+    # Welcomes, condolences and personal messages to one person, written as a sentence
+    # rather than a title-case heading: "Welcome to the team, Quirin!", "Beklagar sorgen Ylvi",
+    # "Miss you Quirin", "Godnatt Ylvi" (not "Welcome Back Offer", "Good Night Moon").
+    r"(?:(?<![\w-])(?:[Ww]elcome[ \t]+(?:to[ \t]+the[ \t]+team|aboard|back)|[Vv]älkommen[ \t]+(?:till[ \t]+teamet|tillbaka)|"
+    r"[Ww]illkommen[ \t]+im[ \t]+[Tt]eam|[Ss]orry[ \t]+for[ \t]+your[ \t]+loss|[Bb]eklagar[ \t]+sorgen|"
+    r"(?:I[ \t]+)?(?:[Mm]iss|[Ll]ove)[ \t]+you|[Ss]aknar[ \t]+dig|[Ää]lskar[ \t]+dig|[Gg]ood[ \t]?night|[Gg]odnatt|"
+    r"[Gg]ute[ \t]+[Nn]acht|[Ss]weet[ \t]+dreams|[Ss]ov[ \t]+gott|[Hh]erzlichen[ \t]+[Gg]lückwunsch)"
+    r"|(?i:(?<!\w)(?:happy\s+birthday|grattis(?:\s+på\s+födelsedagen)?|congrats|congratulations|"
     r"alles\s+gute(?:\s+zum\s+geburtstag)?|joyeux\s+anniversaire|feliz\s+cumpleaños|"
     r"get\s+well(?:\s+soon)?|krya\s+på\s+dig|gute\s+besserung|bon\s+rétablissement|que\s+te\s+mejores|"
     r"(?:my\s+|our\s+|sincere\s+|deepest\s+)?condolences(?:\s+to)?|kondoleanser(?:\s+till)?|beileid(?:\s+an)?|"
-    r"farewell|good\s+luck|lycka\s+till|viel\s+glück|bonne\s+chance|"
-    r"välkommen|hej|hejsan|hello|hi|hey|dear|welcome|ciao|salve|cześć|witaj|olá|ola|oi|hoi|goedemorgen|buongiorno|bom\s+dia|kära|käre|hallå|tjena|hei|hallo|liebe|lieber|bonjour|cher|chère|hola|querido|querida|estimado|estimada|beste))"
+    r"farewell|good\s+luck|lycka\s+till|viel\s+glück|bonne\s+chance|herzlichen\s+glückwunsch|"
+    r"välkommen|hej|hejsan|hello|hi|hey|dear|welcome|ciao|salve|cześć|witaj|olá|ola|oi|hoi|goedemorgen|buongiorno|bom\s+dia|kära|käre|hallå|tjena|hei|hallo|liebe|lieber|bonjour|cher|chère|hola|querido|querida|estimado|estimada|beste)))"
     r"[ \t]*[,!]?\s+@?([A-ZÅÄÖ][a-zåäö]{2,40}(?:[ \t]+[A-ZÅÄÖ][a-zåäö]{2,40}(?=[ \t]*(?:[!,.?:;]|$|to\s+the\b|till\s+)))?)(?=[\s!,.?:;]|$)"
 )
 # Two people greeted together: "Hi Quirin and Ylvi,", "Hej Ylvi och Quirin!".
@@ -388,6 +395,7 @@ _SINGLE_HEALTH_NAME = re.compile(
 )
 _TITLE_WISH = re.compile(r"[ \t]*(?:Happy[ \t]+Birthday|Get[ \t]+Well(?:[ \t]+Soon)?|Farewell|Good[ \t]+Luck)\b")
 _GENERIC_GREETING = frozenset(
+    "mom mum dad mama mamma papa pappa babe baby honey sweetie darling älskling schatz too forever moon aboard "
     "alla all back everyone everybody team world there kollegor vänner tillbaka welt mundo monde världen verden wereld google siri alexa cortana jude folks guys kollegen kolleginnen leute freunde amigos amigas todos todas tous collègues alle iedereen allemaal zusammen "
     # Birthday and congratulation wishes also go to parties, countries and teams.
     "party parties celebration cake sverige sweden norge norway danmark denmark suomi finland deutschland "

@@ -2507,3 +2507,27 @@ def test_care_service_headings_stay_readable():
                  "Online Therapy", "Couples Therapy", "Feeling sick", "Doctor - Stockholm"]:
         for out in _both(text):
             assert out == text, (text, out)
+
+
+def test_first_names_in_welcomes_condolences_and_personal_messages_are_pseudonymized():
+    for text, name in [
+        ("Welcome to the team, Quirin!", "Quirin"),
+        ("Herzlichen Glückwunsch Quirin", "Quirin"),
+        ("Sorry for your loss, Ylvi", "Ylvi"),
+        ("Beklagar sorgen Ylvi", "Ylvi"),
+        ("Miss you Quirin", "Quirin"),
+        ("I love you Ylvi", "Ylvi"),
+        ("Godnatt Ylvi", "Ylvi"),
+        ("Willkommen im Team, Quirin", "Quirin"),
+        ("Welcome back Ylvi!", "Ylvi"),
+    ]:
+        for out in _both(text):
+            assert name not in out and "PERSON_" in out, (text, out)
+
+
+def test_title_case_message_headings_and_relatives_stay_readable():
+    for text in ["Welcome to the team!", "Welcome Back Offer", "Good Night Moon", "Love you Mom",
+                 "Love You Forever", "Welcome Aboard Package", "Love you Too", "Willkommen Berlin",
+                 "Miss you Everyone", "Godnatt Sverige"]:
+        for out in _both(text):
+            assert out == text, (text, out)
