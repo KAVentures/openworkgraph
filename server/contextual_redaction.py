@@ -666,9 +666,23 @@ _HR_FILE_RE = re.compile(
     # Lower-case names after an identity document word in a file name:
     # "passport-ylvi-brennecke.jpg".
     r"|(?i:(?<![A-Za-z])(?:passport|reisepass|id-card|id_card|idkort|ausweis|personalausweis|"
-    r"driving[-_]licen[cs]e|drivers[-_]licen[cs]e|körkort|führerschein))[-_]"
-    r"(?P<name3>[a-zà-öø-ÿ]{2,}[-_][a-zà-öø-ÿ]{2,})(?=[-_]?[^/\s]*\.(?i:pdf|jpe?g|png|heic|tiff?|webp))"
+    r"driving[-_]licen[cs]e|drivers[-_]licen[cs]e|körkort|führerschein|cv|resume|lebenslauf|payslip|contract|"
+    r"lab[-_]results?|prescription|sick[-_]note|läkarintyg|medical[-_]records?))[-_]"
+    r"(?P<name3>[a-zà-öø-ÿ]{2,}[-_][a-zà-öø-ÿ]{2,})(?=[-_]?[^/\s]*\.(?i:pdf|docx?|jpe?g|png|heic|tiff?|webp))"
+    # Lower-case names before an HR or health document word: "ylvi_brennecke_payslip.pdf".
+    r"|(?<![A-Za-z0-9])(?P<name5>[a-zà-öø-ÿ]{2,}[-_][a-zà-öø-ÿ]{2,})(?=[-_](?i:cv|resume|lebenslauf|payslip|contract|"
+    r"passport|lab[-_]results?|prescription|sick[-_]note|läkarintyg|medical[-_]records?)(?:[-_.][^/\s]*)?\.(?i:pdf|docx?|jpe?g|png))"
 )
+# The same document words beside a name written in capitals: "CV - QUIRIN HABERMEHL",
+# "Sick leave: YLVI BRENNECKE", "QUIRIN HABERMEHL - CV.pdf".
+_HR_NAME_UPPER = r"[A-ZÀ-ÖØ-Þ]{3,30}(?:\s[A-ZÀ-ÖØ-Þ]{3,30}){1,2}"
+_HR_DOC_NAME_UPPER_RE = re.compile(
+    r"(?i:(?<![\w])(?:" + _HR_DOCS + r"))(?P<sep>\s*[-–—:|]\s*|\s+(?:FOR|FÜR|FÖR|for|für|för)\s+)"
+    r"(?P<name>" + _HR_NAME_UPPER + r")(?=\s*(?:$|[-–—|(.,;:]|\d))"
+    r"|(?:^|(?<=[\s:|/\\]))(?P<name2>" + _HR_NAME_UPPER + r")(?=\s*[-–—:|]\s*(?i:" + _HR_DOCS + r")(?![\w]))"
+)
+_ACRONYM_WORDS = frozenset("nda hr pdf faq api usa eu uk ceo cto cfo vip".split())
+_UPPER_PAIR_RE = re.compile(r"[A-ZÀ-ÖØ-Þ]{3,}\s[A-ZÀ-ÖØ-Þ]{3,}")
 # The other half of a pair whose first half is already a person token
 # ("Ylvi Brennecke / PERSON_1A2B3C 1:1"), and two unlisted names joined by a
 # pairing mark before a meeting word ("Ylvi <> Quirin sync").
@@ -1365,12 +1379,13 @@ class Detector:
             else m.group("cue") + self.person_token(m.group("name")), out)
         reply_blocked = self._name_blocked
         def hr_name_lower(m: re.Match[str]) -> str:
-            words = re.split(r"[-_]", m.group("name3"))
+            key = "name3" if m.group("name3") else "name5"
+            words = re.split(r"[-_]", m.group(key))
             if any(w in reply_blocked or w in LOWERCASE_COMMON_WORDS or w in _PLACE_WORDS
                    or w in _DOCUMENT_WORDS or w in {"page", "photo", "old", "new"}
                    for w in words):
                 return m.group(0)
-            s0, e0 = m.start("name3") - m.start(), m.end("name3") - m.start()
+            s0, e0 = m.start(key) - m.start(), m.end(key) - m.start()
             return m.group(0)[:s0] + self.person_token(" ".join(w.capitalize() for w in words)) + m.group(0)[e0:]
         def hr_name(m: re.Match[str]) -> str:
             key = "name" if m.group("name") else "name2" if m.group("name2") else "name3"
@@ -1384,6 +1399,11 @@ class Detector:
         out = _HR_FILE_RE.sub(
             lambda m: hr_name(m) if m.groupdict().get("name") or m.groupdict().get("name2") else hr_name_lower(m), out)
         out = _HR_DOC_NAME_RE.sub(hr_name, out)
+        if _UPPER_PAIR_RE.search(out):
+            out = _HR_DOC_NAME_UPPER_RE.sub(
+                lambda m: hr_name(m) if not any(len(w) > 1 and w.isupper() and w.casefold() in _ACRONYM_WORDS
+                                                for w in (m.group("name") or m.group("name2")).split()) else m.group(0),
+                out)
         def possessive_owner(m: re.Match[str]) -> str:
             name = m.group("name") or m.group("full") or m.group("sv")
             suffix = m.group("s") or m.group("fs") or m.group("svs")

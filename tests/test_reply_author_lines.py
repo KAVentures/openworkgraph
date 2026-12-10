@@ -2336,3 +2336,33 @@ def test_possessive_events_of_things_stay_readable(text):
     local, hosted = _both(text)
     assert local == text
     assert "PERSON_" not in hosted
+
+
+def test_capitalized_and_lowercase_names_beside_hr_documents_are_pseudonymized():
+    for text, name in [
+        ("QUIRIN HABERMEHL - CV.pdf", "QUIRIN"),
+        ("CV - QUIRIN HABERMEHL", "HABERMEHL"),
+        ("Sick leave: YLVI BRENNECKE", "BRENNECKE"),
+        ("ylvi_brennecke_payslip.pdf", "brennecke"),
+        ("lab-results-quirin-habermehl.pdf", "habermehl"),
+        ("cv-ylvi-brennecke.pdf", "brennecke"),
+    ]:
+        for out in _both(text):
+            assert name not in out, (text, out)
+            assert "PERSON_" in out, (text, out)
+
+
+def test_capitalized_headings_and_generic_cv_file_names_stay_readable():
+    for text in [
+        "QUARTERLY REVIEW - SALES TEAM",
+        "CV - SOFTWARE ENGINEER",
+        "CONTRACT - NDA TEMPLATE",
+        "SICK LEAVE - POLICY OVERVIEW",
+        "PAYSLIP - NOVEMBER 2026",
+        "CV - MODERN TEMPLATE",
+        "my_final_cv.pdf",
+        "updated_resume.pdf",
+        "company-contract-template.pdf",
+    ]:
+        for out in _both(text):
+            assert out == text, (text, out)
