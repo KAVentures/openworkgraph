@@ -107,7 +107,7 @@ måndag tisdag onsdag torsdag fredag lördag söndag
 STOPWORDS = frozenset("""
 attorney attorneys lawyer lawyers counsel district
 korset stadsmissionen unicef netflix spotify youtube disney hbo hulu twitch reddit wikipedia foundation stiftelse stiftung management förvaltning hausverwaltung charity property properties fastigheter fastighetsbolag bostadsrättsförening brf friskis svettis intrum justitia lowell svea klarna kronofogden
-kids children teens toddlers babies men women him her them everyone everybody someone somebody nobody friends mother's father's mothers fathers valentine's valentines christmas xmas united states kingdom emirates mother father valentine sidor ärenden bokningar inställningar meddelanden dokument keine einträge ergebnisse träffar hela teamet ideas ideen idéer idées secret size founders neue neues neuer neuen första tredje linjen företag företaget swish ihr ihre dein deine mein meine unser unsere ausbildung weiterbildung fortbildung deutsche deutscher deutschen alle today tomorrow yesterday tonight alla samtliga recursos humanos económico économiques procédure procédures procedimiento uitleg voorbeeld sjabloon modèle gratuit exemple plantilla ejemplo malli pohja kysymykset lista ohje ohjeet esimerkki mal norsk dansk forklaring felt regler regel arbeidsgiver arbejdsgiver leilighet lejlighed husleie husleje videregående skole skolen danmark norge spørsmål gratis eksempel eksempler oversikt oversigt skjema skema veiledning vejledning hiring recruiting recruitment senior junior principal developer engineer designer manager analyst consultant intern architect lehrkraft lehrer lehrerin mathe planung prozess prozesse neu ny nya online offline montag dienstag mittwoch donnerstag freitag samstag sonntag vormittag nachmittag abend morgen förmiddag eftermiddag kväll bitte beachten wichtig dringend suche kö kön vorbereitung fragen teori teoriprov prov uppkörning download downloads personlig personlige tränare fasta inför efter rückgabe gebühr gebühren zinsen zins vergleich bund länder mandat formular formulare förderung jämförelse pris priser gesucht gesuchte estate agent agents fastighetsbyrån fastighetsbyrå mäklare makler maklerin hemma frist fristen kündigung kündigungsfrist regelung regelungen übersicht tipps tricks projekte vorlagen leitfaden checkliste hinweise ablauf beispiel beispiele liste kunden vänner kompisar freunde neukunde neukunden bestandskunde svenska matematik engelska biologi kemi fysik geografi samhällskunskap slöjd mathematik englisch town tilldelad tilldelat otilldelad zugewiesen klass plus premium creative rated private person privat privatperson wlan zugang wifi zwei drei erwachsene erwachsener
+kids children teens toddlers babies men women him her them everyone everybody someone somebody nobody friends mother's father's mothers fathers valentine's valentines christmas xmas united states kingdom emirates mother father valentine sidor ärenden bokningar inställningar meddelanden dokument keine einträge ergebnisse träffar hela teamet ideas ideen idéer idées secret size founders neue neues neuer neuen första tredje linjen företag företaget swish ihr ihre dein deine mein meine unser unsere ausbildung weiterbildung fortbildung deutsche deutscher deutschen alle today tomorrow yesterday tonight entwurf utkast draft alla samtliga recursos humanos económico économiques procédure procédures procedimiento uitleg voorbeeld sjabloon modèle gratuit exemple plantilla ejemplo malli pohja kysymykset lista ohje ohjeet esimerkki mal norsk dansk forklaring felt regler regel arbeidsgiver arbejdsgiver leilighet lejlighed husleie husleje videregående skole skolen danmark norge spørsmål gratis eksempel eksempler oversikt oversigt skjema skema veiledning vejledning hiring recruiting recruitment senior junior principal developer engineer designer manager analyst consultant intern architect lehrkraft lehrer lehrerin mathe planung prozess prozesse neu ny nya online offline montag dienstag mittwoch donnerstag freitag samstag sonntag vormittag nachmittag abend morgen förmiddag eftermiddag kväll bitte beachten wichtig dringend suche kö kön vorbereitung fragen teori teoriprov prov uppkörning download downloads personlig personlige tränare fasta inför efter rückgabe gebühr gebühren zinsen zins vergleich bund länder mandat formular formulare förderung jämförelse pris priser gesucht gesuchte estate agent agents fastighetsbyrån fastighetsbyrå mäklare makler maklerin hemma frist fristen kündigung kündigungsfrist regelung regelungen übersicht tipps tricks projekte vorlagen leitfaden checkliste hinweise ablauf beispiel beispiele liste kunden vänner kompisar freunde neukunde neukunden bestandskunde svenska matematik engelska biologi kemi fysik geografi samhällskunskap slöjd mathematik englisch town tilldelad tilldelat otilldelad zugewiesen klass plus premium creative rated private person privat privatperson wlan zugang wifi zwei drei erwachsene erwachsener
 program programme programmet season seasons shift shifts clinic clinics klinik kliniken hospital sjukhus sjukhuset vårdcentral vårdcentralen
 folktandvården tandvården mottagning mottagningen praxis vårdgivare healthcare
 inbox outbox sent drafts draft spam trash archive starred important unread read all mail email e-mail
@@ -900,7 +900,9 @@ _DOCUMENT_WORDS = frozenset(
     "mobile app online help weekend trip ideas wallet desk counter tier gold silver platinum bronze options "
     "option leasing plan plans pricing".split()
 )
-_HR_NAME = _REPLY_AUTHOR_WORD + r"(?:\s" + _REPLY_AUTHOR_WORD + r"){1,2}"
+# A double-barrelled surname stays whole: "Lönesamtal Åsa Öberg-Ståhl".
+_HR_WORD = _REPLY_AUTHOR_WORD + r"(?:-[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ'’]+)*"
+_HR_NAME = _HR_WORD + r"(?:\s" + _HR_WORD + r"){1,2}"
 _HR_DOC_NAME_RE = re.compile(
     r"(?i:(?<![\w])(?:" + _HR_DOCS + r"))(?P<sep>(?:\s+(?:19|20)\d{2})?\s*[-–—:|]\s*|(?:\s+(?:19|20)\d{2})?\s+(?:for|für|för|pour|para)\s+|(?:\s+(?:19|20)\d{2})?\s+)"
     r"(?P<name>" + _HR_NAME + r")(?=\s*(?:$|[-–—|(.,;:]|\d)|\s(?:åk|klass|Klasse|class|grade)\s)"
@@ -1762,6 +1764,15 @@ class Detector:
             name = m.group(key)
             # "Reisekostenabrechnung Quirin Habermehl März": a trailing month is not part of the name.
             tail = ""
+            # "Uppsägning Quirin Habermehl-Rapport": a hyphenated suffix that is an
+            # everyday or document word is a file label, not a double-barrelled surname.
+            while "-" in name.rsplit(" ", 1)[-1]:
+                stem, _, suffix = name.rpartition("-")
+                folded = suffix.casefold()
+                if not (folded in reply_blocked or folded in COMMON_TITLE_WORDS or folded in _DOCUMENT_WORDS
+                        or folded in LOWERCASE_COMMON_WORDS):
+                    break
+                name, tail = stem, "-" + suffix + tail
             parts = name.split(" ")
             while (len(parts) > 2 or (len(parts) == 2 and self._first(parts[0]) and not self._ambiguous(parts[0])
                                        and parts[-1].casefold() in _TRAILING_QUALIFIERS)) \

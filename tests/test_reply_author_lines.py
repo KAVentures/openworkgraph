@@ -4449,3 +4449,20 @@ def test_mail_headers_protect_people_in_hosted_results_too():
     ):
         for out in _both(text):
             assert out == text, (text, out)
+
+
+def test_double_barrelled_surnames_in_record_titles_are_protected_whole():
+    for text, parts in (
+        ("Lönesamtal Åsa Öberg-Ståhl", ("Öberg", "Ståhl")),
+        ("Lönesamtal Anna Lindqvist-Berg", ("Lindqvist", "Berg")),
+        ("Arbeitsvertrag Anna-Lena Müller-Lüdenscheidt", ("Müller", "Lüdenscheidt")),
+    ):
+        for out in _both(text):
+            assert not any(p in out for p in parts), (text, out)
+    for text, label in (
+        ("Uppsägning Quirin Habermehl-Rapport", "-Rapport"),
+        ("Arbeitsvertrag Quirin Habermehl-Final", "-Final"),
+        ("Arbeitsvertrag Quirin Habermehl-Entwurf-Final", "-Entwurf-Final"),
+    ):
+        for out in _both(text):
+            assert "Habermehl" not in out and out.endswith(label), (text, out)
