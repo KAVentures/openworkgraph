@@ -4167,3 +4167,36 @@ def test_childcare_and_school_enrolment_protect_the_child():
     ):
         for out in _both(text):
             assert out == text, (text, out)
+
+
+def test_mixed_language_meetings_and_office_hours_protect_the_person():
+    for text in (
+        "Meeting mit Quirin Habermehl",
+        "Meeting med Quirin Habermehl",
+        "Call mit Quirin Habermehl",
+        "Call med Quirin Habermehl",
+        "Sync mit Quirin Habermehl",
+        "Jour Fixe mit Quirin Habermehl",
+        "Abstimmung mit Quirin Habermehl",
+        "Lunch mit Quirin Habermehl",
+        "Kick-off mit Quirin Habermehl",
+        "Sprechstunde Quirin Habermehl",
+        "Mottagning Quirin Habermehl",
+    ):
+        for out in _both(text):
+            assert "Habermehl" not in out, (text, out)
+    for text in (
+        "Sync mit Google Drive",
+        "Sync med Outlook Kalender",
+        "Call mit Microsoft Teams",
+        "Meeting med Ledningsgruppen",
+        "Abstimmung mit Vertrieb Marketing",
+        "Kick-off mit Kunde Neu",
+        "Jour Fixe mit Team Alpha",
+        "Termin bei Bürgeramt Mitte",
+        "Tid hos Frisören Klipp",
+        "Sprechstunde Dienstag Nachmittag",
+        "Sprechstunde Professor Online",
+    ):
+        for out in _both(text):
+            assert out == text, (text, out)
