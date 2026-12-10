@@ -556,6 +556,13 @@ _HR_DOCS = (
     r"termination|kündigung|uppsägning|personnel\s+file|personalakte|interview\s+notes|scorecard|"
     r"invoice\s+for|expense\s+report|travel\s+request|leave\s+request|sick\s+note|krankmeldung|"
     r"signed\s+nda|nda|non-disclosure\s+agreement|recording|inspelning|aufzeichnung|"
+    # Absence, leave and health records about one person.
+    r"sick\s+leave|sjukskrivning|sjukfrånvaro|sjukskriven|krankschreibung|arbeitsunfähigkeit|arrêt\s+maladie|"
+    r"baja\s+médica|(?:parental|maternity|paternity|medical)\s+leave|föräldraledighet|föräldraledig|elternzeit|"
+    r"mutterschutz|congé\s+(?:maternité|paternité|parental|maladie)|vab|out\s+of\s+office|ooo|"
+    r"rehab(?:ilitation)?\s+(?:meeting|plan)|rehabiliteringsmöte|rehabiliteringsplan|return\s+to\s+work(?:\s+plan)?|"
+    r"bem-gespräch|wiedereingliederung(?:splan)?|medical\s+appointment|läkarbesök|läkartid|arzttermin|"
+    r"pregnancy|graviditet|schwangerschaft|"
     # Employment decisions about one person.
     r"exit\s+interview|avgångssamtal|austrittsgespräch|performance\s+improvement\s+plan|salary\s+review|"
     r"compensation\s+review|lönesamtal|lönerevision|gehaltsgespräch|disciplinary(?:\s+meeting|\s+hearing)?|"

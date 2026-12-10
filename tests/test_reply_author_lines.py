@@ -1869,3 +1869,48 @@ def test_gift_and_delivery_audiences_stay_readable(text):
     local, hosted = _both(text)
     assert local == text
     assert "PERSON_" not in hosted
+
+
+@pytest.mark.parametrize(
+    "text,leaked",
+    [
+        ("Quirin Habermehl is out sick today", "Habermehl"),
+        ("Ylvi Brennecke - sick leave", "Brennecke"),
+        ("Sick leave: Ylvi Brennecke", "Brennecke"),
+        ("Sjukskriven: Ylvi Brennecke", "Brennecke"),
+        ("Ylvi Brennecke är sjukskriven", "Brennecke"),
+        ("Föräldraledig: Quirin Habermehl", "Habermehl"),
+        ("Quirin Habermehl (föräldraledig)", "Habermehl"),
+        ("Ylvi Brennecke (sick)", "Brennecke"),
+        ("OOO - Ylvi Brennecke", "Brennecke"),
+        ("Quirin Habermehl is pregnant", "Habermehl"),
+        ("Ylvi Brennecke - maternity leave", "Brennecke"),
+        ("Ylvi Brennecke krankgeschrieben", "Brennecke"),
+        ("Rehabiliteringsmöte Ylvi Brennecke", "Brennecke"),
+        ("Return to work plan - Ylvi Brennecke", "Brennecke"),
+        ("Ylvi Brennecke - medical appointment", "Brennecke"),
+        ("Ylvi Brennecke VAB idag", "Brennecke"),
+        ("VAB: Quirin Habermehl", "Habermehl"),
+        ("Ylvi is out sick today", "Ylvi"),
+        ("Sick leave: Ylvi", "Ylvi"),
+        ("Ylvi (sick)", "Ylvi"),
+        ("Quirin är sjukskriven", "Quirin"),
+        ("Ylvi ist krankgeschrieben", "Ylvi"),
+        ("Quirin vabbar idag", "Quirin"),
+    ],
+)
+def test_absence_and_health_titles_pseudonymize_the_person(text, leaked):
+    for out in _both(text):
+        assert leaked not in out
+
+
+@pytest.mark.parametrize("text", ["Sick Leave Policy - Confluence", "Parental Leave - Policy Overview",
+                                  "Out of Office - Auto Reply Settings", "OOO: Christmas Break",
+                                  "Medical Appointment - Booking", "Rehab Plan Template", "Return to Work - Guidelines",
+                                  "VAB - Försäkringskassan", "Föräldraledighet - Försäkringskassan",
+                                  "Urlaub - Costa Rica", "Vacation - Summer Rentals", "Pregnancy - Week 12",
+                                  "Sick leave: Policy", "Python is sick", "Team (sick)", "Monday (sick)"])
+def test_absence_policies_and_places_stay_readable(text):
+    local, hosted = _both(text)
+    assert local == text
+    assert "PERSON_" not in hosted

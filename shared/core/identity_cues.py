@@ -81,7 +81,11 @@ _MEETING_PARTICIPANT = re.compile(
     r"(?i:joined|left|is\s+presenting|is\s+sharing))"
     # Presence shown beside a name: "Quirin Habermehl (Away)", "Ylvi Brennecke • Active now".
     r"|[ \t]*\((?i:away|busy|offline|available|do\s+not\s+disturb|dnd|out\s+of\s+office|ooo|in\s+a\s+meeting|"
-    r"borta|upptagen|ledig|abwesend|beschäftigt|absent|occupé)\)"
+    r"borta|upptagen|ledig|abwesend|beschäftigt|absent|occupé|"
+    # Absence reasons beside a name: "Ylvi Brennecke (sick)", "Quirin Habermehl (föräldraledig)".
+    r"sick|ill|sjuk|sjukskriven|krank|krankgeschrieben|malade|enfermo|enferma|vab|föräldraledig|tjänstledig|"
+    r"elternzeit|mutterschutz|(?:on\s+)?(?:parental|sick|maternity|paternity|medical)\s+leave|on\s+leave|"
+    r"vacation|on\s+vacation|semester|urlaub|congé)\)"
     r"|[ \t]+[-•·][ \t]+(?i:do\s+not\s+disturb|active\s+now|active\s+\d+\s*[mh]\s+ago|away|busy|offline|"
     r"aktiv\s+nu|upptagen|abwesend)(?=[ \t]*$)"
     # Network degree beside a name: "Quirin Habermehl • 1st degree connection".
@@ -130,11 +134,14 @@ _MEETING_PARTICIPANT = re.compile(
     # Birthdays: "Quirin Habermehl fyller 40 idag", "Ylvi Brennecke turns 35 today".
     r"fyller\s+(?:\d{2,3}|år)|turns\s+\d{2,3}|wird\s+\d{2,3}|has\s+a\s+birthday|har\s+födelsedag|hat\s+geburtstag|"
     # Absence and presence: "Quirin Habermehl is on parental leave", "… är sjuk idag".
-    r"is\s+(?:out\s+of\s+(?:the\s+)?office|ooo|away|off\s+today|sick|ill|on\s+(?:parental|sick|maternity|paternity|"
+    r"is\s+(?:out\s+of\s+(?:the\s+)?office|ooo|away|off\s+today|(?:out|off|home)\s+sick|sick|ill|pregnant|expecting|"
+    r"in\s+(?:the\s+)?hospital|recovering|on\s+(?:parental|sick|maternity|paternity|"
     r"annual|medical|bereavement)\s+leave|on\s+leave|on\s+vacation|on\s+holiday|working\s+(?:remotely|from\s+home)|"
     r"in\s+a\s+(?:meeting|call)|now\s+(?:online|offline|active|available))|was\s+last\s+seen|"
-    r"är\s+(?:sjuk|ledig|föräldraledig|tjänstledig|borta|frånvarande|på\s+semester|vabbar)|har\s+semester|vabbar|"
-    r"ist\s+(?:im\s+urlaub|krank|abwesend|in\s+elternzeit|im\s+home\s*office)|"
+    r"är\s+(?:sjukskriven|hemma\s+sjuk|sjuk|ledig|föräldraledig|tjänstledig|borta|frånvarande|på\s+semester|vabbar|gravid|"
+    r"på\s+sjukhus(?:et)?)|har\s+semester|vabbar|vab\s+(?:idag|i\s+dag|imorgon)|sjukskriven|föräldraledig|krankgeschrieben|"
+    r"ist\s+(?:im\s+urlaub|krankgeschrieben|krank|abwesend|in\s+elternzeit|in\s+mutterschutz|schwanger|im\s+krankenhaus|"
+    r"im\s+home\s*office)|"
     r"est\s+(?:en\s+congé|absente?|malade)|está\s+(?:de\s+vacaciones|enfermo|enferma|ausente)|"
     # Work-tracker and document activity feeds: "Quirin Habermehl changed the
     # status to Done", "Ylvi Brennecke created this page".
@@ -255,6 +262,28 @@ _THANKS_FULL_NAME_CUE = re.compile(
     r"congrats|congratulations|grattis|glückwunsch))"
     r"[ \t]*[,!]?[ \t]+([A-ZÀ-ÖØ-Þ][a-zà-öø-ÿ'’-]{1,40}[ \t]+[A-ZÀ-ÖØ-Þ][a-zà-öø-ÿ'’-]{1,40})"
     r"(?=[ \t]*(?:[!,.?:;]|$|(?i:for|för|für|on|på|zu)\b))"
+)
+# A single first name with an absence or health reason: "Ylvi (sick)",
+# "Sick leave: Ylvi", "Quirin är sjukskriven", "Ylvi ist krankgeschrieben".
+_HEALTH_WORDS = (
+    r"sick|ill|sjuk|sjukskriven|krank|krankgeschrieben|malade|enfermo|enferma|vab|föräldraledig|"
+    r"(?:parental|sick|maternity|paternity|medical)\s+leave|elternzeit|mutterschutz"
+)
+_HEALTH_NON_NAMES = frozenset(
+    "policy policies guidelines guide rules overview info information form forms template templates request requests "
+    "application applications process procedure calculator rights benefits pay payment compensation days hours "
+    "balance tracker report reports statistics stats faq help portal today tomorrow week month year "
+    "monday tuesday wednesday thursday friday saturday sunday försäkringskassan ersättning regler blankett ansökan "
+    "intyg anmälan antrag formular regeln richtlinie richtlinien heute morgen idag imorgon vecka måndag tisdag "
+    "onsdag torsdag fredag lördag söndag python java node linux windows chrome docker".split()
+)
+_SINGLE_HEALTH_NAME = re.compile(
+    r"(?<![\w'’@-])(?P<name>[A-ZÅÄÖ][a-zåäöéü]{2,30})(?=[ \t]*\((?i:" + _HEALTH_WORDS + r")\)"
+    r"|[ \t]+(?i:is[ \t]+(?:out|off|home)[ \t]+sick|is[ \t]+(?:sick|ill|pregnant)|is[ \t]+on[ \t]+(?:parental|sick|maternity|paternity|medical)[ \t]+leave|"
+    r"är[ \t]+(?:sjukskriven|sjuk|hemma[ \t]+sjuk|gravid|föräldraledig)|vabbar|"
+    r"ist[ \t]+(?:krankgeschrieben|krank|schwanger|in[ \t]+elternzeit))(?![\w]))"
+    r"|(?:^|(?<=[\n|]))[ \t]*(?i:sick[ \t]+leave|sjukskriven|sjukskrivning|sjukanmälan|krankmeldung|krankschreibung|vab|"
+    r"(?:parental|maternity|paternity)[ \t]+leave|föräldraledig)[ \t]*[-–—:][ \t]*(?P<name2>[A-ZÅÄÖ][a-zåäöéü]{2,30})(?=[ \t]*(?:$|[\n|,(]))"
 )
 _TITLE_WISH = re.compile(r"[ \t]*(?:Happy[ \t]+Birthday|Get[ \t]+Well(?:[ \t]+Soon)?|Farewell|Good[ \t]+Luck)\b")
 _GENERIC_GREETING = frozenset(
@@ -457,6 +486,17 @@ def redact_explicit_person_cues(
             return match.group(0)
         return replace(match)
 
+    def single_health(match: re.Match[str]) -> str:
+        key = "name" if match.group("name") else "name2"
+        name = match.group(key)
+        folded = name.casefold()
+        if (folded in blocked() or folded in _GENERIC_GREETING or folded in _MEETING_TOPIC_WORDS
+                or folded in _HEALTH_NON_NAMES or folded in _SYSTEM_SPEAKERS or folded in _ACTIVITY_NON_PERSONS):
+            return match.group(0)
+        start = match.start(key) - match.start()
+        return match.group(0)[:start] + person_token(name) + match.group(0)[start + len(name):]
+
+    text = _SINGLE_HEALTH_NAME.sub(single_health, text)
     text = _GREETING_NAME_CUE.sub(
         greeting,
         text,
