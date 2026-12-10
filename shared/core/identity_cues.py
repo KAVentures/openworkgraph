@@ -111,6 +111,10 @@ _MEETING_PARTICIPANT = re.compile(
     r"ist\s+jetzt\s+(?:online|offline|abwesend)|är\s+(?:inte\s+tillgänglig|upptagen|nu\s+(?:online|tillgänglig))|"
     r"(?:lade|har\s+lagt)\s+till\s+dig|hat\s+(?:dich|Sie)\s+(?:zur|zum|zu)\s+\S+(?:\s+\S+)?\s+hinzugefügt|"
     r"gick\s+med\s+i\s+(?:gruppen|kanalen|chatten|mötet)|lämnade\s+(?:gruppen|kanalen|chatten)|"
+    # Invitations, comments, tasks and access requests: "… hat Sie zu einer Besprechung eingeladen".
+    r"hat\s+(?:dich|Sie)\s+(?:zu\s+\S+(?:\s+\S+)?\s+)?eingeladen|hat\s+(?:\S+\s+){1,3}kommentiert|"
+    r"hat\s+(?:dir|Ihnen)\s+(?:\S+\s+){1,2}zugewiesen|bittet\s+um\s+zugriff|hat\s+(?:deine|Ihre)\s+anfrage\s+(?:genehmigt|abgelehnt)|"
+    r"tilldelade\s+dig|(?:begär|har\s+begärt)\s+åtkomst|"
     r"reacted\s+\S{1,8}\s+to\s+(?:your|a|the)\s+message|reagerade\s+(?:med\s+)?\S{1,8}\s+på|"
     # Calendar and sharing notices: "Quirin Habermehl has accepted this invitation",
     # "Ylvi Brennecke invited you to …", "Ottilie Brandauer shared a document with you".

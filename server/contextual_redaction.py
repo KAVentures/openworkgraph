@@ -158,6 +158,7 @@ building tower center centre museum hotel hospital clinic university college sch
 bank capital partners foundation institute group committee kommittén kommitté komitee prize award awards stadium arena bridge island beach
 gatan vägen gata väg torg torget plan station stationen sjukhus sjukhuset vårdcentral skola
 skolan universitet parken hotell museet bank banken stiftelse
+stad staden kommun kommunen region regionen landsting länsstyrelsen stadt gemeinde landkreis bezirk
 """.split())
 
 HONORIFICS = (
@@ -302,6 +303,7 @@ STRONG_CUES = (
     r"(?:re)?assigned\s+(?:this|the)\s+(?:issue|task|ticket|card|item)\s+to|comment\s+from|kommentar\s+från|kommentar\s+von|commentaire\s+de|comentario\s+de|reviewers?\s*:|requested\s+reviewers?\s*:|granskare\s*:|prüfer(?:in)?\s*:|relecteur\s*:|revisor(?:a)?\s*:|"
     r"owner|contact|kontakt\s*:|kontaktperson|ansprechpartner(?:in)?|contact\s+person|dear|hi|hello|hej|hejsan|kära|käre|hallå|tjena|hei|hallo|liebe|lieber|bonjour|hola|querid[oa]|estimad[oa]|möte\s+med|samtal\s+med|ring|ringa|"
     r"skickat\s+av|tilldelad|mottagare|avsändare|patient|c/o|care\s+of|attn\.?|"
+    r"einladung\s+von|inbjudan\s+från|invitation\s+from|invitation\s+de\s+la\s+part\s+de|"
     r"student|elev|pupil|applicant|sökande|trainee|praktikant|barn\s*:|child\s*:|child['’]s\s+name\s*:|barnets\s+namn\s*:|"
     r"reporter|lead|interview|interviewing|candidate|1:1|one-on-one|kandidat\s*:|bewerber(?:in)?\s*:|candidat(?:e)?\s*:|"
     r"antragsteller(?:in)?\s*:|demandeur\s*:|solicitante\s*:|"
@@ -1420,6 +1422,9 @@ class Detector:
                 # word followed by a place or service noun names a unit, not a person.
                 if end > i + 1 and _base(words[end - 1].text) in _PLACE_WORDS and not self._first(w.text):
                     continue
+                # "Möte med Lunds Kommun": a public body named after its town.
+                if end > i + 1 and _base(words[end - 1].text) in PLACE_ORG_NOUNS and not self._first(w.text):
+                    continue
                 # "Email from Washington Post", "Wall Street Journal": a publication, not a person.
                 if ((not self._first(w.text) or _fold(key) in _CITY_SURNAMES)
                         and any(_base(x.text) in _PUBLICATION_WORDS for x in words[i + 1:min(end + 1, len(words))])):
@@ -1445,6 +1450,7 @@ class Detector:
                     and self._plain_name_word(nxt.text)
                     and not self._ambiguous(w.text)
                     and _base(w.text) not in _PLACE_WORDS and _base(nxt.text) not in _PLACE_WORDS
+                    and _base(w.text) not in PLACE_ORG_NOUNS
                     and _base(nxt.text) not in _PUBLICATION_WORDS and _base(nxt.text) not in PLACE_ORG_NOUNS
                     and not (_base(w.text) in COMMON_TITLE_WORDS and _base(nxt.text) in COMMON_TITLE_WORDS)
                     and not (i + 2 < len(words) and _base(words[i + 2].text) in _COMPANY_SUFFIXES)

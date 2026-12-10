@@ -3491,3 +3491,20 @@ def test_german_and_swedish_chat_membership_notices_protect_the_name() -> None:
     for text in ("Neues Feature ist jetzt online", "Die Website ist jetzt online", "Sidan är inte tillgänglig"):
         for out in _both(text):
             assert out == text, (text, out)
+
+
+def test_invitations_and_task_notices_protect_names_and_public_bodies_stay_readable() -> None:
+    for text in (
+        "Aktualisierte Einladung von Quirin Habermehl",
+        "Uppdaterad inbjudan från Quirin Habermehl",
+        "Quirin Habermehl hat Sie zu einer Besprechung eingeladen",
+        "Quirin Habermehl tilldelade dig en uppgift",
+        "Quirin Habermehl hat Ihnen eine Aufgabe zugewiesen",
+        "Quirin Habermehl bittet um Zugriff auf Q3-Plan",
+        "Quirin Habermehl begär åtkomst till Q3-plan",
+    ):
+        for out in _both(text):
+            assert "Habermehl" not in out, (text, out)
+    for text in ("Möte med Lunds Kommun", "Möte med Region Skåne", "Inbjudan från Stockholms Stad", "Termin mit Stadt Köln"):
+        for out in _both(text):
+            assert out == text, (text, out)
