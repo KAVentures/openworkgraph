@@ -92,7 +92,7 @@ _SLASH_SIGNATURE = re.compile(
 )
 _GREETING_NAME_CUE = re.compile(
     r"(?i:(?<!\w)(?:välkommen|hej|hejsan|hello|hi|hey|dear|welcome|kära|käre|hallå|tjena|hei|hallo|liebe|lieber|bonjour|cher|chère|hola|querido|querida|estimado|estimada|beste))"
-    r"[ \t]*[,!]?\s+([A-ZÅÄÖ][a-zåäö]{2,40})(?=[\s!,.?:;]|$)"
+    r"[ \t]*[,!]?\s+([A-ZÅÄÖ][a-zåäö]{2,40}(?:[ \t]+[A-ZÅÄÖ][a-zåäö]{2,40}(?=[ \t]*(?:[!,.?:;]|$|to\s+the\b|till\s+)))?)(?=[\s!,.?:;]|$)"
 )
 _GENERIC_GREETING = frozenset(
     "alla all back everyone everybody team world there kollegor vänner tillbaka welt mundo monde världen verden wereld google siri alexa cortana jude folks guys kollegen kolleginnen leute freunde amigos amigas todos todas tous collègues alle iedereen allemaal zusammen".split()
@@ -176,7 +176,7 @@ def redact_explicit_person_cues(
         text = _SIGNATURE_BLOCK_NAME.sub(block, text)
     text = _GREETING_NAME_CUE.sub(
         lambda match: replace(match)
-        if match.group(1).casefold() not in _GENERIC_GREETING
+        if match.group(1).split()[0].casefold() not in _GENERIC_GREETING
         else match.group(0),
         text,
     )

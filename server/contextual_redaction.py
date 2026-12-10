@@ -175,6 +175,8 @@ STRONG_CUES = (
     r"chef\s*:|anställd\s*:|hyresgäst\s*:|resenär\s*:|rekryterare\s*:|närmaste\s+chef\s*:|"
     r"ticket\s+#?\d+\s+from|application\s+from|new\s+application\s*:|referred\s+by|booked\s+by|reports\s+to|"
     r"ansökan\s+från|bokad\s+av|rapporterar\s+till|"
+    r"forwarded\s+by|(?:sent\s+)?on\s+behalf\s+of|delegated\s+to|escalated\s+to|handed\s+over\s+to|reach\s+out\s+to|"
+    r"farewell\s+to|in\s+memory\s+of|vidarebefordrat\s+av|på\s+uppdrag\s+av|eskalerad\s+till|"
     r"congratulate|happy\s+birthday,?|grattis(?:\s+på\s+födelsedagen)?,?|"
     r"message\s+from|email\s+from|mail\s+from|reply\s+to|cc|bcc|attendee|assigned\s+to|assignee|dm\s+with|"
     r"owner|contact|dear|hi|hello|hej|hejsan|kära|käre|hallå|tjena|hei|hallo|liebe|lieber|bonjour|hola|querid[oa]|estimad[oa]|möte\s+med|samtal\s+med|ring|ringa|"

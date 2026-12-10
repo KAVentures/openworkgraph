@@ -275,3 +275,27 @@ def test_support_recruiting_and_hr_fields_are_protected(text, leaks):
 def test_role_and_setting_phrases_stay_readable(text):
     for out in _both(text):
         assert out == text
+
+
+@pytest.mark.parametrize("text,leaks", [
+    ("Forwarded by Quirin Habermehl", ("Quirin", "Habermehl")),
+    ("Sent on behalf of Ylvi Brennecke", ("Ylvi", "Brennecke")),
+    ("Escalated to Quirin Habermehl", ("Quirin", "Habermehl")),
+    ("Handed over to Ylvi Brennecke", ("Ylvi", "Brennecke")),
+    ("Please reach out to Ylvi Brennecke", ("Ylvi", "Brennecke")),
+    ("Welcome Ylvi Brennecke to the team!", ("Ylvi", "Brennecke")),
+    ("Hi Ylvi Brennecke,", ("Ylvi", "Brennecke")),
+    ("Hej Quirin Habermehl!", ("Quirin", "Habermehl")),
+    ("In memory of Ylvi Brennecke", ("Ylvi", "Brennecke")),
+])
+def test_delegation_and_full_name_greetings_are_protected(text, leaks):
+    for out in _both(text):
+        assert not any(leak in out for leak in leaks), out
+
+
+@pytest.mark.parametrize("text", [
+    "On behalf of Finance", "Escalated to Tier 2 Support", "Welcome Back Screen", "Hi Team Lead,", "Hello World!",
+])
+def test_team_delegation_and_generic_greetings_stay_readable(text):
+    for out in _both(text):
+        assert out == text
