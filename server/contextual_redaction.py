@@ -94,6 +94,7 @@ måndag tisdag onsdag torsdag fredag lördag söndag
 # app/site names, UI and business vocabulary, English/Swedish function words.
 STOPWORDS = frozenset("""
 attorney attorneys lawyer lawyers counsel district
+korset stadsmissionen unicef
 program programme programmet season seasons shift shifts clinic clinics klinik kliniken hospital sjukhus sjukhuset vårdcentral vårdcentralen
 folktandvården tandvården mottagning mottagningen praxis vårdgivare healthcare
 inbox outbox sent drafts draft spam trash archive starred important unread read all mail email e-mail
@@ -179,6 +180,8 @@ STRONG_CUES = (
     r"(?:senast\s+)?redigerad\s+av|ägare\s*:|besitzer(?:in)?\s*:|eigentümer(?:in)?\s*:|propriétaire\s*:|"
     r"propietario\s*:|geteilt\s+mit|partagé\s+avec|compartido\s+con|"
     r"(?:reviewed|acked|tested|reported|suggested|helped|approved)-by\s*:|"
+    r"(?:you\s+)?(?:sent|paid)\s+[$€£]?\d[\d.,]*\s*(?:kr|sek|nok|dkk|eur|usd|€|\$)?\s+to|"
+    r"überweisung\s+an|zahlung\s+(?:von|an)|virement\s+(?:à|de)|request\s+from|"
     r"appointment\s+with|booking\s+(?:confirmed\s+)?with|(?:bokad\s+)?tid\s+hos|besök\s+hos|termin\s+bei|"
     r"cita\s+con|appuntamento\s+con|afspraak\s+met|"
     r"melding\s+fra|besked\s+fra|beskjed\s+fra|viesti\s+henkilöltä|e-?post\s+fra|"

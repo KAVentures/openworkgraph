@@ -1672,3 +1672,26 @@ def test_appointment_confirmations_are_pseudonymized(text, leaked):
 def test_appointments_with_businesses_stay_readable(text):
     for out in _both(text):
         assert out == text
+
+
+@pytest.mark.parametrize(
+    "text, leaked",
+    [
+        ("You sent $20 to Quirin Habermehl", "Habermehl"),
+        ("Quirin Habermehl sent you €15", "Quirin"),
+        ("Ylvi Brennecke requested $40.00", "Brennecke"),
+        ("Request from Ylvi Brennecke for $40", "Ylvi"),
+        ("Überweisung an Ylvi Brennecke", "Brennecke"),
+        ("Zahlung von Quirin Habermehl", "Habermehl"),
+    ],
+)
+def test_payment_notices_are_pseudonymized(text, leaked):
+    for out in _both(text):
+        assert leaked not in out
+
+
+@pytest.mark.parametrize("text", ["You sent $20 to Netflix", "Swish till Röda Korset", "Paid Search Campaign",
+                                  "Paid Invoice #1234", "Release Bot sent you 3 alerts"])
+def test_merchant_and_campaign_payments_stay_readable(text):
+    for out in _both(text):
+        assert out == text
