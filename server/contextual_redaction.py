@@ -412,7 +412,9 @@ _PEOPLE_APP_RE = re.compile(
     r"imessage|messages|facetime|skype|google\s+chat|webex|viber|threema|element|wire|"
     # Profile pages: "Quirin Habermehl - GitLab", "Ottilie Brandauer – Medium".
     r"gitlab|github|medium|stack\s+overflow|instagram|facebook|mastodon|bluesky|x|twitter|reddit|substack|"
-    r"xing|behance|dribbble)(?![\w])"
+    r"xing|behance|dribbble|"
+    # HR and recruiting systems: a person-shaped segment is an employee or candidate.
+    r"workday|personio|bamboohr|hibob|greenhouse|lever|ashby|teamtailor|recruitee|workable|successfactors)(?![\w])"
 )
 _TITLE_SEGMENT_SPLIT_RE = re.compile(r"(\s+[|\-–—·]\s+)")
 # Profile page titles that carry both the handle and the display name:
@@ -432,7 +434,8 @@ _APP_SEGMENT_WORDS = frozenset(
     "search inbox drafts sent archive people status updates communities teams team microsoft slack whatsapp "
     "signal messenger linkedin telegram discord imessage facetime skype google webex viber threema element wire "
     "web desktop new group groups notes stack overflow gitlab github medium instagram facebook mastodon bluesky "
-    "twitter reddit substack xing behance dribbble profile profiles".split()
+    "twitter reddit substack xing behance dribbble profile profiles workday personio bamboohr hibob greenhouse "
+    "lever ashby teamtailor recruitee workable successfactors".split()
 )
 # An owner's room, calendar or notebook names them in the possessive: Zoom's
 # "Torvald Kessling's Personal Meeting Room", "Anna's Calendar".
@@ -462,7 +465,9 @@ _HR_DOCS = (
     r"offer\s+letter|offer|cv|resume|résumé|curriculum\s+vitae|lebenslauf|cover\s+letter|anschreiben|"
     r"payslip|pay\s+slip|salary\s+slip|lohnabrechnung|gehaltsabrechnung|lönespecifikation|payroll|"
     r"performance\s+review|appraisal|mitarbeitergespräch|utvecklingssamtal|medarbetarsamtal|"
-    r"onboarding|offboarding|reference\s+check|background\s+check|referenzen|"
+    r"(?:onboarding|offboarding)(?:\s+(?:checklist|plan|tasks|schedule))?|employee\s+(?:profile|record|file)|"
+    r"time\s+off\s+request|absence\s+request|vacation\s+request|ledighetsansökan|semesteransökan|urlaubsantrag|"
+    r"reference\s+check|background\s+check|referenzen|"
     r"employment\s+contract|contract|arbeitsvertrag|anstellungsvertrag|anställningsavtal|arbeitszeugnis|zeugnis|"
     r"termination|kündigung|uppsägning|personnel\s+file|personalakte|interview\s+notes|scorecard|"
     r"invoice\s+for|expense\s+report|travel\s+request|leave\s+request|sick\s+note|krankmeldung"
@@ -1208,7 +1213,8 @@ class Detector:
             # and posts too, so a segment there also needs a person signal.
             messenger = not re.fullmatch(
                 r"(?i)(?:microsoft\s+)?teams|slack|discord|webex|element|wire|google\s+chat|github|gitlab|x|"
-                r"medium|substack|reddit|stack\s+overflow",
+                r"medium|substack|reddit|stack\s+overflow|workday|personio|bamboohr|hibob|greenhouse|lever|ashby|"
+                r"teamtailor|recruitee|workable|successfactors",
                 app.group(0))
             if len(parts) > 1:
                 def bad_word(w: str) -> bool:

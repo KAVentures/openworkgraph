@@ -882,3 +882,32 @@ def test_surname_first_record_fields_are_pseudonymized(text, leaked):
 def test_company_record_value_stays_readable():
     for out in _both("Customer: Acme, Inc."):
         assert "Acme, Inc." in out
+
+
+@pytest.mark.parametrize(
+    "text, leaked",
+    [
+        ("Employee profile: Quirin Habermehl", "Habermehl"),
+        ("Time off request - Ylvi Brennecke", "Brennecke"),
+        ("Onboarding checklist for Quirin Habermehl", "Habermehl"),
+        ("Anna Lindqvist - Workday", "Lindqvist"),
+        ("Erik Johansson | Personio", "Johansson"),
+    ],
+)
+def test_hr_pages_and_hr_app_titles_are_pseudonymized(text, leaked):
+    for out in _both(text):
+        assert leaked not in out
+
+
+@pytest.mark.parametrize(
+    "text, kept",
+    [
+        ("Benefits Enrollment - Workday", "Benefits Enrollment"),
+        ("Job Requisition - Greenhouse", "Job Requisition"),
+        ("Talent Pool | Teamtailor", "Talent Pool"),
+        ("Org Chart - HiBob", "Org Chart"),
+    ],
+)
+def test_hr_app_menu_pages_stay_readable(text, kept):
+    for out in _both(text):
+        assert kept in out
