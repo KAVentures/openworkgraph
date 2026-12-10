@@ -1419,3 +1419,28 @@ def test_nordic_message_senders_are_pseudonymized(text, leaked):
 def test_nordic_department_senders_stay_readable(text):
     for out in _both(text):
         assert out == text
+
+
+@pytest.mark.parametrize(
+    "text, leaked",
+    [
+        ("Therapist: Ylvi Brennecke", "Brennecke"),
+        ("Behandlare: Quirin Habermehl", "Quirin"),
+        ("Tandläkare: Quirin Habermehl", "Habermehl"),
+        ("Physio - Ylvi Brennecke", "Ylvi"),
+        ("Session with therapist Quirin Habermehl", "Habermehl"),
+        ("Doctor: Quirin Habermehl", "Quirin"),
+        ("Arzt: Ylvi Brennecke", "Brennecke"),
+        ("Prescribed by Quirin Habermehl", "Habermehl"),
+    ],
+)
+def test_care_providers_are_pseudonymized(text, leaked):
+    for out in _both(text):
+        assert leaked not in out
+
+
+@pytest.mark.parametrize("text", ["Läkare: Vårdcentralen Odenplan", "Dentist: Folktandvården Sergel", "Nurse: Night Shift",
+                                  "Doctor: Who Season 3", "Therapist: Online Session", "Doctor - Online Booking"])
+def test_clinics_shifts_and_titles_stay_readable(text):
+    for out in _both(text):
+        assert out == text

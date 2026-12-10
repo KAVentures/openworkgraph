@@ -93,6 +93,8 @@ måndag tisdag onsdag torsdag fredag lördag söndag
 # Capitalized words that are never a person on their own in work titles:
 # app/site names, UI and business vocabulary, English/Swedish function words.
 STOPWORDS = frozenset("""
+season seasons shift shifts clinic clinics klinik kliniken hospital sjukhus sjukhuset vårdcentral vårdcentralen
+folktandvården tandvården mottagning mottagningen praxis vårdgivare healthcare
 inbox outbox sent drafts draft spam trash archive starred important unread read all mail email e-mail
 account accounts contract contracts invoice invoices budget budgets meeting meetings report reports
 calendar call calls chat chats channel channels thread threads message messages dm direct conversation home
@@ -190,6 +192,13 @@ STRONG_CUES = (
     r"beneficiario\s*:|titular\s*:|"
     r"klient\s*:|pat\.\s*:|(?:hiring\s+)?manager\s*:|employee\s*:|guest\s*:|tenant\s*:|passenger\s*:|interviewer\s*:|recruiter\s*:|"
     r"handläggare\s*:|ansvarig\s*:|beställare\s*:|vårdnadshavare\s*:|förälder\s*:|läkare\s*:|"
+    # Care providers: "Therapist: Ylvi Brennecke", "Tandläkare: …", "Physio - …", "Prescribed by …".
+    r"(?:therapist|behandlare|tandläkare|dentist|zahnarzt|zahnärztin|physio(?:therapist)?|fysioterapeut|"
+    r"sjukgymnast|psykolog|psychologist|psychologe|psychologin|psykoterapeut|psychotherapist|doctor|physician|"
+    r"arzt|ärztin|médecin|médico|nurse|sjuksköterska|pflegekraft|midwife|barnmorska|förskrivare|prescriber|"
+    r"husläkare|hausarzt|hausärztin|gp|counsellor|counselor|kurator)\s*(?::|[-–—](?=\s))|"
+    r"(?:session|appointment|tid|termin)\s+(?:with|hos|med|bei)\s+(?:therapist|psykolog|psychologist|dentist|"
+    r"tandläkare|physio|läkare|doctor|arzt|ärztin)|prescribed\s+by|förskriven\s+av|verordnet\s+von|"
     r"ansprechpartner(?:in)?\s*:|sachbearbeiter(?:in)?\s*:|interlocut(?:eur|rice)\s*:|contact\s+person\s*:|"
     r"chef\s*:|anställd\s*:|hyresgäst\s*:|resenär\s*:|rekryterare\s*:|närmaste\s+chef\s*:|"
     r"ticket\s+#?\d+\s+from|application\s+from|new\s+application\s*:|referred\s+by|booked\s+by|reports\s+to|"
