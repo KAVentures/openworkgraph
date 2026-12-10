@@ -116,6 +116,12 @@ _MEETING_PARTICIPANT = re.compile(
     r"started\s+following\s+you|liked\s+your|reagerade|kommenterade|nämnde\s+dig|"
     r"a\s+partagé|vous\s+a\s+invité|ha\s+compartido|te\s+ha\s+invitado)(?![\w]))"
 )
+# Earlier names in a reaction or viewer list that ends "and 2 others":
+# "Ylvi Brennecke, Quirin Habermehl and 2 others viewed".
+_LIST_BEFORE_OTHERS = re.compile(
+    r"(?<![\w'’-])(" + _PARTICIPANT_NAME + r")(?=(?:,[ \t]+" + _PARTICIPANT_NAME + r")*,[ \t]+"
+    + _PARTICIPANT_NAME + r"[ \t]+(?i:and|och|und|et|y)[ \t]+\d{1,4}[ \t]+(?i:others?|more|andra|weitere|autres|otros)(?![\w]))"
+)
 # A two- or three-word name directly before a one-to-one meeting word, as
 # calendars title them: "Quirin Habermehl 1:1", "Ylvi Brennecke sync".
 _NAME_BEFORE_MEETING = re.compile(
@@ -263,6 +269,8 @@ def redact_explicit_person_cues(
 
     if re.search(r"\d[:.]\d\d", text):
         text = _TIMED_SPEAKER.sub(speaker, text)
+    if "," in text:
+        text = _LIST_BEFORE_OTHERS.sub(speaker, text)
     text = _MEETING_PARTICIPANT.sub(speaker, text)
     def surname_first(match: re.Match[str]) -> str:
         last, first = [w.strip() for w in match.group(1).split(",", 1)]

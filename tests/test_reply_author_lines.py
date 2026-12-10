@@ -1006,3 +1006,15 @@ def test_activity_feed_actors_are_pseudonymized(text, leaked):
 def test_activity_feed_automations_and_board_columns_stay_readable(text):
     for out in _both(text):
         assert out == text
+
+
+def test_every_name_in_an_and_others_list_is_pseudonymized():
+    text = "Ottilie Brandauer, Ylvi Brennecke, Quirin Habermehl and 5 others reacted"
+    for out in _both(text):
+        assert "Brandauer" not in out and "Brennecke" not in out and "Habermehl" not in out
+        assert "and 5 others reacted" in out
+
+
+def test_team_in_an_and_others_list_stays_readable():
+    for out in _both("Product Team, Quirin Habermehl and 2 others"):
+        assert "Product Team" in out and "Habermehl" not in out
