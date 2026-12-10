@@ -13,7 +13,7 @@ import hmac
 import re
 from typing import Any, Iterable
 
-from server.contextual_redaction import _fold, AMBIGUOUS_NAMES, FIRST_NAMES, LOWERCASE_COMMON_WORDS, SURNAMES, Detector, Settings, STOPWORDS, ORGANIZATIONS
+from server.contextual_redaction import _SURNAME_FIRST_ENTRY_RE, _SURNAME_FIRST_FIELD_RE, _TEAM_WORDS, _PLACE_WORDS, _fold, AMBIGUOUS_NAMES, FIRST_NAMES, LOWERCASE_COMMON_WORDS, SURNAMES, Detector, Settings, STOPWORDS, ORGANIZATIONS
 from shared.core.sensitive_identifiers import redact_sensitive_identifiers, shield_uuids, token_minter, unshield_uuids
 from shared.core.identity_cues import redact_explicit_person_cues, redact_labeled_person_fields
 
@@ -210,6 +210,19 @@ class PublicRedactor:
         text = _SURNAME_FIRST_DISPLAY.sub(
             lambda m: m.group(0) if m.group("last").casefold() in _NOT_SURNAME_BEFORE_COMMA
             else self._token("PERSON", f"{m.group('first')} {m.group('last')}"), text)
+        if "," in text and ":" in text:
+            # Header and record fields that list people surname first
+            # ("Kund: Brennecke, Ylvi"), before the single-word field cues.
+            blocked = STOPWORDS | ORGANIZATIONS | LOWERCASE_COMMON_WORDS | _TEAM_WORDS | _PLACE_WORDS
+
+            def entry(e: re.Match[str]) -> str:
+                if any(w.casefold() in blocked for w in (e.group("last"), e.group("first"))):
+                    return e.group(0)
+                return self._token("PERSON", f"{e.group('first')} {e.group('last')}")
+
+            text = _SURNAME_FIRST_FIELD_RE.sub(
+                lambda m: m.group(0) if m.group("rest").count(",") > 1 and ";" not in m.group("rest")
+                else m.group("head") + _SURNAME_FIRST_ENTRY_RE.sub(entry, m.group("rest")), text)
         text = _EMAIL.sub(lambda m: self._token("EMAIL", m.group(0)), text)
         text = _SWEDISH_ID.sub(lambda m: self._token("PERSONNUMMER", m.group(0)), text)
         # Avoid mistaking timestamps and stable ID tokens for telephone numbers.

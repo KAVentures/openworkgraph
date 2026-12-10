@@ -38,7 +38,8 @@ PATIENT_NAME_FIELDS = {
 _WORD = r"[A-ZÅÄÖÉÜ][A-Za-zÅÄÖåäöÉéÜüÀ-ÖØ-öø-ÿ'’.-]*"
 _PATIENT_LABEL_RE = re.compile(
     rf"(?P<prefix>\b(?i:patient|patientnamn|patient name|patientens namn)\s*[:\-]\s*)"
-    rf"(?P<name>{_WORD}(?:[ \t]+{_WORD}){{0,3}})(?![\w])"
+    # Records also list the patient surname first: "Patient: Holm, Sven".
+    rf"(?P<name>{_WORD}(?:[ \t]+{_WORD}){{0,3}}(?:,[ \t]+{_WORD}(?=[ \t]*(?:$|[;(<\n]|\d)))?)(?![\w])"
 )
 _NAME_BEFORE_TOKEN_RE = re.compile(
     rf"(?P<name>{_WORD}(?:[ \t]+{_WORD}){{1,3}})\s*,?\s*"
@@ -76,6 +77,9 @@ def _redact_evidence_bound_names(text: str, presentation: Any) -> str:
         return match.group("prefix") + patient_repl_name(name)
 
     def patient_repl_name(name: str) -> str:
+        if "," in name:
+            last, first = (part.strip() for part in name.split(",", 1))
+            name = f"{first} {last}"
         owner_aliases, _emails, _phones = presentation._owner_identity()
         return (
             "OWNER"

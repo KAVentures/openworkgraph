@@ -862,3 +862,23 @@ def test_role_fields_are_person_cues(text, leaked):
 def test_role_fields_keep_non_person_values(text, kept):
     for out in _both(text):
         assert kept in out
+
+
+@pytest.mark.parametrize(
+    "text, leaked",
+    [
+        ("Patient: Habermehl, Quirin", "Quirin"),
+        ("Kund: Brennecke, Ylvi", "Ylvi"),
+        ("Name: Habermehl, Quirin", "Quirin"),
+        ("Klient: Quirin Habermehl", "Habermehl"),
+        ("Pat.: Quirin Habermehl", "Habermehl"),
+    ],
+)
+def test_surname_first_record_fields_are_pseudonymized(text, leaked):
+    for out in _both(text):
+        assert leaked not in out
+
+
+def test_company_record_value_stays_readable():
+    for out in _both("Customer: Acme, Inc."):
+        assert "Acme, Inc." in out
