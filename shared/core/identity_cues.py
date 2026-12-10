@@ -390,6 +390,9 @@ _HEALTH_NON_NAMES = frozenset(
 )
 _SINGLE_HEALTH_NAME = re.compile(
     r"(?<![\w'’@-])(?P<name>[A-ZÅÄÖ][a-zåäöéü]{2,30})(?=[ \t]*\((?i:" + _HEALTH_WORDS + r")\)"
+    # Pronouns mark a person: "Ylvi (she/her)", "Quirin (han/honom)".
+    r"|[ \t]*\((?i:she/her(?:/hers)?|he/him(?:/his)?|they/them(?:/theirs)?|she/they|he/they|hon/henne|han/honom|"
+    r"hen/henom|sie/ihr|er/ihm)\)"
     r"|[ \t]+(?i:is[ \t]+(?:out|off|home)[ \t]+sick|is[ \t]+(?:sick|ill|pregnant)|is[ \t]+on[ \t]+(?:parental|sick|maternity|paternity|medical)[ \t]+leave|"
     r"är[ \t]+(?:sjukskriven|sjuk|hemma[ \t]+sjuk|gravid|föräldraledig)|vabbar|"
     r"ist[ \t]+(?:krankgeschrieben|krank|schwanger|in[ \t]+elternzeit)|"

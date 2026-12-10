@@ -2557,3 +2557,13 @@ def test_relatives_and_system_objects_in_life_statements_stay_readable():
                  "Lambda has died"]:
         for out in _both(text):
             assert out == text, (text, out)
+
+
+def test_single_names_with_pronoun_tags_are_pseudonymized():
+    for text, name in [("Ylvi (she/her)", "Ylvi"), ("Quirin (he/him) - Slack", "Quirin"),
+                       ("Ylvi (hon/henne)", "Ylvi")]:
+        for out in _both(text):
+            assert name not in out and "PERSON_" in out, (text, out)
+    for text in ["Team (they/them)", "Everyone (they/them)", "Springfield (IL)", "Austin (TX)"]:
+        for out in _both(text):
+            assert out == text, (text, out)
