@@ -130,8 +130,15 @@ def prepare_event_for_gateway(event: dict[str, Any], policy: dict[str, Any]) -> 
     if allowed and str(event.get("event_type") or "") not in allowed:
         return None
 
-    result = dict(event)
+    # Sanitize before adding synchronization provenance and applying the final
+    # metadata restriction. The sanitizer may re-project an excluded event;
+    # doing it last would drop the receipt or restore exclusion metadata when
+    # the caller explicitly disabled metadata sharing.
+    result = sanitize_event_identifiers(event)
     result.pop("screenshot_path", None)
+    metadata = result.get("metadata")
+    if not isinstance(metadata, dict):
+        metadata = {}
     if not policy.get("share_window_titles", True):
         result["window_title"] = ""
     if not policy.get("share_metadata", True):
@@ -147,6 +154,4 @@ def prepare_event_for_gateway(event: dict[str, Any], policy: dict[str, Any]) -> 
         }
         result["metadata"] = safe_metadata
 
-    # Defense-in-depth: the canonical local store has already been hardened, but
-    # synchronize only another sanitized copy.
-    return sanitize_event_identifiers(result)
+    return result
