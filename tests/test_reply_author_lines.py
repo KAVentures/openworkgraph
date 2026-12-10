@@ -1523,3 +1523,26 @@ def test_travel_documents_are_pseudonymized(text, leaked):
 def test_travel_app_and_help_pages_stay_readable(text):
     for out in _both(text):
         assert out == text
+
+
+@pytest.mark.parametrize(
+    "text, leaked",
+    [
+        ("Lease agreement - Ylvi Brennecke", "Brennecke"),
+        ("Hyresavtal Quirin Habermehl", "Quirin"),
+        ("Mietvertrag Ylvi Brennecke", "Ylvi"),
+        ("Electricity bill for Quirin Habermehl", "Habermehl"),
+        ("Membership card - Ylvi Brennecke", "Brennecke"),
+        ("Gym membership: Quirin Habermehl", "Habermehl"),
+    ],
+)
+def test_housing_utility_and_membership_records_are_pseudonymized(text, leaked):
+    for out in _both(text):
+        assert leaked not in out
+
+
+@pytest.mark.parametrize("text", ["Membership card - Gold Tier", "Membership - Premium Plan", "Phone bill - Family Plan",
+                                  "Lease agreement - Office Space", "Lease - Car Leasing Options"])
+def test_plans_tiers_and_offices_stay_readable(text):
+    for out in _both(text):
+        assert out == text
