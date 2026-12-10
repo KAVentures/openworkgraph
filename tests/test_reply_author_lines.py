@@ -1190,3 +1190,25 @@ def test_life_event_names_are_pseudonymized(text, leaked):
 def test_life_event_phrases_without_a_person_stay_readable(text):
     for out in _both(text):
         assert out == text
+
+
+@pytest.mark.parametrize(
+    "text, leaked",
+    [
+        ("Ylvi Brennecke commented: Great work!", "Ylvi"),
+        ("Quirin Habermehl replied: sounds good", "Quirin"),
+        ("Ylvi Brennecke said: thanks", "Brennecke"),
+        ("Note from Ylvi Brennecke", "Brennecke"),
+        ("Sticky note by Quirin Habermehl", "Habermehl"),
+    ],
+)
+def test_quoted_message_authors_are_pseudonymized_whole(text, leaked):
+    for out in _both(text):
+        assert leaked not in out
+
+
+@pytest.mark.parametrize("text", ["Release Bot commented: build passed", "Product Team replied",
+                                  "Note from Product Team"])
+def test_bot_and_team_quoted_messages_stay_readable(text):
+    for out in _both(text):
+        assert out == text

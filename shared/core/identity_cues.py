@@ -104,6 +104,10 @@ _MEETING_PARTICIPANT = re.compile(
     r"merged\s+(?:pull\s+request|merge\s+request|PR|commit)|pushed\s+to|opened\s+(?:issue|pull\s+request|PR|a\s+pull\s+request)|"
     r"paid\s+you|requested\s+\$|sent\s+you\s+\$|is\s+your\s+(?:driver|dasher|courier|shopper)|"
     r"closed\s+this|reopened\s+this|"
+    # A quoted message: "Ylvi Brennecke commented: Great work!", "… svarade: ok".
+    r"(?:commented|replied|said|asked|asks|answered|wrote|kommenterade|svarade|skrev|sa|frågade|"
+    r"kommentierte|antwortete|schrieb|fragte|a\s+commenté|a\s+répondu)[ \t]*:|"
+    r"commented|replied|kommenterade|svarade|kommentierte|antwortete|"
     # Birthdays: "Quirin Habermehl fyller 40 idag", "Ylvi Brennecke turns 35 today".
     r"fyller\s+(?:\d{2,3}|år)|turns\s+\d{2,3}|wird\s+\d{2,3}|has\s+a\s+birthday|har\s+födelsedag|hat\s+geburtstag|"
     # Absence and presence: "Quirin Habermehl is on parental leave", "… är sjuk idag".
@@ -382,6 +386,9 @@ def redact_explicit_person_cues(
     text = _SOCIAL_ACTIVITY.sub(
         lambda match: match.group(0)
         if match.group(1).casefold() in _ACTIVITY_NON_PERSONS or (len(match.group(1)) >= 7 and match.group(1).casefold().endswith("bot"))
+        # "Ylvi Brennecke commented": the surname of a full name is left for
+        # the participant rule, which takes both words.
+        or re.search(r"[A-ZÀ-ÖØ-Þ][a-zà-öø-ÿ'’-]+[ \t]$", match.string[max(0, match.start() - 42):match.start()])
         else replace(match),
         text,
     )
