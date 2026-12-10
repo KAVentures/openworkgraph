@@ -62,18 +62,28 @@ def inventory(bundle):
     return by_run, sorted(coverage, key=lambda x: x['execution_id'])
 
 
-def evidence_pin(bundle):
-    """Digest of the evidence, without the moment the read happened.
+def normalize_evidence_pin_bundle(bundle):
+    """Exclude only the generated read clock, preserving explicit time bounds.
 
-    ``provenance.gateway_source_coverage.snapshot_until`` is the read's own
-    consistency bound (the time of the request), so a rebuilt bundle with the
-    same evidence would otherwise never match the pin it was issued with.
+    Older Gateway bundles lack requested_window; treat their snapshot clock
+    as implicit, preserving compatibility with the shared pin contract on main.
     """
-    coverage = ((bundle or {}).get('provenance') or {}).get('gateway_source_coverage')
-    if isinstance(coverage, dict) and 'snapshot_until' in coverage:
-        bundle = {**bundle, 'provenance': {**bundle['provenance'],
-                  'gateway_source_coverage': {k: v for k, v in coverage.items() if k != 'snapshot_until'}}}
-    return digest(bundle)
+    provenance = bundle.get('provenance') if isinstance(bundle, dict) else None
+    if not isinstance(provenance, dict):
+        return bundle
+    coverage = provenance.get('gateway_source_coverage')
+    requested = provenance.get('requested_window')
+    if not isinstance(coverage, dict) or 'snapshot_until' not in coverage:
+        return bundle
+    if isinstance(requested, dict) and requested.get('until') is not None:
+        return bundle
+    return {**bundle, 'provenance': {**provenance,
+            'gateway_source_coverage': {k: v for k, v in coverage.items() if k != 'snapshot_until'}}}
+
+
+def evidence_pin(bundle):
+    """Digest of the normalized, exact selected evidence."""
+    return digest(normalize_evidence_pin_bundle(bundle))
 
 
 def prepare(bundle):
