@@ -706,6 +706,10 @@ _HR_DOCS = (
     r"(?:booking|reservation|order)\s+confirmation|bokningsbekräftelse|orderbekräftelse|buchungsbestätigung|"
     r"reservierungsbestätigung|bestellbestätigung|confirmation\s+de\s+réservation|"
     # Housing, utility and membership records for one person.
+    # Housing applications and moves: "Rental application - Ylvi Brennecke", "Flyttanmälan Quirin Habermehl".
+    r"(?:rental|tenant|tenancy|housing|apartment)\s+application|hyresansökan|bostadsansökan|mieterselbstauskunft|"
+    r"mietbewerbung|wohnungsbewerbung|moving\s+checklist|flyttanmälan|flyttchecklista|ummeldung|"
+    r"(?:change\s+of\s+address|address\s+change)|adressändring|adressänderung|"
     r"lease\s+agreement|rental\s+agreement|tenancy\s+agreement|hyresavtal|hyreskontrakt|mietvertrag|"
     r"(?:electricity|utility|water|gas|phone|internet)\s+bill|elräkning|stromrechnung|"
     r"(?:gym\s+)?membership(?:\s+card)?|medlemskort|medlemskap|mitgliedskarte|mitgliedschaft|library\s+card|lånekort"
@@ -716,7 +720,7 @@ _DOCUMENT_WORDS = frozenset(
     "form forms renewal application template templates guidelines guide policy checklist scan copy front back "
     "seiten portal konto inloggning auskunft kostenlos gratis universitet universität university högskola hochschule "
     "college gymnasium supplement region regionen landsting buchung buchungen neue neuer termine rights holder "
-    "holders requirements eligibility dagens nyheter tidning zeitung news bahn airlines airways railways telekom telecom mall mallar vorlage kollektivavtal hyresrätt bostadsrätt werte normalwerte "
+    "holders requirements eligibility dagens nyheter tidning zeitung news bahn airlines airways railways telekom telecom mall mallar vorlage kollektivavtal hyresrätt bostadsrätt werte normalwerte bürgeramt einwohnermeldeamt bürgerbüro rathaus "
     "drug drugs disease diseases disorder disorders syndrome symptoms treatment treatments pharmacy pharmacies "
     "apotek apotheke coverage codes infection cancer diabetes schedule schema stad kommun höstlov sportlov "
     "jullov sommarlov påsklov lov ferien features sidor credit permit permits work visa visas "

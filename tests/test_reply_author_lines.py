@@ -2977,3 +2977,22 @@ def test_clinical_and_therapy_records_pseudonymize_the_patient():
                  "Session notes - Product Design Review"]:
         for out in _both(text):
             assert out == text, (text, out)
+
+
+def test_housing_applications_and_moves_pseudonymize_the_applicant():
+    for text, name in [("Rental application - Ylvi Brennecke", "Brennecke"),
+                       ("Tenant application Quirin Habermehl", "Habermehl"),
+                       ("Hyresansökan Ylvi Brennecke", "Brennecke"),
+                       ("Mieterselbstauskunft Quirin Habermehl", "Habermehl"),
+                       ("Mietbewerbung Ylvi Brennecke", "Brennecke"),
+                       ("Moving checklist - Ylvi Brennecke", "Brennecke"),
+                       ("Flyttanmälan Quirin Habermehl", "Habermehl"),
+                       ("Ummeldung Ylvi Brennecke", "Brennecke"),
+                       ("Address change - Quirin Habermehl", "Habermehl")]:
+        for out in _both(text):
+            assert name not in out and "PERSON_" in out, (text, out)
+    for text in ["Rental application form - Zillow", "Mieterselbstauskunft Vorlage PDF", "Flyttanmälan - Skatteverket",
+                 "Address Change Form - USPS", "Moving Checklist Printable PDF", "Adressändring Posten",
+                 "Ummeldung Berlin Bürgeramt", "Ummeldung München Rathaus"]:
+        for out in _both(text):
+            assert out == text, (text, out)
