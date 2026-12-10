@@ -2754,3 +2754,22 @@ def test_webmail_mailbox_owner_names_are_pseudonymized():
                  "Microsoft Teams - Outlook", "Out Of Office - Outlook"]:
         for out in _both(text):
             assert out == text, (text, out)
+
+
+def test_identity_document_titles_pseudonymize_the_holder():
+    for text, name in [
+        ("Passport - Ylvi Brennecke", "Brennecke"),
+        ("Passport scan Quirin Habermehl.jpg", "Habermehl"),
+        ("ID card - Ylvi Brennecke", "Brennecke"),
+        ("Körkort Quirin Habermehl", "Habermehl"),
+        ("Driving licence - Ylvi Brennecke", "Brennecke"),
+        ("Personalausweis Quirin Habermehl", "Habermehl"),
+        ("BankID - Ylvi Brennecke", "Brennecke"),
+    ]:
+        for out in _both(text):
+            assert name not in out and "PERSON_" in out, (text, out)
+    for text in ["Passport Photo Requirements", "ID Card Renewal - Skatteverket", "Passport - Polisen",
+                 "BankID - Logga in", "Körkort - Transportstyrelsen", "Legitimation Krävs",
+                 "Driving Licence Renewal", "Passport Office", "BankID Säkerhetsapp"]:
+        for out in _both(text):
+            assert out == text, (text, out)

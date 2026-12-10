@@ -636,6 +636,9 @@ _HR_DOCS = (
     # "1177 Vårdguiden - Ylvi Brennecke", "MyChart - Quirin Habermehl", "Vklass - Emil Brennecke".
     r"(?:1177\s+)?vårdguiden|1177|journalen|mychart|doctolib|doktolib|kry|min\s+doktor|livi|"
     r"försäkringskassan|elternportal|skolplattformen|unikum|vklass|infomentor|schoolsoft|termin(?=\s+für\s)|"
+    # Identity documents name their holder: "Passport - Ylvi Brennecke", "Körkort Quirin Habermehl".
+    r"passport(?:\s+(?:scan|copy|photo|page))?|reisepass|id[\s-]?card|id-?kort|legitimation|körkort|"
+    r"driving\s+licen[cs]e|driver['’]?s\s+licen[cs]e|personalausweis|führerschein|bankid|"
     r"timesheet|tidrapport|stundenzettel|löneförhöjning|gehaltserhöhung|lohnerhöhung|"
     r"promotion\s+(?:case|packet|letter|nomination)|befordran|beförderung|compensation\s+(?:review|letter|statement|change)|"
     r"bonus\s+(?:letter|statement|payout)|equity\s+grant|(?:stock\s+)?option\s+grant|tjänstgöringsintyg|arbetsgivarintyg|tax\s+returns?|steuererklärung|deklaration|inkomstdeklaration|"
