@@ -3547,3 +3547,19 @@ def test_german_and_swedish_assignee_fields_protect_the_name() -> None:
     ):
         for out in _both(text):
             assert out == text, (text, out)
+
+
+def test_nordic_transfers_and_guardian_fields_protect_the_name() -> None:
+    for text in (
+        "Vipps til Quirin Habermehl",
+        "MobilePay fra Quirin Habermehl",
+        "Du har fått 200 kr från Quirin Habermehl",
+        "You received $25.00 from Quirin Habermehl",
+        "Elternbrief für Quirin Habermehl",
+        "Erziehungsberechtigte: Quirin Habermehl",
+    ):
+        for out in _both(text):
+            assert "Habermehl" not in out, (text, out)
+    for text in ("Vipps til Rema 1000", "Du har fått 200 kr från Swish Företag", "Elternbrief für Klasse 4b"):
+        for out in _both(text):
+            assert out == text, (text, out)
