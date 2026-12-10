@@ -3027,3 +3027,19 @@ def test_thanks_signoffs_pseudonymize_the_writer():
                  "Thank you, Next", "Thanks, Mom", "Best regards, Mom", "Hälsningar, Ekonomiavdelningen"]:
         for out in _both(text):
             assert out == text, (text, out)
+
+
+def test_channel_slug_names_and_owned_rooms_are_pseudonymized():
+    for text, names in [("#hr-anna-lindqvist - Acme - Slack", ["anna", "lindqvist"]),
+                        ("#anna-erik - Acme - Slack", ["anna", "erik"]),
+                        ("#offboarding-erik-johansson - Acme - Slack", ["erik", "johansson"]),
+                        ('Meeting in "Ylvi Brennecke\'s Room"', ["Brennecke"]),
+                        ("Quirin Habermehl's Office Hours", ["Habermehl"])]:
+        for out in _both(text):
+            assert all(n not in out for n in names) and "PERSON_" in out, (text, out)
+    for text in ["#proj-apollo - Acme - Slack", "#team-design - Acme - Slack", "#mark-down - Acme - Slack",
+                 "#grace-period - Acme - Slack", "#jordan-river - Acme - Slack", "#customer-success - Acme - Slack",
+                 "#help-it - Acme - Slack", "Issue #1234 fixed", "#rust-lang", "The Children's Room",
+                 "Mother's Room - Floor 3", "Ladies' Room"]:
+        for out in _both(text):
+            assert out == text, (text, out)

@@ -559,7 +559,7 @@ _POSSESSIVE_OWNER_RE = re.compile(
     r"oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)|(?:19|20)\d{2}|Q[1-4]))*\s*(?:$|[-–—|:,(.!])))"
     # Everyday nouns need a two- or three-word name: "Apple's birthday event" is not a person.
     r"|(?<![\w'’-])(?P<full>" + _REPLY_AUTHOR_WORD + r"(?:\s" + _REPLY_AUTHOR_WORD + r"){1,2})(?P<fs>['’]s)"
-    r"(?=\s(?i:meeting|birthday|1:1|schedule|cv|resume|résumé|portfolio|availability|booking\s+page|office\s+hours|notion|to-?do\s+list|"
+    r"(?=\s(?i:meeting|room|office|birthday|1:1|schedule|cv|resume|résumé|portfolio|availability|booking\s+page|office\s+hours|notion|to-?do\s+list|"
     r"tasks|out\s+of\s+office|photos?|pictures?|headshot|selfie|voicemail|(?:work\s+)?anniversary|wedding|"
     r"funeral|retirement|farewell|pr|pull\s+request|merge\s+request|commit|branch|fork|draft|slides|deck|presentation|"
     r"spreadsheet|timesheet|expense\s+report|travel|trip|leave|vacation|parental\s+leave|sick\s+leave)(?![\w]))"
@@ -575,6 +575,8 @@ _POSSESSIVE_OWNER_RE = re.compile(
     r"lönesamtal|begravning|skilsmässa|Kündigung|Krankschreibung|Krankmeldung|Elternzeit|Diagnose|"
     r"Lohnabrechnung|Gehaltsabrechnung|Beerdigung|Scheidung|Abmahnung)(?![\w]))"
 )
+# Chat channel slugs carry names: "#hr-anna-lindqvist", "#anna-erik".
+_CHANNEL_SLUG_RE = re.compile(r"(?<![\w#&])#(?P<slug>[a-z][a-z0-9_-]{2,80})(?![\w-])")
 # A wedding or engagement names the couple: "Wedding - Anna & Erik", "Bröllop Anna och Erik Lindqvist".
 _COUPLE_EVENT_RE = re.compile(
     r"(?<![\w])(?i:wedding|bröllop|hochzeit|engagement(?:\s+party)?|förlovning(?:sfest)?|verlobung|mariage|boda|"
@@ -1627,6 +1629,33 @@ class Detector:
 
         if "&" in out or "+" in out or re.search(r"\s(?:and|och|und|et|y)\s", out):
             out = _COUPLE_EVENT_RE.sub(couple_event, out)
+
+        def channel_slug(m: re.Match[str]) -> str:
+            parts = re.split(r"([-_])", m.group("slug"))
+            words = parts[0::2]
+            if len(words) < 2:
+                return m.group(0)
+            out_parts = list(parts)
+            i = 0
+            changed = False
+            while i + 1 < len(words):
+                a, b = words[i].capitalize(), words[i + 1].capitalize()
+                if len(a) > 2 and len(b) > 2 and self._first(a) and not self._ambiguous(a):
+                    if self._surname(b) and not self._ambiguous(b):
+                        out_parts[2 * i] = self.person_token(f"{a} {b}")
+                        out_parts[2 * i + 1] = out_parts[2 * i + 2] = ""
+                        changed, i = True, i + 2
+                        continue
+                    if self._first(b) and not self._ambiguous(b):
+                        out_parts[2 * i] = self.person_token(a)
+                        out_parts[2 * i + 2] = self.person_token(b)
+                        changed, i = True, i + 2
+                        continue
+                i += 1
+            return "#" + "".join(out_parts) if changed else m.group(0)
+
+        if "#" in out:
+            out = _CHANNEL_SLUG_RE.sub(channel_slug, out)
         profile = _PROFILE_TITLE_RE.match(out)
         if profile:
             name = profile.group("name") or profile.group("name2") or profile.group("name3")
