@@ -1444,3 +1444,30 @@ def test_care_providers_are_pseudonymized(text, leaked):
 def test_clinics_shifts_and_titles_stay_readable(text):
     for out in _both(text):
         assert out == text
+
+
+@pytest.mark.parametrize(
+    "text, leaked",
+    [
+        ("Teacher: Ylvi Brennecke", "Brennecke"),
+        ("Lärare: Quirin Habermehl", "Quirin"),
+        ("Klassföreståndare: Ylvi Brennecke", "Ylvi"),
+        ("Schüler: Quirin Habermehl", "Habermehl"),
+        ("Parent of Ylvi Brennecke", "Brennecke"),
+        ("Förälder till Quirin Habermehl", "Habermehl"),
+        ("Grades - Ylvi Brennecke", "Ylvi"),
+        ("Betyg Quirin Habermehl", "Quirin"),
+        ("Report card: Ylvi Brennecke", "Brennecke"),
+        ("Frånvaroanmälan Ylvi Brennecke", "Brennecke"),
+    ],
+)
+def test_school_roles_and_pupil_records_are_pseudonymized(text, leaked):
+    for out in _both(text):
+        assert leaked not in out
+
+
+@pytest.mark.parametrize("text", ["Teacher: Mathematics Department", "Student: Exchange Program", "Grades - Spring Term",
+                                  "Report card: Q3 Results", "Parent of Product Team", "Betyg och bedömning"])
+def test_school_departments_and_terms_stay_readable(text):
+    for out in _both(text):
+        assert out == text

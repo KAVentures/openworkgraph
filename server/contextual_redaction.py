@@ -93,7 +93,7 @@ måndag tisdag onsdag torsdag fredag lördag söndag
 # Capitalized words that are never a person on their own in work titles:
 # app/site names, UI and business vocabulary, English/Swedish function words.
 STOPWORDS = frozenset("""
-season seasons shift shifts clinic clinics klinik kliniken hospital sjukhus sjukhuset vårdcentral vårdcentralen
+program programme programmet season seasons shift shifts clinic clinics klinik kliniken hospital sjukhus sjukhuset vårdcentral vårdcentralen
 folktandvården tandvården mottagning mottagningen praxis vårdgivare healthcare
 inbox outbox sent drafts draft spam trash archive starred important unread read all mail email e-mail
 account accounts contract contracts invoice invoices budget budgets meeting meetings report reports
@@ -192,6 +192,11 @@ STRONG_CUES = (
     r"beneficiario\s*:|titular\s*:|"
     r"klient\s*:|pat\.\s*:|(?:hiring\s+)?manager\s*:|employee\s*:|guest\s*:|tenant\s*:|passenger\s*:|interviewer\s*:|recruiter\s*:|"
     r"handläggare\s*:|ansvarig\s*:|beställare\s*:|vårdnadshavare\s*:|förälder\s*:|läkare\s*:|"
+    # School roles and family links: "Teacher: Ylvi Brennecke", "Förälder till Quirin Habermehl".
+    r"(?:teacher|lärare|lärarinna|klassföreståndare|lehrer|lehrerin|klassenlehrer|klassenlehrerin|professeur|"
+    r"profesor|profesora|tutor|handledare|schüler|schülerin|pupil|élève|alumno|alumna)\s*:|"
+    r"(?:parent|mother|father|guardian)\s+of|(?:förälder|mamma|pappa|vårdnadshavare)\s+(?:till|för)|"
+    r"(?:mutter|vater|elternteil)\s+von|"
     # Care providers: "Therapist: Ylvi Brennecke", "Tandläkare: …", "Physio - …", "Prescribed by …".
     r"(?:therapist|behandlare|tandläkare|dentist|zahnarzt|zahnärztin|physio(?:therapist)?|fysioterapeut|"
     r"sjukgymnast|psykolog|psychologist|psychologe|psychologin|psykoterapeut|psychotherapist|doctor|physician|"
@@ -530,7 +535,9 @@ _HR_DOCS = (
     r"visa\s+application|work\s+permit|residence\s+permit|arbetstillstånd|uppehållstillstånd|arbeitserlaubnis|"
     r"aufenthaltstitel|(?:reference|recommendation|termination|dismissal|resignation)\s+letter|"
     r"uppsägningsbesked|kündigungsschreiben|certificate\s+of\s+employment|employment\s+certificate|"
-    r"tjänstgöringsintyg|arbetsgivarintyg|tax\s+return|steuererklärung|insurance\s+claim|skadeanmälan"
+    r"tjänstgöringsintyg|arbetsgivarintyg|tax\s+return|steuererklärung|insurance\s+claim|skadeanmälan|"
+    # School records about one pupil.
+    r"grades|betyg|report\s+card|absence\s+report|frånvaroanmälan|sjukanmälan|krankmeldung"
 )
 # Words that describe a document rather than name its subject:
 # "Passport_Renewal_Form.pdf", "NDA_Mutual_Template.docx".
@@ -539,7 +546,7 @@ _DOCUMENT_WORDS = frozenset(
     "signed final draft request instructions process brand sample example blank mutual standard version "
     "overview summary handbook manual requirements requirement damage status fees deadline deadlines faq tips "
     "documents rules portal tracker modern professional simple creative minimal minimalist clean basic ats "
-    "elegant executive classic".split()
+    "elegant executive classic term terms termin semester spring autumn fall winter summer".split()
 )
 _HR_NAME = _REPLY_AUTHOR_WORD + r"(?:\s" + _REPLY_AUTHOR_WORD + r"){1,2}"
 _HR_DOC_NAME_RE = re.compile(
