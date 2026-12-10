@@ -4232,3 +4232,32 @@ def test_deputies_successors_and_signature_marks_protect_the_person():
     ):
         for out in _both(text):
             assert out == text, (text, out)
+
+
+def test_applications_and_ats_records_protect_the_candidate():
+    for text in (
+        "Application: Quirin Habermehl",
+        "Bewerbung: Quirin Habermehl",
+        "Ansökan: Quirin Habermehl",
+        "Bewerbung von Quirin Habermehl",
+        "Application from Quirin Habermehl",
+        "Personligt brev Quirin Habermehl",
+        "Quirin Habermehl - Workable",
+        "Quirin Habermehl | Teamtailor",
+    ):
+        for out in _both(text):
+            assert "Habermehl" not in out, (text, out)
+    for text in (
+        "Job Application: Senior Developer",
+        "Application: Mobile App Release",
+        "Ansökan: Bygglov Villa",
+        "Bewerbung von Studenten",
+        "Personligt brev Mall Exempel",
+        "Backend Developer - Workable",
+        "Talent Pool - Teamtailor",
+        "Sales Stockholm - Teamtailor",
+        "Hiring Plan - Ashby",
+        "Dear Hiring Manager",
+    ):
+        for out in _both(text):
+            assert out == text, (text, out)
