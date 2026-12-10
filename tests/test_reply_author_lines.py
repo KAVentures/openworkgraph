@@ -3655,3 +3655,18 @@ def test_thanks_with_a_time_phrase_protects_the_full_name() -> None:
             assert "Habermehl" not in out, (text, out)
     for out in _both("Tack för senast, Hela Teamet"):
         assert out == "Tack för senast, Hela Teamet", out
+
+
+def test_visits_and_swedish_todo_verbs() -> None:
+    for text, name in (
+        ("Besök av Quirin Habermehl", "Habermehl"),
+        ("Besuch von Quirin Habermehl", "Habermehl"),
+        ("Träffa Anna Lindqvist", "Lindqvist"),
+        ("Hämta Anna på förskolan", "Anna"),
+        ("Maila Lindqvist", "Lindqvist"),
+    ):
+        for out in _both(text):
+            assert name not in out, (text, out)
+    for text in ("Träffa Svenska Kyrkan", "Hämta Barnen Förskolan", "Träffa Nya Kollegor"):
+        for out in _both(text):
+            assert out == text, (text, out)

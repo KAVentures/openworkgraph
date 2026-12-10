@@ -310,6 +310,7 @@ STRONG_CUES = (
     r"reservierung\s+(?:auf|für)(?:\s+(?:den\s+namen|name))?|(?:paket|sendung|päckchen)\s+(?:an|für)|"
     r"(?:dein|deine|ihr|ihre)\s+(?:fahrer(?:in)?|gastgeber(?:in)?|kurier(?:in)?)|din\s+(?:värd|värdinna|chaufför|kurir)|your\s+(?:host|courier)|"
     r"zoom-meeting\s+von|(?:zoom\s+meeting|personal\s+meeting\s+room)\s+of|(?:video)?anruf\s+mit|telefonat\s+mit|"
+    r"besök\s+av|besuch\s+von|"
     r"student|elev|pupil|applicant|sökande|trainee|praktikant|barn\s*:|child\s*:|child['’]s\s+name\s*:|barnets\s+namn\s*:|"
     r"reporter|lead|interview|interviewing|candidate|1:1|one-on-one|kandidat\s*:|bewerber(?:in)?\s*:|candidat(?:e)?\s*:|"
     r"antragsteller(?:in)?\s*:|demandeur\s*:|solicitante\s*:|"
@@ -366,7 +367,9 @@ _INITIAL_SURNAME_HANDLE_RE = re.compile(
 # Weak cues: common prepositions; the next word must already be a listed name.
 WEAK_CUES = (
     r"from|for|to|with|by|about|re|regarding|per|"
-    r"från|för|till|med|av|hos|om|åt|inför|angående"
+    r"från|för|till|med|av|hos|om|åt|inför|angående|"
+    # Swedish to-do verbs: "Hämta Anna på förskolan", "Träffa Erik Berg"; listed names only.
+    r"hämta|träffa|mejla|maila"
 )
 # An en or em dash after the cue counts like a colon: "Interview – Ylvi Brennecke – Backend".
 # Quotes and markup may open a captured title: '"Meeting with …"', "*Call with …*",
