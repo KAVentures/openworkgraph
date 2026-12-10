@@ -115,6 +115,9 @@ _MEETING_PARTICIPANT = re.compile(
     r"hat\s+(?:dich|Sie)\s+(?:zu\s+\S+(?:\s+\S+)?\s+)?eingeladen|hat\s+(?:\S+\s+){1,3}kommentiert|"
     r"hat\s+(?:dir|Ihnen)\s+(?:\S+\s+){1,2}zugewiesen|bittet\s+um\s+zugriff|hat\s+(?:deine|Ihre)\s+anfrage\s+(?:genehmigt|abgelehnt)|"
     r"tilldelade\s+dig|(?:begär|har\s+begärt)\s+åtkomst|"
+    # Absence status after a name: "Quirin Habermehl OOO", "… sjuk", "… krank", "… ist nicht im Büro".
+    r"(?:ooo|wfh|ledig|sjuk|sjukskriven|krank|krankgeschrieben|im\s+urlaub|på\s+semester|on\s+leave|out\s+sick|off\s+sick)\s*$|"
+    r"ist\s+nicht\s+im\s+büro|är\s+inte\s+på\s+kontoret|"
     # Social notices: messages, reactions, shares, profile views and birthdays.
     r"hat\s+(?:dir\s+|Ihnen\s+)?eine\s+(?:nachricht|sprachnachricht)\s+hinterlassen|hat\s+auf\s+(?:deine|Ihre|deinen|Ihren|dein|Ihr)\s+\S+\s+reagiert|"
     r"delade\s+(?:ditt|din|dina)|hat\s+(?:dein|Ihr)\s+profil\s+(?:angesehen|besucht)|har\s+(?:besökt|tittat\s+på)\s+din\s+profil|"

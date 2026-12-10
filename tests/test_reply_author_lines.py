@@ -3820,3 +3820,27 @@ def test_personal_workspaces_and_recordings_protect_the_name() -> None:
     for text in ("Today's Board", "Recording by Zoom Cloud", "Personal space - Settings"):
         for out in _both(text):
             assert out == text, (text, out)
+
+
+def test_absence_notices_protect_the_person() -> None:
+    for text, name in (
+        ("Quirin Habermehl OOO", "Habermehl"),
+        ("Quirin Habermehl ist nicht im Büro", "Habermehl"),
+        ("Automatische Antwort: Quirin Habermehl", "Habermehl"),
+        ("Autosvar: Quirin Habermehl", "Habermehl"),
+        ("Quirin Habermehl sjuk", "Habermehl"),
+        ("Quirin Habermehl krank", "Habermehl"),
+        ("Urlaub Thomas Schneider", "Schneider"),
+        ("Semester Anna Lindqvist", "Lindqvist"),
+    ):
+        for out in _both(text):
+            assert name not in out, (text, out)
+    for text in (
+        "Automatic reply: Your request",
+        "Urlaub Mallorca Planung",
+        "Semester Grekland Kreta",
+        "Hela Teamet ledig",
+        "Bästa Vänner hemma",
+    ):
+        for out in _both(text):
+            assert out == text, (text, out)
