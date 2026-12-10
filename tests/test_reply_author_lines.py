@@ -348,3 +348,29 @@ def test_audience_lines_without_people_stay_readable(text):
 def test_and_after_a_hidden_name_keeps_teams_and_topics():
     for out in _both("Meeting with Anna Berg and Design Review"):
         assert out.endswith("and Design Review") and "Anna" not in out
+
+
+@pytest.mark.parametrize("text,leaks", [
+    ("Ylvi Brennecke's calendar", ("Ylvi", "Brennecke")),
+    ("Quirin Habermehls kalender", ("Quirin", "Habermehl")),
+    ("Join Quirin Habermehl's meeting", ("Quirin", "Habermehl")),
+    ("Quirin Habermehl's birthday is today", ("Quirin", "Habermehl")),
+    ("Ylvi Brennecke's 1:1", ("Ylvi", "Brennecke")),
+])
+def test_possessive_owners_of_personal_nouns_are_protected(text, leaks):
+    for out in _both(text):
+        assert not any(leak in out for leak in leaks), out
+
+
+def test_possessive_keeps_a_leading_verb():
+    for out in _both("Join Quirin Habermehl's meeting"):
+        assert out.startswith("Join PERSON_")
+
+
+@pytest.mark.parametrize("text", [
+    "Product Team's calendar", "Google's Zoom Meeting", "Next Weeks schema", "Apple's birthday event",
+    "Release Plans schema", "Sprint Reviews möte",
+])
+def test_possessive_companies_and_phrases_stay_readable(text):
+    for out in _both(text):
+        assert out == text

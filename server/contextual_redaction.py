@@ -415,8 +415,20 @@ _APP_SEGMENT_WORDS = frozenset(
 # "Torvald Kessling's Personal Meeting Room", "Anna's Calendar".
 _POSSESSIVE_OWNER_RE = re.compile(
     r"(?<![\w'’-])(?P<name>" + _REPLY_AUTHOR_WORD + r"(?:\s" + _REPLY_AUTHOR_WORD + r"){0,2})(?P<s>['’]s)"
-    r"(?=\s(?:Personal\s+Meeting\s+Room|Personal\s+Room|Zoom\s+Meeting|Meeting\s+Room|Calendar|Inbox|OneDrive|"
+    r"(?=\s(?i:Personal\s+Meeting\s+Room|Personal\s+Room|Zoom\s+Meeting|Meeting\s+Room|Calendar|Inbox|OneDrive|"
     r"Notebook|Workspace|Profile|Notes|Desk|Team\s+Site|Files|Drive|Board)(?![\w]))"
+    # Everyday nouns need a two- or three-word name: "Apple's birthday event" is not a person.
+    r"|(?<![\w'’-])(?P<full>" + _REPLY_AUTHOR_WORD + r"(?:\s" + _REPLY_AUTHOR_WORD + r"){1,2})(?P<fs>['’]s)"
+    r"(?=\s(?i:meeting|birthday|1:1|schedule|availability|booking\s+page|office\s+hours|notion|to-?do\s+list|"
+    r"tasks|out\s+of\s+office)(?![\w]))"
+    # Swedish genitive without an apostrophe, only for two-word names before a
+    # personal noun: "Quirin Habermehls kalender", "Ylvi Brenneckes möte".
+    r"|(?<![\w'’-])(?P<sv>" + _REPLY_AUTHOR_WORD + r"\s" + _REPLY_AUTHOR_WORD + r")(?P<svs>s)"
+    r"(?=\s(?:kalender|möte|möten|födelsedag|anteckningar|inkorg|profil|schema|semester)(?![\w]))"
+)
+_POSSESSIVE_LEAD_WORDS = frozenset(
+    "join open view see check edit accept decline update cancel reschedule next this last my our your their the "
+    "new old gå öppna visa nästa förra denna detta min mitt vår".split()
 )
 # HR and recruiting documents are about one person, named next to the
 # document type: "Re: Offer letter - Ylvi Brennecke", "Onboarding: Quirin
@@ -1066,9 +1078,22 @@ class Detector:
             return m.group(0)[:s0] + self.person_token(name.replace("_", " ")) + m.group(0)[e0:]
         out = _HR_FILE_RE.sub(hr_name, out)
         out = _HR_DOC_NAME_RE.sub(hr_name, out)
+        def possessive_owner(m: re.Match[str]) -> str:
+            name = m.group("name") or m.group("full") or m.group("sv")
+            suffix = m.group("s") or m.group("fs") or m.group("svs")
+            words = name.split()
+            lead = ""
+            # "Join Quirin Habermehl's meeting": a leading verb or determiner is not the name.
+            if words[0].casefold() in _POSSESSIVE_LEAD_WORDS:
+                if len(words) < 3:
+                    return m.group(0)
+                lead, name = words[0] + " ", " ".join(words[1:])
+            if any(w.casefold() in reply_blocked for w in name.split()):
+                return m.group(0)
+            return lead + self.person_token(name) + suffix
+
         out = _POSSESSIVE_OWNER_RE.sub(
-            lambda m: m.group(0) if any(w.casefold() in reply_blocked for w in m.group("name").split())
-            else self.person_token(m.group("name")) + m.group("s"), out)
+            possessive_owner, out)
         profile = _PROFILE_TITLE_RE.match(out)
         if profile:
             name = profile.group("name") or profile.group("name2")
