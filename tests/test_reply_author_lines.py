@@ -3790,3 +3790,17 @@ def test_funerals_and_baptisms_protect_the_person() -> None:
     for text in ("Begravning Information Kyrkan", "Beerdigung Kosten Übersicht", "Trauerfeier Ablauf Musik"):
         for out in _both(text):
             assert out == text, (text, out)
+
+
+def test_household_surnames_are_protected() -> None:
+    for text, name in (
+        ("Familie Müller", "Müller"),
+        ("Familjen Lindqvist", "Lindqvist"),
+        ("Hos familjen Berg", "Berg"),
+        ("Bei Familie Schneider", "Schneider"),
+    ):
+        for out in _both(text):
+            assert name not in out, (text, out)
+    for text in ("Family Guy", "Family Link", "Familjen Semester", "Familie Urlaub Planung", "Familie & Freunde"):
+        for out in _both(text):
+            assert out == text, (text, out)

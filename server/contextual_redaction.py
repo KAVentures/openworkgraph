@@ -321,6 +321,7 @@ STRONG_CUES = (
     r"e-?mail\s+von|nouveau\s+message\s+de|nuevo\s+mensaje\s+de|nachricht\s+an|meddelande\s+till|antwort\s+an|"
     r"svar\s+till|weiterleiten\s+an|vidarebefordra\s+till|entwurf\s+an|utkast\s+till|"
     r"taufe\s+von|begräbnis\s+von|beerdigung\s+von|begravning\s+för|trauerfeier\s+für|"
+    r"familie|familjen|famille|familia|"
     r"student|elev|pupil|applicant|sökande|trainee|praktikant|barn\s*:|child\s*:|child['’]s\s+name\s*:|barnets\s+namn\s*:|"
     r"reporter|lead|interview|interviewing|candidate|1:1|one-on-one|kandidat\s*:|bewerber(?:in)?\s*:|candidat(?:e)?\s*:|"
     r"antragsteller(?:in)?\s*:|demandeur\s*:|solicitante\s*:|"
