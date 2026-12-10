@@ -3617,3 +3617,18 @@ def test_german_meeting_owners_and_calls_protect_the_name() -> None:
     for text in ("Google Kalender", "Anruf mit Support Team", "Anruf mit Deutsche Bank"):
         for out in _both(text):
             assert out == text, (text, out)
+
+
+def test_personal_lists_and_device_names_protect_the_owner() -> None:
+    for text in (
+        "Quirin Habermehl's Library - Zotero",
+        "Quirin Habermehl's Wishlist",
+        "Quirin Habermehl's Playlist",
+        "Quirin Habermehls iPhone",
+        "Quirin Habermehls MacBook",
+    ):
+        for out in _both(text):
+            assert "Habermehl" not in out, (text, out)
+    for text in ("Apple Stores iPhone", "Media Markts iPhone"):
+        for out in _both(text):
+            assert out == text, (text, out)

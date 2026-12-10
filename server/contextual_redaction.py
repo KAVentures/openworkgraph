@@ -622,7 +622,8 @@ _POSSESSIVE_OWNER_RE = re.compile(
     r"(?=\s(?i:meeting|room|office|birthday|screen|1:1|schedule|cv|resume|résumé|portfolio|availability|booking\s+page|office\s+hours|notion|to-?do\s+list|"
     r"tasks|out\s+of\s+office|photos?|pictures?|headshot|selfie|voicemail|(?:work\s+)?anniversary|wedding|"
     r"funeral|retirement|farewell|pr|pull\s+request|merge\s+request|commit|branch|fork|draft|slides|deck|presentation|"
-    r"spreadsheet|timesheet|expense\s+report|travel|trip|leave|vacation|parental\s+leave|sick\s+leave)(?![\w]))"
+    r"spreadsheet|timesheet|expense\s+report|travel|trip|leave|vacation|parental\s+leave|sick\s+leave|"
+    r"library|wish\s?list|playlist|watchlist|reading\s+list)(?![\w]))"
     # Swedish genitive without an apostrophe, only for two-word names before a
     # personal noun: "Quirin Habermehls kalender", "Ylvi Brenneckes möte".
     r"|(?<![\w'’-])(?P<sv>" + _REPLY_AUTHOR_WORD + r"\s" + _REPLY_AUTHOR_WORD + r")(?P<svs>s)"
@@ -630,7 +631,9 @@ _POSSESSIVE_OWNER_RE = re.compile(
     r"läkartid|läkarbesök|diagnos|recept|provsvar|terapi|journal|vårdplan|remiss|"
     # German genitive: "Quirin Habermehls Zoom-Meeting", "Ylvi Brenneckes Kalender".
     r"[Zz]oom-Meeting|[Tt]eams-Meeting|Kalender|Besprechungsraum|Bildschirm|Geburtstag|Notizen|Posteingang|"
-    r"Lebenslauf|Urlaub|Krankmeldung)(?![\w]))"
+    r"Lebenslauf|Urlaub|Krankmeldung|"
+    # Device names in Swedish and German: "Quirin Habermehls iPhone".
+    r"iPhone|iPad|MacBook|iMac|AirPods|Apple\s+Watch|Galaxy|Pixel)(?![\w]))"
     # A single first name in the genitive only before a dismissal, leave, pay or
     # health noun: "Quirins uppsägning", "Ylvis sjukskrivning", "Quirins Kündigung".
     r"|(?<![\w'’-])(?P<sv1>[A-ZÅÄÖÜ][a-zåäöüéè]{2,})(?P<sv1s>s)"
@@ -638,6 +641,7 @@ _POSSESSIVE_OWNER_RE = re.compile(
     r"lönesamtal|begravning|skilsmässa|Kündigung|Krankschreibung|Krankmeldung|Elternzeit|Diagnose|"
     r"Lohnabrechnung|Gehaltsabrechnung|Beerdigung|Scheidung|Abmahnung)(?![\w]))"
 )
+_DEVICE_AFTER_RE = re.compile(r"\s(?:iPhone|iPad|MacBook|iMac|AirPods|Apple\s+Watch|Galaxy|Pixel)(?![\w])")
 # Chat channel slugs carry names: "#hr-anna-lindqvist", "#anna-erik".
 # A social post or article is titled by its author: "Quirin Schneider on LinkedIn: We're hiring",
 # "Ylvi Andersson på LinkedIn: Vi söker", "Quirin Schneider • 3 min read".
@@ -1802,6 +1806,11 @@ class Detector:
                     return m.group(0)
                 lead, name = words[0] + " ", " ".join(words[1:])
             if any(w.casefold() in reply_blocked for w in name.split()):
+                return m.group(0)
+            # "Apple Stores iPhone", "Media Markts iPhone": a shop or brand in the genitive.
+            if m.group("sv") and _DEVICE_AFTER_RE.match(m.string, m.end()) and any(w.casefold() in COMMON_TITLE_WORDS or w.casefold() in ORGANIZATIONS
+                                     or (w + "s").casefold() in COMMON_TITLE_WORDS for w in name.split()) and not (
+                    self._first(name.split()[0]) and not self._ambiguous(name.split()[0])):
                 return m.group(0)
             return lead + self.person_token(name) + suffix
 
