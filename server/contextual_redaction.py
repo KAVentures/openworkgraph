@@ -390,7 +390,7 @@ WEAK_CUES = (
     # Funerals and baptisms: "Begravning Anna Lindqvist", "Beerdigung Thomas Schneider"; listed names only.
     r"begräbnis|beerdigung|begravning|trauerfeier|taufe|dop|"
     # Leave: "Urlaub Thomas Schneider", "Semester Anna Lindqvist"; listed names only.
-    r"urlaub|semester|vacation|ledighet|föräldraledighet|elternzeit"
+    r"urlaub|semester|vacation|ledighet|föräldraledighet|elternzeit|(?:e-?)?rezept\s+für|(?:e-?)?recept\s+för|prescription\s+for"
 )
 # An en or em dash after the cue counts like a colon: "Interview – Ylvi Brennecke – Backend".
 # Quotes and markup may open a captured title: '"Meeting with …"', "*Call with …*",

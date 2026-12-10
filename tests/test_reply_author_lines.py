@@ -3871,3 +3871,23 @@ def test_orders_and_addresses_protect_the_recipient():
     ):
         for out in _both(text):
             assert out == text, (text, out)
+
+
+def test_prescriptions_protect_listed_patients_not_recipes():
+    for text, name in (
+        ("Rezept für Thomas Schneider", "Schneider"),
+        ("E-Rezept für Thomas Schneider", "Schneider"),
+        ("Recept för Anna Lindqvist", "Lindqvist"),
+        ("Prescription for Anna Lindqvist", "Lindqvist"),
+    ):
+        for out in _both(text):
+            assert name not in out, (text, out)
+    for text in (
+        "Rezept für Apfel Strudel",
+        "Rezept für Wiener Schnitzel",
+        "Rezept für Berliner Pfannkuchen",
+        "Recept för Saffransbullar Lucia",
+        "Recept för Kanelbullar",
+    ):
+        for out in _both(text):
+            assert out == text, (text, out)
