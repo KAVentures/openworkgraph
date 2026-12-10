@@ -933,3 +933,29 @@ def test_crm_person_records_are_pseudonymized(text, leaked):
 def test_crm_company_and_menu_titles_stay_readable(text):
     for out in _both(text):
         assert text.split(" | ")[0] in out
+
+
+@pytest.mark.parametrize(
+    "text, leaked",
+    [
+        ("Hi Quirin and Ylvi,", "Ylvi"),
+        ("Hej Ylvi och Quirin!", "Quirin"),
+        ("Thanks Quirin Habermehl!", "Habermehl"),
+        ("Tack Ylvi Brennecke för hjälpen", "Brennecke"),
+        ("Good morning Ylvi Brennecke", "Brennecke"),
+        ("Hey @Quirin, can you", "Quirin"),
+    ],
+)
+def test_greeting_pairs_and_thanks_names_are_pseudonymized(text, leaked):
+    for out in _both(text):
+        assert leaked not in out
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["Thanks Product Team!", "Hi Sales and Marketing,", "Thanks Google Cloud", "import from @angular.core",
+     '"@odata.context"'],
+)
+def test_greeting_teams_and_code_handles_stay_readable(text):
+    for out in _both(text):
+        assert out == text

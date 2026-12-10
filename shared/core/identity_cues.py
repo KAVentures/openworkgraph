@@ -150,7 +150,21 @@ _SLASH_SIGNATURE = re.compile(
 )
 _GREETING_NAME_CUE = re.compile(
     r"(?i:(?<!\w)(?:välkommen|hej|hejsan|hello|hi|hey|dear|welcome|kära|käre|hallå|tjena|hei|hallo|liebe|lieber|bonjour|cher|chère|hola|querido|querida|estimado|estimada|beste))"
-    r"[ \t]*[,!]?\s+([A-ZÅÄÖ][a-zåäö]{2,40}(?:[ \t]+[A-ZÅÄÖ][a-zåäö]{2,40}(?=[ \t]*(?:[!,.?:;]|$|to\s+the\b|till\s+)))?)(?=[\s!,.?:;]|$)"
+    r"[ \t]*[,!]?\s+@?([A-ZÅÄÖ][a-zåäö]{2,40}(?:[ \t]+[A-ZÅÄÖ][a-zåäö]{2,40}(?=[ \t]*(?:[!,.?:;]|$|to\s+the\b|till\s+)))?)(?=[\s!,.?:;]|$)"
+)
+# Two people greeted together: "Hi Quirin and Ylvi,", "Hej Ylvi och Quirin!".
+_GREETING_PAIR_CUE = re.compile(
+    r"(?i:(?<!\w)(?:hej|hejsan|hello|hi|hey|dear|kära|hallå|tjena|hei|hallo|liebe|bonjour|hola|thanks|tack|danke))"
+    r"[ \t]*,?[ \t]+([A-ZÅÄÖ][a-zåäö]{2,40})[ \t]+(?i:and|och|und|og|et|y|&)[ \t]+([A-ZÅÄÖ][a-zåäö]{2,40})(?=[ \t]*(?:[!,.?:;]|$))"
+)
+# Thanks, congratulations and time-of-day greetings before a full name:
+# "Thanks Quirin Habermehl!", "Tack Ylvi Brennecke för hjälpen".
+_THANKS_FULL_NAME_CUE = re.compile(
+    r"(?i:(?<!\w)(?:thanks|thank\s+you|many\s+thanks|tack(?:\s+så\s+mycket)?|danke(?:\s+schön)?|vielen\s+dank|merci|"
+    r"gracias|grazie|good\s+(?:morning|afternoon|evening)|god\s+(?:morgon|kväll|eftermiddag)|guten\s+(?:morgen|tag|abend)|"
+    r"congrats|congratulations|grattis|glückwunsch))"
+    r"[ \t]*[,!]?[ \t]+([A-ZÀ-ÖØ-Þ][a-zà-öø-ÿ'’-]{1,40}[ \t]+[A-ZÀ-ÖØ-Þ][a-zà-öø-ÿ'’-]{1,40})"
+    r"(?=[ \t]*(?:[!,.?:;]|$|(?i:for|för|für|on|på|zu)\b))"
 )
 _GENERIC_GREETING = frozenset(
     "alla all back everyone everybody team world there kollegor vänner tillbaka welt mundo monde världen verden wereld google siri alexa cortana jude folks guys kollegen kolleginnen leute freunde amigos amigas todos todas tous collègues alle iedereen allemaal zusammen".split()
@@ -270,12 +284,33 @@ def redact_explicit_person_cues(
             return replace(match)
 
         text = _SIGNATURE_BLOCK_NAME.sub(block, text)
+    def greeting_pair(match: re.Match[str]) -> str:
+        names = (match.group(1), match.group(2))
+        if any(n.casefold() in _GENERIC_GREETING or n.casefold() in blocked() for n in names):
+            return match.group(0)
+        out = match.group(0)
+        start2 = match.start(2) - match.start()
+        out = out[:start2] + person_token(names[1]) + out[start2 + len(names[1]):]
+        start1 = match.start(1) - match.start()
+        return out[:start1] + person_token(names[0]) + out[start1 + len(names[0]):]
+
+    text = _GREETING_PAIR_CUE.sub(greeting_pair, text)
+
     text = _GREETING_NAME_CUE.sub(
         lambda match: replace(match)
         if match.group(1).split()[0].casefold() not in _GENERIC_GREETING
         else match.group(0),
         text,
     )
+    def thanks_full_name(match: re.Match[str]) -> str:
+        name = match.group(1)
+        if _UNIT_NAME_RE.search(name) or any(
+                w.casefold() in blocked() or w.casefold() in _GENERIC_GREETING or w.casefold() in _MEETING_TOPIC_WORDS
+                for w in name.split()):
+            return match.group(0)
+        return match.group(0)[:match.start(1) - match.start()] + person_token(name)
+
+    text = _THANKS_FULL_NAME_CUE.sub(thanks_full_name, text)
     text = _SOCIAL_ACTIVITY.sub(
         lambda match: match.group(0)
         if match.group(1).casefold() in _ACTIVITY_NON_PERSONS or (len(match.group(1)) >= 7 and match.group(1).casefold().endswith("bot"))
