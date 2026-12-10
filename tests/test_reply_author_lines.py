@@ -1,4 +1,6 @@
 """Reply-quote headers and Name <email> display names in several mail clients."""
+import re
+
 import pytest
 
 from gateway.plugin_redaction import PublicRedactor
@@ -420,5 +422,37 @@ def test_surname_first_recipient_matches_given_name_first_token():
     "To: Engineering, Design; Product",
 ])
 def test_comma_lists_in_headers_without_people_stay_readable(text):
+    for out in _both(text):
+        assert out == text
+
+
+@pytest.mark.parametrize("text,leaks", [
+    ("Direct message with Quirin Habermehl", ("Quirin", "Habermehl")),
+    ("DM: Ylvi Brennecke", ("Ylvi", "Brennecke")),
+    ("Konversation med Ylvi Brennecke", ("Ylvi", "Brennecke")),
+    ("Huddle with Ylvi Brennecke", ("Ylvi", "Brennecke")),
+    ("Recording of Ylvi Brennecke", ("Ylvi", "Brennecke")),
+    ("Meeting with Quirin Habermehl, Ylvi Brennecke", ("Quirin", "Habermehl", "Ylvi", "Brennecke")),
+    ("Meeting with Anna Berg, Erik Lund, Sara Ek", ("Anna", "Berg", "Erik", "Lund", "Sara", "Ek")),
+])
+def test_conversation_titles_and_comma_lists_are_protected(text, leaks):
+    for out in _both(text):
+        words = set(re.sub(r"PERSON_[0-9A-F]+", " ", out).replace(",", " ").split())
+        assert not words & set(leaks), out
+
+
+@pytest.mark.parametrize("text,kept", [
+    ("Meeting with Quirin Habermehl, Stockholm Office", "Stockholm Office"),
+    ("Interview with Anna Berg, Senior Engineer", "Senior Engineer"),
+    ("Meeting with Anna Berg, Room 4B", "Room 4B"),
+    ("Call with Quirin Habermehl, Next Steps", "Next Steps"),
+])
+def test_places_and_titles_after_a_hidden_name_stay_readable(text, kept):
+    for out in _both(text):
+        assert out.endswith(kept)
+
+
+@pytest.mark.parametrize("text", ["Conversation with Support Team", "Thread with Release Notes", "Recording of Q4 Planning"])
+def test_conversation_titles_without_people_stay_readable(text):
     for out in _both(text):
         assert out == text

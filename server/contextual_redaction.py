@@ -181,6 +181,8 @@ STRONG_CUES = (
     r"farewell\s+to|in\s+memory\s+of|vidarebefordrat\s+av|på\s+uppdrag\s+av|eskalerad\s+till|"
     r"shared\s+with|seen\s+by|viewed\s+by|liked\s+by|you\s+and|du\s+och|"
     r"läst\s+av|sett\s+av|delad\s+med|gesehen\s+von|gelesen\s+von|vu\s+par|visto\s+por|"
+    r"direct\s+message\s+with|dm\s*:|conversation\s+with|konversation\s+med|thread\s+with|huddle\s+with|"
+    r"screen\s+share\s+from|recording\s+of|inspelning\s+av|group\s+chat\s+with|gruppchatt\s+med|"
     r"meeting\s+notes|notes\s+(?:on|from)|feedback\s+(?:for|on|from)|reference\s+check|mötesanteckningar|feedback\s+till|"
     r"congratulate|happy\s+birthday,?|grattis(?:\s+på\s+födelsedagen)?,?|"
     r"message\s+from|email\s+from|mail\s+from|reply\s+to|cc|bcc|attendee|assigned\s+to|assignee|dm\s+with|"
@@ -472,7 +474,14 @@ _PAIR_AFTER_TOKEN_RE = re.compile(
 # "Shared with PERSON_… and Ylvi Brennecke": a full name joined to a person
 # already found. A single word must be a listed name ("PERSON_… and Design" is not).
 _AND_AFTER_TOKEN_RE = re.compile(
-    r"(?<![0-9A-Za-z_])(?P<tok>PERSON_[0-9A-F]{4,})(?P<mark>,?\s+(?:and|och|und|et|y|og)\s+)(?P<name>" + _PAIR_NAME + r")(?![\w'’-])"
+    r"(?<![0-9A-Za-z_])(?P<tok>PERSON_[0-9A-F]{4,})(?P<mark>,?\s+(?:and|och|und|et|y|og)\s+|,[ \t]+(?=\S+[ \t]+\S))(?P<name>" + _PAIR_NAME + r")(?![\w'’-])"
+)
+# Job titles and seniority after a hidden name: "PERSON_…, Senior Engineer".
+_ROLE_WORDS = frozenset(
+    "senior junior principal staff chief head lead engineer engineering manager director designer developer consultant "
+    "analyst architect scientist researcher specialist coordinator officer president founder partner associate advisor "
+    "recruiter assistant intern student teacher professor nurse doctor owner administrator representative product "
+    "office room hq campus floor".split()
 )
 # Outlook's surname-first recipients in a mail or invitation header field:
 # "From: Habermehl, Quirin", "To: Habermehl, Quirin; Brennecke, Ylvi",
@@ -1387,7 +1396,9 @@ class Detector:
                 out)
             out = _AND_AFTER_TOKEN_RE.sub(
                 lambda m: m.group("tok") + m.group("mark") + self.person_token(m.group("name"))
-                if pair_ok(m.group("name"), "/") else m.group(0),
+                if pair_ok(m.group("name"), "/") and not any(
+                    w.casefold() in _PLACE_WORDS or w.casefold() in _ROLE_WORDS for w in m.group("name").split())
+                else m.group(0),
                 out)
         def surname_first_field(m: re.Match[str]) -> str:
             def entry(e: re.Match[str]) -> str:
