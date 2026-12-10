@@ -742,6 +742,12 @@ _ORG_SUFFIX_WORDS = frozenset(
     "corp corporation inc ltd llc gmbh ag ab oy as aps plc co company group holding holdings bank kommun region "
     "stad förening stiftelse".split()
 )
+# Web mail names the mailbox owner in the segment before the app: "Mail - Ylvi Brennecke - Outlook",
+# "Re: Budget - Quirin Habermehl - Outlook", "Ylvi Brennecke (1) - Gmail".
+_MAILBOX_OWNER_RE = re.compile(
+    r"(?:^|(?<=\s[-–—]\s))(?P<name>" + _HR_NAME + r")(?=[ \t]*(?:\(\d+\))?[ \t]+[-–—][ \t]+"
+    r"(?:Outlook|Gmail|Proton\s?Mail|Yahoo\s+Mail|iCloud\s+Mail|Fastmail|GMX|Web\.de|Mail)[ \t]*$)"
+)
 _TICKET_WORDS = frozenset(
     "password reset printer laptop access request error issue bug outage crash refund return returns replacement "
     "account login logout upgrade downgrade install setup update license licence invoice payment delivery shipment "
@@ -1481,6 +1487,10 @@ class Detector:
                 return m.group(0)
             return hr_name(m)
         out = _RECORD_NAME_RE.sub(record_name, out)
+        if out.endswith(("Outlook", "Gmail", "Mail", "Fastmail", "GMX", "Web.de")):
+            out = _MAILBOX_OWNER_RE.sub(
+                lambda m: m.group(0) if any(w.casefold() in _TICKET_WORDS or w.casefold() in _ORG_SUFFIX_WORDS
+                                            for w in m.group("name").split()) else hr_name(m), out)
         if _UPPER_PAIR_RE.search(out):
             out = _HR_DOC_NAME_UPPER_RE.sub(
                 lambda m: hr_name(m) if not any(len(w) > 1 and w.isupper() and w.casefold() in _ACRONYM_WORDS

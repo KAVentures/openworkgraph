@@ -2736,3 +2736,21 @@ def test_names_after_numbered_case_ticket_and_order_records_are_pseudonymized():
                  "Order #5 - Wrong Size", "Case 42 - Microsoft Teams", "Invoice 2026-118 - Svea Bank"]:
         for out in _both(text):
             assert out == text, (text, out)
+
+
+def test_webmail_mailbox_owner_names_are_pseudonymized():
+    for text, name in [
+        ("Mail - Ylvi Brennecke - Outlook", "Brennecke"),
+        ("Inbox - Quirin Habermehl - Outlook", "Habermehl"),
+        ("Re: Budget - Ylvi Brennecke - Outlook", "Brennecke"),
+        ("Quirin Habermehl (1) - Gmail", "Habermehl"),
+        ("Calendar - Ylvi Brennecke - Outlook", "Brennecke"),
+    ]:
+        for out in _both(text):
+            assert name not in out and "PERSON_" in out, (text, out)
+    for text in ["Mail - Product Team - Outlook", "Mail - Acme Corp - Outlook", "Inbox - Gmail",
+                 "Sent Items - Outlook", "Mail - Shared Mailbox - Outlook", "Mail - Customer Support - Outlook",
+                 "Project Phoenix - Outlook", "Weekly Sync - Outlook", "Black Friday - Gmail",
+                 "Microsoft Teams - Outlook", "Out Of Office - Outlook"]:
+        for out in _both(text):
+            assert out == text, (text, out)
