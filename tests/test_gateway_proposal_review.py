@@ -83,3 +83,6 @@ def test_proposal_pin_preserves_material_coverage_but_not_implicit_read_clock():
     explicit = deepcopy(bundle)
     explicit["provenance"]["requested_window"]["until"] = "2026-12-07T10:00:00Z"
     assert proposal_pin_bundle(explicit) == explicit
+    changed = deepcopy(explicit)
+    changed['provenance']['gateway_source_coverage']['snapshot_until'] = '2026-12-07T10:00:01Z'
+    assert digest(proposal_pin_bundle(changed)) != digest(proposal_pin_bundle(explicit))
