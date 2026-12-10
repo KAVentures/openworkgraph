@@ -1717,3 +1717,30 @@ def test_chat_message_headers_are_pseudonymized(text, leaked):
 def test_bot_team_and_event_headers_stay_readable(text):
     for out in _both(text):
         assert out == text
+
+
+@pytest.mark.parametrize(
+    "text, leaked",
+    [
+        ("me, Quirin 3", "Quirin"),
+        ("Quirin, me (3)", "Quirin"),
+        ("Ylvi Brennecke, me 4", "Brennecke"),
+        ("Quirin Habermehl, Ylvi .. me 7", "Ylvi"),
+        ("jag, Quirin 3", "Quirin"),
+    ],
+)
+def test_thread_sender_lists_are_pseudonymized(text, leaked):
+    for out in _both(text):
+        assert leaked not in out
+
+
+def test_thread_sender_list_keeps_an_existing_hosted_token():
+    redactor = PublicRedactor(secret="k" * 32, principal="o|a", owner_names=[])
+    token = redactor.text("Hi Quirin,").split()[1].rstrip(",")
+    assert redactor.text("me, Quirin 3") == f"me, {token} 3"
+
+
+@pytest.mark.parametrize("text", ["Sales, me 3", "Inbox, me 2", "GitHub, me 4"])
+def test_service_and_folder_sender_lists_stay_readable(text):
+    for out in _both(text):
+        assert out == text

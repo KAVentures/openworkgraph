@@ -217,6 +217,14 @@ _MEETING_TOPIC_WORDS = frozenset(
     "interview offsite social party celebration lunch fika breakfast dinner "
     "forum group working frontend backend mobile web infra devops qa ux ui research analytics ai ml api client".split()
 )
+# A mail thread's sender list with the reader as "me" and a message count:
+# "me, Quirin 3", "Ylvi Brennecke, me (4)", "Quirin Habermehl, Ylvi .. me 7".
+_SELF_WORDS = frozenset("me jag ich moi yo mig eu io".split())
+_SENDER_ITEM = r"(?:[A-ZÅÄÖ][\w'’-]{1,30}(?:[ \t][A-ZÅÄÖ][\w'’-]{1,30}){0,2}|me|jag|ich|moi|yo|mig|eu|io)"
+_SENDER_LIST = re.compile(
+    r"(?:^|(?<=\n))[ \t]*(" + _SENDER_ITEM + r"(?:(?:,|[ \t]\.\.)[ \t]+" + _SENDER_ITEM + r")+)"
+    r"[ \t]+\(?\d{1,3}\)?[ \t]*(?=$|\n)"
+)
 _SLASH_SIGNOFF_WORDS = frozenset(
     "thanks thx ty cheers regards best br mvh tack hälsningar hälsning danke gruß grüße merci cordialement "
     "gracias saludos obrigado grazie".split()
@@ -305,6 +313,25 @@ def redact_explicit_person_cues(
     # department signs, not a person.
     text = _SELF_NAME_CUE.sub(
         lambda match: match.group(0) if _UNIT_NAME_RE.search(match.group(1)) else replace(match), text)
+    def sender_list(match: re.Match[str]) -> str:
+        items = re.split(r"(,[ \t]+|[ \t]\.\.[ \t]+)", match.group(1))
+        names = items[0::2]
+        if not any(n in _SELF_WORDS for n in names):
+            return match.group(0)
+        def done(n: str) -> bool:  # already a privacy token: "PERSON_F888713B30"
+            return re.fullmatch(r"[A-Z][A-Z_]*_[0-9A-F]{6,}", n) is not None
+        others = [n for n in names if n not in _SELF_WORDS and not done(n)]
+        if not others:
+            return match.group(0)
+        if any(w.casefold() in blocked() or w.casefold() in _MEETING_TOPIC_WORDS
+                             or w.casefold() in _SYSTEM_SPEAKERS for n in others for w in n.split()):
+            return match.group(0)
+        if any(_UNIT_NAME_RE.search(n) for n in others):
+            return match.group(0)
+        items[0::2] = [n if n in _SELF_WORDS or done(n) else person_token(n) for n in names]
+        start = match.start(1) - match.start()
+        return match.group(0)[:start] + "".join(items) + match.group(0)[match.end(1) - match.start():]
+    text = _SENDER_LIST.sub(sender_list, text)
     def slash_signature(match: re.Match[str]) -> str:
         # "Frontend / Backend", "Sales / Design": a pair of topics, not a
         # sign-off like "Thanks / Quirin".
