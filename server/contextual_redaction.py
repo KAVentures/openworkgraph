@@ -563,6 +563,12 @@ _POSSESSIVE_OWNER_RE = re.compile(
     r"|(?<![\w'’-])(?P<sv>" + _REPLY_AUTHOR_WORD + r"\s" + _REPLY_AUTHOR_WORD + r")(?P<svs>s)"
     r"(?=\s(?:kalender|möte|möten|födelsedag|anteckningar|inkorg|profil|schema|semester|sjukskrivning|"
     r"läkartid|läkarbesök|diagnos|recept|provsvar|terapi|journal|vårdplan|remiss)(?![\w]))"
+    # A single first name in the genitive only before a dismissal, leave, pay or
+    # health noun: "Quirins uppsägning", "Ylvis sjukskrivning", "Quirins Kündigung".
+    r"|(?<![\w'’-])(?P<sv1>[A-ZÅÄÖÜ][a-zåäöüéè]{2,})(?P<sv1s>s)"
+    r"(?=\s(?:uppsägning|avsked|sjukskrivning|sjukfrånvaro|föräldraledighet|diagnos|lönespecifikation|"
+    r"lönesamtal|begravning|skilsmässa|Kündigung|Krankschreibung|Krankmeldung|Elternzeit|Diagnose|"
+    r"Lohnabrechnung|Gehaltsabrechnung|Beerdigung|Scheidung|Abmahnung)(?![\w]))"
 )
 # Parties named by their role, not a person: "The Candidate's resume", "The Tenant's contract".
 _POSSESSIVE_PARTY_WORDS = frozenset(
@@ -587,6 +593,10 @@ _HR_DOCS = (
     r"(?:onboarding|offboarding)(?:\s+(?:checklist|plan|tasks|schedule))?|employee\s+(?:profile|record|file)|"
     r"time\s+off\s+request|absence\s+request|vacation\s+request|ledighetsansökan|semesteransökan|urlaubsantrag|"
     r"reference\s+check|background\s+check|referenzen|"
+    # Recruitment and probation records: "Interview feedback: Ylvi Brennecke", "Provanställning Quirin Habermehl".
+    r"interview\s+(?:feedback|scorecard|debrief|evaluation|assessment)|intervjuanteckningar|intervju(?=\s+[A-ZÅÄÖ])|referenstagning|"
+    r"referenskontroll|vorstellungsgespräch|bewerbungsgespräch|probation(?:ary)?\s+(?:review|period|assessment)|"
+    r"provanställning|probezeitgespräch|"
     r"employment\s+(?:contract|agreement)|offer\s+letter|anställningserbjudande|contract|arbeitsvertrag|anstellungsvertrag|anställningsavtal|arbeitszeugnis|zeugnis|"
     r"termination|kündigung|uppsägning|personnel\s+file|personalakte|interview\s+notes|scorecard|"
     r"invoice\s+for|expense\s+report|travel\s+request|leave\s+request|sick\s+note|krankmeldung|"
@@ -676,7 +686,7 @@ _DOCUMENT_WORDS = frozenset(
     "form forms renewal application template templates guidelines guide policy checklist scan copy front back "
     "seiten portal konto inloggning auskunft kostenlos gratis universitet universität university högskola hochschule "
     "college gymnasium supplement region regionen landsting buchung buchungen neue neuer termine rights holder "
-    "holders requirements eligibility "
+    "holders requirements eligibility dagens nyheter tidning zeitung news "
     "drug drugs disease diseases disorder disorders syndrome symptoms treatment treatments pharmacy pharmacies "
     "apotek apotheke coverage codes infection cancer diabetes schedule schema stad kommun höstlov sportlov "
     "jullov sommarlov påsklov lov ferien features sidor credit permit permits work visa visas "
@@ -1525,6 +1535,17 @@ class Detector:
         if "," in out or "." in out:
             out = _HR_DOC_NAME_VARIANT_RE.sub(hr_name_variant, out)
         def possessive_owner(m: re.Match[str]) -> str:
+            if m.group("sv1"):
+                w = m.group("sv1").casefold()
+                bases = {w, w + "s", w[:-1], w[:-2], w[:-3]}
+                if any(b in reply_blocked or b in LOWERCASE_COMMON_WORDS or b in STOPWORDS
+                       or b in _DOCUMENT_WORDS or b in _ROLE_WORDS or b in _POSSESSIVE_PARTY_WORDS
+                       or b in _PLACE_WORDS or b in _HEALTH_NON_NAMES or b in _GENERIC_GREETING for b in bases):
+                    return m.group(0)
+                # Common nouns take the genitive too ("Chefens", "Bolagets"), so the base must be a given name.
+                if not self._first(m.group("sv1")):
+                    return m.group(0)
+                return self.person_token(m.group("sv1")) + "s"
             name = m.group("name") or m.group("full") or m.group("sv")
             suffix = m.group("s") or m.group("fs") or m.group("svs")
             words = name.split()

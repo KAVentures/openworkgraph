@@ -2802,3 +2802,31 @@ def test_court_papers_and_fines_pseudonymize_the_party():
                  "Summons of the Dead - Steam", "Police report template"]:
         for out in _both(text):
             assert out == text, (text, out)
+
+
+def test_recruitment_and_probation_records_pseudonymize_the_candidate():
+    for text, name in [("Referenstagning Quirin Habermehl", "Habermehl"),
+                       ("Interview feedback: Ylvi Brennecke", "Brennecke"),
+                       ("Intervju Quirin Habermehl - Rekrytering", "Habermehl"),
+                       ("Probation review Quirin Habermehl", "Habermehl"),
+                       ("Provanställning Ylvi Brennecke", "Brennecke"),
+                       ("Vorstellungsgespräch Ylvi Brennecke", "Brennecke")]:
+        for out in _both(text):
+            assert name not in out and "PERSON_" in out, (text, out)
+    for text in ["Probezeit Kündigung Frist", "Intervju - Dagens Nyheter", "Intervju Dagens Nyheter",
+                 "Interview feedback template", "Provanställning regler - Unionen"]:
+        for out in _both(text):
+            assert out == text, (text, out)
+
+
+def test_single_first_name_genitive_before_sensitive_noun_is_pseudonymized():
+    for text, name in [("Kristians lönesamtal", "Kristian"), ("Torstens begravning", "Torsten"),
+                       ("Gustavs avsked", "Gustav"), ("Eriks diagnos", "Erik"),
+                       ("Gustavs Kündigung", "Gustav")]:
+        for out in _both(text):
+            assert name not in out and "PERSON_" in out, (text, out)
+    for text in ["Chefens uppsägning", "Företagets uppsägning", "Arbetsgivarens uppsägning", "Bolagets uppsägning",
+                 "Personalens sjukfrånvaro", "Arbeitgebers Kündigung", "Barnets diagnos", "Kollegas sjukskrivning",
+                 "Sveriges föräldraledighet", "Pappas begravning", "Mamas Beerdigung"]:
+        for out in _both(text):
+            assert out == text, (text, out)
