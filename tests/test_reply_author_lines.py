@@ -3429,3 +3429,22 @@ def test_surname_like_everyday_word_pairs_stay_readable():
     for text in ("Call with Jack Black", "Email from Anna Winter", "Meeting with Mr Winter", "Call with Winter"):
         local, hosted = _both(text)
         assert "PERSON_" in local and "PERSON_" in hosted, (text, local, hosted)
+
+
+def test_surname_first_files_and_person_folders_are_protected() -> None:
+    for text in (
+        "Lindqvist_Anna_Zeugnis.pdf",
+        "C:\\Clients\\Anna Lindqvist\\Contract.docx",
+        "OneDrive - Acme/Anna Lindqvist - Personal",
+    ):
+        for out in _both(text):
+            assert "Lindqvist" not in out, (text, out)
+    for text in (
+        "Marketing_Plan_Final.pdf",
+        "Price_List_2025.pdf",
+        "/Shared/Project Files/Plan.pdf",
+        "/Users/me/Google Drive/Marketing Team/Q3",
+        "/Projects/Green Field/Report",
+    ):
+        for out in _both(text):
+            assert out == text, (text, out)

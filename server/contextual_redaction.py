@@ -644,6 +644,11 @@ _CASE_PUBLIC_PARTIES = frozenset(
     "stadt gemeinde land landkreis kreis republik freistaat bundesrepublik staatsanwaltschaft finanzamt "
     "jobcenter bundesagentur agentur kommune staat".split()
 )
+# A folder named after a person: "~/Dropbox/Quirin Habermehl/CV.pdf", "OneDrive - Acme/Anna Lindqvist - Personal".
+_PATH_PERSON_SEGMENT_RE = re.compile(
+    r"(?<=[/\\])(?P<name>" + _REPLY_AUTHOR_WORD + r"(?:\s" + _REPLY_AUTHOR_WORD + r"){1,2})"
+    r"(?=[/\\]|\s[-–]\s[^/\\\n]{1,40}(?:[/\\]|$))"
+)
 _CHANNEL_SLUG_RE = re.compile(r"(?<![\w#&])#(?P<slug>[a-z][a-z0-9_-]{2,80})(?![\w-])")
 # File names carry a given name and surname anywhere in the stem:
 # "Scan_Erik_Johansson_ID.pdf", "headshot_anna_lindqvist.png", "AnnaLindqvist_Resume.docx".
@@ -1831,11 +1836,32 @@ class Detector:
                     changed = True
                     idx += 4
                     continue
+                # Surname first, as HR and school systems export: "Lindqvist_Anna_Zeugnis.pdf".
+                if (a.isalpha() and b.isalpha() and (a.islower() == b.islower()) and parts[idx + 1] == "_"
+                        and full_listed(b, a)):
+                    parts[idx] = self.person_token(f"{b.capitalize()} {a.capitalize()}")
+                    parts[idx + 1] = parts[idx + 2] = ""
+                    changed = True
+                    idx += 4
+                    continue
                 idx += 2
             return "".join(parts) + m.group("ext") if changed else m.group(0)
 
         if "." in out:
             out = _FILE_STEM_RE.sub(file_stem, out)
+
+        def path_person(m: re.Match[str]) -> str:
+            words = m.group("name").split()
+            if any(w.casefold() in reply_blocked or w.casefold() in LOWERCASE_COMMON_WORDS or w.casefold() in COMMON_TITLE_WORDS
+                   or w.casefold() in _DOCUMENT_WORDS or w.casefold() in ORGANIZATIONS or w.casefold() in _PLACE_WORDS
+                   or w.casefold() in _TEAM_WORDS for w in words):
+                return m.group(0)
+            if not ((self._first(words[0]) and not self._ambiguous(words[0])) or self._surname(words[-1])):
+                return m.group(0)
+            return self.person_token(m.group("name"))
+
+        if "/" in out or "\\" in out:
+            out = _PATH_PERSON_SEGMENT_RE.sub(path_person, out)
 
         def concat_handle(m: re.Match[str]) -> str:
             h = m.group("h")
