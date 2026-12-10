@@ -65,7 +65,8 @@ _SYSTEM_SPEAKERS = frozenset(
     "server build deploy deployment monitor monitoring alert alerts alertmanager pipeline scheduler cron service "
     "assistant agent support helpdesk notification notifications reminder calendar meeting room standup notes "
     "release daily weekly agenda update updates summary log logs error warning info debug screen sharing recording "
-    "transcription captions whiteboard poll breakout lobby waiting".split()
+    "transcription captions whiteboard poll breakout lobby waiting bahn telekom airlines airways bank kundtjänst "
+    "kundenservice customer".split()
 )
 # Meeting participants: a role or pronoun tag after the name ("Ylvi
 # Brennecke (she/her)", "Quirin Habermehl (Host)"), or a presence verb after
@@ -105,6 +106,12 @@ _MEETING_PARTICIPANT = re.compile(
     # E-signature notices: "Ylvi Brennecke has signed your document - DocuSign".
     r"has\s+signed|signed\s+(?:your|the)\s+(?:document|envelope|agreement|contract)|declined\s+to\s+sign|"
     r"har\s+signerat|har\s+undertecknat|hat\s+(?:unterschrieben|unterzeichnet|signiert)|"
+    # Messages, mentions, calls and connection requests in Swedish, German and French.
+    r"har\s+skickat|skickade\s+dig|hat\s+(?:dir|Ihnen|ihnen)\s+(?:\w+\s+){0,2}(?:gesendet|geschickt)|"
+    r"vill\s+(?:ansluta|ha\s+kontakt)|möchte\s+sich\s+(?:mit\s+(?:dir|Ihnen)\s+)?vernetzen|"
+    r"har\s+nämnt\s+dig|nämnde\s+dig|hat\s+(?:dich|Sie)\s+erwähnt|har\s+kommenterat|hat\s+kommentiert|"
+    r"har\s+svarat|hat\s+geantwortet|t['’]a\s+(?:envoyé|mentionné|invité)|vous\s+a\s+(?:envoyé|mentionné)|"
+    r"ringde|har\s+ringt|hat\s+angerufen|vous\s+a\s+appelé|te\s+ha\s+(?:enviado|mencionado|llamado)|"
     r"(?:accepted|declined|tentatively\s+accepted)\s+(?:this|the|your)\s+invitation|"
     r"via\s+(?:Google\s+(?:Docs|Sheets|Slides|Drive|Calendar|Chat)|Slack|Microsoft\s+Teams|Dropbox|DocuSign|Calendly|LinkedIn)|"
     r"invited\s+you|has\s+invited\s+you|shared\s+(?:a|an|the)\s+\w+\s+with\s+you|has\s+shared|"

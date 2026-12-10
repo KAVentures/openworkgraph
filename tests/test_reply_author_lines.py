@@ -2903,3 +2903,24 @@ def test_celebrations_and_couples_pseudonymize_the_people():
                  "Wedding planning checklist"]:
         for out in _both(text):
             assert out == text, (text, out)
+
+
+def test_multilingual_message_and_call_notices_pseudonymize_the_sender():
+    for text, name in [("Ylvi Brennecke har skickat ett meddelande", "Brennecke"),
+                       ("Quirin Habermehl hat dir eine Nachricht gesendet", "Habermehl"),
+                       ("Ylvi Brennecke vill ansluta", "Brennecke"),
+                       ("Quirin Habermehl möchte sich vernetzen", "Habermehl"),
+                       ("Ylvi Brennecke har nämnt dig", "Brennecke"),
+                       ("Quirin Habermehl hat dich erwähnt", "Habermehl"),
+                       ("Ylvi Brennecke har kommenterat", "Brennecke"),
+                       ("Quirin Habermehl hat kommentiert", "Habermehl"),
+                       ("Ylvi Brennecke t'a envoyé un message", "Brennecke"),
+                       ("Quirin Habermehl ringde", "Habermehl"),
+                       ("Ylvi Brennecke hat angerufen", "Brennecke")]:
+        for out in _both(text):
+            assert name not in out and "PERSON_" in out, (text, out)
+    for text in ["Deutsche Bahn hat dir eine Nachricht gesendet", "Deutsche Bahn sent you a message",
+                 "Deutsche Telekom invited you", "Google Kalender har skickat en inbjudan",
+                 "Microsoft Teams hat kommentiert", "Ditt Paket har skickats", "Customer Support sent you a message"]:
+        for out in _both(text):
+            assert out == text, (text, out)
