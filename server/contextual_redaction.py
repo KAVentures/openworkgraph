@@ -243,7 +243,12 @@ STRONG_CUES = (
     r"shared\s+with|seen\s+by|viewed\s+by|liked\s+by|you\s+and|du\s+och|"
     r"läst\s+av|sett\s+av|delad\s+med|gesehen\s+von|gelesen\s+von|vu\s+par|visto\s+por|"
     # A meal or fika then a dash or colon: "Lunch – Quirin Habermehl"; "Lunch Menu Today" is not a cue.
-    r"(?:lunch|fika|coffee|dinner|middag|frukost|breakfast)\s*[–—:]|"
+    r"(?:lunch|fika|coffee|dinner|middag|frukost|breakfast|catch[-\s]?up)\s*[–—:]|catch[-\s]?up\s+-(?=\s)|"
+    # More meals and visits: "Drinks with …", "Lunch w/ …", "Mittagessen mit …", "Middag hos …".
+    r"drinks\s+with|breakfast\s+with|brunch\s+with|walk\s+with|"
+    r"(?:lunch|coffee|dinner|drinks|breakfast|brunch|call|sync|meeting|1:1|catch-?up|chat)\s+w/|"
+    r"mittagessen\s+mit|abendessen\s+mit|frühstück\s+mit|kaffee\s+mit|essen\s+mit|"
+    r"middag\s+hos|lunch\s+hos|fika\s+hos|abendessen\s+bei|essen\s+bei|dîner\s+(?:avec|chez)|déjeuner\s+avec|"
     r"møte\s+med|møde\s+med|samtale\s+med|opkald\s+fra|anrop\s+fra|ubesvaret\s+opkald\s+fra|tapt\s+anrop\s+fra|"
     r"tapaaminen\s*:|palaveri\s*:|puhelu\s*:|puhelu\s+käyttäjältä|vastaamaton\s+puhelu\s*:|"
     r"talked\s+(?:to|with)|spoke\s+(?:to|with)|speaking\s+with|waiting\s+(?:on|for)|blocked\s+by|"

@@ -2924,3 +2924,21 @@ def test_multilingual_message_and_call_notices_pseudonymize_the_sender():
                  "Microsoft Teams hat kommentiert", "Ditt Paket har skickats", "Customer Support sent you a message"]:
         for out in _both(text):
             assert out == text, (text, out)
+
+
+def test_meals_visits_and_catch_ups_pseudonymize_the_person():
+    for text, name in [("Mittagessen mit Quirin Habermehl", "Habermehl"),
+                       ("Lunch w/ Ylvi Brennecke", "Brennecke"),
+                       ("Drinks with Quirin Habermehl - Friday", "Habermehl"),
+                       ("Middag hos Quirin Habermehl", "Habermehl"),
+                       ("Abendessen bei Ylvi Brennecke", "Brennecke"),
+                       ("Breakfast with Ylvi Brennecke", "Brennecke"),
+                       ("Catch up - Quirin Habermehl", "Habermehl"),
+                       ("Catch-up - Ylvi Brennecke", "Brennecke")]:
+        for out in _both(text):
+            assert name not in out and "PERSON_" in out, (text, out)
+    for text in ["Lunch with the team", "Drinks with Marketing Team", "Mittagessen mit Kollegen", "Middag hos Mamma",
+                 "Catch up - Weekly Planning", "Essen bei Vapiano", "Kaffee mit Milch", "Brunch: Best Spots in Stockholm",
+                 "Drinks: Happy Hour Menu", "Sync w/ Design Team", "Catch Up - Netflix", "Catch-up TV - SVT Play"]:
+        for out in _both(text):
+            assert out == text, (text, out)
