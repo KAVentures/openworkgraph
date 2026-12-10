@@ -3196,3 +3196,13 @@ def test_social_authors_booking_pages_and_absence_labels_protect_people():
                  "Frånvarande: Hela Teamet", "Abwesenheit: Urlaub bis Montag", "Apple's screen time"):
         local, hosted = _both(text)
         assert "PERSON_" not in local and "PERSON_" not in hosted, (text, local, hosted)
+
+
+def test_everyday_phrases_after_strong_cues_stay_readable():
+    for text in ("Birthday: Cake Ideas", "Birthday: Gift Ideas", "Geburtstag: Party Ideen", "Gift for Secret Santa",
+                 "Reservation for Party Size", "Dinner with Future Founders", "Bewerber: Neue Stelle",
+                 "Recording of Town Hall"):
+        assert _both(text) == (text, text), text
+    for text in ("Birthday: Anna Lindqvist", "Recording of Anna Hall", "Dinner with Anna Lindqvist"):
+        local, hosted = _both(text)
+        assert "Anna" not in local and "Anna" not in hosted, (text, local, hosted)
