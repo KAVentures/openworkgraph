@@ -2652,3 +2652,15 @@ def test_authorship_labels_and_standalone_full_name_pairs_are_pseudonymized():
                  "New York <> San Francisco", "Google Cloud <> Microsoft Azure"]:
         for out in _both(text):
             assert out == text, (text, out)
+
+
+def test_talk_to_cues_pseudonymize_full_names_but_not_teams():
+    for text, name in [("Talk to Ylvi Brennecke about budget", "Brennecke"),
+                       ("Speak with Quirin Habermehl", "Habermehl"),
+                       ("Prata med Quirin Habermehl", "Habermehl")]:
+        for out in _both(text):
+            assert name not in out and "PERSON_" in out, (text, out)
+    for text in ["Talk to Sales Team", "Talk to us", "Speak to an Advisor", "Talk to Support",
+                 "Speak with Customer Service", "Talk to Marketing", "@user.name"]:
+        for out in _both(text):
+            assert out == text, (text, out)

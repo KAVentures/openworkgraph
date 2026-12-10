@@ -173,7 +173,7 @@ STRONG_CUES = (
     r"reunión\s+con|llamada\s+con|riunione\s+con|chiamata\s+con|afspraak\s+met|overleg\s+met|"
     r"(?:last\s+)?edited\s+by|created\s+by|modified\s+by|owned\s+by|approved\s+by|signed\s+by|uploaded\s+by|"
     r"reviewed\s+by|shared\s+by|posted\s+by|submitted\s+by|requested\s+by|authored\s+by|"
-    r"prepared\s+by|written\s+by|drafted\s+by|compiled\s+by|author\s*:|authors\s*:|författare\s*:|"
+    r"talk\s+to|speak\s+(?:to|with)|prata\s+med|snacka\s+med|sprich\s+mit|prepared\s+by|written\s+by|drafted\s+by|compiled\s+by|author\s*:|authors\s*:|författare\s*:|"
     r"verfasser(?:in)?\s*:|autor(?:in)?\s*:|auteur\s*:|erstellt\s+von|verfasst\s+von|skriven\s+av|"
     r"upprättad\s+av|framtagen\s+av|rédigé\s+par|"
     r"chatt\s+med|chat\s+mit|unterhaltung\s+mit|gespräch\s+mit|conversation\s+avec|discussion\s+avec|"
