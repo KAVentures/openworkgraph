@@ -4070,3 +4070,33 @@ def test_blood_tests_and_vaccinations_protect_the_patient():
     ):
         for out in _both(text):
             assert out == text, (text, out)
+
+
+def test_training_partners_coaches_and_memberships_protect_the_person():
+    for text in (
+        "Training mit Quirin Habermehl",
+        "Träning med Quirin Habermehl",
+        "Padel med Quirin Habermehl",
+        "Golf mit Quirin Habermehl",
+        "Trainer: Quirin Habermehl",
+        "Tränare: Quirin Habermehl",
+        "Coach: Quirin Habermehl",
+        "Mitgliedsantrag Quirin Habermehl",
+    ):
+        for out in _both(text):
+            assert "Habermehl" not in out, (text, out)
+    for text in (
+        "Training mit Kettlebells",
+        "Training mit Microsoft Teams",
+        "Training with Power BI",
+        "Training with Google Analytics",
+        "Padel med Kollegorna",
+        "Tennis mit Freunden",
+        "Coach: Agile Teams",
+        "Trainer: Excel Grundlagen",
+        "Mitgliedsantrag Sportverein Download",
+        "Mitgliedsantrag Formular Verein",
+        "Träning med Personlig Tränare",
+    ):
+        for out in _both(text):
+            assert out == text, (text, out)
