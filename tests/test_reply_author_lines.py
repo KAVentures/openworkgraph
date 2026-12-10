@@ -503,3 +503,15 @@ def test_product_service_and_status_phrases_after_cues_stay_readable(text):
 def test_people_after_cues_are_still_protected(text, leaks):
     for out in _both(text):
         assert not any(leak in out for leak in leaks), out
+
+
+@pytest.mark.parametrize("text", ["Order #123-4567890-1234567", "Order 123-4567890-1234567"])
+def test_hyphenated_order_numbers_are_not_phone_numbers(text):
+    for out in _both(text):
+        assert "PHONE_" not in out
+
+
+@pytest.mark.parametrize("text", ["Call me at +1 (415) 555-0132", "Mobil: 070-1234567", "Phone 415-555-0132"])
+def test_phone_numbers_are_still_hidden(text):
+    for out in _both(text):
+        assert "PHONE_" in out
