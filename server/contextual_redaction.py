@@ -107,7 +107,7 @@ måndag tisdag onsdag torsdag fredag lördag söndag
 STOPWORDS = frozenset("""
 attorney attorneys lawyer lawyers counsel district
 korset stadsmissionen unicef netflix spotify youtube disney hbo hulu twitch reddit wikipedia foundation stiftelse stiftung management förvaltning hausverwaltung charity property properties fastigheter fastighetsbolag bostadsrättsförening brf friskis svettis intrum justitia lowell svea klarna kronofogden
-kids children teens toddlers babies men women him her them everyone everybody someone somebody nobody friends mother's father's mothers fathers valentine's valentines christmas xmas united states kingdom emirates mother father valentine sidor ärenden bokningar inställningar meddelanden dokument keine einträge ergebnisse träffar hela teamet ideas ideen idéer idées secret size founders neue neues neuer neuen första tredje linjen företag företaget swish ihr ihre dein deine mein meine unser unsere ausbildung weiterbildung fortbildung deutsche deutscher deutschen alle today tomorrow yesterday tonight teori teoriprov prov uppkörning download downloads personlig personlige tränare fasta inför efter rückgabe gebühr gebühren zinsen zins vergleich bund länder mandat formular formulare förderung jämförelse pris priser gesucht gesuchte estate agent agents fastighetsbyrån fastighetsbyrå mäklare makler maklerin hemma frist fristen kündigung kündigungsfrist regelung regelungen übersicht tipps tricks projekte vorlagen leitfaden checkliste hinweise ablauf beispiel beispiele liste kunden vänner kompisar freunde neukunde neukunden bestandskunde svenska matematik engelska biologi kemi fysik geografi samhällskunskap slöjd mathematik englisch town tilldelad tilldelat otilldelad zugewiesen klass plus premium creative rated private person privat privatperson wlan zugang wifi zwei drei erwachsene erwachsener
+kids children teens toddlers babies men women him her them everyone everybody someone somebody nobody friends mother's father's mothers fathers valentine's valentines christmas xmas united states kingdom emirates mother father valentine sidor ärenden bokningar inställningar meddelanden dokument keine einträge ergebnisse träffar hela teamet ideas ideen idéer idées secret size founders neue neues neuer neuen första tredje linjen företag företaget swish ihr ihre dein deine mein meine unser unsere ausbildung weiterbildung fortbildung deutsche deutscher deutschen alle today tomorrow yesterday tonight bitte beachten wichtig dringend suche kö kön vorbereitung fragen teori teoriprov prov uppkörning download downloads personlig personlige tränare fasta inför efter rückgabe gebühr gebühren zinsen zins vergleich bund länder mandat formular formulare förderung jämförelse pris priser gesucht gesuchte estate agent agents fastighetsbyrån fastighetsbyrå mäklare makler maklerin hemma frist fristen kündigung kündigungsfrist regelung regelungen übersicht tipps tricks projekte vorlagen leitfaden checkliste hinweise ablauf beispiel beispiele liste kunden vänner kompisar freunde neukunde neukunden bestandskunde svenska matematik engelska biologi kemi fysik geografi samhällskunskap slöjd mathematik englisch town tilldelad tilldelat otilldelad zugewiesen klass plus premium creative rated private person privat privatperson wlan zugang wifi zwei drei erwachsene erwachsener
 program programme programmet season seasons shift shifts clinic clinics klinik kliniken hospital sjukhus sjukhuset vårdcentral vårdcentralen
 folktandvården tandvården mottagning mottagningen praxis vårdgivare healthcare
 inbox outbox sent drafts draft spam trash archive starred important unread read all mail email e-mail
@@ -158,7 +158,7 @@ building tower center centre museum hotel hospital clinic university college sch
 bank capital partners foundation institute group committee kommittén kommitté komitee prize award awards stadium arena bridge island beach
 gatan vägen gata väg torg torget plan station stationen sjukhus sjukhuset vårdcentral skola
 skolan universitet parken hotell museet bank banken stiftelse
-stad staden kommun kommunen region regionen landsting länsstyrelsen stadt gemeinde landkreis bezirk finanzamt amtsgericht landgericht jobcenter arbeitsamt skatteverket försäkringskassan tingsrätt tingsrätten apartments apartment hostel suites lägenheter packstation paketshop paketstation postfiliale filiale kontoret kontor büro office ombud paketombud utlämningsställe stadtwerke sparkasse volksbank raiffeisenbank krankenkasse rentenversicherung lehrstuhl fakultät fachbereich institution institutionen verein sportverein förening föreningen idrottsförening
+stad staden kommun kommunen region regionen landsting länsstyrelsen stadt gemeinde landkreis bezirk finanzamt amtsgericht landgericht jobcenter arbeitsamt skatteverket försäkringskassan tingsrätt tingsrätten apartments apartment hostel suites lägenheter packstation paketshop paketstation postfiliale filiale kontoret kontor büro office ombud paketombud utlämningsställe stadtwerke sparkasse volksbank raiffeisenbank krankenkasse rentenversicherung lehrstuhl fakultät fachbereich institution institutionen verein sportverein förening föreningen idrottsförening schule kita förskola förskolan kindergarten grundschule gymnasium
 """.split())
 # Staff nouns after a listed given name: "Meddelande till Alla Medarbetare", "Nachricht an Alle Mitarbeiter".
 _STAFF_NOUNS = frozenset(
@@ -842,7 +842,7 @@ _HR_DOCS = (
     r"divorce(?:\s+papers)?|skilsmässa|scheidung|last\s+will|will\s+and\s+testament|power\s+of\s+attorney|"
     r"fullmakt|vollmacht|bouppteckning|estate\s+inventory|vårdnad(?:stvist)?|sorgerecht|"
     r"adoption\s+(?:papers|application|agreement)|adoptionsansökan|(?:death|birth|marriage)\s+certificates?|"
-    r"dödsbevis|födelsebevis|personbevis|meldebescheinigung|anmeldebestätigung|wohnsitzbescheinigung|vigselbevis|sterbeurkunde|geburtsurkunde|heiratsurkunde|"
+    r"dödsbevis|födelsebevis|personbevis|eingewöhnung|inskolning|kita-platz|kitaplatz|förskoleplats|schulanmeldung|skolval|elterngespräch|lehrergespräch|abholberechtigung|meldebescheinigung|anmeldebestätigung|wohnsitzbescheinigung|vigselbevis|sterbeurkunde|geburtsurkunde|heiratsurkunde|"
     r"(?:academic|grade)\s+transcript|transcript\s+of\s+records|grade\s+report|examensbevis|diploma|abschlusszeugnis|"
     r"credit\s+report|kreditupplysning|schufa(?:[-\s]+auskunft)?|pension\s+statement|pensionsbesked|rentenbescheid|insurance\s+claim|skadeanmälan|"
     # School records about one pupil.
@@ -1768,6 +1768,11 @@ class Detector:
                 tail = " " + parts.pop() + tail
             if tail:
                 name = " ".join(parts)
+            # "Krankmeldung Schule Quirin Habermehl": a leading institution word is not part of the name.
+            head = ""
+            if len(parts) == 3 and (parts[0].casefold() in PLACE_ORG_NOUNS or parts[0].casefold() in reply_blocked):
+                head = parts.pop(0) + " "
+                name = " ".join(parts)
             if any(w.casefold() in reply_blocked or w.casefold() in LOWERCASE_COMMON_WORDS
                    or w.casefold() in _DOCUMENT_WORDS or w.casefold() in _ROLE_WORDS or w.casefold() in _PLACE_WORDS
                    or w.casefold() in PLACE_ORG_NOUNS
@@ -1782,7 +1787,7 @@ class Detector:
             if first_word.casefold() in _CITY_SURNAMES and not self._first(first_word):
                 return m.group(0)
             s0, e0 = m.start(key) - m.start(), m.end(key) - m.start()
-            return m.group(0)[:s0] + self.person_token(name.replace("_", " ")) + tail + m.group(0)[e0:]
+            return m.group(0)[:s0] + head + self.person_token(name.replace("_", " ")) + tail + m.group(0)[e0:]
         out = _HR_FILE_RE.sub(
             lambda m: hr_name(m) if m.groupdict().get("name") or m.groupdict().get("name2") else hr_name_lower(m), out)
         out = _HR_DOC_NAME_RE.sub(hr_name, out)

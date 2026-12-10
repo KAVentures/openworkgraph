@@ -4140,3 +4140,30 @@ def test_birth_dates_and_surname_first_names_are_protected():
     for text in ("Meldebescheinigung Bürgeramt Termin", "Körkort Teori Prov", "Stockholm, Sweden (founded 1252)"):
         for out in _both(text):
             assert out == text, (text, out)
+
+
+def test_childcare_and_school_enrolment_protect_the_child():
+    for text in (
+        "Eingewöhnung Quirin Habermehl",
+        "Inskolning Quirin Habermehl",
+        "Kita-Platz Quirin Habermehl",
+        "Förskoleplats Quirin Habermehl",
+        "Schulanmeldung Quirin Habermehl",
+        "Elterngespräch Quirin Habermehl",
+        "Abholberechtigung Quirin Habermehl",
+        "Krankmeldung Schule Quirin Habermehl",
+        "Sjukanmälan Förskolan Quirin Habermehl",
+    ):
+        for out in _both(text):
+            assert "Habermehl" not in out, (text, out)
+    for text in (
+        "Eingewöhnung Kita Tipps",
+        "Kita-Platz Suche München",
+        "Förskoleplats Kö Stockholm",
+        "Elterngespräch Vorbereitung Fragen",
+        "Schulanmeldung Grundschule Berlin",
+        "Inskolning Förskolan Solrosen",
+        "Krankmeldung Schule Bitte Beachten",
+    ):
+        for out in _both(text):
+            assert out == text, (text, out)
