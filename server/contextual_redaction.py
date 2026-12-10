@@ -910,7 +910,7 @@ _CITY_SURNAMES = frozenset(
 _PUBLICATION_WORDS = frozenset(
     "post times globe news journal herald tribune gazette chronicle telegraph courier dispatch "
     "inquirer examiner observer guardian independent bulletin digest weekly daily magazine "
-    "tidning tidningen zeitung allehanda kuriren posten nyheter".split()
+    "tidning tidningen zeitung allehanda kuriren posten nyheter dagbladet dagblad kvällsposten bladet".split()
 )
 
 _HR_APP_NON_NAMES = frozenset(
@@ -1397,6 +1397,7 @@ class Detector:
                     and self._plain_name_word(nxt.text)
                     and not self._ambiguous(w.text)
                     and _base(w.text) not in _PLACE_WORDS and _base(nxt.text) not in _PLACE_WORDS
+                    and _base(nxt.text) not in _PUBLICATION_WORDS
                     and not (i + 2 < len(words) and _base(words[i + 2].text) in _COMPANY_SUFFIXES)
                     and not self._before_place_or_org(words, i + 2, text)
                 ):

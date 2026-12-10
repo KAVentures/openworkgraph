@@ -3307,3 +3307,10 @@ def test_publications_after_cues_stay_readable():
     for text in ("Call with Anna Post", "Email from Emily Post"):
         local, hosted = _both(text)
         assert "Post" not in local and "Post" not in hosted, (text, local, hosted)
+
+
+def test_unlisted_publication_pairs_stay_readable():
+    for text in ("Email from Financial Times", "Email from Svenska Dagbladet", "Newsletter from Irish Independent"):
+        assert _both(text) == (text, text), text
+    local, hosted = _both("Chat with Priya Patel")
+    assert "Priya" not in local and "Priya" not in hosted
