@@ -95,7 +95,7 @@ måndag tisdag onsdag torsdag fredag lördag söndag
 STOPWORDS = frozenset("""
 attorney attorneys lawyer lawyers counsel district
 korset stadsmissionen unicef netflix spotify youtube disney hbo hulu twitch reddit wikipedia foundation stiftelse stiftung management förvaltning hausverwaltung charity property properties fastigheter fastighetsbolag bostadsrättsförening brf friskis svettis intrum justitia lowell svea klarna kronofogden
-kids children teens toddlers babies men women him her them everyone everybody someone somebody nobody friends mother's father's mothers fathers valentine's valentines christmas xmas united states kingdom emirates mother father valentine
+kids children teens toddlers babies men women him her them everyone everybody someone somebody nobody friends mother's father's mothers fathers valentine's valentines christmas xmas united states kingdom emirates mother father valentine sidor ärenden bokningar inställningar meddelanden dokument
 program programme programmet season seasons shift shifts clinic clinics klinik kliniken hospital sjukhus sjukhuset vårdcentral vårdcentralen
 folktandvården tandvården mottagning mottagningen praxis vårdgivare healthcare
 inbox outbox sent drafts draft spam trash archive starred important unread read all mail email e-mail
@@ -613,7 +613,9 @@ _HR_DOCS = (
     r"visa\s+application|work\s+permit|residence\s+permit|arbetstillstånd|uppehållstillstånd|arbeitserlaubnis|"
     r"aufenthaltstitel|(?:reference|recommendation|termination|dismissal|resignation)\s+letter|"
     r"uppsägningsbesked|kündigungsschreiben|certificate\s+of\s+employment|employment\s+certificate|"
-    r"tjänstgöringsintyg|arbetsgivarintyg|tax\s+return|steuererklärung|insurance\s+claim|skadeanmälan|"
+    r"tjänstgöringsintyg|arbetsgivarintyg|tax\s+returns?|steuererklärung|deklaration|inkomstdeklaration|"
+    r"skattedeklaration|warning\s+letter|varningsbrev|skriftlig\s+varning|abmahnung|severance(?:\s+(?:agreement|package|letter))?|"
+    r"avgångsvederlag|abfindung(?:svereinbarung)?|aufhebungsvertrag|insurance\s+claim|skadeanmälan|"
     # School records about one pupil.
     r"grades|betyg|report\s+card|absence\s+report|frånvaroanmälan|sjukanmälan|krankmeldung|"
     # Personal legal and credit matters.
@@ -632,6 +634,7 @@ _HR_DOCS = (
 # "Passport_Renewal_Form.pdf", "NDA_Mutual_Template.docx".
 _DOCUMENT_WORDS = frozenset(
     "form forms renewal application template templates guidelines guide policy checklist scan copy front back "
+    "seiten portal konto inloggning "
     "drug drugs disease diseases disorder disorders syndrome symptoms treatment treatments pharmacy pharmacies "
     "apotek apotheke coverage codes infection cancer diabetes schedule schema stad kommun höstlov sportlov "
     "jullov sommarlov påsklov lov ferien features sidor credit permit permits work visa visas "
@@ -645,7 +648,7 @@ _DOCUMENT_WORDS = frozenset(
 )
 _HR_NAME = _REPLY_AUTHOR_WORD + r"(?:\s" + _REPLY_AUTHOR_WORD + r"){1,2}"
 _HR_DOC_NAME_RE = re.compile(
-    r"(?i:(?<![\w])(?:" + _HR_DOCS + r"))(?P<sep>\s*[-–—:|]\s*|\s+(?:for|für|för|pour|para)\s+|\s+)"
+    r"(?i:(?<![\w])(?:" + _HR_DOCS + r"))(?P<sep>(?:\s+(?:19|20)\d{2})?\s*[-–—:|]\s*|(?:\s+(?:19|20)\d{2})?\s+(?:for|für|för|pour|para)\s+|(?:\s+(?:19|20)\d{2})?\s+)"
     r"(?P<name>" + _HR_NAME + r")(?=\s*(?:$|[-–—|(.,;:]|\d))"
     r"|(?:^|(?<=[\s:|/\\]))(?P<name2>" + _HR_NAME + r")(?=\s*[-–—:|]\s*(?i:" + _HR_DOCS + r")(?![\w])"
     # A forwarded or replied application: "Fwd: Ylvi Brennecke CV", "Re: Quirin Habermehl application".
@@ -670,7 +673,7 @@ _HR_FILE_RE = re.compile(
     r"lab[-_]results?|prescription|sick[-_]note|läkarintyg|medical[-_]records?))[-_]"
     r"(?P<name3>[a-zà-öø-ÿ]{2,}[-_][a-zà-öø-ÿ]{2,})(?=[-_]?[^/\s]*\.(?i:pdf|docx?|jpe?g|png|heic|tiff?|webp))"
     # Lower-case names before an HR or health document word: "ylvi_brennecke_payslip.pdf".
-    r"|(?<![A-Za-z0-9])(?P<name5>[a-zà-öø-ÿ]{2,}[-_][a-zà-öø-ÿ]{2,})(?=[-_](?i:cv|resume|lebenslauf|payslip|contract|"
+    r"|(?<![A-Za-z0-9])(?P<name5>[a-zà-öø-ÿ]{2,}[-_ ][a-zà-öø-ÿ]{2,})(?=[-_ ](?i:cv|resume|lebenslauf|payslip|contract|"
     r"passport|lab[-_]results?|prescription|sick[-_]note|läkarintyg|medical[-_]records?)(?:[-_.][^/\s]*)?\.(?i:pdf|docx?|jpe?g|png))"
 )
 # The same document words beside a name written in capitals: "CV - QUIRIN HABERMEHL",
@@ -1380,9 +1383,9 @@ class Detector:
         reply_blocked = self._name_blocked
         def hr_name_lower(m: re.Match[str]) -> str:
             key = "name3" if m.group("name3") else "name5"
-            words = re.split(r"[-_]", m.group(key))
+            words = re.split(r"[-_ ]", m.group(key))
             if any(w in reply_blocked or w in LOWERCASE_COMMON_WORDS or w in _PLACE_WORDS
-                   or w in _DOCUMENT_WORDS or w in {"page", "photo", "old", "new"}
+                   or w in _DOCUMENT_WORDS or w in _ROLE_WORDS or w in {"page", "photo", "old", "new"}
                    for w in words):
                 return m.group(0)
             s0, e0 = m.start(key) - m.start(), m.end(key) - m.start()

@@ -2376,3 +2376,39 @@ def test_patient_workflow_labels_stay_readable_but_patient_names_do_not():
     for text, name in [("Patient: Ylvi Brennecke", "Brennecke"), ("Patient: Holm, Sven", "Holm")]:
         for out in _both(text):
             assert name not in out and "PERSON_" in out, (text, out)
+
+
+def test_warning_severance_tax_and_spaced_cv_file_names_are_pseudonymized():
+    for text, name in [
+        ("Warning letter – Quirin Habermehl", "Habermehl"),
+        ("Severance agreement Quirin Habermehl.pdf", "Habermehl"),
+        ("Tax return 2025 - Ylvi Brennecke", "Brennecke"),
+        ("Tax return 2025 for Ylvi Brennecke", "Brennecke"),
+        ("Deklaration 2025 Ylvi Brennecke", "Brennecke"),
+        ("ylvi brennecke cv.pdf", "brennecke"),
+        ("the updated ylvi brennecke resume.docx", "brennecke"),
+        ("Deklaration - Mina Andersson", "Andersson"),
+    ]:
+        for out in _both(text):
+            assert name not in out and "PERSON_" in out, (text, out)
+
+
+def test_role_file_names_templates_and_swedish_portal_titles_stay_readable():
+    for text in [
+        "my final cv.pdf",
+        "software engineer cv.pdf",
+        "senior developer resume.pdf",
+        "project manager cv.pdf",
+        "new hire contract.pdf",
+        "Tax Return 2025 - Final Version",
+        "Deklaration 2025 - Skatteverket",
+        "Severance Package Overview",
+        "Warning Letter Template",
+        "Mina Sidor",
+        "Kronofogden - Mina Sidor",
+        "Deklaration - Mina Sidor",
+        "Mina Sidor - Skatteverket",
+        "Mina Meddelanden",
+    ]:
+        for out in _both(text):
+            assert out == text, (text, out)
