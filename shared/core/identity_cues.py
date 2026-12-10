@@ -17,7 +17,9 @@ _SELF_NAME_CUE = re.compile(
     r"mit\s+freundlichen\s+grüßen|freundliche\s+grüße|viele\s+grüße|liebe\s+grüße|beste\s+grüße|"
     r"cordialement|bien\s+à\s+vous|saludos|un\s+saludo|atentamente|cordiali\s+saluti|distinti\s+saluti|"
     r"atenciosamente|cumprimentos|met\s+vriendelijke\s+groet|groeten|venlig\s+hilsen|med\s+vennlig\s+hilsen|"
-    r"ystävällisin\s+terveisin|terveisin|pozdrawiam|s\s+pozdravem))"
+    r"ystävällisin\s+terveisin|terveisin|pozdrawiam|s\s+pozdravem|"
+    # Thanks sign-offs only with a comma: "Thanks, Ylvi"; "Danke Schön" is not a signature.
+    r"(?:thanks|thank\s+you|many\s+thanks|thx|tack|tusen\s+tack|danke|vielen\s+dank|merci)(?=[ \t]*,)))"
     # The given name, and a surname on the same line: "Best regards, Quirin Habermehl".
     r"[ \t]*[,:\-]?\s*([A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ]{2,40}(?:[ \t]+[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ'’-]{1,40})?)(?![\w'’-])"
 )
@@ -29,6 +31,9 @@ _DASH_SIGNATURE = re.compile(
     r"(?m)(?:(?<=\n)[ \t]*(?:[—–]|--)(?=[^\n]*\s*\Z)|^[ \t]*(?i:sent\s+from\s+my\s+(?:iphone|ipad|android|phone|mobile|samsung\s+galaxy)|"
     r"skickat\s+från\s+min\s+(?:iphone|ipad|mobil|telefon)|von\s+meinem\s+(?:iphone|handy|smartphone)\s+gesendet)[ \t]*,)"
     r"[ \t]*([A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ]{2,40}[ \t]+[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ'’-]{1,40})[ \t]*$"
+)
+_SIGNOFF_GROUP_WORDS = frozenset(
+    "alla allihop allihopa allen euch ihnen everybody everyone all next again folks guys team teamet".split()
 )
 _UNIT_NAME_RE = re.compile(
     r"(?i)(?:avdelningen|avdelning|teamet|gruppen|enheten|kontoret|kansliet|sektionen|redaktionen|ledningen|"
@@ -499,8 +504,11 @@ def redact_explicit_person_cues(
 
     # "Hälsningar, Ekonomiavdelningen", "Grüße, Vertriebsabteilung": a
     # department signs, not a person.
+    # "Thanks, Mom", "Tack, Alla", "Thank you, Next": family words and groups sign, not a person.
     text = _SELF_NAME_CUE.sub(
-        lambda match: match.group(0) if _UNIT_NAME_RE.search(match.group(1)) else replace(match), text)
+        lambda match: match.group(0) if _UNIT_NAME_RE.search(match.group(1))
+        or match.group(1).split()[0].casefold() in _GENERIC_GREETING
+        or match.group(1).split()[0].casefold() in _SIGNOFF_GROUP_WORDS else replace(match), text)
     def sender_list(match: re.Match[str]) -> str:
         items = re.split(r"(,[ \t]+|[ \t]\.\.[ \t]+)", match.group(1))
         names = items[0::2]

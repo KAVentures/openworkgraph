@@ -3016,3 +3016,14 @@ def test_employment_proofs_and_recommendations_pseudonymize_the_person():
                  "Lönebesked December", "Proof of Income Requirements"]:
         for out in _both(text):
             assert out == text, (text, out)
+
+
+def test_thanks_signoffs_pseudonymize_the_writer():
+    for text, name in [("Thanks, Ylvi", "Ylvi"), ("Tack, Quirin Habermehl", "Habermehl"), ("Danke, Ylvi", "Ylvi"),
+                       ("Thanks, Anna", "Anna"), ("Best regards, Quirin", "Quirin")]:
+        for out in _both(text):
+            assert name not in out and "PERSON_" in out, (text, out)
+    for text in ["Thanks, Everyone", "Thanks, Team", "Thanks, Google", "Danke Schön", "Thanks, All",
+                 "Thank you, Next", "Thanks, Mom", "Best regards, Mom", "Hälsningar, Ekonomiavdelningen"]:
+        for out in _both(text):
+            assert out == text, (text, out)
