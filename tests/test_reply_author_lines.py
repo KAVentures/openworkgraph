@@ -3891,3 +3891,29 @@ def test_prescriptions_protect_listed_patients_not_recipes():
     ):
         for out in _both(text):
             assert out == text, (text, out)
+
+
+def test_onboarding_references_and_salary_talks_protect_the_person():
+    for text in (
+        "Einarbeitung Quirin Habermehl",
+        "Introduktion Quirin Habermehl",
+        "Referenz Quirin Habermehl",
+        "Referens Quirin Habermehl",
+        "Gehaltsverhandlung Quirin Habermehl",
+        "Löneförhandling Quirin Habermehl",
+        "Lönesamtal Quirin Habermehl",
+        "Probezeit Quirin Habermehl",
+    ):
+        for out in _both(text):
+            assert "Habermehl" not in out, (text, out)
+    for text in (
+        "Probezeit Regelung Übersicht",
+        "Referenz Kunden Liste",
+        "Referenz Projekte Übersicht",
+        "Gehaltsverhandlung Tipps Tricks",
+        "Introduktion Nya Medarbetare",
+        "Einarbeitung Neue Mitarbeiter",
+        "Referenz Architektur Dokument",
+    ):
+        for out in _both(text):
+            assert out == text, (text, out)
