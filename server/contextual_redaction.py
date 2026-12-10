@@ -779,6 +779,7 @@ _HR_DOCS = (
     r"insurance\s+(?:policy|certificate|card)(?!\s*[-–—|:]\s*Blue\s+(?:Cross|Shield))|försäkringsbrev|försäkringsbesked|versicherungsschein|versicherungspolice|"
     r"vehicle\s+(?:registration|title)|registreringsbevis|fahrzeugschein|fahrzeugbrief|zulassungsbescheinigung|"
     r"pay\s+stubs?|w-?2|1099(?:-\w+)?|1040|"
+    r"laborwerte|laborbefund|patientenakte|überweisung(?=\s+für\s)\s+für|"
     r"testamente|testament|divorce|skilsmässa|scheidung|custody\s+agreement|vårdnadsavtal|bodelning|"
     r"prenup|prenuptial\s+agreement|äktenskapsförord|ehevertrag|"
     # Travel documents issued to one traveller.

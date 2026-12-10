@@ -3402,3 +3402,12 @@ def test_marketplace_parties_are_protected():
                  "Meddelande från Kundtjänst", "Nachricht von Deutsche Post", "Anzeige von Google Ads",
                  "Listing by Owner", "Seller: Private Person", "Säljare: Privatperson"):
         assert _both(text) == (text, text), text
+
+
+def test_german_medical_records_protect_the_patient():
+    for text in ("Überweisung für Quirin Habermehl", "Laborwerte Quirin Habermehl", "Patientenakte Quirin Habermehl"):
+        local, hosted = _both(text)
+        assert "Habermehl" not in local and "Habermehl" not in hosted, (text, local, hosted)
+    for text in ("Überweisung für Miete", "Überweisung für Online Banking", "Laborwerte Normalwerte Tabelle",
+                 "Rezept für Spaghetti Bolognese", "Recept för Pannkakor"):
+        assert _both(text) == (text, text), text
