@@ -831,3 +831,34 @@ def test_direct_and_group_chat_titles_are_pseudonymized(text, leaked):
 def test_comma_joined_channel_titles_stay_readable(text, kept):
     for out in _both(text):
         assert kept in out
+
+
+@pytest.mark.parametrize(
+    "text, leaked",
+    [
+        ("Signed: Quirin Habermehl", "Habermehl"),
+        ("Witness: Quirin Habermehl", "Habermehl"),
+        ("Beneficiary: Ylvi Brennecke", "Brennecke"),
+        ("Account holder: Quirin Habermehl", "Habermehl"),
+        ("Next of kin: Ylvi Brennecke", "Brennecke"),
+        ("Justerare: Quirin Habermehl", "Habermehl"),
+        ("Kontoinhaber: Ylvi Brennecke", "Brennecke"),
+    ],
+)
+def test_role_fields_are_person_cues(text, leaked):
+    for out in _both(text):
+        assert leaked not in out
+
+
+@pytest.mark.parametrize(
+    "text, kept",
+    [
+        ("Account holder: Acme Holdings", "Acme Holdings"),
+        ("Signed: Not Signed", "Not Signed"),
+        ("Presenter: Product Team", "Product Team"),
+        ("Coach: Business Class", "Business Class"),
+    ],
+)
+def test_role_fields_keep_non_person_values(text, kept):
+    for out in _both(text):
+        assert kept in out
