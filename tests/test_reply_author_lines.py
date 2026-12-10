@@ -4407,3 +4407,21 @@ def test_dutch_french_and_spanish_calls_and_meals_protect_the_person():
     ):
         for out in _both(text):
             assert out == text, (text, out)
+
+
+def test_tax_and_pension_statements_protect_the_person():
+    for text in (
+        "Lohnsteuerbescheinigung Quirin Habermehl",
+        "Kontrolluppgift Quirin Habermehl",
+        "Versicherungsverlauf Quirin Habermehl",
+        "Renteninformation Quirin Habermehl",
+    ):
+        for out in _both(text):
+            assert "Habermehl" not in out, (text, out)
+    for text in (
+        "Lohnsteuerbescheinigung Arbeitgeber Frist",
+        "Kontrolluppgift Skatteverket Datum",
+        "Renteninformation Deutsche Rentenversicherung",
+    ):
+        for out in _both(text):
+            assert out == text, (text, out)
