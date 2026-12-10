@@ -4387,3 +4387,23 @@ def test_dutch_french_and_spanish_hr_records_protect_the_person():
     ):
         for out in _both(text):
             assert out == text, (text, out)
+
+
+def test_dutch_french_and_spanish_calls_and_meals_protect_the_person():
+    for text in (
+        "Lunch met Quirin Habermehl",
+        "Bellen met Quirin Habermehl",
+        "Appel avec Quirin Habermehl",
+        "Almuerzo con Quirin Habermehl",
+    ):
+        for out in _both(text):
+            assert "Habermehl" not in out, (text, out)
+    for text in (
+        "Afspraak met Gemeente Utrecht",
+        "Reunión con Recursos Humanos",
+        "Lunch met Het Team",
+        "Appel avec Service Client",
+        "Almuerzo con Compañeros",
+    ):
+        for out in _both(text):
+            assert out == text, (text, out)
