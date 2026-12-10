@@ -345,6 +345,12 @@ _WEAK_CUE_RE = re.compile(rf"(?:^|(?<=[\s:(\[\-–—|·,\"'`*_{{=«»„“”�
 # Written in lowercase mid-sentence in Dutch, French and Spanish ("Beste mevrouw Jansen").
 _LOWER_HONORIFICS = r"(?:mevrouw|meneer|madame|monsieur|mademoiselle|señor|señora|señorita|signora|signor|fru|fröken|frøken|herr|hr\.|frk\.)"
 _HONORIFIC_WORD_RE = re.compile(HONORIFICS)
+_HONORIFIC_BRANDS = frozenset({
+    "dr oetker", "dr pepper", "dr martens", "dr who", "dr dre", "dr seuss", "dr phil", "dr house", "dr strange",
+    "dr no", "dr evil", "dr jekyll", "dr frankenstein", "dr doolittle", "dr zhivago", "dr hauschka", "dr scholl",
+    "dr scholl's", "mr bean", "mr robot", "mr clean", "mr muscle", "mr potato", "mr freeze", "mr burns", "mr bubble",
+    "mr porter", "mr magoo", "mrs doubtfire", "mrs maisel", "frau holle", "herr rossi", "mr beast", "mrbeast",
+})
 _HONORIFIC_RE = re.compile(rf"(?:^|(?<=[\s:(\[\-–—|·,\"'`*_{{=«»„“”‘’]))(?:{HONORIFICS}|{_LOWER_HONORIFICS})\s*$")
 
 # Names in other scripts after a person cue: "Chat with Иван Петров",
@@ -1303,6 +1309,11 @@ class Detector:
             if strong and _HONORIFIC_WORD_RE.fullmatch(w.text):
                 continue
 
+            # Brands and fictional titles: "Dr. Oetker Pizza", "Mr. Bean - Netflix", "Frau Holle".
+            if strong and _HONORIFIC_RE.search(before):
+                hon = re.search(r"([^\s:(\[]+)\s*$", before)
+                if hon and f"{hon.group(1).rstrip('.').casefold()} {key}" in _HONORIFIC_BRANDS:
+                    continue
             # 1. Honorific / strong cue: "Dr. Lindqvist", "Chat with Sara Ek".
             if strong and (self._first(w.text) or self._surname(w.text) or (
                 _HONORIFIC_RE.search(before) and self._plain_name_word(w.text)

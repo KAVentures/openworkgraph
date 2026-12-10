@@ -3139,3 +3139,14 @@ def test_payment_reminders_pseudonymize_the_debtor():
                  "Påminnelse Möte Imorgon"]:
         for out in _both(text):
             assert out == text, (text, out)
+
+
+def test_honorific_brands_and_fictional_titles_stay_readable():
+    for text in ["Frau Holle - Märchen", "Mr. Bean - Netflix", "Dr. Oetker Pizza", "Mrs. Doubtfire",
+                 "Dr Martens Boots", "Dr. Who - BBC iPlayer", "Mr. Robot Season 4"]:
+        for out in _both(text):
+            assert out == text, (text, out)
+    for text, name in [("Meeting with Dr. Habermehl", "Habermehl"), ("Brief an Frau Brennecke", "Brennecke"),
+                       ("Dr. Lindqvist - Vårdcentralen", "Lindqvist")]:
+        for out in _both(text):
+            assert name not in out and "PERSON_" in out, (text, out)
