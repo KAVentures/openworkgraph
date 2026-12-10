@@ -309,6 +309,7 @@ STRONG_CUES = (
     r"elternbrief\s+für|erziehungsberechtigte[rn]?\s*:|sorgeberechtigte[rn]?\s*:|"
     r"reservierung\s+(?:auf|für)(?:\s+(?:den\s+namen|name))?|(?:paket|sendung|päckchen)\s+(?:an|für)|"
     r"(?:dein|deine|ihr|ihre)\s+(?:fahrer(?:in)?|gastgeber(?:in)?|kurier(?:in)?)|din\s+(?:värd|värdinna|chaufför|kurir)|your\s+(?:host|courier)|"
+    r"zoom-meeting\s+von|(?:zoom\s+meeting|personal\s+meeting\s+room)\s+of|(?:video)?anruf\s+mit|telefonat\s+mit|"
     r"student|elev|pupil|applicant|sökande|trainee|praktikant|barn\s*:|child\s*:|child['’]s\s+name\s*:|barnets\s+namn\s*:|"
     r"reporter|lead|interview|interviewing|candidate|1:1|one-on-one|kandidat\s*:|bewerber(?:in)?\s*:|candidat(?:e)?\s*:|"
     r"antragsteller(?:in)?\s*:|demandeur\s*:|solicitante\s*:|"
@@ -626,7 +627,10 @@ _POSSESSIVE_OWNER_RE = re.compile(
     # personal noun: "Quirin Habermehls kalender", "Ylvi Brenneckes möte".
     r"|(?<![\w'’-])(?P<sv>" + _REPLY_AUTHOR_WORD + r"\s" + _REPLY_AUTHOR_WORD + r")(?P<svs>s)"
     r"(?=\s(?:kalender|möte|möten|[Zz]oom-möte|[Tt]eams-möte|mötesrum|skärm|födelsedag|anteckningar|inkorg|profil|schema|semester|sjukskrivning|"
-    r"läkartid|läkarbesök|diagnos|recept|provsvar|terapi|journal|vårdplan|remiss)(?![\w]))"
+    r"läkartid|läkarbesök|diagnos|recept|provsvar|terapi|journal|vårdplan|remiss|"
+    # German genitive: "Quirin Habermehls Zoom-Meeting", "Ylvi Brenneckes Kalender".
+    r"[Zz]oom-Meeting|[Tt]eams-Meeting|Kalender|Besprechungsraum|Bildschirm|Geburtstag|Notizen|Posteingang|"
+    r"Lebenslauf|Urlaub|Krankmeldung)(?![\w]))"
     # A single first name in the genitive only before a dismissal, leave, pay or
     # health noun: "Quirins uppsägning", "Ylvis sjukskrivning", "Quirins Kündigung".
     r"|(?<![\w'’-])(?P<sv1>[A-ZÅÄÖÜ][a-zåäöüéè]{2,})(?P<sv1s>s)"

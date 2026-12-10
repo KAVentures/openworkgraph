@@ -3601,3 +3601,19 @@ def test_expense_claims_protect_the_person_and_keep_months_and_cities() -> None:
     for text in ("Reseräkning Stockholm Göteborg", "Reisekostenabrechnung März 2026", "Expense report Q3 Marketing"):
         for out in _both(text):
             assert out == text, (text, out)
+
+
+def test_german_meeting_owners_and_calls_protect_the_name() -> None:
+    for text in (
+        "Quirin Habermehls Zoom-Meeting",
+        "Quirin Habermehls Kalender",
+        "Zoom-Meeting von Quirin Habermehl",
+        "Personal Meeting Room of Quirin Habermehl",
+        "Anruf mit Quirin Habermehl",
+        "Telefonat mit Quirin Habermehl",
+    ):
+        for out in _both(text):
+            assert "Habermehl" not in out, (text, out)
+    for text in ("Google Kalender", "Anruf mit Support Team", "Anruf mit Deutsche Bank"):
+        for out in _both(text):
+            assert out == text, (text, out)
