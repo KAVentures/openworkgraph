@@ -3380,3 +3380,12 @@ def test_share_and_edit_notices_protect_the_person():
                  "Adobe Premiere edited Clip", 'Google Drive shared "Budget" with you',
                  "Microsoft Word hat Dokument bearbeitet"):
         assert _both(text) == (text, text), text
+
+
+def test_swedish_and_german_tracker_notices_protect_the_actor():
+    for text in ("Quirin Habermehl uppdaterade beskrivningen", "Quirin Habermehl hat das Ticket erstellt",
+                 "Quirin Habermehl hat die Aufgabe geschlossen", "Quirin Habermehl stängde ärendet"):
+        local, hosted = _both(text)
+        assert "Habermehl" not in local and "Habermehl" not in hosted, (text, local, hosted)
+    text = "Jira Automation hat das Ticket erstellt"
+    assert _both(text) == (text, text)
