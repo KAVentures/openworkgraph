@@ -3314,3 +3314,12 @@ def test_unlisted_publication_pairs_stay_readable():
         assert _both(text) == (text, text), text
     local, hosted = _both("Chat with Priya Patel")
     assert "Priya" not in local and "Priya" not in hosted
+
+
+def test_founder_named_firms_stay_readable_but_personal_names_stay_protected():
+    for text in ("Call with Morgan Stanley", "Email from Goldman Sachs", "Meeting with Ernst & Young",
+                 "Call with Johnson & Johnson", "Call with Wells Fargo", "Email from Mannheimer Swartling"):
+        assert _both(text) == (text, text), text
+    for text in ("Email from Edward Jones", "Meeting with Roland Berger", "Call with Morgan Freeman"):
+        local, hosted = _both(text)
+        assert "PERSON_" in local and "PERSON_" in hosted, (text, local, hosted)

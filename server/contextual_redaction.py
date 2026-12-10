@@ -359,6 +359,17 @@ _PERSON_NAMED_BRANDS = frozenset({
     "kenneth cole", "steve madden", "vera wang", "alexander mcqueen", "victoria beckham", "estée lauder",
     "estee lauder", "bobbi brown", "jo malone", "charlotte tilbury", "ben jerry's", "dr martens",
     "papa john's", "tim hortons", "jack daniel's", "johnnie walker", "jim beam", "ben jerry", "harley davidson", "rolls royce", "aston martin", "mercedes benz", "louis vuitton",
+    # Banks, consultancies and law firms named after their founders.
+    "morgan stanley", "goldman sachs", "ernst young", "johnson johnson", "procter gamble", "charles schwab",
+    "wells fargo", "booz allen", "bain capital", "baker mckenzie", "allen overy",
+    "mannheimer swartling", "lehman brothers", "merrill lynch", "dow jones", "warner bros", "warner brothers",
+    "marks spencer", "black decker", "smith wesson", "jp morgan", "j.p. morgan", "kirkland ellis",
+    "latham watkins", "skadden arps", "clifford chance", "freshfields bruckhaus", "white case", "hogan lovells",
+    "norton rose", "slaughter may", "sullivan cromwell", "davis polk", "cleary gottlieb",
+    "simpson thacher", "wachtell lipton", "cravath swaine", "gernandt danielsson", "setterwalls advokatbyrå",
+    "lindahl advokatbyrå", "delphi advokatbyrå", "hengeler mueller", "gleiss lutz", "noerr partnerschaft",
+    "egon zehnder", "korn ferry",
+    "heidrick struggles",
 })
 _HONORIFIC_BRANDS = frozenset({
     "dr oetker", "dr pepper", "dr martens", "dr who", "dr dre", "dr seuss", "dr phil", "dr house", "dr strange",
