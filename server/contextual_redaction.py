@@ -64,6 +64,18 @@ jag kan kanske men med mig nu när och om på sen ska som tack till var vi vill 
 
 # Curated non-ambiguous given names below the source lists' frequency thresholds.
 FIRST_NAMES = _load_names("first_names.txt") | _load_names("first_names_supplement.txt")
+
+
+def _load_words(name: str) -> frozenset[str]:
+    try:
+        lines = (LEXICON_DIR / name).read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return frozenset()
+    return frozenset(w for line in lines if not line.startswith("#") for w in line.split())
+
+
+# Everyday title words ("Spring Sale", "Holiday Party"); listed first names never count.
+COMMON_TITLE_WORDS = _load_words("common_title_words.txt") - FIRST_NAMES
 SURNAMES = _load_names("surnames.txt") | _load_names("surnames_supplement.txt")
 
 # First names that are also common words, places or product names in work
@@ -1423,6 +1435,7 @@ class Detector:
                     and not self._ambiguous(w.text)
                     and _base(w.text) not in _PLACE_WORDS and _base(nxt.text) not in _PLACE_WORDS
                     and _base(nxt.text) not in _PUBLICATION_WORDS and _base(nxt.text) not in PLACE_ORG_NOUNS
+                    and not (_base(w.text) in COMMON_TITLE_WORDS and _base(nxt.text) in COMMON_TITLE_WORDS)
                     and not (i + 2 < len(words) and _base(words[i + 2].text) in _COMPANY_SUFFIXES)
                     and not self._before_place_or_org(words, i + 2, text)
                 ):

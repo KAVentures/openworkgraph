@@ -3411,3 +3411,13 @@ def test_german_medical_records_protect_the_patient():
     for text in ("Überweisung für Miete", "Überweisung für Online Banking", "Laborwerte Normalwerte Tabelle",
                  "Rezept für Spaghetti Bolognese", "Recept för Pannkakor"):
         assert _both(text) == (text, text), text
+
+
+def test_everyday_title_word_pairs_after_cues_stay_readable():
+    for text in ("Message from Spring Sale", "Meeting with Holiday Party", "Seller: Spring Sale",
+                 "Chat with Spring Green", "Meeting with Product Launch", "Speaker: Holiday Party",
+                 "Säljare: Spring Sale"):
+        assert _both(text) == (text, text), text
+    for text in ("Chat with Priya Patel", "Email from Priya Green", "Speaker: Ottilie Brandauer"):
+        local, hosted = _both(text)
+        assert "PERSON_" in local and "PERSON_" in hosted, (text, local, hosted)
