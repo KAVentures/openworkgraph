@@ -3268,3 +3268,13 @@ def test_address_book_cards_and_voicemail_protect_the_person():
     for text in ("All Contacts - Google Contacts", "Other Contacts - Google Contacts", "Merge and fix - Google Contacts",
                  "Voicemail - Settings", "Voicemail - New Message", "Edit contact - Untitled"):
         assert _both(text) == (text, text), text
+
+
+def test_photo_library_people_pages_protect_the_person():
+    for text in ("Quirin Schneider - Photos", "Quirin Schneider - Google Photos", "People & Pets - Quirin Schneider",
+                 "Personer - Quirin Schneider", "Memories with Quirin Schneider"):
+        local, hosted = _both(text)
+        assert "Quirin" not in local and "Quirin" not in hosted, (text, local, hosted)
+    for text in ("Recents - Photos", "Favorites - Google Photos", "Shared Albums - Photos", "People & Pets - Google Photos",
+                 "Personer - Inställningar", "Memories with Friends", "Photos of Northern Lights", "Bilder von Berlin"):
+        assert _both(text) == (text, text), text
