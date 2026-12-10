@@ -675,6 +675,9 @@ _HR_DOCS = (
     # Travel documents issued to one traveller.
     r"boarding\s+pass|boardingkort|bordkarte|carte\s+d'embarquement|tarjeta\s+de\s+embarque|e-?ticket|"
     r"(?:flight\s+|travel\s+)?itinerary|resplan|reiseplan|check-?in|incheckning|"
+    # Signed agreements with one person: "Completed: Agreement with Quirin Habermehl", "Avtal Ylvi Brennecke - Scrive".
+    r"(?:agreement|contract|avtal|vertrag|vereinbarung)(?=\s+(?:with|med|mit)\s)\s+(?:with|med|mit)|"
+    r"(?:avtal|vertrag|agreement|contract)(?=\s+\S+\s+\S+\s*[-–—|]\s*(?:scrive|oneflow|penneo|assently|docusign|adobe\s+sign)\b)|"
     r"(?:booking|reservation|order)\s+confirmation|bokningsbekräftelse|orderbekräftelse|buchungsbestätigung|"
     r"reservierungsbestätigung|bestellbestätigung|confirmation\s+de\s+réservation|"
     # Housing, utility and membership records for one person.
@@ -688,7 +691,7 @@ _DOCUMENT_WORDS = frozenset(
     "form forms renewal application template templates guidelines guide policy checklist scan copy front back "
     "seiten portal konto inloggning auskunft kostenlos gratis universitet universität university högskola hochschule "
     "college gymnasium supplement region regionen landsting buchung buchungen neue neuer termine rights holder "
-    "holders requirements eligibility dagens nyheter tidning zeitung news bahn airlines airways railways "
+    "holders requirements eligibility dagens nyheter tidning zeitung news bahn airlines airways railways telekom telecom mall mallar vorlage kollektivavtal hyresrätt bostadsrätt "
     "drug drugs disease diseases disorder disorders syndrome symptoms treatment treatments pharmacy pharmacies "
     "apotek apotheke coverage codes infection cancer diabetes schedule schema stad kommun höstlov sportlov "
     "jullov sommarlov påsklov lov ferien features sidor credit permit permits work visa visas "

@@ -102,6 +102,9 @@ _MEETING_PARTICIPANT = re.compile(
     # Calendar and sharing notices: "Quirin Habermehl has accepted this invitation",
     # "Ylvi Brennecke invited you to …", "Ottilie Brandauer shared a document with you".
     r"has\s+accepted|has\s+declined|has\s+tentatively|has\s+proposed|accepted\s+your|declined\s+your|"
+    # E-signature notices: "Ylvi Brennecke has signed your document - DocuSign".
+    r"has\s+signed|signed\s+(?:your|the)\s+(?:document|envelope|agreement|contract)|declined\s+to\s+sign|"
+    r"har\s+signerat|har\s+undertecknat|hat\s+(?:unterschrieben|unterzeichnet|signiert)|"
     r"(?:accepted|declined|tentatively\s+accepted)\s+(?:this|the|your)\s+invitation|"
     r"via\s+(?:Google\s+(?:Docs|Sheets|Slides|Drive|Calendar|Chat)|Slack|Microsoft\s+Teams|Dropbox|DocuSign|Calendly|LinkedIn)|"
     r"invited\s+you|has\s+invited\s+you|shared\s+(?:a|an|the)\s+\w+\s+with\s+you|has\s+shared|"

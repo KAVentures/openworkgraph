@@ -2844,3 +2844,19 @@ def test_booking_confirmations_pseudonymize_the_traveller():
                  "Orderbekräftelse Elgiganten", "Booking Confirmation Email Template"]:
         for out in _both(text):
             assert out == text, (text, out)
+
+
+def test_signature_notices_and_agreements_pseudonymize_the_signer():
+    for text, name in [("Ylvi Brennecke has signed your document - DocuSign", "Brennecke"),
+                       ("Quirin Habermehl har signerat avtalet", "Habermehl"),
+                       ("Completed: Agreement with Quirin Habermehl", "Habermehl"),
+                       ("Contract with Ylvi Brennecke.pdf", "Brennecke"),
+                       ("Avtal Ylvi Brennecke - Scrive", "Brennecke"),
+                       ("Vertrag mit Quirin Habermehl", "Habermehl")]:
+        for out in _both(text):
+            assert name not in out and "PERSON_" in out, (text, out)
+    for text in ["Agreement with Microsoft Azure", "Contract with Deutsche Telekom", "Avtal - Kollektivavtal Unionen",
+                 "Avtal Mall Hyresrätt", "Avtal Svensk Handel", "Messi has signed for Inter Miami",
+                 "Completed: Agreement with Acme Corp", "Avtalet Gäller Från"]:
+        for out in _both(text):
+            assert out == text, (text, out)
