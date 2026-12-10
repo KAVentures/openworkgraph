@@ -414,7 +414,9 @@ _PEOPLE_APP_RE = re.compile(
     r"gitlab|github|medium|stack\s+overflow|instagram|facebook|mastodon|bluesky|x|twitter|reddit|substack|"
     r"xing|behance|dribbble|"
     # HR and recruiting systems: a person-shaped segment is an employee or candidate.
-    r"workday|personio|bamboohr|hibob|greenhouse|lever|ashby|teamtailor|recruitee|workable|successfactors)(?![\w])"
+    r"workday|personio|bamboohr|hibob|greenhouse|lever|ashby|teamtailor|recruitee|workable|successfactors|"
+    # CRMs: a record segment is a person only beside a "Contact" or "Lead" segment.
+    r"hubspot|salesforce|pipedrive|zoho\s+crm|lime\s+crm|upsales|freshsales)(?![\w])"
 )
 _TITLE_SEGMENT_SPLIT_RE = re.compile(r"(\s+[|\-–—·]\s+)")
 # Profile page titles that carry both the handle and the display name:
@@ -435,7 +437,8 @@ _APP_SEGMENT_WORDS = frozenset(
     "signal messenger linkedin telegram discord imessage facetime skype google webex viber threema element wire "
     "web desktop new group groups notes stack overflow gitlab github medium instagram facebook mastodon bluesky "
     "twitter reddit substack xing behance dribbble profile profiles workday personio bamboohr hibob greenhouse "
-    "lever ashby teamtailor recruitee workable successfactors".split()
+    "lever ashby teamtailor recruitee workable successfactors hubspot salesforce pipedrive zoho crm lime upsales "
+    "freshsales contact contacts kontakt kontakter lead leads deal deals".split()
 )
 # An owner's room, calendar or notebook names them in the possessive: Zoom's
 # "Torvald Kessling's Personal Meeting Room", "Anna's Calendar".
@@ -1214,7 +1217,8 @@ class Detector:
             messenger = not re.fullmatch(
                 r"(?i)(?:microsoft\s+)?teams|slack|discord|webex|element|wire|google\s+chat|github|gitlab|x|"
                 r"medium|substack|reddit|stack\s+overflow|workday|personio|bamboohr|hibob|greenhouse|lever|ashby|"
-                r"teamtailor|recruitee|workable|successfactors",
+                r"teamtailor|recruitee|workable|successfactors|hubspot|salesforce|pipedrive|zoho\s+crm|lime\s+crm|"
+                r"upsales|freshsales",
                 app.group(0))
             if len(parts) > 1:
                 def bad_word(w: str) -> bool:
@@ -1242,7 +1246,9 @@ class Detector:
                                     for w in words):
                         continue
                     after_chat = (i >= 2 and parts[i - 2].strip().casefold() in {"chat", "chatt", "chats", "dm"}) or (
-                        i + 2 < len(parts) and parts[i + 2].strip().casefold() in {"profile", "profil", "user profile"})
+                        i + 2 < len(parts) and parts[i + 2].strip().casefold() in {
+                            "profile", "profil", "user profile", "contact", "kontakt", "kontaktperson", "lead",
+                            "person", "candidate", "kandidat", "employee", "medarbetare", "mitarbeiter"})
                     if not (messenger or m.group("tail") or after_chat
                             or (self._first(words[0]) and not self._ambiguous(words[0]))):
                         continue

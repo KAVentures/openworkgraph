@@ -911,3 +911,25 @@ def test_hr_pages_and_hr_app_titles_are_pseudonymized(text, leaked):
 def test_hr_app_menu_pages_stay_readable(text, kept):
     for out in _both(text):
         assert kept in out
+
+
+@pytest.mark.parametrize(
+    "text, leaked",
+    [
+        ("Quirin Habermehl | Contact | HubSpot", "Habermehl"),
+        ("Ylvi Brennecke | Lead | Salesforce", "Brennecke"),
+        ("Ylvi Brennecke - Candidate - Greenhouse", "Brennecke"),
+    ],
+)
+def test_crm_person_records_are_pseudonymized(text, leaked):
+    for out in _both(text):
+        assert leaked not in out
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["Acme Holdings | Company | HubSpot", "Quarterly Pipeline | Dashboard | HubSpot", "Contacts | HubSpot"],
+)
+def test_crm_company_and_menu_titles_stay_readable(text):
+    for out in _both(text):
+        assert text.split(" | ")[0] in out
