@@ -279,6 +279,24 @@ _CHILD_CARE_NAME = re.compile(
     r"elevhälsomöte|iep[ \t]+meeting|parent-teacher[ \t]+(?:conference|meeting)|kinderarzt|zahnarzt|u-untersuchung)"
     r"[ \t]*[-–—:]?[ \t]+(?P<name2>[A-ZÅÄÖ][a-zåäöéü]{2,30})(?=[ \t]*(?:$|[-–—|(,]|\d)))"
 )
+# A colleague's single first name in a hiring or HR conversation:
+# "Interview with Ylvi", "Exit interview Quirin", "Lönesamtal Ylvi", "1:1 Ylvi".
+_HR_SINGLE_NAME = re.compile(
+    r"(?:^|(?<=[\n|]))[ \t]*(?:"
+    # A preposition or a separator marks the name.
+    r"(?i:interview[ \t]+with|intervju[ \t]+med|vorstellungsgespräch[ \t]+mit|reference[ \t]+call[ \t]+for|"
+    r"referenssamtal[ \t]+(?:för|med)|feedback[ \t]+for|feedback[ \t]+till)[ \t]+"
+    r"|(?i:phone[ \t]+screen|candidate|kandidat|reference[ \t]+call|onboarding|offboarding|exit[ \t]+interview|"
+    r"performance[ \t]+review)[ \t]*[-–—:][ \t]*"
+    # Swedish talks and 1:1s take the name directly.
+    r"|(?i:avgångssamtal|lönesamtal|medarbetarsamtal|1:1|1-1|one-on-one)[ \t]*[-–—:]?[ \t]+)"
+    r"(?P<name>[A-ZÅÄÖ][a-zåäöéü]{2,30})(?=[ \t]*(?:$|[\n|(,]|[-–—][ \t]))"
+)
+_HR_SINGLE_NON_NAMES = frozenset(
+    "questions question checklist experience day week status process agenda notes note template templates "
+    "guide feedback form forms plan plans portal pipeline tracker summary overview prep preparation tips "
+    "best practices training schedule round rounds stage stages call calls review reviews".split()
+)
 _CHILD_CARE_NON_NAMES = frozenset(
     "paket posten bilen nycklar mat maten barnen kids children package packages groceries order ordern "
     "dry cleaning tvätten medicin mall template mallen info stockholm göteborg malmö schedule schema calendar "
@@ -561,6 +579,8 @@ def redact_explicit_person_cues(
         return match.group(0)[:start] + person_token(name) + match.group(0)[start + len(name):]
 
     text = _CHILD_CARE_NAME.sub(child_care, text)
+    text = _HR_SINGLE_NAME.sub(
+        lambda m: m.group(0) if m.group("name").casefold() in _HR_SINGLE_NON_NAMES else child_care(m), text)
 
     def dating(match: re.Match[str]) -> str:
         key = "name" if match.group("name") else "name2" if match.group("name2") else "name3"

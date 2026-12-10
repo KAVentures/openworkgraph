@@ -2170,3 +2170,36 @@ def test_location_idioms_and_app_pages_stay_readable(text):
     local, hosted = _both(text)
     assert local == text
     assert "PERSON_" not in hosted
+
+
+@pytest.mark.parametrize(
+    "text,leaked",
+    [
+        ("Interview with Ylvi", "Ylvi"),
+        ("Intervju med Quirin", "Quirin"),
+        ("Phone screen - Ylvi", "Ylvi"),
+        ("Candidate: Ylvi", "Ylvi"),
+        ("Reference call for Quirin", "Quirin"),
+        ("Onboarding: Ylvi", "Ylvi"),
+        ("Exit interview - Quirin", "Quirin"),
+        ("Lönesamtal Ylvi", "Ylvi"),
+        ("Performance review: Quirin", "Quirin"),
+        ("Feedback for Ylvi", "Ylvi"),
+        ("1:1 Ylvi", "Ylvi"),
+        ("1:1 Ylvi - Zoom", "Ylvi"),
+    ],
+)
+def test_single_first_names_in_hr_conversations_are_pseudonymized(text, leaked):
+    for out in _both(text):
+        assert leaked not in out
+
+
+@pytest.mark.parametrize("text", ["Interview with Microsoft", "Phone screen - Template", "Onboarding Guide",
+                                  "Feedback for Design Team", "Onboarding Checklist", "Candidate: Status",
+                                  "Performance review: Questions", "Feedback for Everyone", "1:1 Notes",
+                                  "Onboarding Week", "Candidate Experience", "Onboarding Day",
+                                  "Exit interview Questions", "Feedback for Product", "1:1 Agenda"])
+def test_hr_headings_stay_readable(text):
+    local, hosted = _both(text)
+    assert local == text
+    assert "PERSON_" not in hosted
