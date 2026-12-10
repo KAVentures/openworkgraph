@@ -1238,3 +1238,31 @@ def test_employment_decisions_are_pseudonymized(text, leaked):
 def test_employment_phrases_without_a_person_stay_readable(text):
     for out in _both(text):
         assert out == text
+
+
+@pytest.mark.parametrize(
+    "text, leaked",
+    [
+        ("Doctor's note for Quirin Habermehl", "Habermehl"),
+        ("Läkarintyg Quirin Habermehl", "Quirin"),
+        ("Medical certificate: Quirin Habermehl", "Habermehl"),
+        ("Visa application - Quirin Habermehl", "Habermehl"),
+        ("Work permit: Ylvi Brennecke", "Brennecke"),
+        ("Reference letter for Quirin Habermehl", "Quirin"),
+        ("Termination letter - Quirin Habermehl", "Habermehl"),
+        ("Certificate of employment - Ylvi Brennecke", "Ylvi"),
+        ("Tax return - Ylvi Brennecke 2025", "Brennecke"),
+        ("Insurance claim: Ylvi Brennecke", "Brennecke"),
+    ],
+)
+def test_personal_certificates_and_letters_are_pseudonymized(text, leaked):
+    for out in _both(text):
+        assert leaked not in out
+
+
+@pytest.mark.parametrize("text", ["Visa application - Schengen Requirements", "Insurance claim: Water Damage",
+                                  "Tax return - Small Business Guide", "Work permit: Hot Work Area B",
+                                  "Termination letter - Free Template"])
+def test_certificate_topics_without_a_person_stay_readable(text):
+    for out in _both(text):
+        assert out == text

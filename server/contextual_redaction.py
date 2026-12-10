@@ -502,14 +502,21 @@ _HR_DOCS = (
     r"exit\s+interview|avgångssamtal|austrittsgespräch|performance\s+improvement\s+plan|salary\s+review|"
     r"compensation\s+review|lönesamtal|lönerevision|gehaltsgespräch|disciplinary(?:\s+meeting|\s+hearing)?|"
     r"written\s+warning|varning|abmahnung|hiring\s+decision|anställningsbeslut|befordran|"
-    r"shortlist(?:ed)?|offer\s+(?:accepted|declined)\s+by|reference\s+for"
+    r"shortlist(?:ed)?|offer\s+(?:accepted|declined)\s+by|reference\s+for|"
+    # Personal certificates, permits and letters.
+    r"doctor'?s\s+note|medical\s+certificate|läkarintyg|ärztliches\s+attest|arbeitsunfähigkeitsbescheinigung|"
+    r"visa\s+application|work\s+permit|residence\s+permit|arbetstillstånd|uppehållstillstånd|arbeitserlaubnis|"
+    r"aufenthaltstitel|(?:reference|recommendation|termination|dismissal|resignation)\s+letter|"
+    r"uppsägningsbesked|kündigungsschreiben|certificate\s+of\s+employment|employment\s+certificate|"
+    r"tjänstgöringsintyg|arbetsgivarintyg|tax\s+return|steuererklärung|insurance\s+claim|skadeanmälan"
 )
 # Words that describe a document rather than name its subject:
 # "Passport_Renewal_Form.pdf", "NDA_Mutual_Template.docx".
 _DOCUMENT_WORDS = frozenset(
     "form forms renewal application template templates guidelines guide policy checklist scan copy front back "
     "signed final draft request instructions process brand sample example blank mutual standard version "
-    "overview summary handbook manual".split()
+    "overview summary handbook manual requirements requirement damage status fees deadline deadlines faq tips "
+    "documents rules portal tracker".split()
 )
 _HR_NAME = _REPLY_AUTHOR_WORD + r"(?:\s" + _REPLY_AUTHOR_WORD + r"){1,2}"
 _HR_DOC_NAME_RE = re.compile(
