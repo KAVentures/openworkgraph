@@ -706,3 +706,23 @@ def test_agenda_call_lines_are_protected(text, leaks):
 def test_agenda_event_lines_stay_readable(text):
     for out in _both(text):
         assert out == text
+
+
+@pytest.mark.parametrize("text,leaks", [
+    ("Møte med Quirin Habermehl", ("Quirin", "Habermehl")),
+    ("Møde med Ylvi Brennecke", ("Ylvi", "Brennecke")),
+    ("Samtale med Ylvi Brennecke", ("Ylvi", "Brennecke")),
+    ("Tapt anrop fra Ylvi Brennecke", ("Ylvi", "Brennecke")),
+    ("Ubesvaret opkald fra Quirin Habermehl", ("Quirin", "Habermehl")),
+    ("Tapaaminen: Quirin Habermehl", ("Quirin", "Habermehl")),
+    ("Puhelu: Quirin Habermehl", ("Quirin", "Habermehl")),
+])
+def test_nordic_meeting_and_call_cues_are_protected(text, leaks):
+    for out in _both(text):
+        assert not any(leak in out for leak in leaks), out
+
+
+@pytest.mark.parametrize("text", ["Møte med Salgsavdelingen", "Møte med Styret", "Tapaaminen: Viikkopalaveri"])
+def test_nordic_meetings_without_people_stay_readable(text):
+    for out in _both(text):
+        assert out == text

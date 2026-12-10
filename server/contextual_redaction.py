@@ -183,6 +183,8 @@ STRONG_CUES = (
     r"läst\s+av|sett\s+av|delad\s+med|gesehen\s+von|gelesen\s+von|vu\s+par|visto\s+por|"
     # A meal or fika then a dash or colon: "Lunch – Quirin Habermehl"; "Lunch Menu Today" is not a cue.
     r"(?:lunch|fika|coffee|dinner|middag|frukost|breakfast)\s*[–—:]|"
+    r"møte\s+med|møde\s+med|samtale\s+med|opkald\s+fra|anrop\s+fra|ubesvaret\s+opkald\s+fra|tapt\s+anrop\s+fra|"
+    r"tapaaminen\s*:|palaveri\s*:|puhelu\s*:|puhelu\s+käyttäjältä|vastaamaton\s+puhelu\s*:|"
     r"talked\s+(?:to|with)|spoke\s+(?:to|with)|speaking\s+with|waiting\s+(?:on|for)|blocked\s+by|"
     r"follow\s+up\s+with|following\s+up\s+with|pratade\s+med|prata\s+med|väntar\s+på|följ\s+upp\s+med|"
     r"sprach\s+mit|gesprochen\s+mit|parlé\s+avec|hablé\s+con|parlato\s+con|"
