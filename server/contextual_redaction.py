@@ -155,7 +155,7 @@ HONORIFICS = (
 # Strong cues: the next name-shaped words refer to a person.
 STRONG_CUES = (
     r"chat\s+with|chatting\s+with|meeting\s+with|meet\s+with|call\s+with|call|called|calling|"
-    r"message\s+from|email\s+from|mail\s+from|reply\s+to|cc|bcc|attendee|assigned\s+to|assignee|"
+    r"message\s+from|email\s+from|mail\s+from|reply\s+to|cc|bcc|attendee|assigned\s+to|assignee|dm\s+with|"
     r"owner|contact|dear|hi|hello|hej|hejsan|kära|käre|hallå|tjena|hei|hallo|liebe|lieber|bonjour|hola|querid[oa]|estimad[oa]|möte\s+med|samtal\s+med|ring|ringa|"
     r"skickat\s+av|tilldelad|mottagare|avsändare|patient|c/o|care\s+of|attn\.?|"
     r"student|elev|pupil|applicant|sökande|trainee|praktikant|"
@@ -353,6 +353,26 @@ _REPLY_AUTHOR_RE = re.compile(
     r"(?:^|(?<=[\s,]))(?P<name>" + _REPLY_AUTHOR_WORD + r"(?:\s" + _REPLY_AUTHOR_WORD + r"){1,3})"
     r"(?P<tail>(?:\s<[^<>\s]{1,120}>)?\s(?:wrote|a\s+écrit|escribió|ha\s+scritto|escreveu|schrieb|skrev|schreef|"
     r"pisze|napsal|napísal|kirjoitti|írta|kirjutas|rakstīja|rašė|a\s+scris|έγραψε|yazdı)\s?:)"
+)
+# A messaging or social app's window title names the conversation partner
+# in a segment of its own: "Chat | Ylvi Brennecke | Microsoft Teams",
+# "WhatsApp - Quirin Habermehl", "(3) Ylvi Brennecke | LinkedIn".
+_PEOPLE_APP_RE = re.compile(
+    r"(?i)(?<![\w])(?:microsoft\s+teams|teams|slack|whatsapp|signal|messenger|linkedin|telegram|discord|"
+    r"imessage|messages|facetime|skype|google\s+chat|webex|viber|threema|element|wire)(?![\w])"
+)
+_TITLE_SEGMENT_SPLIT_RE = re.compile(r"(\s+[|\-–—·]\s+)")
+_PERSON_SEGMENT_RE = re.compile(
+    r"(?P<lead>\(\d+\)\s+)?(?P<name>[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ'’]+(?:-[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ'’]+)?"
+    r"(?:\s+(?:[a-z]{1,3}\s+)?[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ'’]+(?:-[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ'’]+)?){1,3})"
+    r"(?P<tail>\s+\((?:Guest|External|Gast|Extern|Externe?|Invité|Invitado|Ospite|Gäst)\))?"
+)
+_APP_SEGMENT_WORDS = frozenset(
+    "chat chats activity calendar files general channel channels home feed notifications jobs messaging network "
+    "threads mentions direct messages saved later huddle huddles meeting meetings call calls contacts settings "
+    "search inbox drafts sent archive people status updates communities teams team microsoft slack whatsapp "
+    "signal messenger linkedin telegram discord imessage facetime skype google webex viber threema element wire "
+    "web desktop new group groups notes".split()
 )
 _JA_FULL_NAME_RE = re.compile(
     r"(?<![㐀-鿿])(?P<name>(?:" + _alternation(_JA_SURNAMES) + r")(?:\s|　)[㐀-鿿]{1,3})(?![㐀-鿿぀-ヿ])"
@@ -906,6 +926,29 @@ class Detector:
             lambda m: m.group(0) if _GROUP_WORD_RE.search(m.group("name"))
             else m.group("cue") + self.person_token(m.group("name")), out)
         reply_blocked = STOPWORDS | self._never_words | ORGANIZATIONS
+        app = _PEOPLE_APP_RE.search(out)
+        if app:
+            parts = _TITLE_SEGMENT_SPLIT_RE.split(out)
+            # Team chat apps also put channels and teams in a segment ("Brand
+            # Refresh | Microsoft Teams"), so there the segment needs a person
+            # signal; one-to-one messengers name a person or a group chat.
+            messenger = not re.fullmatch(r"(?i)(?:microsoft\s+)?teams|slack|discord|webex|element|wire|google\s+chat",
+                                         app.group(0))
+            if len(parts) > 1:
+                for i in range(0, len(parts), 2):
+                    m = _PERSON_SEGMENT_RE.fullmatch(parts[i].strip())
+                    words = re.split(r"[\s-]+", m.group("name")) if m else []
+                    if not m or any(w.casefold() in reply_blocked or w.casefold() in _APP_SEGMENT_WORDS
+                                    or w.casefold() in LOWERCASE_COMMON_WORDS for w in words):
+                        continue
+                    after_chat = i >= 2 and parts[i - 2].strip().casefold() in {"chat", "chatt", "chats", "dm"}
+                    if not (messenger or m.group("tail") or after_chat
+                            or (self._first(words[0]) and not self._ambiguous(words[0]))):
+                        continue
+                    seg = parts[i]
+                    start = seg.find(m.group("name"))
+                    parts[i] = seg[:start] + self.person_token(m.group("name")) + seg[start + len(m.group("name")):]
+                out = "".join(parts)
         out = _REPLY_AUTHOR_RE.sub(
             lambda m: m.group(0) if any(w.casefold() in reply_blocked for w in m.group("name").split())
             else self.person_token(m.group("name")) + m.group("tail"), out)
