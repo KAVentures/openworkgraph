@@ -99,6 +99,20 @@ _MEETING_PARTICIPANT = re.compile(
     r"merged\s+(?:pull\s+request|merge\s+request|PR|commit)|pushed\s+to|opened\s+(?:issue|pull\s+request|PR|a\s+pull\s+request)|"
     r"paid\s+you|requested\s+\$|sent\s+you\s+\$|is\s+your\s+(?:driver|dasher|courier|shopper)|"
     r"closed\s+this|reopened\s+this|"
+    # Work-tracker and document activity feeds: "Quirin Habermehl changed the
+    # status to Done", "Ylvi Brennecke created this page".
+    r"changed\s+the\s+(?:status|priority|assignee|due\s+date|title|description|sprint|labels?|estimate)|"
+    r"updated\s+the\s+(?:status|priority|description|title|due\s+date|page|document|issue|task|ticket)|"
+    r"(?:re)?assigned\s+(?:this|the)\s+(?:issue|task|ticket|card|item)|moved\s+this\s+(?:from|to)|"
+    r"created\s+(?:this|the|a|an)\s+(?:page|issue|task|ticket|card|document|doc|file|folder|board|event)|"
+    r"edited\s+(?:this|the)\s+(?:page|document|doc|file)|edited\s+(?:\d+\s*[smhd]\b|\d+\s+\w+\s+ago|yesterday|just\s+now)|"
+    r"signed\s+(?:the|this)\s+(?:document|agreement|contract|envelope)|completed\s+(?:the|this)\s+(?:form|task|survey|course)|"
+    r"uploaded\s+(?:a|an|the|\d+)\s+(?:file|files|document|photo|photos|image|video)|"
+    r"approved\s+(?:the|this|your)\s+(?:request|expense|leave|time\s+off|invoice|document)|"
+    r"rejected\s+(?:the|this|your)\s+(?:request|expense|leave|invoice)|requested\s+(?:access|approval|a\s+review)|"
+    r"added\s+(?:a|the)\s+(?:comment|attachment|label|subtask)|attached\s+(?:a|an|the|\d+)\s+\w+|"
+    r"ändrade\s+status|skapade\s+(?:sidan|ärendet|uppgiften|dokumentet)|redigerade|laddade\s+upp|godkände|"
+    r"hat\s+den\s+status\s+geändert|hat\s+(?:die\s+seite|das\s+dokument)\s+(?:erstellt|bearbeitet)|"
     r"started\s+following\s+you|liked\s+your|reagerade|kommenterade|nämnde\s+dig|"
     r"a\s+partagé|vous\s+a\s+invité|ha\s+compartido|te\s+ha\s+invitado)(?![\w]))"
 )

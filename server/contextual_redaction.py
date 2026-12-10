@@ -75,7 +75,7 @@ crystal dale dawn dean drew earnest else faith fay fern flora frank gay gene ger
 guy hardy hazel heather holly hope hunter ion iris ivy jack jade jewel joy june junior kid kit lance
 lane lava lily line lion love luna mark max may melody miles misty nova odd olive opal pat pearl penny
 per prince queen rain ray reed rex river rob robin rocky rod rose ruby rusty sage said sandy set sol
-son sonny sterling summer tea tone urban van viking violet ward will young win
+son sonny sterling summer tea tone urban van viking violet ward will young win do
 bo dag rut maj sten saga tove md numbers nor git don aria lone lon al gun mi my lo lee tor ester sol vera juni ros liv alva nova ella elsa
 paris florence jordan victoria georgia virginia austin dallas sydney madison chelsea brooklyn india asia
 lima sierra dakota carolina savannah phoenix denver houston charlotte lincoln jackson washington orlando
@@ -202,7 +202,7 @@ STRONG_CUES = (
     r"meeting\s+notes|notes\s+(?:on|from)|feedback\s+(?:for|on|from)|reference\s+check|mötesanteckningar|feedback\s+till|"
     r"congratulate|happy\s+birthday,?|grattis(?:\s+på\s+födelsedagen)?,?|"
     r"message\s+from|email\s+from|mail\s+from|reply\s+to|cc|bcc|attendee|assigned\s+to|assignee|dm\s+with|"
-    r"comment\s+from|kommentar\s+från|kommentar\s+von|commentaire\s+de|comentario\s+de|reviewers?\s*:|requested\s+reviewers?\s*:|granskare\s*:|prüfer(?:in)?\s*:|relecteur\s*:|revisor(?:a)?\s*:|"
+    r"(?:re)?assigned\s+(?:this|the)\s+(?:issue|task|ticket|card|item)\s+to|comment\s+from|kommentar\s+från|kommentar\s+von|commentaire\s+de|comentario\s+de|reviewers?\s*:|requested\s+reviewers?\s*:|granskare\s*:|prüfer(?:in)?\s*:|relecteur\s*:|revisor(?:a)?\s*:|"
     r"owner|contact|dear|hi|hello|hej|hejsan|kära|käre|hallå|tjena|hei|hallo|liebe|lieber|bonjour|hola|querid[oa]|estimad[oa]|möte\s+med|samtal\s+med|ring|ringa|"
     r"skickat\s+av|tilldelad|mottagare|avsändare|patient|c/o|care\s+of|attn\.?|"
     r"student|elev|pupil|applicant|sökande|trainee|praktikant|"

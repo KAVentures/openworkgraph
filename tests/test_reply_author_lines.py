@@ -979,3 +979,30 @@ def test_international_number_plates_are_protected(text, leaked):
 def test_plate_label_with_words_stays_readable():
     for out in _both("Plate: Dinner Plate"):
         assert "Dinner Plate" in out
+
+
+@pytest.mark.parametrize(
+    "text, leaked",
+    [
+        ("Quirin Habermehl changed the status to Done", "Habermehl"),
+        ("Ylvi Brennecke created this page", "Brennecke"),
+        ("Quirin Habermehl assigned this issue to Ylvi Brennecke", "Brennecke"),
+        ("Ylvi Brennecke edited 2h ago", "Brennecke"),
+        ("Quirin Habermehl signed the document", "Habermehl"),
+        ("Ylvi Brennecke approved the request", "Brennecke"),
+        ("Meeting with Minh Do", "Minh"),
+    ],
+)
+def test_activity_feed_actors_are_pseudonymized(text, leaked):
+    for out in _both(text):
+        assert leaked not in out
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["Automation Rule changed the status to Done", "Product Team created this page", "Status: To Do",
+     "Backlog, To Do, Done"],
+)
+def test_activity_feed_automations_and_board_columns_stay_readable(text):
+    for out in _both(text):
+        assert out == text
