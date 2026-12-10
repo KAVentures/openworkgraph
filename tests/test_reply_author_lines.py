@@ -2303,3 +2303,11 @@ def test_generic_applications_and_rsvps_stay_readable(text):
     local, hosted = _both(text)
     assert local == text
     assert "PERSON_" not in hosted
+
+
+@pytest.mark.parametrize("text", ["Everyone liked you", "Date with Friends", "Someone mentioned you",
+                                  "Everybody reacted to your message", "Nobody replied"])
+def test_group_words_are_never_names(text):
+    local, hosted = _both(text)
+    assert local == text
+    assert "PERSON_" not in hosted
