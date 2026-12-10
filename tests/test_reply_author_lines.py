@@ -670,3 +670,21 @@ def test_names_before_one_to_one_meeting_words_are_protected(text, leaks):
 def test_team_and_topic_meetings_stay_readable(text):
     for out in _both(text):
         assert out == text
+
+
+@pytest.mark.parametrize("text,leaks", [
+    ("14:00 Lunch – Quirin Habermehl", ("Quirin", "Habermehl")),
+    ("Fika: Ylvi Brennecke", ("Ylvi", "Brennecke")),
+])
+def test_meal_cues_with_a_separator_are_protected(text, leaks):
+    for out in _both(text):
+        assert not any(leak in out for leak in leaks), out
+
+
+@pytest.mark.parametrize("text", [
+    "Lunch Menu Today", "Dinner Reservation Confirmed", "Lunch – Team Offsite", "Lunch: Pizza Friday",
+    "Coffee – Brand Workshop", "Lunch Break",
+])
+def test_meal_phrases_without_people_stay_readable(text):
+    for out in _both(text):
+        assert out == text
