@@ -1649,3 +1649,26 @@ def test_code_review_timeline_people_are_pseudonymized(text, leaked):
 def test_code_review_bots_and_teams_stay_readable(text):
     for out in _both(text):
         assert out == text
+
+
+@pytest.mark.parametrize(
+    "text, leaked",
+    [
+        ("Your appointment with Ylvi Brennecke is confirmed", "Brennecke"),
+        ("Booking confirmed with Quirin Habermehl", "Quirin"),
+        ("Bokad tid hos Ylvi Brennecke", "Ylvi"),
+        ("Termin bei Quirin Habermehl", "Habermehl"),
+        ("Cita con Quirin Habermehl", "Habermehl"),
+        ("Tid hos Quirin Habermehl", "Quirin"),
+    ],
+)
+def test_appointment_confirmations_are_pseudonymized(text, leaked):
+    for out in _both(text):
+        assert leaked not in out
+
+
+@pytest.mark.parametrize("text", ["Appointment with Customer Support", "Termin bei der Bank", "Tid hos Folktandvården",
+                                  "Besök hos Kundtjänst"])
+def test_appointments_with_businesses_stay_readable(text):
+    for out in _both(text):
+        assert out == text

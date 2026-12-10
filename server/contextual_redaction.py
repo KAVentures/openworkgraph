@@ -179,6 +179,8 @@ STRONG_CUES = (
     r"(?:senast\s+)?redigerad\s+av|ägare\s*:|besitzer(?:in)?\s*:|eigentümer(?:in)?\s*:|propriétaire\s*:|"
     r"propietario\s*:|geteilt\s+mit|partagé\s+avec|compartido\s+con|"
     r"(?:reviewed|acked|tested|reported|suggested|helped|approved)-by\s*:|"
+    r"appointment\s+with|booking\s+(?:confirmed\s+)?with|(?:bokad\s+)?tid\s+hos|besök\s+hos|termin\s+bei|"
+    r"cita\s+con|appuntamento\s+con|afspraak\s+met|"
     r"melding\s+fra|besked\s+fra|beskjed\s+fra|viesti\s+henkilöltä|e-?post\s+fra|"
     r"people\s+you\s+may\s+know:?|personer\s+du\s+kanske\s+känner:?|"
     r"reported\s+by:?|opened\s+by|raised\s+by|inlämnad\s+av|rapporterad\s+av|anmäld\s+av|gemeldet\s+von|"
