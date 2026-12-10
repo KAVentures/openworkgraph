@@ -495,7 +495,10 @@ _TITLE_SEGMENT_SPLIT_RE = re.compile(r"(\s+[|\-–—·]\s+)")
 # "ybrennecke (Ylvi Brennecke) · GitHub", "Ylvi Brennecke (@ybrennecke) / X".
 _PROFILE_TITLE_RE = re.compile(
     r"^(?P<handle>[A-Za-z0-9][A-Za-z0-9-]{0,38}) \((?P<name>[A-ZÀ-ÖØ-ÞĀ-ɏ][^()@\n]{1,60})\)(?P<site> · (?:GitHub|GitLab))$"
-    r"|^(?P<name2>[A-ZÀ-ÖØ-ÞĀ-ɏ][^()@\n]{1,60}) \(@(?P<handle2>\w{1,30})\)(?P<site2> / (?:X|Twitter)| • Instagram.*| \| Threads)$"
+    r"|^(?P<name2>[A-ZÀ-ÖØ-ÞĀ-ɏ][^()@\n]{1,60}) \(@(?P<handle2>[\w.]{1,30})\)"
+    r"(?P<site2> / (?:X|Twitter)| • Instagram.*| \| Threads| on (?:Threads|TikTok)| \| TikTok)$"
+    # Name first, then the handle: "Quirin Habermehl (quirinh) · GitHub".
+    r"|^(?P<name3>[A-ZÀ-ÖØ-ÞĀ-ɏ][^()@\n]{1,60}) \((?P<handle3>[A-Za-z0-9][A-Za-z0-9-]{0,38})\)(?P<site3> · (?:GitHub|GitLab))$"
 )
 _PERSON_SEGMENT_RE = re.compile(
     r"(?P<lead>\(\d+\)\s+)?(?P<name>[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ'’]+(?:-[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ'’]+)?"
@@ -1397,9 +1400,11 @@ class Detector:
             possessive_owner, out)
         profile = _PROFILE_TITLE_RE.match(out)
         if profile:
-            name = profile.group("name") or profile.group("name2")
-            handle = profile.group("handle") or profile.group("handle2")
-            if profile.group("name"):
+            name = profile.group("name") or profile.group("name2") or profile.group("name3")
+            handle = profile.group("handle") or profile.group("handle2") or profile.group("handle3")
+            if profile.group("name3"):
+                out = f"{self.person_token(name)} ({self.person_token(handle)}){profile.group('site3')}"
+            elif profile.group("name"):
                 out = f"{self.person_token(handle)} ({self.person_token(name)}){profile.group('site')}"
             else:
                 out = f"{self.person_token(name)} (@{self.person_token(handle)}){profile.group('site2')}"

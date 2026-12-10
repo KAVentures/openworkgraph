@@ -2255,3 +2255,25 @@ def test_organizations_in_ownership_fields_stay_readable(text):
     local, hosted = _both(text)
     assert local == text
     assert "PERSON_" not in hosted
+
+
+@pytest.mark.parametrize(
+    "text,leaked",
+    [
+        ("Quirin (@quirin) on TikTok", "quirin"),
+        ("Ylvi Brennecke (@ylvi.b) | Threads", "ylvi.b"),
+        ("Quirin Habermehl (quirinh) · GitHub", "quirinh"),
+        ("Quirin Habermehl (quirinh) · GitHub", "Habermehl"),
+    ],
+)
+def test_tiktok_threads_and_github_profiles_pseudonymize_name_and_handle(text, leaked):
+    for out in _both(text):
+        assert leaked not in out
+
+
+@pytest.mark.parametrize("text", ["facebook/react · GitHub", "Pull requests · GitHub", "Explore - TikTok",
+                                  "Machine Learning - Google Scholar", "Advanced Search - Google Scholar"])
+def test_site_pages_stay_readable(text):
+    local, hosted = _both(text)
+    assert local == text
+    assert "PERSON_" not in hosted
