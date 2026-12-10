@@ -4539,3 +4539,21 @@ def test_discharge_letters_and_care_assessments_protect_the_patient():
                  "Pflegegrad 3 Leistungen"):
         local, _hosted = _both(text)
         assert local == text, local
+
+
+def test_school_consent_and_support_papers_protect_the_child():
+    for text in (
+        "Einverständniserklärung Klassenfahrt Quirin Habermehl",
+        "Entschuldigung für Quirin Habermehl",
+        "Beurlaubung Quirin Habermehl",
+        "Nachteilsausgleich Quirin Habermehl",
+        "Schulbegleitung Quirin Habermehl",
+    ):
+        local, hosted = _both(text)
+        assert "Habermehl" not in local, local
+        assert "Habermehl" not in hosted, hosted
+    for text in ("Entschuldigung für die Verspätung", "Entschuldigung für Fehlzeiten Vorlage",
+                 "Einverständniserklärung Datenschutz Muster", "Klassenfahrt Berlin Packliste",
+                 "Schulbegleitung Kosten Jugendamt"):
+        local, _hosted = _both(text)
+        assert local == text, local
