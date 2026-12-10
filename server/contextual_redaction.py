@@ -525,13 +525,16 @@ _DOCUMENT_WORDS = frozenset(
     "form forms renewal application template templates guidelines guide policy checklist scan copy front back "
     "signed final draft request instructions process brand sample example blank mutual standard version "
     "overview summary handbook manual requirements requirement damage status fees deadline deadlines faq tips "
-    "documents rules portal tracker".split()
+    "documents rules portal tracker modern professional simple creative minimal minimalist clean basic ats "
+    "elegant executive classic".split()
 )
 _HR_NAME = _REPLY_AUTHOR_WORD + r"(?:\s" + _REPLY_AUTHOR_WORD + r"){1,2}"
 _HR_DOC_NAME_RE = re.compile(
     r"(?i:(?<![\w])(?:" + _HR_DOCS + r"))(?P<sep>\s*[-–—:|]\s*|\s+(?:for|für|för|pour|para)\s+|\s+)"
     r"(?P<name>" + _HR_NAME + r")(?=\s*(?:$|[-–—|(.,;:]|\d))"
-    r"|(?:^|(?<=[\s:|]))(?P<name2>" + _HR_NAME + r")(?=\s*[-–—:|]\s*(?i:" + _HR_DOCS + r")(?![\w]))"
+    r"|(?:^|(?<=[\s:|/\\]))(?P<name2>" + _HR_NAME + r")(?=\s*[-–—:|]\s*(?i:" + _HR_DOCS + r")(?![\w])"
+    # A saved file named with spaces: "Quirin Habermehl CV.pdf", "Ylvi Brennecke Resume 2026.docx".
+    r"|\s+(?i:cv|resume|résumé|lebenslauf|cover\s+letter|payslip|contract|passport)(?:\s+\d{4})?\.(?i:pdf|docx?|odt|pages|jpe?g|png))"
 )
 _HR_FILE_RE = re.compile(
     r"(?i:(?<![A-Za-z])(?:cv|resume|lebenslauf|payslip|lohnabrechnung|gehaltsabrechnung|offer|contract|"
@@ -1245,7 +1248,8 @@ class Detector:
             key = "name" if m.group("name") else "name2" if m.group("name2") else "name3"
             name = m.group(key)
             if any(w.casefold() in reply_blocked or w.casefold() in LOWERCASE_COMMON_WORDS
-                   or w.casefold() in _DOCUMENT_WORDS for w in re.split(r"[\s_-]+", name)):
+                   or w.casefold() in _DOCUMENT_WORDS or w.casefold() in _ROLE_WORDS
+                   for w in re.split(r"[\s_-]+", name)):
                 return m.group(0)
             s0, e0 = m.start(key) - m.start(), m.end(key) - m.start()
             return m.group(0)[:s0] + self.person_token(name.replace("_", " ")) + m.group(0)[e0:]

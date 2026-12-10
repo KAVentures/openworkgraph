@@ -1310,3 +1310,23 @@ def test_device_owner_names_are_pseudonymized(text, leaked):
 def test_device_maker_possessives_stay_readable(text):
     for out in _both(text):
         assert out == text
+
+
+@pytest.mark.parametrize(
+    "text, leaked",
+    [
+        ("~/Desktop/Quirin Habermehl CV.pdf", "Habermehl"),
+        ("Ylvi Brennecke Resume 2026.docx", "Brennecke"),
+        ("Downloads/Quirin Habermehl Passport.jpg", "Quirin"),
+    ],
+)
+def test_spaced_personal_file_names_are_pseudonymized(text, leaked):
+    for out in _both(text):
+        assert leaked not in out
+
+
+@pytest.mark.parametrize("text", ["Software Engineer Resume.docx", "Product Manager CV.pdf", "Modern Professional CV.pdf",
+                                  "Senior Designer - CV"])
+def test_role_and_template_file_names_stay_readable(text):
+    for out in _both(text):
+        assert out == text
