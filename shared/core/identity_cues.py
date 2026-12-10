@@ -84,6 +84,8 @@ _MEETING_PARTICIPANT = re.compile(
     # Calendar and sharing notices: "Quirin Habermehl has accepted this invitation",
     # "Ylvi Brennecke invited you to …", "Ottilie Brandauer shared a document with you".
     r"has\s+accepted|has\s+declined|has\s+tentatively|has\s+proposed|accepted\s+your|declined\s+your|"
+    r"(?:accepted|declined|tentatively\s+accepted)\s+(?:this|the|your)\s+invitation|"
+    r"via\s+(?:Google\s+(?:Docs|Sheets|Slides|Drive|Calendar|Chat)|Slack|Microsoft\s+Teams|Dropbox|DocuSign|Calendly|LinkedIn)|"
     r"invited\s+you|has\s+invited\s+you|shared\s+(?:a|an|the)\s+\w+\s+with\s+you|has\s+shared|"
     r"\(via\s+[A-Z][\w ]{1,30}\)|hat\s+(?:zugesagt|abgesagt)|har\s+(?:tackat|bjudit)|"
     r"is\s+calling|ringer|ruft\s+an|vous\s+appelle|sent\s+you\s+(?:a|an)|sent\s+(?:a|an)\s+(?:photo|video|"
@@ -111,6 +113,22 @@ _NAME_BEFORE_MEETING = re.compile(
 _AGENDA_CALL = re.compile(
     r"(?:^|(?<=\n))[ \t]*" + _TIME + r"(?:[ \t]*[-–—][ \t]*" + _TIME + r")?[ \t]+(" + _PARTICIPANT_NAME + r")"
     r"(?=[ \t]*\((?i:zoom|teams|microsoft\s+teams|google\s+meet|meet|webex|facetime|phone|call|slack\s+huddle|whereby)\))"
+)
+# Calendar notice subjects carry the organizer or responder at the end:
+# "Invitation: Sync @ Wed 10am (Quirin Habermehl)", "Accepted: Roadmap
+# review - Quirin Habermehl", "Avböjt: Planering (Ylvi Brennecke)".
+_CALENDAR_NOTICE = re.compile(
+    r"(?m)^[ \t]*(?i:invitation|updated\s+invitation(?:\s+with\s+note)?|accepted|declined|tentatively\s+accepted|"
+    r"cancel+ed\s+event|inbjudan|uppdaterad\s+inbjudan|accepterat|avböjt|preliminärt\s+accepterat|einladung|"
+    r"aktualisierte\s+einladung|angenommen|abgelehnt|mit\s+vorbehalt\s+angenommen|invitation\s+mise\s+à\s+jour|"
+    r"accepté|refusé|invitación|aceptado|rechazado)[ \t]*:[^\n]*?(?:\((" + _PARTICIPANT_NAME + r")\)|[ \t][-–—][ \t]("
+    + _PARTICIPANT_NAME + r"))[ \t]*$"
+)
+# Meeting rooms and places in calendar subjects ("Raum Berlin", "Lilla
+# Rummet", "Sala Madrid") are not people.
+_ROOM_WORDS = frozenset(
+    "room rooms raum räume zimmer saal rum rummet rummen sal salen lilla stora hus huset våning plan "
+    "salle sala salon building floor hall hallen kontor kontoret office lounge kitchen köket kök".split()
 )
 # Teams and Outlook list external participants surname first with a tag:
 # "Habermehl, Quirin (External)", "Brennecke, Ylvi (EXT)".
@@ -225,6 +243,18 @@ def redact_explicit_person_cues(
         return person_token(f"{first} {last}")
 
     text = _SURNAME_FIRST_TAGGED.sub(surname_first, text)
+    if ":" in text:
+        def calendar_notice(match: re.Match[str]) -> str:
+            group = 1 if match.group(1) else 2
+            name = match.group(group)
+            if _UNIT_NAME_RE.search(name) or any(
+                    w.casefold() in blocked() or w.casefold() in _MEETING_TOPIC_WORDS or w.casefold() in _SYSTEM_SPEAKERS
+                    or w.casefold() in _ACTIVITY_NON_PERSONS or w.casefold() in _ROOM_WORDS for w in name.split()):
+                return match.group(0)
+            start = match.start(group) - match.start()
+            return match.group(0)[:start] + person_token(name) + match.group(0)[start + len(name):]
+
+        text = _CALENDAR_NOTICE.sub(calendar_notice, text)
     text = _AGENDA_CALL.sub(
         lambda match: match.group(0) if any(w.casefold() in _MEETING_TOPIC_WORDS for w in match.group(1).split())
         else speaker(match), text)

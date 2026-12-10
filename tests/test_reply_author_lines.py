@@ -775,3 +775,33 @@ def test_reviewer_fields_and_signatures_are_pseudonymized(text, leaked):
 def test_dash_list_items_and_team_signatures_stay_readable(text, kept):
     for out in _both(text):
         assert kept in out
+
+
+@pytest.mark.parametrize(
+    "text, leaked",
+    [
+        ("Invitation: Sync @ Wed 10am (Quirin Habermehl)", "Habermehl"),
+        ("Accepted: Roadmap review - Quirin Habermehl", "Habermehl"),
+        ("Avböjt: Planering (Ylvi Brennecke)", "Brennecke"),
+        ("Quirin Habermehl accepted this invitation", "Habermehl"),
+        ("Ylvi Brennecke via Google Docs", "Brennecke"),
+        ("Kommentar från Quirin Habermehl", "Habermehl"),
+    ],
+)
+def test_calendar_notice_people_are_pseudonymized(text, leaked):
+    for out in _both(text):
+        assert leaked not in out
+
+
+@pytest.mark.parametrize(
+    "text, kept",
+    [
+        ("Einladung: Teammeeting (Raum Berlin)", "Raum Berlin"),
+        ("Accepted: Sync - Product Team", "Product Team"),
+        ("Invitation: Design Review @ Mon (Google Meet)", "Google Meet"),
+        ("Declined: Offsite - New York", "New York"),
+    ],
+)
+def test_calendar_notice_rooms_and_teams_stay_readable(text, kept):
+    for out in _both(text):
+        assert kept in out
