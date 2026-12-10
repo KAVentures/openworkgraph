@@ -3421,3 +3421,11 @@ def test_everyday_title_word_pairs_after_cues_stay_readable():
     for text in ("Chat with Priya Patel", "Email from Priya Green", "Speaker: Ottilie Brandauer"):
         local, hosted = _both(text)
         assert "PERSON_" in local and "PERSON_" in hosted, (text, local, hosted)
+
+
+def test_surname_like_everyday_word_pairs_stay_readable():
+    for text in ("Meeting with Black Friday", "Call with Winter Sale", "Call with Weihnachts Feier", "Email from Kick Off"):
+        assert _both(text) == (text, text), text
+    for text in ("Call with Jack Black", "Email from Anna Winter", "Meeting with Mr Winter", "Call with Winter"):
+        local, hosted = _both(text)
+        assert "PERSON_" in local and "PERSON_" in hosted, (text, local, hosted)

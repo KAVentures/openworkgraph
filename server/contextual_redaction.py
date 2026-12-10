@@ -1419,6 +1419,12 @@ class Detector:
                 if ((not self._first(w.text) or _fold(key) in _CITY_SURNAMES)
                         and any(_base(x.text) in _PUBLICATION_WORDS for x in words[i + 1:min(end + 1, len(words))])):
                     continue
+                # "Meeting with Black Friday": a surname-like everyday word before another everyday word.
+                stop = max(end, i + 2)
+                if (end <= i + 2 and stop <= len(words) and not self._first(w.text) and not _HONORIFIC_RE.search(before)
+                        and all(_base(x.text) in COMMON_TITLE_WORDS for x in words[i:stop])
+                        and text[w.end:words[i + 1].start] == " "):
+                    continue
                 # "Sync with London team", "Call with Berlin office": a city that is also a surname.
                 if (end == i + 1 and end < len(words) and _fold(key) in _CITY_SURNAMES
                         and text[w.end:words[end].start] == " " and _base(words[end].text) in _PLACE_WORDS):

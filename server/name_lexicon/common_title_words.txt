@@ -75,3 +75,5 @@ idee ideen information jahr kalender kampagne karte katalog kinder klasse konto 
 lager liste markt menü mittag mittagessen neuigkeiten notizen ordner party plan planung preis preise
 programm projekt rabatt rechnung reise rezept rezepte schule sommer sport start termin termine training
 treffen urlaub verkauf verein vertrag vorlage weihnachten werkstatt winter woche wochenende zeit zentrale
+# Seasonal and event phrases
+black cyber off kick weihnachts feier weihnachtsfeier sommerfest betriebsausflug julfest kickoff offsite
