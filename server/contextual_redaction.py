@@ -30,7 +30,7 @@ import functools
 import bisect
 import re
 import threading
-from shared.core.identity_cues import _GENERIC_GREETING, _HEALTH_NON_NAMES, redact_explicit_person_cues, redact_labeled_person_fields
+from shared.core.identity_cues import _GENERIC_GREETING, _HEALTH_NON_NAMES, _HEALTH_WORDS, redact_explicit_person_cues, redact_labeled_person_fields
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
@@ -704,6 +704,20 @@ _HR_DOC_NAME_UPPER_RE = re.compile(
     r"(?i:(?<![\w])(?:" + _HR_DOCS + r"))(?P<sep>\s*[-–—:|]\s*|\s+(?:FOR|FÜR|FÖR|for|für|för)\s+)"
     r"(?P<name>" + _HR_NAME_UPPER + r")(?=\s*(?:$|[-–—|(.,;:]|\d))"
     r"|(?:^|(?<=[\s:|/\\]))(?P<name2>" + _HR_NAME_UPPER + r")(?=\s*[-–—:|]\s*(?i:" + _HR_DOCS + r")(?![\w]))"
+)
+# Surname-first and initial forms beside the same document words: "Brennecke, Ylvi - Lab Results",
+# "Q. Habermehl - Payslip", "Ylvi B. - Termination", "Quirin H. (sick)".
+_HR_NAME_VARIANT = (
+    r"(?:[A-ZÀ-ÖØ-Þ][a-zà-öø-ÿ]{2,30}|[A-ZÀ-ÖØ-Þ]{3,30}),[ \t]+[A-ZÀ-ÖØ-Þ][a-zà-öø-ÿ]{2,30}"
+    r"|[A-ZÀ-ÖØ-Þ]\.[ \t]?[A-ZÀ-ÖØ-Þ][a-zà-öø-ÿ]{2,30}"
+    r"|[A-ZÀ-ÖØ-Þ][a-zà-öø-ÿ]{2,30}[ \t][A-ZÀ-ÖØ-Þ]\."
+)
+_HR_DOC_NAME_VARIANT_RE = re.compile(
+    r"(?:^|(?<=[\s:|/\\]))(?P<name>" + _HR_NAME_VARIANT + r")"
+    r"(?=[ \t]*[-–—:|][ \t]*(?i:" + _HR_DOCS + r")(?![\w])"
+    r"|[ \t]+(?i:cv|resume|résumé|lebenslauf|payslip|contract|passport)\.(?i:pdf|docx?)"
+    r"|[ \t]*\((?i:" + _HEALTH_WORDS + r")\))"
+    r"|(?i:(?<![\w])(?:" + _HR_DOCS + r"))[ \t]*[-–—:|][ \t]*(?P<name2>" + _HR_NAME_VARIANT + r")(?=[ \t]*(?:$|[-–—|(,;]))"
 )
 _ACRONYM_WORDS = frozenset("nda hr pdf faq api usa eu uk ceo cto cfo vip".split())
 _UPPER_PAIR_RE = re.compile(r"[A-ZÀ-ÖØ-Þ]{3,}\s[A-ZÀ-ÖØ-Þ]{3,}")
@@ -1428,6 +1442,24 @@ class Detector:
                 lambda m: hr_name(m) if not any(len(w) > 1 and w.isupper() and w.casefold() in _ACRONYM_WORDS
                                                 for w in (m.group("name") or m.group("name2")).split()) else m.group(0),
                 out)
+        def hr_name_variant(m: re.Match[str]) -> str:
+            key = "name" if m.group("name") else "name2"
+            raw = m.group(key)
+            words = [w.strip(".,") for w in raw.split() if len(w.strip(".,")) > 1]
+            if any(w.casefold() in reply_blocked or w.casefold() in LOWERCASE_COMMON_WORDS
+                   or w.casefold() in _DOCUMENT_WORDS or w.casefold() in _ROLE_WORDS
+                   or w.casefold() in _PLACE_WORDS or w.casefold() in _ACRONYM_WORDS
+                   or w.casefold() in _GENERIC_GREETING for w in words):
+                return m.group(0)
+            if "," in raw:
+                last, first = (part.strip() for part in raw.split(",", 1))
+                canonical = f"{first} {last.capitalize() if last.isupper() else last}"
+            else:
+                canonical = raw
+            s0, e0 = m.start(key) - m.start(), m.end(key) - m.start()
+            return m.group(0)[:s0] + self.person_token(canonical) + m.group(0)[e0:]
+        if "," in out or "." in out:
+            out = _HR_DOC_NAME_VARIANT_RE.sub(hr_name_variant, out)
         def possessive_owner(m: re.Match[str]) -> str:
             name = m.group("name") or m.group("full") or m.group("sv")
             suffix = m.group("s") or m.group("fs") or m.group("svs")

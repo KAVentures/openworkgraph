@@ -2567,3 +2567,30 @@ def test_single_names_with_pronoun_tags_are_pseudonymized():
     for text in ["Team (they/them)", "Everyone (they/them)", "Springfield (IL)", "Austin (TX)"]:
         for out in _both(text):
             assert out == text, (text, out)
+
+
+def test_surname_first_and_initial_names_beside_hr_documents_are_pseudonymized():
+    for text, name in [
+        ("Brennecke, Ylvi - Lab Results", "Brennecke"),
+        ("BRENNECKE, Ylvi - Payslip", "Ylvi"),
+        ("Habermehl Q. - Performance Review", "Habermehl"),
+        ("Q. Habermehl - Payslip", "Habermehl"),
+        ("Y. Brennecke CV.pdf", "Brennecke"),
+        ("Ylvi B. - Termination", "Ylvi"),
+        ("Quirin H. (sick)", "Quirin"),
+        ("Payslip - Brennecke, Ylvi", "Brennecke"),
+        ("Contract - Q. Habermehl", "Habermehl"),
+    ]:
+        for out in _both(text):
+            assert name not in out and "PERSON_" in out, (text, out)
+    local, hosted = _both("Brennecke, Ylvi - Lab Results")
+    assert hosted.split()[0] == _both("Ylvi Brennecke - Lab Results")[1].split()[0]
+
+
+def test_departments_companies_and_places_with_commas_stay_readable():
+    for text in ["Sales, Marketing - Performance Review", "Q3 Review - Payslip", "Inc. - Contract",
+                 "Payroll, Finance - Policy", "U.S. - Tax return", "Acme, Inc - Contract",
+                 "Plan B. - Contract", "Option A. - Offer letter", "Amazon, Inc. - Contract",
+                 "Stockholm, Sweden - Contract", "Berlin, Germany - Contract"]:
+        for out in _both(text):
+            assert out == text, (text, out)
