@@ -4261,3 +4261,23 @@ def test_applications_and_ats_records_protect_the_candidate():
     ):
         for out in _both(text):
             assert out == text, (text, out)
+
+
+def test_invoices_from_listed_people_protect_the_sender():
+    for text, name in (
+        ("Faktura från Anna Lindqvist", "Lindqvist"),
+        ("Rechnung von Thomas Schneider", "Schneider"),
+        ("Invoice from Anna Lindqvist", "Lindqvist"),
+        ("Receipt from Thomas Schneider", "Schneider"),
+    ):
+        for out in _both(text):
+            assert name not in out, (text, out)
+    for text in (
+        "Rechnung von Amazon EU",
+        "Rechnung von Telekom Deutschland",
+        "Invoice from Stripe Payments",
+        "Faktura från Fortum Värme",
+        "Invoice from Apple Distribution",
+    ):
+        for out in _both(text):
+            assert out == text, (text, out)

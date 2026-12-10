@@ -397,7 +397,8 @@ WEAK_CUES = (
     r"(?:flug|flyg|flight|hotel|hotell|bahnticket|zugticket|tågbiljett|reise|resa)\s+(?:für|för|for)|"
     r"hochzeit|bröllop|wedding|abschied|avtackning|farewell|abholung|hämtning|geburtstagsfeier|födelsedagskalas|"
     r"masterarbeit|bachelorarbeit|diplomarbeit|examensarbete|kandidatuppsats|magisteruppsats|thesis|klausur|tentamen|nachhilfe|läxhjälp|"
-    r"impfung|impftermin|vaccination|vaccinering|mrt|kinderarzt|kinderärztin|barnläkare|frauenarzt|frauenärztin|gynekolog|hausarzt|hausärztin"
+    r"impfung|impftermin|vaccination|vaccinering|mrt|kinderarzt|kinderärztin|barnläkare|frauenarzt|frauenärztin|gynekolog|hausarzt|hausärztin|"
+    r"faktura\s+från|rechnung\s+von|invoice\s+from|kvitto\s+från|quittung\s+von|receipt\s+from"
 )
 # An en or em dash after the cue counts like a colon: "Interview – Ylvi Brennecke – Backend".
 # Quotes and markup may open a captured title: '"Meeting with …"', "*Call with …*",
