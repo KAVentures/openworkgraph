@@ -4520,3 +4520,22 @@ def test_legal_titles_protect_the_person_and_keep_file_labels():
     for text in ("Patientenverfügung Vorlage", "Klage gegen Bescheid", "Mahnung an Kunden", "Erbschein beantragen"):
         local, _hosted = _both(text)
         assert local == text, local
+
+
+def test_discharge_letters_and_care_assessments_protect_the_patient():
+    for text in (
+        "Entlassbrief Quirin Habermehl",
+        "Röntgenbefund Quirin Habermehl",
+        "Pflegegrad Quirin Habermehl",
+        "Pflegegutachten Quirin Habermehl",
+        "Reha-Antrag Quirin Habermehl",
+        "Termin Physio Quirin Habermehl",
+        "Therapiebericht Quirin Habermehl",
+    ):
+        local, hosted = _both(text)
+        assert "Habermehl" not in local, local
+        assert "Habermehl" not in hosted, hosted
+    for text in ("Befund Interpretation Grundlagen", "Pflegegrad Berechnung Tabelle", "Physio Übungen Rücken",
+                 "Pflegegrad 3 Leistungen"):
+        local, _hosted = _both(text)
+        assert local == text, local
