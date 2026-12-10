@@ -108,6 +108,10 @@ _MEETING_PARTICIPANT = re.compile(
     r"(?:commented|replied|said|asked|asks|answered|wrote|kommenterade|svarade|skrev|sa|frågade|"
     r"kommentierte|antwortete|schrieb|fragte|a\s+commenté|a\s+répondu)[ \t]*:|"
     r"commented|replied|kommenterade|svarade|kommentierte|antwortete|"
+    # Employment changes: "Quirin Habermehl has resigned", "Ylvi Brennecke was let go".
+    r"(?:has\s+)?resigned|was\s+(?:let\s+go|fired|laid\s+off|dismissed|terminated|promoted)|has\s+left\s+the\s+company|"
+    r"(?:har\s+)?sagt\s+upp\s+sig|sade\s+upp\s+sig|blev\s+uppsagd|har\s+slutat|hat\s+gekündigt|"
+    r"wurde\s+(?:entlassen|gekündigt|befördert)|a\s+démissionné|a\s+été\s+licencié(?:e)?|"
     # Birthdays: "Quirin Habermehl fyller 40 idag", "Ylvi Brennecke turns 35 today".
     r"fyller\s+(?:\d{2,3}|år)|turns\s+\d{2,3}|wird\s+\d{2,3}|has\s+a\s+birthday|har\s+födelsedag|hat\s+geburtstag|"
     # Absence and presence: "Quirin Habermehl is on parental leave", "… är sjuk idag".

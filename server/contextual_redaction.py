@@ -497,7 +497,12 @@ _HR_DOCS = (
     r"employment\s+contract|contract|arbeitsvertrag|anstellungsvertrag|anställningsavtal|arbeitszeugnis|zeugnis|"
     r"termination|kündigung|uppsägning|personnel\s+file|personalakte|interview\s+notes|scorecard|"
     r"invoice\s+for|expense\s+report|travel\s+request|leave\s+request|sick\s+note|krankmeldung|"
-    r"signed\s+nda|nda|non-disclosure\s+agreement|recording|inspelning|aufzeichnung"
+    r"signed\s+nda|nda|non-disclosure\s+agreement|recording|inspelning|aufzeichnung|"
+    # Employment decisions about one person.
+    r"exit\s+interview|avgångssamtal|austrittsgespräch|performance\s+improvement\s+plan|salary\s+review|"
+    r"compensation\s+review|lönesamtal|lönerevision|gehaltsgespräch|disciplinary(?:\s+meeting|\s+hearing)?|"
+    r"written\s+warning|varning|abmahnung|hiring\s+decision|anställningsbeslut|befordran|"
+    r"shortlist(?:ed)?|offer\s+(?:accepted|declined)\s+by|reference\s+for"
 )
 # Words that describe a document rather than name its subject:
 # "Passport_Renewal_Form.pdf", "NDA_Mutual_Template.docx".

@@ -1212,3 +1212,29 @@ def test_quoted_message_authors_are_pseudonymized_whole(text, leaked):
 def test_bot_and_team_quoted_messages_stay_readable(text):
     for out in _both(text):
         assert out == text
+
+
+@pytest.mark.parametrize(
+    "text, leaked",
+    [
+        ("Exit interview - Quirin Habermehl", "Habermehl"),
+        ("Performance improvement plan - Ylvi Brennecke", "Brennecke"),
+        ("Salary review: Ylvi Brennecke", "Ylvi"),
+        ("Hiring decision: Ylvi Brennecke", "Brennecke"),
+        ("Shortlist: Quirin Habermehl, Ylvi Brennecke", "Ylvi"),
+        ("Offer accepted by Quirin Habermehl", "Quirin"),
+        ("Quirin Habermehl has resigned", "Habermehl"),
+        ("Ylvi Brennecke was let go", "Brennecke"),
+        ("Quirin Habermehl har sagt upp sig", "Quirin"),
+    ],
+)
+def test_employment_decisions_are_pseudonymized(text, leaked):
+    for out in _both(text):
+        assert leaked not in out
+
+
+@pytest.mark.parametrize("text", ["Exit interview template", "Salary review process 2026", "PIP - Python Packages",
+                                  "Promotion: Summer Sale", "Product Team has resigned"])
+def test_employment_phrases_without_a_person_stay_readable(text):
+    for out in _both(text):
+        assert out == text
