@@ -4499,3 +4499,24 @@ def test_condolence_godparent_and_housewarming_notes_protect_the_person():
     for text in ("Beileid an die Familie", "Patenschaft für Kinder in Afrika", "Glückwünsche an das Team"):
         local, _hosted = _both(text)
         assert local == text, local
+
+
+def test_legal_titles_protect_the_person_and_keep_file_labels():
+    for text in (
+        "Vorsorgevollmacht Quirin Habermehl",
+        "Patientenverfügung Quirin Habermehl.docx",
+        "Erbschein Quirin Habermehl",
+        "Klage gegen Quirin Habermehl",
+        "Mahnung an Quirin Habermehl",
+        "Gegner: Quirin Habermehl",
+    ):
+        local, hosted = _both(text)
+        assert "Habermehl" not in local, local
+        assert "Habermehl" not in hosted, hosted
+    local, _hosted = _both("Mandat Quirin Habermehl ./. Müller")
+    assert local.startswith("Mandat PERSON_") and "Habermehl" not in local and "Müller" not in local, local
+    local, _hosted = _both("Akte Habermehl ./. Schneider")
+    assert local.startswith("Akte PERSON_") and "Schneider" not in local, local
+    for text in ("Patientenverfügung Vorlage", "Klage gegen Bescheid", "Mahnung an Kunden", "Erbschein beantragen"):
+        local, _hosted = _both(text)
+        assert local == text, local

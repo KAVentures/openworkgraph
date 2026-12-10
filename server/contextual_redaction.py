@@ -323,7 +323,7 @@ STRONG_CUES = (
     r"taufe\s+von|begräbnis\s+von|beerdigung\s+von|begravning\s+för|trauerfeier\s+für|"
     r"familie|familjen|famille|familia|"
     r"recording\s+by|recorded\s+by|aufnahme\s+von|inspelning\s+(?:av|från)|"
-    r"(?:bestellung|beställning|gutschein|presentkort|geschenkkarte|gift\s+card|voucher)\s+(?:für|för|for|till|to)|order\s+for|versand\s+an|gutschrift\s+von|beileid\s+an|kondolenz\s+(?:an|für)|patenschaft\s+für|gratulation\s+an|glückw(?:unsch|ünsche)\s+an|(?:einweihung(?:sfeier)?|housewarming)\s+(?:bei|at|hos)|till\s*:|gesendet\s+von|skickat\s+från|sent\s+from|(?:lunch|bellen|koffie|etentje)\s+met|(?:appel|dîner|café)\s+avec|(?:almuerzo|cena|café)\s+con|(?:faktura|regning|bestilling|pakke)\s+til|(?:invitasjon|invitation|innbydelse|indbydelse)\s+fra|(?:lunsj|lunch|frokost|middag|kaffe|trening|træning)\s+med|(?:job\s+)?application\s*:|application\s+from|bewerbung\s*:|bewerbung\s+von|ansökan\s*:|ansökan\s+från|(?:in\s+)?vertretung(?:\s+(?:für|von))?|stellvertretung|vikarie\s+för|cover\s+for|übergabe\s+von|nachfolge(?:r(?:in)?)?|efterträdare|i\.\s?v\.|i\.\s?a\.|gez\.|ppa\.|(?:meeting|call|lunch|sync|jour\s+fixe|abstimmung|catch-?up|check-?in|standup|stand-up|kick-?off|dinner|frühstück|brunch)\s+(?:mit|med)|(?:training|träning|lauf|löpning)\s+(?:mit|med)|(?:padel|tennis|golf|squash|badminton)\s+(?:mit|med|with)|(?:personal\s+)?trainer(?:in)?\s*:|tränare\s*:|coach\s*:|betreuer(?:in)?\s*:|doktorvater|doktormutter|tutor(?:in)?\s*:|"
+    r"(?:bestellung|beställning|gutschein|presentkort|geschenkkarte|gift\s+card|voucher)\s+(?:für|för|for|till|to)|order\s+for|versand\s+an|gutschrift\s+von|klage\s+gegen|mahnung\s+an|gegner(?:in)?\s*:|gegenseite\s*:|motpart\s*:|beileid\s+an|kondolenz\s+(?:an|für)|patenschaft\s+für|gratulation\s+an|glückw(?:unsch|ünsche)\s+an|(?:einweihung(?:sfeier)?|housewarming)\s+(?:bei|at|hos)|till\s*:|gesendet\s+von|skickat\s+från|sent\s+from|(?:lunch|bellen|koffie|etentje)\s+met|(?:appel|dîner|café)\s+avec|(?:almuerzo|cena|café)\s+con|(?:faktura|regning|bestilling|pakke)\s+til|(?:invitasjon|invitation|innbydelse|indbydelse)\s+fra|(?:lunsj|lunch|frokost|middag|kaffe|trening|træning)\s+med|(?:job\s+)?application\s*:|application\s+from|bewerbung\s*:|bewerbung\s+von|ansökan\s*:|ansökan\s+från|(?:in\s+)?vertretung(?:\s+(?:für|von))?|stellvertretung|vikarie\s+för|cover\s+for|übergabe\s+von|nachfolge(?:r(?:in)?)?|efterträdare|i\.\s?v\.|i\.\s?a\.|gez\.|ppa\.|(?:meeting|call|lunch|sync|jour\s+fixe|abstimmung|catch-?up|check-?in|standup|stand-up|kick-?off|dinner|frühstück|brunch)\s+(?:mit|med)|(?:training|träning|lauf|löpning)\s+(?:mit|med)|(?:padel|tennis|golf|squash|badminton)\s+(?:mit|med|with)|(?:personal\s+)?trainer(?:in)?\s*:|tränare\s*:|coach\s*:|betreuer(?:in)?\s*:|doktorvater|doktormutter|tutor(?:in)?\s*:|"
     r"besichtigung\s+mit|visning\s+med|(?:viewing|showing)\s+with|übergabe\s+an|(?:wohnungs)?übergabe\s+mit|tid\s+med|"
     r"(?:hochzeit|geburtstag|geburtstagsfeier|abschied|abschiedsfeier|abholung|verabschiedung)\s+von|"
     r"(?:bröllop|födelsedagskalas|kalas|avtackning|hämtning)\s+(?:för|av)|(?:wedding|farewell|pick\s*up|pickup)\s+(?:of|for)|"
@@ -693,6 +693,7 @@ _CASE_CAPTION_RE = re.compile(
     r"(?<![\w'’-])(?P<a>" + _REPLY_AUTHOR_WORD + r"(?:\s" + _REPLY_AUTHOR_WORD + r"){0,2})(?=\s+\./\.\s)"
     r"|(?<=\./\.\s)(?P<b>" + _REPLY_AUTHOR_WORD + r"(?:\s" + _REPLY_AUTHOR_WORD + r"){0,2})(?![\w'’-])"
 )
+_CASE_FILE_WORDS = frozenset("akte akten mandat mandant sache rechtssache verfahren streitsache klage az".split())
 _CASE_PUBLIC_PARTIES = frozenset(
     "stadt gemeinde land landkreis kreis republik freistaat bundesrepublik staatsanwaltschaft finanzamt "
     "jobcenter bundesagentur agentur kommune staat".split()
@@ -843,7 +844,7 @@ _HR_DOCS = (
     r"divorce(?:\s+papers)?|skilsmässa|scheidung|last\s+will|will\s+and\s+testament|power\s+of\s+attorney|"
     r"fullmakt|vollmacht|bouppteckning|estate\s+inventory|vårdnad(?:stvist)?|sorgerecht|"
     r"adoption\s+(?:papers|application|agreement)|adoptionsansökan|(?:death|birth|marriage)\s+certificates?|"
-    r"dödsbevis|födelsebevis|personbevis|personligt\s+brev|lohnsteuerbescheinigung|kontrolluppgift|versicherungsverlauf|rentenauskunft|renteninformation|orange\s+kuvert|arbeidscontract|arbeidsovereenkomst|loonstrook|salarisstrook|ziekmelding|ontslag|ontslagbrief|functioneringsgesprek|beoordelingsgesprek|contrat\s+de\s+travail|bulletin\s+de\s+(?:paie|salaire)|fiche\s+de\s+paie|licenciement|entretien\s+annuel|attestation\s+de\s+travail|contrato\s+de\s+trabajo|nómina|despido|carta\s+de\s+despido|evaluación\s+de\s+desempeño|työsopimus|palkkalaskelma|palkkakuitti|sairauslomatodistus|lääkärintodistus|irtisanominen|kehityskeskustelu|työtodistus|arbeidsavtale|arbejdskontrakt|ansættelseskontrakt|ansettelseskontrakt|ansættelsesbevis|lønnsslipp|lønsseddel|lønseddel|lønnsoppgave|sykemelding|sygemelding|sykmelding|egenmelding|oppsigelse|opsigelse|avskjed|afsked|medarbeidersamtale|medarbejdersamtale|medarbejderudviklingssamtale|attest|arbeidsattest|vitnemål|eksamensbevis|foreldrepermisjon|barselsorlov|barselpermisjon|forældreorlov|sprechstunde|mottagning|eingewöhnung|inskolning|kita-platz|kitaplatz|förskoleplats|schulanmeldung|skolval|elterngespräch|lehrergespräch|abholberechtigung|meldebescheinigung|anmeldebestätigung|wohnsitzbescheinigung|vigselbevis|sterbeurkunde|geburtsurkunde|heiratsurkunde|"
+    r"vorsorgevollmacht|generalvollmacht|patientenverfügung|betreuungsverfügung|erbschein|erbvertrag|framtidsfullmakt|arvsintyg|arvskifte|dödsbevis|födelsebevis|personbevis|personligt\s+brev|lohnsteuerbescheinigung|kontrolluppgift|versicherungsverlauf|rentenauskunft|renteninformation|orange\s+kuvert|arbeidscontract|arbeidsovereenkomst|loonstrook|salarisstrook|ziekmelding|ontslag|ontslagbrief|functioneringsgesprek|beoordelingsgesprek|contrat\s+de\s+travail|bulletin\s+de\s+(?:paie|salaire)|fiche\s+de\s+paie|licenciement|entretien\s+annuel|attestation\s+de\s+travail|contrato\s+de\s+trabajo|nómina|despido|carta\s+de\s+despido|evaluación\s+de\s+desempeño|työsopimus|palkkalaskelma|palkkakuitti|sairauslomatodistus|lääkärintodistus|irtisanominen|kehityskeskustelu|työtodistus|arbeidsavtale|arbejdskontrakt|ansættelseskontrakt|ansettelseskontrakt|ansættelsesbevis|lønnsslipp|lønsseddel|lønseddel|lønnsoppgave|sykemelding|sygemelding|sykmelding|egenmelding|oppsigelse|opsigelse|avskjed|afsked|medarbeidersamtale|medarbejdersamtale|medarbejderudviklingssamtale|attest|arbeidsattest|vitnemål|eksamensbevis|foreldrepermisjon|barselsorlov|barselpermisjon|forældreorlov|sprechstunde|mottagning|eingewöhnung|inskolning|kita-platz|kitaplatz|förskoleplats|schulanmeldung|skolval|elterngespräch|lehrergespräch|abholberechtigung|meldebescheinigung|anmeldebestätigung|wohnsitzbescheinigung|vigselbevis|sterbeurkunde|geburtsurkunde|heiratsurkunde|"
     r"(?:academic|grade)\s+transcript|transcript\s+of\s+records|grade\s+report|examensbevis|diploma|abschlusszeugnis|"
     r"credit\s+report|kreditupplysning|schufa(?:[-\s]+auskunft)?|pension\s+statement|pensionsbesked|rentenbescheid|insurance\s+claim|skadeanmälan|"
     # School records about one pupil.
@@ -2025,13 +2026,21 @@ class Detector:
         def case_caption(m: re.Match[str]) -> str:
             name = m.group("a") or m.group("b")
             words = name.split()
+            head = ""
+            # A file label before the claimant ("Mandat Quirin Habermehl ./. Müller",
+            # "Akte Habermehl ./. Schneider") stays readable.
+            while m.group("a") and len(words) > 1 and (
+                    words[0].casefold() in reply_blocked or words[0].casefold() in _DOCUMENT_WORDS
+                    or words[0].casefold() in _CASE_FILE_WORDS):
+                head += words.pop(0) + " "
+            name = " ".join(words)
             if any(w.casefold() in reply_blocked or w.casefold() in LOWERCASE_COMMON_WORDS
                    or w.casefold() in _DOCUMENT_WORDS or w.casefold() in ORGANIZATIONS or w.casefold() in _PLACE_WORDS
                    or w.casefold() in _CASE_PUBLIC_PARTIES or w.casefold() in _COMPANY_SUFFIXES for w in words):
-                return name
+                return m.group(0)
             if m.group("b") and re.match(r"\s+(?i:gmbh|ag|ab|kg|ohg|ug|se|e\.\s?v\.|inc|ltd)(?![\w])", out[m.end():]):
-                return name
-            return self.person_token(name)
+                return m.group(0)
+            return head + self.person_token(name)
 
         if "./." in out:
             out = _CASE_CAPTION_RE.sub(case_caption, out)
