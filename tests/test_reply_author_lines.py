@@ -1288,3 +1288,25 @@ def test_call_recording_and_reaction_notices_are_pseudonymized(text, leaked):
 def test_call_notices_without_a_person_stay_readable(text):
     for out in _both(text):
         assert out == text
+
+
+@pytest.mark.parametrize(
+    "text, leaked",
+    [
+        ("Quirin's iPhone", "Quirin"),
+        ("Ylvi Brennecke's MacBook Pro", "Brennecke"),
+        ("Ylvi's MacBook Air (2)", "Ylvi"),
+        ("AirDrop - Quirin's iPad", "Quirin"),
+        ("Bluetooth: Quirin's AirPods Pro", "Quirin"),
+    ],
+)
+def test_device_owner_names_are_pseudonymized(text, leaked):
+    for out in _both(text):
+        assert leaked not in out
+
+
+@pytest.mark.parametrize("text", ["Apple's iPhone", "Samsung's Galaxy S24 - Review", "Apple's iPhone 16 launch event",
+                                  "Google's Pixel 9"])
+def test_device_maker_possessives_stay_readable(text):
+    for out in _both(text):
+        assert out == text

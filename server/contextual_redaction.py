@@ -468,9 +468,15 @@ _APP_SEGMENT_WORDS = frozenset(
 # An owner's room, calendar or notebook names them in the possessive: Zoom's
 # "Torvald Kessling's Personal Meeting Room", "Anna's Calendar".
 _POSSESSIVE_OWNER_RE = re.compile(
-    r"(?<![\w'’-])(?P<name>" + _REPLY_AUTHOR_WORD + r"(?:\s" + _REPLY_AUTHOR_WORD + r"){0,2})(?P<s>['’]s)"
+    r"(?<![\w'’-])(?!(?i:apple|samsung|google|microsoft|dell|lenovo|hp|asus|acer|huawei|xiaomi|oneplus|sony|"
+    r"nokia|motorola|nothing|fairphone|framework)['’])"
+    r"(?P<name>" + _REPLY_AUTHOR_WORD + r"(?:\s" + _REPLY_AUTHOR_WORD + r"){0,2})(?P<s>['’]s)"
     r"(?=\s(?i:Personal\s+Meeting\s+Room|Personal\s+Room|Zoom\s+Meeting|Meeting\s+Room|Calendar|Inbox|OneDrive|"
-    r"Notebook|Workspace|Profile|Notes|Desk|Team\s+Site|Files|Drive|Board)(?![\w]))"
+    r"Notebook|Workspace|Profile|Notes|Desk|Team\s+Site|Files|Drive|Board)(?![\w])"
+    # Default device names stand alone: "Quirin's iPhone", "Ylvi Brennecke's MacBook Pro (2)".
+    r"|\s(?:iPhone|iPad(?:\s+(?:Pro|Air|mini))?|MacBook(?:\s+(?:Pro|Air))?|iMac|Mac\s+(?:mini|Studio|Pro)|"
+    r"AirPods(?:\s+(?:Pro|Max))?|Apple\s+Watch|Pixel(?:\s+\d+\w*)?|Galaxy(?:\s+[A-Z]?\d+\w*)?|ThinkPad|"
+    r"(?i:laptop|phone|pc|dator|telefon|mobil))(?:\s*\(\d+\))?(?=\s*(?:$|[-–—|:,(])))"
     # Everyday nouns need a two- or three-word name: "Apple's birthday event" is not a person.
     r"|(?<![\w'’-])(?P<full>" + _REPLY_AUTHOR_WORD + r"(?:\s" + _REPLY_AUTHOR_WORD + r"){1,2})(?P<fs>['’]s)"
     r"(?=\s(?i:meeting|birthday|1:1|schedule|cv|resume|résumé|portfolio|availability|booking\s+page|office\s+hours|notion|to-?do\s+list|"
