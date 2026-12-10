@@ -124,6 +124,7 @@ _TITLE_SLUG_ROUTES = tuple(
         (r"(?:www\.)?canva\.com", r"^/design/[^/]+(?:/[^/]+(?=/))?", "/design/:id"),
         # Profile slugs are people's names; thread IDs identify conversations.
         (r"(?:www\.)?linkedin\.com", r"^/(in|company|messaging/thread)/[^/]+", r"/\1/:id"),
+        (r"(?:www\.)?xing\.com", r"^/profile/[^/]+", "/profile/:person"),
         # Recording share links are capability URLs.
         (r"(?:[a-z0-9-]+\.)?zoom\.us", r"^/rec/(share|play)/.+$", r"/rec/\1/:link"),
         (r"[a-z0-9-]+\.my\.salesforce\.com", r"^/[A-Za-z0-9]{15}(?:[A-Za-z0-9]{3})?(?=/|$)", "/:id"),
@@ -286,6 +287,7 @@ _PERSON_NOUNS = frozenset({
     "athlete", "athletes", "author", "authors", "learner", "learners",
     "doctor", "doctors", "physician", "physicians", "investor", "investors", "individual",
     "account", "accounts", "myaccount", "journal", "journals", "beneficiary", "beneficiaries",
+    "speaker", "speakers", "mitarbeiter", "mitarbeitende", "medarbetare", "ansprechpartner", "kontaktpersoner",
 })
 _ROUTE_WORDS = frozenset({
     "new", "me", "self", "list", "all", "search", "index", "settings", "import", "export",
@@ -632,7 +634,7 @@ def _url_as_title(title: str, hostname: str, pathname: str) -> str:
 # Bump whenever harden_browser_event or minimize_known_resource_path changes what
 # is kept. The local DB migration key includes it, so rows stored before an
 # upgrade are re-hardened once with the new rules instead of keeping old leaks.
-BROWSER_HARDENING_REVISION = "2026-12-10-r353"
+BROWSER_HARDENING_REVISION = "2026-12-10-r354"
 
 
 # Personal publishing hosts put the person's name in the subdomain

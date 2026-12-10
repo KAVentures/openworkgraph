@@ -4466,3 +4466,21 @@ def test_double_barrelled_surnames_in_record_titles_are_protected_whole():
     ):
         for out in _both(text):
             assert "Habermehl" not in out and out.endswith(label), (text, out)
+
+
+def test_staff_speaker_and_profile_links_protect_the_person():
+    from shared.core.browser_privacy import minimize_known_resource_path
+
+    local, _hosted = _both("https://www.example.com/team/anna-lindqvist")
+    assert "lindqvist" not in local, local
+    local, _hosted = _both("https://www.example.de/mitarbeiter/thomas-schneider/")
+    assert "schneider" not in local, local
+    local, _hosted = _both("https://www.xing.com/profile/Quirin_Habermehl")
+    assert "Habermehl" not in local, local
+    for text in ("https://www.example.com/team/engineering", "https://blog.example.com/authors/data-team"):
+        local, _hosted = _both(text)
+        assert local == text, local
+    assert minimize_known_resource_path("www.xing.com", "/profile/Quirin_Habermehl") == "/profile/:person"
+    assert minimize_known_resource_path("www.example.de", "/mitarbeiter/thomas-schneider") == "/mitarbeiter/:id"
+    assert minimize_known_resource_path("conf.example.com", "/speakers/thomas-schneider") == "/speakers/:id"
+    assert minimize_known_resource_path("www.example.de", "/mitarbeiter/") == "/mitarbeiter/"

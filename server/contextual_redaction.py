@@ -1198,6 +1198,13 @@ _FULL_MENTION_RE = re.compile(
     r"(?<![\w@/.])@(?P<first>[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ]+) (?P<last>[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ'’-]+)(?![\w@-])"
 )
 # "jane.doe" in body text and handles: a first name and surname joined by a dot.
+# A staff or speaker page names its person in the slug: "example.com/team/anna-lindqvist",
+# "/mitarbeiter/thomas-schneider/". Listed given name and surname only.
+_PEOPLE_PAGE_SLUG_RE = re.compile(
+    r"(?i)/(?:team|our-team|people|staff|employees|mitarbeiter|mitarbeitende|medarbetare|personal|"
+    r"speakers?|authors?|autor(?:en)?|members?|ansprechpartner|kontaktpersoner)/"
+    r"(?P<slug>[a-zà-öø-ÿ]{2,}(?:-[a-zà-öø-ÿ]{2,}){1,2})(?=[/?#\s]|$)"
+)
 _DOTTED_NAME_RE = re.compile(r"(?<![A-Za-z0-9.@])([A-Za-z]{2,})\.([A-Za-z]{2,})(?![A-Za-z0-9@])")
 # A handle in a person's place: "assigned to @qhabermehl", "@ylvi.b mentioned
 # you", "review requested from @ybrennecke". Package scopes and CSS at-rules
@@ -2330,6 +2337,15 @@ class Detector:
             return m.group("label") + self.person_token(first) + (m.group(0)[m.end("first") - m.start():])
 
         out = _NAME_FIELD_RE.sub(name_field, out)
+        if "/" in out:
+            def people_page(m: re.Match[str]) -> str:
+                parts = [w.capitalize() for w in m.group("slug").split("-")]
+                if (self._first(parts[0]) and not self._ambiguous(parts[0]) and self._surname(parts[-1])
+                        and not any(w.casefold() in STOPWORDS for w in parts)):
+                    return m.group(0)[: m.start("slug") - m.start()] + self.person_token(" ".join(parts))
+                return m.group(0)
+
+            out = _PEOPLE_PAGE_SLUG_RE.sub(people_page, out)
         out = _DOTTED_NAME_RE.sub(
             lambda m: self.person_token(f"{m.group(1).capitalize()} {m.group(2).capitalize()}")
             if self._first(m.group(1).capitalize()) and self._surname(m.group(2).capitalize()) else m.group(0), out)
