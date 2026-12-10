@@ -1568,3 +1568,26 @@ def test_localized_chat_titles_are_pseudonymized(text, leaked):
 def test_localized_support_chats_stay_readable(text):
     for out in _both(text):
         assert out == text
+
+
+@pytest.mark.parametrize(
+    "text, leaked",
+    [
+        ("Å vegne av Ylvi Brennecke", "Brennecke"),
+        ("Im Auftrag von Ylvi Brennecke", "Ylvi"),
+        ("De la part de Quirin Habermehl", "Habermehl"),
+        ("En nombre de Ylvi Brennecke", "Brennecke"),
+        ("Delegerad till Ylvi Brennecke", "Ylvi"),
+        ("Introduced by Quirin Habermehl", "Quirin"),
+        ("Presented by Ylvi Brennecke", "Brennecke"),
+    ],
+)
+def test_delegation_and_introduction_phrases_are_pseudonymized(text, leaked):
+    for out in _both(text):
+        assert leaked not in out
+
+
+@pytest.mark.parametrize("text", ["De la part de Service Client", "Presented by Product Team", "En nombre de la Empresa"])
+def test_delegation_to_desks_and_teams_stays_readable(text):
+    for out in _both(text):
+        assert out == text
