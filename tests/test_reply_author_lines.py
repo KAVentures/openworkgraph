@@ -1099,3 +1099,23 @@ def test_dutch_italian_polish_portuguese_cues_protect_names(text, leaked):
 def test_greeting_words_and_senders_stay_readable(text, kept):
     for out in _both(text):
         assert kept in out
+
+
+@pytest.mark.parametrize(
+    "text, leaked",
+    [
+        ("Ylvi Brennecke - Signed NDA.pdf", "Brennecke"),
+        ("Quirin Habermehl's photo", "Habermehl"),
+        ("Recording - Quirin Habermehl - 2026-12-10.mp4", "Habermehl"),
+        ("Voice memo from Ylvi Brennecke", "Brennecke"),
+    ],
+)
+def test_voice_photo_and_agreement_titles_are_pseudonymized(text, leaked):
+    for out in _both(text):
+        assert leaked not in out
+
+
+@pytest.mark.parametrize("text", ["Recording - Sprint Review", "NDA - Acme Corp", "Voice memo from Product Team"])
+def test_recording_and_agreement_titles_without_a_person_stay_readable(text):
+    for out in _both(text):
+        assert out == text

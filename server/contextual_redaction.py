@@ -203,6 +203,7 @@ STRONG_CUES = (
     r"meeting\s+notes|notes\s+(?:on|from)|feedback\s+(?:for|on|from)|reference\s+check|mötesanteckningar|feedback\s+till|"
     r"congratulate|happy\s+birthday,?|grattis(?:\s+på\s+födelsedagen)?,?|"
     r"message\s+from|email\s+from|mail\s+from|reply\s+to|cc|bcc|attendee|assigned\s+to|assignee|dm\s+with|"
+    r"voice\s+(?:memo|message|note)\s+from|röst(?:memo|meddelande)\s+från|sprachnachricht\s+von|mensaje\s+de\s+voz\s+de|"
     r"vergadering\s+met|gesprek\s+met|overleg\s+met|(?:gemiste\s+)?oproep\s+van|bericht\s+van|e-?mail\s+van|"
     r"incontro\s+con|riunione\s+con|chiamata(?:\s+persa)?\s+da|messaggio\s+da|e-?mail\s+da|"
     r"rozmowa\s+z|(?:nieodebrane\s+)?połączenie\s+od|wiadomość\s+od|"
@@ -461,7 +462,7 @@ _POSSESSIVE_OWNER_RE = re.compile(
     # Everyday nouns need a two- or three-word name: "Apple's birthday event" is not a person.
     r"|(?<![\w'’-])(?P<full>" + _REPLY_AUTHOR_WORD + r"(?:\s" + _REPLY_AUTHOR_WORD + r"){1,2})(?P<fs>['’]s)"
     r"(?=\s(?i:meeting|birthday|1:1|schedule|cv|resume|résumé|portfolio|availability|booking\s+page|office\s+hours|notion|to-?do\s+list|"
-    r"tasks|out\s+of\s+office|pr|pull\s+request|merge\s+request|commit|branch|fork|draft|slides|deck|presentation|"
+    r"tasks|out\s+of\s+office|photos?|pictures?|headshot|selfie|voicemail|pr|pull\s+request|merge\s+request|commit|branch|fork|draft|slides|deck|presentation|"
     r"spreadsheet|timesheet|expense\s+report|travel|trip|leave|vacation|parental\s+leave|sick\s+leave)(?![\w]))"
     # Swedish genitive without an apostrophe, only for two-word names before a
     # personal noun: "Quirin Habermehls kalender", "Ylvi Brenneckes möte".
@@ -485,7 +486,8 @@ _HR_DOCS = (
     r"reference\s+check|background\s+check|referenzen|"
     r"employment\s+contract|contract|arbeitsvertrag|anstellungsvertrag|anställningsavtal|arbeitszeugnis|zeugnis|"
     r"termination|kündigung|uppsägning|personnel\s+file|personalakte|interview\s+notes|scorecard|"
-    r"invoice\s+for|expense\s+report|travel\s+request|leave\s+request|sick\s+note|krankmeldung"
+    r"invoice\s+for|expense\s+report|travel\s+request|leave\s+request|sick\s+note|krankmeldung|"
+    r"signed\s+nda|nda|non-disclosure\s+agreement|recording|inspelning|aufzeichnung"
 )
 # Words that describe a document rather than name its subject:
 # "Passport_Renewal_Form.pdf", "NDA_Mutual_Template.docx".
