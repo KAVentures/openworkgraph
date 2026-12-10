@@ -103,6 +103,13 @@ _AGENDA_CALL = re.compile(
     r"(?:^|(?<=\n))[ \t]*" + _TIME + r"(?:[ \t]*[-–—][ \t]*" + _TIME + r")?[ \t]+(" + _PARTICIPANT_NAME + r")"
     r"(?=[ \t]*\((?i:zoom|teams|microsoft\s+teams|google\s+meet|meet|webex|facetime|phone|call|slack\s+huddle|whereby)\))"
 )
+# Teams and Outlook list external participants surname first with a tag:
+# "Habermehl, Quirin (External)", "Brennecke, Ylvi (EXT)".
+_SURNAME_FIRST_TAGGED = re.compile(
+    r"(?<![\w'’,-])([A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ'’-]{1,40},[ \t]+[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ'’-]{1,40})"
+    r"(?=[ \t]*\((?i:ext|external|extern|externe?|guest|gast|gäst|invité|invitado|ospite|vendor|contractor|"
+    r"consultant|konsult)\))"
+)
 _MEETING_TOPIC_WORDS = frozenset(
     "team design engineering product sales marketing finance legal support ops platform data security growth "
     "weekly daily monthly quarterly planning sprint release roadmap project program leadership board all hands "
@@ -192,6 +199,13 @@ def redact_explicit_person_cues(
     if re.search(r"\d[:.]\d\d", text):
         text = _TIMED_SPEAKER.sub(speaker, text)
     text = _MEETING_PARTICIPANT.sub(speaker, text)
+    def surname_first(match: re.Match[str]) -> str:
+        last, first = [w.strip() for w in match.group(1).split(",", 1)]
+        if any(w.casefold() in blocked() or w.casefold() in _MEETING_TOPIC_WORDS for w in (last, first)):
+            return match.group(0)
+        return person_token(f"{first} {last}")
+
+    text = _SURNAME_FIRST_TAGGED.sub(surname_first, text)
     text = _AGENDA_CALL.sub(
         lambda match: match.group(0) if any(w.casefold() in _MEETING_TOPIC_WORDS for w in match.group(1).split())
         else speaker(match), text)

@@ -726,3 +726,21 @@ def test_nordic_meeting_and_call_cues_are_protected(text, leaks):
 def test_nordic_meetings_without_people_stay_readable(text):
     for out in _both(text):
         assert out == text
+
+
+@pytest.mark.parametrize(
+    "text, leaked",
+    [
+        ("Habermehl, Quirin (External)", "Habermehl"),
+        ("Attendees: Habermehl, Quirin (Guest); Brennecke, Ylvi", "Habermehl"),
+        ("Brennecke, Ylvi (EXT)", "Ylvi"),
+    ],
+)
+def test_tagged_surname_first_participants_are_pseudonymized(text, leaked):
+    for out in _both(text):
+        assert leaked not in out
+
+
+def test_tagged_department_pair_stays_readable():
+    for out in _both("Sales, Marketing (External)"):
+        assert "Sales, Marketing" in out
