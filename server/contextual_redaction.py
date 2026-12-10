@@ -94,7 +94,7 @@ måndag tisdag onsdag torsdag fredag lördag söndag
 # app/site names, UI and business vocabulary, English/Swedish function words.
 STOPWORDS = frozenset("""
 attorney attorneys lawyer lawyers counsel district
-korset stadsmissionen unicef intrum justitia lowell svea klarna kronofogden
+korset stadsmissionen unicef friskis svettis intrum justitia lowell svea klarna kronofogden
 kids children teens toddlers babies men women him her them mother's father's mothers fathers valentine's valentines christmas xmas united states kingdom emirates mother father valentine
 program programme programmet season seasons shift shifts clinic clinics klinik kliniken hospital sjukhus sjukhuset vårdcentral vårdcentralen
 folktandvården tandvården mottagning mottagningen praxis vårdgivare healthcare
@@ -563,6 +563,11 @@ _HR_DOCS = (
     r"rehab(?:ilitation)?\s+(?:meeting|plan)|rehabiliteringsmöte|rehabiliteringsplan|return\s+to\s+work(?:\s+plan)?|"
     r"bem-gespräch|wiedereingliederung(?:splan)?|medical\s+appointment|läkarbesök|läkartid|arzttermin|"
     r"pregnancy|graviditet|schwangerschaft|"
+    # Union, party, religious and disability records about one person.
+    r"fackmedlemskap|medlemsansökan|gewerkschaftsmitglied(?:schaft)?|partimedlem(?:skap)?|parteimitglied(?:schaft)?|"
+    r"baptism|christening|dop|dopet|konfirmation|confirmation\s+of|bar\s+mitzvah|bat\s+mitzvah|"
+    r"utträde\s+ur\s+svenska\s+kyrkan|kirchenaustritt|disability\s+(?:card|certificate)|handikappintyg|"
+    r"schwerbehindertenausweis|therapy\s+notes|terapianteckningar|psychotherapy\s+notes|behandlingsplan|"
     # Police, court, immigration and social-services records about one person.
     r"polisanmälan|police\s+report|strafanzeige|anzeige\s+gegen|court\s+case|rättegång|gerichtsverfahren|"
     r"asylum\s+(?:application|case)|asylansökan|asylantrag|migrationsverket|ausländerbehörde|criminal\s+record|"
@@ -612,6 +617,7 @@ _DOCUMENT_WORDS = frozenset(
     "drug drugs disease diseases disorder disorders syndrome symptoms treatment treatments pharmacy pharmacies "
     "apotek apotheke coverage codes infection cancer diabetes schedule schema stad kommun höstlov sportlov "
     "jullov sommarlov påsklov lov ferien features sidor credit permit permits work visa visas "
+    "kyrkan kyrka church kirche församling inbjudan inbjudningar invitation invitations "
     "signed final draft request instructions process brand sample example blank mutual standard version "
     "overview summary handbook manual requirements requirement damage status fees deadline deadlines faq tips "
     "documents rules portal tracker modern professional simple creative minimal minimalist clean basic ats "

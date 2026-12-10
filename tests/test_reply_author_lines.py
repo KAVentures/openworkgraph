@@ -2048,3 +2048,36 @@ def test_police_and_agency_pages_stay_readable(text):
     local, hosted = _both(text)
     assert local == text
     assert "PERSON_" not in hosted
+
+
+@pytest.mark.parametrize(
+    "text,leaked",
+    [
+        ("Fackmedlemskap Quirin Habermehl", "Habermehl"),
+        ("Medlemsansökan - Ylvi Brennecke", "Brennecke"),
+        ("Gewerkschaftsmitglied Quirin Habermehl", "Habermehl"),
+        ("Partimedlem: Ylvi Brennecke", "Brennecke"),
+        ("Baptism - Ylvi Brennecke", "Brennecke"),
+        ("Dop - Quirin Habermehl", "Habermehl"),
+        ("Konfirmation Ylvi Brennecke", "Brennecke"),
+        ("Utträde ur Svenska kyrkan - Ylvi Brennecke", "Brennecke"),
+        ("Disability card - Quirin Habermehl", "Habermehl"),
+        ("Handikappintyg Ylvi Brennecke", "Brennecke"),
+        ("Schwerbehindertenausweis Quirin Habermehl", "Habermehl"),
+        ("Therapy notes - Ylvi Brennecke", "Brennecke"),
+        ("Terapianteckningar Quirin Habermehl", "Habermehl"),
+    ],
+)
+def test_union_faith_and_disability_records_pseudonymize_the_person(text, leaked):
+    for out in _both(text):
+        assert leaked not in out
+
+
+@pytest.mark.parametrize("text", ["Union Membership Benefits", "Fackmedlemskap - Unionen", "Baptism Invitation Template",
+                                  "Medlemsansökan - Friskis Svettis", "Konfirmation - Svenska Kyrkan",
+                                  "Order Confirmation - Amazon", "Dop - Inbjudan Mall", "Behandlingsplan Mall",
+                                  "Christening Gown - Etsy", "Disability Card - Benefits Overview"])
+def test_membership_and_faith_pages_stay_readable(text):
+    local, hosted = _both(text)
+    assert local == text
+    assert "PERSON_" not in hosted
