@@ -3290,3 +3290,11 @@ def test_travellers_are_protected_and_city_destinations_stay_readable():
                  "Flights to London | Skyscanner", "Gast: WLAN Zugang", "Reisende: Zwei Erwachsene",
                  "Biljett för Vuxen", "Biljett till Göteborg"):
         assert _both(text) == (text, text), text
+
+
+def test_city_surnames_before_team_nouns_name_a_unit():
+    for text in ("Sync with London team", "Call with London office", "Meeting with Berlin Office"):
+        assert _both(text) == (text, text), text
+    for text in ("Sync with Anna London", "Call with Quirin London"):
+        local, hosted = _both(text)
+        assert "London" not in local and "London" not in hosted, (text, local, hosted)

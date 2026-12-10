@@ -1372,6 +1372,10 @@ class Detector:
                 # word followed by a place or service noun names a unit, not a person.
                 if end > i + 1 and _base(words[end - 1].text) in _PLACE_WORDS and not self._first(w.text):
                     continue
+                # "Sync with London team", "Call with Berlin office": a city that is also a surname.
+                if (end == i + 1 and end < len(words) and _fold(key) in _CITY_SURNAMES
+                        and text[w.end:words[end].start] == " " and _base(words[end].text) in _PLACE_WORDS):
+                    continue
                 if not self._before_place_or_org(words, end, text):
                     add(i, end)
                 continue
