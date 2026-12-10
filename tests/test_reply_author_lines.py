@@ -4596,3 +4596,23 @@ def test_visa_and_immigration_appointments_protect_the_applicant():
                  "Ausländerbehörde Termin online buchen", "Krankmeldung Termin Arzt"):
         local, _hosted = _both(text)
         assert local == text, local
+
+
+def test_timesheets_rosters_and_absences_protect_the_employee():
+    for text in (
+        "Reisekosten Quirin Habermehl",
+        "Utlägg Quirin Habermehl",
+        "Zeiterfassung Quirin Habermehl KW 42",
+        "Tidrapport Quirin Habermehl v.42",
+        "Überstunden Quirin Habermehl",
+        "Dienstplan Quirin Habermehl",
+        "Abwesenheit Quirin Habermehl",
+        "Krank: Quirin Habermehl",
+    ):
+        local, hosted = _both(text)
+        assert "Habermehl" not in local, local
+        assert "Habermehl" not in hosted, hosted
+    for text in ("Reisekosten Pauschale Inland", "Überstunden Regelung Teilzeit", "Dienstplan Vorlage Excel",
+                 "Dienstplan Station 3", "Krank: Was tun?", "Zeiterfassung Pflicht Urteil"):
+        local, _hosted = _both(text)
+        assert local == text, local
