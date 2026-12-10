@@ -2012,3 +2012,39 @@ def test_pay_benchmarks_and_agencies_stay_readable(text):
     local, hosted = _both(text)
     assert local == text
     assert "PERSON_" not in hosted
+
+
+@pytest.mark.parametrize(
+    "text,leaked",
+    [
+        ("Polisanmälan - Ylvi Brennecke", "Brennecke"),
+        ("Police report - Quirin Habermehl", "Habermehl"),
+        ("Anzeige gegen Quirin Habermehl", "Habermehl"),
+        ("Strafanzeige - Ylvi Brennecke", "Brennecke"),
+        ("Court case: Quirin Habermehl", "Habermehl"),
+        ("Asylum application - Quirin Habermehl", "Habermehl"),
+        ("Asylansökan Ylvi Brennecke", "Brennecke"),
+        ("Migrationsverket - Quirin Habermehl", "Habermehl"),
+        ("Criminal record - Quirin Habermehl", "Habermehl"),
+        ("Belastningsregister Ylvi Brennecke", "Brennecke"),
+        ("Restraining order against Quirin Habermehl", "Habermehl"),
+        ("Kontaktförbud - Ylvi Brennecke", "Brennecke"),
+        ("Orosanmälan - Ylvi Brennecke", "Brennecke"),
+        ("Social services - Quirin Habermehl", "Habermehl"),
+        ("Socialtjänsten - Ylvi Brennecke", "Brennecke"),
+    ],
+)
+def test_police_court_and_immigration_titles_pseudonymize_the_person(text, leaked):
+    for out in _both(text):
+        assert leaked not in out
+
+
+@pytest.mark.parametrize("text", ["Police Report Template", "Polisanmälan - Polisen.se", "Court Case Search - PACER",
+                                  "Asylum Statistics 2027", "Social Services - City Of Boston",
+                                  "Socialtjänsten - Stockholms Stad", "Criminal Record Check - Gov.uk",
+                                  "Migrationsverket - Work Permit", "Complaint against Comcast Xfinity",
+                                  "Social Services Department"])
+def test_police_and_agency_pages_stay_readable(text):
+    local, hosted = _both(text)
+    assert local == text
+    assert "PERSON_" not in hosted

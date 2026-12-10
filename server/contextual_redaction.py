@@ -563,6 +563,11 @@ _HR_DOCS = (
     r"rehab(?:ilitation)?\s+(?:meeting|plan)|rehabiliteringsmöte|rehabiliteringsplan|return\s+to\s+work(?:\s+plan)?|"
     r"bem-gespräch|wiedereingliederung(?:splan)?|medical\s+appointment|läkarbesök|läkartid|arzttermin|"
     r"pregnancy|graviditet|schwangerschaft|"
+    # Police, court, immigration and social-services records about one person.
+    r"polisanmälan|police\s+report|strafanzeige|anzeige\s+gegen|court\s+case|rättegång|gerichtsverfahren|"
+    r"asylum\s+(?:application|case)|asylansökan|asylantrag|migrationsverket|ausländerbehörde|criminal\s+record|"
+    r"belastningsregister(?:utdrag)?|führungszeugnis|restraining\s+order(?:\s+against)?|kontaktförbud|"
+    r"orosanmälan|social\s+services|socialtjänsten|"
     # Pay, debt and collection records about one person.
     r"lön|salary|gehalt|skuld|debt\s+collection|inkasso|kronofogden|betalningsanmärkning|"
     r"betalningsföreläggande|faktura\s+till|invoice\s+to|lån\s+till|loan\s+to|"
@@ -606,7 +611,7 @@ _DOCUMENT_WORDS = frozenset(
     "form forms renewal application template templates guidelines guide policy checklist scan copy front back "
     "drug drugs disease diseases disorder disorders syndrome symptoms treatment treatments pharmacy pharmacies "
     "apotek apotheke coverage codes infection cancer diabetes schedule schema stad kommun höstlov sportlov "
-    "jullov sommarlov påsklov lov ferien features sidor credit "
+    "jullov sommarlov påsklov lov ferien features sidor credit permit permits work visa visas "
     "signed final draft request instructions process brand sample example blank mutual standard version "
     "overview summary handbook manual requirements requirement damage status fees deadline deadlines faq tips "
     "documents rules portal tracker modern professional simple creative minimal minimalist clean basic ats "
@@ -1345,7 +1350,7 @@ class Detector:
             key = "name" if m.group("name") else "name2" if m.group("name2") else "name3"
             name = m.group(key)
             if any(w.casefold() in reply_blocked or w.casefold() in LOWERCASE_COMMON_WORDS
-                   or w.casefold() in _DOCUMENT_WORDS or w.casefold() in _ROLE_WORDS
+                   or w.casefold() in _DOCUMENT_WORDS or w.casefold() in _ROLE_WORDS or w.casefold() in _PLACE_WORDS
                    for w in re.split(r"[\s_-]+", name)):
                 return m.group(0)
             s0, e0 = m.start(key) - m.start(), m.end(key) - m.start()
