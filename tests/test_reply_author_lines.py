@@ -3107,3 +3107,21 @@ def test_it_and_hr_tickets_pseudonymize_the_person():
                  "Phone for Seniors", "Access request: Staging Server"]:
         for out in _both(text):
             assert out == text, (text, out)
+
+
+def test_complaints_and_investigations_pseudonymize_the_person():
+    for text, name in [("Concerns about Quirin Habermehl", "Habermehl"), ("Complaint about Ylvi Brennecke", "Brennecke"),
+                       ("Klagomål på Quirin Habermehl", "Habermehl"), ("Beschwerde über Ylvi Brennecke", "Brennecke"),
+                       ("Investigation - Quirin Habermehl", "Habermehl"), ("Utredning Ylvi Brennecke", "Brennecke"),
+                       ("Whistleblower report Quirin Habermehl", "Habermehl"), ("Notes about Ylvi Brennecke", "Brennecke"),
+                       ("Incident report - Quirin Habermehl", "Habermehl"),
+                       ("Harassment complaint Ylvi Brennecke", "Brennecke"),
+                       ("Trakasserier Quirin Habermehl", "Habermehl")]:
+        for out in _both(text):
+            assert name not in out and "PERSON_" in out, (text, out)
+    for text in ["Concerns about Data Privacy", "Complaint about Delivery", "Investigation - Database Outage",
+                 "Incident report - API Latency", "Utredning Arbetsmiljö", "Notes on Machine Learning",
+                 "Investigation Discovery - Watch Live", "Harassment Prevention Training", "Utredning Statens Offentliga",
+                 "Complaint about Amazon Prime", "Incident Report Form Template"]:
+        for out in _both(text):
+            assert out == text, (text, out)

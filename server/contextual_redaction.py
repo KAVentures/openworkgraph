@@ -624,6 +624,12 @@ _HR_DOCS = (
     r"(?:onboarding|offboarding)(?:\s+(?:checklist|plan|tasks|schedule))?|employee\s+(?:profile|record|file)|"
     r"time\s+off\s+request|absence\s+request|vacation\s+request|ledighetsansökan|semesteransökan|urlaubsantrag|"
     r"reference\s+check|background\s+check|referenzen|"
+    # Complaints, investigations and incident reports about one person:
+    # "Complaint about Ylvi Brennecke", "Utredning Quirin Habermehl".
+    r"(?:concerns?|complaints?|notes|grievance)\s+(?:about|regarding|on)|allegations?\s+(?:about|regarding|against)|"
+    r"klagomål\s+(?:på|om|mot)|anmälan\s+mot|beschwerde\s+(?:über|gegen)|vorwürfe\s+gegen|"
+    r"(?:hr\s+|disciplinary\s+|workplace\s+)?investigation|utredning|untersuchung|whistleblower\s+report|"
+    r"incident\s+report|harassment(?:\s+complaint)?|trakasserier|kränkande\s+särbehandling|belästigung|"
     # IT and HR tickets about one person: "Offboard Quirin Habermehl", "New hire: Ylvi Brennecke".
     r"pip(?=\s+(?:for|för|für)\s)|onboard|offboard|create\s+(?:an?\s+)?account|(?:user\s+)?account\s+(?:creation|setup)|"
     r"(?:laptop|equipment|hardware|phone|badge)(?=\s+(?:for|för|für)\s)|equipment\s+return|access\s+request|"
@@ -748,7 +754,7 @@ _DOCUMENT_WORDS = frozenset(
     "form forms renewal application template templates guidelines guide policy checklist scan copy front back "
     "seiten portal konto inloggning auskunft kostenlos gratis universitet universität university högskola hochschule "
     "college gymnasium supplement region regionen landsting buchung buchungen neue neuer termine rights holder "
-    "holders requirements eligibility dagens nyheter tidning zeitung news bahn airlines airways railways telekom telecom mall mallar vorlage kollektivavtal hyresrätt bostadsrätt werte normalwerte bürgeramt einwohnermeldeamt bürgerbüro rathaus production staging database databases windows defender server servers environment repository "
+    "holders requirements eligibility dagens nyheter tidning zeitung news bahn airlines airways railways telekom telecom mall mallar vorlage kollektivavtal hyresrätt bostadsrätt werte normalwerte bürgeramt einwohnermeldeamt bürgerbüro rathaus production staging database databases windows defender server servers environment repository statens offentliga kommunens regeringens "
     "drug drugs disease diseases disorder disorders syndrome symptoms treatment treatments pharmacy pharmacies "
     "apotek apotheke coverage codes infection cancer diabetes schedule schema stad kommun höstlov sportlov "
     "jullov sommarlov påsklov lov ferien features sidor credit permit permits work visa visas "
