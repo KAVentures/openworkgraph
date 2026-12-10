@@ -3585,3 +3585,19 @@ def test_reservations_parcels_and_hosts_protect_the_name() -> None:
     ):
         for out in _both(text):
             assert out == text, (text, out)
+
+
+def test_expense_claims_protect_the_person_and_keep_months_and_cities() -> None:
+    for text in (
+        "Reisekostenabrechnung Quirin Habermehl März",
+        "Reseräkning Quirin Habermehl",
+        "Spesenabrechnung - Quirin Habermehl",
+        "Expense claim Quirin Habermehl",
+    ):
+        for out in _both(text):
+            assert "Habermehl" not in out, (text, out)
+    for out in _both("Reisekostenabrechnung Quirin Habermehl März"):
+        assert out.endswith(" März"), out
+    for text in ("Reseräkning Stockholm Göteborg", "Reisekostenabrechnung März 2026", "Expense report Q3 Marketing"):
+        for out in _both(text):
+            assert out == text, (text, out)

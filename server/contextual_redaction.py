@@ -98,7 +98,7 @@ MONTHS_DAYS = frozenset("""
 january february march april may june july august september october november december
 jan feb mar apr jun jul aug sep sept oct nov dec
 monday tuesday wednesday thursday friday saturday sunday
-januari februari mars maj juni juli augusti oktober
+januari februari mars maj juni juli augusti oktober januar februar märz dezember
 måndag tisdag onsdag torsdag fredag lördag söndag
 """.split())
 
@@ -698,6 +698,7 @@ _POSSESSIVE_LEAD_WORDS = frozenset(
 _HR_DOCS = (
     r"offer\s+letter|offer|cv|resume|résumé|curriculum\s+vitae|lebenslauf|cover\s+letter|anschreiben|"
     r"payslip|pay\s+slip|salary\s+slip|lohnabrechnung|gehaltsabrechnung|lönespecifikation|payroll|"
+    r"reisekostenabrechnung|spesenabrechnung|reseräkning|utläggsredovisning|expense\s+(?:report|claim)|"
     r"performance\s+review|appraisal|mitarbeitergespräch|utvecklingssamtal|medarbetarsamtal|"
     r"(?:onboarding|offboarding)(?:\s+(?:checklist|plan|tasks|schedule))?|employee\s+(?:profile|record|file)|"
     r"time\s+off\s+request|absence\s+request|vacation\s+request|ledighetsansökan|semesteransökan|urlaubsantrag|"
@@ -953,7 +954,8 @@ _CITY_SURNAMES = frozenset(
     "wellington victoria richmond salem camden jersey troy aurora montgomery charlotte sheffield norwich "
     "worcester gloucester lincolnshire stirling perth hobart adelaide darwin calgary halifax kingston "
     "malmö göteborg örebro karlstad kalmar visby borås hamburg köln frankfurt stuttgart münchen leipzig "
-    "bergen oslo aarhus odense lyon nice nancy metz zurich zürich basel bern luzern graz linz salzburg".split()
+    "bergen oslo aarhus odense lyon nice nancy metz zurich zürich basel bern luzern graz linz salzburg "
+    "stockholm gothenburg copenhagen köpenhamn helsinki amsterdam brussels".split()
 )
 
 _PUBLICATION_WORDS = frozenset(
@@ -1707,12 +1709,23 @@ class Detector:
         def hr_name(m: re.Match[str]) -> str:
             key = "name" if m.group("name") else "name2" if m.group("name2") else "name3"
             name = m.group(key)
+            # "Reisekostenabrechnung Quirin Habermehl März": a trailing month is not part of the name.
+            tail = ""
+            parts = name.split(" ")
+            while len(parts) > 2 and parts[-1].casefold() in reply_blocked:
+                tail = " " + parts.pop() + tail
+            if tail:
+                name = " ".join(parts)
             if any(w.casefold() in reply_blocked or w.casefold() in LOWERCASE_COMMON_WORDS
                    or w.casefold() in _DOCUMENT_WORDS or w.casefold() in _ROLE_WORDS or w.casefold() in _PLACE_WORDS
                    for w in re.split(r"[\s_-]+", name)):
                 return m.group(0)
+            # "Reseräkning Stockholm Göteborg" names a trip, not a person.
+            if all(_fold(w) in _CITY_SURNAMES or w.casefold() in _CITY_SURNAMES
+                   for w in re.split(r"[\s_-]+", name) if w):
+                return m.group(0)
             s0, e0 = m.start(key) - m.start(), m.end(key) - m.start()
-            return m.group(0)[:s0] + self.person_token(name.replace("_", " ")) + m.group(0)[e0:]
+            return m.group(0)[:s0] + self.person_token(name.replace("_", " ")) + tail + m.group(0)[e0:]
         out = _HR_FILE_RE.sub(
             lambda m: hr_name(m) if m.groupdict().get("name") or m.groupdict().get("name2") else hr_name_lower(m), out)
         out = _HR_DOC_NAME_RE.sub(hr_name, out)
