@@ -103,6 +103,10 @@ _MEETING_PARTICIPANT = re.compile(
     r"reacted\s+(?:with|to)|left\s+a\s+comment|commented\s+on|approved\s+these\s+changes|"
     r"requested\s+changes|mentioned\s+you|replied\s+to\s+(?:your|you)|is\s+now\s+following\s+you|"
     r"viewed\s+your\s+profile|endorsed\s+you|wants\s+to\s+connect|posted\s+in|tagged\s+you|"
+    # Code-review timeline: "Quirin Habermehl pushed 3 commits", "Ylvi Brennecke opened this pull request".
+    r"pushed\s+\d+\s+commits?|force-pushed|(?:opened|reopened)\s+this(?:\s+(?:pull\s+request|issue|merge\s+request))?|"
+    r"self-assigned\s+this|(?:added|removed)\s+the\s+\S+(?:\s+\S+)?\s+labels?|requested\s+a\s+review|"
+    r"marked\s+this\s+pull\s+request|converted\s+this|dismissed\s+\w+\s+stale\s+review|"
     r"started\s+(?:a\s+new\s+(?:position|job|role)|following\s+you)|(?:followed|is\s+following)\s+you|is\s+hiring|"
     r"började\s+följa\s+dig|följer\s+dig|folgt\s+dir|hat\s+eine\s+neue\s+stelle|"
     r"added\s+you\s+to|removed\s+you\s+from|assigned\s+you|requested\s+your\s+review|"

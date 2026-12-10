@@ -1626,3 +1626,26 @@ def test_localized_document_metadata_is_pseudonymized(text, leaked):
 def test_localized_document_metadata_for_units_stays_readable(text):
     for out in _both(text):
         assert out == text
+
+
+@pytest.mark.parametrize(
+    "text, leaked",
+    [
+        ("Reviewed-by: Ylvi Brennecke", "Brennecke"),
+        ("Tested-by: Quirin Habermehl", "Quirin"),
+        ("Quirin Habermehl pushed 3 commits", "Habermehl"),
+        ("Ylvi Brennecke opened this pull request", "Ylvi"),
+        ("Ylvi Brennecke self-assigned this", "Brennecke"),
+        ("Quirin Habermehl added the bug label", "Habermehl"),
+    ],
+)
+def test_code_review_timeline_people_are_pseudonymized(text, leaked):
+    for out in _both(text):
+        assert leaked not in out
+
+
+@pytest.mark.parametrize("text", ["GitHub Actions pushed 1 commit", "Release Bot opened this pull request",
+                                  "Reviewed-by: Platform Team", "Code Owners requested a review"])
+def test_code_review_bots_and_teams_stay_readable(text):
+    for out in _both(text):
+        assert out == text
