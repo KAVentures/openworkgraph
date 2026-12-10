@@ -3844,3 +3844,30 @@ def test_absence_notices_protect_the_person() -> None:
     ):
         for out in _both(text):
             assert out == text, (text, out)
+
+
+def test_orders_and_addresses_protect_the_recipient():
+    for text in (
+        "Bestellung für Quirin Habermehl",
+        "Order for Quirin Habermehl",
+        "Beställning för Quirin Habermehl",
+        "Gutschein für Quirin Habermehl",
+        "Presentkort till Quirin Habermehl",
+        "Versand an Quirin Habermehl",
+        "Lieferadresse: Quirin Habermehl",
+        "Rechnungsadresse: Quirin Habermehl",
+        "Leveransadress: Quirin Habermehl",
+        "Faktureringsadress: Quirin Habermehl",
+    ):
+        for out in _both(text):
+            assert "Habermehl" not in out, (text, out)
+    for text in (
+        "Order for Office Supplies",
+        "Bestellung für Neue Kunden",
+        "Gutschein für Amazon Prime",
+        "Gift Card for Apple Store",
+        "Versand an Packstation Berlin",
+        "Beställning för Kontoret Stockholm",
+    ):
+        for out in _both(text):
+            assert out == text, (text, out)

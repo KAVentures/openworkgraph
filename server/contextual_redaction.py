@@ -158,7 +158,7 @@ building tower center centre museum hotel hospital clinic university college sch
 bank capital partners foundation institute group committee kommittén kommitté komitee prize award awards stadium arena bridge island beach
 gatan vägen gata väg torg torget plan station stationen sjukhus sjukhuset vårdcentral skola
 skolan universitet parken hotell museet bank banken stiftelse
-stad staden kommun kommunen region regionen landsting länsstyrelsen stadt gemeinde landkreis bezirk finanzamt amtsgericht landgericht jobcenter arbeitsamt skatteverket försäkringskassan tingsrätt tingsrätten apartments apartment hostel suites lägenheter
+stad staden kommun kommunen region regionen landsting länsstyrelsen stadt gemeinde landkreis bezirk finanzamt amtsgericht landgericht jobcenter arbeitsamt skatteverket försäkringskassan tingsrätt tingsrätten apartments apartment hostel suites lägenheter packstation paketshop paketstation postfiliale filiale kontoret kontor büro office ombud paketombud utlämningsställe
 """.split())
 # Staff nouns after a listed given name: "Meddelande till Alla Medarbetare", "Nachricht an Alle Mitarbeiter".
 _STAFF_NOUNS = frozenset(
@@ -323,6 +323,8 @@ STRONG_CUES = (
     r"taufe\s+von|begräbnis\s+von|beerdigung\s+von|begravning\s+för|trauerfeier\s+für|"
     r"familie|familjen|famille|familia|"
     r"recording\s+by|recorded\s+by|aufnahme\s+von|inspelning\s+(?:av|från)|"
+    r"(?:bestellung|beställning|gutschein|presentkort|geschenkkarte|gift\s+card|voucher)\s+(?:für|för|for|till|to)|order\s+for|versand\s+an|"
+    r"(?:liefer|rechnungs)adresse\s*:|(?:leverans|fakturerings)adress\s*:|(?:shipping|delivery|billing)\s+address\s*:|"
     r"automatische\s+antwort|automatic\s+reply|auto-?reply|autosvar|abwesenheitsnotiz|"
     r"student|elev|pupil|applicant|sökande|trainee|praktikant|barn\s*:|child\s*:|child['’]s\s+name\s*:|barnets\s+namn\s*:|"
     r"reporter|lead|interview|interviewing|candidate|1:1|one-on-one|kandidat\s*:|bewerber(?:in)?\s*:|candidat(?:e)?\s*:|"
