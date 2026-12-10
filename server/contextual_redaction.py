@@ -107,7 +107,7 @@ måndag tisdag onsdag torsdag fredag lördag söndag
 STOPWORDS = frozenset("""
 attorney attorneys lawyer lawyers counsel district
 korset stadsmissionen unicef netflix spotify youtube disney hbo hulu twitch reddit wikipedia foundation stiftelse stiftung management förvaltning hausverwaltung charity property properties fastigheter fastighetsbolag bostadsrättsförening brf friskis svettis intrum justitia lowell svea klarna kronofogden
-kids children teens toddlers babies men women him her them everyone everybody someone somebody nobody friends mother's father's mothers fathers valentine's valentines christmas xmas united states kingdom emirates mother father valentine sidor ärenden bokningar inställningar meddelanden dokument keine einträge ergebnisse träffar hela teamet ideas ideen idéer idées secret size founders neue neues neuer neuen första tredje linjen företag företaget swish ihr ihre dein deine mein meine unser unsere ausbildung weiterbildung fortbildung deutsche deutscher deutschen neukunde neukunden bestandskunde svenska matematik engelska biologi kemi fysik geografi samhällskunskap slöjd mathematik englisch town tilldelad tilldelat otilldelad zugewiesen klass plus premium creative rated private person privat privatperson wlan zugang wifi zwei drei erwachsene erwachsener
+kids children teens toddlers babies men women him her them everyone everybody someone somebody nobody friends mother's father's mothers fathers valentine's valentines christmas xmas united states kingdom emirates mother father valentine sidor ärenden bokningar inställningar meddelanden dokument keine einträge ergebnisse träffar hela teamet ideas ideen idéer idées secret size founders neue neues neuer neuen första tredje linjen företag företaget swish ihr ihre dein deine mein meine unser unsere ausbildung weiterbildung fortbildung deutsche deutscher deutschen alle neukunde neukunden bestandskunde svenska matematik engelska biologi kemi fysik geografi samhällskunskap slöjd mathematik englisch town tilldelad tilldelat otilldelad zugewiesen klass plus premium creative rated private person privat privatperson wlan zugang wifi zwei drei erwachsene erwachsener
 program programme programmet season seasons shift shifts clinic clinics klinik kliniken hospital sjukhus sjukhuset vårdcentral vårdcentralen
 folktandvården tandvården mottagning mottagningen praxis vårdgivare healthcare
 inbox outbox sent drafts draft spam trash archive starred important unread read all mail email e-mail
@@ -160,6 +160,11 @@ gatan vägen gata väg torg torget plan station stationen sjukhus sjukhuset vår
 skolan universitet parken hotell museet bank banken stiftelse
 stad staden kommun kommunen region regionen landsting länsstyrelsen stadt gemeinde landkreis bezirk finanzamt amtsgericht landgericht jobcenter arbeitsamt skatteverket försäkringskassan tingsrätt tingsrätten apartments apartment hostel suites lägenheter
 """.split())
+# Staff nouns after a listed given name: "Meddelande till Alla Medarbetare", "Nachricht an Alle Mitarbeiter".
+_STAFF_NOUNS = frozenset(
+    "medarbetare medarbetarna mitarbeiter mitarbeitende mitarbeiterinnen kollegor kollegorna kollegen anställda kunder".split()
+)
+PLACE_ORG_NOUNS = PLACE_ORG_NOUNS | _STAFF_NOUNS
 
 HONORIFICS = (
     # Italian, Spanish, Portuguese, Austrian and Czech professional titles only
@@ -313,6 +318,8 @@ STRONG_CUES = (
     r"besök\s+av|besuch\s+von|"
     r"anfrage\s+von|förfrågan\s+från|(?:inquiry|enquiry)\s+from|kunde\s*:|kundin\s*:|rückruf\s+an|rückrufbitte\s*:?|"
     r"återkoppling\s+till|återkoppla\s+till|"
+    r"e-?mail\s+von|nouveau\s+message\s+de|nuevo\s+mensaje\s+de|nachricht\s+an|meddelande\s+till|antwort\s+an|"
+    r"svar\s+till|weiterleiten\s+an|vidarebefordra\s+till|entwurf\s+an|utkast\s+till|"
     r"student|elev|pupil|applicant|sökande|trainee|praktikant|barn\s*:|child\s*:|child['’]s\s+name\s*:|barnets\s+namn\s*:|"
     r"reporter|lead|interview|interviewing|candidate|1:1|one-on-one|kandidat\s*:|bewerber(?:in)?\s*:|candidat(?:e)?\s*:|"
     r"antragsteller(?:in)?\s*:|demandeur\s*:|solicitante\s*:|"
@@ -1373,7 +1380,7 @@ class Detector:
                 # "Ian McDonald", "Lars Ericsson": a surname shared with a company
                 # is the person's surname right after their given name.
                 end += 1
-            elif loose and self._plain_name_word(nxt) and not self._ambiguous(nxt):
+            elif loose and self._plain_name_word(nxt) and not self._ambiguous(nxt) and _base(nxt) not in _STAFF_NOUNS:
                 end += 1
             else:
                 break

@@ -3756,3 +3756,23 @@ def test_tax_and_benefit_records_protect_the_person() -> None:
     for text in ("Föräldrapenning Försäkringskassan Regler", "Elterngeld Rechner Online", "Kindergeld Erhöhung 2026"):
         for out in _both(text):
             assert out == text, (text, out)
+
+
+def test_message_senders_and_recipients_protect_the_person() -> None:
+    for text in (
+        "Neue E-Mail von Quirin Habermehl",
+        "Nachricht an Quirin Habermehl",
+        "Svar till Quirin Habermehl",
+        "Utkast till Quirin Habermehl",
+        "Nouveau message de Quirin Habermehl",
+    ):
+        for out in _both(text):
+            assert "Habermehl" not in out, (text, out)
+    for text in (
+        "Meddelande till Alla Medarbetare",
+        "Nachricht an Alle Mitarbeiter",
+        "Antwort an Support Team",
+        "E-Mail von Amazon Business",
+    ):
+        for out in _both(text):
+            assert out == text, (text, out)
