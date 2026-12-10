@@ -1353,3 +1353,26 @@ def test_ticket_reporters_are_pseudonymized(text, leaked):
 def test_automated_and_team_reporters_stay_readable(text):
     for out in _both(text):
         assert out == text
+
+
+@pytest.mark.parametrize(
+    "text, leaked",
+    [
+        ("People you may know: Ylvi Brennecke", "Brennecke"),
+        ("Ylvi Brennecke started a new position as CTO", "Ylvi"),
+        ("Quirin Habermehl followed you", "Habermehl"),
+        ("Quirin Habermehl is hiring", "Quirin"),
+        ("Quirin Habermehl • 1st degree connection", "Habermehl"),
+        ("Ylvi Brennecke • 2nd", "Brennecke"),
+    ],
+)
+def test_professional_network_notices_are_pseudonymized(text, leaked):
+    for out in _both(text):
+        assert leaked not in out
+
+
+@pytest.mark.parametrize("text", ["Acme Corp is hiring", "Product Team started following you", "Version 2 • 1st",
+                                  "Engineering Blog • 3rd"])
+def test_company_network_notices_stay_readable(text):
+    for out in _both(text):
+        assert out == text

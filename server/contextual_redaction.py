@@ -168,6 +168,7 @@ STRONG_CUES = (
     r"reunión\s+con|llamada\s+con|riunione\s+con|chiamata\s+con|afspraak\s+met|overleg\s+met|"
     r"(?:last\s+)?edited\s+by|created\s+by|modified\s+by|owned\s+by|approved\s+by|signed\s+by|uploaded\s+by|"
     r"reviewed\s+by|shared\s+by|posted\s+by|submitted\s+by|requested\s+by|authored\s+by|"
+    r"people\s+you\s+may\s+know:?|personer\s+du\s+kanske\s+känner:?|"
     r"reported\s+by:?|opened\s+by|raised\s+by|inlämnad\s+av|rapporterad\s+av|anmäld\s+av|gemeldet\s+von|"
     r"(?:refund|support|access|feature|leave|time\s+off)\s+request\s+from|"
     r"(?:senast\s+)?ändrad\s+av|skapad\s+av|godkänd\s+av|delad\s+av|uppladdad\s+av|"
