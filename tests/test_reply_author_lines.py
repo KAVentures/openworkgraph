@@ -4017,3 +4017,30 @@ def test_debits_loans_and_debts_protect_the_person():
     ):
         for out in _both(text):
             assert out == text, (text, out)
+
+
+def test_supervisors_theses_and_exams_protect_the_person():
+    for text, name in (
+        ("Betreuer: Quirin Habermehl", "Habermehl"),
+        ("Doktorvater Quirin Habermehl", "Habermehl"),
+        ("Masterarbeit Thomas Schneider", "Schneider"),
+        ("Examensarbete Anna Lindqvist", "Lindqvist"),
+        ("Thesis Anna Lindqvist", "Lindqvist"),
+        ("Klausur Thomas Schneider", "Schneider"),
+        ("Nachhilfe Anna Lindqvist", "Lindqvist"),
+    ):
+        for out in _both(text):
+            assert name not in out, (text, out)
+    for text in (
+        "Thesis Neural Networks",
+        "Klausur Lineare Algebra",
+        "Tentamen Statistik Facit",
+        "Examensarbete Hållbar Utveckling",
+        "Bachelorarbeit Soziale Arbeit",
+        "Masterarbeit Erneuerbare Energien",
+        "Klausur Öffentliches Recht",
+        "Betreuer: Lehrstuhl Informatik",
+        "Tutor: Online Kurs",
+    ):
+        for out in _both(text):
+            assert out == text, (text, out)

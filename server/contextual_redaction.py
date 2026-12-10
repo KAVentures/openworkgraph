@@ -158,7 +158,7 @@ building tower center centre museum hotel hospital clinic university college sch
 bank capital partners foundation institute group committee kommittén kommitté komitee prize award awards stadium arena bridge island beach
 gatan vägen gata väg torg torget plan station stationen sjukhus sjukhuset vårdcentral skola
 skolan universitet parken hotell museet bank banken stiftelse
-stad staden kommun kommunen region regionen landsting länsstyrelsen stadt gemeinde landkreis bezirk finanzamt amtsgericht landgericht jobcenter arbeitsamt skatteverket försäkringskassan tingsrätt tingsrätten apartments apartment hostel suites lägenheter packstation paketshop paketstation postfiliale filiale kontoret kontor büro office ombud paketombud utlämningsställe stadtwerke sparkasse volksbank raiffeisenbank krankenkasse rentenversicherung
+stad staden kommun kommunen region regionen landsting länsstyrelsen stadt gemeinde landkreis bezirk finanzamt amtsgericht landgericht jobcenter arbeitsamt skatteverket försäkringskassan tingsrätt tingsrätten apartments apartment hostel suites lägenheter packstation paketshop paketstation postfiliale filiale kontoret kontor büro office ombud paketombud utlämningsställe stadtwerke sparkasse volksbank raiffeisenbank krankenkasse rentenversicherung lehrstuhl fakultät fachbereich institution institutionen
 """.split())
 # Staff nouns after a listed given name: "Meddelande till Alla Medarbetare", "Nachricht an Alle Mitarbeiter".
 _STAFF_NOUNS = frozenset(
@@ -323,7 +323,7 @@ STRONG_CUES = (
     r"taufe\s+von|begräbnis\s+von|beerdigung\s+von|begravning\s+för|trauerfeier\s+für|"
     r"familie|familjen|famille|familia|"
     r"recording\s+by|recorded\s+by|aufnahme\s+von|inspelning\s+(?:av|från)|"
-    r"(?:bestellung|beställning|gutschein|presentkort|geschenkkarte|gift\s+card|voucher)\s+(?:für|för|for|till|to)|order\s+for|versand\s+an|gutschrift\s+von|"
+    r"(?:bestellung|beställning|gutschein|presentkort|geschenkkarte|gift\s+card|voucher)\s+(?:für|för|for|till|to)|order\s+for|versand\s+an|gutschrift\s+von|betreuer(?:in)?\s*:|doktorvater|doktormutter|tutor(?:in)?\s*:|"
     r"besichtigung\s+mit|visning\s+med|(?:viewing|showing)\s+with|übergabe\s+an|(?:wohnungs)?übergabe\s+mit|tid\s+med|"
     r"(?:hochzeit|geburtstag|geburtstagsfeier|abschied|abschiedsfeier|abholung|verabschiedung)\s+von|"
     r"(?:bröllop|födelsedagskalas|kalas|avtackning|hämtning)\s+(?:för|av)|(?:wedding|farewell|pick\s*up|pickup)\s+(?:of|for)|"
@@ -395,7 +395,8 @@ WEAK_CUES = (
     # Leave: "Urlaub Thomas Schneider", "Semester Anna Lindqvist"; listed names only.
     r"urlaub|semester|vacation|ledighet|föräldraledighet|elternzeit|(?:e-?)?rezept\s+für|(?:e-?)?recept\s+för|prescription\s+for|"
     r"(?:flug|flyg|flight|hotel|hotell|bahnticket|zugticket|tågbiljett|reise|resa)\s+(?:für|för|for)|"
-    r"hochzeit|bröllop|wedding|abschied|avtackning|farewell|abholung|hämtning|geburtstagsfeier|födelsedagskalas"
+    r"hochzeit|bröllop|wedding|abschied|avtackning|farewell|abholung|hämtning|geburtstagsfeier|födelsedagskalas|"
+    r"masterarbeit|bachelorarbeit|diplomarbeit|examensarbete|kandidatuppsats|magisteruppsats|thesis|klausur|tentamen|nachhilfe|läxhjälp"
 )
 # An en or em dash after the cue counts like a colon: "Interview – Ylvi Brennecke – Backend".
 # Quotes and markup may open a captured title: '"Meeting with …"', "*Call with …*",
