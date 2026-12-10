@@ -4281,3 +4281,28 @@ def test_invoices_from_listed_people_protect_the_sender():
     ):
         for out in _both(text):
             assert out == text, (text, out)
+
+
+def test_norwegian_and_danish_invoices_invitations_and_meals_protect_the_person():
+    for text in (
+        "Faktura til Quirin Habermehl",
+        "Regning til Quirin Habermehl",
+        "Invitasjon fra Quirin Habermehl",
+        "Invitation fra Quirin Habermehl",
+        "Lunsj med Quirin Habermehl",
+        "Frokost med Quirin Habermehl",
+        "Middag med Quirin Habermehl",
+    ):
+        for out in _both(text):
+            assert "Habermehl" not in out, (text, out)
+    for text in (
+        "Faktura til Equinor ASA",
+        "Regning til Oslo Kommune",
+        "Møte med Bergen Kommune",
+        "Invitasjon fra Styret",
+        "Lunsj med Kollegaer",
+        "Middag med Familien",
+        "Kaffe med Teamet",
+    ):
+        for out in _both(text):
+            assert out == text, (text, out)
