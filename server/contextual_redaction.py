@@ -173,6 +173,9 @@ STRONG_CUES = (
     r"reunión\s+con|llamada\s+con|riunione\s+con|chiamata\s+con|afspraak\s+met|overleg\s+met|"
     r"(?:last\s+)?edited\s+by|created\s+by|modified\s+by|owned\s+by|approved\s+by|signed\s+by|uploaded\s+by|"
     r"reviewed\s+by|shared\s+by|posted\s+by|submitted\s+by|requested\s+by|authored\s+by|"
+    r"prepared\s+by|written\s+by|drafted\s+by|compiled\s+by|author\s*:|authors\s*:|författare\s*:|"
+    r"verfasser(?:in)?\s*:|autor(?:in)?\s*:|auteur\s*:|erstellt\s+von|verfasst\s+von|skriven\s+av|"
+    r"upprättad\s+av|framtagen\s+av|rédigé\s+par|"
     r"chatt\s+med|chat\s+mit|unterhaltung\s+mit|gespräch\s+mit|conversation\s+avec|discussion\s+avec|"
     r"conversación\s+con|charla\s+con|conversazione\s+con|direktmeddelande\s*:|direktnachricht\s*:|"
     r"message\s+direct\s*:|mensaje\s+directo\s*:|"
@@ -813,6 +816,9 @@ _PAIR_MEETING_RE = re.compile(
     # The meeting word first: "Weekly 1:1 Ylvi/Quirin", "Sync: Ylvi Brennecke / Quirin Habermehl".
     r"|(?<![\w-])(?i:1:1|1-1|sync|weekly|catch-?up)(?:\s+(?i:1:1|1-1|sync))?:?\s+(?P<a2>" + _PAIR_NAME + r")(?P<mark2>" + _PAIR_MARK + r")"
     r"(?P<b2>" + _PAIR_NAME + r")(?=\s*$|\s*[-–—|(])"
+    # Two full names paired on their own: "Ylvi Brennecke <> Quirin Habermehl".
+    r"|(?:^|(?<=[\n|]))[ \t]*(?P<a3>" + _REPLY_AUTHOR_WORD + r"\s" + _REPLY_AUTHOR_WORD + r")"
+    r"(?P<mark3>\s*(?:<>|<->|×)\s*|\s+x\s+)(?P<b3>" + _REPLY_AUTHOR_WORD + r"\s" + _REPLY_AUTHOR_WORD + r")[ \t]*$"
 )
 _JA_FULL_NAME_RE = re.compile(
     r"(?<![㐀-鿿])(?P<name>(?:" + _alternation(_JA_SURNAMES) + r")(?:\s|　)[㐀-鿿]{1,3})(?![㐀-鿿぀-ヿ])"
@@ -1637,7 +1643,7 @@ class Detector:
             return not any(w.casefold() in pair_blocked for w in name.split())
 
         def pair_meeting(m: re.Match[str]) -> str:
-            k = "" if m.group("a") else "2"
+            k = "" if m.group("a") else "2" if m.group("a2") else "3"
             a, b = m.group("a" + k), m.group("b" + k)
             if pair_ok(a) and pair_ok(b):
                 lead = m.group(0)[:m.start("a" + k) - m.start()]

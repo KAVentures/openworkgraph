@@ -2631,3 +2631,24 @@ def test_names_on_pay_rise_promotion_and_equity_documents_are_pseudonymized():
                  "Beförderung Richtlinien", "Löneförhöjning 2026 - Unionen", "Bonus - Q4 Targets"]:
         for out in _both(text):
             assert out == text, (text, out)
+
+
+def test_authorship_labels_and_standalone_full_name_pairs_are_pseudonymized():
+    for text, names in [
+        ("Prepared by Ylvi Brennecke", ["Brennecke"]),
+        ("Author: Quirin Habermehl", ["Habermehl"]),
+        ("Written by Ylvi Brennecke", ["Brennecke"]),
+        ("Författare: Quirin Habermehl", ["Habermehl"]),
+        ("Erstellt von Ylvi Brennecke", ["Brennecke"]),
+        ("Upprättad av Quirin Habermehl", ["Habermehl"]),
+        ("Authors: Ylvi Brennecke, Quirin Habermehl", ["Brennecke", "Habermehl"]),
+        ("Ylvi Brennecke <> Quirin Habermehl", ["Brennecke", "Habermehl"]),
+        ("Ylvi Brennecke x Quirin Habermehl", ["Brennecke", "Habermehl"]),
+    ]:
+        for out in _both(text):
+            assert not any(n in out for n in names) and "PERSON_" in out, (text, out)
+    for text in ["Prepared by Finance Team", "Author: Unknown", "Erstellt von Admin", "Prepared by the Board",
+                 "Design Team <> Engineering Team", "Product Marketing x Sales Enablement",
+                 "New York <> San Francisco", "Google Cloud <> Microsoft Azure"]:
+        for out in _both(text):
+            assert out == text, (text, out)
