@@ -238,6 +238,7 @@ STRONG_CUES = (
     r"ansprechpartner(?:in)?\s*:|sachbearbeiter(?:in)?\s*:|interlocut(?:eur|rice)\s*:|contact\s+person\s*:|"
     r"chef\s*:|anställd\s*:|hyresgäst\s*:|mieter(?:in)?\s*:|vermieter(?:in)?\s*:|hyresvärd\s*:|landlord\s*:|debtor\s*:|gäldenär\s*:|schuldner(?:in)?\s*:|creditor\s*:|borgenär\s*:|gläubiger(?:in)?\s*:|guarantor\s*:|borgensman\s*:|bürge\s*:|resenär\s*:|rekryterare\s*:|närmaste\s+chef\s*:|"
     # Approvers: "Approver: Quirin Habermehl", "Godkännare: …".
+    r"(?:edit\s+contact|redigera\s+kontakt|kontakt\s+bearbeiten|kontaktkarte|contact\s+card|voicemail|röstbrevlåda|mailbox)\s*[-–—:]|"
     r"approver\s*:|kalas\s+(?:för|till)|barnkalas\s+(?:för|hos)|playdate\s+(?:with|med)|lekträff\s+(?:med|hos)|rdv\s+avec|coaching\s+(?:with|med|mit)|(?:lesson|workout)\s+with|gäst\s*:|speaker\s*:|case\s+officer\s*:|caseworker\s*:|verantwortlich(?:e|er)?\s*:|projektledare\s*:|projektleiter(?:in)?\s*:|project\s+(?:manager|lead)\s*:|supervisor\s*:|godkännare\s*:|attestant\s*:|genehmiger(?:in)?\s*:|"
     r"ticket\s+#?\d+\s+from|application\s+from|new\s+application\s*:|referred\s+by|booked\s+by|reports\s+to|"
     r"ansökan\s+från|bokad\s+av|rapporterar\s+till|"
@@ -514,6 +515,8 @@ _PEOPLE_APP_RE = re.compile(
     r"xing|behance|dribbble|"
     # HR and recruiting systems: a person-shaped segment is an employee or candidate.
     r"workday|personio|bamboohr|hibob|greenhouse|lever|ashby|teamtailor|recruitee|workable|successfactors|calendly|"
+    # Address books title a card by the person: "Quirin Schneider - Contacts".
+    r"(?:google\s+)?contacts|kontakter|kontakte|"
     # CRMs: a record segment is a person only beside a "Contact" or "Lead" segment.
     r"hubspot|salesforce|pipedrive|zoho\s+crm|lime\s+crm|upsales|freshsales)(?![\w])"
 )
@@ -1818,11 +1821,12 @@ class Detector:
             messenger = not re.fullmatch(
                 r"(?i)(?:microsoft\s+)?teams|slack|discord|webex|element|wire|google\s+chat|github|gitlab|x|"
                 r"medium|substack|reddit|stack\s+overflow|workday|personio|bamboohr|hibob|greenhouse|lever|ashby|"
-                r"teamtailor|recruitee|workable|successfactors|calendly|hubspot|salesforce|pipedrive|zoho\s+crm|lime\s+crm|"
+                r"teamtailor|recruitee|workable|successfactors|calendly|(?:google\s+)?contacts|kontakter|kontakte|hubspot|salesforce|pipedrive|zoho\s+crm|lime\s+crm|"
                 r"upsales|freshsales",
                 app.group(0))
             hr_app = bool(re.fullmatch(
-                r"(?i)workday|personio|bamboohr|hibob|greenhouse|lever|ashby|teamtailor|recruitee|workable|successfactors|calendly",
+                r"(?i)workday|personio|bamboohr|hibob|greenhouse|lever|ashby|teamtailor|recruitee|workable|successfactors|calendly|"
+                r"(?:google\s+)?contacts|kontakter|kontakte",
                 app.group(0)))
             if len(parts) > 1:
                 def bad_word(w: str) -> bool:

@@ -3256,3 +3256,15 @@ def test_kids_parties_and_playdates_protect_the_child():
         assert "Quirin" not in local and "Quirin" not in hosted, (text, local, hosted)
     for text in ("Utvecklingssamtal Klass 3B", "Kalas för Klass 2", "Kalas för Barnen", "Playdate with Lego"):
         assert _both(text) == (text, text), text
+
+
+def test_address_book_cards_and_voicemail_protect_the_person():
+    for text in ("Quirin Schneider - Kontakter", "Quirin Schneider - Contacts", "Quirin Schneider – Kontakte",
+                 "Quirin Schneider - Google Contacts", "Kontaktkarte: Quirin Schneider",
+                 "Edit contact - Quirin Schneider", "Redigera kontakt - Quirin Schneider",
+                 "Voicemail - Quirin Schneider", "Röstbrevlåda - Quirin Schneider"):
+        local, hosted = _both(text)
+        assert "Quirin" not in local and "Quirin" not in hosted, (text, local, hosted)
+    for text in ("All Contacts - Google Contacts", "Other Contacts - Google Contacts", "Merge and fix - Google Contacts",
+                 "Voicemail - Settings", "Voicemail - New Message", "Edit contact - Untitled"):
+        assert _both(text) == (text, text), text
