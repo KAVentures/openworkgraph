@@ -50,7 +50,24 @@ _TIMED_SPEAKER = re.compile(
 _SYSTEM_SPEAKERS = frozenset(
     "server build deploy deployment monitor monitoring alert alerts alertmanager pipeline scheduler cron service "
     "assistant agent support helpdesk notification notifications reminder calendar meeting room standup notes "
-    "release daily weekly agenda update updates summary log logs error warning info debug".split()
+    "release daily weekly agenda update updates summary log logs error warning info debug screen sharing recording "
+    "transcription captions whiteboard poll breakout lobby waiting".split()
+)
+# Meeting participants: a role or pronoun tag after the name ("Ylvi
+# Brennecke (she/her)", "Quirin Habermehl (Host)"), or a presence verb after
+# a two- or three-word name ("Ottilie Brandauer is typing…").
+_PARTICIPANT_TAG = (
+    r"\((?i:she/her|he/him|they/them|she/they|he/they|they/she|they/he|sie/ihr|er/ihm|hon/henne|han/honom|"
+    r"external|extern|externe?|guest|gast|gäst|invité|host|co-host|cohost|organi[sz]er|organisateur|presenter|"
+    r"moderator|unverified|me|you|ich|du|jag)\)"
+)
+_PARTICIPANT_NAME = r"[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ'’-]{1,40}(?:[ \t]+[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ'’-]{1,40}){1,2}"
+_MEETING_PARTICIPANT = re.compile(
+    r"(?<![\w'’-])(" + _PARTICIPANT_NAME + r")(?=[ \t]*(?:" + _PARTICIPANT_TAG + r"|\[[^\]\n]{1,40}\][ \t]+"
+    r"(?i:joined|left|is\s+presenting|is\s+sharing)))"
+    r"|(?<![\w'’-])(" + _PARTICIPANT_NAME + r")(?=[ \t]+(?i:is\s+typing|is\s+presenting|is\s+sharing|"
+    r"is\s+speaking|raised\s+(?:their|a|her|his)\s+hand|has\s+joined|has\s+left|joined\s+the|left\s+the|"
+    r"skriver|tippt|schreibt|écrit\s+un|está\s+escribiendo)(?![\w]))"
 )
 _SLASH_SIGNATURE = re.compile(
     r"(?<![\w/])/[ \t]+([A-ZÅÄÖ][a-zåäö]{2,40})(?=\s*(?:$|[\n.,;]))"
@@ -129,6 +146,7 @@ def redact_explicit_person_cues(
 
     if re.search(r"\d[:.]\d\d", text):
         text = _TIMED_SPEAKER.sub(speaker, text)
+    text = _MEETING_PARTICIPANT.sub(speaker, text)
     if "\n" in text:
         text = _THANKS_SIGNATURE.sub(replace, text)
 

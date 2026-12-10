@@ -99,3 +99,21 @@ def test_timed_chat_speakers_are_protected(text, leaks):
 def test_systems_and_headings_next_to_a_time_stay_readable(text):
     for out in _both(text):
         assert out == text
+
+
+@pytest.mark.parametrize("text,leaks,kept", [
+    ("Ylvi Brennecke (she/her) joined", ("Ylvi", "Brennecke"), "(she/her) joined"),
+    ("Quirin Habermehl (External) is presenting", ("Quirin", "Habermehl"), "(External) is presenting"),
+    ("Ottilie Brandauer [Acme] left the meeting", ("Ottilie", "Brandauer"), "[Acme] left the meeting"),
+    ("Ylvi Brennecke (Host)", ("Ylvi", "Brennecke"), "(Host)"),
+    ("Ottilie Brandauer is typing…", ("Ottilie", "Brandauer"), "is typing…"),
+])
+def test_meeting_participants_are_protected(text, leaks, kept):
+    for out in _both(text):
+        assert not any(leak in out for leak in leaks) and out.endswith(kept), out
+
+
+@pytest.mark.parametrize("text", ["Build Server (Host)", "Meeting Room (Guest)", "Screen Sharing is presenting"])
+def test_meeting_systems_stay_readable(text):
+    for out in _both(text):
+        assert out == text
