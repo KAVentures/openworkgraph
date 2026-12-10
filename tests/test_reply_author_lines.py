@@ -4100,3 +4100,24 @@ def test_training_partners_coaches_and_memberships_protect_the_person():
     ):
         for out in _both(text):
             assert out == text, (text, out)
+
+
+def test_initial_and_surname_after_a_person_cue_is_protected():
+    for text, name in (
+        ("Dear Q. Habermehl", "Habermehl"),
+        ("Möte med Q. Habermehl", "Habermehl"),
+        ("Bestellung für Q. Habermehl", "Habermehl"),
+        ("Dear A. Lindqvist", "Lindqvist"),
+        ("Möte med A. Lindqvist och B. Berg", "Lindqvist"),
+    ):
+        for out in _both(text):
+            assert name not in out, (text, out)
+    for text in (
+        "Dear A. Customer",
+        "Möte med A. Team",
+        "Meeting with Q. Brown fox",
+        "Re: Q. Habermehl",
+        "Plan B. Strategy",
+    ):
+        for out in _both(text):
+            assert out == text, (text, out)

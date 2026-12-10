@@ -2313,12 +2313,26 @@ class Detector:
             out = _HONORIFIC_PARTICLE_RE.sub(
                 lambda m: m.group(0) if _CAPITALISED_BEFORE_RE.search(m.string[max(0, m.start() - 40):m.start()])
                 else m.group("honorific") + self.person_token(m.group("name")), out)
-        out = _INITIAL_SURNAME_RE.sub(
-            lambda m: self.person_token(m.group(0))
-            if self._surname(m.group("surname")) and not self._ambiguous(m.group("surname"))
-            and not _CAPITALISED_BEFORE_RE.search(m.string[max(0, m.start() - 40):m.start()])
-            and not (m.group("surname").casefold() in _WORD_SURNAMES and _LOWER_NEXT_RE.match(m.string, m.end()))
-            else m.group(0), out)
+        def initial_and_surname(m: re.Match[str]) -> str:
+            before = m.string[max(0, m.start() - 60):m.start()]
+            surname = m.group("surname")
+            # After a strong person cue ("Dear A. Lindqvist", "Möte med Q. Habermehl")
+            # the initial marks a person even when the surname is not listed.
+            # "M." is the French "Monsieur": the honorific path keeps it readable.
+            if not m.group(0).startswith("M.") and _STRONG_CUE_RE.search(before):
+                folded = surname.casefold()
+                if (len(surname) >= 3 and folded not in STOPWORDS and folded not in COMMON_TITLE_WORDS
+                        and folded not in PLACE_ORG_NOUNS
+                        and not (folded in _WORD_SURNAMES and _LOWER_NEXT_RE.match(m.string, m.end()))):
+                    return self.person_token(m.group(0))
+                return m.group(0)
+            if (self._surname(surname) and not self._ambiguous(surname)
+                    and not _CAPITALISED_BEFORE_RE.search(before)
+                    and not (surname.casefold() in _WORD_SURNAMES and _LOWER_NEXT_RE.match(m.string, m.end()))):
+                return self.person_token(m.group(0))
+            return m.group(0)
+
+        out = _INITIAL_SURNAME_RE.sub(initial_and_surname, out)
         spans = self.spans(out)
         # Build once rather than repeatedly copying the remaining full string.
         # Existing token, punctuation and possessive semantics are unchanged.
