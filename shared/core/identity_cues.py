@@ -284,6 +284,23 @@ _CHILD_CARE_NON_NAMES = frozenset(
     "dry cleaning tvätten medicin mall template mallen info stockholm göteborg malmö schedule schema calendar "
     "kalender program appointments appointment booking bokning bokningar".split()
 )
+# Dating apps reveal a person's sex life: a profile header "Ylvi, 29 - Tinder",
+# "Quirin Brennecke - Grindr", a match "You matched with Ylvi!", a like
+# "Ylvi sent you a like", or a date "Date with Quirin", "Dejt med Ylvi".
+_DATING_NAME = (r"[A-ZÅÄÖ][a-zåäöéü]{2,30}(?:[ \t][A-ZÅÄÖ][a-zåäöéü]{2,30})?")
+_DATING_CUE = re.compile(
+    r"(?<![\w'’@-])(?P<name>" + _DATING_NAME + r")(?:,[ \t]*\d{2})?[ \t]*[-–—|·][ \t]*"
+    r"(?i:tinder|hinge|bumble|grindr|happn|badoo|okcupid|feeld|raya|match\.com)(?![\w])"
+    r"|(?i:(?<![\w])(?:you[ \t]+matched[ \t]+with|matched[ \t]+with|new[ \t]+match:?|ny[ \t]+match:?|"
+    r"date[ \t]+with|dejt[ \t]+med|dejta)[ \t]+)(?P<name2>" + _DATING_NAME + r")(?=[ \t]*(?:$|[!.,|(\-–—]))"
+    r"|(?<![\w'’@-])(?P<name3>" + _DATING_NAME + r")(?=[ \t]+(?i:sent[ \t]+you[ \t]+a[ \t]+(?:like|super[ \t]*like|rose)|"
+    r"(?:super[ \t]*)?liked[ \t]+you|gillar[ \t]+dig|vill[ \t]+matcha))"
+)
+_DATING_NON_NAMES = frozenset(
+    "dating app apps destiny night nights ideas idea friends tinder hinge bumble grindr happn badoo okcupid feeld "
+    "raya match group premium gold platinum plus login sign profile settings safety help center blog stories "
+    "spark sparks".split()
+)
 _HEALTH_NON_NAMES = frozenset(
     "policy policies guidelines guide rules overview info information form forms template templates request requests "
     "application applications process procedure calculator rights benefits pay payment compensation days hours "
@@ -527,6 +544,18 @@ def redact_explicit_person_cues(
         return match.group(0)[:start] + person_token(name) + match.group(0)[start + len(name):]
 
     text = _CHILD_CARE_NAME.sub(child_care, text)
+
+    def dating(match: re.Match[str]) -> str:
+        key = "name" if match.group("name") else "name2" if match.group("name2") else "name3"
+        name = match.group(key)
+        if any(w.casefold() in blocked() or w.casefold() in _GENERIC_GREETING or w.casefold() in _MEETING_TOPIC_WORDS
+               or w.casefold() in _HEALTH_NON_NAMES or w.casefold() in _SYSTEM_SPEAKERS
+               or w.casefold() in _ACTIVITY_NON_PERSONS or w.casefold() in _DATING_NON_NAMES for w in name.split()):
+            return match.group(0)
+        start = match.start(key) - match.start()
+        return match.group(0)[:start] + person_token(name) + match.group(0)[start + len(name):]
+
+    text = _DATING_CUE.sub(dating, text)
     text = _GREETING_NAME_CUE.sub(
         greeting,
         text,

@@ -2111,3 +2111,32 @@ def test_possessive_health_of_things_and_relatives_stays_readable(text):
     local, hosted = _both(text)
     assert local == text
     assert "PERSON_" not in hosted
+
+
+@pytest.mark.parametrize(
+    "text,leaked",
+    [
+        ("Ylvi, 29 - Tinder", "Ylvi"),
+        ("Quirin, 34 | Hinge", "Quirin"),
+        ("You matched with Ylvi!", "Ylvi"),
+        ("New match: Ylvi", "Ylvi"),
+        ("Ylvi sent you a like", "Ylvi"),
+        ("Ylvi Brennecke - Grindr", "Brennecke"),
+        ("Date with Quirin", "Quirin"),
+        ("Dejt med Ylvi", "Ylvi"),
+        ("Quirin liked you", "Quirin"),
+    ],
+)
+def test_dating_app_people_are_pseudonymized(text, leaked):
+    for out in _both(text):
+        assert leaked not in out
+
+
+@pytest.mark.parametrize("text", ["Tinder - Dating App", "Hinge | Dating app designed to be deleted",
+                                  "Bumble - Date, Meet, Network", "Match Group Investor Relations",
+                                  "Date with Destiny - Netflix", "Dating App Ideas - Tinder", "Tinder Gold - Tinder",
+                                  "Safety Center - Bumble", "Profile Settings | Hinge", "Grindr - Gay chat"])
+def test_dating_app_pages_stay_readable(text):
+    local, hosted = _both(text)
+    assert local == text
+    assert "PERSON_" not in hosted
