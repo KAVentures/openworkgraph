@@ -718,6 +718,7 @@ _POSSESSIVE_LEAD_WORDS = frozenset(
 _HR_DOCS = (
     r"offer\s+letter|offer|cv|resume|résumé|curriculum\s+vitae|lebenslauf|cover\s+letter|anschreiben|"
     r"payslip|pay\s+slip|salary\s+slip|lohnabrechnung|gehaltsabrechnung|lönespecifikation|payroll|"
+    r"kaufvertrag|köpekontrakt|köpeavtal|purchase\s+agreement|bürgschaft|borgensåtagande|"
     r"reisekostenabrechnung|spesenabrechnung|reseräkning|utläggsredovisning|expense\s+(?:report|claim)|"
     r"performance\s+review|appraisal|mitarbeitergespräch|utvecklingssamtal|medarbetarsamtal|"
     r"(?:onboarding|offboarding)(?:\s+(?:checklist|plan|tasks|schedule))?|employee\s+(?:profile|record|file)|"
@@ -1049,7 +1050,7 @@ _PLACE_WORDS = _TEAM_WORDS | frozenset(
     "main home house depot locker box point station pickup dock mailroom amazon google microsoft apple "
     "visual studio code change advisory let's encrypt me forever card visa mastercard amex paypal machine learning "
     "workshop workshops session sessions offsite kickoff retro retrospective demo training webinar summit "
-    "conference meetup hackathon "
+    "conference meetup hackathon wohnung lägenhet lägenheten bostad bostadsrätt villa radhus apartment flat "
     "build failure failures firewall rules rule error errors bug bugs issue issues ci test tests deploy "
     "outage incident migration release dependency dependencies upstream vendor ticket tickets "
     "head time full part not assigned unassigned none unknown pending tbd vacant open "

@@ -3731,3 +3731,12 @@ def test_inquiries_customers_and_callbacks_protect_the_person() -> None:
     ):
         for out in _both(text):
             assert out == text, (text, out)
+
+
+def test_purchase_contracts_protect_the_party_and_keep_the_object() -> None:
+    for text in ("Kaufvertrag Quirin Habermehl", "Köpekontrakt Quirin Habermehl", "Bürgschaft Quirin Habermehl"):
+        for out in _both(text):
+            assert "Habermehl" not in out, (text, out)
+    for text in ("Mietvertrag Wohnung Berlin", "Hyresavtal Lägenhet Stockholm", "Köpekontrakt Villa Solbacken"):
+        for out in _both(text):
+            assert out == text, (text, out)
