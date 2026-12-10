@@ -4484,3 +4484,18 @@ def test_staff_speaker_and_profile_links_protect_the_person():
     assert minimize_known_resource_path("www.example.de", "/mitarbeiter/thomas-schneider") == "/mitarbeiter/:id"
     assert minimize_known_resource_path("conf.example.com", "/speakers/thomas-schneider") == "/speakers/:id"
     assert minimize_known_resource_path("www.example.de", "/mitarbeiter/") == "/mitarbeiter/"
+
+
+def test_condolence_godparent_and_housewarming_notes_protect_the_person():
+    for text in (
+        "Beileid an Quirin Habermehl - Gmail",
+        "Patenschaft für Quirin Habermehl",
+        "Gratulation an Quirin Habermehl zum Jubiläum",
+        "Housewarming bei Quirin Habermehl",
+    ):
+        local, hosted = _both(text)
+        assert "Habermehl" not in local, local
+        assert "Habermehl" not in hosted, hosted
+    for text in ("Beileid an die Familie", "Patenschaft für Kinder in Afrika", "Glückwünsche an das Team"):
+        local, _hosted = _both(text)
+        assert local == text, local
