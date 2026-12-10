@@ -3248,3 +3248,11 @@ def test_like_share_notices_and_plus_n_group_chats_protect_people():
     for text in ("Google Docs + 2 - Teams", "Notion + 3 - Slack", "Photoshop gefällt dir", "Das gefällt mir",
                  "Version 2 + 3 - Release"):
         assert _both(text) == (text, text), text
+
+
+def test_kids_parties_and_playdates_protect_the_child():
+    for text in ("Kalas för Quirin Schneider", "Playdate with Quirin Schneider"):
+        local, hosted = _both(text)
+        assert "Quirin" not in local and "Quirin" not in hosted, (text, local, hosted)
+    for text in ("Utvecklingssamtal Klass 3B", "Kalas för Klass 2", "Kalas för Barnen", "Playdate with Lego"):
+        assert _both(text) == (text, text), text
