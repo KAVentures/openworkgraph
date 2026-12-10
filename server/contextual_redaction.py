@@ -534,7 +534,8 @@ _POSSESSIVE_OWNER_RE = re.compile(
     # "Quirin's therapy appointment".
     r"|\s(?P<health>)(?i:diagnosis|prescriptions?|medications?|therapy(?:\s+(?:session|appointment|notes))?|"
     r"(?:doctor['’]?s?|dentist|gp)\s+appointment|lab\s+results|test\s+results|blood\s+test|x-ray|mri|surgery|"
-    r"treatment(?:\s+plan)?|sick\s+(?:leave|note)|pregnancy|rehab(?:ilitation)?|iep|care\s+plan|"
+    r"treatment(?:\s+plan)?|sick\s+(?:leave|note)|(?:medical|maternity|paternity|parental|bereavement)\s+leave|"
+    r"leave\s+(?:request|application)|pregnancy|rehab(?:ilitation)?|iep|care\s+plan|"
     r"medical\s+(?:records?|appointment|history)|(?:current\s+|live\s+)?location|whereabouts|"
     r"(?:home\s+)?address|phone\s+number|mobile\s+number|e-?mail(?:\s+address)?|contact\s+(?:info|details)|"
     # Life events of one person: "Ylvi's farewell party", "Quirin's funeral".
@@ -569,6 +570,7 @@ _POSSESSIVE_PARTY_WORDS = frozenset(
 )
 _POSSESSIVE_LEAD_WORDS = frozenset(
     "join open view see check edit accept decline update cancel reschedule next this last my our your their the "
+    "approve reject deny review sign submit download print send share forward read "
     "new old gå öppna visa nästa förra denna detta min mitt vår".split()
 )
 # HR and recruiting documents are about one person, named next to the
@@ -627,7 +629,7 @@ _HR_DOCS = (
     r"visa\s+application|work\s+permit|residence\s+permit|arbetstillstånd|uppehållstillstånd|arbeitserlaubnis|"
     r"aufenthaltstitel|(?:reference|recommendation|termination|dismissal|resignation)\s+letter|"
     r"uppsägningsbesked|kündigungsschreiben|certificate\s+of\s+employment|employment\s+certificate|"
-    r"tjänstgöringsintyg|arbetsgivarintyg|tax\s+returns?|steuererklärung|deklaration|inkomstdeklaration|"
+    r"timesheet|tidrapport|stundenzettel|tjänstgöringsintyg|arbetsgivarintyg|tax\s+returns?|steuererklärung|deklaration|inkomstdeklaration|"
     r"skattedeklaration|warning\s+letter|varningsbrev|skriftlig\s+varning|abmahnung|severance(?:\s+(?:agreement|package|letter))?|"
     r"avgångsvederlag|abfindung(?:svereinbarung)?|aufhebungsvertrag|kontoutdrag|bank\s+statements?|kontoauszug|"
     r"divorce(?:\s+papers)?|skilsmässa|scheidung|last\s+will|will\s+and\s+testament|power\s+of\s+attorney|"

@@ -130,6 +130,8 @@ _MEETING_PARTICIPANT = re.compile(
     r"commented|replied|kommenterade|svarade|kommentierte|antwortete|"
     # Employment changes: "Quirin Habermehl has resigned", "Ylvi Brennecke was let go".
     r"(?:has\s+)?resigned|was\s+(?:let\s+go|fired|laid\s+off|dismissed|terminated|promoted)|has\s+left\s+the\s+company|"
+    r"has\s+been\s+(?:let\s+go|fired|laid\s+off|dismissed|terminated)|submitted\s+(?:a\s+|an\s+|her\s+|his\s+|their\s+)?resignation|"
+    r"requested\s+(?:sick|parental|medical|maternity|paternity|bereavement)\s+leave|"
     r"(?:har\s+)?sagt\s+upp\s+sig|sade\s+upp\s+sig|blev\s+uppsagd|har\s+slutat|hat\s+gekündigt|"
     r"wurde\s+(?:entlassen|gekündigt|befördert)|a\s+démissionné|a\s+été\s+licencié(?:e)?|"
     # Birthdays: "Quirin Habermehl fyller 40 idag", "Ylvi Brennecke turns 35 today".

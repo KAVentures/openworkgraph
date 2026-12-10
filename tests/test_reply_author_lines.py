@@ -2594,3 +2594,22 @@ def test_departments_companies_and_places_with_commas_stay_readable():
                  "Stockholm, Sweden - Contract", "Berlin, Germany - Contract"]:
         for out in _both(text):
             assert out == text, (text, out)
+
+
+def test_leave_requests_and_hr_workflow_notifications_are_pseudonymized():
+    for text, name in [
+        ("Ylvi Brennecke's medical leave", "Brennecke"),
+        ("Ylvi's maternity leave", "Ylvi"),
+        ("Ylvi Brennecke requested sick leave", "Brennecke"),
+        ("Quirin Habermehl submitted a resignation", "Habermehl"),
+        ("Ylvi Brennecke has been terminated", "Brennecke"),
+        ("Timesheet - Quirin Habermehl", "Habermehl"),
+    ]:
+        for out in _both(text):
+            assert name not in out and "PERSON_" in out, (text, out)
+    for out in _both("Approve Quirin Habermehl's leave request"):
+        assert out.startswith("Approve PERSON_") and "Habermehl" not in out, out
+    for text in ["Timesheet - Week 49", "Tidrapport - December", "Process has been terminated",
+                 "Everyone's leave request"]:
+        for out in _both(text):
+            assert out == text, (text, out)
