@@ -640,6 +640,11 @@ _HR_DOCS = (
     r"passport(?:\s+(?:scan|copy|photo|page))?|reisepass|id[\s-]?card|id-?kort|legitimation|körkort|"
     r"driving\s+licen[cs]e|driver['’]?s\s+licen[cs]e|personalausweis|führerschein|bankid|"
     r"green\s+card|citizenship(?:\s+application)?|medborgarskap(?:sansökan)?|einbürgerung|naturali[sz]ation|"
+    # Court papers and fines name the party: "Court summons - Ylvi Brennecke", "Parkeringsbot Quirin Habermehl".
+    r"court\s+summons|summons|subpoena|stämning(?:sansökan)?|kallelse\s+till\s+(?:huvud)?förhandling|ladung|klageschrift|"
+    r"parking\s+(?:fine|ticket)|speeding\s+(?:fine|ticket)|parkeringsbot|felparkeringsavgift|fortkörningsböter|"
+    r"strafzettel|bu(?:ß|ss)geldbescheid|criminal\s+record(?:\s+check)?|belastningsregister(?:utdrag)?|"
+    r"utdrag\s+ur\s+belastningsregistret|führungszeugnis|"
     r"timesheet|tidrapport|stundenzettel|löneförhöjning|gehaltserhöhung|lohnerhöhung|"
     r"promotion\s+(?:case|packet|letter|nomination)|befordran|beförderung|compensation\s+(?:review|letter|statement|change)|"
     r"bonus\s+(?:letter|statement|payout)|equity\s+grant|(?:stock\s+)?option\s+grant|tjänstgöringsintyg|arbetsgivarintyg|tax\s+returns?|steuererklärung|deklaration|inkomstdeklaration|"

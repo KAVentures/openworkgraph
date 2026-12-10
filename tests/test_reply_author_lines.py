@@ -2786,3 +2786,19 @@ def test_citizenship_and_green_card_papers_pseudonymize_the_person():
                  "Einbürgerung Voraussetzungen", "Green Card - Holder Rights"]:
         for out in _both(text):
             assert out == text, (text, out)
+
+
+def test_court_papers_and_fines_pseudonymize_the_party():
+    for text, name in [("Court summons - Ylvi Brennecke", "Brennecke"),
+                       ("Stämningsansökan Quirin Habermehl", "Habermehl"),
+                       ("Parking fine Quirin Habermehl", "Habermehl"),
+                       ("Parkeringsbot Ylvi Brennecke", "Brennecke"),
+                       ("Bußgeldbescheid Quirin Habermehl", "Habermehl"),
+                       ("Utdrag ur belastningsregistret - Ylvi Brennecke", "Brennecke"),
+                       ("Führungszeugnis Quirin Habermehl", "Habermehl")]:
+        for out in _both(text):
+            assert name not in out and "PERSON_" in out, (text, out)
+    for text in ["Court summons template", "How to contest a parking fine", "Parking ticket app - Google Play",
+                 "Summons of the Dead - Steam", "Police report template"]:
+        for out in _both(text):
+            assert out == text, (text, out)
