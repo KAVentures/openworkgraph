@@ -1119,3 +1119,26 @@ def test_voice_photo_and_agreement_titles_are_pseudonymized(text, leaked):
 def test_recording_and_agreement_titles_without_a_person_stay_readable(text):
     for out in _both(text):
         assert out == text
+
+
+@pytest.mark.parametrize(
+    "text, leaked",
+    [
+        ("Package for Ylvi Brennecke", "Brennecke"),
+        ("Reservation for Ylvi Brennecke, party of 4", "Brennecke"),
+        ("Table for Quirin Habermehl at 19:00", "Habermehl"),
+        ("Guest name: Ylvi Brennecke", "Brennecke"),
+        ("Paket till Ylvi Brennecke", "Brennecke"),
+        ("Reservierung für Ylvi Brennecke", "Brennecke"),
+    ],
+)
+def test_delivery_and_booking_names_are_pseudonymized(text, leaked):
+    for out in _both(text):
+        assert leaked not in out
+
+
+@pytest.mark.parametrize("text", ["Package for Acme Corp", "Booking for Conference Room", "Table for Four People",
+                                  "Reservation for Two"])
+def test_delivery_and_booking_non_people_stay_readable(text):
+    for out in _both(text):
+        assert out == text
