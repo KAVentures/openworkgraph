@@ -3448,3 +3448,15 @@ def test_surname_first_files_and_person_folders_are_protected() -> None:
     ):
         for out in _both(text):
             assert out == text, (text, out)
+
+
+def test_everyday_folder_next_to_person_folder_stays_readable() -> None:
+    for text, kept in (
+        ("/Music/Anna Lindqvist/1989", "/Music/"),
+        ("/Clients/Anna Lindqvist/Contracts/", "/Contracts/"),
+        ("Anna Lindqvist/Design", "/Design"),
+    ):
+        for out in _both(text):
+            assert kept in out and "Lindqvist" not in out, (text, out)
+    for out in _both("/Clients/Anna Lindqvist/Marco/"):
+        assert "Marco" not in out and "Lindqvist" not in out, out

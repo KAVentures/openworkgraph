@@ -2243,8 +2243,14 @@ class Detector:
         # The other half of a pair whose first half is now a person token.
         pair_blocked = self._pair_blocked
 
-        def pair_ok(name: str, mark: str = "&") -> bool:
+        def pair_ok(name: str, mark: str = "&", m: re.Match[str] | None = None) -> bool:
             words = name.split()
+            # A folder beside a person's folder ("/Music/Anna Berg/") is a path, not a pair:
+            # a single everyday word there stays readable.
+            if (m is not None and mark == "/" and len(words) == 1
+                    and (m.string[m.start() - 1:m.start()] in ("/", "\\") or m.string[m.end():m.end() + 1] in ("/", "\\"))
+                    and words[0].casefold() in COMMON_TITLE_WORDS):
+                return False
             # One unlisted word after a slash may be a place ("Anna Berg / Stockholm");
             # "&", "+", "<>" and "x" join people.
             return not any(w.casefold() in pair_blocked for w in words) and (
@@ -2255,11 +2261,11 @@ class Detector:
             prev_pair = out
             out = _PAIR_BEFORE_TOKEN_RE.sub(
                 lambda m: self.person_token(m.group("name")) + m.group("mark")
-                if pair_ok(m.group("name"), m.group("mark")) else m.group(0),
+                if pair_ok(m.group("name"), m.group("mark"), m) else m.group(0),
                 out)
             out = _PAIR_AFTER_TOKEN_RE.sub(
                 lambda m: m.group("tok") + m.group("mark") + self.person_token(m.group("name"))
-                if pair_ok(m.group("name"), m.group("mark")) else m.group(0),
+                if pair_ok(m.group("name"), m.group("mark"), m) else m.group(0),
                 out)
             out = _AND_AFTER_TOKEN_RE.sub(
                 lambda m: m.group("tok") + m.group("mark") + self.person_token(m.group("name"))
