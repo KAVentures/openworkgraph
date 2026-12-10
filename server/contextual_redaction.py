@@ -730,6 +730,25 @@ _HR_DOC_NAME_VARIANT_RE = re.compile(
     r"|[ \t]*\((?i:" + _HEALTH_WORDS + r")\))"
     r"|(?i:(?<![\w])(?:" + _HR_DOCS + r"))[ \t]*[-–—:|][ \t]*(?P<name2>" + _HR_NAME_VARIANT + r")(?=[ \t]*(?:$|[-–—|(,;]))"
 )
+# A numbered case, claim, ticket or order record followed by the person it is about:
+# "Claim #4821 - Ylvi Brennecke", "Ärende 12345 - Quirin Habermehl", "Order #10023 - Ylvi Brennecke".
+_RECORD_NAME_RE = re.compile(
+    r"(?i:(?<![\w])(?:claim|skadeärende|ärende|case|ticket|order|invoice|faktura|rechnung|bestellung|vorgang|"
+    r"booking(?:\s+ref(?:erence)?)?|bokning|dossier|incident|request|förfrågan|anfrage))"
+    r"[ \t]*(?:(?i:no\.?|nr\.?|number)[ \t]*)?#?[ \t]*(?:[A-Z]+_[0-9A-F]{6,}|[A-Z0-9][\w/.-]*\d[\w/.-]*)"
+    r"(?:[ \t]*[-–—:|][ \t]*|[ \t]+)(?P<name>" + _HR_NAME + r")(?=[ \t]*(?:$|[-–—|(,;]))"
+)
+_ORG_SUFFIX_WORDS = frozenset(
+    "corp corporation inc ltd llc gmbh ag ab oy as aps plc co company group holding holdings bank kommun region "
+    "stad förening stiftelse".split()
+)
+_TICKET_WORDS = frozenset(
+    "password reset printer laptop access request error issue bug outage crash refund return returns replacement "
+    "account login logout upgrade downgrade install setup update license licence invoice payment delivery shipment "
+    "missing wrong damaged slow fix help support question feedback complaint cancellation cancel change new "
+    "lösenord skrivare åtkomst fel problem retur leverans faktura betalning konto ärende passwort drucker fehler "
+    "zugang lieferung rechnung zahlung konto".split()
+)
 _ACRONYM_WORDS = frozenset("nda hr pdf faq api usa eu uk ceo cto cfo vip".split())
 _UPPER_PAIR_RE = re.compile(r"[A-ZÀ-ÖØ-Þ]{3,}\s[A-ZÀ-ÖØ-Þ]{3,}")
 # The other half of a pair whose first half is already a person token
@@ -1451,6 +1470,17 @@ class Detector:
         out = _HR_FILE_RE.sub(
             lambda m: hr_name(m) if m.groupdict().get("name") or m.groupdict().get("name2") else hr_name_lower(m), out)
         out = _HR_DOC_NAME_RE.sub(hr_name, out)
+        def record_name(m: re.Match[str]) -> str:
+            words = m.group("name").split()
+            folded = [w.casefold() for w in words]
+            if any(w in _ORG_SUFFIX_WORDS or w in _TICKET_WORDS for w in folded):
+                return m.group(0)
+            # Ticket subjects are free text: an unlisted pair needs to look like a name.
+            listed = any(_fold(w) in FIRST_NAMES or _fold(w) in SURNAMES for w in folded)
+            if not listed and any(w.endswith(("ed", "ing", "en", "ad", "at")) for w in folded):
+                return m.group(0)
+            return hr_name(m)
+        out = _RECORD_NAME_RE.sub(record_name, out)
         if _UPPER_PAIR_RE.search(out):
             out = _HR_DOC_NAME_UPPER_RE.sub(
                 lambda m: hr_name(m) if not any(len(w) > 1 and w.isupper() and w.casefold() in _ACRONYM_WORDS

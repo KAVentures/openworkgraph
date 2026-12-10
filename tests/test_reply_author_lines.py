@@ -2716,3 +2716,23 @@ def test_tenancy_and_debt_party_labels_pseudonymize_people_not_companies():
     for text in ["Landlord: Heimstaden", "Debtor: Unknown", "Vermieter: Vonovia", "Borgenär: Svea Ekonomi"]:
         for out in _both(text):
             assert out == text, (text, out)
+
+
+def test_names_after_numbered_case_ticket_and_order_records_are_pseudonymized():
+    for text, name in [
+        ("Claim #4821 - Ylvi Brennecke", "Brennecke"),
+        ("Ärende 12345 - Quirin Habermehl", "Habermehl"),
+        ("Case 2026-0042: Ylvi Brennecke", "Brennecke"),
+        ("Ticket #881 Quirin Habermehl", "Habermehl"),
+        ("Order #10023 - Ylvi Brennecke", "Brennecke"),
+        ("Faktura 4411 Ylvi Brennecke", "Brennecke"),
+        ("Booking ref ABC123 - Quirin Habermehl", "Habermehl"),
+    ]:
+        for out in _both(text):
+            assert name not in out and "PERSON_" in out, (text, out)
+    for text in ["Case 2026-0042: Login Issue", "Order #10023 - Shipped", "Ticket #881 Password Reset",
+                 "Invoice 2026-118 - Acme Corp", "Incident INC0012 - Database Outage", "Request #55 - New Laptop",
+                 "Order #10023 - Delivery Delayed", "Ticket #881 - Printer Broken", "Ticket #12 - Screen Flickering",
+                 "Order #5 - Wrong Size", "Case 42 - Microsoft Teams", "Invoice 2026-118 - Svea Bank"]:
+        for out in _both(text):
+            assert out == text, (text, out)
