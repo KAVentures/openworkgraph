@@ -1695,3 +1695,25 @@ def test_payment_notices_are_pseudonymized(text, leaked):
 def test_merchant_and_campaign_payments_stay_readable(text):
     for out in _both(text):
         assert out == text
+
+
+@pytest.mark.parametrize(
+    "text, leaked",
+    [
+        ("Ylvi Brennecke 9:41 AM", "Brennecke"),
+        ("Quirin Habermehl — Today at 09:41", "Quirin"),
+        ("Ylvi Brennecke • 2m", "Ylvi"),
+        ("Quirin Habermehl in #general: deploy done", "Habermehl"),
+    ],
+)
+def test_chat_message_headers_are_pseudonymized(text, leaked):
+    for out in _both(text):
+        assert leaked not in out
+
+
+@pytest.mark.parametrize("text", ["Release Bot 9:41 AM", "Product Team • 2m", "Weekly Sync — Today at 10:00",
+                                  "Store Hours 9:00 AM", "Deploy Pipeline in #releases: green",
+                                  "Daily Standup Today at 09:30"])
+def test_bot_team_and_event_headers_stay_readable(text):
+    for out in _both(text):
+        assert out == text

@@ -84,7 +84,12 @@ _MEETING_PARTICIPANT = re.compile(
     r"|[ \t]+[-•·][ \t]+(?i:do\s+not\s+disturb|active\s+now|active\s+\d+\s*[mh]\s+ago|away|busy|offline|"
     r"aktiv\s+nu|upptagen|abwesend)(?=[ \t]*$)"
     # Network degree beside a name: "Quirin Habermehl • 1st degree connection".
-    r"|[ \t]+[•·][ \t]+(?:1st|2nd|3rd\+?)(?:\s+degree\s+connection)?(?![\w]))"
+    r"|[ \t]+[•·][ \t]+(?:1st|2nd|3rd\+?)(?:\s+degree\s+connection)?(?![\w])"
+    # A chat message header: "Ylvi Brennecke 9:41 AM", "Quirin Habermehl — Today at 09:41",
+    # "Ylvi Brennecke • 2m", "Quirin Habermehl in #general: deploy done".
+    r"|[ \t]+\d{1,2}:\d\d[ \t]*(?:AM|PM|am|pm)(?=[ \t]*$)"
+    r"|[ \t]+(?:[—–-][ \t]+)?(?i:today|yesterday|idag|igår|heute|gestern)[ \t]+(?i:at|kl\.?|um)[ \t]+\d{1,2}[:.]\d\d"
+    r"|[ \t]+[•·][ \t]+\d{1,3}[smhdw](?=[ \t]*$)|[ \t]+in[ \t]+#[\w-]+:)"
     r"|(?<![\w'’-])(" + _PARTICIPANT_NAME + r")(?=[ \t]+(?i:is\s+typing|is\s+presenting|is\s+sharing|"
     r"is\s+speaking|raised\s+(?:their|a|her|his)\s+hand|has\s+joined|has\s+left|joined\s+the|left\s+the|"
     r"skriver|tippt|schreibt|écrit\s+un|está\s+escribiendo|"
