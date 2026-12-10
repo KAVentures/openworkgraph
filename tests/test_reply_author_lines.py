@@ -3389,3 +3389,16 @@ def test_swedish_and_german_tracker_notices_protect_the_actor():
         assert "Habermehl" not in local and "Habermehl" not in hosted, (text, local, hosted)
     text = "Jira Automation hat das Ticket erstellt"
     assert _both(text) == (text, text)
+
+
+def test_marketplace_parties_are_protected():
+    for text in ("Säljare: Quirin Habermehl", "Köpare: Quirin Habermehl", "Verkäufer: Quirin Habermehl",
+                 "Seller: Quirin Habermehl", "Meddelande från Quirin Habermehl - Blocket",
+                 "Nachricht von Quirin Habermehl - Kleinanzeigen", "Annons av Quirin Habermehl",
+                 "Anzeige von Quirin Habermehl", "Listing by Quirin Habermehl"):
+        local, hosted = _both(text)
+        assert "Habermehl" not in local and "Habermehl" not in hosted, (text, local, hosted)
+    for text in ("Säljare: Elgiganten", "Verkäufer: Amazon", "Seller: Top Rated", "Köpare: Okänd",
+                 "Meddelande från Kundtjänst", "Nachricht von Deutsche Post", "Anzeige von Google Ads",
+                 "Listing by Owner", "Seller: Private Person", "Säljare: Privatperson"):
+        assert _both(text) == (text, text), text

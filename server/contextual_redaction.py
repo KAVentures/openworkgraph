@@ -95,7 +95,7 @@ måndag tisdag onsdag torsdag fredag lördag söndag
 STOPWORDS = frozenset("""
 attorney attorneys lawyer lawyers counsel district
 korset stadsmissionen unicef netflix spotify youtube disney hbo hulu twitch reddit wikipedia foundation stiftelse stiftung management förvaltning hausverwaltung charity property properties fastigheter fastighetsbolag bostadsrättsförening brf friskis svettis intrum justitia lowell svea klarna kronofogden
-kids children teens toddlers babies men women him her them everyone everybody someone somebody nobody friends mother's father's mothers fathers valentine's valentines christmas xmas united states kingdom emirates mother father valentine sidor ärenden bokningar inställningar meddelanden dokument keine einträge ergebnisse träffar hela teamet ideas ideen idéer idées secret size founders neue town tilldelad tilldelat otilldelad zugewiesen klass plus premium creative wlan zugang wifi zwei drei erwachsene erwachsener
+kids children teens toddlers babies men women him her them everyone everybody someone somebody nobody friends mother's father's mothers fathers valentine's valentines christmas xmas united states kingdom emirates mother father valentine sidor ärenden bokningar inställningar meddelanden dokument keine einträge ergebnisse träffar hela teamet ideas ideen idéer idées secret size founders neue town tilldelad tilldelat otilldelad zugewiesen klass plus premium creative rated private person privat privatperson wlan zugang wifi zwei drei erwachsene erwachsener
 program programme programmet season seasons shift shifts clinic clinics klinik kliniken hospital sjukhus sjukhuset vårdcentral vårdcentralen
 folktandvården tandvården mottagning mottagningen praxis vårdgivare healthcare
 inbox outbox sent drafts draft spam trash archive starred important unread read all mail email e-mail
@@ -243,6 +243,8 @@ STRONG_CUES = (
     r"(?:memories|minnen|erinnerungen)\s+(?:with|med|mit)|"
     r"passagerare\s*:|reisende[rn]?\s*:|fahrgast\s*:|gast\s*:|biljett\s+(?:för|till)|fahrkarte\s+für|"
     r"(?<=[\"”»]\s)(?:by|av|von)|"
+    r"säljare\s*:|köpare\s*:|verkäufer(?:in)?\s*:|käufer(?:in)?\s*:|seller\s*:|buyer\s*:|vendeur\s*:|acheteur\s*:|"
+    r"meddelande\s+från|nachricht\s+von|annons\s+av|anzeige\s+von|listing\s+by|annonce\s+de|"
     r"bäste|bästa|klient(?:in)?\s*:|mandant(?:in)?\s*:|besprechungsraum\s+von|meetingraum\s+von|"
     r"approver\s*:|kalas\s+(?:för|till)|barnkalas\s+(?:för|hos)|playdate\s+(?:with|med)|lekträff\s+(?:med|hos)|rdv\s+avec|coaching\s+(?:with|med|mit)|(?:lesson|workout)\s+with|gäst\s*:|speaker\s*:|case\s+officer\s*:|caseworker\s*:|verantwortlich(?:e|er)?\s*:|projektledare\s*:|projektleiter(?:in)?\s*:|project\s+(?:manager|lead)\s*:|supervisor\s*:|godkännare\s*:|attestant\s*:|genehmiger(?:in)?\s*:|"
     r"ticket\s+#?\d+\s+from|application\s+from|new\s+application\s*:|referred\s+by|booked\s+by|reports\s+to|"
