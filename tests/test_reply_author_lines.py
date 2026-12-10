@@ -1744,3 +1744,25 @@ def test_thread_sender_list_keeps_an_existing_hosted_token():
 def test_service_and_folder_sender_lists_stay_readable(text):
     for out in _both(text):
         assert out == text
+
+
+@pytest.mark.parametrize(
+    "text, leaked",
+    [
+        ("Welcome aboard, Ylvi Brennecke!", "Brennecke"),
+        ("Herzlich willkommen, Ylvi Brennecke", "Ylvi"),
+        ("Say hi to Quirin Habermehl", "Habermehl"),
+        ("Shoutout to Quirin Habermehl for the fix", "Quirin"),
+        ("Kudos to Ylvi Brennecke", "Brennecke"),
+    ],
+)
+def test_welcomes_and_kudos_are_pseudonymized(text, leaked):
+    for out in _both(text):
+        assert leaked not in out
+
+
+@pytest.mark.parametrize("text", ["Say hi to Copilot", "Kudos to Platform Team", "Happy Birthday Party",
+                                  "Welcome aboard, New Hires!", "Bienvenue sur Notion", "Meet Google Gemini"])
+def test_welcomes_for_products_and_teams_stay_readable(text):
+    for out in _both(text):
+        assert out == text
