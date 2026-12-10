@@ -86,6 +86,7 @@ _MEETING_PARTICIPANT = re.compile(
     r"|(?<![\w'’-])(" + _PARTICIPANT_NAME + r")(?=[ \t]+(?i:is\s+typing|is\s+presenting|is\s+sharing|"
     r"is\s+speaking|raised\s+(?:their|a|her|his)\s+hand|has\s+joined|has\s+left|joined\s+the|left\s+the|"
     r"skriver|tippt|schreibt|écrit\s+un|está\s+escribiendo|"
+    r"reacted\s+\S{1,8}\s+to\s+(?:your|a|the)\s+message|reagerade\s+(?:med\s+)?\S{1,8}\s+på|"
     # Calendar and sharing notices: "Quirin Habermehl has accepted this invitation",
     # "Ylvi Brennecke invited you to …", "Ottilie Brandauer shared a document with you".
     r"has\s+accepted|has\s+declined|has\s+tentatively|has\s+proposed|accepted\s+your|declined\s+your|"

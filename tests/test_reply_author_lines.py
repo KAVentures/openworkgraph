@@ -1266,3 +1266,25 @@ def test_personal_certificates_and_letters_are_pseudonymized(text, leaked):
 def test_certificate_topics_without_a_person_stay_readable(text):
     for out in _both(text):
         assert out == text
+
+
+@pytest.mark.parametrize(
+    "text, leaked",
+    [
+        ("Ringer Quirin Habermehl…", "Habermehl"),
+        ("Inkommande samtal: Quirin Habermehl", "Quirin"),
+        ("Recording started by Ylvi Brennecke", "Brennecke"),
+        ("Inspelningen startades av Ylvi Brennecke", "Ylvi"),
+        ("Ylvi Brennecke reacted ❤️ to your message", "Brennecke"),
+    ],
+)
+def test_call_recording_and_reaction_notices_are_pseudonymized(text, leaked):
+    for out in _both(text):
+        assert leaked not in out
+
+
+@pytest.mark.parametrize("text", ["Dead Ringer Productions", "Ringer volume settings", "Recording started by Meeting Bot",
+                                  "Inkommande samtal: Okänt nummer", "Release Bot reacted 👍 to your message"])
+def test_call_notices_without_a_person_stay_readable(text):
+    for out in _both(text):
+        assert out == text
