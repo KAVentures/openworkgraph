@@ -107,7 +107,7 @@ måndag tisdag onsdag torsdag fredag lördag söndag
 STOPWORDS = frozenset("""
 attorney attorneys lawyer lawyers counsel district
 korset stadsmissionen unicef netflix spotify youtube disney hbo hulu twitch reddit wikipedia foundation stiftelse stiftung management förvaltning hausverwaltung charity property properties fastigheter fastighetsbolag bostadsrättsförening brf friskis svettis intrum justitia lowell svea klarna kronofogden
-kids children teens toddlers babies men women him her them everyone everybody someone somebody nobody friends mother's father's mothers fathers valentine's valentines christmas xmas united states kingdom emirates mother father valentine sidor ärenden bokningar inställningar meddelanden dokument keine einträge ergebnisse träffar hela teamet ideas ideen idéer idées secret size founders neue neues neuer neuen första tredje linjen företag företaget swish ihr ihre dein deine mein meine unser unsere ausbildung weiterbildung fortbildung deutsche deutscher deutschen alle today tomorrow yesterday tonight rückgabe gebühr gebühren zinsen zins vergleich bund länder mandat formular formulare förderung jämförelse pris priser gesucht gesuchte estate agent agents fastighetsbyrån fastighetsbyrå mäklare makler maklerin hemma frist fristen kündigung kündigungsfrist regelung regelungen übersicht tipps tricks projekte vorlagen leitfaden checkliste hinweise ablauf beispiel beispiele liste kunden vänner kompisar freunde neukunde neukunden bestandskunde svenska matematik engelska biologi kemi fysik geografi samhällskunskap slöjd mathematik englisch town tilldelad tilldelat otilldelad zugewiesen klass plus premium creative rated private person privat privatperson wlan zugang wifi zwei drei erwachsene erwachsener
+kids children teens toddlers babies men women him her them everyone everybody someone somebody nobody friends mother's father's mothers fathers valentine's valentines christmas xmas united states kingdom emirates mother father valentine sidor ärenden bokningar inställningar meddelanden dokument keine einträge ergebnisse träffar hela teamet ideas ideen idéer idées secret size founders neue neues neuer neuen första tredje linjen företag företaget swish ihr ihre dein deine mein meine unser unsere ausbildung weiterbildung fortbildung deutsche deutscher deutschen alle today tomorrow yesterday tonight fasta inför efter rückgabe gebühr gebühren zinsen zins vergleich bund länder mandat formular formulare förderung jämförelse pris priser gesucht gesuchte estate agent agents fastighetsbyrån fastighetsbyrå mäklare makler maklerin hemma frist fristen kündigung kündigungsfrist regelung regelungen übersicht tipps tricks projekte vorlagen leitfaden checkliste hinweise ablauf beispiel beispiele liste kunden vänner kompisar freunde neukunde neukunden bestandskunde svenska matematik engelska biologi kemi fysik geografi samhällskunskap slöjd mathematik englisch town tilldelad tilldelat otilldelad zugewiesen klass plus premium creative rated private person privat privatperson wlan zugang wifi zwei drei erwachsene erwachsener
 program programme programmet season seasons shift shifts clinic clinics klinik kliniken hospital sjukhus sjukhuset vårdcentral vårdcentralen
 folktandvården tandvården mottagning mottagningen praxis vårdgivare healthcare
 inbox outbox sent drafts draft spam trash archive starred important unread read all mail email e-mail
@@ -396,7 +396,8 @@ WEAK_CUES = (
     r"urlaub|semester|vacation|ledighet|föräldraledighet|elternzeit|(?:e-?)?rezept\s+für|(?:e-?)?recept\s+för|prescription\s+for|"
     r"(?:flug|flyg|flight|hotel|hotell|bahnticket|zugticket|tågbiljett|reise|resa)\s+(?:für|för|for)|"
     r"hochzeit|bröllop|wedding|abschied|avtackning|farewell|abholung|hämtning|geburtstagsfeier|födelsedagskalas|"
-    r"masterarbeit|bachelorarbeit|diplomarbeit|examensarbete|kandidatuppsats|magisteruppsats|thesis|klausur|tentamen|nachhilfe|läxhjälp"
+    r"masterarbeit|bachelorarbeit|diplomarbeit|examensarbete|kandidatuppsats|magisteruppsats|thesis|klausur|tentamen|nachhilfe|läxhjälp|"
+    r"impfung|impftermin|vaccination|vaccinering|mrt|kinderarzt|kinderärztin|barnläkare|frauenarzt|frauenärztin|gynekolog|hausarzt|hausärztin"
 )
 # An en or em dash after the cue counts like a colon: "Interview – Ylvi Brennecke – Backend".
 # Quotes and markup may open a captured title: '"Meeting with …"', "*Call with …*",
@@ -853,7 +854,7 @@ _HR_DOCS = (
     r"insurance\s+(?:policy|certificate|card)(?!\s*[-–—|:]\s*Blue\s+(?:Cross|Shield))|försäkringsbrev|försäkringsbesked|versicherungsschein|versicherungspolice|"
     r"vehicle\s+(?:registration|title)|registreringsbevis|fahrzeugschein|fahrzeugbrief|zulassungsbescheinigung|"
     r"pay\s+stubs?|w-?2|1099(?:-\w+)?|1040|"
-    r"laborwerte|laborbefund|laborergebnis(?:se)?|labbsvar|zahnarzttermin|termin\s+(?:beim\s+)?zahnarzt|tandläkartid|tandläkarbesök|physiotherapie|sjukgymnastik|fysioterapi|ergotherapie|logopädie|psychotherapie|psykoterapi|patientenakte|überweisung(?=\s+für\s)\s+für|"
+    r"laborwerte|laborbefund|blutwerte|blutbild|blodprov|(?:doctor(?:'s)?|dentist|gp)\s+appointment|laborergebnis(?:se)?|labbsvar|zahnarzttermin|termin\s+(?:beim\s+)?zahnarzt|tandläkartid|tandläkarbesök|physiotherapie|sjukgymnastik|fysioterapi|ergotherapie|logopädie|psychotherapie|psykoterapi|patientenakte|überweisung(?=\s+für\s)\s+für|"
     r"testamente|testament|divorce|skilsmässa|scheidung|custody\s+agreement|vårdnadsavtal|bodelning|"
     r"prenup|prenuptial\s+agreement|äktenskapsförord|ehevertrag|"
     # Travel documents issued to one traveller.

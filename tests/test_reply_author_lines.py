@@ -4044,3 +4044,29 @@ def test_supervisors_theses_and_exams_protect_the_person():
     ):
         for out in _both(text):
             assert out == text, (text, out)
+
+
+def test_blood_tests_and_vaccinations_protect_the_patient():
+    for text, name in (
+        ("Blutwerte Quirin Habermehl", "Habermehl"),
+        ("Blutbild Quirin Habermehl", "Habermehl"),
+        ("Blodprov Quirin Habermehl", "Habermehl"),
+        ("Doctor appointment Quirin Habermehl", "Habermehl"),
+        ("Impfung Thomas Schneider", "Schneider"),
+        ("Vaccinering Anna Lindqvist", "Lindqvist"),
+        ("Kinderarzt Anna Lindqvist", "Lindqvist"),
+        ("Hausarzt Thomas Schneider", "Schneider"),
+    ):
+        for out in _both(text):
+            assert name not in out, (text, out)
+    for text in (
+        "Impfung Grippe Herbst",
+        "MRT Gerät Wartung",
+        "Vaccination Covid Booster",
+        "Barnläkare Akuten Solna",
+        "Hausarzt Notdienst Wochenende",
+        "Blutbild Werte Erklärung",
+        "Blodprov Fasta Inför",
+    ):
+        for out in _both(text):
+            assert out == text, (text, out)
