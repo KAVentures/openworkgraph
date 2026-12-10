@@ -805,3 +805,29 @@ def test_calendar_notice_people_are_pseudonymized(text, leaked):
 def test_calendar_notice_rooms_and_teams_stay_readable(text, kept):
     for out in _both(text):
         assert kept in out
+
+
+@pytest.mark.parametrize(
+    "text, leaked",
+    [
+        ("Quirin Habermehl (DM) - Acme - Slack", "Habermehl"),
+        ("Ylvi Brennecke, Quirin Habermehl - Acme - Slack", "Brennecke"),
+        ("Ylvi Brennecke, Quirin Habermehl, Ottilie Brandauer | Microsoft Teams", "Brandauer"),
+    ],
+)
+def test_direct_and_group_chat_titles_are_pseudonymized(text, leaked):
+    for out in _both(text):
+        assert leaked not in out
+
+
+@pytest.mark.parametrize(
+    "text, kept",
+    [
+        ("Sales, Marketing - Acme - Slack", "Sales, Marketing"),
+        ("Brand Refresh, Product Launch | Microsoft Teams", "Brand Refresh, Product Launch"),
+        ("general (Channel) - Acme - Slack", "general"),
+    ],
+)
+def test_comma_joined_channel_titles_stay_readable(text, kept):
+    for out in _both(text):
+        assert kept in out

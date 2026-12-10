@@ -415,7 +415,7 @@ _PROFILE_TITLE_RE = re.compile(
 _PERSON_SEGMENT_RE = re.compile(
     r"(?P<lead>\(\d+\)\s+)?(?P<name>[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ'’]+(?:-[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ'’]+)?"
     r"(?:\s+(?:[a-z]{1,3}\s+)?[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ'’]+(?:-[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ'’]+)?){1,3})"
-    r"(?P<tail>\s+\((?:Guest|External|Gast|Extern|Externe?|Invité|Invitado|Ospite|Gäst)\))?"
+    r"(?P<tail>\s+\((?:Guest|External|Gast|Extern|Externe?|Invité|Invitado|Ospite|Gäst|DM)\))?"
 )
 _APP_SEGMENT_WORDS = frozenset(
     "chat chats activity calendar files general channel channels home feed notifications jobs messaging network "
@@ -1181,7 +1181,24 @@ class Detector:
                 r"medium|substack|reddit|stack\s+overflow",
                 app.group(0))
             if len(parts) > 1:
+                def bad_word(w: str) -> bool:
+                    w = w.casefold()
+                    return (w in reply_blocked or w in _APP_SEGMENT_WORDS or w in LOWERCASE_COMMON_WORDS
+                            or w in _ROLE_WORDS or w in _PLACE_WORDS)
+
                 for i in range(0, len(parts), 2):
+                    # A group conversation lists its members: "Ylvi Brennecke,
+                    # Quirin Habermehl - Acme - Slack".
+                    if ", " in parts[i]:
+                        members = [p.strip() for p in parts[i].split(",")]
+                        found = [_PERSON_SEGMENT_RE.fullmatch(p) for p in members]
+                        if len(members) >= 2 and all(
+                                f and not f.group("lead") and len(re.split(r"[\s-]+", f.group("name"))) >= 2
+                                and not any(bad_word(w) for w in re.split(r"[\s-]+", f.group("name")))
+                                for f in found):
+                            parts[i] = ", ".join(
+                                self.person_token(f.group("name")) + (f.group("tail") or "") for f in found)
+                            continue
                     m = _PERSON_SEGMENT_RE.fullmatch(parts[i].strip())
                     words = re.split(r"[\s-]+", m.group("name")) if m else []
                     if not m or any(w.casefold() in reply_blocked or w.casefold() in _APP_SEGMENT_WORDS
