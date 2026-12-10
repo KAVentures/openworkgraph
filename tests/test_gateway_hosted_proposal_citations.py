@@ -14,7 +14,7 @@ from gateway.lifecycle import (
 )
 from gateway.auth import Principal
 from gateway.public_plugin_mcp import (_hosted_citations_to_refs, _hosted_proposal_pairs,
-                                       _hosted_proposal_pin), _hosted_proposal_pin
+                                       _hosted_proposal_pin)
 
 
 RUN = "execution:" + "a" * 16
