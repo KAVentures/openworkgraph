@@ -234,7 +234,9 @@ _SLASH_SIGNATURE = re.compile(
     r"(?<![\w/])/[ \t]+([A-ZÅÄÖ][a-zåäö]{2,40})(?=\s*(?:$|[\n.,;]))"
 )
 _GREETING_NAME_CUE = re.compile(
-    r"(?i:(?<!\w)(?:välkommen|hej|hejsan|hello|hi|hey|dear|welcome|ciao|salve|cześć|witaj|olá|ola|oi|hoi|goedemorgen|buongiorno|bom\s+dia|kära|käre|hallå|tjena|hei|hallo|liebe|lieber|bonjour|cher|chère|hola|querido|querida|estimado|estimada|beste))"
+    r"(?i:(?<!\w)(?:happy\s+birthday|grattis(?:\s+på\s+födelsedagen)?|congrats|congratulations|"
+    r"alles\s+gute(?:\s+zum\s+geburtstag)?|joyeux\s+anniversaire|feliz\s+cumpleaños|"
+    r"välkommen|hej|hejsan|hello|hi|hey|dear|welcome|ciao|salve|cześć|witaj|olá|ola|oi|hoi|goedemorgen|buongiorno|bom\s+dia|kära|käre|hallå|tjena|hei|hallo|liebe|lieber|bonjour|cher|chère|hola|querido|querida|estimado|estimada|beste))"
     r"[ \t]*[,!]?\s+@?([A-ZÅÄÖ][a-zåäö]{2,40}(?:[ \t]+[A-ZÅÄÖ][a-zåäö]{2,40}(?=[ \t]*(?:[!,.?:;]|$|to\s+the\b|till\s+)))?)(?=[\s!,.?:;]|$)"
 )
 # Two people greeted together: "Hi Quirin and Ylvi,", "Hej Ylvi och Quirin!".
@@ -252,7 +254,10 @@ _THANKS_FULL_NAME_CUE = re.compile(
     r"(?=[ \t]*(?:[!,.?:;]|$|(?i:for|för|für|on|på|zu)\b))"
 )
 _GENERIC_GREETING = frozenset(
-    "alla all back everyone everybody team world there kollegor vänner tillbaka welt mundo monde världen verden wereld google siri alexa cortana jude folks guys kollegen kolleginnen leute freunde amigos amigas todos todas tous collègues alle iedereen allemaal zusammen".split()
+    "alla all back everyone everybody team world there kollegor vänner tillbaka welt mundo monde världen verden wereld google siri alexa cortana jude folks guys kollegen kolleginnen leute freunde amigos amigas todos todas tous collègues alle iedereen allemaal zusammen "
+    # Birthday and congratulation wishes also go to parties, countries and teams.
+    "party parties celebration cake sverige sweden norge norway danmark denmark suomi finland deutschland "
+    "germany france españa spain winners winner graduates class".split()
 )
 # A high-precision social-activity cue: an unknown first name followed by an
 # observed social verb should not be stored/shown in clear text. Do not infer

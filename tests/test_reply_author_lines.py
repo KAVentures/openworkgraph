@@ -1790,3 +1790,25 @@ def test_calendar_organizer_and_participant_fields_are_pseudonymized(text, leake
 def test_calendar_items_and_teams_stay_readable(text):
     for out in _both(text):
         assert out == text
+
+
+@pytest.mark.parametrize(
+    "text, leaked",
+    [
+        ("Happy birthday Ylvi!", "Ylvi"),
+        ("Grattis på födelsedagen Quirin!", "Quirin"),
+        ("Congrats Ylvi!", "Ylvi"),
+        ("Congratulations Quirin, well deserved", "Quirin"),
+        ("Alles Gute zum Geburtstag Ylvi", "Ylvi"),
+    ],
+)
+def test_birthday_and_congratulation_first_names_are_pseudonymized(text, leaked):
+    for out in _both(text):
+        assert leaked not in out
+
+
+@pytest.mark.parametrize("text", ["Happy Birthday Party", "Grattis Sverige!", "Congratulations Team!", "Congrats Everyone",
+                                  "Happy birthday to you", "Congratulations on your promotion"])
+def test_celebrations_for_groups_stay_readable(text):
+    for out in _both(text):
+        assert out == text
