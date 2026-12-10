@@ -50,3 +50,25 @@ def test_possessive_owner_is_protected_and_room_kept(text, leaks, kept):
 def test_organisation_possessive_stays_readable():
     for out in _both("Microsoft's Calendar"):
         assert out == "Microsoft's Calendar"
+
+
+@pytest.mark.parametrize("text,leaks", [
+    ("Ylvi Brennecke / Torvald Kessling 1:1", ("Ylvi", "Brennecke", "Torvald", "Kessling")),
+    ("Ottilie & Anna Berg", ("Ottilie", "Anna")),
+    ("Anna Berg / Ottilie Brandauer", ("Anna", "Ottilie", "Brandauer")),
+    ("Ylvi <> Quirin sync", ("Ylvi", "Quirin")),
+])
+def test_both_halves_of_a_name_pair_are_protected(text, leaks):
+    for out in _both(text):
+        assert not any(leak in out for leak in leaks), out
+
+
+@pytest.mark.parametrize("text", ["Design <> Engineering sync", "Sales / Marketing sync"])
+def test_team_pairs_stay_readable(text):
+    for out in _both(text):
+        assert out == text
+
+
+def test_project_after_a_person_stays_readable():
+    for out in _both("Anna Berg / Q3 Planning"):
+        assert out.endswith(" / Q3 Planning") and "Anna" not in out, out

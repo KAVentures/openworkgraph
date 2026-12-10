@@ -407,6 +407,29 @@ _HR_FILE_RE = re.compile(
     r"|(?<![\w])(?P<name2>[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ]+(?:_[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ]+){1,2})"
     r"(?=_(?i:cv|resume|lebenslauf|payslip|contract|offer)(?:[_.]|$))"
 )
+# The other half of a pair whose first half is already a person token
+# ("Ylvi Brennecke / PERSON_1A2B3C 1:1"), and two unlisted names joined by a
+# pairing mark before a meeting word ("Ylvi <> Quirin sync").
+_PAIR_MARK = r"\s*(?:/|<>|<->|&|\+|×)\s*|\s+x\s+"
+_PAIR_NAME = _REPLY_AUTHOR_WORD + r"(?:\s" + _REPLY_AUTHOR_WORD + r"){0,2}"
+_PAIR_BEFORE_TOKEN_RE = re.compile(
+    r"(?<![\w'’-])(?P<name>" + _PAIR_NAME + r")(?P<mark>" + _PAIR_MARK + r")(?=PERSON_[0-9A-F]{4,}(?![0-9A-Za-z_]))"
+)
+_PAIR_AFTER_TOKEN_RE = re.compile(
+    r"(?<![0-9A-Za-z_])(?P<tok>PERSON_[0-9A-F]{4,})(?P<mark>" + _PAIR_MARK + r")(?P<name>" + _PAIR_NAME + r")(?![\w'’-])"
+)
+# Teams and functions that meet in pairs too: "Design <> Engineering sync".
+_TEAM_WORDS = frozenset(
+    "design engineering eng sales marketing product finance legal hr ops operations support data security platform "
+    "infra infrastructure growth brand research leadership exec execs board partners partner customers customer "
+    "vendor vendors team qa devops it recruiting people accounting procurement analytics frontend backend mobile "
+    "web ux ui pm cs success revenue strategy comms communications editorial content events facilities admin "
+    "input output client server frontend api ml ai".split()
+)
+_PAIR_MEETING_RE = re.compile(
+    r"(?<![\w'’-])(?P<a>" + _PAIR_NAME + r")(?P<mark>" + _PAIR_MARK + r")(?P<b>" + _PAIR_NAME + r")"
+    r"(?=\s+(?i:1:1|1-1|sync|catch-?up|check-?in|weekly|meeting|call|lunch|coffee|fika|intro|chat)(?![\w]))"
+)
 _JA_FULL_NAME_RE = re.compile(
     r"(?<![㐀-鿿])(?P<name>(?:" + _alternation(_JA_SURNAMES) + r")(?:\s|　)[㐀-鿿]{1,3})(?![㐀-鿿぀-ヿ])"
 )
@@ -1053,6 +1076,18 @@ class Detector:
             return m.group(0)
 
         out = _PAIRED_NAMES_RE.sub(paired, out)
+        pair_blocked = STOPWORDS | self._never_words | ORGANIZATIONS | LOWERCASE_COMMON_WORDS | _TEAM_WORDS
+
+        def pair_ok(name: str) -> bool:
+            return not any(w.casefold() in pair_blocked for w in name.split())
+
+        def pair_meeting(m: re.Match[str]) -> str:
+            a, b = m.group("a"), m.group("b")
+            if pair_ok(a) and pair_ok(b):
+                return self.person_token(a) + m.group("mark") + self.person_token(b)
+            return m.group(0)
+
+        out = _PAIR_MEETING_RE.sub(pair_meeting, out)
 
         # "[10:42] <erik> deploy done", "<anna.berg> ok": a chat log speaker
         # whose nickname carries a clear given name or a listed surname.
@@ -1191,6 +1226,27 @@ class Detector:
         if spans:
             fragments.append(out[previous:])
             out = "".join(fragments)
+        # The other half of a pair whose first half is now a person token.
+        pair_blocked = STOPWORDS | self._never_words | ORGANIZATIONS | LOWERCASE_COMMON_WORDS | _TEAM_WORDS
+
+        def pair_ok(name: str, mark: str = "&") -> bool:
+            words = name.split()
+            # One unlisted word after a slash may be a place ("Anna Berg / Stockholm");
+            # "&", "+", "<>" and "x" join people.
+            return not any(w.casefold() in pair_blocked for w in words) and (
+                len(words) > 1 or mark.strip() != "/" or self._first(words[0]) or self._surname(words[0]))
+
+        prev_pair = None
+        while prev_pair != out:  # "A / B / PERSON_…": walk the chain
+            prev_pair = out
+            out = _PAIR_BEFORE_TOKEN_RE.sub(
+                lambda m: self.person_token(m.group("name")) + m.group("mark")
+                if pair_ok(m.group("name"), m.group("mark")) else m.group(0),
+                out)
+            out = _PAIR_AFTER_TOKEN_RE.sub(
+                lambda m: m.group("tok") + m.group("mark") + self.person_token(m.group("name"))
+                if pair_ok(m.group("name"), m.group("mark")) else m.group(0),
+                out)
         # Use the same high-precision explicit Swedish/English personal-name
         # cues as the hosted projection, retaining local token identity.
         return redact_explicit_person_cues(
