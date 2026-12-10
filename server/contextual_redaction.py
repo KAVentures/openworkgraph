@@ -359,9 +359,18 @@ _REPLY_AUTHOR_RE = re.compile(
 # "WhatsApp - Quirin Habermehl", "(3) Ylvi Brennecke | LinkedIn".
 _PEOPLE_APP_RE = re.compile(
     r"(?i)(?<![\w])(?:microsoft\s+teams|teams|slack|whatsapp|signal|messenger|linkedin|telegram|discord|"
-    r"imessage|messages|facetime|skype|google\s+chat|webex|viber|threema|element|wire)(?![\w])"
+    r"imessage|messages|facetime|skype|google\s+chat|webex|viber|threema|element|wire|"
+    # Profile pages: "Quirin Habermehl - GitLab", "Ottilie Brandauer – Medium".
+    r"gitlab|github|medium|stack\s+overflow|instagram|facebook|mastodon|bluesky|x|twitter|reddit|substack|"
+    r"xing|behance|dribbble)(?![\w])"
 )
 _TITLE_SEGMENT_SPLIT_RE = re.compile(r"(\s+[|\-–—·]\s+)")
+# Profile page titles that carry both the handle and the display name:
+# "ybrennecke (Ylvi Brennecke) · GitHub", "Ylvi Brennecke (@ybrennecke) / X".
+_PROFILE_TITLE_RE = re.compile(
+    r"^(?P<handle>[A-Za-z0-9][A-Za-z0-9-]{0,38}) \((?P<name>[A-ZÀ-ÖØ-ÞĀ-ɏ][^()@\n]{1,60})\)(?P<site> · (?:GitHub|GitLab))$"
+    r"|^(?P<name2>[A-ZÀ-ÖØ-ÞĀ-ɏ][^()@\n]{1,60}) \(@(?P<handle2>\w{1,30})\)(?P<site2> / (?:X|Twitter)| • Instagram.*| \| Threads)$"
+)
 _PERSON_SEGMENT_RE = re.compile(
     r"(?P<lead>\(\d+\)\s+)?(?P<name>[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ'’]+(?:-[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ'’]+)?"
     r"(?:\s+(?:[a-z]{1,3}\s+)?[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ'’]+(?:-[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ'’]+)?){1,3})"
@@ -372,7 +381,8 @@ _APP_SEGMENT_WORDS = frozenset(
     "threads mentions direct messages saved later huddle huddles meeting meetings call calls contacts settings "
     "search inbox drafts sent archive people status updates communities teams team microsoft slack whatsapp "
     "signal messenger linkedin telegram discord imessage facetime skype google webex viber threema element wire "
-    "web desktop new group groups notes".split()
+    "web desktop new group groups notes stack overflow gitlab github medium instagram facebook mastodon bluesky "
+    "twitter reddit substack xing behance dribbble profile profiles".split()
 )
 # An owner's room, calendar or notebook names them in the possessive: Zoom's
 # "Torvald Kessling's Personal Meeting Room", "Anna's Calendar".
@@ -1017,14 +1027,26 @@ class Detector:
         out = _POSSESSIVE_OWNER_RE.sub(
             lambda m: m.group(0) if any(w.casefold() in reply_blocked for w in m.group("name").split())
             else self.person_token(m.group("name")) + m.group("s"), out)
+        profile = _PROFILE_TITLE_RE.match(out)
+        if profile:
+            name = profile.group("name") or profile.group("name2")
+            handle = profile.group("handle") or profile.group("handle2")
+            if profile.group("name"):
+                out = f"{self.person_token(handle)} ({self.person_token(name)}){profile.group('site')}"
+            else:
+                out = f"{self.person_token(name)} (@{self.person_token(handle)}){profile.group('site2')}"
         app = _PEOPLE_APP_RE.search(out)
         if app:
             parts = _TITLE_SEGMENT_SPLIT_RE.split(out)
             # Team chat apps also put channels and teams in a segment ("Brand
             # Refresh | Microsoft Teams"), so there the segment needs a person
             # signal; one-to-one messengers name a person or a group chat.
-            messenger = not re.fullmatch(r"(?i)(?:microsoft\s+)?teams|slack|discord|webex|element|wire|google\s+chat",
-                                         app.group(0))
+            # Code hosts and publishing sites name repositories, organisations
+            # and posts too, so a segment there also needs a person signal.
+            messenger = not re.fullmatch(
+                r"(?i)(?:microsoft\s+)?teams|slack|discord|webex|element|wire|google\s+chat|github|gitlab|x|"
+                r"medium|substack|reddit|stack\s+overflow",
+                app.group(0))
             if len(parts) > 1:
                 for i in range(0, len(parts), 2):
                     m = _PERSON_SEGMENT_RE.fullmatch(parts[i].strip())
@@ -1032,7 +1054,8 @@ class Detector:
                     if not m or any(w.casefold() in reply_blocked or w.casefold() in _APP_SEGMENT_WORDS
                                     or w.casefold() in LOWERCASE_COMMON_WORDS for w in words):
                         continue
-                    after_chat = i >= 2 and parts[i - 2].strip().casefold() in {"chat", "chatt", "chats", "dm"}
+                    after_chat = (i >= 2 and parts[i - 2].strip().casefold() in {"chat", "chatt", "chats", "dm"}) or (
+                        i + 2 < len(parts) and parts[i + 2].strip().casefold() in {"profile", "profil", "user profile"})
                     if not (messenger or m.group("tail") or after_chat
                             or (self._first(words[0]) and not self._ambiguous(words[0]))):
                         continue

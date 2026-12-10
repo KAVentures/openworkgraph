@@ -92,3 +92,23 @@ def test_handles_in_a_persons_place_are_protected(text, leak):
 def test_non_person_handles_stay_readable(text):
     for out in _both(text):
         assert out == text
+
+
+@pytest.mark.parametrize("text,leaks,kept", [
+    ("ybrennecke (Ylvi Brennecke) · GitHub", ("ybrennecke", "Ylvi", "Brennecke"), " · GitHub"),
+    ("Ylvi Brennecke (@ybrennecke) / X", ("ybrennecke", "Ylvi", "Brennecke"), " / X"),
+    ("Ylvi Brennecke | Profile | Stack Overflow", ("Ylvi", "Brennecke"), " | Profile | Stack Overflow"),
+    ("Ottilie Brandauer - Instagram", ("Ottilie", "Brandauer"), " - Instagram"),
+])
+def test_profile_pages_are_protected(text, leaks, kept):
+    for out in _both(text):
+        assert not any(leak in out for leak in leaks) and out.endswith(kept), out
+
+
+@pytest.mark.parametrize("text", [
+    "Pull requests · GitHub", "Awesome Lists · GitHub", "Home / X", "Explore - GitLab",
+    "Notifications | Stack Overflow", "Ocean Breeze - Medium",
+])
+def test_site_pages_and_posts_stay_readable(text):
+    for out in _both(text):
+        assert out == text
