@@ -4306,3 +4306,35 @@ def test_norwegian_and_danish_invoices_invitations_and_meals_protect_the_person(
     ):
         for out in _both(text):
             assert out == text, (text, out)
+
+
+def test_norwegian_and_danish_hr_records_protect_the_person():
+    for text in (
+        "Arbeidsavtale Quirin Habermehl",
+        "Ansættelseskontrakt Quirin Habermehl",
+        "Lønnsslipp Quirin Habermehl",
+        "Lønseddel Quirin Habermehl",
+        "Sykemelding Quirin Habermehl",
+        "Sygemelding Quirin Habermehl",
+        "Oppsigelse Quirin Habermehl",
+        "Medarbeidersamtale Quirin Habermehl",
+        "Attest Quirin Habermehl",
+        "Vitnemål Quirin Habermehl",
+        "Foreldrepermisjon Quirin Habermehl",
+        "Barselsorlov Quirin Habermehl",
+    ):
+        for out in _both(text):
+            assert "Habermehl" not in out, (text, out)
+    for text in (
+        "Arbeidsavtale Mal Norsk",
+        "Lønnsslipp Forklaring Felt",
+        "Sykemelding Regler Arbeidsgiver",
+        "Oppsigelse Leilighet Husleie",
+        "Attest Mal Gratis",
+        "Medarbeidersamtale Spørsmål Liste",
+        "Vitnemål Videregående Skole",
+        "Barselsorlov Regler Danmark",
+        "Oppsigelse Skjema Eksempel",
+    ):
+        for out in _both(text):
+            assert out == text, (text, out)
