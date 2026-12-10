@@ -64,3 +64,19 @@ def test_full_name_after_sign_off_is_protected(text, leaks, kept):
 def test_sign_off_words_without_a_name_stay_readable(text):
     for out in _both(text):
         assert out == text
+
+
+@pytest.mark.parametrize("text,leaks,kept", [
+    ("Thanks,\nQuirin\n\nSent from my iPhone", ("Quirin",), "Sent from my iPhone"),
+    ("—\nYlvi Brennecke\nSenior Engineer | Acme", ("Ylvi", "Brennecke"), "Senior Engineer"),
+    ("Ottilie Brandauer\nGeschäftsführerin", ("Ottilie", "Brandauer"), "Geschäftsführerin"),
+])
+def test_multi_line_signatures_are_protected(text, leaks, kept):
+    for out in _both(text):
+        assert not any(leak in out for leak in leaks) and kept in out, out
+
+
+@pytest.mark.parametrize("text", ["Release Notes\nEngineering updates for Q3", "Product Roadmap\nHead of Product review"])
+def test_headings_before_role_words_stay_readable(text):
+    for out in _both(text):
+        assert out == text

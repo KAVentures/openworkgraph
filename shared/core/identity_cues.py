@@ -20,6 +20,24 @@ _SELF_NAME_CUE = re.compile(
     # The given name, and a surname on the same line: "Best regards, Quirin Habermehl".
     r"[ \t]*[,:\-]?\s*([A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ]{2,40}(?:[ \t]+[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ'’-]{1,40})?)(?![\w'’-])"
 )
+# "Thanks," on its own line, then the sender's name on the next line.
+_THANKS_SIGNATURE = re.compile(
+    r"(?i:(?<!\w)(?:thanks|thank\s+you|many\s+thanks|tack|danke|merci|gracias|grazie|obrigad[oa]|dank\s+je)),"
+    r"[ \t]*\n[ \t]*([A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ]{2,40}(?:[ \t]+[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ'’-]{1,40})?)(?=[ \t]*(?:\n|$))"
+)
+# A signature block: a line that is only a name, then a line with a job title.
+_JOB_TITLE_WORDS = (
+    r"engineer|manager|director|head\s+of|ceo|cto|cfo|coo|cio|ciso|founder|co-founder|lead|consultant|analyst|"
+    r"developer|designer|specialist|coordinator|officer|president|vp|vice\s+president|partner|associate|advisor|"
+    r"adviser|recruiter|assistant|architect|scientist|researcher|accountant|controller|counsel|attorney|lawyer|"
+    r"nurse|physician|doctor|professor|lecturer|teacher|student|intern|owner|administrator|representative|"
+    r"geschäftsführer|geschäftsführerin|leiter|leiterin|berater|beraterin|vd|chef|projektledare|säljare|"
+    r"responsable|directeur|directrice|gerente|director[ae]?|jefe|jefa|direttore|direttrice|responsabile"
+)
+_SIGNATURE_BLOCK_NAME = re.compile(
+    r"(?:^|(?<=\n))[ \t]*([A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ]{1,40}(?:[ \t]+[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ'’-]{1,40}){1,2})"
+    r"(?=[ \t]*\n[^\n]{0,80}?(?i:(?<![\w])(?:" + _JOB_TITLE_WORDS + r"))(?![\w]))"
+)
 _SLASH_SIGNATURE = re.compile(
     r"(?<![\w/])/[ \t]+([A-ZÅÄÖ][a-zåäö]{2,40})(?=\s*(?:$|[\n.,;]))"
 )
@@ -86,6 +104,15 @@ def redact_explicit_person_cues(
 
     text = _SELF_NAME_CUE.sub(replace, text)
     text = _SLASH_SIGNATURE.sub(replace, text)
+    if "\n" in text:
+        text = _THANKS_SIGNATURE.sub(replace, text)
+
+        def block(match: re.Match[str]) -> str:
+            if any(w.casefold() in blocked() for w in match.group(1).split()):
+                return match.group(0)
+            return replace(match)
+
+        text = _SIGNATURE_BLOCK_NAME.sub(block, text)
     text = _GREETING_NAME_CUE.sub(
         lambda match: replace(match)
         if match.group(1).casefold() not in _GENERIC_GREETING
