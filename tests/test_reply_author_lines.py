@@ -1813,3 +1813,32 @@ def test_birthday_and_congratulation_first_names_are_pseudonymized(text, leaked)
 def test_celebrations_for_groups_stay_readable(text):
     for out in _both(text):
         assert out == text
+
+
+@pytest.mark.parametrize(
+    "text,leaked",
+    [
+        ("Get well soon Ylvi!", "Ylvi"),
+        ("Get well soon, Quirin Habermehl!", "Habermehl"),
+        ("Krya på dig Ylvi!", "Ylvi"),
+        ("Gute Besserung Ylvi!", "Ylvi"),
+        ("Condolences to Ylvi", "Ylvi"),
+        ("My condolences Quirin, so sorry", "Quirin"),
+        ("Farewell Quirin!", "Quirin"),
+        ("Good luck Ylvi!", "Ylvi"),
+        ("Lycka till Quirin!", "Quirin"),
+    ],
+)
+def test_get_well_condolence_and_farewell_wishes_are_pseudonymized(text, leaked):
+    for out in _both(text):
+        assert leaked not in out
+
+
+@pytest.mark.parametrize("text", ["Get Well Soon Card", "Get Well Soon Cards - Etsy", "Farewell Party - Friday",
+                                  "Farewell Tour 2027", "Good luck Everyone!", "Farewell Summer Party",
+                                  "Gute Besserung Wünsche", "Viel Glück Morgen", "Condolences Card Template",
+                                  "Get Well Soon Flowers", "Farewell Letter Template"])
+def test_title_cased_wish_items_stay_readable(text):
+    local, hosted = _both(text)
+    assert local == text
+    assert "PERSON_" not in hosted

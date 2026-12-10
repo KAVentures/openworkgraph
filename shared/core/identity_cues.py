@@ -236,6 +236,9 @@ _SLASH_SIGNATURE = re.compile(
 _GREETING_NAME_CUE = re.compile(
     r"(?i:(?<!\w)(?:happy\s+birthday|grattis(?:\s+på\s+födelsedagen)?|congrats|congratulations|"
     r"alles\s+gute(?:\s+zum\s+geburtstag)?|joyeux\s+anniversaire|feliz\s+cumpleaños|"
+    r"get\s+well(?:\s+soon)?|krya\s+på\s+dig|gute\s+besserung|bon\s+rétablissement|que\s+te\s+mejores|"
+    r"(?:my\s+|our\s+|sincere\s+|deepest\s+)?condolences(?:\s+to)?|kondoleanser(?:\s+till)?|beileid(?:\s+an)?|"
+    r"farewell|good\s+luck|lycka\s+till|viel\s+glück|bonne\s+chance|"
     r"välkommen|hej|hejsan|hello|hi|hey|dear|welcome|ciao|salve|cześć|witaj|olá|ola|oi|hoi|goedemorgen|buongiorno|bom\s+dia|kära|käre|hallå|tjena|hei|hallo|liebe|lieber|bonjour|cher|chère|hola|querido|querida|estimado|estimada|beste))"
     r"[ \t]*[,!]?\s+@?([A-ZÅÄÖ][a-zåäö]{2,40}(?:[ \t]+[A-ZÅÄÖ][a-zåäö]{2,40}(?=[ \t]*(?:[!,.?:;]|$|to\s+the\b|till\s+)))?)(?=[\s!,.?:;]|$)"
 )
@@ -253,13 +256,16 @@ _THANKS_FULL_NAME_CUE = re.compile(
     r"[ \t]*[,!]?[ \t]+([A-ZÀ-ÖØ-Þ][a-zà-öø-ÿ'’-]{1,40}[ \t]+[A-ZÀ-ÖØ-Þ][a-zà-öø-ÿ'’-]{1,40})"
     r"(?=[ \t]*(?:[!,.?:;]|$|(?i:for|för|für|on|på|zu)\b))"
 )
-_TITLE_WISH = re.compile(r"[ \t]*Happy[ \t]+Birthday\b")
+_TITLE_WISH = re.compile(r"[ \t]*(?:Happy[ \t]+Birthday|Get[ \t]+Well(?:[ \t]+Soon)?|Farewell|Good[ \t]+Luck)\b")
 _GENERIC_GREETING = frozenset(
     "alla all back everyone everybody team world there kollegor vänner tillbaka welt mundo monde världen verden wereld google siri alexa cortana jude folks guys kollegen kolleginnen leute freunde amigos amigas todos todas tous collègues alle iedereen allemaal zusammen "
     # Birthday and congratulation wishes also go to parties, countries and teams.
     "party parties celebration cake sverige sweden norge norway danmark denmark suomi finland deutschland "
     "germany france españa spain winners winner graduates class song songs card cards gift gifts wishes video "
-    "playlist message messages banner".split()
+    "playlist message messages banner "
+    # Get-well, farewell and good-luck wishes name events and things too.
+    "tour speech drinks lunch dinner fika email letter flowers note notes everyone wishes tomorrow today "
+    "with on in morgen heute imorgon idag demain mañana".split()
 )
 # A high-precision social-activity cue: an unknown first name followed by an
 # observed social verb should not be stored/shown in clear text. Do not infer
