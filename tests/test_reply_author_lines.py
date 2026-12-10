@@ -4557,3 +4557,24 @@ def test_school_consent_and_support_papers_protect_the_child():
                  "Schulbegleitung Kosten Jugendamt"):
         local, _hosted = _both(text)
         assert local == text, local
+
+
+def test_rental_papers_protect_the_tenant():
+    for text in (
+        "Mietschuldenfreiheitsbescheinigung Quirin Habermehl",
+        "Selbstauskunft Quirin Habermehl",
+        "Kaution Quirin Habermehl",
+        "Nebenkostenabrechnung Quirin Habermehl",
+        "Mietminderung Quirin Habermehl",
+        "Hyresavi Quirin Habermehl",
+        "Wohnungsgeberbestätigung Quirin Habermehl",
+    ):
+        local, hosted = _both(text)
+        assert "Habermehl" not in local, local
+        assert "Habermehl" not in hosted, hosted
+    local, _hosted = _both("Kündigung Mietvertrag Quirin Habermehl")
+    assert local.startswith("Kündigung Mietvertrag PERSON_"), local
+    for text in ("Nebenkostenabrechnung 2025 prüfen", "Kaution zurückfordern Muster",
+                 "Mietminderung Heizungsausfall Tabelle", "Mieterhöhung Vergleichsmiete Rechner"):
+        local, _hosted = _both(text)
+        assert local == text, local

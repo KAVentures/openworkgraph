@@ -634,7 +634,7 @@ def _url_as_title(title: str, hostname: str, pathname: str) -> str:
 # Bump whenever harden_browser_event or minimize_known_resource_path changes what
 # is kept. The local DB migration key includes it, so rows stored before an
 # upgrade are re-hardened once with the new rules instead of keeping old leaks.
-BROWSER_HARDENING_REVISION = "2026-12-10-r358"
+BROWSER_HARDENING_REVISION = "2026-12-10-r359"
 
 
 # Personal publishing hosts put the person's name in the subdomain
