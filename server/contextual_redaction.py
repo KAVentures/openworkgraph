@@ -267,7 +267,7 @@ STRONG_CUES = (
     r"rozmowa\s+z|(?:nieodebrane\s+)?połączenie\s+od|wiadomość\s+od|"
     r"reunião\s+com|conversa\s+com|chamada(?:\s+perdida)?\s+de|mensagem\s+de|"
     r"(?:re)?assigned\s+(?:this|the)\s+(?:issue|task|ticket|card|item)\s+to|comment\s+from|kommentar\s+från|kommentar\s+von|commentaire\s+de|comentario\s+de|reviewers?\s*:|requested\s+reviewers?\s*:|granskare\s*:|prüfer(?:in)?\s*:|relecteur\s*:|revisor(?:a)?\s*:|"
-    r"owner|contact|dear|hi|hello|hej|hejsan|kära|käre|hallå|tjena|hei|hallo|liebe|lieber|bonjour|hola|querid[oa]|estimad[oa]|möte\s+med|samtal\s+med|ring|ringa|"
+    r"owner|contact|kontakt\s*:|kontaktperson|ansprechpartner(?:in)?|contact\s+person|dear|hi|hello|hej|hejsan|kära|käre|hallå|tjena|hei|hallo|liebe|lieber|bonjour|hola|querid[oa]|estimad[oa]|möte\s+med|samtal\s+med|ring|ringa|"
     r"skickat\s+av|tilldelad|mottagare|avsändare|patient|c/o|care\s+of|attn\.?|"
     r"student|elev|pupil|applicant|sökande|trainee|praktikant|barn\s*:|child\s*:|child['’]s\s+name\s*:|barnets\s+namn\s*:|"
     r"reporter|lead|interview|interviewing|candidate|1:1|one-on-one|"
@@ -531,7 +531,8 @@ _POSSESSIVE_OWNER_RE = re.compile(
     r"|\s(?P<health>)(?i:diagnosis|prescriptions?|medications?|therapy(?:\s+(?:session|appointment|notes))?|"
     r"(?:doctor['’]?s?|dentist|gp)\s+appointment|lab\s+results|test\s+results|blood\s+test|x-ray|mri|surgery|"
     r"treatment(?:\s+plan)?|sick\s+(?:leave|note)|pregnancy|rehab(?:ilitation)?|iep|care\s+plan|"
-    r"medical\s+(?:records?|appointment|history)|(?:current\s+|live\s+)?location|whereabouts)(?=\s*(?:$|[-–—|:,(.])))"
+    r"medical\s+(?:records?|appointment|history)|(?:current\s+|live\s+)?location|whereabouts|"
+    r"(?:home\s+)?address|phone\s+number|mobile\s+number|e-?mail(?:\s+address)?|contact\s+(?:info|details))(?=\s*(?:$|[-–—|:,(.])))"
     # Everyday nouns need a two- or three-word name: "Apple's birthday event" is not a person.
     r"|(?<![\w'’-])(?P<full>" + _REPLY_AUTHOR_WORD + r"(?:\s" + _REPLY_AUTHOR_WORD + r"){1,2})(?P<fs>['’]s)"
     r"(?=\s(?i:meeting|birthday|1:1|schedule|cv|resume|résumé|portfolio|availability|booking\s+page|office\s+hours|notion|to-?do\s+list|"
@@ -580,6 +581,8 @@ _HR_DOCS = (
     r"asylum\s+(?:application|case)|asylansökan|asylantrag|migrationsverket|ausländerbehörde|criminal\s+record|"
     r"belastningsregister(?:utdrag)?|führungszeugnis|restraining\s+order(?:\s+against)?|kontaktförbud|"
     r"orosanmälan|social\s+services|socialtjänsten|"
+    # Contact records about one person.
+    r"contact\s+info(?:rmation)?|contact\s+details|kontaktuppgifter|kontaktdaten|"
     # Pay, debt and collection records about one person.
     r"lön|salary|gehalt|skuld|debt\s+collection|inkasso|kronofogden|betalningsanmärkning|"
     r"betalningsföreläggande|faktura\s+till|invoice\s+to|lån\s+till|loan\s+to|"

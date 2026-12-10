@@ -285,17 +285,28 @@ _HR_SINGLE_NAME = re.compile(
     r"(?:^|(?<=[\n|]))[ \t]*(?:"
     # A preposition or a separator marks the name.
     r"(?i:interview[ \t]+with|intervju[ \t]+med|vorstellungsgespräch[ \t]+mit|reference[ \t]+call[ \t]+for|"
-    r"referenssamtal[ \t]+(?:för|med)|feedback[ \t]+for|feedback[ \t]+till)[ \t]+"
+    r"referenssamtal[ \t]+(?:för|med)|feedback[ \t]+for|feedback[ \t]+till|"
+    # Contact details for one person: "Adress till Ylvi", "Phone number for Quirin".
+    r"(?:home[ \t]+)?address[ \t]+for|adress[ \t]+till|adresse[ \t]+von|phone[ \t]+number[ \t]+for|"
+    r"telefonnummer[ \t]+till|telefonnummer[ \t]+von|e-?mail[ \t]+(?:address[ \t]+)?for|mejl[ \t]+till)[ \t]+"
     r"|(?i:phone[ \t]+screen|candidate|kandidat|reference[ \t]+call|onboarding|offboarding|exit[ \t]+interview|"
     r"performance[ \t]+review)[ \t]*[-–—:][ \t]*"
     # Swedish talks and 1:1s take the name directly.
     r"|(?i:avgångssamtal|lönesamtal|medarbetarsamtal|1:1|1-1|one-on-one)[ \t]*[-–—:]?[ \t]+)"
     r"(?P<name>[A-ZÅÄÖ][a-zåäöéü]{2,30})(?=[ \t]*(?:$|[\n|(,]|[-–—][ \t]))"
 )
+# A full name beside an address that is already a token: "Ylvi Brennecke,
+# ADDRESS_1A2B3C", "Quirin Habermehl - ADDRESS_…".
+_NAME_BY_ADDRESS = re.compile(
+    r"(?<![\w'’@-])(?P<name>[A-ZÅÄÖ][a-zåäöéü'’-]{1,30}(?:[ \t][A-ZÅÄÖ][a-zåäöéü'’-]{1,30}){1,2})"
+    r"(?=[ \t]*(?:,|[-–—|])[ \t]*ADDRESS_[0-9A-F]{6,})"
+)
 _HR_SINGLE_NON_NAMES = frozenset(
     "questions question checklist experience day week status process agenda notes note template templates "
     "guide feedback form forms plan plans portal pipeline tracker summary overview prep preparation tips "
-    "best practices training schedule round rounds stage stages call calls review reviews".split()
+    "best practices training schedule round rounds stage stages call calls review reviews delivery billing "
+    "shipping invoices invoicing returns return pickup mail correspondence payment payments leverans faktura "
+    "fakturering lieferung rechnung".split()
 )
 _CHILD_CARE_NON_NAMES = frozenset(
     "paket posten bilen nycklar mat maten barnen kids children package packages groceries order ordern "
@@ -579,6 +590,10 @@ def redact_explicit_person_cues(
         return match.group(0)[:start] + person_token(name) + match.group(0)[start + len(name):]
 
     text = _CHILD_CARE_NAME.sub(child_care, text)
+    text = _NAME_BY_ADDRESS.sub(
+        lambda m: m.group(0) if any(w.casefold() in blocked() or w.casefold() in _ACTIVITY_NON_PERSONS
+                                    or w.casefold() in _SYSTEM_SPEAKERS for w in m.group("name").split())
+        else person_token(m.group("name")), text)
     text = _HR_SINGLE_NAME.sub(
         lambda m: m.group(0) if m.group("name").casefold() in _HR_SINGLE_NON_NAMES else child_care(m), text)
 

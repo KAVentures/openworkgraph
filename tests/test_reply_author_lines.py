@@ -2203,3 +2203,33 @@ def test_hr_headings_stay_readable(text):
     local, hosted = _both(text)
     assert local == text
     assert "PERSON_" not in hosted
+
+
+@pytest.mark.parametrize(
+    "text,leaked",
+    [
+        ("Ylvi's address", "Ylvi"),
+        ("Ylvi Brennecke, Storgatan 1, Stockholm", "Brennecke"),
+        ("Quirin Habermehl - Hauptstraße 5, Berlin", "Habermehl"),
+        ("Address for Quirin", "Quirin"),
+        ("Adress till Ylvi", "Ylvi"),
+        ("Ylvi's phone number", "Ylvi"),
+        ("Telefonnummer till Quirin", "Quirin"),
+        ("Quirin's email", "Quirin"),
+        ("Kontakt: Quirin Habermehl", "Habermehl"),
+        ("Ylvi Brennecke - Contact info", "Brennecke"),
+        ("Ansprechpartner: Quirin Habermehl", "Habermehl"),
+    ],
+)
+def test_contact_details_pseudonymize_the_person(text, leaked):
+    for out in _both(text):
+        assert leaked not in out
+
+
+@pytest.mark.parametrize("text", ["Office address", "Our address - Contact", "Contact: Sales", "Google's address",
+                                  "Address for Delivery", "Phone number for Support", "Kontakt: Kundtjänst",
+                                  "Contact info - Support", "Company's email", "Adress till Fakturering"])
+def test_company_contact_details_stay_readable(text):
+    local, hosted = _both(text)
+    assert local == text
+    assert "PERSON_" not in hosted
