@@ -3975,3 +3975,20 @@ def test_viewings_handovers_and_sublets_protect_the_person():
     ):
         for out in _both(text):
             assert out == text, (text, out)
+
+
+def test_social_post_titles_protect_the_author():
+    for text in (
+        'Quirin Habermehl on Instagram: "Sommer"',
+        'Quirin Habermehl på Facebook: "Semester"',
+        "Quirin Habermehl on X: “Hello”",
+    ):
+        for out in _both(text):
+            assert "Habermehl" not in out, (text, out)
+    for text in (
+        "Best Practices on LinkedIn: Tips",
+        "Apple Event on YouTube: Keynote",
+        'Neue Features on Instagram: "Reels"',
+    ):
+        for out in _both(text):
+            assert out == text, (text, out)

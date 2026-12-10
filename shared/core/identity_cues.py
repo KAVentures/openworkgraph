@@ -179,6 +179,8 @@ _MEETING_PARTICIPANT = re.compile(
     r"requested\s+(?:sick|parental|medical|maternity|paternity|bereavement)\s+leave|"
     r"(?:har\s+)?sagt\s+upp\s+sig|sade\s+upp\s+sig|blev\s+uppsagd|har\s+slutat|hat\s+gekündigt|"
     r"wurde\s+(?:entlassen|gekündigt|befördert)|a\s+démissionné|a\s+été\s+licencié(?:e)?|"
+    # Social posts: "Quirin Habermehl on Instagram: \"…\"", "… på Facebook: \"…\"" (the quoted caption).
+    r'(?:on|auf|på|sur|en)\s+(?:instagram|linkedin|facebook|x|twitter|threads|tiktok|bluesky|mastodon)\s*:(?=\s*["“„«])|'
     # Birthdays: "Quirin Habermehl fyller 40 idag", "Ylvi Brennecke turns 35 today".
     r"fyller\s+(?:\d{2,3}|år)|turns\s+\d{2,3}|wird\s+\d{2,3}|has\s+a\s+birthday|har\s+födelsedag|hat\s+geburtstag|"
     # Absence and presence: "Quirin Habermehl is on parental leave", "… är sjuk idag".
