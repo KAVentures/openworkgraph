@@ -2830,3 +2830,17 @@ def test_single_first_name_genitive_before_sensitive_noun_is_pseudonymized():
                  "Sveriges föräldraledighet", "Pappas begravning", "Mamas Beerdigung"]:
         for out in _both(text):
             assert out == text, (text, out)
+
+
+def test_booking_confirmations_pseudonymize_the_traveller():
+    for text, name in [("Booking confirmation - Quirin Habermehl", "Habermehl"),
+                       ("Bokningsbekräftelse Ylvi Brennecke", "Brennecke"),
+                       ("Buchungsbestätigung Quirin Habermehl", "Habermehl"),
+                       ("Order confirmation for Ylvi Brennecke", "Brennecke")]:
+        for out in _both(text):
+            assert name not in out and "PERSON_" in out, (text, out)
+    for text in ["Booking confirmation - Booking.com", "Bokningsbekräftelse - SJ", "Buchungsbestätigung Deutsche Bahn",
+                 "Boarding pass Deutsche Bahn", "E-ticket Turkish Airlines", "Boarding pass British Airways",
+                 "Orderbekräftelse Elgiganten", "Booking Confirmation Email Template"]:
+        for out in _both(text):
+            assert out == text, (text, out)

@@ -675,6 +675,8 @@ _HR_DOCS = (
     # Travel documents issued to one traveller.
     r"boarding\s+pass|boardingkort|bordkarte|carte\s+d'embarquement|tarjeta\s+de\s+embarque|e-?ticket|"
     r"(?:flight\s+|travel\s+)?itinerary|resplan|reiseplan|check-?in|incheckning|"
+    r"(?:booking|reservation|order)\s+confirmation|bokningsbekräftelse|orderbekräftelse|buchungsbestätigung|"
+    r"reservierungsbestätigung|bestellbestätigung|confirmation\s+de\s+réservation|"
     # Housing, utility and membership records for one person.
     r"lease\s+agreement|rental\s+agreement|tenancy\s+agreement|hyresavtal|hyreskontrakt|mietvertrag|"
     r"(?:electricity|utility|water|gas|phone|internet)\s+bill|elräkning|stromrechnung|"
@@ -686,7 +688,7 @@ _DOCUMENT_WORDS = frozenset(
     "form forms renewal application template templates guidelines guide policy checklist scan copy front back "
     "seiten portal konto inloggning auskunft kostenlos gratis universitet universität university högskola hochschule "
     "college gymnasium supplement region regionen landsting buchung buchungen neue neuer termine rights holder "
-    "holders requirements eligibility dagens nyheter tidning zeitung news "
+    "holders requirements eligibility dagens nyheter tidning zeitung news bahn airlines airways railways "
     "drug drugs disease diseases disorder disorders syndrome symptoms treatment treatments pharmacy pharmacies "
     "apotek apotheke coverage codes infection cancer diabetes schedule schema stad kommun höstlov sportlov "
     "jullov sommarlov påsklov lov ferien features sidor credit permit permits work visa visas "
