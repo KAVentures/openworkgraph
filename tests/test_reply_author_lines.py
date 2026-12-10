@@ -4578,3 +4578,21 @@ def test_rental_papers_protect_the_tenant():
                  "Mietminderung Heizungsausfall Tabelle", "Mieterhöhung Vergleichsmiete Rechner"):
         local, _hosted = _both(text)
         assert local == text, local
+
+
+def test_visa_and_immigration_appointments_protect_the_applicant():
+    for text in (
+        "Visum Quirin Habermehl",
+        "Blue Card Quirin Habermehl",
+        "Ausländerbehörde Termin Quirin Habermehl",
+        "Migrationsverket Termin Quirin Habermehl",
+    ):
+        local, hosted = _both(text)
+        assert "Habermehl" not in local, local
+        assert "Habermehl" not in hosted, hosted
+    local, _hosted = _both("Ausländerbehörde Termin Quirin Habermehl")
+    assert local.startswith("Ausländerbehörde Termin PERSON_"), local
+    for text in ("Visum Indien beantragen", "Blue Card Voraussetzungen Gehalt", "Blue Card Mastercard Login",
+                 "Ausländerbehörde Termin online buchen", "Krankmeldung Termin Arzt"):
+        local, _hosted = _both(text)
+        assert local == text, local
