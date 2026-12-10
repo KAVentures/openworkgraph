@@ -91,6 +91,18 @@ _MEETING_PARTICIPANT = re.compile(
     r"started\s+following\s+you|liked\s+your|reagerade|kommenterade|nämnde\s+dig|"
     r"a\s+partagé|vous\s+a\s+invité|ha\s+compartido|te\s+ha\s+invitado)(?![\w]))"
 )
+# A two- or three-word name directly before a one-to-one meeting word, as
+# calendars title them: "Quirin Habermehl 1:1", "Ylvi Brennecke sync".
+_NAME_BEFORE_MEETING = re.compile(
+    r"(?<![\w'’-])(" + _PARTICIPANT_NAME + r")(?=[ \t]+(?i:1:1|1-1|1on1|sync|catch-?up|check-?in|coffee|fika|"
+    r"intro|one-on-one|avstämning)(?=$|[\s.,;:!)\]|–—-]))"
+)
+_MEETING_TOPIC_WORDS = frozenset(
+    "team design engineering product sales marketing finance legal support ops platform data security growth "
+    "weekly daily monthly quarterly planning sprint release roadmap project program leadership board all hands "
+    "standup review budget hiring onboarding customer partner vendor guild chapter squad tribe crew council committee "
+    "forum group working frontend backend mobile web infra devops qa ux ui research analytics ai ml api client".split()
+)
 _SLASH_SIGNATURE = re.compile(
     r"(?<![\w/])/[ \t]+([A-ZÅÄÖ][a-zåäö]{2,40})(?=\s*(?:$|[\n.,;]))"
 )
@@ -172,6 +184,9 @@ def redact_explicit_person_cues(
     if re.search(r"\d[:.]\d\d", text):
         text = _TIMED_SPEAKER.sub(speaker, text)
     text = _MEETING_PARTICIPANT.sub(speaker, text)
+    text = _NAME_BEFORE_MEETING.sub(
+        lambda match: match.group(0) if any(w.casefold() in _MEETING_TOPIC_WORDS for w in match.group(1).split())
+        else speaker(match), text)
     if "\n" in text:
         text = _THANKS_SIGNATURE.sub(replace, text)
 

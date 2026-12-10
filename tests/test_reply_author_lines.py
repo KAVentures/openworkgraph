@@ -650,3 +650,23 @@ def test_closing_quote_stays_outside_the_name_token():
 def test_possessive_apostrophe_after_s_is_kept():
     for out in _both("Mats' bil"):
         assert out == "Mats' bil"
+
+
+@pytest.mark.parametrize("text,leaks", [
+    ("Quirin Habermehl 1:1", ("Quirin", "Habermehl")),
+    ("Ylvi Brennecke sync", ("Ylvi", "Brennecke")),
+    ("Quirin Habermehl coffee chat", ("Quirin", "Habermehl")),
+    ("Ylvi Brennecke / Quirin Habermehl sync", ("Ylvi", "Brennecke", "Quirin", "Habermehl")),
+])
+def test_names_before_one_to_one_meeting_words_are_protected(text, leaks):
+    for out in _both(text):
+        assert not any(leak in out for leak in leaks), out
+
+
+@pytest.mark.parametrize("text", [
+    "Product Team sync", "Weekly Planning sync", "Design Review 1:1", "Customer Success check-in",
+    "Release Train sync", "Frontend Guild sync", "Infra Squad check-in",
+])
+def test_team_and_topic_meetings_stay_readable(text):
+    for out in _both(text):
+        assert out == text
