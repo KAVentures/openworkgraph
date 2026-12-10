@@ -235,7 +235,7 @@ STRONG_CUES = (
     r"(?:session|appointment|tid|termin)\s+(?:with|hos|med|bei)\s+(?:therapist|psykolog|psychologist|dentist|"
     r"tandläkare|physio|läkare|doctor|arzt|ärztin)|prescribed\s+by|förskriven\s+av|verordnet\s+von|"
     r"ansprechpartner(?:in)?\s*:|sachbearbeiter(?:in)?\s*:|interlocut(?:eur|rice)\s*:|contact\s+person\s*:|"
-    r"chef\s*:|anställd\s*:|hyresgäst\s*:|resenär\s*:|rekryterare\s*:|närmaste\s+chef\s*:|"
+    r"chef\s*:|anställd\s*:|hyresgäst\s*:|mieter(?:in)?\s*:|vermieter(?:in)?\s*:|hyresvärd\s*:|landlord\s*:|debtor\s*:|gäldenär\s*:|schuldner(?:in)?\s*:|creditor\s*:|borgenär\s*:|gläubiger(?:in)?\s*:|guarantor\s*:|borgensman\s*:|bürge\s*:|resenär\s*:|rekryterare\s*:|närmaste\s+chef\s*:|"
     r"ticket\s+#?\d+\s+from|application\s+from|new\s+application\s*:|referred\s+by|booked\s+by|reports\s+to|"
     r"ansökan\s+från|bokad\s+av|rapporterar\s+till|"
     r"forwarded\s+by|(?:sent\s+)?on\s+behalf\s+of|delegated\s+to|escalated\s+to|handed\s+over\s+to|reach\s+out\s+to|"

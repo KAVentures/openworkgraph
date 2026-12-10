@@ -2705,3 +2705,14 @@ def test_names_beside_health_benefit_and_school_portals_are_pseudonymized():
                  "1177 Vårdguiden - Region Stockholm"]:
         for out in _both(text):
             assert out == text, (text, out)
+
+
+def test_tenancy_and_debt_party_labels_pseudonymize_people_not_companies():
+    for text, name in [("Mieter: Ylvi Brennecke", "Brennecke"), ("Debtor: Quirin Habermehl", "Habermehl"),
+                       ("Gäldenär: Ylvi Brennecke", "Brennecke"), ("Guarantor: Quirin Habermehl", "Habermehl"),
+                       ("Landlord: Ylvi Brennecke", "Brennecke")]:
+        for out in _both(text):
+            assert name not in out and "PERSON_" in out, (text, out)
+    for text in ["Landlord: Heimstaden", "Debtor: Unknown", "Vermieter: Vonovia", "Borgenär: Svea Ekonomi"]:
+        for out in _both(text):
+            assert out == text, (text, out)
