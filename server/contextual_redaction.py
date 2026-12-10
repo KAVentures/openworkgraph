@@ -1510,6 +1510,12 @@ class Detector:
                         continue
                     if end == i + 1 and _fold(key) in _CITY_SURNAMES:  # "Trip to Berlin - Notes"
                         continue
+                    # "Re: Green Field": surnames that are also everyday words name a topic.
+                    # "Re: Black Friday": the same for one such surname before an everyday word.
+                    stop = max(end, i + 2) if end == i + 1 and text[w.end:words[i + 1].start] == " " else end
+                    if (stop > i + 1 and stop <= len(words) and not _HONORIFIC_RE.search(text[max(0, w.start - 12):w.start])
+                            and all(_base(x.text) in COMMON_TITLE_WORDS for x in words[i:stop])):
+                        continue
                     if not self._before_place_or_org(words, end, text):
                         add(i, end)
                     continue
@@ -1713,7 +1719,11 @@ class Detector:
         if out.endswith(("Outlook", "Gmail", "Mail", "Fastmail", "GMX", "Web.de")):
             out = _MAILBOX_OWNER_RE.sub(
                 lambda m: m.group(0) if any(w.casefold() in _TICKET_WORDS or w.casefold() in _ORG_SUFFIX_WORDS
-                                            for w in m.group("name").split()) else hr_name(m), out)
+                                            for w in m.group("name").split())
+                # An open message's subject sits in the same place: "Green Field - Outlook".
+                or (not self._first(m.group("name").split()[0])
+                    and all(w.casefold() in COMMON_TITLE_WORDS for w in m.group("name").split()))
+                else hr_name(m), out)
         if _UPPER_PAIR_RE.search(out):
             out = _HR_DOC_NAME_UPPER_RE.sub(
                 lambda m: hr_name(m) if not any(len(w) > 1 and w.isupper() and w.casefold() in _ACRONYM_WORDS

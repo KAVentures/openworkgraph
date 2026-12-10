@@ -3460,3 +3460,17 @@ def test_everyday_folder_next_to_person_folder_stays_readable() -> None:
             assert kept in out and "Lindqvist" not in out, (text, out)
     for out in _both("/Clients/Anna Lindqvist/Marco/"):
         assert "Marco" not in out and "Lindqvist" not in out, out
+
+
+def test_everyday_surname_pairs_in_mail_subjects_stay_readable() -> None:
+    for text in ("Re: Green Field", "Re: Black Friday Sale", "Green Field - Outlook"):
+        for out in _both(text):
+            assert out == text, (text, out)
+    for text, name in (
+        ("Re: Berg Report", "Berg"),
+        ("Invoice from Lindqvist", "Lindqvist"),
+        ("Mail - Anna Lindqvist - Outlook", "Lindqvist"),
+        ("Mr Black Friday", "Black"),
+    ):
+        for out in _both(text):
+            assert name not in out, (text, out)
