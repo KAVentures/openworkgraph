@@ -2277,3 +2277,29 @@ def test_site_pages_stay_readable(text):
     local, hosted = _both(text)
     assert local == text
     assert "PERSON_" not in hosted
+
+
+@pytest.mark.parametrize(
+    "text,leaked",
+    [
+        ("Fwd: Ylvi Brennecke CV", "Brennecke"),
+        ("Re: Quirin Habermehl application", "Habermehl"),
+        ("Ylvi Brennecke Resume 2026", "Brennecke"),
+        ("Quirin Habermehl declined: Weekly sync", "Habermehl"),
+        ("Ylvi Brennecke would like to join your team", "Brennecke"),
+    ],
+)
+def test_forwarded_applications_and_rsvps_pseudonymize_the_person(text, leaked):
+    for out in _both(text):
+        assert leaked not in out
+
+
+@pytest.mark.parametrize("text", ["Re: Senior Developer application", "Fwd: Mobile App application",
+                                  "Re: Job Application", "Re: Google Cloud application", "Software Engineer Resume",
+                                  "Modern Professional CV", "Visa Application", "Re: Grant Application",
+                                  "Loan Application", "Web Application", "Spring Boot Application",
+                                  "Accepted: Weekly Sync", "Declined: Team Lunch"])
+def test_generic_applications_and_rsvps_stay_readable(text):
+    local, hosted = _both(text)
+    assert local == text
+    assert "PERSON_" not in hosted

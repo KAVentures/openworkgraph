@@ -644,6 +644,8 @@ _HR_DOC_NAME_RE = re.compile(
     r"(?i:(?<![\w])(?:" + _HR_DOCS + r"))(?P<sep>\s*[-–—:|]\s*|\s+(?:for|für|för|pour|para)\s+|\s+)"
     r"(?P<name>" + _HR_NAME + r")(?=\s*(?:$|[-–—|(.,;:]|\d))"
     r"|(?:^|(?<=[\s:|/\\]))(?P<name2>" + _HR_NAME + r")(?=\s*[-–—:|]\s*(?i:" + _HR_DOCS + r")(?![\w])"
+    # A forwarded or replied application: "Fwd: Ylvi Brennecke CV", "Re: Quirin Habermehl application".
+    r"|\s+(?i:cv|resume|résumé|lebenslauf|ansökan|bewerbung|application|candidature|candidatura)(?:\s+\d{4})?\s*$"
     # A saved file named with spaces: "Quirin Habermehl CV.pdf", "Ylvi Brennecke Resume 2026.docx".
     r"|\s+(?i:cv|resume|résumé|lebenslauf|cover\s+letter|payslip|contract|passport)(?:\s+\d{4})?\.(?i:pdf|docx?|odt|pages|jpe?g|png))"
 )
