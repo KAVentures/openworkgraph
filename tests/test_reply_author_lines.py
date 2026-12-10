@@ -3150,3 +3150,13 @@ def test_honorific_brands_and_fictional_titles_stay_readable():
                        ("Dr. Lindqvist - Vårdcentralen", "Lindqvist")]:
         for out in _both(text):
             assert name not in out and "PERSON_" in out, (text, out)
+
+
+def test_person_named_brands_stay_readable():
+    for text in ["Ben & Jerry's Ice Cream", "Tommy Hilfiger - Jackets", "Ralph Lauren Polo", "Calvin Klein Jeans",
+                 "Hugo Boss Suits", "Michael Kors Watch", "Ted Baker Coat"]:
+        for out in _both(text):
+            assert out == text, (text, out)
+    for text, name in [("Call with Tommy Johansson", "Johansson"), ("Chat with Tiffany Lindqvist", "Lindqvist")]:
+        for out in _both(text):
+            assert name not in out and "PERSON_" in out, (text, out)

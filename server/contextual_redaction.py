@@ -345,6 +345,14 @@ _WEAK_CUE_RE = re.compile(rf"(?:^|(?<=[\s:(\[\-–—|·,\"'`*_{{=«»„“”�
 # Written in lowercase mid-sentence in Dutch, French and Spanish ("Beste mevrouw Jansen").
 _LOWER_HONORIFICS = r"(?:mevrouw|meneer|madame|monsieur|mademoiselle|señor|señora|señorita|signora|signor|fru|fröken|frøken|herr|hr\.|frk\.)"
 _HONORIFIC_WORD_RE = re.compile(HONORIFICS)
+_PERSON_NAMED_BRANDS = frozenset({
+    "tommy hilfiger", "ralph lauren", "calvin klein", "hugo boss", "marc jacobs", "michael kors", "kate spade",
+    "tory burch", "ted baker", "giorgio armani", "emporio armani", "yves saint", "christian dior", "christian louboutin",
+    "jimmy choo", "stella mccartney", "vivienne westwood", "paul smith", "karl lagerfeld", "tom ford", "anne klein",
+    "kenneth cole", "steve madden", "vera wang", "alexander mcqueen", "victoria beckham", "estée lauder",
+    "estee lauder", "bobbi brown", "jo malone", "charlotte tilbury", "ben jerry's", "dr martens",
+    "papa john's", "tim hortons", "jack daniel's", "johnnie walker", "jim beam", "ben jerry", "harley davidson", "rolls royce", "aston martin", "mercedes benz", "louis vuitton",
+})
 _HONORIFIC_BRANDS = frozenset({
     "dr oetker", "dr pepper", "dr martens", "dr who", "dr dre", "dr seuss", "dr phil", "dr house", "dr strange",
     "dr no", "dr evil", "dr jekyll", "dr frankenstein", "dr doolittle", "dr zhivago", "dr hauschka", "dr scholl",
@@ -1275,6 +1283,13 @@ class Detector:
         # Whether each word starts inside a blocked range (a URL, a token…),
         # computed once: checking every range for every word was quadratic.
         in_blocked = _starts_in_ranges([w.start for w in words], blocked)
+
+        # Brands named after a person: "Ralph Lauren Polo", "Ben & Jerry's", "Wendy's Menu".
+        for i in range(len(words)):
+            one = _base(words[i].text)
+            two = f"{one} {_base(words[i + 1].text)}" if i + 1 < len(words) else ""
+            if two in _PERSON_NAMED_BRANDS:
+                taken[i] = taken[i + 1] = True
 
         def free(i: int) -> bool:
             return not taken[i] and not in_blocked[i]
