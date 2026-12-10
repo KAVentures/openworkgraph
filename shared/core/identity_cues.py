@@ -270,15 +270,33 @@ _HEALTH_WORDS = (
     r"sick|ill|sjuk|sjukskriven|krank|krankgeschrieben|malade|enfermo|enferma|vab|föräldraledig|"
     r"(?:parental|sick|maternity|paternity|medical)\s+leave|elternzeit|mutterschutz"
 )
+_CHILD_APPOINTMENTS = (
+    r"utvecklingssamtal|bvc|tandläkare|tandläkartid|vaccination|vaccin|läkartid|läkarbesök|elevhälsa|"
+    r"elevhälsomöte|iep[ \t]+meeting|parent-teacher[ \t]+(?:conference|meeting)|kinderarzt|zahnarzt|u-untersuchung"
+)
+# Adult care appointments take a separator or "with": "Dentist - Quirin", "Therapy with Ylvi".
+_ADULT_APPOINTMENTS = (
+    r"dentist|psykolog|psychologist|psychologe|psykiater|psychiatrist|therapy|therapist|terapi|terapeut|"
+    r"psychotherapie|physio(?:therapy)?|fysioterapeut|fysio|sjukgymnast|logoped|kurator|counsell?ing|"
+    r"läkare|doctor|doctor['’]s[ \t]+appointment|hausarzt|arzttermin|chiropractor|kiropraktor|naprapat|"
+    r"barnmorska|midwife|hebamme|föräldramöte"
+)
 # A child's single first name in pickups, drop-offs and child appointments:
 # "Hämta Ylvi på förskolan", "Pickup Ylvi from school", "BVC - Ylvi",
 # "Utvecklingssamtal Ylvi", "Tandläkare Ylvi".
 _CHILD_CARE_NAME = re.compile(
     r"(?:^|(?<=[\n|]))[ \t]*(?:(?i:hämta|lämna|pick[ \t-]?up|drop[ \t-]?off|abholen)[ \t]+"
-    r"(?P<name>[A-ZÅÄÖ][a-zåäöéü]{2,30})(?=[ \t]+(?i:från|på|vid|kl\.?|from|at|von|aus|um|to|till)\b|[ \t]*$)"
-    r"|(?i:utvecklingssamtal|bvc|tandläkare|tandläkartid|vaccination|vaccin|läkartid|läkarbesök|elevhälsa|"
-    r"elevhälsomöte|iep[ \t]+meeting|parent-teacher[ \t]+(?:conference|meeting)|kinderarzt|zahnarzt|u-untersuchung)"
-    r"[ \t]*[-–—:]?[ \t]+(?P<name2>[A-ZÅÄÖ][a-zåäöéü]{2,30})(?=[ \t]*(?:$|[-–—|(,]|\d)))"
+    r"(?P<name>[A-ZÅÄÖ][a-zåäöéü]{2,30})(?=[ \t]+(?i:från|på|vid|kl\.?|from|at|von|aus|um|to|till|"
+    r"förskola[n]?|skola[n]?|fritids|dagis|kita|kindergarten)\b|[ \t]*$)"
+    r"|(?:(?i:" + _CHILD_APPOINTMENTS + r")[ \t]*[-–—:]?[ \t]+"
+    r"|(?i:" + _ADULT_APPOINTMENTS + r")(?:[ \t]*[-–—:][ \t]*|[ \t]+(?i:with|med|mit|för|for|für)[ \t]+))(?P<name2>[A-ZÅÄÖ][a-zåäöéü]{2,30})(?=[ \t]*(?:$|[-–—|(,]|\d)))"
+    # The name first: "Ylvi - Tandläkare", "Quirin: dentist 14:00".
+    r"|(?:^|(?<=[\n|]))[ \t]*(?P<name3>[A-ZÅÄÖ][a-zåäöéü]{2,30})[ \t]*[-–—:][ \t]*"
+    r"(?i:" + _CHILD_APPOINTMENTS + r"|" + _ADULT_APPOINTMENTS + r")"
+    r"(?=[ \t]*(?:$|[-–—|(,]|\d))"
+    # A plain status line: "Emil sjuk", "Emil hemma sjuk idag".
+    r"|(?:^|(?<=[\n|]))[ \t]*(?P<name4>[A-ZÅÄÖ][a-zåäöéü]{2,30})[ \t]+(?i:(?:hemma[ \t]+)?sjuk|home[ \t]+sick|krank)"
+    r"(?:[ \t]+(?i:idag|today|heute|i[ \t]+dag))?[ \t]*$"
 )
 # A colleague's single first name in a hiring or HR conversation:
 # "Interview with Ylvi", "Exit interview Quirin", "Lönesamtal Ylvi", "1:1 Ylvi".
@@ -310,6 +328,8 @@ _HR_SINGLE_NON_NAMES = frozenset(
     "fakturering lieferung rechnung".split()
 )
 _CHILD_CARE_NON_NAMES = frozenset(
+    "exercises exercise horses dogs animals pets tips booking bookings session sessions online prices price cost costs "
+    "near nearby services service clinic clinics insurance near me exercises appointment appointments results "
     "paket posten bilen nycklar mat maten barnen kids children package packages groceries order ordern "
     "dry cleaning tvätten medicin mall template mallen info stockholm göteborg malmö schedule schema calendar "
     "kalender program appointments appointment booking bokning bokningar".split()
@@ -580,7 +600,7 @@ def redact_explicit_person_cues(
     text = _SINGLE_HEALTH_NAME.sub(single_health, text)
 
     def child_care(match: re.Match[str]) -> str:
-        key = "name" if match.group("name") else "name2"
+        key = next(k for k in ("name", "name2", "name3", "name4") if match.group(k))
         name = match.group(key)
         folded = name.casefold()
         if (folded in blocked() or folded in _GENERIC_GREETING or folded in _MEETING_TOPIC_WORDS

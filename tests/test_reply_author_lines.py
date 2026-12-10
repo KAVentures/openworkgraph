@@ -2483,3 +2483,27 @@ def test_possessives_of_roles_parties_and_companies_before_hr_papers_stay_readab
                  "The Tenant's contract", "Customer's bank statement", "CEO's contract"]:
         for out in _both(text):
             assert out == text, (text, out)
+
+
+def test_single_names_beside_care_appointments_and_sick_status_are_pseudonymized():
+    for text, name in [
+        ("Dentist - Quirin", "Quirin"),
+        ("Psykolog: Ylvi", "Ylvi"),
+        ("Therapy with Quirin", "Quirin"),
+        ("Physio - Ylvi", "Ylvi"),
+        ("Ylvi - Tandläkare", "Ylvi"),
+        ("Quirin: dentist 14:00", "Quirin"),
+        ("Hämta Emil förskola", "Emil"),
+        ("Emil sjuk", "Emil"),
+        ("Emil hemma sjuk idag", "Emil"),
+    ]:
+        for out in _both(text):
+            assert name not in out and "PERSON_" in out, (text, out)
+
+
+def test_care_service_headings_stay_readable():
+    for text in ["Therapy - Overview", "Dentist - Booking", "Psykolog Stockholm", "Physio - Exercises",
+                 "Status: sick", "Therapy with Horses", "Doctor Who", "Psychologist Salary", "Book Doctor",
+                 "Online Therapy", "Couples Therapy", "Feeling sick", "Doctor - Stockholm"]:
+        for out in _both(text):
+            assert out == text, (text, out)
