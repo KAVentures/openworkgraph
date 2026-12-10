@@ -41,6 +41,16 @@ _PATIENT_LABEL_RE = re.compile(
     # Records also list the patient surname first: "Patient: Holm, Sven".
     rf"(?P<name>{_WORD}(?:[ \t]+{_WORD}){{0,3}}(?:,[ \t]+{_WORD}(?=[ \t]*(?:$|[;(<\n]|\d)))?)(?![\w])"
 )
+# Clinic workflow labels that follow "Patient:" in record screens and are not names:
+# "Patient: New Registration", "Patient: Walk In", "Patient: Test Patient".
+_PATIENT_LABEL_NON_NAMES = frozenset(
+    "new registration registrations walk walk-in in test patient patients unknown anonymous "
+    "waiting list queue intake demo sample admission admissions discharge discharged referral referrals "
+    "appointment appointments follow up follow-up search details overview record records information info "
+    "portal selected none summary history registry lookup emergency urgent not found no "
+    "nyregistrering ny registrering okänd okänt anonym väntelista kö inskrivning utskrivning remiss "
+    "besök sök översikt journal uppgifter neuaufnahme neu aufnahme unbekannt suche übersicht".split()
+)
 _NAME_BEFORE_TOKEN_RE = re.compile(
     rf"(?P<name>{_WORD}(?:[ \t]+{_WORD}){{1,3}})\s*,?\s*"
     r"(?:(?i:personnummer|personnr|person\s*nr|pnr|samordningsnummer|samordningsnr|ssn)\s*[:=#-]?\s*)"
@@ -71,6 +81,8 @@ def _redact_evidence_bound_names(text: str, presentation: Any) -> str:
         name = match.group("name")
         if _ALREADY_TOKEN_RE.fullmatch(name.split()[0]) or re.fullmatch(r"[A-Z][A-Z_]*", name):
             return match.group(0)  # "Patient: PERSON_266744" is already protected
+        if all(word.casefold().strip(".") in _PATIENT_LABEL_NON_NAMES for word in name.replace(",", " ").split()):
+            return match.group(0)
         stripped = name.rstrip(".")
         if stripped != name:  # "Patient: Sven-Erik Holm." keeps its full stop
             return match.group("prefix") + patient_repl_name(stripped) + name[len(stripped):]

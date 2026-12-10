@@ -2366,3 +2366,13 @@ def test_capitalized_headings_and_generic_cv_file_names_stay_readable():
     ]:
         for out in _both(text):
             assert out == text, (text, out)
+
+
+def test_patient_workflow_labels_stay_readable_but_patient_names_do_not():
+    for text in ["Patient: NEW REGISTRATION", "Patient: New Registration", "Patient: Test Patient",
+                 "Patient: Unknown", "Patientnamn: Okänd"]:
+        for out in _both(text):
+            assert out == text, (text, out)
+    for text, name in [("Patient: Ylvi Brennecke", "Brennecke"), ("Patient: Holm, Sven", "Holm")]:
+        for out in _both(text):
+            assert name not in out and "PERSON_" in out, (text, out)
