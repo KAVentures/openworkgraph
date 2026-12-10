@@ -619,7 +619,9 @@ _HR_DOCS = (
     r"divorce(?:\s+papers)?|skilsmässa|scheidung|last\s+will|will\s+and\s+testament|power\s+of\s+attorney|"
     r"fullmakt|vollmacht|bouppteckning|estate\s+inventory|vårdnad(?:stvist)?|sorgerecht|"
     r"adoption\s+(?:papers|application|agreement)|adoptionsansökan|(?:death|birth|marriage)\s+certificates?|"
-    r"dödsbevis|födelsebevis|personbevis|vigselbevis|sterbeurkunde|geburtsurkunde|heiratsurkunde|insurance\s+claim|skadeanmälan|"
+    r"dödsbevis|födelsebevis|personbevis|vigselbevis|sterbeurkunde|geburtsurkunde|heiratsurkunde|"
+    r"(?:academic|grade)\s+transcript|transcript\s+of\s+records|grade\s+report|examensbevis|diploma|abschlusszeugnis|"
+    r"credit\s+report|kreditupplysning|schufa(?:[-\s]+auskunft)?|pension\s+statement|pensionsbesked|rentenbescheid|insurance\s+claim|skadeanmälan|"
     # School records about one pupil.
     r"grades|betyg|report\s+card|absence\s+report|frånvaroanmälan|sjukanmälan|krankmeldung|"
     # Personal legal and credit matters.
@@ -638,7 +640,8 @@ _HR_DOCS = (
 # "Passport_Renewal_Form.pdf", "NDA_Mutual_Template.docx".
 _DOCUMENT_WORDS = frozenset(
     "form forms renewal application template templates guidelines guide policy checklist scan copy front back "
-    "seiten portal konto inloggning "
+    "seiten portal konto inloggning auskunft kostenlos gratis universitet universität university högskola hochschule "
+    "college gymnasium supplement "
     "drug drugs disease diseases disorder disorders syndrome symptoms treatment treatments pharmacy pharmacies "
     "apotek apotheke coverage codes infection cancer diabetes schedule schema stad kommun höstlov sportlov "
     "jullov sommarlov påsklov lov ferien features sidor credit permit permits work visa visas "

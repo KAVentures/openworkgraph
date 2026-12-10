@@ -2438,3 +2438,26 @@ def test_legal_document_forms_and_agencies_stay_readable():
                  "Vollmacht Vorlage", "Last Will Template"]:
         for out in _both(text):
             assert out == text, (text, out)
+
+
+def test_names_on_school_credit_and_pension_documents_are_pseudonymized():
+    for text, name in [
+        ("Academic transcript - Ylvi Brennecke", "Brennecke"),
+        ("Examensbevis - Ylvi Brennecke", "Brennecke"),
+        ("Diploma - Ylvi Brennecke", "Brennecke"),
+        ("Grade report - Ylvi Brennecke", "Brennecke"),
+        ("Credit report - Quirin Habermehl", "Habermehl"),
+        ("Kreditupplysning Quirin Habermehl", "Habermehl"),
+        ("Schufa Auskunft Quirin Habermehl", "Habermehl"),
+        ("Pension statement - Quirin Habermehl", "Habermehl"),
+    ]:
+        for out in _both(text):
+            assert name not in out and "PERSON_" in out, (text, out)
+
+
+def test_school_and_credit_headings_with_institutions_stay_readable():
+    for text in ["Diploma Frame Ideas", "Diploma Supplement - KTH", "Credit Report Explained",
+                 "Schufa Auskunft Kostenlos", "Pensionsbesked 2026 - Pensionsmyndigheten",
+                 "Examensbevis - Lunds Universitet", "Diploma - Stockholm University"]:
+        for out in _both(text):
+            assert out == text, (text, out)
