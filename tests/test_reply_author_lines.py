@@ -3079,3 +3079,13 @@ def test_code_host_person_accounts_are_pseudonymized():
     for text in ["https://github.com/kubernetes/kubernetes", "https://github.com/facebook/react",
                  "https://github.com/torvalds/linux", "https://github.com/settings/profile"]:
         assert redact_contextually(text) == text, text
+
+
+def test_approver_labels_pseudonymize_the_approver():
+    for text, name in [("Approver: Quirin Habermehl", "Habermehl"), ("Godkännare: Ylvi Brennecke", "Brennecke"),
+                       ("Attestant: Quirin Habermehl", "Habermehl")]:
+        for out in _both(text):
+            assert name not in out and "PERSON_" in out, (text, out)
+    for text in ["Name: Default Workspace", "Name: Main Branch", "Branch name: Feature Login", "Approver: Jira Automation"]:
+        for out in _both(text):
+            assert out == text, (text, out)
