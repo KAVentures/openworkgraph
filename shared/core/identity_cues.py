@@ -290,7 +290,9 @@ _HEALTH_NON_NAMES = frozenset(
     "balance tracker report reports statistics stats faq help portal today tomorrow week month year "
     "monday tuesday wednesday thursday friday saturday sunday försäkringskassan ersättning regler blankett ansökan "
     "intyg anmälan antrag formular regeln richtlinie richtlinien heute morgen idag imorgon vecka måndag tisdag "
-    "onsdag torsdag fredag lördag söndag python java node linux windows chrome docker".split()
+    "onsdag torsdag fredag lördag söndag python java node linux windows chrome docker yesterday tonight "
+    "child kid kids baby mom mum dad mother father parent partner wife husband son daughter dog cat pet family "
+    "user customer client employee member someone somebody nobody patient grandma grandpa".split()
 )
 _SINGLE_HEALTH_NAME = re.compile(
     r"(?<![\w'’@-])(?P<name>[A-ZÅÄÖ][a-zåäöéü]{2,30})(?=[ \t]*\((?i:" + _HEALTH_WORDS + r")\)"

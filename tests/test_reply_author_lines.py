@@ -2081,3 +2081,33 @@ def test_membership_and_faith_pages_stay_readable(text):
     local, hosted = _both(text)
     assert local == text
     assert "PERSON_" not in hosted
+
+
+@pytest.mark.parametrize(
+    "text,leaked",
+    [
+        ("Ylvi's therapy appointment", "Ylvi"),
+        ("Quirin's diagnosis", "Quirin"),
+        ("Ylvi's prescription", "Ylvi"),
+        ("Quirin's sick leave", "Quirin"),
+        ("Ylvi Brennecke's diagnosis", "Brennecke"),
+        ("Quirin Habermehl's therapy notes", "Habermehl"),
+        ("Ylvi's lab results", "Ylvi"),
+        ("Quirin's medication", "Quirin"),
+        ("Quirin Habermehls läkartid", "Habermehl"),
+        ("Join Ylvi's therapy session", "Ylvi"),
+    ],
+)
+def test_possessive_health_records_pseudonymize_the_person(text, leaked):
+    for out in _both(text):
+        assert leaked not in out
+
+
+@pytest.mark.parametrize("text", ["Apple's health app", "Google's medical AI", "Netflix's therapy show",
+                                  "Python's test results", "Microsoft's MRI", "Everyone's medication",
+                                  "Today's lab results", "Yesterday's blood test", "Patient's diagnosis",
+                                  "Child's medication", "Mom's prescription", "Dog's medication"])
+def test_possessive_health_of_things_and_relatives_stays_readable(text):
+    local, hosted = _both(text)
+    assert local == text
+    assert "PERSON_" not in hosted

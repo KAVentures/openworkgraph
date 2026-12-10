@@ -30,7 +30,7 @@ import functools
 import bisect
 import re
 import threading
-from shared.core.identity_cues import redact_explicit_person_cues, redact_labeled_person_fields
+from shared.core.identity_cues import _GENERIC_GREETING, _HEALTH_NON_NAMES, redact_explicit_person_cues, redact_labeled_person_fields
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
@@ -525,7 +525,13 @@ _POSSESSIVE_OWNER_RE = re.compile(
     # Default device names stand alone: "Quirin's iPhone", "Ylvi Brennecke's MacBook Pro (2)".
     r"|\s(?:iPhone|iPad(?:\s+(?:Pro|Air|mini))?|MacBook(?:\s+(?:Pro|Air))?|iMac|Mac\s+(?:mini|Studio|Pro)|"
     r"AirPods(?:\s+(?:Pro|Max))?|Apple\s+Watch|Pixel(?:\s+\d+\w*)?|Galaxy(?:\s+[A-Z]?\d+\w*)?|ThinkPad|"
-    r"(?i:laptop|phone|pc|dator|telefon|mobil))(?:\s*\(\d+\))?(?=\s*(?:$|[-–—|:,(])))"
+    r"(?i:laptop|phone|pc|dator|telefon|mobil))(?:\s*\(\d+\))?(?=\s*(?:$|[-–—|:,(]))"
+    # Health records name one person even by a first name: "Ylvi's diagnosis",
+    # "Quirin's therapy appointment".
+    r"|\s(?P<health>)(?i:diagnosis|prescriptions?|medications?|therapy(?:\s+(?:session|appointment|notes))?|"
+    r"(?:doctor['’]?s?|dentist|gp)\s+appointment|lab\s+results|test\s+results|blood\s+test|x-ray|mri|surgery|"
+    r"treatment(?:\s+plan)?|sick\s+(?:leave|note)|pregnancy|rehab(?:ilitation)?|iep|care\s+plan|"
+    r"medical\s+(?:records?|appointment|history))(?=\s*(?:$|[-–—|:,(.])))"
     # Everyday nouns need a two- or three-word name: "Apple's birthday event" is not a person.
     r"|(?<![\w'’-])(?P<full>" + _REPLY_AUTHOR_WORD + r"(?:\s" + _REPLY_AUTHOR_WORD + r"){1,2})(?P<fs>['’]s)"
     r"(?=\s(?i:meeting|birthday|1:1|schedule|cv|resume|résumé|portfolio|availability|booking\s+page|office\s+hours|notion|to-?do\s+list|"
@@ -535,7 +541,8 @@ _POSSESSIVE_OWNER_RE = re.compile(
     # Swedish genitive without an apostrophe, only for two-word names before a
     # personal noun: "Quirin Habermehls kalender", "Ylvi Brenneckes möte".
     r"|(?<![\w'’-])(?P<sv>" + _REPLY_AUTHOR_WORD + r"\s" + _REPLY_AUTHOR_WORD + r")(?P<svs>s)"
-    r"(?=\s(?:kalender|möte|möten|födelsedag|anteckningar|inkorg|profil|schema|semester)(?![\w]))"
+    r"(?=\s(?:kalender|möte|möten|födelsedag|anteckningar|inkorg|profil|schema|semester|sjukskrivning|"
+    r"läkartid|läkarbesök|diagnos|recept|provsvar|terapi|journal|vårdplan|remiss)(?![\w]))"
 )
 _POSSESSIVE_LEAD_WORDS = frozenset(
     "join open view see check edit accept decline update cancel reschedule next this last my our your their the "
@@ -1370,8 +1377,12 @@ class Detector:
             words = name.split()
             lead = ""
             # "Join Quirin Habermehl's meeting": a leading verb or determiner is not the name.
+            health = m.group("health") is not None
+            if health and any(w.casefold() in LOWERCASE_COMMON_WORDS or w.casefold() in _HEALTH_NON_NAMES
+                              or w.casefold() in _GENERIC_GREETING for w in words[-1:]):
+                return m.group(0)
             if words[0].casefold() in _POSSESSIVE_LEAD_WORDS:
-                if len(words) < 3:
+                if len(words) < (2 if health else 3):
                     return m.group(0)
                 lead, name = words[0] + " ", " ".join(words[1:])
             if any(w.casefold() in reply_blocked for w in name.split()):
