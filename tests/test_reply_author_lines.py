@@ -3563,3 +3563,25 @@ def test_nordic_transfers_and_guardian_fields_protect_the_name() -> None:
     for text in ("Vipps til Rema 1000", "Du har fått 200 kr från Swish Företag", "Elternbrief für Klasse 4b"):
         for out in _both(text):
             assert out == text, (text, out)
+
+
+def test_reservations_parcels_and_hosts_protect_the_name() -> None:
+    for text, name in (
+        ("Reservierung auf den Namen Quirin Habermehl", "Habermehl"),
+        ("Paket an Quirin Habermehl", "Habermehl"),
+        ("Sendung für Quirin Habermehl", "Habermehl"),
+        ("Dein Fahrer Thomas ist unterwegs", "Thomas"),
+        ("Ihr Gastgeber Thomas Schneider", "Schneider"),
+        ("Din värd Erik", "Erik"),
+    ):
+        for out in _both(text):
+            assert name not in out, (text, out)
+    for text in (
+        "Ihr Gastgeber hat geantwortet",
+        "Dein Fahrer hat geantwortet",
+        "Paket an DHL Packstation",
+        "Din värd Stockholm Apartments",
+        "Reservierung für 2 Personen",
+    ):
+        for out in _both(text):
+            assert out == text, (text, out)

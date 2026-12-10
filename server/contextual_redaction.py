@@ -107,7 +107,7 @@ måndag tisdag onsdag torsdag fredag lördag söndag
 STOPWORDS = frozenset("""
 attorney attorneys lawyer lawyers counsel district
 korset stadsmissionen unicef netflix spotify youtube disney hbo hulu twitch reddit wikipedia foundation stiftelse stiftung management förvaltning hausverwaltung charity property properties fastigheter fastighetsbolag bostadsrättsförening brf friskis svettis intrum justitia lowell svea klarna kronofogden
-kids children teens toddlers babies men women him her them everyone everybody someone somebody nobody friends mother's father's mothers fathers valentine's valentines christmas xmas united states kingdom emirates mother father valentine sidor ärenden bokningar inställningar meddelanden dokument keine einträge ergebnisse träffar hela teamet ideas ideen idéer idées secret size founders neue neues neuer neuen första tredje linjen företag företaget swish town tilldelad tilldelat otilldelad zugewiesen klass plus premium creative rated private person privat privatperson wlan zugang wifi zwei drei erwachsene erwachsener
+kids children teens toddlers babies men women him her them everyone everybody someone somebody nobody friends mother's father's mothers fathers valentine's valentines christmas xmas united states kingdom emirates mother father valentine sidor ärenden bokningar inställningar meddelanden dokument keine einträge ergebnisse träffar hela teamet ideas ideen idéer idées secret size founders neue neues neuer neuen första tredje linjen företag företaget swish ihr ihre dein deine mein meine unser unsere town tilldelad tilldelat otilldelad zugewiesen klass plus premium creative rated private person privat privatperson wlan zugang wifi zwei drei erwachsene erwachsener
 program programme programmet season seasons shift shifts clinic clinics klinik kliniken hospital sjukhus sjukhuset vårdcentral vårdcentralen
 folktandvården tandvården mottagning mottagningen praxis vårdgivare healthcare
 inbox outbox sent drafts draft spam trash archive starred important unread read all mail email e-mail
@@ -158,7 +158,7 @@ building tower center centre museum hotel hospital clinic university college sch
 bank capital partners foundation institute group committee kommittén kommitté komitee prize award awards stadium arena bridge island beach
 gatan vägen gata väg torg torget plan station stationen sjukhus sjukhuset vårdcentral skola
 skolan universitet parken hotell museet bank banken stiftelse
-stad staden kommun kommunen region regionen landsting länsstyrelsen stadt gemeinde landkreis bezirk finanzamt amtsgericht landgericht jobcenter arbeitsamt skatteverket försäkringskassan tingsrätt tingsrätten
+stad staden kommun kommunen region regionen landsting länsstyrelsen stadt gemeinde landkreis bezirk finanzamt amtsgericht landgericht jobcenter arbeitsamt skatteverket försäkringskassan tingsrätt tingsrätten apartments apartment hostel suites lägenheter
 """.split())
 
 HONORIFICS = (
@@ -307,6 +307,8 @@ STRONG_CUES = (
     r"(?:sach)?bearbeiter(?:in)?\s*:|zuständig(?:e|er)?\s*:|zugewiesen\s+an|tilldelad\s+till|tilldelat\s+till|"
     r"(?:vipps|mobilepay)\s+(?:til|fra)|(?:fått|received|erhalten)\s+(?:[$€£]\s?[\d.,]+|[\d.,]+\s*(?:kr|sek|nok|dkk|€|eur|\$|usd|£|gbp))\s+(?:från|fra|from|von)|"
     r"elternbrief\s+für|erziehungsberechtigte[rn]?\s*:|sorgeberechtigte[rn]?\s*:|"
+    r"reservierung\s+(?:auf|für)(?:\s+(?:den\s+namen|name))?|(?:paket|sendung|päckchen)\s+(?:an|für)|"
+    r"(?:dein|deine|ihr|ihre)\s+(?:fahrer(?:in)?|gastgeber(?:in)?|kurier(?:in)?)|din\s+(?:värd|värdinna|chaufför|kurir)|your\s+(?:host|courier)|"
     r"student|elev|pupil|applicant|sökande|trainee|praktikant|barn\s*:|child\s*:|child['’]s\s+name\s*:|barnets\s+namn\s*:|"
     r"reporter|lead|interview|interviewing|candidate|1:1|one-on-one|kandidat\s*:|bewerber(?:in)?\s*:|candidat(?:e)?\s*:|"
     r"antragsteller(?:in)?\s*:|demandeur\s*:|solicitante\s*:|"
