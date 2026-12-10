@@ -3526,3 +3526,24 @@ def test_german_and_swedish_social_notices_protect_the_name() -> None:
     for text in ("Das Team gratuliert dir", "Acme Support hat auf deine Anfrage reagiert"):
         for out in _both(text):
             assert out == text, (text, out)
+
+
+def test_german_and_swedish_assignee_fields_protect_the_name() -> None:
+    for text in (
+        "Bearbeiter: Quirin Habermehl",
+        "Sachbearbeiterin: Quirin Habermehl",
+        "Zuständig: Quirin Habermehl",
+        "Zugewiesen an Quirin Habermehl",
+        "Tilldelad till Quirin Habermehl",
+    ):
+        for out in _both(text):
+            assert "Habermehl" not in out, (text, out)
+    for text in (
+        "Zuständig: Finanzamt Köln",
+        "Owner: Amtsgericht München",
+        "Handläggare: Solna Tingsrätt",
+        "Tilldelad till Första Linjen",
+        "Tilldelad till Support Team",
+    ):
+        for out in _both(text):
+            assert out == text, (text, out)
