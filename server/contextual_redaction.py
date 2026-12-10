@@ -880,6 +880,11 @@ _AND_AFTER_TOKEN_RE = re.compile(
     r"(?<![0-9A-Za-z_])(?P<tok>PERSON_[0-9A-F]{4,})(?P<mark>,?\s+(?:and|och|und|et|y|og)\s+|,[ \t]+(?=\S+[ \t]+\S))(?P<name>" + _PAIR_NAME + r")(?![\w'’-])"
 )
 # Job titles and seniority after a hidden name: "PERSON_…, Senior Engineer".
+_HR_APP_NON_NAMES = frozenset(
+    "talent pool pools payroll pipeline board portal career careers hiring recruiting recruitment "
+    "headcount compensation benefits absence absences vacation holiday holidays shift shifts".split()
+)
+
 _ROLE_WORDS = frozenset(
     "senior junior principal staff chief head lead engineer engineering manager director designer developer consultant "
     "analyst architect scientist researcher specialist coordinator officer president founder partner associate advisor "
@@ -1794,6 +1799,9 @@ class Detector:
                 r"teamtailor|recruitee|workable|successfactors|hubspot|salesforce|pipedrive|zoho\s+crm|lime\s+crm|"
                 r"upsales|freshsales",
                 app.group(0))
+            hr_app = bool(re.fullmatch(
+                r"(?i)workday|personio|bamboohr|hibob|greenhouse|lever|ashby|teamtailor|recruitee|workable|successfactors",
+                app.group(0)))
             if len(parts) > 1:
                 def bad_word(w: str) -> bool:
                     w = w.casefold()
@@ -1823,7 +1831,12 @@ class Detector:
                         i + 2 < len(parts) and parts[i + 2].strip().casefold() in {
                             "profile", "profil", "user profile", "contact", "kontakt", "kontaktperson", "lead",
                             "person", "candidate", "kandidat", "employee", "medarbetare", "mitarbeiter"})
-                    if not (messenger or m.group("tail") or after_chat
+                    # HR and recruiting systems title a record by the person: "Ylvi Brennecke - Greenhouse".
+                    hr_person = hr_app and len(words) >= 2 and self._surname(words[-1]) and not any(
+                        w.casefold() in _DOCUMENT_WORDS or w.casefold() in _PLACE_WORDS or w.casefold() in LOWERCASE_COMMON_WORDS
+                        or w.casefold() in _APP_SEGMENT_WORDS or w.casefold() in _ROLE_WORDS
+                        or w.casefold() in _HR_APP_NON_NAMES for w in words)
+                    if not (messenger or m.group("tail") or after_chat or hr_person
                             or (self._first(words[0]) and not self._ambiguous(words[0]))):
                         continue
                     seg = parts[i]

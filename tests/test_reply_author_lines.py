@@ -3170,3 +3170,14 @@ def test_multilingual_candidate_labels_pseudonymize_the_person():
     for text in ["Kandidat: Backend Utvecklare", "Bewerber: Keine Einträge", "Kandidat: Nya Moderaterna"]:
         for out in _both(text):
             assert out == text, (text, out)
+
+
+def test_hr_app_record_titles_protect_the_person():
+    for text in ("Quirin Schneider - Workday", "Ylvi Andersson - Teamtailor", "Ylvi Müller | Personio"):
+        local, hosted = _both(text)
+        name = text.split(" - ")[0].split(" | ")[0]
+        assert name not in local and name not in hosted, (text, local, hosted)
+    for text in ("Talent Pool - Teamtailor", "Org Chart - HiBob", "Job Openings - Greenhouse",
+                 "Payroll Fischer - Workday", "Reports - Workday", "Benefits Enrollment - Workday",
+                 "Employee Directory - HiBob", "Stockholm Office - Personio"):
+        assert _both(text) == (text, text), text
