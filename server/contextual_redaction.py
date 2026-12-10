@@ -526,6 +526,8 @@ _PLACE_WORDS = _TEAM_WORDS | frozenset(
     "desk office offices services service account accounts department dept reception warehouse store shop room "
     "center centre lobby building floor cloud bank savings checking wallet hub portal gate door entrance front "
     "main home house depot locker box point station pickup dock mailroom amazon google microsoft apple "
+    "visual studio code change advisory let's encrypt me forever card visa mastercard amex paypal machine learning "
+    "head time full part not assigned unassigned none unknown pending tbd vacant open "
     "help helpdesk network wifi wi-fi plan process manager director engineer lead owner admin user users".split()
 )
 _PAIR_MEETING_RE = re.compile(
@@ -886,6 +888,10 @@ class Detector:
                 _HONORIFIC_RE.search(before) and self._plain_name_word(w.text)
             )):
                 end = self._extend_surnames(words, i, text, loose=True)
+                # "Reports to Head Office", "Owner: Billing Service": a surname-like
+                # word followed by a place or service noun names a unit, not a person.
+                if end > i + 1 and _base(words[end - 1].text) in _PLACE_WORDS and not self._first(w.text):
+                    continue
                 if not self._before_place_or_org(words, end, text):
                     add(i, end)
                 continue

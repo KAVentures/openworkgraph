@@ -483,3 +483,23 @@ def test_linkedin_title_keeps_the_job_title_readable():
 def test_job_titles_without_a_person_stay_readable(text):
     for out in _both(text):
         assert out == text
+
+
+@pytest.mark.parametrize("text", [
+    "Edited by Visual Studio Code", "Approved by Change Advisory Board", "Signed by Let's Encrypt",
+    "You and Me Forever", "Payment to Visa Card", "Notes on Machine Learning", "Reports to Head Office",
+    "Employee: Full Time", "Manager: Not Assigned", "Owner: Billing Service", "Ship to: Main Office",
+])
+def test_product_service_and_status_phrases_after_cues_stay_readable(text):
+    for out in _both(text):
+        assert out == text
+
+
+@pytest.mark.parametrize("text,leaks", [
+    ("Reports to Quirin Habermehl", ("Quirin", "Habermehl")),
+    ("Owner: Anna Berg", ("Anna", "Berg")),
+    ("Interview with Elon Musk", ("Elon", "Musk")),
+])
+def test_people_after_cues_are_still_protected(text, leaks):
+    for out in _both(text):
+        assert not any(leak in out for leak in leaks), out
