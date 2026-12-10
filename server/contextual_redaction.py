@@ -107,7 +107,7 @@ måndag tisdag onsdag torsdag fredag lördag söndag
 STOPWORDS = frozenset("""
 attorney attorneys lawyer lawyers counsel district
 korset stadsmissionen unicef netflix spotify youtube disney hbo hulu twitch reddit wikipedia foundation stiftelse stiftung management förvaltning hausverwaltung charity property properties fastigheter fastighetsbolag bostadsrättsförening brf friskis svettis intrum justitia lowell svea klarna kronofogden
-kids children teens toddlers babies men women him her them everyone everybody someone somebody nobody friends mother's father's mothers fathers valentine's valentines christmas xmas united states kingdom emirates mother father valentine sidor ärenden bokningar inställningar meddelanden dokument keine einträge ergebnisse träffar hela teamet ideas ideen idéer idées secret size founders neue neues neuer neuen första tredje linjen företag företaget swish ihr ihre dein deine mein meine unser unsere ausbildung weiterbildung fortbildung deutsche deutscher deutschen alle today tomorrow yesterday tonight frist fristen kündigung kündigungsfrist regelung regelungen übersicht tipps tricks projekte vorlagen leitfaden checkliste hinweise ablauf beispiel beispiele liste kunden vänner kompisar freunde neukunde neukunden bestandskunde svenska matematik engelska biologi kemi fysik geografi samhällskunskap slöjd mathematik englisch town tilldelad tilldelat otilldelad zugewiesen klass plus premium creative rated private person privat privatperson wlan zugang wifi zwei drei erwachsene erwachsener
+kids children teens toddlers babies men women him her them everyone everybody someone somebody nobody friends mother's father's mothers fathers valentine's valentines christmas xmas united states kingdom emirates mother father valentine sidor ärenden bokningar inställningar meddelanden dokument keine einträge ergebnisse träffar hela teamet ideas ideen idéer idées secret size founders neue neues neuer neuen första tredje linjen företag företaget swish ihr ihre dein deine mein meine unser unsere ausbildung weiterbildung fortbildung deutsche deutscher deutschen alle today tomorrow yesterday tonight jämförelse pris priser gesucht gesuchte estate agent agents fastighetsbyrån fastighetsbyrå mäklare makler maklerin hemma frist fristen kündigung kündigungsfrist regelung regelungen übersicht tipps tricks projekte vorlagen leitfaden checkliste hinweise ablauf beispiel beispiele liste kunden vänner kompisar freunde neukunde neukunden bestandskunde svenska matematik engelska biologi kemi fysik geografi samhällskunskap slöjd mathematik englisch town tilldelad tilldelat otilldelad zugewiesen klass plus premium creative rated private person privat privatperson wlan zugang wifi zwei drei erwachsene erwachsener
 program programme programmet season seasons shift shifts clinic clinics klinik kliniken hospital sjukhus sjukhuset vårdcentral vårdcentralen
 folktandvården tandvården mottagning mottagningen praxis vårdgivare healthcare
 inbox outbox sent drafts draft spam trash archive starred important unread read all mail email e-mail
@@ -324,6 +324,7 @@ STRONG_CUES = (
     r"familie|familjen|famille|familia|"
     r"recording\s+by|recorded\s+by|aufnahme\s+von|inspelning\s+(?:av|från)|"
     r"(?:bestellung|beställning|gutschein|presentkort|geschenkkarte|gift\s+card|voucher)\s+(?:für|för|for|till|to)|order\s+for|versand\s+an|"
+    r"besichtigung\s+mit|visning\s+med|(?:viewing|showing)\s+with|übergabe\s+an|(?:wohnungs)?übergabe\s+mit|tid\s+med|"
     r"(?:hochzeit|geburtstag|geburtstagsfeier|abschied|abschiedsfeier|abholung|verabschiedung)\s+von|"
     r"(?:bröllop|födelsedagskalas|kalas|avtackning|hämtning)\s+(?:för|av)|(?:wedding|farewell|pick\s*up|pickup)\s+(?:of|for)|"
     r"(?:liefer|rechnungs)adresse\s*:|(?:leverans|fakturerings)adress\s*:|(?:shipping|delivery|billing)\s+address\s*:|"
@@ -874,7 +875,7 @@ _HR_DOCS = (
     r"(?:rental|tenant|tenancy|housing|apartment)\s+application|hyresansökan|bostadsansökan|mieterselbstauskunft|"
     r"mietbewerbung|wohnungsbewerbung|moving\s+checklist|flyttanmälan|flyttchecklista|ummeldung|"
     r"(?:change\s+of\s+address|address\s+change)|adressändring|adressänderung|"
-    r"lease\s+agreement|rental\s+agreement|tenancy\s+agreement|hyresavtal|hyreskontrakt|mietvertrag|"
+    r"lease\s+agreement|rental\s+agreement|tenancy\s+agreement|hyresavtal|hyreskontrakt|(?:unter)?mietvertrag|andrahandskontrakt|andrahandsavtal|kfz-versicherung|autoversicherung|bilförsäkring|hemförsäkring|hausratversicherung|nachmieter(?:in)?|"
     r"(?:electricity|utility|water|gas|phone|internet)\s+bill|elräkning|stromrechnung|"
     r"(?:gym\s+)?membership(?:\s+card)?|medlemskort|medlemskap|mitgliedskarte|mitgliedschaft|library\s+card|lånekort"
 )

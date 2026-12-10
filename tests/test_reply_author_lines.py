@@ -3946,3 +3946,32 @@ def test_travel_and_celebrations_protect_the_person():
     ):
         for out in _both(text):
             assert out == text, (text, out)
+
+
+def test_viewings_handovers_and_sublets_protect_the_person():
+    for text in (
+        "Besichtigung mit Quirin Habermehl",
+        "Visning med Quirin Habermehl",
+        "Viewing with Quirin Habermehl",
+        "Übergabe an Quirin Habermehl",
+        "Tid med Quirin Habermehl",
+        "Nachmieter Quirin Habermehl",
+        "Untermietvertrag Quirin Habermehl",
+        "Andrahandskontrakt Quirin Habermehl",
+        "Bilförsäkring Quirin Habermehl",
+        "Kfz-Versicherung Quirin Habermehl",
+    ):
+        for out in _both(text):
+            assert "Habermehl" not in out, (text, out)
+    for text in (
+        "Viewing with Estate Agent",
+        "Nachmieter Gesucht Berlin",
+        "Bilförsäkring Jämförelse Pris",
+        "Übergabe an Hausverwaltung Müller",
+        "Übergabe an Neue Mieter",
+        "Visning med Fastighetsbyrån Svensk",
+        "Tid med Vårdcentralen Solna",
+        "Tid med Barnen",
+    ):
+        for out in _both(text):
+            assert out == text, (text, out)
