@@ -34,7 +34,8 @@ test('work text is off by default and only enabled from explicit local settings'
 test('work text bypasses structural event queue and remote Gateway', () => {
   assert.match(background, /async function deliverWorkTextSnapshot/);
   assert.match(background, /evidencePost\("\/v1\/work-text\/ingest"/);
-  assert.match(background, /if \(!on \|\| browserPaused \|\| excludedBrowserPage/);
+  assert.match(background, /if \(!on \|\| !captureAllowed\(epoch\)[^)]*\|\|\s*excludedBrowserPage/);
+  assert.match(background, /function captureAllowed\([^)]*\) \{[^}]*!browserPaused/);
   assert.ok(!workText.includes('workflow_observer_event'));
   assert.ok(!workText.includes('chrome.storage.local.set('));
   assert.ok(!workText.includes('openworkgraph_pending_browser_events'));
@@ -56,7 +57,8 @@ test('browser-only Never record exclusions gate rich-text sensing and background
   assert.match(workText,/OWGBrowserExclusions\?\.isExcluded\?\.\(location\.hostname, document\.title\)/);
   assert.match(workText,/await globalThis\.OWGBrowserExclusions\?\.ready/);
   assert.match(workText,/changes\?\.\[LOCAL_SITE_EXCLUSIONS_KEY\]/);
-  assert.match(background,/async function deliverWorkTextSnapshot\(message, sender\) \{\s*await browserPauseReady;\s*await globalThis\.OWGBrowserExclusions\?\.ready/);
+  assert.match(background,/async function deliverWorkTextSnapshot\(message, sender(?:, epoch = browserCaptureEpoch)?\) \{\s*await browserPauseReady;\s*await globalThis\.OWGBrowserExclusions\?\.ready/);
   assert.match(background,/if \(excludedBrowserPage\(\{\.\.\.source, title: sender\.tab\.title\}\)\) return;/);
-  assert.match(background,/if \(browserPaused \|\| excludedBrowserPage\(\{\.\.\.source, title: sender\.tab\.title\}\)\) return;\s*await evidencePost\("\/v1\/work-text\/ingest"/);
+  // Pause (via captureAllowed) and exclusions are re-checked right before sending.
+  assert.match(background,/if \(!captureAllowed\(epoch\)[^;]*excludedBrowserPage\(\{\.\.\.source, title: sender\.tab\.title\}\)\) return;\s*await evidencePost\("\/v1\/work-text\/ingest"/);
 });

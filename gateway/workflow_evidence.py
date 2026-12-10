@@ -228,6 +228,13 @@ def workflow_evidence(
     return result
 
 
+def proposal_pin_bundle(bundle: dict[str, Any]) -> dict[str, Any]:
+    """Return the shared normalized export that proposal review hashes."""
+    from shared.external_ai_proposal import normalize_evidence_pin_bundle
+
+    return normalize_evidence_pin_bundle(bundle)
+
+
 __all__ = [
     "WorkflowEvidenceError",
     "load_gateway_evidence",

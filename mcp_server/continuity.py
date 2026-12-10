@@ -22,6 +22,7 @@ _STOP_TOKENS = {
     "excel", "word", "powerpoint", "drive", "sheet", "sheets", "document",
     "documents", "window", "page", "home", "inbox", "draft", "drafts",
     "github", "jira", "linear", "claude", "chatgpt", "codex", "cursor",
+    "hubspot", "zendesk", "servicenow", "asana",
     "renewal", "pricing", "price", "customer", "account", "contract", "quote",
     "invoice", "issue", "ticket", "project", "review", "update", "request",
     "order", "report", "task", "case",
@@ -982,6 +983,10 @@ def build_continuity_context(
             # Counts describe this authorized input only, not the full store.
             "distinct_stable_resources_in_input": distinct_resource_count,
             "resources_omitted_by_limit": distinct_resource_count - len(resources),
+            # Keep the existing public coverage aliases for older consumers.
+            "distinct_stable_resources_observed": distinct_resource_count,
+            "resources_truncated": distinct_resource_count > len(resources),
+            "older_resources_omitted": distinct_resource_count - len(resources),
             "returned_resources_with_conflicting_navigation": sum(
                 resource.get("resolver_locator_status") == "conflicting_observations" for resource in resources
             ),
@@ -1013,6 +1018,11 @@ def build_continuity_context(
         "authoritative": False,
         "derived": True,
         "purpose": "cross_app_and_cross_agent_work_continuity",
+        **({"omitted_resources_guidance": (
+            f"{distinct_resource_count - len(resources)} older observed resource(s) are not listed here. "
+            "Page get_workflow_trace without a query, or use search_work, before concluding "
+            "that earlier work did not involve another resource."
+        )} if distinct_resource_count > len(resources) else {}),
     }
 
 

@@ -166,6 +166,10 @@ def test_graph_coverage_reports_resource_and_candidate_limits():
     assert len(result["resources"]) == 24
     assert coverage["distinct_stable_resources_in_input"] == 30
     assert coverage["resources_omitted_by_limit"] == 6
+    assert coverage["distinct_stable_resources_observed"] == 30
+    assert coverage["resources_truncated"] is True
+    assert coverage["older_resources_omitted"] == 6
+    assert result["omitted_resources_guidance"].startswith("6 older observed resource(s)")
     assert len(result["resource_relations"]) == 24
     assert coverage["resource_relations_omitted_by_limit"] == 276 - 24
     assert len(result["candidates"]) == 12
