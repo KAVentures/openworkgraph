@@ -77,6 +77,9 @@ _MEETING_PARTICIPANT = re.compile(
     r"voice\s+message|file|sticker|gif|link|message|attachment)|skickade\s+(?:en|ett)|"
     r"har\s+delat|delade\s+(?:ett|en)|bjöd\s+in\s+dig|har\s+bjudit\s+in\s+dig|har\s+accepterat|har\s+avböjt|"
     r"hat\s+(?:ein|eine|einen)\s+\w+\s+(?:mit\s+ihnen|mit\s+dir)\s+geteilt|hat\s+sie\s+eingeladen|"
+    r"reacted\s+(?:with|to)|left\s+a\s+comment|commented\s+on|approved\s+these\s+changes|"
+    r"requested\s+changes|mentioned\s+you|replied\s+to\s+(?:your|you)|is\s+now\s+following\s+you|"
+    r"started\s+following\s+you|liked\s+your|reagerade|kommenterade|nämnde\s+dig|"
     r"a\s+partagé|vous\s+a\s+invité|ha\s+compartido|te\s+ha\s+invitado)(?![\w]))"
 )
 _SLASH_SIGNATURE = re.compile(

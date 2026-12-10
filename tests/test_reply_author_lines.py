@@ -175,3 +175,28 @@ def test_european_notices_are_protected(text, leaks):
 def test_european_notices_without_a_person_stay_readable(text):
     for out in _both(text):
         assert out == text
+
+
+@pytest.mark.parametrize("text,leaks", [
+    ("Last edited by Quirin Habermehl 2 hours ago", ("Quirin", "Habermehl")),
+    ("Created by Ylvi Brennecke on Mar 3", ("Ylvi", "Brennecke")),
+    ("Senast ändrad av Ylvi Brennecke", ("Ylvi", "Brennecke")),
+    ("Zuletzt bearbeitet von Ottilie Brandauer", ("Ottilie", "Brandauer")),
+    ("Modifié par Gaëlle Morvan", ("Gaëlle", "Morvan")),
+    ("Quirin Habermehl reacted with 👍", ("Quirin", "Habermehl")),
+    ("Quirin Habermehl left a comment", ("Quirin", "Habermehl")),
+    ("Quirin Habermehl approved these changes", ("Quirin", "Habermehl")),
+    ("Quirin Habermehl liked your post", ("Quirin", "Habermehl")),
+])
+def test_attributions_and_reactions_are_protected(text, leaks):
+    for out in _both(text):
+        assert not any(leak in out for leak in leaks), out
+
+
+@pytest.mark.parametrize("text", [
+    "Approved by Finance", "Created by Google Cloud Build", "Owned by Platform Team",
+    "Reviewed by GitHub Actions", "dependabot reacted with 🎉", "Sales Team commented on this",
+])
+def test_team_and_product_attributions_stay_readable(text):
+    for out in _both(text):
+        assert out == text
