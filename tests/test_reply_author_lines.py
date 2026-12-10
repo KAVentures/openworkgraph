@@ -137,3 +137,22 @@ def test_calendar_and_sharing_notices_are_protected(text, leaks):
 def test_calendar_notices_about_teams_stay_readable(text):
     for out in _both(text):
         assert out == text
+
+
+@pytest.mark.parametrize("text,leaks", [
+    ("Missed call from Quirin Habermehl", ("Quirin", "Habermehl")),
+    ("Quirin Habermehl is calling…", ("Quirin", "Habermehl")),
+    ("Voicemail from Ylvi Brennecke", ("Ylvi", "Brennecke")),
+    ("FaceTime: Ottilie Brandauer", ("Ottilie", "Brandauer")),
+    ("Ylvi Brennecke sent you a message", ("Ylvi", "Brennecke")),
+    ("Ylvi Brennecke sent a photo", ("Ylvi", "Brennecke")),
+])
+def test_call_and_message_notifications_are_protected(text, leaks):
+    for out in _both(text):
+        assert not any(leak in out for leak in leaks), out
+
+
+@pytest.mark.parametrize("text", ["Call from Unknown", "Support Team sent you a message"])
+def test_notifications_without_a_person_stay_readable(text):
+    for out in _both(text):
+        assert out == text

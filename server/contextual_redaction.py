@@ -157,6 +157,8 @@ STRONG_CUES = (
     r"chat\s+with|chatting\s+with|meeting\s+with|meet\s+with|call\s+with|call|called|calling|"
     r"sync\s+with|coffee\s+with|lunch\s+with|dinner\s+with|catch-?up\s+with|1:1\s+with|interview\s+with|"
     r"session\s+with|intro\s+with|check-?in\s+with|lunch\s+med|fika\s+med|kaffe\s+med|"
+    r"missed\s+call\s+from|call\s+from|voicemail\s+from|facetime|missat\s+samtal\s+från|röstmeddelande\s+från|"
+    r"verpasster\s+anruf\s+von|anruf\s+von|appel\s+manqué\s+de|llamada\s+perdida\s+de|"
     r"message\s+from|email\s+from|mail\s+from|reply\s+to|cc|bcc|attendee|assigned\s+to|assignee|dm\s+with|"
     r"owner|contact|dear|hi|hello|hej|hejsan|kära|käre|hallå|tjena|hei|hallo|liebe|lieber|bonjour|hola|querid[oa]|estimad[oa]|möte\s+med|samtal\s+med|ring|ringa|"
     r"skickat\s+av|tilldelad|mottagare|avsändare|patient|c/o|care\s+of|attn\.?|"

@@ -72,7 +72,9 @@ _MEETING_PARTICIPANT = re.compile(
     # "Ylvi Brennecke invited you to …", "Ottilie Brandauer shared a document with you".
     r"has\s+accepted|has\s+declined|has\s+tentatively|has\s+proposed|accepted\s+your|declined\s+your|"
     r"invited\s+you|has\s+invited\s+you|shared\s+(?:a|an|the)\s+\w+\s+with\s+you|has\s+shared|"
-    r"\(via\s+[A-Z][\w ]{1,30}\)|hat\s+(?:zugesagt|abgesagt)|har\s+(?:tackat|bjudit))(?![\w]))"
+    r"\(via\s+[A-Z][\w ]{1,30}\)|hat\s+(?:zugesagt|abgesagt)|har\s+(?:tackat|bjudit)|"
+    r"is\s+calling|ringer|ruft\s+an|vous\s+appelle|sent\s+you\s+(?:a|an)|sent\s+(?:a|an)\s+(?:photo|video|"
+    r"voice\s+message|file|sticker|gif|link|message|attachment)|skickade\s+(?:en|ett))(?![\w]))"
 )
 _SLASH_SIGNATURE = re.compile(
     r"(?<![\w/])/[ \t]+([A-ZÅÄÖ][a-zåäö]{2,40})(?=\s*(?:$|[\n.,;]))"
