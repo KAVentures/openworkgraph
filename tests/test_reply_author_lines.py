@@ -5631,3 +5631,13 @@ def test_german_doctoral_titles_and_abbreviated_family():
     for title in ("Dr. med. Vorlage Brief", "Fam. Urlaub Planung"):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_degree_abbreviations_are_not_the_french_monsieur():
+    for out in _both("M.Sc. Anna Lindqvist"):
+        assert out.startswith("M.Sc. PERSON_") and "Lindqvist" not in out, out
+    for title in ("M.Sc. Informatik Bewerbung", "M.A. Germanistik Studium"):
+        for out in _both(title):
+            assert out == title, (title, out)
+    for out in _both("M. Dupont - Rendez-vous"):
+        assert "Dupont" not in out, out
