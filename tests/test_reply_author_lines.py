@@ -6045,3 +6045,26 @@ def test_addressed_and_bracketed_names_after_document_words():
     ):
         for out in _both(title):
             assert out == title
+
+
+def test_names_introduced_with_von_or_followed_by_a_recipient():
+    for title in (
+        "Arbeitsvertrag von Ylvi Habermehl",
+        "Krankmeldung von Quirin Habermehl",
+        "Läkarintyg från Ylvi Habermehl",
+        "Kündigung von Quirin Habermehl an Vodafone",
+    ):
+        for out in _both(title):
+            assert "Habermehl" not in out
+    for out in _both("Kündigung von Ylvi Habermehl an Vodafone"):
+        assert out.endswith(" an Vodafone")
+    for title in (
+        "Kündigung von Vodafone",
+        "Rechnung von Amazon",
+        "Mahnung von Deutsche Bahn",
+        "Kündigung von Vertrag Mobilfunk",
+        "Kündigung Vertrag Ylvi an Vodafone",
+        "Kontoauszug von Deutsche Bank",
+    ):
+        for out in _both(title):
+            assert out == title
