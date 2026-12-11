@@ -5775,3 +5775,19 @@ def test_organ_donor_cards_and_care_directives():
     for title in ("Organspendeausweis Bestellen Online", "Living will Template Free", "Advance directive Form California"):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_hiring_checks_dismissal_tails_and_day_numbers():
+    for title, raw in (
+        ("Anställningsintervju Quirin Habermehl", "Habermehl"),
+        ("Referenzcheck Ylvi Habermehl", "Ylvi"),
+        ("Reference check - Anna Lindqvist", "Lindqvist"),
+        ("Kündigung Quirin Habermehl fristlos", "Quirin"),
+    ):
+        for out in _both(title):
+            assert raw not in out, (title, out)
+    for out in _both("Onboarding Ylvi Habermehl Tag 1"):
+        assert out.endswith(" Tag 1") and "Habermehl" not in out, out
+    for title in ("Kündigung Muster Vorlage fristlos", "Reference check Template Questions", "Tag der offenen Tür"):
+        for out in _both(title):
+            assert out == title, (title, out)
