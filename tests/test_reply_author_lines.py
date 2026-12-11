@@ -5017,3 +5017,30 @@ def test_credit_and_debt_titles_protect_the_person():
     ):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_court_papers_protect_the_party():
+    for title in (
+        "Strafbefehl Quirin Habermehl",
+        "Vorladung Quirin Habermehl",
+        "Gerichtstermin Quirin Habermehl",
+        "Scheidungsantrag Quirin Habermehl",
+        "Mahnbescheid Quirin Habermehl",
+        "Räumungsklage Quirin Habermehl",
+        "Einstweilige Verfügung Quirin Habermehl",
+        "Kontaktverbot Quirin Habermehl",
+        "Court date Quirin Habermehl",
+        "Custody hearing Quirin Habermehl",
+    ):
+        for out in _both(title):
+            assert "Quirin" not in out and "Habermehl" not in out, (title, out)
+    for title in (
+        "Strafbefehl Einspruch Frist",
+        "Vorladung Als Zeuge Polizei",
+        "Gerichtstermin Verschieben Krankheit",
+        "Mahnbescheid Widerspruch Muster",
+        "Einstweilige Verfügung Gewaltschutz Antrag",
+        "Court date Lookup Online",
+    ):
+        for out in _both(title):
+            assert out == title, (title, out)
