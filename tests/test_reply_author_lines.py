@@ -4672,3 +4672,20 @@ def test_donation_and_membership_records_protect_the_person():
                  "Austritt Großbritannien EU", "Zuwendungsbestätigung Muster", "Mitgliedsbeitrag Steuer absetzen"):
         local, _hosted = _both(text)
         assert local == text, local
+
+
+def test_bookings_protect_the_guest():
+    for text in (
+        "Reservation under Quirin Habermehl",
+        "Tischreservierung Quirin Habermehl",
+        "Hotelbuchung Quirin Habermehl",
+        "Passagier: Quirin Habermehl",
+        "Reisender: Quirin Habermehl",
+    ):
+        local, hosted = _both(text)
+        assert "Habermehl" not in local, local
+        assert "Habermehl" not in hosted, hosted
+    for text in ("Tischreservierung Zum Löwen", "Hotelbuchung Berlin Mitte", "Passagier: Rechte bei Verspätung",
+                 "Reservation under Review", "Hotelbuchung Stornieren Kosten"):
+        local, _hosted = _both(text)
+        assert local == text, local
