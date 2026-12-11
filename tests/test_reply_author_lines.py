@@ -5949,3 +5949,27 @@ def test_dutch_danish_and_norwegian_papers_protect_the_person():
     ):
         for out in _both(title):
             assert out == title
+
+
+def test_portuguese_polish_and_italian_papers_protect_the_person():
+    for title in (
+        "Certidão de nascimento Ylvi Habermehl",
+        "Holerite Quirin Habermehl",
+        "Atestado médico Ylvi Habermehl",
+        "Akt urodzenia Quirin Habermehl",
+        "Umowa o pracę Ylvi Habermehl",
+        "Zwolnienie lekarskie Quirin Habermehl",
+        "Certificato di nascita Ylvi Habermehl",
+        "Dichiarazione dei redditi Quirin Habermehl",
+    ):
+        for out in _both(title):
+            assert "Habermehl" not in out
+    for title in (
+        "Umowa o pracę Wzór PDF",
+        "Dichiarazione dei redditi Agenzia Entrate",
+        "Zeznanie podatkowe Urząd Skarbowy",
+        "Contrato de trabalho Modelo Simples",
+        "Contratto di affitto Modello Word",
+    ):
+        for out in _both(title):
+            assert out == title
