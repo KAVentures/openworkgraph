@@ -6280,3 +6280,34 @@ def test_bank_statements_and_debt_papers_protect_the_account_holder():
     ):
         for out in _both(title):
             assert out == title
+
+
+def test_vehicle_papers_and_driving_licences_protect_the_holder():
+    for title in (
+        "Carte grise Quirin Habermehl.pdf",
+        "Libretto di circolazione Ylvi Habermehl",
+        "Kentekenbewijs Quirin Habermehl",
+        "V5C Ylvi Habermehl",
+        "Permis de conduire - Quirin Habermehl",
+        "Patente di guida Ylvi Habermehl.jpg",
+        "Rijbewijs Quirin Habermehl",
+        "Kørekort Ylvi Habermehl",
+        "Førerkort Quirin Habermehl",
+        "Prawo jazdy Ylvi Habermehl",
+        "Carta de condução Quirin Habermehl",
+        "Carnet de conducir Ylvi Habermehl",
+    ):
+        for out in _both(title):
+            assert "Habermehl" not in out
+    for title in (
+        "Carte grise ANTS démarche en ligne",
+        "Patente di guida Rinnovo Motorizzazione Civile",
+        "Kørekort Fornyelse Borger",
+        "Carte grise Changement Adresse",
+        "Permis de conduire Points Perdus",
+        "Carnet de conducir DGT Cita Previa",
+        "V5C Logbook DVLA",
+        "Førerkort Statens Vegvesen",
+    ):
+        for out in _both(title):
+            assert out == title
