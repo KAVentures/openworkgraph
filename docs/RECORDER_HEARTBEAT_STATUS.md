@@ -42,3 +42,42 @@ read path, then update desktop clients to emit health reports. Until all
 components are deployed, state will remain unknown. Health reporting does not
 migrate or delete any historical evidence; do the legacy cloud-data cleanup
 only after device-first redaction is actually active.
+
+
+## Local durable queue health
+
+The native heartbeat's existing `outbox_pending` remains the total number of
+locally retained queue rows. Its additive `activity.outbox` object gives
+`total`, `deliverable` (not currently blocked), `blocked`, `retry_deferred`
+and `blocked_without_retry` counts from one SQLite snapshot. The last two
+counts partition `blocked`; they do not represent additional rows. These are counts, not content or verified successful
+server ingestion. This local detail is not included in the minimal hosted
+recorder heartbeat protocol above.
+
+Unreadable JSON, invalid stored UTF-8, inconsistent event identities, and
+unrepresentable observation intervals are isolated in the same SQLite table
+with a content-free blocked reason. Legacy schema upgrades are additive;
+blocked rows survive restart and are not acknowledged as delivered. Valid
+rows continue in queue order, with bounded scanning of unreadable prefixes.
+A structurally readable row can still fail full server validation. The sender
+isolates explicitly indexed HTTP 422 rejections (including the local API's
+redacted string indexes) and continues with the remaining rows. HTTP 413
+causes bounded batch splitting; only an individually rejected event is
+deferred. Ambiguous validation errors, authorization errors, throttling,
+network failures and server errors do not permanently classify individual
+events as invalid. The sender retains the affected rows, stores only a
+content-free reason, and retries on subsequent polls.
+
+A deferred rejection is eligible for another attempt after five minutes;
+at most one deferred row is reactivated per poll, including after a
+backward wall-clock correction. Each delivery cycle submits at most 12
+requests, with at most 500 events per request. Follow-up submissions
+recheck exact pending envelopes, and successful acknowledgements remove
+only the exact submitted envelope still present in the queue. An HTTP
+success indicates acknowledgement, not independent proof of downstream
+storage or business facts.
+
+Older concurrently running collector binaries do not honor the new blocked
+and retry markers, so update local collector/server components together.
+No automatic raw-payload upload, repair, or deletion of unclassifiable
+rows is performed. See [local evidence deletion](LOCAL_EVIDENCE_DELETION.md).

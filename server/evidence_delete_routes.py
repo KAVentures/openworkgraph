@@ -45,15 +45,19 @@ def delete_local_evidence(request: EvidenceDeleteRequest) -> dict[str, Any]:
         since, until = normalize_range(request.since, request.until)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return delete_evidence_range(since, until, include_agent_conversations=request.include_agent_conversations)
 
+
+def delete_evidence_range(since: str, until: str, *, include_agent_conversations: bool = False,
+                          reason: str = "manual_range_deletion") -> dict[str, Any]:
+    """Every local store a range deletion must reach; shared by other deletion paths."""
+    since, until = normalize_range(since, until)
     with _DELETE_LOCK:
         was_running = bool(worker_status().get("worker_running"))
-        if was_running:
-            stop_sync_worker()
-
-        add_tombstone(since, until)
-        if request.include_agent_conversations:
-            add_conversation_tombstone(since, until)
+        tombstone_written = False
+        completed = False
+        sync_restart_failed = False
+        sync_state = None
 
         result: dict[str, Any] | None = None
         pruned_outbox = 0
@@ -66,7 +70,15 @@ def delete_local_evidence(request: EvidenceDeleteRequest) -> dict[str, Any]:
         history_generation = 0
         verification: dict[str, Any] = {}
         try:
+            # Stop the managed uploader before mutating deletion state. Do
+            # not restart it automatically on a partial or unverified purge.
+            if was_running:
+                stop_sync_worker()
             sync_state = SyncState(DATA_DIR / "gateway_sync_state.db")
+            add_tombstone(since, until)
+            tombstone_written = True
+            if include_agent_conversations:
+                add_conversation_tombstone(since, until)
             gateway_cursor = sync_state.get_int("last_local_event_id", 0)
             jsonl_removed = rewrite_jsonl_range(since, until)
             outbox = EventOutbox(DATA_DIR / "collector_outbox.db")
@@ -77,10 +89,10 @@ def delete_local_evidence(request: EvidenceDeleteRequest) -> dict[str, Any]:
             skipped_gateway = sync_state.add_skip_ids(local_ids, "local_evidence_deleted")
             screenshots_removed = remove_local_screenshots(list(result.get("screenshot_paths") or []))
             deleted_work_text = delete_work_text_range(since, until)
-            if request.include_agent_conversations:
+            if include_agent_conversations:
                 conversations = delete_agent_conversations_range(since, until)
             analytics.clear_summary_cache()
-            history_generation = bump_history_generation(reason="manual_range_deletion")
+            history_generation = bump_history_generation(reason=reason)
 
             audit_deletion(
                 since=since,
@@ -93,22 +105,41 @@ def delete_local_evidence(request: EvidenceDeleteRequest) -> dict[str, Any]:
             # Re-read every store before sync restarts; a verifier fault never undoes the deletion.
             try:
                 verification = verify_range(
-                    since, until, include_agent_conversations=request.include_agent_conversations)
+                    since, until, include_agent_conversations=include_agent_conversations)
             except Exception as exc:  # pragma: no cover - defensive
                 verification = {"verified_clean": False, "verification_error": type(exc).__name__}
+            completed = bool(verification.get("verified_clean"))
+            if not completed:
+                # A receipt with unresolved stores is not permission to
+                # automatically share them. Retain the user's ability to
+                # explicitly resume after inspecting/retrying deletion.
+                sync_state.set_bool("sharing_paused", True)
         except Exception as exc:
             analytics.clear_summary_cache()
-            raise HTTPException(
-                status_code=500,
-                detail=(
-                    "Local deletion was only partially completed. The requested time range remains "
-                    "tombstoned so late evidence cannot repopulate it. Retry the deletion. "
-                    f"Details: {str(exc)[:220]}"
-                ),
-            ) from exc
+            try:
+                if sync_state is None:
+                    sync_state = SyncState(DATA_DIR / "gateway_sync_state.db")
+                sync_state.set_bool("sharing_paused", True)
+            except Exception:
+                pass  # do not mask the original failure or restart the worker
+            detail = (
+                "Local deletion was only partially completed. "
+                "The requested evidence range remains tombstoned. "
+                "Retry the deletion before resuming sharing."
+                if tombstone_written else
+                "The deletion boundary could not be established. "
+                "No successful deletion is claimed. Check local deletion state before resuming sharing."
+            )
+            # Do not expose raw exception messages or paths from private stores.
+            raise HTTPException(status_code=500, detail=detail) from exc
         finally:
-            if was_running:
-                start_sync_worker(CONFIG_PATH)
+            if was_running and completed:
+                try:
+                    start_sync_worker(CONFIG_PATH)
+                except Exception:
+                    # The verified local purge succeeded. A separate
+                    # worker-launch failure must not misreport deletion.
+                    sync_restart_failed = True
 
         local_ids = [int(value) for value in (result or {}).get("local_ids") or []]
         at_or_before_cursor = sum(1 for value in local_ids if value <= gateway_cursor)
@@ -122,10 +153,12 @@ def delete_local_evidence(request: EvidenceDeleteRequest) -> dict[str, Any]:
             "collector_outbox_events_removed": int(pruned_outbox),
             "gateway_local_rows_marked_never_share": int(skipped_gateway),
             "screenshots_removed": int(screenshots_removed),
-            "agent_conversations_included": bool(request.include_agent_conversations),
+            "agent_conversations_included": bool(include_agent_conversations),
             "agent_conversation_messages_deleted": int(conversations["agent_session_messages"]),
             "agent_working_detail_deleted": int(conversations["agent_working_detail"]),
             "late_delivery_suppressed": True,
+            "sharing_paused_after_unverified_deletion": not completed,
+            "sync_restart_failed": sync_restart_failed,
             "history_generation": int(history_generation),
             "context_pulse_cursors_invalidated": True,
             "gateway_recall_performed": False,

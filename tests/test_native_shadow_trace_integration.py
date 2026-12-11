@@ -1,4 +1,6 @@
 """Contract regression against the existing native hook-to-trace endpoint."""
+from starlette.requests import Request
+
 from server import agent_execution_trace_routes as routes
 from shared.agent_evidence import agent_event_to_evidence
 from shared.claude_code_adapter import claude_hook_to_agent_events
@@ -16,7 +18,8 @@ def test_native_hook_trace_review_contract(monkeypatch):
     raw = [agent_event_to_evidence(tool)]
     monkeypatch.setattr(routes, "_require_agent_report_read", lambda request: None)
     monkeypatch.setattr(routes, "load_recent_evidence", lambda **kwargs: raw)
-    trace = routes.get_agent_execution_traces(None)
+    request = Request({"type": "http", "method": "GET", "path": "/v1/agent-execution-traces", "headers": []})
+    trace = routes.get_agent_execution_traces(request)
     [run] = trace["executions"]
     [event] = run["events"]
     declaration = {"package_sha256": "a"*64, "cases": [{
