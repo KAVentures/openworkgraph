@@ -6221,3 +6221,32 @@ def test_residence_and_work_permits_protect_the_holder():
     ):
         for out in _both(title):
             assert out == title
+
+
+def test_sworn_statements_and_protection_orders_protect_the_person():
+    for title in (
+        "Gewaltschutzantrag Quirin Habermehl",
+        "Näherungsverbot Ylvi Habermehl",
+        "Dépôt de plainte Quirin Habermehl",
+        "Politianmeldelse Quirin Habermehl",
+        "Vittnesmål Ylvi Habermehl",
+        "Förhörsprotokoll Quirin Habermehl",
+        "Vernehmungsprotokoll Ylvi Habermehl",
+        "Affidavit Ylvi Habermehl.docx",
+        "Eidesstattliche Versicherung Quirin Habermehl",
+        "Sworn statement Ylvi Habermehl",
+        "Statutory declaration - Quirin Habermehl",
+    ):
+        for out in _both(title):
+            assert "Habermehl" not in out
+    for title in (
+        "Affidavit of Support Form I-864 - USCIS",
+        "Eidesstattliche Versicherung Muster",
+        "Statutory Declaration Form Australia",
+        "Vittnesmål Rättegång Göteborg",
+        "Förhörsprotokoll Polisen Malmö",
+        "Affidavit Notary Public New York",
+        "Denuncia Smarrimento Documenti Carabinieri",
+    ):
+        for out in _both(title):
+            assert out == title
