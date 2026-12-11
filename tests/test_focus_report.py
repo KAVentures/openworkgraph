@@ -70,3 +70,48 @@ with TestClient(app) as client:
     assert r.status_code == 200 and r.json()["app_switches"] == 2, r.text
     assert client.get(path + "&tz=No/Zone", headers=owner).status_code == 422
 ''', tmp_path)
+
+
+def test_opt_in_usage_counts_authenticated_success_and_known_mcp_reports(tmp_path):
+    _run(SEED + r'''
+import os
+from pathlib import Path
+from fastapi.testclient import TestClient
+from server.secure_app import app
+from server import local_auth
+from server.module_usage import ENV, snapshot
+
+counter_path = Path(os.environ["WORKFLOW_OBSERVER_DATA"]).parent / "module-usage.sqlite"
+os.environ.pop(ENV, None)
+with TestClient(app) as client:
+    owner = {"Authorization": "OWG-Session " + local_auth.create_dashboard_session()}
+    bearer = {"Authorization": "Bearer " + local_auth.ensure_api_token()}
+    path = "/v1/focus-report?start=2024-03-04&end=2024-03-04"
+    assert client.get(path, headers=owner).status_code == 200
+    assert not counter_path.exists()
+    os.environ[ENV] = str(counter_path)
+    assert client.get(path).status_code == 401
+    assert client.get(path, headers=bearer).status_code == 403
+    assert client.get(path + "&tz=No/Zone", headers=owner).status_code == 422
+    assert not counter_path.exists()
+    assert client.get(path, headers=owner).status_code == 200
+    assert snapshot(counter_path)["counts"] == {"focus-report": 1}
+
+    endpoint = "/v1/mcp-activity"
+    success = {"tool": "search_work", "status": "ok", "client": "not-persisted"}
+    assert client.post(endpoint, json=success).status_code == 401
+    for report in (
+        {"tool": "search_work", "status": "denied"},
+        {"tool": "search_work"},
+        {"tool": "private customer name", "status": "ok"},
+        success,
+    ):
+        response = client.post(endpoint, headers=bearer, json=report)
+        assert response.status_code == 200, response.text
+    result = snapshot(counter_path)
+    assert result["reported_successful_mcp_calls"] == {"search_work": 1}, result
+    assert result["counts"] == {"focus-report": 1}, result
+    os.environ.pop(ENV)
+    assert client.get(path, headers=owner).status_code == 200
+    assert snapshot(counter_path) == result
+''', tmp_path)

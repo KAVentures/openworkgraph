@@ -3,8 +3,9 @@
 This is an incremental migration, not a replacement dashboard or new permission
 system. Preserve the existing route ordering, handler checks and all legacy MCP
 clients. The first inventory owns local event-log route groups and agent
-procurement routes, focus reporting, communications mining and automation monitoring. Other event-log surfaces, process intelligence, SAP,
-ServiceNow, Gateway and hosted MCP still require separate inventory and migration.
+procurement routes, focus reporting, communications mining and automation
+monitoring. Other event-log surfaces, process intelligence, SAP, ServiceNow,
+Gateway and hosted MCP still require separate inventory and migration.
 
 ## Inspect the registry
 
@@ -27,9 +28,9 @@ in an existing private directory, then restart the local server. Never point it
 at the work evidence database or a shared/cloud-synced path. Unsetting it stops
 collection. Delete the counter database to reset counts once collection stops.
 
-Only 2xx local API responses associated with the migrated, static router
-templates are counted. The persisted schema contains only fixed module keys and
-integer counts. It does not contain paths, arguments, case IDs, timestamps,
+The module metric counts only 2xx local API responses associated with the
+migrated, static router templates. The persisted schema contains only fixed
+module keys, allowlisted tool names and integer counts. It does not contain paths, arguments, case IDs, timestamps,
 account identifiers, agent prompts, content, or user identities. No automatic
 upload, telemetry SDK or remote endpoint is introduced.
 
@@ -41,8 +42,8 @@ This prints a small JSON report locally. It is not a measure of active users,
 tab opens, individual performance, successful business tasks, or unique MCP
 calls. Polling, retries and different workloads can bias the counts; failures
 to write the optional database may undercount. Never use these counts to rank
-employees. Dashboard-open and MCP-call counters need separate fixed-label
-instrumentation and explicit pilot consent; organization aggregates require a
+employees. Dashboard opens and optional MCP tool groups still need separate
+fixed-label instrumentation; organization aggregates require a
 separate reviewed privacy-floor and disclosure policy.
 
 ## Follow-on acceptance
