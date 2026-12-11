@@ -4728,3 +4728,23 @@ def test_tax_and_benefit_claims_protect_the_claimant():
                  "Pflegegeld Höhe Tabelle", "BAföG Rechner Online", "Rentenantrag Stellen Unterlagen"):
         local, _hosted = _both(text)
         assert local == text, local
+
+
+def test_family_status_papers_protect_the_person():
+    for text in (
+        "Mutterpass Quirin Habermehl",
+        "Vaterschaftsanerkennung Quirin Habermehl",
+        "Sorgerechtserklärung Quirin Habermehl",
+        "Unterhaltsvorschuss Quirin Habermehl",
+        "Namensänderung Quirin Habermehl",
+        "Adoptionsantrag Quirin Habermehl",
+        "Jugendamt Quirin Habermehl",
+        "Tierarzt Rechnung Quirin Habermehl",
+    ):
+        local, hosted = _both(text)
+        assert "Habermehl" not in local, local
+        assert "Habermehl" not in hosted, hosted
+    for text in ("Unterhalt Düsseldorfer Tabelle", "Jugendamt Berlin Mitte", "Namensänderung Nach Hochzeit",
+                 "Cloud Adoption Framework Azure", "Adoption Rate Metrics Dashboard"):
+        local, _hosted = _both(text)
+        assert local == text, local
