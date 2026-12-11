@@ -6068,3 +6068,23 @@ def test_names_introduced_with_von_or_followed_by_a_recipient():
     ):
         for out in _both(title):
             assert out == title
+
+
+def test_shouted_titles_protect_the_name_after_a_document_word():
+    for title in (
+        "RATENZAHLUNG YLVI HABERMEHL",
+        "ARBEITSVERTRAG QUIRIN HABERMEHL",
+        "CV YLVI HABERMEHL",
+    ):
+        for out in _both(title):
+            assert "HABERMEHL" not in out
+    for title in (
+        "MAHNUNG DEUTSCHE BAHN",
+        "ARBEITSVERTRAG BERLIN MITTE",
+        "STEUERBESCHEID FINANZAMT MÜNCHEN",
+        "LEBENSLAUF MUSTER WORD",
+        "CV SENIOR DEVELOPER",
+        "KÜNDIGUNG FRISTLOS ZUM MONATSENDE",
+    ):
+        for out in _both(title):
+            assert out == title

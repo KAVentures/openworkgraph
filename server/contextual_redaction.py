@@ -1045,7 +1045,7 @@ _HR_FILE_RE = re.compile(
 # "Sick leave: YLVI BRENNECKE", "QUIRIN HABERMEHL - CV.pdf".
 _HR_NAME_UPPER = r"[A-ZÀ-ÖØ-Þ]{3,30}(?:\s[A-ZÀ-ÖØ-Þ]{3,30}){1,2}"
 _HR_DOC_NAME_UPPER_RE = re.compile(
-    r"(?i:(?<![\w])(?:" + _HR_DOCS_GROUPED + r"))(?P<sep>\s*[-–—:|]\s*|\s+(?:FOR|FÜR|FÖR|for|für|för)\s+)"
+    r"(?i:(?<![\w])(?:" + _HR_DOCS_GROUPED + r"))(?P<sep>\s*[-–—:|]\s*|\s+(?:FOR|FÜR|FÖR|for|für|för)\s+|(?P<space>[ \t]+))"
     r"(?P<name>" + _HR_NAME_UPPER + r")(?=\s*(?:$|[-–—|(.,;:]|\d))"
     r"|(?:^|(?<=[\s:|/\\]))(?P<name2>" + _HR_NAME_UPPER + r")(?=\s*[-–—:|]\s*(?i:" + _HR_DOCS_GROUPED + r")(?![\w]))"
 )
@@ -1958,7 +1958,9 @@ class Detector:
                 else hr_name(m), out)
         if _UPPER_PAIR_RE.search(out):
             out = _HR_DOC_NAME_UPPER_RE.sub(
-                lambda m: hr_name(m) if not any(len(w) > 1 and w.isupper() and w.casefold() in _ACRONYM_WORDS
+                # A bare space only joins a name when the document word is shouted too: "LEBENSLAUF YLVI HABERMEHL".
+                lambda m: m.group(0) if m.group("space") and not m.group(0)[:m.start("sep") - m.start()].isupper()
+                else hr_name(m) if not any(len(w) > 1 and w.isupper() and w.casefold() in _ACRONYM_WORDS
                                                 for w in (m.group("name") or m.group("name2")).split()) else m.group(0),
                 out)
         def hr_name_variant(m: re.Match[str]) -> str:
