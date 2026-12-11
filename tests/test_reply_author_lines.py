@@ -5690,3 +5690,22 @@ def test_benefit_notices_1099_forms_and_swedish_month_tails():
     for title in ("1099 form instructions", "Kindergeldbescheid Widerspruch Muster", "Lönespecifikation Mall Excel"):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_file_label_tails_after_document_names():
+    for title, raw in (
+        ("Lohnzettel Ylvi Habermehl Q3", "Habermehl"),
+        ("Arbeitsvertrag Ylvi Habermehl v2", "Ylvi"),
+        ("Arbeitsvertrag Ylvi Habermehl final", "Habermehl"),
+        ("Lebenslauf Quirin Habermehl englisch", "Quirin"),
+        ("Lebenslauf Quirin Habermehl DE", "Habermehl"),
+        ("CV Ylvi Habermehl EN", "Ylvi"),
+        ("Resume Quirin Habermehl updated", "Habermehl"),
+    ):
+        for out in _both(title):
+            assert raw not in out, (title, out)
+    for out in _both("Zeugnis Ylvi Habermehl Kopie"):
+        assert out.endswith(" Kopie") and "Habermehl" not in out, out
+    for title in ("Lebenslauf Vorlage Word final", "CV Template Modern EN", "Arbeitsvertrag Muster Teilzeit v2"):
+        for out in _both(title):
+            assert out == title, (title, out)
