@@ -5595,3 +5595,24 @@ def test_wallet_private_keys_and_monero_addresses_are_tokenized():
             assert raw not in out and kind in out, (title, out)
     for out in _both("Lösegeld Bitcoin Adresse"):
         assert out == "Lösegeld Bitcoin Adresse", out
+
+
+def test_couples_and_surname_first_names_after_document_words():
+    for title, raws in (
+        ("Hyresavtal Anna och Erik Lindqvist", ("Anna", "Erik", "Lindqvist")),
+        ("Steuererklärung 2023 Thomas und Ylvi Habermehl", ("Thomas", "Ylvi", "Habermehl")),
+        ("Mietvertrag Lindqvist, Anna", ("Anna", "Lindqvist")),
+        ("Mietvertrag - Habermehl, Quirin", ("Quirin", "Habermehl")),
+    ):
+        for out in _both(title):
+            assert not any(raw in out for raw in raws), (title, out)
+    for title in (
+        "Kündigung Strom und Gas Anbieter",
+        "Mietvertrag Berlin, Mitte",
+        "Kontoauszug Sparkasse, Filiale",
+        "Arbeitsvertrag Anlage A.",
+        "Steuererklärung Mann und Frau Zusammen",
+        "Lebenslauf Deutsch und Englisch Vorlage",
+    ):
+        for out in _both(title):
+            assert out == title, (title, out)
