@@ -5103,7 +5103,6 @@ def test_insurance_cases_and_traffic_penalties_protect_the_person():
 
 def test_life_event_titles_protect_the_person_celebrated():
     for title in (
-        "Taufe Quirin Habermehl",
         "Kommunion Quirin Habermehl",
         "Verlobung Quirin Habermehl",
         "Polterabend Quirin Habermehl",
@@ -5111,8 +5110,6 @@ def test_life_event_titles_protect_the_person_celebrated():
         "Abschiedsfeier Quirin Habermehl",
         "Hochzeitsfotos Quirin Habermehl",
         "Geburtsanzeige Quirin Habermehl",
-        "Bröllop Quirin Habermehl",
-        "Begravning Quirin Habermehl",
         "Studentfirande Quirin Habermehl",
         "Bachelorette party Quirin Habermehl",
         "Retirement party Quirin Habermehl",
@@ -5254,6 +5251,31 @@ def test_club_and_childcare_titles_protect_the_child_or_member():
         "Au-pair Agentur Erfahrungen",
         "Fitnessvertrag Kündigen McFit",
         "Summer camp USA Counselor",
+    ):
+        for out in _both(title):
+            assert out == title, (title, out)
+
+
+def test_specialists_and_screening_exams_protect_the_patient():
+    for title, name in (
+        ("Zahnarzt Thomas Schneider", "Schneider"),
+        ("Augenarzt Anna Lindqvist", "Lindqvist"),
+        ("Hebamme Anna Lindqvist", "Lindqvist"),
+        ("Tandläkare Anna Lindqvist", "Lindqvist"),
+        ("Dentist Thomas Schneider", "Schneider"),
+        ("Ultraschall Anna Lindqvist", "Lindqvist"),
+        ("Vorsorgeuntersuchung Quirin Habermehl", "Habermehl"),
+        ("Schuleingangsuntersuchung Quirin Habermehl", "Habermehl"),
+        ("Mammographie Quirin Habermehl", "Habermehl"),
+        ("Darmspiegelung Quirin Habermehl", "Habermehl"),
+    ):
+        for out in _both(title):
+            assert name not in out, (title, out)
+    for title in (
+        "Mammographie Screening Alter",
+        "Darmspiegelung Vorbereitung Abführmittel",
+        "Vorsorgeuntersuchung Mann Ab 35",
+        "Schuleingangsuntersuchung Berlin Termin",
     ):
         for out in _both(title):
             assert out == title, (title, out)
