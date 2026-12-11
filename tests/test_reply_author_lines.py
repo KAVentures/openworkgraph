@@ -4709,3 +4709,22 @@ def test_accident_and_police_papers_protect_the_person():
                  "Witness statement Example UK", "Schadensmeldung Haftpflicht Formular"):
         local, _hosted = _both(text)
         assert local == text, local
+
+
+def test_tax_and_benefit_claims_protect_the_claimant():
+    for text in (
+        "Elster Quirin Habermehl",
+        "Grundsteuer Quirin Habermehl",
+        "Nebenkosten Quirin Habermehl",
+        "Rentenantrag Quirin Habermehl",
+        "ALG Antrag Quirin Habermehl",
+        "Pflegegeld Quirin Habermehl",
+        "BAföG Quirin Habermehl",
+    ):
+        local, hosted = _both(text)
+        assert "Habermehl" not in local, local
+        assert "Habermehl" not in hosted, hosted
+    for text in ("Elster Online Login", "Elster Zertifikat Verlängern", "Grundsteuer Berlin Hebesatz",
+                 "Pflegegeld Höhe Tabelle", "BAföG Rechner Online", "Rentenantrag Stellen Unterlagen"):
+        local, _hosted = _both(text)
+        assert local == text, local
