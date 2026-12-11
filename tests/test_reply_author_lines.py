@@ -4843,3 +4843,25 @@ def test_later_hiring_steps_protect_the_candidate():
                  "Assessment Center Übungen", "Vertragsangebot Annehmen Formulierung"):
         local, _hosted = _both(text)
         assert local == text, local
+
+
+def test_registration_and_intake_forms_protect_the_person():
+    for title in (
+        "Anmeldebogen Quirin Habermehl",
+        "Aufnahmeantrag Quirin Habermehl",
+        "Stammdatenblatt Quirin Habermehl",
+        "Notfallkontakt Quirin Habermehl",
+        "Patientenbogen Quirin Habermehl",
+        "Anamnesebogen Quirin Habermehl",
+        "Registration form Quirin Habermehl",
+    ):
+        for out in _both(title):
+            assert "Quirin" not in out and "Habermehl" not in out, (title, out)
+    for title in (
+        "Anmeldebogen Kita Vorlage",
+        "Registration form Google Forms",
+        "Notfallkontakt iPhone Einrichten",
+        "Patientenbogen Zahnarzt Download",
+    ):
+        for out in _both(title):
+            assert out == title, (title, out)
