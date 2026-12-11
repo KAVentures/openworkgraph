@@ -4996,3 +4996,24 @@ def test_residence_permits_and_flight_tickets_protect_the_person():
     ):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_credit_and_debt_titles_protect_the_person():
+    for title in (
+        "Bonitätsauskunft Quirin Habermehl",
+        "Kontoauszüge Quirin Habermehl",
+        "Pfändung Quirin Habermehl",
+        "Privatinsolvenz Quirin Habermehl",
+        "Credit check Quirin Habermehl",
+    ):
+        for out in _both(title):
+            assert "Quirin" not in out and "Habermehl" not in out, (title, out)
+    for title in (
+        "Pfändung Konto Freibetrag",
+        "Privatinsolvenz Dauer Restschuldbefreiung",
+        "Kontoauszüge Sparkasse Drucken",
+        "Credit check Experian Free",
+        "Bonitätsauskunft Kostenlos Online",
+    ):
+        for out in _both(title):
+            assert out == title, (title, out)
