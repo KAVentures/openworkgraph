@@ -4689,3 +4689,23 @@ def test_bookings_protect_the_guest():
                  "Reservation under Review", "Hotelbuchung Stornieren Kosten"):
         local, _hosted = _both(text)
         assert local == text, local
+
+
+def test_accident_and_police_papers_protect_the_person():
+    for text in (
+        "Unfallbericht Quirin Habermehl",
+        "Schadensmeldung Quirin Habermehl",
+        "Accident report Quirin Habermehl",
+        "Anhörungsbogen Quirin Habermehl",
+        "Polizeibericht Quirin Habermehl",
+        "Zeugenaussage Quirin Habermehl",
+        "Witness statement Quirin Habermehl",
+        "Incident report Quirin Habermehl",
+    ):
+        local, hosted = _both(text)
+        assert "Habermehl" not in local, local
+        assert "Habermehl" not in hosted, hosted
+    for text in ("Unfallbericht Vorlage PDF", "Polizeibericht Berlin Heute", "Incident report Production Outage",
+                 "Witness statement Example UK", "Schadensmeldung Haftpflicht Formular"):
+        local, _hosted = _both(text)
+        assert local == text, local
