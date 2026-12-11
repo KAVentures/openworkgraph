@@ -5655,3 +5655,22 @@ def test_document_names_followed_by_day_or_place_words():
     for title in ("Krankmeldung Muster Vorlage heute", "Skolskjuts Regler Stockholm"):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_school_conferences_504_plans_and_unfolded_document_words():
+    for title, raw in (
+        ("Zeugniskonferenz - Ylvi Habermehl, 7b", "Habermehl"),
+        ("Klassenkonferenz Quirin Habermehl", "Quirin"),
+        ("504 plan Quirin Habermehl", "Habermehl"),
+    ):
+        for out in _both(title):
+            assert raw not in out, (title, out)
+    for title, kept in (
+        ("Ergotherapie Quirin Habermehl Rezept", " Rezept"),
+        ("Klassenfahrt Einverständnis Ylvi Habermehl", "Einverständnis PERSON_"),
+    ):
+        for out in _both(title):
+            assert kept in out and "Habermehl" not in out, (title, out)
+    for title in ("Ergotherapie Rezept Vorlage", "504 plan accommodations list"):
+        for out in _both(title):
+            assert out == title, (title, out)
