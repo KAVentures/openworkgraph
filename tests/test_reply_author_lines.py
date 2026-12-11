@@ -5641,3 +5641,17 @@ def test_degree_abbreviations_are_not_the_french_monsieur():
             assert out == title, (title, out)
     for out in _both("M. Dupont - Rendez-vous"):
         assert "Dupont" not in out, out
+
+
+def test_document_names_followed_by_day_or_place_words():
+    for title, raw in (
+        ("Sjukanmälan Anna Lindqvist skolan", "Lindqvist"),
+        ("Krankmeldung Quirin Habermehl morgen", "Habermehl"),
+        ("Sick note Quirin Habermehl today", "Quirin"),
+        ("Skolskjuts Ylvi Habermehl", "Ylvi"),
+    ):
+        for out in _both(title):
+            assert raw not in out, (title, out)
+    for title in ("Krankmeldung Muster Vorlage heute", "Skolskjuts Regler Stockholm"):
+        for out in _both(title):
+            assert out == title, (title, out)
