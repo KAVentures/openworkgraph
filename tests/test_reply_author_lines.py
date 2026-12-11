@@ -5582,3 +5582,16 @@ def test_pickup_codes_vaccination_cards_and_booked_venues():
             assert out == title, (title, out)
     for out in _both("Postnummer 11453 Stockholm"):
         assert "POSTCODE_" in out, out
+
+
+def test_wallet_private_keys_and_monero_addresses_are_tokenized():
+    for title, raw, kind in (
+        ("Private key 5HueCGU8rMjxEXxiPuD5BDku4MkFqeZyd4dZ1jvhTVqvbTLvyTJ", "5HueCGU8rMjx", "SECRET_"),
+        ("WIF: KwDiBf89QgGbjEhKnhXJuH7LrciVrZi3qYjgd9M7rFU73sVHnoWn", "KwDiBf89", "SECRET_"),
+        ("xprv9s21ZrQH143K3QTDL4LXw2F7HEK3wJUD2nW2nRk4stbPy6cq3jPPqjiChkVvvNKmPGJxWUtg6LnF5kejMRNNU3TGtRBeJgk33yuGBxrMPHi", "xprv9s21", "SECRET_"),
+        ("Monero-Adresse 44AFFq5kSiGBoZ4NMDwYtN18obc8AemS33DBLWs3H7otXft3XjrpDtQGv7SqSsaBYBb98uNbr2VBBEt7f2wfn3RVGQBEP3A", "44AFFq5k", "CRYPTO_ADDRESS_"),
+    ):
+        for out in _both(title):
+            assert raw not in out and kind in out, (title, out)
+    for out in _both("Lösegeld Bitcoin Adresse"):
+        assert out == "Lösegeld Bitcoin Adresse", out

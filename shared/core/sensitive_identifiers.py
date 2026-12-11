@@ -887,6 +887,13 @@ _BECH32_ADDRESS_RE = re.compile(r"(?<![\w])(?:bc|tb|ltc)1[ac-hj-np-z02-9]{25,87}
 _LEGACY_BTC_RE = re.compile(
     r"(?i:(?P<cue>\b(?:wallet|btc|bitcoin|address)\b\s*[:=#-]?\s*))(?P<value>[13][a-km-zA-HJ-NP-Z1-9]{25,34})(?![\w])"
 )
+# Monero addresses are 95 base58 characters (106 for integrated ones) that start with 4 or 8.
+_MONERO_ADDRESS_RE = re.compile(r"(?<![\w])[48][1-9A-HJ-NP-Za-km-z]{94}(?:[1-9A-HJ-NP-Za-km-z]{11})?(?![\w])")
+# Wallet private keys: a Bitcoin WIF key (51 characters from 5H/5J/5K, 52 from
+# K or L) and BIP32 extended private keys (xprv, tprv, yprv, zprv).
+_WALLET_PRIVATE_KEY_RE = re.compile(
+    r"(?<![\w])(?:5[HJK][1-9A-HJ-NP-Za-km-z]{49}|[KL][1-9A-HJ-NP-Za-km-z]{51}|[xtyz]prv[1-9A-HJ-NP-Za-km-z]{107})(?![\w])"
+)
 _SEED_PHRASE_RE = re.compile(
     r"(?i)(?P<label>\b(?:(?:secret\s+)?(?:seed|recovery|backup)\s+phrase|mnemonic(?:\s+phrase)?|seed\s+words)\s*[:=-]?\s*)"
     r"(?P<value>[a-z]{3,8}(?:[\s,]+[a-z]{3,8}){11,23})\b"
@@ -948,6 +955,8 @@ def _redact_wallets_and_locations(text: str) -> str:
     text = _ETH_ADDRESS_RE.sub(lambda m: stable_token("CRYPTO_ADDRESS", m.group(0).lower()), text)
     text = _BECH32_ADDRESS_RE.sub(lambda m: stable_token("CRYPTO_ADDRESS", m.group(0).lower()), text)
     text = _LEGACY_BTC_RE.sub(lambda m: m.group("cue") + stable_token("CRYPTO_ADDRESS", m.group("value")), text)
+    text = _MONERO_ADDRESS_RE.sub(lambda m: stable_token("CRYPTO_ADDRESS", m.group(0)), text)
+    text = _WALLET_PRIVATE_KEY_RE.sub(lambda m: stable_token("SECRET", m.group(0)), text)
     text = _SEED_PHRASE_RE.sub(lambda m: m.group("label") + stable_token("SECRET", " ".join(m.group("value").split())), text)
     text = _KEY_CODE_RE.sub(lambda m: m.group("label") + stable_token("SECRET", m.group("value")), text)
     text = _redact_code_list_tails(text)
