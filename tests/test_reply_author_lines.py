@@ -5674,3 +5674,19 @@ def test_school_conferences_504_plans_and_unfolded_document_words():
     for title in ("Ergotherapie Rezept Vorlage", "504 plan accommodations list"):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_benefit_notices_1099_forms_and_swedish_month_tails():
+    for title, raw in (
+        ("Kindergeldbescheid Ylvi Habermehl", "Habermehl"),
+        ("Elterngeldbescheid - Quirin Habermehl", "Quirin"),
+        ("Lönespecifikation Ylvi Habermehl mars", "Ylvi"),
+        ("Lönespecifikation Anna Lindqvist augusti", "Lindqvist"),
+        ("1099-NEC Ylvi Habermehl", "Habermehl"),
+        ("Form 1099 Quirin Habermehl", "Quirin"),
+    ):
+        for out in _both(title):
+            assert raw not in out, (title, out)
+    for title in ("1099 form instructions", "Kindergeldbescheid Widerspruch Muster", "Lönespecifikation Mall Excel"):
+        for out in _both(title):
+            assert out == title, (title, out)
