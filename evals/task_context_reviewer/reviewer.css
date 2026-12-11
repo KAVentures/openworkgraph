@@ -1,0 +1,28 @@
+* { box-sizing: border-box; }
+:root { color-scheme: light dark; font-family: system-ui, sans-serif; line-height: 1.5; }
+body { margin: 0; background: Canvas; color: CanvasText; }
+header, footer { padding: 1rem max(1rem, calc((100% - 78rem) / 2)); background: color-mix(in srgb, CanvasText 6%, Canvas); }
+header h1 { margin: 0; font-size: 1.6rem; }
+header p { margin: .25rem 0 0; }
+main { max-width: 78rem; margin: auto; padding: 1rem; }
+section { margin-bottom: 1.25rem; }
+h2 { font-size: 1.25rem; }
+h3 { font-size: 1.12rem; }
+h4 { font-size: 1rem; margin-bottom: .35rem; }
+.fields, .toolbar, .actions { display: flex; flex-wrap: wrap; align-items: end; gap: .75rem; }
+label { display: flex; flex-direction: column; gap: .25rem; font-weight: 500; }
+input, select, textarea, button { font: inherit; border: 1px solid GrayText; border-radius: .4rem; background: Canvas; color: CanvasText; padding: .5rem; min-width: 0; }
+button { cursor: pointer; }
+button:disabled { opacity: .5; cursor: default; }
+button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 3px solid Highlight; outline-offset: 2px; }
+.review-grid { display: grid; grid-template-columns: minmax(12rem, 1fr) minmax(0, 3fr); gap: 1rem; }
+nav { border-right: 1px solid GrayText; padding-right: .75rem; min-width: 0; }
+nav ol { list-style: none; padding: 0; margin: 0; }
+nav button { width: 100%; text-align: left; overflow-wrap: anywhere; margin: .2rem 0; }
+nav button[aria-current="true"] { border: 2px solid Highlight; }
+pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; background: color-mix(in srgb, CanvasText 5%, Canvas); padding: .75rem; border-radius: .35rem; max-height: 28rem; overflow: auto; }
+.grade { display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: .75rem; padding: 1rem; border: 1px solid GrayText; border-radius: .5rem; }
+.grade .actions, .grade p, #reason-label { grid-column: 1 / -1; }
+[hidden] { display: none !important; }
+#status, #grade-status { min-height: 1.5rem; }
+@media (max-width: 640px) { .review-grid { grid-template-columns: 1fr; } nav { border-right: none; } nav ol { max-height: 13rem; overflow-y: auto; } }
