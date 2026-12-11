@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import importlib
 import io
 import json
 import zipfile
@@ -36,17 +35,12 @@ def _event(event_id: str, ts: str, *, app: str = "Google Chrome", title: str = "
     }
 
 
-def test_ai_context_is_additive_and_self_describing(monkeypatch, tmp_path):
-    monkeypatch.setenv("WORKFLOW_OBSERVER_DATA", str(tmp_path))
+def test_ai_context_is_additive_and_self_describing(monkeypatch, isolated_evidence_db):
     monkeypatch.setenv("WORKFLOW_OBSERVER_RUN_STARTED_AT", "2026-09-21T12:00:00+00:00")
 
-    import server.db as db
-    import server.analytics as analytics
     import server.exporter as exporter
 
-    importlib.reload(db)
-    importlib.reload(analytics)
-    importlib.reload(exporter)
+    db = isolated_evidence_db
     db.init_db()
     db.insert_events([_event("desktop-1", "2026-09-21T12:00:01+00:00")])
 
@@ -78,17 +72,12 @@ def test_ai_context_is_additive_and_self_describing(monkeypatch, tmp_path):
     assert encoded["capture_manifest"]["evidence"]["typed_text_captured"] is False
 
 
-def test_csvzip_is_an_ai_context_package_without_removing_legacy_files(monkeypatch, tmp_path):
-    monkeypatch.setenv("WORKFLOW_OBSERVER_DATA", str(tmp_path))
+def test_csvzip_is_an_ai_context_package_without_removing_legacy_files(monkeypatch, isolated_evidence_db):
     monkeypatch.setenv("WORKFLOW_OBSERVER_RUN_STARTED_AT", "2026-09-21T12:00:00+00:00")
 
-    import server.db as db
-    import server.analytics as analytics
     import server.exporter as exporter
 
-    importlib.reload(db)
-    importlib.reload(analytics)
-    importlib.reload(exporter)
+    db = isolated_evidence_db
     db.init_db()
     db.insert_events([_event("desktop-2", "2026-09-21T12:00:02+00:00")])
     payload = exporter.build_export_payload(scope="current", include_raw=True)
@@ -112,17 +101,12 @@ def test_csvzip_is_an_ai_context_package_without_removing_legacy_files(monkeypat
             assert "heuristic_not_ground_truth" in task_csv
 
 
-def test_xlsx_contains_ai_guide_prompt_manifest_and_existing_evidence_sheets(monkeypatch, tmp_path):
-    monkeypatch.setenv("WORKFLOW_OBSERVER_DATA", str(tmp_path))
+def test_xlsx_contains_ai_guide_prompt_manifest_and_existing_evidence_sheets(monkeypatch, isolated_evidence_db):
     monkeypatch.setenv("WORKFLOW_OBSERVER_RUN_STARTED_AT", "2026-09-21T12:00:00+00:00")
 
-    import server.db as db
-    import server.analytics as analytics
     import server.exporter as exporter
 
-    importlib.reload(db)
-    importlib.reload(analytics)
-    importlib.reload(exporter)
+    db = isolated_evidence_db
     db.init_db()
     db.insert_events([_event("desktop-3", "2026-09-21T12:00:03+00:00")])
     payload = exporter.build_export_payload(scope="current", include_raw=True)

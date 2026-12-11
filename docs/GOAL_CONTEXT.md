@@ -53,6 +53,41 @@ unapproved local browser text are sent by this tool.
 5. Use authorized live source-system connectors to inspect actual files,
    business rules, tool capabilities and current state before implementing.
 
+## Cross-app transitions
+
+Each example carries `app_transitions`: the consecutive app changes among its events in time order
+(`from_app`, `to_app`, both event ids and the gap in seconds) plus `apps_in_order`. These are observed
+adjacencies inside one example window; `causal_handoff_inferred` is always false, so a client must check the
+raw trace before claiming the same work item moved between apps. Each example also lists `exception_like_event_ids`
+(errors, rejections, cancellations, reverts by lexical hint, not relevance) so a client does not skim past them.
+A `relevance` block shows the anchor score, which of the goal's own words it matched, which expanded terms (app
+hints, synonyms) matched and which goal words did not, so a client can judge the match rather than trust the rank.
+`more_examples` says how many matching anchors were not returned (`has_more`); pass every returned event id as
+`seen_event_ids` on the next call to page through them without repeats. `representativeness` compares the distinct
+sessions, days and apps among the returned anchors with those among all matching anchors; low coverage means the
+examples show only part of how this work was done, so ask for more or page the trace. Examples are chosen from
+different sessions first (the best match of each session in score order), then the rest.
+
+## Quality vs cost benchmark
+
+`python -m evals.goal_context_quality` scores three retrieval policies on labelled synthetic scenarios: every raw
+row (the unrestricted baseline), only the events cited by goal-context examples, and the cited events plus the
+rows listed in `context_budget.omitted_exception_like_rows`. It reports recall of relevant events, recall of
+exceptions, precision and payload bytes (with a labelled bytes/4 token estimate) against raw. On the bundled
+fixtures, ranking alone misses exceptions that share no words with the goal; following the omitted-exception
+list recovers them at a little over a quarter of the raw payload. Paging with `seen_event_ids` until
+`more_examples.has_more` is false does not: exceptions that share no words with the goal never match, so only the
+omitted-exception list surfaces them.
+
+To measure the same on your own evidence, export trace rows, mark which event ids are relevant to a goal and which
+are exceptions, and run `python -m evals.goal_context_quality --labels labels.json` (a JSON list of
+`{name, goal, rows, relevant, exceptions}`). Labels naming ids that are not in the rows are rejected. The report
+says `owner_labelled: true`; it measures retrieval against your marking, not whether the marking is right. To start a labels file from saved
+`get_workflow_trace` responses, run `python -m evals.goal_context_labels_template --goal "..." page1.json ... >
+labels.json`: it keeps only the fields the benchmark reads, leaves `relevant` and `exceptions` empty for you to mark,
+and adds `suggested_relevant` and `suggested_exceptions` as hints the benchmark ignores. The fixtures are synthetic and do not measure
+semantic answer quality, real client behaviour or customer data.
+
 ## Scope and future work
 
 This PR **does not** build an automation agent, a learned playbook store, an
@@ -113,3 +148,51 @@ The live hosted connector can compute event freshness from the latest
 synchronized observation but **cannot assert that the desktop recorder is
 running** without a separately authenticated device heartbeat. Do not treat
 stale evidence as conclusive proof of a crash or as a live monitoring signal.
+
+### Context budget
+
+Every goal-context answer carries `context_budget`, a deterministic comparison of the ranked answer with the raw
+evidence it was chosen from, so an external AI (or a pilot measuring context cost) can see what compacting cost:
+
+- `raw_rows`, `raw_minimal_bytes` and `answer_bytes`: sizes of the compact JSON of the raw rows (minimal
+  projection) and of the answer itself. `raw_estimated_tokens` and `answer_estimated_tokens` are bytes / 4, a
+  labelled estimate, not a model tokenizer count. `answer_to_raw_ratio` is answer bytes over raw bytes.
+- `raw_rows_cited` and `raw_rows_cited_share`: how many raw rows the examples show.
+- `exception_like_rows`, `exception_like_rows_cited` and `omitted_exception_like_rows` (newest first, at most
+  10, IDs and timestamps only): rows whose event type, action, target or title mention an error, failure,
+  rejection, cancellation, timeout, bounce or revert. Detection is a lexical hint, not relevance: it lists what
+  to open with `get_workflow_trace` so compacting does not silently drop exceptions. `omitted_exception_like_rows_total`
+  counts all of them; when more than 10, `more_omitted_exceptions_via` gives the call that reaches the rest
+  (`get_workflow_trace`, no query, `until` the oldest listed time).
+
+`get_workflow_trace` pages in the default compact mode carry `page_budget`: compact and rich row bytes, the same
+labelled token estimate, their ratio, and `fields_only_in_rich` (field names only, never values), so an agent can
+judge whether a page is worth requesting again with `detail="rich"`. `exception_like_event_ids` (at most 50, lexical
+hint) points at the rows on the page that look like errors, rejections, cancellations or reverts. Hosted
+`get_workflow_trace` pages carry the same `exception_like_event_ids` at top level, chosen before redaction; only the
+opaque ids are returned.
+
+### Incremental, deduplicated retrieval
+
+Repeated `get_goal_context` calls on the same goal can pass `seen_event_ids` (at most 2000 event IDs the caller
+already received). New examples are never anchored on a seen event and leave seen events out, so each call adds
+evidence instead of repeating it. `deduplication` reports how many IDs were given, how many anchors and example
+events were skipped as seen, and how many seen rows were in the evidence considered. Available on the local MCP
+tool, the gateway function and the hosted public plugin (which passes opaque event IDs through unchanged, so IDs
+returned by one call can be sent back on the next).
+
+`search_work` (evidence layer) adds `completeness`: `all_lexical_matches_in_window`, `partial_more_pages` (with
+`next_cursor`) or `no_lexical_match_in_window`, the total, the searched window, and what a lexical search never
+covers (synonyms, uncaptured work, other dates, source systems). "Complete" means every lexical match in that
+window, never that the work is fully known. `match_fields.by_event_id` names the returned fields (never their
+values) that contain a query word, so a client can tell a title hit from an app-name hit; an empty list means the
+match was in a field compact mode does not return. Hosted `search_work` already reports the same per row as
+`matched_fields`.
+
+## Capture gaps
+
+`coverage.capture_gaps` lists the longest silent stretches (two hours or more, up to ten, longest first) between
+consecutive considered rows, with their total. A gap means no considered evidence in that window: the observer may
+have been off, paused, filtered or outside the retrieval sample. It is not evidence that no work happened. Page
+`get_workflow_trace` without a query over a gap's `from`/`until`, or use a live source system, before concluding
+anything about that time. When retrieval was capped (`source_limit_reached`), `gaps_may_be_sampling_artifacts` is true: a gap may only be rows the sample skipped. Compact query-free `get_workflow_trace` pages carry the same `capture_gaps` for their own rows.

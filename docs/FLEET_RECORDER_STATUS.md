@@ -4,7 +4,7 @@ The Gateway admin console shows content-free recorder status beside each
 linked or unlinked enrolled computer. The overview also counts fresh recorder
 reports at refresh time. Last-evidence timestamps and event totals remain
 separate: an idle, paused or privacy-filtered employee may produce no evidence
-while their deployment continues to report normally.
+while their deployment continues to report normally. The roster preserves legacy device-wide `events` and `last_evidence_at` fields (`evidence_scope=device_history_all_actors`) and adds `actor_evidence_events` and `actor_last_evidence_at` scoped to the current actor/device. Reassigning a computer without explicit history reattribution does not attribute another actor's prior observations to its new owner. The overview and roster label these scopes separately; neither is evidence of current employee productivity.
 
 This uses the existing authenticated device heartbeat endpoint and table. It
 adds no collector, work-content upload, source connector probe or remote
@@ -24,8 +24,7 @@ returned device set.
 A valid device report stays fresh for at most 60 seconds. Recording also
 requires a recording capture-policy claim and a collector signal no older than
 45 seconds, including time elapsed since the server received the report.
-Otherwise the UI asks for a collector refresh. Fresh paused, stopped and
-missing-collector reports are displayed explicitly. Stale, absent, invalid or
+Otherwise the UI asks for a collector refresh. Fresh paused and stopped reports with an explicit collector age require a matching capture policy and a still-recent collector signal. Older policy-only pause/stop claims without a collector age remain supported; they do not prove a live collector. A contradictory or aged signal is shown as collector unavailable. Missing-collector reports are displayed explicitly. Stale, absent, invalid or
 future reports mean unknown. They do not mean that recording stopped.
 
 The console displays when the device reported and expires status badges while

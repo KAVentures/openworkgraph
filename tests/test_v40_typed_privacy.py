@@ -142,11 +142,8 @@ def test_invalid_unseparated_business_number_is_not_guessed_as_personnummer(monk
     assert "6403219876" not in identifiers.redact_sensitive_identifiers("personnr 6403219876")
 
 
-def test_new_events_pseudonymize_sensitive_ids_before_database_storage(monkeypatch, tmp_path):
-    monkeypatch.setenv("WORKFLOW_OBSERVER_DATA", str(tmp_path))
-    import server.db as db
-    importlib.reload(db)
-    monkeypatch.setattr(db, "DB_PATH", tmp_path / "workflow_observer.db")
+def test_new_events_pseudonymize_sensitive_ids_before_database_storage(isolated_evidence_db):
+    db = isolated_evidence_db
     from server.sensitive_storage_policy import install
     install(db)
     db.init_db()
@@ -176,11 +173,8 @@ def test_new_events_pseudonymize_sensitive_ids_before_database_storage(monkeypat
     assert "Remiss: PERSON_" in serialized
 
 
-def test_legacy_rows_are_migrated_once_and_derived_rows_rebuilt(monkeypatch, tmp_path):
-    monkeypatch.setenv("WORKFLOW_OBSERVER_DATA", str(tmp_path))
-    import server.db as db
-    importlib.reload(db)
-    monkeypatch.setattr(db, "DB_PATH", tmp_path / "workflow_observer.db")
+def test_legacy_rows_are_migrated_once_and_derived_rows_rebuilt(isolated_evidence_db):
+    db = isolated_evidence_db
     from server.sensitive_storage_policy import MIGRATION_KEY, install
     install(db)
     db.init_db()
