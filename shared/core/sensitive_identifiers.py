@@ -154,6 +154,16 @@ _EXPLICIT_ID_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
         ),
     ),
     (
+        # Messenger handles that are not names: a Discord tag ("anna#1234") and
+        # an eight-character Threema ID ("Threema ABCD1234"), after their app name.
+        "USER",
+        re.compile(
+            r"(?P<label>\b(?:(?i:discord)\s*[:=]?\s*(?=[A-Za-z0-9_.]{2,32}#\d{4}\b)|"
+            r"(?i:threema)(?:[\s-]?(?i:id))?\s*[:=]?\s*(?=[A-Z0-9*]{8}\b)))"
+            r"(?P<value>[A-Za-z0-9_.]{2,32}#\d{4}|(?=[A-Z*]*\d)[A-Z0-9*]{8})(?![\w#])"
+        ),
+    ),
+    (
         # "Reviewer: j.doe", "Assigned to: anna.berg" - a person-shaped handle
         # (lowercase name parts joined by a dot, or an initial and underscore)
         # after a role label; file names and domains such as "package.json"
@@ -579,7 +589,7 @@ _PASSCODE_RE = re.compile(
     r"eng[åa]ngs-?kod(?:en)?|engangs-?kode(?:n)?|verifierings-?kod(?:en)?|verifiserings-?kode(?:n)?|"
     r"bekr[äa]ftelse-?kod(?:en)?|bekr[æa]ftelses-?kode(?:n)?|s[äa]kerhets-?kod(?:en)?|sikkerheds-?kode(?:n)?|"
     r"sikkerhets-?kode(?:n)?|inloggnings-?kod(?:en)?|sms-?kod(?:en)?|"
-    r"(?:best[äa]tigungs|verifizierungs|sicherheits|einmal|anmelde)-?code|einmalpasswort|tan|"
+    r"(?:best[äa]tigungs|verifizierungs|sicherheits|einmal|anmelde)-?code|kenn-?code|einmalpasswort|tan|"
     r"code\s+de\s+(?:v[ée]rification|confirmation|s[ée]curit[ée])|"
     r"c[óo]digo\s+de\s+(?:verificaci[óo]n|seguridad|confirmaci[óo]n)|verificatie-?code|beveiligingscode)"
     r"\s*(?:is\s+|[äe]r\s+|lautet\s+|est\s+|es\s+|[:#=]\s*)?"
@@ -1380,6 +1390,11 @@ def redact_sensitive_identifiers(text: str, *, redact_adjacent_name: bool = Fals
         value = match.group("value")
         digits = re.sub(r"\D", "", value)
         if not 13 <= len(digits) <= 19 or not _luhn_checksum_valid(digits):
+            return value
+        explicit_card = _nearby_has(_CARD_CUE_RE, out, match.start(), match.end())
+        if not explicit_card and len(digits) <= 15 and match.start() > 0 and out[match.start() - 1] == "+":
+            # "+4915112345678" is an international phone number (E.164 allows at
+            # most 15 digits), left to phone redaction.
             return value
         if _nearby_has(_NON_CARD_CUE_RE, out, match.start(), match.end()):
             return value

@@ -5495,3 +5495,18 @@ def test_membership_ticket_and_gift_card_numbers_are_protected():
     ):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_messenger_handles_kenncode_and_plus_phone_numbers():
+    for title, secret, kind in (
+        ("Discord anna#1234", "anna#1234", "USER_"),
+        ("Threema-ID: X7K9P2Q4", "X7K9P2Q4", "USER_"),
+        ("Kenncode: 998877", "998877", "SECRET_"),
+        ("Signal +4915112345678", "4915112345678", "PHONE_"),
+        ("Kreditkarte +4111111111111111", "4111111111111111", "PAYMENT_CARD_"),
+    ):
+        for out in _both(title):
+            assert secret not in out and kind in out, (title, out)
+    for title in ("Discord server rules", "Threema Work pricing", "Discord Nitro 2026"):
+        for out in _both(title):
+            assert out == title, (title, out)
