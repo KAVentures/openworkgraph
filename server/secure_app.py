@@ -1,11 +1,12 @@
 from __future__ import annotations
 
+import json
 import os
 import sys
 from typing import Any
 
 from fastapi import Request
-from fastapi.responses import HTMLResponse, JSONResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 
 from shared.lifespan import extend_lifespan
 from .local_auth import (
@@ -366,7 +367,15 @@ def _connection_override_script() -> str:
 
 def _dashboard_html() -> str:
     html = DASHBOARD.read_text(encoding="utf-8")
-    html = html.replace("</head>", _bootstrap_script() + "\n</head>")
+    from .module_registry import dashboard_inventory
+    module_config = json.dumps({
+        "modules": dashboard_inventory(),
+        "usageEnabled": _module_usage.configured_db() is not None,
+    })
+    html = html.replace(
+        "</head>", _bootstrap_script() +
+        "\n<script>window.__owgDashboardModuleConfig=" + module_config + ";</script>\n</head>",
+    )
     html = html.replace(
         "</body>",
         _connection_override_script()
@@ -671,6 +680,30 @@ async def update_ai_access(request: Request):
     enabled = set_ai_access(bool(payload.get("enabled"))) if "enabled" in payload else None
     from .ai_access import ai_access_enabled
     return {"enabled": ai_access_enabled() if enabled is None else enabled, "resets_on_restart": resets_on_restart()}
+
+
+@app.get("/dashboard-module-registry.js")
+def dashboard_module_registry_script():
+    return FileResponse(DASHBOARD.parent / "module_registry.js",
+                        media_type="application/javascript",
+                        headers={"Cache-Control": "no-store"})
+
+
+@app.post("/v1/module-usage/dashboard/{module}")
+async def record_dashboard_module_interaction(request: Request, module: str):
+    """Fixed-label, dashboard-session-only pilot measurement."""
+    from .module_registry import DASHBOARD_MODULE_KEYS
+    if not _dashboard_authenticated(request):
+        return _json_error("dashboard session required", 403)
+    if module not in DASHBOARD_MODULE_KEYS or request.url.query:
+        return _json_error("unknown dashboard module or unexpected query", 422)
+    # This endpoint accepts no payload. Bound it without loading arbitrary data.
+    async for chunk in request.stream():
+        if chunk:
+            return _json_error("dashboard usage accepts no body", 422)
+    if _module_usage.configured_db() is not None:
+        await _to_thread(_module_usage.record_dashboard_interaction, module)
+    return Response(status_code=204)
 
 
 @app.get("/v1/mcp-activity")

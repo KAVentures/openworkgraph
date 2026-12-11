@@ -111,7 +111,17 @@ with TestClient(app) as client:
     result = snapshot(counter_path)
     assert result["reported_successful_mcp_calls"] == {"search_work": 1}, result
     assert result["counts"] == {"focus-report": 1}, result
+    dashboard = "/v1/module-usage/dashboard/focus-report"
+    assert client.post(dashboard).status_code == 401
+    assert client.post(dashboard, headers=bearer).status_code == 403
+    assert client.post(dashboard, headers=owner, json={"private": "do not persist"}).status_code == 422
+    assert client.post(dashboard + "?private=case", headers=owner).status_code == 422
+    assert client.post("/v1/module-usage/dashboard/unknown", headers=owner).status_code == 422
+    assert client.post(dashboard, headers=owner).status_code == 204
+    result = snapshot(counter_path)
+    assert result["reported_dashboard_interactions"] == {"focus-report": 1}
     os.environ.pop(ENV)
     assert client.get(path, headers=owner).status_code == 200
+    assert client.post(dashboard, headers=owner).status_code == 204
     assert snapshot(counter_path) == result
 ''', tmp_path)

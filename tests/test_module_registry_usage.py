@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import pytest
 
 from server.module_registry import MANIFESTS, ModuleRegistry, render_index
-from server.module_usage import ENV, record_success, record_mcp_success, snapshot
+from server.module_usage import ENV, record_success, record_mcp_success, record_dashboard_interaction, snapshot
 
 
 def _router(*paths):
@@ -65,7 +65,7 @@ def test_persistent_concurrent_aggregate_and_export(tmp_path):
     assert snapshot(db)["counts"] == {
         "event-log": 1, **({"agent-procurement": sum(results)} if any(results) else {})
     }
-    assert set(snapshot(db)) == {"schema", "metric", "counts", "reported_successful_mcp_calls"}
+    assert set(snapshot(db)) == {"schema", "metric", "counts", "reported_successful_mcp_calls", "reported_dashboard_interactions"}
 
 
 def test_invalid_destination_is_nonfatal(tmp_path, monkeypatch):
@@ -136,3 +136,40 @@ def test_registered_router_composition_with_real_fastapi_routes():
     registry.assert_complete()
     client = TestClient(app)
     assert client.get("/v1/focus-report/0/example").json() == {"ok": True}
+
+
+def test_dashboard_usage_allowlist_and_v2_migration(tmp_path):
+    import sqlite3
+    from contextlib import closing
+
+    db = tmp_path / "counter.sqlite"
+    assert record_success("event-log", db=db)
+    assert record_mcp_success("search_work", db=db)
+    # Emulate the marked v2 pilot schema, with existing totals.
+    with closing(sqlite3.connect(db)) as conn, conn:
+        conn.execute("DROP TABLE dashboard_usage")
+    before = db.read_bytes()
+    assert snapshot(db)["reported_dashboard_interactions"] == {}
+    assert db.read_bytes() == before
+    for value in ("agent-procurement", "private case", None, {}):
+        assert not record_dashboard_interaction(value, db=db)
+    assert db.read_bytes() == before
+    assert record_dashboard_interaction("focus-report", db=db)
+    assert record_dashboard_interaction("focus-report", db=db)
+    result = snapshot(db)
+    assert result["counts"] == {"event-log": 1}
+    assert result["reported_successful_mcp_calls"] == {"search_work": 1}
+    assert result["reported_dashboard_interactions"] == {"focus-report": 2}
+
+
+def test_dashboard_manifest_mount_points_unique():
+    from server.module_registry import dashboard_inventory
+    inventory = dashboard_inventory()
+    assert set(inventory) == {"event-log", "focus-report", "communications", "automation-monitoring"}
+    assert len({item["card"] for item in inventory.values()}) == len(inventory)
+    for item in MANIFESTS:
+        if item.key in inventory:
+            source = (Path(__file__).resolve().parents[1] / item.dashboard_assets[0]).read_text(encoding="utf-8")
+            assert item.dashboard_card_id in source
+            assert item.dashboard_panel_id in source
+            assert f"register('{item.key}',build)" in source

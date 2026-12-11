@@ -19,6 +19,8 @@ class ModuleManifest:
     docs: tuple[str, ...]
     tests: tuple[str, ...]
     mcp_tools: tuple[str, ...] = ()
+    dashboard_card_id: str | None = None
+    dashboard_panel_id: str | None = None
 
 
 MANIFESTS = (
@@ -29,6 +31,7 @@ MANIFESTS = (
         ("dashboard/event_log_workspace.js",),
         ("docs/EVENT_LOG_WORKSPACE.md",),
         ("tests/test_event_log_workspace.py",),
+        dashboard_card_id="owgEventLogCard", dashboard_panel_id="panel-evidence",
         # Process intelligence is a separately authorized surface, not owned
         # by this initial local route-group inventory.
     ),
@@ -38,6 +41,7 @@ MANIFESTS = (
         ("dashboard/focus_report.js",),
         ("docs/FOCUS_REPORT.md",),
         ("tests/test_focus_report.py",),
+        dashboard_card_id="owgFocusReport", dashboard_panel_id="panel-export",
     ),
     ModuleManifest(
         "communications", "Communications mining",
@@ -45,6 +49,7 @@ MANIFESTS = (
         ("dashboard/communications_mining.js",),
         ("docs/COMMUNICATIONS_MINING.md",),
         ("tests/test_communications_mining.py",),
+        dashboard_card_id="owgCommsCard", dashboard_panel_id="panel-evidence",
     ),
     ModuleManifest(
         "automation-monitoring", "Automation monitoring",
@@ -52,6 +57,7 @@ MANIFESTS = (
         ("dashboard/automation_monitoring.js",),
         ("docs/AUTOMATION_MONITORING.md",),
         ("tests/test_automation_monitoring.py",),
+        dashboard_card_id="owgMonitorCard", dashboard_panel_id="panel-evidence",
     ),
     ModuleManifest(
         "agent-procurement", "Agent procurement",
@@ -63,6 +69,16 @@ MANIFESTS = (
 )
 
 MODULE_KEYS = frozenset(manifest.key for manifest in MANIFESTS)
+DASHBOARD_MODULE_KEYS = frozenset(item.key for item in MANIFESTS if item.dashboard_card_id)
+
+
+def dashboard_inventory() -> dict[str, dict[str, str]]:
+    """Static mount points only; no work data or permissions."""
+    return {
+        item.key: {"card": item.dashboard_card_id, "panel": item.dashboard_panel_id}
+        for item in MANIFESTS
+        if item.dashboard_card_id is not None and item.dashboard_panel_id is not None
+    }
 
 
 class ModuleRegistry:
@@ -118,6 +134,7 @@ def render_index() -> str:
                       f"- Key: `{item.key}`",
                       "- Routers: " + ", ".join(item.router_modules),
                       "- Dashboard assets: " + (", ".join(item.dashboard_assets) or "not inventoried"),
+                      "- Dashboard mount: " + (f"{item.dashboard_panel_id}/{item.dashboard_card_id}" if item.dashboard_card_id else "not inventoried"),
                       "- Documentation: " + ", ".join(item.docs),
                       "- Tests: " + ", ".join(item.tests),
                       "- MCP tools: " + (", ".join(item.mcp_tools) or "none owned in this slice"), ""])

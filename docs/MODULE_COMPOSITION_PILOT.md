@@ -42,7 +42,7 @@ This prints a small JSON report locally. It is not a measure of active users,
 tab opens, individual performance, successful business tasks, or unique MCP
 calls. Polling, retries and different workloads can bias the counts; failures
 to write the optional database may undercount. Never use these counts to rank
-employees. Dashboard opens and optional MCP tool groups still need separate
+employees. Optional MCP tool groups still need separate
 fixed-label instrumentation; organization aggregates require a
 separate reviewed privacy-floor and disclosure policy.
 
@@ -60,7 +60,7 @@ separate reviewed privacy-floor and disclosure policy.
 
 ## Counter-store hardening and MCP reports
 
-Use a fresh filename: v2 refuses unrelated SQLite databases (including the
+Use a fresh filename for unmarked databases: v2/v3 refuse unrelated SQLite databases (including the
 evidence database) and existing unmarked v1 pilot stores. If a v1 pilot was
 already used, export its totals with the earlier reader before selecting a fresh
 v2 file. On POSIX, the counter file must be owner-only; choose a private local
@@ -73,5 +73,28 @@ timestamps, response rows and byte counts never enter the persistent counter
 store. An audit report is not an independently verified execution receipt;
 polling, retries, incomplete instrumentation and spoofed reports from a
 privileged local client can bias these totals. Do not combine tool counts and
-API counts as if they were distinct user sessions. Actual tab opens, optional
-module tools and hosted MCP still require separate instrumentation.
+API counts as if they were distinct user sessions. Optional module tools and hosted MCP still require separate instrumentation.
+
+## Dashboard lifecycle and interaction measurement
+
+The four inventoried dashboard cards register their existing build functions
+through a shared lifecycle registry, preserving their original script order,
+DOM-ready behavior, standalone test fallback and existing security checks.
+The manifest publishes fixed card and panel mount points. This is not yet a
+fully isolated plugin loader: legacy globals and cross-card dependencies
+remain, and no module can be disabled by this registry.
+
+For opted-in pilots only, the browser reports the first trusted click on an
+interactive control inside each visible registered card per loaded page.
+This counts deliberate module interactions, not tab opens, time spent, page
+views, successful tasks or unique users. Programmatic events, passive card
+rendering and polling do not count. The dashboard-session-only endpoint
+accepts fixed module identifiers and no body or query parameters. It does
+not accept AI bearer authorization. The separate v3 aggregate table holds
+only module keys and counts; marked v2 stores migrate transactionally on the
+next successful write, preserving previous totals. Read-only export of a
+v2 store does not modify it.
+
+To fully modularize the dashboard, inventory global dependencies, move module
+layout and event handling behind explicit interfaces, and test the original
+screens before moving scripts or enabling feature switches.
