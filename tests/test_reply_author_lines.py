@@ -5880,3 +5880,23 @@ def test_tax_returns_and_medical_assessments_protect_the_person():
             assert out == title
     for out in _both("Ergotherapie Verordnung Ylvi Habermehl"):
         assert out.startswith("Ergotherapie Verordnung ") and "Habermehl" not in out
+
+
+def test_condolences_name_changes_and_paternity_protect_the_person():
+    for title in (
+        "Dödsannons Ylvi Habermehl",
+        "Kondolenz Quirin Habermehl",
+        "Kondolenzschreiben Ylvi Habermehl",
+        "Namnbyte Quirin Habermehl",
+        "Faderskapsbekräftelse Ylvi Habermehl",
+    ):
+        for out in _both(title):
+            assert "Habermehl" not in out
+    for title in (
+        "Dödsannons Mall Gratis",
+        "Kondolenzkarte Text Beispiele",
+        "Namnbyte Skatteverket Blankett",
+        "Kondolenz Sprüche Kurz",
+    ):
+        for out in _both(title):
+            assert out == title
