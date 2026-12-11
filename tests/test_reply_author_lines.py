@@ -4957,3 +4957,22 @@ def test_transfers_and_medical_files_protect_the_person():
     ):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_school_reports_and_excuse_notes_protect_the_pupil():
+    for title in (
+        "Schulzeugnis Quirin Habermehl",
+        "Abiturzeugnis Quirin Habermehl",
+        "Entschuldigung Schule Quirin Habermehl",
+        "Entschuldigungsschreiben Quirin Habermehl",
+        "Kitagutschein Quirin Habermehl",
+    ):
+        for out in _both(title):
+            assert "Quirin" not in out and "Habermehl" not in out, (title, out)
+    for title in (
+        "Schulzeugnis Beglaubigen Lassen",
+        "Kitagutschein Hamburg Beantragen",
+        "Entschuldigungsschreiben Vorlage Arbeit",
+    ):
+        for out in _both(title):
+            assert out == title, (title, out)
