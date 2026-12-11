@@ -6135,7 +6135,7 @@ def test_childcare_and_school_papers_protect_the_child():
             assert out == title
 
 
-def test_care_and_disability_support_papers_protect_the_person():
+def test_care_support_and_benefit_papers_protect_the_person():
     for title in (
         "Heimvertrag Ylvi Habermehl",
         "Pflegeheim Antrag Quirin Habermehl",
@@ -6144,6 +6144,9 @@ def test_care_and_disability_support_papers_protect_the_person():
         "LSS beslut Ylvi Habermehl",
         "Nursing home Quirin Habermehl",
         "Eingliederungshilfe Ylvi Habermehl",
+        "Underhållsstöd Quirin Habermehl",
+        "Sjukersättning Ylvi Habermehl",
+        "Aktivitetsersättning Quirin Habermehl",
     ):
         for out in _both(title):
             assert "Habermehl" not in out
@@ -6153,6 +6156,8 @@ def test_care_and_disability_support_papers_protect_the_person():
         "Hemtjänst Stockholms Stad",
         "Rollstuhl Elektro Faltbar",
         "Pflegeheim Kosten Bayern",
+        "Aktivitetsstöd Arbetsförmedlingen Utbetalning",
+        "Underhållsstöd Försäkringskassan Blankett",
     ):
         for out in _both(title):
             assert out == title
