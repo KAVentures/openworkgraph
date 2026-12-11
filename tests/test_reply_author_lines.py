@@ -6109,3 +6109,27 @@ def test_visits_at_home_protect_the_person_visited():
     ):
         for out in _both(title):
             assert out == title
+
+
+def test_childcare_and_school_papers_protect_the_child():
+    for title in (
+        "Abholvollmacht Ylvi Habermehl",
+        "Betreuungsvertrag Quirin Habermehl",
+        "Schulbescheinigung Ylvi Habermehl",
+        "Schülerausweis Quirin Habermehl",
+        "Fritidsplacering Ylvi Habermehl",
+        "Pickup authorization Quirin Habermehl",
+        "Student ID Ylvi Habermehl",
+    ):
+        for out in _both(title):
+            assert "Habermehl" not in out
+    for title in (
+        "Abholvollmacht Vorlage Kita",
+        "Betreuungsvertrag Kita Sonnenschein",
+        "Schulbescheinigung Bafög Formblatt",
+        "Barnomsorgsavgift Göteborgs Stad",
+        "Student ID Card Template",
+        "Student ID Number Lookup",
+    ):
+        for out in _both(title):
+            assert out == title
