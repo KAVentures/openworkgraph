@@ -179,6 +179,17 @@ with TestClient(app) as client:
     assert authorized.headers["Cache-Control"] == "no-store"
     on = authorized.json()
     assert on["candidates"][0]["shared_pointers"][0]["resource_ref"] == ref, on
+    cutoff = {"snapshot_at": "2026-10-14T10:00:00Z"}
+    bounded = client.get("/v1/work-resumption", headers=ai, params=cutoff)
+    assert bounded.status_code == 200 and bounded.headers["Cache-Control"] == "no-store"
+    assert bounded.json()["candidates"] == on["candidates"]
+    assert bounded.json()["coverage"]["observation_snapshot_at"] == "2026-10-14T10:00:00.000000+00:00"
+    older = client.get("/v1/work-resumption", headers=ai,
+                       params={"snapshot_at": "2026-10-14T09:59:59.999999Z"})
+    assert older.status_code == 200 and older.json()["candidates"] == []
+    assert older.json()["coverage"]["activity_rows_scanned"] == 1
+    assert client.get("/v1/work-resumption", headers=ai,
+                      params={"snapshot_at": "not-a-time"}).status_code == 422
 
     def query_then_revoke(*args, **kwargs):
         result = resumption_candidates(*args, **kwargs)
@@ -195,7 +206,7 @@ with TestClient(app) as client:
     for changed_history in (query_then_revoke, query_then_invalidate):
         set_ai_history_access(mode="all_saved")
         with patch("server.work_resumption.resumption_candidates", side_effect=changed_history):
-            stale = client.get("/v1/work-resumption", headers=ai)
+            stale = client.get("/v1/work-resumption", headers=ai, params=cutoff)
         assert stale.status_code == 403 and ref not in stale.text, stale.text
 
     def query_then_restart(*args, **kwargs):
@@ -207,7 +218,7 @@ with TestClient(app) as client:
     set_ai_history_access(mode="off")
     with patch.dict("os.environ", {"WORKFLOW_OBSERVER_RUN_STARTED_AT": "2026-10-12T08:00:00Z"}):
         with patch("server.work_resumption.resumption_candidates", side_effect=query_then_restart):
-            stale = client.get("/v1/work-resumption", headers=ai)
+            stale = client.get("/v1/work-resumption", headers=ai, params=cutoff)
     assert stale.status_code == 403 and ref not in stale.text, stale.text
 '''
     env = os.environ.copy()
@@ -224,6 +235,7 @@ with TestClient(app) as client:
 COMPACT = r'''
 from mcp_server import compact
 fail = False
+confirm_snapshot = True
 candidate = {"candidate_id": "resumption_candidate_01", "association_status": "likely_resumed",
              "trace_window": {"since": "2026-10-12T09:00:00+00:00", "until": "2026-10-12T09:20:01+00:00"}}
 
@@ -231,7 +243,7 @@ def fake_get(path, params=None):
     if path == "/v1/workflow-trace":
         return {"rows": []}
     if path == "/v1/history/ai-access":
-        return {"access": {"mode": "off"}}
+        return {"access": {"mode": "off"}, "history_state_fingerprint": "a" * 64}
     if path in ("/v1/context-pulse", "/v1/continuity-references"):
         return {"recent_evidence": []}
     if path == "/v1/tasks":
@@ -241,7 +253,9 @@ def fake_get(path, params=None):
     if path == "/v1/work-resumption":
         if fail:
             raise RuntimeError("down")
-        return {"candidates": [candidate], "saved_history_access": "all_saved"}
+        assert params["snapshot_at"]
+        return {"candidates": [candidate], "saved_history_access": "all_saved",
+                "coverage": {"observation_snapshot_at": params["snapshot_at"] if confirm_snapshot else None}}
     raise AssertionError((path, params))
 
 compact.secure_runtime.secure_get = fake_get
@@ -252,6 +266,13 @@ result = compact.get_current_work_context()
 assert result["continuity_context"]["resumption"]["candidates"] == [candidate]
 assert result["orientation"]["earlier_session_resumption_candidates_available"] is True
 assert any("earlier session" in hint["when"] for hint in result["navigation_hints"])
+assert result["continuity_context"]["resumption"]["server_snapshot_confirmed"] is True
+confirm_snapshot = False
+result = compact.get_current_work_context()
+assert result["continuity_context"]["resumption"]["source_status"] == "snapshot_unconfirmed"
+assert result["continuity_context"]["resumption"]["candidates"] == []
+assert result["orientation"]["earlier_session_resumption_candidates_available"] is False
+confirm_snapshot = True
 fail = True
 result = compact.get_current_work_context()
 assert result["continuity_context"]["resumption"]["source_status"] == "unavailable"

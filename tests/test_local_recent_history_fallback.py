@@ -26,7 +26,7 @@ def fake_get(path, params=None):
             "mode": mode,
             "since": "2026-10-12T00:00:00Z" if mode == "selected_range" else None,
             "until": "2026-10-13T00:00:00Z" if mode == "selected_range" else None,
-        }}
+        }, "history_state_fingerprint": "a" * 64}
     if path == "/v1/context-pulse":
         return {"recent_evidence": []}
     if path == "/v1/tasks":
