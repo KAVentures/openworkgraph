@@ -6171,3 +6171,25 @@ def test_dog_tax_and_pet_words_before_names():
     for title in ("Hundesteuer Stadt Köln", "Hundförsäkring Agria Folksam", "Impfpass Hund Kosten"):
         for out in _both(title):
             assert out == title
+
+
+def test_motivation_and_recommendation_letters_protect_the_applicant():
+    for title in (
+        "Referensbrev Quirin Habermehl",
+        "Motivationsschreiben Ylvi Habermehl",
+        "Lettre de motivation Quirin Habermehl",
+        "Carta de presentación Ylvi Habermehl",
+        "Statement of purpose Quirin Habermehl",
+        "Personal statement Ylvi Habermehl",
+    ):
+        for out in _both(title):
+            assert "Habermehl" not in out
+    for title in (
+        "Motivationsschreiben Master Informatik",
+        "Statement of purpose Computer Science",
+        "Personal Statement Medicine Oxford",
+        "Lettre de motivation Stage Marketing",
+        "Carta de presentación Modelo Word",
+    ):
+        for out in _both(title):
+            assert out == title
