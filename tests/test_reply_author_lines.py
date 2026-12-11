@@ -4634,3 +4634,19 @@ def test_call_notices_protect_the_caller():
                  "WhatsApp-Anruf aufnehmen iPhone", "Direct message - Slack Help Center"):
         local, _hosted = _both(text)
         assert local == text, local
+
+
+def test_english_hr_records_protect_the_employee():
+    for text in (
+        "PIP Quirin Habermehl",
+        "Grievance Quirin Habermehl",
+        "Notice period Quirin Habermehl",
+        "Contractor agreement Quirin Habermehl",
+    ):
+        local, hosted = _both(text)
+        assert "Habermehl" not in local, local
+        assert "Habermehl" not in hosted, hosted
+    for text in ("pip install requests", "PIP Template Google Docs", "Grievance Policy UK", "Notice period UK Law",
+                 "Contractor agreement Acme Corp", "PIP Boy Fallout"):
+        local, _hosted = _both(text)
+        assert local == text, local
