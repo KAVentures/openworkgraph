@@ -6021,3 +6021,27 @@ def test_any_document_word_protects_names_in_joined_file_names():
     ):
         for out in _both(title):
             assert out == title
+
+
+def test_addressed_and_bracketed_names_after_document_words():
+    for title in (
+        "Elternbrief an Ylvi Habermehl",
+        "Kündigung an die Quirin Habermehl",
+        "Gerichtsurteil (Ylvi Habermehl)",
+        "Arbeitsvertrag (Quirin Habermehl) - signed",
+        "Referral letter to Ylvi Habermehl",
+        "Läkarintyg till Quirin Habermehl",
+    ):
+        for out in _both(title):
+            assert "Habermehl" not in out
+    for title in (
+        "Kündigung an Vermieter",
+        "Kündigung an Deutsche Telekom",
+        "Kündigung an Media Markt",
+        "Mahnung-Media-Markt.pdf",
+        "Kündigung (Vorlage Word)",
+        "Steuerbescheid (Finanzamt Berlin)",
+        "Offer letter to Acme Corp",
+    ):
+        for out in _both(title):
+            assert out == title
