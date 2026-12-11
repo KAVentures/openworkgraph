@@ -86,7 +86,12 @@ def create_enterprise_app(
     saved_start, saved_stop = retention_hooks(saved)
     extend_lifespan(app,startup=saved_start,shutdown=saved_stop)
     app.state.connector_review_plans = saved
-    app.include_router(build_connector_event_router(publications,admin,reviewed,saved))
+    from .connector_exception_triage import Queues
+    queues = Queues(reviewed)
+    queue_start, queue_stop = retention_hooks(queues)
+    extend_lifespan(app,startup=queue_start,shutdown=queue_stop)
+    app.state.connector_exception_queues = queues
+    app.include_router(build_connector_event_router(publications,admin,reviewed,saved,queues))
 
     core_health = _take_get_endpoint(app, "/health")
     core_capabilities = _take_get_endpoint(app, "/v1/capabilities")
