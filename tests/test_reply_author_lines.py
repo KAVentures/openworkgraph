@@ -5998,3 +5998,26 @@ def test_us_and_uk_identity_pay_and_benefit_papers_protect_the_person():
     ):
         for out in _both(title):
             assert out == title
+
+
+def test_any_document_word_protects_names_in_joined_file_names():
+    for title in (
+        "Geboorteakte_Ylvi_Habermehl.pdf",
+        "Ylvi_Habermehl_Geboorteakte.pdf",
+        "Ratenzahlung-Quirin-Habermehl.pdf",
+        "Arztbrief_Ylvi_Habermehl.pdf",
+        "Paystub_Quirin_Habermehl_2026.pdf",
+        "Mahnung-Ylvi-Habermehl.pdf",
+    ):
+        for out in _both(title):
+            assert "Habermehl" not in out and out.endswith(".pdf")
+    for title in (
+        "Arztbrief_Vorlage_Word.docx",
+        "Steuerbescheid_Finanzamt_Berlin.pdf",
+        "Kontoauszug_Deutsche_Bank_2026.pdf",
+        "Gutachten_Statik_Neubau.pdf",
+        "Rechnung_Amazon_Prime.pdf",
+        "Booking-Confirmation-Hotel-Sacher.pdf",
+    ):
+        for out in _both(title):
+            assert out == title

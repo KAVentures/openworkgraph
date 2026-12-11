@@ -1012,6 +1012,15 @@ _HR_DOC_NAME_RE = re.compile(
     # A saved file named with spaces: "Quirin Habermehl CV.pdf", "Ylvi Brennecke Resume 2026.docx".
     r"|\s+(?i:cv|resume|résumé|lebenslauf|cover\s+letter|payslip|contract|passport)(?:\s+\d{4})?\.(?i:pdf|docx?|odt|pages|jpe?g|png))"
 )
+# Any document word joined to a name in a file name: "Geboorteakte_Ylvi_Habermehl.pdf",
+# "Ratenzahlung-Ylvi-Habermehl.pdf", "Ylvi_Habermehl_Sorgerecht.pdf".
+_HR_DOC_FILE_RE = re.compile(
+    r"(?i:(?<![A-Za-z])(?:" + _HR_DOCS_GROUPED + r"))[_-]"
+    r"(?P<name>[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ]+(?P<j>[_-])[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ]+(?:(?P=j)[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ]+)?)"
+    r"(?=[_.\- ]|$)"
+    r"|(?<![\w-])(?P<name2>[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ]+(?P<k>[_-])[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ]+(?:(?P=k)[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ]+)?)"
+    r"(?=(?P=k)(?i:" + _HR_DOCS_GROUPED + r")(?:[_.\-]|$))"
+)
 _HR_FILE_RE = re.compile(
     r"(?i:(?<![A-Za-z])(?:cv|resume|lebenslauf|payslip|lohnabrechnung|gehaltsabrechnung|offer|contract|"
     r"arbeitsvertrag|zeugnis|arbeitszeugnis|coverletter|cover_letter|anschreiben|reference|payroll|"
@@ -1922,6 +1931,8 @@ class Detector:
             return m.group(0)[:s0] + head + self.person_token(canonical) + tail + m.group(0)[e0:]
         out = _HR_FILE_RE.sub(
             lambda m: hr_name(m) if m.groupdict().get("name") or m.groupdict().get("name2") else hr_name_lower(m), out)
+        if "_" in out or "-" in out:
+            out = _HR_DOC_FILE_RE.sub(hr_name, out)
         out = _HR_DOC_NAME_RE.sub(hr_name, out)
         def record_name(m: re.Match[str]) -> str:
             words = m.group("name").split()
