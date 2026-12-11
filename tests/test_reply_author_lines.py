@@ -5340,3 +5340,33 @@ def test_social_benefit_titles_protect_the_claimant():
     ):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_pregnancy_and_diagnostics_titles_protect_the_patient():
+    for title in (
+        "Geburtsplan Quirin Habermehl",
+        "Kinderwunsch Quirin Habermehl",
+        "IVF-Behandlung Quirin Habermehl",
+        "Fehlgeburt Quirin Habermehl",
+        "Birth plan Quirin Habermehl",
+        "Förlossning Quirin Habermehl",
+        "Mödravård Quirin Habermehl",
+        "Allergietest Quirin Habermehl",
+        "ADHS-Diagnostik Quirin Habermehl",
+        "Autismus-Diagnostik Quirin Habermehl",
+        "Frühförderung Quirin Habermehl",
+        "Mutter-Kind-Kur Quirin Habermehl",
+    ):
+        for out in _both(title):
+            assert "Quirin" not in out and "Habermehl" not in out, (title, out)
+    for title in (
+        "Geburtsplan Vorlage Pdf",
+        "Kinderwunsch Klinik Hamburg",
+        "Kinderwunsch Zentrum München",
+        "Fehlgeburt Anzeichen Frühschwangerschaft",
+        "Birth plan Template Printable",
+        "ADHS-Diagnostik Erwachsene Wartezeit",
+        "Mutter-Kind-Kur Ostsee Antrag",
+    ):
+        for out in _both(title):
+            assert out == title, (title, out)
