@@ -215,15 +215,23 @@ def package_retain(*args, target, expected, verify=False, confirmed=False):
     return receipt
 
 
+def _binding_flags(p):
+    intakeop._intake_flags(p)
+    p.add_argument('--intake-package', type=Path, required=True)
+    p.add_argument('--intake-package-sha256', required=True)
+
+
+def _binding_arguments(a):
+    return (intakeop._intake_arguments(a), a.intake_package, a.intake_package_sha256)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     sub = parser.add_subparsers(dest='operation', required=True)
     for operation in ('roster', 'scope-preview', 'scope-export', 'scope-verify',
                       'package-preview', 'package-export', 'package-verify', 'page'):
         p = sub.add_parser(operation, allow_abbrev=False)
-        intakeop._intake_flags(p)
-        p.add_argument('--intake-package', type=Path, required=True)
-        p.add_argument('--intake-package-sha256', required=True)
+        _binding_flags(p)
         if operation.startswith('scope-'):
             p.add_argument('--choices', type=Path, required=True)
             p.add_argument('--choices-sha256', required=True)
@@ -240,7 +248,7 @@ def main(argv=None):
             p.add_argument('--limit', type=int, default=20)
     a = parser.parse_args(argv)
     try:
-        binding = (intakeop._intake_arguments(a), a.intake_package, a.intake_package_sha256)
+        binding = _binding_arguments(a)
         if a.operation == 'roster':
             result = roster_preview(*binding, confirmed=True)
             field = digest(result)

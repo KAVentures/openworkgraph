@@ -1,0 +1,975 @@
+"""Pinned local evidence profiles: real source-builder contracts and fail-closed routing."""
+from copy import deepcopy
+from hashlib import sha256
+from pathlib import Path
+import os
+
+import pytest
+
+from evals import advisory_investigation as cli
+from evals import task_context_pilot_delivery_advisory_investigation_manual_evidence_profile_operator as op
+
+
+def _pin(text):
+    return sha256(text.encode()).hexdigest()
+
+
+def _values(stage, root):
+    values = {}
+    for flag, field in op.fields(stage).items():
+        if field.kind == 'path':
+            values[flag] = str(root / 'sources' / flag[2:])
+        elif field.kind == 'pin':
+            values[flag] = _pin(flag)
+        elif field.kind == 'positive_int':
+            values[flag] = 1000000
+        elif field.kind == 'enum':
+            values[flag] = field.choices[0]
+        else:
+            raise AssertionError('Unexpected stored source field')
+    return values
+
+
+def _save(path, value):
+    raw = op.canonical(value)
+    path.write_bytes(raw)
+    path.chmod(0o600)
+    return path, sha256(raw).hexdigest()
+
+
+@pytest.mark.parametrize('stage', list(op.STAGES))
+def test_profile_uses_exact_existing_builder_contract(stage, tmp_path):
+    source = op.fields(stage)
+    schema = op.schema(stage)
+    assert schema['source_binding_count'] == len(source)
+    assert list(source) == [row['flag'] for row in schema['source_fields']]
+    assert '--confirm-local' not in source
+    assert '--show-private-json' not in source
+    assert '--output' not in source
+    assert '--expected-sha256' not in source
+    assert all(field.kind in ('path', 'pin', 'positive_int', 'enum') for field in source.values())
+    assert all(row['explicit_local_confirmation_required'] for row in schema['operations'].values())
+    assert not schema['execution_authorized']
+    assert not schema['source_artifacts_verified_by_profile_authoring']
+    values = _values(stage, tmp_path)
+    profile = op.profile(stage, values)
+    pin = op.digest(profile)
+    assert op.validate(profile, pin) == profile
+    assert profile['bindings'] == values
+    assert not profile['operation_stored']
+    assert not profile['local_confirmation_stored']
+    assert not profile['disclosure_permission_stored']
+    assert not profile['output_destination_stored']
+    assert not profile['source_artifacts_verified_by_profile_authoring']
+    description = op.describe(profile, pin)
+    assert description['source_binding_count'] == len(values)
+    assert description['allowed_operations'] == list(op.STAGES[stage].operations)
+    assert str(tmp_path).encode() not in op.canonical(description)
+    assert op.input_value(stage, values)['bindings'] == values
+
+
+SINGLE_ANALYSIS_CHAIN = tuple(stage for stage in op.STAGES if stage not in (
+    'returned-comparison', 'comparison-review-scope', 'comparison-review-inspection', 'comparison-review-workbench'))
+COMPARISON_CHAIN = tuple(stage for stage in op.STAGES if stage != 'returned-analysis-import')
+
+
+@pytest.mark.parametrize('stages', [SINGLE_ANALYSIS_CHAIN, COMPARISON_CHAIN])
+def test_profile_strict_stage_extension_reuses_all_original_source_values(tmp_path, stages):
+    before = op.profile(stages[0], _values(stages[0], tmp_path))
+    for stage in stages[1:]:
+        original = before['bindings']
+        all_values = _values(stage, tmp_path)
+        additions = {name: value for name, value in all_values.items() if name not in original}
+        previous = op.digest(before)
+        after = op.extend(before, previous, stage, additions)
+        assert after['parent_profile_bytes_sha256'] == previous
+        assert all(after['bindings'][name] == value for name, value in original.items())
+        assert after['bindings'] == all_values
+        assert op.validate(after, op.digest(after)) == after
+        assert not after['execution_authorized']
+        before = after
+    assert before['stage'] == stages[-1]
+    assert len(before['bindings']) > len(op.fields(stages[0]))
+
+
+@pytest.mark.parametrize('bad', [
+    'missing', 'extra', 'confirm', 'show', 'output', 'unknown_stage',
+    'relative_path', 'traversal_path', 'newline_path', 'empty_path',
+    'wrong_pin', 'uppercase_pin', 'wrong_kind', 'negative_limit',
+    'bool_limit', 'string_limit', 'over_limit',
+])
+def test_profile_rejects_noncanonical_or_authorizing_bindings(tmp_path, bad):
+    stage = 'request-inspection'
+    values = _values(stage, tmp_path)
+    path = next(name for name, field in op.fields(stage).items() if field.kind == 'path')
+    pin = next(name for name, field in op.fields(stage).items() if field.kind == 'pin')
+    limit = next(name for name, field in op.fields(stage).items() if field.kind == 'positive_int')
+    if bad == 'missing':
+        values.pop(path)
+    elif bad == 'extra':
+        values['--send'] = True
+    elif bad == 'confirm':
+        values['--confirm-local'] = True
+    elif bad == 'show':
+        values['--show-private-json'] = True
+    elif bad == 'output':
+        values['--output'] = str(tmp_path / 'output')
+    elif bad == 'unknown_stage':
+        stage = 'client-send'
+    elif bad == 'relative_path':
+        values[path] = 'relative'
+    elif bad == 'traversal_path':
+        values[path] = str(tmp_path) + '/sources/../other'
+    elif bad == 'newline_path':
+        values[path] = str(tmp_path) + '/bad\npath'
+    elif bad == 'empty_path':
+        values[path] = ''
+    elif bad == 'wrong_pin':
+        values[pin] = 'invalid'
+    elif bad == 'uppercase_pin':
+        values[pin] = 'A'*64
+    elif bad == 'wrong_kind':
+        values['--kind'] = '--confirm-local'
+    elif bad == 'negative_limit':
+        values[limit] = -1
+    elif bad == 'bool_limit':
+        values[limit] = True
+    elif bad == 'string_limit':
+        values[limit] = '100'
+    elif bad == 'over_limit':
+        values[limit] = op.MAX_LIMIT+1
+    with pytest.raises(ValueError):
+        op.profile(stage, values)
+
+
+@pytest.mark.parametrize('field', [
+    'source_artifacts_verified_by_profile_authoring', 'operation_stored',
+    'output_destination_stored', 'local_confirmation_stored',
+    'disclosure_permission_stored', 'execution_authorized',
+])
+def test_profile_rejects_resealed_authority_claims(tmp_path, field):
+    profile = op.profile('request-inspection', _values('request-inspection', tmp_path))
+    profile[field] = True
+    with pytest.raises(ValueError):
+        op.validate(profile, op.digest(profile))
+
+
+def test_profile_refuses_wrong_pin_and_nonextending_or_overriding_stage(tmp_path):
+    first = 'request-inspection'
+    second = 'reviewed-requests'
+    profile = op.profile(first, _values(first, tmp_path))
+    pin = op.digest(profile)
+    with pytest.raises(ValueError):
+        op.validate(profile, '0'*64)
+    with pytest.raises(ValueError):
+        op.extend(profile, pin, first, {})
+    with pytest.raises(ValueError):
+        op.extend(profile, pin, 'evidence-plan-import', {})
+    additions = {name: value for name, value in _values(second, tmp_path).items()
+                 if name not in profile['bindings']}
+    with pytest.raises(ValueError):
+        op.extend(profile, '0'*64, second, additions)
+    changed = dict(additions, **{'--kind': profile['bindings']['--kind']})
+    with pytest.raises(ValueError):
+        op.extend(profile, pin, second, changed)
+    changed = dict(additions)
+    changed.pop(next(iter(changed)))
+    with pytest.raises(ValueError):
+        op.extend(profile, pin, second, changed)
+
+
+def _fresh(stage, operation, root):
+    policy = op.schema(stage)['operations'][operation]
+    fresh = {}
+    for name in policy['required_fresh_flags']:
+        field = op.FRESH_FIELDS[name]
+        if field.kind == 'path':
+            fresh[name] = str(root / 'fresh' / name[2:])
+        elif field.kind == 'pin':
+            fresh[name] = _pin(name)
+        elif field.kind == 'positive_int':
+            fresh[name] = 123456
+        elif field.kind == 'request_aliases':
+            fresh[name] = ['F001-Q01', 'F002-Q02']
+        elif field.kind == 'question_aliases':
+            fresh[name] = ['Q001', 'Q002']
+        elif field.kind == 'enum':
+            fresh[name] = 'items' if stage == 'evidence-plan-import' else 'questions'
+        else:
+            raise AssertionError('Unknown fresh field')
+    return fresh
+
+
+@pytest.mark.parametrize('stage,operation', [
+    (stage, operation) for stage, spec in op.STAGES.items() for operation in spec.operations
+])
+def test_every_allowlisted_operation_compiles_exact_source_and_fresh_arguments(stage, operation, tmp_path):
+    values = _values(stage, tmp_path)
+    profile = op.profile(stage, values)
+    pin = op.digest(profile)
+    fresh = _fresh(stage, operation, tmp_path)
+    show = operation == 'page'
+    argv = op.invocation(profile, pin, operation, fresh, confirmed=True, show_private_json=show)
+    assert argv[:2] == [op.STAGES[stage].route, operation]
+    assert argv.count('--confirm-local') == 1
+    assert ('--show-private-json' in argv) is show
+    for name, value in values.items():
+        assert name+'='+str(value) in argv
+    for name, value in fresh.items():
+        if isinstance(value, list):
+            assert all(name+'='+entry in argv for entry in value)
+        else:
+            assert name+'='+str(value) in argv
+    assert ('--output' in fresh) is op.STAGES[stage].operations[operation].retention
+    with pytest.raises(ValueError):
+        op.invocation(profile, pin, operation, fresh)
+    with pytest.raises(ValueError):
+        op.invocation(profile, '0'*64, operation, fresh, confirmed=True, show_private_json=show)
+    overridden = dict(fresh, **{'--kind': values['--kind']})
+    with pytest.raises(ValueError):
+        op.invocation(profile, pin, operation, overridden, confirmed=True, show_private_json=show)
+    if fresh:
+        missing = dict(fresh)
+        missing.pop(next(iter(fresh)))
+        with pytest.raises(ValueError):
+            op.invocation(profile, pin, operation, missing, confirmed=True, show_private_json=show)
+
+
+def test_profile_no_arbitrary_execution_or_private_text_disclosure(tmp_path):
+    stage = 'request-inspection'
+    values = _values(stage, tmp_path)
+    profile = op.profile(stage, values)
+    pin = op.digest(profile)
+    for operation in ('send', 'client', 'shell', 'python', '--help', 'inspection-export; rm -rf /'):
+        with pytest.raises(ValueError):
+            op.invocation(profile, pin, operation, {}, confirmed=True)
+    with pytest.raises(ValueError):
+        op.invocation(profile, pin, 'inspection-preview', {'--confirm-local': True}, confirmed=True)
+    fresh = _fresh(stage, 'declaration-preview', tmp_path)
+    with pytest.raises(ValueError):
+        op.invocation(profile, pin, 'declaration-preview', fresh, confirmed=True, show_private_json=True)
+    source = next(name for name, field in op.fields(stage).items() if field.kind == 'path')
+    values[source] = str(tmp_path / 'source; --confirm-local --output=evil')
+    profile = op.profile(stage, values)
+    argv = op.invocation(profile, op.digest(profile), 'inspection-preview', {}, confirmed=True)
+    assert source+'='+values[source] in argv
+    assert len([token for token in argv if token == '--confirm-local']) == 1
+    assert not any(token.startswith('--output=') for token in argv)
+
+
+def test_profile_page_family_and_explicit_disclosure_are_operation_specific(tmp_path):
+    profile = op.profile('returned-analysis-import', _values('returned-analysis-import', tmp_path))
+    pin = op.digest(profile)
+    fresh = {'--validation-sha256': _pin('validation'), '--family':'questions', '--offset':0, '--limit':20}
+    assert '--offset=0' in op.invocation(profile, pin, 'page', fresh, confirmed=True, show_private_json=True)
+    with pytest.raises(ValueError):
+        op.invocation(profile, pin, 'page', fresh, confirmed=True)
+    for bad in (dict(fresh, **{'--family':'items'}), dict(fresh, **{'--offset':-1}),
+                dict(fresh, **{'--limit':101})):
+        with pytest.raises(ValueError):
+            op.invocation(profile, pin, 'page', bad, confirmed=True, show_private_json=True)
+
+
+def test_profile_file_authoring_extension_and_run_preserve_exact_input_bytes(tmp_path, monkeypatch):
+    tmp_path.chmod(0o700)
+    stage, next_stage = 'request-inspection', 'reviewed-requests'
+    values = _values(stage, tmp_path)
+    source_path, source_pin = _save(tmp_path/'bindings.json', op.input_value(stage, values))
+    source_raw = source_path.read_bytes()
+    profile = op.create_preview(stage, source_path, source_pin, confirmed=True)
+    pin = op.digest(profile)
+    target = tmp_path/'profile.json'
+    assert op.retain(op.create_preview, (stage, source_path, source_pin), target=target,
+                     expected=pin, confirmed=True) == profile
+    assert op.retain(op.create_preview, (stage, source_path, source_pin), target=target,
+                     expected=pin, verify=True, confirmed=True) == profile
+    profile_raw = target.read_bytes()
+    if os.name == 'posix':
+        assert target.stat().st_mode & 0o077 == 0
+    additions = {name:value for name,value in _values(next_stage, tmp_path).items() if name not in values}
+    extension_path, extension_pin = _save(tmp_path/'extension.json', op.input_value(next_stage, additions))
+    args = (target, pin, next_stage, extension_path, extension_pin)
+    extended = op.extend_preview(*args, confirmed=True)
+    next_pin = op.digest(extended)
+    next_path = tmp_path/'extended-profile.json'
+    assert op.retain(op.extend_preview, args, target=next_path, expected=next_pin, confirmed=True) == extended
+    assert target.read_bytes() == profile_raw and source_path.read_bytes() == source_raw
+    seen = []
+    monkeypatch.setattr(op.dispatcher, 'main', lambda argv: seen.append(argv) or 0)
+    assert op.run(next_path, next_pin, 'result-preview', {}, confirmed=True) == 0
+    assert seen == [op.invocation(extended, next_pin, 'result-preview', {}, confirmed=True)]
+    assert target.read_bytes() == profile_raw
+    assert next_path.read_bytes() == op.canonical(extended)
+    with pytest.raises(ValueError):
+        op.run(next_path, next_pin, 'result-preview', {})
+    with pytest.raises(ValueError):
+        op.run(next_path, '0'*64, 'result-preview', {}, confirmed=True)
+    assert len(seen) == 1
+
+
+def test_profile_refuses_output_overlap_and_nonprivate_inputs(tmp_path, monkeypatch):
+    tmp_path.chmod(0o700)
+    stage = 'request-inspection'
+    profile = op.profile(stage, _values(stage, tmp_path))
+    path, pin = _save(tmp_path/'profile.json', profile)
+    seen = []
+    monkeypatch.setattr(op.dispatcher, 'main', lambda argv: seen.append(argv) or 0)
+    with pytest.raises(ValueError):
+        op.run(path, pin, 'inspection-export',
+               {'--output': str(path), '--expected-sha256': _pin('receipt')}, confirmed=True)
+    if os.name == 'posix':
+        path.chmod(0o644)
+        with pytest.raises(ValueError):
+            op.run(path, pin, 'inspection-preview', {}, confirmed=True)
+        path.chmod(0o600)
+    link = tmp_path/'linked.json'
+    link.symlink_to(path)
+    with pytest.raises(ValueError):
+        op.run(link, pin, 'inspection-preview', {}, confirmed=True)
+    assert not seen
+
+
+def test_profile_cli_schema_and_description_never_print_binding_values(tmp_path, capsys):
+    stage = 'question-package'
+    assert op.main(['schema', '--stage', stage]) == 0
+    output = capsys.readouterr().out
+    assert '"source_fields"' in output and '"required_fresh_flags"' in output
+    tmp_path.chmod(0o700)
+    profile = op.profile(stage, _values(stage, tmp_path))
+    path, pin = _save(tmp_path/'profile.json', profile)
+    assert op.main(['describe', '--profile', str(path), '--profile-sha256', pin, '--confirm-local']) == 0
+    output = capsys.readouterr().out
+    assert pin in output and stage in output
+    assert str(tmp_path) not in output
+    with pytest.raises(SystemExit) as exc:
+        op.main(['run', '--profile', str(path), '--profile-sha256', pin, '--local-operation', 'send'])
+    assert exc.value.code == 2
+    assert str(tmp_path) not in capsys.readouterr().err
+
+
+def test_profile_dispatcher_help(capsys):
+    with pytest.raises(SystemExit) as exc:
+        cli.main(['manual-evidence-profile', '--help'])
+    assert exc.value.code == 0
+    assert 'usage:' in capsys.readouterr().out.lower()
+
+
+@pytest.mark.parametrize('stage,operation', [
+    (stage, operation) for stage, spec in op.STAGES.items() for operation in spec.operations
+])
+def test_profile_arguments_are_accepted_by_actual_original_parser(stage, operation, tmp_path, monkeypatch):
+    # Exercise the original module's real argparse definition, stopping
+    # immediately after a successful parse and before source IO. The
+    # source-bound integration tests separately exercise actual replay.
+    import argparse
+    from importlib import import_module
+
+    profile = op.profile(stage, _values(stage, tmp_path))
+    fresh = _fresh(stage, operation, tmp_path)
+    argv = op.invocation(profile, op.digest(profile), operation, fresh,
+                         confirmed=True, show_private_json=operation == 'page')
+    parse = argparse.ArgumentParser.parse_args
+    captured = []
+
+    class Parsed(Exception):
+        pass
+
+    def stop_after_parse(parser, args=None, namespace=None):
+        value = parse(parser, args, namespace)
+        captured.append(value)
+        raise Parsed
+
+    monkeypatch.setattr(argparse.ArgumentParser, 'parse_args', stop_after_parse)
+    module = import_module(op.STAGES[stage].module)
+    with pytest.raises(Parsed):
+        module.main(argv[1:])
+    assert len(captured) == 1
+    parsed = captured[0]
+    assert parsed.operation == operation
+    assert parsed.confirm_local is True
+    assert parsed.show_private_json is (operation == 'page')
+    for flag, value in {**profile['bindings'], **fresh}.items():
+        actual = getattr(parsed, flag[2:].replace('-', '_'))
+        assert (str(actual) if isinstance(actual, Path) else actual) == value
+
+
+@pytest.mark.parametrize('stage', list(op.STAGES))
+def test_offline_profile_worksheet_matches_exact_stage_source_fields(stage):
+    from evals import task_context_pilot_delivery_advisory_investigation_manual_evidence_profile_worksheet_operator as worksheet
+
+    value = worksheet.worksheet(stage)
+    source = op.fields(stage)
+    assert value['new_source_binding_count'] == len(source)
+    assert value['inherited_source_binding_count'] == 0
+    assert value['total_source_binding_count'] == len(source)
+    assert value['source_fields'] == [
+        {'flag': field.name, 'kind': field.kind, 'choices': list(field.choices), 'value': None}
+        for field in source.values()]
+    assert value['parent_profile_bytes_sha256'] is None
+    assert not value['source_values_included']
+    assert not value['source_artifacts_verified']
+    assert not value['local_confirmation_stored']
+    assert not value['execution_authorized']
+    assert value[worksheet.PIN] == worksheet.digest({k:v for k,v in value.items() if k != worksheet.PIN})
+
+
+def test_offline_profile_extension_worksheet_omits_inherited_paths_and_values(tmp_path):
+    from evals import task_context_pilot_delivery_advisory_investigation_manual_evidence_profile_worksheet_operator as worksheet
+
+    parent = op.profile('request-inspection', _values('request-inspection', tmp_path))
+    parent_pin = op.digest(parent)
+    stage = 'reviewed-requests'
+    files, receipt, value = worksheet.project(stage, parent, parent_pin, worksheet.MAX_PACKAGE_BYTES)
+    missing = set(op.fields(stage)) - set(op.fields(parent['stage']))
+    assert {row['flag'] for row in value['source_fields']} == missing
+    assert value['parent_stage'] == parent['stage']
+    assert value['parent_profile_bytes_sha256'] == parent_pin
+    assert value['inherited_source_binding_count'] == len(parent['bindings'])
+    assert value['new_source_binding_count'] == len(missing)
+    assert set(files) == set(worksheet.LIMITS)
+    assert str(tmp_path).encode() not in files[worksheet.HTML]
+    assert str(tmp_path).encode() not in files[worksheet.WORKSHEET]
+    assert parent_pin.encode() in files[worksheet.WORKSHEET]
+    assert b'connect-src \'none\'' in files[worksheet.HTML]
+    assert b'form-action \'none\'' in files[worksheet.HTML]
+    assert files[worksheet.HTML].count(b'</script>') == 2
+    assert b'localStorage' not in files[worksheet.HTML]
+    assert b'sessionStorage' not in files[worksheet.HTML]
+    script = worksheet._script()
+    import base64
+    import json
+    sha = base64.b64encode(sha256(script.encode('utf-8')).digest())
+    assert b'sha256-' + sha in files[worksheet.HTML]
+    payload = files[worksheet.HTML].split(b'<script type="application/json" id="worksheet-data">', 1)[1].split(b'</script>', 1)[0]
+    assert json.loads(payload) == value
+    assert receipt['authoritative_local_profile_validation_required']
+    assert not receipt['source_values_included']
+    assert worksheet.project(stage, parent, parent_pin, worksheet.MAX_PACKAGE_BYTES) == (files, receipt, value)
+    with pytest.raises(ValueError):
+        worksheet.project(stage, parent, parent_pin, 1)
+    with pytest.raises(ValueError):
+        worksheet.worksheet(parent['stage'], parent, parent_pin)
+    with pytest.raises(ValueError):
+        worksheet.worksheet(stage, parent, '0'*64)
+    with pytest.raises(ValueError):
+        worksheet.worksheet(stage, None, parent_pin)
+
+
+def test_offline_profile_worksheet_private_retention_and_exact_parent_path_separation(tmp_path):
+    from evals import task_context_pilot_delivery_advisory_investigation_manual_evidence_profile_worksheet_operator as worksheet
+
+    tmp_path.chmod(0o700)
+    parent = op.profile('request-inspection', _values('request-inspection', tmp_path))
+    parent_path, parent_pin = _save(tmp_path/'parent.json', parent)
+    args = ('reviewed-requests', worksheet.MAX_PACKAGE_BYTES, parent_path, parent_pin)
+    receipt = worksheet.preview(*args, confirmed=True)
+    target = tmp_path/'worksheet'
+    assert worksheet.retain(*args, target=target, expected=receipt[worksheet.PACKAGE_PIN], confirmed=True) == receipt
+    assert worksheet.retain(*args, target=target, expected=receipt[worksheet.PACKAGE_PIN],
+                            verify=True, confirmed=True) == receipt
+    assert parent_path.read_bytes() == op.canonical(parent)
+    assert set(path.name for path in target.iterdir()) == set(worksheet.LIMITS)
+    with pytest.raises(ValueError):
+        worksheet.preview(*args)
+    with pytest.raises(ValueError):
+        worksheet.retain(*args, target=tmp_path/'wrong', expected='0'*64, confirmed=True)
+    with pytest.raises(ValueError):
+        worksheet.retain(*args, target=tmp_path/'sources', expected=receipt[worksheet.PACKAGE_PIN], confirmed=True)
+    with pytest.raises(ValueError):
+        worksheet.retain(*args, target=target, expected=receipt[worksheet.PACKAGE_PIN], confirmed=True)
+
+
+def test_offline_profile_worksheet_dispatcher_help(capsys):
+    with pytest.raises(SystemExit) as exc:
+        cli.main(['manual-evidence-profile-worksheet', '--help'])
+    assert exc.value.code == 0
+    assert 'usage:' in capsys.readouterr().out.lower()
+
+
+@pytest.mark.parametrize('stage', list(op.STAGES))
+def test_profile_invocation_order_independent_of_json_object_insertion(stage, tmp_path):
+    import json
+
+    original = op.profile(stage, _values(stage, tmp_path))
+    restored = json.loads(op.canonical(original))
+    reversed_keys = dict(original, bindings=dict(reversed(list(original['bindings'].items()))))
+    pin = op.digest(original)
+    operation = next(iter(op.STAGES[stage].operations))
+    fresh = _fresh(stage, operation, tmp_path)
+    args = op.invocation(original, pin, operation, fresh, confirmed=True)
+    assert op.invocation(restored, pin, operation, fresh, confirmed=True) == args
+    assert op.invocation(reversed_keys, pin, operation, fresh, confirmed=True) == args
+    assert args[2:2+len(original['bindings'])] == [
+        name + '=' + str(original['bindings'][name]) for name in sorted(original['bindings'])]
+
+
+def _history_values(stages, root):
+    values = []
+    for stage in stages:
+        fields = _values(stage, root)
+        if not values:
+            value = op.profile(stage, fields)
+        else:
+            parent = values[-1]
+            additions = {name: field for name, field in fields.items() if name not in parent['bindings']}
+            value = op.extend(parent, op.digest(parent), stage, additions)
+        values.append(value)
+    return values, [op.digest(value) for value in values]
+
+
+@pytest.mark.parametrize('stages', [
+    ['evidence-plan-import'],
+    ['returned-analysis-import'],
+    ['request-inspection', 'reviewed-requests'],
+    ['evidence-plan-import', 'return-intake', 'returned-analysis-import'],
+    SINGLE_ANALYSIS_CHAIN,
+    COMPARISON_CHAIN,
+])
+def test_profile_history_exact_complete_chain_and_text_free_denominators(stages, tmp_path):
+    from evals import task_context_pilot_delivery_advisory_investigation_manual_evidence_profile_history_operator as history
+
+    values, pins = _history_values(stages, tmp_path)
+    report = history.project(values, pins, _pin('history-index'))
+    assert report['root_stage'] == stages[0]
+    assert report['leaf_stage'] == stages[-1]
+    assert report['root_profile_sha256'] == pins[0]
+    assert report['leaf_profile_sha256'] == pins[-1]
+    assert report['retained_profile_count'] == len(stages)
+    assert report['verified_extension_count'] == len(stages)-1
+    assert report['root_binding_count'] == len(values[0]['bindings'])
+    assert report['leaf_binding_count'] == len(values[-1]['bindings'])
+    assert report['new_bindings_after_root_count'] == len(values[-1]['bindings'])-len(values[0]['bindings'])
+    assert report['root_without_parent_verified']
+    assert report['every_declared_parent_link_reproduced']
+    assert report['all_inherited_binding_values_preserved']
+    assert all(report[field] is False for field in history.FALSE_FIELDS)
+    previous = set()
+    for ordinal, (value, row, pin) in enumerate(zip(values, report['profiles'], pins), 1):
+        keys = set(value['bindings'])
+        assert row['profile_ordinal'] == ordinal
+        assert row['profile_bytes_sha256'] == pin
+        assert row['parent_profile_bytes_sha256'] == (None if ordinal == 1 else pins[ordinal-2])
+        assert row['inherited_binding_count'] == len(previous)
+        assert row['new_binding_count'] == len(keys-previous)
+        assert row['total_binding_count'] == len(keys)
+        assert row['new_binding_flags'] == sorted(keys-previous)
+        assert sum(row['new_binding_kind_counts'].values()) == len(keys-previous)
+        assert sum(row['total_binding_kind_counts'].values()) == len(keys)
+        assert row['all_inherited_binding_values_preserved']
+        assert not row['operation_completion_verified']
+        previous = keys
+    expected_stages = [
+        stage for stage in op.STAGES if set(op.fields(stages[-1])) < set(op.fields(stage))]
+    assert [row['stage'] for row in report['compatible_strict_extensions']] == expected_stages
+    assert report['compatible_strict_extension_count'] == len(expected_stages)
+    for row in report['compatible_strict_extensions']:
+        expected = set(op.fields(row['stage']))-previous
+        assert row['additional_binding_count'] == len(expected)
+        assert row['additional_binding_flags'] == sorted(expected)
+        assert sum(row['additional_binding_kind_counts'].values()) == len(expected)
+        assert not row['operation_completion_required_or_verified']
+    encoded = history.canonical(report)
+    assert str(tmp_path).encode() not in encoded
+    for value in values:
+        for name, binding in value['bindings'].items():
+            if op.fields(value['stage'])[name].kind in ('path', 'pin', 'enum'):
+                assert history.canonical(binding) not in encoded
+    assert report == history.project(values, pins, _pin('history-index'))
+
+
+@pytest.mark.parametrize('bad', [
+    'empty', 'wrong_count', 'wrong_pin', 'duplicate_pin', 'missing_root',
+    'missing_middle', 'reversed', 'wrong_parent', 'child_overrides_path',
+    'child_overrides_digest', 'child_overrides_limit', 'child_overrides_kind',
+    'same_stage', 'rollback', 'root_has_parent', 'authorizing', 'invalid_index_pin',
+])
+def test_profile_history_refuses_detached_or_modified_extensions(tmp_path, bad):
+    from evals import task_context_pilot_delivery_advisory_investigation_manual_evidence_profile_history_operator as history
+
+    stages = ['request-inspection', 'reviewed-requests', 'collection-package']
+    values, pins = _history_values(stages, tmp_path)
+    index_pin = _pin('history-index')
+    if bad == 'empty':
+        values, pins = [], []
+    elif bad == 'wrong_count':
+        pins.pop()
+    elif bad == 'wrong_pin':
+        pins[1] = '0'*64
+    elif bad == 'duplicate_pin':
+        pins[1] = pins[0]
+    elif bad == 'missing_root':
+        values, pins = values[1:], pins[1:]
+    elif bad == 'missing_middle':
+        values.pop(1)
+        pins.pop(1)
+    elif bad == 'reversed':
+        values.reverse()
+        pins.reverse()
+    elif bad == 'wrong_parent':
+        values[1]['parent_profile_bytes_sha256'] = '0'*64
+        pins[1] = op.digest(values[1])
+    elif bad.startswith('child_overrides_'):
+        kind = {'path':'path', 'digest':'pin', 'limit':'positive_int', 'kind':'enum'}[bad.split('_')[-1]]
+        field = next(field for field in op.fields(stages[0]).values() if field.kind == kind)
+        replacement = {'path': str(tmp_path/'other'), 'pin': _pin('other-source'),
+                       'positive_int': 123, 'enum': 'human_decision'}[kind]
+        values[1]['bindings'][field.name] = replacement
+        pins[1] = op.digest(values[1])
+        # Preserve subsequent parent links so failure specifically checks
+        # exact inherited values, not just missing ancestry.
+        additions = {name: value for name, value in values[2]['bindings'].items()
+                     if name not in values[1]['bindings']}
+        values[2] = op.extend(values[1], pins[1], stages[2], additions)
+        pins[2] = op.digest(values[2])
+    elif bad == 'same_stage':
+        values[1] = op.profile(stages[0], values[0]['bindings'], pins[0])
+        pins[1] = op.digest(values[1])
+    elif bad == 'rollback':
+        values[2] = op.profile(stages[0], values[0]['bindings'], pins[1])
+        pins[2] = op.digest(values[2])
+    elif bad == 'root_has_parent':
+        values[0]['parent_profile_bytes_sha256'] = '0'*64
+        pins[0] = op.digest(values[0])
+    elif bad == 'authorizing':
+        values[1]['execution_authorized'] = True
+        pins[1] = op.digest(values[1])
+    elif bad == 'invalid_index_pin':
+        index_pin = 'invalid'
+    with pytest.raises(ValueError):
+        history.project(values, pins, index_pin)
+
+
+def test_profile_history_private_index_replay_retention_and_pages(tmp_path):
+    from evals import task_context_pilot_delivery_advisory_investigation_manual_evidence_profile_history_operator as history
+
+    tmp_path.chmod(0o700)
+    stages = ['evidence-plan-import', 'request-inspection', 'reviewed-requests']
+    values, pins = _history_values(stages, tmp_path)
+    entries = [_save(tmp_path/('profile-%02d.json' % i), value) for i, value in enumerate(values, 1)]
+    assert [pin for _,pin in entries] == pins
+    index = history.index(entries)
+    index_path, index_pin = _save(tmp_path/'history-index.json', index)
+    original_bytes = {path: path.read_bytes() for path, _ in entries}
+    original_bytes[index_path] = index_path.read_bytes()
+    report = history.preview(index_path, index_pin, confirmed=True)
+    assert report == history.project(values, pins, index_pin)
+    target = tmp_path/'retained-history.json'
+    assert history.retain(index_path, index_pin, target=target, expected=report[history.PIN], confirmed=True) == report
+    assert history.retain(index_path, index_pin, target=target, expected=report[history.PIN],
+                          verify=True, confirmed=True) == report
+    assert target.read_bytes() == history.canonical(report)
+    for path, raw in original_bytes.items():
+        assert path.read_bytes() == raw
+    for family in ('profiles', 'compatible_strict_extensions'):
+        page = history.page(report, report[history.PIN], family, 0, 1)
+        assert page['rows'] == report[family][:1]
+        assert page['next_offset'] == (1 if len(report[family]) > 1 else None)
+        assert page['original_row_count'] == len(report[family])
+        assert page['retained_profile_count'] == 3
+        assert page['verified_extension_count'] == 2
+        assert page['leaf_binding_count'] == report['leaf_binding_count']
+        assert str(tmp_path).encode() not in history.canonical(page)
+        empty = history.page(report, report[history.PIN], family, len(report[family]), 1)
+        assert empty['rows'] == [] and empty['next_offset'] is None
+        with pytest.raises(ValueError):
+            history.page(report, report[history.PIN], family, 0, history.MAX_PROFILES+1)
+        with pytest.raises(ValueError):
+            history.page(report, '0'*64, family, 0, 1)
+    with pytest.raises(ValueError):
+        history.preview(index_path, index_pin)
+    with pytest.raises(ValueError):
+        history.preview(index_path, '0'*64, confirmed=True)
+    with pytest.raises(ValueError):
+        history.retain(index_path, index_pin, target=entries[0][0], expected=report[history.PIN],
+                       confirmed=True)
+    with pytest.raises(ValueError):
+        history.retain(index_path, index_pin, target=tmp_path/'sources', expected=report[history.PIN],
+                       confirmed=True)
+    with pytest.raises(ValueError):
+        history.retain(index_path, index_pin, target=target, expected=report[history.PIN], confirmed=True)
+    entries[1][0].write_bytes(b'changed')
+    with pytest.raises(ValueError):
+        history.preview(index_path, index_pin, confirmed=True)
+
+
+@pytest.mark.parametrize('bad', ['duplicate_path', 'duplicate_pin', 'nested_path', 'relative_path',
+                                 'wrong_ordinal', 'extra_field', 'wrong_index_pin', 'too_many'])
+def test_profile_history_index_rejects_noncanonical_or_overlapping_population(tmp_path, bad):
+    from evals import task_context_pilot_delivery_advisory_investigation_manual_evidence_profile_history_operator as history
+
+    entries = [(tmp_path/'one.json', _pin('one')), (tmp_path/'two.json', _pin('two'))]
+    index = history.index(entries)
+    if bad == 'duplicate_path':
+        index['profiles'][1]['profile_path'] = index['profiles'][0]['profile_path']
+    elif bad == 'duplicate_pin':
+        index['profiles'][1]['profile_bytes_sha256'] = index['profiles'][0]['profile_bytes_sha256']
+    elif bad == 'nested_path':
+        index['profiles'][1]['profile_path'] = str(entries[0][0]/'nested')
+    elif bad == 'relative_path':
+        index['profiles'][1]['profile_path'] = 'relative.json'
+    elif bad == 'wrong_ordinal':
+        index['profiles'][1]['ordinal'] = 1
+    elif bad == 'extra_field':
+        index['profiles'][1]['confirmed'] = True
+    elif bad == 'too_many':
+        index['profiles'] *= history.MAX_PROFILES
+    pin = '0'*64 if bad == 'wrong_index_pin' else history.digest(index)
+    with pytest.raises(ValueError):
+        history.validate_index(index, pin)
+
+
+def test_profile_history_dispatcher_help(capsys):
+    with pytest.raises(SystemExit) as exc:
+        cli.main(['manual-evidence-profile-history', '--help'])
+    assert exc.value.code == 0
+    assert 'usage:' in capsys.readouterr().out.lower()
+
+
+def test_profile_comparison_branch_preserves_shared_question_context(tmp_path):
+    parent = op.profile('question-package', _values('question-package', tmp_path))
+    parent_pin = op.digest(parent)
+    children = {}
+    for stage in ('returned-analysis-import', 'returned-comparison'):
+        new = {name: value for name, value in _values(stage, tmp_path).items()
+               if name not in parent['bindings']}
+        child = op.extend(parent, parent_pin, stage, new)
+        assert child['parent_profile_bytes_sha256'] == parent_pin
+        assert all(child['bindings'][name] == value for name, value in parent['bindings'].items())
+        children[stage] = child
+    first, second = children.values()
+    assert '--raw-analysis-response' in first['bindings']
+    assert '--raw-analysis-response' not in second['bindings']
+    assert '--returned-analysis-index' in second['bindings']
+    assert '--returned-analysis-index' not in first['bindings']
+    for original, target in ((first, second), (second, first)):
+        new = {name: value for name, value in target['bindings'].items()
+               if name not in original['bindings']}
+        with pytest.raises(ValueError):
+            op.extend(original, op.digest(original), target['stage'], new)
+
+
+@pytest.mark.parametrize('family', op.PAGE_FAMILIES['returned-comparison'])
+def test_profile_comparison_all_page_families_require_fresh_disclosure(tmp_path, family):
+    value = op.profile('returned-comparison', _values('returned-comparison', tmp_path))
+    pin = op.digest(value)
+    fresh = {'--comparison-sha256': _pin('comparison'), '--family': family}
+    argv = op.invocation(value, pin, 'page', fresh, confirmed=True, show_private_json=True)
+    assert '--family='+family in argv
+    assert '--show-private-json' in argv
+    with pytest.raises(ValueError):
+        op.invocation(value, pin, 'page', fresh, confirmed=True)
+    for invalid in ('items', 'requests', 'exact_repeated_claim_groups'):
+        with pytest.raises(ValueError):
+            op.invocation(value, pin, 'page', dict(fresh, **{'--family': invalid}),
+                          confirmed=True, show_private_json=True)
+
+
+@pytest.mark.parametrize('bad', [
+    [], ['Q000'], ['Q051'], ['Q001', 'Q001'], ['Q002', 'Q001'], ['Q01'], ['Q００１'],
+    ['Q001', 2], ['B001'], ['--confirm-local'], 'Q001',
+])
+def test_profile_review_scope_refuses_invalid_question_aliases(tmp_path, bad):
+    stage = 'comparison-review-scope'
+    value = op.profile(stage, _values(stage, tmp_path))
+    with pytest.raises(ValueError):
+        op.invocation(value, op.digest(value), 'scope-preview', {'--question': bad}, confirmed=True)
+
+
+def test_profile_review_declaration_disallows_private_reason_stdout(tmp_path):
+    stage = 'comparison-review-inspection'
+    value = op.profile(stage, _values(stage, tmp_path))
+    fresh = _fresh(stage, 'declaration-preview', tmp_path)
+    argv = op.invocation(value, op.digest(value), 'declaration-preview', fresh, confirmed=True)
+    assert '--show-private-json' not in argv
+    with pytest.raises(ValueError):
+        op.invocation(value, op.digest(value), 'declaration-preview', fresh,
+                      confirmed=True, show_private_json=True)
+
+
+@pytest.fixture
+def branched_profile_material(tmp_path):
+    root = op.profile('question-package', _values('question-package', tmp_path))
+    values = [root]
+
+    def child(parent, stage, overrides=None):
+        more = {name: value for name, value in _values(stage, tmp_path).items()
+                if name not in parent['bindings']}
+        more.update(overrides or {})
+        value = op.extend(parent, op.digest(parent), stage, more)
+        values.append(value)
+        return value
+
+    child(root, 'returned-analysis-import')
+    child(root, 'returned-analysis-import', {
+        '--raw-analysis-response': str(tmp_path/'sources'/'second-raw.json'),
+        '--raw-analysis-response-sha256': _pin('second-raw'),
+    })
+    comparison = child(root, 'returned-comparison')
+    scope = child(comparison, 'comparison-review-scope')
+    child(scope, 'comparison-review-inspection')
+    return values, [op.digest(value) for value in values]
+
+
+def test_profile_tree_exact_sibling_edges_and_binding_memberships(branched_profile_material, tmp_path):
+    from evals import task_context_pilot_delivery_advisory_investigation_manual_evidence_profile_tree_operator as tree
+
+    values, pins = branched_profile_material
+    report = tree.project(values, pins, _pin('tree-index'))
+    assert report['root_profile_sha256'] == pins[0]
+    assert report['root_stage'] == 'question-package'
+    assert report['supplied_profile_count'] == 6
+    assert report['verified_extension_count'] == 5
+    assert report['supplied_leaf_count'] == 3
+    assert report['supplied_branch_point_count'] == 1
+    assert report['distinct_supplied_stage_count'] == 5
+    assert report['maximum_depth_from_root'] == 3
+    assert [row['parent_profile_ordinal'] for row in report['profiles']] == [None, 1, 1, 1, 4, 5]
+    assert [row['depth_from_root'] for row in report['profiles']] == [0, 1, 1, 1, 2, 3]
+    assert [row['profile_ordinal'] for row in report['leaves']] == [2, 3, 6]
+    assert report['leaves'][-1]['ancestor_profile_ordinals'] == [1, 4, 5]
+    branch = report['branch_points'][0]
+    assert branch['child_profile_ordinals'] == [2, 3, 4]
+    assert branch['child_stages'] == ['returned-analysis-import', 'returned-analysis-import',
+                                      'returned-comparison']
+    sets = [{(name, type(binding), binding) for name, binding in value['bindings'].items()}
+            for value in values]
+    assert report['distinct_exact_binding_identity_count'] == len(set.union(*sets))
+    assert report['binding_membership_count'] == sum(map(len, sets))
+    assert report['repeated_binding_membership_count'] == sum(map(len, sets))-len(set.union(*sets))
+    assert branch['shared_exact_binding_identity_count_across_children'] == len(set.intersection(*sets[1:4]))
+    assert branch['distinct_child_binding_identity_count'] == len(set.union(*sets[1:4]))
+    assert branch['child_binding_membership_count'] == sum(map(len, sets[1:4]))
+    stage = next(row for row in report['stage_counts'] if row['stage'] == 'returned-analysis-import')
+    assert stage['supplied_profile_count'] == 2 and stage['profile_ordinals'] == [2, 3]
+    assert all(report[field] is False for field in tree.FALSE_FIELDS)
+    assert report['same_stage_siblings_retained_separately']
+    assert report['every_supplied_parent_edge_reproduced']
+    encoded = tree.canonical(report)
+    assert str(tmp_path).encode() not in encoded
+    for value in values:
+        for name, binding in value['bindings'].items():
+            if op.fields(value['stage'])[name].kind in ('path', 'pin', 'enum'):
+                assert tree.canonical(binding) not in encoded
+    assert report == tree.project(values, pins, _pin('tree-index'))
+
+
+@pytest.mark.parametrize('bad', [
+    'missing_root', 'missing_ancestor', 'wrong_order', 'second_root', 'wrong_pin',
+    'duplicate_pin', 'wrong_parent', 'sibling_reparent', 'inherited_value_changed',
+    'authorizing', 'invalid_index', 'empty', 'wrong_count',
+])
+def test_profile_tree_refuses_detached_or_modified_parent_edges(branched_profile_material, bad, tmp_path):
+    from evals import task_context_pilot_delivery_advisory_investigation_manual_evidence_profile_tree_operator as tree
+
+    values, pins = branched_profile_material
+    index_pin = _pin('tree-index')
+    if bad == 'missing_root':
+        values, pins = values[1:], pins[1:]
+    elif bad == 'missing_ancestor':
+        values.pop(3); pins.pop(3)
+    elif bad == 'wrong_order':
+        values[3], values[4] = values[4], values[3]
+        pins[3], pins[4] = pins[4], pins[3]
+    elif bad == 'second_root':
+        values[1] = op.profile(values[1]['stage'], values[1]['bindings'])
+        pins[1] = op.digest(values[1])
+    elif bad == 'wrong_pin':
+        pins[1] = '0'*64
+    elif bad == 'duplicate_pin':
+        pins[2] = pins[1]
+    elif bad == 'wrong_parent':
+        values[1]['parent_profile_bytes_sha256'] = '0'*64
+        pins[1] = op.digest(values[1])
+    elif bad == 'sibling_reparent':
+        values[2]['parent_profile_bytes_sha256'] = pins[1]
+        pins[2] = op.digest(values[2])
+    elif bad == 'inherited_value_changed':
+        inherited = next(name for name, field in op.fields(values[0]['stage']).items() if field.kind == 'path')
+        values[1]['bindings'][inherited] = str(tmp_path/'other-source')
+        pins[1] = op.digest(values[1])
+    elif bad == 'authorizing':
+        values[1]['execution_authorized'] = True
+        pins[1] = op.digest(values[1])
+    elif bad == 'invalid_index':
+        index_pin = 'invalid'
+    elif bad == 'empty':
+        values, pins = [], []
+    elif bad == 'wrong_count':
+        pins.pop()
+    with pytest.raises(ValueError):
+        tree.project(values, pins, index_pin)
+
+
+def test_profile_tree_retained_index_replay_pages_and_tamper(branched_profile_material, tmp_path):
+    from evals import task_context_pilot_delivery_advisory_investigation_manual_evidence_profile_tree_operator as tree
+
+    tmp_path.chmod(0o700)
+    values, pins = branched_profile_material
+    entries = [_save(tmp_path/('profile-%02d.json' % i), value) for i, value in enumerate(values, 1)]
+    assert [pin for _,pin in entries] == pins
+    index_path, index_pin = _save(tmp_path/'index.json', tree.index(entries))
+    report = tree.preview(index_path, index_pin, confirmed=True)
+    assert report == tree.project(values, pins, index_pin)
+    target = tmp_path/'tree.json'
+    assert tree.retain(index_path, index_pin, target=target, expected=report[tree.PIN], confirmed=True) == report
+    assert tree.retain(index_path, index_pin, target=target, expected=report[tree.PIN],
+                       verify=True, confirmed=True) == report
+    for family in tree.FAMILIES:
+        page = tree.page(report, report[tree.PIN], family, 0, 1)
+        assert page['rows'] == report[family][:1]
+        assert page['supplied_profile_count'] == 6
+        assert page['supplied_leaf_count'] == 3
+        assert page['original_row_count'] == len(report[family])
+        assert page['next_offset'] == (1 if len(report[family]) > 1 else None)
+        assert str(tmp_path).encode() not in tree.canonical(page)
+        empty = tree.page(report, report[tree.PIN], family, len(report[family]), 1)
+        assert empty['rows'] == [] and empty['next_offset'] is None
+        with pytest.raises(ValueError):
+            tree.page(report, '0'*64, family, 0, 1)
+        with pytest.raises(ValueError):
+            tree.page(report, report[tree.PIN], family, 0, tree.MAX_PROFILES+1)
+    with pytest.raises(ValueError):
+        tree.preview(index_path, index_pin)
+    with pytest.raises(ValueError):
+        tree.retain(index_path, index_pin, target=entries[0][0], expected=report[tree.PIN], confirmed=True)
+    with pytest.raises(ValueError):
+        tree.retain(index_path, index_pin, target=tmp_path/'sources', expected=report[tree.PIN], confirmed=True)
+    for path in (entries[1][0], index_path):
+        old = path.read_bytes()
+        path.write_bytes(old+b' ')
+        try:
+            with pytest.raises(ValueError):
+                tree.preview(index_path, index_pin, confirmed=True)
+        finally:
+            path.write_bytes(old)
+
+
+@pytest.mark.parametrize('bad', ['duplicate_path', 'duplicate_pin', 'nested_path', 'wrong_ordinal',
+                                 'wrong_index_pin', 'too_many', 'extra_field'])
+def test_profile_tree_index_rejects_noncanonical_entries(tmp_path, bad):
+    from evals import task_context_pilot_delivery_advisory_investigation_manual_evidence_profile_tree_operator as tree
+
+    index = tree.index([(tmp_path/'one.json', _pin('one')), (tmp_path/'two.json', _pin('two'))])
+    first, second = index['profiles']
+    if bad == 'duplicate_path':
+        second['profile_path'] = first['profile_path']
+    elif bad == 'duplicate_pin':
+        second['profile_bytes_sha256'] = first['profile_bytes_sha256']
+    elif bad == 'nested_path':
+        second['profile_path'] = first['profile_path']+'/nested'
+    elif bad == 'wrong_ordinal':
+        second['ordinal'] = 1
+    elif bad == 'too_many':
+        index['profiles'] *= tree.MAX_PROFILES
+    elif bad == 'extra_field':
+        second['execution_authorized'] = True
+    pin = '0'*64 if bad == 'wrong_index_pin' else tree.digest(index)
+    with pytest.raises(ValueError):
+        tree.validate_index(index, pin)
+
+
+def test_profile_tree_dispatcher_help(capsys):
+    with pytest.raises(SystemExit) as exc:
+        cli.main(['manual-evidence-profile-tree', '--help'])
+    assert exc.value.code == 0
+    assert 'usage:' in capsys.readouterr().out.lower()
