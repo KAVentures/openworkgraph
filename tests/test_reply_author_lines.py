@@ -4806,3 +4806,23 @@ def test_property_purchase_papers_protect_the_buyer():
                  "Grundbuchauszug Online Beantragen", "Energieausweis Pflicht Vermietung"):
         local, _hosted = _both(text)
         assert local == text, local
+
+
+def test_wedding_and_funeral_notices_protect_the_person():
+    for text in (
+        "Hochzeitseinladung Quirin Habermehl",
+        "Trauzeuge Quirin Habermehl",
+        "Gästeliste Hochzeit Quirin Habermehl",
+        "Danksagung Quirin Habermehl",
+        "Traueranzeige Quirin Habermehl",
+        "Nachruf Quirin Habermehl",
+        "Obituary Quirin Habermehl",
+        "Funeral Quirin Habermehl",
+    ):
+        local, hosted = _both(text)
+        assert "Habermehl" not in local, local
+        assert "Habermehl" not in hosted, hosted
+    for text in ("Hochzeitseinladung Vorlage Kostenlos", "Tischordnung Hochzeit Ideen", "Funeral Home Near Me",
+                 "Danksagung Trauer Text", "Sitzplan Elbphilharmonie Hamburg", "Funeral Director Jobs"):
+        local, _hosted = _both(text)
+        assert local == text, local
