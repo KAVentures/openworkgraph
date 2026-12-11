@@ -5815,3 +5815,43 @@ def test_installment_custody_and_medical_papers_protect_the_person():
                   "Zahnarztrechnung Steuer Absetzen", "Arztbrief Knie Befund", "Referral letter Template Word"):
         for out in _both(title):
             assert out == title
+
+
+def test_registry_fine_court_and_school_papers_protect_the_person():
+    for title in (
+        "Duldung Ylvi Habermehl",
+        "Folkbokföringsbevis Quirin Habermehl",
+        "Belastningsregisterutdrag Ylvi Habermehl",
+        "Parkeringsbot Quirin Habermehl",
+        "Ordningsbot Ylvi Habermehl",
+        "Gerichtsurteil Quirin Habermehl",
+        "Vollstreckungsbescheid Ylvi Habermehl",
+        "Pfändungsbeschluss Quirin Habermehl",
+        "Unfallanzeige Ylvi Habermehl",
+        "Halbjahreszeugnis Quirin Habermehl",
+        "Elternbrief Ylvi Habermehl",
+        "Slutbetyg Quirin Habermehl",
+        "Kita-Anmeldung Ylvi Habermehl",
+        "Permission slip Quirin Habermehl",
+        "Lehrvertrag Ylvi Habermehl",
+        "Zwischenzeugnis Quirin Habermehl",
+        "Wohnberechtigungsschein Ylvi Habermehl",
+        "Eviction notice Quirin Habermehl",
+    ):
+        for out in _both(title):
+            assert "Habermehl" not in out
+    for title in (
+        "Gerichtsurteil Bundesgerichtshof Mietrecht",
+        "Folkbokföring Skatteverket Blankett",
+        "Parkeringsbot Stockholm Stad",
+        "Vollstreckungsbescheid Widerspruch Frist",
+        "Duldung Gesetz Änderung",
+        "Elternbrief Klasse 3b",
+        "Slutbetyg Gymnasiet Meritvärde",
+        "Lehrvertrag Kaufmann Büromanagement",
+        "Permission slip Field Trip",
+        "Wohnberechtigungsschein Einkommensgrenze Nordrhein Westfalen",
+        "Zwischenzeugnis Formulierungen Beispiel",
+    ):
+        for out in _both(title):
+            assert out == title
