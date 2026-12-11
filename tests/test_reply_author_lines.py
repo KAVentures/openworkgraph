@@ -5467,3 +5467,31 @@ def test_student_claim_and_tenant_numbers_are_tokenized():
     ):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_membership_ticket_and_gift_card_numbers_are_protected():
+    for title, secret in (
+        ("Library card 29384756", "29384756"),
+        ("Frequent flyer number LH 992233445", "992233445"),
+        ("Gym membership ID 445566", "445566"),
+        ("Membership ID: M-445566", "445566"),
+        ("Ticket number 220-1234567890", "1234567890"),
+        ("Prisoner number A1234BC", "A1234BC"),
+        ("Häftlingsnummer 4455", "4455"),
+        ("Gift card code X7K9-P2Q4-M8N3", "P2Q4"),
+        ("Gift card PIN 4471", "4471"),
+        ("Presentkortskod 9988776655", "9988776655"),
+    ):
+        for out in _both(title):
+            assert secret not in out, (title, out)
+    for title in (
+        "Library card renewal online",
+        "Frequent flyer programs compared",
+        "Ticket number 4471",
+        "Support ticket number 88231",
+        "Gift card code not working",
+        "Voucher code SUMMER2026",
+        "Room 214 Hotel",
+    ):
+        for out in _both(title):
+            assert out == title, (title, out)

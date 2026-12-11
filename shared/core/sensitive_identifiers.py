@@ -88,7 +88,7 @@ _EXPLICIT_ID_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
         "SENSITIVE_NUMBER",
         re.compile(
             r"(?P<label>\b(?:bsn|burgerservicenummer|pesel|dni|nie|nif|codice\s+fiscale|steuer-?id|"
-            r"steueridentifikationsnummer|steuer(?:nummer|-?nr)|rentennummer|student\s+(?:id|number|no\.?)|elevnummer|f[öo]rs[äa]kringsnummer|claim\s+(?:number|no\.?)|skade(?:nummer|nr)|schaden(?:nummer|-?nr)|mieter(?:nummer|-?nr)|hyresg[äa]st(?:nummer|nr)|tenant\s+(?:id|number)|matrikel(?:nummer|-?nr)|versicherungs(?:nummer|-?nr)|polic(?:en)?nummer|polisnummer|rentenversicherungsnummer|(?:kranken)?versicherten-?nummer|samordningsnummer|sozialversicherungsnummer|svnr|ahv(?:-?nr)?|"
+            r"steueridentifikationsnummer|steuer(?:nummer|-?nr)|rentennummer|library\s+card(?:\s+(?:number|no\.?))?|frequent\s+flyer(?:\s+(?:number|no\.?|id))?(?:\s+(?-i:[A-Z][A-Z0-9])(?=\s*\d))?|(?:gym\s+)?membership\s+id|ticket\s+(?:number|no\.?)(?=\.?\s*[:#]?\s*\d{3}-?\d{10}\b)|(?:prisoner|inmate)\s+(?:number|no\.?|id)|h[äa]ftlingsnummer|student\s+(?:id|number|no\.?)|elevnummer|f[öo]rs[äa]kringsnummer|claim\s+(?:number|no\.?)|skade(?:nummer|nr)|schaden(?:nummer|-?nr)|mieter(?:nummer|-?nr)|hyresg[äa]st(?:nummer|nr)|tenant\s+(?:id|number)|matrikel(?:nummer|-?nr)|versicherungs(?:nummer|-?nr)|polic(?:en)?nummer|polisnummer|rentenversicherungsnummer|(?:kranken)?versicherten-?nummer|samordningsnummer|sozialversicherungsnummer|svnr|ahv(?:-?nr)?|"
             r"national\s+(?:id|insurance)(?:\s+(?:number|no\.?))?|nino|ssn|itin|(?-i:EIN|ABN)|social\s+(?:security|insurance)(?:\s+number)?|"
             r"num[ée]ro\s+de\s+s[ée]curit[ée]\s+sociale|n[úu]mero\s+de\s+(?:la\s+)?seguridad\s+social|"
             r"fødselsnummer|fodselsnummer|henkilötunnus|hetu|cpr(?:-?nr|-?nummer)?|kennitala|"
@@ -204,7 +204,7 @@ _EXPLICIT_ID_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
             r"(?P<label>\b(?:booking\s+(?:ref(?:erence)?|code|number|no\.?|id)|confirmation\s+(?:code|number|no\.?|#|id)|"
             r"reservation\s+(?:code|number|no\.?|id|ref(?:erence)?)|record\s+locator|pnr|"
             r"bokningsnummer|bokningsreferens|bokningskod|bokningsnr|buchungsnummer|buchungscode|"
-            r"r[ée]f[ée]rence\s+de\s+r[ée]servation)(?:\b\.?|(?<=[.#]))\s*[:=#-]?\s*)"
+            r"r[ée]f[ée]rence\s+de\s+r[ée]servation|gift\s*card\s+(?:code|number|pin)|geschenkkarten-?(?:code|nummer)|presentkorts(?:kod|nummer))(?:\b\.?|(?<=[.#]))\s*[:=#-]?\s*)"
             r"(?P<value>(?=[A-Za-z0-9-]*\d)[A-Za-z0-9][A-Za-z0-9-]{3,18}[A-Za-z0-9]|(?-i:(?!(?:PENDING|STATUS|UNKNOWN|NUMBER|REQUIRED|MISSING|INVALID|LOOKUP|SEARCH|CHANGE|CANCEL|EXPIRED|ISSUED|CLOSED|ACTIVE|NEEDED|LOCATOR|BOOKING|DETAILS)\b)[A-Z]{5,8}))(?![\w-])",
             re.IGNORECASE,
         ),
