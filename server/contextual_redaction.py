@@ -994,7 +994,7 @@ _DOCUMENT_WORDS = frozenset(
 )
 # A double-barrelled surname stays whole: "Lönesamtal Åsa Öberg-Ståhl".
 # "Ausländerbehörde Termin Quirin Habermehl": an appointment label before the name.
-_LEADING_LABEL_WORDS = frozenset("termin termine appointment tid besuch besök".split())
+_LEADING_LABEL_WORDS = frozenset("termin termine appointment tid besuch besök bewerbung initiativbewerbung ansökan application".split())
 _HR_DOCS_GROUPED = _grouped_alternation(_HR_DOCS)
 # Venue words that open a place's own name ("Hotel Sacher Wien", "Restaurant Lindenhof").
 _VENUE_HEAD_WORDS = frozenset(
@@ -1019,8 +1019,8 @@ _HR_FILE_RE = re.compile(
     r"passport|reisepass|idcard|id-card|id_card|idkort|ausweis|personalausweis|driving_licen[cs]e|"
     r"drivers_licen[cs]e|körkort|führerschein|nda))[_-]"
     r"(?P<name>[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ]+(?:[_-][A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ]+){1,2})(?=[_.\- ]|$)"
-    r"|(?<![\w])(?P<name2>[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ]+(?:_[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ]+){1,2})"
-    r"(?=_(?i:cv|resume|lebenslauf|payslip|contract|offer|passport|reisepass|id|idcard|id_card|ausweis|"
+    r"|(?<![\w-])(?P<name2>[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ]+(?:(?P<j>[_-])[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ]+)(?:(?P=j)[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ]+)?)"
+    r"(?=(?P=j)(?i:cv|resume|lebenslauf|payslip|contract|offer|passport|reisepass|id|idcard|id_card|ausweis|"
     r"personalausweis|körkort|führerschein|nda|headshot|portrait|selfie|photo)(?:[_.]|$))"
     # Lower-case names after an identity document word in a file name:
     # "passport-ylvi-brennecke.jpg".
@@ -1916,7 +1916,10 @@ class Detector:
             if first_word.casefold() in _CITY_SURNAMES and not self._first(first_word):
                 return m.group(0)
             s0, e0 = m.start(key) - m.start(), m.end(key) - m.start()
-            return m.group(0)[:s0] + head + self.person_token(name.replace("_", " ")) + tail + m.group(0)[e0:]
+            canonical = name.replace("_", " ")
+            if key == "name2" and m.groupdict().get("j") == "-":  # "Ylvi-Habermehl-Resume.pdf"
+                canonical = canonical.replace("-", " ")
+            return m.group(0)[:s0] + head + self.person_token(canonical) + tail + m.group(0)[e0:]
         out = _HR_FILE_RE.sub(
             lambda m: hr_name(m) if m.groupdict().get("name") or m.groupdict().get("name2") else hr_name_lower(m), out)
         out = _HR_DOC_NAME_RE.sub(hr_name, out)

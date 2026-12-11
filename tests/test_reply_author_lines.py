@@ -5709,3 +5709,18 @@ def test_file_label_tails_after_document_names():
     for title in ("Lebenslauf Vorlage Word final", "CV Template Modern EN", "Arbeitsvertrag Muster Teilzeit v2"):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_hyphen_joined_file_names_and_leading_bewerbung():
+    from server.contextual_redaction import Detector
+    from server.presentation import _token
+
+    detector = Detector(token=_token)
+    assert detector.redact("Ylvi-Habermehl-Resume.pdf").split("-Resume")[0] == detector.redact("CV - Ylvi Habermehl").split(" - ")[1]
+    for out in _both("Ylvi-Habermehl-Resume.pdf"):
+        assert "Habermehl" not in out and out.endswith("-Resume.pdf"), out
+    for out in _both("Bewerbung Quirin Habermehl - Anschreiben.docx"):
+        assert out.startswith("Bewerbung PERSON_") and "Quirin" not in out, out
+    for title in ("Senior-Developer-Resume.pdf", "Free-Resume-Template.docx"):
+        for out in _both(title):
+            assert out == title, (title, out)
