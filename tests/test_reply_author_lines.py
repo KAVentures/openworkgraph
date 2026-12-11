@@ -4768,3 +4768,22 @@ def test_payroll_and_bank_detail_records_protect_the_person():
                  "Mandant Neu Anlegen DATEV", "Personalfragebogen Vorlage Minijob"):
         local, _hosted = _both(text)
         assert local == text, local
+
+
+def test_lessons_timetables_and_certificates_protect_the_learner():
+    for text in (
+        "Stundenplan Quirin Habermehl",
+        "Fahrschule Quirin Habermehl",
+        "Klavierunterricht Quirin Habermehl",
+        "Nachhilfe Mathe Quirin Habermehl",
+        "Teilnahmebestätigung Quirin Habermehl",
+        "Certificate of completion Quirin Habermehl",
+        "Urkunde Quirin Habermehl",
+    ):
+        local, hosted = _both(text)
+        assert "Habermehl" not in local, local
+        assert "Habermehl" not in hosted, hosted
+    for text in ("Stundenplan Vorlage Excel", "Fahrschule Berlin Kosten", "Klavierunterricht Für Anfänger",
+                 "Stundenplan Klasse 5b", "Certificate of completion Template Free", "Nachhilfe Englisch Online"):
+        local, _hosted = _both(text)
+        assert local == text, local
