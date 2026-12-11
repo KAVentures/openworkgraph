@@ -88,7 +88,7 @@ _EXPLICIT_ID_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
         "SENSITIVE_NUMBER",
         re.compile(
             r"(?P<label>\b(?:bsn|burgerservicenummer|pesel|dni|nie|nif|codice\s+fiscale|steuer-?id|"
-            r"steueridentifikationsnummer|sozialversicherungsnummer|svnr|ahv(?:-?nr)?|"
+            r"steueridentifikationsnummer|steuer(?:nummer|-?nr)|rentenversicherungsnummer|(?:kranken)?versicherten-?nummer|samordningsnummer|sozialversicherungsnummer|svnr|ahv(?:-?nr)?|"
             r"national\s+(?:id|insurance)(?:\s+(?:number|no\.?))?|nino|ssn|itin|(?-i:EIN|ABN)|social\s+(?:security|insurance)(?:\s+number)?|"
             r"num[ée]ro\s+de\s+s[ée]curit[ée]\s+sociale|n[úu]mero\s+de\s+(?:la\s+)?seguridad\s+social|"
             r"fødselsnummer|fodselsnummer|henkilötunnus|hetu|cpr(?:-?nr|-?nummer)?|kennitala|"
@@ -203,6 +203,9 @@ _EXPLICIT_ID_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
         "ACCOUNT_ID",
         re.compile(
             r"(?P<label>\b(?:account\s*(?:id|number|nr)|konto(?:[_\s-]?(?:id|nr|nummer)))\b\s*[:=#-]?\s*)"
+            # A plain capitalised word is the holder's name ("Kontonummer Anna
+            # Lindqvist"), left to person redaction rather than half-tokenized.
+            r"(?!(?-i:[A-ZÀ-ÖØ-Þ][a-zà-öø-ÿ]+)(?![\w./-]))"
             r"(?P<value>[A-Za-z0-9][A-Za-z0-9._/-]{3,63})",
             re.IGNORECASE,
         ),

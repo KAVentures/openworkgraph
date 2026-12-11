@@ -5370,3 +5370,41 @@ def test_pregnancy_and_diagnostics_titles_protect_the_patient():
     ):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_identifier_documents_protect_the_holder_and_the_number():
+    for title in (
+        "Kontonummer Quirin Habermehl",
+        "Steuernummer Quirin Habermehl",
+        "Personnummer Quirin Habermehl",
+        "National insurance number Quirin Habermehl",
+        "Kundennummer Quirin Habermehl",
+        "Gesundheitskarte Quirin Habermehl",
+        "Kreditkarte Quirin Habermehl",
+        "Girokonto Quirin Habermehl",
+        "PIN-Brief Quirin Habermehl",
+        "Recovery codes Quirin Habermehl",
+    ):
+        for out in _both(title):
+            assert "Quirin" not in out and "Habermehl" not in out, (title, out)
+    for title, secret in (
+        ("Account number Anna Lindqvist", "Lindqvist"),
+        ("Steuernummer: 12/345/67890", "67890"),
+        ("Steuernr. 143/123/45678", "45678"),
+        ("Rentenversicherungsnummer 12 150780 J 123", "150780"),
+        ("Krankenversichertennummer A123456789", "123456789"),
+        ("Kontonummer: DE89370400440532013000", "0532013000"),
+        ("Account ID: acct_1AbCdEf", "acct_1AbCdEf"),
+    ):
+        for out in _both(title):
+            assert secret not in out, (title, out)
+    for title in (
+        "Steuernummer Beantragen Finanzamt",
+        "Personnummer Format Sverige",
+        "Kreditkarte Kostenlos Vergleich",
+        "Girokonto Eröffnen Online",
+        "Kundennummer Telekom Finden",
+        "Recovery codes GitHub Download",
+    ):
+        for out in _both(title):
+            assert out == title, (title, out)
