@@ -5925,3 +5925,27 @@ def test_romance_language_civil_tax_and_medical_papers_protect_the_person():
     ):
         for out in _both(title):
             assert out == title
+
+
+def test_dutch_danish_and_norwegian_papers_protect_the_person():
+    for title in (
+        "Geboorteakte Ylvi Habermehl",
+        "Uittreksel BRP Quirin Habermehl",
+        "Belastingaangifte Ylvi Habermehl",
+        "Huurcontract Quirin Habermehl",
+        "Fødselsattest Ylvi Habermehl",
+        "Skattemelding Quirin Habermehl",
+        "Lejekontrakt Ylvi Habermehl",
+        "Legeerklæring Quirin Habermehl",
+    ):
+        for out in _both(title):
+            assert "Habermehl" not in out
+    for title in (
+        "Belastingaangifte Belastingdienst Online",
+        "Skattemelding Skatteetaten Frist",
+        "Geboorteakte Gemeente Amsterdam",
+        "Skatteopgørelse Skat Dk",
+        "Huurcontract Model Gratis",
+    ):
+        for out in _both(title):
+            assert out == title
