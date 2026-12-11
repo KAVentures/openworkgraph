@@ -5616,3 +5616,18 @@ def test_couples_and_surname_first_names_after_document_words():
     ):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_german_doctoral_titles_and_abbreviated_family():
+    for title, raw in (
+        ("Termin bei Dr. med. Ylvi Habermehl", "Habermehl"),
+        ("Dr. med. dent. Habermehl - Zahnarzt", "Habermehl"),
+        ("Dr. rer. nat. Ylvi Habermehl", "Ylvi"),
+        ("Termin bei Dr. med. Schneider", "Schneider"),
+        ("Fam. Schneider - Grillabend", "Schneider"),
+    ):
+        for out in _both(title):
+            assert raw not in out, (title, out)
+    for title in ("Dr. med. Vorlage Brief", "Fam. Urlaub Planung"):
+        for out in _both(title):
+            assert out == title, (title, out)

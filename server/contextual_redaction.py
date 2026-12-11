@@ -169,7 +169,8 @@ PLACE_ORG_NOUNS = PLACE_ORG_NOUNS | _STAFF_NOUNS
 HONORIFICS = (
     # Italian, Spanish, Portuguese, Austrian and Czech professional titles only
     # count with their dot ("Ing. Bianchi", "Avv. Verdi", "Mgr. Novotná").
-    r"(?:Sig\.ra|Sig\.na|Prof\.ssa|Dott\.ssa|Gent\.mo|Gent\.ma|Dipl\.-Ing\.|"
+    # German doctoral titles keep their faculty: "Dr. med. Habermehl", "Dr. rer. nat. Ylvi Habermehl".
+    r"(?:Dr\.\s?(?:med\.(?:\s?(?:dent|vet|univ)\.)?|rer\.\s?(?:nat|pol|oec|medic)\.|phil\.|jur\.|iur\.|theol\.|oec\.|h\.\s?c\.)|Sig\.ra|Sig\.na|Prof\.ssa|Dott\.ssa|Gent\.mo|Gent\.ma|Dipl\.-Ing\.|"
     r"(?:Ing|Avv|Arch|Geom|Egr|Lic|Licda|Dña|Dra|Mag|Mgr|PhDr|RNDr|MUDr|JUDr|Ph\.D)\.|"
     r"(?:Dr|Doktor|Mr|Mrs|Ms|Mx|Miss|Prof|Professor|Fru|Fröken|Herr|Herrn|Frau|Sir|Madam|Dame|"
     r"Mme|Mlle|Madame|Mademoiselle|Monsieur|Sr|Sra|Srta|Señor|Señora|Señorita|Doña|"
@@ -321,7 +322,7 @@ STRONG_CUES = (
     r"e-?mail\s+von|nouveau\s+message\s+de|nuevo\s+mensaje\s+de|nachricht\s+an|meddelande\s+till|antwort\s+an|"
     r"svar\s+till|weiterleiten\s+an|vidarebefordra\s+till|entwurf\s+an|utkast\s+till|"
     r"taufe\s+von|begräbnis\s+von|beerdigung\s+von|begravning\s+för|trauerfeier\s+für|"
-    r"familie|familjen|famille|familia|"
+    r"familie|familjen|famille|familia|fam\.|"
     r"recording\s+by|recorded\s+by|aufnahme\s+von|inspelning\s+(?:av|från)|"
     r"(?:bestellung|beställning|gutschein|presentkort|geschenkkarte|gift\s+card|voucher)\s+(?:für|för|for|till|to)|order\s+for|versand\s+an|gutschrift\s+von|reservation\s+under|passagier(?:in)?\s*:|reisende[r]?\s*:|spende\s+von|donation\s+from|mitglied\s*:|member\s*:|(?:verpasster|entgangener)\s+anruf\s*:|missed\s+call\s*:|missat\s+samtal\s*:|(?:whatsapp|signal|teams|facetime)-?anruf|rückruf\s+(?:bei|an)|direct\s+message\s*[-–—:]|krank\s*:|sjuk\s*:|entschuldigung\s+für|klage\s+gegen|mahnung\s+an|gegner(?:in)?\s*:|gegenseite\s*:|motpart\s*:|beileid\s+an|kondolenz\s+(?:an|für)|patenschaft\s+für|gratulation\s+an|glückw(?:unsch|ünsche)\s+an|(?:einweihung(?:sfeier)?|housewarming)\s+(?:bei|at|hos)|till\s*:|gesendet\s+von|skickat\s+från|sent\s+from|(?:lunch|bellen|koffie|etentje)\s+met|(?:appel|dîner|café)\s+avec|(?:almuerzo|cena|café)\s+con|(?:faktura|regning|bestilling|pakke)\s+til|(?:invitasjon|invitation|innbydelse|indbydelse)\s+fra|(?:lunsj|lunch|frokost|middag|kaffe|trening|træning)\s+med|(?:job\s+)?application\s*:|application\s+from|bewerbung\s*:|bewerbung\s+von|ansökan\s*:|ansökan\s+från|(?:in\s+)?vertretung(?:\s+(?:für|von))?|stellvertretung|vikarie\s+för|cover\s+for|übergabe\s+von|nachfolge(?:r(?:in)?)?|efterträdare|i\.\s?v\.|i\.\s?a\.|gez\.|ppa\.|(?:meeting|call|lunch|sync|jour\s+fixe|abstimmung|catch-?up|check-?in|standup|stand-up|kick-?off|dinner|frühstück|brunch)\s+(?:mit|med)|(?:training|träning|lauf|löpning)\s+(?:mit|med)|(?:padel|tennis|golf|squash|badminton)\s+(?:mit|med|with)|(?:personal\s+)?trainer(?:in)?\s*:|tränare\s*:|coach\s*:|betreuer(?:in)?\s*:|doktorvater|doktormutter|tutor(?:in)?\s*:|"
     r"besichtigung\s+mit|visning\s+med|(?:viewing|showing)\s+with|übergabe\s+an|(?:wohnungs)?übergabe\s+mit|tid\s+med|"
