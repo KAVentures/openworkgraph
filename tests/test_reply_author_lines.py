@@ -5900,3 +5900,28 @@ def test_condolences_name_changes_and_paternity_protect_the_person():
     ):
         for out in _both(title):
             assert out == title
+
+
+def test_romance_language_civil_tax_and_medical_papers_protect_the_person():
+    for title in (
+        "Avis d'imposition Ylvi Habermehl",
+        "Avis d’imposition Quirin Habermehl",
+        "Acte de naissance Ylvi Habermehl",
+        "Carte d'identité Quirin Habermehl",
+        "Carta d'identità Ylvi Habermehl",
+        "Certificado de nacimiento Quirin Habermehl",
+        "Declaración de la renta Ylvi Habermehl",
+        "Informe médico Quirin Habermehl",
+        "Busta paga Ylvi Habermehl",
+    ):
+        for out in _both(title):
+            assert "Habermehl" not in out
+    for title in (
+        "Acte de naissance Mairie Paris",
+        "Declaración de la renta Agencia Tributaria",
+        "Carte d'identité Préfecture Lyon",
+        "Informe médico Modelo Word",
+        "Busta paga Esempio PDF",
+    ):
+        for out in _both(title):
+            assert out == title
