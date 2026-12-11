@@ -4906,3 +4906,34 @@ def test_leave_and_transfer_titles_protect_the_employee():
     ):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_employment_admin_titles_protect_the_employee():
+    for title in (
+        "Kündigungsschutzklage Quirin Habermehl",
+        "Freistellung Quirin Habermehl",
+        "Resturlaub Quirin Habermehl",
+        "Teilzeitantrag Quirin Habermehl",
+        "Homeoffice-Antrag Quirin Habermehl",
+        "Nebentätigkeit Quirin Habermehl",
+        "BEM-Gespräch Quirin Habermehl",
+        "Arbeitsunfall Quirin Habermehl",
+        "Dienstwagen Quirin Habermehl",
+        "Firmenhandy Quirin Habermehl",
+        "Laptop-Rückgabe Quirin Habermehl",
+        "Zugangsdaten Quirin Habermehl",
+        "Account-Sperre Quirin Habermehl",
+        "Rückkehrgespräch Quirin Habermehl",
+    ):
+        for out in _both(title):
+            assert "Quirin" not in out and "Habermehl" not in out, (title, out)
+    for title in (
+        "Freistellung Betriebsrat Schulung",
+        "Resturlaub Verfall Arbeitgeber",
+        "Dienstwagen Versteuerung Rechner",
+        "Zugangsdaten Microsoft Teams",
+        "Zugangsdaten Deutsche Bank",
+        "Freistellungsauftrag Sparkasse Online",
+    ):
+        for out in _both(title):
+            assert out == title, (title, out)
