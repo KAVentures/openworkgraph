@@ -61,7 +61,8 @@ _IDS = frozenset({
     "page_ref",
 })
 _ID_LISTS = frozenset({"evidence_event_ids", "event_ids", "ordered_event_ids",
-                       "supporting_execution_ids", "execution_ids", "resource_refs"})
+                       "supporting_execution_ids", "execution_ids", "resource_refs",
+                       "exception_like_event_ids", "from_event_id", "to_event_id"})
 _OPAQUE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9:._-]{0,159}$")
 _MAX_TEXT = 240
 

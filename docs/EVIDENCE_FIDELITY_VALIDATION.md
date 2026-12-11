@@ -45,3 +45,27 @@ Production limits:
 - No new independent model efficacy result or verified real-work study was produced. Synthetic
   fidelity/regression tests establish mechanics, not user value. Old benchmark scores are not
   directly comparable to the version-2 observability contract.
+
+
+## Observed business-resource identity
+
+The browser parser and native Python resource parser share a URL contract
+fixture (`tests/fixtures/resource_reference_url_contract.json`). Recognized
+resource routes produce the existing provider/kind/host/locator tuple; the
+installation-keyed sensor and stored token namespaces remain unchanged.
+
+Reject ambiguous authorities (credentials, non-default ports, invalid DNS
+labels and noncanonical encoded host spellings), control characters,
+backslashes and unresolved dot segments. Validate direct locator kind and
+origin as well as URL-derived candidates. A browser event with a known page
+hostname cannot establish a resource association to a different host;
+legacy evidence with no recorded hostname remains supported. Valid rich
+persisted references retain their exact token on re-hardening and when
+downgraded to opaque references, but a conflicting stored token cannot be
+rebound to a different locator.
+
+These checks establish bounded observed-reference consistency only. They
+do not establish provider object existence, ownership, business meaning,
+authorization or a successful action. No provider request is made. The
+existing browser and native tests check matching tuple/token behavior,
+invalid locators, the privacy downgrade and local resolver boundaries.

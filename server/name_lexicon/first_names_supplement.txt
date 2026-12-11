@@ -1,0 +1,80 @@
+# Curated, hand-maintained given names that are common worldwide but below the
+# US Census / SCB thresholds of first_names.txt. Names only; never words,
+# places or products (those belong in AMBIGUOUS_NAMES).
+zubeyde
+zübeyde
+# South Asian
+priya
+arjun
+ananya
+rohan
+vikram
+deepak
+sunita
+lakshmi
+kavya
+aditya
+siddharth
+neha
+pooja
+sanjay
+rajesh
+suresh
+anil
+vijay
+ramesh
+# West and East African
+kwame
+kofi
+akosua
+kojo
+chidi
+chinedu
+ngozi
+obinna
+adebayo
+oluwaseun
+folake
+tunde
+emeka
+nnamdi
+wanjiru
+njeri
+akinyi
+# Southern African
+thandiwe
+sipho
+themba
+lerato
+nomvula
+tendai
+chipo
+# Irish
+siobhan
+niamh
+aoife
+saoirse
+ciaran
+cian
+eoin
+oisin
+padraig
+sinead
+grainne
+fionnuala
+tadhg
+ruairi
+caoimhe
+# Japanese and Portuguese
+hiroshi
+takeshi
+kenji
+haruto
+yuto
+daiki
+takumi
+hina
+yuna
+joao
+joão
+vinicius

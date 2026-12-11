@@ -18,6 +18,7 @@ import re
 from typing import Any
 
 from .normalizer import safe_surface
+from .semantic_actions import safe_target_text_fields
 
 
 def _clean(value: Any, limit: int = 500) -> str:
@@ -25,16 +26,8 @@ def _clean(value: Any, limit: int = 500) -> str:
 
 
 def _safe_target_label(target: dict[str, Any]) -> str:
-    if not target or target.get("secure"):
-        return ""
-    text = ""
-    for key in ("label", "title", "description", "help", "name", "identifier"):
-        text = _clean(target.get(key), 240)
-        if text:
-            break
-    if re.search(r"password|passcode|one[- ]?time|\botp\b|security code|credit card", text, re.I):
-        return ""
-    return text
+    fields = safe_target_text_fields(target, limit=240)
+    return fields[0] if fields else ""
 
 
 def _agent_context_metadata(meta: dict[str, Any]) -> dict[str, Any]:

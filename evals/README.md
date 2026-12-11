@@ -75,8 +75,11 @@ python -m evals.product_value \
 
 The scorer does **not** run models or verify claimed reviewer independence.
 It rejects unmatched cases, incomplete model turns, absent adjudication and
-mismatched paired model/source snapshots; fewer than 20 verified real episodes
-produce `pilot_only`. It compares goal vs no OWG (main), raw vs no OWG, and
+mismatched paired model/source snapshots. Experiment, source-state, model,
+and reviewer IDs must be exact non-empty strings without control characters or
+surrounding whitespace. JSONL duplicate keys and non-standard numeric constants
+are rejected with a file and line number. Fewer than 20 verified real episodes
+(or invalid ground-truth verifier IDs) produce `pilot_only`. It compares goal vs no OWG (main), raw vs no OWG, and
 goal vs raw (diagnosis). Better recall never outweighs higher wrong-resource
 rates, unsupported assumptions or consequential mistakes. Thresholds are
 engineering stop-losses, not statistical significance.
@@ -86,7 +89,10 @@ consequential wrong actions, the discordant episode counts, an exact two-sided
 McNemar p-value and a deterministic paired-bootstrap 95% interval for the rate
 difference. `success_gain_statistically_supported` is true only when the
 interval excludes zero, p < 0.05 and the OWG arm adds no consequential wrong
-actions. It is reported beside, never instead of, `product_decision`.
+actions: specifically, zero treatment-only harmful episodes, even if the
+aggregate harm rate falls because harm was avoided in other episodes. This
+stricter paired statistical flag is reported beside, never instead of, the
+unchanged aggregate `product_decision` engineering gate.
 
 ## Keep these diagnostics, run only when relevant
 
