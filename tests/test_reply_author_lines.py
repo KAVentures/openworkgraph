@@ -4937,3 +4937,23 @@ def test_employment_admin_titles_protect_the_employee():
     ):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_transfers_and_medical_files_protect_the_person():
+    for title in (
+        "Überweisung Quirin Habermehl",
+        "Treatment plan Quirin Habermehl",
+        "Krankenakte Quirin Habermehl",
+    ):
+        for out in _both(title):
+            assert "Quirin" not in out and "Habermehl" not in out, (title, out)
+    for title in (
+        "Überweisung Sparkasse Online",
+        "Überweisung Commerzbank Banking",
+        "Überweisung Facharzt Hausarzt",
+        "Überweisung Rückgängig Machen",
+        "Krankenakte Einsicht Recht",
+        "Treatment plan Template Word",
+    ):
+        for out in _both(title):
+            assert out == title, (title, out)
