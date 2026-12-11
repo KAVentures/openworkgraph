@@ -6250,3 +6250,33 @@ def test_sworn_statements_and_protection_orders_protect_the_person():
     ):
         for out in _both(title):
             assert out == title
+
+
+def test_bank_statements_and_debt_papers_protect_the_account_holder():
+    for title in (
+        "Borgensförbindelse Ylvi Habermehl",
+        "Debt collection letter Ylvi Habermehl",
+        "Skuldsanering Quirin Habermehl",
+        "Bankruptcy filing Ylvi Habermehl",
+        "Relevé de compte Quirin Habermehl",
+        "Extracto bancario Ylvi Habermehl.pdf",
+        "Estratto conto Quirin Habermehl",
+        "Rekeningafschrift Ylvi Habermehl",
+        "Kontoudskrift Quirin Habermehl",
+        "Wyciąg bankowy Ylvi Habermehl",
+        "Schuldnerberatung Quirin Habermehl",
+    ):
+        for out in _both(title):
+            assert "Habermehl" not in out
+    for title in (
+        "Estratto conto Intesa Sanpaolo",
+        "Estratto conto Poste Italiane",
+        "Relevé de compte Crédit Agricole",
+        "Extracto bancario Banco Sabadell",
+        "Relevé de compte Société Générale",
+        "Schuldnerberatung Caritas München",
+        "Skuldsanering Kronofogden ansökan",
+        "Bankruptcy filing Southern District",
+    ):
+        for out in _both(title):
+            assert out == title
