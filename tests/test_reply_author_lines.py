@@ -5132,3 +5132,28 @@ def test_life_event_titles_protect_the_person_celebrated():
     ):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_tenancy_handover_titles_protect_the_tenant():
+    for title in (
+        "Übergabeprotokoll Quirin Habermehl",
+        "Wohnungsübergabe Quirin Habermehl",
+        "Wohnungsbesichtigung Quirin Habermehl",
+        "Untermieter Quirin Habermehl",
+        "Nachsendeauftrag Quirin Habermehl",
+        "Andrahandsuthyrning Quirin Habermehl",
+        "Move-out inspection Quirin Habermehl",
+        "Tenancy agreement Quirin Habermehl",
+    ):
+        for out in _both(title):
+            assert "Quirin" not in out and "Habermehl" not in out, (title, out)
+    for title in (
+        "Übergabeprotokoll Wohnung Vorlage",
+        "Übergabeprotokoll Auto Verkauf",
+        "Untermieter Erlaubnis Vermieter",
+        "Nachsendeauftrag Deutsche Post",
+        "Move-out inspection Checklist Template",
+        "Wohnungsbesichtigung München Schwabing",
+    ):
+        for out in _both(title):
+            assert out == title, (title, out)
