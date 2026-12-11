@@ -32,8 +32,12 @@ from server.procedural_memory import derive_executions
 from .db import GatewayDB
 from .settings import GatewaySettings
 from .query import workflow_trace
-from .lifecycle import get_retention_policy
-from .workflow_evidence import repeated_workflows, workflow_evidence, load_gateway_evidence_window
+from .lifecycle import get_retention_policy, proposal_visibility_conflict, proposal_visibility_state
+from .proposal_input import decode_proposal_json, validate_proposal_envelope
+from .workflow_evidence import (WorkflowEvidenceError, fixed_proposal_window_metadata,
+                                 repeated_workflows, workflow_evidence, load_gateway_evidence_window,
+                                 proposal_pin_bundle, stable_proposal_window)
+from shared.time_utils import normalize_optional_timestamp
 from .plugin_context import make_orientation
 from .goal_context import _looks_exceptional, gateway_goal_context
 from .browser_ai_run_recall import browser_ai_agent_runs
@@ -329,13 +333,29 @@ def _audit(db: GatewayDB, organization_id: str, actor_id: str, action: str, deta
 
 
 
-def _hosted_citations_to_refs(bundle: dict[str, Any], proposal: Any) -> Any:
-    """Translate hosted {execution_id, event_id} citations into canonical event_refs.
+def _hosted_citations_to_refs(bundle: dict[str, Any], proposal: Any, visible: dict[str, Any]) -> Any:
+    """Accept only unambiguous exact pairs present in the hosted projection.
 
-    Unknown pairs are left untranslated so the structural review refuses them.
+    A redacted, removed or malformed identifier cannot authorize a citation to
+    a hidden canonical occurrence. No private identifier is reconstructed from
+    redacted text. The local offline citation shape remains a separate contract.
     """
-    refs = {(run.get("execution_id"), str(event.get("event_id"))): event.get("event_ref")
-            for run in bundle.get("canonical_evidence") or [] for event in run.get("events") or []}
+    refs = {}
+    for run in bundle.get("canonical_evidence") or []:
+        rid = run.get("execution_id")
+        for event in run.get("events") or []:
+            eid = event.get("event_id")
+            if isinstance(rid, str) and isinstance(eid, str):
+                pair = (rid, eid)
+                refs[pair] = None if pair in refs else event.get("event_ref")
+    visible_counts = {}
+    for run in visible.get("canonical_evidence") or []:
+        rid = run.get("execution_id")
+        for event in run.get("events") or []:
+            eid = event.get("event_id")
+            if isinstance(rid, str) and isinstance(eid, str):
+                pair = (rid, eid)
+                visible_counts[pair] = visible_counts.get(pair, 0) + 1
     sections = proposal.get("sections") if isinstance(proposal, dict) else None
     if not isinstance(sections, dict):
         return proposal
@@ -343,10 +363,96 @@ def _hosted_citations_to_refs(bundle: dict[str, Any], proposal: Any) -> Any:
         for claim in claims if isinstance(claims, list) else []:
             cites = claim.get("citations") if isinstance(claim, dict) else None
             for i, cite in enumerate(cites if isinstance(cites, list) else []):
-                if isinstance(cite, dict) and set(cite) == {"execution_id", "event_id"}:
-                    ref = refs.get((cite["execution_id"], str(cite["event_id"])))
-                    cites[i] = {"execution_id": cite["execution_id"], "event_ref": ref or "event:unknown"}
+                if not isinstance(cite, dict) or set(cite) != {"execution_id", "event_id"}:
+                    raise ValueError("Hosted citations must use exact visible execution_id/event_id pairs")
+                rid, eid = cite["execution_id"], cite["event_id"]
+                if not isinstance(rid, str) or not isinstance(eid, str):
+                    raise ValueError("Invalid hosted citation")
+                pair = (rid, eid)
+                ref = refs.get(pair)
+                if visible_counts.get(pair) != 1 or not ref:
+                    raise ValueError("Citation is not an unambiguous visible hosted event")
+                cites[i] = {"execution_id": rid, "event_ref": ref}
     return proposal
+
+
+def _hosted_proposal_pairs(bundle: dict[str, Any], visible: dict[str, Any]) -> dict[str, Any]:
+    """Describe which projected occurrences are actually citable."""
+    from collections import Counter
+    canonical = Counter(
+        (run.get("execution_id"), event.get("event_id"))
+        for run in bundle.get("canonical_evidence") or []
+        for event in run.get("events") or []
+        if isinstance(run.get("execution_id"), str) and isinstance(event.get("event_id"), str)
+        and event.get("event_ref")
+    )
+    projected = Counter(
+        (run.get("execution_id"), event.get("event_id"))
+        for run in visible.get("canonical_evidence") or []
+        for event in run.get("events") or []
+        if isinstance(run.get("execution_id"), str) and isinstance(event.get("event_id"), str)
+    )
+    pairs = [pair for pair, count in projected.items() if count == 1 and canonical.get(pair) == 1]
+    return {
+        "citable_event_occurrences": len(pairs),
+        "uncitable_canonical_occurrences": sum(canonical.values()) - len(pairs),
+        "citation_membership_is_semantic_verification": False,
+        "citation_pairs": [{"execution_id": rid, "event_id": eid} for rid, eid in sorted(pairs)],
+    }
+
+
+def _hosted_proposal_pin(
+    *, secret: str, organization_id: str, actor_id: str, canonical_pin: str,
+    visible: dict[str, Any],
+) -> str:
+    """Bind the hosted pin to scope and the redacted citation-bearing evidence."""
+    from shared.external_ai_proposal import digest
+    material = json.dumps([
+        "openworkgraph.hosted-proposal-pin.v1", organization_id, actor_id,
+        canonical_pin, digest(visible.get("canonical_evidence", [])),
+    ], ensure_ascii=True, separators=(",", ":")).encode("ascii")
+    return hmac.new(secret.encode("utf-8"), material, hashlib.sha256).hexdigest()
+
+
+def _hosted_evidence_projection(bundle: dict[str, Any]) -> dict[str, Any]:
+    """Project the same evidence in both phases, never the private digest."""
+    provenance = dict(bundle["provenance"])
+    coverage = dict(provenance["gateway_source_coverage"])
+    coverage.pop("considered_source_sha256", None)
+    coverage["considered_source_fingerprint_exposed"] = False
+    provenance["gateway_source_coverage"] = coverage
+    return _protected({**bundle, "provenance": provenance}, detail="rich")
+
+
+def _hosted_request_metadata(request: dict[str, Any], visible: dict[str, Any], pin: str) -> dict[str, Any]:
+    """Build trusted server-authored schema metadata after evidence redaction.
+
+    The structural reviewer generated this request; never forward its private
+    canonical digest or an unprojected identifier. Empty template sections
+    and static drafting instructions must not be transformed as observed text.
+    """
+    visible_runs = {
+        run.get("execution_id") for run in visible.get("canonical_evidence") or []
+        if isinstance(run.get("execution_id"), str)
+        and re.fullmatch(r"execution:[a-f0-9]{16}", run["execution_id"])
+    }
+    return {
+        "format": request["format"],
+        "proposal_format": request["proposal_format"],
+        "required_sections": list(request["required_sections"]),
+        "claim_kinds": list(request["claim_kinds"]),
+        "citation_shape": {"execution_id": "exact execution_id", "event_id": "exact event_id"},
+        "coverage": [row for row in request["coverage"] if row["execution_id"] in visible_runs],
+        "source_limit_reached": request["source_limit_reached"],
+        "instructions": request["instructions"] + " For hosted review, use only execution_id/event_id pairs from hosted_citation_inventory.",
+        "example_entry": dict(request["example_entry"]),
+        "proposal_shape": {
+            "format": request["proposal_format"], "evidence_sha256": pin,
+            "sections": {key: [] for key in request["required_sections"]},
+        },
+        "evidence_sha256": pin,
+        "evidence_pin_kind": "hosted_scoped_hmac_v1",
+    }
 
 
 def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
@@ -724,6 +830,20 @@ def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
         _audit(db, organization_id, actor_id, "plugin.repeated_work.read", {"returned": len(result.get("candidate_clusters") or [])})
         return _protected(result, detail=detail)
 
+    def check_hosted_proposal_visibility(organization_id, actor_id, visibility, bundle):
+        # The request's validated token remains the identity authority.
+        # This is not online OAuth revocation or a fresh JWT signature check.
+        current_org, current_actor, _ = _identity()
+        token = get_access_token()
+        expires = getattr(token, "expires_at", None)
+        if ((current_org, current_actor) != (organization_id, actor_id)
+                or token is None or required_scope not in token.scopes
+                or (expires is not None and expires <= datetime.now(timezone.utc).timestamp())):
+            raise ToolError("Proposal access changed; reconnect and prepare again")
+        conflict = proposal_visibility_conflict(db, organization_id, visibility, bundle)
+        if conflict:
+            raise ToolError(conflict)
+
     @server.tool(annotations=READ, meta=oauth_meta)
     def get_workflow_evidence(
         execution_ids: str = "", family_key: str = "",
@@ -731,41 +851,93 @@ def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
         max_runs: int = 3, detail: str = "compact",
         include_proposal_request: bool = False,
         proposal_json: str = "", evidence_sha256: str = "",
+        source_event_limit: int = 25_000, max_events_per_run: int = 100,
+        freeze_replay_window: bool = False,
     ) -> dict[str, Any]:
         """Use after repeated-work discovery to understand, improve, or automate observed work. Prefer explicit execution_ids. Return selected evidence plus support-counted alignment; ask for business rules the evidence does not establish.
 
-        For a structured workflow proposal: call with explicit execution_ids and include_proposal_request=true, write the proposal in the returned format citing exact execution_id/event_ref pairs, then call again with the same execution_ids, since and until plus proposal_json and evidence_sha256. The review checks schema and citation membership only; it never verifies claims or authorizes execution."""
+        For a structured workflow proposal: call with explicit execution_ids and include_proposal_request=true. Cite only exact execution_id/event_id pairs from the hosted response. For stable replay under retention, optionally set freeze_replay_window=true during preparation, then use the returned review_parameters without freezing again. Replay the same selection, dates and retrieval limits plus proposal_json and evidence_sha256. Review checks schema and citation membership only; it never verifies claims or authorizes execution."""
         organization_id, actor_id, _claims = _identity()
         wants_proposal = bool(include_proposal_request or proposal_json)
-        if wants_proposal and not execution_ids.strip():
-            raise ToolError("Proposal requests and reviews need explicit execution_ids")
+        visibility = None
+        original_window = None
+        proposal = None
+        if freeze_replay_window and (not include_proposal_request or proposal_json):
+            raise ToolError("freeze_replay_window is for proposal preparation only")
+        if wants_proposal:
+            if not execution_ids.strip(" ,\t\r\n") or len(execution_ids) > 5_000 or len(family_key) > 5_000:
+                raise ToolError("Proposal requests and reviews need bounded explicit execution_ids")
+            if not 1 <= max_runs <= 25 or not 1 <= source_event_limit <= 100_000 or not 1 <= max_events_per_run <= 160:
+                raise ToolError("Proposal retrieval limits are out of range")
+            if detail not in ("compact", "rich", "minimal"):
+                raise ToolError("Unsupported proposal detail")
+            try:
+                if any(len(v) > 128 for v in (since, until) if v is not None):
+                    raise ValueError("timestamp exceeds limit")
+                since = normalize_optional_timestamp(since)
+                until = normalize_optional_timestamp(until)
+                if since and until and since >= until:
+                    raise ValueError("invalid ordering")
+                if proposal_json:
+                    proposal = decode_proposal_json(proposal_json)
+                    validate_proposal_envelope(proposal, evidence_sha256, citation_field="event_id")
+            except (ValueError, TypeError, RecursionError, OverflowError) as exc:
+                raise ToolError("Invalid proposal window or integrity pin") from None
+            visibility = proposal_visibility_state(db, organization_id)
+            if freeze_replay_window:
+                original_window = {"since": since, "until": until}
+                try:
+                    since, until = stable_proposal_window(
+                        db, organization_id=organization_id, actor_id=actor_id,
+                        since=since, until=until, retention=visibility.retention,
+                    )
+                except WorkflowEvidenceError as exc:
+                    raise ToolError(str(exc)) from None
         result = workflow_evidence(
             db, organization_id=organization_id, actor_id=actor_id,
             execution_ids=execution_ids, family_key=family_key,
             since=since, until=until, max_runs=max(1, min(int(max_runs), 25)),
-            # Proposal pins always cover the rich event window so a compact
-            # request and a later review rebuild the same bundle.
-            max_events_per_run=100 if detail == "rich" or wants_proposal else 12,
+            source_event_limit=max(1, min(int(source_event_limit), 100_000)),
+            # Proposal pins use the same event budget regardless of display detail.
+            max_events_per_run=max_events_per_run if wants_proposal else (100 if detail == "rich" else 12),
+            consistent_proposal_source=wants_proposal,
         )
         if wants_proposal:
             from shared import external_ai_proposal
+            result = proposal_pin_bundle(result)
             if proposal_json:
-                if len(proposal_json) > 1_000_000:
-                    raise ToolError("proposal_json exceeds 1 MB")
                 try:
-                    proposal = _hosted_citations_to_refs(result, json.loads(proposal_json))
-                    review = external_ai_proposal.review(result, evidence_sha256, proposal)
+                    visible = _hosted_evidence_projection(result)
+                    canonical_pin = external_ai_proposal.evidence_pin(result)
+                    hosted_pin = _hosted_proposal_pin(
+                        secret=profile_key, organization_id=organization_id, actor_id=actor_id,
+                        canonical_pin=canonical_pin, visible=visible,
+                    )
+                    if not hmac.compare_digest(hosted_pin, evidence_sha256):
+                        raise ValueError("Hosted evidence pin mismatch; prepare again")
+                    authored_proposal_pin = external_ai_proposal.digest(proposal)
+                    proposal = _hosted_citations_to_refs(result, proposal, visible)
+                    proposal["evidence_sha256"] = canonical_pin
+                    review = external_ai_proposal.review(result, canonical_pin, proposal)
                 except (ValueError, TypeError, KeyError, RecursionError, OverflowError) as exc:
                     raise ToolError(f"Proposal review refused: {exc}") from None
-                _audit(db, organization_id, actor_id, "plugin.workflow_proposal.review", {"proposal_sha256": review["proposal_sha256"]})
-                return _protected(review, detail="rich")
+                safe = _protected(review, detail="rich")
+                # The public receipt pins the actual submitted hosted proposal
+                # and the redacted receipt, not the translated private object.
+                safe["evidence_sha256"] = hosted_pin
+                safe["proposal_sha256"] = authored_proposal_pin
+                safe["evidence_pin_kind"] = "hosted_scoped_hmac_v1"
+                safe.pop("review_sha256", None)
+                safe["review_sha256"] = external_ai_proposal.digest(safe)
+                check_hosted_proposal_visibility(organization_id, actor_id, visibility, result)
+                _audit(db, organization_id, actor_id, "plugin.workflow_proposal.review", {"proposal_sha256": authored_proposal_pin})
+                return safe
             request = external_ai_proposal.prepare(result)
-            # Hosted responses expose event_id, not the local event_ref digest.
-            request["citation_shape"] = {"execution_id": "exact execution_id", "event_id": "exact event_id"}
-            request["instructions"] = request["instructions"].replace("citations.", "citations ({execution_id, event_id}).", 1)
-            result["proposal_request"] = request
+        source_bundle = result
         _audit(db, organization_id, actor_id, "plugin.workflow_evidence.read", {"selected": result.get("selector", {}).get("selected_execution_count", 0)})
-        if detail != "rich":
+        # Hosted proposal preparation always exposes the same rich redacted
+        # event inventory that review uses; compact/minimal remains navigation.
+        if detail != "rich" and not wants_proposal:
             align = result.get("structural_alignment") or {}
             result = {
                 key: result[key] for key in (
@@ -785,7 +957,43 @@ def create_public_mcp(*, db: GatewayDB | None = None) -> MCPServer:
                 "compact_projection": True,
                 "evidence_tool": "get_workflow_trace",
             }
-        return _protected(result, detail=detail)
+        safe = _hosted_evidence_projection(result) if wants_proposal else _protected(result, detail=detail)
+        if visibility is not None:
+            # Add only pairs that survived the full model-facing protection
+            # pipeline unchanged, never raw canonical identifiers.
+            inventory = _hosted_proposal_pairs(source_bundle, safe)
+            pin = _hosted_proposal_pin(
+                secret=profile_key, organization_id=organization_id, actor_id=actor_id,
+                canonical_pin=request["evidence_sha256"], visible=safe,
+            )
+            safe["proposal_request"] = _hosted_request_metadata(request, safe, pin)
+            safe["proposal_request"]["hosted_citation_inventory"] = inventory
+            # Reconstruct the public replay descriptor from validated control
+            # fields, not redacted free text. Explicit IDs are server-selected
+            # opaque references; the family is ignored for explicit selection.
+            # Do not expose the original caller's arbitrary selector text.
+            safe["proposal_request"]["review_parameters"] = {
+                "execution_ids": ",".join(
+                    value for value in source_bundle["selector"]["execution_ids"]
+                    if isinstance(value, str) and re.fullmatch(r"execution:[a-f0-9]{16}", value)
+                ),
+                "since": since, "until": until, "max_runs": max_runs,
+                "source_event_limit": source_event_limit, "max_events_per_run": max_events_per_run,
+            }
+            # The original requested IDs may include unselected overflow runs.
+            # Preserve the exact request only when all tokens are safe opaque IDs.
+            tokens = [value.strip().lower() for value in execution_ids.split(",") if value.strip()]
+            if tokens and all(re.fullmatch(r"execution:[a-f0-9]{16}", value) for value in tokens):
+                safe["proposal_request"]["review_parameters"]["execution_ids"] = ",".join(tokens)
+            if original_window is not None:
+                try:
+                    safe["proposal_request"]["fixed_window"] = fixed_proposal_window_metadata(
+                        source_bundle, original_window, since, until,
+                    )
+                except WorkflowEvidenceError as exc:
+                    raise ToolError(str(exc)) from None
+            check_hosted_proposal_visibility(organization_id, actor_id, visibility, source_bundle)
+        return safe
 
     @server.tool(annotations=READ, meta=oauth_meta)
     def get_agent_runs(

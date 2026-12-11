@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-import re
-
 
 def test_url_reference_parser_keeps_real_id_only_in_local_lookup(tmp_path, monkeypatch):
     monkeypatch.setenv("WORKFLOW_OBSERVER_DATA", str(tmp_path))
@@ -171,7 +169,8 @@ def test_browser_reference_extension_explicitly_skips_incognito_tabs():
     source = (
         root / "browser_extension" / "resource_reference_enrichment.js"
     ).read_text(encoding="utf-8")
-    assert re.search(r"if \(.*currentTab\?\.incognito\) return;", source)
+    assert "if (!captureAllowed(epoch) || currentTab?.incognito) return;" in source
+    assert "if (!captureAllowed(epoch) || tab?.incognito) return;" in source
 
 
 def test_local_reference_lookup_can_forget_resolvers(tmp_path, monkeypatch):
