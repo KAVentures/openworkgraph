@@ -5044,3 +5044,28 @@ def test_court_papers_protect_the_party():
     ):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_care_and_disability_titles_protect_the_person():
+    for title in (
+        "Heimplatz Quirin Habermehl",
+        "Pflegeheimplatz Quirin Habermehl",
+        "GdB Antrag Quirin Habermehl",
+        "Hilfsmittelantrag Quirin Habermehl",
+        "Färdtjänst Quirin Habermehl",
+        "Disability claim Quirin Habermehl",
+        "Sterbebegleitung Quirin Habermehl",
+        "Palliativversorgung Quirin Habermehl",
+    ):
+        for out in _both(title):
+            assert "Quirin" not in out and "Habermehl" not in out, (title, out)
+    for title in (
+        "Färdtjänst Stockholm Stad",
+        "Heimplatz Kosten Sozialamt",
+        "Sterbebegleitung Ausbildung Ehrenamt",
+        "Disability claim Process Timeline",
+        "Rollstuhl Faltbar Leicht",
+        "Wheelchair Accessible Hotels",
+    ):
+        for out in _both(title):
+            assert out == title, (title, out)
