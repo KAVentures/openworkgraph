@@ -4826,3 +4826,20 @@ def test_wedding_and_funeral_notices_protect_the_person():
                  "Danksagung Trauer Text", "Sitzplan Elbphilharmonie Hamburg", "Funeral Director Jobs"):
         local, _hosted = _both(text)
         assert local == text, local
+
+
+def test_later_hiring_steps_protect_the_candidate():
+    for text in (
+        "Zweitgespräch Quirin Habermehl",
+        "Probearbeiten Quirin Habermehl",
+        "Assessment Center Quirin Habermehl",
+        "Vertragsangebot Quirin Habermehl",
+        "Rejection letter Quirin Habermehl",
+    ):
+        local, hosted = _both(text)
+        assert "Habermehl" not in local, local
+        assert "Habermehl" not in hosted, hosted
+    for text in ("Absage Konzert Rammstein", "Zusage Elterngeld Bearbeitungszeit", "Probearbeiten Bezahlung Gesetz",
+                 "Assessment Center Übungen", "Vertragsangebot Annehmen Formulierung"):
+        local, _hosted = _both(text)
+        assert local == text, local
