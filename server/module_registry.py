@@ -33,6 +33,27 @@ MANIFESTS = (
         # by this initial local route-group inventory.
     ),
     ModuleManifest(
+        "focus-report", "Focus report",
+        ("server.focus_report_routes",),
+        ("dashboard/focus_report.js",),
+        ("docs/FOCUS_REPORT.md",),
+        ("tests/test_focus_report.py",),
+    ),
+    ModuleManifest(
+        "communications", "Communications mining",
+        ("server.communications_routes",),
+        ("dashboard/communications_mining.js",),
+        ("docs/COMMUNICATIONS_MINING.md",),
+        ("tests/test_communications_mining.py",),
+    ),
+    ModuleManifest(
+        "automation-monitoring", "Automation monitoring",
+        ("server.automation_monitoring_routes",),
+        ("dashboard/automation_monitoring.js",),
+        ("docs/AUTOMATION_MONITORING.md",),
+        ("tests/test_automation_monitoring.py",),
+    ),
+    ModuleManifest(
         "agent-procurement", "Agent procurement",
         ("server.agent_procurement_routes",),
         (),

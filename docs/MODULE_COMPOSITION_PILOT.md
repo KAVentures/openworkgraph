@@ -3,7 +3,7 @@
 This is an incremental migration, not a replacement dashboard or new permission
 system. Preserve the existing route ordering, handler checks and all legacy MCP
 clients. The first inventory owns local event-log route groups and agent
-procurement routes. Other event-log surfaces, process intelligence, SAP,
+procurement routes, focus reporting, communications mining and automation monitoring. Other event-log surfaces, process intelligence, SAP,
 ServiceNow, Gateway and hosted MCP still require separate inventory and migration.
 
 ## Inspect the registry
@@ -56,3 +56,21 @@ separate reviewed privacy-floor and disclosure policy.
 - Extend the existing reviewed three-arm product-value evaluation rather than
   duplicate it; require actual model runs, frozen source state, independent
   review, paired success and safety, and explicit effort metrics.
+
+## Counter-store hardening and MCP reports
+
+Use a fresh filename: v2 refuses unrelated SQLite databases (including the
+evidence database) and existing unmarked v1 pilot stores. If a v1 pilot was
+already used, export its totals with the earlier reader before selecting a fresh
+v2 file. On POSIX, the counter file must be owner-only; choose a private local
+directory on all platforms. Do not place it in a shared or synchronized folder.
+
+The existing authenticated local MCP audit endpoint contributes a separate
+count of explicitly successful reports for the fixed 18 compact tool names.
+No new MCP tool or endpoint is introduced. Tool arguments, client labels,
+timestamps, response rows and byte counts never enter the persistent counter
+store. An audit report is not an independently verified execution receipt;
+polling, retries, incomplete instrumentation and spoofed reports from a
+privileged local client can bias these totals. Do not combine tool counts and
+API counts as if they were distinct user sessions. Actual tab opens, optional
+module tools and hosted MCP still require separate instrumentation.

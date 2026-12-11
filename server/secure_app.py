@@ -686,7 +686,12 @@ async def add_mcp_activity(request: Request):
         payload = await request.json()
     except Exception:
         return _json_error("invalid MCP activity entry", 400)
-    return record_mcp_activity(payload if isinstance(payload, dict) else {})
+    result = record_mcp_activity(payload if isinstance(payload, dict) else {})
+    # Only explicit successful audit reports for fixed first-party tool names.
+    # This is reported activity, not independently verified execution.
+    if isinstance(payload, dict) and payload.get("status") == "ok" and _module_usage.configured_db() is not None:
+        await _to_thread(_module_usage.record_mcp_success, payload.get("tool"))
+    return result
 
 
 @app.get("/v1/mcp-http")
@@ -801,11 +806,11 @@ _module_registry.mount(app, "event-log", "server.event_log_object_binding_routes
 from .event_log_relationship_comparison_routes import router as _relationship_comparison_router  # noqa: E402
 _module_registry.mount(app, "event-log", "server.event_log_relationship_comparison_routes", _relationship_comparison_router)
 from .automation_monitoring_routes import router as _automation_monitoring_router  # noqa: E402
-app.include_router(_automation_monitoring_router)
+_module_registry.mount(app, "automation-monitoring", "server.automation_monitoring_routes", _automation_monitoring_router)
 from .communications_routes import router as _communications_router  # noqa: E402
-app.include_router(_communications_router)
+_module_registry.mount(app, "communications", "server.communications_routes", _communications_router)
 from .focus_report_routes import router as _focus_report_router  # noqa: E402
-app.include_router(_focus_report_router)
+_module_registry.mount(app, "focus-report", "server.focus_report_routes", _focus_report_router)
 from .process_pdd_routes import router as _process_pdd_router  # noqa: E402
 app.include_router(_process_pdd_router)
 from .agent_procurement_routes import router as _agent_procurement_router  # noqa: E402

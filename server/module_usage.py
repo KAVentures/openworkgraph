@@ -1,12 +1,8 @@
-"""Explicitly opt-in, local aggregate module usage counters.
-
-No event payloads, timestamps, paths, query strings, account or device IDs,
-prompts, IP addresses, or network transport. Counts measure successful local
-API requests, not unique humans, tab opens, or successful business outcomes.
-"""
+"""Opt-in local aggregate counts; no captured work data or automatic upload."""
 from __future__ import annotations
 
 import argparse
+from contextlib import closing
 import json
 import os
 from pathlib import Path
@@ -15,11 +11,24 @@ import sqlite3
 from .module_registry import MODULE_KEYS
 
 ENV = "OWG_MODULE_USAGE_DB"
-_SCHEMA = """CREATE TABLE IF NOT EXISTS module_usage (
-    module TEXT PRIMARY KEY NOT NULL,
-    requests INTEGER NOT NULL CHECK(requests >= 0)
-)"""
+# Stable SQLite application ID; do not modify an existing unrelated database.
+_APPLICATION_ID = 0x4F574755
 _MAX_COUNT = 2**63 - 1
+# Exact first-party compact tool identifiers, never user-provided labels.
+MCP_TOOLS = frozenset({
+    "get_current_work_context", "get_context_pulse", "list_history", "search_work",
+    "get_workflow_trace", "get_work_profile", "find_repeated_workflows",
+    "get_workflow_evidence", "get_workflow_knowledge", "save_workflow_knowledge",
+    "forget_workflow_knowledge", "get_task_context", "how_did_similar_runs_go",
+    "get_agent_runs", "get_agent_handoff", "get_playbooks",
+    "get_automation_capabilities", "read_evidence_file",
+})
+_SCHEMA = (
+    "CREATE TABLE module_usage (module TEXT PRIMARY KEY NOT NULL, "
+    "requests INTEGER NOT NULL CHECK(requests >= 0))",
+    "CREATE TABLE mcp_usage (tool TEXT PRIMARY KEY NOT NULL, "
+    "requests INTEGER NOT NULL CHECK(requests >= 0))",
+)
 
 
 def configured_db() -> Path | None:
@@ -27,57 +36,95 @@ def configured_db() -> Path | None:
     if not value:
         return None
     path = Path(value)
-    # Require an explicit, absolute local destination; never use the evidence
-    # database or infer a destination from current work context.
     return path if path.is_absolute() else None
 
 
-def record_success(module: str, *, db: Path | None = None) -> bool:
-    """Best-effort counter; failure must not change a business response."""
-    if module not in MODULE_KEYS:
+def _private_regular_file(path: Path) -> bool:
+    if path.is_symlink() or not path.is_file():
+        return False
+    info = path.stat()
+    return info.st_nlink == 1 and (os.name != "posix" or info.st_mode & 0o077 == 0)
+
+
+def _check_database(conn: sqlite3.Connection) -> None:
+    if conn.execute("PRAGMA application_id").fetchone()[0] != _APPLICATION_ID:
+        raise ValueError("not a dedicated OWG usage database")
+    # Refuse unrelated tables/triggers/views, even if an application ID was copied.
+    actual = set(conn.execute("SELECT type, name FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'"))
+    if actual != {("table", "module_usage"), ("table", "mcp_usage")}:
+        raise ValueError("unexpected usage database schema")
+
+
+def _record(kind: str, key: object, db: Path | None) -> bool:
+    allowed = MODULE_KEYS if kind == "module" else MCP_TOOLS
+    if type(key) is not str or key not in allowed:
         return False
     path = db if db is not None else configured_db()
     if path is None or not path.is_absolute():
         return False
     try:
-        # A new database is private by default on POSIX. Do not follow an
-        # existing symbolic link or create missing directories.
-        if path.is_symlink():
-            return False
-        if not path.exists():
+        # Exclusive creation; existing arbitrary SQLite files are never migrated.
+        # The operator must choose a private directory and a fresh filename.
+        created = False
+        if not path.exists() and not path.is_symlink():
             try:
                 fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
             except FileExistsError:
                 pass
             else:
                 os.close(fd)
-        if path.is_symlink() or not path.is_file():
+                created = True
+        if not _private_regular_file(path):
             return False
-        with sqlite3.connect(path, timeout=0.1) as conn:
-            conn.execute(_SCHEMA)
-            conn.execute(
-                """INSERT INTO module_usage(module, requests) VALUES (?, 1)
-                   ON CONFLICT(module) DO UPDATE SET requests =
-                   CASE WHEN requests < ? THEN requests + 1 ELSE requests END""",
-                (module, _MAX_COUNT),
-            )
+        with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=rw", uri=True, timeout=0.1)) as conn:
+            with conn:
+                if created:
+                    conn.execute("BEGIN IMMEDIATE")
+                    for statement in _SCHEMA:
+                        conn.execute(statement)
+                    conn.execute(f"PRAGMA application_id = {_APPLICATION_ID}")
+                _check_database(conn)
+                # SQL identifiers are constants, not input.
+                table, column = ("module_usage", "module") if kind == "module" else ("mcp_usage", "tool")
+                conn.execute(
+                    f"INSERT INTO {table}({column}, requests) VALUES (?, 1) "
+                    f"ON CONFLICT({column}) DO UPDATE SET requests = "
+                    "CASE WHEN requests < ? THEN requests + 1 ELSE requests END",
+                    (key, _MAX_COUNT),
+                )
         return True
-    except (OSError, sqlite3.Error):
+    except (OSError, sqlite3.Error, ValueError):
         return False
 
 
+def record_success(module: str, *, db: Path | None = None) -> bool:
+    """Best-effort successful registered local API response counter."""
+    return _record("module", module, db)
+
+
+def record_mcp_success(tool: object, *, db: Path | None = None) -> bool:
+    """Best-effort allowlisted successful local MCP audit-report counter."""
+    return _record("mcp", tool, db)
+
+
 def snapshot(path: Path) -> dict:
-    """Read an existing counter file for deliberate local review/export."""
-    if not path.is_file() or path.is_symlink():
-        raise ValueError("an existing local counter file is required")
-    with sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True) as conn:
+    if not _private_regular_file(path):
+        raise ValueError("an existing private local counter file is required")
+    with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as conn:
+        _check_database(conn)
         counts = {
             key: value
             for key, value in conn.execute("SELECT module, requests FROM module_usage ORDER BY module")
             if key in MODULE_KEYS and type(value) is int and value >= 0
         }
-    return {"schema": "owg.module-usage.v1",
-            "metric": "successful_local_api_requests", "counts": counts}
+        mcp_counts = {
+            key: value
+            for key, value in conn.execute("SELECT tool, requests FROM mcp_usage ORDER BY tool")
+            if key in MCP_TOOLS and type(value) is int and value >= 0
+        }
+    return {"schema": "owg.module-usage.v2",
+            "metric": "successful_local_api_requests", "counts": counts,
+            "reported_successful_mcp_calls": mcp_counts}
 
 
 def main() -> None:

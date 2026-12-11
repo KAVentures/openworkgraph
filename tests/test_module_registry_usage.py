@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import pytest
 
 from server.module_registry import MANIFESTS, ModuleRegistry, render_index
-from server.module_usage import ENV, record_success, snapshot
+from server.module_usage import ENV, record_success, record_mcp_success, snapshot
 
 
 def _router(*paths):
@@ -65,7 +65,7 @@ def test_persistent_concurrent_aggregate_and_export(tmp_path):
     assert snapshot(db)["counts"] == {
         "event-log": 1, **({"agent-procurement": sum(results)} if any(results) else {})
     }
-    assert set(snapshot(db)) == {"schema", "metric", "counts"}
+    assert set(snapshot(db)) == {"schema", "metric", "counts", "reported_successful_mcp_calls"}
 
 
 def test_invalid_destination_is_nonfatal(tmp_path, monkeypatch):
@@ -74,3 +74,65 @@ def test_invalid_destination_is_nonfatal(tmp_path, monkeypatch):
     assert not record_success("event-log", db=tmp_path / "missing" / "counter.sqlite")
     with pytest.raises(ValueError):
         snapshot(tmp_path / "does-not-exist")
+
+
+def test_mcp_counter_uses_fixed_names_without_persisting_arguments(tmp_path, monkeypatch):
+    db = tmp_path / "counter.sqlite"
+    monkeypatch.delenv(ENV, raising=False)
+    assert not record_mcp_success("search_work")
+    monkeypatch.setenv(ENV, str(db))
+    for value in (None, {}, [], "search_work private case", "SEARCH_WORK"):
+        assert not record_mcp_success(value)
+    assert not db.exists()
+    assert record_mcp_success("search_work")
+    assert record_mcp_success("search_work")
+    assert record_success("communications")
+    assert snapshot(db)["reported_successful_mcp_calls"] == {"search_work": 2}
+    assert snapshot(db)["counts"] == {"communications": 1}
+
+
+def test_existing_unrelated_database_never_modified(tmp_path):
+    import sqlite3
+    from contextlib import closing
+
+    db = tmp_path / "evidence.sqlite"
+    with closing(sqlite3.connect(db)) as conn, conn:
+        conn.execute("CREATE TABLE evidence (secret TEXT)")
+        conn.execute("INSERT INTO evidence VALUES ('private')")
+    db.chmod(0o600)
+    before = db.read_bytes()
+    assert not record_success("event-log", db=db)
+    assert not record_mcp_success("search_work", db=db)
+    assert db.read_bytes() == before
+    with pytest.raises(ValueError, match="dedicated"):
+        snapshot(db)
+
+
+def test_existing_nonprivate_database_not_used(tmp_path):
+    import os
+    if os.name != "posix":
+        pytest.skip("POSIX mode check")
+    db = tmp_path / "counter.sqlite"
+    assert record_success("event-log", db=db)
+    db.chmod(0o644)
+    assert not record_success("event-log", db=db)
+    with pytest.raises(ValueError, match="private"):
+        snapshot(db)
+
+
+def test_registered_router_composition_with_real_fastapi_routes():
+    from fastapi import APIRouter, FastAPI
+    from fastapi.testclient import TestClient
+
+    app = FastAPI()
+    registry = ModuleRegistry()
+    for item in MANIFESTS:
+        for index, name in enumerate(item.router_modules):
+            router = APIRouter()
+            path = f"/v1/{item.key}/{index}/{{case_id}}"
+            router.add_api_route(path, lambda: {"ok": True}, methods=["GET"])
+            registry.mount(app, item.key, name, router)
+            assert registry.owner("GET", path) == item.key
+    registry.assert_complete()
+    client = TestClient(app)
+    assert client.get("/v1/focus-report/0/example").json() == {"ok": True}
