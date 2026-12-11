@@ -4650,3 +4650,25 @@ def test_english_hr_records_protect_the_employee():
                  "Contractor agreement Acme Corp", "PIP Boy Fallout"):
         local, _hosted = _both(text)
         assert local == text, local
+
+
+def test_donation_and_membership_records_protect_the_person():
+    for text in (
+        "Spende von Quirin Habermehl",
+        "Donation from Quirin Habermehl",
+        "Zuwendungsbestätigung Quirin Habermehl",
+        "Spendenquittung Quirin Habermehl",
+        "Mitglied: Quirin Habermehl",
+        "Member: Quirin Habermehl",
+        "Mitgliedsbeitrag Quirin Habermehl",
+        "Austritt Quirin Habermehl",
+    ):
+        local, hosted = _both(text)
+        assert "Habermehl" not in local, local
+        assert "Habermehl" not in hosted, hosted
+    local, _hosted = _both("Kündigung Mitgliedschaft Quirin Habermehl")
+    assert local.startswith("Kündigung Mitgliedschaft PERSON_"), local
+    for text in ("Spende von Unternehmen absetzen", "Member: Premium Access", "Mitglied: Werden Sie Teil",
+                 "Austritt Großbritannien EU", "Zuwendungsbestätigung Muster", "Mitgliedsbeitrag Steuer absetzen"):
+        local, _hosted = _both(text)
+        assert local == text, local
