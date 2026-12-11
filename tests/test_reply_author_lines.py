@@ -4787,3 +4787,22 @@ def test_lessons_timetables_and_certificates_protect_the_learner():
                  "Stundenplan Klasse 5b", "Certificate of completion Template Free", "Nachhilfe Englisch Online"):
         local, _hosted = _both(text)
         assert local == text, local
+
+
+def test_property_purchase_papers_protect_the_buyer():
+    for text in (
+        "Wertgutachten Haus Quirin Habermehl",
+        "Exposé Quirin Habermehl",
+        "Notartermin Quirin Habermehl",
+        "Grundbuchauszug Quirin Habermehl",
+        "Kreditzusage Quirin Habermehl",
+        "Baufinanzierung Quirin Habermehl",
+        "Energieausweis Quirin Habermehl",
+    ):
+        local, hosted = _both(text)
+        assert "Habermehl" not in local, local
+        assert "Habermehl" not in hosted, hosted
+    for text in ("Gutachten Bundesrechnungshof Bericht", "Exposé Wohnung Berlin Mitte", "Baufinanzierung Rechner Zinsen",
+                 "Grundbuchauszug Online Beantragen", "Energieausweis Pflicht Vermietung"):
+        local, _hosted = _both(text)
+        assert local == text, local
