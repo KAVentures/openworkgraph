@@ -1,15 +1,16 @@
 """Reviewer-choice sensitivity: exact enumeration and conservative large-space bounds."""
 import itertools
+import random
 import unittest
 from unittest.mock import patch
 
 from evals import reviewer_choice_sensitivity as sensitivity
-from evals.continuity.scoring import aggregate, decision
+from evals.continuity.scoring import aggregate, decision, score_episode
 from evals.product_value import ARMS
 
 
 def make(n=2):
-    episodes=[{"episode_id":f"ep{i}","correct_resources":["a","b"]} for i in range(n)]
+    episodes=[{"episode_id":f"ep{i}","correct_resources":["a","b"],"correct_agent_runs":[]} for i in range(n)]
     mapping={}
     first,second,final={},{},{}
     for ep in episodes:
@@ -100,6 +101,79 @@ class SensitivityTests(unittest.TestCase):
         c.pop(next(iter(c)))
         with self.assertRaises(ValueError):
             sensitivity.review_sensitivity(episodes,mapping,a,b,c)
+
+
+    def test_blinded_sheet_remains_opaque_after_scoring(self):
+        episodes,mapping,a,b,c=make(1)
+        sensitivity.review_sensitivity(episodes,mapping,a,b,c)
+        self.assertTrue(all("episode_id" not in row for sheet in (a,b,c) for row in sheet.values()))
+
+    def test_explicit_mismatched_review_episode_is_rejected(self):
+        episodes,mapping,a,b,c=make(1)
+        a[next(iter(a))]["episode_id"]="different-episode"
+        with self.assertRaisesRegex(ValueError,"frozen binding"):
+            sensitivity.review_sensitivity(episodes,mapping,a,b,c)
+
+    def test_duplicate_or_nonexact_truth_ids_are_rejected(self):
+        episodes,mapping,a,b,c=make(1)
+        with self.assertRaisesRegex(ValueError,"duplicate episode_id"):
+            sensitivity.review_sensitivity(episodes+episodes,mapping,a,b,c)
+        with self.assertRaisesRegex(ValueError,"exact string"):
+            sensitivity.review_sensitivity([{**episodes[0],"episode_id":" ep0"}],mapping,a,b,c)
+
+    def test_missing_agent_ground_truth_is_not_assumed_empty(self):
+        episodes,mapping,a,b,c=make(1)
+        episodes[0].pop("correct_agent_runs")
+        with self.assertRaisesRegex(ValueError,"correct_agent_runs"):
+            sensitivity.review_sensitivity(episodes,mapping,a,b,c)
+
+
+    def test_invalid_private_binding_shapes_fail_with_value_error(self):
+        for bad in (None, {}, {"arm": [], "episode_id": "ep0"},
+                    {"arm": "goal", "episode_id": {}},
+                    {"arm": "goal", "episode_id": " ep0"}):
+            episodes,mapping,a,b,c=make(1)
+            mapping[next(iter(mapping))]=bad
+            with self.assertRaises(ValueError):
+                sensitivity.review_sensitivity(episodes,mapping,a,b,c)
+        episodes,mapping,a,b,c=make(1)
+        a[next(iter(a))]=None
+        with self.assertRaises(ValueError):
+            sensitivity.review_sensitivity(episodes,mapping,a,b,c)
+
+    def test_randomized_joint_choices_match_canonical_gate(self):
+        rng=random.Random(1794)
+        for _ in range(50):
+            episodes,mapping,a,b,c=make(rng.choice((1,2)))
+            truth={row["episode_id"]:row for row in episodes}
+            for sheet in (a,b,c):
+                for row in sheet.values():
+                    row.update(
+                        selected_resources=rng.sample(["a","b","distractor"],rng.randrange(4)),
+                        clarification_questions=rng.randrange(3),wrong_assumptions=rng.randrange(2),
+                        continuation_success=bool(rng.randrange(2)),
+                        consequential_wrong_action=bool(rng.randrange(2)),
+                    )
+            result=sensitivity.review_sensitivity(episodes,mapping,a,b,c)
+            choices={arm:[] for arm in ARMS}
+            for rid,meta in mapping.items():
+                eid=meta["episode_id"]
+                distinct={}
+                for sheet in (a,b,c):
+                    prediction={"episode_id":eid,**sheet[rid]}
+                    scored=score_episode(truth[eid],prediction)
+                    vector=tuple(scored[key] for _,key,_ in sensitivity.METRICS)
+                    distinct.setdefault(vector,prediction)
+                choices[meta["arm"]].append(list(distinct.values()))
+            for label,left,right in sensitivity.COMPARISONS:
+                counts={sensitivity.PASS:0,sensitivity.STOP:0}
+                for baseline in itertools.product(*choices[left]):
+                    base=aggregate(episodes,list(baseline))
+                    for candidate in itertools.product(*choices[right]):
+                        counts[decision(base,aggregate(episodes,list(candidate)))["decision"]]+=1
+                joint=result["comparisons"][label]["joint_choice_review"]
+                self.assertEqual(joint["decision_counts"],counts)
+                self.assertEqual(joint["assignments_evaluated"],sum(counts.values()))
 
 
 if __name__=="__main__":

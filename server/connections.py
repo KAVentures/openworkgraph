@@ -794,7 +794,14 @@ def _write_switch(client_id: str, kind: str, enabled: bool) -> None:
     path = _switch_path()
     with _LOCK:
         data = json.loads(json.dumps(_read_switches()))
-        data.setdefault(kind, {})[client_id] = bool(enabled)
+        switches = data.setdefault(kind, {})
+        previous = switches.get(client_id, True)
+        if bool(previous) != bool(enabled):
+            # Persist an opaque transition revision across CLI/server processes.
+            # Older files remain valid and default to no previous revision.
+            import secrets
+            data.setdefault("switch_revisions", {}).setdefault(kind, {})[client_id] = secrets.token_hex(16)
+        switches[client_id] = bool(enabled)
         writer._atomic_write(path, json.dumps(data, indent=2) + "\n")
         # Do not depend on filesystem timestamp granularity after an atomic
         # replace. Windows can report the same mtime for rapid successive
@@ -821,6 +828,37 @@ def is_enabled(client_id: str | None, kind: str) -> bool:
         return True
     value = (_read_switches().get(kind) or {}).get(client_id)
     return True if value is None else bool(value)
+
+
+def mcp_access_snapshot(client_id: str) -> tuple[bool, str | None]:
+    """Read one client switch and transition revision without a stale mtime cache.
+
+    The overview fence rejects an unreadable or malformed existing file;
+    a genuinely absent file retains the existing default-on contract.
+    """
+    if not client_id:
+        return True, None
+    with _LOCK:
+        try:
+            data = json.loads(_switch_path().read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            return True, None
+        if not isinstance(data, dict):
+            raise ValueError("invalid connection switches")
+        switches = data.get("mcp", {})
+        revisions = data.get("switch_revisions", {})
+        if not isinstance(switches, dict) or not isinstance(revisions, dict):
+            raise ValueError("invalid connection switches")
+        revisions = revisions.get("mcp", {})
+        if not isinstance(revisions, dict):
+            raise ValueError("invalid MCP switch revisions")
+        enabled = switches.get(client_id, True)
+        revision = revisions.get(client_id)
+        if type(enabled) is not bool or (revision is not None and (
+            not isinstance(revision, str) or not re.fullmatch(r"[0-9a-f]{32}", revision)
+        )):
+            raise ValueError("invalid MCP switch state")
+        return enabled, revision
 
 
 # Agent frameworks whose observation is controlled by a client switch.

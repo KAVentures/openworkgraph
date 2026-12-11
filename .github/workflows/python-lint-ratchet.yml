@@ -1,0 +1,45 @@
+name: python-lint-ratchet
+
+# A separate, narrow static check; no runtime dependencies or release changes.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - '**.py'
+      - '.github/workflows/python-lint-ratchet.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: python-lint-ratchet-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  lint-ratchet:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install isolated lint tool
+        run: python -m pip install --disable-pip-version-check ruff==0.11.13
+      - name: Test comparison logic
+        run: python -m unittest discover -s tests -p test_python_lint_ratchet.py
+      - name: Check for newly introduced high-confidence diagnostics
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          baseline="$(git merge-base HEAD "$BASE_SHA")"
+          worktree="$(mktemp -d "$RUNNER_TEMP/owg-lint-base.XXXXXX")"
+          trap 'git worktree remove --force "$worktree" || true' EXIT
+          git worktree add --detach "$worktree" "$baseline"
+          python scripts/check_python_lint_ratchet.py --base "$worktree" --head "$GITHUB_WORKSPACE"

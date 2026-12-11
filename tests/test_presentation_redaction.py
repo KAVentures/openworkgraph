@@ -232,11 +232,10 @@ def test_existing_privacy_token_after_person_cue_is_idempotent(monkeypatch, tmp_
     assert safe["label"] == "Reply to PERSON_ABCDEF"
 
 
-def test_titles_keep_context_with_sensitive_details_tokenized_at_rest(monkeypatch, tmp_path):
-    monkeypatch.setenv("WORKFLOW_OBSERVER_DATA", str(tmp_path))
-    import server.db as db
+def test_titles_keep_context_with_sensitive_details_tokenized_at_rest(isolated_evidence_db):
     import server.presentation as presentation
-    importlib.reload(db)
+
+    db = isolated_evidence_db
     importlib.reload(presentation)
     db.init_db()
 
