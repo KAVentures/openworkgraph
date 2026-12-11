@@ -999,7 +999,7 @@ _HR_WORD = _REPLY_AUTHOR_WORD + r"(?:-[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ'�
 _HR_NAME = _HR_WORD + r"(?:\s" + _HR_WORD + r"){1,2}"
 _HR_DOC_NAME_RE = re.compile(
     r"(?i:(?<![\w])(?:" + _HR_DOCS_GROUPED + r"))(?P<sep>(?:\s+(?:19|20)\d{2})?\s*[-–—:|]\s*|(?:\s+(?:19|20)\d{2})?\s+(?:for|für|för|pour|para)\s+|(?:\s+(?:19|20)\d{2})?\s+)"
-    r"(?P<name>" + _HR_NAME + r")(?=\s*(?:$|[-–—|(.,;:]|\d)|\s(?:åk|klass|Klasse|class|grade)\s|\s(?:KW|kw|v\.|vecka|week|wk)\s?\d)"
+    r"(?P<name>" + _HR_NAME + r")(?=\s*(?:$|[-–—|(.,;:]|\d)|\s(?:åk|klass|Klasse|class|grade)\s|\s(?:KW|kw|v\.|vecka|week|wk)\s?\d|\s(?-i:[A-Z][A-Z0-9]{1,2})\s?\d{1,4}(?!\w))"
     r"|(?:^|(?<=[\s:|/\\]))(?P<name2>" + _HR_NAME + r")(?=(?:\s\((?:åk|klass|Klasse|class|grade)\s?\w{1,3}\))?\s*[-–—:|]\s*(?i:" + _HR_DOCS_GROUPED + r")(?![\w])"
     # A forwarded or replied application: "Fwd: Ylvi Brennecke CV", "Re: Quirin Habermehl application".
     r"|\s+(?i:cv|resume|résumé|lebenslauf|ansökan|bewerbung|application|candidature|candidatura)(?:\s+\d{4})?\s*$"

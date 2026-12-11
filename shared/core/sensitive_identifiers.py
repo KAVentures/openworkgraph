@@ -88,7 +88,7 @@ _EXPLICIT_ID_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
         "SENSITIVE_NUMBER",
         re.compile(
             r"(?P<label>\b(?:bsn|burgerservicenummer|pesel|dni|nie|nif|codice\s+fiscale|steuer-?id|"
-            r"steueridentifikationsnummer|steuer(?:nummer|-?nr)|rentennummer|library\s+card(?:\s+(?:number|no\.?))?|frequent\s+flyer(?:\s+(?:number|no\.?|id))?(?:\s+(?-i:[A-Z][A-Z0-9])(?=\s*\d))?|(?:gym\s+)?membership\s+id|ticket\s+(?:number|no\.?)(?=\.?\s*[:#]?\s*\d{3}-?\d{10}\b)|(?:prisoner|inmate)\s+(?:number|no\.?|id)|h[äa]ftlingsnummer|student\s+(?:id|number|no\.?)|elevnummer|f[öo]rs[äa]kringsnummer|claim\s+(?:number|no\.?)|skade(?:nummer|nr)|schaden(?:nummer|-?nr)|mieter(?:nummer|-?nr)|hyresg[äa]st(?:nummer|nr)|tenant\s+(?:id|number)|matrikel(?:nummer|-?nr)|versicherungs(?:nummer|-?nr)|polic(?:en)?nummer|polisnummer|rentenversicherungsnummer|(?:kranken)?versicherten-?nummer|samordningsnummer|sozialversicherungsnummer|svnr|ahv(?:-?nr)?|"
+            r"steueridentifikationsnummer|steuer(?:nummer|-?nr)|rentennummer|voter\s+(?:id|number|registration\s+number)|visa\s+(?:number|no\.?)|(?:residence|work)\s+permit\s+(?:number|no\.?)|green\s+card\s+(?:number|no\.?)|(?:child\s+)?benefits?\s+(?:number|reference|ref\.?)|fahrgestell(?:nummer|-?nr\.?)|chassinummer|kindergeld(?:nummer|-?nr\.?)|(?:baf[öo]g-?)?f[öo]rderungsnummer|wohngeld(?:nummer|-?nr\.?)|z[äa]hler(?:nummer|-?nr\.?)|m[äa]tarnummer|meter\s+(?:number|no\.?)|reisepass(?:nummer|-?nr\.?)|reisepass(?=\s*[:=#-]?\s*(?-i:(?=[A-Z0-9]{9}\b)[A-Z]*\d))|mitglieds(?:nummer|-?nr\.?)|medlemsnummer|member(?:ship)?\s+(?:number|no\.?)|bahncard(?:-?nummer|-?nr\.?)|bahncard(?:\s*\d{2,3})?(?=\s*[:=#-]?\s*\d{4}\s?\d{4}\s?\d{4}\s?\d{4}\b)|kundenkarte(?:n-?nummer)?(?=\s*[:=#-]?\s*\d[\d ]{7,22}\d\b)|library\s+card(?:\s+(?:number|no\.?))?|frequent\s+flyer(?:\s+(?:number|no\.?|id))?(?:\s+(?-i:[A-Z][A-Z0-9])(?=\s*\d))?|(?:gym\s+)?membership\s+id|ticket\s+(?:number|no\.?)(?=\.?\s*[:#]?\s*\d{3}-?\d{10}\b)|(?:prisoner|inmate)\s+(?:number|no\.?|id)|h[äa]ftlingsnummer|student\s+(?:id|number|no\.?)|elevnummer|f[öo]rs[äa]kringsnummer|claim\s+(?:number|no\.?)|skade(?:nummer|nr)|schaden(?:nummer|-?nr)|mieter(?:nummer|-?nr)|hyresg[äa]st(?:nummer|nr)|tenant\s+(?:id|number)|matrikel(?:nummer|-?nr)|versicherungs(?:nummer|-?nr)|polic(?:en)?nummer|polisnummer|rentenversicherungsnummer|(?:kranken)?versicherten-?nummer|samordningsnummer|sozialversicherungsnummer|svnr|ahv(?:-?nr)?|"
             r"national\s+(?:id|insurance)(?:\s+(?:number|no\.?))?|nino|ssn|itin|(?-i:EIN|ABN)|social\s+(?:security|insurance)(?:\s+number)?|"
             r"num[ée]ro\s+de\s+s[ée]curit[ée]\s+sociale|n[úu]mero\s+de\s+(?:la\s+)?seguridad\s+social|"
             r"fødselsnummer|fodselsnummer|henkilötunnus|hetu|cpr(?:-?nr|-?nummer)?|kennitala|"
@@ -161,6 +161,19 @@ _EXPLICIT_ID_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
             r"(?P<label>\b(?:(?i:discord)\s*[:=]?\s*(?=[A-Za-z0-9_.]{2,32}#\d{4}\b)|"
             r"(?i:threema)(?:[\s-]?(?i:id))?\s*[:=]?\s*(?=[A-Z0-9*]{8}\b)))"
             r"(?P<value>[A-Za-z0-9_.]{2,32}#\d{4}|(?=[A-Z*]*\d)[A-Z0-9*]{8})(?![\w#])"
+        ),
+    ),
+    (
+        # Gamer and messenger IDs after their label ("Gamertag QuirinH92",
+        # "Skype-ID: live:anna.berg", "BattleTag Anna#2291"). Without a colon
+        # the value must carry a digit, underscore, dot or colon, so
+        # "Gamertag ändern" stays readable.
+        "USER",
+        re.compile(
+            r"(?P<label>\b(?i:skype[\s-]?(?:id|name)|psn[\s-]?id|(?:xbox\s+)?gamertag|wechat[\s-]?id|riot[\s-]id|"
+            r"battle\.?tag|epic[\s-]?(?:games[\s-])?(?:id|name)|steam[\s-]?name)"
+            r"(?:\s*[:=]\s*|\s+(?=[\w.:#-]*[\d_.:#])))"
+            r"(?P<value>(?![A-Z][A-Z_]*_[0-9A-F]{6}\b)[A-Za-z0-9][A-Za-z0-9._:#-]{1,62}[A-Za-z0-9_])(?![\w@-]|\.\w)"
         ),
     ),
     (
@@ -255,7 +268,7 @@ _EXPLICIT_ID_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
         re.compile(
             r"(?P<label>\b(?:kundnummer|kundnr|kund-?id|kundennummer|customer\s+(?:number|no\.?|id|#)|"
             r"client\s+(?:number|no\.?|id)|member(?:ship)?\s+(?:number|no\.?|#)|medlemsnummer|medlemsnr|"
-            r"loyalty\s+(?:number|no\.?|id)|num[ée]ro\s+(?:de\s+)?client|vertrags(?:nummer|-?nr)|mandatsreferenz|avtalsnummer)(?:\b\.?|(?<=[.#]))\s*[:=#-]?\s*)"
+            r"loyalty\s+(?:number|no\.?|id)|num[ée]ro\s+(?:de\s+)?client|vertrags(?:nummer|-?nr)|vertragskonto(?:nummer)?|mandatsreferenz|avtalsnummer)(?:\b\.?|(?<=[.#]))\s*[:=#-]?\s*)"
             r"(?P<value>(?=[A-Za-z0-9-]*\d)[A-Za-z0-9][A-Za-z0-9-]{3,30}[A-Za-z0-9])(?![\w-])",
             re.IGNORECASE,
         ),
@@ -589,7 +602,7 @@ _PASSCODE_RE = re.compile(
     r"eng[åa]ngs-?kod(?:en)?|engangs-?kode(?:n)?|verifierings-?kod(?:en)?|verifiserings-?kode(?:n)?|"
     r"bekr[äa]ftelse-?kod(?:en)?|bekr[æa]ftelses-?kode(?:n)?|s[äa]kerhets-?kod(?:en)?|sikkerheds-?kode(?:n)?|"
     r"sikkerhets-?kode(?:n)?|inloggnings-?kod(?:en)?|sms-?kod(?:en)?|"
-    r"(?:best[äa]tigungs|verifizierungs|sicherheits|einmal|anmelde)-?code|kenn-?code|einmalpasswort|tan|"
+    r"(?:best[äa]tigungs|verifizierungs|sicherheits|einmal|anmelde)-?code|kenn-?code|einmalpasswort|tan|(?-i:PUK)(?:[\s-]?(?i:code|kod|kode))?|"
     r"code\s+de\s+(?:v[ée]rification|confirmation|s[ée]curit[ée])|"
     r"c[óo]digo\s+de\s+(?:verificaci[óo]n|seguridad|confirmaci[óo]n)|verificatie-?code|beveiligingscode)"
     r"\s*(?:is\s+|[äe]r\s+|lautet\s+|est\s+|es\s+|[:#=]\s*)?"

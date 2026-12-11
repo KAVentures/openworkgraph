@@ -5510,3 +5510,45 @@ def test_messenger_handles_kenncode_and_plus_phone_numbers():
     for title in ("Discord server rules", "Threema Work pricing", "Discord Nitro 2026"):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_gamer_ids_passports_member_cards_and_household_numbers_are_tokenized():
+    for title, raw in (
+        ("Xbox Gamertag QuirinH92", "QuirinH92"),
+        ("Skype-ID: live:quirin.habermehl", "habermehl"),
+        ("PSN-ID quirin_h", "quirin_h"),
+        ("BattleTag Quirin#2291 - Blizzard", "Quirin#2291"),
+        ("Reisepassnummer C01X00T47", "C01X00T47"),
+        ("Reisepass C01X00T47 - Kopie", "C01X00T47"),
+        ("Mitgliedsnummer 4711-2233 - Sportverein", "4711-2233"),
+        ("Medlemsnummer 88213 - Friskis", "88213"),
+        ("BahnCard 25 7081 4112 3456 7890", "3456"),
+        ("Kundenkarte 9276 1234 5678 - Payback", "9276"),
+        ("Membership number 55120 - Gym", "55120"),
+        ("Fahrgestellnummer WVWZZZ1JZXW000001", "WVWZZZ1JZXW000001"),
+        ("Zählernummer 1ESY1160123456 - Stadtwerke", "1ESY1160123456"),
+        ("Mätarnummer 7345123 - Ellevio", "7345123"),
+        ("Vertragskonto 210004711 - E.ON", "210004711"),
+        ("Sim-Karte PUK 12345678", "12345678"),
+        ("Kindergeldnummer 123FK456789", "123FK456789"),
+        ("BAföG-Förderungsnummer 123456789", "123456789"),
+        ("Voter ID 4471-2210 - Election office", "4471-2210"),
+        ("Visa number 7845123 - Embassy", "7845123"),
+        ("Residence permit number Y12345678", "Y12345678"),
+        ("Child benefit number 123FK456789", "123FK456789"),
+        ("Boarding pass Quirin Habermehl LH 2001", "Habermehl"),
+        ("Flugticket Quirin Habermehl ICE 597", "Quirin"),
+    ):
+        for out in _both(title):
+            assert raw not in out, (title, out)
+    for title in (
+        "Gamertag ändern - Xbox Support",
+        "Skype-Name ändern",
+        "Reisepass beantragen - Stadt Köln",
+        "BahnCard 50 kaufen - DB",
+        "Kundenkarte beantragen",
+        "Zählerstand 04512 kWh - Ablesung",
+        "PUK vergessen - Telekom Hilfe",
+    ):
+        for out in _both(title):
+            assert out == title, (title, out)
