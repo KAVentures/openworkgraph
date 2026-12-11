@@ -5520,7 +5520,7 @@ def test_gamer_ids_passports_member_cards_and_household_numbers_are_tokenized():
         ("BattleTag Quirin#2291 - Blizzard", "Quirin#2291"),
         ("Reisepassnummer C01X00T47", "C01X00T47"),
         ("Reisepass C01X00T47 - Kopie", "C01X00T47"),
-        ("Mitgliedsnummer 4711-2233 - Sportverein", "4711-2233"),
+        ("Mitgliedsnummer 4711-2233 - Sportverein", "4711-2233"),  # ACCOUNT_ID, like Medlemsnummer
         ("Medlemsnummer 88213 - Friskis", "88213"),
         ("BahnCard 25 7081 4112 3456 7890", "3456"),
         ("Kundenkarte 9276 1234 5678 - Payback", "9276"),
@@ -5552,3 +5552,33 @@ def test_gamer_ids_passports_member_cards_and_household_numbers_are_tokenized():
     ):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_pickup_codes_vaccination_cards_and_booked_venues():
+    for title, raw in (
+        ("Abholcode 482913 - Packstation", "482913"),
+        ("Postnummer 12345678 - DHL Packstation", "12345678"),
+        ("Abholschein Quirin Habermehl - DHL", "Habermehl"),
+        ("Impfausweis Quirin Habermehl", "Quirin"),
+        ("Allergiepass Ylvi Habermehl", "Ylvi"),
+        ("E-Rezept Ylvi Habermehl", "Habermehl"),
+        ("Tresorcode 4711", "4711"),
+        ("Garagentor-Code 4455", "4455"),
+        ("Schlüsselsafe Code 1357", "1357"),
+        ("Nyckelskåpskod 2468", "2468"),
+        ("Bike lock code 1928", "1928"),
+    ):
+        for out in _both(title):
+            assert raw not in out, (title, out)
+    for title in (
+        "Booking confirmation - Hotel Sacher Wien",
+        "Buchungsbestätigung - Restaurant Lindenhof",
+        "Mietwagen Gran Canaria - Sixt",
+        "Impfpass Digital App",
+        "Tresorcode ändern Anleitung",
+        "E-Rezept Einlösen Apotheke",
+    ):
+        for out in _both(title):
+            assert out == title, (title, out)
+    for out in _both("Postnummer 11453 Stockholm"):
+        assert "POSTCODE_" in out, out
