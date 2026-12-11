@@ -61,6 +61,14 @@ def _agent_context_metadata(meta: dict[str, Any]) -> dict[str, Any]:
 
 
 def contextualize_event(event: dict[str, Any]) -> dict[str, Any]:
+    # Standalone rebuilds and direct callers must not derive searchable
+    # context from explicitly excluded legacy evidence.
+    from .private_browsing import browser_or_explicit_exclusion_reason
+
+    if browser_or_explicit_exclusion_reason(event) is not None:
+        from .browser_privacy import reharden_synced_browser_event
+
+        event = reharden_synced_browser_event(event)
     e = dict(event)
     meta = dict(e.get("metadata") or {})
     page = dict(meta.get("page") or {}) if isinstance(meta.get("page"), dict) else {}
@@ -97,6 +105,11 @@ def contextualize_event(event: dict[str, Any]) -> dict[str, Any]:
             "raw_evidence_separate": True,
         },
     }
+    if meta.get("excluded") is True:
+        context_metadata["excluded"] = True
+        reason = meta.get("excluded_by")
+        if reason in ("private_browser_window", "personal_chat_default", "never_record_list", "previously_excluded"):
+            context_metadata["excluded_by"] = reason
     if agent_context:
         context_metadata.update(agent_context)
         context_metadata["privacy"].update({

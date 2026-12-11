@@ -149,10 +149,19 @@ def reset_persistent_identities() -> bool:
         return False
 
 
+def _protect_disclosed_evidence(value: Any) -> Any:
+    """Apply non-optional exclusions before any configurable redaction."""
+    from shared.core.personal_chat_privacy import suppress_personal_chat_evidence
+    from shared.core.private_browsing import suppress_private_browsing
+
+    return summarize_pointer_trajectories(
+        suppress_private_browsing(suppress_personal_chat_evidence(value))
+    )
+
+
 def redact_for_display_now(value: Any) -> Any:
     """Apply the presentation pipeline unconditionally (also used by contextual export redaction)."""
-    from shared.core.private_browsing import suppress_private_browsing
-    return _redactor(summarize_pointer_trajectories(suppress_private_browsing(value)))
+    return _redactor(_protect_disclosed_evidence(value))
 
 
 def summarize_pointer_trajectories(value: Any) -> Any:
@@ -165,10 +174,10 @@ def summarize_pointer_trajectories(value: Any) -> Any:
     if isinstance(value, dict):
         out = {k: summarize_pointer_trajectories(v) for k, v in value.items()}
         meta = out.get("metadata")
-        if isinstance(meta, dict) and isinstance(meta.get("points"), list) and (
+        if isinstance(meta, dict) and isinstance(meta.get("points"), (list, tuple)) and (
                 str(out.get("event_type") or "").endswith("pointer_trajectory") or meta.get("action") == "pointer_trajectory"):
             points = meta["points"]
-            last = points[-1] if points and isinstance(points[-1], list) and points[-1] else [0]
+            last = points[-1] if points and isinstance(points[-1], (list, tuple)) and points[-1] else [0]
             summary = {k: v for k, v in meta.items() if k != "points"}
             summary.update(point_count=len(points), duration_ms=last[0] if isinstance(last[0], (int, float)) else None,
                            raw_points_shared=False)
@@ -176,12 +185,13 @@ def summarize_pointer_trajectories(value: Any) -> Any:
         return out
     if isinstance(value, list):
         return [summarize_pointer_trajectories(v) for v in value]
+    if isinstance(value, tuple):
+        return tuple(summarize_pointer_trajectories(v) for v in value)
     return value
 
 
 def redact_for_display(value: Any) -> Any:
-    from shared.core.private_browsing import suppress_private_browsing
-    value = summarize_pointer_trajectories(suppress_private_browsing(value))
+    value = _protect_disclosed_evidence(value)
     # AI-context requests (MCP) are redacted once, for the whole response, by
     # server.ai_context according to the effective detail level. Redacting here
     # too would make "Full" impossible and double-process every string.

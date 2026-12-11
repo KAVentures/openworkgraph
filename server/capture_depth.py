@@ -321,6 +321,50 @@ def apply_retention(force: bool = False) -> dict[str, Any] | None:
     return result
 
 
+def _valid_browser_points(points: Any) -> bool:
+    """Use the browser capture bounds for both new and historical batches."""
+    if not isinstance(points, list) or not 0 < len(points) <= MAX_TRAJECTORY_POINTS:
+        return False
+    for point in points:
+        if (not isinstance(point, list) or len(point) != 3
+                or not all(type(v) in (int, float) for v in point)):
+            return False
+        t, x, y = point
+        if not (0 <= t <= 120000 and 0 <= x <= 1 and 0 <= y <= 1):
+            return False
+    return True
+
+
+def _valid_desktop_points(points: Any) -> bool:
+    """Preserve signed screen-pixel coordinates and the desktop ingest bounds."""
+    return (
+        isinstance(points, list)
+        and 0 < len(points) <= MAX_TRAJECTORY_POINTS
+        and all(isinstance(p, list) and len(p) == 3
+                and all(type(v) in (int, float) and abs(v) <= 10 ** 6 for v in p)
+                for p in points)
+    )
+
+
+def valid_trajectory_points(event_type: str, points: Any) -> bool:
+    """Choose bounds by the canonical trajectory event type, not metadata."""
+    if event_type == "browser_pointer_trajectory":
+        return _valid_browser_points(points)
+    if event_type == "screen_pointer_trajectory":
+        return _valid_desktop_points(points)
+    return False
+
+
+def _review_browser_points(meta: dict[str, Any], points_json: Any) -> list[list[float]]:
+    # Only an absent sidecar permits the legacy inline representation.
+    # A corrupt sidecar is not evidence that the inline copy is trustworthy.
+    try:
+        points = meta.get("points") if points_json is None else json.loads(points_json)
+    except (TypeError, ValueError, RecursionError):
+        return []
+    return points if _valid_browser_points(points) else []
+
+
 def pointer_heatmap(*, hostname: str | None = None, pathname: str | None = None, hours: int = 168) -> dict[str, Any]:
     """A local review aid: where sampled pointer movement fell on a page, as a coarse grid of counts.
 
@@ -328,20 +372,23 @@ def pointer_heatmap(*, hostname: str | None = None, pathname: str | None = None,
     page is chosen. This is not an attention, effort or performance measure.
     """
     from datetime import timedelta
-    from .db import connect
+    from .db import connect, local_interaction_metadata
     since = (datetime.now(timezone.utc) - timedelta(hours=hours)).isoformat()
     with connect() as conn:
-        rows = conn.execute("""SELECT e.metadata_json, p.points_json FROM events e
+        rows = conn.execute("""SELECT e.app, e.window_title, e.event_type, e.source,
+            e.metadata_json, p.points_json FROM events e
             JOIN pointer_trajectory_points p ON p.event_id = e.event_id
             WHERE e.event_type = 'browser_pointer_trajectory' AND julianday(e.observed_at) >= julianday(?)
             ORDER BY e.observed_at DESC LIMIT 5000""", (since,)).fetchall()
     pages: dict[str, int] = {}
     grid = [[0] * HEATMAP_GRID for _ in range(HEATMAP_GRID)]
     samples = batches = 0
-    for meta_json, points_json in rows:
-        try:
-            meta, points = json.loads(meta_json or "{}"), json.loads(points_json or "[]")
-        except ValueError:
+    for row in rows:
+        meta = local_interaction_metadata(row)
+        if meta is None:
+            continue
+        points = _review_browser_points(meta, row["points_json"])
+        if not points:
             continue
         page = meta.get("page") if isinstance(meta.get("page"), dict) else {}
         host, path = str(page.get("hostname") or ""), str(page.get("pathname") or "")
@@ -349,12 +396,11 @@ def pointer_heatmap(*, hostname: str | None = None, pathname: str | None = None,
         if hostname is None or host != hostname or (pathname is not None and path != pathname):
             continue
         batches += 1
-        for point in points:
-            if isinstance(point, list) and len(point) == 3:
-                x = min(HEATMAP_GRID - 1, max(0, int(float(point[1]) * HEATMAP_GRID)))
-                y = min(HEATMAP_GRID - 1, max(0, int(float(point[2]) * HEATMAP_GRID)))
-                grid[y][x] += 1
-                samples += 1
+        for _, px, py in points:
+            x = min(HEATMAP_GRID - 1, int(px * HEATMAP_GRID))
+            y = min(HEATMAP_GRID - 1, int(py * HEATMAP_GRID))
+            grid[y][x] += 1
+            samples += 1
     out: dict[str, Any] = {"hours": hours, "pages": [{"page": k, "samples": v} for k, v in
                                                      sorted(pages.items(), key=lambda p: (-p[1], p[0]))[:50]],
                            "local_review_only": True, "raw_points_returned": False,
@@ -387,18 +433,24 @@ def interaction_playback(*, hostname: str, pathname: str | None = None, hours: i
     approximate: a pointer batch is stored when it is flushed. This is not an
     attention, effort or performance measure.
     """
-    from .db import connect
+    from .db import connect, local_interaction_metadata
     since = (datetime.now(timezone.utc) - timedelta(hours=hours)).isoformat()
     placeholders = ",".join("?" for _ in _PLAYBACK_TYPES)
     with connect() as conn:
-        rows = conn.execute(f"""SELECT e.event_id, e.event_type, e.observed_at, e.metadata_json, p.points_json
+        rows = conn.execute(f"""SELECT e.event_id, e.event_type, e.observed_at, e.app,
+            e.window_title, e.source, e.metadata_json, p.points_json
             FROM events e LEFT JOIN pointer_trajectory_points p ON p.event_id = e.event_id
             WHERE e.event_type IN ({placeholders}) AND julianday(e.observed_at) >= julianday(?)
             ORDER BY e.observed_at DESC, e.event_id DESC LIMIT 20000""", (*_PLAYBACK_TYPES, since)).fetchall()
     events = []
-    for event_id, event_type, observed_at, meta_json, points_json in rows:
+    for row in rows:
+        meta = local_interaction_metadata(row)
+        if meta is None:
+            continue
+        event_id, event_type, observed_at, points_json = (
+            row["event_id"], row["event_type"], row["observed_at"], row["points_json"],
+        )
         try:
-            meta = json.loads(meta_json or "{}")
             at = datetime.fromisoformat(str(observed_at).replace("Z", "+00:00"))
         except ValueError:
             continue
@@ -407,7 +459,10 @@ def interaction_playback(*, hostname: str, pathname: str | None = None, hours: i
             continue
         if at.tzinfo is None:
             at = at.replace(tzinfo=timezone.utc)
-        events.append((at, str(event_id), event_type, meta, points_json))
+        points = _review_browser_points(meta, points_json) if event_type == "browser_pointer_trajectory" else []
+        if event_type == "browser_pointer_trajectory" and not points:
+            continue
+        events.append((at, str(event_id), event_type, meta, points))
     events.sort(key=lambda e: (e[0], e[1]))
     visits: list[list[tuple]] = []
     for event in events:
@@ -431,29 +486,17 @@ def interaction_playback(*, hostname: str, pathname: str | None = None, hours: i
         raise CaptureDepthError("unknown visit")
     selected = visits[chosen]
 
-    def _batch_points(meta: dict[str, Any], points_json: Any) -> list[list[float]]:
-        try:
-            points = json.loads(points_json or "null")
-        except ValueError:
-            points = None
-        if not isinstance(points, list):
-            points = meta.get("points") if isinstance(meta.get("points"), list) else []
-        return [p for p in points if isinstance(p, list) and len(p) == 3
-                and all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in p)]
-
     # A pointer batch is stored when flushed, so it began before its stored time.
-    start = min([selected[0][0]] + [at - timedelta(milliseconds=pts[-1][0]) for at, _i, kind, meta, pj in selected
-                                     if kind == "browser_pointer_trajectory" for pts in [_batch_points(meta, pj)] if pts])
+    start = min([selected[0][0]] + [at - timedelta(milliseconds=max(p[0] for p in points))
+                                     for at, _i, kind, _meta, points in selected
+                                     if kind == "browser_pointer_trajectory" and points])
     items: list[dict[str, Any]] = []
     path: list[list[float]] = []
-    for at, _event_id, event_type, meta, points_json in selected:
+    for at, _event_id, event_type, meta, points in selected:
         offset = int((at - start).total_seconds() * 1000)
         if event_type == "browser_pointer_trajectory":
-            clean = _batch_points(meta, points_json)
-            if not clean:
-                continue
-            last = clean[-1][0]
-            for t, x, y in clean:
+            last = max(p[0] for p in points)
+            for t, x, y in points:
                 path.append([max(0, offset - int(last - t)), round(min(1.0, max(0.0, float(x))), 3),
                              round(min(1.0, max(0.0, float(y))), 3)])
             continue
@@ -515,17 +558,9 @@ def bound_metadata(action: str, metadata: dict[str, Any]) -> dict[str, Any] | No
     """Keep only the expected, bounded shape for the new high-fidelity actions; ``None`` drops the event."""
     if action == "pointer_trajectory":
         points = metadata.get("points")
-        if not isinstance(points, list) or not 0 < len(points) <= MAX_TRAJECTORY_POINTS:
+        if not _valid_browser_points(points):
             return None
-        clean = []
-        for p in points:
-            if (not isinstance(p, list) or len(p) != 3 or not all(isinstance(v, (int, float)) and not isinstance(v, bool)
-                                                                   for v in p)):
-                return None
-            t, x, y = p
-            if not (0 <= t <= 120000 and 0 <= x <= 1 and 0 <= y <= 1):
-                return None
-            clean.append([int(t), round(float(x), 3), round(float(y), 3)])
+        clean = [[int(t), round(float(x), 3), round(float(y), 3)] for t, x, y in points]
         viewport = metadata.get("viewport_bucket")
         return {"points": clean, "sample_hz": metadata.get("sample_hz") if type(metadata.get("sample_hz")) is int else None,
                 "viewport_bucket": viewport if isinstance(viewport, str) and re.fullmatch(r"[0-9]{1,5}x[0-9]{1,5}", viewport) else "",
@@ -585,9 +620,7 @@ def filter_desktop_events(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
             event = {**event, "metadata": meta}
         if signal == "pointer_trajectory":
             points = meta.get("points")
-            if (not isinstance(points, list) or not 0 < len(points) <= MAX_TRAJECTORY_POINTS
-                    or not all(isinstance(p, list) and len(p) == 3 and all(isinstance(v, (int, float)) and not isinstance(v, bool)
-                                                                            and abs(v) <= 10 ** 6 for v in p) for p in points)):
+            if not _valid_desktop_points(points):
                 continue
         kept.append(event)
     return kept

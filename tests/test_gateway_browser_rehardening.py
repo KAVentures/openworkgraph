@@ -8,6 +8,8 @@ from __future__ import annotations
 import json
 import sqlite3
 
+import pytest
+
 from gateway.auth import Principal
 from gateway.db import GatewayDB
 
@@ -295,3 +297,213 @@ def test_urls_embedded_in_link_text_are_masked_locally_and_on_gateway():
         for leak in ("Layoff", "123456789", "/HR/", "1234567", "987"):
             assert leak not in blob, leak
         assert out["metadata"]["target"]["text"].startswith("see https://acme.atlassian.net/wiki/spaces/:space")
+
+
+def test_retained_exclusions_reharden_app_and_metadata_without_losing_event_identity(tmp_path):
+    path = tmp_path / "gw.db"
+    db = GatewayDB(f"sqlite:///{path}")
+    db.init()
+    rows = [
+        ("org1", "same", "msedge.exe", "SECRET (InPrivate)", {}),
+        ("org1", "chat", "Signal.exe", "SECRET", {}),
+        ("org1", "page", "Chrome", "Work", {"page": {"hostname": "web.whatsapp.com"}}),
+        ("org1", "dash", "Firefox", "SECRET — Private Browsing", {}),
+        ("org2", "same", "Slack", "Work messages", {"time": 17}),
+    ]
+    with sqlite3.connect(path) as conn:
+        conn.executemany(
+            "INSERT INTO evidence_events(event_id, observed_at, organization_id, source, app, window_title, event_type, metadata_json, ingested_at)"
+            " VALUES (?, 't', ?, 'browser', ?, ?, 'browser_click', ?, 't')",
+            [(event_id, org, app, title, json.dumps(dict(meta, target={"label": "SECRET"}) if org == "org1" else meta))
+             for org, event_id, app, title, meta in rows],
+        )
+    assert db.reharden_stored_browser_rows(batch_size=2) == 4
+    with sqlite3.connect(path) as conn:
+        actual = conn.execute(
+            "SELECT organization_id, event_id, app, window_title, metadata_json FROM evidence_events ORDER BY organization_id, event_id"
+        ).fetchall()
+    assert len(actual) == 5
+    for org, event_id, app, title, metadata_json in actual:
+        if org == "org1":
+            assert app == "Excluded"
+            assert title == ""
+            assert "SECRET" not in metadata_json
+            assert json.loads(metadata_json)["excluded"] is True
+        else:
+            assert event_id == "same"
+            assert (app, title, json.loads(metadata_json)) == ("Slack", "Work messages", {"time": 17})
+    assert db.reharden_stored_browser_rows(batch_size=2) == 0
+
+
+def test_new_gateway_ingest_excludes_before_persisting_legacy_payload(tmp_path):
+    path = tmp_path / "gw.db"
+    db = GatewayDB(f"sqlite:///{path}")
+    db.init()
+    raw = {"event_id": "chat", "source": "browser_extension", "event_type": "browser_click",
+           "app": "Chrome", "window_title": "Work", "metadata": {
+               "page": {"hostname": "web.whatsapp.com", "title": "SECRET"},
+               "target": {"label": "SECRET"},
+               "resource_reference": {"locator": "SECRET"},
+           }}
+    assert db.insert_events(_principal(), [raw]) == (1, ["chat"])
+    with sqlite3.connect(path) as conn:
+        app, title, meta = conn.execute(
+            "SELECT app, window_title, metadata_json FROM evidence_events WHERE event_id = 'chat'"
+        ).fetchone()
+    assert (app, title) == ("Excluded", "")
+    assert json.loads(meta)["excluded_by"] == "personal_chat_default"
+    assert "SECRET" not in meta
+
+
+@pytest.mark.parametrize("batch_size,interrupt", [
+    (1, False), (2, False), (3, False), (7, False), (500, False),
+    (1, True), (2, True), (3, True),
+])
+def test_gateway_migration_keeps_canonical_source_and_aliases_on_legacy_rows(tmp_path, batch_size, interrupt):
+    path = tmp_path / "gw.db"
+    db = GatewayDB(f"sqlite:///{path}")
+    db.init()
+    rows = [
+        ("org1", "same", "Excluded", "browser_extension", "app_focus", "SYNTHETIC_SECRET", "{}"),
+        ("org1", "alias", "Editor", "desktop", "app_focus", "SYNTHETIC_SECRET",
+         json.dumps({"container_app": "Signal.exe", "target": {"label": "SYNTHETIC_SECRET"}})),
+        ("org1", "whitespace", "\tSignal.exe\n", "desktop", "focus_span", "SYNTHETIC_SECRET", "{}"),
+        ("org1", "corrupt", "msedge.exe", "desktop", "focus_span", "SYNTHETIC_SECRET (InPrivate)", "not-json"),
+        ("org1", "scalar", "Signal", "desktop", "focus_span", "SYNTHETIC_SECRET", '"SYNTHETIC_SECRET"'),
+        ("org1", "bad-excluded", "Excluded", "browser_extension", "app_focus", "SYNTHETIC_SECRET", "[]"),
+        ("org2", "same", "Excluded", "desktop", "focus_span", "", '{"time": 17, "excluded": true}'),
+        ("org2", "corrupt", "Editor", "desktop", "focus_span", "Work", "not-json"),
+        ("org2", "whitespace", "Signal Desktop Helper", "desktop", "focus_span", "Work", "{}"),
+        ("org2", "alias", "Editor", "desktop", "focus_span", "Work", '{"container_app": "Editor"}'),
+    ]
+    with sqlite3.connect(path) as conn:
+        conn.executemany(
+            "INSERT INTO evidence_events(organization_id, event_id, app, source, event_type, window_title, metadata_json, observed_at, ingested_at)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, 't', 't')", rows,
+        )
+    if interrupt:
+        original_reharden = db._reharden_rows
+        calls = 0
+
+        def interrupt_after_first_batch(conn, rows):
+            nonlocal calls
+            calls += 1
+            if calls == 2:
+                raise RuntimeError("interrupted")
+            return original_reharden(conn, rows)
+
+        db._reharden_rows = interrupt_after_first_batch
+        with pytest.raises(RuntimeError, match="interrupted"):
+            db.reharden_stored_browser_rows(batch_size=batch_size)
+        db._reharden_rows = original_reharden
+        with sqlite3.connect(path) as conn:
+            assert conn.execute("SELECT COUNT(*) FROM gateway_migration_progress").fetchone()[0] == 1
+        assert db.reharden_stored_browser_rows(batch_size=batch_size) == 6 - batch_size
+    else:
+        assert db.reharden_stored_browser_rows(batch_size=batch_size) == 6
+    with sqlite3.connect(path) as conn:
+        assert conn.execute("SELECT COUNT(*) FROM gateway_migration_progress").fetchone()[0] == 0
+        actual = conn.execute(
+            "SELECT organization_id, event_id, app, source, event_type, window_title, metadata_json "
+            "FROM evidence_events ORDER BY organization_id, event_id"
+        ).fetchall()
+    assert len(actual) == len(rows)
+    original = {(row[0], row[1]): row for row in rows}
+    for row in actual:
+        if row[0] == "org1":
+            assert row[2] == "Excluded"
+            assert row[3:5] == original[row[:2]][3:5]
+            assert row[5] == ""
+            assert json.loads(row[6])["excluded"] is True
+            assert "SYNTHETIC_SECRET" not in row[6]
+        else:
+            assert row == original[row[:2]]
+    assert db.reharden_stored_browser_rows(batch_size=batch_size) == 0
+
+
+@pytest.mark.parametrize("batch_size", [0, -1, True, 1.5, "2", None])
+def test_gateway_migration_rejects_invalid_batch_size_without_marking_complete(tmp_path, batch_size):
+    db = GatewayDB(f"sqlite:///{tmp_path / 'gw.db'}")
+    db.init()
+    with db.connect() as conn:
+        conn.execute(
+            "INSERT INTO evidence_events(event_id, observed_at, organization_id, source, app, window_title, event_type, metadata_json, ingested_at)"
+            " VALUES ('legacy', 't', 'org1', 'desktop', 'Signal.exe', 'SYNTHETIC_SECRET', 'focus_span', '{}', 't')"
+        )
+    with pytest.raises(ValueError, match="positive integer"):
+        db.reharden_stored_browser_rows(batch_size=batch_size)
+    with db.connect() as conn:
+        assert not conn.execute("SELECT 1 FROM gateway_migrations").fetchone()
+        assert not conn.execute("SELECT 1 FROM gateway_migration_progress").fetchone()
+        assert conn.execute("SELECT window_title FROM evidence_events").fetchone()[0] == "SYNTHETIC_SECRET"
+    assert db.reharden_stored_browser_rows(batch_size=1) == 1
+
+
+@pytest.mark.parametrize("sizes", [(1, 3, 5, 7), (2, 2, 2, 2), (40, 5, 10, 1)])
+def test_concurrent_gateway_migration_replicas_share_checkpoint(tmp_path, sizes):
+    import threading
+    import time
+    from concurrent.futures import ThreadPoolExecutor
+
+    path = tmp_path / "gw.db"
+    db = GatewayDB(f"sqlite:///{path}")
+    db.init()
+    with db.connect() as conn:
+        conn.executemany(
+            "INSERT INTO evidence_events(event_id, observed_at, organization_id, source, app, window_title, event_type, metadata_json, ingested_at)"
+            " VALUES (?, 't', ?, 'desktop', 'Signal.exe', 'SYNTHETIC_SECRET', 'focus_span', '{}', 't')",
+            [(f"e{i:03d}", org) for org in ("org1", "org2") for i in range(40)],
+        )
+    ready = threading.Barrier(4)
+
+    def run(batch_size):
+        replica = GatewayDB(f"sqlite:///{path}")
+        original = replica._reharden_rows
+
+        def slow_batch(conn, rows):
+            # Widen the race window between selecting and writing a batch.
+            time.sleep(0.005)
+            return original(conn, rows)
+
+        replica._reharden_rows = slow_batch
+        ready.wait(timeout=10)
+        return replica.reharden_stored_browser_rows(batch_size=batch_size)
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        counts = list(pool.map(run, sizes))
+    assert sum(counts) == 80
+    with db.connect() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM gateway_migrations").fetchone()[0] == 1
+        assert conn.execute("SELECT COUNT(*) FROM gateway_migration_progress").fetchone()[0] == 0
+        actual = conn.execute("SELECT organization_id, event_id, app, window_title, metadata_json FROM evidence_events").fetchall()
+    assert len(actual) == 80
+    assert len({(row[0], row[1]) for row in actual}) == 80
+    assert all(row[2] == "Excluded" and row[3] == "" and json.loads(row[4])["excluded"] for row in actual)
+    assert db.reharden_stored_browser_rows(batch_size=1) == 0
+
+
+def test_gateway_migration_batch_rewrite_rolls_back_without_advancing_checkpoint(tmp_path):
+    db = GatewayDB(f"sqlite:///{tmp_path / 'gw.db'}")
+    db.init()
+    with db.connect() as conn:
+        conn.executemany(
+            "INSERT INTO evidence_events(event_id, observed_at, organization_id, source, app, window_title, event_type, metadata_json, ingested_at)"
+            " VALUES (?, 't', 'org1', 'desktop', 'Signal.exe', 'SYNTHETIC_SECRET', 'focus_span', '{}', 't')",
+            [(f"e{i}",) for i in range(8)],
+        )
+    original = db._reharden_rows
+
+    def fail_after_rewrite(conn, rows):
+        original(conn, rows)
+        raise RuntimeError("interrupted after rewrite")
+
+    db._reharden_rows = fail_after_rewrite
+    with pytest.raises(RuntimeError, match="interrupted after rewrite"):
+        db.reharden_stored_browser_rows(batch_size=2)
+    db._reharden_rows = original
+    with db.connect() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM evidence_events WHERE window_title = 'SYNTHETIC_SECRET'").fetchone()[0] == 8
+        assert not conn.execute("SELECT 1 FROM gateway_migration_progress").fetchone()
+        assert not conn.execute("SELECT 1 FROM gateway_migrations").fetchone()
+    assert db.reharden_stored_browser_rows(batch_size=2) == 8
+    assert db.reharden_stored_browser_rows(batch_size=2) == 0

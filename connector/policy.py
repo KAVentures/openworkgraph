@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from shared.core.private_browsing import browser_or_explicit_exclusion_reason, excluded_evidence_record
 from shared.core.sensitive_identifiers import sanitize_event_identifiers
 
 DEFAULT_LOCAL_POLICY: dict[str, Any] = {
@@ -108,6 +109,12 @@ LOCAL_ONLY_EVENT_TYPES = frozenset({"away_span"})
 
 
 def prepare_event_for_gateway(event: dict[str, Any], policy: dict[str, Any]) -> dict[str, Any] | None:
+    # Decide on the original evidence before policy stripping can erase a
+    # private title or personal-chat hostname. Sharing excluded activity only
+    # permits its structural envelope, never the underlying private content.
+    reason = browser_or_explicit_exclusion_reason(event)
+    if reason is not None:
+        event = excluded_evidence_record(event, reason=reason)
     metadata = event.get("metadata")
     if not isinstance(metadata, dict):
         metadata = {}
@@ -115,7 +122,7 @@ def prepare_event_for_gateway(event: dict[str, Any], policy: dict[str, Any]) -> 
         return None
     if str(event.get("source") or "") == "agent" and policy.get("allow_agent_events") is not True:
         return None
-    if bool(metadata.get("excluded")) and not policy.get("share_excluded", False):
+    if (event.get("app") == "Excluded" or bool(metadata.get("excluded"))) and not policy.get("share_excluded", False):
         return None
     if policy.get("_deny_all_event_types", False):
         return None
@@ -123,8 +130,15 @@ def prepare_event_for_gateway(event: dict[str, Any], policy: dict[str, Any]) -> 
     if allowed and str(event.get("event_type") or "") not in allowed:
         return None
 
-    result = dict(event)
+    # Sanitize before adding synchronization provenance and applying the final
+    # metadata restriction. The sanitizer may re-project an excluded event;
+    # doing it last would drop the receipt or restore exclusion metadata when
+    # the caller explicitly disabled metadata sharing.
+    result = sanitize_event_identifiers(event)
     result.pop("screenshot_path", None)
+    metadata = result.get("metadata")
+    if not isinstance(metadata, dict):
+        metadata = {}
     if not policy.get("share_window_titles", True):
         result["window_title"] = ""
     if not policy.get("share_metadata", True):
@@ -136,10 +150,8 @@ def prepare_event_for_gateway(event: dict[str, Any], policy: dict[str, Any]) -> 
             safe_metadata = {}
         safe_metadata["gateway_sync"] = {
             "source": "local_privacy_hardened_store",
-            "raw_metadata_preserved": not bool(blocked),
+            "raw_metadata_preserved": reason is None and not bool(blocked),
         }
         result["metadata"] = safe_metadata
 
-    # Defense-in-depth: the canonical local store has already been hardened, but
-    # synchronize only another sanitized copy.
-    return sanitize_event_identifiers(result)
+    return result
