@@ -1322,6 +1322,28 @@
     };
     card.append(row,resumeSection,auditSection,tools,planningFilters,status,counts,portfolioButton,portfolioHost,budgetScenarioButton,budgetScenarioHost,benefitOverlapButton,benefitOverlapHost,benefitReadinessButton,benefitReadinessHost,dependencyScheduleButton,dependencyScheduleHost,capacityButton,capacityHost,viewCount,list,comparison,detail);
     panel.appendChild(card);
+    let campaignPanel=null;
+    const campaignHost=el('div');card.insertBefore(campaignHost,portfolioButton);
+    Promise.all([import('/ai-implementation-campaign.js'),import('/ai-implementation-campaign-outcomes.js').catch(()=>null)]).then(([module,outcomes])=>{
+      campaignPanel=module.mountImplementationCampaign(campaignHost,{
+        loadIdeas:async()=>{const r=await (await api('/v1/automation-pipeline')).json();return r.ideas;},
+        openIdea:id=>show(id),
+        mountOutcomes:outcomes?.mountCampaignOutcomes,
+        loadReadiness:async()=>await (await api('/v1/automation-pipeline/benefit-readiness')).json(),
+        download:(name,body)=>{const url=URL.createObjectURL(new Blob([body],{type:'application/json'}));const a=el('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
+      });
+    }).catch(()=>{campaignHost.textContent='Implementation campaign unavailable; existing portfolio remains available.';});
+    const aiHandoffHost=el('div');card.insertBefore(aiHandoffHost,row);
+    const nativeSkillHost=el('div');card.insertBefore(nativeSkillHost,row);
+    const nativeSkillReady=import('/native-skill-download.js')
+      .then(module=>module.mountNativeSkillDownload(nativeSkillHost,api))
+      .catch(()=>{nativeSkillHost.textContent='Native shadow skill preparation unavailable.';return null;});
+    import('/ai-opportunity-handoff.js').then(module=>module.mountAiOpportunityHandoff(aiHandoffHost,post,
+      async id=>{await refresh();await show(id);},async draft=>{
+        const target=await nativeSkillReady;
+        if(!target)throw Error('Native shadow skill preparation unavailable.');
+        target.acceptReviewedProposal(draft);
+      })).catch(()=>{aiHandoffHost.textContent='AI proposal handoff unavailable.';});
 
     let latestIdeas=[],refreshGeneration=0,resumeGeneration=0,auditGeneration=0,auditPageIndex=0,auditAbort=null;
     let loadedState=null,currentView=null;
@@ -1728,6 +1750,7 @@
     }
 
     async function refresh(){
+      campaignPanel?.invalidate();
       clearCumulative('Portfolio review cleared; explicitly check again after the list refresh.');
       capacityGeneration++;if(capacityHost.childNodes.length)capacityHost.replaceChildren(el('p','Resource plan cleared; reload the portfolio before preparing another scenario.','muted'));
       if(dependencyScheduleHost.childNodes.length)dependencyScheduleHost.replaceChildren(el('p','Dependency review cleared; run it again after the portfolio refresh.','muted'));

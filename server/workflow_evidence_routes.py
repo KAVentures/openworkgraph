@@ -755,13 +755,22 @@ from .local_process_catalog import knowledge as _knowledge, catalog as _catalog
 
 @app.get("/v1/workflow-knowledge")
 def get_workflow_knowledge(workflow_id: str = "", limit: int = 50, include_changes: bool = False,
-                           include_freshness: bool = False) -> dict[str, Any]:
-    result = _knowledge.list("local", workflow_id, limit)
-    if include_changes and workflow_id:
-        result["changes"] = _knowledge.changes("local", workflow_id)
-    if include_freshness and workflow_id and result["workflows"]:
-        result["freshness"] = _local_freshness(result["workflows"][0])
-    return result
+                           include_freshness: bool = False, after: str | None = None) -> dict[str, Any]:
+    if after is None:
+        result = _knowledge.list("local", workflow_id, limit)
+        if include_changes and workflow_id:
+            result["changes"] = _knowledge.changes("local", workflow_id)
+        if include_freshness and workflow_id and result["workflows"]:
+            result["freshness"] = _local_freshness(result["workflows"][0])
+        return result
+    if include_changes or include_freshness:
+        raise HTTPException(422, "Revision changes and freshness require an exact workflow read, not discovery")
+    if workflow_id or (after and not re.fullmatch(r"[a-zA-Z0-9_-]{1,80}", after)) or not 1 <= limit <= 100:
+        raise HTTPException(422, "Invalid knowledge page cursor, limit or exact-ID combination")
+    page = _knowledge.page("local", after=after, limit=limit)
+    return {"format": "openworkgraph.workflow-knowledge.v1", **page,
+            "returned": len(page["workflows"]), "knowledge_is_observed_evidence": False,
+            "knowledge_is_execution_authorization": False}
 
 
 def _local_freshness(record: dict[str, Any]) -> dict[str, Any]:
