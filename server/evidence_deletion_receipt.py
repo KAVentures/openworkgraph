@@ -16,7 +16,11 @@ import sqlite3
 from pathlib import Path
 from typing import Any
 
-from shared.evidence_deletion import event_overlaps_range, normalize_range
+from shared.evidence_deletion import (
+    event_overlaps_range, event_intersects_deleted_range,
+    local_evidence_write_lock, normalize_range,
+)
+from collector.outbox import decode_queued_event
 
 from .db import DATA_DIR, connect
 
@@ -64,37 +68,45 @@ def _run_memory(conn: sqlite3.Connection, start: datetime, end: datetime) -> int
     return count
 
 
-def _outbox(path: Path, since: str, until: str) -> int:
+def _outbox(path: Path, since: str, until: str) -> tuple[int, int]:
+    """Count known overlap and rows whose overlap cannot be determined."""
     if not path.is_file():
-        return 0
-    with sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=10) as conn:
+        return 0, 0
+    with sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=10) as conn:
         if "pending_events" not in _tables(conn):
-            return 0
-        count = 0
-        for (payload,) in conn.execute("SELECT payload_json FROM pending_events"):
+            return 0, 0
+        count = unknown = 0
+        for event_id, payload in conn.execute(
+                "SELECT CAST(event_id AS BLOB), CAST(payload_json AS BLOB) FROM pending_events"):
             try:
-                event = json.loads(payload)
-            except (TypeError, ValueError):
-                continue
-            if isinstance(event, dict) and event_overlaps_range(event, since, until):
-                count += 1
-        return count
+                event = decode_queued_event(event_id, payload)
+                count += int(event_overlaps_range(event, since, until))
+            except (TypeError, ValueError, OverflowError, RecursionError):
+                unknown += 1
+        return count, unknown
 
 
-def _jsonl(paths: list[Path], since: str, until: str) -> int:
-    count = 0
+def _jsonl(paths: list[Path], since: str, until: str) -> tuple[int, int]:
+    """Preserve uncertainty for malformed auxiliary evidence, not just outbox rows."""
+    count = unknown = 0
+    boundary = {"intervals": [{"since": since, "until": until}]}
     for path in paths:
-        if not path.is_file():
+        if not path.exists():
             continue
-        with path.open("r", encoding="utf-8", errors="replace") as handle:
+        if not path.is_file():
+            raise OSError("Auxiliary evidence store is not a regular file")
+        with path.open("rb") as handle:
             for line in handle:
-                try:
-                    event = json.loads(line)
-                except ValueError:
+                if not line.strip():
                     continue
-                if isinstance(event, dict) and event_overlaps_range(event, since, until):
-                    count += 1
-    return count
+                try:
+                    event = json.loads(line.decode("utf-8"))
+                    if not isinstance(event, dict):
+                        raise ValueError("Invalid auxiliary event")
+                    count += int(event_intersects_deleted_range(event, state=boundary))
+                except (ValueError, TypeError, OverflowError, RecursionError):
+                    unknown += 1
+    return count, unknown
 
 
 def _work_text(start: datetime, end: datetime) -> int:
@@ -103,7 +115,7 @@ def _work_text(start: datetime, end: datetime) -> int:
     path = Path(work_text_capture._DB)
     if not path.is_file():
         return 0
-    with sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=10) as conn:
+    with sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=10) as conn:
         if "work_text" not in _tables(conn):
             return 0
         return _in_range(conn, "work_text", "observed_at", start, end)
@@ -120,6 +132,7 @@ def verify_range(since: str, until: str, *, include_agent_conversations: bool = 
     covered: dict[str, int] = {}
     separate: dict[str, int] = {}
     with connect() as conn:
+        conn.execute("BEGIN")  # one consistent canonical/derived read snapshot
         tables = _tables(conn)
         covered["events"] = _overlapping_events(conn, "events", since, until, duration=True)
         covered["normalized_events"] = _overlapping_events(conn, "normalized_events", since, until, duration=True)
@@ -140,11 +153,14 @@ def verify_range(since: str, until: str, *, include_agent_conversations: bool = 
         covered.update(separate)
         separate = {}
     covered["work_text"] = _work_text(start, end)
-    covered["collector_outbox"] = _outbox(DATA_DIR / "collector_outbox.db", since, until)
-    covered["jsonl"] = _jsonl([DATA_DIR / "events.jsonl", DATA_DIR / "events.jsonl.1"], since, until)
+    covered["collector_outbox"], unknown_outbox = _outbox(DATA_DIR / "collector_outbox.db", since, until)
+    with local_evidence_write_lock(DATA_DIR):
+        covered["jsonl"], unknown_jsonl = _jsonl([DATA_DIR / "events.jsonl", DATA_DIR / "events.jsonl.1"], since, until)
     return {
         "remaining_in_deleted_stores": covered,
-        "verified_clean": not any(covered.values()),
+        "verified_clean": not any(covered.values()) and not unknown_outbox and not unknown_jsonl,
+        "unclassifiable_collector_outbox_rows": unknown_outbox,
+        "unclassifiable_collector_jsonl_rows": unknown_jsonl,
         "remaining_in_separately_deleted_stores": separate,
         "agent_conversations_included": include_agent_conversations,
         "separately_deleted_stores_note": (

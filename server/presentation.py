@@ -33,7 +33,8 @@ DISPLAY_EMAIL_RE = re.compile(
     re.IGNORECASE,
 )
 PHONE_CANDIDATE_RE = re.compile(
-    r"(?<!\w)(?:\+\d[\d\s().-]{6,}\d|\(\d{2,4}\)[\d\s.-]{5,}\d|\d{2,4}[\s]\d{2,4}(?:[\s-]\d{2,4}){1,3})(?!\w)"
+    r"(?<!\w)(?:\+\d[\d\s().-]{6,}\d|\(\d{2,4}\)[\d\s.-]{5,}\d|00\d{1,3}[\s-]\d{1,4}(?:[\s-]\d{2,8}){1,3}"
+    r"|0\d{1,3}-\d{2,4}(?:[\s-]\d{2,4}){1,3}|\d{2,4}[\s]\d{2,4}(?:[\s-]\d{2,4}){1,3})(?!\w)"
 )
 CUE_RE = re.compile(
     r"\b(reply\s+to|from|to|cc|bcc|sender|recipient|message|call|meeting\s+with|assigned\s+to|owner|contact|participant|attendee)\s*[:\-]?\s+",

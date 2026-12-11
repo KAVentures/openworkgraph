@@ -33,14 +33,20 @@
     const receipt=String((result.receipt&&result.receipt.sha256)||'').slice(0,16);
     const status=verification.verified_clean===true
       ? '<strong>Verified:</strong> no evidence from this time range remains in the local stores this deletion covers.'
-      : '<strong>Not verified:</strong> some evidence from this time range is still present locally. Retry the deletion.';
+      : '<strong>Not verified:</strong> overlapping or unclassifiable local evidence remains, or a store could not be verified. Retry the deletion.';
     const removed=result.agent_conversations_included===true
       ? `<div style="margin-top:5px">${esc(Number(result.agent_conversation_messages_deleted||0))} AI conversation message${Number(result.agent_conversation_messages_deleted||0)===1?'':'s'} and ${esc(Number(result.agent_working_detail_deleted||0))} agent working detail record${Number(result.agent_working_detail_deleted||0)===1?'':'s'} deleted.</div>`
       : '';
     const kept=messages||details
       ? `<div style="margin-top:5px">${esc(messages)} agent conversation message${messages===1?'':'s'} and ${esc(details)} agent working detail record${details===1?'':'s'} from this time are kept; choose to include them next time, or delete them under agent sessions.</div>`
       : '';
-    return `<div class="note" id="evidenceDeleteVerification" role="status" style="margin-top:10px">${status}${removed}${kept}${receipt?`<div class="muted" style="margin-top:5px">Receipt ${esc(receipt)}</div>`:''}</div>`;
+    const paused=result.sharing_paused_after_unverified_deletion===true
+      ? '<div style="margin-top:5px">Organization sharing is paused. Review the unresolved deletion before explicitly resuming sharing.</div>'
+      : result.sync_restart_failed===true
+      ? '<div style="margin-top:5px">Local deletion completed, but the sync worker did not restart.</div>' : '';
+    const unknown=Number(verification.unclassifiable_collector_outbox_rows||0)+Number(verification.unclassifiable_collector_jsonl_rows||0);
+    const uncertain=unknown>0 ? `<div style="margin-top:5px">${esc(unknown)} local queue or auxiliary records could not be assigned to a time range.</div>` : '';
+    return `<div class="note" id="evidenceDeleteVerification" role="status" style="margin-top:10px">${status}${removed}${kept}${uncertain}${paused}${receipt?`<div class="muted" style="margin-top:5px">Receipt ${esc(receipt)}</div>`:''}</div>`;
   }
 
   function showConfirm(host, since, until) {

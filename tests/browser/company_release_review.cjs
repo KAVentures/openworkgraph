@@ -270,6 +270,8 @@ async function exerciseCompanyRelease(page,root){
       await runtime.getByLabel('Reviewed unmapped reason',{exact:true}).selectOption('mapping_not_yet_reviewed');
       await runtime.getByLabel('Independent target/runtime mapping review SHA-256',{exact:true}).fill(p('2'));
       await runtime.getByLabel('I explicitly retain this selected target mapping or unmapped declaration.',{exact:true}).check();
+      await runtime.getByRole('button',{name:'Retain selected target runtime mapping',exact:true}).click();
+      await runtime.getByText('2 / 2 selected target assignments have explicit draft mappings.',{exact:true}).waitFor();
       await runtime.getByLabel('Opaque runtime mapping reviewer ID',{exact:true}).fill('runtime_reviewer');
       await runtime.getByLabel('Independent mapping population review SHA-256',{exact:true}).fill(p('f'));
       await runtime.getByLabel('Reported run start from UTC minute (inclusive)',{exact:true}).fill(utc(141));

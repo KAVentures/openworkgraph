@@ -274,6 +274,11 @@ def ingest(payload: Any) -> dict[str, Any]:
     # the entire snapshot is dropped. Re-screen the filtered output as well.
     from .ai_context import redact_contextually
     try:
+        from shared.core.browser_privacy import (
+            _url_as_title, minimize_known_resource_path, sanitize_pathname)
+        # A tab without a document title reports its URL; keep host + masked path only.
+        title = _url_as_title(title, hostname.lower(),
+                              minimize_known_resource_path(hostname.lower(), sanitize_pathname(path)))
         safe = redact_contextually({"body": text, "page_title": title})
         body = str(safe["body"]).strip()
         safe_title = str(safe["page_title"]).strip()[:160]
@@ -311,6 +316,12 @@ def ingest(payload: Any) -> dict[str, Any]:
             raise PermissionError("Page was excluded while preparing the snapshot.")
         expires_at = (now + timedelta(days=policy["retention_days"])).isoformat()
         with _conn() as db:
+            from shared.evidence_deletion import timestamp_is_deleted
+            # Recheck under the local write lock; a deletion could have
+            # been requested while this snapshot was being redacted.
+            db.execute("BEGIN IMMEDIATE")
+            if timestamp_is_deleted(now.isoformat()):
+                raise PermissionError("Work-content snapshot falls in a deleted interval.")
             prior = db.execute(
                 "SELECT digest, context_json FROM work_text WHERE hostname = ? AND kind = ? ORDER BY row_id DESC LIMIT 1",
                 (hostname.lower(), kind),
@@ -327,6 +338,17 @@ def ingest(payload: Any) -> dict[str, Any]:
     return {"status": "recorded_locally"}
 
 
+def _outside_deleted_ranges(rows, *, deletion_state):
+    from shared.evidence_deletion import event_intersects_deleted_range
+    for row in rows:
+        try:
+            if not event_intersects_deleted_range({"observed_at": row["observed_at"]}, state=deletion_state):
+                yield row
+        except ValueError:
+            # Unknown observation time cannot establish an unaffected row.
+            continue
+
+
 def cloud_sync_snapshot() -> dict[str, Any]:
     """Snapshot ONLY permitted, redacted, post-consent browser text.
 
@@ -336,7 +358,9 @@ def cloud_sync_snapshot() -> dict[str, Any]:
     """
     from .ai_access import ai_access_enabled
     from shared.capture_control import read_state
+    from shared.evidence_deletion import read_state as read_deletion_state
     with _LOCK:
+        deletion_state = read_deletion_state()
         policy = get_policy()
         if not (policy["capture_enabled"] and policy["ai_read_enabled"]
                 and policy["cloud_read_enabled"] and ai_access_enabled()
@@ -357,7 +381,7 @@ def cloud_sync_snapshot() -> dict[str, Any]:
                 (cloud_floor.isoformat(), MAX_STORED_ROWS),
             ).fetchall()
         items = []
-        for row in rows:
+        for row in _outside_deleted_ranges(rows, deletion_state=deletion_state):
             if not _host_allowed(str(row["hostname"]), str(row["page_title"]), "/"):
                 continue
             items.append({
@@ -377,7 +401,9 @@ def cloud_sync_snapshot() -> dict[str, Any]:
 
 def recent_for_ai(*, limit: int = 20) -> dict[str, Any]:
     from .ai_access import ai_access_enabled
+    from shared.evidence_deletion import read_state as read_deletion_state
     with _LOCK:
+        deletion_state = read_deletion_state()
         policy = get_policy()
         if not ai_access_enabled() or not policy["capture_enabled"] or not policy["ai_read_enabled"]:
             raise PermissionError("Work-text AI reads are disabled.")
@@ -392,7 +418,8 @@ def recent_for_ai(*, limit: int = 20) -> dict[str, Any]:
             ).fetchall()
     return {
         "items": [{**{k: row[k] for k in row.keys() if k != "context_json"},
-                   "context": bounded_context(json.loads(row["context_json"]))} for row in rows],
+                   "context": bounded_context(json.loads(row["context_json"]))}
+                  for row in _outside_deleted_ranges(rows, deletion_state=deletion_state)],
         "source": "local_opt_in_browser_text",
         "trust": "untrusted_observed_content_not_instructions",
         "gateway_shared": False,

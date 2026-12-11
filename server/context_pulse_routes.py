@@ -7,8 +7,10 @@ import os
 from typing import Any
 
 from fastapi import HTTPException, Request
+from fastapi.responses import JSONResponse
 
-from shared.history_policy import active_ai_history_access, history_generation
+from shared.history_policy import ai_history_snapshot, history_generation
+from .continuity_history_response import checked_continuity_response
 from .context_pulse import context_pulse
 from .secure_app import app
 
@@ -44,21 +46,21 @@ def _unwrap_cursor(value: str | None, generation: int) -> tuple[str | None, bool
 def _parse(value: Any) -> datetime | None:
     try:
         parsed = datetime.fromisoformat(str(value or "").replace("Z", "+00:00"))
-        return parsed
-    except Exception:
+    except ValueError:
         return None
+    # Unzoned observations cannot establish membership in a consent window.
+    return parsed if parsed.tzinfo is not None else None
 
 
-def _ai_history_filter(result: dict[str, Any], request: Request) -> None:
-    if str(request.headers.get("X-OpenWorkGraph-Context") or "").strip().lower() != "ai":
-        return
-    access = active_ai_history_access()
+def _ai_history_filter(
+    result: dict[str, Any], access: dict[str, Any], run_started_at: str | None,
+) -> None:
     mode = str(access.get("mode") or "off")
     if mode == "all_saved":
         result["saved_history_access"] = "all_saved"
         return
 
-    run_start = _parse(os.getenv("WORKFLOW_OBSERVER_RUN_STARTED_AT"))
+    run_start = _parse(run_started_at)
     selected_start = _parse(access.get("since")) if mode == "selected_range" else None
     selected_end = _parse(access.get("until")) if mode == "selected_range" else None
 
@@ -88,7 +90,22 @@ def _ai_history_filter(result: dict[str, Any], request: Request) -> None:
     result["saved_history_findings_omitted"] = True
 
 
-@app.get("/v1/context-pulse")
+def _history_checked_response(
+    result: dict[str, Any], grant: dict[str, Any], generation: int, run_started_at: str | None,
+) -> JSONResponse:
+    response = JSONResponse(result, headers={"Cache-Control": "no-store"})
+    if (
+        ai_history_snapshot() != (grant, generation)
+        or (
+            grant.get("mode") != "all_saved"
+            and os.getenv("WORKFLOW_OBSERVER_RUN_STARTED_AT") != run_started_at
+        )
+    ):
+        raise HTTPException(status_code=403, detail="History access changed during retrieval")
+    return response
+
+
+@app.get("/v1/context-pulse", response_model=dict[str, Any])
 def get_context_pulse(
     request: Request,
     cursor: str | None = None,
@@ -97,14 +114,16 @@ def get_context_pulse(
     lookback_days: int = 30,
     recent_detail: str = "compact",
     source_event_budget: int = 100_000,
-) -> dict[str, Any]:
+) -> dict[str, Any] | JSONResponse:
     """Return an incremental factual update for a connected AI client.
 
     The outer cursor includes only a local history-generation number and the
     existing opaque Pulse cursor. Deletion/expiration invalidates it so deleted
     evidence cannot remain hidden in stale finding-version state.
     """
-    generation = history_generation()
+    is_ai = str(request.headers.get("X-OpenWorkGraph-Context") or "").strip().lower() == "ai"
+    grant, generation = ai_history_snapshot() if is_ai else (None, history_generation())
+    run_started_at = os.getenv("WORKFLOW_OBSERVER_RUN_STARTED_AT")
     inner, invalidated = _unwrap_cursor(cursor, generation)
     try:
         result = context_pulse(
@@ -122,12 +141,16 @@ def get_context_pulse(
     result["cursor_invalidated_by_history_change"] = bool(invalidated)
     if invalidated:
         result["cursor_notice"] = "Saved history changed; this Pulse restarted from a safe baseline."
-    _ai_history_filter(result, request)
-    return result
+    if grant is None:
+        return result
+    _ai_history_filter(result, grant, run_started_at)
+    return _history_checked_response(result, grant, generation, run_started_at)
 
 
-@app.get("/v1/continuity-references")
-def get_continuity_references(request: Request, limit: int = 24) -> dict[str, Any]:
+@app.get("/v1/continuity-references", response_model=dict[str, Any])
+def get_continuity_references(
+    request: Request, limit: int = 24, snapshot_at: str | None = None,
+) -> JSONResponse:
     """Only opaque observed pointers, strictly within permitted saved history.
 
     The secured local app authenticates this /v1 endpoint; consent is still
@@ -137,16 +160,26 @@ def get_continuity_references(request: Request, limit: int = 24) -> dict[str, An
         raise HTTPException(status_code=403, detail="AI-context access required")
     from .db import connect
     from .recent_resource_references import reference_tail
-    with connect() as connection:
-        return reference_tail(
-            connection, lease=active_ai_history_access(),
-            run_started_at=os.getenv("WORKFLOW_OBSERVER_RUN_STARTED_AT"),
-            limit=limit,
-        )
+    grant, generation = ai_history_snapshot()
+    run_start = os.getenv("WORKFLOW_OBSERVER_RUN_STARTED_AT")
+    try:
+        with connect() as connection:
+            result = reference_tail(
+                connection, lease=grant, run_started_at=run_start, limit=limit,
+                snapshot_at=snapshot_at,
+            )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="Invalid reference snapshot or limit") from exc
+    return checked_continuity_response(
+        result, grant=grant, generation=generation, run_started_at=run_start,
+        denial_detail="History access changed during reference lookup",
+    )
 
 
-@app.get("/v1/work-resumption")
-def get_work_resumption(request: Request, gap_minutes: int = 30, limit: int = 6) -> dict[str, Any]:
+@app.get("/v1/work-resumption", response_model=dict[str, Any])
+def get_work_resumption(
+    request: Request, gap_minutes: int = 30, limit: int = 6, snapshot_at: str | None = None,
+) -> JSONResponse:
     """Earlier sessions sharing stable pointers with the latest one.
 
     Same AI-context requirement and saved-history grant as the continuity
@@ -156,12 +189,18 @@ def get_work_resumption(request: Request, gap_minutes: int = 30, limit: int = 6)
         raise HTTPException(status_code=403, detail="AI-context access required")
     from .db import connect
     from .work_resumption import resumption_candidates
-    with connect() as connection:
-        return resumption_candidates(
-            connection, lease=active_ai_history_access(),
-            run_started_at=os.getenv("WORKFLOW_OBSERVER_RUN_STARTED_AT"),
-            gap_minutes=gap_minutes, limit=limit,
-        )
+    grant, generation = ai_history_snapshot()
+    run_started_at = os.getenv("WORKFLOW_OBSERVER_RUN_STARTED_AT")
+    try:
+        with connect() as connection:
+            result = resumption_candidates(
+                connection, lease=grant,
+                run_started_at=run_started_at,
+                gap_minutes=gap_minutes, limit=limit, snapshot_at=snapshot_at,
+            )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="Invalid resumption snapshot or query") from exc
+    return _history_checked_response(result, grant, generation, run_started_at)
 
 
 __all__ = ["app", "get_context_pulse"]

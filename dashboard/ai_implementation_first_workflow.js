@@ -54,7 +54,9 @@ export function mountFirstWorkflow(host,{getState,actions,download}){
     const pin=s.packet?.packet_sha256??null;if(step!==lastStep||pin!==lastPin){status.textContent='';lastStep=step;lastPin=pin;}
     for(const [id,n] of Object.entries(choices)){
       const available=visible[step].includes(id)||(id==='original'&&!!s.packet)||(id==='compact'&&!!s.packet?.compact_download);
+      // Explicit display prevents dashboard button styling from overriding the hidden attribute.
       n.hidden=!available;n.disabled=s.busy||!available;
+      if(available)n.style.removeProperty('display');else n.style.display='none';
     }
   }
   const section=el('section');section.id='owgFirstWorkflowGuide';section.append(el('h3','Start your first AI implementation'),heading,description,area,status);host.append(section);refresh();return {refresh};

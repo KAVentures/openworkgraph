@@ -1,9 +1,12 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
+import threading
 import uuid
+from contextlib import asynccontextmanager
 from typing import Any
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
@@ -14,10 +17,13 @@ from shared.time_utils import normalize_timestamp
 from .auth import ALLOWED_INTEGRATION_SCOPES, DEVICE_SCOPES, Principal, env_token_matches, issue_token, normalize_scopes
 from .db import GatewayDB
 from .enrollment import active_device_exists, consume_enrollment_grant, create_enrollment_grant, init_enrollment_schema
-from .lifecycle import get_retention_policy, init_lifecycle_schema, set_retention_policy
+from .lifecycle import (ProposalVisibilityState, get_retention_policy, init_lifecycle_schema, proposal_visibility_conflict,
+                        proposal_visibility_state, set_retention_policy)
 from .policy import privacy_contract_violation
+from .proposal_input import decode_proposal_json, MAX_PROPOSAL_JSON_BYTES, validate_proposal_envelope
 from .query import workflow_trace
-from .workflow_evidence import WorkflowEvidenceError, repeated_workflows, workflow_evidence
+from .workflow_evidence import (WorkflowEvidenceError, fixed_proposal_window_metadata, proposal_pin_bundle,
+                                 repeated_workflows, stable_proposal_window, workflow_evidence)
 from .record_links import init_record_links, approve_record_link, revoke_record_link, list_record_links
 from .settings import PRODUCT_VERSION, GatewaySettings
 from . import work_text_cloud
@@ -117,18 +123,59 @@ def _required_event_fields(event: dict[str, Any]) -> str | None:
     return None
 
 
+def _proposal_replay_window(since: str | None, until: str | None) -> tuple[str | None, str | None]:
+    """Validate before retrieval, preserving the exact nonblank bound spelling."""
+    since = since if since and since.strip() else None
+    until = until if until and until.strip() else None
+    try:
+        if any(len(value) > 128 for value in (since, until) if value is not None):
+            raise ValueError("timestamp exceeds limit")
+        start = normalize_timestamp(since) if since is not None else None
+        end = normalize_timestamp(until) if until is not None else None
+        if start is not None and end is not None and start >= end:
+            raise ValueError("until must be after since")
+    except (ValueError, OverflowError):
+        raise HTTPException(status_code=422, detail="invalid proposal evidence time window") from None
+    return since, until
+
+
+class ProposalReviewRequest(BaseModel):
+    execution_ids: str = Field(default="", max_length=5_000)
+    family_key: str = Field(default="", max_length=5_000)
+    since: str | None = None
+    until: str | None = None
+    source_event_limit: int = Field(default=25_000, ge=1, le=100_000)
+    max_runs: int = Field(default=25, ge=1, le=25)
+    max_events_per_run: int = Field(default=100, ge=1, le=160)
+    evidence_sha256: str = Field(min_length=64, max_length=64, pattern=r"^[a-f0-9]{64}$")
+    proposal: dict[str, Any]
+    actor_id: str | None = None
+    model_config = {"extra": "forbid"}
+
+
 def create_app(*, settings: GatewaySettings | None = None, db: GatewayDB | None = None) -> FastAPI:
     settings = settings or GatewaySettings.from_env()
     db = db or GatewayDB(settings.database_url)
+    startup_hooks: list = []
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI):
+        # Hooks run in registration order; extensions append to
+        # app.state.startup_hooks during create_app.
+        for hook in list(startup_hooks):
+            hook()
+        yield
+
     app = FastAPI(
+        lifespan=lifespan,
         title="OpenWorkGraph Gateway",
         version=PRODUCT_VERSION,
         description="Self-hosted organization evidence gateway. Raw privacy-hardened evidence is canonical; inferred tasks are not treated as ground truth.",
     )
     app.state.settings = settings
     app.state.db = db
+    app.state.startup_hooks = startup_hooks
 
-    @app.on_event("startup")
     def startup() -> None:
         db.init()
         init_enrollment_schema(db)
@@ -138,6 +185,18 @@ def create_app(*, settings: GatewaySettings | None = None, db: GatewayDB | None 
         # Cloud-only throttle. Existing structural evidence requests and
         # Gateway rate-limit settings are not changed.
         app.state.cloud_text_limiter = DistributedPrincipalRateLimiter(db)
+        # Re-mask browser rows synced under older rules off the startup path:
+        # large gateways must not delay health checks. Ingest already hardens
+        # new rows, and the worker resumes from its checkpoint after a restart.
+        def reharden() -> None:
+            try:
+                db.reharden_stored_browser_rows()
+            except Exception as exc:  # never log row contents
+                logging.getLogger(__name__).warning("Browser re-hardening will resume after restart (%s)", type(exc).__name__)
+
+        threading.Thread(target=reharden, name="gateway-browser-rehardening", daemon=True).start()
+
+    startup_hooks.append(startup)
 
     def principal(authorization: str | None = Header(default=None)) -> Principal:
         token = _bearer(authorization)
@@ -172,6 +231,19 @@ def create_app(*, settings: GatewaySettings | None = None, db: GatewayDB | None 
                 raise HTTPException(status_code=403, detail="integration token is restricted to another actor")
             return restricted
         return requested_value or None
+
+    def check_proposal_visibility(
+        p: Principal, authorization: str | None,
+        initial: ProposalVisibilityState, bundle: dict[str, Any],
+    ) -> None:
+        """Best-effort end-of-read fence, not a transactional authorization lock."""
+        now_principal = principal(authorization)
+        require(now_principal, "evidence:read")
+        if now_principal != p:
+            raise HTTPException(status_code=403, detail="evidence access changed; prepare again")
+        conflict = proposal_visibility_conflict(db, p.organization_id, initial, bundle)
+        if conflict:
+            raise HTTPException(status_code=409, detail=conflict)
 
     def trace_or_400(**kwargs: Any) -> dict[str, Any]:
         try:
@@ -889,6 +961,7 @@ def create_app(*, settings: GatewaySettings | None = None, db: GatewayDB | None 
 
     @app.get("/v1/workflow-evidence")
     def selected_workflow_evidence(
+        http_request: Request,
         family_key: str = "",
         execution_ids: str = "",
         since: str | None = None,
@@ -897,10 +970,32 @@ def create_app(*, settings: GatewaySettings | None = None, db: GatewayDB | None 
         max_runs: int = Query(default=12, ge=1, le=25),
         max_events_per_run: int = Query(default=100, ge=1, le=160),
         actor_id: str | None = None,
+        include_proposal_request: bool = False,
+        freeze_replay_window: bool = False,
         p: Principal = Depends(principal),
     ) -> dict[str, Any]:
         require(p, "evidence:read")
         actor_id = effective_actor(p, actor_id)
+        if freeze_replay_window and not include_proposal_request:
+            raise HTTPException(status_code=422, detail="freeze_replay_window requires include_proposal_request")
+        visibility = None
+        original_window = None
+        if include_proposal_request:
+            if len(execution_ids) > 5_000 or len(family_key) > 5_000:
+                raise HTTPException(status_code=422, detail="proposal selector exceeds replay request limit")
+            if not (execution_ids.strip(" ,\t\r\n") or family_key.strip()):
+                raise HTTPException(status_code=422, detail="execution_ids or family_key is required")
+            since, until = _proposal_replay_window(since, until)
+            visibility = proposal_visibility_state(db, p.organization_id)
+            if freeze_replay_window:
+                original_window = {"since": since, "until": until}
+                try:
+                    since, until = stable_proposal_window(
+                        db, organization_id=p.organization_id, actor_id=actor_id,
+                        since=since, until=until, retention=visibility.retention,
+                    )
+                except WorkflowEvidenceError as exc:
+                    raise HTTPException(status_code=409, detail=str(exc)) from None
         try:
             result = workflow_evidence(
                 db,
@@ -913,6 +1008,7 @@ def create_app(*, settings: GatewaySettings | None = None, db: GatewayDB | None 
                 source_event_limit=source_event_limit,
                 max_runs=max_runs,
                 max_events_per_run=max_events_per_run,
+                consistent_proposal_source=include_proposal_request,
             )
         except WorkflowEvidenceError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -921,6 +1017,98 @@ def create_app(*, settings: GatewaySettings | None = None, db: GatewayDB | None 
             principal_id=p.token_id,
             action="workflow_evidence.selected.read",
             details={"selected": result.get("selector", {}).get("selected_execution_count", 0), "actor_id": actor_id or ""},
+        )
+        if include_proposal_request and result.get("canonical_evidence"):
+            # Pin is computed before this key is attached, matching what
+            # POST /v1/workflow-evidence/proposal-review rebuilds.
+            from shared import external_ai_proposal
+            result = proposal_pin_bundle(result)
+            result["proposal_request"] = external_ai_proposal.prepare(result)
+            # This descriptor is navigation metadata, outside the evidence
+            # digest. Review still authorizes the actor and rebuilds the
+            # evidence from storage; copying it never confers access.
+            result["proposal_request"]["review_parameters"] = {
+                "execution_ids": execution_ids,
+                "family_key": family_key,
+                "since": since,
+                "until": until,
+                "source_event_limit": source_event_limit,
+                "max_runs": max_runs,
+                "max_events_per_run": max_events_per_run,
+                "actor_id": actor_id,
+            }
+            if original_window is not None:
+                try:
+                    result["proposal_request"]["fixed_window"] = fixed_proposal_window_metadata(
+                        result, original_window, since, until,
+                    )
+                except WorkflowEvidenceError as exc:
+                    raise HTTPException(status_code=409, detail=str(exc)) from None
+        if visibility is not None:
+            check_proposal_visibility(p, http_request.headers.get("authorization"), visibility, result)
+        return result
+
+    async def bounded_proposal_review_body(
+        http_request: Request, p: Principal = Depends(principal),
+    ) -> ProposalReviewRequest:
+        require(p, "evidence:read")
+        raw = bytearray()
+        async for chunk in http_request.stream():
+            if len(chunk) > MAX_PROPOSAL_JSON_BYTES - len(raw):
+                raise HTTPException(status_code=413, detail="proposal JSON byte budget exceeded")
+            raw.extend(chunk)
+        try:
+            return ProposalReviewRequest.model_validate(decode_proposal_json(raw))
+        except (ValueError, TypeError, RecursionError, OverflowError):
+            raise HTTPException(status_code=422, detail="invalid proposal review payload") from None
+
+    @app.post("/v1/workflow-evidence/proposal-review", openapi_extra={
+        "requestBody": {"required": True, "content": {
+            "application/json": {"schema": ProposalReviewRequest.model_json_schema()}
+        }}
+    })
+    def review_workflow_proposal(
+        http_request: Request, p: Principal = Depends(principal),
+        body: ProposalReviewRequest = Depends(bounded_proposal_review_body),
+    ) -> dict[str, Any]:
+        """Review an external AI proposal against evidence rebuilt from this gateway.
+
+        Replay proposal_request.review_parameters from the preparation response.
+        The caller names the selection, never supplies the evidence, so cited
+        events must exist in the actor-scoped synced store. Structural review
+        only; nothing is stored or authorized.
+        """
+        from shared import external_ai_proposal
+
+        require(p, "evidence:read")
+        actor_id = effective_actor(p, body.actor_id)
+        if not (body.execution_ids.strip(" ,\t\r\n") or body.family_key.strip()):
+            raise HTTPException(status_code=422, detail="execution_ids or family_key is required")
+        try:
+            validate_proposal_envelope(body.proposal, body.evidence_sha256)
+        except ValueError:
+            raise HTTPException(status_code=422, detail="invalid proposal envelope or integrity pin") from None
+        since, until = _proposal_replay_window(body.since, body.until)
+        visibility = proposal_visibility_state(db, p.organization_id)
+        try:
+            bundle = workflow_evidence(
+                db, organization_id=p.organization_id, actor_id=actor_id,
+                execution_ids=body.execution_ids, family_key=body.family_key,
+                since=since, until=until,
+                source_event_limit=body.source_event_limit,
+                max_runs=body.max_runs, max_events_per_run=body.max_events_per_run,
+                consistent_proposal_source=True,
+            )
+            result = external_ai_proposal.review(proposal_pin_bundle(bundle), body.evidence_sha256, body.proposal)
+        except WorkflowEvidenceError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except (ValueError, TypeError, KeyError, RecursionError, OverflowError) as exc:
+            raise HTTPException(status_code=422, detail=f"proposal review refused: {exc}") from None
+        check_proposal_visibility(p, http_request.headers.get("authorization"), visibility, bundle)
+        db.audit(
+            organization_id=p.organization_id, principal_id=p.token_id,
+            action="workflow_evidence.proposal_review",
+            details={"proposal_sha256": result["proposal_sha256"], "actor_id": actor_id or ""},
         )
         return result
 
