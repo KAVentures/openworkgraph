@@ -4888,3 +4888,21 @@ def test_review_talks_and_personal_lists_protect_the_person():
     ):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_leave_and_transfer_titles_protect_the_employee():
+    for title in (
+        "Tjänstledighet Quirin Habermehl",
+        "Sjukintyg Quirin Habermehl",
+        "Versetzung Quirin Habermehl",
+        "Versetzungsantrag Ylvi Habermehl",
+    ):
+        for out in _both(title):
+            assert "Quirin" not in out and "Ylvi" not in out and "Habermehl" not in out, (title, out)
+    for title in (
+        "Versetzung Ruhestand Beamte",
+        "Versetzung in den Ruhestand",
+        "Tjänstledighet Regler Kommun",
+    ):
+        for out in _both(title):
+            assert out == title, (title, out)
