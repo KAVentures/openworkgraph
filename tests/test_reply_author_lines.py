@@ -5761,3 +5761,17 @@ def test_civil_status_certificates_protect_the_person():
     for title in ("Abstammungsurkunde Standesamt Berlin", "Death certificate Template Word", "Taufschein Kopie Beantragen"):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_organ_donor_cards_and_care_directives():
+    for title, raw in (
+        ("Organspendeausweis Quirin Habermehl", "Habermehl"),
+        ("Living will - Quirin Habermehl", "Quirin"),
+        ("Advance directive Ylvi Habermehl", "Ylvi"),
+        ("Health care proxy Anna Lindqvist", "Lindqvist"),
+    ):
+        for out in _both(title):
+            assert raw not in out, (title, out)
+    for title in ("Organspendeausweis Bestellen Online", "Living will Template Free", "Advance directive Form California"):
+        for out in _both(title):
+            assert out == title, (title, out)
