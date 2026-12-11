@@ -115,7 +115,7 @@ def test_complete_quality_linkage_triage_and_local_import(linked):
     assert importer.inventory()["logs"]==[]
 
 
-def test_specific_delete_routes_precede_generic_publication_delete(monkeypatch):
+def test_specific_delete_routes_precede_generic_publication_delete(monkeypatch, linked):
     from types import SimpleNamespace
 
     from fastapi import FastAPI
@@ -134,7 +134,13 @@ def test_specific_delete_routes_precede_generic_publication_delete(monkeypatch):
     monkeypatch.setattr(routes, "parse", parse_fixture)
     monkeypatch.setattr(routes, "reply", identify_handler)
     app = FastAPI()
-    routes.install(app, SimpleNamespace(db=None), lambda *args: "owner")
+    from gateway.connector_review_plans import SavedPlans
+
+    reviewed, _, _, _ = linked
+    app.include_router(routes.build_connector_event_router(
+        reviewed.publications, lambda *args: "owner", reviewed,
+        SavedPlans(reviewed), Queues(reviewed),
+    ))
     client = TestClient(app)
     base = "/v1/admin/connector-events/customer"
     for suffix, store, method in (
