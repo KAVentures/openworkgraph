@@ -5310,3 +5310,33 @@ def test_work_contract_titles_protect_the_worker():
     ):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_social_benefit_titles_protect_the_claimant():
+    for title in (
+        "Kinderzuschlag Quirin Habermehl",
+        "Grundsicherung Quirin Habermehl",
+        "Sozialhilfe Quirin Habermehl",
+        "Mutterschaftsgeld Quirin Habermehl",
+        "Försörjningsstöd Quirin Habermehl",
+        "A-kassa Quirin Habermehl",
+        "Child benefit Quirin Habermehl",
+        "Universal credit Quirin Habermehl",
+        "Housing benefit Quirin Habermehl",
+        "Jobseeker's allowance Quirin Habermehl",
+        "Benefit claim Quirin Habermehl",
+        "Sanktion Jobcenter Quirin Habermehl",
+    ):
+        for out in _both(title):
+            assert "Quirin" not in out and "Habermehl" not in out, (title, out)
+    for title in (
+        "Kinderzuschlag Rechner Familienkasse",
+        "Sozialhilfe Vermögen Schonvermögen",
+        "A-kassa Unionen Villkor",
+        "Child benefit Tax Charge",
+        "Housing benefit Council Tax",
+        "Universal credit Login Journal",
+        "Benefit claim Status Check",
+    ):
+        for out in _both(title):
+            assert out == title, (title, out)
