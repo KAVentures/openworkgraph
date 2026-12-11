@@ -5157,3 +5157,37 @@ def test_tenancy_handover_titles_protect_the_tenant():
     ):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_estate_and_account_titles_protect_the_person():
+    for title in (
+        "Kontoeröffnung Quirin Habermehl",
+        "Kontoschließung Quirin Habermehl",
+        "Kontovollmacht Quirin Habermehl",
+        "Depotübertrag Quirin Habermehl",
+        "Erbschaft Quirin Habermehl",
+        "Nachlassverzeichnis Quirin Habermehl",
+        "Pflichtteil Quirin Habermehl",
+        "Schenkungsvertrag Quirin Habermehl",
+        "Dödsbo Quirin Habermehl",
+        "Gåvobrev Quirin Habermehl",
+        "Samboavtal Quirin Habermehl",
+        "Probate Quirin Habermehl",
+        "Inheritance Quirin Habermehl",
+        "Trust deed Quirin Habermehl",
+    ):
+        for out in _both(title):
+            assert "Quirin" not in out and "Habermehl" not in out, (title, out)
+    for title in (
+        "Kontoeröffnung Postident Video",
+        "Erbschaft Ausschlagen Frist",
+        "Pflichtteil Berechnen Rechner",
+        "Samboavtal Mall Gratis",
+        "Probate Court Fees",
+        "Inheritance Tax UK",
+        "Inheritance Games Barnes",
+        "Trust deed Scotland Advice",
+        "Depotübertrag Trade Republic",
+    ):
+        for out in _both(title):
+            assert out == title, (title, out)
