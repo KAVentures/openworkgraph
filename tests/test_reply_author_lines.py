@@ -5724,3 +5724,24 @@ def test_hyphen_joined_file_names_and_leading_bewerbung():
     for title in ("Senior-Developer-Resume.pdf", "Free-Resume-Template.docx"):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_id_cards_card_sides_and_hyphenated_id_file_names():
+    from server.contextual_redaction import Detector
+    from server.presentation import _token
+
+    detector = Detector(token=_token)
+    spaced = detector.redact("CV - Ylvi Habermehl").split(" - ")[1]
+    assert detector.redact("Reisepass-Ylvi-Habermehl.jpg") == f"Reisepass-{spaced}.jpg"
+    for title, raw in (
+        ("Ausweis Ylvi Habermehl Vorderseite", "Habermehl"),
+        ("ID front Ylvi Habermehl", "Ylvi"),
+        ("Krankenkassenkarte Quirin Habermehl", "Quirin"),
+    ):
+        for out in _both(title):
+            assert raw not in out, (title, out)
+    for out in _both("Führerschein Quirin Habermehl Rückseite"):
+        assert out.endswith(" Rückseite") and "Habermehl" not in out, out
+    for title in ("Ausweis beantragen Bürgeramt", "Krankenkassenkarte verloren Ersatz", "ID card Template Design"):
+        for out in _both(title):
+            assert out == title, (title, out)
