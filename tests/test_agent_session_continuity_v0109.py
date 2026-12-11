@@ -15,9 +15,9 @@ def _reset_local_store(monkeypatch, tmp_path: Path):
     from server import agent_session_store as store
     from server import agent_session_sensor as sensor
 
-    server_db.DB_PATH = tmp_path / "owg.db"
-    store._POLICY_PATH = tmp_path / "agent_session_policy.json"
-    sensor._STATE_PATH = tmp_path / "agent_session_sensor_state.json"
+    monkeypatch.setattr(server_db, "DB_PATH", tmp_path / "owg.db")
+    monkeypatch.setattr(store, "_POLICY_PATH", tmp_path / "agent_session_policy.json")
+    monkeypatch.setattr(sensor, "_STATE_PATH", tmp_path / "agent_session_sensor_state.json")
     server_db.init_db()
     store.init_agent_session_store()
     return server_db, store, sensor
