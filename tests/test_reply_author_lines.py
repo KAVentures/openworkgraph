@@ -5791,3 +5791,27 @@ def test_hiring_checks_dismissal_tails_and_day_numbers():
     for title in ("Kündigung Muster Vorlage fristlos", "Reference check Template Questions", "Tag der offenen Tür"):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_installment_custody_and_medical_papers_protect_the_person():
+    for title in (
+        "Ratenzahlung Ylvi Habermehl",
+        "Ratenzahlungsvereinbarung Quirin Habermehl",
+        "Avbetalningsplan Anna Lindqvist",
+        "Sorgerecht Ylvi Habermehl",
+        "Umgangsrecht Quirin Habermehl",
+        "Unterhaltsvereinbarung Ylvi Habermehl",
+        "Vårdnadstvist Quirin Habermehl",
+        "Child support order Ylvi Habermehl",
+        "AU-Bescheinigung Ylvi Habermehl",
+        "Überweisungsschein Quirin Habermehl",
+        "Röntgenbild Ylvi Habermehl",
+        "Journalkopia Quirin Habermehl",
+        "Referral letter Ylvi Habermehl",
+    ):
+        for out in _both(title):
+            assert "Habermehl" not in out and "Lindqvist" not in out
+    for title in ("Ratenzahlung Vorlage Word", "Ratenzahlungsvereinbarung Muster PDF", "Sorgerecht Reform Bundestag", "Unterhaltsberechnung Düsseldorfer Tabelle",
+                  "Zahnarztrechnung Steuer Absetzen", "Arztbrief Knie Befund", "Referral letter Template Word"):
+        for out in _both(title):
+            assert out == title
