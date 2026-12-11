@@ -6193,3 +6193,31 @@ def test_motivation_and_recommendation_letters_protect_the_applicant():
     ):
         for out in _both(title):
             assert out == title
+
+
+def test_residence_and_work_permits_protect_the_holder():
+    for title in (
+        "Titre de séjour Quirin Habermehl",
+        "Permis de travail - Ylvi Habermehl.pdf",
+        "Permesso di soggiorno Ylvi Habermehl.pdf",
+        "Permiso de residencia Quirin Habermehl",
+        "Karta pobytu Ylvi Habermehl",
+        "Verblijfsvergunning Quirin Habermehl",
+        "Werkvergunning_Ylvi_Habermehl.pdf",
+        "Oppholdstillatelse Ylvi Habermehl",
+        "Opholdstilladelse Quirin Habermehl",
+        "Visumantrag Quirin Habermehl",
+        "Fiktionsbescheinigung Quirin Habermehl",
+    ):
+        for out in _both(title):
+            assert "Habermehl" not in out
+    for title in (
+        "Titre de séjour renouvellement - Service Public",
+        "Permesso di soggiorno Roma - Polizia di Stato",
+        "Verblijfsvergunning IND - Rijksoverheid",
+        "Visumantrag Deutschland Botschaft",
+        "Fiktionsbescheinigung Berlin Ausländerbehörde",
+        "Blue Card Europe Salary Threshold 2026",
+    ):
+        for out in _both(title):
+            assert out == title
