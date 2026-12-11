@@ -6088,3 +6088,24 @@ def test_shouted_titles_protect_the_name_after_a_document_word():
     ):
         for out in _both(title):
             assert out == title
+
+
+def test_visits_at_home_protect_the_person_visited():
+    for title in (
+        "Besuch bei Ylvi Habermehl",
+        "Zu Besuch bei Quirin Habermehl",
+        "Visite chez Ylvi Habermehl",
+        "Visit with Quirin Habermehl",
+        "Kaffee bei Ylvi Habermehl",
+    ):
+        for out in _both(title):
+            assert "Habermehl" not in out
+    for title in (
+        "Besuch bei Oma",
+        "Besuch bei Deutsche Bank Frankfurt",
+        "Visit with Customer Success",
+        "Kaffee bei Starbucks Hauptbahnhof",
+        "Visite chez Renault Trucks",
+    ):
+        for out in _both(title):
+            assert out == title
