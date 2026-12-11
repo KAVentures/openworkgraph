@@ -4748,3 +4748,23 @@ def test_family_status_papers_protect_the_person():
                  "Cloud Adoption Framework Azure", "Adoption Rate Metrics Dashboard"):
         local, _hosted = _both(text)
         assert local == text, local
+
+
+def test_payroll_and_bank_detail_records_protect_the_person():
+    for text in (
+        "Mandant Quirin Habermehl - DATEV",
+        "Lohnkonto Quirin Habermehl",
+        "Personalfragebogen Quirin Habermehl",
+        "Sozialversicherungsausweis Quirin Habermehl",
+        "SV-Meldung Quirin Habermehl",
+        "Steuer-ID Quirin Habermehl",
+        "Bankverbindung Quirin Habermehl",
+        "IBAN Quirin Habermehl",
+    ):
+        local, hosted = _both(text)
+        assert "Habermehl" not in local, local
+        assert "Habermehl" not in hosted, hosted
+    for text in ("IBAN Rechner Prüfen", "IBAN Deutsche Bank", "Bankverbindung Sparkasse Köln",
+                 "Mandant Neu Anlegen DATEV", "Personalfragebogen Vorlage Minijob"):
+        local, _hosted = _both(text)
+        assert local == text, local
