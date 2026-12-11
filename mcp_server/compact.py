@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import re
 import os
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from mcp.server import MCPServer
@@ -11,7 +11,10 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 
 from . import secure_runtime
-from .continuity import build_continuity_context, extract_resource_pointers
+from .continuity import (
+    build_continuity_context, continuity_agent_window, extract_resource_pointers,
+    observed_resource_refs, supplement_reference_tail, _ts,
+)
 
 
 mcp = MCPServer("OpenWorkGraph")
@@ -362,8 +365,27 @@ def _profile_has_work(profile: Any) -> bool:
 
 
 def _history_access_problem(exc: Exception) -> bool:
-    text = str(exc or "").casefold()
-    return any(token in text for token in ("saved history", "history access", "history grant", "grant all", "outside the granted"))
+    text = str(exc or "").casefold().replace("saved-history", "saved history")
+    if any(token in text for token in ("saved history", "history access", "history grant", "grant all", "outside the granted")):
+        return True
+    # httpx's exception string omits the HTTP response detail. Recognize
+    # specific server-side denial messages without reflecting response text
+    # to the AI or treating every 403 (e.g. authentication) as a history grant.
+    response = getattr(exc, "response", None)
+    if getattr(response, "status_code", None) == 403:
+        try:
+            body = response.json()
+            detail = body.get("detail") if isinstance(body, dict) else None
+            return detail in (
+                "Saved-history AI access does not cover agent evidence",
+                "History access changed during agent evidence lookup",
+                "History access changed during reference lookup",
+                "History access changed during browser AI run lookup",
+                "History access changed during retrieval",
+            )
+        except (TypeError, ValueError):
+            return False
+    return False
 
 
 def _history_get(path: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -523,6 +545,7 @@ def _capture_status() -> dict[str, Any]:
 
 
 @mcp.tool(annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False))
+@secure_runtime.overview_transport_fence
 def get_current_work_context(
     limit: int = 6,
     cursor: str | None = None,
@@ -542,8 +565,11 @@ def get_current_work_context(
     capture_status says whether the desktop and browser recorders are
     currently recording; when they are not, missing recent evidence is not evidence of no work.
     """
+    from .overview_history_guard import read_overview_history_fence, require_unchanged_overview_history
+
     name = "get_current_work_context"
     core._begin(name)
+    history_fence = read_overview_history_fence(secure_runtime.secure_get)
     trace = secure_runtime.secure_get(
         "/v1/workflow-trace",
         _trace_params(cursor=cursor, limit=limit, scope="current", order="newest"),
@@ -571,16 +597,9 @@ def get_current_work_context(
         # Even if the user checked email this morning, their unfinished prior
         # work still matters. Keep current evidence separate from older evidence.
         # Do not read prior sessions at all without an explicit active grant.
-        granted_since: str | None = None
-        try:
-            response = secure_runtime.secure_get("/v1/history/ai-access")
-            access = response.get("access") if isinstance(response, dict) else None
-            if isinstance(access, dict):
-                saved_history_mode = str(access.get("mode") or "off")
-                if saved_history_mode == "selected_range":
-                    granted_since = str(access.get("since") or "") or None
-        except Exception:
-            saved_history_mode = "off"
+        access = history_fence.access
+        saved_history_mode = access["mode"]
+        granted_since = access.get("since") if saved_history_mode == "selected_range" else None
         if saved_history_mode in {"selected_range", "all_saved"}:
             since = granted_since if saved_history_mode == "selected_range" else (
                 datetime.now().astimezone() - timedelta(days=14)
@@ -661,72 +680,139 @@ def get_current_work_context(
                 "An empty result does not prove that no relevant prior work exists."
             )
 
-    # The general recent-evidence tail can be saturated by clicks/focus
-    # activity long after a resource was first observed. Recover only opaque
-    # references through the dedicated locally authenticated, consent-scoped
-    # endpoint. This returns no message bodies, arbitrary metadata or URLs.
-    if not any(extract_resource_pointers(row) for row in continuity_evidence):
+    # A busy surface may dominate the rich evidence tail even when it contains
+    # one pointer. Fill spare resource slots with distinct, independently
+    # permission-scoped opaque references; never duplicate the rich rows.
+    resource_limit = max(6, min(24, int(limit) * 2))
+    # Freeze one fallback clock for both independent lookups. Without a Pulse
+    # snapshot, computing each upper bound at request time would permit the
+    # later agent lookup to drift beyond the reference lookup.
+    overview_clock = datetime.now(timezone.utc)
+    reference_tail_info: dict[str, Any] = {"status": "not_needed", "rows_added": 0}
+    if len(observed_resource_refs(continuity_evidence)) < resource_limit:
+        # Match the Pulse observation boundary, or use a bounded query-clock
+        # fallback when the Pulse snapshot was absent/malformed/future.
+        reference_window = continuity_agent_window([], pulse_snapshot_at, now=overview_clock)
+        reference_snapshot = reference_window["until"]
+        cutoff = _ts(reference_snapshot)
+        reference_tail_info["requested_snapshot_at"] = reference_snapshot
+        reference_tail_info["snapshot_basis"] = reference_window["upper_bound_basis"]
         try:
             reference_tail = secure_runtime.secure_get(
                 "/v1/continuity-references",
-                {"limit": max(24, min(100, int(limit) * 6))},
+                {"limit": max(24, min(100, int(limit) * 6)), "snapshot_at": reference_snapshot},
             )
-            tail_rows = [
-                item for item in list(reference_tail.get("recent_evidence") or [])
-                if isinstance(item, dict)
+            rows = reference_tail.get("recent_evidence")
+            if not isinstance(rows, list):
+                raise ValueError("Invalid reference-only response")
+            # Independently guard against older local servers or inconsistent
+            # responses. A newer observation cannot fill a snapshot's slots.
+            eligible = [
+                row for row in rows
+                if isinstance(row, dict)
+                and (observed := _ts(row.get("observed_at"))) is not None
+                and cutoff is not None and observed <= cutoff
             ]
-            seen_event_ids = {
-                str(item.get("event_id") or "") for item in continuity_evidence
-            }
-            continuity_evidence.extend(
-                item for item in tail_rows
-                if str(item.get("event_id") or "") not in seen_event_ids
+            added = supplement_reference_tail(
+                continuity_evidence, eligible, max_resources=resource_limit,
             )
-            if tail_rows and continuity_source_status != "available":
+            continuity_evidence.extend(added)
+            reference_tail_info.update({
+                "status": "available",
+                "rows_added": len(added),
+                "response_rows_outside_snapshot_or_invalid": len(rows) - len(eligible),
+                "server_snapshot_confirmed": (
+                    cutoff is not None and _ts(reference_tail.get("reference_snapshot_at")) == cutoff
+                ),
+                "snapshot_is_transactional": False,
+                **{
+                    key: reference_tail[key]
+                    for key in (
+                        "reference_scan_budget", "reference_rows_examined", "reference_rows_invalid",
+                        "reference_rows_without_exact_event_id", "reference_rows_unexamined",
+                        "reference_scan_budget_reached", "distinct_references_returned",
+                        "history_access_limited",
+                    )
+                    if (
+                        type(reference_tail.get(key)) is bool
+                        if key in ("reference_rows_unexamined", "reference_scan_budget_reached", "history_access_limited")
+                        else type(reference_tail.get(key)) is int and reference_tail[key] >= 0
+                    )
+                },
+            })
+            if added and continuity_source_status != "available":
                 continuity_source_status = "partial_reference_only"
                 continuity_source_notice = (
                     "Only previously observed, permission-scoped resource "
                     "pointers were available; no task identity was inferred."
                 )
-        except Exception:
-            # Preserve the rest of the current-work overview; a reference
-            # lookup failure is not evidence that no files or threads exist.
+        except Exception as exc:
+            reference_tail_info["status"] = (
+                "history_access_limited" if _history_access_problem(exc) else "unavailable"
+            )
             if continuity_source_status == "available":
                 continuity_source_notice = (
-                    "Reference-only fallback could not be checked; an empty "
-                    "resource list does not prove no relevant resource exists."
+                    "Reference-only supplementation could not be checked; the "
+                    "bounded resource list does not establish complete coverage."
                 )
 
     agent_executions: list[dict[str, Any]] = []
-    if continuity_evidence:
-        since = str(continuity_evidence[0].get("observed_at") or "") or None
-        params: dict[str, Any] = {
-            "limit": 12,
-            "max_events_per_execution": 1,
-            "evidence_limit": 25_000,
+    agent_window = continuity_agent_window(continuity_evidence, pulse_snapshot_at, now=overview_clock)
+    agent_lookup_info: dict[str, Any] = {
+        "requested_window": agent_window,
+        "window_is_navigation_not_evidence": True,
+    }
+    try:
+        payload = secure_runtime.secure_get(
+            "/v1/agent-execution-traces",
+            {
+                "limit": 12, "max_events_per_execution": 1, "evidence_limit": 25_000,
+                "since": agent_window["since"], "until": agent_window["until"],
+            },
+        )
+        executions = payload.get("executions")
+        if not isinstance(executions, list):
+            raise ValueError("Invalid structural agent response")
+        agent_executions = [item for item in executions if isinstance(item, dict)]
+        agent_source_status = "available"
+        agent_lookup_info["malformed_execution_rows_omitted"] = len(executions) - len(agent_executions)
+        for key in ("evidence_rows_considered", "agent_execution_count_considered",
+                    "agent_executions_omitted_by_limit"):
+            value = payload.get(key)
+            if type(value) is int and value >= 0:
+                agent_lookup_info[key] = value
+        for key in ("evidence_scan_truncated", "history_access_limited"):
+            if type(payload.get(key)) is bool:
+                agent_lookup_info[key] = payload[key]
+        handoffs = payload.get("handoff_linkage_coverage")
+        if isinstance(handoffs, dict):
+            agent_lookup_info["handoff_linkage_coverage"] = {
+                key: handoffs[key]
+                for key in ("unique_parent_links_in_scanned_groups",
+                            "ambiguous_parent_links_excluded", "cyclic_parent_links_excluded")
+                if type(handoffs.get(key)) is int and handoffs[key] >= 0
+            }
+        agent_lookup_info["effective_range_reported"] = {
+            key: payload[key] for key in ("since", "until")
+            if isinstance(payload.get(key), str)
         }
-        if since:
-            try:
-                parsed_since = datetime.fromisoformat(since.replace("Z", "+00:00"))
-                params["since"] = (parsed_since - timedelta(minutes=10)).isoformat()
-            except Exception:
-                params["since"] = since
-        if pulse_snapshot_at:
-            params["until"] = pulse_snapshot_at
-        try:
-            payload = secure_runtime.secure_get("/v1/agent-execution-traces", params)
-            agent_executions = [
-                item for item in list(payload.get("executions") or [])
-                if isinstance(item, dict)
-            ]
-        except Exception:
-            agent_executions = []
+    except Exception as exc:
+        agent_source_status = (
+            "history_access_limited" if _history_access_problem(exc) else "unavailable"
+        )
 
     continuity_context = build_continuity_context(
         continuity_evidence,
         agent_executions,
-        max_resources=max(6, min(24, int(limit) * 2)),
+        max_resources=resource_limit,
     )
+    continuity_context["reference_tail"] = reference_tail_info
+    continuity_context["agent_source_status"] = agent_source_status
+    continuity_context["agent_lookup"] = agent_lookup_info
+    if agent_source_status != "available":
+        continuity_context["agent_source_notice"] = (
+            "Nearby agent evidence was not established; missing runs do not prove that no agent worked."
+        )
     continuity_context["source_status"] = continuity_source_status
     if continuity_source_notice:
         continuity_context["source_notice"] = continuity_source_notice
@@ -736,13 +822,36 @@ def get_current_work_context(
     # that share stable pointers with the latest one. Pointer overlap only;
     # elapsed time never creates or strengthens a candidate.
     try:
-        continuity_context["resumption"] = secure_runtime.secure_get(
-            "/v1/work-resumption", {"limit": max(3, min(10, int(limit)))},
+        resumption = secure_runtime.secure_get(
+            "/v1/work-resumption",
+            {"limit": max(3, min(10, int(limit))), "snapshot_at": agent_window["until"]},
         )
-    except Exception:
+        if not isinstance(resumption, dict) or not isinstance(resumption.get("candidates"), list):
+            raise ValueError("Invalid resumption response")
+        coverage = resumption.get("coverage")
+        reported = _ts(coverage.get("observation_snapshot_at")) if isinstance(coverage, dict) else None
+        requested = _ts(agent_window["until"])
+        continuity_context["resumption"] = {
+            **resumption,
+            "source_status": "available",
+            "requested_snapshot_at": agent_window["until"],
+            "server_snapshot_confirmed": requested is not None and reported == requested,
+        }
+        if not continuity_context["resumption"]["server_snapshot_confirmed"]:
+            # An older endpoint may ignore the cutoff. Do not mix its
+            # unconfirmed navigation evidence into a cutoff-scoped overview.
+            # Canonical trace remains available for a fresh authorized read.
+            continuity_context["resumption"] = {
+                "candidates": [],
+                "source_status": "snapshot_unconfirmed",
+                "requested_snapshot_at": agent_window["until"],
+                "server_snapshot_confirmed": False,
+                "notice": "Resumption lookup did not confirm the requested observation boundary. Use get_workflow_trace for a fresh authorized evidence lookup.",
+            }
+    except Exception as exc:
         continuity_context["resumption"] = {
             "candidates": [],
-            "source_status": "unavailable",
+            "source_status": "history_access_limited" if _history_access_problem(exc) else "unavailable",
             "notice": "Earlier-session lookup could not be checked; no absence of resumed work was established.",
         }
     resumption_count = len(list(continuity_context["resumption"].get("candidates") or []))
@@ -787,7 +896,7 @@ def get_current_work_context(
         navigation_hints.append({
             "when": "continuing or evaluating work previously attempted by an AI agent",
             "tool": "get_agent_runs",
-            "reason": "nearby observed agent executions are available",
+            "reason": "observed agent executions are available within the bounded authorized lookup",
         })
     if resource_count:
         navigation_hints.append({
@@ -809,7 +918,7 @@ def get_current_work_context(
             "reason": "the compact recent overview did not establish relevant work",
         })
 
-    return core._finish(name, {
+    overview = {
         "capture_status": _capture_status(),
         "continuity_context": continuity_context,
         "trace": _slim_trace(trace),
@@ -843,7 +952,18 @@ def get_current_work_context(
         "continuity_context_is_derived": True,
         "reconstruction_guidance": "Use continuity_context to locate likely resources, inspect them with authorized source connectors, and use get_workflow_trace when chronology matters. Do not imitate historical UI steps unless the user asks.",
         "data_layer": "rich_ai_context_compact_overview",
-    })
+        "history_consistency": {
+            "authorization_state_rechecked": True,
+            "transactional_snapshot": False,
+        },
+    }
+    # Withhold the entire assembled payload on any policy-state mismatch.
+    # Check before preparation/audit and again afterward: either can take
+    # time and must not extend the validity of earlier endpoint responses.
+    require_unchanged_overview_history(history_fence, secure_runtime.secure_get)
+    protected = core._finish(name, overview)
+    require_unchanged_overview_history(history_fence, secure_runtime.secure_get)
+    return protected
 
 
 
