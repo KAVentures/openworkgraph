@@ -4865,3 +4865,26 @@ def test_registration_and_intake_forms_protect_the_person():
     ):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_review_talks_and_personal_lists_protect_the_person():
+    for title in (
+        "Jahresgespräch Quirin Habermehl",
+        "Feedbackgespräch Quirin Habermehl",
+        "Zielvereinbarung Quirin Habermehl",
+        "Sonderurlaub Quirin Habermehl",
+        "Referenzschreiben Quirin Habermehl",
+        "Bewerbungsfoto Quirin Habermehl",
+        "Wunschliste Quirin Habermehl",
+        "Abschiedsgeschenk Quirin Habermehl",
+    ):
+        for out in _both(title):
+            assert "Quirin" not in out and "Habermehl" not in out, (title, out)
+    for title in (
+        "Wunschliste Weihnachten Kinder",
+        "Zielvereinbarung Vorlage Excel",
+        "Feedbackgespräch Leitfaden Führungskräfte",
+        "Sonderurlaub Umzug Regelung",
+    ):
+        for out in _both(title):
+            assert out == title, (title, out)
