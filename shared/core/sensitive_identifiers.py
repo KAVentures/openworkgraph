@@ -88,7 +88,7 @@ _EXPLICIT_ID_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
         "SENSITIVE_NUMBER",
         re.compile(
             r"(?P<label>\b(?:bsn|burgerservicenummer|pesel|dni|nie|nif|codice\s+fiscale|steuer-?id|"
-            r"steueridentifikationsnummer|steuer(?:nummer|-?nr)|rentenversicherungsnummer|(?:kranken)?versicherten-?nummer|samordningsnummer|sozialversicherungsnummer|svnr|ahv(?:-?nr)?|"
+            r"steueridentifikationsnummer|steuer(?:nummer|-?nr)|rentennummer|matrikel(?:nummer|-?nr)|versicherungs(?:nummer|-?nr)|polic(?:en)?nummer|polisnummer|rentenversicherungsnummer|(?:kranken)?versicherten-?nummer|samordningsnummer|sozialversicherungsnummer|svnr|ahv(?:-?nr)?|"
             r"national\s+(?:id|insurance)(?:\s+(?:number|no\.?))?|nino|ssn|itin|(?-i:EIN|ABN)|social\s+(?:security|insurance)(?:\s+number)?|"
             r"num[ée]ro\s+de\s+s[ée]curit[ée]\s+sociale|n[úu]mero\s+de\s+(?:la\s+)?seguridad\s+social|"
             r"fødselsnummer|fodselsnummer|henkilötunnus|hetu|cpr(?:-?nr|-?nummer)?|kennitala|"
@@ -111,7 +111,7 @@ _EXPLICIT_ID_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
         "PATIENT_ID",
         re.compile(
             r"(?P<label>\b(?:patient(?:[_\s-]?(?:id|nr|nummer))|patient-id|mrn|med(?:ical|\.)?\s+record(?:\s+(?:number|no\.?|nr\.?|#))?|"
-            r"journalnummer|journal\s+(?:number|no\.?|nr\.?)|patientnummer)(?:\b|(?<=[.#]))\s*[:=#-]?\s*)"
+            r"journalnummer|journal\s+(?:number|no\.?|nr\.?)|patientnummer|patienten(?:nummer|-?nr\.?|-?id))(?:\b|(?<=[.#]))\s*[:=#-]?\s*)"
             r"(?P<value>(?=[A-Za-z0-9._/-]*\d)[A-Za-z0-9][A-Za-z0-9._/-]{2,62}[A-Za-z0-9])",
             re.IGNORECASE,
         ),
@@ -128,8 +128,18 @@ _EXPLICIT_ID_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
         "CASE_ID",
         re.compile(
             r"(?P<label>\b(?:case\s*(?:id|number|nr)|ärende(?:[_\s-]?(?:id|nr|nummer)))\b\s*[:=#-]?\s*)"
+            # A plain capitalised word is a person's name, left to person redaction.
+            r"(?!(?-i:[A-ZÀ-ÖØ-Þ][a-zà-öø-ÿ]+)(?![\w./-]))"
             r"(?P<value>[A-Za-z0-9][A-Za-z0-9._/-]{3,63})",
             re.IGNORECASE,
+        ),
+    ),
+    (
+        # German court file numbers: "Aktenzeichen 3 O 123/24", "Az.: VI ZR 12/20".
+        "CASE_ID",
+        re.compile(
+            r"(?P<label>\b(?:(?i:aktenzeichen|gesch[äa]ftszeichen)|Az)(?:\b\.?|(?<=\.))\s*[:]?\s*)"
+            r"(?P<value>(?:[IVX]{1,4}|\d{1,3})\s?[A-Za-z]{1,4}\s?\d{1,6}/\d{2,4})(?![\w/])"
         ),
     ),
     (
@@ -235,7 +245,7 @@ _EXPLICIT_ID_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
         re.compile(
             r"(?P<label>\b(?:kundnummer|kundnr|kund-?id|kundennummer|customer\s+(?:number|no\.?|id|#)|"
             r"client\s+(?:number|no\.?|id)|member(?:ship)?\s+(?:number|no\.?|#)|medlemsnummer|medlemsnr|"
-            r"loyalty\s+(?:number|no\.?|id)|num[ée]ro\s+(?:de\s+)?client)(?:\b\.?|(?<=[.#]))\s*[:=#-]?\s*)"
+            r"loyalty\s+(?:number|no\.?|id)|num[ée]ro\s+(?:de\s+)?client|vertrags(?:nummer|-?nr)|mandatsreferenz|avtalsnummer)(?:\b\.?|(?<=[.#]))\s*[:=#-]?\s*)"
             r"(?P<value>(?=[A-Za-z0-9-]*\d)[A-Za-z0-9][A-Za-z0-9-]{3,30}[A-Za-z0-9])(?![\w-])",
             re.IGNORECASE,
         ),
@@ -994,6 +1004,8 @@ _STRUCTURED_ID_KINDS = {
     "patientid": "PATIENT_ID",
     "patientnr": "PATIENT_ID",
     "patientnummer": "PATIENT_ID",
+    "patientennummer": "PATIENT_ID",
+    "patientenid": "PATIENT_ID",
     "journalid": "JOURNAL_ID",
     "journalnr": "JOURNAL_ID",
     "journalnummer": "JOURNAL_ID",
@@ -1003,6 +1015,7 @@ _STRUCTURED_ID_KINDS = {
     "ärendeid": "CASE_ID",
     "ärendenr": "CASE_ID",
     "ärendenummer": "CASE_ID",
+    "aktenzeichen": "CASE_ID",
     "accountid": "ACCOUNT_ID",
     "accountnumber": "ACCOUNT_ID",
     "accountnr": "ACCOUNT_ID",

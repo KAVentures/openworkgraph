@@ -5408,3 +5408,35 @@ def test_identifier_documents_protect_the_holder_and_the_number():
     ):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_person_linked_numbers_are_tokenized_after_their_label():
+    for title, secret in (
+        ("Patientennummer 4455667", "4455667"),
+        ("Patienten-ID: P-883421", "883421"),
+        ("Versicherungsnummer 12345678", "12345678"),
+        ("Policennummer: 987654321", "987654321"),
+        ("Polisnummer 55443322", "55443322"),
+        ("Vertragsnummer 55-778899", "778899"),
+        ("Avtalsnummer 2024-55871", "55871"),
+        ("Mandatsreferenz ABC123456", "ABC123456"),
+        ("Rentennummer 65 170839 J 003", "170839"),
+        ("Matrikelnummer 1234567", "1234567"),
+        ("Aktenzeichen 3 O 123/24", "123/24"),
+        ("Az.: 12 C 345/23", "345/23"),
+        ("Geschäftszeichen 1 BvR 2347/19", "2347/19"),
+        ("Case number Anna Lindqvist", "Lindqvist"),
+    ):
+        for out in _both(title):
+            assert secret not in out, (title, out)
+    for title in (
+        "Aktenzeichen unbekannt",
+        "Az Zeitung Abo",
+        "Versicherungsnummer finden",
+        "Vertragsnummer Telekom finden",
+        "Mandatsreferenz Bedeutung",
+        "USt-IdNr. DE123456789",
+        "BIC COBADEFFXXX",
+    ):
+        for out in _both(title):
+            assert out == title, (title, out)
