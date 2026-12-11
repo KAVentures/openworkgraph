@@ -5069,3 +5069,33 @@ def test_care_and_disability_titles_protect_the_person():
     ):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_insurance_cases_and_traffic_penalties_protect_the_person():
+    for title in (
+        "Versicherungsfall Quirin Habermehl",
+        "Leistungsantrag Quirin Habermehl",
+        "Schadenfall Quirin Habermehl",
+        "Kfz-Schaden Quirin Habermehl",
+        "Fahrverbot Quirin Habermehl",
+        "MPU-Gutachten Quirin Habermehl",
+        "Försäkringsärende Quirin Habermehl",
+        "Parkeringsböter Quirin Habermehl",
+        "Fortkörning Quirin Habermehl",
+        "Lebensversicherung Quirin Habermehl",
+        "Berufsunfähigkeitsversicherung Quirin Habermehl",
+    ):
+        for out in _both(title):
+            assert "Quirin" not in out and "Habermehl" not in out, (title, out)
+    for title in (
+        "Lebensversicherung Allianz Kündigen",
+        "Fahrverbot Einspruch Anwalt",
+        "Fahrverbot Innenstadt Diesel",
+        "Kfz-Schaden Melden Huk",
+        "Parkeringsböter Bestrida Transportstyrelsen",
+        "Fortkörning Böter Tabell",
+        "Leistungsantrag Krankenkasse Formular",
+        "Versicherungsfall Eingetreten Was Tun",
+    ):
+        for out in _both(title):
+            assert out == title, (title, out)
