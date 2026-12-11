@@ -5745,3 +5745,19 @@ def test_id_cards_card_sides_and_hyphenated_id_file_names():
     for title in ("Ausweis beantragen Bürgeramt", "Krankenkassenkarte verloren Ersatz", "ID card Template Design"):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_civil_status_certificates_protect_the_person():
+    for title, raw in (
+        ("Scheidungsurkunde Ylvi Habermehl", "Habermehl"),
+        ("Abstammungsurkunde Quirin Habermehl", "Quirin"),
+        ("Taufschein Ylvi Habermehl", "Ylvi"),
+        ("Personenstandsurkunde Ylvi Habermehl", "Habermehl"),
+        ("Death certificate - Anna Lindqvist", "Lindqvist"),
+        ("Divorce decree Quirin Habermehl", "Quirin"),
+    ):
+        for out in _both(title):
+            assert raw not in out, (title, out)
+    for title in ("Abstammungsurkunde Standesamt Berlin", "Death certificate Template Word", "Taufschein Kopie Beantragen"):
+        for out in _both(title):
+            assert out == title, (title, out)
