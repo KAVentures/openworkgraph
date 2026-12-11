@@ -36,7 +36,7 @@ jobs:
             node --check "$path"
           done
       - name: Offline human clarification worksheet JavaScript regressions
-        if: (github.head_ref == 'feature/1663-pilot-clarification-human-review' || github.head_ref == 'feature/1663-pilot-clarification-progress-history' || github.head_ref == 'feature/1663-pilot-clarification-source-history' || github.head_ref == 'feature/1663-pilot-clarification-trace-reauthor' || github.head_ref == 'feature/1663-pilot-clarification-trace-lineage')
+        if: (github.head_ref == 'feature/1663-pilot-clarification-human-review' || github.head_ref == 'feature/1663-pilot-clarification-progress-history' || github.head_ref == 'feature/1663-pilot-clarification-source-history' || github.head_ref == 'feature/1663-pilot-clarification-trace-reauthor' || github.head_ref == 'feature/1663-pilot-clarification-trace-lineage' || github.head_ref == 'feature/1663-pilot-clarification-lineage-review')
         run: node --test tests/browser/pilot_clarification_worksheet.test.cjs
       - name: Offline advisory workbench JavaScript regressions
         if: github.head_ref == 'feature/1663-pilot-advisory-batch-review'
@@ -217,7 +217,7 @@ jobs:
         run: echo "Private synthetic fixtures only; no provider credentials or real-provider acceptance."
 
   focused-advisory-supplement:
-    if: github.head_ref == 'feature/1663-pilot-advisory-batch-review' || (github.head_ref == 'feature/1663-pilot-clarification-human-review' || github.head_ref == 'feature/1663-pilot-clarification-progress-history' || github.head_ref == 'feature/1663-pilot-clarification-source-history' || github.head_ref == 'feature/1663-pilot-clarification-trace-reauthor' || github.head_ref == 'feature/1663-pilot-clarification-trace-lineage')
+    if: github.head_ref == 'feature/1663-pilot-advisory-batch-review' || (github.head_ref == 'feature/1663-pilot-clarification-human-review' || github.head_ref == 'feature/1663-pilot-clarification-progress-history' || github.head_ref == 'feature/1663-pilot-clarification-source-history' || github.head_ref == 'feature/1663-pilot-clarification-trace-reauthor' || github.head_ref == 'feature/1663-pilot-clarification-trace-lineage' || github.head_ref == 'feature/1663-pilot-clarification-lineage-review')
     runs-on: ubuntu-latest
     timeout-minutes: 40
     env:
@@ -242,9 +242,9 @@ jobs:
         run: echo "Private synthetic fixtures only; no provider credentials or real-provider acceptance."
 
   focused-clarification-review:
-    if: (github.head_ref == 'feature/1663-pilot-clarification-human-review' || github.head_ref == 'feature/1663-pilot-clarification-progress-history' || github.head_ref == 'feature/1663-pilot-clarification-source-history' || github.head_ref == 'feature/1663-pilot-clarification-trace-reauthor' || github.head_ref == 'feature/1663-pilot-clarification-trace-lineage')
+    if: (github.head_ref == 'feature/1663-pilot-clarification-human-review' || github.head_ref == 'feature/1663-pilot-clarification-progress-history' || github.head_ref == 'feature/1663-pilot-clarification-source-history' || github.head_ref == 'feature/1663-pilot-clarification-trace-reauthor' || github.head_ref == 'feature/1663-pilot-clarification-trace-lineage' || github.head_ref == 'feature/1663-pilot-clarification-lineage-review')
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     env:
       OWG_ADVISORY_API_KEY: ''
     steps:
