@@ -6161,3 +6161,13 @@ def test_care_support_and_benefit_papers_protect_the_person():
     ):
         for out in _both(title):
             assert out == title
+
+
+def test_dog_tax_and_pet_words_before_names():
+    for out in _both("Hundesteuer Quirin Habermehl"):
+        assert "Habermehl" not in out
+    for out in _both("Impfpass Hund Ylvi Habermehl"):
+        assert out.startswith("Impfpass Hund ") and "Habermehl" not in out
+    for title in ("Hundesteuer Stadt Köln", "Hundförsäkring Agria Folksam", "Impfpass Hund Kosten"):
+        for out in _both(title):
+            assert out == title
