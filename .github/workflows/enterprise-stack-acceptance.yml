@@ -96,7 +96,8 @@ jobs:
             tests/test_enterprise_connector_deployment.py \
             tests/test_enterprise_connector_integration.py \
             tests/test_enterprise_connector_history.py \
-            tests/test_connector_linked_conformance.py
+            tests/test_connector_linked_conformance.py \
+            tests/test_connector_exception_triage.py
       - name: Install isolated Chromium runtime
         if: success() || failure()
         run: |
@@ -147,7 +148,7 @@ jobs:
         run: NODE_PATH="$RUNNER_TEMP/owg-browser/node_modules" node tests/browser/enterprise_connectors.cjs
 
   linked-conformance:
-    if: github.event_name == 'pull_request' && startsWith(github.head_ref, 'feat/enterprise-linked-conformance-')
+    if: github.event_name == 'pull_request' && (startsWith(github.head_ref, 'feat/enterprise-linked-conformance-') || startsWith(github.head_ref, 'feat/enterprise-exception-triage-'))
     runs-on: ubuntu-latest
     timeout-minutes: 20
     services:
@@ -177,7 +178,7 @@ jobs:
       - name: Verify conformance rules, exact review pins and worklist export
         env:
           OWG_PROCESS_TEST_DATABASE_URL: postgresql://owg_test:synthetic-ci-password@127.0.0.1:5432/owg_test
-        run: python -m pytest -q --tb=short tests/test_connector_linked_conformance.py tests/test_connector_case_review.py
+        run: python -m pytest -q --tb=short tests/test_connector_linked_conformance.py tests/test_connector_case_review.py tests/test_connector_exception_triage.py
       - name: Install isolated Chromium runtime
         if: success() || failure()
         run: |
