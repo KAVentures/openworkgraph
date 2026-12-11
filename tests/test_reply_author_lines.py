@@ -5191,3 +5191,37 @@ def test_estate_and_account_titles_protect_the_person():
     ):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_counselling_and_consultation_sessions_protect_the_client():
+    for title in (
+        "Therapiesitzung Quirin Habermehl",
+        "Paartherapie Quirin Habermehl",
+        "Familienberatung Quirin Habermehl",
+        "Suchtberatung Quirin Habermehl",
+        "Samtalsterapi Quirin Habermehl",
+        "Counselling Quirin Habermehl",
+        "Therapy session Quirin Habermehl",
+        "Beratungstermin Quirin Habermehl",
+        "Erstgespräch Quirin Habermehl",
+        "Kennenlerngespräch Quirin Habermehl",
+        "Coaching session Quirin Habermehl",
+        "Mentoring session Quirin Habermehl",
+        "Nachsorgetermin Quirin Habermehl",
+        "Follow-up call Quirin Habermehl",
+        "Consultation call Quirin Habermehl",
+    ):
+        for out in _both(title):
+            assert "Quirin" not in out and "Habermehl" not in out, (title, out)
+    for title in (
+        "Familienberatung Caritas München",
+        "Erziehungsberatung Diakonie Hamburg",
+        "Counselling Psychology Degree",
+        "Counseling Services Near Me",
+        "Erstgespräch Psychotherapie Ablauf",
+        "Beratungstermin Agentur Für Arbeit",
+        "Follow-up call Script Sales",
+        "Coaching session Agenda Template",
+    ):
+        for out in _both(title):
+            assert out == title, (title, out)
