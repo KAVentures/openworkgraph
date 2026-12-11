@@ -5440,3 +5440,30 @@ def test_person_linked_numbers_are_tokenized_after_their_label():
     ):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_student_claim_and_tenant_numbers_are_tokenized():
+    for title, secret in (
+        ("Student ID 20231234", "20231234"),
+        ("Student number: S1234567", "1234567"),
+        ("Elevnummer 445566", "445566"),
+        ("Försäkringsnummer 12345678", "12345678"),
+        ("Skadenummer 2024-778899", "778899"),
+        ("Claim number CLM-445566", "445566"),
+        ("Schadennummer 12-345678-9", "345678"),
+        ("Mieternummer 445566", "445566"),
+        ("Hyresgästnummer 1234-5", "1234-5"),
+        ("Tenant ID 88-1234", "88-1234"),
+        ("Student ID Anna Lindqvist", "Lindqvist"),
+    ):
+        for out in _both(title):
+            assert secret not in out, (title, out)
+    for title in (
+        "Student ID card replacement",
+        "Claim number lookup",
+        "Schadennummer wo finden",
+        "Invoice number 10045",
+        "Fakturanummer 10045",
+    ):
+        for out in _both(title):
+            assert out == title, (title, out)

@@ -88,7 +88,7 @@ _EXPLICIT_ID_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
         "SENSITIVE_NUMBER",
         re.compile(
             r"(?P<label>\b(?:bsn|burgerservicenummer|pesel|dni|nie|nif|codice\s+fiscale|steuer-?id|"
-            r"steueridentifikationsnummer|steuer(?:nummer|-?nr)|rentennummer|matrikel(?:nummer|-?nr)|versicherungs(?:nummer|-?nr)|polic(?:en)?nummer|polisnummer|rentenversicherungsnummer|(?:kranken)?versicherten-?nummer|samordningsnummer|sozialversicherungsnummer|svnr|ahv(?:-?nr)?|"
+            r"steueridentifikationsnummer|steuer(?:nummer|-?nr)|rentennummer|student\s+(?:id|number|no\.?)|elevnummer|f[öo]rs[äa]kringsnummer|claim\s+(?:number|no\.?)|skade(?:nummer|nr)|schaden(?:nummer|-?nr)|mieter(?:nummer|-?nr)|hyresg[äa]st(?:nummer|nr)|tenant\s+(?:id|number)|matrikel(?:nummer|-?nr)|versicherungs(?:nummer|-?nr)|polic(?:en)?nummer|polisnummer|rentenversicherungsnummer|(?:kranken)?versicherten-?nummer|samordningsnummer|sozialversicherungsnummer|svnr|ahv(?:-?nr)?|"
             r"national\s+(?:id|insurance)(?:\s+(?:number|no\.?))?|nino|ssn|itin|(?-i:EIN|ABN)|social\s+(?:security|insurance)(?:\s+number)?|"
             r"num[ée]ro\s+de\s+s[ée]curit[ée]\s+sociale|n[úu]mero\s+de\s+(?:la\s+)?seguridad\s+social|"
             r"fødselsnummer|fodselsnummer|henkilötunnus|hetu|cpr(?:-?nr|-?nummer)?|kennitala|"
