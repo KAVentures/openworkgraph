@@ -5855,3 +5855,28 @@ def test_registry_fine_court_and_school_papers_protect_the_person():
     ):
         for out in _both(title):
             assert out == title
+
+
+def test_tax_returns_and_medical_assessments_protect_the_person():
+    for title in (
+        "Einkommensteuererklärung Ylvi Habermehl",
+        "Erbschaftsteuererklärung Quirin Habermehl",
+        "Ärztliches Gutachten Ylvi Habermehl",
+        "Pflegegutachten Quirin Habermehl",
+        "Konsiliarbericht Ylvi Habermehl",
+        "Heilmittelverordnung Quirin Habermehl",
+        "Psykologutlåtande Ylvi Habermehl",
+        "Autism assessment Quirin Habermehl",
+    ):
+        for out in _both(title):
+            assert "Habermehl" not in out
+    for title in (
+        "Gutachten Sachverständiger Kfz",
+        "Gutachten Statik Neubau",
+        "Einkommensteuererklärung Anlage Kind",
+        "Pflegegutachten Widerspruch Muster",
+    ):
+        for out in _both(title):
+            assert out == title
+    for out in _both("Ergotherapie Verordnung Ylvi Habermehl"):
+        assert out.startswith("Ergotherapie Verordnung ") and "Habermehl" not in out
