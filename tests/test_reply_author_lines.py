@@ -5225,3 +5225,35 @@ def test_counselling_and_consultation_sessions_protect_the_client():
     ):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_club_and_childcare_titles_protect_the_child_or_member():
+    for title in (
+        "Probetraining Quirin Habermehl",
+        "Spielerpass Quirin Habermehl",
+        "Trainingsplan Quirin Habermehl",
+        "Fitnessvertrag Quirin Habermehl",
+        "Schwimmkurs Quirin Habermehl",
+        "Ferienlager Quirin Habermehl",
+        "Summer camp Quirin Habermehl",
+        "Kindergeburtstag Quirin Habermehl",
+        "Playdate Quirin Habermehl",
+        "Babysitter Quirin Habermehl",
+        "Tagesmutter Quirin Habermehl",
+        "Au-pair Quirin Habermehl",
+        "Schwimmkurs Quirin West",
+    ):
+        for out in _both(title):
+            assert "Quirin" not in out and "Habermehl" not in out, (title, out)
+    for title in (
+        "Trainingsplan Muskelaufbau Anfänger",
+        "Trainingsplan Halbmarathon Pdf",
+        "Schwimmkurs Hallenbad Nord",
+        "Ferienlager Ostsee Kinder",
+        "Kindergeburtstag Mottoparty Piraten",
+        "Au-pair Agentur Erfahrungen",
+        "Fitnessvertrag Kündigen McFit",
+        "Summer camp USA Counselor",
+    ):
+        for out in _both(title):
+            assert out == title, (title, out)
