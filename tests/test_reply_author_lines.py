@@ -5099,3 +5099,36 @@ def test_insurance_cases_and_traffic_penalties_protect_the_person():
     ):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_life_event_titles_protect_the_person_celebrated():
+    for title in (
+        "Taufe Quirin Habermehl",
+        "Kommunion Quirin Habermehl",
+        "Verlobung Quirin Habermehl",
+        "Polterabend Quirin Habermehl",
+        "Junggesellinnenabschied Quirin Habermehl",
+        "Abschiedsfeier Quirin Habermehl",
+        "Hochzeitsfotos Quirin Habermehl",
+        "Geburtsanzeige Quirin Habermehl",
+        "Bröllop Quirin Habermehl",
+        "Begravning Quirin Habermehl",
+        "Studentfirande Quirin Habermehl",
+        "Bachelorette party Quirin Habermehl",
+        "Retirement party Quirin Habermehl",
+    ):
+        for out in _both(title):
+            assert "Quirin" not in out and "Habermehl" not in out, (title, out)
+    for title in (
+        "Taufe Kirche Evangelisch",
+        "Kommunion Kleider Mädchen",
+        "Kommunion Deko Tisch",
+        "Verlobung Ring Gold",
+        "Bröllop Stockholm Stadshus",
+        "Begravning Svenska Kyrkan",
+        "Bachelor party Las Vegas",
+        "Junggesellenabschied Hamburg Ideen",
+        "Retirement party Ideas Office",
+    ):
+        for out in _both(title):
+            assert out == title, (title, out)
