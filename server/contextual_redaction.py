@@ -557,7 +557,7 @@ _THAI_KHUN_NOUNS = ("ภาพ", "สมบัติ", "ค่า", "ธรร�
 _HINDI_JI_RE = re.compile(r"(?<![ऀ-ॣ])(?P<name>[ऀ-ॣ]{2,})(?P<ji>\sजी)(?![ऀ-ॣ])")
 _HINDI_NOT_NAMES = frozenset("हाँ हां आप सर मैडम नहीं जी बहन भाई माता पिता गुरु".split())
 _OTHER_SCRIPT_NAME_RE = re.compile(
-    r"(?P<cue>(?:^|(?<=[\s:(\[\-–—|·,\"'`*_{=«»„“”‘’]))(?i:" + _OTHER_SCRIPT_CUES + r")\s*[:,：，]?\s*)"
+    r"(?P<cue>(?:^|(?<=[\s:(\[\-–—|·,\"'`*_{=«»„“”‘’]))(?i:" + _grouped_alternation(_OTHER_SCRIPT_CUES) + r")\s*[:,：，]?\s*)"
     r"(?P<name>" + _OTHER_SCRIPT_WORD + r"(?:\s" + _OTHER_SCRIPT_WORD + r"){0,2})(?![\w])"
 )
 # The same names before a "wrote"/"replied" verb, the way mail clients quote a

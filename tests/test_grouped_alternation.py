@@ -4,6 +4,7 @@ from pathlib import Path
 
 from server.contextual_redaction import (
     STRONG_CUES,
+    _OTHER_SCRIPT_CUES,
     WEAK_CUES,
     _HR_DOCS,
     _first_chars,
@@ -26,7 +27,7 @@ def test_first_characters_are_read_off_literal_and_optional_prefixes():
 def test_grouped_alternations_match_exactly_what_the_originals_match():
     rows = [json.loads(line)["text"]
             for line in (ROOT / "tests" / "fixtures" / "redaction_eval.jsonl").read_text(encoding="utf-8").splitlines()]
-    for alt in (STRONG_CUES, WEAK_CUES, _HR_DOCS):
+    for alt in (STRONG_CUES, WEAK_CUES, _HR_DOCS, _OTHER_SCRIPT_CUES):
         original = re.compile(rf"(?<![\w])(?:{alt})(?![\w])", re.IGNORECASE)
         grouped = re.compile(rf"(?<![\w])(?:{_grouped_alternation(alt)})(?![\w])", re.IGNORECASE)
         samples = list(rows)
