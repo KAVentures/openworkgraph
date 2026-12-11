@@ -5973,3 +5973,28 @@ def test_portuguese_polish_and_italian_papers_protect_the_person():
     ):
         for out in _both(title):
             assert out == title
+
+
+def test_us_and_uk_identity_pay_and_benefit_papers_protect_the_person():
+    for title in (
+        "Social security card Ylvi Habermehl",
+        "Marriage license Quirin Habermehl",
+        "P60 Ylvi Habermehl",
+        "P45 Quirin Habermehl",
+        "Council tax bill Ylvi Habermehl",
+        "DBS check Quirin Habermehl",
+        "Immunization record Ylvi Habermehl",
+        "Paystub Quirin Habermehl",
+    ):
+        for out in _both(title):
+            assert "Habermehl" not in out
+    for title in (
+        "P60 Form Download",
+        "Council tax bill Camden Council",
+        "DBS check Update Service",
+        "Marriage license Las Vegas",
+        "Paystub Generator Free",
+        "Pixel P60 Pro",
+    ):
+        for out in _both(title):
+            assert out == title
