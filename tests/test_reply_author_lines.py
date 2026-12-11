@@ -4976,3 +4976,23 @@ def test_school_reports_and_excuse_notes_protect_the_pupil():
     ):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_residence_permits_and_flight_tickets_protect_the_person():
+    for title in (
+        "Aufenthaltserlaubnis Quirin Habermehl",
+        "Niederlassungserlaubnis Quirin Habermehl",
+        "Einbürgerungsantrag Quirin Habermehl",
+        "Flugticket Quirin Habermehl",
+    ):
+        for out in _both(title):
+            assert "Quirin" not in out and "Habermehl" not in out, (title, out)
+    for title in (
+        "Niederlassungserlaubnis Blaue Karte",
+        "Flugticket Lufthansa Stornieren",
+        "Flugticket Berlin Mallorca",
+        "Aufenthaltserlaubnis Studium Arbeiten",
+        "Einbürgerungsantrag Berlin Online",
+    ):
+        for out in _both(title):
+            assert out == title, (title, out)
