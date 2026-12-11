@@ -5279,3 +5279,34 @@ def test_specialists_and_screening_exams_protect_the_patient():
     ):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_work_contract_titles_protect_the_worker():
+    for title in (
+        "Praktikumsvertrag Quirin Habermehl",
+        "Werkstudentenvertrag Quirin Habermehl",
+        "Honorarvertrag Quirin Habermehl",
+        "Freelancer-Vertrag Quirin Habermehl",
+        "Geheimhaltungsvereinbarung Quirin Habermehl",
+        "Vertragsverlängerung Quirin Habermehl",
+        "Änderungsvertrag Quirin Habermehl",
+        "Praktikumszeugnis Quirin Habermehl",
+        "Kündigungsbestätigung Quirin Habermehl",
+        "Eigenkündigung Quirin Habermehl",
+        "Praktikavtal Quirin Habermehl",
+        "Internship agreement Quirin Habermehl",
+        "Contract renewal Quirin Habermehl",
+    ):
+        for out in _both(title):
+            assert "Quirin" not in out and "Habermehl" not in out, (title, out)
+    for title in (
+        "Praktikumsvertrag Vorlage Word",
+        "Vertragsverlängerung Befristung Regeln",
+        "Kündigungsbestätigung Vodafone Anfordern",
+        "Kündigungsbestätigung Netflix Abo",
+        "Contract renewal Microsoft Azure",
+        "Änderungsvertrag Arbeitszeit Reduzierung",
+        "Eigenkündigung Sperrzeit Arbeitsamt",
+    ):
+        for out in _both(title):
+            assert out == title, (title, out)
