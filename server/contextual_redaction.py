@@ -403,8 +403,98 @@ WEAK_CUES = (
 # An en or em dash after the cue counts like a colon: "Interview – Ylvi Brennecke – Backend".
 # Quotes and markup may open a captured title: '"Meeting with …"', "*Call with …*",
 # '{"title": "Chat with …"}'.
-_STRONG_CUE_RE = re.compile(rf"(?:^|(?<=[\s:(\[\-–—|·,\"'`*_{{=«»„“”‘’]))(?:{STRONG_CUES})\s*[:–—]?\s*$", re.IGNORECASE)
-_WEAK_CUE_RE = re.compile(rf"(?:^|(?<=[\s:(\[\-–—|·,\"'`*_{{=«»„“”‘’]))(?:{WEAK_CUES})\s*:?\s*$", re.IGNORECASE)
+# Long cue and document alternations are tried branch by branch at every word
+# start. Grouping the branches by their possible first character behind a
+# one-character lookahead lets the engine skip whole groups at once, without
+# changing which branches can match. Branches whose first character cannot be
+# read off safely keep their original form at the end.
+_REGEX_SPECIAL = set("\\()[]|.?*+^${}")
+
+
+def _split_alternation(alt: str) -> list[str]:
+    out, cur, depth, cls, i = [], [], 0, False, 0
+    while i < len(alt):
+        ch = alt[i]
+        if ch == "\\":
+            cur.append(alt[i:i + 2])
+            i += 2
+            continue
+        if cls:
+            cls = ch != "]"
+        elif ch == "[":
+            cls = True
+        elif ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+        elif ch == "|" and depth == 0:
+            out.append("".join(cur))
+            cur = []
+            i += 1
+            continue
+        cur.append(ch)
+        i += 1
+    out.append("".join(cur))
+    return out
+
+
+def _first_chars(branch: str) -> set[str] | None:
+    if not branch:
+        return None
+    ch = branch[0]
+    if ch not in _REGEX_SPECIAL and not ch.isspace():
+        if branch[1:2] in ("?", "*", "{"):
+            return None
+        return {ch.lower()}
+    if not branch.startswith("(?:"):
+        return None
+    depth, i = 0, 0
+    while i < len(branch):
+        c = branch[i]
+        if c == "\\":
+            i += 2
+            continue
+        if c == "(":
+            depth += 1
+        elif c == ")":
+            depth -= 1
+            if depth == 0:
+                break
+        i += 1
+    inner, rest = branch[3:i], branch[i + 1:]
+    chars: set[str] = set()
+    for sub in _split_alternation(inner):
+        first = _first_chars(sub)
+        if first is None:
+            return None
+        chars |= first
+    if rest[:1] == "?":
+        tail = _first_chars(rest[1:])
+        return None if tail is None else chars | tail
+    if rest[:1] in ("*", "+", "{"):
+        return None
+    return chars
+
+
+def _grouped_alternation(alt: str) -> str:
+    buckets: dict[str, list[str]] = {}
+    rest: list[str] = []
+    for branch in _split_alternation(alt):
+        first = _first_chars(branch)
+        if first is None:
+            rest.append(branch)
+            continue
+        for ch in sorted(first):
+            buckets.setdefault(ch, []).append(branch)
+    groups = []
+    for ch, branches in buckets.items():
+        cls = "".join(sorted({re.escape(ch), re.escape(ch.upper())})) if len(ch.upper()) == 1 else re.escape(ch)
+        groups.append(f"(?=[{cls}])(?:{'|'.join(branches)})")
+    return "|".join(groups + rest)
+
+
+_STRONG_CUE_RE = re.compile(rf"(?:^|(?<=[\s:(\[\-–—|·,\"'`*_{{=«»„“”‘’]))(?:{_grouped_alternation(STRONG_CUES)})\s*[:–—]?\s*$", re.IGNORECASE)
+_WEAK_CUE_RE = re.compile(rf"(?:^|(?<=[\s:(\[\-–—|·,\"'`*_{{=«»„“”‘’]))(?:{_grouped_alternation(WEAK_CUES)})\s*:?\s*$", re.IGNORECASE)
 # Written in lowercase mid-sentence in Dutch, French and Spanish ("Beste mevrouw Jansen").
 _LOWER_HONORIFICS = r"(?:mevrouw|meneer|madame|monsieur|mademoiselle|señor|señora|señorita|signora|signor|fru|fröken|frøken|herr|hr\.|frk\.)"
 _HONORIFIC_WORD_RE = re.compile(HONORIFICS)
@@ -904,12 +994,13 @@ _DOCUMENT_WORDS = frozenset(
 # A double-barrelled surname stays whole: "Lönesamtal Åsa Öberg-Ståhl".
 # "Ausländerbehörde Termin Quirin Habermehl": an appointment label before the name.
 _LEADING_LABEL_WORDS = frozenset("termin termine appointment tid besuch besök".split())
+_HR_DOCS_GROUPED = _grouped_alternation(_HR_DOCS)
 _HR_WORD = _REPLY_AUTHOR_WORD + r"(?:-[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ'’]+)*"
 _HR_NAME = _HR_WORD + r"(?:\s" + _HR_WORD + r"){1,2}"
 _HR_DOC_NAME_RE = re.compile(
-    r"(?i:(?<![\w])(?:" + _HR_DOCS + r"))(?P<sep>(?:\s+(?:19|20)\d{2})?\s*[-–—:|]\s*|(?:\s+(?:19|20)\d{2})?\s+(?:for|für|för|pour|para)\s+|(?:\s+(?:19|20)\d{2})?\s+)"
+    r"(?i:(?<![\w])(?:" + _HR_DOCS_GROUPED + r"))(?P<sep>(?:\s+(?:19|20)\d{2})?\s*[-–—:|]\s*|(?:\s+(?:19|20)\d{2})?\s+(?:for|für|för|pour|para)\s+|(?:\s+(?:19|20)\d{2})?\s+)"
     r"(?P<name>" + _HR_NAME + r")(?=\s*(?:$|[-–—|(.,;:]|\d)|\s(?:åk|klass|Klasse|class|grade)\s|\s(?:KW|kw|v\.|vecka|week|wk)\s?\d)"
-    r"|(?:^|(?<=[\s:|/\\]))(?P<name2>" + _HR_NAME + r")(?=(?:\s\((?:åk|klass|Klasse|class|grade)\s?\w{1,3}\))?\s*[-–—:|]\s*(?i:" + _HR_DOCS + r")(?![\w])"
+    r"|(?:^|(?<=[\s:|/\\]))(?P<name2>" + _HR_NAME + r")(?=(?:\s\((?:åk|klass|Klasse|class|grade)\s?\w{1,3}\))?\s*[-–—:|]\s*(?i:" + _HR_DOCS_GROUPED + r")(?![\w])"
     # A forwarded or replied application: "Fwd: Ylvi Brennecke CV", "Re: Quirin Habermehl application".
     r"|\s+(?i:cv|resume|résumé|lebenslauf|ansökan|bewerbung|application|candidature|candidatura)(?:\s+\d{4})?\s*$"
     # A saved file named with spaces: "Quirin Habermehl CV.pdf", "Ylvi Brennecke Resume 2026.docx".
@@ -939,9 +1030,9 @@ _HR_FILE_RE = re.compile(
 # "Sick leave: YLVI BRENNECKE", "QUIRIN HABERMEHL - CV.pdf".
 _HR_NAME_UPPER = r"[A-ZÀ-ÖØ-Þ]{3,30}(?:\s[A-ZÀ-ÖØ-Þ]{3,30}){1,2}"
 _HR_DOC_NAME_UPPER_RE = re.compile(
-    r"(?i:(?<![\w])(?:" + _HR_DOCS + r"))(?P<sep>\s*[-–—:|]\s*|\s+(?:FOR|FÜR|FÖR|for|für|för)\s+)"
+    r"(?i:(?<![\w])(?:" + _HR_DOCS_GROUPED + r"))(?P<sep>\s*[-–—:|]\s*|\s+(?:FOR|FÜR|FÖR|for|für|för)\s+)"
     r"(?P<name>" + _HR_NAME_UPPER + r")(?=\s*(?:$|[-–—|(.,;:]|\d))"
-    r"|(?:^|(?<=[\s:|/\\]))(?P<name2>" + _HR_NAME_UPPER + r")(?=\s*[-–—:|]\s*(?i:" + _HR_DOCS + r")(?![\w]))"
+    r"|(?:^|(?<=[\s:|/\\]))(?P<name2>" + _HR_NAME_UPPER + r")(?=\s*[-–—:|]\s*(?i:" + _HR_DOCS_GROUPED + r")(?![\w]))"
 )
 # Surname-first and initial forms beside the same document words: "Brennecke, Ylvi - Lab Results",
 # "Q. Habermehl - Payslip", "Ylvi B. - Termination", "Quirin H. (sick)".
@@ -952,10 +1043,10 @@ _HR_NAME_VARIANT = (
 )
 _HR_DOC_NAME_VARIANT_RE = re.compile(
     r"(?:^|(?<=[\s:|/\\]))(?P<name>" + _HR_NAME_VARIANT + r")"
-    r"(?=[ \t]*[-–—:|][ \t]*(?i:" + _HR_DOCS + r")(?![\w])"
+    r"(?=[ \t]*[-–—:|][ \t]*(?i:" + _HR_DOCS_GROUPED + r")(?![\w])"
     r"|[ \t]+(?i:cv|resume|résumé|lebenslauf|payslip|contract|passport)\.(?i:pdf|docx?)"
     r"|[ \t]*\((?i:" + _HEALTH_WORDS + r")\))"
-    r"|(?i:(?<![\w])(?:" + _HR_DOCS + r"))[ \t]*[-–—:|][ \t]*(?P<name2>" + _HR_NAME_VARIANT + r")(?=[ \t]*(?:$|[-–—|(,;]))"
+    r"|(?i:(?<![\w])(?:" + _HR_DOCS_GROUPED + r"))[ \t]*[-–—:|][ \t]*(?P<name2>" + _HR_NAME_VARIANT + r")(?=[ \t]*(?:$|[-–—|(,;]))"
 )
 # A numbered case, claim, ticket or order record followed by the person it is about:
 # "Claim #4821 - Ylvi Brennecke", "Ärende 12345 - Quirin Habermehl", "Order #10023 - Ylvi Brennecke".
