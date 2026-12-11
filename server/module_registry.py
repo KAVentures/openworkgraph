@@ -1,0 +1,107 @@
+"""First-party local API module composition and static ownership inventory.
+
+No dynamic third-party imports or authorization decisions. Route handlers keep
+their existing security checks. A manifest is a migration boundary, not a
+claim that every capability of that product area has been isolated.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any
+
+
+@dataclass(frozen=True)
+class ModuleManifest:
+    key: str
+    title: str
+    router_modules: tuple[str, ...]
+    dashboard_assets: tuple[str, ...]
+    docs: tuple[str, ...]
+    tests: tuple[str, ...]
+    mcp_tools: tuple[str, ...] = ()
+
+
+MANIFESTS = (
+    ModuleManifest(
+        "event-log", "Event log mining",
+        ("server.event_log_routes", "server.event_log_object_lead_time_routes",
+         "server.event_log_object_binding_routes", "server.event_log_relationship_comparison_routes"),
+        ("dashboard/event_log_workspace.js",),
+        ("docs/EVENT_LOG_WORKSPACE.md",),
+        ("tests/test_event_log_workspace.py",),
+        # Process intelligence is a separately authorized surface, not owned
+        # by this initial local route-group inventory.
+    ),
+    ModuleManifest(
+        "agent-procurement", "Agent procurement",
+        ("server.agent_procurement_routes",),
+        (),
+        ("docs/AGENT_PROCUREMENT.md", "docs/AGENT_PROCUREMENT_HTTP.md"),
+        ("tests/test_agent_procurement_routes.py",),
+    ),
+)
+
+MODULE_KEYS = frozenset(manifest.key for manifest in MANIFESTS)
+
+
+class ModuleRegistry:
+    def __init__(self, manifests: tuple[ModuleManifest, ...] = MANIFESTS):
+        self._manifests = {item.key: item for item in manifests}
+        if len(self._manifests) != len(manifests):
+            raise ValueError("duplicate module keys")
+        self._declared: dict[str, str] = {}
+        for item in manifests:
+            for name in item.router_modules:
+                if name in self._declared:
+                    raise ValueError("router declared more than once")
+                self._declared[name] = item.key
+        self._mounted: set[str] = set()
+        self._route_owners: dict[tuple[str, str], str] = {}
+
+    def mount(self, app: Any, module_key: str, router_module: str, router: Any) -> None:
+        """Mount an explicit first-party router in the original composition order."""
+        if self._declared.get(router_module) != module_key:
+            raise ValueError("router not declared for module")
+        if router_module in self._mounted:
+            raise ValueError("router already mounted")
+        routes = set()
+        for route in router.routes:
+            path = getattr(route, "path", "")
+            # Never collect asset loads, raw paths, or unknown endpoints.
+            if isinstance(path, str) and path.startswith("/v1/"):
+                for method in getattr(route, "methods", ()) or ():
+                    routes.add((method, path))
+        for route_key in routes:
+            owner = self._route_owners.get(route_key)
+            if owner is not None and owner != module_key:
+                raise ValueError("route ownership collision")
+        app.include_router(router)
+        self._mounted.add(router_module)
+        self._route_owners.update(dict.fromkeys(routes, module_key))
+
+    def owner(self, method: str, route_template: str) -> str | None:
+        """Look up a registered template; never pass a raw request URL here."""
+        return self._route_owners.get((method, route_template))
+
+    def assert_complete(self) -> None:
+        if self._mounted != set(self._declared):
+            raise ValueError("declared module routers were not mounted")
+
+
+def render_index() -> str:
+    """Generate a human-readable inventory without work evidence or authority."""
+    lines = ["# First-party module inventory", "",
+             "Partial local API migration; not a complete feature or security boundary.", ""]
+    for item in MANIFESTS:
+        lines.extend([f"## {item.title}", "",
+                      f"- Key: `{item.key}`",
+                      "- Routers: " + ", ".join(item.router_modules),
+                      "- Dashboard assets: " + (", ".join(item.dashboard_assets) or "not inventoried"),
+                      "- Documentation: " + ", ".join(item.docs),
+                      "- Tests: " + ", ".join(item.tests),
+                      "- MCP tools: " + (", ".join(item.mcp_tools) or "none owned in this slice"), ""])
+    return "\n".join(lines)
+
+
+if __name__ == "__main__":
+    print(render_index())

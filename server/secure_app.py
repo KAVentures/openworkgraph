@@ -783,8 +783,10 @@ app.include_router(_local_source_router)
 # Explicit local human-reviewed Open Work declarations; no MCP/AI bearer rights.
 from .open_work_declaration_routes import router as _open_work_declaration_router  # noqa: E402
 app.include_router(_open_work_declaration_router)
+from .module_registry import ModuleRegistry  # noqa: E402
+_module_registry = ModuleRegistry()
 from .event_log_routes import router as _event_log_router  # noqa: E402
-app.include_router(_event_log_router)
+_module_registry.mount(app, "event-log", "server.event_log_routes", _event_log_router)
 # Owner-chosen, per-log read-only process intelligence for connected AI agents.
 from .process_intelligence_routes import router as _process_intelligence_router  # noqa: E402
 app.include_router(_process_intelligence_router)
@@ -792,12 +794,12 @@ from .m365_operator_audit_routes import router as _m365_operator_audit_router  #
 app.include_router(_m365_operator_audit_router)
 # R24 cross-object lead time analysis uses the same dashboard-only event-log guard.
 from .event_log_object_lead_time_routes import router as _object_lead_time_router  # noqa: E402
-app.include_router(_object_lead_time_router)
+_module_registry.mount(app, "event-log", "server.event_log_object_lead_time_routes", _object_lead_time_router)
 # R24 same-pair co-attached events are a separate local-only session-scoped read.
 from .event_log_object_binding_routes import router as _object_binding_router  # noqa: E402
-app.include_router(_object_binding_router)
+_module_registry.mount(app, "event-log", "server.event_log_object_binding_routes", _object_binding_router)
 from .event_log_relationship_comparison_routes import router as _relationship_comparison_router  # noqa: E402
-app.include_router(_relationship_comparison_router)
+_module_registry.mount(app, "event-log", "server.event_log_relationship_comparison_routes", _relationship_comparison_router)
 from .automation_monitoring_routes import router as _automation_monitoring_router  # noqa: E402
 app.include_router(_automation_monitoring_router)
 from .communications_routes import router as _communications_router  # noqa: E402
@@ -807,13 +809,32 @@ app.include_router(_focus_report_router)
 from .process_pdd_routes import router as _process_pdd_router  # noqa: E402
 app.include_router(_process_pdd_router)
 from .agent_procurement_routes import router as _agent_procurement_router  # noqa: E402
-app.include_router(_agent_procurement_router)
+_module_registry.mount(app, "agent-procurement", "server.agent_procurement_routes", _agent_procurement_router)
 from .automation_pipeline_routes import router as _automation_pipeline_router  # noqa: E402
 app.include_router(_automation_pipeline_router)
 from .review_choice_routes import router as _review_choice_router  # noqa: E402
 app.include_router(_review_choice_router)
 from .time_allocation_routes import router as _time_allocation_router  # noqa: E402
 app.include_router(_time_allocation_router)
+
+_module_registry.assert_complete()
+
+# Count successful responses only from explicitly inventoried route templates.
+# The separate counter store is disabled unless an operator explicitly opts in.
+from . import module_usage as _module_usage  # noqa: E402
+from asyncio import to_thread as _to_thread  # noqa: E402
+
+
+@app.middleware("http")
+async def local_module_usage(request: Request, call_next):
+    response = await call_next(request)
+    if 200 <= response.status_code < 300 and _module_usage.configured_db() is not None:
+        template = getattr(request.scope.get("route"), "path", "")
+        module = _module_registry.owner(request.method, template)
+        if module is not None:
+            await _to_thread(_module_usage.record_success, module)
+    return response
+
 
 # AI context detail (Redacted/Full) for MCP requests. Imported last so its
 # middleware wraps every route registered above.
