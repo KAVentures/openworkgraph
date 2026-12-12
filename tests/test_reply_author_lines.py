@@ -6566,3 +6566,31 @@ def test_name_in_last_segment_after_a_document_word():
         "Offer Letter - Software Engineer - Acme",
     ):
         assert redact_contextually(title) == title
+
+
+def test_dates_and_versions_between_document_word_and_name():
+    for title in (
+        "Lohnabrechnung Dezember 2025 Quirin Habermehl",
+        "Lohnabrechnung 12/2025 - Quirin Habermehl",
+        "Lebenslauf v2 Quirin Habermehl",
+        "Lohnabrechnung #4 Ylvi Habermehl",
+        "Fiche de paie Mars 2026 Quirin Habermehl",
+        "Lohnabrechnung März Ylvi Habermehl",
+        "Lebenslauf_2025_Quirin_Habermehl.pdf",
+        "CV-2025-Ylvi-Habermehl.pdf",
+        "Lohnabrechnung_2025_12_Quirin_Habermehl.pdf",
+        "Lebenslauf_v2_Ylvi_Habermehl.docx",
+    ):
+        for out in _both(title):
+            assert "Habermehl" not in out
+    for title in (
+        "Lohnabrechnung Dezember 2025",
+        "Lebenslauf v2 Final Version",
+        "Lohnabrechnung #4 Steuerklasse Drei",
+        "Lohnabrechnung März Weihnachtsgeld Berechnen",
+        "Lebenslauf 2025 Muster Vorlage",
+        "Lebenslauf_2025_Muster_Vorlage.pdf",
+        "CV-2025-Final-Version.pdf",
+    ):
+        for out in _both(title):
+            assert out == title

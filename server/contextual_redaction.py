@@ -1015,8 +1015,21 @@ _VENUE_HEAD_WORDS = frozenset(
 )
 _HR_WORD = _REPLY_AUTHOR_WORD + r"(?:-[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ'’]+)*"
 _HR_NAME = _HR_WORD + r"(?:\s" + _HR_WORD + r"){1,2}"
+# A date, period or version between the document word and the name: "Lohnabrechnung Dezember 2025 Quirin Habermehl",
+# "Lohnabrechnung 12/2025 - Ylvi Habermehl", "Lebenslauf v2 Quirin Habermehl", "Lohnabrechnung #4 Ylvi Habermehl".
+_HR_MONTHS = (
+    r"january|february|march|april|may|june|july|august|september|october|november|december|"
+    r"januar|februar|märz|mai|juni|juli|oktober|dezember|januari|februari|mars|maj|augusti|"
+    r"janvier|février|avril|juin|juillet|août|septembre|octobre|novembre|décembre|"
+    r"enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre|"
+    r"gennaio|febbraio|aprile|maggio|giugno|luglio|settembre|ottobre|dicembre|maart|mei|augustus"
+)
+_HR_DOC_INFIX = (
+    r"(?:\s+(?:(?i:" + _HR_MONTHS + r")\s+)?(?:19|20)\d{2}|\s+\d{1,2}[./-](?:19|20)?\d{2}|\s+[vV]\d{1,2}|\s+#\d{1,4}"
+    r"|\s+(?i:" + _HR_MONTHS + r"))?"
+)
 _HR_DOC_NAME_RE = re.compile(
-    r"(?i:(?<![\w])(?:" + _HR_DOCS_GROUPED + r"))(?P<sep>(?:\s+(?:19|20)\d{2})?\s*[-–—:|]\s*|(?:\s+(?:19|20)\d{2})?\s+(?:for|für|för|pour|para|an(?:\s+(?:die|den))?|to|till|von|från|fra|van)\s+|(?:\s+(?:19|20)\d{2})?\s*\(\s*|(?:\s+(?:19|20)\d{2})?\s+)"
+    r"(?i:(?<![\w])(?:" + _HR_DOCS_GROUPED + r"))(?P<sep>" + _HR_DOC_INFIX + r"\s*[-–—:|]\s*|" + _HR_DOC_INFIX + r"\s+(?:for|für|för|pour|para|an(?:\s+(?:die|den))?|to|till|von|från|fra|van)\s+|" + _HR_DOC_INFIX + r"\s*\(\s*|" + _HR_DOC_INFIX + r"\s+)"
     r"(?P<name>" + _HR_NAME + r")(?=\s*(?:$|[-–—|().,;:]|\d)|\s(?:an|bei|hos|at|to|till)\s(?-i:[A-Z])|\s(?:åk|klass|Klasse|class|grade)\s|\s(?:KW|kw|v\.|vecka|week|wk)\s?\d|\s(?-i:[A-Z][A-Z0-9]{1,2})\s?\d{1,4}(?!\w)|\s(?:v\d{1,2}|Q[1-4]|(?:DE|EN|SV|FR|ES|IT|NL|DA|NO|FI)(?=\s*(?:$|[-–—|(.,;]))|fristlos|ordentlich|final|draft|updated|signed|scan|copy|unterschrieben|entwurf|kopie|englisch|deutsch|english|german|svenska|engelska|tyska|neu|new)(?![\w])|\s(?:januari|februari|mars|april|maj|juni|juli|augusti|september|oktober|november|december|skolan|förskolan|fritids|jobbet|idag|imorgon|igår|schule|kita|heute|morgen|gestern|school|daycare|today|tomorrow|yesterday|tonight)(?![\w]))"
     r"|(?:^|(?<=[\s:|/\\]))(?P<name2>" + _HR_NAME + r")(?=(?:\s\((?:åk|klass|Klasse|class|grade)\s?\w{1,3}\))?\s*[-–—:|]\s*(?i:" + _HR_DOCS_GROUPED + r")(?![\w])"
     # A forwarded or replied application: "Fwd: Ylvi Brennecke CV", "Re: Quirin Habermehl application".
@@ -1027,7 +1040,7 @@ _HR_DOC_NAME_RE = re.compile(
 # Any document word joined to a name in a file name: "Geboorteakte_Ylvi_Habermehl.pdf",
 # "Ratenzahlung-Ylvi-Habermehl.pdf", "Ylvi_Habermehl_Sorgerecht.pdf".
 _HR_DOC_FILE_RE = re.compile(
-    r"(?i:(?<![A-Za-z])(?:" + _HR_DOCS_GROUPED + r"))[_-]"
+    r"(?i:(?<![A-Za-z])(?:" + _HR_DOCS_GROUPED + r"))[_-](?:(?:19|20)\d{2}(?:[_-]\d{2})?[_-]|[vV]\d{1,2}[_-])?"
     r"(?P<name>[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ]+(?P<j>[_-])[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ]+(?:(?P=j)[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ]+)?)"
     r"(?=[_.\- ]|$)"
     r"|(?<![\w-])(?P<name2>[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ]+(?P<k>[_-])[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ]+(?:(?P=k)[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ]+)?)"
