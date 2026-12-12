@@ -6916,3 +6916,33 @@ def test_non_latin_personal_papers_and_ukrainian_meetings():
         assert "PERSON_" in out, (title, out)
     for title in ("Паспорт Услуги", "Справка Об Отсутствии Судимости", "Резюме фильма", "Справка для визы"):
         assert redact_contextually(title) == title
+
+
+def test_research_fitness_and_payment_profiles_protect_unlisted_names():
+    for title in (
+        "Quirin Habermehl | ResearchGate",
+        "Quirin Habermehl (0000-0002-1825-0097) - ORCID",
+        "Quirin Habermehl | Strava",
+        "Quirin Habermehl | Garmin Connect",
+        "Quirin Habermehl - Xing",
+        "Quirin Habermehl - PayPal",
+        "Quirin Habermehl | Venmo",
+        "Revolut - Quirin Habermehl",
+        "Splitwise - Quirin Habermehl",
+    ):
+        for out in _both(title):
+            assert "Quirin" not in out and "Habermehl" not in out, (title, out)
+    for title in (
+        "Quantum Computing | ResearchGate",
+        "Zwift Racing | Strava",
+        "Gravel Rides | Strava",
+        "Morning Ride | Strava",
+        "Attention Mechanisms - Google Scholar",
+        "Sleep Score | Garmin Connect",
+        "Habermehl Lab | ResearchGate",
+        "Summary - PayPal",
+        "Ski Trip | Splitwise",
+        "Crypto Prices - Revolut",
+        "Monthly Statement - Revolut",
+    ):
+        assert redact_contextually(title) == title

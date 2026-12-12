@@ -704,6 +704,10 @@ _PEOPLE_APP_RE = re.compile(
     # Profile pages: "Quirin Habermehl - GitLab", "Ottilie Brandauer – Medium".
     r"gitlab|github|medium|stack\s+overflow|instagram|facebook|mastodon|bluesky|x|twitter|reddit|substack|"
     r"xing|behance|dribbble|"
+    # Research and fitness profiles: "Quirin Habermehl - Google Scholar", "Ylvi Brennecke | Strava".
+    r"researchgate|orcid|google\s+scholar|strava|garmin\s+connect|"
+    # Payment apps title a transfer by the payee: "Quirin Habermehl | Venmo", "Revolut - Ylvi Brennecke".
+    r"venmo|paypal|cash\s+app|revolut|splitwise|swish|vipps|mobilepay|zelle|"
     # HR and recruiting systems: a person-shaped segment is an employee or candidate.
     r"workday|personio|bamboohr|hibob|greenhouse|lever|ashby|teamtailor|recruitee|workable|smartrecruiters|jobvite|icims|successfactors|calendly|"
     # Address books title a card by the person: "Quirin Schneider - Contacts".
@@ -724,7 +728,7 @@ _PROFILE_TITLE_RE = re.compile(
 _PERSON_SEGMENT_RE = re.compile(
     r"(?P<lead>\(\d+\)\s+)?(?P<name>[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ'’]+(?:-[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ'’]+)?"
     r"(?:\s+(?:[a-z]{1,3}\s+)?[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ'’]+(?:-[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ'’]+)?){1,3})"
-    r"(?P<tail>\s+\((?:Guest|External|Gast|Extern|Externe?|Invité|Invitado|Ospite|Gäst|DM)\))?"
+    r"(?P<tail>\s+\((?:Guest|External|Gast|Extern|Externe?|Invité|Invitado|Ospite|Gäst|DM|\d{4}-\d{4}-\d{4}-\d{3}[\dX])\))?"
 )
 _APP_SEGMENT_WORDS = frozenset(
     "chat chats activity calendar files general channel channels home feed notifications jobs messaging network "
@@ -737,7 +741,9 @@ _APP_SEGMENT_WORDS = frozenset(
     "freshsales contact contacts kontakt kontakter lead leads deal deals privacy policy terms service conditions "
     "cookie cookies legal faq support download downloads pricing features blog careers press security help "
     "center centre login sign log account gaming video videos business suite marketplace reels watch explore events "
-    "pages page ads insights memories friends birthdays photos stories top trending".split()
+    "pages page ads insights memories friends birthdays photos stories top trending "
+    "researchgate orcid scholar strava garmin connect venmo paypal app revolut splitwise swish vipps "
+    "mobilepay zelle wallet summary activity request money transfer transfers payment payments balance".split()
 )
 # An owner's room, calendar or notebook names them in the possessive: Zoom's
 # "Torvald Kessling's Personal Meeting Room", "Anna's Calendar".
@@ -1268,7 +1274,10 @@ _PUBLICATION_WORDS = frozenset(
 _HR_APP_NON_NAMES = frozenset(
     "talent pool pools payroll pipeline board portal career careers hiring recruiting recruitment "
     "headcount compensation benefits absence absences vacation holiday holidays shift shifts "
-    "event events types type scheduled availability routing workflows integrations meetings".split()
+    "event events types type scheduled availability routing workflows integrations meetings "
+    "ride rides run runs gravel route routes segment segments club clubs challenge challenges workout workouts "
+    "trail trails lab group publications publication project projects prices crypto stock stocks exchange "
+    "savings vault card cards invest investing trading rates fees limits expenses statement statements".split()
 )
 
 _ROLE_WORDS = frozenset(
@@ -2406,11 +2415,12 @@ class Detector:
                 r"(?i)(?:microsoft\s+)?teams|slack|discord|webex|element|wire|google\s+chat|github|gitlab|x|"
                 r"medium|substack|reddit|stack\s+overflow|workday|personio|bamboohr|hibob|greenhouse|lever|ashby|"
                 r"teamtailor|recruitee|workable|successfactors|calendly|(?:google\s+)?contacts|kontakter|kontakte|(?:google\s+|apple\s+)?photos|hubspot|salesforce|pipedrive|zoho\s+crm|lime\s+crm|"
-                r"upsales|freshsales",
+                r"upsales|freshsales|researchgate|orcid|google\s+scholar|strava|garmin\s+connect|venmo|paypal|cash\s+app|revolut|splitwise|swish|vipps|mobilepay|zelle",
                 app.group(0))
             hr_app = bool(re.fullmatch(
                 r"(?i)workday|personio|bamboohr|hibob|greenhouse|lever|ashby|teamtailor|recruitee|workable|smartrecruiters|jobvite|icims|successfactors|calendly|"
-                r"(?:google\s+)?contacts|kontakter|kontakte|(?:google\s+|apple\s+)?photos",
+                r"(?:google\s+)?contacts|kontakter|kontakte|(?:google\s+|apple\s+)?photos|"
+                r"researchgate|orcid|google\s+scholar|strava|garmin\s+connect|xing|venmo|paypal|cash\s+app|revolut|splitwise|swish|vipps|mobilepay|zelle",
                 app.group(0)))
             if len(parts) > 1:
                 def bad_word(w: str) -> bool:
@@ -2444,12 +2454,19 @@ class Detector:
                     # HR and recruiting systems title a record by the person: "Ylvi Brennecke - Greenhouse".
                     # Applicant tracking systems title a record by the candidate, so there an
                     # unlisted two-word name counts too: "Quirin Habermehl - Workable".
-                    ats_app = bool(re.fullmatch(r"(?i)greenhouse|lever|ashby|teamtailor|recruitee|workable|smartrecruiters|jobvite|icims|personio", app.group(0)))
+                    ats_app = bool(re.fullmatch(
+                        r"(?i)greenhouse|lever|ashby|teamtailor|recruitee|workable|smartrecruiters|jobvite|icims|personio|"
+                        r"researchgate|orcid|strava|garmin\s+connect|xing|venmo|paypal|cash\s+app|revolut|splitwise|swish|vipps|mobilepay|zelle", app.group(0)))
                     hr_person = hr_app and len(words) >= 2 and (
                         self._surname(words[-1])
                         or (ats_app and len(words) == 2
                             and not any(w.casefold() in COMMON_TITLE_WORDS or w.casefold() in PLACE_ORG_NOUNS
-                                        or w.casefold() in ORGANIZATIONS for w in words))) and not any(
+                                        or w.casefold() in ORGANIZATIONS
+                                        # Research topics and activity names on profile sites:
+                                        # "Quantum Computing | ResearchGate", "Zwift Racing | Strava".
+                                        or (re.search(r"(?:ing|tion|ics|ogy|ism|ment|ness|ity|ies)$", w.casefold())
+                                            and w.casefold() not in SURNAMES and not self._first(w))
+                                        for w in words))) and not any(
                         w.casefold() in _DOCUMENT_WORDS or w.casefold() in _PLACE_WORDS or w.casefold() in LOWERCASE_COMMON_WORDS
                         or w.casefold() in _APP_SEGMENT_WORDS or w.casefold() in _ROLE_WORDS
                         or w.casefold() in _HR_APP_NON_NAMES for w in words)
