@@ -7527,3 +7527,21 @@ def test_task_and_board_card_actions():
     ):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_social_profile_updates_hide_the_person():
+    for title in (
+        "Quirin Habermehl updated their profile picture",
+        "Ylvi Brennecke changed her cover photo",
+        "Quirin Habermehl updated his status",
+        "Ylvi Brennecke posted a new photo",
+        "Quirin Habermehl went live",
+        "Ylvi Brennecke added a new story",
+        "Quirin Habermehl hat ein neues Profilbild",
+        "Ylvi Brennecke har uppdaterat sin profilbild",
+    ):
+        for out in _both(title):
+            assert "Habermehl" not in out and "Brennecke" not in out, (title, out)
+    for title in ("Product Team posted a new video", "The Server went live", "Our Website went live"):
+        for out in _both(title):
+            assert out == title, (title, out)
