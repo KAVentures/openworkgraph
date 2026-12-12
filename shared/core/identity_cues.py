@@ -127,7 +127,7 @@ _MEETING_PARTICIPANT = re.compile(
     # "Ylvi Brennecke invited you to …", "Ottilie Brandauer shared a document with you".
     r"has\s+accepted|has\s+declined|has\s+tentatively|has\s+proposed|accepted\s+your|declined\s+your|"
     # E-signature notices: "Ylvi Brennecke has signed your document - DocuSign".
-    r"has\s+signed|signed\s+(?:your|the)\s+(?:document|envelope|agreement|contract)|declined\s+to\s+sign|"
+    r"is\s+requesting\s+your\s+(?:signature|approval)|wants\s+to\s+share\s+(?:files?|a\s+folder|a\s+document)\s+with\s+you|has\s+signed|signed\s+(?:your|the)\s+(?:document|envelope|agreement|contract)|declined\s+to\s+sign|"
     r"har\s+signerat|har\s+undertecknat|hat\s+(?:unterschrieben|unterzeichnet|signiert)|"
     # Messages, mentions, calls and connection requests in Swedish, German and French.
     r"har\s+skickat|skickade\s+dig|hat\s+(?:dir|Ihnen|ihnen)\s+(?:\w+\s+){0,2}(?:gesendet|geschickt)|"
@@ -139,7 +139,7 @@ _MEETING_PARTICIPANT = re.compile(
     r"via\s+(?:Google\s+(?:Docs|Sheets|Slides|Drive|Calendar|Chat)|Slack|Microsoft\s+Teams|Dropbox|DocuSign|Calendly|LinkedIn)|"
     r"invited\s+you|has\s+invited\s+you|shared\s+(?:a|an|the)\s+\w+\s+with\s+you|has\s+shared|"
     r"\(via\s+[A-Z][\w ]{1,30}\)|hat\s+(?:zugesagt|abgesagt)|har\s+(?:tackat|bjudit)|"
-    r"is\s+calling|ringer|ruft\s+an|vous\s+appelle|sent\s+you\s+[$€£]?\d[\d.,]*|requested\s+[$€£]\d[\d.,]*|sent\s+you\s+(?:a|an)|sent\s+(?:a|an)\s+(?:photo|video|"
+    r"is\s+calling|ringer|ruft\s+an|vous\s+appelle|sent\s+you\s+[$€£]?\d[\d.,]*|requested\s+[$€£]\d[\d.,]*|sent\s+you\s+(?:a|an|files|\d+\s+(?:files?|items?))|sent\s+(?:a|an)\s+(?:photo|video|"
     r"voice\s+message|file|sticker|gif|link|message|attachment)|skickade\s+(?:en|ett)|"
     r"har\s+delat|delade\s+(?:ett|en)|bjöd\s+in\s+dig|har\s+bjudit\s+in\s+dig|har\s+accepterat|har\s+avböjt|"
     r"hat\s+(?:ein|eine|einen)\s+\w+\s+(?:mit\s+ihnen|mit\s+dir)\s+geteilt|hat\s+sie\s+eingeladen|"

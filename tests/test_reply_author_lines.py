@@ -7160,3 +7160,23 @@ def test_file_transfers_uploads_and_shared_drives():
     for title in ("Files from Google Drive", "Files from Acme Corp", "Hochgeladen von Admin",
                   "Dateien von Heute", "Apple's Dropbox"):
         assert redact_contextually(title) == title
+
+
+def test_share_offers_access_requests_and_signature_requests():
+    for title in (
+        "Quirin Habermehl sent you files via WeTransfer",
+        "Ylvi Brennecke sent you 3 items - WeTransfer",
+        "Request access from Ylvi Brennecke",
+        "Quirin Habermehl is requesting your signature - Adobe Acrobat Sign",
+        "Ylvi Brennecke wants to share files with you",
+    ):
+        for out in _both(title):
+            assert "Habermehl" not in out and "Brennecke" not in out, (title, out)
+    for title in (
+        "Product Team sent you files via WeTransfer",
+        "Request access from Admin",
+        "Finance Team is requesting your approval",
+        "Acme Corp wants to share a folder with you",
+    ):
+        for out in _both(title):
+            assert out == title, (title, out)
