@@ -56,5 +56,30 @@ Portable CLI files remain outside these controls.
 The store is in the private local auth directory, not the event database;
 there are no exports, MCP reads, auto-upload or automatic capture. A startup
 module disable hides the API and dashboard card but does not stop retention
-and deletion. The local filesystem is not encrypted by OWG. A dedicated
-voice recorder and local transcription remain future work.
+and deletion. The local filesystem is not encrypted by OWG. A dedicated native
+voice recorder remains future work; an optional browser pilot is described below.
+
+## Experimental local voice entry
+
+Set `OWG_OFFLINE_VOICE_PILOT=1` before starting the local dashboard. The
+default remains off. Expand the local voice section and explicitly check
+the already installed English (en-US) speech pack, then start a single
+short dictation. The browser must implement SpeechRecognition.processLocally
+and report availability with processLocally=true. OWG never requests a
+language pack install, cloud fallback, MediaRecorder, raw audio file or
+remote transcription endpoint. See the [MDN local recognition API](https://developer.mozilla.org/en-US/docs/Web/API/SpeechRecognition/processLocally)
+and [availability contract](https://developer.mozilla.org/en-US/docs/Web/API/SpeechRecognition/available_static).
+
+The pilot accepts only a fixed category followed by a 24-hour time range
+("meeting 09:00 to 10:00"). The user supplies an explicit UTC offset and
+reviews the parsed draft before applying it to the manual form. A second
+confirmation is required before storage. Unrecognized phrases and arbitrary
+transcript text are discarded, not logged or sent to the server. A single
+session is bounded to 15 seconds; cancel, blur, hidden page, closing the
+section and range deletion clear the pending draft and abort recognition.
+This feature trusts the browser's local-processing implementation; OWG
+does not independently attest browser networking or OS microphone behavior.
+It is not a continuous recorder, meeting transcription system or general
+voice assistant. Unsupported browsers/languages retain manual entry.
+Synthetic state-machine tests do not establish actual microphone quality,
+browser support or real-world transcription accuracy.

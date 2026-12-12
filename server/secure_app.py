@@ -376,6 +376,8 @@ def _dashboard_html() -> str:
     module_config = json.dumps({
         "modules": dashboard_inventory(_disabled_local_modules),
         "usageEnabled": _module_usage.configured_db() is not None,
+        "offlineVoicePilot": os.environ.get("OWG_OFFLINE_VOICE_PILOT") == "1"
+            and "offline-work-log" not in _disabled_local_modules,
     })
     html = html.replace(
         "</head>", _bootstrap_script() +
