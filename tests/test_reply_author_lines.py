@@ -6540,3 +6540,29 @@ def test_pension_and_benefit_statements_protect_the_person():
     ):
         for out in _both(title):
             assert out == title
+
+
+def test_name_in_last_segment_after_a_document_word():
+    for title in (
+        "Lohnabrechnung - Acme GmbH - Quirin Habermehl",
+        "Payslip | Acme Ltd | Ylvi Habermehl",
+        "Arbeitsvertrag – Siemens AG – Quirin Habermehl.pdf",
+        "Mietvertrag - Wohnung Berlin - Ylvi Habermehl",
+        "Lebenslauf - Senior Engineer - Quirin Habermehl",
+        "Krankmeldung | Schule | Ylvi Habermehl",
+        "CV - Data Scientist - Quirin Habermehl.pdf",
+    ):
+        for out in _both(title):
+            assert "Habermehl" not in out
+    for title in (
+        "Boarding Pass - Lufthansa - Frankfurt Berlin",
+        "Lebenslauf - Senior Engineer - Google Docs",
+        "Arbeitsvertrag – Siemens AG – Muster Vorlage",
+        "Contract - Acme Corp - Master Services Agreement",
+        "Offer - Black Friday - Amazon",
+        "Zeugnis - Klasse Zehn - Gymnasium",
+        "Passport - Renewal Form - Gov Uk",
+        "Resume - Senior Developer - New York",
+        "Offer Letter - Software Engineer - Acme",
+    ):
+        assert redact_contextually(title) == title
