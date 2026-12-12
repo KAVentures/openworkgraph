@@ -6378,3 +6378,35 @@ def test_school_and_university_records_protect_the_student():
     ):
         for out in _both(title):
             assert out == title
+
+
+def test_employment_papers_and_romance_months_protect_the_employee():
+    for title in (
+        "Lettre de licenciement Quirin Habermehl",
+        "Carta de despido Ylvi Habermehl.pdf",
+        "Lettera di licenziamento Quirin Habermehl",
+        "Arbeidskontrakt Ylvi Habermehl",
+        "Certificat de travail - Quirin Habermehl",
+        "Attestation employeur Ylvi Habermehl",
+        "Certificado de empresa Quirin Habermehl",
+        "Werkgeversverklaring Ylvi Habermehl",
+        "Arbeidsgiverattest Quirin Habermehl",
+        "Solde de tout compte Ylvi Habermehl",
+        "Fiche de paie Quirin Habermehl Juin",
+        "Bulletin de salaire Ylvi Habermehl",
+        "Nómina Ylvi Habermehl Octubre",
+    ):
+        for out in _both(title):
+            assert "Habermehl" not in out
+    for title in (
+        "Lettre de licenciement Modèle Gratuit",
+        "Lettera di licenziamento Giusta Causa",
+        "Attestation employeur France Travail",
+        "Werkgeversverklaring Hypotheek Formulier",
+        "Bulletin de salaire Janvier Février",
+        "Fiche de paie Décembre Treizième Mois",
+        "Nómina Enero Febrero",
+        "Busta paga Gennaio Febbraio",
+    ):
+        for out in _both(title):
+            assert out == title
