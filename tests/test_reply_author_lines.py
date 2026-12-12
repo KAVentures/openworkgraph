@@ -7055,3 +7055,19 @@ def test_people_search_and_contact_database_pages():
         "Pricing - Apollo", "Sales Intelligence - ZoomInfo", "Acme GmbH - Crunchbase Company Profile",
     ):
         assert redact_contextually(title) == title
+
+
+def test_more_school_and_childcare_apps_protect_the_pupil():
+    for title in (
+        "Quirin Habermehl | ClassDojo",
+        "Quirin Habermehl - PowerSchool",
+        "Quirin Habermehl - Seesaw",
+        "Quirin Habermehl - Kita-Info-App",
+        "Quirin Habermehl - Librus",
+        "Quirin Habermehl - itslearning",
+    ):
+        for out in _both(title):
+            assert "Quirin" not in out and "Habermehl" not in out, (title, out)
+    for title in ("Grades - PowerSchool", "Class Story - ClassDojo", "Activities - Seesaw",
+                  "Plan lekcji - Librus", "Seesaw Learning Platform"):
+        assert redact_contextually(title) == title
