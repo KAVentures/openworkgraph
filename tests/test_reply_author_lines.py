@@ -6788,3 +6788,18 @@ def test_romance_and_polish_interviews_and_reviews_protect_the_person():
                   "Rozmowa kwalifikacyjna pytania", "Wypowiedzenie umowy wzór", "Carta de demissão Modelo Pronto",
                   "Entretien d'embauche Questions Fréquentes", "Colloquio di lavoro Milano"]:
         assert redact_contextually(title) == title, title
+
+
+def test_nordic_czech_turkish_and_hungarian_cvs_and_interviews_protect_the_person():
+    for title in [
+        "Jobintervju Quirin Habermehl", "Jobsamtale - Quirin Habermehl", "Työhaastattelu Quirin Habermehl",
+        "Pracovní smlouva Quirin Habermehl", "Výpověď Quirin Habermehl", "İş sözleşmesi Quirin Habermehl",
+        "Özgeçmiş Quirin Habermehl", "Životopis Quirin Habermehl", "Ansiluettelo Quirin Habermehl",
+        "Currículo Quirin Habermehl", "Curriculum Quirin Habermehl", "Életrajz Quirin Habermehl",
+    ]:
+        local, hosted = _both(title)
+        assert "Habermehl" not in local and "Habermehl" not in hosted, title
+    for title in ["Curriculum Design Guide", "Curriculum Planning Template", "Currículo Lattes",
+                  "Curriculum Vitae Template Word", "Životopis Vzor", "Özgeçmiş Örnekleri", "Jobintervju Tips",
+                  "Curriculum Mathematics Grade Five", "Curriculum Framework - Ontario"]:
+        assert redact_contextually(title) == title, title
