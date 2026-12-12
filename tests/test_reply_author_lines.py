@@ -7360,3 +7360,23 @@ def test_group_chat_system_notices():
     ):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_offline_last_seen_and_recording_notices():
+    for title in (
+        "Ylvi Brennecke is offline",
+        "Ylvi Brennecke zuletzt online heute um 10:32",
+        "Quirin Habermehl senast aktiv idag",
+        "Ylvi Brennecke is recording audio",
+    ):
+        for out in _both(title):
+            assert "Habermehl" not in out and "Brennecke" not in out, (title, out)
+    for title in (
+        "Support is offline",
+        "Server is offline",
+        "Customer Service ist offline",
+        "Production Database is offline",
+        "Office Printer is offline",
+    ):
+        for out in _both(title):
+            assert out == title, (title, out)
