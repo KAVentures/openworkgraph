@@ -7144,3 +7144,19 @@ def test_marketplace_profiles_shops_and_ebay_handles():
     for title in ("Kinderwagen Bugaboo - Kleinanzeigen", "Coffee Shop Berlin - Etsy", "Handmade Jewelry - Etsy",
                   "Apple's store"):
         assert redact_contextually(title) == title
+
+
+def test_file_transfers_uploads_and_shared_drives():
+    for title in (
+        "Files from Quirin Habermehl - WeTransfer",
+        "Hochgeladen von Quirin Habermehl",
+        "Angefragt von Quirin Habermehl",
+        "Partagé par Quirin Habermehl",
+        "Gedeeld door Quirin Habermehl",
+        "Quirin Habermehl's Dropbox",
+    ):
+        for out in _both(title):
+            assert "Quirin" not in out and "Habermehl" not in out, (title, out)
+    for title in ("Files from Google Drive", "Files from Acme Corp", "Hochgeladen von Admin",
+                  "Dateien von Heute", "Apple's Dropbox"):
+        assert redact_contextually(title) == title

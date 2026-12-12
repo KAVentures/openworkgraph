@@ -202,6 +202,10 @@ STRONG_CUES = (
     r"talk\s+to|speak\s+(?:to|with)|prata\s+med|snacka\s+med|sprich\s+mit|prepared\s+by|written\s+by|drafted\s+by|compiled\s+by|author\s*:|authors\s*:|författare\s*:|"
     r"verfasser(?:in)?\s*:|autor(?:in)?\s*:|auteur\s*:|erstellt\s+von|verfasst\s+von|skriven\s+av|"
     r"upprättad\s+av|framtagen\s+av|rédigé\s+par|"
+    # File transfers and uploads: "Files from …", "Hochgeladen von …", "Angefragt von …", "Partagé par …".
+    r"files?\s+from|dateien\s+von|filer\s+från|hochgeladen\s+von|geteilt\s+von|freigegeben\s+von|angefragt\s+von|"
+    r"angefordert\s+von|delad\s+av|begärd\s+av|partagé\s+par|créé\s+par|modifié\s+par|compartido\s+por|"
+    r"creado\s+por|condiviso\s+da|creato\s+da|gedeeld\s+door|gemaakt\s+door|"
     r"chatt\s+med|chat\s+mit|unterhaltung\s+mit|gespräch\s+mit|conversation\s+avec|discussion\s+avec|"
     r"conversación\s+con|charla\s+con|conversazione\s+con|direktmeddelande\s*:|direktnachricht\s*:|"
     r"message\s+direct\s*:|mensaje\s+directo\s*:|"
@@ -837,7 +841,7 @@ _POSSESSIVE_OWNER_RE = re.compile(
     r"nokia|motorola|nothing|fairphone|framework)['’])"
     r"(?P<name>" + _REPLY_AUTHOR_WORD + r"(?:\s" + _REPLY_AUTHOR_WORD + r"){0,2})(?P<s>['’]s)"
     r"(?=\s(?i:Personal\s+Meeting\s+Room|Personal\s+Room|Zoom\s+Meeting|Meeting\s+Room|Calendar|Inbox|OneDrive|"
-    r"Notebook|Workspace|Profile|Notes|Desk|Team\s+Site|Files|Drive|Board)(?![\w])"
+    r"Notebook|Workspace|Profile|Notes|Desk|Team\s+Site|Files|Drive|Board|Dropbox|Box|iCloud\s+Drive)(?![\w])"
     # Default device names stand alone: "Quirin's iPhone", "Ylvi Brennecke's MacBook Pro (2)".
     r"|\s(?:iPhone|iPad(?:\s+(?:Pro|Air|mini))?|MacBook(?:\s+(?:Pro|Air))?|iMac|Mac\s+(?:mini|Studio|Pro)|"
     r"AirPods(?:\s+(?:Pro|Max))?|Apple\s+Watch|Pixel(?:\s+\d+\w*)?|Galaxy(?:\s+[A-Z]?\d+\w*)?|ThinkPad|"
