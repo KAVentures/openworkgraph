@@ -6694,3 +6694,11 @@ def test_apostrophe_and_mac_surnames_after_document_words():
         assert name not in local and name not in hosted, title
     for title in ["Bewerbung MacBook Pro", "Bewerbung McKinsey Berlin", "Rechnung McAfee Total"]:
         assert redact_contextually(title) == title, title
+
+
+def test_forms_of_address_stay_outside_the_person_token():
+    plain = redact_contextually("Arbeitszeugnis Quirin Habermehl")
+    assert "Habermehl" not in plain
+    token = plain.split()[-1]
+    for label in ["Herr", "Herrn", "Sohn", "Mr"]:
+        assert redact_contextually(f"Arbeitszeugnis {label} Quirin Habermehl") == f"Arbeitszeugnis {label} {token}", label

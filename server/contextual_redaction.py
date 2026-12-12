@@ -1006,7 +1006,11 @@ _DOCUMENT_WORDS = frozenset(
 )
 # A double-barrelled surname stays whole: "Lönesamtal Åsa Öberg-Ståhl".
 # "Ausländerbehörde Termin Quirin Habermehl": an appointment label before the name.
-_LEADING_LABEL_WORDS = frozenset("termin termine appointment tid besuch besök bewerbung initiativbewerbung ansökan application".split())
+_LEADING_LABEL_WORDS = frozenset(
+    "termin termine appointment tid besuch besök bewerbung initiativbewerbung ansökan application "
+    # "Arbeitszeugnis Herr Quirin Habermehl", "Krankmeldung Sohn Quirin Habermehl": the same person as without the label.
+    "herr herrn frau mr mrs ms miss sohn tochter son daughter dotter kind child".split()
+)
 _HR_DOCS_GROUPED = _grouped_alternation(_HR_DOCS)
 # Venue words that open a place's own name ("Hotel Sacher Wien", "Restaurant Lindenhof").
 _VENUE_HEAD_WORDS = frozenset(
