@@ -7581,3 +7581,21 @@ def test_join_requests_removals_blocks_and_unfollows():
     for title in ("Bot was removed from the group", "Who Wants To Join", "Your Firewall blocked you"):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_playlists_hide_people_but_not_channels():
+    for out in _both("Quirin Habermehl has started following your playlist"):
+        assert "Habermehl" not in out
+    for title in ("Made for Anna Lindqvist", "Playlist by Erik Johansson - Spotify", "Spellista av Anna Lindqvist"):
+        for out in _both(title):
+            assert "Lindqvist" not in out and "Johansson" not in out, (title, out)
+    for title in (
+        "Made For Each Other",
+        "Playlist by Lofi Girl",
+        "Spellista av Sveriges Radio",
+        "Made for iPhone",
+        "Made for Kids",
+        "Made for Business Travel",
+    ):
+        for out in _both(title):
+            assert out == title, (title, out)
