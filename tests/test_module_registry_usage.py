@@ -128,6 +128,8 @@ def test_registered_router_composition_with_real_fastapi_routes():
             router = APIRouter()
             path = f"/v1/{item.key}/{index}/{{case_id}}"
             router.add_api_route(path, lambda: {"ok": True}, methods=["GET"])
+            if item.dashboard_script_url and len(item.router_modules) == 1:
+                router.add_api_route(item.dashboard_script_url, lambda: "script", methods=["GET"])
             app.include_router(registry.claim(item.key, name, router))
             assert registry.owner("GET", path) == item.key
     registry.assert_complete()
@@ -162,7 +164,7 @@ def test_dashboard_usage_allowlist_and_v2_migration(tmp_path):
 def test_dashboard_manifest_mount_points_unique():
     from server.module_registry import dashboard_inventory
     inventory = dashboard_inventory()
-    assert set(inventory) == {"event-log", "focus-report", "communications", "automation-monitoring", "offline-work-log"}
+    assert set(inventory) == {"event-log", "focus-report", "communications", "automation-monitoring", "offline-work-log", "time-allocation"}
     assert len({item["card"] for item in inventory.values()}) == len(inventory)
     for item in MANIFESTS:
         if item.key in inventory:
@@ -183,3 +185,24 @@ def test_disable_policy_rejects_not_yet_isolated_modules():
     for value in ("event-log", "agent-procurement", "unknown", "focus-report,communications"):
         with pytest.raises(ValueError, match="unsupported"):
             parse_disabled_modules(value)
+
+
+def test_disable_manifest_maps_only_explicit_static_script_urls():
+    from server.module_registry import disabled_dashboard_scripts, parse_disabled_modules
+    disabled = parse_disabled_modules("focus-report,time-allocation,offline-work-log")
+    assert set(disabled_dashboard_scripts(disabled)) == {
+        "/focus-report.js", "/time-allocation.js", "/offline-work-log.js"}
+    with pytest.raises(ValueError):
+        disabled_dashboard_scripts(frozenset({"communications"}))
+
+
+def test_incomplete_or_duplicate_dashboard_manifest_rejected():
+    from dataclasses import replace
+    focus = next(item for item in MANIFESTS if item.key == "focus-report")
+    with pytest.raises(ValueError, match="incomplete"):
+        ModuleRegistry((replace(focus, dashboard_script_url=None),))
+    other = replace(focus, key="other", router_modules=("server.other",))
+    with pytest.raises(ValueError, match="duplicate dashboard"):
+        ModuleRegistry((focus, other))
+    with pytest.raises(ValueError, match="script route is missing"):
+        ModuleRegistry((focus,)).claim(focus.key, focus.router_modules[0], _router("/v1/focus-report"))

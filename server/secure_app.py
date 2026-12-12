@@ -368,11 +368,9 @@ def _connection_override_script() -> str:
 def _dashboard_html() -> str:
     html = DASHBOARD.read_text(encoding="utf-8")
     # Omit the inventoried module script as well as its API routes at startup.
-    if "focus-report" in _disabled_local_modules:
-        html = html.replace('<script src="/focus-report.js"></script>', "")
-    if "offline-work-log" in _disabled_local_modules:
-        html = html.replace('<script src="/offline-work-log.js"></script>', "")
-    from .module_registry import dashboard_inventory
+    from .module_registry import dashboard_inventory, disabled_dashboard_scripts
+    for script_url in disabled_dashboard_scripts(_disabled_local_modules):
+        html = html.replace(f'<script src="{script_url}"></script>', "")
     module_config = json.dumps({
         "modules": dashboard_inventory(_disabled_local_modules),
         "usageEnabled": _module_usage.configured_db() is not None,
@@ -867,7 +865,9 @@ app.include_router(_automation_pipeline_router)
 from .review_choice_routes import router as _review_choice_router  # noqa: E402
 app.include_router(_review_choice_router)
 from .time_allocation_routes import router as _time_allocation_router  # noqa: E402
-app.include_router(_time_allocation_router)
+_time_allocation_validated = _module_registry.claim("time-allocation", "server.time_allocation_routes", _time_allocation_router)
+if "time-allocation" not in _disabled_local_modules:
+    app.include_router(_time_allocation_validated)
 
 _module_registry.assert_complete()
 

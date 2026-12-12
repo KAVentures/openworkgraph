@@ -2,9 +2,9 @@
 
 This is an incremental migration, not a replacement dashboard or new permission
 system. Preserve the existing route ordering, handler checks and all legacy MCP
-clients. The first inventory owns local event-log route groups and agent
-procurement routes, focus reporting, communications mining and automation
-monitoring. Other event-log surfaces, process intelligence, SAP, ServiceNow,
+clients. The current inventory owns local event-log route groups and agent
+procurement routes, focus reporting, time allocation, offline declarations,
+communications mining and automation monitoring. Other event-log surfaces, process intelligence, SAP, ServiceNow,
 Gateway and hosted MCP still require separate inventory and migration.
 
 ## Inspect the registry
@@ -79,12 +79,12 @@ API counts as if they were distinct user sessions. Optional module tools and hos
 
 ## Dashboard lifecycle and interaction measurement
 
-The four inventoried dashboard cards register their existing build functions
+The six inventoried dashboard cards register their existing build functions
 through a shared lifecycle registry, preserving their original script order,
 DOM-ready behavior, standalone test fallback and existing security checks.
 The manifest publishes fixed card and panel mount points. This is not yet a
 fully isolated plugin loader: legacy globals and cross-card dependencies
-remain. Only the isolated Focus Report pilot can be disabled at startup.
+remain. Focus Report, Time Allocation and Offline Work Declarations can be disabled at startup.
 
 For opted-in pilots only, the browser reports the first trusted click on an
 interactive control inside each visible registered card per loaded page.
@@ -101,7 +101,7 @@ To fully modularize the dashboard, inventory global dependencies, move module
 layout and event handling behind explicit interfaces, and test the original
 screens before moving scripts or enabling feature switches.
 
-## First local module disable pilot
+## Local module disable pilots
 
 By default every existing module remains enabled. To disable the local Focus
 Report feature, set `OWG_DISABLED_LOCAL_MODULES=focus-report` before starting
@@ -110,8 +110,16 @@ and mount point are omitted from the dashboard, and dashboard usage reports
 for it are rejected. No evidence is deleted or capture behavior changed.
 Restart without the setting to re-enable it.
 
+Time Allocation and Offline Work Declarations have the same opt-out seam.
+Combine supported keys with commas, e.g.
+`OWG_DISABLED_LOCAL_MODULES=focus-report,time-allocation,offline-work-log`.
+Static script URLs are declared in the manifest and omitted by the existing
+composition root. Offline declaration retention and deletion continue even
+when its UI is disabled. Time Allocation's report and CSV routes are both
+removed, but retained evidence is untouched.
+
 This setting is intentionally not a general privacy or authorization policy:
-it disables one local product surface, not the underlying evidence or other
-permitted ways to read it. Other modules are rejected rather than partially
-disabled until their routes, dependencies, background work, MCP and Gateway
-surfaces have been assessed. The setting is read once at application startup.
+it disables specified local product surfaces, not underlying evidence or
+other permitted ways to read it. Other modules are rejected rather than
+partially disabled until their routes, dependencies, background work, MCP and
+Gateway surfaces have been assessed. The setting is read once at startup.

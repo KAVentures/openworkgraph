@@ -22,6 +22,8 @@ class ModuleManifest:
     dashboard_card_id: str | None = None
     dashboard_panel_id: str | None = None
     local_disable_supported: bool = False
+    # Public static script URL (distinct from its source-tree file path).
+    dashboard_script_url: str | None = None
 
 
 MANIFESTS = (
@@ -33,6 +35,7 @@ MANIFESTS = (
         ("docs/EVENT_LOG_WORKSPACE.md",),
         ("tests/test_event_log_workspace.py",),
         dashboard_card_id="owgEventLogCard", dashboard_panel_id="panel-evidence",
+        dashboard_script_url="/event-log-workspace.js",
         # Process intelligence is a separately authorized surface, not owned
         # by this initial local route-group inventory.
     ),
@@ -43,6 +46,7 @@ MANIFESTS = (
         ("docs/FOCUS_REPORT.md",),
         ("tests/test_focus_report.py",),
         dashboard_card_id="owgFocusReport", dashboard_panel_id="panel-export",
+        dashboard_script_url="/focus-report.js",
         local_disable_supported=True,
     ),
     ModuleManifest(
@@ -52,6 +56,7 @@ MANIFESTS = (
         ("docs/COMMUNICATIONS_MINING.md",),
         ("tests/test_communications_mining.py",),
         dashboard_card_id="owgCommsCard", dashboard_panel_id="panel-evidence",
+        dashboard_script_url="/communications-mining.js",
     ),
     ModuleManifest(
         "automation-monitoring", "Automation monitoring",
@@ -60,6 +65,7 @@ MANIFESTS = (
         ("docs/AUTOMATION_MONITORING.md",),
         ("tests/test_automation_monitoring.py",),
         dashboard_card_id="owgMonitorCard", dashboard_panel_id="panel-evidence",
+        dashboard_script_url="/automation-monitoring.js",
     ),
     ModuleManifest(
         "offline-work-log", "Offline work declarations",
@@ -68,6 +74,17 @@ MANIFESTS = (
         ("docs/OFFLINE_WORK_LOG.md",),
         ("tests/test_offline_work_dashboard.py",),
         dashboard_card_id="owgOfflineWorkLog", dashboard_panel_id="panel-export",
+        dashboard_script_url="/offline-work-log.js",
+        local_disable_supported=True,
+    ),
+    ModuleManifest(
+        "time-allocation", "Time allocation",
+        ("server.time_allocation_routes",),
+        ("dashboard/time_allocation.js",),
+        ("docs/TIME_ALLOCATION.md",),
+        ("tests/test_time_allocation.py", "tests/browser/time_allocation.cjs"),
+        dashboard_card_id="owgTimeAllocation", dashboard_panel_id="panel-export",
+        dashboard_script_url="/time-allocation.js",
         local_disable_supported=True,
     ),
     ModuleManifest(
@@ -92,6 +109,15 @@ def parse_disabled_modules(value: str) -> frozenset[str]:
     return keys
 
 
+def disabled_dashboard_scripts(disabled: frozenset[str]) -> tuple[str, ...]:
+    """Static asset URLs to omit; never construct a path from user input."""
+    supported = {item.key: item.dashboard_script_url for item in MANIFESTS
+                 if item.local_disable_supported}
+    if not disabled <= supported.keys():
+        raise ValueError("unsupported local module disable setting")
+    return tuple(url for key, url in supported.items() if key in disabled and url is not None)
+
+
 def dashboard_inventory(disabled: frozenset[str] = frozenset()) -> dict[str, dict[str, str]]:
     """Static enabled mount points only; no work data or permissions."""
     return {
@@ -106,6 +132,21 @@ class ModuleRegistry:
         self._manifests = {item.key: item for item in manifests}
         if len(self._manifests) != len(manifests):
             raise ValueError("duplicate module keys")
+        scripts: set[str] = set()
+        mounts: set[str] = set()
+        for item in manifests:
+            card_fields = (item.dashboard_card_id, item.dashboard_panel_id, item.dashboard_script_url)
+            if any(card_fields) and not all(card_fields):
+                raise ValueError("incomplete dashboard module mount")
+            if item.dashboard_card_id:
+                if item.dashboard_card_id in mounts or item.dashboard_script_url in scripts:
+                    raise ValueError("duplicate dashboard module mount")
+                if not item.dashboard_assets:
+                    raise ValueError("dashboard mount has no inventoried asset")
+                mounts.add(item.dashboard_card_id)
+                scripts.add(item.dashboard_script_url)
+            if item.local_disable_supported and item.dashboard_assets and not all(card_fields):
+                raise ValueError("disableable dashboard module has no complete mount")
         self._declared: dict[str, str] = {}
         for item in manifests:
             for name in item.router_modules:
@@ -132,6 +173,13 @@ class ModuleRegistry:
             if isinstance(path, str) and path.startswith("/v1/"):
                 for method in getattr(route, "methods", ()) or ():
                     routes.add((method, path))
+        if self._manifests[module_key].dashboard_script_url and len(self._manifests[module_key].router_modules) == 1:
+            expected_script = self._manifests[module_key].dashboard_script_url
+            # Validate the script endpoint exists in the declared router.
+            if not any(getattr(route, "path", "") == expected_script
+                       and "GET" in (getattr(route, "methods", ()) or ())
+                       for route in router.routes):
+                raise ValueError("declared dashboard script route is missing")
         for route_key in routes:
             owner = self._route_owners.get(route_key)
             if owner is not None and owner != module_key:
