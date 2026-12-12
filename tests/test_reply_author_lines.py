@@ -6594,3 +6594,25 @@ def test_dates_and_versions_between_document_word_and_name():
     ):
         for out in _both(title):
             assert out == title
+
+
+def test_name_in_first_segment_before_a_personal_document_word():
+    for title in (
+        "Quirin Habermehl - Acme GmbH - Lohnabrechnung",
+        "Ylvi Habermehl | Senior Engineer | Lebenslauf.pdf",
+        "Quirin Habermehl – Siemens AG – Arbeitsvertrag",
+        "Ylvi Habermehl - Software Engineer - Resume",
+    ):
+        for out in _both(title):
+            assert "Habermehl" not in out
+    for title in (
+        "Senior Engineer - Acme GmbH - Lebenslauf",
+        "Google Docs - Templates - Resume",
+        "Human Resources - Forms - Payslip",
+        "Website Redesign - Acme - Contract",
+        "Kitchen Renovation - Builder - Contract",
+        "Muster Vorlage - Kostenlos - Lebenslauf",
+        "Data Science - Berlin - CV",
+        "Microsoft Word - Templates - Cover Letter",
+    ):
+        assert redact_contextually(title) == title
