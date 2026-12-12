@@ -7180,3 +7180,26 @@ def test_share_offers_access_requests_and_signature_requests():
     ):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_friend_requests_new_friends_and_photo_albums():
+    for title in (
+        "Quirin Habermehl ist jetzt mit dir befreundet",
+        "Ylvi Brennecke accepted your friend request",
+        "Freundschaftsanfrage von Ylvi Brennecke",
+        "Vänförfrågan från Ylvi Brennecke",
+    ):
+        for out in _both(title):
+            assert "Habermehl" not in out and "Brennecke" not in out, (title, out)
+    for title in ("Photos of Anna Lindqvist - Google Photos", "Bilder på Erik Johansson"):
+        for out in _both(title):
+            assert "Lindqvist" not in out and "Johansson" not in out, (title, out)
+    for title in (
+        "Photos of Paris - Google Photos",
+        "Pictures of Golden Retrievers",
+        "Fotos von Berlin Mitte",
+        "Photos of Victoria Falls",
+        "Freundschaftsanfrage von Product Hunt",
+    ):
+        for out in _both(title):
+            assert out == title, (title, out)

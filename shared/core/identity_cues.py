@@ -127,7 +127,7 @@ _MEETING_PARTICIPANT = re.compile(
     # "Ylvi Brennecke invited you to …", "Ottilie Brandauer shared a document with you".
     r"has\s+accepted|has\s+declined|has\s+tentatively|has\s+proposed|accepted\s+your|declined\s+your|"
     # E-signature notices: "Ylvi Brennecke has signed your document - DocuSign".
-    r"is\s+requesting\s+your\s+(?:signature|approval)|wants\s+to\s+share\s+(?:files?|a\s+folder|a\s+document)\s+with\s+you|has\s+signed|signed\s+(?:your|the)\s+(?:document|envelope|agreement|contract)|declined\s+to\s+sign|"
+    r"ist\s+jetzt\s+mit\s+(?:dir|Ihnen)\s+befreundet|är\s+nu\s+(?:din\s+vän|vän\s+med\s+dig)|is\s+now\s+your\s+friend|accepted\s+your\s+friend\s+request|is\s+requesting\s+your\s+(?:signature|approval)|wants\s+to\s+share\s+(?:files?|a\s+folder|a\s+document)\s+with\s+you|has\s+signed|signed\s+(?:your|the)\s+(?:document|envelope|agreement|contract)|declined\s+to\s+sign|"
     r"har\s+signerat|har\s+undertecknat|hat\s+(?:unterschrieben|unterzeichnet|signiert)|"
     # Messages, mentions, calls and connection requests in Swedish, German and French.
     r"har\s+skickat|skickade\s+dig|hat\s+(?:dir|Ihnen|ihnen)\s+(?:\w+\s+){0,2}(?:gesendet|geschickt)|"
