@@ -1029,7 +1029,7 @@ _HR_DOC_INFIX = (
     r"|\s+(?i:" + _HR_MONTHS + r"))?"
 )
 _HR_DOC_NAME_RE = re.compile(
-    r"(?i:(?<![\w])(?:" + _HR_DOCS_GROUPED + r"))(?P<sep>" + _HR_DOC_INFIX + r"\s*[-–—:|]\s*|" + _HR_DOC_INFIX + r"\s+(?:for|für|för|pour|para|an(?:\s+(?:die|den))?|to|till|von|från|fra|van)\s+|" + _HR_DOC_INFIX + r"\s*\(\s*|" + _HR_DOC_INFIX + r"\s+)"
+    r"(?i:(?<![\w])(?:" + _HR_DOCS_GROUPED + r"))(?P<sep>" + _HR_DOC_INFIX + r"\s*[-–—:|]\s*|" + _HR_DOC_INFIX + r"\s+(?:for|für|för|pour|para|an(?:\s+(?:die|den))?|to|till|von|från|fra|van|of)\s+|" + _HR_DOC_INFIX + r"\s*\(\s*|" + _HR_DOC_INFIX + r"\s+)"
     r"(?P<name>" + _HR_NAME + r")(?=\s*(?:$|[-–—|().,;:]|\d)|\s(?:an|bei|hos|at|to|till)\s(?-i:[A-Z])|\s(?:åk|klass|Klasse|class|grade)\s|\s(?:KW|kw|v\.|vecka|week|wk)\s?\d|\s(?-i:[A-Z][A-Z0-9]{1,2})\s?\d{1,4}(?!\w)|\s(?:v\d{1,2}|Q[1-4]|(?:DE|EN|SV|FR|ES|IT|NL|DA|NO|FI)(?=\s*(?:$|[-–—|(.,;]))|fristlos|ordentlich|final|draft|updated|signed|scan|copy|unterschrieben|entwurf|kopie|englisch|deutsch|english|german|svenska|engelska|tyska|neu|new)(?![\w])|\s(?:januari|februari|mars|april|maj|juni|juli|augusti|september|oktober|november|december|skolan|förskolan|fritids|jobbet|idag|imorgon|igår|schule|kita|heute|morgen|gestern|school|daycare|today|tomorrow|yesterday|tonight)(?![\w]))"
     r"|(?:^|(?<=[\s:|/\\]))(?P<name2>" + _HR_NAME + r")(?=(?:\s\((?:åk|klass|Klasse|class|grade)\s?\w{1,3}\))?\s*[-–—:|]\s*(?i:" + _HR_DOCS_GROUPED + r")(?![\w])"
     # A forwarded or replied application: "Fwd: Ylvi Brennecke CV", "Re: Quirin Habermehl application".
@@ -1107,7 +1107,7 @@ _HR_DOC_NAME_VARIANT_RE = re.compile(
     r"(?=[ \t]*[-–—:|][ \t]*(?i:" + _HR_DOCS_GROUPED + r")(?![\w])"
     r"|[ \t]+(?i:cv|resume|résumé|lebenslauf|payslip|contract|passport)\.(?i:pdf|docx?)"
     r"|[ \t]*\((?i:" + _HEALTH_WORDS + r")\))"
-    r"|(?i:(?<![\w])(?:" + _HR_DOCS_GROUPED + r"))(?:[ \t]*[-–—:|][ \t]*|(?P<space2>[ \t]+))(?P<name2>" + _HR_NAME_VARIANT + r")(?=[ \t]*(?:$|[-–—|(,;]))"
+    r"|(?i:(?<![\w])(?:" + _HR_DOCS_GROUPED + r"))(?:[ \t]*[-–—:|][ \t]*|(?P<space2>[ \t]+))(?P<name2>" + _HR_NAME_VARIANT + r")(?=[ \t]*(?:$|[-–—|(,;])|\.(?i:pdf|docx?|jpe?g|png)$)"
 )
 # A couple after the same document words: "Steuererklärung 2023 Quirin und Ylvi Habermehl".
 _HR_DOC_COUPLE_RE = re.compile(
@@ -2023,7 +2023,11 @@ class Detector:
                    or w.casefold() in _GENERIC_GREETING for w in words):
                 return m.group(0)
             # "Arbeitsvertrag Anlage A.": after a bare space only the comma form counts.
-            if key == "name2" and m.group("space2") and "," not in raw:
+            # "Lebenslauf Q. Habermehl": an initial before a surname still names the person.
+            if key == "name2" and m.group("space2") and "," not in raw and not re.match(r"[A-ZÀ-ÖØ-Þ]\.", raw):
+                return m.group(0)
+            # "Mietvertrag S. Berlin": an initial before a city names a place.
+            if re.match(r"[A-ZÀ-ÖØ-Þ]\.", raw) and (_fold(words[-1]) in _CITY_SURNAMES or words[-1].casefold() in _CITY_SURNAMES):
                 return m.group(0)
             if "," in raw:
                 last, first = (part.strip() for part in raw.split(",", 1))

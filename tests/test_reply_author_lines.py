@@ -6616,3 +6616,26 @@ def test_name_in_first_segment_before_a_personal_document_word():
         "Microsoft Word - Templates - Cover Letter",
     ):
         assert redact_contextually(title) == title
+
+
+def test_of_and_initials_after_document_words_protect_the_person():
+    for title in (
+        "CV of Quirin Habermehl",
+        "Lebenslauf Q. Habermehl",
+        "Payslip Y. Habermehl.pdf",
+    ):
+        for out in _both(title):
+            assert "Habermehl" not in out
+    for title in (
+        "Contract of Employment Acme",
+        "Certificate of Employment Template",
+        "Proof of Address Utility Bill",
+        "Letter of Recommendation Sample",
+        "Power of Attorney Form",
+        "CV of the Year Award",
+        "Lebenslauf A. Muster",
+        "Mietvertrag S. Berlin",
+        "Arbeitsvertrag Anlage A.",
+    ):
+        for out in _both(title):
+            assert out == title
