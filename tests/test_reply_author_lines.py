@@ -6716,3 +6716,26 @@ def test_file_names_with_shouted_surnames_particles_and_prefixes():
     for title in ["Arbeitsvertrag_Teilzeit_NRW.pdf", "Lohnabrechnung_Acme_GMBH.pdf", "Zeugnis_Klasse_IGS.pdf",
                   "Mietvertrag_Wohnung_von_Vermieter.pdf", "Lebenslauf_Universität_zu_Köln.pdf"]:
         assert redact_contextually(title) == title, title
+
+
+def test_job_application_subjects_protect_the_candidate():
+    for title in [
+        "AW: Bewerbung als Softwareentwickler – Quirin Habermehl",
+        "Re: Application for Senior Engineer - Quirin Habermehl",
+        "Fwd: Bewerbung Quirin Habermehl",
+        "Bewerbung als Entwickler (Quirin Habermehl)",
+        "Candidature spontanée - Quirin Habermehl",
+        "Initiativbewerbung von Quirin Habermehl",
+        "Bewerbung um ein Praktikum - Quirin Habermehl",
+        "Job application Quirin Habermehl - Backend Developer",
+        "Application Support - Anna Lindqvist",
+    ]:
+        local, hosted = _both(title)
+        for name in ("Habermehl", "Lindqvist"):
+            assert name not in local and name not in hosted, title
+    for title in ["Application Load Balancer - AWS Console", "Application Express - Oracle Apex",
+                  "Application Development Manager - Seattle Washington", "Bewerbung Software Engineer",
+                  "Bewerbung Tipps - Karrierebibel", "Candidature Master Informatique - Sorbonne",
+                  "Job application Backend Developer - Berlin", "Bewerbung Lehrer Baden Württemberg",
+                  "Application for Planning Permission - Camden Council", "Bewerbung Muster - Vorlage Download"]:
+        assert redact_contextually(title) == title, title
