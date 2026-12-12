@@ -6886,3 +6886,17 @@ def test_turkish_hungarian_and_finnish_meetings_protect_the_person():
                   "Satış Ekibi ile toplantı", "Pazarlama Departmanı ile görüşme", "Találkozó Budapest Központ",
                   "Tapaaminen Helsinki Toimisto"]:
         assert redact_contextually(title) == title, title
+
+
+def test_turkish_hungarian_polish_and_czech_salutations_protect_the_person():
+    for title in ["Sayın Quirin Habermehl", "Kedves Quirin Habermehl", "Tisztelt Habermehl Quirin", "Szia Quirin Habermehl",
+                  "Szanowny Panie Quirin Habermehl", "Szanowna Pani Ylvi Habermehl", "Vážený pane Habermehl",
+                  "Dobrý den Quirin Habermehl", "Quirin Habermehl Bey"]:
+        local, hosted = _both(title)
+        assert "Habermehl" not in local and "Habermehl" not in hosted, title
+    for title in ["Quirin Bey", "Ylvi Hanım"]:
+        assert redact_contextually(title).startswith("PERSON_"), title
+    for title in ["Merhaba Dünya", "Kedves Ügyfelünk", "Tisztelt Ügyfelünk", "Tisztelt Hölgyem Uram", "Sayın Yetkili",
+                  "Sayın Müşterimiz", "Dobrý den Všem", "Szanowni Państwo", "Pani Domu Magazyn", "Pan Seared Salmon",
+                  "Kahve Bey Menü", "Müdür Bey", "Komşu Hanım"]:
+        assert redact_contextually(title) == title, title
