@@ -125,3 +125,33 @@ with TestClient(app) as client:
     assert client.post(dashboard, headers=owner).status_code == 204
     assert snapshot(counter_path) == result
 ''', tmp_path)
+
+
+def test_focus_report_disabled_at_startup_removes_local_surface(tmp_path):
+    _run(SEED + r'''
+import os
+from pathlib import Path
+from fastapi.testclient import TestClient
+
+os.environ["OWG_DISABLED_LOCAL_MODULES"] = "focus-report"
+os.environ["OWG_MODULE_USAGE_DB"] = str(Path(os.environ["WORKFLOW_OBSERVER_DATA"]).parent / "usage.sqlite")
+from server.secure_app import app
+from server import local_auth
+with TestClient(app) as client:
+    owner = {"Authorization": "OWG-Session " + local_auth.create_dashboard_session()}
+    bearer = {"Authorization": "Bearer " + local_auth.ensure_api_token()}
+    path = "/v1/focus-report?start=2024-03-04&end=2024-03-04"
+    assert client.get(path, headers=owner).status_code == 404
+    assert client.get(path, headers=bearer).status_code == 404
+    assert client.get("/focus-report.js").status_code == 404
+    html = client.get("/").text
+    assert '<script src="/focus-report.js"></script>' not in html
+    assert '"focus-report": {"card"' not in html
+    assert '<script src="/communications-mining.js"></script>' in html
+    assert client.post("/v1/module-usage/dashboard/focus-report", headers=owner).status_code == 422
+    assert not Path(os.environ["OWG_MODULE_USAGE_DB"]).exists()
+    assert client.get("/health").status_code == 200
+    # Changing the process environment after import cannot toggle access.
+    os.environ.pop("OWG_DISABLED_LOCAL_MODULES")
+    assert client.get(path, headers=owner).status_code == 404
+''', tmp_path)

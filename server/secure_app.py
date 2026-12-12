@@ -367,9 +367,12 @@ def _connection_override_script() -> str:
 
 def _dashboard_html() -> str:
     html = DASHBOARD.read_text(encoding="utf-8")
+    # Omit the inventoried module script as well as its API routes at startup.
+    if "focus-report" in _disabled_local_modules:
+        html = html.replace('<script src="/focus-report.js"></script>', "")
     from .module_registry import dashboard_inventory
     module_config = json.dumps({
-        "modules": dashboard_inventory(),
+        "modules": dashboard_inventory(_disabled_local_modules),
         "usageEnabled": _module_usage.configured_db() is not None,
     })
     html = html.replace(
@@ -695,7 +698,7 @@ async def record_dashboard_module_interaction(request: Request, module: str):
     from .module_registry import DASHBOARD_MODULE_KEYS
     if not _dashboard_authenticated(request):
         return _json_error("dashboard session required", 403)
-    if module not in DASHBOARD_MODULE_KEYS or request.url.query:
+    if module not in DASHBOARD_MODULE_KEYS or module in _disabled_local_modules or request.url.query:
         return _json_error("unknown dashboard module or unexpected query", 422)
     # This endpoint accepts no payload. Bound it without loading arbitrary data.
     async for chunk in request.stream():
@@ -821,7 +824,8 @@ app.include_router(_local_source_router)
 # Explicit local human-reviewed Open Work declarations; no MCP/AI bearer rights.
 from .open_work_declaration_routes import router as _open_work_declaration_router  # noqa: E402
 app.include_router(_open_work_declaration_router)
-from .module_registry import ModuleRegistry  # noqa: E402
+from .module_registry import ModuleRegistry, parse_disabled_modules  # noqa: E402
+_disabled_local_modules = parse_disabled_modules(os.environ.get("OWG_DISABLED_LOCAL_MODULES", ""))
 _module_registry = ModuleRegistry()
 from .event_log_routes import router as _event_log_router  # noqa: E402
 app.include_router(_module_registry.claim("event-log", "server.event_log_routes", _event_log_router))
@@ -843,7 +847,9 @@ app.include_router(_module_registry.claim("automation-monitoring", "server.autom
 from .communications_routes import router as _communications_router  # noqa: E402
 app.include_router(_module_registry.claim("communications", "server.communications_routes", _communications_router))
 from .focus_report_routes import router as _focus_report_router  # noqa: E402
-app.include_router(_module_registry.claim("focus-report", "server.focus_report_routes", _focus_report_router))
+_focus_report_validated = _module_registry.claim("focus-report", "server.focus_report_routes", _focus_report_router)
+if "focus-report" not in _disabled_local_modules:
+    app.include_router(_focus_report_validated)
 from .process_pdd_routes import router as _process_pdd_router  # noqa: E402
 app.include_router(_process_pdd_router)
 from .agent_procurement_routes import router as _agent_procurement_router  # noqa: E402

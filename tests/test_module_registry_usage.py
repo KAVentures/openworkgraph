@@ -170,3 +170,16 @@ def test_dashboard_manifest_mount_points_unique():
             assert item.dashboard_card_id in source
             assert item.dashboard_panel_id in source
             assert f"register('{item.key}',build)" in source
+
+
+def test_disable_policy_rejects_not_yet_isolated_modules():
+    from server.module_registry import dashboard_inventory, parse_disabled_modules
+
+    assert parse_disabled_modules("") == frozenset()
+    disabled = parse_disabled_modules(" focus-report ")
+    assert disabled == {"focus-report"}
+    assert "focus-report" not in dashboard_inventory(disabled)
+    assert "communications" in dashboard_inventory(disabled)
+    for value in ("event-log", "agent-procurement", "unknown", "focus-report,communications"):
+        with pytest.raises(ValueError, match="unsupported"):
+            parse_disabled_modules(value)

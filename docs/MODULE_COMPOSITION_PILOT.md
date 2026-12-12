@@ -17,8 +17,8 @@ only the existing secure-app composition root includes them in the application.
 Existing authentication stays in the original handlers and middleware. No
 third-party code is loaded from manifests. The architecture budget is unchanged.
 
-A module disable switch must not be added until its complete REST, dashboard,
-MCP, background-task and data-access surfaces have been inventoried and tested.
+A module disable switch is supported only after its complete exposed local REST,
+dashboard, MCP and background-task surfaces have been inventoried and tested.
 Hiding a tab or omitting a router is not a security boundary. Do not delete
 existing functionality during migration.
 
@@ -84,7 +84,7 @@ through a shared lifecycle registry, preserving their original script order,
 DOM-ready behavior, standalone test fallback and existing security checks.
 The manifest publishes fixed card and panel mount points. This is not yet a
 fully isolated plugin loader: legacy globals and cross-card dependencies
-remain, and no module can be disabled by this registry.
+remain. Only the isolated Focus Report pilot can be disabled at startup.
 
 For opted-in pilots only, the browser reports the first trusted click on an
 interactive control inside each visible registered card per loaded page.
@@ -100,3 +100,18 @@ v2 store does not modify it.
 To fully modularize the dashboard, inventory global dependencies, move module
 layout and event handling behind explicit interfaces, and test the original
 screens before moving scripts or enabling feature switches.
+
+## First local module disable pilot
+
+By default every existing module remains enabled. To disable the local Focus
+Report feature, set `OWG_DISABLED_LOCAL_MODULES=focus-report` before starting
+the secure local server. Its API and script routes are not mounted; its script
+and mount point are omitted from the dashboard, and dashboard usage reports
+for it are rejected. No evidence is deleted or capture behavior changed.
+Restart without the setting to re-enable it.
+
+This setting is intentionally not a general privacy or authorization policy:
+it disables one local product surface, not the underlying evidence or other
+permitted ways to read it. Other modules are rejected rather than partially
+disabled until their routes, dependencies, background work, MCP and Gateway
+surfaces have been assessed. The setting is read once at application startup.

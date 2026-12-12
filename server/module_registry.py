@@ -21,6 +21,7 @@ class ModuleManifest:
     mcp_tools: tuple[str, ...] = ()
     dashboard_card_id: str | None = None
     dashboard_panel_id: str | None = None
+    local_disable_supported: bool = False
 
 
 MANIFESTS = (
@@ -42,6 +43,7 @@ MANIFESTS = (
         ("docs/FOCUS_REPORT.md",),
         ("tests/test_focus_report.py",),
         dashboard_card_id="owgFocusReport", dashboard_panel_id="panel-export",
+        local_disable_supported=True,
     ),
     ModuleManifest(
         "communications", "Communications mining",
@@ -72,12 +74,21 @@ MODULE_KEYS = frozenset(manifest.key for manifest in MANIFESTS)
 DASHBOARD_MODULE_KEYS = frozenset(item.key for item in MANIFESTS if item.dashboard_card_id)
 
 
-def dashboard_inventory() -> dict[str, dict[str, str]]:
-    """Static mount points only; no work data or permissions."""
+def parse_disabled_modules(value: str) -> frozenset[str]:
+    """Accept only explicitly inventoried and disable-tested local modules."""
+    keys = frozenset(part.strip() for part in value.split(",") if part.strip())
+    supported = frozenset(item.key for item in MANIFESTS if item.local_disable_supported)
+    if not keys <= supported:
+        raise ValueError("unsupported local module disable setting")
+    return keys
+
+
+def dashboard_inventory(disabled: frozenset[str] = frozenset()) -> dict[str, dict[str, str]]:
+    """Static enabled mount points only; no work data or permissions."""
     return {
         item.key: {"card": item.dashboard_card_id, "panel": item.dashboard_panel_id}
         for item in MANIFESTS
-        if item.dashboard_card_id is not None and item.dashboard_panel_id is not None
+        if item.key not in disabled and item.dashboard_card_id is not None and item.dashboard_panel_id is not None
     }
 
 
@@ -139,6 +150,7 @@ def render_index() -> str:
                       "- Routers: " + ", ".join(item.router_modules),
                       "- Dashboard assets: " + (", ".join(item.dashboard_assets) or "not inventoried"),
                       "- Dashboard mount: " + (f"{item.dashboard_panel_id}/{item.dashboard_card_id}" if item.dashboard_card_id else "not inventoried"),
+                      "- Local startup disable: " + ("supported" if item.local_disable_supported else "not yet supported"),
                       "- Documentation: " + ", ".join(item.docs),
                       "- Tests: " + ", ".join(item.tests),
                       "- MCP tools: " + (", ".join(item.mcp_tools) or "none owned in this slice"), ""])
