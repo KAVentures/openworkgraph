@@ -357,8 +357,10 @@ def cleanup_expired_history(*, startup: bool = False) -> dict[str, Any]:
         process_logs_pruned = ProcessLogStore().prune()
     except Exception:
         process_logs_pruned = 0
+    from .offline_work_store import prune as prune_offline_work
+    offline_days_pruned = prune_offline_work()
     return {"startup": startup, "cleanups": results, "run_memory_pruned": memory_pruned,
-            "process_logs_pruned": process_logs_pruned}
+            "process_logs_pruned": process_logs_pruned, "offline_days_pruned": offline_days_pruned}
 
 
 def cleanup_ephemeral_session(kind: str, session_id: str) -> dict[str, Any]:

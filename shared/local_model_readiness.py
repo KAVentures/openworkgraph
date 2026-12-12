@@ -1,0 +1,69 @@
+"""Synthetic readiness probe for an explicitly selected local model endpoint.
+
+Sends one fixed, evidence-free chat request to IPv4 loopback. No model download,
+installation, MCP tool dispatch, evidence access or fallback.
+"""
+from __future__ import annotations
+
+import argparse
+import http.client
+import json
+import sys
+
+from . import ai_implementation_local_model as adapter
+
+SYSTEM = "Return only the JSON object {\"owg_probe\":\"ready\"}. Do not call tools."
+USER = "Synthetic OpenWorkGraph compatibility check. No real work data."
+
+
+def probe(*, model: str, port: int = 11434, timeout: int = 30,
+          confirm_synthetic_probe: bool = False) -> dict:
+    adapter._check(confirm_synthetic_probe is True, "explicit synthetic probe confirmation required")
+    adapter._check(isinstance(model, str) and adapter.MODEL.fullmatch(model), "invalid model identifier")
+    adapter._bounded_integer(port, 1, 65535, "port")
+    adapter._bounded_integer(timeout, 1, 300, "timeout")
+    payload = {"model": model, "messages": [
+        {"role": "system", "content": SYSTEM}, {"role": "user", "content": USER}],
+        "temperature": 0, "max_tokens": 128, "stream": False}
+    raw = json.dumps(payload, separators=(",", ":")).encode("utf-8")
+    reply, elapsed_ms, response_bytes = adapter._post_completion(raw, port=port, timeout=timeout)
+    adapter._check(isinstance(reply, dict) and reply.get("model") == model, "model identity mismatch")
+    choices = reply.get("choices")
+    adapter._check(isinstance(choices, list) and len(choices) == 1 and isinstance(choices[0], dict),
+                   "expected one completion")
+    choice = choices[0]
+    adapter._check(choice.get("finish_reason") == "stop", "incomplete synthetic response")
+    message = choice.get("message")
+    adapter._check(isinstance(message, dict) and message.get("role") == "assistant"
+                   and not message.get("tool_calls") and not message.get("function_call")
+                   and not message.get("refusal"), "unexpected action or refusal")
+    content = message.get("content")
+    adapter._check(isinstance(content, str), "expected JSON text")
+    adapter._check(adapter._decode(content) == {"owg_probe": "ready"}, "synthetic response mismatch")
+    return {"format": "owg.local-model-readiness.v1", "status": "synthetic_completion_passed",
+            "model": model, "port": port, "elapsed_ms": elapsed_ms, "response_bytes": response_bytes,
+            "usage": adapter._usage(reply), "captured_evidence_sent": False,
+            "inference_location_verified": False, "model_identity_independently_verified": False,
+            "mcp_tool_calling_verified": False, "workflow_quality_verified": False,
+            "execution_authorized": False}
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--model", required=True)
+    parser.add_argument("--port", type=int, default=11434)
+    parser.add_argument("--timeout", type=int, default=30)
+    parser.add_argument("--confirm-synthetic-probe", action="store_true")
+    args = parser.parse_args(argv)
+    try:
+        result = probe(model=args.model, port=args.port, timeout=args.timeout,
+                       confirm_synthetic_probe=args.confirm_synthetic_probe)
+    except (ValueError, OSError, UnicodeError, RecursionError, http.client.HTTPException):
+        print("OWG synthetic readiness probe refused or failed; no captured evidence sent.", file=sys.stderr)
+        return 2
+    print(json.dumps(result, sort_keys=True, allow_nan=False))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

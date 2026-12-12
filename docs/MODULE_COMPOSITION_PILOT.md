@@ -1,0 +1,117 @@
+# Module composition and local usage pilot
+
+This is an incremental migration, not a replacement dashboard or new permission
+system. Preserve the existing route ordering, handler checks and all legacy MCP
+clients. The first inventory owns local event-log route groups and agent
+procurement routes, focus reporting, communications mining and automation
+monitoring. Other event-log surfaces, process intelligence, SAP, ServiceNow,
+Gateway and hosted MCP still require separate inventory and migration.
+
+## Inspect the registry
+
+Run `python -m server.module_registry` from the repository. It generates an index
+of the declared first-party router modules, associated dashboard assets, docs,
+tests and any owned MCP tools. Ownership validation fails for duplicate or conflicting
+claims within the migrated inventory. The registry returns validated routers;
+only the existing secure-app composition root includes them in the application.
+Existing authentication stays in the original handlers and middleware. No
+third-party code is loaded from manifests. The architecture budget is unchanged.
+
+A module disable switch is supported only after its complete exposed local REST,
+dashboard, MCP and background-task surfaces have been inventoried and tested.
+Hiding a tab or omitting a router is not a security boundary. Do not delete
+existing functionality during migration.
+
+## Opt-in local counters
+
+Counters are disabled by default. A pilot operator may explicitly set
+`OWG_MODULE_USAGE_DB` to an absolute path for a separate, local counter database
+in an existing private directory, then restart the local server. Never point it
+at the work evidence database or a shared/cloud-synced path. Unsetting it stops
+collection. Delete the counter database to reset counts once collection stops.
+
+The module metric counts only 2xx local API responses associated with the
+migrated, static router templates. The persisted schema contains only fixed
+module keys, allowlisted tool names and integer counts. It does not contain paths, arguments, case IDs, timestamps,
+account identifiers, agent prompts, content, or user identities. No automatic
+upload, telemetry SDK or remote endpoint is introduced.
+
+To inspect the aggregate before voluntarily sharing it:
+
+    python -m server.module_usage --db /absolute/private/path/module-usage.sqlite
+
+This prints a small JSON report locally. It is not a measure of active users,
+tab opens, individual performance, successful business tasks, or unique MCP
+calls. Polling, retries and different workloads can bias the counts; failures
+to write the optional database may undercount. Never use these counts to rank
+employees. Optional MCP tool groups still need separate
+fixed-label instrumentation; organization aggregates require a
+separate reviewed privacy-floor and disclosure policy.
+
+## Follow-on acceptance
+
+- Inventory complete feature surfaces before adding runtime disable switches;
+  test disabled routes, tabs, tools, jobs and direct access.
+- Generate documentation navigation from manifests and progressively replace
+  script-to-script dashboard coupling, preserving existing behavior.
+- Keep the existing 21-tool compact MCP and index; expose optional modules only
+  through supported client discovery without widening permissions.
+- Extend the existing reviewed three-arm product-value evaluation rather than
+  duplicate it; require actual model runs, frozen source state, independent
+  review, paired success and safety, and explicit effort metrics.
+
+## Counter-store hardening and MCP reports
+
+Use a fresh filename for unmarked databases: v2/v3 refuse unrelated SQLite databases (including the
+evidence database) and existing unmarked v1 pilot stores. If a v1 pilot was
+already used, export its totals with the earlier reader before selecting a fresh
+v2 file. On POSIX, the counter file must be owner-only; choose a private local
+directory on all platforms. Do not place it in a shared or synchronized folder.
+
+The existing authenticated local MCP audit endpoint contributes a separate
+count of explicitly successful reports for the fixed 21 compact tool names.
+No new MCP tool or endpoint is introduced. Tool arguments, client labels,
+timestamps, response rows and byte counts never enter the persistent counter
+store. An audit report is not an independently verified execution receipt;
+polling, retries, incomplete instrumentation and spoofed reports from a
+privileged local client can bias these totals. Do not combine tool counts and
+API counts as if they were distinct user sessions. Optional module tools and hosted MCP still require separate instrumentation.
+
+## Dashboard lifecycle and interaction measurement
+
+The four inventoried dashboard cards register their existing build functions
+through a shared lifecycle registry, preserving their original script order,
+DOM-ready behavior, standalone test fallback and existing security checks.
+The manifest publishes fixed card and panel mount points. This is not yet a
+fully isolated plugin loader: legacy globals and cross-card dependencies
+remain. Only the isolated Focus Report pilot can be disabled at startup.
+
+For opted-in pilots only, the browser reports the first trusted click on an
+interactive control inside each visible registered card per loaded page.
+This counts deliberate module interactions, not tab opens, time spent, page
+views, successful tasks or unique users. Programmatic events, passive card
+rendering and polling do not count. The dashboard-session-only endpoint
+accepts fixed module identifiers and no body or query parameters. It does
+not accept AI bearer authorization. The separate v3 aggregate table holds
+only module keys and counts; marked v2 stores migrate transactionally on the
+next successful write, preserving previous totals. Read-only export of a
+v2 store does not modify it.
+
+To fully modularize the dashboard, inventory global dependencies, move module
+layout and event handling behind explicit interfaces, and test the original
+screens before moving scripts or enabling feature switches.
+
+## First local module disable pilot
+
+By default every existing module remains enabled. To disable the local Focus
+Report feature, set `OWG_DISABLED_LOCAL_MODULES=focus-report` before starting
+the secure local server. Its API and script routes are not mounted; its script
+and mount point are omitted from the dashboard, and dashboard usage reports
+for it are rejected. No evidence is deleted or capture behavior changed.
+Restart without the setting to re-enable it.
+
+This setting is intentionally not a general privacy or authorization policy:
+it disables one local product surface, not the underlying evidence or other
+permitted ways to read it. Other modules are rejected rather than partially
+disabled until their routes, dependencies, background work, MCP and Gateway
+surfaces have been assessed. The setting is read once at application startup.

@@ -16,6 +16,7 @@ from xml.etree import ElementTree as ET
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 from shared.process_diagram import add_process_diagram
 from .process_design_documents import design_files
+from .portable_review_assets import portable_review_files
 
 FORMAT = "openworkgraph.agent-starter.v1"
 SOURCE_FORMAT = "openworkgraph.proposed-process-design.v1"
@@ -233,6 +234,8 @@ def build_agent_starter(packet: Any) -> bytes:
         "integrations/ai-sdk/ is a Vercel AI SDK starter whose tools refuse to run until mapped;\n"
         ".claude/skills/ is a Claude Code skill and chatgpt/ holds ChatGPT agent instructions,\n"
         "both fixed text that points at workflow.spec.json; mcp/README.md connects OWG evidence.\n"
+        "prompts/review-workflow.txt is a plain review prompt; integrations/openai-agents/\n"
+        "contains an OWG review-only SDK template with no tools or automatic model invocation.\n"
         "RELEASE.md gives the package version and how to record, verify and roll back a deployment.\n\n"
         "Nothing in this ZIP executes business actions or grants an agent access.\n"
     )
@@ -351,6 +354,7 @@ def build_agent_starter(packet: Any) -> bytes:
         ".claude/skills/reviewed-workflow-implementation/SKILL.md": claude_skill,
         "chatgpt/agent-instructions.md": chatgpt_instructions,
         "mcp/README.md": mcp_readme,
+        **portable_review_files(),
     }
     files.update(_release_files(files))
     memory = BytesIO()

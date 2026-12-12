@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import ctypes
+import os
+import math
 import platform as _platform
 import subprocess
 from dataclasses import dataclass
@@ -66,14 +68,54 @@ def _windows_active_window() -> ActiveWindow:
         return ActiveWindow("Unknown", "")
 
 
+def _linux_x11_session() -> bool:
+    # XWayland only sees a subset of a Wayland desktop. Do not silently
+    # present it as complete foreground coverage.
+    session = os.environ.get("XDG_SESSION_TYPE", "").strip().lower()
+    return bool(os.environ.get("DISPLAY")) and session in {"", "x11"} and not os.environ.get("WAYLAND_DISPLAY")
+
+
+def _linux_command(*args: str) -> str:
+    return subprocess.check_output(list(args), text=True, timeout=1,
+                                   stderr=subprocess.DEVNULL).strip()
+
+
 def _linux_active_window() -> ActiveWindow:
+    if not _linux_x11_session():
+        return ActiveWindow("Unknown", "")
     try:
-        wid = subprocess.check_output(["xdotool", "getactivewindow"], text=True, timeout=1).strip()
-        title = subprocess.check_output(["xdotool", "getwindowname", wid], text=True, timeout=1).strip()
-        pid = subprocess.check_output(["xdotool", "getwindowpid", wid], text=True, timeout=1).strip()
-        return ActiveWindow(f"pid:{pid}", title)
+        wid = _linux_command("xdotool", "getactivewindow")
+        if not wid.isascii() or not wid.isdecimal() or not 0 < int(wid) <= 2**32 - 1:
+            return ActiveWindow("Unknown", "")
+        pid = _linux_command("xdotool", "getwindowpid", wid)
+        if not pid.isascii() or not pid.isdecimal() or not 0 < int(pid) <= 2**31 - 1:
+            return ActiveWindow("Unknown", "")
+        app = f"pid:{pid}"
+        try:
+            import psutil
+            app = psutil.Process(int(pid)).name() or app
+        except Exception:
+            pass
+        title = _linux_command("xdotool", "getwindowname", wid)[:240]
+        # Foreground may have changed between the independent X11 queries.
+        if _linux_command("xdotool", "getactivewindow") != wid:
+            return ActiveWindow("Unknown", "")
+        return ActiveWindow(app[:240], title)
     except Exception:
         return ActiveWindow("Unknown", "")
+
+
+def _linux_idle_seconds() -> float | None:
+    if not _linux_x11_session():
+        return None
+    try:
+        raw = _linux_command("xprintidle")
+        if not raw.isascii() or not raw.isdecimal() or len(raw) > 15:
+            return None
+        value = int(raw) / 1000
+        return value if math.isfinite(value) else None
+    except Exception:
+        return None
 
 
 def active_window() -> ActiveWindow:
@@ -82,7 +124,7 @@ def active_window() -> ActiveWindow:
         return _macos_active_window()
     if system == "Windows":
         return _windows_active_window()
-    return _linux_active_window()
+    return _linux_active_window() if system == "Linux" else ActiveWindow("Unknown", "")
 
 
 def _macos_idle_seconds() -> float | None:
@@ -117,13 +159,16 @@ def system_idle_seconds() -> float | None:
 
     Read from the OS input clock, so it needs no Input Monitoring permission and
     never sees which keys were pressed. ``None`` when the platform cannot say
-    (Linux for now); callers must then not guess that the user is away.
+    (including unsupported Wayland/headless sessions); callers must not guess
+    that the user is away. Linux X11 uses optional xprintidle.
     """
     system = _platform.system()
     if system == "Darwin":
         return _macos_idle_seconds()
     if system == "Windows":
         return _windows_idle_seconds()
+    if system == "Linux":
+        return _linux_idle_seconds()
     return None
 
 

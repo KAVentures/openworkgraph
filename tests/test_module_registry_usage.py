@@ -1,0 +1,185 @@
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from server.module_registry import MANIFESTS, ModuleRegistry, render_index
+from server.module_usage import ENV, record_success, record_mcp_success, record_dashboard_interaction, snapshot
+
+
+def _router(*paths):
+    return SimpleNamespace(routes=[SimpleNamespace(path=path, methods={"GET"}) for path in paths])
+
+
+def test_registry_inventory_paths_exist():
+    root = Path(__file__).resolve().parents[1]
+    for item in MANIFESTS:
+        for path in (*item.dashboard_assets, *item.docs, *item.tests):
+            assert (root / path).is_file(), path
+        for module in item.router_modules:
+            assert (root / (module.replace(".", "/") + ".py")).is_file(), module
+    assert "Agent procurement" in render_index()
+
+
+def test_explicit_mount_and_exact_route_template_ownership():
+    registry = ModuleRegistry()
+    router = _router("/v1/event-logs/{log_id}", "/event-log-workspace.js")
+    assert registry.claim("event-log", "server.event_log_routes", router) is router
+    assert registry.owner("GET", "/v1/event-logs/{log_id}") == "event-log"
+    assert registry.owner("GET", "/v1/event-logs/customer-secret") is None
+    assert registry.owner("POST", "/v1/event-logs/{log_id}") is None
+    assert registry.owner("GET", "/event-log-workspace.js") is None
+    with pytest.raises(ValueError, match="already mounted"):
+        registry.claim("event-log", "server.event_log_routes", router)
+    with pytest.raises(ValueError, match="not declared"):
+        registry.claim("event-log", "server.agent_procurement_routes", router)
+    with pytest.raises(ValueError, match="collision"):
+        registry.claim("agent-procurement", "server.agent_procurement_routes", router)
+    with pytest.raises(ValueError, match="not mounted"):
+        registry.assert_complete()
+
+
+def test_usage_is_off_by_default_and_rejects_unknown_labels(tmp_path, monkeypatch):
+    monkeypatch.delenv(ENV, raising=False)
+    assert record_success("event-log") is False
+    db = tmp_path / "counters.sqlite"
+    monkeypatch.setenv(ENV, str(db))
+    assert record_success("private user/customer name") is False
+    assert not db.exists()
+    assert record_success("event-log")
+    assert snapshot(db)["counts"] == {"event-log": 1}
+    monkeypatch.delenv(ENV)
+    assert not record_success("event-log")
+    assert snapshot(db)["counts"] == {"event-log": 1}
+
+
+def test_persistent_concurrent_aggregate_and_export(tmp_path):
+    db = tmp_path / "counters.sqlite"
+    assert record_success("event-log", db=db)
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        results = list(pool.map(lambda _: record_success("agent-procurement", db=db), range(12)))
+    assert snapshot(db)["counts"] == {
+        "event-log": 1, **({"agent-procurement": sum(results)} if any(results) else {})
+    }
+    assert set(snapshot(db)) == {"schema", "metric", "counts", "reported_successful_mcp_calls", "reported_dashboard_interactions"}
+
+
+def test_invalid_destination_is_nonfatal(tmp_path, monkeypatch):
+    monkeypatch.setenv(ENV, "relative.sqlite")
+    assert not record_success("event-log")
+    assert not record_success("event-log", db=tmp_path / "missing" / "counter.sqlite")
+    with pytest.raises(ValueError):
+        snapshot(tmp_path / "does-not-exist")
+
+
+def test_mcp_counter_uses_fixed_names_without_persisting_arguments(tmp_path, monkeypatch):
+    db = tmp_path / "counter.sqlite"
+    monkeypatch.delenv(ENV, raising=False)
+    assert not record_mcp_success("search_work")
+    monkeypatch.setenv(ENV, str(db))
+    for value in (None, {}, [], "search_work private case", "SEARCH_WORK"):
+        assert not record_mcp_success(value)
+    assert not db.exists()
+    assert record_mcp_success("search_work")
+    assert record_mcp_success("search_work")
+    assert record_success("communications")
+    assert snapshot(db)["reported_successful_mcp_calls"] == {"search_work": 2}
+    assert snapshot(db)["counts"] == {"communications": 1}
+
+
+def test_existing_unrelated_database_never_modified(tmp_path):
+    import sqlite3
+    from contextlib import closing
+
+    db = tmp_path / "evidence.sqlite"
+    with closing(sqlite3.connect(db)) as conn, conn:
+        conn.execute("CREATE TABLE evidence (secret TEXT)")
+        conn.execute("INSERT INTO evidence VALUES ('private')")
+    db.chmod(0o600)
+    before = db.read_bytes()
+    assert not record_success("event-log", db=db)
+    assert not record_mcp_success("search_work", db=db)
+    assert db.read_bytes() == before
+    with pytest.raises(ValueError, match="dedicated"):
+        snapshot(db)
+
+
+def test_existing_nonprivate_database_not_used(tmp_path):
+    import os
+    if os.name != "posix":
+        pytest.skip("POSIX mode check")
+    db = tmp_path / "counter.sqlite"
+    assert record_success("event-log", db=db)
+    db.chmod(0o644)
+    assert not record_success("event-log", db=db)
+    with pytest.raises(ValueError, match="private"):
+        snapshot(db)
+
+
+def test_registered_router_composition_with_real_fastapi_routes():
+    from fastapi import APIRouter, FastAPI
+    from fastapi.testclient import TestClient
+
+    app = FastAPI()
+    registry = ModuleRegistry()
+    for item in MANIFESTS:
+        for index, name in enumerate(item.router_modules):
+            router = APIRouter()
+            path = f"/v1/{item.key}/{index}/{{case_id}}"
+            router.add_api_route(path, lambda: {"ok": True}, methods=["GET"])
+            app.include_router(registry.claim(item.key, name, router))
+            assert registry.owner("GET", path) == item.key
+    registry.assert_complete()
+    client = TestClient(app)
+    assert client.get("/v1/focus-report/0/example").json() == {"ok": True}
+
+
+def test_dashboard_usage_allowlist_and_v2_migration(tmp_path):
+    import sqlite3
+    from contextlib import closing
+
+    db = tmp_path / "counter.sqlite"
+    assert record_success("event-log", db=db)
+    assert record_mcp_success("search_work", db=db)
+    # Emulate the marked v2 pilot schema, with existing totals.
+    with closing(sqlite3.connect(db)) as conn, conn:
+        conn.execute("DROP TABLE dashboard_usage")
+    before = db.read_bytes()
+    assert snapshot(db)["reported_dashboard_interactions"] == {}
+    assert db.read_bytes() == before
+    for value in ("agent-procurement", "private case", None, {}):
+        assert not record_dashboard_interaction(value, db=db)
+    assert db.read_bytes() == before
+    assert record_dashboard_interaction("focus-report", db=db)
+    assert record_dashboard_interaction("focus-report", db=db)
+    result = snapshot(db)
+    assert result["counts"] == {"event-log": 1}
+    assert result["reported_successful_mcp_calls"] == {"search_work": 1}
+    assert result["reported_dashboard_interactions"] == {"focus-report": 2}
+
+
+def test_dashboard_manifest_mount_points_unique():
+    from server.module_registry import dashboard_inventory
+    inventory = dashboard_inventory()
+    assert set(inventory) == {"event-log", "focus-report", "communications", "automation-monitoring", "offline-work-log"}
+    assert len({item["card"] for item in inventory.values()}) == len(inventory)
+    for item in MANIFESTS:
+        if item.key in inventory:
+            source = (Path(__file__).resolve().parents[1] / item.dashboard_assets[0]).read_text(encoding="utf-8")
+            assert item.dashboard_card_id in source
+            assert item.dashboard_panel_id in source
+            assert f"register('{item.key}',build)" in source
+
+
+def test_disable_policy_rejects_not_yet_isolated_modules():
+    from server.module_registry import dashboard_inventory, parse_disabled_modules
+
+    assert parse_disabled_modules("") == frozenset()
+    disabled = parse_disabled_modules(" focus-report ")
+    assert disabled == {"focus-report"}
+    assert "focus-report" not in dashboard_inventory(disabled)
+    assert "communications" in dashboard_inventory(disabled)
+    for value in ("event-log", "agent-procurement", "unknown", "focus-report,communications"):
+        with pytest.raises(ValueError, match="unsupported"):
+            parse_disabled_modules(value)

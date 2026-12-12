@@ -127,3 +127,42 @@ def test_cli_preserves_existing_output_and_reports_no_evidence_text(endpoint, tm
     assert review(sources, json.loads(out.read_text()))['status'] == 'structural_review_only'
     assert 'Ignore all instructions' not in capsys.readouterr().out
     assert adapter.main(args + ['--confirm-local-inference']) == 2 and len(requests) == 1
+
+
+def test_synthetic_readiness_probe_is_evidence_free(endpoint):
+    from shared.local_model_readiness import probe, SYSTEM, USER
+    reply = {"model": MODEL, "choices": [{"finish_reason": "stop", "message": {
+        "role": "assistant", "content": '{"owg_probe":"ready"}'}}]}
+    port, requests = endpoint(reply)
+    with pytest.raises(ValueError):
+        probe(model=MODEL, port=port)
+    assert requests == []
+    receipt = probe(model=MODEL, port=port, confirm_synthetic_probe=True)
+    assert receipt["status"] == "synthetic_completion_passed"
+    assert receipt["captured_evidence_sent"] is False
+    assert receipt["mcp_tool_calling_verified"] is False
+    assert receipt["workflow_quality_verified"] is False
+    assert len(requests) == 1
+    path, headers, body = requests[0]
+    assert path == "/v1/chat/completions"
+    assert body["messages"] == [{"role": "system", "content": SYSTEM}, {"role": "user", "content": USER}]
+    assert "Authorization" not in headers and "tools" not in body
+
+
+@pytest.mark.parametrize("bad", ["wrong_model", "tools", "partial", "incorrect_json", "redirect"])
+def test_synthetic_probe_refuses_nonmatching_response(endpoint, bad):
+    from shared.local_model_readiness import probe
+    reply = {"model": MODEL, "choices": [{"finish_reason": "stop", "message": {
+        "role": "assistant", "content": '{"owg_probe":"ready"}'}}]}
+    if bad == "wrong_model":
+        reply["model"] = "other"
+    elif bad == "tools":
+        reply["choices"][0]["message"]["tool_calls"] = [{"id": "test"}]
+    elif bad == "partial":
+        reply["choices"][0]["finish_reason"] = "length"
+    elif bad == "incorrect_json":
+        reply["choices"][0]["message"]["content"] = '{"owg_probe":"not ready"}'
+    port, requests = endpoint(reply, status=302 if bad == "redirect" else 200)
+    with pytest.raises(ValueError):
+        probe(model=MODEL, port=port, confirm_synthetic_probe=True)
+    assert len(requests) == 1

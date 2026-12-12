@@ -527,5 +527,6 @@
   }
 
   window.__owgCommsModel={detectFormat,parseTaxonomy,formatTaxonomy,csvHeader};
-  if(typeof document!=='undefined'&&document.addEventListener)document.addEventListener('DOMContentLoaded',build);
+  if(window.owgDashboardModules)window.owgDashboardModules.register('communications',build);
+  else if(typeof document!=='undefined'&&document.addEventListener)document.addEventListener('DOMContentLoaded',build);
 })();

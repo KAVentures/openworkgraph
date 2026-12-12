@@ -131,3 +131,26 @@ only. Exit codes: 0 = matching offline checks and declared activity coverage;
 1 = at least one blocked route; 2 = refused inputs or output failure;
 3 = incomplete coverage. No exit code grants execution authority. The new
 generated synthetic suite is included in the pinned runtime acceptance command.
+
+## Portable review instructions
+
+The same one-click reviewed starter export now also includes:
+
+- `prompts/review-workflow.txt`: a fixed plain-text review prompt usable with
+  any assistant, with the minimized workflow spec provided separately.
+- `integrations/openai-agents/agent.config.json`: an OWG-specific, tool-free
+  review template (not a native OpenAI Agents SDK import format).
+- `integrations/openai-agents/build_review_agent.py`: optional constructor
+  for an SDK Agent, requiring an explicit model. It does not run a model,
+  read the proposal, bind business tools, install dependencies, or configure
+  credentials. The separate runtime-project export remains the path to a
+  fuller implementation.
+- `integrations/openai-agents/README.md`: manual integration and data review
+  guidance, including the need to separately configure provider data handling.
+
+All four files are included in the existing content-addressed release manifest.
+The fixed review prompt and constructor cannot inherit instructions from
+proposal labels or goals. The constructor rejects modified configuration or
+prompt files. The reviewed proposal remains separate data, which may contain
+sensitive human-entered labels: inspect before sharing it with any provider.
+The generated files provide no execution authorization.

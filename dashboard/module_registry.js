@@ -1,0 +1,48 @@
+/* First-party dashboard lifecycle registry. Existing scripts keep their build
+ * functions and original DOM-ready registration order. No work content leaves
+ * the browser; the optional pilot reports only a fixed module identifier. */
+(function () {
+  'use strict';
+  const config = window.__owgDashboardModuleConfig || {};
+  const declared = config.modules || {};
+  const registered = new Set();
+  const reported = new Set();
+
+  function register(key, build) {
+    if (typeof build !== 'function' || registered.has(key)) return;
+    // Allow existing standalone browser fixtures and unconfigured static pages
+    // to mount; only the server-generated inventory permits measurement.
+    registered.add(key);
+    const mount = () => build();
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', mount, {once:true});
+    } else {
+      mount();
+    }
+  }
+
+  function reportInteraction(event) {
+    if (config.usageEnabled !== true || !event.isTrusted || document.hidden) return;
+    const target = event.target;
+    if (!target || typeof target.closest !== 'function') return;
+    const control = target.closest('button, a[href], input, select, textarea, summary, [role="button"]');
+    if (!control || control.disabled) return;
+    for (const [key, spec] of Object.entries(declared)) {
+      if (!registered.has(key) || reported.has(key)) continue;
+      const card = document.getElementById(spec.card);
+      const panel = document.getElementById(spec.panel);
+      if (!card || !panel || panel.hidden || card.hidden || !card.contains(control)) continue;
+      if (!panel.contains(card) || card.getClientRects().length === 0) continue;
+      // At most one explicit interaction per module per loaded page.
+      // No automatic retries, no timestamps or DOM text in the request.
+      reported.add(key);
+      void window.fetch('/v1/module-usage/dashboard/' + encodeURIComponent(key), {
+        method:'POST', cache:'no-store'
+      }).catch(() => {});
+      break;
+    }
+  }
+
+  document.addEventListener('click', reportInteraction, {capture:true, passive:true});
+  window.owgDashboardModules = Object.freeze({register});
+})();

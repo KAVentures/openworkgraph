@@ -73,6 +73,26 @@ def _usage(reply):
             'basis': 'endpoint_reported_not_billed_cost'}
 
 
+def _post_completion(raw, *, port, timeout):
+    """Bounded loopback transport shared by the synthetic readiness probe."""
+    conn = http.client.HTTPConnection('127.0.0.1', port, timeout=timeout)
+    start = time.monotonic()
+    try:
+        conn.request('POST', '/v1/chat/completions', body=raw,
+                     headers={'Content-Type': 'application/json', 'Accept': 'application/json'})
+        response = conn.getresponse()
+        _check(response.status == 200, 'local endpoint refused or redirected request')
+        _check((response.getheader('Content-Type') or '').split(';', 1)[0].strip().lower() == 'application/json', 'unexpected response type')
+        _check((response.getheader('Content-Encoding') or 'identity').lower() == 'identity', 'unsupported response encoding')
+        body = response.read(MAX_REPLY + 1)
+        _check(len(body) <= MAX_REPLY, 'local model response exceeds bound')
+    finally:
+        conn.close()
+    elapsed_ms = round((time.monotonic() - start) * 1000)
+    reply = _decode(body)
+    return reply, elapsed_ms, len(body)
+
+
 def propose(sources, *, model, port=11434, max_context_bytes=128*1024,
             max_output_tokens=4096, timeout=120, confirm_local_inference=False,
             json_mode=False):
@@ -96,21 +116,7 @@ def propose(sources, *, model, port=11434, max_context_bytes=128*1024,
     # The evidence budget is distinct from full encoded HTTP request size; no
     # truncation, automatic context adjustment, or token-count claim.
     _check(len(raw) <= 2 * MAX_PROMPT + 16384, 'encoded request exceeds bound')
-    conn = http.client.HTTPConnection('127.0.0.1', port, timeout=timeout)
-    start = time.monotonic()
-    try:
-        conn.request('POST', '/v1/chat/completions', body=raw,
-                     headers={'Content-Type': 'application/json', 'Accept': 'application/json'})
-        response = conn.getresponse()
-        _check(response.status == 200, 'local endpoint refused or redirected request')
-        _check((response.getheader('Content-Type') or '').split(';', 1)[0].strip().lower() == 'application/json', 'unexpected response type')
-        _check((response.getheader('Content-Encoding') or 'identity').lower() == 'identity', 'unsupported response encoding')
-        body = response.read(MAX_REPLY + 1)
-        _check(len(body) <= MAX_REPLY, 'local model response exceeds bound')
-    finally:
-        conn.close()
-    elapsed_ms = round((time.monotonic() - start) * 1000)
-    reply = _decode(body)
+    reply, elapsed_ms, response_bytes = _post_completion(raw, port=port, timeout=timeout)
     _check(isinstance(reply, dict) and reply.get('model') == model, 'endpoint did not report requested model identity')
     choices = reply.get('choices')
     _check(isinstance(choices, list) and len(choices) == 1 and isinstance(choices[0], dict), 'expected exactly one completion')
@@ -128,7 +134,7 @@ def propose(sources, *, model, port=11434, max_context_bytes=128*1024,
                'requested_model': model, 'endpoint_reported_model': reply['model'],
                'endpoint_is_loopback': True, 'inference_location_verified': False,
                'model_identity_independently_verified': False, 'elapsed_ms': elapsed_ms,
-               'request_bytes': len(raw), 'response_bytes': len(body), 'usage': _usage(reply),
+               'request_bytes': len(raw), 'response_bytes': response_bytes, 'usage': _usage(reply),
                'actual_cost_verified': False, 'semantic_correctness_verified': False,
                'human_review_required': True, 'execution_authorized': False,
                'review_status': review['status']}

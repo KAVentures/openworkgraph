@@ -3,6 +3,9 @@ from __future__ import annotations
 from typing import Any
 
 DEFAULT_ORGANIZATION_POLICY: dict[str, Any] = {
+    # Explicit rollout after device compatibility review. Legacy ingestion
+    # remains unchanged until the organization opts into server enforcement.
+    "enforce_upload_ceiling": False,
     "share_excluded": False,
     "share_window_titles": True,
     "share_metadata": True,
@@ -47,6 +50,17 @@ FORBIDDEN_TRUE_FLAGS = {
 def normalize_policy(value: dict[str, Any] | None) -> dict[str, Any]:
     source = value if isinstance(value, dict) else {}
     result = dict(DEFAULT_ORGANIZATION_POLICY)
+    if source.get("enforce_upload_ceiling") is True:
+        # A string such as "false" must never broaden a strict policy.
+        for key, default in DEFAULT_ORGANIZATION_POLICY.items():
+            if key not in source:
+                continue
+            value = source[key]
+            if type(default) is bool and type(value) is not bool:
+                raise ValueError("strict policy boolean must be a boolean")
+            if isinstance(default, list) and (not isinstance(value, list)
+                    or any(type(item) is not str or not item.strip() for item in value)):
+                raise ValueError("strict policy list must contain nonempty strings")
     for key in (
         "share_excluded",
         "share_window_titles",
@@ -57,6 +71,10 @@ def normalize_policy(value: dict[str, Any] | None) -> dict[str, Any]:
     ):
         if key in source:
             result[key] = bool(source[key])
+    if "enforce_upload_ceiling" in source:
+        if type(source["enforce_upload_ceiling"]) is not bool:
+            raise ValueError("enforce_upload_ceiling must be a boolean")
+        result["enforce_upload_ceiling"] = source["enforce_upload_ceiling"]
     for key in ("allowed_event_types", "strip_metadata_keys"):
         raw = source.get(key)
         if isinstance(raw, list):
@@ -92,3 +110,67 @@ def privacy_contract_violation(event: dict[str, Any]) -> str | None:
     if event.get("screenshot_bytes") not in (None, "", False, b""):
         return "$.screenshot_bytes is not accepted by the Gateway"
     return _privacy_contract_violation(event)
+
+
+# Fixed provenance envelope only; never preserve arbitrary fields with this name.
+_DEVICE_MARKER = {
+    "source": "device_local_projection",
+    "device_redaction_version": "device-v1",
+    "raw_metadata_preserved": False,
+    "preview_text_dropped": True,
+}
+
+
+def _strip_ceiling_keys(value: Any, blocked: set[str]) -> Any:
+    if isinstance(value, dict):
+        return {key: _strip_ceiling_keys(child, blocked)
+                for key, child in value.items() if key.casefold() not in blocked}
+    if isinstance(value, list):
+        return [_strip_ceiling_keys(child, blocked) for child in value]
+    return value
+
+
+def enforce_structural_upload(event: dict[str, Any], policy: dict[str, Any]) -> dict[str, Any]:
+    """Enforce an opt-in organization storage ceiling on new structural uploads.
+
+    Reject excluded event categories with a generic error, minimize accepted
+    fields. Marker is a compatibility assertion, never device attestation.
+    This is not a general redactor and does not rewrite historical rows.
+    """
+    if policy.get("enforce_upload_ceiling") is not True:
+        return event
+    metadata = event.get("metadata")
+    metadata = metadata if isinstance(metadata, dict) else {}
+    marker = metadata.get("gateway_sync")
+    if not isinstance(marker, dict) or any(
+        type(marker.get(key)) is not type(value) or marker.get(key) != value
+        for key, value in _DEVICE_MARKER.items()
+    ):
+        raise ValueError("organization upload ceiling requires current device projection")
+    kind = str(event.get("event_type") or "")
+    is_agent = (str(event.get("source") or "").casefold() == "agent"
+                or kind.casefold().startswith("agent_")
+                or str(metadata.get("actor_kind") or "").casefold() == "agent"
+                or str(metadata.get("source") or "").casefold() == "agent")
+    if (kind.casefold() == "away_span"
+            or (is_agent and policy.get("allow_agent_events") is not True)
+            or (bool(metadata.get("excluded")) and policy.get("share_excluded") is not True)
+            or (policy.get("allowed_event_types") and kind not in policy["allowed_event_types"])):
+        raise ValueError("organization upload ceiling excludes event category")
+
+    # The current device projector has a fixed top-level structural contract.
+    # Do not keep other top-level fields on the stricter path.
+    result = {key: event[key] for key in (
+        "event_id", "observed_at", "schema_version", "source", "session_id",
+        "event_type", "duration_seconds", "sensor_id", "device_id", "app", "window_title",
+    ) if key in event}
+    if policy.get("share_window_titles") is not True:
+        result["window_title"] = ""
+    if policy.get("share_metadata") is not True:
+        result["metadata"] = {"gateway_sync": dict(_DEVICE_MARKER)}
+    else:
+        blocked = {key.casefold() for key in policy.get("strip_metadata_keys", [])}
+        safe = _strip_ceiling_keys(metadata, blocked)
+        safe["gateway_sync"] = dict(_DEVICE_MARKER)
+        result["metadata"] = safe
+    return result

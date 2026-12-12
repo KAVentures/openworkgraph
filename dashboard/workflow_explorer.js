@@ -943,6 +943,49 @@
     append(section,referenceLabel,detail);panel.appendChild(section);refresh();
   }
 
+  // Actor-separated observed cohorts, never a matched business-case benchmark.
+  function observedActorScorecard(matrix) {
+    const median = values => {
+      if (!values.length) return null;
+      const sorted = values.slice().sort((a,b)=>a-b), mid=Math.floor(sorted.length/2);
+      return sorted.length%2 ? sorted[mid] : sorted[mid-1]/2+sorted[mid]/2;
+    };
+    return ['human','agent','unknown'].map(actor=>{
+      const rows=matrix.rows.filter(row=>row.actor===actor);
+      const durations=rows.filter(row=>row.duration!==null).map(row=>row.duration);
+      const steps=rows.filter(row=>row.steps!==null).map(row=>row.steps.length);
+      return {actor,runs:rows.length,durationsKnown:durations.length,medianElapsed:median(durations),
+        projectionsKnown:steps.length,medianProjectedSteps:median(steps),
+        observedCompletions:rows.filter(row=>row.outcome==='observed_completion').length,
+        reportedSuccesses:rows.filter(row=>row.outcome==='success').length,
+        reportedFailures:rows.filter(row=>['error','denied','cancelled','failure'].includes(row.outcome)).length};
+    }).filter(row=>row.runs>0);
+  }
+
+  function renderObservedActorScorecard(panel,matrix) {
+    const rows=observedActorScorecard(matrix);
+    if(!rows.some(row=>row.actor==='human')||!rows.some(row=>row.actor==='agent'))return;
+    panel.appendChild(element('h5','Human and agent observed cohorts'));
+    panel.appendChild(element('p','Unpaired, actor-specific observations only. Human completion and reported agent success are not verified business outcomes. Error counts and business handoffs require independent case review. Do not calculate speedup or employee productivity from this table.','muted'));
+    const table=element('table');table.setAttribute('aria-label','Observed human and agent cohort summary');
+    const head=element('thead'),header=element('tr');
+    for(const label of ['Actor','Selected runs','Median elapsed seconds (known / total)','Median projected steps (known / total)','Observed completions','Reported successes','Reported failures']){
+      const th=element('th',label);th.scope='col';header.appendChild(th);
+    }
+    head.appendChild(header);table.appendChild(head);
+    const body=element('tbody');
+    for(const row of rows){
+      const tr=element('tr'),th=element('th',row.actor);th.scope='row';
+      const metric=(value,known)=> (value===null?'Unknown':String(Math.round(value*1000)/1000))+' ('+known+'/'+row.runs+')';
+      append(tr,th,element('td',row.runs),element('td',metric(row.medianElapsed,row.durationsKnown)),
+        element('td',metric(row.medianProjectedSteps,row.projectionsKnown)),
+        element('td',row.observedCompletions),element('td',row.reportedSuccesses),element('td',row.reportedFailures));
+      body.appendChild(tr);
+    }
+    table.appendChild(body);
+    const scroll=element('div',null,'owg-map-scroll');scroll.appendChild(table);panel.appendChild(scroll);
+  }
+
   function renderObservedRunMatrix(host, bundle, ids) {
     const matrix = observedRunMatrix(bundle,ids);
     if (!matrix) return;
@@ -1009,6 +1052,7 @@
         append(panel,controls,result);
       }
     }
+    renderObservedActorScorecard(panel,matrix);
     renderObservedReferenceReview(panel,matrix,bundle);
     renderForegroundCoverage(panel, matrix, bundle);
     renderSurfaceRoutes(panel, matrix, bundle);
@@ -2678,7 +2722,7 @@
   }
 
   // Read-only model exposed for pure Node regression tests; no sensor or server changes.
-  window.__owgWorkflowExplorerModel = {buildLanes, titleFor, readable, observedRunMatrix, runDifference, projectedSurfaceRoutes, projectedProcessPaths, observedPathProposal, projectedPathAgentBrief, selectedRunTrace, automationReviewSignals, foregroundCoverageRows, referenceOccurrenceAlignment, observedReferenceReview};
+  window.__owgWorkflowExplorerModel = {buildLanes, titleFor, readable, observedRunMatrix, observedActorScorecard, runDifference, projectedSurfaceRoutes, projectedProcessPaths, observedPathProposal, projectedPathAgentBrief, selectedRunTrace, automationReviewSignals, foregroundCoverageRows, referenceOccurrenceAlignment, observedReferenceReview};
   window.owgWorkflowExplorer=Object.freeze({
     async inspectSnapshotExecution({executionId,window:scope={}}){
       if(typeof executionId!=='string'||!/^execution:[a-f0-9]{16}$/.test(executionId)||

@@ -1,0 +1,176 @@
+"""Owner-managed offline declarations, separate from captured evidence.
+
+One immutable canonical file per declared local day. No AI or Gateway reads.
+Existing retention and time-range deletion invoke this store explicitly.
+"""
+from __future__ import annotations
+
+from datetime import datetime, timedelta, timezone
+import os
+from pathlib import Path
+import re
+import stat
+import threading
+from typing import Any
+
+from shared import offline_work_log as contract
+from shared.evidence_deletion import event_intersects_deleted_range, event_overlaps_range, read_state
+from shared.history_policy import policy_path, read_policy
+
+from .local_auth import auth_dir
+
+_LOCK = threading.RLock()
+_MAX_DAYS = 30
+_MAX_FILES = 32
+_NAME = re.compile(r"\d{4}-\d{2}-\d{2}\.json")
+
+
+def _directory(*, create: bool = False) -> Path:
+    path = auth_dir() / "offline-work-days"
+    if create:
+        path.mkdir(mode=0o700, exist_ok=True)
+    if path.exists() or path.is_symlink():
+        info = path.lstat()
+        if not stat.S_ISDIR(info.st_mode) or (os.name == "posix" and info.st_mode & 0o077):
+            raise ValueError("unsafe offline declaration directory")
+    return path
+
+
+def _files() -> list[Path]:
+    path = _directory()
+    if not path.exists():
+        return []
+    entries = []
+    for item in path.iterdir():
+        if len(entries) >= _MAX_FILES or not _NAME.fullmatch(item.name):
+            raise ValueError("unexpected offline declaration inventory")
+        info = item.lstat()
+        if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1
+                or info.st_size > contract.MAX_BYTES
+                or (os.name == "posix" and info.st_mode & 0o077)):
+            raise ValueError("unsafe offline declaration file")
+        entries.append(item)
+    return sorted(entries)
+
+
+def _read(path: Path) -> dict:
+    with path.open("rb") as stream:
+        packet = contract.validate_day_log(contract._read(stream))
+    if path.name != packet["local_day"] + ".json":
+        raise ValueError("offline declaration filename mismatch")
+    return packet
+
+
+def _cutoff(now: datetime) -> datetime | None:
+    # Do not silently use the legacy uninitialized retention fallback.
+    if not policy_path().is_file():
+        return None
+    policy = read_policy()
+    if policy.get("onboarding_complete") is not True:
+        return None
+    retention = policy["human_retention"]
+    mode = retention.get("mode")
+    if mode == "forever":
+        return now - timedelta(days=_MAX_DAYS)
+    if mode == "days" and type(retention.get("days")) is int:
+        return now - timedelta(days=min(_MAX_DAYS, retention["days"]))
+    return None
+
+
+def _event(row: dict) -> dict:
+    return {"observed_at": row["started_at"], "duration_seconds": row["declared_elapsed_seconds"]}
+
+
+def _eligible(packet: dict, cutoff: datetime | None, now: datetime, boundary: dict) -> bool:
+    return cutoff is not None and all(
+        cutoff <= contract._instant(row["started_at"]) < contract._instant(row["ended_at"]) <= now
+        and not event_intersects_deleted_range(_event(row), state=boundary)
+        for row in packet["intervals"])
+
+
+def _prune(now: datetime) -> int:
+    paths = _files()
+    if not paths:
+        return 0
+    cutoff, boundary = _cutoff(now), read_state()
+    removed = 0
+    for path in paths:
+        if not _eligible(_read(path), cutoff, now, boundary):
+            path.unlink()
+            removed += 1
+    return removed
+
+
+def prune() -> int:
+    with _LOCK:
+        return _prune(datetime.now(timezone.utc))
+
+
+def list_days() -> dict:
+    with _LOCK:
+        now = datetime.now(timezone.utc)
+        _prune(now)
+        return {"days": [_read(path) for path in reversed(_files())],
+                "storage_allowed": _cutoff(now) is not None,
+                "max_retention_days": _MAX_DAYS,
+                "provenance": "explicit_user_self_report_unverified"}
+
+
+def save_day(*, day: str, zone: str, intervals: Any, confirm_self_report: bool) -> dict:
+    packet = contract.build_day_log(day=day, zone=zone, intervals=intervals,
+                                    confirm_self_report=confirm_self_report)
+    with _LOCK:
+        now = datetime.now(timezone.utc)
+        _prune(now)
+        if not _eligible(packet, _cutoff(now), now, read_state()):
+            raise ValueError("declaration outside current retention or deletion boundary")
+        existing = _files()
+        if len(existing) >= _MAX_FILES:
+            raise ValueError("offline declaration capacity reached")
+        # No duplicate time across calendar days/time zones.
+        for path in existing:
+            for a in _read(path)["intervals"]:
+                for b in packet["intervals"]:
+                    if event_overlaps_range(_event(a), b["started_at"], b["ended_at"]):
+                        raise ValueError("declaration overlaps a saved day")
+        target = _directory(create=True) / (day + ".json")
+        contract.write_new(target, packet)
+        # Recheck policy/tombstone after creation. Normal range deletion also
+        # uses this store lock, and readers prune against the current boundary.
+        if not _eligible(packet, _cutoff(datetime.now(timezone.utc)), datetime.now(timezone.utc), read_state()):
+            target.unlink()
+            raise ValueError("declaration boundary changed")
+        return packet
+
+
+def delete_day(day: str) -> int:
+    if type(day) is not str or not _NAME.fullmatch(day + ".json"):
+        raise ValueError("invalid day")
+    with _LOCK:
+        for path in _files():
+            if path.name == day + ".json":
+                path.unlink()
+                return 1
+        return 0
+
+
+def _range(since: str, until: str, *, remove: bool) -> int:
+    count = 0
+    with _LOCK:
+        for path in _files():
+            packet = _read(path)
+            if any(event_overlaps_range(_event(row), since, until) for row in packet["intervals"]):
+                if remove:
+                    # Delete the entire immutable day rather than silently
+                    # rewriting its self-reported declaration.
+                    path.unlink()
+                count += 1
+    return count
+
+
+def delete_range(since: str, until: str) -> int:
+    return _range(since, until, remove=True)
+
+
+def count_range(since: str, until: str) -> int:
+    return _range(since, until, remove=False)

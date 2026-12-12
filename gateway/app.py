@@ -19,7 +19,7 @@ from .db import GatewayDB
 from .enrollment import active_device_exists, consume_enrollment_grant, create_enrollment_grant, init_enrollment_schema
 from .lifecycle import (ProposalVisibilityState, get_retention_policy, init_lifecycle_schema, proposal_visibility_conflict,
                         proposal_visibility_state, set_retention_policy)
-from .policy import privacy_contract_violation
+from .policy import enforce_structural_upload, privacy_contract_violation
 from .proposal_input import decode_proposal_json, MAX_PROPOSAL_JSON_BYTES, validate_proposal_envelope
 from .query import workflow_trace
 from .workflow_evidence import (WorkflowEvidenceError, fixed_proposal_window_metadata, proposal_pin_bundle,
@@ -453,7 +453,10 @@ def create_app(*, settings: GatewaySettings | None = None, db: GatewayDB | None 
     @app.put("/v1/admin/policy/{organization_id}")
     def update_policy(organization_id: str, request: PolicyRequest, authorization: str | None = Header(default=None)) -> dict[str, Any]:
         require_admin(authorization)
-        policy = db.set_policy(organization_id, request.policy)
+        try:
+            policy = db.set_policy(organization_id, request.policy)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail="invalid organization policy") from exc
         db.audit(organization_id=organization_id, principal_id="gateway-admin", action="policy.updated", details={"policy": policy})
         return {"organization_id": organization_id, "policy": policy}
 
@@ -617,6 +620,7 @@ def create_app(*, settings: GatewaySettings | None = None, db: GatewayDB | None 
         if len(batch.events) > settings.max_batch:
             raise HTTPException(status_code=413, detail=f"batch exceeds max {settings.max_batch}")
 
+        organization_policy = db.get_policy(p.organization_id)
         safe_events: list[dict[str, Any]] = []
         total_bytes = 0
         for event in batch.events:
@@ -651,13 +655,23 @@ def create_app(*, settings: GatewaySettings | None = None, db: GatewayDB | None 
             violation = privacy_contract_violation(event)
             if violation:
                 raise HTTPException(status_code=400, detail=violation)
-            item = dict(event)
+            try:
+                item = dict(enforce_structural_upload(event, organization_policy))
+            except ValueError as exc:
+                # A stale policy is retryable, not a bad-event quarantine.
+                # Never echo event fields or identifiers in the response.
+                raise HTTPException(status_code=409, detail=str(exc)) from exc
             item["observed_at"] = observed_at
             item.pop("screenshot_path", None)
             item.pop("screenshot_bytes", None)
             safe_events.append(item)
 
-        inserted, acknowledged = db.insert_events(p, safe_events)
+        try:
+            inserted, acknowledged = db.insert_events(
+                p, safe_events, upload_policy=organization_policy if organization_policy.get("enforce_upload_ceiling") else None)
+        except ValueError as exc:
+            # No partial rows are committed if final storage projection fails.
+            raise HTTPException(status_code=409, detail="organization upload ceiling rejected storage projection") from exc
         db.audit(
             organization_id=p.organization_id,
             principal_id=p.token_id,
