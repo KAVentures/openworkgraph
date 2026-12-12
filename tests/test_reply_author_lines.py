@@ -7599,3 +7599,22 @@ def test_playlists_hide_people_but_not_channels():
     ):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_forum_and_question_answer_notices():
+    for title in (
+        "Quirin Habermehl answered your question",
+        "Ylvi Brennecke upvoted your answer",
+        "Quirin Habermehl asked a question in Product Forum",
+        "Ylvi Brennecke followed your question",
+        "Quirin Habermehl hat deine Frage beantwortet",
+    ):
+        for out in _both(title):
+            assert "Habermehl" not in out and "Brennecke" not in out, (title, out)
+    for title in (
+        "Moderator answered your question",
+        "Community Team asked a question in Product Forum",
+        "Who answered your question",
+    ):
+        for out in _both(title):
+            assert out == title, (title, out)
