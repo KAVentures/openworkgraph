@@ -786,7 +786,11 @@ _PEOPLE_APP_RE = re.compile(
     # Address books title a card by the person: "Quirin Schneider - Contacts".
     r"(?:google\s+)?contacts|kontakter|kontakte|(?:google\s+|apple\s+)?photos|"
     # CRMs: a record segment is a person only beside a "Contact" or "Lead" segment.
-    r"hubspot|salesforce|pipedrive|zoho\s+crm|lime\s+crm|upsales|freshsales)(?![\w])"
+    r"hubspot|salesforce|pipedrive|zoho\s+crm|lime\s+crm|upsales|freshsales|attio|close\s+crm|"
+    # Support desks title a profile or conversation by the customer: "Quirin Habermehl (Customer) - Zendesk".
+    r"zendesk|freshdesk|help\s+scout|intercom|"
+    # A Sales Navigator page is a lead or an account: "Quirin Habermehl - Sales Navigator".
+    r"sales\s+navigator)(?![\w])"
 )
 _TITLE_SEGMENT_SPLIT_RE = re.compile(r"(\s+[|\-–—·]\s+)")
 # Profile page titles that carry both the handle and the display name:
@@ -803,7 +807,7 @@ _PERSON_SEGMENT_RE = re.compile(
     # A payment app puts the transfer verb before the payee: "Paid Quirin Habermehl - Venmo".
     r"(?P<lead>\(\d+\)\s+|(?:Paid|Pay|Send\s+money\s+to|Sent\s+to|Request\s+from|Received\s+from)\s+)?(?P<name>[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ'’]+(?:-[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ'’]+)?"
     r"(?:\s+(?:[a-z]{1,3}\s+)?[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ'’]+(?:-[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ'’]+)?){1,3})"
-    r"(?P<tail>\s+\((?:Guest|External|Gast|Extern|Externe?|Invité|Invitado|Ospite|Gäst|DM|\d{4}-\d{4}-\d{4}-\d{3}[\dX])\))?"
+    r"(?P<tail>\s+\((?:Guest|External|Gast|Extern|Externe?|Invité|Invitado|Ospite|Gäst|DM|Contact|Kontakt|Lead|Customer|Kunde|Kund|Requester|End\s+user|\d{4}-\d{4}-\d{4}-\d{3}[\dX])\))?"
 )
 _APP_SEGMENT_WORDS = frozenset(
     "chat chats activity calendar files general channel channels home feed notifications jobs messaging network "
@@ -820,7 +824,8 @@ _APP_SEGMENT_WORDS = frozenset(
     "researchgate orcid scholar strava garmin connect venmo paypal app revolut splitwise swish vipps "
     "mobilepay zelle wallet summary activity request money transfer transfers payment payments balance "
     "spokeo hitta ratsit merinfo eniro mrkoll upplysning telefonbuch das örtliche whitepages truepeoplesearch "
-    "rocketreach zoominfo lusha apollo crunchbase person information".split()
+    "rocketreach zoominfo lusha apollo crunchbase person information attio close zendesk freshdesk scout "
+    "intercom navigator".split()
 )
 # An owner's room, calendar or notebook names them in the possessive: Zoom's
 # "Torvald Kessling's Personal Meeting Room", "Anna's Calendar".
@@ -2530,12 +2535,12 @@ class Detector:
                 r"(?i)(?:microsoft\s+)?teams|slack|discord|webex|element|wire|google\s+chat|github|gitlab|x|"
                 r"medium|substack|reddit|stack\s+overflow|workday|personio|bamboohr|hibob|greenhouse|lever|ashby|"
                 r"teamtailor|recruitee|workable|successfactors|calendly|cal\.com|savvycal|tidycal|zcal|(?:google\s+)?contacts|kontakter|kontakte|(?:google\s+|apple\s+)?photos|hubspot|salesforce|pipedrive|zoho\s+crm|lime\s+crm|"
-                r"upsales|freshsales|researchgate|orcid|google\s+scholar|strava|garmin\s+connect|venmo|paypal|cash\s+app|revolut|splitwise|swish|vipps|mobilepay|zelle|spokeo|hitta(?:\.se)?|ratsit|merinfo|eniro|mrkoll|upplysning(?:\.se)?|(?:das\s+)?telefonbuch|das\s+örtliche|whitepages|truepeoplesearch|rocketreach|zoominfo|lusha|apollo|crunchbase",
+                r"upsales|freshsales|attio|close\s+crm|zendesk|freshdesk|help\s+scout|intercom|sales\s+navigator|researchgate|orcid|google\s+scholar|strava|garmin\s+connect|venmo|paypal|cash\s+app|revolut|splitwise|swish|vipps|mobilepay|zelle|spokeo|hitta(?:\.se)?|ratsit|merinfo|eniro|mrkoll|upplysning(?:\.se)?|(?:das\s+)?telefonbuch|das\s+örtliche|whitepages|truepeoplesearch|rocketreach|zoominfo|lusha|apollo|crunchbase",
                 app.group(0))
             hr_app = bool(re.fullmatch(
                 r"(?i)workday|personio|bamboohr|hibob|greenhouse|lever|ashby|teamtailor|recruitee|workable|smartrecruiters|jobvite|icims|successfactors|calendly|cal\.com|savvycal|tidycal|zcal|"
                 r"(?:google\s+)?contacts|kontakter|kontakte|(?:google\s+|apple\s+)?photos|"
-                r"researchgate|orcid|google\s+scholar|strava|garmin\s+connect|xing|venmo|paypal|cash\s+app|revolut|splitwise|swish|vipps|mobilepay|zelle|spokeo|hitta(?:\.se)?|ratsit|merinfo|eniro|mrkoll|upplysning(?:\.se)?|(?:das\s+)?telefonbuch|das\s+örtliche|whitepages|truepeoplesearch|rocketreach|zoominfo|lusha|apollo|crunchbase",
+                r"sales\s+navigator|researchgate|orcid|google\s+scholar|strava|garmin\s+connect|xing|venmo|paypal|cash\s+app|revolut|splitwise|swish|vipps|mobilepay|zelle|spokeo|hitta(?:\.se)?|ratsit|merinfo|eniro|mrkoll|upplysning(?:\.se)?|(?:das\s+)?telefonbuch|das\s+örtliche|whitepages|truepeoplesearch|rocketreach|zoominfo|lusha|apollo|crunchbase",
                 app.group(0)))
             directory_app = bool(re.fullmatch(
                 r"(?i)spokeo|hitta(?:\.se)?|ratsit|merinfo|eniro|mrkoll|upplysning(?:\.se)?|(?:das\s+)?telefonbuch|"
@@ -2578,7 +2583,7 @@ class Detector:
                     # unlisted two-word name counts too: "Quirin Habermehl - Workable".
                     ats_app = bool(re.fullmatch(
                         r"(?i)greenhouse|lever|ashby|teamtailor|recruitee|workable|smartrecruiters|jobvite|icims|personio|"
-                        r"calendly|cal\.com|savvycal|tidycal|zcal|researchgate|orcid|strava|garmin\s+connect|xing|venmo|paypal|cash\s+app|revolut|splitwise|swish|vipps|mobilepay|zelle|spokeo|hitta(?:\.se)?|ratsit|merinfo|eniro|mrkoll|upplysning(?:\.se)?|(?:das\s+)?telefonbuch|das\s+örtliche|whitepages|truepeoplesearch|rocketreach|zoominfo|lusha|apollo|crunchbase", app.group(0)))
+                        r"sales\s+navigator|calendly|cal\.com|savvycal|tidycal|zcal|researchgate|orcid|strava|garmin\s+connect|xing|venmo|paypal|cash\s+app|revolut|splitwise|swish|vipps|mobilepay|zelle|spokeo|hitta(?:\.se)?|ratsit|merinfo|eniro|mrkoll|upplysning(?:\.se)?|(?:das\s+)?telefonbuch|das\s+örtliche|whitepages|truepeoplesearch|rocketreach|zoominfo|lusha|apollo|crunchbase", app.group(0)))
                     hr_person = hr_app and len(words) >= 2 and (
                         self._surname(words[-1])
                         or (ats_app and len(words) == 2
@@ -2593,7 +2598,13 @@ class Detector:
                         w.casefold() in _DOCUMENT_WORDS or w.casefold() in _PLACE_WORDS or w.casefold() in LOWERCASE_COMMON_WORDS
                         or w.casefold() in _APP_SEGMENT_WORDS or w.casefold() in _ROLE_WORDS
                         or w.casefold() in _HR_APP_NON_NAMES for w in words)
-                    if not (messenger or m.group("tail") or after_chat or hr_person
+                    # A record type in brackets ("(Contact)", "(Customer)") marks a person only in a CRM or help desk.
+                    tail_signal = bool(m.group("tail")) and (
+                        not re.search(r"(?i)contact|kontakt|lead|customer|kund|requester|end\s+user", m.group("tail"))
+                        or bool(re.fullmatch(
+                            r"(?i)hubspot|salesforce|pipedrive|zoho\s+crm|lime\s+crm|upsales|freshsales|attio|close\s+crm|"
+                            r"zendesk|freshdesk|help\s+scout|intercom", app.group(0))))
+                    if not (messenger or tail_signal or after_chat or hr_person
                             or (self._first(words[0]) and not self._ambiguous(words[0]))):
                         continue
                     seg = parts[i]

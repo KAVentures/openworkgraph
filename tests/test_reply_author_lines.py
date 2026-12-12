@@ -7117,3 +7117,18 @@ def test_booking_pages_and_call_scheduling_titles():
     for title in ("Acme Sales Team | Calendly", "Product Demo - 30 min | Calendly", "Event Types | Calendly",
                   "Discovery Call - Q3 Pipeline Review", "Demo call: New Dashboard"):
         assert redact_contextually(title) == title
+
+
+def test_crm_records_help_desks_and_sales_navigator():
+    for title in (
+        "Quirin Habermehl - Sales Navigator",
+        "Quirin Habermehl (Contact) - HubSpot",
+        "Quirin Habermehl (Customer) - Zendesk",
+    ):
+        for out in _both(title):
+            assert "Quirin" not in out and "Habermehl" not in out, (title, out)
+    out = redact_contextually("Anna Lindqvist - Zendesk")
+    assert "Lindqvist" not in out
+    for title in ("Saved Searches - Sales Navigator", "Refund Request - Zendesk", "Product Tours - Intercom",
+                  "Deals - Attio", "Product Launch (Customer) | Microsoft Teams"):
+        assert redact_contextually(title) == title
