@@ -65,7 +65,10 @@
         active=r;draft(null);
         let finalText=null;
         r.onresult=event=>{
-          if(epoch!==generation||active!==r||!visible()){cancel();return;}
+          // Ignore late callbacks from a cancelled session. They must not
+          // cancel a newer session that the user explicitly started.
+          if(epoch!==generation||active!==r)return;
+          if(!visible()){cancel();return;}
           for(let i=event.resultIndex;i<event.results.length;i++){
             const item=event.results[i];
             if(item.isFinal){

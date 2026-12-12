@@ -54,6 +54,10 @@ test('explicit start sets local-only mode and cancellation drops late results',a
   await voice.check();voice.start();const late=instance;
   voice.cancel();late.onresult(event);late.onend();
   assert.equal(drafts.at(-1),null);assert.equal(aborts,1);
+  await voice.check();voice.start();const current=instance;
+  late.onresult(event);late.onend();
+  current.onresult(event);voice.stop();
+  assert.equal(drafts.at(-1),'meeting 9:00 to 10:00');
   await voice.check();voice.start();show=false;instance.onresult(event);
   assert.equal(drafts.at(-1),null);assert.equal(aborts,2);
 });
