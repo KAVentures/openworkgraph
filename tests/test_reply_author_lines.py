@@ -6841,3 +6841,18 @@ def test_central_european_and_turkish_id_bank_and_court_papers_protect_the_perso
                   "Útlevél Igénylés Budapest", "Jogosítvány Hosszabbítás Ára", "Pozew Rozwodowy Wzór",
                   "Hesap Özeti Ziraat Bankası", "Žaloba Vzor Soud", "Kimlik Kartı Yenileme Ücreti"]:
         assert redact_contextually(title) == title, title
+
+
+def test_central_european_and_turkish_rental_tax_and_school_papers_protect_the_person():
+    for title in ["Nájemní smlouva Quirin Habermehl", "Kira sözleşmesi Quirin Habermehl", "Bérleti szerződés Quirin Habermehl",
+                  "PIT-37 Quirin Habermehl", "Daňové přiznání Quirin Habermehl", "Vergi beyannamesi Quirin Habermehl",
+                  "Adóbevallás Quirin Habermehl", "Vysvědčení Quirin Habermehl", "Karne Quirin Habermehl",
+                  "Bizonyítvány Quirin Habermehl", "Dyplom Quirin Habermehl", "Öğrenci belgesi Quirin Habermehl",
+                  "Legitymacja studencka Quirin Habermehl", "Zaświadczenie o zatrudnieniu Quirin Habermehl",
+                  "Potvrzení o zaměstnání Quirin Habermehl", "Çalışma belgesi Quirin Habermehl"]:
+        local, hosted = _both(title)
+        assert "Habermehl" not in local and "Habermehl" not in hosted, title
+    for title in ["PIT-37 Formularz Online", "Kira Sözleşmesi Örneği Word", "Kira Sözleşmesi", "Karne Notları Sorgulama",
+                  "Transkript Video Youtube", "Daňové Přiznání Formulář Online", "Transkript Generator Free"]:
+        assert redact_contextually(title) == title, title
+    assert "Lindqvist" not in redact_contextually("Meeting with Kira Lindqvist")
