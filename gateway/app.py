@@ -631,7 +631,12 @@ def create_app(*, settings: GatewaySettings | None = None, db: GatewayDB | None 
             item.pop("screenshot_bytes", None)
             safe_events.append(item)
 
-        inserted, acknowledged = db.insert_events(p, safe_events)
+        try:
+            inserted, acknowledged = db.insert_events(
+                p, safe_events, upload_policy=organization_policy if organization_policy.get("enforce_upload_ceiling") else None)
+        except ValueError as exc:
+            # No partial rows are committed if final storage projection fails.
+            raise HTTPException(status_code=409, detail="organization upload ceiling rejected storage projection") from exc
         db.audit(
             organization_id=p.organization_id,
             principal_id=p.token_id,

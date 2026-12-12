@@ -50,6 +50,17 @@ FORBIDDEN_TRUE_FLAGS = {
 def normalize_policy(value: dict[str, Any] | None) -> dict[str, Any]:
     source = value if isinstance(value, dict) else {}
     result = dict(DEFAULT_ORGANIZATION_POLICY)
+    if source.get("enforce_upload_ceiling") is True:
+        # A string such as "false" must never broaden a strict policy.
+        for key, default in DEFAULT_ORGANIZATION_POLICY.items():
+            if key not in source:
+                continue
+            value = source[key]
+            if type(default) is bool and type(value) is not bool:
+                raise ValueError("strict policy boolean must be a boolean")
+            if isinstance(default, list) and (not isinstance(value, list)
+                    or any(type(item) is not str or not item.strip() for item in value)):
+                raise ValueError("strict policy list must contain nonempty strings")
     for key in (
         "share_excluded",
         "share_window_titles",

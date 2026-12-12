@@ -323,6 +323,10 @@ def test_upload_ceiling_strips_nested_keys_and_rejects_nonboolean_switch():
 
     with pytest.raises(ValueError):
         normalize_policy({"enforce_upload_ceiling": "false"})
+    with pytest.raises(ValueError):
+        normalize_policy({"enforce_upload_ceiling": True, "share_metadata": "false"})
+    with pytest.raises(ValueError):
+        normalize_policy({"enforce_upload_ceiling": True, "allowed_event_types": "browser_paste"})
     policy = normalize_policy({"enforce_upload_ceiling": True, "strip_metadata_keys": ["label"]})
     event = _projected_event("nested")
     event["metadata"]["target"]["Label"] = "private"

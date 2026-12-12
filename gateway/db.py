@@ -10,7 +10,7 @@ from typing import Any
 from shared.core.browser_privacy import BROWSER_HARDENING_REVISION, reharden_synced_browser_event
 
 from .auth import Principal, token_hash
-from .policy import DEFAULT_ORGANIZATION_POLICY, normalize_policy
+from .policy import DEFAULT_ORGANIZATION_POLICY, enforce_structural_upload, normalize_policy
 
 
 # The date prefix keeps SQLite's special dynamic input ("now") out of
@@ -483,7 +483,8 @@ class GatewayDB:
             )
             return bool(cur.rowcount)
 
-    def insert_events(self, principal: Principal, events: list[dict[str, Any]]) -> tuple[int, list[str]]:
+    def insert_events(self, principal: Principal, events: list[dict[str, Any]], *,
+                      upload_policy: dict[str, Any] | None = None) -> tuple[int, list[str]]:
         inserted = 0
         acknowledged: list[str] = []
         rows: list[tuple[Any, ...]] = []
@@ -495,6 +496,10 @@ class GatewayDB:
                     continue
                 acknowledged.append(event_id)
                 event = reharden_synced_browser_event(event)
+                # Re-apply minimization after legacy browser hardening, which
+                # can synthesize structural fields such as a root pathname.
+                if upload_policy is not None:
+                    event = enforce_structural_upload(event, upload_policy)
                 rows.append((
                     event_id,
                     str(event.get("observed_at") or now),

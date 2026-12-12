@@ -37,8 +37,11 @@ Existing global OWG_REQUIRE_DEVICE_REDACTION behavior remains unchanged.
 For accepted events the Gateway retains only the current top-level structural
 fields, removes window titles when disallowed, and either removes metadata
 except the fixed provenance envelope or recursively strips configured keys
-(case-insensitive). The provenance envelope is reconstructed from fixed
-values, not arbitrary supplied fields. Device restrictions still intersect
+(case-insensitive). The same minimization is applied after legacy browser
+hardening, so structural fields synthesized by that layer do not bypass the
+ceiling. Strict-mode boolean/list values are type-checked instead of coercing
+strings into permissive values. The provenance envelope is reconstructed from
+fixed values, not arbitrary supplied fields. Device restrictions still intersect
 the organization policy; a company cannot opt a device into local sharing.
 
 ## Scope and rollout limitations
