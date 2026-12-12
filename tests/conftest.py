@@ -88,6 +88,17 @@ def _isolate_agent_ingestion_database(request):
 
 
 @pytest.fixture
+def isolated_evidence_db(tmp_path, monkeypatch):
+    """Redirect local evidence storage for one test without reloading server.db."""
+    from server import db
+
+    monkeypatch.setenv("WORKFLOW_OBSERVER_DATA", str(tmp_path))
+    monkeypatch.setattr(db, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(db, "DB_PATH", tmp_path / "workflow_observer.db")
+    return db
+
+
+@pytest.fixture
 def raw_main_app(monkeypatch):
     """server.main.app without the middleware that importing server.secure_app adds.
 

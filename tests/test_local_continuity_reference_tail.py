@@ -10,6 +10,125 @@ REF_A = "owg:r:" + "a" * 32
 REF_B = "owg:r:" + "b" * 32
 
 
+def test_reference_index_backfills_existing_events_and_tracks_deletion(tmp_path, monkeypatch):
+    from server import db
+
+    monkeypatch.setattr(db, "DB_PATH", tmp_path / "events.db")
+    db.init_db()
+    with db.connect() as conn:
+        conn.execute("DROP INDEX idx_events_reference_instant")
+        conn.executemany(
+            "INSERT INTO events(event_id, observed_at, device_id, session_id, event_type, metadata_json) "
+            "VALUES (?, '2026-10-12T10:00:00Z', 'device', 'session', 'focus', ?)",
+            [
+                ("z-first", json.dumps({"resource_reference": {"resource_ref": REF_A}})),
+                ("a-second", json.dumps({"resource_reference": {"resource_ref": REF_B}})),
+                ("ordinary", "{}"),
+            ],
+        )
+        before = reference_tail(conn, lease={"mode": "all_saved"})
+
+    db.init_db()
+    db.init_db()
+    with db.connect() as conn:
+        statements = []
+        conn.set_trace_callback(statements.append)
+        assert reference_tail(conn, lease={"mode": "all_saved"}) == before
+        conn.set_trace_callback(None)
+        assert [row["event_id"] for row in before["recent_evidence"]] == ["a-second", "z-first"]
+        plan = conn.execute("EXPLAIN QUERY PLAN " + statements[0]).fetchall()
+        assert any("idx_events_reference_instant" in row[3] for row in plan)
+
+        conn.execute("DELETE FROM events WHERE event_id = 'a-second'")
+        result = reference_tail(conn, lease={"mode": "all_saved"})
+        assert [row["event_id"] for row in result["recent_evidence"]] == ["z-first"]
+
+
+
+def test_sparse_index_preserves_exact_scope_snapshot_and_metadata_changes():
+    """The partial index is an optimization, never an authorization predicate."""
+    from server.db import SCHEMA
+
+    conn = sqlite3.connect(":memory:")
+    conn.row_factory = sqlite3.Row
+    conn.executescript(SCHEMA)
+    resource = json.dumps({"resource_reference": {"resource_ref": REF_A}})
+    other = json.dumps({"resource_reference": {"resource_ref": REF_B}})
+    file_pointer = json.dumps({"file_reference": {"file_ref": "owg:f:" + "c" * 32}})
+    insert = (
+        "INSERT INTO events(event_id, observed_at, device_id, session_id, event_type, metadata_json) "
+        "VALUES (?, ?, 'device', 'session', 'focus', ?)"
+    )
+    conn.executemany(insert, [
+        ("selected", "2026-10-12T10:00:00Z", resource),
+        ("selected-end", "2026-10-13T00:00:00Z", other),
+        ("gap", "2026-10-13T12:00:00Z", other),
+        ("before-run", "2026-10-14T09:59:59.999999Z", other),
+        ("run-start", "2026-10-14T11:00:00+01:00", other),
+        ("snapshot", "2026-10-14T10:00:00.000001Z", file_pointer),
+        ("after-snapshot", "2026-10-14T10:00:00.000002Z", resource),
+        ("ordinary", "2026-10-14T10:00:00Z", "{}"),
+        ("naive", "2026-10-14T10:00:00", resource),
+        ("ambiguous", "2026-10-14T10:00:00Z",
+         '{"resource_reference": {}, "resource_reference": {}}'),
+    ])
+    conn.executemany(insert, [
+        (f"ordinary-{i}", "2026-10-15T00:00:00Z", "{}") for i in range(500)
+    ])
+    start = "2026-10-14T10:00:00Z"
+    snapshot = "2026-10-14T10:00:00.000001Z"
+    selected = {"mode": "selected_range", "since": "2026-10-12T00:00:00Z",
+                "until": "2026-10-13T00:00:00Z"}
+    cases = [
+        ({"mode": "all_saved"}, None, None),
+        ({"mode": "off"}, start, snapshot),
+        (selected, start, snapshot),
+        (selected, None, snapshot),
+    ]
+
+    def read(case):
+        lease, current, boundary = case
+        return reference_tail(conn, lease=lease, run_started_at=current,
+                              snapshot_at=boundary, limit=100)
+
+    def ids(result):
+        return {row["event_id"] for row in result["recent_evidence"]}
+
+    index_sql = conn.execute(
+        "SELECT sql FROM sqlite_master WHERE name = 'idx_events_reference_instant'"
+    ).fetchone()[0]
+    conn.execute("DROP INDEX idx_events_reference_instant")
+    expected = [read(case) for case in cases]
+    assert ids(expected[1]) == {"run-start", "snapshot"}
+    assert ids(expected[2]) == {"selected", "run-start", "snapshot"}
+    assert ids(expected[3]) == {"selected"}
+    conn.execute(index_sql)
+    for case, before in zip(cases, expected):
+        statements = []
+        conn.set_trace_callback(statements.append)
+        try:
+            assert read(case) == before
+        finally:
+            conn.set_trace_callback(None)
+        query = next(sql for sql in statements
+                     if sql.startswith("SELECT event_id, observed_at, metadata_json FROM events"))
+        plan = conn.execute("EXPLAIN QUERY PLAN " + query).fetchall()
+        assert any("idx_events_reference_instant" in row[3] for row in plan)
+
+    # A pointer can appear or disappear after a metadata update, including
+    # privacy migrations. The index must reflect both directions and deletes.
+    conn.execute("UPDATE events SET metadata_json = ? WHERE event_id = 'ordinary'", (resource,))
+    conn.execute("UPDATE events SET metadata_json = '{}' WHERE event_id = 'run-start'")
+    conn.execute("DELETE FROM events WHERE event_id = 'snapshot'")
+    conn.execute(insert, ("new-file", start, file_pointer))
+    indexed = [read(case) for case in cases]
+    assert ids(indexed[1]) == {"ordinary", "new-file"}
+    assert ids(indexed[2]) == {"selected", "ordinary", "new-file"}
+    conn.execute("DROP INDEX idx_events_reference_instant")
+    assert [read(case) for case in cases] == indexed
+    conn.close()
+
+
 def _database():
     db = sqlite3.connect(":memory:")
     db.row_factory = sqlite3.Row

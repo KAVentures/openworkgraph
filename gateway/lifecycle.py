@@ -4,7 +4,7 @@ import argparse
 import json
 import threading
 from datetime import datetime, timedelta, timezone
-from typing import Any
+from typing import Any, NamedTuple
 
 from shared.time_utils import normalize_timestamp
 from .db import GatewayDB
@@ -16,6 +16,10 @@ CREATE TABLE IF NOT EXISTS organization_lifecycle (
   organization_id TEXT PRIMARY KEY,
   retention_days INTEGER,
   updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS organization_evidence_deletion (
+  organization_id TEXT PRIMARY KEY,
+  generation BIGINT NOT NULL
 );
 """
 
@@ -232,12 +236,70 @@ def count_evidence(db: GatewayDB, organization_id: str, **filters: Any) -> int:
     return int(data.get("count", 0) or 0)
 
 
+def evidence_deletion_generation(db: GatewayDB, organization_id: str) -> int:
+    """Monotonic lifecycle-purge revision; no evidence or identity payload."""
+    init_lifecycle_schema(db)
+    with db.connect() as conn:
+        row = db._execute(
+            conn, "SELECT generation FROM organization_evidence_deletion WHERE organization_id = ?",
+            (organization_id,),
+        ).fetchone()
+    return int(row[0]) if row is not None else 0
+
+
+class ProposalVisibilityState(NamedTuple):
+    deletion_generation: int
+    retention: dict[str, Any]
+    rehardening_generation: int
+
+
+def proposal_visibility_state(db: GatewayDB, organization_id: str) -> ProposalVisibilityState:
+    """Capture lifecycle state before a proposal evidence read."""
+    return ProposalVisibilityState(
+        evidence_deletion_generation(db, organization_id),
+        get_retention_policy(db, organization_id),
+        db.evidence_rehardening_generation(organization_id),
+    )
+
+
+def proposal_visibility_conflict(
+    db: GatewayDB, organization_id: str,
+    initial: ProposalVisibilityState, bundle: dict[str, Any],
+) -> str | None:
+    """Shared best-effort lifecycle fence; callers separately enforce identity."""
+    generation, retention = initial.deletion_generation, initial.retention
+    current = get_retention_policy(db, organization_id)
+    if any(current.get(key) != retention.get(key) for key in ("retention_days", "updated_at")):
+        return "retention policy changed; prepare again"
+    cutoff = current.get("cutoff")
+    if cutoff:
+        first = bundle.get("provenance", {}).get("gateway_source_coverage", {}).get("first_considered_at")
+        if not first or normalize_timestamp(first) < normalize_timestamp(cutoff):
+            return "evidence retention boundary changed; prepare again"
+    if evidence_deletion_generation(db, organization_id) != generation:
+        return "evidence was deleted during retrieval; prepare again"
+    if db.evidence_rehardening_generation(organization_id) != initial.rehardening_generation:
+        return "evidence privacy projection changed during retrieval; prepare again"
+    return None
+
+
 def delete_evidence(db: GatewayDB, organization_id: str, **filters: Any) -> int:
     init_lifecycle_schema(db)
     where, params = _evidence_filter(organization_id, **filters)
     with db.connect() as conn:
         cur = db._execute(conn, f"DELETE FROM evidence_events WHERE {where}", params)
         deleted = max(0, int(cur.rowcount or 0))
+        if deleted:
+            # Commit the revision in the same transaction as the removal.
+            # A failed transaction must leave both evidence and revision intact.
+            db._execute(
+                conn,
+                """INSERT INTO organization_evidence_deletion(organization_id, generation)
+                   VALUES (?, 1)
+                   ON CONFLICT(organization_id) DO UPDATE
+                   SET generation = organization_evidence_deletion.generation + 1""",
+                (organization_id,),
+            )
     if deleted:
         # Never keep record relations after the last retained evidence is gone.
         # The cleanup refuses to purge when the bounded source scan is partial.
