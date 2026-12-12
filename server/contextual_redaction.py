@@ -1029,8 +1029,8 @@ _HR_DOC_INFIX = (
     r"|\s+(?i:" + _HR_MONTHS + r"))?"
 )
 _HR_DOC_NAME_RE = re.compile(
-    r"(?i:(?<![\w])(?:" + _HR_DOCS_GROUPED + r"))(?P<sep>" + _HR_DOC_INFIX + r"\s*[-–—:|]\s*|" + _HR_DOC_INFIX + r"\s+(?:for|für|för|pour|para|an(?:\s+(?:die|den))?|to|till|von|från|fra|van|of)\s+|" + _HR_DOC_INFIX + r"\s*\(\s*|" + _HR_DOC_INFIX + r"\s+)"
-    r"(?P<name>" + _HR_NAME + r")(?=\s*(?:$|[-–—|().,;:]|\d)|\s(?:an|bei|hos|at|to|till)\s(?-i:[A-Z])|\s(?:åk|klass|Klasse|class|grade)\s|\s(?:KW|kw|v\.|vecka|week|wk)\s?\d|\s(?-i:[A-Z][A-Z0-9]{1,2})\s?\d{1,4}(?!\w)|\s(?:v\d{1,2}|Q[1-4]|(?:DE|EN|SV|FR|ES|IT|NL|DA|NO|FI)(?=\s*(?:$|[-–—|(.,;]))|fristlos|ordentlich|final|draft|updated|signed|scan|copy|unterschrieben|entwurf|kopie|englisch|deutsch|english|german|svenska|engelska|tyska|neu|new)(?![\w])|\s(?:januari|februari|mars|april|maj|juni|juli|augusti|september|oktober|november|december|skolan|förskolan|fritids|jobbet|idag|imorgon|igår|schule|kita|heute|morgen|gestern|school|daycare|today|tomorrow|yesterday|tonight)(?![\w]))"
+    r"(?i:(?<![\w])(?:" + _HR_DOCS_GROUPED + r"))(?P<sep>" + _HR_DOC_INFIX + r"\s*[-–—:|]\s*|" + _HR_DOC_INFIX + r"\s+(?:for|für|för|pour|para|an(?:\s+(?:die|den))?|to|till|von|från|fra|van|of|mit|med|with|avec|con|met)\s+|" + _HR_DOC_INFIX + r"\s*[(\[]\s*|" + _HR_DOC_INFIX + r"\s+)"
+    r"(?P<name>" + _HR_NAME + r")(?=\s*(?:$|[-–—|().,;:\]]|\d)|\s(?:an|bei|hos|at|to|till)\s(?-i:[A-Z])|\s(?:åk|klass|Klasse|class|grade)\s|\s(?:KW|kw|v\.|vecka|week|wk)\s?\d|\s(?-i:[A-Z][A-Z0-9]{1,2})\s?\d{1,4}(?!\w)|\s(?:v\d{1,2}|Q[1-4]|(?:DE|EN|SV|FR|ES|IT|NL|DA|NO|FI)(?=\s*(?:$|[-–—|(.,;]))|fristlos|ordentlich|final|draft|updated|signed|scan|copy|unterschrieben|entwurf|kopie|englisch|deutsch|english|german|svenska|engelska|tyska|neu|new)(?![\w])|\s(?:januari|februari|mars|april|maj|juni|juli|augusti|september|oktober|november|december|skolan|förskolan|fritids|jobbet|idag|imorgon|igår|schule|kita|heute|morgen|gestern|school|daycare|today|tomorrow|yesterday|tonight)(?![\w]))"
     r"|(?:^|(?<=[\s:|/\\]))(?P<name2>" + _HR_NAME + r")(?=(?:\s\((?:åk|klass|Klasse|class|grade)\s?\w{1,3}\))?\s*[-–—:|]\s*(?i:" + _HR_DOCS_GROUPED + r")(?![\w])"
     # A forwarded or replied application: "Fwd: Ylvi Brennecke CV", "Re: Quirin Habermehl application".
     r"|\s+(?i:cv|resume|résumé|lebenslauf|ansökan|bewerbung|application|candidature|candidatura)(?:\s+\d{4})?\s*$"
@@ -2047,7 +2047,9 @@ class Detector:
             if "," in raw:
                 last, first = (part.strip() for part in raw.split(",", 1))
                 # "Mietvertrag Berlin, Mitte": without a dash or colon the given name must be a known one.
-                if key == "name2" and m.group("space2") and not self._first(first):
+                # "Lebenslauf Habermehl, Anna", "Arbeitsvertrag Schmidt, Quirin": a listed surname first also counts.
+                if key == "name2" and m.group("space2") and not self._first(first) \
+                        and (_fold(last).casefold() not in SURNAMES or _fold(last) in _CITY_SURNAMES or last.casefold() in _CITY_SURNAMES):
                     return m.group(0)
                 canonical = f"{first} {last.capitalize() if last.isupper() else last}"
             elif upper_surname:

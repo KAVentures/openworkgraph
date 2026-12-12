@@ -6665,3 +6665,18 @@ def test_shouted_surnames_and_particles_after_document_words():
     ):
         for out in _both(title):
             assert out == title
+
+
+def test_with_brackets_and_surname_first_after_document_words():
+    for title, name in [
+        ("Mietvertrag mit Quirin Habermehl", "Habermehl"),
+        ("Contract with Quirin Habermehl.pdf", "Habermehl"),
+        ("Lettre de motivation avec Quirin Habermehl", "Habermehl"),
+        ("Lebenslauf [Quirin Habermehl]", "Habermehl"),
+        ("Lebenslauf Schmidt, Quirin", "Quirin"),
+    ]:
+        local, hosted = _both(title)
+        assert name not in local and name not in hosted, title
+    for title in ["Mietvertrag mit Garage", "Arbeitsvertrag mit Probezeit", "Kaufvertrag mit Rücktrittsrecht",
+                  "Lebenslauf [Entwurf]", "Mietvertrag Berlin, Mitte", "Mietvertrag Hamburg, Altona"]:
+        assert redact_contextually(title) == title, title
