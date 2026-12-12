@@ -7203,3 +7203,25 @@ def test_friend_requests_new_friends_and_photo_albums():
     ):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_registries_and_fundraisers_hide_people_but_not_causes():
+    for title in (
+        "Baby Registry for Ylvi Brennecke - Babylist",
+        "Wedding Registry for Quirin Habermehl and Ylvi Brennecke",
+        "Babyliste von Ylvi Brennecke",
+        "Quirin Habermehl is fundraising for Red Cross",
+    ):
+        for out in _both(title):
+            assert "Habermehl" not in out and "Brennecke" not in out, (title, out)
+    for out in _both("Fundraiser for Anna Lindqvist - GoFundMe"):
+        assert "Lindqvist" not in out
+    for title in (
+        "Fundraiser for Ukraine Relief - GoFundMe",
+        "Spendenaktion für Tierheim Berlin",
+        "Events organized by Berlin Startups",
+        "Gift Registry for Office Party",
+        "Baby Registry for Twins",
+    ):
+        for out in _both(title):
+            assert out == title, (title, out)

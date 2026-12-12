@@ -216,7 +216,7 @@ STRONG_CUES = (
     r"(?:reviewed|acked|tested|reported|suggested|helped|approved)-by\s*:|"
     r"(?:you\s+)?(?:sent|paid)\s+[$€£]?\d[\d.,]*\s*(?:kr|sek|nok|dkk|eur|usd|€|\$)?\s+to|"
     r"überweisung\s+an|zahlung\s+(?:von|an)|virement\s+(?:à|de)|request\s+from|"
-    r"(?:sent|paid|you\s+sent|you\s+paid)\s+to|received\s+from|request(?:ed)?\s+access\s+from|freundschaftsanfrage\s+von|vänförfrågan\s+från|venneforespørsel\s+fra|venneanmodning\s+fra|demande\s+d[\'’]ami\s+de|solicitud\s+de\s+amistad\s+de|richiesta\s+di\s+amicizia\s+da|vriendschapsverzoek\s+van|rechnung\s+an|hosted\s+by|värd\s*:|gastgeber(?:in)?\s*:|"
+    r"(?:sent|paid|you\s+sent|you\s+paid)\s+to|received\s+from|request(?:ed)?\s+access\s+from|freundschaftsanfrage\s+von|(?:baby|wedding|gift)\s+registry\s+for|(?:baby|hochzeits)liste\s+(?:von|für)|vänförfrågan\s+från|venneforespørsel\s+fra|venneanmodning\s+fra|demande\s+d[\'’]ami\s+de|solicitud\s+de\s+amistad\s+de|richiesta\s+di\s+amicizia\s+da|vriendschapsverzoek\s+van|rechnung\s+an|hosted\s+by|värd\s*:|gastgeber(?:in)?\s*:|"
     r"happy\s+birthday,?|grattis\s+på\s+födelsedagen,?|alles\s+gute\s+zum\s+geburtstag,?|joyeux\s+anniversaire,?|"
     r"feliz\s+cumpleaños,?|welcome\s+aboard,?|herzlich\s+willkommen,?|bienvenue,?|bienvenid[oa],?|"
     r"say\s+(?:hi|hello)\s+to|shout-?out\s+to|kudos\s+to|big\s+thanks\s+to|"
@@ -412,7 +412,7 @@ WEAK_CUES = (
     # Swedish to-do verbs: "Hämta Anna på förskolan", "Träffa Erik Berg"; listed names only.
     r"hämta|träffa|mejla|maila|"
     # English to-do verbs: "Email Anna Lindqvist", "Ask Erik about budget", "Intro Anna to Erik".
-    r"email|e-mail|thank|intro|introduce|ask|(?:photos|pictures)\s+of|fotos\s+von|bilder\s+(?:på|von|av)|"
+    r"email|e-mail|thank|intro|introduce|ask|(?:fundraiser|spendenaktion|insamling|cagnotte|recaudación)\s+(?:for|für|för|pour|para)|(?:photos|pictures)\s+of|fotos\s+von|bilder\s+(?:på|von|av)|"
     # Funerals and baptisms: "Begravning Anna Lindqvist", "Beerdigung Thomas Schneider"; listed names only.
     r"begräbnis|beerdigung|begravning|trauerfeier|taufe|dop|"
     # Leave: "Urlaub Thomas Schneider", "Semester Anna Lindqvist"; listed names only.
