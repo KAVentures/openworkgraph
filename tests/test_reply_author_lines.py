@@ -7545,3 +7545,22 @@ def test_social_profile_updates_hide_the_person():
     for title in ("Product Team posted a new video", "The Server went live", "Our Website went live"):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_story_views_screenshots_and_shares():
+    for title in (
+        "Quirin Habermehl viewed your story",
+        "Quirin Habermehl took a screenshot",
+        "Ylvi Brennecke hat auf deine Story geantwortet",
+        "Ylvi Brennecke shared your post",
+    ):
+        for out in _both(title):
+            assert "Habermehl" not in out and "Brennecke" not in out, (title, out)
+    for title in (
+        "Instagram shared your post",
+        "Product Team viewed your post",
+        "How to take a screenshot on Mac",
+        "Windows took a screenshot",
+    ):
+        for out in _both(title):
+            assert out == title, (title, out)
