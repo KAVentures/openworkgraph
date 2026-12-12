@@ -6475,3 +6475,35 @@ def test_passports_and_id_number_papers_protect_the_holder():
     ):
         for out in _both(title):
             assert out == title
+
+
+def test_sick_notes_and_medical_records_protect_the_patient():
+    for title in (
+        "Arrêt de travail Quirin Habermehl",
+        "Parte de baja Quirin Habermehl",
+        "Certificato di malattia Ylvi Habermehl",
+        "Lettre de liaison Quirin Habermehl",
+        "Carnet de santé Ylvi Habermehl",
+        "Dossier médical Quirin Habermehl",
+        "Historia clínica Ylvi Habermehl",
+        "Cartella clinica Quirin Habermehl",
+        "Informe de alta Quirin Habermehl",
+        "Lettera di dimissione Ylvi Habermehl",
+        "Patiëntendossier Quirin Habermehl",
+        "Epikrise Ylvi Habermehl",
+    ):
+        for out in _both(title):
+            assert "Habermehl" not in out
+    for title in (
+        "Arrêt de travail Ameli Déclaration",
+        "Baja médica Seguridad Social Duración",
+        "Certificato di malattia Inps Telematico",
+        "Carnet de santé Numérique Enfant",
+        "Cartella clinica Ospedale Niguarda",
+        "Historia clínica Hospital Clínic Barcelona",
+        "Dossier médical Hôpital Lyon",
+        "Epikrise Sykehus Helsenorge",
+        "Cartella clinica Richiesta Copia",
+    ):
+        for out in _both(title):
+            assert out == title
