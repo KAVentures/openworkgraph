@@ -412,7 +412,7 @@ WEAK_CUES = (
     # Swedish to-do verbs: "Hämta Anna på förskolan", "Träffa Erik Berg"; listed names only.
     r"hämta|träffa|mejla|maila|"
     # English to-do verbs: "Email Anna Lindqvist", "Ask Erik about budget", "Intro Anna to Erik".
-    r"email|e-mail|thank|intro|introduce|ask|(?:fundraiser|spendenaktion|insamling|cagnotte|recaudación)\s+(?:for|für|för|pour|para)|(?:photos|pictures)\s+of|fotos\s+von|bilder\s+(?:på|von|av)|"
+    r"email|e-mail|thank|intro|introduce|ask|(?:fundraiser|spendenaktion|insamling|cagnotte|recaudación)\s+(?:for|für|för|pour|para)|location\s+of|standort\s+von|(?:photos|pictures)\s+of|fotos\s+von|bilder\s+(?:på|von|av)|"
     # Funerals and baptisms: "Begravning Anna Lindqvist", "Beerdigung Thomas Schneider"; listed names only.
     r"begräbnis|beerdigung|begravning|trauerfeier|taufe|dop|"
     # Leave: "Urlaub Thomas Schneider", "Semester Anna Lindqvist"; listed names only.

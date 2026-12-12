@@ -7466,3 +7466,21 @@ def test_money_requests_transfers_and_debts():
     ):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_location_sharing_hides_people_but_not_places():
+    for title in ("Quirin Habermehl teilt seinen Standort mit dir", "Ylvi Brennecke delar sin plats med dig"):
+        for out in _both(title):
+            assert "Habermehl" not in out and "Brennecke" not in out, (title, out)
+    for title in ("Location of Anna Lindqvist - Life360", "Standort von Erik Johansson"):
+        for out in _both(title):
+            assert "Lindqvist" not in out and "Johansson" not in out, (title, out)
+    for title in (
+        "Location of Paris",
+        "Location of Mount Everest",
+        "Location of Berlin Office",
+        "Standort von Lidl Filiale",
+        "Google Maps teilt den Standort",
+    ):
+        for out in _both(title):
+            assert out == title, (title, out)
