@@ -6997,3 +6997,21 @@ def test_ride_delivery_and_stay_apps_protect_drivers_couriers_and_hosts():
         "Ihr Fahrer Handbuch", "Your Dasher Rewards", "Your host Berlin Apartments",
     ):
         assert redact_contextually(title) == title
+
+
+def test_care_and_legal_professionals_named_by_full_name():
+    for title, name in (
+        ("Therapeutin Anna Lindqvist", "Lindqvist"),
+        ("Rechtsanwalt Erik Johansson - Termin", "Johansson"),
+        ("Steuerberaterin Kira Schmidt", "Schmidt"),
+        ("Advokat Felix Bauer", "Bauer"),
+        ("Psykolog Anna Lindqvist", "Lindqvist"),
+    ):
+        for out in _both(title):
+            assert name not in out, (title, out)
+    for title in (
+        "Therapeut Finden Berlin", "Tierarzt Notdienst Hamburg", "Zahnarzt Angst Behandlung",
+        "Rechtsanwalt Berlin Mitte", "Mediator Pattern Explained", "Revisor Lön Statistik",
+        "Steuerberater Kosten Tabelle",
+    ):
+        assert redact_contextually(title) == title
