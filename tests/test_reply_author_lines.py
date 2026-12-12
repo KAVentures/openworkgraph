@@ -7420,3 +7420,25 @@ def test_typing_indicators_in_more_languages():
     for title in ("Le Monde écrit que", "Gazeta pisze o polityce", "Someone is typing..."):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_meeting_join_and_leave_notices_in_more_languages():
+    for title in (
+        "Ylvi Brennecke a rejoint la réunion",
+        "Quirin Habermehl ha lasciato la riunione",
+        "Quirin Habermehl si è unito alla riunione",
+        "Ylvi Brennecke se ha unido a la reunión",
+        "Quirin Habermehl heeft de vergadering verlaten",
+        "Ylvi Brennecke dołączył(a) do spotkania",
+        "Quirin Habermehl entrou na reunião",
+    ):
+        for out in _both(title):
+            assert "Habermehl" not in out and "Brennecke" not in out, (title, out)
+    for title in (
+        "Le Président a rejoint la réunion",
+        "La Directrice a rejoint la conversation",
+        "Real Madrid se ha unido a la liga",
+        "Product Team se ha unido a la reunión",
+    ):
+        for out in _both(title):
+            assert out == title, (title, out)

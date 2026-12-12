@@ -162,7 +162,7 @@ _MEETING_PARTICIPANT = re.compile(
     r"(?:erstellt|aktualisiert|geschlossen|geändert|bearbeitet|zugewiesen)|"
     r"delar\s+(?:sin\s+)?skärm(?:en)?|teilt\s+(?:(?:den|seinen|ihren)\s+)?bildschirm|lämnade\s+mötet|anslöt\s+till\s+mötet|"
     r"hat\s+die\s+besprechung\s+verlassen|ist\s+der\s+besprechung\s+beigetreten|räckte\s+upp\s+handen|"
-    r"hat\s+die\s+hand\s+gehoben|a\s+quitté\s+la\s+réunion|partage\s+son\s+écran|"
+    r"hat\s+die\s+hand\s+gehoben|a\s+quitté\s+la\s+réunion|a\s+rejoint\s+la\s+(?:réunion|conversation|discussion)|ha\s+lasciato\s+la\s+(?:riunione|chat)|si\s+è\s+unit[oa]\s+alla\s+(?:riunione|chat)|se\s+ha\s+unido\s+a\s+la\s+(?:reunión|llamada|conversación)|ha\s+salido\s+de\s+la\s+reunión|heeft\s+de\s+(?:vergadering|chat|groep)\s+verlaten|neemt\s+deel\s+aan\s+de\s+vergadering|dołączył(?:a|\(a\))?\s+do\s+(?:spotkania|czatu)|opuścił(?:a|\(a\))?\s+(?:spotkanie|czat)|(?:entrou|saiu)\s+(?:na|da)\s+reunião|partage\s+son\s+écran|"
     r"gillar\s+(?:ditt|din|dina)|gefällt\s+(?:dir|ihnen|dein|deine|ihr|ihre)|"
     r"hat\s+(?:(?:dir|ihnen|eine?n?)\s+)?(?:\w+\s+)?(?:datei|dokument|beitrag|foto|link|ordner)\s+geteilt|"
     r"added\s+you\s+to|removed\s+you\s+from|assigned\s+you|requested\s+your\s+review|"
