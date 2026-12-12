@@ -7564,3 +7564,20 @@ def test_story_views_screenshots_and_shares():
     ):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_join_requests_removals_blocks_and_unfollows():
+    for title in (
+        "Quirin Habermehl wants to join Hiking Club",
+        "Ylvi Brennecke requested to join the group",
+        "Quirin Habermehl möchte der Gruppe beitreten",
+        "Ylvi Brennecke was removed from the group",
+        "Quirin Habermehl wurde aus der Gruppe entfernt",
+        "Ylvi Brennecke blocked you",
+        "Quirin Habermehl unfollowed you",
+    ):
+        for out in _both(title):
+            assert "Habermehl" not in out and "Brennecke" not in out, (title, out)
+    for title in ("Bot was removed from the group", "Who Wants To Join", "Your Firewall blocked you"):
+        for out in _both(title):
+            assert out == title, (title, out)
