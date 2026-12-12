@@ -7442,3 +7442,27 @@ def test_meeting_join_and_leave_notices_in_more_languages():
     ):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_money_requests_transfers_and_debts():
+    for title in (
+        "Quirin Habermehl wants to send you money",
+        "Ylvi Brennecke requested 25,00 € - PayPal",
+        "Quirin Habermehl hat dir 20 € geschickt",
+        "Ylvi Brennecke har swishat dig 200 kr",
+        "Quirin Habermehl split the bill with you - Splitwise",
+        "You owe Ylvi Brennecke €12.50",
+        "Ylvi Brennecke owes you $40",
+        "Du schuldest Quirin Habermehl 15 €",
+    ):
+        for out in _both(title):
+            assert "Habermehl" not in out and "Brennecke" not in out, (title, out)
+    for title in (
+        "You owe Product Team €10",
+        "Settle up with Group Trip",
+        "You Owe It To Yourself",
+        "Nobody owes you anything",
+        "What You Owe The IRS",
+    ):
+        for out in _both(title):
+            assert out == title, (title, out)
