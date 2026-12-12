@@ -7508,3 +7508,22 @@ def test_reviews_ratings_and_recommendations_hide_the_reviewer():
     ):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_task_and_board_card_actions():
+    for title in (
+        'Ylvi Brennecke completed "Budget review"',
+        "Quirin Habermehl moved this card to Done",
+        "Quirin Habermehl archived this card",
+        "Ylvi Brennecke hat diese Karte verschoben",
+    ):
+        for out in _both(title):
+            assert "Habermehl" not in out and "Brennecke" not in out, (title, out)
+    for title in (
+        "Automation moved this card to Done",
+        "Butler moved this card to Done",
+        'Product Team completed "Q3 Roadmap"',
+        "You moved this card to Done",
+    ):
+        for out in _both(title):
+            assert out == title, (title, out)
