@@ -7132,3 +7132,15 @@ def test_crm_records_help_desks_and_sales_navigator():
     for title in ("Saved Searches - Sales Navigator", "Refund Request - Zendesk", "Product Tours - Intercom",
                   "Deals - Attio", "Product Launch (Customer) | Microsoft Teams"):
         assert redact_contextually(title) == title
+
+
+def test_marketplace_profiles_shops_and_ebay_handles():
+    for title in ("Anna Lindqvist - Blocket", "Anna Lindqvist - Vinted", "Erik Johansson - Tradera"):
+        for out in _both(title):
+            assert "Lindqvist" not in out and "Johansson" not in out, (title, out)
+    for title in ("Quirin Habermehl (quirinh) - eBay", "Quirin Habermehl's shop | Etsy"):
+        for out in _both(title):
+            assert "Quirin" not in out and "Habermehl" not in out and "quirinh" not in out, (title, out)
+    for title in ("Kinderwagen Bugaboo - Kleinanzeigen", "Coffee Shop Berlin - Etsy", "Handmade Jewelry - Etsy",
+                  "Apple's store"):
+        assert redact_contextually(title) == title

@@ -779,6 +779,8 @@ _PEOPLE_APP_RE = re.compile(
     r"researchgate|orcid|google\s+scholar|strava|garmin\s+connect|"
     # Payment apps title a transfer by the payee: "Quirin Habermehl | Venmo", "Revolut - Ylvi Brennecke".
     r"venmo|paypal|cash\s+app|revolut|splitwise|swish|vipps|mobilepay|zelle|"
+    # Marketplaces title a seller or buyer profile by the person; listings need a known name.
+    r"etsy|vinted|(?:ebay\s+)?kleinanzeigen|blocket|tradera|ebay|leboncoin|wallapop|subito|olx|finn(?:\.no)?|tori|dba|marktplaats|"
     # People-search and contact databases list one person per page: "Quirin Habermehl - Ratsit".
     r"spokeo|hitta(?:\.se)?|ratsit|merinfo|eniro|mrkoll|upplysning(?:\.se)?|(?:das\s+)?telefonbuch|das\s+örtliche|whitepages|truepeoplesearch|rocketreach|zoominfo|lusha|apollo|crunchbase|"
     # HR and recruiting systems: a person-shaped segment is an employee or candidate.
@@ -801,7 +803,7 @@ _PROFILE_TITLE_RE = re.compile(
     # Bluesky and Mastodon profiles: "Ylvi Brennecke (@ylvi.bsky.social) — Bluesky".
     r"(?P<site2> / (?:X|Twitter)| • Instagram.*| \| Threads| on (?:Threads|TikTok)| \| TikTok| [—–-] (?:Bluesky|Mastodon))$"
     # Name first, then the handle: "Quirin Habermehl (quirinh) · GitHub".
-    r"|^(?P<name3>[A-ZÀ-ÖØ-ÞĀ-ɏ][^()@\n]{1,60}) \((?P<handle3>[A-Za-z0-9][A-Za-z0-9-]{0,38})\)(?P<site3> · (?:GitHub|GitLab))$"
+    r"|^(?P<name3>[A-ZÀ-ÖØ-ÞĀ-ɏ][^()@\n]{1,60}) \((?P<handle3>[A-Za-z0-9][A-Za-z0-9-]{0,38})\)(?P<site3> · (?:GitHub|GitLab)| [-–|] (?:eBay|Etsy|Vinted|Tradera))$"
 )
 _PERSON_SEGMENT_RE = re.compile(
     # A payment app puts the transfer verb before the payee: "Paid Quirin Habermehl - Venmo".
@@ -825,7 +827,8 @@ _APP_SEGMENT_WORDS = frozenset(
     "mobilepay zelle wallet summary activity request money transfer transfers payment payments balance "
     "spokeo hitta ratsit merinfo eniro mrkoll upplysning telefonbuch das örtliche whitepages truepeoplesearch "
     "rocketreach zoominfo lusha apollo crunchbase person information attio close zendesk freshdesk scout "
-    "intercom navigator".split()
+    "intercom navigator etsy vinted kleinanzeigen blocket tradera ebay leboncoin wallapop subito olx finn tori "
+    "dba marktplaats shop".split()
 )
 # An owner's room, calendar or notebook names them in the possessive: Zoom's
 # "Torvald Kessling's Personal Meeting Room", "Anna's Calendar".
@@ -863,7 +866,7 @@ _POSSESSIVE_OWNER_RE = re.compile(
     r"(?=\s(?i:meeting|room|office|birthday|screen|1:1|schedule|cv|resume|résumé|portfolio|availability|booking\s+page|office\s+hours|notion|to-?do\s+list|"
     r"tasks|out\s+of\s+office|photos?|pictures?|headshot|selfie|voicemail|(?:work\s+)?anniversary|wedding|"
     r"funeral|retirement|farewell|pr|pull\s+request|merge\s+request|commit|branch|fork|draft|slides|deck|presentation|"
-    r"spreadsheet|timesheet|expense\s+report|travel|trip|leave|vacation|parental\s+leave|sick\s+leave|"
+    r"shop|store|closet|spreadsheet|timesheet|expense\s+report|travel|trip|leave|vacation|parental\s+leave|sick\s+leave|"
     r"library|wish\s?list|playlist|watchlist|reading\s+list|team\s+library|(?:miro\s+)?board|whiteboard|canvas|drafts|"
     r"personal\s+space)(?![\w]))"
     # Swedish genitive without an apostrophe, only for two-word names before a
@@ -2535,7 +2538,7 @@ class Detector:
                 r"(?i)(?:microsoft\s+)?teams|slack|discord|webex|element|wire|google\s+chat|github|gitlab|x|"
                 r"medium|substack|reddit|stack\s+overflow|workday|personio|bamboohr|hibob|greenhouse|lever|ashby|"
                 r"teamtailor|recruitee|workable|successfactors|calendly|cal\.com|savvycal|tidycal|zcal|(?:google\s+)?contacts|kontakter|kontakte|(?:google\s+|apple\s+)?photos|hubspot|salesforce|pipedrive|zoho\s+crm|lime\s+crm|"
-                r"upsales|freshsales|attio|close\s+crm|zendesk|freshdesk|help\s+scout|intercom|sales\s+navigator|researchgate|orcid|google\s+scholar|strava|garmin\s+connect|venmo|paypal|cash\s+app|revolut|splitwise|swish|vipps|mobilepay|zelle|spokeo|hitta(?:\.se)?|ratsit|merinfo|eniro|mrkoll|upplysning(?:\.se)?|(?:das\s+)?telefonbuch|das\s+örtliche|whitepages|truepeoplesearch|rocketreach|zoominfo|lusha|apollo|crunchbase",
+                r"upsales|freshsales|etsy|vinted|(?:ebay\s+)?kleinanzeigen|blocket|tradera|ebay|leboncoin|wallapop|subito|olx|finn(?:\.no)?|tori|dba|marktplaats|attio|close\s+crm|zendesk|freshdesk|help\s+scout|intercom|sales\s+navigator|researchgate|orcid|google\s+scholar|strava|garmin\s+connect|venmo|paypal|cash\s+app|revolut|splitwise|swish|vipps|mobilepay|zelle|spokeo|hitta(?:\.se)?|ratsit|merinfo|eniro|mrkoll|upplysning(?:\.se)?|(?:das\s+)?telefonbuch|das\s+örtliche|whitepages|truepeoplesearch|rocketreach|zoominfo|lusha|apollo|crunchbase",
                 app.group(0))
             hr_app = bool(re.fullmatch(
                 r"(?i)workday|personio|bamboohr|hibob|greenhouse|lever|ashby|teamtailor|recruitee|workable|smartrecruiters|jobvite|icims|successfactors|calendly|cal\.com|savvycal|tidycal|zcal|"
@@ -2604,8 +2607,14 @@ class Detector:
                         or bool(re.fullmatch(
                             r"(?i)hubspot|salesforce|pipedrive|zoho\s+crm|lime\s+crm|upsales|freshsales|attio|close\s+crm|"
                             r"zendesk|freshdesk|help\s+scout|intercom", app.group(0))))
+                    # A marketplace listing can start with a given name ("Felix Kinderbett"), so there
+                    # the surname must be listed too.
+                    marketplace = bool(re.fullmatch(
+                        r"(?i)etsy|vinted|(?:ebay\s+)?kleinanzeigen|blocket|tradera|ebay|leboncoin|wallapop|subito|olx|"
+                        r"finn(?:\.no)?|tori|dba|marktplaats", app.group(0)))
                     if not (messenger or tail_signal or after_chat or hr_person
-                            or (self._first(words[0]) and not self._ambiguous(words[0]))):
+                            or (self._first(words[0]) and not self._ambiguous(words[0])
+                                and (not marketplace or self._surname(words[-1])))):
                         continue
                     seg = parts[i]
                     start = seg.find(m.group("name"))
