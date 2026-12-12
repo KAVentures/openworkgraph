@@ -6826,3 +6826,18 @@ def test_central_european_and_turkish_medical_papers_protect_the_patient():
     for title in ["L4 Load Balancer", "L4 Switch Cisco", "E-recepta Online Sprawdzenie", "Skierowanie Do Sanatorium",
                   "Sağlık Raporu Nasıl Alınır", "Wyniki Badań Online Diagnostyka", "Neschopenka Online Formulář"]:
         assert redact_contextually(title) == title, title
+
+
+def test_central_european_and_turkish_id_bank_and_court_papers_protect_the_person():
+    for title in ["Občanský průkaz Quirin Habermehl", "Cestovní pas Quirin Habermehl", "Kimlik kartı Quirin Habermehl",
+                  "Nüfus cüzdanı Quirin Habermehl", "Pasaport - Quirin Habermehl", "Ehliyet Quirin Habermehl",
+                  "Személyi igazolvány Quirin Habermehl", "Útlevél Quirin Habermehl", "Rodný list Quirin Habermehl",
+                  "Doğum belgesi Quirin Habermehl", "Wyciąg z konta Quirin Habermehl", "Výpis z účtu Quirin Habermehl",
+                  "Hesap özeti Quirin Habermehl", "Bankszámlakivonat Quirin Habermehl", "Pozew Quirin Habermehl",
+                  "Žaloba Quirin Habermehl", "Dava dilekçesi Quirin Habermehl"]:
+        local, hosted = _both(title)
+        assert "Habermehl" not in local and "Habermehl" not in hosted, title
+    for title in ["Pasaport Başvurusu Randevu", "Ehliyet Sınavı Sonuçları", "Občanský průkaz Žádost Online",
+                  "Útlevél Igénylés Budapest", "Jogosítvány Hosszabbítás Ára", "Pozew Rozwodowy Wzór",
+                  "Hesap Özeti Ziraat Bankası", "Žaloba Vzor Soud", "Kimlik Kartı Yenileme Ücreti"]:
+        assert redact_contextually(title) == title, title
