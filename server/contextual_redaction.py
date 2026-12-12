@@ -241,6 +241,11 @@ STRONG_CUES = (
     r"referent(?:in)?\s*:|protokollführer(?:in)?\s*:|témoin\s*:|bénéficiaire\s*:|titulaire\s*:|testigo\s*:|"
     r"beneficiario\s*:|titular\s*:|payee\s*:|betalningsmottagare\s*:|zahlungsempfänger(?:in)?\s*:|"
     r"fordonsägare\s*:|(?:fahrzeug)?halter(?:in)?\s*:|registered\s+keeper\s*:|"
+    # Romance, Dutch, Polish and Turkish record labels: "Paciente: …", "Locataire : …", "Klant: …", "Müşteri: …".
+    r"(?:cliente|client[eë]|klant|klientka|müşteri|paciente|paziente|patiënt|pacjent(?:ka)?|hasta|"
+    r"inquilin[oa]|locataire|huurder|najemca|lokator(?:ka)?|kiracı|destinataire|destinatari[oa]|odbiorca|alıcı|"
+    r"expéditeur|expéditrice|remitente|mittente|nadawca|gönderen|afzender|assicurat[oa]|asegurad[oa]|assurée?|"
+    r"verzekerde|ubezpieczon[ya]|sigortalı|alun[oa]|studente|élève|leerling|uczeń|uczennica|öğrenci)\s*:|"
     r"klient\s*:|pat\.\s*:|(?:hiring\s+)?manager\s*:|employee\s*:|guest\s*:|tenant\s*:|passenger\s*:|interviewer\s*:|recruiter\s*:|"
     r"handläggare\s*:|ansvarig\s*:|beställare\s*:|vårdnadshavare\s*:|förälder\s*:|läkare\s*:|"
     # Parties and counsel in legal matters: "Plaintiff: Ylvi Brennecke", "Dödsbo efter Quirin Habermehl".

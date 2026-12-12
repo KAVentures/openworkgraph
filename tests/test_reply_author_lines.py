@@ -7071,3 +7071,18 @@ def test_more_school_and_childcare_apps_protect_the_pupil():
     for title in ("Grades - PowerSchool", "Class Story - ClassDojo", "Activities - Seesaw",
                   "Plan lekcji - Librus", "Seesaw Learning Platform"):
         assert redact_contextually(title) == title
+
+
+@pytest.mark.parametrize("label", [
+    "Cliente:", "Paciente:", "Paziente:", "Inquilino:", "Locataire :", "Destinataire :", "Expéditeur :",
+    "Assicurato:", "Klant:", "Huurder:", "Pacjent:", "Najemca:", "Müşteri:", "Hasta:", "Öğrenci:",
+])
+def test_romance_dutch_polish_and_turkish_person_labels(label):
+    for out in _both(f"{label} Quirin Habermehl"):
+        assert "Quirin" not in out and "Habermehl" not in out, (label, out)
+
+
+def test_romance_person_labels_leave_companies_and_departments_readable():
+    for title in ("Cliente: Acme S.L.", "Destinatario: Departamento de Ventas", "Hasta: Mañana",
+                  "Klant: Bol.com", "Cliente: Banco Santander"):
+        assert redact_contextually(title) == title
