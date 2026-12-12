@@ -6702,3 +6702,17 @@ def test_forms_of_address_stay_outside_the_person_token():
     token = plain.split()[-1]
     for label in ["Herr", "Herrn", "Sohn", "Mr"]:
         assert redact_contextually(f"Arbeitszeugnis {label} Quirin Habermehl") == f"Arbeitszeugnis {label} {token}", label
+
+
+def test_file_names_with_shouted_surnames_particles_and_prefixes():
+    for title in ["Lebenslauf_Quirin_HABERMEHL.pdf", "HABERMEHL_Quirin_CV.pdf", "Lebenslauf_Quirin_von_Habermehl.pdf",
+                  "Payslip_March_Quirin_Habermehl.pdf", "CV_Quirin_O'Habermehl.pdf"]:
+        local, hosted = _both(title)
+        assert "Habermehl" not in local and "HABERMEHL" not in local, title
+        assert "Habermehl" not in hosted and "HABERMEHL" not in hosted, title
+    # The shouted file name and the spaced title name the same person.
+    assert redact_contextually("Lebenslauf_Quirin_HABERMEHL.pdf").split("_", 1)[1][:-4] \
+        == redact_contextually("Lebenslauf Quirin Habermehl").split(" ", 1)[1]
+    for title in ["Arbeitsvertrag_Teilzeit_NRW.pdf", "Lohnabrechnung_Acme_GMBH.pdf", "Zeugnis_Klasse_IGS.pdf",
+                  "Mietvertrag_Wohnung_von_Vermieter.pdf", "Lebenslauf_Universität_zu_Köln.pdf"]:
+        assert redact_contextually(title) == title, title

@@ -1044,11 +1044,16 @@ _HR_DOC_NAME_RE = re.compile(
 )
 # Any document word joined to a name in a file name: "Geboorteakte_Ylvi_Habermehl.pdf",
 # "Ratenzahlung-Ylvi-Habermehl.pdf", "Ylvi_Habermehl_Sorgerecht.pdf".
+_HR_FILE_WORD = r"(?:(?:[OD]['’]|Ma?c)(?=[A-ZÀ-ÖØ-Þ]))?[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ]+"
+# "Lebenslauf_Quirin_HABERMEHL.pdf", "HABERMEHL_Quirin_CV.pdf": a shouted surname in a file name.
+_HR_FILE_UPPER = r"[A-ZÀ-ÖØ-Þ]{3,30}(?![a-zà-öø-ÿ])"
+_HR_FILE_PARTICLE = r"(?:von|van|de|del|della|da|di|du|zu|af|ter|dos|das)"
 _HR_DOC_FILE_RE = re.compile(
-    r"(?i:(?<![A-Za-z])(?:" + _HR_DOCS_GROUPED + r"))[_-](?:(?:19|20)\d{2}(?:[_-]\d{2})?[_-]|[vV]\d{1,2}[_-])?"
-    r"(?P<name>[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ]+(?P<j>[_-])[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ]+(?:(?P=j)[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ]+)?)"
+    r"(?i:(?<![A-Za-z])(?:" + _HR_DOCS_GROUPED + r"))[_-](?:(?:19|20)\d{2}(?:[_-]\d{2})?[_-]|[vV]\d{1,2}[_-]|(?i:" + _HR_MONTHS + r")[_-])?"
+    r"(?P<name>" + _HR_FILE_WORD + r"(?P<j>[_-])(?:" + _HR_FILE_PARTICLE + r"(?:(?P=j)(?:der|den|la|le|los|las))?(?P=j))?"
+    r"(?:" + _HR_FILE_WORD + r"|" + _HR_FILE_UPPER + r")(?:(?P=j)" + _HR_FILE_WORD + r")?)"
     r"(?=[_.\- ]|$)"
-    r"|(?<![\w-])(?P<name2>[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ]+(?P<k>[_-])[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ]+(?:(?P=k)[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ]+)?)"
+    r"|(?<![\w-])(?P<name2>(?:" + _HR_FILE_WORD + r"|" + _HR_FILE_UPPER + r")(?P<k>[_-])" + _HR_FILE_WORD + r"(?:(?P=k)" + _HR_FILE_WORD + r")?)"
     r"(?=(?P=k)(?i:" + _HR_DOCS_GROUPED + r")(?:[_.\-]|$))"
 )
 # A title that opens with a document word and names the person in a later segment:
@@ -1937,7 +1942,7 @@ class Detector:
                 return m.group(0)
             s0, e0 = m.start(key) - m.start(), m.end(key) - m.start()
             return m.group(0)[:s0] + self.person_token(" ".join(w.capitalize() for w in words)) + m.group(0)[e0:]
-        def hr_name(m: re.Match[str]) -> str:
+        def hr_name(m: re.Match[str], fold_upper: bool = False) -> str:
             key = "name" if m.group("name") else "name2" if m.group("name2") else "name3"
             name = m.group(key)
             # "Reisekostenabrechnung Quirin Habermehl März": a trailing month is not part of the name.
@@ -1973,7 +1978,7 @@ class Detector:
             if any(w.casefold() in reply_blocked or w.casefold() in LOWERCASE_COMMON_WORDS
                    or w.casefold() in _DOCUMENT_WORDS or w.casefold() in _ROLE_WORDS or w.casefold() in _PLACE_WORDS
                    or w.casefold() in PLACE_ORG_NOUNS
-                   for w in re.split(r"[\s_-]+", name)):
+                   for w in re.split(r"[\s_-]+", name) if w not in _NAME_PARTICLES):
                 return m.group(0)
             # "Reseräkning Stockholm Göteborg" names a trip, not a person.
             if all(_fold(w) in _CITY_SURNAMES or w.casefold() in _CITY_SURNAMES
@@ -1987,11 +1992,21 @@ class Detector:
             canonical = name.replace("_", " ")
             if " " not in name:  # a file name joins the words: "Ylvi-Habermehl-Resume.pdf", "Reisepass-Ylvi-Habermehl.jpg"
                 canonical = canonical.replace("-", " ")
+            if fold_upper:
+                canonical = " ".join(w.capitalize() if len(w) > 2 and w.isupper() else w for w in canonical.split(" "))
             return m.group(0)[:s0] + head + self.person_token(canonical) + tail + m.group(0)[e0:]
+        def hr_file_name(m: re.Match[str]) -> str:
+            raw = m.group("name") or m.group("name2")
+            for w in re.split(r"[_-]", raw):
+                # "Arbeitsvertrag_Teilzeit_NRW.pdf", "Lohnabrechnung_Acme_GMBH.pdf": agencies and acronyms rarely carry two vowels.
+                if len(w) > 2 and w.isupper() and (w.casefold() in _ACRONYM_WORDS or (
+                        sum(ch in "AEIOUYÄÖÜÅÉÈ" for ch in w) < 2 and w.casefold() not in SURNAMES)):
+                    return m.group(0)
+            return hr_name(m, fold_upper=True)
         out = _HR_FILE_RE.sub(
             lambda m: hr_name(m) if m.groupdict().get("name") or m.groupdict().get("name2") else hr_name_lower(m), out)
         if "_" in out or "-" in out:
-            out = _HR_DOC_FILE_RE.sub(hr_name, out)
+            out = _HR_DOC_FILE_RE.sub(hr_file_name, out)
         out = _HR_DOC_NAME_RE.sub(hr_name, out)
         if _HR_DOC_LEAD_RE.match(out):
             out = _HR_DOC_SEGMENT_RE.sub(hr_name, out)
