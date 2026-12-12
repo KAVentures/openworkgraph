@@ -162,7 +162,7 @@ def test_dashboard_usage_allowlist_and_v2_migration(tmp_path):
 def test_dashboard_manifest_mount_points_unique():
     from server.module_registry import dashboard_inventory
     inventory = dashboard_inventory()
-    assert set(inventory) == {"event-log", "focus-report", "communications", "automation-monitoring"}
+    assert set(inventory) == {"event-log", "focus-report", "communications", "automation-monitoring", "offline-work-log"}
     assert len({item["card"] for item in inventory.values()}) == len(inventory)
     for item in MANIFESTS:
         if item.key in inventory:

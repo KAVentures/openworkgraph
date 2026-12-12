@@ -37,3 +37,24 @@ journal needs explicit retention/deletion integration, privacy approval and
 distinct declared-evidence provenance before it can enter contextual views.
 Voice entry would require separate explicit recording consent, local
 transcription, review and disposal of the audio; it is not implemented here.
+
+## Managed dashboard journal
+
+In the Export panel, **Offline work declarations** allows manual entry and
+explicit confirmation, review and whole-day deletion. The managed journal
+is distinct from portable CLI files. It requires completed saved human
+history onboarding and refuses ephemeral retention, future time, overlap
+with existing declared intervals or deleted evidence ranges. Retention is
+the shorter of the human retention period and 30 days; an expired interval
+removes its entire immutable day. The existing hourly/startup retention pass
+and review-time pruning enforce this boundary. Range deletion removes any
+overlapping day and independently verifies its absence in the deletion receipt.
+The existing deletion tombstone also prevents re-declaration of a deleted range.
+A whole-day delete in the journal does not create a global evidence tombstone.
+Portable CLI files remain outside these controls.
+
+The store is in the private local auth directory, not the event database;
+there are no exports, MCP reads, auto-upload or automatic capture. A startup
+module disable hides the API and dashboard card but does not stop retention
+and deletion. The local filesystem is not encrypted by OWG. A dedicated
+voice recorder and local transcription remain future work.

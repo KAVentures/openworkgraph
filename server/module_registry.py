@@ -62,6 +62,15 @@ MANIFESTS = (
         dashboard_card_id="owgMonitorCard", dashboard_panel_id="panel-evidence",
     ),
     ModuleManifest(
+        "offline-work-log", "Offline work declarations",
+        ("server.offline_work_routes",),
+        ("dashboard/offline_work_log.js",),
+        ("docs/OFFLINE_WORK_LOG.md",),
+        ("tests/test_offline_work_dashboard.py",),
+        dashboard_card_id="owgOfflineWorkLog", dashboard_panel_id="panel-export",
+        local_disable_supported=True,
+    ),
+    ModuleManifest(
         "agent-procurement", "Agent procurement",
         ("server.agent_procurement_routes",),
         (),

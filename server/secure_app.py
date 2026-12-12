@@ -370,6 +370,8 @@ def _dashboard_html() -> str:
     # Omit the inventoried module script as well as its API routes at startup.
     if "focus-report" in _disabled_local_modules:
         html = html.replace('<script src="/focus-report.js"></script>', "")
+    if "offline-work-log" in _disabled_local_modules:
+        html = html.replace('<script src="/offline-work-log.js"></script>', "")
     from .module_registry import dashboard_inventory
     module_config = json.dumps({
         "modules": dashboard_inventory(_disabled_local_modules),
@@ -850,6 +852,10 @@ from .focus_report_routes import router as _focus_report_router  # noqa: E402
 _focus_report_validated = _module_registry.claim("focus-report", "server.focus_report_routes", _focus_report_router)
 if "focus-report" not in _disabled_local_modules:
     app.include_router(_focus_report_validated)
+from .offline_work_routes import router as _offline_work_router  # noqa: E402
+_offline_work_validated = _module_registry.claim("offline-work-log", "server.offline_work_routes", _offline_work_router)
+if "offline-work-log" not in _disabled_local_modules:
+    app.include_router(_offline_work_validated)
 from .process_pdd_routes import router as _process_pdd_router  # noqa: E402
 app.include_router(_process_pdd_router)
 from .agent_procurement_routes import router as _agent_procurement_router  # noqa: E402

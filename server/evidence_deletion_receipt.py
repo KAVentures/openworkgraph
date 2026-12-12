@@ -153,6 +153,8 @@ def verify_range(since: str, until: str, *, include_agent_conversations: bool = 
         covered.update(separate)
         separate = {}
     covered["work_text"] = _work_text(start, end)
+    from .offline_work_store import count_range as count_offline_work_range
+    covered["offline_work_days"] = count_offline_work_range(since, until)
     covered["collector_outbox"], unknown_outbox = _outbox(DATA_DIR / "collector_outbox.db", since, until)
     with local_evidence_write_lock(DATA_DIR):
         covered["jsonl"], unknown_jsonl = _jsonl([DATA_DIR / "events.jsonl", DATA_DIR / "events.jsonl.1"], since, until)
