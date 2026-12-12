@@ -7036,3 +7036,22 @@ def test_obituaries_memorial_pages_and_life_dates():
         "Bauhaus Movement (1919-1933)", "Antrag auf Elterngeld Plus", "Arbeitsvertrag auf Probe Zeit",
     ):
         assert redact_contextually(title) == title
+
+
+def test_people_search_and_contact_database_pages():
+    for title in (
+        "Quirin Habermehl - Spokeo",
+        "Quirin Habermehl - Hitta.se",
+        "Quirin Habermehl - Ratsit",
+        "Quirin Habermehl - Crunchbase Person Profile",
+        "Quirin Habermehl - Apollo",
+    ):
+        for out in _both(title):
+            assert "Quirin" not in out and "Habermehl" not in out, (title, out)
+    out = redact_contextually("Quirin Habermehl, Berlin - Telefonbuch")
+    assert "Habermehl" not in out and ", Berlin - Telefonbuch" in out
+    for title in (
+        "Pizza Berlin - Das Örtliche", "Restaurang Stockholm - Eniro", "Search Results - Spokeo",
+        "Pricing - Apollo", "Sales Intelligence - ZoomInfo", "Acme GmbH - Crunchbase Company Profile",
+    ):
+        assert redact_contextually(title) == title

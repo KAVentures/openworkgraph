@@ -769,6 +769,8 @@ _PEOPLE_APP_RE = re.compile(
     r"researchgate|orcid|google\s+scholar|strava|garmin\s+connect|"
     # Payment apps title a transfer by the payee: "Quirin Habermehl | Venmo", "Revolut - Ylvi Brennecke".
     r"venmo|paypal|cash\s+app|revolut|splitwise|swish|vipps|mobilepay|zelle|"
+    # People-search and contact databases list one person per page: "Quirin Habermehl - Ratsit".
+    r"spokeo|hitta(?:\.se)?|ratsit|merinfo|eniro|mrkoll|upplysning(?:\.se)?|(?:das\s+)?telefonbuch|das\s+örtliche|whitepages|truepeoplesearch|rocketreach|zoominfo|lusha|apollo|crunchbase|"
     # HR and recruiting systems: a person-shaped segment is an employee or candidate.
     r"workday|personio|bamboohr|hibob|greenhouse|lever|ashby|teamtailor|recruitee|workable|smartrecruiters|jobvite|icims|successfactors|calendly|"
     # Address books title a card by the person: "Quirin Schneider - Contacts".
@@ -806,7 +808,9 @@ _APP_SEGMENT_WORDS = frozenset(
     "center centre login sign log account gaming video videos business suite marketplace reels watch explore events "
     "pages page ads insights memories friends birthdays photos stories top trending "
     "researchgate orcid scholar strava garmin connect venmo paypal app revolut splitwise swish vipps "
-    "mobilepay zelle wallet summary activity request money transfer transfers payment payments balance".split()
+    "mobilepay zelle wallet summary activity request money transfer transfers payment payments balance "
+    "spokeo hitta ratsit merinfo eniro mrkoll upplysning telefonbuch das örtliche whitepages truepeoplesearch "
+    "rocketreach zoominfo lusha apollo crunchbase person information".split()
 )
 # An owner's room, calendar or notebook names them in the possessive: Zoom's
 # "Torvald Kessling's Personal Meeting Room", "Anna's Calendar".
@@ -1341,7 +1345,8 @@ _HR_APP_NON_NAMES = frozenset(
     "ride rides run runs gravel route routes segment segments club clubs challenge challenges workout workouts "
     "trail trails lab group publications publication project projects prices crypto stock stocks exchange "
     "savings vault card cards invest investing trading rates fees limits expenses statement statements "
-    "pay paid bills bill send sent received".split()
+    "pay paid bills bill send sent received pizza pizzeria restaurant restaurang apotheke apotek friseur frisör "
+    "praxis hotel café cafe bäckerei bar kiosk taxi pharmacy salon döner sushi imbiss werkstatt autohaus".split()
 )
 
 _ROLE_WORDS = frozenset(
@@ -2514,13 +2519,16 @@ class Detector:
                 r"(?i)(?:microsoft\s+)?teams|slack|discord|webex|element|wire|google\s+chat|github|gitlab|x|"
                 r"medium|substack|reddit|stack\s+overflow|workday|personio|bamboohr|hibob|greenhouse|lever|ashby|"
                 r"teamtailor|recruitee|workable|successfactors|calendly|(?:google\s+)?contacts|kontakter|kontakte|(?:google\s+|apple\s+)?photos|hubspot|salesforce|pipedrive|zoho\s+crm|lime\s+crm|"
-                r"upsales|freshsales|researchgate|orcid|google\s+scholar|strava|garmin\s+connect|venmo|paypal|cash\s+app|revolut|splitwise|swish|vipps|mobilepay|zelle",
+                r"upsales|freshsales|researchgate|orcid|google\s+scholar|strava|garmin\s+connect|venmo|paypal|cash\s+app|revolut|splitwise|swish|vipps|mobilepay|zelle|spokeo|hitta(?:\.se)?|ratsit|merinfo|eniro|mrkoll|upplysning(?:\.se)?|(?:das\s+)?telefonbuch|das\s+örtliche|whitepages|truepeoplesearch|rocketreach|zoominfo|lusha|apollo|crunchbase",
                 app.group(0))
             hr_app = bool(re.fullmatch(
                 r"(?i)workday|personio|bamboohr|hibob|greenhouse|lever|ashby|teamtailor|recruitee|workable|smartrecruiters|jobvite|icims|successfactors|calendly|"
                 r"(?:google\s+)?contacts|kontakter|kontakte|(?:google\s+|apple\s+)?photos|"
-                r"researchgate|orcid|google\s+scholar|strava|garmin\s+connect|xing|venmo|paypal|cash\s+app|revolut|splitwise|swish|vipps|mobilepay|zelle",
+                r"researchgate|orcid|google\s+scholar|strava|garmin\s+connect|xing|venmo|paypal|cash\s+app|revolut|splitwise|swish|vipps|mobilepay|zelle|spokeo|hitta(?:\.se)?|ratsit|merinfo|eniro|mrkoll|upplysning(?:\.se)?|(?:das\s+)?telefonbuch|das\s+örtliche|whitepages|truepeoplesearch|rocketreach|zoominfo|lusha|apollo|crunchbase",
                 app.group(0)))
+            directory_app = bool(re.fullmatch(
+                r"(?i)spokeo|hitta(?:\.se)?|ratsit|merinfo|eniro|mrkoll|upplysning(?:\.se)?|(?:das\s+)?telefonbuch|"
+                r"das\s+örtliche|whitepages|truepeoplesearch", app.group(0)))
             if len(parts) > 1:
                 def bad_word(w: str) -> bool:
                     w = w.casefold()
@@ -2540,7 +2548,11 @@ class Detector:
                             parts[i] = ", ".join(
                                 self.person_token(f.group("name")) + (f.group("tail") or "") for f in found)
                             continue
-                    m = _PERSON_SEGMENT_RE.fullmatch(parts[i].strip())
+                    seg_text = parts[i].strip()
+                    # Directories add the town: "Quirin Habermehl, Berlin - Telefonbuch".
+                    if directory_app:
+                        seg_text = re.sub(r",\s+[A-ZÀ-ÖØ-Þ][a-zà-öø-ÿ]+(?:[\s-][A-ZÀ-ÖØ-Þ][a-zà-öø-ÿ]+)?$", "", seg_text)
+                    m = _PERSON_SEGMENT_RE.fullmatch(seg_text)
                     words = re.split(r"[\s-]+", m.group("name")) if m else []
                     if not m or any(w.casefold() in reply_blocked or w.casefold() in _APP_SEGMENT_WORDS
                                     or w.casefold() in LOWERCASE_COMMON_WORDS or w.casefold() in _ROLE_WORDS
@@ -2555,7 +2567,7 @@ class Detector:
                     # unlisted two-word name counts too: "Quirin Habermehl - Workable".
                     ats_app = bool(re.fullmatch(
                         r"(?i)greenhouse|lever|ashby|teamtailor|recruitee|workable|smartrecruiters|jobvite|icims|personio|"
-                        r"researchgate|orcid|strava|garmin\s+connect|xing|venmo|paypal|cash\s+app|revolut|splitwise|swish|vipps|mobilepay|zelle", app.group(0)))
+                        r"researchgate|orcid|strava|garmin\s+connect|xing|venmo|paypal|cash\s+app|revolut|splitwise|swish|vipps|mobilepay|zelle|spokeo|hitta(?:\.se)?|ratsit|merinfo|eniro|mrkoll|upplysning(?:\.se)?|(?:das\s+)?telefonbuch|das\s+örtliche|whitepages|truepeoplesearch|rocketreach|zoominfo|lusha|apollo|crunchbase", app.group(0)))
                     hr_person = hr_app and len(words) >= 2 and (
                         self._surname(words[-1])
                         or (ats_app and len(words) == 2
@@ -2563,6 +2575,7 @@ class Detector:
                                         or w.casefold() in ORGANIZATIONS
                                         # Research topics and activity names on profile sites:
                                         # "Quantum Computing | ResearchGate", "Zwift Racing | Strava".
+                                        or w.casefold() in _CITY_SURNAMES
                                         or (re.search(r"(?:ing|tion|ics|ogy|ism|ment|ness|ity|ies)$", w.casefold())
                                             and w.casefold() not in SURNAMES and not self._first(w))
                                         for w in words))) and not any(
@@ -2923,6 +2936,9 @@ class Detector:
                 lambda m: m.group("tok") + m.group("mark") + self.person_token(m.group("name"))
                 if pair_ok(m.group("name"), "/") and not any(
                     w.casefold() in _PLACE_WORDS or w.casefold() in _ROLE_WORDS for w in m.group("name").split())
+                # A lone city after a comma is where the person lives: "PERSON_…, Berlin - Telefonbuch".
+                and not (m.group("mark").startswith(",") and " " not in m.group("name")
+                         and m.group("name").casefold() in _CITY_SURNAMES)
                 else m.group(0),
                 out)
         # Use the same high-precision explicit Swedish/English personal-name
