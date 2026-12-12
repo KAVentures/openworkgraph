@@ -6311,3 +6311,35 @@ def test_vehicle_papers_and_driving_licences_protect_the_holder():
     ):
         for out in _both(title):
             assert out == title
+
+
+def test_health_and_vaccination_cards_protect_the_holder():
+    for title in (
+        "Carte vitale Quirin Habermehl.jpg",
+        "Tessera sanitaria Ylvi Habermehl",
+        "Tarjeta sanitaria Quirin Habermehl.pdf",
+        "Sjukförsäkringskort Ylvi Habermehl",
+        "Zorgpas Quirin Habermehl",
+        "Sundhedskort Ylvi Habermehl",
+        "Carnet de vacunación Quirin Habermehl",
+        "Carnet de vaccination Ylvi Habermehl",
+        "Libretto vaccinale Quirin Habermehl",
+        "U-Heft Ylvi Habermehl",
+        "Notfallausweis Quirin Habermehl",
+        "Organspendeausweis Ylvi Habermehl",
+        "Blutspendeausweis Quirin Habermehl",
+    ):
+        for out in _both(title):
+            assert "Habermehl" not in out
+    for title in (
+        "Carte vitale Perdue Commander Ameli",
+        "Tarjeta sanitaria Europea Solicitar",
+        "Zorgpas Aanvragen Zilveren Kruis",
+        "Sundhedskort Bestil Nyt",
+        "Carnet de vaccination Covid Imprimer",
+        "Tarjeta sanitaria Comunidad Madrid",
+        "Libretto vaccinale Regione Lombardia",
+        "Organspendeausweis Bestellen Kostenlos",
+    ):
+        for out in _both(title):
+            assert out == title
