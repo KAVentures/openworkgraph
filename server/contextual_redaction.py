@@ -332,7 +332,7 @@ STRONG_CUES = (
     r"taufe\s+von|begräbnis\s+von|beerdigung\s+von|begravning\s+för|trauerfeier\s+für|"
     r"familie|familjen|famille|familia|fam\.|"
     r"recording\s+by|recorded\s+by|aufnahme\s+von|inspelning\s+(?:av|från)|"
-    r"(?:bestellung|beställning|gutschein|presentkort|geschenkkarte|gift\s+card|voucher)\s+(?:für|för|for|till|to)|order\s+for|versand\s+an|gutschrift\s+von|reservation\s+under|passagier(?:in)?\s*:|reisende[r]?\s*:|spende\s+von|donation\s+from|mitglied\s*:|member\s*:|(?:verpasster|entgangener)\s+anruf\s*:|missed\s+call\s*:|missat\s+samtal\s*:|(?:whatsapp|signal|teams|facetime)-?anruf|rückruf\s+(?:bei|an)|direct\s+message\s*[-–—:]|krank\s*:|sjuk\s*:|entschuldigung\s+für|klage\s+gegen|mahnung\s+an|gegner(?:in)?\s*:|gegenseite\s*:|motpart\s*:|beileid\s+an|kondolenz\s+(?:an|für)|patenschaft\s+für|gratulation\s+an|glückw(?:unsch|ünsche)\s+an|(?:einweihung(?:sfeier)?|housewarming)\s+(?:bei|at|hos)|till\s*:|gesendet\s+von|skickat\s+från|sent\s+from|(?:lunch|bellen|koffie|etentje)\s+met|(?:appel|dîner|café)\s+avec|(?:almuerzo|cena|café)\s+con|(?:faktura|regning|bestilling|pakke)\s+til|(?:invitasjon|invitation|innbydelse|indbydelse)\s+fra|(?:lunsj|lunch|frokost|middag|kaffe|trening|træning)\s+med|(?:job\s+)?application\s*:|application\s+from|bewerbung\s*:|bewerbung\s+von|ansökan\s*:|ansökan\s+från|(?:in\s+)?vertretung(?:\s+(?:für|von))?|stellvertretung|vikarie\s+för|cover\s+for|übergabe\s+von|nachfolge(?:r(?:in)?)?|efterträdare|i\.\s?v\.|i\.\s?a\.|gez\.|ppa\.|(?:meeting|call|lunch|sync|jour\s+fixe|abstimmung|catch-?up|check-?in|standup|stand-up|kick-?off|dinner|frühstück|brunch)\s+(?:mit|med)|(?:training|träning|lauf|löpning)\s+(?:mit|med)|(?:padel|tennis|golf|squash|badminton)\s+(?:mit|med|with)|(?:personal\s+)?trainer(?:in)?\s*:|tränare\s*:|coach\s*:|betreuer(?:in)?\s*:|doktorvater|doktormutter|tutor(?:in)?\s*:|"
+    r"(?:bestellung|beställning|gutschein|presentkort|geschenkkarte|gift\s+card|voucher)\s+(?:für|för|for|till|to)|order\s+for|versand\s+an|gutschrift\s+von|reservation\s+under|passagier(?:in)?\s*:|reisende[r]?\s*:|spende\s+von|donation\s+from|mitglied\s*:|member\s*:|(?:verpasster|entgangener)\s+anruf\s*:|missed\s+call\s*:|missat\s+samtal\s*:|(?:whatsapp|signal|teams|facetime)-?anruf|rückruf\s+(?:bei|an)|direct\s+message\s*[-–—:]|krank\s*:|sjuk\s*:|entschuldigung\s+für|klage\s+gegen|mahnung\s+an|gegner(?:in)?\s*:|gegenseite\s*:|motpart\s*:|beileid\s+an|kondolenz\s+(?:an|für)|patenschaft\s+für|gratulation\s+an|glückw(?:unsch|ünsche)\s+an|(?:einweihung(?:sfeier)?|housewarming)\s+(?:bei|at|hos)|till\s*:|gesendet\s+von|skickat\s+från|sent\s+from|(?:lunch|bellen|koffie|etentje)\s+met|(?:appel|dîner|café)\s+avec|(?:almuerzo|cena|café)\s+con|(?:faktura|regning|bestilling|pakke)\s+til|(?:invitasjon|invitation|innbydelse|indbydelse)\s+fra|(?:lunsj|lunch|frokost|middag|kaffe|trening|træning)\s+med|(?:job\s+)?application\s*:|application\s+from|bewerbung\s*:|bewerbung\s+von|ansökan\s*:|ansökan\s+från|(?:in\s+)?vertretung(?:\s+(?:für|von))?|stellvertretung|vikarie\s+för|cover\s+for|übergabe\s+von|nachfolge(?:r(?:in)?)?|efterträdare|i\.\s?v\.|i\.\s?a\.|gez\.|ppa\.|(?:meeting|call|lunch|sync|jour\s+fixe|abstimmung|catch-?up|check-?in|standup|stand-up|kick-?off|dinner|frühstück|brunch)\s+(?:mit|med)|(?:training|träning|lauf|löpning)\s+(?:mit|med)|(?:your\s+)?(?:trip|ride|journey|fahrt|resa|tur)\s+(?:with|mit|med)|(?:padel|tennis|golf|squash|badminton)\s+(?:mit|med|with)|(?:personal\s+)?trainer(?:in)?\s*:|tränare\s*:|coach\s*:|betreuer(?:in)?\s*:|doktorvater|doktormutter|tutor(?:in)?\s*:|"
     r"besichtigung\s+mit|visning\s+med|(?:viewing|showing)\s+with|übergabe\s+an|(?:wohnungs)?übergabe\s+mit|tid\s+med|"
     r"(?:hochzeit|geburtstag|geburtstagsfeier|abschied|abschiedsfeier|abholung|verabschiedung)\s+von|"
     r"(?:bröllop|födelsedagskalas|kalas|avtackning|hämtning)\s+(?:för|av)|(?:wedding|farewell|pick\s*up|pickup)\s+(?:of|for)|"
@@ -583,6 +583,29 @@ _OTHER_SCRIPT_NAME_RE = re.compile(
 _TRAVEL_NAME_RE = re.compile(
     r"(?<![\w/])(?P<name>[A-ZÀ-ÖØ-Þ][A-ZÀ-ÖØ-Þ'’-]{1,30}/[A-ZÀ-ÖØ-Þ][A-ZÀ-ÖØ-Þ'’-]{1,30}(?:\s(?!(?:MR|MRS|MS|MISS|MSTR|DR|PROF)(?![\w/]))[A-ZÀ-ÖØ-Þ]{2,20})?)"
     r"(?P<title>\s?(?:MR|MRS|MS|MISS|MSTR|DR|PROF))?(?![\w/])"
+)
+# Ride, delivery and stay apps name the driver, courier or host by a given
+# name alone: "Your trip with Quirin - Uber", "Your courier Ylvi is arriving",
+# "Message from Quirin - Airbnb", "Ylvi is on the way - Wolt".
+_GIG_ROLE = (
+    r"(?:[Yy]our|[Ii]hr|[Ii]hre|[Dd]ein|[Dd]eine|[Dd]in|[Dd]itt|[Vv]otre|[Tt]u)\s+"
+    r"(?:courier|driver|dasher|shopper|rider|host|hostess|fahrer(?:in)?|kurier(?:in)?|gastgeber(?:in)?|"
+    r"bud|förare|chaufför|värd(?:inna)?|chauffeur|livreur|livreuse|hôte|repartidor(?:a)?|conductor(?:a)?|anfitrión|Fahrer(?:in)?|Kurier(?:in)?|Gastgeber(?:in)?|Dasher|Shopper)"
+)
+_GIG_APP = (
+    r"(?i:uber(?:\s+eats)?|bolt(?:\s+food)?|lyft|free\s?now|cabify|grab|careem|didi|ola|wolt|doordash|instacart|"
+    r"deliveroo|foodora|lieferando|just\s+eat|glovo|airbnb|vrbo)(?![\w])"
+)
+_RIDE_DRIVER_RE = re.compile(
+    r"(?P<cue>(?:(?i:(?:your\s+)?(?:trip|ride)\s+with|fahrt\s+mit|resa\s+med|tur\s+med|message\s+from|chat\s+with|"
+    r"nachricht\s+von|meddelande\s+från)\s+))"
+    r"(?P<name>[A-ZÀ-ÖØ-Þ][a-zà-öø-ÿ'’-]{1,30})(?=\s*[-–—|·]\s*" + _GIG_APP + r")"
+    r"|(?P<cue2>(?<![\w])" + _GIG_ROLE + r"\s+)(?P<name2>[A-ZÀ-ÖØ-Þ][a-zà-öø-ÿ'’-]{1,30})(?![\w'’-])"
+    # The driver's name ends the phrase or runs into a lowercase verb, not a noun: "Your driver Quirin is here".
+    r"(?=\s*$|\s*[-–—|·,.!:]|\s+[a-zäöüåé])"
+    r"|(?<![\w'’-])(?P<name3>[A-ZÀ-ÖØ-Þ][a-zà-öø-ÿ'’-]{1,30})"
+    r"(?P<cue3>\s+(?:is\s+on\s+(?:the|their|his|her)\s+way|is\s+arriving|is\s+your\s+(?:driver|courier|dasher|shopper|host)|"
+    r"will\s+deliver\s+your\s+order|ist\s+unterwegs|är\s+på\s+väg))(?![\w])"
 )
 _TRAVEL_NON_NAMES = frozenset(
     "GET POST PUT PATCH DELETE HEAD OPTIONS READ WRITE TRUE FALSE INPUT OUTPUT SEND RECV ONE WAY RETURN "
@@ -2037,6 +2060,26 @@ class Detector:
         out = _OTHER_SCRIPT_NAME_RE.sub(
             lambda m: m.group(0) if _GROUP_WORD_RE.search(m.group("name"))
             else m.group("cue") + self.person_token(m.group("name")), out)
+        def gig_person(m: re.Match[str]) -> str:
+            name = m.group("name") or m.group("name2") or m.group("name3")
+            if (name.casefold() in reply_gig_blocked or name.casefold() in LOWERCASE_COMMON_WORDS
+                    or name.casefold() in _APP_SEGMENT_WORDS or name.casefold() in ORGANIZATIONS):
+                return m.group(0)
+            # German nouns are capitalised too ("Ihr Fahrer Handbuch"), so a
+            # capitalised role needs the app or a known given name.
+            if m.group("cue2") and re.search(r"Fahrer|Kurier|Gastgeber|Dasher|Shopper", m.group("cue2")) and not (
+                    self._first(name) or re.search(_GIG_APP, out)):
+                return m.group(0)
+            if m.group("name3"):
+                return self.person_token(name) + m.group("cue3")
+            return (m.group("cue") or m.group("cue2")) + self.person_token(name)
+        reply_gig_blocked = {"uber", "bolt", "lyft", "friends", "family", "order", "package", "food", "support",
+                             "team", "account", "trip", "help", "the", "it", "this", "everyone", "santa",
+                             "airbnb", "vrbo", "wolt", "doordash", "instacart", "deliveroo", "foodora", "lieferando",
+                             "glovo", "grab", "cabify", "careem", "didi", "ola", "summer", "winter", "spring", "autumn",
+                             "fall", "christmas", "winter", "dinner", "lunch", "breakfast", "delivery", "driver", "host",
+                             "profil", "profile", "license", "licence", "dashboard", "app", "rating", "ratings"}
+        out = _RIDE_DRIVER_RE.sub(gig_person, out)
         if "/" in out:
             def travel_name(m: re.Match[str]) -> str:
                 surname, given = m.group("name").split("/", 1)

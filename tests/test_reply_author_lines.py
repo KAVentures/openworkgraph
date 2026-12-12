@@ -6974,3 +6974,26 @@ def test_airline_traveller_names_and_ticket_titles():
                   "Export ticket changes. No REST/MCP schema",
                   "Flight ECONOMY/BUSINESS upgrade", "TCP/IP basics"):
         assert redact_contextually(title) == title
+
+
+def test_ride_delivery_and_stay_apps_protect_drivers_couriers_and_hosts():
+    for title in (
+        "Your trip with Quirin - Uber",
+        "Ride with Quirin Habermehl - Bolt",
+        "Fahrt mit Quirin - FREE NOW",
+        "Quirin is on the way - Wolt",
+        "Your courier Quirin is arriving",
+        "Quirin is your driver",
+        "Your Dasher Quirin - DoorDash",
+        "Ihr Fahrer Quirin - Uber",
+        "Your host Quirin - Airbnb",
+        "Message from Quirin - Airbnb",
+    ):
+        for out in _both(title):
+            assert "Quirin" not in out, (title, out)
+    for title in (
+        "Your trip with Uber", "Trip with Friends - Uber", "Ride with GPS", "Your order is on the way",
+        "Your Driver License", "Your Host Dashboard", "Summer is arriving", "Message from Airbnb - Airbnb",
+        "Ihr Fahrer Handbuch", "Your Dasher Rewards", "Your host Berlin Apartments",
+    ):
+        assert redact_contextually(title) == title
