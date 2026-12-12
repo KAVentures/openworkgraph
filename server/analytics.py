@@ -13,6 +13,7 @@ from typing import Any
 from .db import rows, normalized_rows, table_revision
 from shared.core.normalizer import normalize_event, safe_surface
 from shared.core.browser_utils import is_browser_app
+from shared.work_text_context import cut_at_word
 
 
 def _workflow_label(e: dict[str, Any]) -> str:
@@ -20,7 +21,7 @@ def _workflow_label(e: dict[str, Any]) -> str:
     title = (e.get("window_title") or "").strip()
     if is_browser_app(app) and title:
         if len(title) > 80:
-            title = title[:77] + "…"
+            title = cut_at_word(title, 77) + "…"
         return f"{app} · {title}"
     return app
 
@@ -58,7 +59,7 @@ def _interaction_label(e: dict[str, Any]) -> str:
     label = target.get("title") or target.get("description") or target.get("identifier") or ""
     if label:
         if len(str(label)) > 80:
-            label = str(label)[:77] + "…"
+            label = cut_at_word(str(label), 77) + "…"
         return f"{action}: {label}" + (f" ({role})" if role else "")
     if role:
         return f"{action}: {role}"
@@ -74,7 +75,7 @@ def _browser_label(e: dict[str, Any]) -> str:
     label = str(target.get("label") or target.get("name") or "")
     role = str(target.get("role") or target.get("tag") or "")
     if len(label) > 100:
-        label = label[:97] + "…"
+        label = cut_at_word(label, 97) + "…"
     action_text = action.replace("_", " ")
     if label:
         return f"{action_text}: {label}" + (f" ({role})" if role else "")
@@ -371,7 +372,7 @@ def _canonical_task_label(events: list[dict[str, Any]], primary_surface: str) ->
         label = _target_label(e)
         if label:
             norm = _normalize_task_anchor(label)
-            return label[:100], "low", f"{surface_low}|{norm}", label
+            return cut_at_word(label, 100) or "Unlabelled control", "low", f"{surface_low}|{norm}", label
     return f"Work in {primary_surface}", "low", f"{surface_low}|work", ""
 
 

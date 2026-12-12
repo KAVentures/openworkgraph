@@ -40,8 +40,19 @@ test('actual script sends viewport before older page text and reports bounded co
   assert.equal(s.messages[0].context.capture_truncated,true);
 });
 test('single oversized text node is explicitly truncated',async()=>{
-  const s=await sensor({nodes:[node('x'.repeat(5000))]});s.flush();
+  const s=await sensor({nodes:[node('word '.repeat(1200))]});s.flush();
   assert.equal(s.messages[0].context.capture_truncated,true);
+  assert.ok(s.messages[0].text.length<=4000);
+});
+test('truncation never splits a word, so no identifier fragment is sent',async()=>{
+  const text='a '.repeat(1990)+'lena.svensson@firma.se and more';
+  const s=await sensor({nodes:[node(text)]});s.flush();
+  assert.equal(s.messages[0].context.capture_truncated,true);
+  assert.ok(!/lena|svens|firma/.test(s.messages[0].text),s.messages[0].text.slice(-40));
+});
+test('a single unbroken oversized token is dropped rather than cut',async()=>{
+  const s=await sensor({nodes:[node('x'.repeat(5000))]});s.flush();
+  assert.ok(s.messages.every(m=>!m.text.includes('xxxx')));
 });
 test('off, sensitive and hidden content are not sent by the actual script',async()=>{
   for(const options of [{enabled:false},{host:'accounts.google.com'},

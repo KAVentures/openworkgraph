@@ -9,31 +9,49 @@ slash-separated people, lower-case full names, possessives, and common surname
 particles. It only replaces spans supported by the bundled first/surname lists.
 """
 
+import bisect
 import re
 from typing import Any, Callable
 
 from . import presentation
-from .contextual_redaction import AMBIGUOUS_NAMES, FIRST_NAMES, SURNAMES, STOPWORDS, ORGANIZATIONS, PLACE_ORG_NOUNS
+from .contextual_redaction import _fold, AMBIGUOUS_NAMES, FIRST_NAMES, LOWERCASE_COMMON_WORDS, SURNAMES, STOPWORDS, ORGANIZATIONS, PLACE_ORG_NOUNS
 
-_WORD = r"[A-Za-zÀ-ÖØ-öø-ÿ][A-Za-zÀ-ÖØ-öø-ÿ'’-]*"
+_WORD = r"[A-Za-zÀ-ÖØ-öø-ÿĀ-ɏ][A-Za-zÀ-ÖØ-öø-ÿĀ-ɏ'’-]*"
 _TOKEN = r"(?:OWNER|PERSON(?:_[0-9A-F]{4,})?|[A-Z][A-Z_]*_[0-9A-F]{4,})"
 _PARTICLES = frozenset({"van", "von", "de", "da", "del", "della", "der", "den", "af", "bin", "al", "el", "la", "le", "di", "du"})
 _POSSESSIVE_RE = re.compile(rf"\b({_WORD})\s+({_WORD})(['’]s)\b")
-_PARTICLE_RE = re.compile(rf"\b({_WORD})\s+({_WORD})\s+({_WORD})\b")
+# "Jan van Berg", "Jan van der Berg", "María de la Cruz": one to three particles.
+_PARTICLE_RE = re.compile(rf"\b({_WORD})((?:\s+(?i:{'|'.join(sorted(_PARTICLES))})){{1,3}})\s+({_WORD})\b")
 _LOWER_PAIR_RE = re.compile(rf"\b({_WORD})\s+({_WORD})\b")
+_LOWER_SINGLE_RE = re.compile(r"(?<![\w'’-])(?P<name>[a-zà-öø-ÿā-ɏ][a-zà-öø-ÿā-ɏ'’-]{1,30})(?![\w'’@-]|\.\w|\s+(?!(?:" + "|".join(sorted(LOWERCASE_COMMON_WORDS | {"regarding", "tonight", "kl", "ikväll", "i"})) + r")\b)[a-zà-öø-ÿā-ɏ]|\s*[\[({]\s*at\s*[\])}])")
+_WORD_START_RE = re.compile(r"(?<![A-Za-zÀ-ÖØ-öø-ÿĀ-ɏ'’-])(?=[A-Za-zÀ-ÖØ-öø-ÿĀ-ɏ])")
 _TOKEN_COMMA_RE = re.compile(rf"\b({_TOKEN}),\s+({_WORD})\b")
 _TOKEN_SLASH_AFTER_RE = re.compile(rf"\b({_TOKEN})\s*/\s*({_WORD})\b")
 _TOKEN_SLASH_BEFORE_RE = re.compile(rf"\b({_WORD})\s*/\s*({_TOKEN})\b")
 _SEGMENT_SPLIT_RE = re.compile(r"\s+[-–—|·]\s+|\s*[|·]\s*|:\s+")
 _SEARCH_TITLE_RE = re.compile(r"\s[-–—]\s(?:Google Search|Sök på Google)(?:\s[-–—].*)?$", re.I)
 _STRONG_CUE_RE = re.compile(
-    r"(?:chat|meeting|meet|call|message|email|mail|reply|cc|bcc|attendee|assigned|assignee|owner|contact|"
-    r"dear|hi|hello|hej|möte|samtal|ring|patient|candidate)\s+(?:with|from|to|med|från)?\s*$",
+    r"(?<![\w:])(?:chat|meeting|meet|call|message|email|mail|reply|lunch|fika|1:1|dm|cc|bcc|attendee|assigned|assignee|owner|contact|w/|"
+    r"dear|hi|hello|hej|möte|samtal|ring|patient|candidate|"
+    r"(?:edited|shared|sent|created|added|invited|modified|updated|uploaded|posted|reviewed|approved|signed|seen)\s+by)"
+    r"\s*:?\s+(?:with|from|to|med|från)?\s*$",
     re.I,
 )
 
+_LOWER_REPEAT_RE = re.compile(r"(?<![\w'’@./\\-])[a-zà-öø-ÿā-ɏ]{2,}(?![\w'’@/\\-]|\.\w)")
+_LIST_AFTER_PERSON_RE = re.compile(
+    r"\bPERSON_[0-9A-F]{4,}(?:[ \t]*,[ \t]*(?:(?:and|och|und|og)[ \t]+)?|[ \t]+(?:and|och|und|og|&)[ \t]+)$")
+_LIST_ITEM_END_RE = re.compile(r"[ \t]*(?:[,;.]|$)|[ \t]+(?:and|och|und|og|&)[ \t]+", re.MULTILINE)
 _FIRST = frozenset(name.casefold() for name in FIRST_NAMES)
 _LAST = frozenset(name.casefold() for name in SURNAMES)
+
+
+def _is_first(key: str) -> bool:
+    return key in _FIRST or _fold(key) in _FIRST
+
+
+def _is_last(key: str) -> bool:
+    return key in _LAST or _fold(key) in _LAST
 _AMBIG = frozenset(name.casefold() for name in AMBIGUOUS_NAMES)
 _SEARCH_NON_NAMES = frozenset(x.casefold() for x in STOPWORDS | ORGANIZATIONS | PLACE_ORG_NOUNS) | {
     "price", "pricing", "weather", "invoice", "template", "calculator", "cardiology",
@@ -61,21 +79,21 @@ def _pre_redact(text: str, never: tuple[str, ...]) -> str:
 
     def possessive(match: re.Match[str]) -> str:
         first, last, suffix = match.group(1), match.group(2), match.group(3)
-        if _base(first) in _FIRST and _base(last) in _LAST and not _in_never(match.string, match.start(), match.end(2), never):
+        if _is_first(_base(first)) and _is_last(_base(last)) and not _in_never(match.string, match.start(), match.end(2), never):
             return _token(f"{first} {last}") + suffix
         return match.group(0)
 
     out = _POSSESSIVE_RE.sub(possessive, out)
 
     def particle(match: re.Match[str]) -> str:
-        first, middle, last = match.group(1), match.group(2), match.group(3)
+        first, middle, last = match.group(1), match.group(2).strip(), match.group(3)
         if (
-            _base(first) in _FIRST
-            and _base(middle) in _PARTICLES
-            and _base(last) in _LAST
+            _is_first(_base(first))
+            and all(_base(word) in _PARTICLES for word in middle.split())
+            and _is_last(_base(last))
             and not _in_never(match.string, match.start(), match.end(), never)
         ):
-            return _token(f"{first} {middle} {last}")
+            return _token(f"{first} {' '.join(middle.split())} {last}")
         return match.group(0)
 
     out = _PARTICLE_RE.sub(particle, out)
@@ -83,48 +101,88 @@ def _pre_redact(text: str, never: tuple[str, ...]) -> str:
     # Lower-case pairs are accepted only when the whole title segment is the
     # pair or it follows a strong person cue. This keeps common words/products
     # from becoming names merely because they occur in the lexicons.
-    rebuilt = out
-    offset = 0
-    pieces = list(_SEGMENT_SPLIT_RE.finditer(out))
+    # Linear in the text length: long OCR pages hold thousands of word pairs.
+    found: dict[str, str] = {}  # lower-case given name -> the name it was tokenized as
     segment_bounds = []
     left = 0
-    for split in pieces:
+    for split in _SEGMENT_SPLIT_RE.finditer(out):
         segment_bounds.append((left, split.start()))
         left = split.end()
     segment_bounds.append((left, len(out)))
+    segment_starts = [a for a, _ in segment_bounds]
 
-    for match in list(_LOWER_PAIR_RE.finditer(out)):
+    # Every pair of adjacent words, overlapping: "hej anna berg" must see
+    # "anna berg", not only "hej anna" followed by a lone "berg".
+    parts: list[str] = []
+    last_end = 0
+    for start_at in _WORD_START_RE.finditer(out):
+        match = _LOWER_PAIR_RE.match(out, start_at.start())
+        if not match or match.start() < last_end:
+            continue
         first, last = match.group(1), match.group(2)
         fk, lk = _base(first), _base(last)
         if first != first.lower() or last != last.lower():
             continue
+        if not _is_first(fk) or fk in _AMBIG or lk in _AMBIG or lk in LOWERCASE_COMMON_WORDS:
+            continue
         search_lead = match.start() == 0 and bool(_SEARCH_TITLE_RE.search(out[match.end():]))
         search_surname = search_lead and lk not in _SEARCH_NON_NAMES and len(lk) >= 3
-        if fk not in _FIRST or (lk not in _LAST and not search_surname) or fk in _AMBIG or lk in _AMBIG:
+        if not _is_last(lk) and not search_surname:
             continue
-        seg_exact = any(
-            out[a:b].strip(" ,;()[]") == match.group(0)
-            for a, b in segment_bounds
-            if a <= match.start() and match.end() <= b
-        )
-        cue = bool(_STRONG_CUE_RE.search(out[:match.start()]))
+        a, b = segment_bounds[bisect.bisect_right(segment_starts, match.start()) - 1]
+        seg_exact = match.end() <= b and out[a:b].strip(" ,;()[]") == match.group(0)
+        # The cue regex is anchored at the end, so a short window before the pair is enough.
+        cue = bool(_STRONG_CUE_RE.search(out[max(0, match.start() - 60):match.start()]))
         # A non-ambiguous given name leading a person-shaped search can have
         # an uncommon surname absent from the bundled list. Preserve qualifiers.
         # Ordinary product/business query terms above remain untouched.
         if not (seg_exact or cue or search_lead) or _in_never(out, match.start(), match.end(), never):
             continue
-        start, end = match.start() + offset, match.end() + offset
-        replacement = _token(match.group(0))
-        rebuilt = rebuilt[:start] + replacement + rebuilt[end:]
-        offset += len(replacement) - (match.end() - match.start())
-    return rebuilt
+        parts.append(out[last_end:match.start()])
+        parts.append(_token(match.group(0)))
+        found.setdefault(fk, match.group(0))
+        last_end = match.end()
+    parts.append(out[last_end:])
+    out = "".join(parts)
+
+    # "Chat with priya": one lower-case, unambiguous listed given name right
+    # after a strong person cue.
+    def single(match: re.Match[str]) -> str:
+        name = match.group("name")
+        key = _base(name)
+        if not name.islower() or not _is_first(key) or key in _AMBIG or key in _SEARCH_NON_NAMES or _in_never(out, match.start("name"), match.end("name"), never):
+            return match.group(0)
+        before = out[max(0, match.start("name") - 60):match.start("name")]
+        # "Cc: anna, lars, priya": the next name in a list after a masked person.
+        listed = _LIST_AFTER_PERSON_RE.search(before) and _LIST_ITEM_END_RE.match(out, match.end("name"))
+        if not (_STRONG_CUE_RE.search(before) or listed):
+            return match.group(0)
+        found.setdefault(key, name)
+        return match.group(0)[: match.start("name") - match.start()] + _token(name)
+
+    # A list ("anna, lars, priya") resolves one name per pass.
+    for _ in range(8):
+        nxt = _LOWER_SINGLE_RE.sub(single, out)
+        if nxt == out:
+            break
+        out = nxt
+
+    # "hej anna! anna, kan du kolla?": a later lower-case mention of a given
+    # name found above is the same person. Surnames are not carried over,
+    # since many are everyday words in lower case ("berg", "holm").
+    repeat = {k: v for k, v in found.items() if k not in LOWERCASE_COMMON_WORDS and k not in _SEARCH_NON_NAMES}
+    if repeat:
+        out = _LOWER_REPEAT_RE.sub(
+            lambda m: _token(repeat[m.group(0)])
+            if m.group(0) in repeat and not _in_never(out, m.start(), m.end(), never) else m.group(0), out)
+    return out
 
 
 def _post_redact(text: str, never: tuple[str, ...]) -> str:
     def comma(match: re.Match[str]) -> str:
         token, given = match.group(1), match.group(2)
         key = _base(given)
-        if key in _FIRST and key not in _AMBIG and not _in_never(match.string, match.start(2), match.end(2), never):
+        if _is_first(key) and key not in _AMBIG and not _in_never(match.string, match.start(2), match.end(2), never):
             return f"{token}, {_token(given)}"
         return match.group(0)
 
@@ -133,14 +191,14 @@ def _post_redact(text: str, never: tuple[str, ...]) -> str:
     def slash_after(match: re.Match[str]) -> str:
         token, given = match.group(1), match.group(2)
         key = _base(given)
-        if key in _FIRST and key not in _AMBIG and not _in_never(match.string, match.start(2), match.end(2), never):
+        if _is_first(key) and key not in _AMBIG and not _in_never(match.string, match.start(2), match.end(2), never):
             return f"{token} / {_token(given)}"
         return match.group(0)
 
     def slash_before(match: re.Match[str]) -> str:
         given, token = match.group(1), match.group(2)
         key = _base(given)
-        if key in _FIRST and key not in _AMBIG and not _in_never(match.string, match.start(1), match.end(1), never):
+        if _is_first(key) and key not in _AMBIG and not _in_never(match.string, match.start(1), match.end(1), never):
             return f"{_token(given)} / {token}"
         return match.group(0)
 

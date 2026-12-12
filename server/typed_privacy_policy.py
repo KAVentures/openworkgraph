@@ -14,6 +14,8 @@ from typing import Any
 
 from shared.core.browser_privacy import sanitize_pathname, sanitize_url_value
 from shared.core.sensitive_identifiers import (
+    _ALREADY_TOKEN_RE,
+    ID_NAME_LABEL_RE,
     redact_sensitive_identifiers,
     structured_identifier_kind,
     tokenize_structured_identifier,
@@ -36,15 +38,26 @@ PATIENT_NAME_FIELDS = {
 _WORD = r"[A-ZÅÄÖÉÜ][A-Za-zÅÄÖåäöÉéÜüÀ-ÖØ-öø-ÿ'’.-]*"
 _PATIENT_LABEL_RE = re.compile(
     rf"(?P<prefix>\b(?i:patient|patientnamn|patient name|patientens namn)\s*[:\-]\s*)"
-    rf"(?P<name>{_WORD}(?:\s+{_WORD}){{0,3}})"
+    # Records also list the patient surname first: "Patient: Holm, Sven".
+    rf"(?P<name>{_WORD}(?:[ \t]+{_WORD}){{0,3}}(?:,[ \t]+{_WORD}(?=[ \t]*(?:$|[;(<\n]|\d)))?)(?![\w])"
+)
+# Clinic workflow labels that follow "Patient:" in record screens and are not names:
+# "Patient: New Registration", "Patient: Walk In", "Patient: Test Patient".
+_PATIENT_LABEL_NON_NAMES = frozenset(
+    "new registration registrations walk walk-in in test patient patients unknown anonymous "
+    "waiting list queue intake demo sample admission admissions discharge discharged referral referrals "
+    "appointment appointments follow up follow-up search details overview record records information info "
+    "portal selected none summary history registry lookup emergency urgent not found no "
+    "nyregistrering ny registrering okänd okänt anonym väntelista kö inskrivning utskrivning remiss "
+    "besök sök översikt journal uppgifter neuaufnahme neu aufnahme unbekannt suche übersicht".split()
 )
 _NAME_BEFORE_TOKEN_RE = re.compile(
-    rf"(?P<name>{_WORD}(?:\s+{_WORD}){{1,3}})\s*,?\s*"
+    rf"(?P<name>{_WORD}(?:[ \t]+{_WORD}){{1,3}})\s*,?\s*"
     r"(?:(?i:personnummer|personnr|person\s*nr|pnr|samordningsnummer|samordningsnr|ssn)\s*[:=#-]?\s*)"
     r"(?P<token>PERSONNUMMER_[0-9A-F]{6})"
 )
 _NAME_DIRECT_TOKEN_RE = re.compile(
-    rf"(?P<name>{_WORD}(?:\s+{_WORD}){{1,3}})\s+(?P<token>PERSONNUMMER_[0-9A-F]{{6}})"
+    rf"(?P<name>{_WORD}(?:[ \t]+{_WORD}){{1,3}})\s+(?P<token>PERSONNUMMER_[0-9A-F]{{6}})"
 )
 _PATIENT_CUE_RE = re.compile(
     r"\b(?:patient|patientnamn|patient\s+name|patientens\s+namn)\s*[:\-]?\s+",
@@ -66,13 +79,25 @@ def _redact_evidence_bound_names(text: str, presentation: Any) -> str:
 
     def patient_repl(match: re.Match[str]) -> str:
         name = match.group("name")
+        if _ALREADY_TOKEN_RE.fullmatch(name.split()[0]) or re.fullmatch(r"[A-Z][A-Z_]*", name):
+            return match.group(0)  # "Patient: PERSON_266744" is already protected
+        if all(word.casefold().strip(".") in _PATIENT_LABEL_NON_NAMES for word in name.replace(",", " ").split()):
+            return match.group(0)
+        stripped = name.rstrip(".")
+        if stripped != name:  # "Patient: Sven-Erik Holm." keeps its full stop
+            return match.group("prefix") + patient_repl_name(stripped) + name[len(stripped):]
+        return match.group("prefix") + patient_repl_name(name)
+
+    def patient_repl_name(name: str) -> str:
+        if "," in name:
+            last, first = (part.strip() for part in name.split(",", 1))
+            name = f"{first} {last}"
         owner_aliases, _emails, _phones = presentation._owner_identity()
-        replacement = (
+        return (
             "OWNER"
             if name.casefold() in owner_aliases
             else presentation._token("PERSON", name)
         )
-        return match.group("prefix") + replacement
 
     out = _PATIENT_LABEL_RE.sub(patient_repl, out)
 
@@ -86,6 +111,15 @@ def _redact_evidence_bound_names(text: str, presentation: Any) -> str:
             else presentation._token("PERSON", token)
         )
         whole = match.group(0)
+        lead = ID_NAME_LABEL_RE.match(match.string, match.start("name"), match.end("name"))
+        if lead and lead.end() < match.end("name"):
+            # "Patient Ulla Berg PERSONNUMMER_x": the field label stays readable.
+            name_start = lead.end()
+            name = match.string[name_start:match.end("name")]
+            replacement = "OWNER" if name.casefold() in owner_aliases else replacement
+            rel_start = name_start - match.start(0)
+            rel_end = match.end("name") - match.start(0)
+            return whole[:rel_start] + replacement + whole[rel_end:]
         rel_start = match.start("name") - match.start(0)
         rel_end = match.end("name") - match.start(0)
         return whole[:rel_start] + replacement + whole[rel_end:]

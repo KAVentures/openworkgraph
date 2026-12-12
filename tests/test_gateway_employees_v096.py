@@ -223,18 +223,18 @@ def test_me_page_shows_only_the_employees_own_data(gw):
     erik = add_employee(client, owner, "erik@acme.se")
     a = enroll(client, personal_invite(client, owner, anna["employee_id"])["token"], "anna-laptop").json()
     e = enroll(client, personal_invite(client, owner, erik["employee_id"])["token"], "erik-laptop").json()
-    ingest(client, a["token"], "a1", "Anna's inbox")
-    ingest(client, e["token"], "e1", "Erik's inbox")
+    ingest(client, a["token"], "a1", "Sales pipeline review")
+    ingest(client, e["token"], "e1", "Support queue triage")
     me, code = _me_session(client, a["token"])
     overview = client.get("/v1/me/overview", headers=me).json()
     assert overview["you"]["email"] == "anna@acme.se" and overview["you"]["teams"] == ["sales"]
     assert [c["device_id"] for c in overview["computers"]] == ["anna-laptop"]
     assert overview["evidence"]["total"] == 1 and overview["who_can_read"]["gateway_administrators_can_read_evidence"] is False
     evidence = client.get("/v1/me/evidence", headers=me).json()
-    assert [r["window_title"] for r in evidence["rows"]] == ["Anna's inbox"]
+    assert [r["window_title"] for r in evidence["rows"]] == ["Sales pipeline review"]
     # The query cannot be widened: extra parameters are ignored.
     widened = client.get("/v1/me/evidence?actor_id=erik@acme.se", headers=me).json()
-    assert [r["window_title"] for r in widened["rows"]] == ["Anna's inbox"]
+    assert [r["window_title"] for r in widened["rows"]] == ["Sales pipeline review"]
     log = client.get("/v1/me/access-log", headers=me).json()["items"]
     assert log[0]["what"] == "You read your own evidence"
     assert client.post("/v1/me/session", json={"code": code}).status_code == 401  # single use

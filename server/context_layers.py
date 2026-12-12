@@ -7,6 +7,8 @@ import hashlib
 import re
 from typing import Any, TypeVar
 
+from shared.work_text_context import cut_at_word
+
 from . import analytics
 
 
@@ -180,7 +182,7 @@ def _clean_context_name(title: str, surface: str) -> str:
         "claude",
     }:
         return ""
-    return value[:97] + "…" if len(value) > 100 else value
+    return cut_at_word(value, 97) + "…" if len(value) > 100 else value
 
 
 def _events_by_session(
