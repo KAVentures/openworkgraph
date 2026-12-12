@@ -7086,3 +7086,17 @@ def test_romance_person_labels_leave_companies_and_departments_readable():
     for title in ("Cliente: Acme S.L.", "Destinatario: Departamento de Ventas", "Hasta: Mañana",
                   "Klant: Bol.com", "Cliente: Banco Santander"):
         assert redact_contextually(title) == title
+
+
+@pytest.mark.parametrize("label", [
+    "Kime:", "Kimden:", "Od:", "Do:", "Feladó:", "Címzett:", "Lähettäjä:", "Vastaanottaja:", "Ontvanger:",
+])
+def test_mail_header_labels_in_more_languages(label):
+    for out in _both(f"{label} Quirin Habermehl"):
+        assert "Quirin" not in out and "Habermehl" not in out, (label, out)
+
+
+def test_mail_header_labels_leave_todo_titles_readable():
+    for title in ("To Do: Finish Slides", "Things To Do: Berlin Edition", "Do: Write Report",
+                  "Od: Poniedziałku Do Piątku"):
+        assert redact_contextually(title) == title
