@@ -7015,3 +7015,24 @@ def test_care_and_legal_professionals_named_by_full_name():
         "Steuerberater Kosten Tabelle",
     ):
         assert redact_contextually(title) == title
+
+
+def test_obituaries_memorial_pages_and_life_dates():
+    for title in (
+        "In Memoriam Quirin Habermehl",
+        "Nachruf auf Quirin Habermehl",
+        "Celebration of Life - Quirin Habermehl",
+        "Gedenkseite Quirin Habermehl",
+        "Quirin Habermehl (1950-2026) - Obituary",
+        "Quirin Habermehl † 2026",
+        "Quirin Habermehl *1950 †2026",
+    ):
+        for out in _both(title):
+            assert "Quirin" not in out and "Habermehl" not in out, (title, out)
+    out = redact_contextually("Anna Lindqvist (1950–2026)")
+    assert "Lindqvist" not in out and "(1950–2026)" in out
+    for title in (
+        "Weimar Republic (1918-1933)", "Cold War (1947-1991)", "Annual Report (2019-2023)",
+        "Bauhaus Movement (1919-1933)", "Antrag auf Elterngeld Plus", "Arbeitsvertrag auf Probe Zeit",
+    ):
+        assert redact_contextually(title) == title
