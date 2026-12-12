@@ -1291,6 +1291,9 @@ _PAIR_MEETING_RE = re.compile(
     # Two full names paired on their own: "Ylvi Brennecke <> Quirin Habermehl".
     r"|(?:^|(?<=[\n|]))[ \t]*(?P<a3>" + _REPLY_AUTHOR_WORD + r"\s" + _REPLY_AUTHOR_WORD + r")"
     r"(?P<mark3>\s*(?:<>|<->|×)\s*|\s+x\s+)(?P<b3>" + _REPLY_AUTHOR_WORD + r"\s" + _REPLY_AUTHOR_WORD + r")[ \t]*$"
+    # A full name paired with a given name on its own: "Quirin Habermehl <> Anna", "Anna <> Quirin Habermehl".
+    r"|(?:^|(?<=[\n|]))[ \t]*(?P<a5>" + _REPLY_AUTHOR_WORD + r"(?:\s" + _REPLY_AUTHOR_WORD + r")?)"
+    r"(?P<mark5>\s*(?:<>|<->|×)\s*)(?P<b5>" + _REPLY_AUTHOR_WORD + r"(?:\s" + _REPLY_AUTHOR_WORD + r")?)[ \t]*$"
     # Calendar invitations: "Invitation: Ylvi Brennecke <> Quirin @ Thu Dec 10, 2026".
     r"|(?i:(?:updated\s+)?invitation|(?:uppdaterad\s+)?inbjudan|(?:aktualisierte\s+)?einladung|"
     r"(?:tentatively\s+)?accepted|declined|accepterad|avböjd|angenommen|abgelehnt)\s*:\s*"
@@ -2489,8 +2492,12 @@ class Detector:
             return not any(w.casefold() in pair_blocked for w in name.split())
 
         def pair_meeting(m: re.Match[str]) -> str:
-            k = "" if m.group("a") else "2" if m.group("a2") else "3" if m.group("a3") else "4"
+            k = "" if m.group("a") else "2" if m.group("a2") else "3" if m.group("a3") else "4" if m.group("a4") else "5"
             a, b = m.group("a" + k), m.group("b" + k)
+            # "Quirin Habermehl <> Anna": exactly one side a full name, the other a clear given name.
+            if k == "5" and not any(len(x.split()) == 2 and len(y.split()) == 1 and self._first(y) and not self._ambiguous(y)
+                                    for x, y in ((a, b), (b, a))):
+                return m.group(0)
             # "Black and White Photography Meeting": a word joiner needs full or listed given names.
             if m.group("mark" + k).strip() in ("and", "och", "und") and not all(
                     len(n.split()) >= 2 or self._first(n) for n in (a, b)):

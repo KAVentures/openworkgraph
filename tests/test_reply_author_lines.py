@@ -6758,3 +6758,11 @@ def test_interview_stages_candidate_words_and_more_ats_apps_protect_the_candidat
                   "Zeugnis zu Händen Personalabteilung", "Payroll - Personio", "Absence Calendar - Personio",
                   "Lebenslauf on Google Drive", "Contract on Hold"]:
         assert redact_contextually(title) == title, title
+
+
+def test_full_name_paired_with_a_given_name_protects_both():
+    for title in ["Quirin Habermehl <> Anna", "Anna <> Quirin Habermehl"]:
+        out = redact_contextually(title)
+        assert "Habermehl" not in out and "Anna" not in out, out
+    for title in ["Acme Corp <> Anna", "Design System <> Erik", "Sales Team <> Marketing", "Quirin Habermehl <> Acme"]:
+        assert redact_contextually(title) == title, title
