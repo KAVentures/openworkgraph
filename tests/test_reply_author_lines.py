@@ -6766,3 +6766,25 @@ def test_full_name_paired_with_a_given_name_protects_both():
         assert "Habermehl" not in out and "Anna" not in out, out
     for title in ["Acme Corp <> Anna", "Design System <> Erik", "Sales Team <> Marketing", "Quirin Habermehl <> Acme"]:
         assert redact_contextually(title) == title, title
+
+
+def test_romance_and_polish_interviews_and_reviews_protect_the_person():
+    for title in [
+        "Valutazione delle prestazioni Quirin Habermehl",
+        "Colloquio di lavoro Quirin Habermehl",
+        "Lettera di referenze Quirin Habermehl",
+        "Entrevista de trabajo - Quirin Habermehl",
+        "Avaliação de desempenho - Quirin Habermehl",
+        "Carta de demissão Quirin Habermehl",
+        "Rozmowa kwalifikacyjna Quirin Habermehl",
+        "Świadectwo pracy Quirin Habermehl",
+        "Wypowiedzenie umowy Quirin Habermehl",
+        "Entretien d'embauche - Quirin Habermehl",
+        "Sollicitatiegesprek Quirin Habermehl",
+    ]:
+        local, hosted = _both(title)
+        assert "Habermehl" not in local and "Habermehl" not in hosted, title
+    for title in ["Colloquio di lavoro consigli", "Entrevista de trabajo preguntas frecuentes",
+                  "Rozmowa kwalifikacyjna pytania", "Wypowiedzenie umowy wzór", "Carta de demissão Modelo Pronto",
+                  "Entretien d'embauche Questions Fréquentes", "Colloquio di lavoro Milano"]:
+        assert redact_contextually(title) == title, title
