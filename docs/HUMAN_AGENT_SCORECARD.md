@@ -1,0 +1,54 @@
+# Paired human baseline and agent scorecard
+
+The local offline scorer compares explicitly enrolled, independently reviewed
+human/agent cases. It is not a replacement for the existing three-arm OWG
+product-value evaluation, workflow explorer or procurement outcome review.
+
+## Measurement protocol
+
+Before running either arm, freeze the selected case population, exact starting
+state, outcome oracle and shared measurement definitions. Use separately reset
+instances of the same starting state. Define elapsed time from the same
+case-ready boundary to independent outcome review, including human intervention;
+errors as independently reviewed violations of the same rule set; and handoffs
+as distinct transfers of responsibility under the same definition. Do not
+substitute foreground activity, navigation transitions or agent tool calls for
+these business measures. A timeout or failed run remains enrolled. Unknown
+measurements and outcomes are null/unknown, not zero. Retain the source receipts
+locally under the applicable consent and retention rules.
+
+The JSON packet is `owg.human-agent-baseline.v1` with exactly these fields:
+
+- `format`, `measurement_definition_sha256`, `enrolled_cases`, `reviewed_runs`.
+- Each enrolled case: `case_ref`, `starting_state_sha256`,
+  `outcome_definition_sha256`. All reference/digest fields are lowercase
+  64-character hexadecimal strings. Use opaque locally generated reference
+  hashes, not raw customer IDs. Duplicate frozen case content is refused.
+- Each reviewed run: all three enrolled case fields; `arm` (human or agent),
+  `run_ref`, `measurement_definition_sha256`, `reviewer_ref`,
+  `executor_ref`, `review_evidence_sha256`, `outcome`
+  (success/failure/unknown), `consequential_error` (true/false/null),
+  and `measurements` with exactly `elapsed_ms`, `errors`, `handoffs`
+  (nonnegative integers or null). Each run and slot must be unique.
+  Reviewers must be distinct from declared executors. These are declarations,
+  not verified identity or signatures.
+
+Run:
+
+    python -m evals.human_agent_scorecard --packet reviewed-pairs.private.json
+
+Output is aggregate JSON on stdout; no input references, text, provider calls,
+writes, or automatic data sharing. Inputs are bounded to 2 MiB and 1,000 cases.
+A missing arm remains in the enrolled denominator; an observed completion
+is not a business success. Both-safe-success requires reviewed success and
+explicit absence of a consequential error in both arms. Metric comparisons
+use only pairs with both measurements present and disclose missingness.
+All-reviewed-pair and both-safe-success summaries are separate. A failed
+run can look faster; success-selected subsets are not causal estimates.
+No composite ranking, efficacy claim or deployment decision is produced.
+
+The Workflow Explorer's observed actor-cohort view is a separate descriptive
+summary of already selected structural evidence; it never creates these
+reviewed measurements or establishes pairing. Real-world scorecards need
+consented cases, independent evidence capture and validated review, not merely
+synthetic fixtures or self-reported model success.
