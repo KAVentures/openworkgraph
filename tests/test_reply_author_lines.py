@@ -6442,3 +6442,36 @@ def test_rental_and_address_papers_protect_the_tenant():
     ):
         for out in _both(title):
             assert out == title
+
+
+def test_passports_and_id_number_papers_protect_the_holder():
+    for title in (
+        "Passeport Quirin Habermehl",
+        "Pasaporte Ylvi Habermehl.pdf",
+        "Passaporto Quirin Habermehl",
+        "Paspoort Ylvi Habermehl",
+        "Paszport Quirin Habermehl",
+        "Identiteitskaart Ylvi Habermehl",
+        "Henkilökortti Quirin Habermehl",
+        "Ajokortti Ylvi Habermehl",
+        "Documento de identidad Quirin Habermehl",
+        "Tarjeta de residencia Ylvi Habermehl",
+        "Codice fiscale Quirin Habermehl",
+        "Burgerservicenummer Ylvi Habermehl",
+        "Fødselsnummer Quirin Habermehl",
+    ):
+        for out in _both(title):
+            assert "Habermehl" not in out
+    for title in (
+        "Passeport Renouvellement Délai",
+        "Pasaporte Cita Previa Policía",
+        "Passaporto Rinnovo Questura Milano",
+        "Paspoort Aanvragen Gemeente Utrecht",
+        "Henkilökortti Hakemus Poliisi",
+        "Burgerservicenummer Opvragen Digid",
+        "Codice fiscale Calcolo Online",
+        "Passaporto Smarrito Denuncia",
+        "Paspoort Verlopen Buitenland",
+    ):
+        for out in _both(title):
+            assert out == title
