@@ -7380,3 +7380,27 @@ def test_offline_last_seen_and_recording_notices():
     ):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_call_endings_missed_calls_and_delivery_confirmations():
+    for title in (
+        "Call ended with Quirin Habermehl",
+        "Missed video call from Ylvi Brennecke",
+        "Verpasster Anruf von Quirin Habermehl",
+        "Missat samtal från Ylvi Brennecke",
+        "Zugestellt an Quirin Habermehl",
+        "Levererat till Ylvi Brennecke",
+        "Signed for by Quirin Habermehl",
+    ):
+        for out in _both(title):
+            assert "Habermehl" not in out and "Brennecke" not in out, (title, out)
+    for title in (
+        "Call ended with Support Team",
+        "Missed call from Unknown Number",
+        "Zugestellt an Nachbarn",
+        "Zugestellt an Packstation 123",
+        "Levererat till Ombud",
+        "Signed for by Reception Desk",
+    ):
+        for out in _both(title):
+            assert out == title, (title, out)
