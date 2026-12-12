@@ -6343,3 +6343,38 @@ def test_health_and_vaccination_cards_protect_the_holder():
     ):
         for out in _both(title):
             assert out == title
+
+
+def test_school_and_university_records_protect_the_student():
+    for title in (
+        "Immatrikulationsbescheinigung Quirin Habermehl.pdf",
+        "Studienbescheinigung Ylvi Habermehl",
+        "Exmatrikulationsbescheinigung Quirin Habermehl",
+        "Antagningsbesked Quirin Habermehl",
+        "Betygsutdrag Ylvi Habermehl",
+        "Relevé de notes Quirin Habermehl",
+        "Bulletin scolaire Ylvi Habermehl",
+        "Certificado de notas Quirin Habermehl",
+        "Boletín de notas Ylvi Habermehl",
+        "Cijferlijst Ylvi Habermehl",
+        "Karakterutskrift Quirin Habermehl",
+        "Świadectwo ukończenia Ylvi Habermehl",
+        "Report card - Quirin Habermehl",
+        "Meeting with Quirin Perdue",
+    ):
+        for out in _both(title):
+            assert "Habermehl" not in out and "Perdue" not in out
+    for title in (
+        "Immatrikulationsbescheinigung TU München",
+        "Studienbescheinigung Uni Hamburg Download",
+        "Relevé de notes Bac Pronote",
+        "Bulletin scolaire Ecole Directe",
+        "Certificado de notas Universidad Complutense",
+        "Cijferlijst Havo Duo",
+        "Relevé de notes Licence Université",
+        "Bulletin scolaire Collège Trimestre",
+        "Betygsutdrag Ladok Student",
+        "Carte vitale Perdue Commander Ameli",
+    ):
+        for out in _both(title):
+            assert out == title
