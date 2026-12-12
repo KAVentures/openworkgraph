@@ -7641,3 +7641,24 @@ def test_event_rsvps_hide_the_person():
     ):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_poll_notices_hide_the_person():
+    for title in (
+        "Quirin Habermehl voted in your poll - Slack",
+        "Ylvi Brennecke voted in your poll",
+        "Quirin Habermehl created a poll: Lunch Friday?",
+        "Ylvi Brennecke hat in deiner Umfrage abgestimmt",
+        "Quirin Habermehl hat eine Umfrage erstellt",
+        "Ylvi Brennecke röstade i din omröstning",
+        "Quirin Habermehl skapade en omröstning",
+    ):
+        for out in _both(title):
+            assert "Habermehl" not in out and "Brennecke" not in out, (title, out)
+    for title in (
+        "Everyone voted in your poll",
+        "Product Team created a poll: Offsite location",
+        "Who Voted In The Election",
+    ):
+        for out in _both(title):
+            assert out == title, (title, out)
