@@ -7662,3 +7662,27 @@ def test_poll_notices_hide_the_person():
     ):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_invitation_replies_hide_the_person():
+    for title in (
+        "Quirin Habermehl hat die Einladung angenommen",
+        "Ylvi Brennecke hat Ihre Einladung angenommen",
+        "Quirin Habermehl hat mit Vorbehalt zugesagt",
+        "Ylvi Brennecke a accepté votre invitation",
+        "Quirin Habermehl a refusé l'invitation",
+        "Ylvi Brennecke heeft de uitnodiging geaccepteerd",
+        "Quirin Habermehl ha aceptado la invitación",
+        "Zugesagt: Planung - Ylvi Brennecke",
+        "Abgesagt: Planung (Quirin Habermehl)",
+        "Tackat ja: Planering - Ylvi Brennecke",
+    ):
+        for out in _both(title):
+            assert "Habermehl" not in out and "Brennecke" not in out, (title, out)
+    for title in (
+        "Der Vorstand hat zugesagt",
+        "Der Vorstand hat die Einladung angenommen",
+        "Zugesagt: Planung - Product Team",
+    ):
+        for out in _both(title):
+            assert out == title, (title, out)
