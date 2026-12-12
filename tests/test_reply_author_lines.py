@@ -6680,3 +6680,17 @@ def test_with_brackets_and_surname_first_after_document_words():
     for title in ["Mietvertrag mit Garage", "Arbeitsvertrag mit Probezeit", "Kaufvertrag mit Rücktrittsrecht",
                   "Lebenslauf [Entwurf]", "Mietvertrag Berlin, Mitte", "Mietvertrag Hamburg, Altona"]:
         assert redact_contextually(title) == title, title
+
+
+def test_apostrophe_and_mac_surnames_after_document_words():
+    for title, name in [
+        ("Lebenslauf Quirin O'Brien", "Brien"),
+        ("Payslip - Ylvi D’Angelo.pdf", "Angelo"),
+        ("Contract Quirin McHabermehl", "Habermehl"),
+        ("Lebenslauf Quirin MacHabermehl", "Habermehl"),
+        ("Quirin O'Habermehl - CV", "Habermehl"),
+    ]:
+        local, hosted = _both(title)
+        assert name not in local and name not in hosted, title
+    for title in ["Bewerbung MacBook Pro", "Bewerbung McKinsey Berlin", "Rechnung McAfee Total"]:
+        assert redact_contextually(title) == title, title

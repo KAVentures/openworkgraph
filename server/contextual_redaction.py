@@ -1013,7 +1013,8 @@ _VENUE_HEAD_WORDS = frozenset(
     "hotel hotell hostel motel resort gasthof gasthaus restaurant ristorante trattoria café cafe bar "
     "camping campingplatz ferienwohnung ferienhaus stuga vandrarhem villa".split()
 )
-_HR_WORD = _REPLY_AUTHOR_WORD + r"(?:-[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ'’]+)*"
+# "Quirin O'Brien", "Ylvi D’Angelo", "Quirin McHabermehl": a prefix joined to a capitalised surname.
+_HR_WORD = r"(?:(?:[OD]['’]|Ma?c)(?=[A-ZÀ-ÖØ-Þ]))?" + _REPLY_AUTHOR_WORD + r"(?:-[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ'’]+)*"
 _HR_NAME = _HR_WORD + r"(?:\s" + _HR_WORD + r"){1,2}"
 # A date, period or version between the document word and the name: "Lohnabrechnung Dezember 2025 Quirin Habermehl",
 # "Lohnabrechnung 12/2025 - Ylvi Habermehl", "Lebenslauf v2 Quirin Habermehl", "Lohnabrechnung #4 Ylvi Habermehl".
