@@ -14,7 +14,6 @@ import tempfile
 
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
-from pydantic import AnyUrl
 
 from server.module_usage import MCP_TOOLS
 
@@ -50,7 +49,7 @@ async def probe_stdio() -> dict:
                     names = {tool.name for tool in listed.tools}
                     if names != MCP_TOOLS or len(listed.tools) != len(names):
                         raise ValueError("unexpected default MCP inventory")
-                    index = await session.read_resource(AnyUrl("openworkgraph://index"))
+                    index = await session.read_resource("openworkgraph://index")
                     text = "\n".join(getattr(item, "text", "") for item in index.contents)
                     if "# OpenWorkGraph context index" not in text or "History is not authorization." not in text:
                         raise ValueError("unexpected static index")
