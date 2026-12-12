@@ -7404,3 +7404,19 @@ def test_call_endings_missed_calls_and_delivery_confirmations():
     ):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_typing_indicators_in_more_languages():
+    for title in (
+        "Ylvi Brennecke écrit...",
+        "Ylvi Brennecke sta scrivendo...",
+        "Quirin Habermehl is aan het typen...",
+        "Ylvi Brennecke pisze...",
+        "Quirin Habermehl está digitando...",
+        "Ylvi Brennecke yazıyor...",
+    ):
+        for out in _both(title):
+            assert "Habermehl" not in out and "Brennecke" not in out, (title, out)
+    for title in ("Le Monde écrit que", "Gazeta pisze o polityce", "Someone is typing..."):
+        for out in _both(title):
+            assert out == title, (title, out)

@@ -104,7 +104,7 @@ _MEETING_PARTICIPANT = re.compile(
     r"|[ \t]+[•·][ \t]+\d{1,3}[smhdw](?=[ \t]*$)|[ \t]+in[ \t]+#[\w-]+:)"
     r"|(?<![\w'’-])(" + _PARTICIPANT_NAME + r")(?=[ \t]+(?i:is\s+typing|is\s+presenting|is\s+sharing|"
     r"is\s+speaking|raised\s+(?:their|a|her|his)\s+hand|has\s+joined|has\s+left|joined\s+the|left\s+the|"
-    r"skriver|tippt|schreibt|écrit\s+un|está\s+escribiendo|"
+    r"skriver|tippt|schreibt|écrit\s+un|está\s+escribiendo|écrit(?=\s*(?:\.\.\.|…))|sta\s+scrivendo|is\s+aan\s+het\s+typen|pisze(?=\s*(?:\.\.\.|…))|está\s+digitando|yazıyor|"
     # Chat membership, presence and media notices in German and Swedish.
     r"hat\s+(?:den\s+(?:kanal|chat)|die\s+gruppe|das\s+meeting)\s+verlassen|ist\s+(?:dem\s+(?:kanal|chat)|der\s+gruppe)\s+beigetreten|"
     r"hat\s+(?:ein|eine|einen)\s+(?:foto|bild|video|datei|sprachnachricht|gif|sticker|link)\s+gesendet|"
