@@ -2,8 +2,9 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass
-from shared.package_identity import product_version
 from pathlib import Path
+
+from shared.package_identity import product_version
 
 
 _VERSION_FILE = Path(__file__).resolve().parents[1] / "VERSION"

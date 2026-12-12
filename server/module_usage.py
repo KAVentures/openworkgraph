@@ -8,15 +8,14 @@ import os
 from pathlib import Path
 import sqlite3
 
+from shared.compact_mcp_catalog import MCP_TOOLS  # re-exported for existing local usage callers
+
 from .module_registry import DASHBOARD_MODULE_KEYS, MODULE_KEYS
 
 ENV = "OWG_MODULE_USAGE_DB"
 # Stable SQLite application ID; do not modify an existing unrelated database.
 _APPLICATION_ID = 0x4F574755
 _MAX_COUNT = 2**63 - 1
-# Exact first-party compact tool identifiers, never user-provided labels.
-# Re-exported for existing local usage callers.
-from shared.compact_mcp_catalog import MCP_TOOLS
 _SCHEMA = (
     "CREATE TABLE module_usage (module TEXT PRIMARY KEY NOT NULL, "
     "requests INTEGER NOT NULL CHECK(requests >= 0))",

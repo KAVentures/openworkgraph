@@ -34,5 +34,7 @@ def test_private_launcher_migration_precedes_install():
     for filename in ("START_ON_MAC.command", "START_ON_WINDOWS.ps1"):
         source = (launch / filename).read_text(encoding="utf-8")
         assert "shared.package_identity" in source
-        assert source.index("pip uninstall --python") < source.index("--reinstall-package openworkgraph") if filename.endswith(".command") else source.index("pip uninstall --python") < source.index('"--reinstall-package", "openworkgraph"')
+        reinstall = ("--reinstall-package openworkgraph" if filename.endswith(".command")
+                     else '"--reinstall-package", "openworkgraph"')
+        assert source.index("pip uninstall --python") < source.index(reinstall)
         assert "workflow-observer" in source

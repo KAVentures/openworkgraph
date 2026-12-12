@@ -11,7 +11,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 # The release job runs this script without installing third-party dependencies.
 sys.path.insert(0, str(ROOT))
-from shared.compact_mcp_catalog import MCP_TOOLS as EXPECTED_COMPACT_TOOLS
+from shared.compact_mcp_catalog import MCP_TOOLS as EXPECTED_COMPACT_TOOLS  # noqa: E402
 
 
 
