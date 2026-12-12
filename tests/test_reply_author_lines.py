@@ -6874,3 +6874,15 @@ def test_channel_and_award_headings_after_given_names_stay_readable():
         assert redact_contextually(title) == title, title
     for title in ["Call with Felix Lindqvist", "Oscar Lindqvist"]:
         assert "Lindqvist" not in redact_contextually(title), title
+
+
+def test_turkish_hungarian_and_finnish_meetings_protect_the_person():
+    for title in ["Toplantı - Quirin Habermehl", "Quirin Habermehl ile toplantı", "Görüşme Quirin Habermehl",
+                  "Megbeszélés Quirin Habermehl", "Találkozó Quirin Habermehl", "Tapaaminen Quirin Habermehl",
+                  "Palaveri Quirin Habermehl"]:
+        local, hosted = _both(title)
+        assert "Habermehl" not in local and "Habermehl" not in hosted, title
+    for title in ["Toplantı Notları", "Megbeszélés Jegyzőkönyv", "Palaveri Muistio", "Toplantı Gündem Özet",
+                  "Satış Ekibi ile toplantı", "Pazarlama Departmanı ile görüşme", "Találkozó Budapest Központ",
+                  "Tapaaminen Helsinki Toimisto"]:
+        assert redact_contextually(title) == title, title
