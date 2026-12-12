@@ -7225,3 +7225,25 @@ def test_registries_and_fundraisers_hide_people_but_not_causes():
     ):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_pickup_notices_and_appointment_reminders():
+    for title in (
+        "Prescription ready for Quirin Habermehl - CVS Pharmacy",
+        "Order ready for Quirin Habermehl - Starbucks",
+        "Appointment reminder: Quirin Habermehl, Dr. Ylvi Brennecke",
+        "Terminerinnerung: Ylvi Brennecke",
+    ):
+        for out in _both(title):
+            assert "Habermehl" not in out and "Brennecke" not in out, (title, out)
+    for title in (
+        "Order ready for Pickup",
+        "Prescription ready for Pickup - Walgreens",
+        "Appointment reminder: Dentist Tomorrow",
+        "Appointment Reminder: Annual Checkup",
+        "Appointment reminder: Hair Salon Berlin",
+        "Appointment reminder: Blood Test",
+        "Terminerinnerung: Zahnreinigung Morgen",
+    ):
+        for out in _both(title):
+            assert out == title, (title, out)
