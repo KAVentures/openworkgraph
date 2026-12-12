@@ -264,3 +264,68 @@ def test_local_gateway_control_pauses_without_disabling_local_capture(tmp_path, 
     resumed = set_sharing(config, True)
     assert resumed["mode"] == "connected"
     assert resumed["credential_exposed"] is False
+
+
+def _projected_event(event_id):
+    event = _event(event_id)
+    event["metadata"]["gateway_sync"] = {
+        "source": "device_local_projection",
+        "device_redaction_version": "device-v1",
+        "raw_metadata_preserved": False,
+        "preview_text_dropped": True,
+    }
+    return event
+
+
+def test_opt_in_gateway_upload_ceiling_minimizes_storage_and_denies_categories(tmp_path):
+    app, _ = _gateway(tmp_path)
+    with TestClient(app) as client:
+        acme = _enroll(client, "acme", "alice", "alice")
+        other = _enroll(client, "other", "bob", "bob")
+        service = _service(client, "acme")
+        headers = {"Authorization": f"Bearer {acme['token']}"}
+        policy = {"enforce_upload_ceiling": True, "share_window_titles": False,
+                  "share_metadata": False, "allowed_event_types": ["browser_paste"]}
+        response = client.put("/v1/admin/policy/acme", headers=_admin_headers(), json={"policy": policy})
+        assert response.status_code == 200 and response.json()["policy"]["enforce_upload_ceiling"] is True
+        assert client.get("/v1/device-policy", headers=headers).json()["policy"]["enforce_upload_ceiling"] is True
+        # A legacy device is refused without a terminal quarantine status.
+        assert client.post("/v1/evidence/batch", headers=headers, json={"events": [_event("legacy")]}).status_code == 409
+        forbidden = [
+            {**_projected_event("away"), "event_type": "away_span"},
+            {**_projected_event("agent"), "source": "agent"},
+            {**_projected_event("agent-kind"), "event_type": "agent_tool_call"},
+            {**_projected_event("excluded"), "metadata": {**_projected_event("x")["metadata"], "excluded": True}},
+        ]
+        for event in forbidden:
+            response = client.post("/v1/evidence/batch", headers=headers, json={"events": [event]})
+            assert response.status_code == 409, response.text
+        accepted = _projected_event("accepted")
+        accepted["metadata"]["gateway_sync"]["private_extra"] = "SHOULD NOT SURVIVE"
+        accepted["other_payload"] = "SHOULD NOT SURVIVE"
+        # Whole batch fails without storing the acceptable first item.
+        assert client.post("/v1/evidence/batch", headers=headers, json={"events": [accepted, forbidden[0]]}).status_code == 409
+        response = client.post("/v1/evidence/batch", headers=headers, json={"events": [accepted]})
+        assert response.status_code == 200 and response.json()["inserted"] == 1
+        rows = client.get("/v1/workflow-trace", headers={"Authorization": f"Bearer {service['token']}"}).json()["rows"]
+        assert len(rows) == 1 and rows[0]["event_id"] == "accepted"
+        assert not rows[0].get("window_title")
+        assert set(rows[0]["metadata"]) == {"gateway_sync"}
+        assert "SHOULD NOT SURVIVE" not in json.dumps(rows)
+        # Another tenant retains legacy compatibility.
+        assert client.post("/v1/evidence/batch", headers={"Authorization": f"Bearer {other['token']}"},
+                           json={"events": [_event("other-legacy")]}).status_code == 200
+
+
+def test_upload_ceiling_strips_nested_keys_and_rejects_nonboolean_switch():
+    import pytest
+    from gateway.policy import normalize_policy, enforce_structural_upload
+
+    with pytest.raises(ValueError):
+        normalize_policy({"enforce_upload_ceiling": "false"})
+    policy = normalize_policy({"enforce_upload_ceiling": True, "strip_metadata_keys": ["label"]})
+    event = _projected_event("nested")
+    event["metadata"]["target"]["Label"] = "private"
+    result = enforce_structural_upload(event, policy)
+    assert result["metadata"]["target"] == {"role": "textbox"}
+    assert "Label" in event["metadata"]["target"]
