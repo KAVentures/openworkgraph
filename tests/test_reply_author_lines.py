@@ -6803,3 +6803,14 @@ def test_nordic_czech_turkish_and_hungarian_cvs_and_interviews_protect_the_perso
                   "Curriculum Vitae Template Word", "Životopis Vzor", "Özgeçmiş Örnekleri", "Jobintervju Tips",
                   "Curriculum Mathematics Grade Five", "Curriculum Framework - Ontario"]:
         assert redact_contextually(title) == title, title
+
+
+def test_more_payslip_words_protect_the_employee():
+    for title in ["Výplatní páska Quirin Habermehl", "Bordro - Quirin Habermehl", "Lønnslipp Quirin Habermehl",
+                  "Pasek wypłaty Quirin Habermehl", "Cedolino Quirin Habermehl", "Fizetési jegyzék Quirin Habermehl",
+                  "Jaaropgaaf Quirin Habermehl"]:
+        local, hosted = _both(title)
+        assert "Habermehl" not in local and "Habermehl" not in hosted, title
+    for title in ["Cedolino Paga Online", "Bordro Hesaplama Nasıl", "Jaaropgaaf Opvragen Online",
+                  "Lønnslipp Forklaring", "Cedolino Inps Noipa"]:
+        assert redact_contextually(title) == title, title
