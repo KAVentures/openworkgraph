@@ -54,7 +54,7 @@ separate reviewed privacy-floor and disclosure policy.
   test disabled routes, tabs, tools, jobs and direct access.
 - Generate documentation navigation from manifests and progressively replace
   script-to-script dashboard coupling, preserving existing behavior.
-- Keep the existing 18-tool compact MCP and index; expose optional modules only
+- Keep the existing 21-tool compact MCP and index; expose optional modules only
   through supported client discovery without widening permissions.
 - Extend the existing reviewed three-arm product-value evaluation rather than
   duplicate it; require actual model runs, frozen source state, independent
@@ -69,7 +69,7 @@ v2 file. On POSIX, the counter file must be owner-only; choose a private local
 directory on all platforms. Do not place it in a shared or synchronized folder.
 
 The existing authenticated local MCP audit endpoint contributes a separate
-count of explicitly successful reports for the fixed 18 compact tool names.
+count of explicitly successful reports for the fixed 21 compact tool names.
 No new MCP tool or endpoint is introduced. Tool arguments, client labels,
 timestamps, response rows and byte counts never enter the persistent counter
 store. An audit report is not an independently verified execution receipt;

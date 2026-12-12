@@ -29,10 +29,11 @@ New local installations start with AI access ON at Redacted. Explicit user opt-o
 
 Connected clients also expose a static `openworkgraph://index` MCP resource. It is the small navigation/front-door document: it tells the AI which existing tool to use for continuity, current changes, history, canonical evidence, reviewed knowledge, agent runs and automation questions, while restating the evidence/authorization rules. It contains no user work evidence and does not expand access.
 
-New dashboard-generated MCP configurations, the Claude MCP bundle and the on-demand local HTTP MCP bridge use this 18-tool compact surface:
+New dashboard-generated MCP configurations, the Claude MCP bundle and the on-demand local HTTP MCP bridge use this 21-tool compact surface:
 
 ```text
 get_current_work_context
+get_goal_context
 get_context_pulse
 list_history
 search_work
@@ -40,6 +41,7 @@ get_workflow_trace
 get_work_profile
 find_repeated_workflows
 get_workflow_evidence
+get_record_graph
 get_workflow_knowledge
 save_workflow_knowledge
 forget_workflow_knowledge
@@ -50,6 +52,7 @@ get_agent_handoff
 get_playbooks
 get_automation_capabilities
 read_evidence_file
+get_opted_in_work_text
 ```
 
 The smaller menu reduces overlapping tool definitions without deleting underlying capabilities:

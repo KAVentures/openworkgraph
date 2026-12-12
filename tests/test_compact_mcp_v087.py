@@ -71,7 +71,9 @@ async def _listed_tools(tmp_path: Path, *, governance: bool, open_work: bool = F
 
 def test_compact_stdio_exposes_exact_default_tool_surface(tmp_path):
     names = asyncio.run(_listed_tools(tmp_path, governance=False))
-    assert names == DEFAULT_TOOLS
+    from server.module_usage import MCP_TOOLS
+
+    assert names == DEFAULT_TOOLS == MCP_TOOLS
     assert "get_agent_execution_trace" not in names
     assert "search_work_history" not in names
     assert "get_work_session" not in names

@@ -22,6 +22,7 @@ MCP_TOOLS = frozenset({
     "forget_workflow_knowledge", "get_task_context", "how_did_similar_runs_go",
     "get_agent_runs", "get_agent_handoff", "get_playbooks",
     "get_automation_capabilities", "read_evidence_file",
+    "get_goal_context", "get_record_graph", "get_opted_in_work_text",
 })
 _SCHEMA = (
     "CREATE TABLE module_usage (module TEXT PRIMARY KEY NOT NULL, "
