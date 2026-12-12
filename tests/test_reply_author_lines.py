@@ -7338,3 +7338,25 @@ def test_wish_lists_and_gift_exchanges():
     ):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_group_chat_system_notices():
+    for title in (
+        "Ylvi Brennecke changed the group name",
+        'Quirin Habermehl created group "Hiking"',
+        "Ylvi Brennecke pinned a message",
+        "Quirin Habermehl deleted this message",
+        "Ylvi Brennecke changed their phone number",
+        "Quirin Habermehl hat den Gruppennamen geändert",
+        "Ylvi Brennecke skapade gruppen",
+    ):
+        for out in _both(title):
+            assert "Habermehl" not in out and "Brennecke" not in out, (title, out)
+    for title in (
+        "Admin changed the group name",
+        'You created group "Hiking"',
+        "Product Team pinned a message",
+        "How to change the group name in WhatsApp",
+    ):
+        for out in _both(title):
+            assert out == title, (title, out)
