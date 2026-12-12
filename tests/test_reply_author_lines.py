@@ -6639,3 +6639,29 @@ def test_of_and_initials_after_document_words_protect_the_person():
     ):
         for out in _both(title):
             assert out == title
+
+
+def test_shouted_surnames_and_particles_after_document_words():
+    for title in (
+        "Lebenslauf Quirin HABERMEHL",
+        "Lebenslauf Quirin von Habermehl",
+        "Arbeitsvertrag Ylvi de la Habermehl",
+        "CV Quirin van der Habermehl.pdf",
+    ):
+        for out in _both(title):
+            assert "Habermehl" not in out and "HABERMEHL" not in out
+    for out in _both("Lebenslauf Quirin SCHMIDT"):
+        assert "SCHMIDT" not in out
+    for title in (
+        "Lebenslauf Berlin GMBH",
+        "Lohnabrechnung Acme GMBH",
+        "Lebenslauf Muster PDF",
+        "Mietvertrag Haus von Privat",
+        "Arbeitsvertrag Bank of America",
+        "Lebenslauf Universität zu Köln",
+        "Mietvertrag Haus de la Paz",
+        "Arbeitsvertrag Teilzeit NRW",
+        "Lebenslauf Vorlage WORD",
+    ):
+        for out in _both(title):
+            assert out == title
