@@ -216,7 +216,7 @@ STRONG_CUES = (
     r"(?:reviewed|acked|tested|reported|suggested|helped|approved)-by\s*:|"
     r"(?:you\s+)?(?:sent|paid)\s+[$€£]?\d[\d.,]*\s*(?:kr|sek|nok|dkk|eur|usd|€|\$)?\s+to|"
     r"überweisung\s+an|zahlung\s+(?:von|an)|virement\s+(?:à|de)|request\s+from|"
-    r"(?:sent|paid|you\s+sent|you\s+paid)\s+to|received\s+from|request(?:ed)?\s+access\s+from|freundschaftsanfrage\s+von|(?:prescription|refill|order)\s+(?:is\s+)?ready\s+for|(?:appointment|termin|tid)\s*(?:reminder|erinnerung|påminnelse)\s*:|(?:baby|wedding|gift)\s+registry\s+for|(?:baby|hochzeits)liste\s+(?:von|für)|vänförfrågan\s+från|venneforespørsel\s+fra|venneanmodning\s+fra|demande\s+d[\'’]ami\s+de|solicitud\s+de\s+amistad\s+de|richiesta\s+di\s+amicizia\s+da|vriendschapsverzoek\s+van|rechnung\s+an|hosted\s+by|värd\s*:|gastgeber(?:in)?\s*:|"
+    r"(?:sent|paid|you\s+sent|you\s+paid)\s+to|received\s+from|request(?:ed)?\s+access\s+from|freundschaftsanfrage\s+von|waiting\s+for\s+(?:the\s+)?host|warten\s+auf\s+(?:den\s+|die\s+)?(?:host|gastgeber(?:in)?)|väntar\s+på\s+(?:värden|mötesvärden)|(?:prescription|refill|order)\s+(?:is\s+)?ready\s+for|(?:appointment|termin|tid)\s*(?:reminder|erinnerung|påminnelse)\s*:|(?:baby|wedding|gift)\s+registry\s+for|(?:baby|hochzeits)liste\s+(?:von|für)|vänförfrågan\s+från|venneforespørsel\s+fra|venneanmodning\s+fra|demande\s+d[\'’]ami\s+de|solicitud\s+de\s+amistad\s+de|richiesta\s+di\s+amicizia\s+da|vriendschapsverzoek\s+van|rechnung\s+an|hosted\s+by|värd\s*:|gastgeber(?:in)?\s*:|"
     r"happy\s+birthday,?|grattis\s+på\s+födelsedagen,?|alles\s+gute\s+zum\s+geburtstag,?|joyeux\s+anniversaire,?|"
     r"feliz\s+cumpleaños,?|welcome\s+aboard,?|herzlich\s+willkommen,?|bienvenue,?|bienvenid[oa],?|"
     r"say\s+(?:hi|hello)\s+to|shout-?out\s+to|kudos\s+to|big\s+thanks\s+to|"
@@ -1453,7 +1453,7 @@ _PAIR_MEETING_RE = re.compile(
     r"|(?i:(?:updated\s+)?invitation|(?:uppdaterad\s+)?inbjudan|(?:aktualisierte\s+)?einladung|"
     r"(?:tentatively\s+)?accepted|declined|accepterad|avböjd|angenommen|abgelehnt)\s*:\s*"
     r"(?P<a4>" + _PAIR_NAME + r")(?P<mark4>" + _PAIR_MARK + r"|\s+(?:and|och|und)\s+)(?P<b4>" + _PAIR_NAME + r")"
-    r"(?=\s+(?:(?i:1:1|1-1|sync|weekly|intro|chat|call)\s+)?@\s)"
+    r"(?=\s+(?:(?i:1:1|1-1|sync|weekly|intro|chat|call)\s+)?@\s|\s*$|\s+[-–—|(])"
 )
 _JA_FULL_NAME_RE = re.compile(
     r"(?<![㐀-鿿])(?P<name>(?:" + _alternation(_JA_SURNAMES) + r")(?:\s|　)[㐀-鿿]{1,3})(?![㐀-鿿぀-ヿ])"
@@ -2756,6 +2756,13 @@ class Detector:
             # "Quirin Habermehl <> Anna": exactly one side a full name, the other a clear given name.
             if k == "5" and not any(len(x.split()) == 2 and len(y.split()) == 1 and self._first(y) and not self._ambiguous(y)
                                     for x, y in ((a, b), (b, a))):
+                return m.group(0)
+            # "Einladung: Quirin Habermehl / Ylvi Brennecke" without a time: full or clear given
+            # names only, never places or vocabulary ("Invitation: Berlin / Stockholm Offsite").
+            if k == "4" and not out[m.end():].lstrip().startswith("@") and not all(
+                    (len(n.split()) >= 2 or (self._first(n) and not self._ambiguous(n)))
+                    and not any(self._stop(w) or w.casefold() in _CITY_SURNAMES or w in ORGANIZATIONS for w in n.split())
+                    for n in (a, b)):
                 return m.group(0)
             # "Black and White Photography Meeting": a word joiner needs full or listed given names.
             if m.group("mark" + k).strip() in ("and", "och", "und") and not all(

@@ -7267,3 +7267,26 @@ def test_club_and_game_player_profiles():
     ):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_invitation_pairs_without_a_time_and_meeting_waiting_rooms():
+    for title in (
+        "Einladung: Quirin Habermehl / Ylvi Brennecke",
+        "Inbjudan: Ylvi Brennecke <> Quirin Habermehl",
+        "Invitation: Quirin Habermehl / Ylvi Brennecke - Google Calendar",
+        "Waiting for host Quirin Habermehl to start this meeting",
+        "Warten auf Host Ylvi Brennecke",
+    ):
+        for out in _both(title):
+            assert "Habermehl" not in out and "Brennecke" not in out, (title, out)
+    for title in (
+        "Invitation: Berlin / Stockholm Offsite",
+        "Invitation: Berlin Office / Stockholm Office",
+        "Invitation: Sales / Marketing",
+        "Invitation: Brand Refresh / Product Launch",
+        "Einladung: Frontend / Backend Sync",
+        "Waiting for the host to start this meeting",
+        "Waiting for host Product Team",
+    ):
+        for out in _both(title):
+            assert out == title, (title, out)
