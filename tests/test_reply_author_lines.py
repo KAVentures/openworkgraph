@@ -6410,3 +6410,35 @@ def test_employment_papers_and_romance_months_protect_the_employee():
     ):
         for out in _both(title):
             assert out == title
+
+
+def test_rental_and_address_papers_protect_the_tenant():
+    for title in (
+        "Contrat de location Quirin Habermehl",
+        "Quittance de loyer Ylvi Habermehl.pdf",
+        "État des lieux Quirin Habermehl",
+        "Contrato de alquiler Ylvi Habermehl",
+        "Recibo de alquiler Quirin Habermehl",
+        "Ricevuta affitto Ylvi Habermehl",
+        "Huurovereenkomst Quirin Habermehl",
+        "Mietbescheinigung Ylvi Habermehl",
+        "Dossier de location Quirin Habermehl",
+        "Attestation d'hébergement Ylvi Habermehl",
+        "Justificatif de domicile Quirin Habermehl",
+        "Certificato di residenza Ylvi Habermehl",
+    ):
+        for out in _both(title):
+            assert "Habermehl" not in out
+    for title in (
+        "Contrat de location Meublé Modèle",
+        "État des lieux Entrée Sortie",
+        "Ricevuta affitto Fac Simile",
+        "Dossier de location Pièces Justificatives",
+        "Certificato di residenza Comune Roma",
+        "État des lieux Appartement Paris",
+        "Contrato de alquiler Habitación Madrid",
+        "Huurovereenkomst Woning Amsterdam",
+        "Mietbescheinigung Jobcenter Vordruck",
+    ):
+        for out in _both(title):
+            assert out == title
