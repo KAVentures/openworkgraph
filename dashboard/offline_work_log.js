@@ -24,7 +24,11 @@
     const confirmed=input('checkbox');confirmed.checked=false;
     const status=el('p');status.setAttribute('role','status');
     const result=el('div');
-    let busy=false;
+    let busy=false, readGeneration=0;
+    window.addEventListener('owg-local-evidence-deleted',()=>{
+      ++readGeneration;result.replaceChildren();
+      confirmed.checked=false;status.textContent='Local deletion completed; review saved days again.';
+    });
     function addRow(){
       if(rows.children.length>=96)return;
       const line=el('div',null,'row'),cat=el('select');
@@ -54,19 +58,22 @@
           if(busy||!window.confirm('Delete this complete offline declaration?'))return;
           setBusy(true);try{
             await api('/v1/offline-work-log/'+encodeURIComponent(packet.local_day),{method:'DELETE',headers:{'X-OWG-Confirm-Delete':'offline-work-day'}});
-            render(await api('/v1/offline-work-log'));status.textContent='Day deleted.';
+            const generation=readGeneration,data=await api('/v1/offline-work-log');
+            if(generation===readGeneration){render(data);status.textContent='Day deleted.';}
           }catch(e){status.textContent=e.message;}finally{setBusy(false);}
         };
       }
     }
     load.onclick=async()=>{if(busy)return;setBusy(true);result.replaceChildren();
-      try{render(await api('/v1/offline-work-log'));status.textContent='Reviewed retained declarations.';}
+      const generation=readGeneration;
+      try{const data=await api('/v1/offline-work-log');if(generation===readGeneration){render(data);status.textContent='Reviewed retained declarations.';}}
       catch(e){status.textContent=e.message;}finally{setBusy(false);}};
     save.onclick=async()=>{if(busy)return;if(!confirmed.checked){status.textContent='Confirm these are your own self-reported intervals.';return;}
       const intervals=Array.from(rows.children,line=>({category:line.controls.cat.value,started_at:line.controls.start.value.trim(),ended_at:line.controls.end.value.trim()}));
       setBusy(true);try{
         await api('/v1/offline-work-log',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({day:date.value,zone:zone.value.trim(),intervals,confirm_self_report:true})});
-        confirmed.checked=false;status.textContent='Self-reported day saved.';render(await api('/v1/offline-work-log'));
+        confirmed.checked=false;status.textContent='Self-reported day saved.';
+        const generation=readGeneration,data=await api('/v1/offline-work-log');if(generation===readGeneration)render(data);
       }catch(e){status.textContent=e.message;}finally{setBusy(false);}};
     card.append(field('Local day',date),field('IANA time zone',zone),el('p','Enter exact ISO timestamps including UTC offsets; this avoids guessing during daylight-saving transitions.','muted'),rows,add,
       field('I confirm these are my own unverified self-reports',confirmed),save,load,status,result);

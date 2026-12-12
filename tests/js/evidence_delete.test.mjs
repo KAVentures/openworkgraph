@@ -82,3 +82,14 @@ test('uncertain deletion explains paused sharing and unclassifiable rows',()=>{
   assert.match(restart,/sync worker did not restart/);
   assert.doesNotMatch(restart,/Organization sharing is paused/);
 });
+
+
+test('range deletion reports complete offline declarations',()=>{
+  const document={readyState:'complete',querySelector:()=>null,createElement:()=>({set textContent(v){this.innerHTML=String(v);}})};
+  const window={};
+  new Function('window','document',source.replace(/\}\)\(\);\s*$/,'window.__summary=deletionSummary;})();'))(window,document);
+  assert.match(window.__summary({verification:{verified_clean:true},deleted_offline_work_days:2}),
+    /2 complete offline work day declarations deleted/);
+  assert.match(source,/Any overlapping offline work declaration is deleted as a complete day/);
+  assert.match(source,/owg-local-evidence-deleted/);
+});

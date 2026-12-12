@@ -17,9 +17,9 @@ from datetime import datetime, timedelta, timezone
 from fastapi.testclient import TestClient
 from server import local_auth, offline_work_store
 from server.db import init_db
-from server.secure_app import app
+from server.enterprise_app import app
+import server.evidence_delete_routes
 from shared.history_policy import update_retention
-from shared.evidence_deletion import add_tombstone
 init_db()
 now = datetime.now(timezone.utc).replace(microsecond=0)
 start = (now - timedelta(days=1)).replace(hour=9, minute=0, second=0)
@@ -45,8 +45,12 @@ with TestClient(app) as client:
     assert client.delete(path+"/"+payload["day"],headers=owner).status_code==422
     assert client.delete(path+"/"+payload["day"],headers=bearer).status_code==403
     assert offline_work_store.count_range(start.isoformat(),end.isoformat())==1
-    add_tombstone(start.isoformat(),end.isoformat())
-    assert offline_work_store.delete_range(start.isoformat(),end.isoformat())==1
+    deletion=client.post("/v1/evidence/delete",headers=owner,json={"since":start.isoformat(),"until":end.isoformat()})
+    assert deletion.status_code==200,deletion.text
+    result=deletion.json()
+    assert result["deleted_offline_work_days"]==1,result
+    assert result["verification"]["verified_clean"] is True,result
+    assert result["verification"]["remaining_in_deleted_stores"]["offline_work_days"]==0
     assert offline_work_store.count_range(start.isoformat(),end.isoformat())==0
     assert client.post(path,headers=owner,json=payload).status_code==422
     assert client.get(path,headers=owner).json()["days"]==[]

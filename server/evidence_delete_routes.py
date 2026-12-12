@@ -168,7 +168,7 @@ def delete_evidence_range(since: str, until: str, *, include_agent_conversations
             "gateway_recall_performed": False,
             "rows_at_or_before_gateway_cursor": int(at_or_before_cursor),
             "notice": (
-                "This deletes the selected evidence (including opted-in browser work-text snapshots) "
+                "This deletes the selected evidence (including opted-in browser work-text snapshots and whole overlapping offline work declarations) "
                 "from this computer and prevents unsent/late local copies "
                 "from being shared later. Evidence already synchronized to an organization Gateway is not "
                 "automatically recalled."
