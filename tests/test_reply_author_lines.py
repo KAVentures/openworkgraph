@@ -6507,3 +6507,36 @@ def test_sick_notes_and_medical_records_protect_the_patient():
     ):
         for out in _both(title):
             assert out == title
+
+
+def test_pension_and_benefit_statements_protect_the_person():
+    for title in (
+        "Relevé de carrière Quirin Habermehl",
+        "Informe de vida laboral Ylvi Habermehl.pdf",
+        "Vida laboral Quirin Habermehl",
+        "Estratto conto contributivo Ylvi Habermehl",
+        "Pensioenoverzicht Quirin Habermehl",
+        "Pensionsmeddelelse Ylvi Habermehl",
+        "Certificat de scolarité Quirin Habermehl",
+        "Attestation CAF Ylvi Habermehl",
+        "Attestation de droits Quirin Habermehl",
+        "Certificado de prestaciones Ylvi Habermehl",
+        "Attestazione ISEE Quirin Habermehl",
+        "Kindergeldbescheid Ylvi Habermehl",
+        "Elterngeldbescheid Quirin Habermehl",
+    ):
+        for out in _both(title):
+            assert "Habermehl" not in out
+    for title in (
+        "Relevé de carrière Info Retraite",
+        "Vida laboral Seguridad Social Descargar",
+        "Estratto conto contributivo Inps Online",
+        "Pensioenoverzicht Mijnpensioenoverzicht Inloggen",
+        "Attestation CAF Prime Activité",
+        "Attestazione ISEE Precompilata Caf",
+        "Kindergeldbescheid Familienkasse Widerspruch",
+        "Elterngeldbescheid Elterngeldstelle Bayern",
+        "Certificat de scolarité Université Lyon",
+    ):
+        for out in _both(title):
+            assert out == title
