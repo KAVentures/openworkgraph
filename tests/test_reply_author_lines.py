@@ -6946,3 +6946,31 @@ def test_research_fitness_and_payment_profiles_protect_unlisted_names():
         "Monthly Statement - Revolut",
     ):
         assert redact_contextually(title) == title
+
+
+def test_bluesky_mastodon_profiles_and_payment_verbs():
+    for title in (
+        "Quirin Habermehl (@quirinh.bsky.social) — Bluesky",
+        "Quirin Habermehl (@quirinh@mastodon.social) - Mastodon",
+        "Paid Quirin Habermehl - Venmo",
+        "Send money to Quirin Habermehl | PayPal",
+    ):
+        for out in _both(title):
+            assert "Quirin" not in out and "Habermehl" not in out, (title, out)
+    for title in ("Pay Bills - PayPal", "Paid Invoices - PayPal", "Bluesky Social (@bsky.app) — Bluesky"):
+        assert redact_contextually(title) == title
+
+
+def test_airline_traveller_names_and_ticket_titles():
+    for title, words in (
+        ("Boarding Pass - HABERMEHL/QUIRIN MR", ("HABERMEHL", "QUIRIN")),
+        ("E-Ticket HABERMEHL/QUIRIN", ("HABERMEHL", "QUIRIN")),
+        ("Boarding pass LI/WEI MR", ("LI/WEI",)),
+        ("Flight ticket for Quirin Habermehl", ("Quirin", "Habermehl")),
+    ):
+        for out in _both(title):
+            assert not any(w in out for w in words), (title, out)
+    for title in ("Tickets for Hamilton", "Booking API GET/POST", "CI/CD DR plan", "AC/DC MR", "Booking form DNI/NIE field",
+                  "Export ticket changes. No REST/MCP schema",
+                  "Flight ECONOMY/BUSINESS upgrade", "TCP/IP basics"):
+        assert redact_contextually(title) == title

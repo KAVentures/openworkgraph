@@ -305,7 +305,8 @@ STRONG_CUES = (
     r"(?:package|parcel|delivery|shipment|paket|försändelse)\s+(?:for|till|för|für)|"
     r"(?:gift|present|presents|gifts|geschenk|cadeau|regalo)\s+(?:for|to|till|för|für|pour|para)|"
     r"(?:delivery|leverans|lieferung|livraison|entrega)\s+(?:to|till|an|à|a)|"
-    r"(?:reservation|booking|table|bokning|bordsbokning|reservierung|buchung|réservation|reserva)(?:\s+confirmed)?\s+(?:for|för|für|pour|para)|"
+    r"(?:reservation|booking|table|bokning|bordsbokning|reservierung|buchung|réservation|reserva|"
+    r"(?:flight|train|plane)\s+tickets?|e-?tickets?|boarding\s+pass(?:es)?|flugticket|fahrkarte|tågbiljett(?:er)?|flygbiljett(?:er)?)(?:\s+confirmed)?\s+(?:for|för|für|pour|para)|"
     r"booking\s+confirmed\s+for|ticket\s*holder\s*:|(?:guest|passenger|traveller|traveler|holder|customer|"
     r"cardholder|recipient)\s+name\s*:|gästnamn\s*:|resenärens\s+namn\s*:|"
     r"voice\s+(?:memo|message|note)\s+from|röst(?:memo|meddelande)\s+från|sprachnachricht\s+von|mensaje\s+de\s+voz\s+de|"
@@ -577,6 +578,21 @@ _OTHER_SCRIPT_NAME_RE = re.compile(
     r"(?P<cue>(?:^|(?<=[\s:(\[\-–—|·,\"'`*_{=«»„“”‘’]))(?i:" + _grouped_alternation(_OTHER_SCRIPT_CUES) + r")\s*[:,：，\-–—]?\s*)"
     r"(?P<name>" + _OTHER_SCRIPT_WORD + r"(?:\s" + _OTHER_SCRIPT_WORD + r"){0,2})(?![\w])"
 )
+# Airlines and rail operators print the traveller as SURNAME/GIVEN with an
+# optional title: "Boarding Pass - HABERMEHL/QUIRIN MR", "E-Ticket BRENNECKE/YLVI".
+_TRAVEL_NAME_RE = re.compile(
+    r"(?<![\w/])(?P<name>[A-ZÀ-ÖØ-Þ][A-ZÀ-ÖØ-Þ'’-]{1,30}/[A-ZÀ-ÖØ-Þ][A-ZÀ-ÖØ-Þ'’-]{1,30}(?:\s(?!(?:MR|MRS|MS|MISS|MSTR|DR|PROF)(?![\w/]))[A-ZÀ-ÖØ-Þ]{2,20})?)"
+    r"(?P<title>\s?(?:MR|MRS|MS|MISS|MSTR|DR|PROF))?(?![\w/])"
+)
+_TRAVEL_NON_NAMES = frozenset(
+    "GET POST PUT PATCH DELETE HEAD OPTIONS READ WRITE TRUE FALSE INPUT OUTPUT SEND RECV ONE WAY RETURN "
+    "OUTBOUND INBOUND ECONOMY BUSINESS FIRST PREMIUM GATE SEAT ZONE GROUP ARR DEP REST MCP API HTTP JSON XML "
+    "DNI NIE NIF CIF SSN TIN VAT IBAN BIC SWIFT PNR".split()
+)
+_TRAVEL_CONTEXT_RE = re.compile(
+    r"(?i)boarding|bordkarte|e-?ticket|ticket|flight|flug|itinerary|reiseplan|booking|buchung|pnr|"
+    r"check-?in|reservation|passenger|passagier|fahrkarte|biljett|resplan|bokning"
+)
 _OTHER_SCRIPT_DOC_RE = re.compile(
     r"(?P<cue>(?:^|(?<=[\s:(\[\-–—|·,\"'`*_{=«»„“”‘’]))(?i:" + _OTHER_SCRIPT_DOC_CUES + r")\s*[:,：，\-–—]?\s*)"
     r"(?P<name>" + _OTHER_SCRIPT_WORD + r"(?:\s" + _OTHER_SCRIPT_WORD + r"){1,2})(?![\w])"
@@ -720,13 +736,15 @@ _TITLE_SEGMENT_SPLIT_RE = re.compile(r"(\s+[|\-–—·]\s+)")
 # "ybrennecke (Ylvi Brennecke) · GitHub", "Ylvi Brennecke (@ybrennecke) / X".
 _PROFILE_TITLE_RE = re.compile(
     r"^(?P<handle>[A-Za-z0-9][A-Za-z0-9-]{0,38}) \((?P<name>[A-ZÀ-ÖØ-ÞĀ-ɏ][^()@\n]{1,60})\)(?P<site> · (?:GitHub|GitLab))$"
-    r"|^(?P<name2>[A-ZÀ-ÖØ-ÞĀ-ɏ][^()@\n]{1,60}) \(@(?P<handle2>[\w.]{1,30})\)"
-    r"(?P<site2> / (?:X|Twitter)| • Instagram.*| \| Threads| on (?:Threads|TikTok)| \| TikTok)$"
+    r"|^(?P<name2>[A-ZÀ-ÖØ-ÞĀ-ɏ][^()@\n]{1,60}) \(@(?P<handle2>[\w.]{1,30}|[\w.-]{1,40}@[\w.-]{1,60}|EMAIL_[0-9A-F]{6,12})\)"
+    # Bluesky and Mastodon profiles: "Ylvi Brennecke (@ylvi.bsky.social) — Bluesky".
+    r"(?P<site2> / (?:X|Twitter)| • Instagram.*| \| Threads| on (?:Threads|TikTok)| \| TikTok| [—–-] (?:Bluesky|Mastodon))$"
     # Name first, then the handle: "Quirin Habermehl (quirinh) · GitHub".
     r"|^(?P<name3>[A-ZÀ-ÖØ-ÞĀ-ɏ][^()@\n]{1,60}) \((?P<handle3>[A-Za-z0-9][A-Za-z0-9-]{0,38})\)(?P<site3> · (?:GitHub|GitLab))$"
 )
 _PERSON_SEGMENT_RE = re.compile(
-    r"(?P<lead>\(\d+\)\s+)?(?P<name>[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ'’]+(?:-[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ'’]+)?"
+    # A payment app puts the transfer verb before the payee: "Paid Quirin Habermehl - Venmo".
+    r"(?P<lead>\(\d+\)\s+|(?:Paid|Pay|Send\s+money\s+to|Sent\s+to|Request\s+from|Received\s+from)\s+)?(?P<name>[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ'’]+(?:-[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ'’]+)?"
     r"(?:\s+(?:[a-z]{1,3}\s+)?[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ'’]+(?:-[A-ZÀ-ÖØ-ÞĀ-ɏ][a-zà-öø-ÿā-ɏ'’]+)?){1,3})"
     r"(?P<tail>\s+\((?:Guest|External|Gast|Extern|Externe?|Invité|Invitado|Ospite|Gäst|DM|\d{4}-\d{4}-\d{4}-\d{3}[\dX])\))?"
 )
@@ -1277,7 +1295,8 @@ _HR_APP_NON_NAMES = frozenset(
     "event events types type scheduled availability routing workflows integrations meetings "
     "ride rides run runs gravel route routes segment segments club clubs challenge challenges workout workouts "
     "trail trails lab group publications publication project projects prices crypto stock stocks exchange "
-    "savings vault card cards invest investing trading rates fees limits expenses statement statements".split()
+    "savings vault card cards invest investing trading rates fees limits expenses statement statements "
+    "pay paid bills bill send sent received".split()
 )
 
 _ROLE_WORDS = frozenset(
@@ -2018,6 +2037,16 @@ class Detector:
         out = _OTHER_SCRIPT_NAME_RE.sub(
             lambda m: m.group(0) if _GROUP_WORD_RE.search(m.group("name"))
             else m.group("cue") + self.person_token(m.group("name")), out)
+        if "/" in out:
+            def travel_name(m: re.Match[str]) -> str:
+                surname, given = m.group("name").split("/", 1)
+                # The travel word sits just before the name, as on a pass or ticket.
+                before = re.split(r"[.!?;\n]\s", out[max(0, m.start() - 40):m.start()])[-1]
+                if not _TRAVEL_CONTEXT_RE.search(before) or {surname, given.split()[0]} & _TRAVEL_NON_NAMES or not (
+                        m.group("title") or (len(surname) >= 3 and len(given.split()[0]) >= 3)):
+                    return m.group(0)
+                return self.person_token(m.group("name")) + (m.group("title") or "")
+            out = _TRAVEL_NAME_RE.sub(travel_name, out)
         out = _OTHER_SCRIPT_DOC_RE.sub(
             lambda m: m.group(0) if _GROUP_WORD_RE.search(m.group("name"))
             or any(len(w) < 3 for w in m.group("name").split())
@@ -2394,6 +2423,11 @@ class Detector:
         if "github" in out or "gitlab" in out or "bitbucket" in out:
             out = _CODE_HOST_OWNER_RE.sub(code_host_owner, out)
         profile = _PROFILE_TITLE_RE.match(out)
+        # A platform's own account is not a person: "Bluesky Social (@bsky.app) — Bluesky".
+        if profile and any(
+                w.casefold() in _APP_SEGMENT_WORDS or w.casefold() in ORGANIZATIONS
+                for w in (profile.group("name") or profile.group("name2") or profile.group("name3")).split()):
+            profile = None
         if profile:
             name = profile.group("name") or profile.group("name2") or profile.group("name3")
             handle = profile.group("handle") or profile.group("handle2") or profile.group("handle3")
