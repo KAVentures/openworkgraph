@@ -6814,3 +6814,15 @@ def test_more_payslip_words_protect_the_employee():
     for title in ["Cedolino Paga Online", "Bordro Hesaplama Nasıl", "Jaaropgaaf Opvragen Online",
                   "Lønnslipp Forklaring", "Cedolino Inps Noipa"]:
         assert redact_contextually(title) == title, title
+
+
+def test_central_european_and_turkish_medical_papers_protect_the_patient():
+    for title in ["Neschopenka Quirin Habermehl", "Lékařská zpráva Quirin Habermehl", "Sağlık raporu Quirin Habermehl",
+                  "İstirahat raporu - Quirin Habermehl", "Orvosi igazolás Quirin Habermehl", "Wyniki badań Quirin Habermehl",
+                  "Výsledky krve Quirin Habermehl", "Tahlil sonuçları Quirin Habermehl", "Recepta Quirin Habermehl",
+                  "Skierowanie Quirin Habermehl"]:
+        local, hosted = _both(title)
+        assert "Habermehl" not in local and "Habermehl" not in hosted, title
+    for title in ["L4 Load Balancer", "L4 Switch Cisco", "E-recepta Online Sprawdzenie", "Skierowanie Do Sanatorium",
+                  "Sağlık Raporu Nasıl Alınır", "Wyniki Badań Online Diagnostyka", "Neschopenka Online Formulář"]:
+        assert redact_contextually(title) == title, title

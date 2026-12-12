@@ -921,6 +921,9 @@ _HR_DOCS = (
     r"arrêt\s+de\s+travail|parte\s+de\s+baja|certificato\s+di\s+malattia|lettre\s+de\s+liaison|carnet\s+de\s+santé|"
     r"dossier\s+médical|historia\s+clínica|cartella\s+clinica|informe\s+de\s+alta|lettera\s+di\s+dimissione|"
     r"patiëntendossier|medisch\s+dossier|epikrise|"
+    # "Neschopenka Quirin Habermehl", "Sağlık raporu Ylvi Habermehl", "Orvosi igazolás Quirin Habermehl", "Wyniki badań Quirin Habermehl".
+    r"neschopenka|lékařská\s+zpráva|lékařský\s+předpis|výsledky\s+(?:krve|vyšetření)|sağlık\s+raporu|[iİ]stirahat\s+raporu|"
+    r"tahlil\s+sonuçları|orvosi\s+igazolás|táppénz|zaświadczenie\s+lekarskie|wyniki\s+badań|(?:e-?)?recepta|skierowanie|"
     r"epikris|discharge\s+summary|"
     # Employment decisions about one person.
     r"exit\s+interview|avgångssamtal|austrittsgespräch|performance\s+improvement\s+plan|salary\s+review|"
