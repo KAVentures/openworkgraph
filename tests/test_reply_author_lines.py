@@ -6867,3 +6867,10 @@ def test_places_named_after_people_and_foreign_nouns_after_given_names_stay_read
                   "Lunch with Anna Lindqvist at Hotel Adlon"]:
         out = redact_contextually(title)
         assert "Lindqvist" not in out and "Johansson" not in out, out
+
+
+def test_channel_and_award_headings_after_given_names_stay_readable():
+    for title in ["Linus Tech Tips", "Oscar Nominations List", "Felix Gaming Channel"]:
+        assert redact_contextually(title) == title, title
+    for title in ["Call with Felix Lindqvist", "Oscar Lindqvist"]:
+        assert "Lindqvist" not in redact_contextually(title), title
