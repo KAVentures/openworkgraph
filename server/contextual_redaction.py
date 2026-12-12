@@ -218,7 +218,10 @@ STRONG_CUES = (
     r"say\s+(?:hi|hello)\s+to|shout-?out\s+to|kudos\s+to|big\s+thanks\s+to|"
     r"organi[sz]er\s*:|arrangör\s*:|organisatör\s*:|organisateur\s*:|organizador[a]?\s*:|veranstalter(?:in)?\s*:|"
     r"teilnehmer(?:in)?\s*:|participantes?\s*:|participant\s*:|"
-    r"appointment\s+with|booking\s+(?:confirmed\s+)?with|(?:bokad\s+)?tid\s+hos|besök\s+hos|termin\s+bei|"
+    r"appointment\s+with|booking\s+(?:confirmed\s+)?with|"
+    # Booking pages: "Schedule time with …", "Office Hours with …", "Termin buchen bei …", "Discovery Call - …".
+    r"schedule\s+(?:time|a\s+(?:call|meeting))\s+with|office\s+hours\s+with|termin\s+(?:buchen|vereinbaren)\s+(?:bei|mit)|"
+    r"(?:intro|discovery|demo|sales|onboarding|strategy|consultation)\s+call\s*[-–—:]|(?:bokad\s+)?tid\s+hos|besök\s+hos|termin\s+bei|"
     r"cita\s+con|appuntamento\s+con|afspraak\s+met|"
     r"melding\s+fra|besked\s+fra|beskjed\s+fra|viesti\s+henkilöltä|e-?post\s+fra|"
     r"people\s+you\s+may\s+know:?|personer\s+du\s+kanske\s+känner:?|"
@@ -779,7 +782,7 @@ _PEOPLE_APP_RE = re.compile(
     # People-search and contact databases list one person per page: "Quirin Habermehl - Ratsit".
     r"spokeo|hitta(?:\.se)?|ratsit|merinfo|eniro|mrkoll|upplysning(?:\.se)?|(?:das\s+)?telefonbuch|das\s+örtliche|whitepages|truepeoplesearch|rocketreach|zoominfo|lusha|apollo|crunchbase|"
     # HR and recruiting systems: a person-shaped segment is an employee or candidate.
-    r"workday|personio|bamboohr|hibob|greenhouse|lever|ashby|teamtailor|recruitee|workable|smartrecruiters|jobvite|icims|successfactors|calendly|"
+    r"workday|personio|bamboohr|hibob|greenhouse|lever|ashby|teamtailor|recruitee|workable|smartrecruiters|jobvite|icims|successfactors|calendly|cal\.com|savvycal|tidycal|zcal|"
     # Address books title a card by the person: "Quirin Schneider - Contacts".
     r"(?:google\s+)?contacts|kontakter|kontakte|(?:google\s+|apple\s+)?photos|"
     # CRMs: a record segment is a person only beside a "Contact" or "Lead" segment.
@@ -2526,11 +2529,11 @@ class Detector:
             messenger = not re.fullmatch(
                 r"(?i)(?:microsoft\s+)?teams|slack|discord|webex|element|wire|google\s+chat|github|gitlab|x|"
                 r"medium|substack|reddit|stack\s+overflow|workday|personio|bamboohr|hibob|greenhouse|lever|ashby|"
-                r"teamtailor|recruitee|workable|successfactors|calendly|(?:google\s+)?contacts|kontakter|kontakte|(?:google\s+|apple\s+)?photos|hubspot|salesforce|pipedrive|zoho\s+crm|lime\s+crm|"
+                r"teamtailor|recruitee|workable|successfactors|calendly|cal\.com|savvycal|tidycal|zcal|(?:google\s+)?contacts|kontakter|kontakte|(?:google\s+|apple\s+)?photos|hubspot|salesforce|pipedrive|zoho\s+crm|lime\s+crm|"
                 r"upsales|freshsales|researchgate|orcid|google\s+scholar|strava|garmin\s+connect|venmo|paypal|cash\s+app|revolut|splitwise|swish|vipps|mobilepay|zelle|spokeo|hitta(?:\.se)?|ratsit|merinfo|eniro|mrkoll|upplysning(?:\.se)?|(?:das\s+)?telefonbuch|das\s+örtliche|whitepages|truepeoplesearch|rocketreach|zoominfo|lusha|apollo|crunchbase",
                 app.group(0))
             hr_app = bool(re.fullmatch(
-                r"(?i)workday|personio|bamboohr|hibob|greenhouse|lever|ashby|teamtailor|recruitee|workable|smartrecruiters|jobvite|icims|successfactors|calendly|"
+                r"(?i)workday|personio|bamboohr|hibob|greenhouse|lever|ashby|teamtailor|recruitee|workable|smartrecruiters|jobvite|icims|successfactors|calendly|cal\.com|savvycal|tidycal|zcal|"
                 r"(?:google\s+)?contacts|kontakter|kontakte|(?:google\s+|apple\s+)?photos|"
                 r"researchgate|orcid|google\s+scholar|strava|garmin\s+connect|xing|venmo|paypal|cash\s+app|revolut|splitwise|swish|vipps|mobilepay|zelle|spokeo|hitta(?:\.se)?|ratsit|merinfo|eniro|mrkoll|upplysning(?:\.se)?|(?:das\s+)?telefonbuch|das\s+örtliche|whitepages|truepeoplesearch|rocketreach|zoominfo|lusha|apollo|crunchbase",
                 app.group(0)))
@@ -2575,7 +2578,7 @@ class Detector:
                     # unlisted two-word name counts too: "Quirin Habermehl - Workable".
                     ats_app = bool(re.fullmatch(
                         r"(?i)greenhouse|lever|ashby|teamtailor|recruitee|workable|smartrecruiters|jobvite|icims|personio|"
-                        r"researchgate|orcid|strava|garmin\s+connect|xing|venmo|paypal|cash\s+app|revolut|splitwise|swish|vipps|mobilepay|zelle|spokeo|hitta(?:\.se)?|ratsit|merinfo|eniro|mrkoll|upplysning(?:\.se)?|(?:das\s+)?telefonbuch|das\s+örtliche|whitepages|truepeoplesearch|rocketreach|zoominfo|lusha|apollo|crunchbase", app.group(0)))
+                        r"calendly|cal\.com|savvycal|tidycal|zcal|researchgate|orcid|strava|garmin\s+connect|xing|venmo|paypal|cash\s+app|revolut|splitwise|swish|vipps|mobilepay|zelle|spokeo|hitta(?:\.se)?|ratsit|merinfo|eniro|mrkoll|upplysning(?:\.se)?|(?:das\s+)?telefonbuch|das\s+örtliche|whitepages|truepeoplesearch|rocketreach|zoominfo|lusha|apollo|crunchbase", app.group(0)))
                     hr_person = hr_app and len(words) >= 2 and (
                         self._surname(words[-1])
                         or (ats_app and len(words) == 2

@@ -7100,3 +7100,20 @@ def test_mail_header_labels_leave_todo_titles_readable():
     for title in ("To Do: Finish Slides", "Things To Do: Berlin Edition", "Do: Write Report",
                   "Od: Poniedziałku Do Piątku"):
         assert redact_contextually(title) == title
+
+
+def test_booking_pages_and_call_scheduling_titles():
+    for title in (
+        "Quirin Habermehl - 30 min | Calendly",
+        "Quirin Habermehl | Cal.com",
+        "Quirin Habermehl - SavvyCal",
+        "Termin buchen bei Quirin Habermehl",
+        "Schedule time with Quirin Habermehl",
+        "Office Hours with Quirin Habermehl",
+        "Discovery Call - Quirin Habermehl",
+    ):
+        for out in _both(title):
+            assert "Quirin" not in out and "Habermehl" not in out, (title, out)
+    for title in ("Acme Sales Team | Calendly", "Product Demo - 30 min | Calendly", "Event Types | Calendly",
+                  "Discovery Call - Q3 Pipeline Review", "Demo call: New Dashboard"):
+        assert redact_contextually(title) == title
