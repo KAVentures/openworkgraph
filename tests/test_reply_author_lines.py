@@ -6900,3 +6900,19 @@ def test_turkish_hungarian_polish_and_czech_salutations_protect_the_person():
                   "Sayın Müşterimiz", "Dobrý den Všem", "Szanowni Państwo", "Pani Domu Magazyn", "Pan Seared Salmon",
                   "Kahve Bey Menü", "Müdür Bey", "Komşu Hanım"]:
         assert redact_contextually(title) == title, title
+
+
+def test_non_latin_personal_papers_and_ukrainian_meetings():
+    for title, name in [
+        ("Резюме Иван Петров", "Иван Петров"),
+        ("Трудовой договор - Иван Петров", "Иван Петров"),
+        ("Зустріч з Оленою Коваленко", "Оленою Коваленко"),
+        ("Βιογραφικό Γιώργος Παπαδόπουλος", "Γιώργος Παπαδόπουλος"),
+        ("سيرة ذاتية محمد أحمد", "محمد أحمد"),
+        ("קורות חיים דוד כהן", "דוד כהן"),
+    ]:
+        out = redact_contextually(title)
+        assert name not in out, (title, out)
+        assert "PERSON_" in out, (title, out)
+    for title in ("Паспорт Услуги", "Справка Об Отсутствии Судимости", "Резюме фильма", "Справка для визы"):
+        assert redact_contextually(title) == title

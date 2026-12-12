@@ -551,7 +551,16 @@ _OTHER_SCRIPT_CUES = (
     # Arabic, Hebrew and Hindi forms of address: "السيد أحمد علي", "מר דוד כהן", "श्री राजेश कुमार".
     r"السيد|السيدة|الأستاذ|الأستاذة|الاستاذ|الاستاذة|الدكتور|الدكتورة|د\.|المهندس|المهندسة|الشيخ|عزيزي|عزيزتي|"
     r"מר|גב'|גברת|ד\"ר|עם|מאת|לכבוד|פגישה\s+עם|שיחה\s+עם|"
-    r"श्री|श्रीमती|सुश्री|डॉ\.|आदरणीय|प्रिय"
+    r"श्री|श्रीमती|सुश्री|डॉ\.|आदरणीय|प्रिय|"
+    # Ukrainian meetings and personal papers in other scripts: "Зустріч з Оленою Коваленко", "Резюме Иван Петров",
+    # "Βιογραφικό Γιώργος Παπαδόπουλος", "سيرة ذاتية محمد أحمد", "קורות חיים דוד כהן".
+    r"з|зустріч\s+з|дзвінок"
+)
+# Personal papers in other scripts take a full name of two or three words, so
+# "Паспорт Услуги" or "Справка Об Отсутствии Судимости" stay readable.
+_OTHER_SCRIPT_DOC_CUES = (
+    r"резюме|трудовой\s+договор|трудовий\s+договір|справка|довідка|паспорт|больничный|лікарняний|"
+    r"βιογραφικό|σύμβαση\s+εργασίας|μισθοδοσία|سيرة\s+ذاتية|عقد\s+عمل|كشف\s+راتب|קורות\s+חיים|חוזה\s+עבודה|תלוש\s+שכר"
 )
 # Thai writes the polite "คุณ" straight against the given name ("คุณสมชาย");
 # "ขอบคุณ" (thank you) and nouns built on คุณ ("คุณภาพ", quality) are not names.
@@ -565,8 +574,12 @@ _THAI_KHUN_NOUNS = ("ภาพ", "สมบัติ", "ค่า", "ธรร�
 _HINDI_JI_RE = re.compile(r"(?<![ऀ-ॣ])(?P<name>[ऀ-ॣ]{2,})(?P<ji>\sजी)(?![ऀ-ॣ])")
 _HINDI_NOT_NAMES = frozenset("हाँ हां आप सर मैडम नहीं जी बहन भाई माता पिता गुरु".split())
 _OTHER_SCRIPT_NAME_RE = re.compile(
-    r"(?P<cue>(?:^|(?<=[\s:(\[\-–—|·,\"'`*_{=«»„“”‘’]))(?i:" + _grouped_alternation(_OTHER_SCRIPT_CUES) + r")\s*[:,：，]?\s*)"
+    r"(?P<cue>(?:^|(?<=[\s:(\[\-–—|·,\"'`*_{=«»„“”‘’]))(?i:" + _grouped_alternation(_OTHER_SCRIPT_CUES) + r")\s*[:,：，\-–—]?\s*)"
     r"(?P<name>" + _OTHER_SCRIPT_WORD + r"(?:\s" + _OTHER_SCRIPT_WORD + r"){0,2})(?![\w])"
+)
+_OTHER_SCRIPT_DOC_RE = re.compile(
+    r"(?P<cue>(?:^|(?<=[\s:(\[\-–—|·,\"'`*_{=«»„“”‘’]))(?i:" + _OTHER_SCRIPT_DOC_CUES + r")\s*[:,：，\-–—]?\s*)"
+    r"(?P<name>" + _OTHER_SCRIPT_WORD + r"(?:\s" + _OTHER_SCRIPT_WORD + r"){1,2})(?![\w])"
 )
 # The same names before a "wrote"/"replied" verb, the way mail clients quote a
 # reply: "Иван Петров написал:", "Γιώργος Παπαδόπουλος έγραψε:".
@@ -1995,6 +2008,10 @@ class Detector:
         )
         out = _OTHER_SCRIPT_NAME_RE.sub(
             lambda m: m.group(0) if _GROUP_WORD_RE.search(m.group("name"))
+            else m.group("cue") + self.person_token(m.group("name")), out)
+        out = _OTHER_SCRIPT_DOC_RE.sub(
+            lambda m: m.group(0) if _GROUP_WORD_RE.search(m.group("name"))
+            or any(len(w) < 3 for w in m.group("name").split())
             else m.group("cue") + self.person_token(m.group("name")), out)
         reply_blocked = self._name_blocked
         def hr_name_lower(m: re.Match[str]) -> str:
