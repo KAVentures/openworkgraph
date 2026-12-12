@@ -7315,3 +7315,26 @@ def test_household_help_named_by_role():
     ):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_wish_lists_and_gift_exchanges():
+    for title in (
+        "Önskelista för Ylvi Brennecke",
+        "Secret Santa: Quirin Habermehl",
+        "Wichteln: Ylvi Brennecke",
+        "Julklapp till Quirin Habermehl",
+        "Christmas gift for Ylvi Brennecke",
+    ):
+        for out in _both(title):
+            assert "Habermehl" not in out and "Brennecke" not in out, (title, out)
+    for title in (
+        "Secret Santa: Gift Ideas Under 20",
+        "Wichteln: Regeln Und Ideen",
+        "Julklapp till Pappa",
+        "Christmas Gifts for Teenagers",
+        "Secret Santa - Elfster",
+        "Weihnachtsgeschenke für Kollegen",
+        "Önskelista för Jul",
+    ):
+        for out in _both(title):
+            assert out == title, (title, out)
