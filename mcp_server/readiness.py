@@ -15,7 +15,7 @@ import tempfile
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
-from server.module_usage import MCP_TOOLS
+from shared.compact_mcp_catalog import MCP_TOOLS
 
 ROOT = Path(__file__).resolve().parents[1]
 

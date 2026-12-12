@@ -60,3 +60,9 @@ def test_experimental_governance_docs_preserve_rest_compatibility_boundary():
     assert "unmount existing REST routes" in docs
     assert "get_action_policy_advisory" in docs
     assert "get_governed_context_pack" in docs
+
+
+def test_packaging_smoke_uses_the_canonical_catalog():
+    from scripts.smoke_mcpb import EXPECTED_COMPACT_TOOLS as smoke_catalog
+    from shared.compact_mcp_catalog import MCP_TOOLS
+    assert smoke_catalog == EXPECTED_COMPACT_TOOLS == MCP_TOOLS
