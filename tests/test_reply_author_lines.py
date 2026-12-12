@@ -7247,3 +7247,23 @@ def test_pickup_notices_and_appointment_reminders():
     ):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_club_and_game_player_profiles():
+    for title in (
+        "Spielerprofil Ylvi Brennecke - FC Musterstadt",
+        "Player profile: Quirin Habermehl",
+        "Spelarprofil Ylvi Brennecke",
+        "Player Profile: Quirin Habermehl - Steam Community",
+    ):
+        for out in _both(title):
+            assert "Habermehl" not in out and "Brennecke" not in out, (title, out)
+    for title in (
+        "Player Profile Settings",
+        "Player profile: Edit Avatar",
+        "Spielerprofil Bearbeiten",
+        "Player Profile - Steam Community",
+        "Player profile - Xbox",
+    ):
+        for out in _both(title):
+            assert out == title, (title, out)
