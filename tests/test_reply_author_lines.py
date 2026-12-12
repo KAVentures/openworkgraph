@@ -7618,3 +7618,26 @@ def test_forum_and_question_answer_notices():
     ):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_event_rsvps_hide_the_person():
+    for title in (
+        "Quirin Habermehl is attending Tech Meetup Berlin",
+        "Ylvi Brennecke is interested in Jazz Night",
+        "Quirin Habermehl RSVP'd yes",
+        "Ylvi Brennecke nimmt teil",
+        "Quirin Habermehl kommer på eventet",
+        "Quirin Habermehl ist interessiert",
+    ):
+        for out in _both(title):
+            assert "Habermehl" not in out and "Brennecke" not in out, (title, out)
+    for title in (
+        "Everyone is attending",
+        "Product Team is attending Tech Meetup",
+        "Who Is Attending CES",
+        "Apple is interested in buying",
+        "Machine Learning is interested in patterns",
+        "The Board is attending the summit",
+    ):
+        for out in _both(title):
+            assert out == title, (title, out)
