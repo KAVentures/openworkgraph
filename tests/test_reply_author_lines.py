@@ -7290,3 +7290,28 @@ def test_invitation_pairs_without_a_time_and_meeting_waiting_rooms():
     ):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_household_help_named_by_role():
+    for title in (
+        "Dog walker Quirin Habermehl - Rover",
+        "Pet sitter: Ylvi Brennecke",
+        "Hundesitter Quirin Habermehl",
+        "Cleaner Ylvi Brennecke - Helpling",
+        "Putzfrau Ylvi Brennecke",
+        "Handwerker Quirin Habermehl - MyHammer",
+        "Nachhilfelehrer Quirin Habermehl",
+    ):
+        for out in _both(title):
+            assert "Habermehl" not in out and "Brennecke" not in out, (title, out)
+    for title in (
+        "Cleaner Code Principles",
+        "Handwerker Rechnung Muster",
+        "Dog Walker Jobs Berlin",
+        "Putzfrau Gesucht Berlin",
+        "Pet Sitter Near Me",
+        "Vacuum Cleaner Reviews",
+        "Pipe Cleaner Craft Ideas",
+    ):
+        for out in _both(title):
+            assert out == title, (title, out)
