@@ -6856,3 +6856,14 @@ def test_central_european_and_turkish_rental_tax_and_school_papers_protect_the_p
                   "Transkript Video Youtube", "Daňové Přiznání Formulář Online", "Transkript Generator Free"]:
         assert redact_contextually(title) == title, title
     assert "Lindqvist" not in redact_contextually("Meeting with Kira Lindqvist")
+
+
+def test_places_named_after_people_and_foreign_nouns_after_given_names_stay_readable():
+    for title in ["Sophie Scholl Gymnasium", "Erik Johansson Gatan 5", "Anna Lindqvist Straße", "Marie Curie Fellowship",
+                  "Anna Lindqvist Hotel", "Kira Artış Oranı", "Ada Turu Fiyatları", "Deniz Manzaralı Otel",
+                  "Erik Kompott Rezept", "Viola Konzert Programm", "Pia Mater Anatomy", "Sofia Airport Arrivals"]:
+        assert redact_contextually(title) == title, title
+    for title in ["Meeting with Anna Lindqvist", "Anna Lindqvist", "Erik Johansson called",
+                  "Lunch with Anna Lindqvist at Hotel Adlon"]:
+        out = redact_contextually(title)
+        assert "Lindqvist" not in out and "Johansson" not in out, out
