@@ -7484,3 +7484,27 @@ def test_location_sharing_hides_people_but_not_places():
     ):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_reviews_ratings_and_recommendations_hide_the_reviewer():
+    for title in (
+        "Quirin Habermehl rated you 5 stars",
+        "Ylvi Brennecke left you a review",
+        "Review from Quirin Habermehl - Airbnb",
+        "Bewertung von Ylvi Brennecke",
+        "Ylvi Brennecke recommended you",
+    ):
+        for out in _both(title):
+            assert "Habermehl" not in out and "Brennecke" not in out, (title, out)
+    for title in (
+        "Review from a Verified Buyer",
+        "Bewertung von Kunden",
+        "Review by The Guardian",
+        "Review by Rotten Tomatoes",
+        "Review from Product Hunt",
+        "Review from Hacker News",
+        "Bewertung von Stiftung Warentest",
+        "Code Review from Copilot",
+    ):
+        for out in _both(title):
+            assert out == title, (title, out)
