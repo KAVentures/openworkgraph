@@ -6739,3 +6739,22 @@ def test_job_application_subjects_protect_the_candidate():
                   "Job application Backend Developer - Berlin", "Bewerbung Lehrer Baden Württemberg",
                   "Application for Planning Permission - Camden Council", "Bewerbung Muster - Vorlage Download"]:
         assert redact_contextually(title) == title, title
+
+
+def test_interview_stages_candidate_words_and_more_ats_apps_protect_the_candidate():
+    for title in [
+        "Technical interview - Quirin Habermehl (Backend)",
+        "Phone screen with Quirin Habermehl",
+        "Second interview Quirin Habermehl",
+        "Kandidat Quirin Habermehl",
+        "Feedback zu Quirin Habermehl",
+        "Quirin Habermehl - Personio",
+        "Quirin Habermehl - SmartRecruiters",
+    ]:
+        local, hosted = _both(title)
+        assert "Habermehl" not in local and "Habermehl" not in hosted, title
+    for title in ["Technical Interview Preparation Guide", "Phone Screen Questions - Glassdoor",
+                  "Feedback on Design Review", "Feedback zu Projekt Alpha", "Kandidat Liste",
+                  "Zeugnis zu Händen Personalabteilung", "Payroll - Personio", "Absence Calendar - Personio",
+                  "Lebenslauf on Google Drive", "Contract on Hold"]:
+        assert redact_contextually(title) == title, title
