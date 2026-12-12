@@ -206,3 +206,12 @@ def test_incomplete_or_duplicate_dashboard_manifest_rejected():
         ModuleRegistry((focus, other))
     with pytest.raises(ValueError, match="script route is missing"):
         ModuleRegistry((focus,)).claim(focus.key, focus.router_modules[0], _router("/v1/focus-report"))
+
+
+def test_checked_in_module_index_matches_manifests():
+    from server.module_registry import main
+    root = Path(__file__).resolve().parents[1]
+    index = root / "docs" / "MODULE_INDEX.md"
+    assert index.read_text(encoding="utf-8") == render_index()
+    assert main(["--check"]) == 0
+    assert "[docs/TIME_ALLOCATION.md](../docs/TIME_ALLOCATION.md)" in render_index()

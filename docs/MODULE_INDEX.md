@@ -1,0 +1,89 @@
+# First-party module inventory
+
+Generated from `server/module_registry.py`. Do not edit by hand.
+Partial local API migration; not a complete feature or security boundary.
+Regenerate: `python -m server.module_registry --write`.
+
+## Event log mining
+
+- Key: `event-log`
+- Routers: server.event_log_routes, server.event_log_object_lead_time_routes, server.event_log_object_binding_routes, server.event_log_relationship_comparison_routes
+- Dashboard assets: [dashboard/event_log_workspace.js](../dashboard/event_log_workspace.js)
+- Dashboard script: /event-log-workspace.js
+- Dashboard mount: panel-evidence/owgEventLogCard
+- Local startup disable: not yet supported
+- Documentation: [docs/EVENT_LOG_WORKSPACE.md](../docs/EVENT_LOG_WORKSPACE.md)
+- Tests: [tests/test_event_log_workspace.py](../tests/test_event_log_workspace.py)
+- MCP tools: none owned in this slice
+
+## Focus report
+
+- Key: `focus-report`
+- Routers: server.focus_report_routes
+- Dashboard assets: [dashboard/focus_report.js](../dashboard/focus_report.js)
+- Dashboard script: /focus-report.js
+- Dashboard mount: panel-export/owgFocusReport
+- Local startup disable: supported
+- Documentation: [docs/FOCUS_REPORT.md](../docs/FOCUS_REPORT.md)
+- Tests: [tests/test_focus_report.py](../tests/test_focus_report.py)
+- MCP tools: none owned in this slice
+
+## Communications mining
+
+- Key: `communications`
+- Routers: server.communications_routes
+- Dashboard assets: [dashboard/communications_mining.js](../dashboard/communications_mining.js)
+- Dashboard script: /communications-mining.js
+- Dashboard mount: panel-evidence/owgCommsCard
+- Local startup disable: not yet supported
+- Documentation: [docs/COMMUNICATIONS_MINING.md](../docs/COMMUNICATIONS_MINING.md)
+- Tests: [tests/test_communications_mining.py](../tests/test_communications_mining.py)
+- MCP tools: none owned in this slice
+
+## Automation monitoring
+
+- Key: `automation-monitoring`
+- Routers: server.automation_monitoring_routes
+- Dashboard assets: [dashboard/automation_monitoring.js](../dashboard/automation_monitoring.js)
+- Dashboard script: /automation-monitoring.js
+- Dashboard mount: panel-evidence/owgMonitorCard
+- Local startup disable: not yet supported
+- Documentation: [docs/AUTOMATION_MONITORING.md](../docs/AUTOMATION_MONITORING.md)
+- Tests: [tests/test_automation_monitoring.py](../tests/test_automation_monitoring.py)
+- MCP tools: none owned in this slice
+
+## Offline work declarations
+
+- Key: `offline-work-log`
+- Routers: server.offline_work_routes
+- Dashboard assets: [dashboard/offline_work_log.js](../dashboard/offline_work_log.js)
+- Dashboard script: /offline-work-log.js
+- Dashboard mount: panel-export/owgOfflineWorkLog
+- Local startup disable: supported
+- Documentation: [docs/OFFLINE_WORK_LOG.md](../docs/OFFLINE_WORK_LOG.md)
+- Tests: [tests/test_offline_work_dashboard.py](../tests/test_offline_work_dashboard.py)
+- MCP tools: none owned in this slice
+
+## Time allocation
+
+- Key: `time-allocation`
+- Routers: server.time_allocation_routes
+- Dashboard assets: [dashboard/time_allocation.js](../dashboard/time_allocation.js)
+- Dashboard script: /time-allocation.js
+- Dashboard mount: panel-export/owgTimeAllocation
+- Local startup disable: supported
+- Documentation: [docs/TIME_ALLOCATION.md](../docs/TIME_ALLOCATION.md)
+- Tests: [tests/test_time_allocation.py](../tests/test_time_allocation.py), [tests/browser/time_allocation.cjs](../tests/browser/time_allocation.cjs)
+- MCP tools: none owned in this slice
+
+## Agent procurement
+
+- Key: `agent-procurement`
+- Routers: server.agent_procurement_routes
+- Dashboard assets: not inventoried
+- Dashboard script: not inventoried
+- Dashboard mount: not inventoried
+- Local startup disable: not yet supported
+- Documentation: [docs/AGENT_PROCUREMENT.md](../docs/AGENT_PROCUREMENT.md), [docs/AGENT_PROCUREMENT_HTTP.md](../docs/AGENT_PROCUREMENT_HTTP.md)
+- Tests: [tests/test_agent_procurement_routes.py](../tests/test_agent_procurement_routes.py)
+- MCP tools: none owned in this slice

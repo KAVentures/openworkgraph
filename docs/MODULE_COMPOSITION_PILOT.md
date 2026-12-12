@@ -11,7 +11,10 @@ Gateway and hosted MCP still require separate inventory and migration.
 
 Run `python -m server.module_registry` from the repository. It generates an index
 of the declared first-party router modules, associated dashboard assets, docs,
-tests and any owned MCP tools. Ownership validation fails for duplicate or conflicting
+tests and any owned MCP tools. [The checked-in index](MODULE_INDEX.md) is a
+navigable copy. Regenerate it with `python -m server.module_registry --write`;
+`--check` and the manifest tests detect stale documentation. Existing detailed
+topic paths are intentionally preserved. Ownership validation fails for duplicate or conflicting
 claims within the migrated inventory. The registry returns validated routers;
 only the existing secure-app composition root includes them in the application.
 Existing authentication stays in the original handlers and middleware. No

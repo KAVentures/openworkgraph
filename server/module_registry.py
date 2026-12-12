@@ -6,7 +6,9 @@ claim that every capability of that product area has been isolated.
 """
 from __future__ import annotations
 
+import argparse
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 
@@ -200,19 +202,43 @@ class ModuleRegistry:
 def render_index() -> str:
     """Generate a human-readable inventory without work evidence or authority."""
     lines = ["# First-party module inventory", "",
-             "Partial local API migration; not a complete feature or security boundary.", ""]
+             "Generated from `server/module_registry.py`. Do not edit by hand.",
+             "Partial local API migration; not a complete feature or security boundary.",
+             "Regenerate: `python -m server.module_registry --write`.", ""]
+    def links(paths: tuple[str, ...]) -> str:
+        return ", ".join(f"[{path}](../{path})" for path in paths)
     for item in MANIFESTS:
         lines.extend([f"## {item.title}", "",
                       f"- Key: `{item.key}`",
                       "- Routers: " + ", ".join(item.router_modules),
-                      "- Dashboard assets: " + (", ".join(item.dashboard_assets) or "not inventoried"),
+                      "- Dashboard assets: " + (links(item.dashboard_assets) or "not inventoried"),
+                      "- Dashboard script: " + (item.dashboard_script_url or "not inventoried"),
                       "- Dashboard mount: " + (f"{item.dashboard_panel_id}/{item.dashboard_card_id}" if item.dashboard_card_id else "not inventoried"),
                       "- Local startup disable: " + ("supported" if item.local_disable_supported else "not yet supported"),
-                      "- Documentation: " + ", ".join(item.docs),
-                      "- Tests: " + ", ".join(item.tests),
+                      "- Documentation: " + links(item.docs),
+                      "- Tests: " + links(item.tests),
                       "- MCP tools: " + (", ".join(item.mcp_tools) or "none owned in this slice"), ""])
     return "\n".join(lines)
 
 
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Generate the first-party module index.")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--write", action="store_true", help="Update docs/MODULE_INDEX.md.")
+    mode.add_argument("--check", action="store_true", help="Fail if the checked-in index is stale.")
+    args = parser.parse_args(argv)
+    expected = render_index()
+    index = Path(__file__).resolve().parents[1] / "docs" / "MODULE_INDEX.md"
+    if args.write:
+        index.write_text(expected, encoding="utf-8")
+    elif args.check:
+        if not index.is_file() or index.read_text(encoding="utf-8") != expected:
+            print("Module documentation index is stale; run python -m server.module_registry --write")
+            return 1
+    else:
+        print(expected, end="")
+    return 0
+
+
 if __name__ == "__main__":
-    print(render_index())
+    raise SystemExit(main())
