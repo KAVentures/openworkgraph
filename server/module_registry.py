@@ -95,8 +95,12 @@ class ModuleRegistry:
         self._mounted: set[str] = set()
         self._route_owners: dict[tuple[str, str], str] = {}
 
-    def mount(self, app: Any, module_key: str, router_module: str, router: Any) -> None:
-        """Mount an explicit first-party router in the original composition order."""
+    def claim(self, module_key: str, router_module: str, router: Any) -> Any:
+        """Validate ownership and return the router for explicit app composition.
+
+        The registry never mutates an application; the existing secure-app
+        composition root alone decides which validated routers to include.
+        """
         if self._declared.get(router_module) != module_key:
             raise ValueError("router not declared for module")
         if router_module in self._mounted:
@@ -112,9 +116,9 @@ class ModuleRegistry:
             owner = self._route_owners.get(route_key)
             if owner is not None and owner != module_key:
                 raise ValueError("route ownership collision")
-        app.include_router(router)
         self._mounted.add(router_module)
         self._route_owners.update(dict.fromkeys(routes, module_key))
+        return router
 
     def owner(self, method: str, route_template: str) -> str | None:
         """Look up a registered template; never pass a raw request URL here."""

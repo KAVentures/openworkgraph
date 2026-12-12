@@ -24,21 +24,18 @@ def test_registry_inventory_paths_exist():
 
 def test_explicit_mount_and_exact_route_template_ownership():
     registry = ModuleRegistry()
-    mounted = []
-    app = SimpleNamespace(include_router=mounted.append)
     router = _router("/v1/event-logs/{log_id}", "/event-log-workspace.js")
-    registry.mount(app, "event-log", "server.event_log_routes", router)
-    assert mounted == [router]
+    assert registry.claim("event-log", "server.event_log_routes", router) is router
     assert registry.owner("GET", "/v1/event-logs/{log_id}") == "event-log"
     assert registry.owner("GET", "/v1/event-logs/customer-secret") is None
     assert registry.owner("POST", "/v1/event-logs/{log_id}") is None
     assert registry.owner("GET", "/event-log-workspace.js") is None
     with pytest.raises(ValueError, match="already mounted"):
-        registry.mount(app, "event-log", "server.event_log_routes", router)
+        registry.claim("event-log", "server.event_log_routes", router)
     with pytest.raises(ValueError, match="not declared"):
-        registry.mount(app, "event-log", "server.agent_procurement_routes", router)
+        registry.claim("event-log", "server.agent_procurement_routes", router)
     with pytest.raises(ValueError, match="collision"):
-        registry.mount(app, "agent-procurement", "server.agent_procurement_routes", router)
+        registry.claim("agent-procurement", "server.agent_procurement_routes", router)
     with pytest.raises(ValueError, match="not mounted"):
         registry.assert_complete()
 
@@ -131,7 +128,7 @@ def test_registered_router_composition_with_real_fastapi_routes():
             router = APIRouter()
             path = f"/v1/{item.key}/{index}/{{case_id}}"
             router.add_api_route(path, lambda: {"ok": True}, methods=["GET"])
-            registry.mount(app, item.key, name, router)
+            app.include_router(registry.claim(item.key, name, router))
             assert registry.owner("GET", path) == item.key
     registry.assert_complete()
     client = TestClient(app)

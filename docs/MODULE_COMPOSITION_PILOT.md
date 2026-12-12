@@ -11,9 +11,11 @@ Gateway and hosted MCP still require separate inventory and migration.
 
 Run `python -m server.module_registry` from the repository. It generates an index
 of the declared first-party router modules, associated dashboard assets, docs,
-tests and any owned MCP tools. Registration fails for duplicate or conflicting
-ownership within the migrated inventory. Existing authentication stays in the
-original handlers and middleware. No third-party code is loaded from manifests.
+tests and any owned MCP tools. Ownership validation fails for duplicate or conflicting
+claims within the migrated inventory. The registry returns validated routers;
+only the existing secure-app composition root includes them in the application.
+Existing authentication stays in the original handlers and middleware. No
+third-party code is loaded from manifests. The architecture budget is unchanged.
 
 A module disable switch must not be added until its complete REST, dashboard,
 MCP, background-task and data-access surfaces have been inventoried and tested.

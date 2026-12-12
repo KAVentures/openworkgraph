@@ -824,7 +824,7 @@ app.include_router(_open_work_declaration_router)
 from .module_registry import ModuleRegistry  # noqa: E402
 _module_registry = ModuleRegistry()
 from .event_log_routes import router as _event_log_router  # noqa: E402
-_module_registry.mount(app, "event-log", "server.event_log_routes", _event_log_router)
+app.include_router(_module_registry.claim("event-log", "server.event_log_routes", _event_log_router))
 # Owner-chosen, per-log read-only process intelligence for connected AI agents.
 from .process_intelligence_routes import router as _process_intelligence_router  # noqa: E402
 app.include_router(_process_intelligence_router)
@@ -832,22 +832,22 @@ from .m365_operator_audit_routes import router as _m365_operator_audit_router  #
 app.include_router(_m365_operator_audit_router)
 # R24 cross-object lead time analysis uses the same dashboard-only event-log guard.
 from .event_log_object_lead_time_routes import router as _object_lead_time_router  # noqa: E402
-_module_registry.mount(app, "event-log", "server.event_log_object_lead_time_routes", _object_lead_time_router)
+app.include_router(_module_registry.claim("event-log", "server.event_log_object_lead_time_routes", _object_lead_time_router))
 # R24 same-pair co-attached events are a separate local-only session-scoped read.
 from .event_log_object_binding_routes import router as _object_binding_router  # noqa: E402
-_module_registry.mount(app, "event-log", "server.event_log_object_binding_routes", _object_binding_router)
+app.include_router(_module_registry.claim("event-log", "server.event_log_object_binding_routes", _object_binding_router))
 from .event_log_relationship_comparison_routes import router as _relationship_comparison_router  # noqa: E402
-_module_registry.mount(app, "event-log", "server.event_log_relationship_comparison_routes", _relationship_comparison_router)
+app.include_router(_module_registry.claim("event-log", "server.event_log_relationship_comparison_routes", _relationship_comparison_router))
 from .automation_monitoring_routes import router as _automation_monitoring_router  # noqa: E402
-_module_registry.mount(app, "automation-monitoring", "server.automation_monitoring_routes", _automation_monitoring_router)
+app.include_router(_module_registry.claim("automation-monitoring", "server.automation_monitoring_routes", _automation_monitoring_router))
 from .communications_routes import router as _communications_router  # noqa: E402
-_module_registry.mount(app, "communications", "server.communications_routes", _communications_router)
+app.include_router(_module_registry.claim("communications", "server.communications_routes", _communications_router))
 from .focus_report_routes import router as _focus_report_router  # noqa: E402
-_module_registry.mount(app, "focus-report", "server.focus_report_routes", _focus_report_router)
+app.include_router(_module_registry.claim("focus-report", "server.focus_report_routes", _focus_report_router))
 from .process_pdd_routes import router as _process_pdd_router  # noqa: E402
 app.include_router(_process_pdd_router)
 from .agent_procurement_routes import router as _agent_procurement_router  # noqa: E402
-_module_registry.mount(app, "agent-procurement", "server.agent_procurement_routes", _agent_procurement_router)
+app.include_router(_module_registry.claim("agent-procurement", "server.agent_procurement_routes", _agent_procurement_router))
 from .automation_pipeline_routes import router as _automation_pipeline_router  # noqa: E402
 app.include_router(_automation_pipeline_router)
 from .review_choice_routes import router as _review_choice_router  # noqa: E402
