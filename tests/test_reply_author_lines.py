@@ -8187,3 +8187,39 @@ def test_donation_notices_hide_the_donor():
     ):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_referrals_guest_lists_parcel_neighbours_and_guides_hide_the_person():
+    for title in (
+        "Empfohlen von Ylvi Brennecke",
+        "Rekommenderad av Quirin Habermehl",
+        "Quirin Habermehl joined using your referral link",
+        "Ylvi Brennecke hat sich über deinen Einladungslink angemeldet",
+        "Quirin Habermehl har gått med via din inbjudningslänk",
+        "Guest list: Quirin Habermehl",
+        "Gästlista: Ylvi Brennecke",
+        "Plus one: Ylvi Brennecke",
+        "Begleitung: Quirin Habermehl",
+        "Package left with neighbour Ylvi Brennecke",
+        "Paket bei Nachbar Quirin Habermehl abgegeben",
+        "Paketet lämnat hos granne Ylvi Brennecke",
+        "Entgegengenommen von Ylvi Brennecke",
+        "Your guide Quirin Habermehl",
+        "Ihr Reiseleiter Quirin Habermehl",
+        "Din reseledare: Ylvi Brennecke",
+    ):
+        for out in _both(title):
+            assert "Habermehl" not in out and "Brennecke" not in out, (title, out)
+    for title in (
+        "Empfohlen von Stiftung Warentest",
+        "Rekommenderad av Michelin Guide",
+        "Recommended by Wirecutter",
+        "Entgegengenommen von Hermes Paketshop",
+        "Paket bei Nachbar abgegeben",
+        "Guest list: Full",
+        "Your guide to Berlin",
+        "Din guide till Stockholm",
+        "Ihr Reiseleiter TUI Reisen",
+    ):
+        for out in _both(title):
+            assert out == title, (title, out)
