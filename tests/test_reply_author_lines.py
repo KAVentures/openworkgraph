@@ -7913,3 +7913,16 @@ def test_school_absence_and_pickup_notices_hide_the_child():
     ):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_lab_results_keep_test_names_and_hide_patients():
+    for out in _both("Lab results for Ylvi Brennecke"):
+        assert "Brennecke" not in out, out
+    for title in (
+        "Lab results for Blood Panel",
+        "Lab results for Thyroid Function",
+        "Lab results for Vitamin D",
+        "Lab results for Cholesterol Test",
+    ):
+        for out in _both(title):
+            assert out == title, (title, out)
