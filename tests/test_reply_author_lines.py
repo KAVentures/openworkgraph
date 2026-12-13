@@ -8300,3 +8300,33 @@ def test_course_instructors_and_lecturers_hide_the_person():
     ):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_team_rosters_and_match_reports_hide_the_person():
+    for title in (
+        "Captain: Quirin Habermehl",
+        "Kapitän: Ylvi Brennecke",
+        "Lagkapten: Quirin Habermehl",
+        "Goal scorer: Ylvi Brennecke",
+        "Torschütze: Quirin Habermehl",
+        "Målskytt: Ylvi Brennecke",
+        "Player of the match: Quirin Habermehl",
+        "Spieler des Spiels: Ylvi Brennecke",
+        "Matchens lirare: Quirin Habermehl",
+        "Goalkeeper: Ylvi Brennecke",
+        "Torwart: Quirin Habermehl",
+        "Målvakt: Ylvi Brennecke",
+    ):
+        for out in _both(title):
+            assert "Habermehl" not in out and "Brennecke" not in out, (title, out)
+    for title in (
+        "Captain: TBD",
+        "Torschütze: Eigentor",
+        "Player of the match: Home Team",
+        "Målskytt: Okänd",
+        "Captain: America",
+        "Captain: Marvel Studios",
+        "Goalkeeper: Training Session",
+    ):
+        for out in _both(title):
+            assert out == title, (title, out)
