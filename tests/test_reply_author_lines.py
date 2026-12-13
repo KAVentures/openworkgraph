@@ -8030,3 +8030,19 @@ def test_subscriber_and_supporter_notices_hide_the_person():
     ):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_marketplace_notices_hide_the_person():
+    for title in (
+        "Quirin Habermehl made an offer on your item",
+        "Quirin Habermehl bought your item",
+        "Ylvi Brennecke left you feedback",
+        "Quirin Habermehl hat dir ein Angebot gemacht",
+        "Ylvi Brennecke har lagt ett bud",
+        "Quirin Habermehl asked about your item",
+    ):
+        for out in _both(title):
+            assert "Habermehl" not in out and "Brennecke" not in out, (title, out)
+    for title in ("eBay made an offer on your item", "Someone bought your item", "Buyer: Top Rated", "Säljare: Elgiganten Sverige"):
+        for out in _both(title):
+            assert out == title, (title, out)
