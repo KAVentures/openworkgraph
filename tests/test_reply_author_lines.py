@@ -8400,3 +8400,39 @@ def test_criminal_case_parties_hide_the_person():
     ):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_wedding_roles_and_godparents_hide_the_person():
+    for title in (
+        "Best man: Quirin Habermehl",
+        "Maid of honor: Ylvi Brennecke",
+        "Bridesmaids: Ylvi Brennecke",
+        "Tärna: Ylvi Brennecke",
+        "Bride: Ylvi Brennecke",
+        "Groom: Quirin Habermehl",
+        "Braut: Ylvi Brennecke",
+        "Bräutigam: Quirin Habermehl",
+        "Brudgum: Quirin Habermehl",
+        "Bröllop: Quirin Habermehl",
+        "Officiant: Quirin Habermehl",
+        "Godfather: Quirin Habermehl",
+        "Pate: Quirin Habermehl",
+        "Patin: Ylvi Brennecke",
+        "Gudmor: Ylvi Brennecke",
+        "Gudfar: Quirin Habermehl",
+    ):
+        for out in _both(title):
+            assert "Habermehl" not in out and "Brennecke" not in out, (title, out)
+    for title in (
+        "Best man: TBD",
+        "Godfather: Part II",
+        "Bride: Wars",
+        "Groom: Pet Salon",
+        "Officiant: Civil Registry",
+        "Bröllop: Stadshuset",
+        "Pate: Gesucht",
+        "Patent: Granted",
+        "Hochzeit von Figaro",
+    ):
+        for out in _both(title):
+            assert out == title, (title, out)
