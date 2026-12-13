@@ -9014,3 +9014,15 @@ def test_farewell_visit_and_swedish_hr_titles_protect_names():
                   "Visit From Microsoft Sales", "Lönespec Mars 2026", "Referenser Och Källor"):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_pickups_parties_and_graduations_protect_known_names():
+    for title, name in (("Pick up Anna Lindqvist", "Lindqvist"), ("Skjutsa Erik Berg", "Erik"),
+                        ("Abholen Thomas Schneider", "Schneider"), ("Kalas Anna", "Anna"),
+                        ("Graduation Sarah", "Sarah"), ("Studentfest Erik Berg", "Erik")):
+        for out in _both(title):
+            assert name not in out, (title, out)
+    for title in ("Pick Up Dry Cleaning", "Hämta Ut Medicin", "Graduation Cap Decoration", "Kalas Inbjudan",
+                  "Pick up Kids", "Pick up Groceries"):
+        for out in _both(title):
+            assert out == title, (title, out)

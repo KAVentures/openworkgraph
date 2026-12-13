@@ -410,7 +410,7 @@ WEAK_CUES = (
     r"from|for|to|with|by|about|re|regarding|per|"
     r"från|för|till|med|av|hos|om|åt|inför|angående|"
     # Swedish to-do verbs: "Hämta Anna på förskolan", "Träffa Erik Berg"; listed names only.
-    r"hämta|träffa|mejla|maila|"
+    r"hämta|träffa|mejla|maila|skjutsa|pick\s+up|abholen|"
     # English to-do verbs: "Email Anna Lindqvist", "Ask Erik about budget", "Intro Anna to Erik".
     r"email|e-mail|thank|intro|introduce|ask|(?:fundraiser|spendenaktion|insamling|cagnotte|recaudación)\s+(?:for|für|för|pour|para)|location\s+of|standort\s+von|playlist\s+by|wiedergabeliste\s+von|spellista\s+av|made\s+for|(?:photos|pictures)\s+of|fotos\s+von|bilder\s+(?:på|von|av)|"
     # Funerals and baptisms: "Begravning Anna Lindqvist", "Beerdigung Thomas Schneider"; listed names only.
@@ -418,7 +418,7 @@ WEAK_CUES = (
     # Leave: "Urlaub Thomas Schneider", "Semester Anna Lindqvist"; listed names only.
     r"urlaub|semester|vacation|ledighet|föräldraledighet|elternzeit|(?:e-?)?rezept\s+für|(?:e-?)?recept\s+för|prescription\s+for|"
     r"(?:flug|flyg|flight|hotel|hotell|bahnticket|zugticket|tågbiljett|reise|resa)\s+(?:für|för|for)|"
-    r"hochzeit|bröllop|wedding|abschied|avtackning|farewell|abholung|hämtning|geburtstagsfeier|födelsedagskalas|"
+    r"hochzeit|bröllop|wedding|abschied|avtackning|farewell|abholung|hämtning|geburtstagsfeier|födelsedagskalas|kalas|studentfest|studentmottagning|graduation|"
     r"masterarbeit|bachelorarbeit|diplomarbeit|examensarbete|kandidatuppsats|magisteruppsats|thesis|klausur|tentamen|nachhilfe|läxhjälp|"
     r"impfung|impftermin|vaccination|vaccinering|mrt|kinderarzt|kinderärztin|barnläkare|frauenarzt|frauenärztin|gynekolog|hausarzt|hausärztin|zahnarzt|zahnärztin|kieferorthopäde|kieferorthopädin|augenarzt|augenärztin|hautarzt|hautärztin|orthopäde|orthopädin|psychiater|psychiaterin|neurologe|neurologin|kardiologe|kardiologin|tandläkare|barnmorska|hebamme|dentist|ultraschall|"
     r"faktura\s+från|rechnung\s+von|invoice\s+from|kvitto\s+från|quittung\s+von|receipt\s+from|rückruf"
