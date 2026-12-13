@@ -9076,3 +9076,16 @@ def test_swedish_and_german_notices_starting_with_a_known_name_are_protected():
                   "Berlin hat die meisten", "Paris ist online", "Stockholm har delat"):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_shared_activities_protect_names():
+    for title, name in (("tennis with erik", "erik"), ("padel med erik", "erik"), ("golf mit anna", "anna"),
+                        ("demo with sarah", "sarah"), ("pair programming with anna", "anna"), ("resa med erik", "erik"),
+                        ("Demo with Ylvi Brennecke", "Brennecke"), ("Review with Ylvi Brennecke", "Brennecke"),
+                        ("Workshop with Ylvi Brennecke", "Brennecke")):
+        for out in _both(title):
+            assert name not in out, (title, out)
+    for title in ("Review with Legal Team", "Demo with Google Cloud", "Workshop with Design Thinking", "review with care",
+                  "training with weights", "sync with github", "date with destiny", "review with mark"):
+        for out in _both(title):
+            assert out == title, (title, out)

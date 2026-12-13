@@ -185,7 +185,7 @@ HONORIFICS = (
 # Strong cues: the next name-shaped words refer to a person.
 STRONG_CUES = (
     r"chat\s+with|chatting\s+with|meeting\s+with|meet\s+with|call\s+with|call|called|calling|"
-    r"sync\s+with|coffee\s+with|lunch\s+with|dinner\s+with|catch-?up\s+with|visit\s+from|besök\s+(?:från|av)|besuch\s+von|1:1\s+with|1on1\s+with|1-1\s+with|one-on-one\s+with|interview\s+with|according\s+to|"
+    r"sync\s+with|coffee\s+with|lunch\s+with|dinner\s+with|catch-?up\s+with|(?:pair(?:ing|\s+programming)|demo|workshop|review|stand-?up|study\s+session|game\s+night)\s+with|visit\s+from|besök\s+(?:från|av)|besuch\s+von|1:1\s+with|1on1\s+with|1-1\s+with|one-on-one\s+with|interview\s+with|according\s+to|"
     r"session\s+with|intro\s+with|check-?in\s+with|lunch\s+med|fika\s+med|kaffe\s+med|"
     r"missed\s+call\s+from|call\s+from|voicemail\s+from|facetime|missat\s+samtal\s+från|röstmeddelande\s+från|"
     r"verpasster\s+anruf\s+von|anruf\s+von|appel\s+manqué\s+de|llamada\s+perdida\s+de|"

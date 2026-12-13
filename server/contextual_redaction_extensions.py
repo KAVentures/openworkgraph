@@ -40,6 +40,8 @@ _STRONG_CUE_RE = re.compile(
     r"happy\s+(?:birthday|bday)(?:\s+to)?|grattis(?:\s+på\s+födelsedagen)?|alles\s+gute(?:\s+zum\s+geburtstag)?|according\s+to|enligt|"
     r"hos|bei|treffen\s+mit|träff\s+med|träffa|facetime|skype|whatsapp|"
     r"by|reviewer|reviewers|approver|author|requester|reporter|"
+    r"(?:tennis|padel|golf|squash|badminton|movie|film|date|game(?:\s+night)?|study(?:\s+session)?|pair(?:ing|\s+programming)?|"
+    r"interview|stand-?up|review|demo|workshop|training|trip|resa|flight|flyg|session|sync|catch-?up|check-?in|kick-?off|onboarding)\s+(?:with|mit|med)|"
     r"fråga|frag|frage|(?:skicka|schick|schicke)\s+(?:till|an)|(?:prata|snacka)\s+med|(?:sprich|rede)\s+mit|mejla|maila|maile|ruf|ringa|från|von|påminn|erinnere|"
     r"(?:edited|shared|sent|created|added|invited|modified|updated|uploaded|posted|reviewed|approved|signed|seen)\s+by)"
     r"\s*:?\s+(?:with|from|to|med|från)?\s*$",
