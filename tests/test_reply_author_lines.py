@@ -9224,3 +9224,14 @@ def test_a_middle_initial_keeps_the_surname_protected():
             assert name not in out and "PERSON_" in out, (title, out)
     for out in _both("Erik B. The end"):
         assert out.endswith(". The end"), out
+
+
+def test_personal_publishing_subdomains_in_text_are_protected():
+    for title, label in (("anna-lindqvist.github.io", "anna-lindqvist"), ("https://erikberg.substack.com/p/hello", "erikberg"),
+                         ("annalindqvist.medium.com", "annalindqvist"), ("ylvi.notion.site/Resume", "ylvi."),
+                         ("erik.bsky.social", "erik.")):
+        for out in _both(title):
+            assert label not in out, (title, out)
+    for title in ("docs.github.io", "www.github.io", "pages.github.io", "acme.atlassian.net", "blog.example.com"):
+        for out in _both(title):
+            assert out == title, (title, out)

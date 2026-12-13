@@ -527,6 +527,15 @@ _PROFILE_LINK_RE = re.compile(
     r"pricing|blog|features|integrations|resources|app|docs|signin|enterprise|teams|customers|"
     r"[A-Z][A-Z_]*_[0-9A-F]{6})(?![\w.-]))[A-Za-z0-9][A-Za-z0-9._-]{1,99})(?<![.])"
 )
+# Personal publishing hosts in text: the subdomain names one person
+# ("anna-lindqvist.github.io", "janedoe.substack.com"). Product subdomains stay readable.
+_PERSONAL_SUBDOMAIN_RE = re.compile(
+    r"(?i)(?<![\w.-])(?P<label>(?!(?:www|app|api|help|support|blog|docs|status|pages|en|de|sv|fr|es|m)\.)"
+    r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)(?P<parent>\.(?:"
+    r"substack\.com|github\.io|gitlab\.io|tumblr\.com|wordpress\.com|blogspot\.com|medium\.com|"
+    r"carrd\.co|notion\.site|wixsite\.com|weebly\.com|ghost\.io|hashnode\.dev|bearblog\.dev|"
+    r"micro\.blog|bsky\.social|neocities\.org)(?![\w-]))"
+)
 # Incoming-webhook URLs carry their credential in the path: anyone holding
 # the URL can post. The host stays readable, the path becomes one secret.
 _WEBHOOK_URL_RE = re.compile(
@@ -1438,6 +1447,8 @@ def redact_sensitive_identifiers(text: str, *, redact_adjacent_name: bool = Fals
     out = _URL_QUERY_SECRET_RE.sub(lambda m: m.group("label") + stable_token("SECRET", m.group("value")), out)
     out = _WEBHOOK_URL_RE.sub(lambda m: m.group("host") + stable_token("SECRET", m.group("value")), out)
     out = _PROFILE_LINK_RE.sub(lambda m: m.group("host") + stable_token("USER", m.group("value").casefold()), out)
+    out = _PERSONAL_SUBDOMAIN_RE.sub(lambda m: m.group(0) if _ALREADY_TOKEN_RE.fullmatch(m.group("label"))
+                                     else stable_token("USER", m.group("label").casefold()) + m.group("parent"), out)
 
     def quoted_secret_assignment_repl(match: re.Match[str]) -> str:
         value = match.group("value")
