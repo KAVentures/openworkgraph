@@ -414,7 +414,7 @@ _DATING_CUE = re.compile(
     r"(?<![\w'’@-])(?P<name>" + _DATING_NAME + r")(?:,[ \t]*\d{2})?[ \t]*[-–—|·][ \t]*"
     r"(?i:tinder|hinge|bumble|grindr|happn|badoo|okcupid|feeld|raya|match\.com)(?![\w])"
     r"|(?i:(?<![\w])(?:you[ \t]+matched[ \t]+with|matched[ \t]+with|new[ \t]+match:?|ny[ \t]+match:?|"
-    r"date[ \t]+with|dejt[ \t]+med|dejta)[ \t]+)(?P<name2>" + _DATING_NAME + r")(?=[ \t]*(?:$|[!.,|(\-–—]))"
+    r"(?<!due[ \t])(?<!end[ \t])(?<!start[ \t])(?<!close[ \t])(?<!target[ \t])(?<!release[ \t])(?<!expiry[ \t])(?<!payment[ \t])date[ \t]+with|dejt[ \t]+med|dejta)[ \t]+)(?P<name2>" + _DATING_NAME + r")(?=[ \t]*(?:$|[!.,|(\-–—]))"
     r"|(?<![\w'’@-])(?P<name3>" + _DATING_NAME + r")(?=[ \t]+(?i:sent[ \t]+you[ \t]+a[ \t]+(?:like|super[ \t]*like|rose)|"
     r"(?:super[ \t]*)?liked[ \t]+you|gillar[ \t]+dig|vill[ \t]+matcha))"
 )

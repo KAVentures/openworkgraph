@@ -8750,3 +8750,18 @@ def test_anniversaries_and_dates_hide_the_person():
     ):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_deadline_dates_are_not_romantic_dates():
+    for title in (
+        "Due date with Penalty",
+        "End date with Notice",
+        "Start date with Company",
+        "Release date with Patch",
+        "Payment date with Bank",
+    ):
+        for out in _both(title):
+            assert out == title, (title, out)
+    for title in ("Date with Ylvi", "First date with Ylvi Brennecke", "Dejt med Ylvi"):
+        for out in _both(title):
+            assert "Ylvi" not in out, (title, out)
