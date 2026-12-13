@@ -1,7 +1,12 @@
+import re
+
 import pytest
 
 from gateway.plugin_redaction import PublicRedactor
 from server.ai_context import redact_contextually
+
+
+_TOKEN_RE = re.compile(r"\b[A-Z][A-Z_]*_[0-9A-F]{6,}\b")
 
 
 def _both(text):
@@ -36,7 +41,8 @@ def test_other_bg_and_pg_text_stays_readable(text):
 )
 def test_swedish_clearing_and_account_numbers_are_protected_whole(text, parts):
     for out in _both(text):
-        assert not any(part in out for part in parts), out
+        visible = _TOKEN_RE.sub("", out)  # token hex can contain digits like "789"
+        assert not any(part in visible for part in parts), out
 
 
 @pytest.mark.parametrize("text", ["Konto 2024 budget", "Konto: 1234", "Konto 3 av 5"])
