@@ -39,6 +39,9 @@ _STRONG_CUE_RE = re.compile(
     r"hallo|liebe|lieber|kära|käre|moin|servus|tjena|tja|hejsan|hey|yo|good\s+morning|guten\s+morgen|god\s+morgon|"
     r"happy\s+(?:birthday|bday)(?:\s+to)?|grattis(?:\s+på\s+födelsedagen)?|alles\s+gute(?:\s+zum\s+geburtstag)?|according\s+to|enligt|"
     r"hos|bei|treffen\s+mit|träff\s+med|träffa|facetime|skype|whatsapp|"
+    # Payments and call-backs: "venmo erik", "swish till anna", "call back erik", "zurückrufen anna".
+    r"venmo|swish(?:\s+till)?|swisha|betala|pay|paypal|send\s+money\s+to|transfer\s+to|överföring\s+till|überweisung\s+an|"
+    r"(?:photos|pictures|profile)\s+of|anrufen|zurückrufen|call\s+back|ring\s+tillbaka|"
     r"bröllop|hochzeit|begravning|beerdigung|taufe|dop|kalas|geburtstag|födelsedag|lönespec|lohnabrechnung|anställningsavtal|arbeitsvertrag|"
     r"kündigung|zeugnis|bewerbung|ansökan|avtackning|hämta|abholen|skjutsa|urlaub|semester|impfung|zahnarzt|tandläkare|"
     r"(?:present|kort)\s+till|(?:geschenk|karte|rezept)\s+für|recept\s+för|"

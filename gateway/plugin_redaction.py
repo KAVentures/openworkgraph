@@ -169,6 +169,9 @@ _LOWER_CUE_PAIR = re.compile(
     r"hallo|liebe|lieber|kära|käre|moin|servus|tjena|tja|hejsan|hey|yo|good\s+morning|guten\s+morgen|god\s+morgon|"
     r"happy\s+(?:birthday|bday)(?:\s+to)?|grattis(?:\s+på\s+födelsedagen)?|alles\s+gute(?:\s+zum\s+geburtstag)?|according\s+to|enligt|"
     r"hos|bei|treffen\s+mit|träff\s+med|träffa|facetime|skype|whatsapp|"
+    # Payments and call-backs: "venmo erik", "swish till anna", "call back erik", "zurückrufen anna".
+    r"venmo|swish(?:\s+till)?|swisha|betala|pay|paypal|send\s+money\s+to|transfer\s+to|överföring\s+till|überweisung\s+an|"
+    r"(?:photos|pictures|profile)\s+of|anrufen|zurückrufen|call\s+back|ring\s+tillbaka|"
     r"bröllop|hochzeit|begravning|beerdigung|taufe|dop|kalas|geburtstag|födelsedag|lönespec|lohnabrechnung|anställningsavtal|arbeitsvertrag|"
     r"kündigung|zeugnis|bewerbung|ansökan|avtackning|hämta|abholen|skjutsa|urlaub|semester|impfung|zahnarzt|tandläkare|"
     r"(?:present|kort)\s+till|(?:geschenk|karte|rezept)\s+für|recept\s+för|"
@@ -182,7 +185,9 @@ _LOWER_CUE_PAIR = re.compile(
     r"(?:tennis|padel|golf|squash|badminton|movie|film|date|game(?:\s+night)?|study(?:\s+session)?|pair(?:ing|\s+programming)?|"
     r"interview|stand-?up|review|demo|workshop|training|trip|resa|flight|flyg|session|sync|catch-?up|check-?in|kick-?off|onboarding)\s+(?:with|mit|med)|"
     r"fråga|frag|frage|(?:skicka|schick|schicke)\s+(?:till|an)|(?:prata|snacka)\s+med|(?:sprich|rede)\s+mit|mejla|maila|maile|ruf|ringa|från|von|påminn|erinnere)"
-    r"\s*:?\s+)(?P<first>[a-zà-öø-ÿā-ɏ][a-zà-öø-ÿā-ɏ'’-]+)\s+(?P<last>[a-zà-öø-ÿā-ɏ][a-zà-öø-ÿā-ɏ'’-]+)(?![\w'’-])"
+    # A particle after the cue is not the given name: "text from anna lindqvist", "call back erik berg".
+    r"\s*:?\s+)(?!(?:from|back|tillbaka|with|to|med|till|från|von|mit|an|for|för|of|zurück)\s)"
+    r"(?P<first>[a-zà-öø-ÿā-ɏ][a-zà-öø-ÿā-ɏ'’-]+)\s+(?P<last>[a-zà-öø-ÿā-ɏ][a-zà-öø-ÿā-ɏ'’-]+)(?![\w'’-])"
 )
 
 def _listed(word: str, names) -> bool:

@@ -9295,3 +9295,14 @@ def test_payment_and_share_notices_hide_the_sender():
     for title in ("Message de Paris Match", "Message de Bienvenue"):
         for out in _both(title):
             assert out == title, out
+
+
+def test_lowercase_payment_and_call_back_notes_hide_known_names():
+    for title, name in (("venmo erik", "erik"), ("swish till anna lindqvist", "lindqvist"),
+                        ("call back erik berg", "berg"), ("text from anna lindqvist", "lindqvist"),
+                        ("zurückrufen anna", "anna"), ("pay erik", "erik")):
+        for out in _both(title):
+            assert name not in out, out
+    for title in ("pay rent", "transfer to sweden", "call back later", "pay mark"):
+        for out in _both(title):
+            assert out == title, out
