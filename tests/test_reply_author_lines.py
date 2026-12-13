@@ -7926,3 +7926,32 @@ def test_lab_results_keep_test_names_and_hide_patients():
     ):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_fitness_notices_hide_the_athlete():
+    for title in (
+        "Quirin Habermehl gave you kudos",
+        "Ylvi Brennecke completed a 10 km run",
+        "Quirin Habermehl beat your record",
+        "Ylvi Brennecke joined Strava",
+        "Quirin Habermehl hat dir Kudos gegeben",
+        "Ylvi Brennecke gav dig kudos",
+        "Quirin Habermehl challenged you",
+        "Ylvi Brennecke passed you on the leaderboard",
+        "Quirin Habermehl closed all three rings",
+        "Ylvi Brennecke hat einen Lauf beendet",
+        "Quirin Habermehl sprang 5 km",
+    ):
+        for out in _both(title):
+            assert "Habermehl" not in out and "Brennecke" not in out, (title, out)
+    for title in (
+        "Morning Run gave you kudos",
+        "Evening Ride gave you kudos",
+        "Strava Team gave you kudos",
+        "Everyone completed a 10 km run",
+        "Garmin Coach challenged you",
+        "Running Club challenged you",
+        "Der Verein hat einen Lauf beendet",
+    ):
+        for out in _both(title):
+            assert out == title, (title, out)
