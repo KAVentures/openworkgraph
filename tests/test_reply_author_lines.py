@@ -9260,3 +9260,15 @@ def test_instagram_pinterest_and_scholar_profile_titles_hide_the_person():
                   "Machine Learning - Google Scholar"):
         for out in _both(title):
             assert out == title, out
+
+
+def test_money_transfer_and_profile_cues_hide_the_person():
+    for title, name in (("Send money to Ylvi Brennecke", "Brennecke"),
+                        ("Request money from Quirin Habermehl", "Habermehl"),
+                        ("Pay Erik", "Erik"),
+                        ("Profile of Anna Lindqvist", "Lindqvist")):
+        for out in _both(title):
+            assert name not in out, out
+    for title in ("Pay Period Ending", "Profile of Cognitive Function", "Send money to Germany"):
+        for out in _both(title):
+            assert out == title, out
