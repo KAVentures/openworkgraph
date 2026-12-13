@@ -8605,3 +8605,33 @@ def test_gifts_and_greeting_cards_hide_the_person():
     ):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_salon_staff_and_pet_owners_hide_the_person():
+    for title in (
+        "Stylist: Quirin Habermehl",
+        "Friseurin: Ylvi Brennecke",
+        "Frisör: Quirin Habermehl",
+        "Barber: Ylvi Brennecke",
+        "Masseurin: Ylvi Brennecke",
+        "Massör: Quirin Habermehl",
+        "Kosmetikerin: Ylvi Brennecke",
+        "Nail artist: Quirin Habermehl",
+        "Tattoo artist: Ylvi Brennecke",
+        "Tierhalter: Quirin Habermehl",
+        "Hundägare: Ylvi Brennecke",
+    ):
+        for out in _both(title):
+            assert "Habermehl" not in out and "Brennecke" not in out, (title, out)
+    for title in (
+        "Stylist: Any available",
+        "Frisör: Klippoteket",
+        "Barber: Next available",
+        "Friseur: Salon Schmidt",
+        "Stylist: Hair Studio Berlin",
+        "Tattoo artist: Ink Studio",
+        "Kosmetikerin: Beauty Lounge",
+        "Massör: Thaimassage Göteborg",
+    ):
+        for out in _both(title):
+            assert out == title, (title, out)
