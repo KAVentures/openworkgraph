@@ -8845,3 +8845,14 @@ def test_more_place_given_names_read_as_destinations():
     for title, name in (("Meeting with Helena", "Helena"), ("Lunch with Fatima", "Fatima")):
         for out in _both(title):
             assert name not in out, (title, out)
+
+
+def test_city_given_names_are_places_only_after_travel_words():
+    for title in ("Flight to Milan", "Trip to Sofia, Bulgaria", "Hotel in Geneva", "Weekend in Rio"):
+        for out in _both(title):
+            assert out == title, (title, out)
+    for title, name in (("Sofia Q3 review", "Sofia"), ("Drive to Sofia’s house", "Sofia"),
+                        ("Trip to Sofia Lindqvist", "Lindqvist"), ("Trip to Sofia and Erik", "Sofia"),
+                        ("Helena Q3 review", "Helena")):
+        for out in _both(title):
+            assert name not in out, (title, out)

@@ -90,7 +90,6 @@ per prince queen rain ray reed rex river rob robin rocky rod rose ruby rusty sag
 son sonny sterling summer tea tone urban van viking violet ward will young win do
 bo dag rut maj sten saga tove md numbers nor git don aria lone lon al gun mi my lo lee tor ester sol vera juni ros liv alva nova ella elsa
 paris florence jordan victoria georgia virginia austin dallas sydney madison chelsea brooklyn india asia
-fatima lorraine valencia alexandria odessa santiago helena lourdes elba
 lima sierra dakota carolina savannah phoenix denver houston charlotte lincoln jackson washington orlando
 claude julia siri alexa cortana gemini mercedes tesla jaguar porsche jenkins oracle harmony skye sky
 """.split())
@@ -522,6 +521,17 @@ _GIT_BRANCH_RE = re.compile(
     r"(?i:\b(?:merge[ds]?|merging|compare|comparing|sync(?:ed|ing)?|diff|rebase[ds]?|rebasing|pull(?:ed|ing)?|"
     r"push(?:ed|ing)?|update[ds]?|updating|branch(?:ed)?|checkout|cherry-pick(?:ed)?|reset)\s+"
     r"(?:with|into|from|onto|against|off|to)\s+(?:the\s+)?)(Main|Head|HEAD|Master)\b"
+)
+# "Train to Lourdes", "Flight to Sofia": a city that is also a given name, read
+# as a place only right after a travel word ("Meeting with Sofia" is a person).
+_DESTINATION_RE = re.compile(
+    r"(?i:\b(?:trip|flight|flights|train|ferry|drive|bus|travel(?:l?ing)?|journey|holiday|vacation|move|moving|"
+    r"reise|flug|zug|fahrt|urlaub|resa|flyg|tåg|semester|weekend|hotel|conference|konferenz|konferens)\s+"
+    r"(?:to|from|in|nach|von|till|från|i)\s+)"
+    r"(Fatima|Lorraine|Valencia|Alexandria|Odessa|Santiago|Helena|Lourdes|Elba|Geneva|Milan|Sofia|Rio|"
+    r"Salvador|Darwin|Augusta|Rosario|Chester|Regina|Concepcion)"
+    # Not "Trip to Sofia Lindqvist", "Drive to Sofia's house", "Trip to Sofia and Erik".
+    r"(?![\w'’-]|[ \t]+[A-ZÀ-ÖØ-Þ]|[ \t]+(?:and|och|und|&)[ \t])"
 )
 _STRONG_CUE_RE = re.compile(rf"(?:^|(?<=[\s:(\[\-–—|·,\"'`*_{{=«»„“”‘’]))(?:{_grouped_alternation(STRONG_CUES)})\s*[:–—]?\s*$", re.IGNORECASE)
 _WEAK_CUE_RE = re.compile(rf"(?:^|(?<=[\s:(\[\-–—|·,\"'`*_{{=«»„“”‘’]))(?:{_grouped_alternation(WEAK_CUES)})\s*:?\s*$", re.IGNORECASE)
@@ -2000,6 +2010,7 @@ class Detector:
         ranges = [(m.start(), m.end()) for m in _TOKEN_RE.finditer(text)]
         ranges += [(m.start(), m.end()) for m in _URL_RE.finditer(text)]
         ranges += [(m.start(1), m.end(1)) for m in _GIT_BRANCH_RE.finditer(text)]
+        ranges += [(m.start(1), m.end(1)) for m in _DESTINATION_RE.finditer(text)]
         low = text.casefold()
         for phrase in self._never:
             for m in re.finditer(rf"(?<!\w){re.escape(phrase)}(?!\w)", low):
