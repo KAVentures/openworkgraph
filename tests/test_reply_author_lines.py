@@ -8540,3 +8540,37 @@ def test_reporting_lines_hide_the_person():
     ):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_photo_tags_hide_the_person():
+    for title in (
+        "Tagged: Quirin Habermehl",
+        "Markiert: Ylvi Brennecke",
+        "Taggad: Quirin Habermehl",
+        "In this photo: Ylvi Brennecke",
+        "Auf diesem Foto: Quirin Habermehl",
+        "På bilden: Ylvi Brennecke",
+        "Photo of Quirin Habermehl",
+        "Bild på Ylvi Brennecke",
+        "People: Ylvi Brennecke",
+        "Personen: Quirin Habermehl",
+    ):
+        for out in _both(title):
+            assert "Habermehl" not in out and "Brennecke" not in out, (title, out)
+    for title in (
+        "Tagged: Vacation",
+        "Tagged: Summer Holiday",
+        "Tagged: Machine Learning",
+        "Photo of Eiffel Tower",
+        "Photo of Mount Everest",
+        "Photo of New York City",
+        "In this photo: Golden Gate Bridge",
+        "Bild på Kungliga Slottet",
+        "People: 3",
+        "People: Product Team",
+        "People: Also Viewed",
+        "Personen: Erwachsene",
+        "Markiert: Wichtig",
+    ):
+        for out in _both(title):
+            assert out == title, (title, out)
