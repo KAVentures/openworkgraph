@@ -8090,3 +8090,27 @@ def test_lawsuits_and_complaints_hide_the_person():
     ):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_outgoing_calls_and_shared_contacts_hide_the_person():
+    for title in (
+        "Outgoing call to Quirin Habermehl",
+        "Ausgehender Anruf an Quirin Habermehl",
+        "Utgående samtal till Quirin Habermehl",
+        "Anrufen: Quirin Habermehl",
+        "FaceTime with Quirin Habermehl",
+        "FaceTime Audio mit Ylvi Brennecke",
+        "Quirin Habermehl shared a contact",
+        "Ylvi Brennecke delade en kontakt",
+    ):
+        for out in _both(title):
+            assert "Habermehl" not in out and "Brennecke" not in out, (title, out)
+    for title in (
+        "Outgoing call to Customer Service",
+        "Outgoing call to Pizza Hut",
+        "FaceTime with Apple Support",
+        "Anrufen: Deutsche Telekom",
+        "Utgående samtal till Vårdcentralen Solna",
+    ):
+        for out in _both(title):
+            assert out == title, (title, out)
