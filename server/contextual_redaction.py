@@ -185,7 +185,7 @@ HONORIFICS = (
 # Strong cues: the next name-shaped words refer to a person.
 STRONG_CUES = (
     r"chat\s+with|chatting\s+with|meeting\s+with|meet\s+with|call\s+with|call|called|calling|"
-    r"sync\s+with|coffee\s+with|lunch\s+with|dinner\s+with|catch-?up\s+with|1:1\s+with|1on1\s+with|1-1\s+with|one-on-one\s+with|interview\s+with|according\s+to|"
+    r"sync\s+with|coffee\s+with|lunch\s+with|dinner\s+with|catch-?up\s+with|visit\s+from|besök\s+(?:från|av)|besuch\s+von|1:1\s+with|1on1\s+with|1-1\s+with|one-on-one\s+with|interview\s+with|according\s+to|"
     r"session\s+with|intro\s+with|check-?in\s+with|lunch\s+med|fika\s+med|kaffe\s+med|"
     r"missed\s+call\s+from|call\s+from|voicemail\s+from|facetime|missat\s+samtal\s+från|röstmeddelande\s+från|"
     r"verpasster\s+anruf\s+von|anruf\s+von|appel\s+manqué\s+de|llamada\s+perdida\s+de|"
@@ -993,7 +993,7 @@ _POSSESSIVE_LEAD_WORDS = frozenset(
 # "CV_Ylvi_Brennecke.pdf", "Payslip_Quirin_Habermehl_Nov2026.pdf".
 _HR_DOCS = (
     r"offer\s+letter|offer|cv|resume|résumé|curriculum\s+vitae|lebenslauf|cover\s+letter|anschreiben|"
-    r"payslip|pay\s+slip|salary\s+slip|lohnabrechnung|gehaltsabrechnung|lönespecifikation|payroll|"
+    r"payslip|pay\s+slip|salary\s+slip|lohnabrechnung|gehaltsabrechnung|lönespecifikation|lönespec|lönebesked|payroll|"
     r"kaufvertrag|köpekontrakt|köpeavtal|purchase\s+agreement|bürgschaft|borgensåtagande|"
     r"personal\s+space|persönlicher\s+bereich|personligt\s+utrymme|"
     r"steuerbescheid|(?:slut)?skattebesked|föräldrapenning|elterngeld(?:antrag|\s+antrag)?|kindergeld(?:antrag)?|barnbidrag|"
@@ -1002,7 +1002,8 @@ _HR_DOCS = (
     r"performance\s+review|appraisal|mitarbeitergespräch|utvecklingssamtal|medarbetarsamtal|"
     r"(?:onboarding|offboarding)(?:\s+(?:checklist|plan|tasks|schedule))?|employee\s+(?:profile|record|file)|"
     r"time\s+off\s+request|absence\s+request|vacation\s+request|ledighetsansökan|semesteransökan|urlaubsantrag|"
-    r"reference\s+check|background\s+check|referenzen|"
+    r"reference\s+check|background\s+check|referenzen|referenser|referenstagning|arbetsgivarintyg|tjänstgöringsintyg|"
+    r"farewell(?:\s+(?:party|lunch|drinks|card|gift|fika))?|avtackning|"
     # Payment reminders and overdue notices: "Mahnung Quirin Habermehl", "Overdue invoice - Ylvi Brennecke".
     r"mahnung|zahlungserinnerung|payment\s+reminder|overdue\s+(?:invoice|notice|payment)|påminnelse\s+(?:om\s+)?faktura|"
     r"betalningspåminnelse|final\s+notice|letzte\s+mahnung|"

@@ -9002,3 +9002,15 @@ def test_birthday_according_and_one_on_one_cues_protect_names():
                   "According to Google Search", "enligt avtal", "grattis sverige", "1on1 notes"):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_farewell_visit_and_swedish_hr_titles_protect_names():
+    for title in ("Farewell Ylvi Brennecke", "Farewell party Ylvi Brennecke", "Avtackning Ylvi Brennecke",
+                  "Visit from Ylvi Brennecke", "Besök från Ylvi Brennecke", "Besuch von Ylvi Brennecke",
+                  "Lönespec Ylvi Brennecke", "Referenser Ylvi Brennecke", "Arbetsgivarintyg Ylvi Brennecke"):
+        for out in _both(title):
+            assert "Brennecke" not in out, (title, out)
+    for title in ("Farewell Party Planning", "Farewell Tour 2026", "A Farewell To Arms", "Visit from Santa Claus",
+                  "Visit From Microsoft Sales", "Lönespec Mars 2026", "Referenser Och Källor"):
+        for out in _both(title):
+            assert out == title, (title, out)
