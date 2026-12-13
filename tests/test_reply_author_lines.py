@@ -8330,3 +8330,27 @@ def test_team_rosters_and_match_reports_hide_the_person():
     ):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_caretakers_and_leases_hide_the_person():
+    for title in (
+        "Hausmeister: Ylvi Brennecke",
+        "Hausmeisterin: Ylvi Brennecke",
+        "Caretaker: Quirin Habermehl",
+        "Superintendent: Ylvi Brennecke",
+        "Fastighetsskötare: Quirin Habermehl",
+        "Lease for Quirin Habermehl",
+        "Lease with Ylvi Brennecke",
+    ):
+        for out in _both(title):
+            assert "Habermehl" not in out and "Brennecke" not in out, (title, out)
+    for title in (
+        "Hausmeister: Notdienst",
+        "Caretaker: Building Services",
+        "Superintendent: On Leave",
+        "Lease for Office Space",
+        "Lease for Unit 4B",
+        "Lease with Regus Workspaces",
+    ):
+        for out in _both(title):
+            assert out == title, (title, out)
