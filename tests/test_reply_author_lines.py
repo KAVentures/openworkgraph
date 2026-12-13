@@ -8456,3 +8456,37 @@ def test_private_sale_buyers_hide_the_person():
     ):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_club_officers_members_and_volunteers_hide_the_person():
+    for title in (
+        "Treasurer: Quirin Habermehl",
+        "Kassenwart: Ylvi Brennecke",
+        "Kassör: Quirin Habermehl",
+        "Chairperson: Ylvi Brennecke",
+        "Vorsitzende: Quirin Habermehl",
+        "Erster Vorsitzender: Ylvi Brennecke",
+        "Ordförande: Ylvi Brennecke",
+        "Secretary: Quirin Habermehl",
+        "Schriftführerin: Ylvi Brennecke",
+        "Medlem: Ylvi Brennecke",
+        "Volunteer: Quirin Habermehl",
+        "Ehrenamtliche: Ylvi Brennecke",
+        "Volontär: Quirin Habermehl",
+    ):
+        for out in _both(title):
+            assert "Habermehl" not in out and "Brennecke" not in out, (title, out)
+    for title in (
+        "Treasurer: Vacant",
+        "Secretary: General",
+        "Secretary: Of State",
+        "Volunteer: Red Cross",
+        "Volunteer: Needed",
+        "Medlem: Guld",
+        "Ordförande: Vakant",
+        "Vorsitzende: Gesucht",
+        "Chair: Office Chair",
+        "Chair: Ergonomic Mesh",
+    ):
+        for out in _both(title):
+            assert out == title, (title, out)
