@@ -8381,3 +8381,22 @@ def test_carers_assistants_and_midwives_hide_the_person():
     ):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_criminal_case_parties_hide_the_person():
+    for title in (
+        "Angeklagter: Quirin Habermehl",
+        "Angeklagte: Ylvi Brennecke",
+        "Målsägande: Ylvi Brennecke",
+        "Tilltalad: Quirin Habermehl",
+    ):
+        for out in _both(title):
+            assert "Habermehl" not in out and "Brennecke" not in out, (title, out)
+    for title in (
+        "Angeklagter: Unbekannt",
+        "Målsägande: Kommunen",
+        "Tilltalad: Ej känd",
+        "Kläger: Verbraucherzentrale Bundesverband",
+    ):
+        for out in _both(title):
+            assert out == title, (title, out)
