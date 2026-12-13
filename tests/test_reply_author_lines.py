@@ -7980,3 +7980,24 @@ def test_smart_home_and_family_notices_hide_the_person():
     ):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_device_status_lines_hide_the_owner_and_keep_the_apostrophe():
+    for title in (
+        "Quirin Habermehl's iPhone battery is low",
+        "Quirin Habermehl's iPhone was found",
+        "Quirin Habermehl's phone is ringing",
+        "Ylvi's iPhone battery is low",
+    ):
+        for out in _both(title):
+            assert "Habermehl" not in out and "Ylvi" not in out, (title, out)
+            assert "'s " in out, (title, out)
+    for title in (
+        "Apple's iPhone is great",
+        "Today's phone deals",
+        "Samsung's Galaxy is here",
+        "The Phone is ringing",
+        "Best Buy's laptop is on sale",
+    ):
+        for out in _both(title):
+            assert out == title, (title, out)
