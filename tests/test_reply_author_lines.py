@@ -8161,3 +8161,29 @@ def test_travel_companions_seats_and_roommates_hide_the_person():
     ):
         for out in _both(title):
             assert out == title, (title, out)
+
+
+def test_donation_notices_hide_the_donor():
+    for title in (
+        "Gåva från Quirin Habermehl",
+        "New donor: Ylvi Brennecke",
+        "Neuer Spender: Quirin Habermehl",
+        "Neue Spenderin: Ylvi Brennecke",
+        "Ny givare: Quirin Habermehl",
+        "Im Gedenken an Ylvi Brennecke",
+        "Quirin Habermehl donated $50 to Unicef",
+        "Ylvi Brennecke hat 20 € gespendet",
+        "Quirin Habermehl har skänkt 200 kr",
+    ):
+        for out in _both(title):
+            assert "Habermehl" not in out and "Brennecke" not in out, (title, out)
+    for title in (
+        "New donor: Red Cross",
+        "Ny givare: Rädda Barnen",
+        "Gåva från Svenska Kyrkan",
+        "Donation from Bill Gates Foundation",
+        "Im Gedenken an die Opfer",
+        "Microsoft donated $5 million",
+    ):
+        for out in _both(title):
+            assert out == title, (title, out)
